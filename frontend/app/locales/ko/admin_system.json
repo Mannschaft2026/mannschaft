@@ -1,0 +1,96 @@
+{
+  "admin_system": {
+    "analytics": {
+      "title": "비즈니스 분석",
+      "description": "수익, 사용자, 모듈 통계를 확인합니다",
+      "reload": "다시 불러오기",
+      "this_month": "이번 달",
+      "last_month": "지난달",
+      "last_3_months": "최근 3개월",
+      "this_year": "올해",
+      "load_failed": "분석 데이터를 불러오지 못했습니다",
+      "net_revenue": "순수익(엔)",
+      "new_users": "신규 사용자",
+      "churned_users": "이탈 사용자",
+      "mrr": "월간 수익(MRR)",
+      "month_over_month": "전월 대비 {rate}%",
+      "active_users": "활성 사용자",
+      "paying_users_count": "유료 사용자: {count}명",
+      "churn_rate_latest": "해지율(최근)",
+      "user_churn_rate": "사용자 해지율",
+      "converted_users": "유료 전환 사용자 수",
+      "conversion_rate": "전환율: {rate}",
+      "revenue_trend": "수익 추이",
+      "user_changes": "사용자 증감",
+      "no_data": "데이터가 없습니다",
+      "module_ranking": "모듈별 수익 순위",
+      "module_name": "모듈 이름",
+      "active_teams": "이용 팀 수",
+      "revenue": "수익(엔)",
+      "revenue_share": "수익 비중",
+      "growth_rate": "성장률",
+      "churn_rate": "해지율"
+    },
+    "beta_restriction": {
+      "load_failed": "설정을 불러오지 못했습니다",
+      "save_failed": "설정을 저장하지 못했습니다",
+      "restriction": "제한"
+    },
+    "email_outbox": {
+      "var_key": "키",
+      "var_value": "값",
+      "range": "총 {total}건 중 {from}–{to}건"
+    },
+    "feedbacks": {
+      "untitled": "(제목 없음)"
+    },
+    "incident_banners": {
+      "reload": "다시 불러오기",
+      "period": "{from} – {to}"
+    },
+    "nav_features": {
+      "title": "내비게이션 기능 관리",
+      "add_item": "항목 추가",
+      "dialog_create": "내비게이션 항목 추가",
+      "dialog_edit": "편집: {key}",
+      "key": "키",
+      "key_with_pattern": "키({pattern})",
+      "label_key": "i18n 키",
+      "icon": "아이콘",
+      "path": "경로",
+      "order": "순서",
+      "sort_order": "표시 순서",
+      "fixed": "고정",
+      "paid": "유료",
+      "paid_required": "유료 필수",
+      "enabled": "활성",
+      "mobile_visible": "모바일 표시",
+      "example": "예: {value}",
+      "add": "추가",
+      "load_failed": "불러오지 못했습니다",
+      "enabled_done": "활성화했습니다",
+      "disabled_done": "비활성화했습니다",
+      "updated": "업데이트했습니다",
+      "update_failed": "업데이트하지 못했습니다",
+      "added": "추가했습니다",
+      "add_failed": "추가하지 못했습니다",
+      "delete_confirm": "\"{key}\"을(를) 삭제하시겠습니까?",
+      "deleted": "삭제했습니다",
+      "delete_failed": "삭제하지 못했습니다"
+    },
+    "village_categories": {
+      "reload": "다시 불러오기",
+      "load_failed": "마을 카테고리 관리 – 불러오지 못했습니다",
+      "name_required": "카테고리명은 필수입니다",
+      "name_too_long": "{max}자 이내로 입력해 주세요",
+      "added": "카테고리를 추가했습니다",
+      "updated": "카테고리를 편집했습니다",
+      "save_failed": "저장하지 못했습니다",
+      "deleted": "삭제했습니다",
+      "delete_failed": "삭제하지 못했습니다",
+      "level_n": "{level}단계",
+      "level": "단계",
+      "empty": "아직 등록된 카테고리가 없습니다"
+    }
+  }
+}

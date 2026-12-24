@@ -39,8 +39,11 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -485,6 +488,10 @@ public class AdminControllerTest {
         @MockitoBean
         private com.mannschaft.app.common.AccessControlService accessControlService;
 
+        // Codex指摘1: 入口の拒否を課金権限グループの拒否監査へ回す記録係
+        @MockitoBean
+        private com.mannschaft.app.role.service.PermissionGroupAssignmentDenialRecorder denialRecorder;
+
         @MockitoBean
         private com.mannschaft.app.auth.service.AuthTokenService authTokenService;
 
@@ -556,6 +563,27 @@ public class AdminControllerTest {
         }
 
         @Test
+        @DisplayName("Codex再検分1: スコープADMIN以外の作成は入口で403、要求された権限を CREATE の課金拒否監査へ回し作成へ進まない")
+        void createPermissionGroup_deniedActor_recordsBillingDenial() throws Exception {
+            org.mockito.Mockito.doThrow(new com.mannschaft.app.common.BusinessException(
+                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .when(accessControlService).checkScopeAdminOnly(1L, 10L, "TEAM");
+
+            mockMvc.perform(post("/api/v1/admin/permission-groups")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"name": "課金", "targetRole": "DEPUTY_ADMIN", "permissionIds": [7, 8]}
+                                    """)
+                            .param("scopeType", "TEAM")
+                            .param("scopeId", "10"))
+                    .andExpect(status().isForbidden());
+
+            org.mockito.Mockito.verify(denialRecorder).recordCreateDenied(1L, 10L, "TEAM", List.of(7L, 8L));
+            org.mockito.Mockito.verify(permissionGroupService, org.mockito.Mockito.never())
+                    .createPermissionGroup(anyLong(), anyString(), any(), anyLong());
+        }
+
+        @Test
         @DisplayName("PUT /permission-groups/{id} — 正常系: 200 で更新されたグループを返却する")
         void updatePermissionGroup_success_returns200() throws Exception {
             PermissionGroupResponse updated = new PermissionGroupResponse(
@@ -604,27 +632,65 @@ public class AdminControllerTest {
         }
 
         @Test
-        @DisplayName("PATCH /permission-groups/{id}/assign/{userId} — 正常系: 200 を返却する")
+        @DisplayName("PATCH /permission-groups/{id}/assign/{userId} — 正常系: 200。単件の差分操作（全件置換を呼ばない。A4-7 T3a・AC-18）")
         void assignMember_success_returns200() throws Exception {
-            doNothing().when(permissionGroupService).assignUserPermissionGroups(
-                    anyLong(), anyLong(), anyString(), any(), anyLong());
-
             mockMvc.perform(patch("/api/v1/admin/permission-groups/1/assign/5")
                             .param("scopeType", "TEAM")
                             .param("scopeId", "10"))
                     .andExpect(status().isOk());
+
+            verify(permissionGroupService).addUserPermissionGroup(eq(1L), eq(5L), eq(10L), eq("TEAM"), anyLong());
+            verify(permissionGroupService, never()).assignUserPermissionGroups(
+                    anyLong(), anyLong(), anyString(), any(), anyLong());
         }
 
         @Test
-        @DisplayName("PATCH /permission-groups/{id}/unassign/{userId} — 正常系: 200 を返却する")
+        @DisplayName("PATCH /permission-groups/{id}/unassign/{userId} — 正常系: 200。指定したグループだけを外す（A4-7 T3a・AC-18）")
         void unassignMember_success_returns200() throws Exception {
-            doNothing().when(permissionGroupService).assignUserPermissionGroups(
-                    anyLong(), anyLong(), anyString(), any(), anyLong());
-
             mockMvc.perform(patch("/api/v1/admin/permission-groups/1/unassign/5")
                             .param("scopeType", "TEAM")
                             .param("scopeId", "10"))
                     .andExpect(status().isOk());
+
+            verify(permissionGroupService).removeUserPermissionGroup(eq(1L), eq(5L), eq(10L), eq("TEAM"), anyLong());
+            verify(permissionGroupService, never()).assignUserPermissionGroups(
+                    anyLong(), anyLong(), anyString(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("Codex指摘1: スコープADMIN以外の割当は403で、要求グループを課金拒否監査へ回し割当処理へ進まない")
+        void assignMember_deniedActor_recordsBillingDenial() throws Exception {
+            org.mockito.Mockito.doThrow(new com.mannschaft.app.common.BusinessException(
+                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .when(accessControlService).checkScopeAdminOnly(1L, 10L, "TEAM");
+
+            mockMvc.perform(patch("/api/v1/admin/permission-groups/7/assign/5")
+                            .param("scopeType", "TEAM")
+                            .param("scopeId", "10"))
+                    .andExpect(status().isForbidden());
+
+            org.mockito.Mockito.verify(denialRecorder).recordAssignmentDenied(
+                    1L, 5L, 10L, "TEAM", List.of(), List.of(7L));
+            org.mockito.Mockito.verify(permissionGroupService, org.mockito.Mockito.never())
+                    .assignUserPermissionGroups(anyLong(), anyLong(), anyString(), any(), anyLong());
+        }
+
+        @Test
+        @DisplayName("Codex指摘1: スコープADMIN以外の解除は403で、解除対象グループを課金拒否監査へ回す")
+        void unassignMember_deniedActor_recordsBillingDenial() throws Exception {
+            org.mockito.Mockito.doThrow(new com.mannschaft.app.common.BusinessException(
+                            com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                    .when(accessControlService).checkScopeAdminOnly(1L, 10L, "ORGANIZATION");
+
+            mockMvc.perform(patch("/api/v1/admin/permission-groups/7/unassign/5")
+                            .param("scopeType", "ORGANIZATION")
+                            .param("scopeId", "10"))
+                    .andExpect(status().isForbidden());
+
+            org.mockito.Mockito.verify(denialRecorder).recordAssignmentDenied(
+                    1L, 5L, 10L, "ORGANIZATION", List.of(7L), List.of());
+            org.mockito.Mockito.verify(permissionGroupService, org.mockito.Mockito.never())
+                    .assignUserPermissionGroups(anyLong(), anyLong(), anyString(), any(), anyLong());
         }
     }
 }

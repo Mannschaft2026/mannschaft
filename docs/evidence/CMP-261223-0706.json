@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-0706",
+  "scope": "app",
+  "implementation": {
+    "pr": 6186,
+    "sha": "38fd2c8084df02c8038a87d6215b8a321e808e5c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "絞り込み・並び替え・ページ送り・表示件数の変更のあとも選択が残り、元のページに戻るとチェック済みに見える",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-1",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目1",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "選択に表示外の行が含まれるとき「N件選択中（うちM件は表示外）」、無いとき「N件選択中」と出す",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-2",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目1",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "「選択を解除」で表示外も含めて全部外れ、API は呼ばない",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-3",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目3",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "表示外の行を含む完了は件数入りの確認画面を出し、取り消し・閉じるでは何も変えず、承諾で開いた時点の全件を1回だけ送る。応答待ちと送信中は受け付けない。画面を離れたら確認画面も閉じる",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-4",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目2・8・12",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "削除に成功した行だけ選択から外れ、元に戻しても選択は復活しない",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-5",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "見出しの全選択は表示中の行だけを足し引きし、他のページの選択を消さない",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-6",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目5",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "一括変更のあと、変更済みの行は外れ、ロックでスキップされた行は表示外でも選択に残る。失敗時は選択を変えない",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-7",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目6・12",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "51件以上選ぶと「完了にする」を無効にし、上限50件を画面に出す",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-8",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目7",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "一覧を取り直すと選択中の行は最新のものに差し替わり、古い取得の応答は反映しない",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts AC-9",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "追加した文言を6言語に訳し、ja 以外に日本語を残さない",
+      "tests": [
+        {
+          "name": "locale-no-japanese-residue.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "実機 項目10（ja・en・de）",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "チームと組織で同じ動きをし、権限の無い人には選択の操作も件数も見えない",
+      "tests": [
+        {
+          "name": "TodoListTable.selection.spec.ts（describe.each で team と organization）",
+          "evidence": "frontend/tests/unit/components/todos/TodoListTable.selection.spec.ts"
+        },
+        {
+          "name": "実機 項目1〜9・12（チームと組織）",
+          "evidence": "docs/evidence/CMP-261223-0706-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51241685350
+    },
+    {
+      "runId": 51241685500
+    },
+    {
+      "runId": 51241685440
+    },
+    {
+      "runId": 51241685372
+    },
+    {
+      "runId": 51241685572
+    },
+    {
+      "runId": 51241685589
+    },
+    {
+      "runId": 51241685550
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6186"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-0706-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-0706-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "画面から消えた行が選択に残って確認なしで完了になる、削除した行が残る、全選択が他ページの選択を消す不具合。実装前に同じ spec が狙いどおり失敗し（30件中26件）、実装後に全件成功した。",
+      "test": "TodoListTable.selection.spec.ts AC-1〜AC-9",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/53742bc7685d3fde2107aeeb7bc953c8718aec6e",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51241685350"
+    },
+    {
+      "description": "アリシゼーションで、「完了にする」の連打により同じ一括変更が2〜6回送られることを確認した。修正前に回帰テスト10件が失敗し、修正後に全件成功した。実機でも修正前 a21028c3 で再現し、467db2bf で1回になった。",
+      "test": "TodoListTable.selection.spec.ts AC-4（承諾は1回だけ・閉じたあとの承諾・送信中・失敗後の再送）",
+      "redEvidence": "docs/evidence/CMP-261223-0706-real.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51241685350"
+    }
+  ]
+}

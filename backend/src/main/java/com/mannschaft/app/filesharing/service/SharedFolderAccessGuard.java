@@ -62,13 +62,10 @@ public class SharedFolderAccessGuard {
      * ファイル単位のダウンロード認可を当てる（閲覧認可 ＋ C: ダウンロード禁止フラグ）。
      *
      * <p>実効禁止 = フォルダ.{@code downloadDisabled} OR ファイル.{@code downloadDisabled}
-     * （禁止は単調であり、ファイル側で解除できない）。SYSTEM_ADMIN は B/C を貫通する。</p>
+     * （禁止は単調であり、ファイル側で解除できない）。運営アカウント（SYSTEM_ADMIN）も例外ではない（Z-C1 で素通しを除去）。</p>
      */
     public void authorizeDownload(SharedFolderEntity folder, SharedFileEntity file, Long userId) {
         authorizeFileView(folder, file, userId);
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         requireDownloadEnabled(folder, file);
     }
 
@@ -149,41 +146,115 @@ public class SharedFolderAccessGuard {
      *                    {@code FILE_NOT_FOUND}（それぞれ不在 ID への応答と同一）
      */
     void authorizeFileWrite(SharedFolderEntity folder, Long userId, FileSharingErrorCode concealCode) {
-        String scopeType;
-        Long scopeId;
-        switch (folder.getScopeType()) {
-            case TEAM -> {
-                scopeType = "TEAM";
-                scopeId = folder.getTeamId();
-            }
-            case ORGANIZATION -> {
-                scopeType = "ORGANIZATION";
-                scopeId = folder.getOrganizationId();
-            }
-            case PERSONAL -> {
-                if (userId == null || !userId.equals(folder.getUserId())) {
-                    throw new BusinessException(concealCode);
-                }
-                return;
-            }
-            default -> {
-                return;
-            }
-        }
-        if (userId == null) {
-            throw new BusinessException(concealCode);
-        }
-        if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+        if (isTournamentScope(folder)) {
             return;
         }
-        if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)) {
-            throw new BusinessException(concealCode);
-        }
-        if ("MEMBER".equals(accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType))
-                && accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_FILES")) {
+        if (canWriteFiles(folder, userId)) {
             return;
+        }
+        if (folder.getScopeType() == FileScopeType.PERSONAL || userId == null
+                || !scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, writeScopeId(folder),
+                        folder.getScopeType().name())) {
+            throw new BusinessException(concealCode);
         }
         throw new BusinessException(FileSharingErrorCode.INSUFFICIENT_PERMISSION);
+    }
+
+    /**
+     * 共有ファイルを書ける人（管理者）か（CMP-261222-1602。{@link #authorizeFileWrite} の判定本体）。
+     *
+     * <ul>
+     *   <li>TEAM / ORGANIZATION: ADMIN・DEPUTY_ADMIN、または中身を見られる（SYSTEM_ADMIN の免除なし）MANAGE_FILES を持つ MEMBER。</li>
+     *   <li>PERSONAL: 所有者本人。</li>
+     *   <li>TOURNAMENT / TOURNAMENT_DIVISION: 偽（大会は {@link FolderScopeAccessGuard} の投稿認可で判定する）。</li>
+     * </ul>
+     *
+     * <p>付帯機能（他人のタグ・コメントの削除、ファイル権限の管理）の「管理者」も同じ範囲とする（マスター裁定 Q3）。
+     * Entity を引数に取るため同一パッケージ内からのみ使う（D-1 API 境界）。</p>
+     */
+    boolean canWriteFiles(SharedFolderEntity folder, Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        return switch (folder.getScopeType()) {
+            case PERSONAL -> userId.equals(folder.getUserId());
+            case TEAM, ORGANIZATION -> {
+                Long scopeId = writeScopeId(folder);
+                String scopeType = folder.getScopeType().name();
+                // docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、user_roles のみの管理者を越境と誤判定しないよう
+                // 在籍判定より先に管理者を見る
+                if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+                    yield true;
+                }
+                yield scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)
+                        && "MEMBER".equals(accessControlService.resolveEffectiveRoleName(userId, scopeId, scopeType))
+                        && accessControlService.hasPermission(userId, scopeId, scopeType, "MANAGE_FILES");
+            }
+            case TOURNAMENT, TOURNAMENT_DIVISION -> false;
+        };
+    }
+
+    /**
+     * ファイル単位の閲覧認可を、見られない者への応答を指定して当てる（CMP-261222-1602。付帯機能の前段）。
+     *
+     * <p>{@link #authorizeFileView} と同じ判定（基本認可 ＋ B: 実効最低可視ロール）で、見られない者（非所属者・他チーム／他組織の
+     * 利用者・チームロールの無い SYSTEM_ADMIN・他人の個人フォルダ）への応答だけを {@code concealCode} にする
+     * （権限 ID 起点の操作では、権限の不在と同一の {@code PERMISSION_NOT_FOUND} にするため）。最低可視ロール未満の所属者は
+     * 従来どおり 403 {@code COMMON_002}。大会系は呼ばない（呼び出し側が {@link FolderScopeAccessGuard} で判定する）。</p>
+     */
+    void authorizeFileViewConcealed(SharedFolderEntity folder, SharedFileEntity file, Long userId,
+                                    FileSharingErrorCode concealCode) {
+        concealUnlessBaseView(folder, userId, concealCode);
+        applyMinVisibleRole(folder, effectiveMinRole(file, folder), userId);
+    }
+
+    /**
+     * フォルダ単位の閲覧認可を、見られない者への応答を指定して当てる（CMP-261222-1602。フォルダのファイル権限の前段）。
+     *
+     * <p>{@link #authorizeView} は非所属者に 403 を返すが、ファイル権限の対象フォルダは不在と同一の 404 で秘匿する。
+     * 最低可視ロール未満の所属者は 403 {@code COMMON_002}。大会系は呼ばない。</p>
+     */
+    void authorizeFolderViewConcealed(SharedFolderEntity folder, Long userId, FileSharingErrorCode concealCode) {
+        concealUnlessBaseView(folder, userId, concealCode);
+        applyMinVisibleRole(folder, folder.getMinVisibleRole(), userId);
+    }
+
+    private void concealUnlessBaseView(SharedFolderEntity folder, Long userId, FileSharingErrorCode concealCode) {
+        switch (folder.getScopeType()) {
+            case PERSONAL -> {
+                if (folder.getUserId() == null || !folder.getUserId().equals(userId)) {
+                    throw new BusinessException(concealCode);
+                }
+            }
+            case TEAM, ORGANIZATION -> {
+                Long scopeId = writeScopeId(folder);
+                String scopeType = folder.getScopeType().name();
+                // docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、管理者（ADMIN・DEPUTY_ADMIN）を在籍判定より先に見る。
+                // 在籍行を持たず user_roles だけに管理ロールがある管理者を、越境と誤判定して秘匿しないため（CMP-261222-1602 検分 P1）。
+                // 非公開チームの元管理者（在籍を失いロールだけ残った者）は管理者扱いしない（F00 §20.2 規則 9。CMP-261223-1725 Q2）。
+                // 付帯機能は読み書きともこの前段を通るため、元管理者は書き込み系の付帯操作もここで部外者と同じ秘匿になる。
+                // 最低可視ロールの検査は呼び出し側が続けて当てる。
+                if (isScopeAdminForView(userId, scopeId, scopeType)) {
+                    return;
+                }
+                if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
+                    throw new BusinessException(concealCode);
+                }
+            }
+            case TOURNAMENT, TOURNAMENT_DIVISION -> throw new IllegalStateException(
+                    "大会系のフォルダは FolderScopeAccessGuard で判定する: folderId=" + folder.getId());
+        }
+    }
+
+    /** 大会系（連絡スペース認可へ委譲する）スコープか。 */
+    static boolean isTournamentScope(SharedFolderEntity folder) {
+        return folder.getScopeType() == FileScopeType.TOURNAMENT
+                || folder.getScopeType() == FileScopeType.TOURNAMENT_DIVISION;
+    }
+
+    /** TEAM / ORGANIZATION のスコープ ID。 */
+    private static Long writeScopeId(SharedFolderEntity folder) {
+        return folder.getScopeType() == FileScopeType.TEAM ? folder.getTeamId() : folder.getOrganizationId();
     }
 
     /**
@@ -210,9 +281,27 @@ public class SharedFolderAccessGuard {
     }
 
     private void concealUnlessScopeContentAccess(Long userId, Long scopeId, String scopeType) {
+        // 管理者（user_roles だけの管理者を含む）を在籍判定より先に見る（§3.3.2。CMP-261223-1725）
+        if (isScopeAdminForView(userId, scopeId, scopeType)) {
+            return;
+        }
         if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
             throw new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND);
         }
+    }
+
+    /**
+     * 閲覧の基本認可で、在籍判定より先に許可する管理者か（CMP-261223-1725）。
+     *
+     * <p>docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、ADMIN・DEPUTY_ADMIN を在籍判定より先に見て、
+     * 在籍行を持たず user_roles だけに管理ロールがある管理者を越境と誤判定しない。判定は
+     * {@link ScopeContentAccessGate#isScopeAdminOrAbove}（親チーム上限つき）で、非公開チームでは在籍を失って
+     * ロールだけ残った元管理者を管理者扱いしない（F00 §20.2 規則 9）。スコープ付きの user_roles だけを見るので、
+     * チームロールの無い SYSTEM_ADMIN を素通しさせない。書き込みの {@link #canWriteFiles} は規則 9 が据え置く
+     * 書き込みの契約のため素の判定のまま。</p>
+     */
+    private boolean isScopeAdminForView(Long userId, Long scopeId, String scopeType) {
+        return userId != null && scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType);
     }
 
     /**
@@ -240,18 +329,25 @@ public class SharedFolderAccessGuard {
                 }
             }
             // 親チーム上限（CMP-261124-0159）: 非公開チームの中身は正式メンバー以上だけ。拒否は従来の非所属拒否と同一（403 COMMON_002）。
-            case TEAM -> scopeContentAccessGate.checkScopeContentAccess(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION ->
-                    scopeContentAccessGate.checkScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
+            // 管理者（user_roles だけの管理者を含む。非公開チームの元管理者は除く）は在籍判定より先に許可する（CMP-261223-1725）。
+            case TEAM -> checkScopeContentAccessUnlessAdmin(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION -> checkScopeContentAccessUnlessAdmin(userId, folder.getOrganizationId(), "ORGANIZATION");
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFolderId(folder.getId(), userId);
         }
     }
 
+    private void checkScopeContentAccessUnlessAdmin(Long userId, Long scopeId, String scopeType) {
+        if (isScopeAdminForView(userId, scopeId, scopeType)) {
+            return;
+        }
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
+    }
+
     /**
      * B: 最低可視ロール判定を当てる。{@code role} が {@code null} なら判定スキップ（所属者全員可視）。
      *
-     * <p>SYSTEM_ADMIN は貫通する。PERSONAL は所有者のみ（基本認可で担保済み）ゆえ最低可視ロールを無視する。
+     * <p>運営アカウントも貫通しない（Z-C1。ロールの無い閲覧者として扱い COMMON_002）。PERSONAL は所有者のみ（基本認可で担保済み）ゆえ最低可視ロールを無視する。
      * TEAM / ORGANIZATION は当該スコープ、大会系は主催組織の ORGANIZATION ロールで判定する。</p>
      */
     public void applyMinVisibleRole(SharedFolderEntity folder, FileVisibilityRole role, Long userId) {
@@ -266,9 +362,6 @@ public class SharedFolderAccessGuard {
      */
     boolean satisfiesMinVisibleRole(SharedFolderEntity folder, FileVisibilityRole role, Long userId) {
         if (role == null) {
-            return true;
-        }
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
             return true;
         }
         RoleScope scope = resolveRoleScope(folder);
@@ -286,9 +379,10 @@ public class SharedFolderAccessGuard {
      */
     boolean canViewTeamOrOrganizationBase(SharedFolderEntity folder, Long userId) {
         return switch (folder.getScopeType()) {
-            case TEAM -> scopeContentAccessGate.canAccessScopeContent(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION ->
-                    scopeContentAccessGate.canAccessScopeContent(userId, folder.getOrganizationId(), "ORGANIZATION");
+            case TEAM -> isScopeAdminForView(userId, folder.getTeamId(), "TEAM")
+                    || scopeContentAccessGate.canAccessScopeContent(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION -> isScopeAdminForView(userId, folder.getOrganizationId(), "ORGANIZATION")
+                    || scopeContentAccessGate.canAccessScopeContent(userId, folder.getOrganizationId(), "ORGANIZATION");
             default -> throw new IllegalArgumentException("TEAM / ORGANIZATION 以外のフォルダ: " + folder.getScopeType());
         };
     }
@@ -300,15 +394,12 @@ public class SharedFolderAccessGuard {
      * 最低可視ロールを持つファイルのメタ情報（ファイル名等）が下位ロールの一覧へ載らないようにする。</p>
      *
      * <ul>
-     *   <li>{@code null} … 全許可（フィルタ不要）。PERSONAL スコープまたは SYSTEM_ADMIN。</li>
+     *   <li>{@code null} … 全許可（フィルタ不要）。PERSONAL スコープ。</li>
      *   <li>空集合 … 非 NULL レベルを 1 つも満たさない。{@code min_visible_role IS NULL} のみ可視。</li>
      *   <li>非空集合 … 満たすレベル群。{@code IS NULL} ＋ この集合で絞る。</li>
      * </ul>
      */
     public Set<FileVisibilityRole> resolveVisibleFileLevels(SharedFolderEntity folder, Long userId) {
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return null;
-        }
         RoleScope scope = resolveRoleScope(folder);
         if (scope == null) {
             return null;

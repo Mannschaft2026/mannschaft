@@ -6,6 +6,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -35,6 +36,23 @@ public interface ShiftBudgetFailedEventRepository extends JpaRepository<ShiftBud
     @Query("SELECT e FROM ShiftBudgetFailedEventEntity e WHERE e.id = :id AND e.organizationId = :organizationId")
     Optional<ShiftBudgetFailedEventEntity> findForUpdate(
             @Param("id") Long id, @Param("organizationId") Long organizationId);
+
+    /** 再試行の着手・結果記録（CMP-260909-2152 β2）で、最新行を同じトランザクション内で排他取得する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM ShiftBudgetFailedEventEntity e WHERE e.id = :id")
+    Optional<ShiftBudgetFailedEventEntity> findByIdForUpdate(@Param("id") Long id);
+
+    /** 未着手（PENDING かつ retry_count 0）の行だけを削除する。 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("DELETE FROM ShiftBudgetFailedEventEntity e WHERE e.id = :id AND e.retryCount = 0 "
+            + "AND e.status = com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus.PENDING")
+    int deleteUnstarted(@Param("id") Long id);
+
+    /** 未着手（PENDING かつ retry_count 0）の行だけに診断を書く。 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE ShiftBudgetFailedEventEntity e SET e.errorMessage = :error WHERE e.id = :id AND e.retryCount = 0 "
+            + "AND e.status = com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventStatus.PENDING")
+    int noteUnstartedFailure(@Param("id") Long id, @Param("error") String error);
 
     /**
      * リトライバッチ用クエリ: {@code statuses} に含まれる行のうち、

@@ -112,7 +112,9 @@ CLOSURE_GUARDED_CALLS = {
         "閉鎖中（未取得・取得失敗を含む）はオンボーディングのカードを出さず進捗を取らない（pages/my/index.spec.ts）",
     # フォロー（サポーター）は範囲外機能（陣 A4-2 T5）。シェルページは閉鎖判定を useScopeFollowWiring へ渡し、
     # 閉鎖中は状態取得・応援・解除を呼ばない（useScopeFollowWiring.closure.spec.ts・scopeHeaderFollow.closure.spec.ts）。
-    # follow/status は getFollowStatus の名前がチーム・組織で同じため、両方の画面から両方の API に届く（名前の衝突）。
+    # follow/status は getFollowStatus の名前がチーム・組織で同じため、チーム画面からは組織側の API にも届く（名前の衝突）。
+    # 組織画面からは、拒否時の入口部品（ScopeDeniedEntry）が import する useTeamAccessGate 経由でチーム側の API にも
+    # 届く（同じ名前の衝突。組織画面はチーム側の状態を呼ばない）。
     ("pages/teams/[slug].vue", "GET", "/api/v1/teams/{slug}/follow/status"):
         "閉鎖中はフォロー状態を取得しない（useScopeFollowWiring.closure.spec.ts）",
     ("pages/teams/[slug].vue", "GET", "/api/v1/organizations/{slug}/follow/status"):
@@ -215,10 +217,8 @@ CLOSURE_GUARDED_SOURCES = {
         "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
     ("components/schedule/EventDetailPanel.vue", "POST", "/api/v1/teams/{teamId}/matches"):
         "閉鎖中は試合記録の UI を描かず試合を作らない（EventDetailPanel.matchClosure.spec.ts）",
-    # ロイヤルティは範囲外（陣 A4-5 T8）。SYSTEM_ADMIN 兼任の導線判定は、閉鎖中（未取得・取得失敗を含む）にチーム取得も
-    # カタログ取得も行わず、開放が確定したら取り直す。
-    ("composables/useLoyaltyStaffAccess.ts", "GET", "/api/v1/teams/{teamId}/loyalty/operation-catalog"):
-        "閉鎖中はロイヤルティの導線判定でカタログを取得しない（useLoyaltyStaffAccess.closure.spec.ts）",
+    # ロイヤルティは範囲外（陣 A4-5 T8）。導線判定（useLoyaltyStaffAccess）のカタログ取得は戦役 Z-A PR5 で
+    # SYSTEM_ADMIN の救済分岐ごと撤去したため、ここには載せない（取得 0 件は useLoyaltyStaffAccess.closure.spec.ts）。
     ("composables/useAccountSeals.ts", "GET", "/api/v1/users/{userId}/seals/scope-defaults"):
         "陣 A4-5 T9: 一覧と別に取り、閉鎖中・未取得・失敗は既定を取得しない（useAccountSeals.spec.ts・settings-seals-closure.spec.ts）",
     ("composables/useAccountSeals.ts", "PUT", "/api/v1/users/{userId}/seals/scope-defaults"):

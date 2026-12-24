@@ -50,6 +50,8 @@ jobs:
       # NVD データベースキャッシュ（CVE データのダウンロードを削減）
       # キャッシュキーを週単位にすることで、毎週月曜に新しい CVE データを取得しつつ
       # 同週内の再実行ではキャッシュを使用する
+      # path は backend/build.gradle.kts の dependencyCheck.data.directory と必ず一致させること
+      # （プラグイン既定の Gradle ユーザーホーム配下のままだとキャッシュが当たらない。CMP-261223-1441）
       - name: 週番号を取得
         id: date
         run: echo "week=$(date +%Y-W%V)" >> $GITHUB_OUTPUT
@@ -72,7 +74,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: owasp-report-${{ github.run_number }}
+          # path は backend/build.gradle.kts の dependencyCheck.outputDirectory と必ず一致させること
           path: |
-            backend/build/reports/dependency-check-report.html
-            backend/build/reports/dependency-check-report.json
+            backend/build/reports/dependency-check/dependency-check-report.html
+            backend/build/reports/dependency-check/dependency-check-report.json
+          # レポートが無いのは出力先の食い違いか生成失敗なので、黙って見逃さず失敗させる
+          if-no-files-found: error
           retention-days: 30

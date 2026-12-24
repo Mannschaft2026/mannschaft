@@ -444,7 +444,23 @@ public enum ReservationErrorCode implements ErrorCode {
      * <p>Severity.WARN のため既定マッピングで 400（個別 map 不要）。生のヘッダ値はメッセージに含めない。</p>
      */
     INVALID_CLOSURE_IDEMPOTENCY_KEY("RESERVATION_056",
-            "送信キー（Idempotency-Key）の形式が不正です", Severity.WARN);
+            "送信キー（Idempotency-Key）の形式が不正です", Severity.WARN),
+
+    // ===== CMP-261216-1048 PR-2: 予約の担当スタッフの検証 =====
+    //
+    // 採番: enum 実物の現最大（RESERVATION_056）の次で確定した（2026-12-23）。
+
+    /**
+     * 担当スタッフに、このチームの担当者になれない利用者が指定された（422）。
+     *
+     * <p>予約枠・週間テンプレート・予約ラインの作成と更新（担当が null でなければ、変えていなくても毎回）で返す。
+     * 判定はカルテ・施術記録の担当者と同じ {@code ScopeContentAccessGate#isActiveTeamStaff}（在籍中の
+     * ADMIN / DEPUTY_ADMIN、またはチームの MEMBER 向け権限グループで担当スタッフの権限を持つ在籍中の MEMBER）。
+     * 存在しない利用者・他チームの人・SUPPORTER も同じ 422 にする（誰がいるかを区別して漏らさない）。
+     * {@code GlobalExceptionHandler} の個別マッピングで 422。</p>
+     */
+    STAFF_NOT_ASSIGNABLE("RESERVATION_057",
+            "指定された利用者はこのチームの担当スタッフにできません", Severity.WARN);
 
     private final String code;
     private final String message;

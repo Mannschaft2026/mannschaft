@@ -64,7 +64,7 @@ class SpotlightContentServingIT extends AbstractSpotlightIT {
         // MEMBER(role_id=4/5) は V60.010 で user_roles から除去され本番不能ゆえ、
         // 本番で user_roles に正当に存在しうる GUEST を filler に使う。
         insertRole("GUEST", "ゲスト", RolePriority.priority("GUEST"), false);
-        viewerId = insertUser("spotlight-viewer@example.com");
+        viewerId = insertAdultUser("spotlight-viewer@example.com");
         creatorId = insertUser("spotlight-adv-owner@example.com");
         advOrgId = insertOrganization("F09192 広告主組織");
         advAccountId = insertAdvertiserAccount(advOrgId, "F09192 広告主");

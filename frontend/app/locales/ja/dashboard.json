@@ -111,6 +111,10 @@
       "communication": "連絡・共有",
       "results_members": "成績・メンバー"
     },
+    "scope_blog_link": {
+      "team": "チームブログ",
+      "organization": "組織ブログ"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "解散通知リマインダー",
       "notices": "お知らせ",
@@ -529,6 +533,8 @@
     "pinError": "ピン操作に失敗しました",
     "deleted": "投稿を削除しました",
     "deleteError": "削除に失敗しました",
+    "deleteConfirmHeader": "投稿の削除",
+    "deleteConfirmMessage": "この投稿を削除しますか？この操作は取り消せません。",
     "reposted": "リポストしました",
     "repostError": "リポストに失敗しました"
   }

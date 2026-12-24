@@ -390,7 +390,7 @@ public class TeamController {
 
     @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーターは範囲外（CMP-261010-1128 の入口もメソッド単位で閉じる）
     @GetMapping("/{slug}/supporter-entry")
-    @Operation(summary = "チームサポーター申請の入口（CMP-261010-1128）",
+    @Operation(operationId = "getTeamSupporterEntry", summary = "チームサポーター申請の入口（CMP-261010-1128）",
             description = "チームを閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC のチームなら名前と本人の申請状態だけを返す。"
                     + "資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず"
                     + "不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で"

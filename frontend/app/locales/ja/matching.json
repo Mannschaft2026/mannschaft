@@ -79,6 +79,45 @@
         "step3": "「募集を作成」ボタンをタップ",
         "step4": "タイトル・種別・カテゴリを入力して「作成」"
       }
+    },
+    "list": {
+      "proposal_count": "{count}件の応募",
+      "load_failed": "募集一覧の取得に失敗しました"
+    },
+    "form": {
+      "created": "募集を作成しました",
+      "create_failed": "募集の作成に失敗しました",
+      "title": "タイトル",
+      "title_placeholder": "例: 練習試合 相手募集",
+      "category": "カテゴリ",
+      "activity_type": "種別",
+      "level": "レベル",
+      "date_from": "希望日（開始）",
+      "date_to": "希望日（終了）",
+      "visibility": "公開範囲",
+      "description": "説明"
+    },
+    "activity_type": {
+      "COMPETITION": "試合",
+      "PRACTICE": "練習",
+      "EXCHANGE": "交流",
+      "RECRUIT": "補強募集",
+      "OTHER": "その他"
+    },
+    "level": {
+      "ANY": "指定なし",
+      "BEGINNER": "初級",
+      "INTERMEDIATE": "中級",
+      "ADVANCED": "上級"
+    },
+    "visibility": {
+      "PLATFORM": "プラットフォーム全体",
+      "ORGANIZATION": "組織内のみ"
+    },
+    "status": {
+      "OPEN": "募集中",
+      "MATCHED": "マッチ済",
+      "CANCELLED": "キャンセル"
     }
   }
 }

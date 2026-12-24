@@ -1,0 +1,96 @@
+{
+  "admin_system": {
+    "analytics": {
+      "title": "Análisis del negocio",
+      "description": "Consulte las estadísticas de ingresos, usuarios y módulos",
+      "reload": "Recargar",
+      "this_month": "Este mes",
+      "last_month": "Mes pasado",
+      "last_3_months": "Últimos 3 meses",
+      "this_year": "Este año",
+      "load_failed": "No se pudieron cargar los datos de análisis",
+      "net_revenue": "Ingresos netos (JPY)",
+      "new_users": "Usuarios nuevos",
+      "churned_users": "Usuarios perdidos",
+      "mrr": "Ingresos mensuales (MRR)",
+      "month_over_month": "{rate}% respecto al mes anterior",
+      "active_users": "Usuarios activos",
+      "paying_users_count": "Usuarios de pago: {count}",
+      "churn_rate_latest": "Tasa de cancelación (última)",
+      "user_churn_rate": "Tasa de cancelación de usuarios",
+      "converted_users": "Usuarios convertidos en clientes de pago",
+      "conversion_rate": "Tasa de conversión: {rate}",
+      "revenue_trend": "Evolución de los ingresos",
+      "user_changes": "Altas y bajas de usuarios",
+      "no_data": "No hay datos",
+      "module_ranking": "Clasificación de ingresos por módulo",
+      "module_name": "Nombre del módulo",
+      "active_teams": "Equipos activos",
+      "revenue": "Ingresos (JPY)",
+      "revenue_share": "Cuota de ingresos",
+      "growth_rate": "Tasa de crecimiento",
+      "churn_rate": "Tasa de cancelación"
+    },
+    "beta_restriction": {
+      "load_failed": "No se pudo cargar la configuración",
+      "save_failed": "No se pudo guardar la configuración",
+      "restriction": "Restricción"
+    },
+    "email_outbox": {
+      "var_key": "Clave",
+      "var_value": "Valor",
+      "range": "{from}–{to} de {total}"
+    },
+    "feedbacks": {
+      "untitled": "(Sin título)"
+    },
+    "incident_banners": {
+      "reload": "Recargar",
+      "period": "{from} – {to}"
+    },
+    "nav_features": {
+      "title": "Gestión de funciones de navegación",
+      "add_item": "Añadir elemento",
+      "dialog_create": "Añadir elemento de navegación",
+      "dialog_edit": "Editar: {key}",
+      "key": "Clave",
+      "key_with_pattern": "Clave ({pattern})",
+      "label_key": "Clave i18n",
+      "icon": "Icono",
+      "path": "Ruta",
+      "order": "Orden",
+      "sort_order": "Orden de visualización",
+      "fixed": "Fijo",
+      "paid": "De pago",
+      "paid_required": "Requiere pago",
+      "enabled": "Activado",
+      "mobile_visible": "Mostrar en móvil",
+      "example": "Ej.: {value}",
+      "add": "Añadir",
+      "load_failed": "Error al cargar",
+      "enabled_done": "Activado",
+      "disabled_done": "Desactivado",
+      "updated": "Actualizado",
+      "update_failed": "Error al actualizar",
+      "added": "Añadido",
+      "add_failed": "Error al añadir",
+      "delete_confirm": "¿Eliminar «{key}»?",
+      "deleted": "Eliminado",
+      "delete_failed": "No se pudo eliminar"
+    },
+    "village_categories": {
+      "reload": "Recargar",
+      "load_failed": "Gestión de categorías de pueblo: error al cargar",
+      "name_required": "El nombre de la categoría es obligatorio",
+      "name_too_long": "Introduzca un máximo de {max} caracteres",
+      "added": "Categoría agregada",
+      "updated": "Categoría editada",
+      "save_failed": "Error al guardar",
+      "deleted": "Eliminado",
+      "delete_failed": "No se pudo eliminar",
+      "level_n": "Nivel {level}",
+      "level": "Nivel",
+      "empty": "Aún no hay categorías registradas"
+    }
+  }
+}

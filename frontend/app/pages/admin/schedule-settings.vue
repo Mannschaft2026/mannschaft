@@ -12,6 +12,7 @@ const scopeId = computed(() => scopeStore.current.id ?? '')
 const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
 // checkAdminOrAbove（DEPUTY_ADMIN 以上）要求。直リンク防御（CMP-260917-1351 課題B）。
 useAdminScopeGuard('DEPUTY_ADMIN')
+const { t } = useI18n()
 const { success, error: showError } = useNotification()
 const { getCategories, createCategory } = useScheduleApi()
 
@@ -46,7 +47,7 @@ async function load() {
     const res = await getCategories(scopeType.value, scopeId.value)
     categories.value = (res.data as unknown as CategoryItem[])
   } catch {
-    showError('カテゴリの取得に失敗しました')
+    showError(t('admin_scope.schedule_settings.load_failed'))
   } finally {
     loading.value = false
   }
@@ -70,28 +71,28 @@ async function save() {
   try {
     if (editingItem.value) {
       await api(`${buildBase()}/${editingItem.value.id}`, { method: 'PUT', body: form.value })
-      success('カテゴリを更新しました')
+      success(t('admin_scope.schedule_settings.updated'))
     } else {
       await createCategory(scopeType.value, scopeId.value, form.value)
-      success('カテゴリを作成しました')
+      success(t('admin_scope.schedule_settings.created'))
     }
     showDialog.value = false
     await load()
   } catch {
-    showError('保存に失敗しました')
+    showError(t('admin_scope.schedule_settings.save_failed'))
   } finally {
     saving.value = false
   }
 }
 
 async function remove(item: CategoryItem) {
-  if (!confirm(`「${item.name}」を削除しますか？`)) return
+  if (!confirm(t('admin_scope.schedule_settings.delete_confirm', { name: item.name }))) return
   try {
     await api(`${buildBase()}/${item.id}`, { method: 'DELETE' })
-    success('カテゴリを削除しました')
+    success(t('admin_scope.schedule_settings.deleted'))
     await load()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('admin_scope.schedule_settings.delete_failed'))
   }
 }
 
@@ -102,20 +103,20 @@ onMounted(() => { if (scopeId.value) load() })
 <template>
   <div class="mx-auto max-w-4xl">
     <div class="mb-6 flex items-center justify-between">
-      <PageHeader title="スケジュール設定" />
-      <Button v-if="!isPersonalScope" label="カテゴリを追加" icon="pi pi-plus" @click="openCreate" />
+      <PageHeader :title="$t('orgSidebar.scheduleSettings')" />
+      <Button v-if="!isPersonalScope" :label="$t('admin_scope.schedule_settings.add')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
     <PersonalScopeUnsupportedNotice v-if="isPersonalScope" />
 
-    <SectionCard v-else title="カテゴリ管理">
+    <SectionCard v-else :title="$t('admin_scope.schedule_settings.section_categories')">
       <PageLoading v-if="loading" />
 
       <DataTable v-else :value="categories" striped-rows data-key="id">
         <template #empty>
-          <div class="py-8 text-center text-surface-500">カテゴリがありません</div>
+          <div class="py-8 text-center text-surface-500">{{ $t('admin_scope.schedule_settings.empty') }}</div>
         </template>
-        <Column header="色" style="width: 60px">
+        <Column :header="$t('admin_scope.schedule_settings.column_color')" style="width: 60px">
           <template #body="{ data }">
             <span
               class="inline-block h-4 w-4 rounded-full"
@@ -123,15 +124,15 @@ onMounted(() => { if (scopeId.value) load() })
             />
           </template>
         </Column>
-        <Column field="name" header="カテゴリ名" />
-        <Column header="デフォルト" style="width: 100px">
+        <Column field="name" :header="$t('admin_scope.schedule_settings.name')" />
+        <Column :header="$t('admin_scope.schedule_settings.column_default')" style="width: 100px">
           <template #body="{ data }">
             <i
               :class="data.isDefault ? 'pi pi-check text-green-500' : 'pi pi-minus text-surface-300'"
             />
           </template>
         </Column>
-        <Column header="操作" style="width: 120px">
+        <Column :header="$t('label.actions')" style="width: 120px">
           <template #body="{ data }">
             <div class="flex gap-1">
               <Button icon="pi pi-pencil" size="small" text severity="info" @click="openEdit(data)" />
@@ -151,17 +152,17 @@ onMounted(() => { if (scopeId.value) load() })
 
     <Dialog
       v-model:visible="showDialog"
-      :header="editingItem ? 'カテゴリ編集' : 'カテゴリ追加'"
+      :header="editingItem ? $t('admin_scope.schedule_settings.dialog_edit_title') : $t('admin_scope.schedule_settings.dialog_add_title')"
       :style="{ width: '400px' }"
       modal
     >
       <div class="flex flex-col gap-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">カテゴリ名 <span class="text-red-500">*</span></label>
-          <InputText v-model="form.name" class="w-full" placeholder="例: 練習" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_scope.schedule_settings.name') }} <span class="text-red-500">*</span></label>
+          <InputText v-model="form.name" class="w-full" :placeholder="$t('admin_scope.schedule_settings.name_placeholder')" />
         </div>
         <div>
-          <label class="mb-2 block text-sm font-medium">カラー</label>
+          <label class="mb-2 block text-sm font-medium">{{ $t('admin_scope.schedule_settings.color') }}</label>
           <div class="flex flex-wrap gap-2">
             <button
               v-for="color in COLOR_PRESETS"
@@ -176,8 +177,8 @@ onMounted(() => { if (scopeId.value) load() })
         </div>
       </div>
       <template #footer>
-        <Button label="キャンセル" severity="secondary" text @click="showDialog = false" />
-        <Button label="保存" :loading="saving" :disabled="!form.name" @click="save" />
+        <Button :label="$t('button.cancel')" severity="secondary" text @click="showDialog = false" />
+        <Button :label="$t('button.save')" :loading="saving" :disabled="!form.name" @click="save" />
       </template>
     </Dialog>
   </div>

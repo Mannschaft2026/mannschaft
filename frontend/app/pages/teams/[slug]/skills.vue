@@ -57,7 +57,7 @@ async function loadData() {
     categories.value = res.data
   } catch (e) {
     if (markIfDenied(e)) return
-    notification.error('データの取得に失敗しました')
+    notification.error(t('teamBusiness.skill.load_failed'))
   } finally {
     loading.value = false
   }
@@ -112,7 +112,7 @@ onGateOk(loadData)
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
       <div class="mx-auto max-w-6xl">
-        <PageHeader title="スキル・資格" class="mb-6" />
+        <PageHeader :title="t('teamBusiness.skill.title')" class="mb-6" />
 
         <PageLoading v-if="loading" />
 
@@ -129,9 +129,9 @@ onGateOk(loadData)
         <template v-else>
           <Tabs v-model:value="activeTab">
             <TabList>
-              <Tab value="0">{{ canViewAll ? 'スキル一覧' : t('skill.page.mineTab') }}</Tab>
-              <Tab v-if="canViewAll" value="1">スキルマトリクス</Tab>
-              <Tab v-if="canViewAll" value="2">カテゴリ管理</Tab>
+              <Tab value="0">{{ canViewAll ? t('teamBusiness.skill.list_title') : t('skill.page.mineTab') }}</Tab>
+              <Tab v-if="canViewAll" value="1">{{ t('teamBusiness.skill.matrix_title') }}</Tab>
+              <Tab v-if="canViewAll" value="2">{{ t('teamBusiness.skill.category_title') }}</Tab>
             </TabList>
             <TabPanels>
               <TabPanel value="0">

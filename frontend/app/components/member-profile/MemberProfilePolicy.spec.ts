@@ -7,8 +7,8 @@ const own: MemberProfile = { id: 51, teamPageId: 5, userId: 42, displayName: '�
 const other: MemberProfile = { ...own, id: 52, userId: 43, displayName: '別の人' }
 
 /** 委任の判定は呼び出し元で行い、一覧は操作ごとの権限を別々に受け取る。 */
-async function render(canDelete: boolean, canSelfEdit: boolean) {
-  const props = { profiles: [own, other], editable: false, canDelete, canSelfEdit, currentUserId: 42 }
+async function render(canDelete: boolean, canSelfEdit: boolean, editable = false) {
+  const props = { profiles: [own, other], editable, canDelete, canSelfEdit, currentUserId: 42 }
   return mountSuspended(MemberProfileList, { props })
 }
 
@@ -29,6 +29,8 @@ describe('CMP-260918-0508 紹介の本人編集と個別削除', () => {
     expect(w.find('[data-testid="member-card-delete-51"]').exists()).toBe(true)
     expect(w.find('[data-testid="member-card-delete-52"]').exists()).toBe(true)
     expect(w.find('[data-testid="member-profile-self-edit-51"]').exists()).toBe(false)
-    expect(w.text()).not.toContain('メンバー追加')
+    expect(w.find('[data-testid="member-profile-create"]').exists()).toBe(false)
+    const editable = await render(true, false, true)
+    expect(editable.find('[data-testid="member-profile-create"]').exists()).toBe(true)
   })
 })

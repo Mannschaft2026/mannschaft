@@ -1,12 +1,14 @@
 package com.mannschaft.app.shift;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shift.entity.ShiftHourlyRateEntity;
 import com.mannschaft.app.shift.repository.ShiftHourlyRateRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.team.entity.TeamShiftSettingsEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeAll;
@@ -15,6 +17,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -22,9 +27,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -74,6 +82,9 @@ class ShiftHourlyRateScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private ShiftHourlyRateRepository hourlyRateRepository;
+
+    @Autowired
+    private UserLocaleCache userLocaleCache;
 
     @PersistenceContext
     private EntityManager em;
@@ -420,6 +431,225 @@ class ShiftHourlyRateScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 4. GET /shifts/hourly-rates/upcoming?teamId=&date=（適用開始前の時給・CMP-261014-1426）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("4. GET /shifts/hourly-rates/upcoming（適用開始前の時給の一括取得）")
+    class ListTeamUpcomingHourlyRates {
+
+        private static final String UPCOMING = "/api/v1/shifts/hourly-rates/upcoming";
+        private static final LocalDate BASE_DATE = LocalDate.of(2026, 4, 1);
+
+        @Test
+        @DisplayName("AC-1: 基準日当日は含めず翌日は含み、未来が複数なら最も近い 1 行だけを返す")
+        void 基準日より後の最も近い1行を返す() throws Exception {
+            saveRate(memberTeamAId, teamAId, "1250.00", BASE_DATE);
+            saveRate(memberTeamAId, teamAId, "1400.00", BASE_DATE.plusDays(30));
+            saveRate(memberTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(1));
+            flushAndClear();
+
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].userId").value(memberTeamAId))
+                    .andExpect(jsonPath("$.data[0].teamId").value(teamAId))
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(1300))
+                    .andExpect(jsonPath("$.data[0].effectiveFrom").value("2026-04-02"));
+        }
+
+        @Test
+        @DisplayName("AC-1: 現在の時給が無い人も未来の時給があれば返り、未来の時給が無い人は含まれない")
+        void 未来の時給がある人だけが返る() throws Exception {
+            saveRate(deputyTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(10));
+            saveRate(adminTeamAId, teamAId, "1100.00", BASE_DATE);
+            flushAndClear();
+
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].userId").value(deputyTeamAId));
+        }
+
+        @Test
+        @DisplayName("AC-1: 未来の時給が誰にも無ければ空配列")
+        void 未来の時給が無ければ空配列() throws Exception {
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data").isArray())
+                    .andExpect(jsonPath("$.data").isEmpty());
+        }
+
+        @Test
+        @DisplayName("AC-3: 同じ人の別チームの未来の時給は混ざらず、対象チームの最短行だけが返る")
+        void 他チームの時給は混ざらない() throws Exception {
+            MembershipTestHelper.insertMembership(em, memberTeamAId, ScopeType.TEAM, teamBId, RoleKind.MEMBER);
+            saveRate(memberTeamAId, teamBId, "9999.00", BASE_DATE.plusDays(1));
+            saveRate(memberTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(5));
+            saveRate(memberTeamBId, teamBId, "8888.00", BASE_DATE.plusDays(2));
+            flushAndClear();
+
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].teamId").value(teamAId))
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(1300));
+        }
+
+        @Test
+        @DisplayName("AC-3: 脱退した元メンバーの未来の時給は返らない")
+        void 脱退した元メンバーの時給は返らない() throws Exception {
+            Long leftUserId = insertUser("cmp1426-rate-left-team-a@example.com");
+            MembershipTestHelper.insertMembership(em, leftUserId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            saveRate(leftUserId, teamAId, "9999.00", BASE_DATE.plusDays(1));
+            saveRate(memberTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(1));
+            leave(leftUserId);
+
+            getAs(adminTeamAId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].userId").value(memberTeamAId));
+        }
+
+        @Test
+        @DisplayName("AC-2: MANAGE_SHIFTS 付き DEPUTY_ADMIN は 200")
+        void 権限ありDEPUTYは200() throws Exception {
+            getAs(deputyTeamAId, teamAId).andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("AC-2: 時給閲覧切替 ON の権限なし DEPUTY_ADMIN は 200")
+        void 切替ONの権限なしDEPUTYは200() throws Exception {
+            Long deputyId = insertDeputyWithoutPermission();
+            enableHourlyRateView();
+            saveRate(memberTeamAId, teamAId, "1300.00", BASE_DATE.plusDays(1));
+            flushAndClear();
+
+            getAs(deputyId, teamAId)
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1));
+        }
+
+        @Test
+        @DisplayName("AC-2: 時給閲覧切替 OFF の権限なし DEPUTY_ADMIN は 403")
+        void 切替OFFの権限なしDEPUTYは403() throws Exception {
+            getAs(insertDeputyWithoutPermission(), teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 一般メンバーは時給閲覧切替 ON でも 403")
+        void 切替ONでもMEMBERは403() throws Exception {
+            enableHourlyRateView();
+            flushAndClear();
+
+            getAs(memberTeamAId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 他チームの ADMIN は 403")
+        void 他チームADMINは403() throws Exception {
+            getAs(adminTeamBId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: チームロールの無い SYSTEM_ADMIN は 403")
+        void システム管理者は403() throws Exception {
+            getAs(systemAdminId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 脱退済みでロール行だけ残る ADMIN は 403")
+        void 脱退済みADMINは403() throws Exception {
+            leave(adminTeamAId);
+
+            getAs(adminTeamAId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 脱退済みでロール行だけ残る DEPUTY_ADMIN は 403")
+        void 脱退済みDEPUTYは403() throws Exception {
+            enableHourlyRateView();
+            leave(deputyTeamAId);
+
+            getAs(deputyTeamAId, teamAId).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("AC-2: 未認証は 401")
+        void 未認証は401() throws Exception {
+            mockMvc.perform(get(UPCOMING)
+                            .param("teamId", teamAId.toString())
+                            .param("date", BASE_DATE.toString()))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("AC-2: teamId・date の欠落と不正な日付は 400")
+        void 入力不備は400() throws Exception {
+            setAuth(adminTeamAId);
+            mockMvc.perform(get(UPCOMING).with(authentication(currentAuthentication))
+                            .param("date", BASE_DATE.toString()))
+                    .andExpect(status().isBadRequest());
+            mockMvc.perform(get(UPCOMING).with(authentication(currentAuthentication))
+                            .param("teamId", teamAId.toString()))
+                    .andExpect(status().isBadRequest());
+            for (String invalid : List.of("2026-13-01", "2026/04/01", "abc")) {
+                mockMvc.perform(get(UPCOMING).with(authentication(currentAuthentication))
+                                .param("teamId", teamAId.toString())
+                                .param("date", invalid))
+                        .andExpect(status().isBadRequest());
+            }
+        }
+
+        private org.springframework.test.web.servlet.ResultActions getAs(Long actorId, Long teamId) throws Exception {
+            setAuth(actorId);
+            return mockMvc.perform(get(UPCOMING).with(authentication(currentAuthentication))
+                    .param("teamId", teamId.toString())
+                    .param("date", BASE_DATE.toString()));
+        }
+
+        private void saveRate(Long userId, Long teamId, String rate, LocalDate from) {
+            hourlyRateRepository.save(ShiftHourlyRateEntity.builder()
+                    .userId(userId)
+                    .teamId(teamId)
+                    .hourlyRate(new BigDecimal(rate))
+                    .effectiveFrom(from)
+                    .build());
+        }
+
+        private void flushAndClear() {
+            em.flush();
+            em.clear();
+        }
+
+        /** memberships.left_at を立てる（user_roles の行は残したまま＝脱退済みの状態）。 */
+        private void leave(Long userId) {
+            em.flush();
+            em.createNativeQuery("UPDATE memberships SET left_at = created_at "
+                            + "WHERE user_id = :userId AND scope_type = 'TEAM' AND scope_id = :scopeId")
+                    .setParameter("userId", userId)
+                    .setParameter("scopeId", teamAId)
+                    .executeUpdate();
+            flushAndClear();
+        }
+
+        private Long insertDeputyWithoutPermission() {
+            Long userId = insertUser("cmp1426-rate-deputy-noperm@example.com");
+            MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, userId, "DEPUTY_ADMIN", teamAId, null);
+            flushAndClear();
+            return userId;
+        }
+
+        private void enableHourlyRateView() {
+            TeamShiftSettingsEntity settings = TeamShiftSettingsEntity.createDefault(teamAId);
+            settings.updateDeputyViewToggles(false, true);
+            em.persist(settings);
+            em.flush();
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 3. GET /shifts/hourly-rates?teamId=&date=（チーム時給一括取得・CMP-260912-1525）
     // ═════════════════════════════════════════════════════════════════════
 
@@ -530,6 +760,213 @@ class ShiftHourlyRateScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                             .jsonPath("$.data.length()").value(0));
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 5. 時給の上限 100,000 円（CMP-261223-1612）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("5. 時給の上限（CMP-261223-1612）")
+    class HourlyRateUpperLimit {
+
+        private static final String BULK = "/api/v1/shifts/hourly-rates";
+        private static final LocalDate EXISTING_FROM = LocalDate.of(2026, 3, 1);
+        private static final LocalDate NEW_FROM = LocalDate.of(2026, 5, 1);
+
+        @ParameterizedTest
+        @ValueSource(strings = {"100000", "0.01"})
+        @DisplayName("AC-1: 上限ちょうどと最小の端数は 201 で、保存値も同じ")
+        void 上限ちょうどと最小値は登録できる(String rate) throws Exception {
+            long before = hourlyRateRepository.count();
+            postAs(adminTeamAId, rate, NEW_FROM).andExpect(status().isCreated());
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before + 1);
+            assertThat(rateOn(NEW_FROM).getHourlyRate()).isEqualByComparingTo(rate);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"100000.01", "100001", "100000000"})
+        @DisplayName("AC-2/3: 上限超過（DECIMAL の桁あふれを含む）は 400 で、上限額入りの文言が付き、行は増えない")
+        void 上限超過の新規登録は400でDB不変(String rate) throws Exception {
+            long before = hourlyRateRepository.count();
+            assertOverLimit(postAs(adminTeamAId, rate, NEW_FROM));
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"100000.01", "100001", "100000000"})
+        @DisplayName("AC-2/3: 同じ日への上限超過の再登録は 400 で、既存の金額が変わらない")
+        void 上限超過の同日訂正は400で既存値不変(String rate) throws Exception {
+            long before = hourlyRateRepository.count();
+            assertOverLimit(postAs(adminTeamAId, rate, EXISTING_FROM));
+            assertUnchanged(before);
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+                "ja, en, 時給",
+                "en, ja, hourly",
+                "zh, ja, 时薪",
+                "ko, ja, 시급",
+                "es, ja, hora",
+                "de, ja, stunden"
+        })
+        @DisplayName("AC-5: 上限超過の文言は Accept-Language より利用者の言語が優先され、時給の専用文言で返る")
+        void 上限超過の文言は利用者の言語(String userLocale, String acceptLanguage, String hourlyRateWord) throws Exception {
+            em.createNativeQuery("UPDATE users SET locale = :locale WHERE id = :id")
+                    .setParameter("locale", userLocale)
+                    .setParameter("id", adminTeamAId)
+                    .executeUpdate();
+            userLocaleCache.clear();
+            try {
+                setAuth(adminTeamAId);
+                String message = assertOverLimit(mockMvc.perform(request("100001", NEW_FROM)
+                        .with(authentication(currentAuthentication))
+                        .header("Accept-Language", acceptLanguage)));
+                assertThat(message).containsIgnoringCase(hourlyRateWord);
+            } finally {
+                // テスト TX の巻き戻し後に、この利用者の言語をキャッシュへ残さない
+                userLocaleCache.clear();
+            }
+        }
+
+        @Test
+        @DisplayName("AC-6: 権限なし・他チーム管理者・SYSTEM_ADMIN の超過額は入力検証が先で 400、DB 不変")
+        void 権限なしの超過額は400でDB不変() throws Exception {
+            long before = hourlyRateRepository.count();
+            for (Long actorId : List.of(memberTeamAId, adminTeamBId, systemAdminId)) {
+                assertOverLimit(postAs(actorId, "100001", EXISTING_FROM));
+            }
+            assertUnchanged(before);
+        }
+
+        @Test
+        @DisplayName("AC-6: 未認証は正しい金額でも超過額でも 401、DB 不変")
+        void 未認証は金額によらず401でDB不変() throws Exception {
+            long before = hourlyRateRepository.count();
+            for (String rate : List.of("100000", "100001")) {
+                mockMvc.perform(request(rate, EXISTING_FROM)).andExpect(status().isUnauthorized());
+            }
+            assertUnchanged(before);
+        }
+
+        @Test
+        @DisplayName("AC-12: 既存の上限超過の行は、履歴・日付指定・一括の GET で元額のまま返る")
+        void 既存の超過行は元額で読める() throws Exception {
+            saveExcessRate(NEW_FROM);
+            String userId = memberTeamAId.toString();
+            getAs(BASE, "userId", userId).andExpect(jsonPath("$.data[0].hourlyRate").value(150000));
+            getAs(BASE, "userId", userId, "date", NEW_FROM.toString())
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(150000));
+            getAs(BULK, "date", NEW_FROM.toString())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(150000));
+        }
+
+        @Test
+        @DisplayName("AC-12: 適用開始前の上限超過の行は upcoming で元額・開始日のまま返る")
+        void 適用開始前の超過行は元額で読める() throws Exception {
+            saveExcessRate(NEW_FROM);
+            assertUpcoming(150000);
+        }
+
+        @Test
+        @DisplayName("AC-12: 既存の超過行へ超過額で再保存すると 400 で、id・金額・件数が変わらない")
+        void 既存の超過行への超過額の再保存は400で不変() throws Exception {
+            Long id = saveExcessRate(NEW_FROM);
+            long before = hourlyRateRepository.count();
+            assertOverLimit(postAs(adminTeamAId, "150000", NEW_FROM));
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before);
+            assertThat(rateOn(NEW_FROM).getId()).isEqualTo(id);
+            assertThat(rateOn(NEW_FROM).getHourlyRate()).isEqualByComparingTo("150000");
+        }
+
+        @Test
+        @DisplayName("AC-12: 既存の超過行を上限額へ訂正すると 201 で、同じ id・同じ開始日・件数不変")
+        void 既存の超過行は上限額へ訂正できる() throws Exception {
+            Long id = saveExcessRate(NEW_FROM);
+            long before = hourlyRateRepository.count();
+            postAs(adminTeamAId, "100000", NEW_FROM)
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.id").value(id))
+                    .andExpect(jsonPath("$.data.effectiveFrom").value(NEW_FROM.toString()));
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before);
+            assertThat(rateOn(NEW_FROM).getId()).isEqualTo(id);
+            assertThat(rateOn(NEW_FROM).getHourlyRate()).isEqualByComparingTo("100000");
+            assertUpcoming(100000);
+        }
+
+        private MockHttpServletRequestBuilder request(String rate, LocalDate from) throws Exception {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("userId", memberTeamAId);
+            body.put("hourlyRate", new BigDecimal(rate));
+            body.put("effectiveFrom", from.toString());
+            return post(BASE).param("teamId", teamAId.toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(body));
+        }
+
+        private ResultActions postAs(Long actorId, String rate, LocalDate from) throws Exception {
+            setAuth(actorId);
+            return mockMvc.perform(request(rate, from).with(authentication(currentAuthentication)));
+        }
+
+        /** 400 COMMON_001・hourlyRate の項目エラー 1 件・上限額入りの文言を確かめ、その文言を返す。 */
+        private String assertOverLimit(ResultActions result) throws Exception {
+            String json = result.andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                    .andExpect(jsonPath("$.error.fieldErrors.length()").value(1))
+                    .andExpect(jsonPath("$.error.fieldErrors[0].field").value("hourlyRate"))
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            String message = objectMapper.readTree(json).at("/error/fieldErrors/0/message").asText();
+            // 桁区切りは言語で異なる（100,000 / 100.000）ので数字だけを見る
+            assertThat(message.replaceAll("[^0-9]", "")).isEqualTo("100000");
+            return message;
+        }
+
+        private void assertUnchanged(long before) {
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before);
+            assertThat(rateOn(EXISTING_FROM).getHourlyRate()).isEqualByComparingTo("1200");
+        }
+
+        private ShiftHourlyRateEntity rateOn(LocalDate from) {
+            return hourlyRateRepository.findByUserIdAndTeamIdAndEffectiveFrom(memberTeamAId, teamAId, from).orElseThrow();
+        }
+
+        /** 上限を設ける前に登録された行（入力検証を通らない額）を直接置く。 */
+        private Long saveExcessRate(LocalDate from) {
+            Long id = hourlyRateRepository.save(ShiftHourlyRateEntity.builder()
+                    .userId(memberTeamAId)
+                    .teamId(teamAId)
+                    .hourlyRate(new BigDecimal("150000.00"))
+                    .effectiveFrom(from)
+                    .build()).getId();
+            em.flush();
+            em.clear();
+            return id;
+        }
+
+        private void assertUpcoming(int rate) throws Exception {
+            getAs(BULK + "/upcoming", "date", NEW_FROM.minusDays(1).toString())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(rate))
+                    .andExpect(jsonPath("$.data[0].effectiveFrom").value(NEW_FROM.toString()));
+        }
+
+        private ResultActions getAs(String path, String... params) throws Exception {
+            setAuth(adminTeamAId);
+            MockHttpServletRequestBuilder builder = get(path).with(authentication(currentAuthentication))
+                    .param("teamId", teamAId.toString());
+            for (int i = 0; i < params.length; i += 2) {
+                builder.param(params[i], params[i + 1]);
+            }
+            return mockMvc.perform(builder).andExpect(status().isOk());
         }
     }
 

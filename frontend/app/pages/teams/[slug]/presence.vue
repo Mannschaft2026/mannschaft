@@ -7,6 +7,7 @@ import type {
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
@@ -36,7 +37,7 @@ async function loadStatus() {
     const res = await presenceApi.getStatus(teamSlug)
     statuses.value = res.data
   } catch {
-    showError('在席情報の取得に失敗しました')
+    showError(t('familyTeam.presence.load_failed'))
   } finally {
     loading.value = false
   }
@@ -47,7 +48,7 @@ async function loadHistory() {
     const res = await presenceApi.getHistory(teamSlug)
     historyList.value = res.data
   } catch {
-    showError('履歴の取得に失敗しました')
+    showError(t('familyTeam.common.history_load_failed'))
   }
 }
 
@@ -56,7 +57,7 @@ async function loadStats() {
     const res = await presenceApi.getStats(teamSlug)
     stats.value = res.data
   } catch {
-    showError('統計の取得に失敗しました')
+    showError(t('familyTeam.presence.stats_load_failed'))
   }
 }
 
@@ -77,7 +78,7 @@ async function submitGoingOut() {
     showGoingOutDialog.value = false
     await loadStatus()
   } catch {
-    showError('外出登録に失敗しました')
+    showError(t('familyTeam.presence.going_out_failed'))
   }
 }
 
@@ -87,7 +88,7 @@ async function submitHome() {
     homeMessage.value = ''
     await loadStatus()
   } catch {
-    showError('帰宅登録に失敗しました')
+    showError(t('familyTeam.presence.home_failed'))
   }
 }
 
@@ -105,9 +106,11 @@ function statusColor(status: string): string {
 function statusLabel(status: string): string {
   switch (status) {
     case 'HOME':
-      return '在宅'
+      return t('familyTeam.presence.status.HOME')
     case 'GOING_OUT':
-      return '外出中'
+      return t('familyTeam.presence.status.GOING_OUT')
+    case 'UNKNOWN':
+      return t('familyTeam.presence.status.UNKNOWN')
     default:
       return status
   }
@@ -133,19 +136,19 @@ watch(activeTab, (tab) => {
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="在席管理" />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <PageHeader :title="$t('familyTeam.presence.title')" />
       <div class="flex gap-2">
-        <Button label="外出する" icon="pi pi-sign-out" severity="warn" @click="openGoingOut" />
-        <Button label="帰宅する" icon="pi pi-home" severity="success" @click="submitHome" />
+        <Button :label="$t('familyTeam.presence.go_out')" icon="pi pi-sign-out" severity="warn" class="shrink-0 whitespace-nowrap" @click="openGoingOut" />
+        <Button :label="$t('familyTeam.presence.go_home')" icon="pi pi-home" severity="success" class="shrink-0 whitespace-nowrap" @click="submitHome" />
       </div>
     </div>
 
     <Tabs v-model:value="activeTab">
       <TabList>
-        <Tab :value="0">ステータス</Tab>
-        <Tab :value="1">履歴</Tab>
-        <Tab :value="2">統計</Tab>
+        <Tab :value="0">{{ $t('familyTeam.presence.tab_status') }}</Tab>
+        <Tab :value="1">{{ $t('familyTeam.presence.tab_history') }}</Tab>
+        <Tab :value="2">{{ $t('familyTeam.presence.tab_stats') }}</Tab>
       </TabList>
       <TabPanels>
         <TabPanel :value="0">
@@ -172,13 +175,13 @@ watch(activeTab, (tab) => {
                 <i class="pi pi-map-marker mr-1" />{{ s.destination }}
               </div>
               <div v-if="s.expectedReturnAt" class="mt-1 text-xs text-surface-400">
-                帰宅予定: {{ formatDateTime(s.expectedReturnAt) }}
+                {{ $t('familyTeam.presence.expected_return_value', { datetime: formatDateTime(s.expectedReturnAt) }) }}
               </div>
             </SectionCard>
             <DashboardEmptyState
               v-if="statuses.length === 0"
               icon="pi pi-users"
-              message="メンバーの在席情報がありません"
+              :message="$t('familyTeam.presence.empty')"
               class="col-span-full"
             />
           </div>
@@ -193,7 +196,7 @@ watch(activeTab, (tab) => {
             >
               <div class="flex items-center gap-3">
                 <Tag
-                  :value="event.eventType === 'GOING_OUT' ? '外出' : '帰宅'"
+                  :value="event.eventType === 'GOING_OUT' ? $t('familyTeam.presence.event.GOING_OUT') : $t('familyTeam.presence.event.HOME')"
                   :severity="event.eventType === 'GOING_OUT' ? 'warn' : 'success'"
                 />
                 <div>
@@ -209,7 +212,7 @@ watch(activeTab, (tab) => {
               }}</span>
             </div>
             <div v-if="historyList.length === 0" class="py-8 text-center text-surface-400">
-              履歴がありません
+              {{ $t('familyTeam.common.history_empty') }}
             </div>
           </div>
         </TabPanel>
@@ -218,59 +221,59 @@ watch(activeTab, (tab) => {
           <div v-if="stats" class="space-y-4">
             <div class="grid gap-4 sm:grid-cols-4">
               <SectionCard>
-                <p class="text-xs text-surface-400">合計イベント</p>
+                <p class="text-xs text-surface-400">{{ $t('familyTeam.presence.stats.total') }}</p>
                 <p class="text-2xl font-bold">{{ stats.totalEvents }}</p>
               </SectionCard>
               <SectionCard>
-                <p class="text-xs text-surface-400">外出</p>
+                <p class="text-xs text-surface-400">{{ $t('familyTeam.presence.stats.going_out') }}</p>
                 <p class="text-2xl font-bold text-orange-500">{{ stats.totalGoingOutEvents }}</p>
               </SectionCard>
               <SectionCard>
-                <p class="text-xs text-surface-400">帰宅</p>
+                <p class="text-xs text-surface-400">{{ $t('familyTeam.presence.stats.home') }}</p>
                 <p class="text-2xl font-bold text-green-500">{{ stats.totalHomeEvents }}</p>
               </SectionCard>
               <SectionCard>
-                <p class="text-xs text-surface-400">超過</p>
+                <p class="text-xs text-surface-400">{{ $t('familyTeam.presence.stats.overdue') }}</p>
                 <p class="text-2xl font-bold text-red-500">{{ stats.overdueCount }}</p>
               </SectionCard>
             </div>
 
             <div v-if="stats.memberStats.length > 0">
-              <h3 class="mb-2 font-semibold">メンバー別統計</h3>
+              <h3 class="mb-2 font-semibold">{{ $t('familyTeam.presence.stats.by_member') }}</h3>
               <DataTable :value="stats.memberStats" striped-rows>
-                <Column field="userId" header="ユーザーID" />
-                <Column field="goingOutCount" header="外出回数" />
-                <Column field="homeCount" header="帰宅回数" />
-                <Column field="overdueCount" header="超過回数" />
+                <Column field="userId" :header="$t('familyTeam.presence.stats.user_id')" />
+                <Column field="goingOutCount" :header="$t('familyTeam.presence.stats.going_out_count')" />
+                <Column field="homeCount" :header="$t('familyTeam.presence.stats.home_count')" />
+                <Column field="overdueCount" :header="$t('familyTeam.presence.stats.overdue_count')" />
               </DataTable>
             </div>
           </div>
           <div v-else class="py-8 text-center text-surface-400">
-            統計データを読み込んでいます...
+            {{ $t('familyTeam.presence.stats.loading') }}
           </div>
         </TabPanel>
       </TabPanels>
     </Tabs>
 
     <!-- 外出ダイアログ -->
-    <Dialog v-model:visible="showGoingOutDialog" header="外出登録" modal class="w-full max-w-md">
+    <Dialog v-model:visible="showGoingOutDialog" :header="$t('familyTeam.presence.form.title')" modal class="w-full max-w-md">
       <div class="flex flex-col gap-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">行き先</label>
-          <InputText v-model="destination" class="w-full" placeholder="例: スーパー" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.presence.form.destination') }}</label>
+          <InputText v-model="destination" class="w-full" :placeholder="$t('familyTeam.presence.form.destination_placeholder')" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">帰宅予定</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.presence.form.expected_return') }}</label>
           <InputText v-model="expectedReturnAt" type="datetime-local" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">メッセージ</label>
-          <InputText v-model="goingOutMessage" class="w-full" placeholder="任意のメッセージ" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.presence.form.message') }}</label>
+          <InputText v-model="goingOutMessage" class="w-full" :placeholder="$t('familyTeam.presence.form.message_placeholder')" />
         </div>
       </div>
       <template #footer>
-        <Button label="キャンセル" text @click="showGoingOutDialog = false" />
-        <Button label="外出する" severity="warn" @click="submitGoingOut" />
+        <Button :label="$t('button.cancel')" text @click="showGoingOutDialog = false" />
+        <Button :label="$t('familyTeam.presence.go_out')" severity="warn" @click="submitGoingOut" />
       </template>
     </Dialog>
   </div>

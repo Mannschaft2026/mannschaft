@@ -108,7 +108,7 @@ class CrossDomainTransactionalTransitiveArchTest {
      * 既存の {@code TeamService#updateTeam}）経由でのみ触れる。ここに無い Repository へ届く変更は従来どおり赤になる
      * （入口全体の免除ではなく、Repository 単位の列挙）。</p>
      */
-    static final Map<String, Set<String>> AUDITED_CROSS_DOMAIN_TRANSACTIONS = Map.of(
+    private static final Map<String, Set<String>> AUDITED_BASE = Map.of(
         "com.mannschaft.app.team.service.TeamVisibilityTransitionFacade.updateTeam("
                 + "java.lang.Long, com.mannschaft.app.team.dto.UpdateTeamRequest, java.lang.Long)",
         Set.of(
@@ -174,6 +174,69 @@ class CrossDomainTransactionalTransitiveArchTest {
         "com.mannschaft.app.user.service.UserBlockService.block(java.lang.Long, java.lang.Long)",
         Set.of("com.mannschaft.app.auth.repository.UserRepository",
                "com.mannschaft.app.social.repository.FollowRepository"));
+
+    /**
+     * CMP-261217-2355 陣 A4-7 T3a: 管理用の権限グループ単件割当・解除（{@code AdminPermissionGroupController} の assign / unassign）。
+     * 到達先をこの 3 Repository に限ることを条件に、オーナー裁可済み（2026-12-22）。
+     *
+     * <p>従来は全件置換（{@code assignUserPermissionGroups}。D-3T の凍結済み負債）に {@code List.of(id)}／{@code List.of()} を
+     * 渡していたため、ほかの割当が消える欠陥があった。変わる行だけを書く差分操作として入口を分けた。各入口は全件置換と同じ
+     * 1 取引の中で、次の越境を<b>読み取り・ロック・監査だけ</b>に限って行い、書き込みは自ドメインの user_permission_groups に限る
+     * （ここに無い Repository へ届く変更は従来どおり赤になる）。</p>
+     * <ul>
+     *   <li>{@code auth.repository.UserRepository}: 操作者と対象の users 行を auth の公開 Service {@code UserRowLockService#lockAll}
+     *       で ID 昇順にロックする。(user_id, group_id) に一意制約が無いため、ロックの下で割当の有無を確かめて重複行を作らない。
+     *       対象の退会・停止とも同じ行のロックで直列化する（全件置換・{@code FollowService#follow} と同じ型）。</li>
+     *   <li>{@code membership.repository.MembershipRepository}: ロックの下で対象の在籍・実効ロールを {@code AccessControlService}
+     *       （読み取りのみ）で確かめる（グループの対象ロールとの一致・課金権限グループの割当先が DEPUTY_ADMIN か）。</li>
+     *   <li>{@code auth.repository.AuditLogRepository}: 課金権限グループの割当の拒否・成功を {@code BillingPermissionGroupGuard} が
+     *       auth の公開 Service {@code AuditLogService} で監査する（拒否は即時の非同期記録、成功はコミット後）。</li>
+     * </ul>
+     */
+    private static final Set<String> ADMIN_SINGLE_ASSIGNMENT = Set.of(
+            "com.mannschaft.app.auth.repository.UserRepository",
+            "com.mannschaft.app.membership.repository.MembershipRepository",
+            "com.mannschaft.app.auth.repository.AuditLogRepository");
+
+    /**
+     * CMP-261217-2355 陣 A4-7 T1: モジュールの有効件数の上限（無料プラン 10）を同時操作で超えないための直列化と、
+     * テンプレート適用の有料資格判定（{@code TMPL_004}）。到達先をこの表の Repository に限ることを条件に、
+     * マスター裁可済み（2026-12-23）。
+     *
+     * <p>上限は「件数の数え → 保存」で守るので一意制約では守れず、管理者 2 人が同時に切替・適用すると 11 件目が入る。
+     * そこで、親であるチーム行を team の公開 port {@code TeamRowLockPort#lockForModuleChange}（中身は
+     * {@code TeamRepository#findByIdForUpdate}。REQUIRED で呼び出し側の取引に参加）でロックしてから数えて保存する。
+     * 書き込みは自ドメインの team_enabled_modules だけ（ここに無い Repository へ届く変更は従来どおり赤になる）。</p>
+     * <ul>
+     *   <li>{@code toggleTeamModule} → {@code team.repository.TeamRepository}: チーム行のロック。資格判定の到達
+     *       （OrganizationRepository・TeamOrgMembershipRepository）は従来から凍結済みの負債で、ここでは免除しない。</li>
+     *   <li>{@code applyTemplate} → {@code TeamRepository}（チーム行のロック）と、
+     *       {@code organization.repository.OrganizationRepository}・{@code team.repository.TeamOrgMembershipRepository}
+     *       （{@code EntitlementQueryService#isEntitled} による有料資格の読み取り。{@code toggleTeamModule} の凍結済みの到達と同じ）。</li>
+     * </ul>
+     * <p>組織側の {@code toggleOrganizationModule} → {@code OrganizationRepository} は従来から凍結済みなので載せない。</p>
+     */
+    private static final String MODULE_SERVICE = "com.mannschaft.app.template.service.ModuleService.";
+    private static final Map<String, Set<String>> MODULE_LIMIT_SERIALIZATION = Map.of(
+            MODULE_SERVICE + "toggleTeamModule(java.lang.Long, com.mannschaft.app.template.dto.ToggleModuleRequest, java.lang.Long)",
+            Set.of("com.mannschaft.app.team.repository.TeamRepository"),
+            MODULE_SERVICE + "applyTemplate(java.lang.Long, java.lang.Long, java.lang.Long)",
+            Set.of("com.mannschaft.app.team.repository.TeamRepository",
+                    "com.mannschaft.app.organization.repository.OrganizationRepository",
+                    "com.mannschaft.app.team.repository.TeamOrgMembershipRepository"));
+
+    static final Map<String, Set<String>> AUDITED_CROSS_DOMAIN_TRANSACTIONS = java.util.stream.Stream.of(
+            AUDITED_BASE.entrySet().stream(),
+            Map.of(
+                "com.mannschaft.app.role.service.PermissionGroupService.addUserPermissionGroup("
+                        + "java.lang.Long, java.lang.Long, java.lang.Long, java.lang.String, java.lang.Long)",
+                ADMIN_SINGLE_ASSIGNMENT,
+                "com.mannschaft.app.role.service.PermissionGroupService.removeUserPermissionGroup("
+                        + "java.lang.Long, java.lang.Long, java.lang.Long, java.lang.String, java.lang.Long)",
+                ADMIN_SINGLE_ASSIGNMENT).entrySet().stream(),
+            MODULE_LIMIT_SERIALIZATION.entrySet().stream())
+        .flatMap(java.util.function.Function.identity())
+        .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
 
     /**
      * 展開を止める「越境読み取り専用の認可境界」の完全修飾クラス名（CMP-261124-0159 PR-D0）。

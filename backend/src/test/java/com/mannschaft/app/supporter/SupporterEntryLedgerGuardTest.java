@@ -1,5 +1,6 @@
 package com.mannschaft.app.supporter;
 
+import com.mannschaft.app.common.architecture.ArchUnitTestTag;
 import com.mannschaft.app.common.architecture.ProductionClasses;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
@@ -7,6 +8,7 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
@@ -38,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code ScopeContentRouteLedgerCoverageTest}）は、本試練で台帳側を先に更新してあり、実装でメソッドができると緑になる。</p>
  */
 @DisplayName("CMP-261010-1128 入口 API の宣言と台帳（AC-1128-21・21b）")
+@Tag(ArchUnitTestTag.ARCHUNIT)
 class SupporterEntryLedgerGuardTest {
 
     private static final String TEAM = "com.mannschaft.app.team.controller.TeamController";

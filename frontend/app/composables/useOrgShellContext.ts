@@ -49,11 +49,16 @@ export interface OrgShellContext {
   roleName: Ref<string | null>
   roleResolved: Ref<boolean>
   roleLoadFailed: Ref<boolean>
-  /** 管理権限（ADMIN / SYSTEM_ADMIN）を持つか。 */
+  /** 管理権限（ADMIN）を持つか。 */
   isAdmin: ComputedRef<boolean>
-  /** 対象組織の ADMIN 割当があるか（SYSTEM_ADMIN のみは false。兼任者は true）。組織 ADMIN 専用の操作の出し分け用。 */
+  /** 対象組織の ADMIN 割当があるか。組織 ADMIN 専用の操作の出し分け用。 */
   isScopeAdmin: ComputedRef<boolean>
   canGrantAdminOnlyPermissions: ComputedRef<boolean>
+  /**
+   * 権限グループの画面（一覧）を出してよいか（CMP-261211-1354。チーム画面と同じ基準）。組織の ADMIN・DEPUTY_ADMIN 割当があり
+   * 管理レンズ ON。副管理者は閲覧だけ（操作は canGrantAdminOnlyPermissions）。SYSTEM_ADMIN 単独は一覧 API が 403 なので出さない。
+   */
+  canViewPermissionGroups: ComputedRef<boolean>
   /** 管理者または副管理者か。 */
   isAdminOrDeputy: ComputedRef<boolean>
   /**

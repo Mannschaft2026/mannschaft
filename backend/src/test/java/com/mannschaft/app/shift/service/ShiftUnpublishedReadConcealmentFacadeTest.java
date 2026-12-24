@@ -24,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -85,6 +86,10 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
                 scope(ShiftScheduleStatus.ADJUSTING, false),
                 scope(ShiftScheduleStatus.PUBLISHED, true),
                 scope(ShiftScheduleStatus.ARCHIVED, true));
+    }
+
+    static Stream<ShiftScheduleScope> allScopes() {
+        return Stream.concat(hiddenScopes(), visibleScopes());
     }
 
     private static ShiftScheduleScope scope(ShiftScheduleStatus status, boolean hasPublishedAt) {
@@ -241,6 +246,25 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
             verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
         }
 
+        @Test
+        @DisplayName("SUPPORTER（NON_VIEWER）の後に MEMBER へ昇格しても、後段の在籍の判定は所属を読み直さず判定時点の 403 で確定する（Codex P2）")
+        void NON_VIEWERは昇格後も在籍の判定で再判定しない() {
+            givenSupporter();
+
+            ShiftManageAccessGate.ViewAccess access =
+                    gate.concealHiddenFromNonViewer(USER_ID, draft, ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+            assertThat(access).isEqualTo(ShiftManageAccessGate.ViewAccess.NON_VIEWER);
+            // 判定の後に SUPPORTER → MEMBER の昇格が commit された状態（読み直せば在籍・非 SUPPORTER として通ってしまう）。
+            given(accessControlService.isSupporter(USER_ID, TEAM_ID, TEAM)).willReturn(false);
+            clearInvocations(accessControlService, teamShiftSettingsService);
+
+            for (boolean excludeSupporter : List.of(true, false)) {
+                assertCode(catchThrowable(() -> gate.requireMemberOrConceal(USER_ID, TEAM_ID,
+                        ShiftErrorCode.SHIFT_SLOT_NOT_FOUND, excludeSupporter, access)), CommonErrorCode.COMMON_002);
+            }
+            verifyNoInteractions(accessControlService, teamShiftSettingsService);
+        }
+
         @ParameterizedTest
         @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#visibleScopes")
         @DisplayName("公開側は UNCHECKED を返し、後段は従来どおり評価する（一般メンバーは 403）")
@@ -349,6 +373,111 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
             verify(changeRequestService, times(1)).resolveScheduleScope(SCHEDULE_ID);
             verify(changeRequestService).list(SCHEDULE_ID, USER_ID, false);
             verifyNoMoreInteractions(changeRequestService);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 交代申請の作成・承諾・承認/却下・取消（CMP-260903-0701）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("ShiftSwapFacade（CMP-260903-0701）")
+    class Swaps {
+
+        private static final Long SLOT_ID = 200L;
+        private static final Long SWAP_ID = 400L;
+        private static final Long REQUESTER_ID = 99L;
+
+        @Mock private ShiftSwapService swapService;
+        @Mock private com.mannschaft.app.auth.service.UserStatusLookupService userStatusLookupService;
+        @Mock private NameResolverService nameResolverService;
+
+        private ShiftSwapFacade facade() {
+            return new ShiftSwapFacade(swapService, gate, accessControlService, userStatusLookupService,
+                    nameResolverService);
+        }
+
+        private com.mannschaft.app.shift.dto.CreateSwapRequestRequest createRequest() {
+            return new com.mannschaft.app.shift.dto.CreateSwapRequestRequest(SLOT_ID, "理由", true, null);
+        }
+
+        private ShiftSwapService.SwapScope swapScope(ShiftScheduleScope schedule) {
+            // 全体募集（承諾資格は誰にでもある）。未公開の秘匿・SUPPORTER の判定を、指名の有無と切り離して見る。
+            return new ShiftSwapService.SwapScope(TEAM_ID, REQUESTER_ID, schedule, true, java.util.List.of());
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#hiddenScopes")
+        @DisplayName("未公開（status=null を含む）の枠への作成は、一般メンバーに不在の枠と同じ 404 SHIFT_002、SUPPORTER に従来の 403。scope の解決は 1 回で tx 本体に入らない")
+        void 未公開の枠への作成(ShiftScheduleScope scope) {
+            given(swapService.resolveSlotScope(SLOT_ID)).willReturn(scope);
+            givenMember();
+            assertCode(catchThrowable(() -> facade().createSwapRequest(createRequest(), USER_ID)),
+                    ShiftErrorCode.SHIFT_SLOT_NOT_FOUND);
+            verify(swapService, times(1)).resolveSlotScope(SLOT_ID);
+            verifyNoMoreInteractions(swapService);
+            givenSupporter();
+            assertCode(catchThrowable(() -> facade().createSwapRequest(createRequest(), USER_ID)),
+                    CommonErrorCode.COMMON_002);
+            verify(swapService, never()).createSwapRequest(any(), anyLong());
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#visibleScopes")
+        @DisplayName("公開側の枠への作成は秘匿せず、scope の解決 1 回のまま tx 本体の作成資格へ委ねる")
+        void 公開側の枠への作成(ShiftScheduleScope scope) {
+            given(swapService.resolveSlotScope(SLOT_ID)).willReturn(scope);
+            givenMember();
+            facade().createSwapRequest(createRequest(), USER_ID);
+            verify(swapService, times(1)).resolveSlotScope(SLOT_ID);
+            verify(swapService).createSwapRequest(any(), org.mockito.ArgumentMatchers.eq(USER_ID));
+            verifyNoMoreInteractions(swapService);
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#hiddenScopes")
+        @DisplayName("未公開（status=null を含む）の枠の依頼は、申請者以外の一般メンバーに承諾・承認/却下・取消とも不在と同じ 404 SHIFT_005。tx 本体に入らない")
+        void 未公開の枠の依頼は申請者以外に404(ShiftScheduleScope scope) {
+            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(swapScope(scope));
+            given(swapService.resolveCancelScope(SWAP_ID, USER_ID)).willReturn(swapScope(scope));
+            givenMember();
+            assertCode(catchThrowable(() -> facade().acceptSwapRequest(SWAP_ID, USER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            assertCode(catchThrowable(() -> facade().resolveSwapRequest(SWAP_ID,
+                    new com.mannschaft.app.shift.dto.ResolveSwapRequestRequest("REJECT", null), USER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            assertCode(catchThrowable(() -> facade().cancelSwapRequest(SWAP_ID, USER_ID)),
+                    ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+            verify(swapService, times(2)).resolveSwapScope(SWAP_ID);
+            verify(swapService).resolveCancelScope(SWAP_ID, USER_ID);
+            verifyNoMoreInteractions(swapService);
+        }
+
+        /** CMP-261223-1753: 指名されていない SPECIFIC の依頼の scope（宛先に USER_ID を含まない）。 */
+        private ShiftSwapService.SwapScope notDesignatedSwapScope(ShiftScheduleScope schedule) {
+            return new ShiftSwapService.SwapScope(TEAM_ID, REQUESTER_ID, schedule, false,
+                    java.util.List.of(REQUESTER_ID + 1));
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#allScopes")
+        @DisplayName("CMP-261223-1753: SUPPORTER は指名されていない依頼でも、公開状態に依らず従来どおり 403 COMMON_002（指名外の 404 より SUPPORTER の 403 が先。D-2127-1）。tx 本体に入らない")
+        void SUPPORTERは指名外でも403(ShiftScheduleScope scope) {
+            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(notDesignatedSwapScope(scope));
+            givenSupporter();
+            assertCode(catchThrowable(() -> facade().acceptSwapRequest(SWAP_ID, USER_ID)), CommonErrorCode.COMMON_002);
+            verify(swapService, never()).acceptSwapRequest(anyLong(), anyLong());
+        }
+
+        @Test
+        @DisplayName("未公開の枠の依頼でも、申請者本人の承諾は秘匿せず従来の判定へ進む（本人の経路は親の状態を読まない）")
+        void 申請者本人の承諾は秘匿しない() {
+            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(new ShiftSwapService.SwapScope(TEAM_ID, USER_ID,
+                    scope(ShiftScheduleStatus.DRAFT, false), false, java.util.List.of()));
+            givenMember();
+            facade().acceptSwapRequest(SWAP_ID, USER_ID);
+            verify(swapService).acceptSwapRequest(SWAP_ID, USER_ID);
+            verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
         }
     }
 }

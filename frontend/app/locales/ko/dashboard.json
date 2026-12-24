@@ -111,6 +111,10 @@
       "communication": "연락 및 공유",
       "results_members": "성적 및 멤버"
     },
+    "scope_blog_link": {
+      "team": "팀 블로그",
+      "organization": "조직 블로그"
+    },
     "widget_labels": {
       "event-dismissal-reminder": "해산 알림 리마인더",
       "notices": "공지사항",
@@ -529,6 +533,8 @@
     "pinError": "고정 작업에 실패했습니다",
     "deleted": "게시물이 삭제되었습니다",
     "deleteError": "삭제하지 못했습니다",
+    "deleteConfirmHeader": "게시물 삭제",
+    "deleteConfirmMessage": "이 게시물을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
     "reposted": "재게시했습니다",
     "repostError": "재게시하지 못했습니다"
   }

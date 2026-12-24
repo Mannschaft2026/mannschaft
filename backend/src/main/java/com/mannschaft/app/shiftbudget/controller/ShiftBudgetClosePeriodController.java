@@ -4,10 +4,12 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.shiftbudget.dto.AllocationClosePeriodListResponse;
 import com.mannschaft.app.shiftbudget.dto.ClosePeriodListResponse;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetBusinessDateProvider;
 import com.mannschaft.app.shiftbudget.dto.UncountedShiftListResponse;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetClosePeriodFacade;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetUncountedShiftService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -51,11 +53,13 @@ public class ShiftBudgetClosePeriodController {
     }
 
     @GetMapping("/allocations/{id}/close-periods")
-    @Operation(summary = "割当と重なる締め期間の一覧")
-    public ApiResponse<ClosePeriodListResponse> listByAllocation(
+    @Operation(summary = "割当と重なる締め期間の一覧（この割当で締め済みかを含む）")
+    public ApiResponse<AllocationClosePeriodListResponse> listByAllocation(
             @RequestHeader("X-Organization-Id") Long organizationId,
             @PathVariable("id") Long allocationId) {
-        return ApiResponse.of(ClosePeriodListResponse.from(facade.listByAllocation(organizationId, allocationId),
+        ShiftBudgetUncountedShiftService.AllocationPeriods result =
+                facade.listByAllocation(organizationId, allocationId);
+        return ApiResponse.of(AllocationClosePeriodListResponse.from(result.periods(), result.closedKeys(),
                 dateProvider.today()));
     }
 

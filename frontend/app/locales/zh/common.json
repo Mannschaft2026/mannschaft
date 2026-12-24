@@ -258,6 +258,8 @@
     "supporterCount": "支持者数",
     "following": "关注中",
     "followers": "粉丝",
+    "followTargetUnavailable": "无法访问的关注对象",
+    "followRemoved": "已取消关注",
     "followListVisibility": "关注列表可见性",
     "visibilityPublic": "公开",
     "visibilityFriendsOnly": "仅互相关注",
@@ -818,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "无法确认您的权限，因此暂不显示操作",
     "refresh": "刷新",
     "detail": {
       "back": "返回",
@@ -1087,7 +1090,14 @@
       "restoreFailed": "无法撤销",
       "bulkStatusSuccess": "已更改 {count} 项待办的状态",
       "bulkStatusPartial": "已更改 {changedCount} 项；跳过了 {skippedCount} 项锁定的待办。跳过的项目仍处于选中状态",
-      "bulkStatusAllLocked": "未作任何更改：{count} 项待办均已锁定。它们仍处于选中状态"
+      "bulkStatusAllLocked": "未作任何更改：{count} 项待办均已锁定。它们仍处于选中状态",
+      "selectedCount": "已选择 {count} 项",
+      "selectedCountWithHidden": "已选择 {count} 项（其中 {hidden} 项未显示）",
+      "bulkComplete": "标记为完成",
+      "clearSelection": "取消选择",
+      "bulkLimit": "批量更改最多 {max} 项",
+      "bulkConfirmHeader": "批量完成",
+      "bulkConfirmMessage": "将完成已选择的 {count} 项（其中 {hidden} 项未显示）。确定吗？"
     },
     "field": {
       "status": "状态",

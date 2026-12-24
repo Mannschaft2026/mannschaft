@@ -54,7 +54,7 @@ public class BulletinReplyController {
             @PathVariable Long threadId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         Page<ReplyResponse> result = responseEnricher.enrich(replyService.listReplies(
                 type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), PageRequest.of(page, size)));
@@ -74,7 +74,7 @@ public class BulletinReplyController {
             @PathVariable String scopeId,
             @PathVariable Long threadId,
             @Valid @RequestBody CreateReplyRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ReplyResponse response = responseEnricher.enrich(replyService.createReply(
                 type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), request));
@@ -93,7 +93,7 @@ public class BulletinReplyController {
             @PathVariable Long threadId,
             @PathVariable Long replyId,
             @Valid @RequestBody UpdateReplyRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ReplyResponse response = responseEnricher.enrich(replyService.updateReply(
                 type, resolvedScopeId, threadId, replyId, SecurityUtils.getCurrentUserId(), request));
@@ -111,7 +111,7 @@ public class BulletinReplyController {
             @PathVariable String scopeId,
             @PathVariable Long threadId,
             @PathVariable Long replyId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         replyService.deleteReply(type, resolvedScopeId, threadId, replyId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();

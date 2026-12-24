@@ -56,6 +56,6 @@ node scripts/authz-scope-in-classification-check.mjs --strict   # UNDETERMINED�
 
 ## 読んでいて気づいた認可の疑い（起票はしていない）
 
-- `PATCH /api/v1/organizations/{orgId}/translations/{id}/status`: Controller は組織への在籍（`checkScopeContentAccess`）だけを見る。隣の `publish` は管理を要するので、状態変更に管理や権限が要らないのか確認が要る。
+- `PATCH /api/v1/organizations/{orgId}/translations/{id}/status`: Controller は組織への在籍（`checkScopeContentAccess`）だけを見る。隣の `publish` は管理を要するので、状態変更に管理や権限が要らないのか確認が要る。翻訳管理の画面の範囲外化（CMP-261217-2355）で、組織の翻訳 API 4 本は範囲内画面の一覧と本台帳から外れたが、BE の API は開いたままなので、この疑いは残る。
 - `GET|PUT /api/v1/dashboard/widgets`、`/teams/{teamId}/care-overrides/**`: `scopeType`・`scopeId`・`teamId` を受け取りながら所属を検査しない（自分の行だけを読み書きするため実害は小さいが、`moduleService` 経由で他スコープの情報が返りうる）。
 - `POST /api/v1/organizations/{orgId}/broadcast/audience-preview`: 在籍（`checkMembership`）だけで、配信の権限（`broadcast` 本体は委譲権限つき）を見ない。

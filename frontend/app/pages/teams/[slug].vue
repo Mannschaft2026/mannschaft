@@ -28,6 +28,7 @@ import { TEAM_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/u
 import {
   canManageOrgAffiliation as resolveCanManageOrgAffiliation,
   canManagePermissionGroups as resolveCanManagePermissionGroups,
+  canViewPermissionGroups as resolveCanViewPermissionGroups,
   shouldLeaveGuardedTeamTab,
 } from '~/utils/teamAffiliationAccess'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
@@ -582,10 +583,16 @@ const canManageOrgAffiliation = computed(() => resolveCanManageOrgAffiliation({
   permissions: permissions.value,
 }))
 
-/** 権限グループの画面・メンバー一覧の割当を出してよいか（チーム ADMIN 割当・管理者レンズ ON。SYSTEM_ADMIN のみは不可）。 */
+/** 権限グループの操作・メンバー一覧の割当を出してよいか（チーム ADMIN 割当・管理者レンズ ON。SYSTEM_ADMIN のみは不可）。 */
 const canManagePermissionGroups = computed(() => resolveCanManagePermissionGroups({
   adminLens: adminLens.value,
   isScopeAdmin: isScopeAdmin.value,
+}))
+
+/** 権限グループの画面（一覧）を出してよいか（CMP-261211-1354。ADMIN・DEPUTY_ADMIN。副管理者は読み取り専用）。 */
+const canViewPermissionGroups = computed(() => resolveCanViewPermissionGroups({
+  adminLens: adminLens.value,
+  isScopeAdminOrDeputy: canManageScope.value,
 }))
 
 /**
@@ -602,6 +609,8 @@ useAdminSegmentGuard({
   isAdmin: () => isAdmin.value,
   isAdminOrDeputy: () => isAdminOrDeputy.value,
   canManageScope: () => canManageScope.value,
+  // ルートミドルウェアが拒否済み（ScopeNotFound 表示中）なら差し戻さず表示を保つ（レンズ OFF は従来どおり差し戻す）
+  routeDenied: () => isRouteDenied(route.path),
   policy: TEAM_ADMIN_SEGMENT_POLICY,
   // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
   leave: () => void navigateTo(`/teams/${teamSlug.value}`, { replace: true }),
@@ -614,13 +623,13 @@ useAdminSegmentGuard({
  * 子ページ側も canManage* が false の間は描画しない。
  */
 watch(
-  [adminLens, canManageOrgAffiliation, canManagePermissionGroups, roleLoading, teamLoaded, () => route.path],
+  [adminLens, canManageOrgAffiliation, canViewPermissionGroups, roleLoading, teamLoaded, () => route.path],
   () => {
     if (shouldLeaveGuardedTeamTab({
       tab: activeTab.value,
       ready: teamLoaded.value && !roleLoading.value,
       canAffiliate: canManageOrgAffiliation.value,
-      canGroups: canManagePermissionGroups.value,
+      canGroups: canViewPermissionGroups.value,
     })) {
       navigateTo(`/teams/${teamSlug.value}`)
     }
@@ -643,12 +652,11 @@ const featureVisibility = useScopeFeatureVisibility(
 )
 
 /**
- * SYSTEM_ADMIN の管理者レンズでは既存サイドバーと同様にモジュール状態を問わない。
- * それ以外は member_intro が有効な場合だけ紹介導線を出す。
+ * member_intro が有効な場合だけ紹介導線を出す（運営ロールの管理者レンズでモジュール状態を問わない分岐は戦役 Z-A PR5 で撤去）。
  */
 const canViewMemberProfiles = computed(() =>
   featureVisibility.isVisible('member-profiles')
-  && ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),
+  && memberIntroductionEnabled.value,
 )
 const canViewMembers = computed(() => featureVisibility.isVisible('members'))
 
@@ -756,7 +764,7 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/permission-groups`,
       icon: 'pi pi-shield',
       labelKey: 'teamShell.tab.permissionGroups',
-      visible: canManagePermissionGroups.value,
+      visible: canViewPermissionGroups.value,
     },
     {
       key: 'reservations',
@@ -809,6 +817,7 @@ provideTeamShellContext({
   isAdminOrDeputy,
   canManageScope,
   canManageOrgAffiliation,
+  canViewPermissionGroups,
   canManagePermissionGroups,
   canGrantAdminOnlyPermissions,
   effectiveViewerRole,

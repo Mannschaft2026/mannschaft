@@ -79,6 +79,12 @@
       "loadFailed": "Failed to load attachments",
       "limitExceeded": "You can attach up to 5 files",
       "sizeLimitExceeded": "\"{name}\" exceeds the 10 MB limit"
+    },
+    "thread": {
+      "deleteConfirmHeader": "Delete thread",
+      "deleteConfirmMessage": "Delete this thread? Its replies will no longer be shown. This cannot be undone.",
+      "deleteAccept": "Delete",
+      "deleteCancel": "Cancel"
     }
   }
 }

@@ -9,7 +9,9 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -573,4 +575,73 @@ public interface TimelinePostRepository extends JpaRepository<TimelinePostEntity
     @Query(value = "UPDATE timeline_posts SET author_real_name_snapshot = :label, updated_at = updated_at "
             + "WHERE user_id = :userId AND author_real_name_snapshot IS NOT NULL", nativeQuery = true)
     int anonymizeAuthorRealNameSnapshot(@Param("userId") Long userId, @Param("label") String label);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 未削除の投稿の本文を書き換え、編集回数を 1 増やす。
+     *
+     * <p>到達判定がトランザクションの外で取得した投稿をトランザクションの中で取り直さない（同じ投稿の重複取得をしない）ため、
+     * 変える列だけを条件付きで書く。他の列（リアクション数・返信数など）は読み直さないので上書きしない。
+     * 自動フラッシュ・永続化文脈の消去は呼び出し側の文脈を変えないよう行わない。時刻は JPA 経路と同じ UTC 壁時計で格納するため
+     * SQL の {@code UTC_TIMESTAMP()} で書く（Java の壁時計を束縛しない。番人 {@code RawSqlTimeColumnGuardTest}）。</p>
+     *
+     * <p>取得してから書くまでの間の他者の書き込みを上書きしないよう、次の 2 つも条件にする（検分 Codex 3回目）。</p>
+     * <ul>
+     *   <li>編集回数が取得時の値のまま（{@code expectedEditCount}）。並行して編集されていれば 0 行になり、
+     *       後の編集が先の編集を履歴ごと消さない（楽観的な排他）。</li>
+     *   <li>編集を禁じる状態（{@code HIDDEN}）でない。到達判定の後に非表示にされた投稿は書かない。</li>
+     * </ul>
+     *
+     * @return 更新した行数（並行して削除・編集・非表示にされていれば 0。理由は {@link #findLiveStatus} で見分ける）
+     */
+    @Modifying
+    @Query(value = "UPDATE timeline_posts SET content = :content, edit_count = edit_count + 1, updated_at = UTC_TIMESTAMP() "
+            + "WHERE id = :id AND deleted_at IS NULL AND edit_count = :expectedEditCount AND status <> 'HIDDEN'",
+            nativeQuery = true)
+    int updateContentIfUnchanged(@Param("id") Long id, @Param("content") String content,
+                                 @Param("expectedEditCount") int expectedEditCount);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 条件付き UPDATE が 0 行だったときに理由を見分けるための、未削除の投稿の状態。
+     * 投稿の Entity を読み込まない（1 列だけ。失敗時にだけ呼ぶ）。
+     *
+     * <p><b>ロック読み取り（{@code FOR UPDATE}）で最新のコミット済みの行を読む</b>（Codex 4回目の検分）。InnoDB の
+     * REPEATABLE READ では、取引の最初の整合読み取りでスナップショットが決まる。その後に別の取引が HIDDEN 化・論理削除を
+     * コミットすると、条件付き UPDATE（最新の行を読む）は 0 行になるのに、普通の SELECT は古いスナップショットの
+     * PUBLISHED を返し、403・404 のはずが 409 になる。ロック読み取りは UPDATE と同じく最新の行を読むので、
+     * 0 行の理由と食い違わない。ロックは失敗を返す取引の終わりまでの短いもので、失敗時にしか取らない。</p>
+     *
+     * @return 未削除なら状態（{@code PostStatus} の名前）、論理削除済み・不在なら空
+     */
+    @Query(value = "SELECT status FROM timeline_posts WHERE id = :id AND deleted_at IS NULL FOR UPDATE", nativeQuery = true)
+    Optional<String> findLiveStatus(@Param("id") Long id);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 条件付き UPDATE で書いた更新日時を読み返す（応答を DB と一致させる。
+     * 時刻は SQL の {@code UTC_TIMESTAMP()} で書くので Java 側では分からない）。投稿の Entity は読み込まない。
+     *
+     * @return 更新日時（不在なら空）
+     */
+    @Query(value = "SELECT updated_at FROM timeline_posts WHERE id = :id", nativeQuery = true)
+    Optional<LocalDateTime> findUpdatedAt(@Param("id") Long id);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 未削除の投稿のピン留め状態を書く（{@link #updateContentIfUnchanged} と同じ理由で条件付き）。
+     *
+     * @return 更新した行数（並行して削除されていれば 0）
+     */
+    @Modifying
+    @Query(value = "UPDATE timeline_posts SET is_pinned = :pinned, updated_at = UTC_TIMESTAMP() "
+            + "WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
+    int updatePinnedIfNotDeleted(@Param("id") Long id, @Param("pinned") boolean pinned);
+
+    /**
+     * 管理操作（CMP-261216-0924）: 未削除の投稿を論理削除する（{@link #updateContentIfUnchanged} と同じ理由で条件付き）。
+     * 並行した二重削除では片方だけが 1 行を得るので、返信数の二重減算を防ぐ判定にも使う。
+     *
+     * @return 更新した行数（並行して削除されていれば 0）
+     */
+    @Modifying
+    @Query(value = "UPDATE timeline_posts SET deleted_at = UTC_TIMESTAMP(), status = 'DELETED', updated_at = UTC_TIMESTAMP() "
+            + "WHERE id = :id AND deleted_at IS NULL", nativeQuery = true)
+    int softDeleteIfNotDeleted(@Param("id") Long id);
 }

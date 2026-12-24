@@ -53,7 +53,6 @@ import java.util.UUID;
  * <p>F09.17 Phase 11-e: 旧 organizationId overload を物理削除済み。</p>
  */
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class AdMessagingCampaignService {
 
@@ -70,6 +69,7 @@ public class AdMessagingCampaignService {
     /**
      * scope が所有するキャンペーン一覧を取得する (Phase 11-d-2)。
      */
+    @Transactional(readOnly = true)
     public Page<CampaignListItemResponse> listCampaigns(
             ScopeType scopeType, Long scopeId, AdCampaignStatus status, Pageable pageable) {
         Page<AdMessagingCampaign> page =
@@ -85,6 +85,7 @@ public class AdMessagingCampaignService {
     /**
      * キャンペーン詳細を取得する (Phase 11-d-2)。
      */
+    @Transactional(readOnly = true)
     public CampaignDetailResponse getCampaign(UUID campaignId, ScopeType scopeType, Long scopeId) {
         AdMessagingCampaign campaign = findCampaignOrThrow(campaignId, scopeType, scopeId);
         List<AdMessagingCampaignChannel> channels = channelRepository.findByCampaignId(campaignId);

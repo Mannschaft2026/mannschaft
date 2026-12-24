@@ -137,12 +137,18 @@
       "error": "PDF 生成失败"
     },
     "myShifts": {
-      "title": "我的排班申请",
+      "title": "我的排班意愿与换班记录",
       "empty": "没有班次",
       "fetchError": "排班信息获取失败",
-      "description": "查看已提交的申请及其审核状态",
+      "description": "查看已提交的排班意愿和换班申请记录",
       "scheduleDeleted": "排班表已删除",
-      "adminInput": "管理员录入"
+      "adminInput": "管理员录入",
+      "requestsTitle": "排班意愿记录",
+      "swapsTitle": "换班申请记录",
+      "swapsEmpty": "暂无换班申请",
+      "swapsFetchError": "无法获取换班申请记录",
+      "swapStatusOpenCall": "公开招募中",
+      "swapStatusClaimed": "已认领"
     },
     "page": {
       "title": "班次",
@@ -427,6 +433,10 @@
         "accepter": "交换对象：{name}",
         "accepterUnavailable": "无法确认交换对象姓名",
         "accepterUndecided": "交换对象未定",
+        "recipientOpenCall": "面向全员招募",
+        "recipientMe": "指名给你",
+        "recipientSpecific": "已指名成员",
+        "approveBlockedNotDesignated": "接受者并非被指名的成员，无法批准。请拒绝该申请。",
         "slotDetails": "{date} · {timeRange}",
         "slotUnavailable": "无法确认班次时间",
         "endsNextDay": "次日结束",
@@ -554,6 +564,8 @@
       "description": "登记每位成员的时薪。未设置时薪的成员的班次不会计入班次预算的消耗金额。",
       "missingWarning": "有 {count} 名成员尚未设置时薪。这样即使发布班次，也不会计入预算的消耗金额。",
       "unset": "未设置",
+      "upcoming": "尚未生效",
+      "upcomingNotice": "有 {count} 名成员的时薪尚未生效。生效日期之前的预算联动班次，如果工作当天没有有效的时薪，将无法发布。",
       "setButton": "设置",
       "perHour": "{amount}日元/小时",
       "saved": "已保存时薪",
@@ -573,7 +585,8 @@
       },
       "validation": {
         "rateRequired": "请输入时薪",
-        "ratePositive": "时薪请输入不少于 1 日元的金额"
+        "ratePositive": "时薪请输入不少于 1 日元的金额",
+        "rateMax": "时薪请输入不超过 100,000 日元的金额"
       },
       "readOnlyNotice": "您只能查看时薪。登记或更改时薪需要“管理排班”权限。"
     },

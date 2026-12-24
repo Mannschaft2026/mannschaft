@@ -79,26 +79,27 @@ public final class ExtendedScopeViewTargets {
             get("/api/v1/teams/{slug}/feature-display-policies"),
             get("/api/v1/organizations/{slug}/feature-display-policies"),
 
-            // ---- OPTIONAL: 作成・複製・割当 ----
-            write("POST", "/api/v1/teams/{slug}/permission-groups", HeaderKind.OPTIONAL),
-            write("POST", "/api/v1/organizations/{slug}/permission-groups", HeaderKind.OPTIONAL),
-            write("POST", "/api/v1/admin/permission-groups", HeaderKind.OPTIONAL),
-            write("POST", "/api/v1/admin/permission-groups/{id}/duplicate", HeaderKind.OPTIONAL),
-            write("PUT", "/api/v1/teams/{slug}/members/{userId}/permission-groups", HeaderKind.OPTIONAL),
-            write("PUT", "/api/v1/organizations/{slug}/members/{userId}/permission-groups", HeaderKind.OPTIONAL),
-            write("PATCH", "/api/v1/admin/permission-groups/{id}/assign/{userId}", HeaderKind.OPTIONAL),
-            write("PATCH", "/api/v1/admin/permission-groups/{id}/unassign/{userId}", HeaderKind.OPTIONAL),
+            // ---- OPTIONAL: 作成・複製・割当（T3a が PermissionGroupService で照合を導入済み） ----
+            wired("POST", "/api/v1/teams/{slug}/permission-groups", HeaderKind.OPTIONAL),
+            wired("POST", "/api/v1/organizations/{slug}/permission-groups", HeaderKind.OPTIONAL),
+            wired("POST", "/api/v1/admin/permission-groups", HeaderKind.OPTIONAL),
+            wired("POST", "/api/v1/admin/permission-groups/{id}/duplicate", HeaderKind.OPTIONAL),
+            wired("PUT", "/api/v1/teams/{slug}/members/{userId}/permission-groups", HeaderKind.OPTIONAL),
+            wired("PUT", "/api/v1/organizations/{slug}/members/{userId}/permission-groups", HeaderKind.OPTIONAL),
+            wired("PATCH", "/api/v1/admin/permission-groups/{id}/assign/{userId}", HeaderKind.OPTIONAL),
+            wired("PATCH", "/api/v1/admin/permission-groups/{id}/unassign/{userId}", HeaderKind.OPTIONAL),
 
-            // ---- OPTIONAL: 既定権限・通知種別・一般機能の表示 ----
-            write("PUT", "/api/v1/admin/member-permissions", HeaderKind.OPTIONAL),
-            write("PUT", "/api/v1/notification-type-preferences", HeaderKind.OPTIONAL),
-            write("PUT", "/api/v1/teams/{slug}/feature-display-policies", HeaderKind.OPTIONAL),
-            write("PUT", "/api/v1/organizations/{slug}/feature-display-policies", HeaderKind.OPTIONAL),
+            // ---- OPTIONAL: 既定権限（T3a が照合を導入済み）・通知種別（T2 が導入済み）・一般機能の表示（T4 が照合を導入済み） ----
+            wired("PUT", "/api/v1/admin/member-permissions", HeaderKind.OPTIONAL),
+            wired("PUT", "/api/v1/notification-type-preferences", HeaderKind.OPTIONAL),
+            wired("PUT", "/api/v1/teams/{slug}/feature-display-policies", HeaderKind.OPTIONAL),
+            wired("PUT", "/api/v1/organizations/{slug}/feature-display-policies", HeaderKind.OPTIONAL),
 
-            // ---- 権限グループの更新（T3b＋T11 で REQUIRED にする。PERMISSION_GROUP_UPDATE を参照） ----
-            write("PATCH", "/api/v1/teams/{slug}/permission-groups/{groupId}", PERMISSION_GROUP_UPDATE),
-            write("PATCH", "/api/v1/organizations/{slug}/permission-groups/{groupId}", PERMISSION_GROUP_UPDATE),
-            write("PUT", "/api/v1/admin/permission-groups/{id}", PERMISSION_GROUP_UPDATE));
+            // ---- 権限グループの更新（T3b＋T11 で REQUIRED にする。PERMISSION_GROUP_UPDATE を参照）。
+            //      照合は T3a で導入済み（任意のまま。ヘッダが無ければ従来どおり 200）。 ----
+            wired("PATCH", "/api/v1/teams/{slug}/permission-groups/{groupId}", PERMISSION_GROUP_UPDATE),
+            wired("PATCH", "/api/v1/organizations/{slug}/permission-groups/{groupId}", PERMISSION_GROUP_UPDATE),
+            wired("PUT", "/api/v1/admin/permission-groups/{id}", PERMISSION_GROUP_UPDATE));
 
     private ExtendedScopeViewTargets() {
     }
@@ -136,5 +137,10 @@ public final class ExtendedScopeViewTargets {
 
     private static Target write(String method, String path, HeaderKind kind) {
         return new Target(method, normalize(path), kind);
+    }
+
+    /** 業務 Service が照合（{@code requireMatch}）を呼ぶ書き込み（matchWired=true）。 */
+    private static Target wired(String method, String path, HeaderKind kind) {
+        return new Target(method, normalize(path), kind, true);
     }
 }

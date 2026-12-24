@@ -181,7 +181,7 @@ class TimelineScopeContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("updatePost/deletePost/togglePin: 投稿者本人 or ADMIN+")
+    @DisplayName("updatePost/deletePost/togglePin: 編集は本人・削除は本人か管理者・ピンは管理者（CMP-261216-0924）")
     class PostManagement {
 
         @Test
@@ -197,41 +197,44 @@ class TimelineScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("別スコープ(TEAM_B)のADMINは他人の投稿を更新できない（BOLA）")
+        @DisplayName("別スコープ(TEAM_B)のADMINは他人の投稿を更新できない（BOLA・見えないので不在と同じ404）")
         void 別スコープADMINは更新できない() {
             Long postId = teamAPost().getId();
             setAuthentication(USER_TEAM_B_ADMIN);
 
+            // CMP-261216-0924 裁定 D3: 見えない投稿への操作は 403 TIMELINE_002 ではなく不在と同じ 404 TIMELINE_001
             assertThatThrownBy(() -> postController.updatePost(postId, new UpdatePostRequest("改ざん")))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
+                            .isEqualTo(TimelineErrorCode.POST_NOT_FOUND));
         }
 
         @Test
-        @DisplayName("初期設定では投稿者本人でも管理権限がなく更新できない")
-        void 初期設定では本人も更新できない() {
+        @DisplayName("投稿者本人は MANAGE_POSTS なしで自分の投稿を更新できる")
+        void 本人は権限なしで更新できる() {
             Long postId = teamAPost().getId();
             setAuthentication(USER_OWNER);
 
-            assertThatThrownBy(() -> postController.updatePost(postId, new UpdatePostRequest("本人による更新")))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
+            // CMP-261216-0924 裁定 D5: 一般メンバーは MANAGE_POSTS なしで自分の投稿を編集できる（旧期待は「本人も不可」）
+            ResponseEntity<ApiResponse<PostResponse>> response =
+                    postController.updatePost(postId, new UpdatePostRequest("本人による更新"));
+
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(postRepository.findById(postId).orElseThrow().getContent()).isEqualTo("本人による更新");
         }
 
         @Test
-        @DisplayName("同スコープ(TEAM_A)のADMINは他人の投稿を更新できる")
-        void 同スコープADMINは更新できる() {
+        @DisplayName("同スコープ(TEAM_A)のADMINも他人の投稿は更新できない（NOT_POST_OWNER）")
+        void 同スコープADMINも他人の投稿は更新できない() {
             Long postId = teamAPost().getId();
             setAuthentication(USER_TEAM_A_ADMIN);
 
-            ResponseEntity<ApiResponse<PostResponse>> response =
-                    postController.updatePost(postId, new UpdatePostRequest("ADMINによる更新"));
-
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            assertThat(postRepository.findById(postId).orElseThrow().getContent())
-                    .isEqualTo("ADMINによる更新");
+            // CMP-261216-0924 AC-6: 編集は本人のみ（仕様 F04.1 の権限表。管理者に許すのは削除とピン留めだけ）
+            assertThatThrownBy(() -> postController.updatePost(postId, new UpdatePostRequest("ADMINによる更新")))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
+            assertThat(postRepository.findById(postId).orElseThrow().getContent()).isEqualTo("チームAの投稿");
         }
 
         @Test
@@ -247,15 +250,16 @@ class TimelineScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("別スコープ(TEAM_B)のADMINは他人の投稿を削除できない（BOLA）")
+        @DisplayName("別スコープ(TEAM_B)のADMINは他人の投稿を削除できない（BOLA・見えないので不在と同じ404）")
         void 別スコープADMINは削除できない() {
             Long postId = teamAPost().getId();
             setAuthentication(USER_TEAM_B_ADMIN);
 
+            // CMP-261216-0924 裁定 D3: 見えない投稿への操作は不在と同じ 404 TIMELINE_001
             assertThatThrownBy(() -> postController.deletePost(postId))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
+                            .isEqualTo(TimelineErrorCode.POST_NOT_FOUND));
         }
 
         @Test
@@ -304,15 +308,17 @@ class TimelineScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("投稿者本人は自分の投稿のピン留めを変更できる")
-        void 本人はピン留め変更できる() {
+        @DisplayName("投稿者本人（MEMBER）は自分の投稿でもピン留めを変更できない（NOT_POST_OWNER）")
+        void 本人はピン留め変更できない() {
             Long postId = teamAPost().getId();
             setAuthentication(USER_OWNER);
 
-            ResponseEntity<ApiResponse<PostResponse>> response = postController.togglePin(postId, true);
-
-            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            assertThat(postRepository.findById(postId).orElseThrow().getIsPinned()).isTrue();
+            // CMP-261216-0924 AC-8: 本人のピン留めは廃止（仕様 F04.1: ADMIN と MANAGE_POSTS 付き DEPUTY_ADMIN のみ）
+            assertThatThrownBy(() -> postController.togglePin(postId, true))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(TimelineErrorCode.NOT_POST_OWNER));
+            assertThat(postRepository.findById(postId).orElseThrow().getIsPinned()).isFalse();
         }
 
         @Test

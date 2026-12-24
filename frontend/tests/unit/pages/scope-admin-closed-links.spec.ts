@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
@@ -84,6 +84,16 @@ describe('ScopeGuideContent（プランを見るリンク）', () => {
 })
 
 describe('pages/admin/dashboard.vue（通報管理タブ）', () => {
+  // タブ名を日本語で確かめるため、表示言語を固定する
+  let restoreLocale: () => Promise<void>
+  beforeAll(async () => {
+    const { $i18n } = useNuxtApp()
+    const initialLocale = $i18n.locale.value
+    restoreLocale = () => $i18n.setLocale(initialLocale)
+    await $i18n.setLocale('ja')
+  }, 60_000)
+  afterAll(() => restoreLocale())
+
   it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では通報管理タブを出さない', async (state) => {
     setClosure(state)
     const wrapper = await mountSuspended(AdminDashboardPage)

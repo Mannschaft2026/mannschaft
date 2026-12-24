@@ -137,12 +137,18 @@
       "error": "Error al generar el PDF"
     },
     "myShifts": {
-      "title": "Mis solicitudes de turno",
+      "title": "Mi historial de turnos y cambios",
       "empty": "No hay turnos",
       "fetchError": "Error al obtener la información de turnos",
-      "description": "Solicitudes enviadas y su estado de aprobación",
+      "description": "Historial de preferencias de turno y solicitudes de cambio enviadas",
       "scheduleDeleted": "El cuadrante ha sido eliminado",
-      "adminInput": "Introducido por el responsable"
+      "adminInput": "Introducido por el responsable",
+      "requestsTitle": "Preferencias de turno",
+      "swapsTitle": "Historial de solicitudes de cambio",
+      "swapsEmpty": "No hay solicitudes de cambio",
+      "swapsFetchError": "No se pudo cargar el historial de cambios",
+      "swapStatusOpenCall": "Convocatoria abierta",
+      "swapStatusClaimed": "Voluntario presentado"
     },
     "page": {
       "title": "Turno",
@@ -427,6 +433,10 @@
         "accepter": "Compañero: {name}",
         "accepterUnavailable": "Compañero no disponible",
         "accepterUndecided": "Compañero sin definir",
+        "recipientOpenCall": "Abierta a todos",
+        "recipientMe": "Dirigida a ti",
+        "recipientSpecific": "Dirigida a miembros concretos",
+        "approveBlockedNotDesignated": "No se puede aprobar porque la aceptó una persona que no fue designada. Recházala.",
         "slotDetails": "{date} · {timeRange}",
         "slotUnavailable": "Horario del turno no disponible",
         "endsNextDay": "termina al día siguiente",
@@ -554,6 +564,8 @@
       "description": "Registra la tarifa por hora de cada miembro. Los turnos de los miembros sin tarifa por hora no se reflejan en el consumo del presupuesto de turnos.",
       "missingWarning": "{count} miembro(s) no tienen tarifa por hora. Sus turnos no se reflejarán en el consumo del presupuesto al publicar el turno.",
       "unset": "Sin definir",
+      "upcoming": "Aún no vigente",
+      "upcomingNotice": "{count} miembro(s) tienen una tarifa por hora que aún no está vigente. Un turno vinculado al presupuesto anterior a la fecha de inicio no se puede publicar sin una tarifa válida en la fecha de trabajo.",
       "setButton": "Establecer",
       "perHour": "{amount} JPY/h",
       "saved": "Tarifa por hora guardada",
@@ -573,7 +585,8 @@
       },
       "validation": {
         "rateRequired": "Introduce una tarifa por hora",
-        "ratePositive": "Introduce una tarifa por hora de al menos 1 JPY"
+        "ratePositive": "Introduce una tarifa por hora de al menos 1 JPY",
+        "rateMax": "Introduce una tarifa por hora de 100.000 JPY como máximo"
       },
       "readOnlyNotice": "Solo puedes ver los salarios por hora. Registrarlos o modificarlos requiere el permiso \"Gestionar turnos\"."
     },

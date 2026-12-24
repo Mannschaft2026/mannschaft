@@ -56,7 +56,7 @@ public class BulletinThreadController {
             @RequestParam(required = false) Long categoryId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         Long currentUserId = SecurityUtils.getCurrentUserId();
         Page<ThreadResponse> result;
@@ -82,7 +82,7 @@ public class BulletinThreadController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable Long threadId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ThreadResponse response = readFacade.getThread(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -100,7 +100,7 @@ public class BulletinThreadController {
             @RequestParam String keyword,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         Page<ThreadResponse> result = threadService.searchThreads(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), keyword, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
@@ -118,7 +118,7 @@ public class BulletinThreadController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @Valid @RequestBody CreateThreadRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ThreadResponse response = threadService.createThread(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
@@ -135,7 +135,7 @@ public class BulletinThreadController {
             @PathVariable String scopeId,
             @PathVariable Long threadId,
             @Valid @RequestBody UpdateThreadRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ThreadResponse response = threadService.updateThread(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -151,7 +151,7 @@ public class BulletinThreadController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable Long threadId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         threadService.deleteThread(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
@@ -167,7 +167,7 @@ public class BulletinThreadController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable Long threadId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ThreadResponse response = threadService.togglePin(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -183,7 +183,7 @@ public class BulletinThreadController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable Long threadId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ThreadResponse response = threadService.toggleLock(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -203,7 +203,7 @@ public class BulletinThreadController {
             @PathVariable String scopeId,
             @PathVariable Long threadId,
             @RequestBody(required = false) ArchiveThreadRequest request) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         // 後方互換: body が無い or isArchived 未指定なら true（従来のアーカイブ挙動）
         boolean isArchived = request == null || request.getIsArchived() == null

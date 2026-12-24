@@ -152,6 +152,11 @@ public class ShiftBudgetPublicationEffects {
                     .put("shift_schedule_id", event.scheduleId())
                     .put("cancelled_count", entry.getValue())
                     .put("source", source);
+            // 整合取消（締め待ち回収）は source から理由が決まらないので内訳を付ける。再公開の掃除は source が理由を表す
+            var reasons = cancellation.cancelReasonsByOrganization().get(entry.getKey());
+            if (ShiftBudgetCancellationAuditService.SOURCE_DEFERRAL_REPLAY.equals(source) && reasons != null) {
+                metadata.set("cancel_reasons", mapper.valueToTree(reasons));
+            }
             if (audit.recordOnce(event.scheduleId(), event.publicationGenerationId(), auditKey,
                     CANCELLATION_AUDIT, actor, event.teamId(), entry.getKey(), metadata.toString())) {
                 recorded++;

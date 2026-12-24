@@ -1,0 +1,28 @@
+{
+  "memberProfileForm": {
+    "updated": "Miembro actualizado",
+    "created": "Miembro añadido",
+    "name": "Nombre",
+    "number": "Dorsal / número",
+    "number_placeholder": "Ej.: 10",
+    "position": "Cargo / posición",
+    "position_placeholder": "Ej.: FW",
+    "bio": "Presentación",
+    "bulk_placeholder": "Ana García,10\nLuis Pérez,11",
+    "fields": {
+      "load_failed": "No se pudieron cargar los campos",
+      "updated": "Campo actualizado",
+      "created": "Campo agregado",
+      "save_failed": "No se pudo guardar",
+      "deactivated": "Campo desactivado",
+      "delete_failed": "No se pudo eliminar",
+      "count": "Campos: {count}",
+      "required": "Requerido",
+      "optional": "Opcional",
+      "type": "Tipo",
+      "required_check": "Marcar como requerido",
+      "options": "Opciones (una por línea)",
+      "delete_confirm": "¿Eliminar este campo? Esta acción no se puede deshacer."
+    }
+  }
+}

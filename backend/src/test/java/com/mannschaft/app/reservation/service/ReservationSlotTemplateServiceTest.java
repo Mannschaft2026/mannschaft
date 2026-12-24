@@ -1,7 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.ratelimit.RateLimitResult;
@@ -112,26 +111,48 @@ class ReservationSlotTemplateServiceTest {
     }
 
     @Test
-    @DisplayName("PR-W2: 担当スタッフは在籍だけで検証し（上限は掛けない）、非在籍は従来どおり COMMON_001 の FieldError")
-    void staffMembershipIsCheckedByMembershipOnly() {
+    @DisplayName("CMP-261216-1048 AC2-4: 担当スタッフは担当者の判定（ReservationStaffValidator）で検証し、なれない人は 057 で保存しない")
+    void staffIsCheckedByAssignableStaffRule() {
         stubHappyCreate();
         Long staffUserId = 777L;
         CreateSlotTemplateRequest request = new CreateSlotTemplateRequest(
                 "担当付き", LINE_ID, ReservationDayOfWeek.MON, LocalTime.of(0, 0), LocalTime.of(2, 0),
                 1, staffUserId, null, null, null, false);
 
-        given(scopeContentAccessGate.isMemberForWrite(staffUserId, TEAM_ID, "TEAM")).willReturn(false);
+        org.mockito.Mockito.doThrow(new BusinessException(ReservationErrorCode.STAFF_NOT_ASSIGNABLE))
+                .when(staffValidator).requireAssignable(TEAM_ID, staffUserId);
         assertThatThrownBy(() -> service.createTemplate(TEAM_ID, request, USER_ID))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
-                        org.assertj.core.api.Assertions.assertThat(e.getErrorCode())
-                                .isEqualTo(com.mannschaft.app.common.CommonErrorCode.COMMON_001));
+                        assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.STAFF_NOT_ASSIGNABLE));
+        verify(templateRepository, never()).save(any());
 
-        given(scopeContentAccessGate.isMemberForWrite(staffUserId, TEAM_ID, "TEAM")).willReturn(true);
-        Throwable thrown = org.assertj.core.api.Assertions.catchThrowable(
-                () -> service.createTemplate(TEAM_ID, request, USER_ID));
-        org.assertj.core.api.Assertions.assertThat(thrown == null || !(thrown instanceof BusinessException)).isTrue();
-        org.mockito.Mockito.verify(scopeContentAccessGate, org.mockito.Mockito.never())
-                .canAccessScopeContent(staffUserId, TEAM_ID, "TEAM");
+        org.mockito.Mockito.reset(staffValidator);
+        given(templateRepository.save(any(ReservationSlotTemplateEntity.class))).willAnswer(inv -> {
+            ReservationSlotTemplateEntity e = inv.getArgument(0);
+            e.setId(TEMPLATE_ID);
+            return e;
+        });
+        SlotTemplateResponse response = service.createTemplate(TEAM_ID, request, USER_ID);
+        assertThat(response.getStaffUserId()).isEqualTo(staffUserId);
+        verify(staffValidator).requireAssignable(TEAM_ID, staffUserId);
+    }
+
+    @Test
+    @DisplayName("CMP-261216-1048 AC2-6: 更新の clearStaffUserId=true は staffUserId より優先して外し、送られた担当を検証しない")
+    void clearStaffUserIdWinsAndSkipsValidation() {
+        ReservationSlotTemplateEntity current = templateEntity(null, ReservationDayOfWeek.MON,
+                LocalTime.of(10, 0), LocalTime.of(11, 0));
+        current.changeStaffUser(555L);
+        given(templateRepository.findByIdAndTeamId(TEMPLATE_ID, TEAM_ID)).willReturn(Optional.of(current));
+        given(templateRepository.findByTeamId(TEAM_ID)).willReturn(List.of(current));
+        given(templateRepository.save(any(ReservationSlotTemplateEntity.class))).willAnswer(inv -> inv.getArgument(0));
+        UpdateSlotTemplateRequest request = new UpdateSlotTemplateRequest(null, null, null, null, null, null,
+                null, 777L, null, null, null, null, null, true);
+
+        SlotTemplateResponse response = service.updateTemplate(TEAM_ID, TEMPLATE_ID, request, USER_ID);
+
+        assertThat(response.getStaffUserId()).isNull();
+        verify(staffValidator, never()).requireAssignable(any(), any());
     }
 
     @Mock
@@ -147,7 +168,7 @@ class ReservationSlotTemplateServiceTest {
     private ReservationSlotGenerationService generationService;
 
     @Mock
-    private ScopeContentAccessGate scopeContentAccessGate;
+    private ReservationStaffValidator staffValidator;
 
     @Mock
     private NameResolverService nameResolverService;
@@ -157,6 +178,12 @@ class ReservationSlotTemplateServiceTest {
 
     @Mock
     private ValkeyRateLimiter rateLimiter;
+
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock
+    private ReservationTemplateStaffWarningService staffWarningService;
 
     @InjectMocks
     private ReservationSlotTemplateService service;

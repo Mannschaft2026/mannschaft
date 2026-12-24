@@ -14,7 +14,7 @@ export interface EquipmentTrendingResponse {
   optOut: boolean
   ranking: EquipmentTrendingItem[]
   totalTemplatesTeams: number
-  calculatedAt: string
+  calculatedAt: string | null
 }
 
 export interface EquipmentTrendingParams {

@@ -292,6 +292,10 @@
         "accepter": "交代相手: {name}",
         "accepterUnavailable": "交代相手名を確認できません",
         "accepterUndecided": "交代相手 未定",
+        "recipientOpenCall": "全員募集",
+        "recipientMe": "あなたへの指名",
+        "recipientSpecific": "指名あり",
+        "approveBlockedNotDesignated": "指名されていない人が引き受けたため承認できません。却下してください。",
         "slotDetails": "{date} {timeRange}",
         "slotUnavailable": "シフト日時を確認できません",
         "endsNextDay": "翌日終了",
@@ -508,12 +512,18 @@
       "error": "PDF の生成に失敗しました"
     },
     "myShifts": {
-      "title": "シフト希望の提出状況",
+      "title": "シフト希望・交代履歴",
       "empty": "シフトがありません",
       "fetchError": "シフト情報の取得に失敗しました",
-      "description": "提出した希望と審査状況（承認・却下）の確認",
+      "description": "提出したシフト希望と交代申請の履歴",
       "scheduleDeleted": "シフト表は削除済みです",
-      "adminInput": "管理者入力"
+      "adminInput": "管理者入力",
+      "requestsTitle": "シフト希望履歴",
+      "swapsTitle": "交代申請履歴",
+      "swapsEmpty": "交代申請はありません",
+      "swapsFetchError": "交代申請履歴の取得に失敗しました",
+      "swapStatusOpenCall": "募集中",
+      "swapStatusClaimed": "手挙げ済み"
     },
     "myShift": {
       "confirmedTitle": "確定シフト",
@@ -554,6 +564,8 @@
       "description": "メンバーごとの時給を登録します。時給が未設定のメンバーのシフトは、シフト予算の消化額に反映されません。",
       "missingWarning": "時給が未設定のメンバーが {count} 名います。このままではシフトを公開しても予算の消化額に反映されません。",
       "unset": "未設定",
+      "upcoming": "適用開始前",
+      "upcomingNotice": "時給の適用開始日がまだ来ていないメンバーが {count} 名います。開始日より前の予算連動シフトは、勤務日に有効な時給が無いと公開できません。",
       "setButton": "設定",
       "perHour": "{amount}円/h",
       "saved": "時給を保存しました",
@@ -573,7 +585,8 @@
       },
       "validation": {
         "rateRequired": "時給を入力してください",
-        "ratePositive": "時給は1円以上で入力してください"
+        "ratePositive": "時給は1円以上で入力してください",
+        "rateMax": "時給は100,000円以下で入力してください"
       },
       "readOnlyNotice": "時給の閲覧のみ許可されています。登録・変更には「シフトの管理」権限が必要です。"
     },

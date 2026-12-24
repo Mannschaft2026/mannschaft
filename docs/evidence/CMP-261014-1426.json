@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261014-1426",
+  "scope": "app",
+  "implementation": {
+    "pr": 6176,
+    "sha": "7656e5fd8f657797f28fa20442100ab4407cbc28"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "在籍中メンバーごとに、指定日より後で最も近い時給1件だけを返す。指定日当日の行・未来の行が無い人は含めず、在籍者0人は空配列。時給の取得は1クエリ",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT upcoming の抽出",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        },
+        {
+          "name": "ShiftHourlyRateServiceTest upcoming",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "upcoming の認可は既存の /hourly-rates と同じ。ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN・時給閲覧を許された DEPUTY_ADMIN は 200、MEMBER・許されない DEPUTY_ADMIN・他チーム ADMIN・SYSTEM_ADMIN は拒否、未認証は 401",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT upcoming の認可",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        },
+        {
+          "name": "ShiftHourlyRateFacadeTest upcoming の認可",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/service/ShiftHourlyRateFacadeTest.java"
+        },
+        {
+          "name": "実機 時給画面の表（ロール横断・URL 直打ち）",
+          "evidence": "docs/evidence/CMP-261014-1426-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "脱退した元メンバーと他チームの未来の時給は返らない",
+      "tests": [
+        {
+          "name": "ShiftHourlyRateScopeContractIT upcoming の対象者",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftHourlyRateScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "一覧で、現在の時給が無く未来の時給がある人は「未設定」ではなく「適用開始前」と金額・適用開始日が出る。現在の時給がある人と未設定の人は従来どおり。基準日はチームのタイムゾーン",
+      "tests": [
+        {
+          "name": "時給設定画面の適用開始前の表示・タイムゾーン",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "useHourlyRateMemberPage の集計と基準日",
+          "evidence": "frontend/tests/unit/composables/useHourlyRateMemberPage.spec.ts"
+        },
+        {
+          "name": "実機 登録・再読込",
+          "evidence": "docs/evidence/CMP-261014-1426-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "未設定の人数に適用開始前の人を数えず、適用開始前の人数と、開始日より前の予算連動シフトは公開できない旨を案内する（0名なら出さない）",
+      "tests": [
+        {
+          "name": "時給設定画面の人数案内",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "useHourlyRateMemberPage の人数",
+          "evidence": "frontend/tests/unit/composables/useHourlyRateMemberPage.spec.ts"
+        },
+        {
+          "name": "実機 画像 a2・e1",
+          "evidence": "docs/evidence/CMP-261014-1426-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "委員会詳細の 403 と 404 は同じ「お探しの情報を表示できませんでした」で、再試行もエラー通知も出さない。5xx・通信断は従来どおり汎用エラーと再試行",
+      "tests": [
+        {
+          "name": "委員会詳細の取得失敗の表示",
+          "evidence": "frontend/tests/unit/pages/committees/committee-detail.spec.ts"
+        },
+        {
+          "name": "委員会詳細の一部取得の失敗",
+          "evidence": "frontend/tests/unit/pages/committees/committee-detail-partial.spec.ts"
+        },
+        {
+          "name": "実機 委員会詳細の表",
+          "evidence": "docs/evidence/CMP-261014-1426-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "文言は6言語にあり、時給画面を権限なしで直打ちすると共通の「見つかりません」になる（マスター決定 CMP-261125-1108 を正とする回帰確認）",
+      "tests": [
+        {
+          "name": "時給設定画面の権限による出し分け",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "locale-no-japanese-residue",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "実機 b3 の画像、住民4（英語・ドイツ語）",
+          "evidence": "docs/evidence/CMP-261014-1426-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "時給画面の3つの取得のどれかが失敗したら、初回・保存後とも古い一覧と人数を出さず再試行を出す。403/404 は共通の「見つかりません」",
+      "tests": [
+        {
+          "name": "時給設定画面の取得失敗",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "useHourlyRateMemberPage の失敗の優先順位",
+          "evidence": "frontend/tests/unit/composables/useHourlyRateMemberPage.spec.ts"
+        },
+        {
+          "name": "実機 画像 d1・d2",
+          "evidence": "docs/evidence/CMP-261014-1426-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "適用開始前の時給だけがある人の操作は「編集」で、開くとその金額と開始日が入り、金額だけ直して保存すると同じ日の訂正になる。現在の時給がある人・未設定の人の初期値は従来どおり",
+      "tests": [
+        {
+          "name": "CMP-261014-1426 AC-9 適用開始前の時給の編集",
+          "evidence": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts"
+        },
+        {
+          "name": "実機 A（訂正・履歴1件）",
+          "evidence": "docs/evidence/CMP-261014-1426-real.md"
+        },
+        {
+          "name": "住民1・2 の再探索",
+          "evidence": "docs/evidence/CMP-261014-1426-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51243315872
+    },
+    {
+      "runId": 51243315961
+    },
+    {
+      "runId": 51243315808
+    },
+    {
+      "runId": 51243315905
+    },
+    {
+      "runId": 51243315836
+    },
+    {
+      "runId": 51243315805
+    },
+    {
+      "runId": 51243315822
+    },
+    {
+      "runId": 51243315810
+    },
+    {
+      "runId": 51243315846
+    },
+    {
+      "runId": 51243315798
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6176"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1426-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261014-1426-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "「適用開始前」の人の操作が「設定」で開き、金額が空・開始日が今日になるため、予定の訂正のつもりが今日からの別の登録になる（住民1・2 の指摘。c9e30237 で修正）",
+      "test": "frontend/app/pages/teams/[slug]/settings/hourly-rate.spec.ts の「CMP-261014-1426 AC-9 適用開始前の時給の編集」",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/8f303bbc",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51243315846"
+    },
+    {
+      "description": "スマホ幅の時給一覧で「適用開始前」の札・金額・開始日・操作ボタンが縦に折れる（実機の画像で発見。f3067503 で修正）",
+      "test": "frontend/tests/e2e/real/cmp-261014-1426-hourly-rate-committee.real.spec.ts の E",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/01f8c913",
+      "greenEvidence": "docs/evidence/CMP-261014-1426-real.md"
+    }
+  ]
+}

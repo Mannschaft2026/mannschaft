@@ -2,7 +2,6 @@ package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -54,6 +53,9 @@ public class ReservationSlotTemplateService {
     /** F03.4.2 §3.2: 1 チームあたりのテンプレ行数上限（20ライン×7曜日×帯3本=420 を包含する切りの良い値）。 */
     static final long MAX_TEMPLATES_PER_TEAM = 500L;
 
+    /** 名前が見つからない担当者の表示（{@code NameResolverService#resolveUserFullName} の既定と同じ）。 */
+    private static final String UNKNOWN_USER_NAME = "不明なユーザー";
+
     /** §6: generate のレートリミット（1 チーム 1 分間に 2 回まで）。 */
     private static final String GENERATE_RATE_ZONE = "reservation-template-generate";
     private static final int GENERATE_RATE_LIMIT = 2;
@@ -63,8 +65,12 @@ public class ReservationSlotTemplateService {
     private final ReservationLineRepository lineRepository;
     private final ReservationSlotRepository slotRepository;
     private final ReservationSlotGenerationService generationService;
-    /** 担当スタッフの所属確認は共通の門で行う（CMP-261124-0159・F00 §20.5.1。isMember の直呼び禁止）。 */
+    /** 担当スタッフの検証（CMP-261216-1048。判定はカルテ・施術記録と同じ ScopeContentAccessGate#isActiveTeamStaff）。 */
+    private final ReservationStaffValidator staffValidator;
+    /** 担当者が今も担当スタッフになれるかの判定（一覧の staffAssignable。CMP-261216-1048 PR-3）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 担当者の警告の通知済みの列の解除（担当者を変えた・外したとき。CMP-261216-1048 PR-3）。 */
+    private final ReservationTemplateStaffWarningService staffWarningService;
     private final NameResolverService nameResolverService;
     private final AuditLogService auditLogService;
     private final ValkeyRateLimiter rateLimiter;
@@ -74,6 +80,10 @@ public class ReservationSlotTemplateService {
      *
      * <p>曜日順は enum 序数（MON..SUN）。DB の VARCHAR ソートはアルファベット順で意味を持たないため
      * Service 層で整列する。</p>
+     *
+     * <p>担当者の名前と担当資格（{@code staffAssignable}）は、担当者 ID を集めてそれぞれ 1 本で解決する
+     * （照会の回数はテンプレの数・担当者の数に依らず一定。CMP-261216-1048 PR-3）。名前が見つからない ID は
+     * 「不明なユーザー」とし、担当者になれない扱い（false）になる。</p>
      */
     public SlotTemplateListResponse listTemplates(Long teamId) {
         List<ReservationSlotTemplateEntity> templates = templateRepository.findByTeamId(teamId).stream()
@@ -82,8 +92,15 @@ public class ReservationSlotTemplateService {
                         .thenComparing(ReservationSlotTemplateEntity::getStartTime))
                 .toList();
         Map<Long, String> lineNames = resolveLineNames(templates);
+        List<Long> staffIds = templates.stream()
+                .map(ReservationSlotTemplateEntity::getStaffUserId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> staffNames = staffIds.isEmpty() ? Map.of() : nameResolverService.resolveUserFullNames(staffIds);
+        Set<Long> assignableStaff = scopeContentAccessGate.filterActiveTeamStaff(teamId, staffIds);
         List<SlotTemplateResponse> responses = templates.stream()
-                .map(t -> toResponse(t, lineNames.get(t.getLineId())))
+                .map(t -> toResponse(t, lineNames.get(t.getLineId()), staffNames, assignableStaff))
                 .toList();
         return SlotTemplateListResponse.builder()
                 .templates(responses)
@@ -96,7 +113,7 @@ public class ReservationSlotTemplateService {
      * テンプレ作成（§4 POST）。
      *
      * <p>検証: 上限 500 行（037）→ 時刻 007/022（既存コード再利用・単一検証点）→ lineId 001 →
-     * staffUserId 所属 → 同一 (line, 曜日) の時間帯重複 007（共通枠同士は許可）。</p>
+     * staffUserId が担当者になれる人（057。CMP-261216-1048）→ 同一 (line, 曜日) の時間帯重複 007（共通枠同士は許可）。</p>
      */
     @Transactional
     public SlotTemplateResponse createTemplate(Long teamId, CreateSlotTemplateRequest request, Long createdBy) {
@@ -106,7 +123,7 @@ public class ReservationSlotTemplateService {
         SlotTimeValidator.validateTimeRange(request.getStartTime(), request.getEndTime(),
                 Boolean.TRUE.equals(request.getEndsNextDay()));
         ReservationLineEntity line = resolveLineOrThrow(teamId, request.getLineId());
-        validateStaffMembership(teamId, request.getStaffUserId());
+        staffValidator.requireAssignable(teamId, request.getStaffUserId());
         validateNoOverlap(teamId, request.getLineId(), request.getDayOfWeek(),
                 request.getStartTime(), request.getEndTime(), Boolean.TRUE.equals(request.getEndsNextDay()), null);
 
@@ -135,7 +152,12 @@ public class ReservationSlotTemplateService {
     }
 
     /**
-     * テンプレ部分更新（§4 PATCH・null=据え置き・clearLineId・isActive 切替）。
+     * テンプレ部分更新（§4 PATCH・null=据え置き・clearLineId・clearStaffUserId・isActive 切替）。
+     *
+     * <p>判定の順（CMP-261216-1048）: 404（036）→ ライン 001 → 時刻 007/022 → 担当 057 → 重複 007。
+     * 担当（staffUserId）は null なら据え置き、指定があれば変えていなくても毎回検証する。
+     * {@code clearStaffUserId=true} は staffUserId より優先して担当を外す（送られた staffUserId は検証もしない）。
+     * 重複で失敗したときは、担当の変更・解除も含めてトランザクションごと戻る。</p>
      *
      * <p><b>更新は既生成枠へ遡及しない</b>（§5.3/§5.4・F-8）: 予約が入っている可能性があり、
      * 黙って変えると予約者との合意を壊すため。変更後の初回生成から新定義が効く。</p>
@@ -145,35 +167,49 @@ public class ReservationSlotTemplateService {
                                                Long updatedBy) {
         ReservationSlotTemplateEntity entity = findTemplateOrThrow(teamId, templateId);
 
+        // ── 検証（行を変える前に済ませる）──
+        // lineId: clearLineId=true → 共通枠へ / 指定あり → 検証のうえ変更 / いずれも無し → 据え置き
+        boolean clearLine = Boolean.TRUE.equals(request.getClearLineId());
+        if (!clearLine && request.getLineId() != null) {
+            resolveLineOrThrow(teamId, request.getLineId());
+        }
+        boolean changeTime = request.getStartTime() != null || request.getEndTime() != null
+                || request.getEndsNextDay() != null;
+        LocalTime newStart = request.getStartTime() != null ? request.getStartTime() : entity.getStartTime();
+        LocalTime newEnd = request.getEndTime() != null ? request.getEndTime() : entity.getEndTime();
+        boolean endsNextDay = request.getEndsNextDay() != null
+                ? request.getEndsNextDay() : Boolean.TRUE.equals(entity.getEndsNextDay());
+        if (changeTime) {
+            SlotTimeValidator.validateTimeRange(newStart, newEnd, endsNextDay);
+        }
+        // 担当: clearStaffUserId=true → 外す（clear が勝つ。staffUserId は見ない）/ 指定あり → 毎回検証して変更 / 無し → 据え置き
+        boolean clearStaff = Boolean.TRUE.equals(request.getClearStaffUserId());
+        if (!clearStaff) {
+            staffValidator.requireAssignable(teamId, request.getStaffUserId());
+        }
+        boolean staffTouched = clearStaff || request.getStaffUserId() != null;
+
+        // ── 変更 ──
         if (request.getName() != null) {
             entity.changeName(request.getName());
         }
-        // lineId: clearLineId=true → 共通枠へ / 指定あり → 検証のうえ変更 / いずれも無し → 据え置き
-        if (Boolean.TRUE.equals(request.getClearLineId())) {
+        if (clearLine) {
             entity.clearLine();
         } else if (request.getLineId() != null) {
-            resolveLineOrThrow(teamId, request.getLineId());
             entity.changeLine(request.getLineId());
         }
         if (request.getDayOfWeek() != null) {
             entity.changeDayOfWeek(request.getDayOfWeek());
         }
-        if (request.getStartTime() != null || request.getEndTime() != null) {
-            LocalTime newStart = request.getStartTime() != null ? request.getStartTime() : entity.getStartTime();
-            LocalTime newEnd = request.getEndTime() != null ? request.getEndTime() : entity.getEndTime();
-            boolean endsNextDay = request.getEndsNextDay() != null
-                    ? request.getEndsNextDay() : Boolean.TRUE.equals(entity.getEndsNextDay());
-            SlotTimeValidator.validateTimeRange(newStart, newEnd, endsNextDay);
+        if (changeTime) {
             entity.changeTimeRange(newStart, newEnd, endsNextDay);
-        } else if (request.getEndsNextDay() != null) {
-            SlotTimeValidator.validateTimeRange(entity.getStartTime(), entity.getEndTime(), request.getEndsNextDay());
-            entity.changeTimeRange(entity.getStartTime(), entity.getEndTime(), request.getEndsNextDay());
         }
         if (request.getCapacity() != null) {
             entity.changeCapacity(normalizeCapacity(request.getCapacity()));
         }
-        if (request.getStaffUserId() != null) {
-            validateStaffMembership(teamId, request.getStaffUserId());
+        if (clearStaff) {
+            entity.clearStaffUser();
+        } else if (request.getStaffUserId() != null) {
             entity.changeStaffUser(request.getStaffUserId());
         }
         if (request.getTitle() != null) {
@@ -197,6 +233,11 @@ public class ReservationSlotTemplateService {
                 entity.getStartTime(), entity.getEndTime(), Boolean.TRUE.equals(entity.getEndsNextDay()), entity.getId());
 
         ReservationSlotTemplateEntity saved = templateRepository.save(entity);
+        if (staffTouched) {
+            // 担当者を直した・外したら、担当者の警告の通知済みの列を同じトランザクションで NULL に戻す（CMP-261216-1048 PR-3）。
+            // 列は Entity では updatable=false なので専用の UPDATE で書く。更新が失敗すれば一緒にロールバックされる。
+            staffWarningService.resetOnStaffChange(teamId, templateId);
+        }
         log.info("週間テンプレート更新: teamId={}, templateId={}", teamId, templateId);
         recordAudit("RESERVATION_TEMPLATE_UPDATED", updatedBy, teamId, templateId);
         return toResponse(saved, resolveLineName(saved.getLineId()));
@@ -365,24 +406,6 @@ public class ReservationSlotTemplateService {
     }
 
     /**
-     * staffUserId のチーム所属チェック（親 §3 の所属チェックと同じ・任意項目のため null は素通し）。
-     *
-     * <p>閲覧者の認可ではなく指定された担当者の在籍確認（入力検証）。{@link ScopeContentAccessGate#checkMembershipForWrite}
-     * は拒否を COMMON_002 で投げ、{@code @Transactional} 内で捕捉すると tx が rollback-only になるため、
-     * 拒否を従来の COMMON_001（staffUserId の FieldError）で返せるよう、例外を投げない書き込み用の
-     * {@link ScopeContentAccessGate#isMemberForWrite} で判定する。従来の判定（在籍の有無）を変えない。</p>
-     */
-    private void validateStaffMembership(Long teamId, Long staffUserId) {
-        if (staffUserId == null) {
-            return;
-        }
-        if (!scopeContentAccessGate.isMemberForWrite(staffUserId, teamId, "TEAM")) {
-            throw new BusinessException(CommonErrorCode.COMMON_001, List.of(new ErrorResponse.FieldError(
-                    "staffUserId", "指定された担当スタッフはこのチームに所属していません")));
-        }
-    }
-
-    /**
      * 同一 (team, line_id, day_of_week) 内の時間帯重複検証（§3.2・400=007 再利用・メッセージで区別）。
      *
      * <p>重複テンプレは同一セルを二重生成しようとして UNIQUE 制約エラーになるため入口で止める。
@@ -461,7 +484,25 @@ public class ReservationSlotTemplateService {
         return lineRepository.findById(lineId).map(ReservationLineEntity::getName).orElse(null);
     }
 
+    /** 1 件の応答（作成・更新）。担当者の名前と担当資格をその 1 人について解決する。 */
     private SlotTemplateResponse toResponse(ReservationSlotTemplateEntity entity, String lineName) {
+        Long staff = entity.getStaffUserId();
+        if (staff == null) {
+            return toResponse(entity, lineName, Map.of(), Set.of());
+        }
+        return toResponse(entity, lineName, nameResolverService.resolveUserFullNames(List.of(staff)),
+                scopeContentAccessGate.filterActiveTeamStaff(entity.getTeamId(), List.of(staff)));
+    }
+
+    /**
+     * 応答を組み立てる。{@code staffAssignable} は担当者がいれば真偽、担当者なしなら null（CMP-261216-1048 PR-3）。
+     *
+     * @param staffNames      担当者 ID → 名前（無い ID は「不明なユーザー」）
+     * @param assignableStaff 担当者になれる担当者 ID
+     */
+    private SlotTemplateResponse toResponse(ReservationSlotTemplateEntity entity, String lineName,
+                                            Map<Long, String> staffNames, Set<Long> assignableStaff) {
+        Long staff = entity.getStaffUserId();
         return SlotTemplateResponse.builder()
                 .id(entity.getId())
                 .name(entity.getName())
@@ -472,10 +513,10 @@ public class ReservationSlotTemplateService {
                 .endTime(entity.getEndTime())
                 .endsNextDay(entity.getEndsNextDay())
                 .capacity(entity.getCapacity())
-                .staffUserId(entity.getStaffUserId())
-                // staffName は管理画面のみで使う表示名（PII 考慮・§6）。null 安全に一括解決系と同じ Resolver を使う。
-                .staffName(entity.getStaffUserId() != null
-                        ? nameResolverService.resolveUserFullName(entity.getStaffUserId()) : null)
+                .staffUserId(staff)
+                // staffName は管理画面のみで使う表示名（PII 考慮・§6）。名前が見つからない ID は単件の解決と同じ「不明なユーザー」。
+                .staffName(staff != null ? staffNames.getOrDefault(staff, UNKNOWN_USER_NAME) : null)
+                .staffAssignable(staff != null ? assignableStaff.contains(staff) : null)
                 .title(entity.getTitle())
                 .price(entity.getPrice())
                 .approvalMode(entity.getApprovalMode() != null ? entity.getApprovalMode().name() : null)

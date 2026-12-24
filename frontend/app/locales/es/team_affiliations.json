@@ -86,7 +86,8 @@
       "load_error": "No se pudo cargar la lista de grupos de permisos. Inténtalo de nuevo más tarde.",
       "create": "Crear grupo de permisos",
       "go_members": "Asignar desde la lista de miembros",
-      "admin_only_notice": "Crear, cambiar o asignar grupos con permisos solo de administrador (como «Gestionar afiliación a organizaciones») solo lo puede hacer el propio administrador del equipo, no quien además sea SYSTEM_ADMIN"
+      "admin_only_notice": "Solo el propio administrador del equipo puede crear, cambiar, eliminar o asignar grupos de permisos (los administradores adjuntos solo pueden verlos)",
+      "org_admin_only_notice": "Solo el propio administrador de la organización puede crear, modificar o eliminar grupos de permisos o asignarlos a miembros (los administradores adjuntos solo pueden verlos)"
     },
     "permission_group_list": {
       "empty": "Aún no se ha creado ningún grupo de permisos",
@@ -108,10 +109,12 @@
       "diff_add": "Añadir: {groups}",
       "diff_remove": "Quitar: {groups}",
       "current_unknown": "No se pudo obtener la asignación actual, así que no se puede guardar para no borrar las existentes. Recarga la lista de miembros e inténtalo de nuevo.",
-      "admin_only_reason": "Los grupos con permisos solo de administrador, como «Gestionar afiliación a organizaciones», solo puede concederlos el propio administrador del equipo (no si también es SYSTEM_ADMIN). No se pueden seleccionar",
-      "admin_only_locked": "Este miembro ya tiene un grupo con permisos solo de administrador. Los cambios que afecten a estos permisos (incluido quitarlos) solo los puede hacer el propio administrador del equipo (no si también es SYSTEM_ADMIN)",
+      "admin_only_locked": "Solo el propio administrador del equipo puede asignar o quitar grupos de permisos (los administradores adjuntos solo pueden verlos)",
       "role_mismatch": "El rol de destino no coincide (este miembro es {role})",
-      "role_mismatch_remove": "Siguen asignados grupos cuyo rol de destino ya no coincide ({groups}). Desmárcalos antes de guardar (no se podrán volver a marcar)"
+      "role_mismatch_remove": "Siguen asignados grupos cuyo rol de destino ya no coincide ({groups}). Desmárcalos antes de guardar (no se podrán volver a marcar)",
+      "assigned_admin_only": "Este miembro tiene grupos de permisos asignados, por lo que solo un administrador puede expulsarlo o cambiar su rol",
+      "assigned_admin_only_short": "Solo administrador",
+      "assigned_admin_only_forbidden": "Solo un administrador puede hacer esto. Expulsar, cambiar el rol o bloquear a un miembro con grupos de permisos asignados está reservado al propio administrador"
     },
     "group_form": {
       "create_title": "Crear grupo de permisos",
@@ -122,19 +125,23 @@
       "target_role_deputy": "Administrador adjunto",
       "target_role_member": "Miembro",
       "permissions": "Permisos",
-      "admin_only": "Solo administradores del equipo",
       "load_error": "No se pudo cargar la lista de permisos. Inténtalo de nuevo más tarde.",
       "save": "Guardar",
       "save_error": "No se pudo guardar. Inténtalo de nuevo más tarde.",
       "saved": "Grupo de permisos guardado",
       "saved_hint": "Puedes asignar este grupo con el botón «Grupos de permisos» de cada miembro en la lista de miembros.",
       "go_members": "Asignar desde la lista de miembros",
-      "admin_only_reason": "Los permisos solo de administrador, como «Gestionar afiliación a organizaciones», solo puede concederlos el propio administrador del equipo (no si también es SYSTEM_ADMIN). No se pueden seleccionar",
-      "admin_only_locked": "Este grupo incluye permisos solo de administrador. Los cambios (incluido quitar permisos) solo los puede hacer el propio administrador del equipo (no si también es SYSTEM_ADMIN)",
+      "admin_only_locked": "Solo el propio administrador del equipo puede crear o cambiar grupos de permisos (los administradores adjuntos solo pueden verlos)",
       "role_reason": "No se puede conceder a este rol de destino (los permisos de facturación son solo para administradores adjuntos)",
       "role_conflict": "Este grupo incluye permisos que no se pueden conceder al rol de destino elegido, así que no se podría asignar a nadie. Revisa el rol de destino o los permisos",
+      "retained_reason": "Este permiso es de una función que no se ofrece actualmente, por lo que no se puede quitar por ahora",
+      "retained_notice": "Los permisos de funciones que no se ofrecen actualmente permanecen en este grupo y no se pueden quitar por ahora. Podrás quitarlos cuando la función esté disponible.",
+      "retained_role_reason": "Este grupo incluye permisos de funciones que no se ofrecen actualmente, por lo que no se puede cambiar su rol de destino por ahora",
       "shift_role_notice": "\"Gestionar turnos\" es un permiso para administradores adjuntos. Incluirlo en un grupo cuyo rol de destino es miembro no permite gestionar turnos; solo surte efecto en grupos de adjuntos.",
-      "chart_role_notice": "\"Gestionar fichas\" es un permiso para administradores adjuntos. Incluirlo en un grupo cuyo rol de destino es miembro no permite gestionar fichas; solo surte efecto en grupos de adjuntos."
+      "chart_role_notice": "\"Gestionar fichas\" es un permiso para administradores adjuntos. Incluirlo en un grupo cuyo rol de destino es miembro no permite gestionar fichas; solo surte efecto en grupos de adjuntos.",
+      "member_group_notice": "Al asignar un grupo para miembros, ese miembro solo tendrá los permisos de los grupos asignados en lugar de los permisos predeterminados de miembro. Si también necesita los permisos predeterminados (como gestionar calendarios, archivos y publicaciones), inclúyalos en este grupo.",
+      "staff_deputy_notice": "Los administradores adjuntos pueden asignarse como personal a cargo aunque no tengan este permiso.",
+      "staff_org_notice": "El permiso de personal a cargo solo es válido en los grupos de permisos del equipo."
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Cambiar roles de miembros",
@@ -158,6 +165,7 @@
       "MANAGE_PARKING": "Gestionar aparcamiento",
       "MANAGE_SHIFTS": "Gestionar turnos",
       "MANAGE_CHARTS": "Gestionar fichas",
+      "SERVE_AS_STAFF": "Puede asignarse como personal a cargo",
       "RECEIPT_MANAGE": "Gestionar recibos",
       "MANAGE_SURVEYS": "Gestionar encuestas y votaciones",
       "MANAGE_TEAM_BILLING": "Gestionar la facturación y los contratos del equipo",
