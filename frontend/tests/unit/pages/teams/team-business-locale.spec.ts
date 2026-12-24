@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { computed, defineComponent, h, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
@@ -29,7 +29,7 @@ import SkillMatrix from '~/components/skill/SkillMatrix.vue'
 dayjs.extend(utc)
 dayjs.extend(timezone)
 
-const api = vi.hoisted(() => new Proxy({} as Record<string, ReturnType<typeof vi.fn>>, {
+const api = vi.hoisted(() => new Proxy({} as Record<string, Mock<(...args: unknown[]) => unknown>>, {
   get: (target, name: string) => (target[name] ??= vi.fn()),
 }))
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), showError: vi.fn() }))
@@ -329,7 +329,7 @@ describe.each(locales)('回数券・サービス履歴・ポイント・備品�
     const active = { ...category, isActive: true }
     const open = async (edit: boolean) => {
       const { wrapper } = await render(SkillForm, locale, { teamId: 's', categories: [active], visible: false, skill: edit ? { id: 1, skillCategoryId: 7, name: 'S', hasCertificate: true, version: 1 } : null })
-      await wrapper.setProps({ visible: true })
+      await wrapper.setProps({ visible: true } as never)
       return wrapper
     }
     const submit = async (w: Wrapper) => {
