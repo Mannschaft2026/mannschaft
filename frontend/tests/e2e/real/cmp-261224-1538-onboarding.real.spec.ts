@@ -45,11 +45,6 @@ const ORG = { id: 1, slug: 's-f78916b0', type: 'ORGANIZATION', kind: 'organizati
 type Scope = typeof TEAM | typeof ORG
 const ROLE_MEMBER = 4
 const ROLE_SUPPORTER = 5
-/**
- * ブラウザからストレージへの直接 PUT は、FE の CSP connect-src（NUXT_PUBLIC_MEDIA_UPLOAD_ORIGIN、既定 localhost:9000）
- * に許可された origin へしか飛ばない。FE の起動設定と検証ストレージの origin が食い違う環境でだけ 1 を指定する。
- */
-const BYPASS_CSP = process.env.E2E_BYPASS_CSP === '1'
 const sfx = Date.now().toString(36)
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -147,11 +142,10 @@ function watch(page: Page, who: string) {
   })
 }
 
-async function openAs(browser: Browser, email: string, opts: { locale?: string; width?: number; bypassCSP?: boolean } = {}): Promise<Page> {
+async function openAs(browser: Browser, email: string, opts: { locale?: string; width?: number } = {}): Promise<Page> {
   const cached = states.get(email)
   const context = await browser.newContext({
     ...(cached ? { storageState: cached } : {}),
-    bypassCSP: opts.bypassCSP ?? false,
     viewport: { width: opts.width ?? 1280, height: opts.width === 360 ? 740 : 800 },
     ...(opts.width === 360 ? { isMobile: true, hasTouch: true } : {}),
   })
@@ -419,7 +413,7 @@ for (const [index, preset] of PRESETS.entries()) {
     await waitProgress(joiner, TEAM)
     const titles = sql(`select title from onboarding_template_steps where template_id=${tid} order by sort_order`).map((r) => r[0]!)
 
-    const page = await openAs(browser, joiner, { bypassCSP: BYPASS_CSP })
+    const page = await openAs(browser, joiner)
     await visit(page, '/my/onboarding')
     const c = card(page, preset.name)
     await expect(c.getByText('チーム: FC東京U-18（テスト）')).toBeVisible()

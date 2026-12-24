@@ -67,6 +67,7 @@ const progressPercent = (progress: OnboardingProgressSummary) =>
       :loading="loading"
       data-key="id"
       striped-rows
+      table-style="min-width: 48rem"
       :row-class="() => 'cursor-pointer'"
       @page="(e: { page: number }) => emit('page', e.page)"
       @row-click="(e: { data: OnboardingProgressSummary }) => emit('select', e.data)"

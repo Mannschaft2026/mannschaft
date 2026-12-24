@@ -140,7 +140,7 @@ onMounted(loadData)
                 @click="openCreate"
               />
             </div>
-            <DataTable :value="templates" data-key="id" striped-rows>
+            <DataTable :value="templates" data-key="id" striped-rows table-style="min-width: 40rem">
               <template #empty>
                 <div class="py-8 text-center text-surface-500">{{ $t('onboarding.template.empty') }}</div>
               </template>
