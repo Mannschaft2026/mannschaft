@@ -6,7 +6,8 @@
       "delete_failed": "Löschen fehlgeschlagen",
       "delete_confirm": "„{name}“ löschen?",
       "history_load_failed": "Verlauf konnte nicht geladen werden",
-      "history_empty": "Noch kein Verlauf"
+      "history_empty": "Noch kein Verlauf",
+      "retry": "Erneut versuchen"
     },
     "presence": {
       "title": "Anwesenheit",
@@ -77,7 +78,19 @@
       "options": "Optionen",
       "option_placeholder": "Option {number}",
       "add_option": "Option hinzufügen",
-      "share": "Im Chat teilen"
+      "share": "Im Chat teilen",
+      "share_dialog_title": "Im Chat teilen",
+      "share_channel_label": "Kanal für den Beitrag",
+      "share_channels_loading": "Kanäle werden geladen...",
+      "share_channels_load_failed": "Kanäle konnten nicht geladen werden",
+      "share_no_channel": "Es gibt keinen Teamkanal, in dem geteilt werden kann",
+      "share_open_chat": "Team-Chat öffnen",
+      "share_submit": "Teilen",
+      "share_succeeded": "Im Chat geteilt",
+      "shared": "Geteilt",
+      "share_view_chat": "Im Chat ansehen",
+      "share_already": "Dieses Ergebnis wurde bereits geteilt",
+      "share_channel_not_found": "Der Kanal wurde nicht gefunden. Bitte wählen Sie erneut"
     },
     "anniversary": {
       "title": "Jahrestage",
@@ -95,7 +108,8 @@
         "date": "Datum",
         "repeat": "Jährlich wiederholen",
         "notify_days": "Erinnerung (Tage vorher)"
-      }
+      },
+      "today": "Heute"
     },
     "duty": {
       "title": "Dienste",
@@ -109,8 +123,7 @@
       "empty": "Keine Dienste eingetragen",
       "rotation": {
         "DAILY": "Täglich",
-        "WEEKLY": "Wöchentlich",
-        "MONTHLY": "Monatlich"
+        "WEEKLY": "Wöchentlich"
       },
       "form": {
         "name": "Name des Dienstes",
@@ -118,7 +131,18 @@
         "rotation_type": "Rotationsart",
         "start_date": "Startdatum",
         "icon": "Symbol",
-        "enabled": "Aktiviert"
+        "enabled": "Aktiviert",
+        "members": "Zugewiesene Mitglieder (in Rotationsreihenfolge)",
+        "members_required": "Wählen Sie mindestens ein Mitglied aus",
+        "members_loading": "Mitglieder werden geladen...",
+        "members_load_failed": "Mitglieder konnten nicht geladen werden",
+        "members_empty": "Es gibt keine Mitglieder, die zugewiesen werden können",
+        "member_departed": "Mitglied, das das Team verlassen hat",
+        "member_departed_remove": "Entfernen Sie Mitglieder, die das Team verlassen haben",
+        "member_add": "{name} zuweisen",
+        "member_up": "{name} nach oben",
+        "member_down": "{name} nach unten",
+        "member_remove": "{name} entfernen"
       }
     },
     "shopping": {

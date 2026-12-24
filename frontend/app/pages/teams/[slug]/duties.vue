@@ -12,12 +12,18 @@ const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const { listDuties, createDuty, updateDuty, deleteDuty, getTodayDuties } = useDutyApi()
 const { showError } = useNotification()
 const { userTimezone } = useDatetime()
+const {
+  candidates,
+  status: candidateStatus,
+  load: loadCandidates,
+} = useDutyMemberCandidates(teamSlug)
 
 const duties = ref<DutyRotationResponse[]>([])
 const todayDuties = ref<DutyTodayResponse[]>([])
 const loading = ref(true)
 const showDialog = ref(false)
 const editingDuty = ref<DutyRotationResponse | null>(null)
+const saving = ref(false)
 
 const form = reactive<DutyRotationRequest>({
   dutyName: '',
@@ -32,7 +38,6 @@ const form = reactive<DutyRotationRequest>({
 const rotationTypes = computed(() => [
   { label: t('familyTeam.duty.rotation.DAILY'), value: 'DAILY' },
   { label: t('familyTeam.duty.rotation.WEEKLY'), value: 'WEEKLY' },
-  { label: t('familyTeam.duty.rotation.MONTHLY'), value: 'MONTHLY' },
 ])
 
 /** 既知の種別だけを訳し、未知のコードはそのまま出す */
@@ -64,6 +69,7 @@ function openCreate() {
     isEnabled: true,
   })
   showDialog.value = true
+  loadCandidates()
 }
 
 function openEdit(duty: DutyRotationResponse) {
@@ -77,9 +83,35 @@ function openEdit(duty: DutyRotationResponse) {
     isEnabled: duty.enabled,
   })
   showDialog.value = true
+  loadCandidates()
 }
 
+const memberOrder = computed({
+  get: () => form.memberOrder ?? [],
+  set: (value: number[]) => {
+    form.memberOrder = value
+  },
+})
+
+/** 候補の取得が済んだときだけ、チームを離れた担当を判定できる */
+const hasDepartedMember = computed(
+  () =>
+    candidateStatus.value === 'ready'
+    && memberOrder.value.some((id) => !candidates.value.some((m) => m.userId === id)),
+)
+
+const canSave = computed(
+  () =>
+    !saving.value
+    && Boolean(form.dutyName?.trim())
+    && Boolean(form.startDate)
+    && memberOrder.value.length > 0
+    && !hasDepartedMember.value,
+)
+
 async function save() {
+  if (!canSave.value) return
+  saving.value = true
   try {
     if (editingDuty.value) {
       await updateDuty(teamSlug, editingDuty.value.id, form)
@@ -90,6 +122,8 @@ async function save() {
     await load()
   } catch {
     showError(t('familyTeam.common.save_failed'))
+  } finally {
+    saving.value = false
   }
 }
 
@@ -185,7 +219,7 @@ onGateOk(async () => {
             <div class="flex flex-col gap-4">
               <div>
                 <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.name') }}</label>
-                <InputText v-model="form.dutyName" class="w-full" :placeholder="$t('familyTeam.duty.form.name_placeholder')" />
+                <InputText v-model="form.dutyName" data-testid="duty-name" class="w-full" :placeholder="$t('familyTeam.duty.form.name_placeholder')" />
               </div>
               <div>
                 <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.rotation_type') }}</label>
@@ -199,7 +233,7 @@ onGateOk(async () => {
               </div>
               <div>
                 <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.start_date') }}</label>
-                <InputText v-model="form.startDate" type="date" class="w-full" />
+                <InputText v-model="form.startDate" type="date" data-testid="duty-start-date" class="w-full" />
               </div>
               <div>
                 <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.icon') }}</label>
@@ -209,10 +243,34 @@ onGateOk(async () => {
                 <Checkbox v-model="form.isEnabled" :binary="true" input-id="dutyEnabled" />
                 <label for="dutyEnabled" class="text-sm">{{ $t('familyTeam.duty.form.enabled') }}</label>
               </div>
+              <div>
+                <FamilyDutyMemberPicker
+                  v-model="memberOrder"
+                  :candidates="candidates"
+                  :status="candidateStatus"
+                  @retry="loadCandidates"
+                />
+                <p
+                  v-if="memberOrder.length === 0"
+                  class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  data-testid="duty-members-required"
+                >
+                  {{ $t('familyTeam.duty.form.members_required') }}
+                </p>
+                <p v-else-if="hasDepartedMember" class="mt-1 text-sm text-red-600 dark:text-red-400">
+                  {{ $t('familyTeam.duty.form.member_departed_remove') }}
+                </p>
+              </div>
             </div>
             <template #footer>
               <Button :label="$t('button.cancel')" text @click="showDialog = false" />
-              <Button :label="editingDuty ? $t('button.update') : $t('button.create')" @click="save" />
+              <Button
+                :label="editingDuty ? $t('button.update') : $t('button.create')"
+                :disabled="!canSave"
+                :loading="saving"
+                data-testid="duty-save"
+                @click="save"
+              />
             </template>
           </Dialog>
         </div>

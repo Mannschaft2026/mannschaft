@@ -6,7 +6,8 @@
       "delete_failed": "Failed to delete",
       "delete_confirm": "Delete \"{name}\"?",
       "history_load_failed": "Failed to load history",
-      "history_empty": "No history yet"
+      "history_empty": "No history yet",
+      "retry": "Retry"
     },
     "presence": {
       "title": "Presence",
@@ -77,7 +78,19 @@
       "options": "Options",
       "option_placeholder": "Option {number}",
       "add_option": "Add option",
-      "share": "Share to chat"
+      "share": "Share to chat",
+      "share_dialog_title": "Share to chat",
+      "share_channel_label": "Channel to post to",
+      "share_channels_loading": "Loading channels...",
+      "share_channels_load_failed": "Failed to load channels",
+      "share_no_channel": "There is no team channel you can share to",
+      "share_open_chat": "Open team chat",
+      "share_submit": "Share",
+      "share_succeeded": "Shared to chat",
+      "shared": "Shared",
+      "share_view_chat": "View in chat",
+      "share_already": "This result has already been shared",
+      "share_channel_not_found": "The channel was not found. Please choose a channel again"
     },
     "anniversary": {
       "title": "Anniversaries",
@@ -95,7 +108,8 @@
         "date": "Date",
         "repeat": "Repeat every year",
         "notify_days": "Reminder (days before)"
-      }
+      },
+      "today": "Today"
     },
     "duty": {
       "title": "Duties",
@@ -109,8 +123,7 @@
       "empty": "No duties registered",
       "rotation": {
         "DAILY": "Daily",
-        "WEEKLY": "Weekly",
-        "MONTHLY": "Monthly"
+        "WEEKLY": "Weekly"
       },
       "form": {
         "name": "Duty name",
@@ -118,7 +131,18 @@
         "rotation_type": "Rotation type",
         "start_date": "Start date",
         "icon": "Icon",
-        "enabled": "Enabled"
+        "enabled": "Enabled",
+        "members": "Assigned members (in rotation order)",
+        "members_required": "Select at least one member",
+        "members_loading": "Loading members...",
+        "members_load_failed": "Failed to load members",
+        "members_empty": "There are no members who can be assigned",
+        "member_departed": "Member who left the team",
+        "member_departed_remove": "Remove members who have left the team",
+        "member_add": "Assign {name}",
+        "member_up": "Move {name} up",
+        "member_down": "Move {name} down",
+        "member_remove": "Remove {name}"
       }
     },
     "shopping": {

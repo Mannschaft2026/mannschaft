@@ -6,7 +6,8 @@
       "delete_failed": "削除に失敗しました",
       "delete_confirm": "「{name}」を削除しますか？",
       "history_load_failed": "履歴の取得に失敗しました",
-      "history_empty": "履歴がありません"
+      "history_empty": "履歴がありません",
+      "retry": "再試行"
     },
     "presence": {
       "title": "在席管理",
@@ -77,7 +78,19 @@
       "options": "選択肢",
       "option_placeholder": "選択肢 {number}",
       "add_option": "選択肢を追加",
-      "share": "チャットに共有"
+      "share": "チャットに共有",
+      "share_dialog_title": "チャットに共有",
+      "share_channel_label": "投稿先のチャンネル",
+      "share_channels_loading": "チャンネルを読み込んでいます...",
+      "share_channels_load_failed": "チャンネルの取得に失敗しました",
+      "share_no_channel": "共有できるチームのチャンネルがありません",
+      "share_open_chat": "チームのチャットを開く",
+      "share_submit": "共有する",
+      "share_succeeded": "チャットに共有しました",
+      "shared": "共有済み",
+      "share_view_chat": "チャットで見る",
+      "share_already": "この結果は既に共有されています",
+      "share_channel_not_found": "共有先のチャンネルが見つかりません。投稿先を選び直してください"
     },
     "anniversary": {
       "title": "記念日",
@@ -95,7 +108,8 @@
         "date": "日付",
         "repeat": "毎年繰り返す",
         "notify_days": "通知（日前）"
-      }
+      },
+      "today": "今日"
     },
     "duty": {
       "title": "当番管理",
@@ -109,8 +123,7 @@
       "empty": "当番が登録されていません",
       "rotation": {
         "DAILY": "日替わり",
-        "WEEKLY": "週替わり",
-        "MONTHLY": "月替わり"
+        "WEEKLY": "週替わり"
       },
       "form": {
         "name": "当番名",
@@ -118,7 +131,18 @@
         "rotation_type": "ローテーション種別",
         "start_date": "開始日",
         "icon": "アイコン",
-        "enabled": "有効"
+        "enabled": "有効",
+        "members": "担当メンバー（回る順）",
+        "members_required": "担当メンバーを1人以上選んでください",
+        "members_loading": "メンバーを読み込んでいます...",
+        "members_load_failed": "メンバーの取得に失敗しました",
+        "members_empty": "担当にできるメンバーがいません",
+        "member_departed": "チームを離れたメンバー",
+        "member_departed_remove": "チームを離れたメンバーを外してください",
+        "member_add": "{name}を担当に追加",
+        "member_up": "{name}を上へ",
+        "member_down": "{name}を下へ",
+        "member_remove": "{name}を担当から外す"
       }
     },
     "shopping": {

@@ -6,7 +6,8 @@
       "delete_failed": "No se pudo eliminar",
       "delete_confirm": "¿Eliminar «{name}»?",
       "history_load_failed": "No se pudo cargar el historial",
-      "history_empty": "Sin historial"
+      "history_empty": "Sin historial",
+      "retry": "Reintentar"
     },
     "presence": {
       "title": "Presencia",
@@ -77,7 +78,19 @@
       "options": "Opciones",
       "option_placeholder": "Opción {number}",
       "add_option": "Añadir opción",
-      "share": "Compartir en el chat"
+      "share": "Compartir en el chat",
+      "share_dialog_title": "Compartir en el chat",
+      "share_channel_label": "Canal donde publicar",
+      "share_channels_loading": "Cargando canales...",
+      "share_channels_load_failed": "No se pudieron cargar los canales",
+      "share_no_channel": "No hay ningún canal del equipo donde compartir",
+      "share_open_chat": "Abrir el chat del equipo",
+      "share_submit": "Compartir",
+      "share_succeeded": "Compartido en el chat",
+      "shared": "Compartido",
+      "share_view_chat": "Ver en el chat",
+      "share_already": "Este resultado ya se ha compartido",
+      "share_channel_not_found": "No se encontró el canal. Vuelve a elegir un canal"
     },
     "anniversary": {
       "title": "Aniversarios",
@@ -95,7 +108,8 @@
         "date": "Fecha",
         "repeat": "Repetir cada año",
         "notify_days": "Aviso (días antes)"
-      }
+      },
+      "today": "Hoy"
     },
     "duty": {
       "title": "Guardias",
@@ -109,8 +123,7 @@
       "empty": "No hay guardias registradas",
       "rotation": {
         "DAILY": "Diaria",
-        "WEEKLY": "Semanal",
-        "MONTHLY": "Mensual"
+        "WEEKLY": "Semanal"
       },
       "form": {
         "name": "Nombre de la guardia",
@@ -118,7 +131,18 @@
         "rotation_type": "Tipo de rotación",
         "start_date": "Fecha de inicio",
         "icon": "Icono",
-        "enabled": "Activada"
+        "enabled": "Activada",
+        "members": "Miembros asignados (en orden de rotación)",
+        "members_required": "Selecciona al menos un miembro",
+        "members_loading": "Cargando miembros...",
+        "members_load_failed": "No se pudieron cargar los miembros",
+        "members_empty": "No hay miembros que se puedan asignar",
+        "member_departed": "Miembro que dejó el equipo",
+        "member_departed_remove": "Quita a los miembros que han dejado el equipo",
+        "member_add": "Asignar a {name}",
+        "member_up": "Subir a {name}",
+        "member_down": "Bajar a {name}",
+        "member_remove": "Quitar a {name}"
       }
     },
     "shopping": {

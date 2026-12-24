@@ -7,7 +7,7 @@ const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
-const { toss, getHistory, shareToChat } = useCoinTossApi()
+const { toss, getHistory } = useCoinTossApi()
 const { showError } = useNotification()
 const { formatDateTime } = useDatetime()
 
@@ -76,12 +76,28 @@ async function loadHistory() {
   }
 }
 
-async function share(item: CoinTossResponse) {
-  try {
-    await shareToChat(teamSlug, item.id)
-  } catch {
-    showError(t('familyTeam.coin_toss.share_failed'))
+// 共有先を選ぶダイアログの対象。閉じている間は null
+const sharingTossId = ref<number | null>(null)
+// この画面で共有した結果の投稿先（チャットへのリンクに使う）
+const sharedChannelIds = ref<Record<number, number>>({})
+
+function markShared(tossId: number) {
+  if (result.value?.id === tossId) result.value.sharedToChat = true
+  for (const item of history.value) {
+    if (item.id === tossId) item.sharedToChat = true
   }
+  sharingTossId.value = null
+}
+
+function onShared(channelId: number) {
+  const tossId = sharingTossId.value
+  if (tossId === null) return
+  sharedChannelIds.value[tossId] = channelId
+  markShared(tossId)
+}
+
+function onAlreadyShared() {
+  if (sharingTossId.value !== null) markShared(sharingTossId.value)
 }
 </script>
 
@@ -174,11 +190,31 @@ async function share(item: CoinTossResponse) {
                   icon="pi pi-share-alt"
                   text
                   class="mt-2"
-                  @click="share(result)"
+                  data-testid="coin-share-open"
+                  @click="sharingTossId = result.id"
                 />
+                <div v-else class="mt-2 flex flex-wrap items-center justify-center gap-3">
+                  <Tag :value="$t('familyTeam.coin_toss.shared')" severity="success" data-testid="coin-shared" />
+                  <NuxtLink
+                    v-if="sharedChannelIds[result.id]"
+                    :to="`/teams/${teamSlug}/chat?channel=${sharedChannelIds[result.id]}`"
+                    class="inline-flex min-h-11 items-center text-sm text-primary underline"
+                  >
+                    {{ $t('familyTeam.coin_toss.share_view_chat') }}
+                  </NuxtLink>
+                </div>
               </div>
             </SectionCard>
           </div>
+
+          <FamilyCoinTossShareDialog
+            v-if="sharingTossId !== null"
+            :team-slug="teamSlug"
+            :toss-id="sharingTossId"
+            @close="sharingTossId = null"
+            @shared="onShared"
+            @already-shared="onAlreadyShared"
+          />
 
           <!-- 履歴ダイアログ -->
           <Dialog v-model:visible="showHistory" :header="$t('familyTeam.coin_toss.history_title')" modal class="w-full max-w-lg">
@@ -195,7 +231,14 @@ async function share(item: CoinTossResponse) {
                     {{ formatDateTime(item.createdAt) }}
                   </p>
                 </div>
-                <Tag :value="modeLabel(item.mode)" severity="info" />
+                <div class="flex flex-col items-end gap-1">
+                  <Tag :value="modeLabel(item.mode)" severity="info" />
+                  <span
+                    v-if="item.sharedToChat"
+                    class="text-xs text-surface-500"
+                    data-testid="coin-history-shared"
+                  >{{ $t('familyTeam.coin_toss.shared') }}</span>
+                </div>
               </div>
               <div v-if="history.length === 0" class="py-4 text-center text-surface-400">
                 {{ $t('familyTeam.common.history_empty') }}
