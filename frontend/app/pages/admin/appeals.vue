@@ -3,6 +3,7 @@ import type { ModerationAppeal } from '~/types/moderation'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const { getAppeals, reviewAppeal } = useModerationApi()
 const { error: showError, success: showSuccess } = useNotification()
 const { formatDateTime } = useDatetime()
@@ -18,12 +19,12 @@ const selectedAppeal = ref<ModerationAppeal | null>(null)
 const reviewNote = ref('')
 const submitting = ref(false)
 
-const statusOptions = [
-  { label: 'すべて', value: undefined },
-  { label: '未対応', value: 'PENDING' },
-  { label: '承認済み', value: 'ACCEPTED' },
-  { label: '却下済み', value: 'REJECTED' },
-]
+const statusOptions = computed(() => [
+  { label: t('admin_support.appeals.all'), value: undefined },
+  { label: t('admin_support.appeals.pending'), value: 'PENDING' },
+  { label: t('admin_support.appeals.accepted'), value: 'ACCEPTED' },
+  { label: t('admin_support.appeals.rejected'), value: 'REJECTED' },
+])
 
 async function load() {
   loading.value = true
@@ -31,7 +32,7 @@ async function load() {
     const res = await getAppeals({ status: statusFilter.value })
     appeals.value = res.data
   } catch {
-    showError('異議申立て一覧の取得に失敗しました')
+    showError(t('admin_support.appeals.load_failed'))
   } finally {
     loading.value = false
   }
@@ -52,11 +53,11 @@ async function submitReview() {
       status: dialogAction.value,
       reviewNote: reviewNote.value,
     })
-    showSuccess(dialogAction.value === 'ACCEPTED' ? '承認しました' : '却下しました')
+    showSuccess(dialogAction.value === 'ACCEPTED' ? t('admin_support.appeals.accept_done') : t('admin_support.appeals.reject_done'))
     dialogVisible.value = false
     await load()
   } catch {
-    showError('審査の処理に失敗しました')
+    showError(t('admin_support.appeals.review_failed'))
   } finally {
     submitting.value = false
   }
@@ -78,11 +79,11 @@ function getStatusSeverity(status: string) {
 function getStatusLabel(status: string) {
   switch (status) {
     case 'PENDING':
-      return '未対応'
+      return t('admin_support.appeals.pending')
     case 'ACCEPTED':
-      return '承認済み'
+      return t('admin_support.appeals.accepted')
     case 'REJECTED':
-      return '却下済み'
+      return t('admin_support.appeals.rejected')
     default:
       return status
   }
@@ -95,13 +96,13 @@ onMounted(() => load())
 <template>
   <div class="mx-auto max-w-6xl">
     <div class="mb-6 flex items-center justify-between">
-      <h1 class="text-2xl font-bold">異議申立て管理</h1>
+      <h1 class="text-2xl font-bold">{{ $t('admin_support.appeals.title') }}</h1>
       <Select
         v-model="statusFilter"
         :options="statusOptions"
         option-label="label"
         option-value="value"
-        placeholder="ステータス"
+        :placeholder="$t('label.status')"
         class="w-36"
       />
     </div>
@@ -117,62 +118,62 @@ onMounted(() => load())
       <template #empty>
         <div class="py-12 text-center">
           <i class="pi pi-inbox mb-3 text-4xl text-surface-300" />
-          <p class="text-surface-400">異議申立てはありません</p>
+          <p class="text-surface-400">{{ $t('admin_support.appeals.empty') }}</p>
         </div>
       </template>
 
       <Column field="id" header="ID" style="width: 80px" />
 
-      <Column header="通報対象" style="width: 120px">
+      <Column :header="$t('admin_support.appeals.column_target')" style="width: 120px">
         <template #body="{ data }">
-          <span class="text-sm">違反 #{{ data.violationId }}</span>
+          <span class="text-sm">{{ $t('admin_support.appeals.violation_ref', { id: data.violationId }) }}</span>
         </template>
       </Column>
 
-      <Column header="申請者">
+      <Column :header="$t('admin_support.appeals.column_applicant')">
         <template #body="{ data }">
           <span class="text-sm font-medium">{{ data.displayName }}</span>
           <span class="ml-1 text-xs text-surface-400">(ID: {{ data.userId }})</span>
         </template>
       </Column>
 
-      <Column header="理由">
+      <Column :header="$t('admin_support.appeals.column_reason')">
         <template #body="{ data }">
           <span class="line-clamp-2 max-w-xs text-sm">{{ data.appealText }}</span>
         </template>
       </Column>
 
-      <Column header="ステータス" style="width: 120px">
+      <Column :header="$t('label.status')" style="width: 120px">
         <template #body="{ data }">
           <Tag :value="getStatusLabel(data.status)" :severity="getStatusSeverity(data.status)" />
         </template>
       </Column>
 
-      <Column header="作成日" style="width: 160px">
+      <Column :header="$t('admin_support.appeals.column_created_at')" style="width: 160px">
         <template #body="{ data }">
           <span class="text-sm">{{ formatDateTime(data.createdAt) }}</span>
         </template>
       </Column>
 
-      <Column header="操作" style="width: 160px">
+      <Column :header="$t('label.actions')" style="width: 160px">
         <template #body="{ data }">
           <div v-if="data.status === 'PENDING'" class="flex gap-2">
             <Button
-              label="承認"
+              :label="$t('admin_support.appeals.accept')"
               icon="pi pi-check"
               size="small"
               severity="success"
               @click="openDialog(data, 'ACCEPTED')"
             />
             <Button
-              label="却下"
+              :label="$t('admin_support.appeals.reject')"
               icon="pi pi-times"
               size="small"
               severity="danger"
               @click="openDialog(data, 'REJECTED')"
             />
           </div>
-          <span v-else class="text-xs text-surface-400">対応済み</span>
+          <span v-else class="text-xs text-surface-400">{{ $t('admin_support.appeals.handled') }}</span>
         </template>
       </Column>
     </DataTable>
@@ -180,20 +181,20 @@ onMounted(() => load())
     <!-- 承認/却下ダイアログ -->
     <Dialog
       v-model:visible="dialogVisible"
-      :header="dialogAction === 'ACCEPTED' ? '異議申立てを承認' : '異議申立てを却下'"
+      :header="dialogAction === 'ACCEPTED' ? $t('admin_support.appeals.dialog_accept_title') : $t('admin_support.appeals.dialog_reject_title')"
       modal
       style="width: 460px"
     >
       <div v-if="selectedAppeal" class="flex flex-col gap-4">
         <div class="rounded-lg bg-surface-50 p-3 dark:bg-surface-800">
-          <p class="mb-1 text-xs font-medium text-surface-400">申立て内容</p>
+          <p class="mb-1 text-xs font-medium text-surface-400">{{ $t('admin_support.appeals.appeal_text') }}</p>
           <p class="text-sm">{{ selectedAppeal.appealText }}</p>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">審査コメント（任意）</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_support.appeals.review_note') }}</label>
           <Textarea
             v-model="reviewNote"
-            placeholder="審査理由を入力してください"
+            :placeholder="$t('admin_support.appeals.review_note_placeholder')"
             rows="3"
             class="w-full"
           />
@@ -201,13 +202,13 @@ onMounted(() => load())
       </div>
       <template #footer>
         <Button
-          label="キャンセル"
+          :label="$t('button.cancel')"
           severity="secondary"
           :disabled="submitting"
           @click="dialogVisible = false"
         />
         <Button
-          :label="dialogAction === 'ACCEPTED' ? '承認する' : '却下する'"
+          :label="dialogAction === 'ACCEPTED' ? $t('admin_support.appeals.accept_submit') : $t('admin_support.appeals.reject_submit')"
           :severity="dialogAction === 'ACCEPTED' ? 'success' : 'danger'"
           :loading="submitting"
           @click="submitReview"

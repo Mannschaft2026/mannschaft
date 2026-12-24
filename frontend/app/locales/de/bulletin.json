@@ -79,6 +79,12 @@
       "loadFailed": "Anhänge konnten nicht geladen werden",
       "limitExceeded": "Sie können bis zu 5 Dateien anhängen",
       "sizeLimitExceeded": "\"{name}\" überschreitet das 10-MB-Limit"
+    },
+    "thread": {
+      "deleteConfirmHeader": "Thread löschen",
+      "deleteConfirmMessage": "Diesen Thread löschen? Die Antworten werden ebenfalls nicht mehr angezeigt. Dies kann nicht rückgängig gemacht werden.",
+      "deleteAccept": "Löschen",
+      "deleteCancel": "Abbrechen"
     }
   }
 }

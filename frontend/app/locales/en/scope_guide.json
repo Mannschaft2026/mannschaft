@@ -49,7 +49,7 @@
       "intro": "Only administrators can manage these activities by default. Allow members only the actions they need. You can save with every switch off.",
       "MANAGE_SCHEDULES": "Members can create and edit schedules.",
       "MANAGE_FILES": "Members can manage shared files.",
-      "MANAGE_POSTS": "Members can create posts and edit their own posts.",
+      "MANAGE_POSTS": "Members can post and edit their own posts without this permission. It only adds deleting and pinning other people’s posts, when granted to deputy admins.",
       "note": "You can change permissions later. For details about features and pricing,",
       "guideLink": "view the guide and limits",
       "later": "Decide later",

@@ -1,0 +1,147 @@
+{
+  "familyTeam": {
+    "common": {
+      "save_failed": "保存失败",
+      "update_failed": "更新失败",
+      "delete_failed": "删除失败",
+      "delete_confirm": "确定要删除“{name}”吗？",
+      "history_load_failed": "获取历史记录失败",
+      "history_empty": "暂无历史记录"
+    },
+    "presence": {
+      "title": "在家状态",
+      "load_failed": "获取在家状态失败",
+      "stats_load_failed": "获取统计失败",
+      "going_out_failed": "外出登记失败",
+      "home_failed": "回家登记失败",
+      "status": {
+        "HOME": "在家",
+        "GOING_OUT": "外出中",
+        "UNKNOWN": "未知"
+      },
+      "go_out": "外出",
+      "go_home": "回家",
+      "tab_status": "状态",
+      "tab_history": "历史",
+      "tab_stats": "统计",
+      "expected_return_value": "预计回家：{datetime}",
+      "empty": "暂无成员的在家状态",
+      "event": {
+        "GOING_OUT": "外出",
+        "HOME": "回家"
+      },
+      "stats": {
+        "total": "事件总数",
+        "going_out": "外出",
+        "home": "回家",
+        "overdue": "超时",
+        "by_member": "按成员统计",
+        "user_id": "用户 ID",
+        "going_out_count": "外出次数",
+        "home_count": "回家次数",
+        "overdue_count": "超时次数",
+        "loading": "正在加载统计数据..."
+      },
+      "form": {
+        "title": "外出登记",
+        "destination": "目的地",
+        "destination_placeholder": "例如：超市",
+        "expected_return": "预计回家时间",
+        "message": "消息",
+        "message_placeholder": "可选消息"
+      }
+    },
+    "coin_toss": {
+      "title": "抛硬币",
+      "mode_label": "模式",
+      "mode": {
+        "COIN": "硬币",
+        "DICE": "骰子",
+        "CUSTOM": "自定义"
+      },
+      "action": {
+        "COIN": "抛！",
+        "DICE": "掷！",
+        "CUSTOM": "决定！"
+      },
+      "side": {
+        "heads": "正面",
+        "tails": "反面"
+      },
+      "toss_failed": "抛硬币失败",
+      "share_failed": "分享失败",
+      "history": "历史",
+      "history_title": "抛硬币历史",
+      "question": "问题（选填）",
+      "question_placeholder": "例如：今天午餐吃什么？",
+      "options": "选项",
+      "option_placeholder": "选项 {number}",
+      "add_option": "添加选项",
+      "share": "分享到聊天"
+    },
+    "anniversary": {
+      "title": "纪念日",
+      "load_failed": "获取纪念日失败",
+      "add": "添加纪念日",
+      "edit": "编辑纪念日",
+      "upcoming": "近期纪念日",
+      "days_left": "还有{count}天",
+      "yearly": "每年",
+      "notify_before": "提前{count}天通知",
+      "empty": "尚未登记纪念日",
+      "form": {
+        "name": "名称",
+        "name_placeholder": "例如：创立纪念日",
+        "date": "日期",
+        "repeat": "每年重复",
+        "notify_days": "通知（提前天数）"
+      }
+    },
+    "duty": {
+      "title": "值班管理",
+      "load_failed": "获取值班信息失败",
+      "add": "添加值班",
+      "edit": "编辑值班",
+      "today": "今日值班",
+      "assignee_id": "负责人 ID：{id}",
+      "start_date_value": "开始日期：{date}",
+      "disabled": "已停用",
+      "empty": "尚未登记值班",
+      "rotation": {
+        "DAILY": "每日轮换",
+        "WEEKLY": "每周轮换",
+        "MONTHLY": "每月轮换"
+      },
+      "form": {
+        "name": "值班名称",
+        "name_placeholder": "例如：倒垃圾",
+        "rotation_type": "轮换类型",
+        "start_date": "开始日期",
+        "icon": "图标",
+        "enabled": "启用"
+      }
+    },
+    "shopping": {
+      "title": "购物清单",
+      "load_failed": "获取购物清单失败",
+      "create_list": "创建清单",
+      "create_title": "创建清单",
+      "edit_title": "编辑清单",
+      "template": "模板",
+      "archived": "已归档",
+      "empty": "暂无清单",
+      "select_prompt": "请选择清单",
+      "clear_checked": "删除已勾选项",
+      "clear_checked_confirm": "确定要删除已勾选的物品吗？",
+      "item_placeholder": "添加物品...",
+      "items_empty": "暂无物品",
+      "items_load_failed": "获取物品失败",
+      "item_add_failed": "添加物品失败",
+      "form": {
+        "name": "清单名称",
+        "name_placeholder": "例如：周末购物",
+        "save_as_template": "保存为模板"
+      }
+    }
+  }
+}
