@@ -71,6 +71,9 @@ class ReservationSlotGenerationServiceTest {
     @Mock
     private TeamTimezoneResolver teamTimezoneResolver;
 
+    @Mock
+    private ReservationGenerationStaffGuard staffGuard;
+
     private ReservationSlotGenerationService service;
 
     private static final Long TEAM_ID = 1L;
@@ -106,7 +109,7 @@ class ReservationSlotGenerationServiceTest {
     void setUp() {
         service = new ReservationSlotGenerationService(
                 templateRepository, slotRepository, businessHourRepository, NO_OP_TXM, FIXED_CLOCK,
-                teamTimezoneResolver);
+                teamTimezoneResolver, staffGuard);
         given(teamTimezoneResolver.resolveZone(TEAM_ID)).willReturn(ZoneId.of("Asia/Tokyo"));
         // 既定スタブ: 既存セルなし・INSERT は常に成功（1 行）
         given(slotRepository.findGeneratedCellKeysByTeamIdAndSlotDateBetween(eq(TEAM_ID), any(), any()))

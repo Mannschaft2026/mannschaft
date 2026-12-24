@@ -5,7 +5,7 @@ import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.gdpr.dto.PrefetchedPersonalData;
 import com.mannschaft.app.gdpr.dto.UserEmailInfo;
-import com.mannschaft.app.gdpr.entity.DataExportEntity;
+import com.mannschaft.app.gdpr.dto.DataExportResponse;
 import com.mannschaft.app.gdpr.repository.DataExportRepository;
 import com.mannschaft.app.gdpr.service.DataExportService;
 import com.mannschaft.app.gdpr.service.PersonalDataPrefetcher;
@@ -86,7 +86,9 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
 
     @Test
     void 異常_READYoutboxのREQUIRED失敗でもFAILEDを別TXで確定する() {
-        DataExportEntity entity = service.requestExport(USER_ID, Set.of("memberships"));
+        DataExportResponse requested = service.requestExport(USER_ID, Set.of("memberships"));
+        assertThat(requested.getExportId()).isNotNull();
+        assertThat(requested.getCreatedAt()).isNotNull();
         AtomicBoolean first = new AtomicBoolean(true);
         // 実enqueueの@Transactional境界内で暗号化が失敗し、業務TXがrollback-onlyになる。
         doAnswer(invocation -> {
@@ -94,20 +96,20 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
             return invocation.callRealMethod();
         }).when(encryption).encryptBytes(any(byte[].class));
 
-        service.processExportAsync(entity.getId(), USER, Set.of("memberships"));
+        service.processExportAsync(requested.getExportId(), USER, Set.of("memberships"));
 
         verify(jobs).execute(any(Runnable.class));
-        assertThat(exports.findById(entity.getId()).orElseThrow().getStatus()).isEqualTo("FAILED");
-        assertThat(count("GDPR_EXPORT_READY", entity.getId())).isZero();
-        assertThat(count("GDPR_EXPORT_FAILED", entity.getId())).isEqualTo(1);
-        verify(storage).delete("gdpr-exports/" + USER_ID + "/" + entity.getId() + ".zip");
+        assertThat(exports.findById(requested.getExportId()).orElseThrow().getStatus()).isEqualTo("FAILED");
+        assertThat(count("GDPR_EXPORT_READY", requested.getExportId())).isZero();
+        assertThat(count("GDPR_EXPORT_FAILED", requested.getExportId())).isEqualTo(1);
+        verify(storage).delete("gdpr-exports/" + USER_ID + "/" + requested.getExportId() + ".zip");
     }
 
     @Test
     void 異常_呼出し元TXを外部削除へ持ち込まずrollback後もFAILEDと失敗通知を保持する() {
         UserEmailInfo own = new UserEmailInfo(USER_ID + 3, "zip-tx-caller@example.com",
                 "試験", "本人", new PrefetchedPersonalData(List.of()));
-        DataExportEntity entity = service.requestExport(own.userId(), Set.of("memberships"));
+        DataExportResponse requested = service.requestExport(own.userId(), Set.of("memberships"));
         AtomicBoolean first = new AtomicBoolean(true);
         AtomicBoolean cleanupCalled = new AtomicBoolean(false);
         AtomicBoolean cleanupHadTransaction = new AtomicBoolean(true);
@@ -119,23 +121,23 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
             cleanupCalled.set(true);
             cleanupHadTransaction.set(TransactionSynchronizationManager.isActualTransactionActive());
             return null;
-        }).when(storage).delete("gdpr-exports/" + own.userId() + "/" + entity.getId() + ".zip");
+        }).when(storage).delete("gdpr-exports/" + own.userId() + "/" + requested.getExportId() + ".zip");
 
         // 同期job executorでもSpring proxyを通し、実呼出し元TXの中断・再開を観測する。
         assertThat(AopUtils.isAopProxy(service)).isTrue();
         TransactionTemplate caller = new TransactionTemplate(transactionManager);
         caller.executeWithoutResult(status -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
-            service.processExportAsync(entity.getId(), own, Set.of("memberships"));
+            service.processExportAsync(requested.getExportId(), own, Set.of("memberships"));
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
             status.setRollbackOnly();
         });
 
         assertThat(cleanupCalled).isTrue();
         assertThat(cleanupHadTransaction).isFalse();
-        assertThat(exports.findById(entity.getId()).orElseThrow().getStatus()).isEqualTo("FAILED");
-        assertThat(count("GDPR_EXPORT_READY", entity.getId())).isZero();
-        assertThat(count("GDPR_EXPORT_FAILED", entity.getId())).isEqualTo(1);
+        assertThat(exports.findById(requested.getExportId()).orElseThrow().getStatus()).isEqualTo("FAILED");
+        assertThat(count("GDPR_EXPORT_READY", requested.getExportId())).isZero();
+        assertThat(count("GDPR_EXPORT_FAILED", requested.getExportId())).isEqualTo(1);
         verify(jobs).execute(any(Runnable.class));
     }
 
@@ -143,15 +145,15 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
     void 異常_失敗通知も登録できなくてもFAILEDを巻き戻さない() {
         UserEmailInfo own = new UserEmailInfo(USER_ID + 2, "zip-tx-fail@example.com",
                 "試験", "本人", new PrefetchedPersonalData(List.of()));
-        DataExportEntity entity = service.requestExport(own.userId(), Set.of("memberships"));
+        DataExportResponse requested = service.requestExport(own.userId(), Set.of("memberships"));
         org.mockito.Mockito.doThrow(new IllegalStateException("owned persistent outbox failure"))
                 .when(encryption).encryptBytes(any(byte[].class));
 
-        service.processExportAsync(entity.getId(), own, Set.of("memberships"));
+        service.processExportAsync(requested.getExportId(), own, Set.of("memberships"));
 
-        assertThat(exports.findById(entity.getId()).orElseThrow().getStatus()).isEqualTo("FAILED");
-        assertThat(count("GDPR_EXPORT_READY", entity.getId())).isZero();
-        assertThat(count("GDPR_EXPORT_FAILED", entity.getId())).isZero();
+        assertThat(exports.findById(requested.getExportId()).orElseThrow().getStatus()).isEqualTo("FAILED");
+        assertThat(count("GDPR_EXPORT_READY", requested.getExportId())).isZero();
+        assertThat(count("GDPR_EXPORT_FAILED", requested.getExportId())).isZero();
     }
 
     @Test
@@ -159,13 +161,13 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
         // 他テストのCOMPLETEDの24h上限とは異なる本人fixtureを使う。
         UserEmailInfo own = new UserEmailInfo(USER_ID + 1, "zip-tx-ok@example.com",
                 "試験", "本人", new PrefetchedPersonalData(List.of()));
-        DataExportEntity entity = service.requestExport(own.userId(), Set.of("memberships"));
-        service.processExportAsync(entity.getId(), own, Set.of("memberships"));
+        DataExportResponse requested = service.requestExport(own.userId(), Set.of("memberships"));
+        service.processExportAsync(requested.getExportId(), own, Set.of("memberships"));
 
-        assertThat(exports.findById(entity.getId()).orElseThrow().getStatus()).isEqualTo("COMPLETED");
+        assertThat(exports.findById(requested.getExportId()).orElseThrow().getStatus()).isEqualTo("COMPLETED");
         byte[] encrypted = jdbc.queryForObject(
                 "SELECT payload_json FROM email_outbox WHERE source_event_id = ?", byte[].class,
-                "gdpr-export-ready:" + entity.getId());
+                "gdpr-export-ready:" + requested.getExportId());
         assertThat(encrypted).isNotNull();
         assertThat(new String(encrypted, java.nio.charset.StandardCharsets.UTF_8)).doesNotContain("ZIPパスワード");
         String payload = new String(encryption.decryptBytes(encrypted), java.nio.charset.StandardCharsets.UTF_8);
@@ -174,7 +176,7 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
             String body = new com.fasterxml.jackson.databind.ObjectMapper().readTree(payload).get("body").asText();
             String password = body.substring(body.indexOf("<strong>") + 8, body.indexOf("</strong>"));
             assertThat(org.springframework.security.crypto.bcrypt.BCrypt.checkpw(password,
-                    exports.findById(entity.getId()).orElseThrow().getZipPasswordHash())).isTrue();
+                    exports.findById(requested.getExportId()).orElseThrow().getZipPasswordHash())).isTrue();
             org.mockito.ArgumentCaptor<byte[]> archive = org.mockito.ArgumentCaptor.forClass(byte[].class);
             verify(storage).upload(any(), archive.capture(), any());
             try (var zip = new net.lingala.zip4j.io.inputstream.ZipInputStream(
@@ -259,7 +261,7 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
             jdbc.update("INSERT INTO module_event_resume_audits (id, publication_id, actor_user_id, reason, created_at) VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(UUID()), ?, ?, NOW(6))", owner, "本人理由");
             jdbc.update("INSERT INTO module_event_resume_audits (id, publication_id, actor_user_id, reason, created_at) VALUES (UUID_TO_BIN(UUID()), UUID_TO_BIN(UUID()), ?, ?, NOW(6))", other, "他人理由");
             var requested = service.requestExport(owner, Set.of("audit_logs"));
-            exportId = requested.getId();
+            exportId = requested.getExportId();
             var info = new UserEmailInfo(owner, "c6@example.test", "本人", "試験", prefetcher.prefetch(owner, Set.of("audit_logs")));
             service.processExportAsync(exportId, info, Set.of("audit_logs"));
             var complete = exports.findById(exportId).orElseThrow();
@@ -309,16 +311,16 @@ class DataExportCompletionTransactionIT extends AbstractMySqlIntegrationTest {
     private String exportEntry(Long userId, String category, List<Long> ownedExports) throws IOException {
         Set<String> categories = Set.of(category);
         var requested = service.requestExport(userId, categories);
-        ownedExports.add(requested.getId());
+        ownedExports.add(requested.getExportId());
         var userInfo = new UserEmailInfo(userId, "owned-c09-zip@example.test", "C09", "export",
                 prefetcher.prefetch(userId, categories));
-        service.processExportAsync(requested.getId(), userInfo, categories);
-        var complete = exports.findById(requested.getId()).orElseThrow();
+        service.processExportAsync(requested.getExportId(), userInfo, categories);
+        var complete = exports.findById(requested.getExportId()).orElseThrow();
         assertThat(complete.getStatus()).isEqualTo("COMPLETED");
 
         byte[] encrypted = jdbc.queryForObject("""
                 SELECT payload_json FROM email_outbox WHERE source_domain = 'gdpr' AND source_event_id = ?
-                """, byte[].class, "gdpr-export-ready:" + requested.getId());
+                """, byte[].class, "gdpr-export-ready:" + requested.getExportId());
         String body = new ObjectMapper().readTree(encryption.decryptBytes(encrypted)).get("body").asText();
         int begin = body.indexOf("<strong>") + "<strong>".length();
         int end = body.indexOf("</strong>", begin);

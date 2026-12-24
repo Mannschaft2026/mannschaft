@@ -59806,7 +59806,6 @@ export interface components {
             data?: components["schemas"]["PermissionGroupResponse"];
         };
         PermissionGroupResponse: {
-            containsAdminOnlyPermission?: boolean;
             /** Format: date-time */
             createdAt?: string;
             /** Format: int64 */
@@ -63647,6 +63646,8 @@ export interface components {
             lineName?: string;
             name?: string;
             price?: number;
+            /** @description 担当者が今も担当スタッフになれるか。担当者がいれば true / false、担当者なしなら null。false のテンプレから生成される枠は担当なしになる */
+            staffAssignable?: boolean;
             staffName?: string;
             /** Format: int64 */
             staffUserId?: number;
@@ -85630,7 +85631,6 @@ export interface components {
             data?: components["schemas"]["PermissionCatalogItemResponse"][];
         };
         PermissionCatalogItemResponse: {
-            adminOnlyGrantable?: boolean;
             assignableTargetRoles?: string[];
             displayName?: string;
             /** Format: int64 */
@@ -97932,7 +97932,10 @@ export interface operations {
     updateSettings_6: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
             };
@@ -97955,7 +97958,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
             };
-            /** @description 入力不正・未知または重複キー */
+            /** @description 入力不正・未知または重複キー / FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -97990,6 +97993,13 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -101159,7 +101169,10 @@ export interface operations {
     updateSettings_12: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
             };
@@ -101182,7 +101195,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
             };
-            /** @description 入力不正・未知または重複キー */
+            /** @description 入力不正・未知または重複キー / FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -101217,6 +101230,13 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

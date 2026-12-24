@@ -63,3 +63,7 @@ com.mannschaft.app.common.event.ScopeInactivityArchivedEvent	業務返却
 # CMP-261011-0124: 共有記録の退会者判定は auth のユーザー状態を参照し、表示名の解決は退会者表示の業務メッセージを扱う。
 com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup	業務返却
 com.mannschaft.app.common.i18n.WithdrawnAuthorLabel	業務返却
+# CMP-261021-0658: ストレージパス移行バッチの内部型（移行対象の表の定数・行移行の呼び出し口・後始末の結果。親クラスと同じ分類）。
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$MigrationTarget	業務返却
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$RowMigrator	業務返却
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$CleanupResult	業務返却
