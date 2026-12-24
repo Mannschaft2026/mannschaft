@@ -84,7 +84,7 @@ describe('CMP-261014-2035 P11/P12 設定ヘッダ操作', () => {
   it('P12 SNS追加をactionsへ置きクリックで作成ダイアログを開く', async () => {
     const wrapper = await mountSettings(SnsSettings)
     const header = wrapper.get('[data-testid="settings-header"]')
-    expect(header.get('[data-testid="page-header-subtitle"]').text()).toBe('Instagram・X のフィード連携を管理します')
+    expect(header.get('[data-testid="page-header-subtitle"]').text()).toBe('Instagram のフィード連携を管理します')
     expect(header.get('h1').text()).toBe('SNS設定')
     expect(header.get('button').text()).toBe('アカウントを追加')
     await header.get('button').trigger('click')

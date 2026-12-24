@@ -204,18 +204,21 @@ watch([scopeType, scopeId], loadData)
               <div
                 v-for="mod in modules"
                 :key="mod.moduleId"
+                :data-testid="`module-row-${mod.moduleId}`"
                 class="flex items-center gap-3 rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-700 dark:bg-surface-800"
               >
-                <p :data-testid="`dashboard-module-${mod.moduleId}`" class="min-w-0 flex-1 font-medium">
-                  {{ moduleName(mod) }}
-                </p>
-                <span
-                  v-if="badgeLabel(mod)"
-                  :data-testid="`module-disabled-badge-${mod.moduleId}`"
-                  class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
-                >
-                  {{ badgeLabel(mod) }}
-                </span>
+                <div class="min-w-0 flex-1">
+                  <p :data-testid="`dashboard-module-${mod.moduleId}`" class="break-words font-medium">
+                    {{ moduleName(mod) }}
+                  </p>
+                  <span
+                    v-if="badgeLabel(mod)"
+                    :data-testid="`module-disabled-badge-${mod.moduleId}`"
+                    class="mt-1 inline-block break-words rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+                  >
+                    {{ badgeLabel(mod) }}
+                  </span>
+                </div>
                 <ToggleSwitch
                   class="shrink-0"
                   :model-value="mod.isEnabled"

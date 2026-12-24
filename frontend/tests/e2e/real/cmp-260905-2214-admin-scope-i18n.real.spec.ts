@@ -306,7 +306,7 @@ test('チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通�
     await expect(moduleName).toBeVisible()
     if (lang === 'ja') await expect(moduleName).toHaveText(target.module.name)
     await expect(page.locator('[data-testid^="dashboard-module-"]'), '選択式の機能がすべて並ぶ').toHaveCount(target.count)
-    const moduleSwitch = moduleName.locator('..').getByRole('switch')
+    const moduleSwitch = page.getByTestId(`module-row-${target.module.moduleId}`).getByRole('switch')
     await expect(moduleSwitch).toBeChecked()
     undo.set('module', target.restore)
     for (const [checked, message] of [[false, d.module_disabled!], [true, d.module_enabled!]] as const) {

@@ -13,6 +13,8 @@ import SnsSettingsPage from '~/pages/admin/sns-settings.vue'
 import LineSettingsPage from '~/pages/admin/line-settings.vue'
 import { useAdminDashboardApi } from '~/composables/useAdminDashboardApi'
 import { useScheduleApi } from '~/composables/useScheduleApi'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const { api, notice } = vi.hoisted(() => ({
   api: vi.fn(),
@@ -230,6 +232,22 @@ describe('B. 管理者ダッシュボード', () => {
       ])
   })
 
+  it('理由バッジは機能名の下に置き、行の横並びにしない（スマホ幅で名前を潰さない）', async () => {
+    routes[MODULES] = () => catalog([item(6, '有料', 'b', { requiresPaidPlan: true })])
+    const { wrapper, openModules } = await mountPage()
+    await openModules()
+    const row = wrapper.get('[data-testid="module-row-6"]')
+    const name = row.get('[data-testid="dashboard-module-6"]')
+    const badge = row.get('[data-testid="module-disabled-badge-6"]')
+    const column = name.element.parentElement!
+    expect(badge.element.parentElement).toBe(column)
+    expect(column).not.toBe(row.element)
+    expect([...column.classList]).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']))
+    expect(name.classes()).toContain('break-words')
+    expect(badge.classes()).toEqual(expect.arrayContaining(['mt-1', 'inline-block']))
+    expect(row.findAll('input[role="switch"]')).toHaveLength(1)
+  })
+
   it('切り替えに成功すると有効数を数え直し、上限に達したモジュールは操作できなくなる', async () => {
     routes[MODULES] = () => catalog([item(4, '決済', 'payment', { isEnabled: false }), item(5, '上限', 'a', { isEnabled: false })],
       { planLimit: 1, enabledCount: 0 })
@@ -277,6 +295,14 @@ describe('B. 管理者ダッシュボード', () => {
 })
 
 describe('C. SNS のプラットフォーム', () => {
+  it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('%s の SNS 設定の説明は Instagram だけを挙げる', (lang) => {
+    // import した JSON は i18n のビルドで AST になるため、ファイルを直接読む
+    const path = resolve(process.cwd(), `app/locales/${lang}/common.json`)
+    const subtitle: string = JSON.parse(readFileSync(path, 'utf-8')).integrationSettings.snsSubtitle
+    expect(subtitle).toContain('Instagram')
+    expect(subtitle).not.toMatch(/(?<![A-Za-z])X(?![A-Za-z])/)
+  })
+
   it('選択肢は Instagram だけ', async () => {
     const wrapper = await mountSuspended(SnsSettingsPage, { attachTo: document.body })
     await flushPromises()
