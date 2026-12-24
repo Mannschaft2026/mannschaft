@@ -608,6 +608,13 @@
       "generate_rate_limited": "请稍后再试（生成操作过于频繁）",
       "generate_no_active_templates": "这个星期没有模板",
       "regenerate_guide": "更改会在保存时自动生效（仅新增部分）。如果希望已存在的未预约时段也套用新设置，请先删除该时段再重新保存",
+      "staff_warning": {
+        "badge": "请确认负责人员",
+        "staff": "负责人员：{name}",
+        "message": "“{name}”目前无法被指定为负责人员（例如已退出团队或权限已被移除）。由此模板生成的时段将没有负责人员。请移除负责人员，或重新检查此人的权限。",
+        "clear": "移除负责人员",
+        "cleared": "已移除负责人员"
+      },
       "limit_reached": "模板最多可登记500个",
       "empty_state": "尚未登记任何每周模板",
       "empty_state_hint": "通过“添加模板”设置星期和时间段后，保存的同时会自动生成时段",

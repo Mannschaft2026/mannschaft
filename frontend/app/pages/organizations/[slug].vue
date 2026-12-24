@@ -25,6 +25,7 @@ import OrganizationSidebar from '~/components/OrganizationSidebar.vue'
 import { provideOrgShellContext } from '~/composables/useOrgShellContext'
 import { ORG_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
+import { canViewPermissionGroups as resolveCanViewPermissionGroups } from '~/utils/teamAffiliationAccess'
 import { useDetailReloadLock } from '~/utils/detailReloadLock'
 
 definePageMeta({
@@ -482,6 +483,15 @@ watch(orgSlug, () => {
 })
 
 /**
+ * 権限グループの画面（一覧）を出してよいか（CMP-261211-1354。チーム画面の canViewPermissionGroups と同じ基準）。
+ * 組織の ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy）かつ管理レンズ ON。SYSTEM_ADMIN 単独は出さない。
+ */
+const canViewPermissionGroups = computed(() => resolveCanViewPermissionGroups({
+  adminLens: adminLens.value,
+  isScopeAdminOrDeputy: canManageScope.value,
+}))
+
+/**
  * 管理者レンズ OFF、または管理権限が無い状態で管理ルートに居る場合は
  * ダッシュボード（/organizations/{slug}）へ戻す（旧 index.vue の activeTab リセット相当）。
  * フルロードの URL 直打ちでも効くよう、シェルと権限の読み込み完了（ready）になった時点で一度判定し、
@@ -495,7 +505,10 @@ useAdminSegmentGuard({
   adminLens: () => adminLens.value,
   isAdmin: () => isAdmin.value,
   isAdminOrDeputy: () => isAdminOrDeputy.value,
+  // 権限グループ（scopeAdminOrDeputy）とサポーター管理は組織の ADMIN・DEPUTY_ADMIN 割当で判定する（SYSTEM_ADMIN 単独は差し戻す。CMP-261211-1354）
   canManageScope: () => canManageScope.value,
+  // ルートミドルウェアが拒否済み（ScopeNotFound 表示中）なら差し戻さず表示を保つ（レンズ OFF は従来どおり差し戻す）
+  routeDenied: () => isRouteDenied(route.path),
   policy: ORG_ADMIN_SEGMENT_POLICY,
   // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
   leave: () => void navigateTo(`/organizations/${orgSlug.value}`, { replace: true }),
@@ -618,7 +631,7 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/permission-groups`,
       icon: 'pi pi-shield',
       labelKey: 'orgShell.tab.permission_groups',
-      visible: isAdmin.value && adminLens.value,
+      visible: canViewPermissionGroups.value,
     },
     {
       key: 'supporters',
@@ -664,6 +677,7 @@ provideOrgShellContext({
   isAdmin,
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
+  canViewPermissionGroups,
   isAdminOrDeputy,
   canManageScope,
   effectiveViewerRole,
