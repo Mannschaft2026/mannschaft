@@ -13511,7 +13511,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** チームサポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成） */
+        /**
+         * チームサポーター申請（PUBLIC は自動承認 ON→即時承認・OFF→PENDING、限定公開は常に PENDING）
+         * @description PUBLIC のチームは自動承認の設定に従い、ON なら即時承認（SUPPORTER 在籍・status=APPROVED）、OFF なら PENDING の申請を作る。限定公開（GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE）で受け入れ ON のチームへの申請は、自動承認の設定にかかわらず常に手動承認（status=PENDING。CMP-261010-1128 御裁可 A1）。入口 GET と申請 POST は利用者単位の共通枠で 1 時間 30 回まで（超過は 429）
+         */
         post: operations["followTeam"];
         /** チームサポーター解除・申請取消（APPROVED/PENDING どちらも取消可） */
         delete: operations["unfollowTeam"];
@@ -17427,7 +17430,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 組織サポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成） */
+        /**
+         * 組織サポーター申請（PUBLIC は自動承認 ON→即時承認・OFF→PENDING、限定公開は常に PENDING）
+         * @description PUBLIC の組織は自動承認の設定に従い、ON なら即時承認（SUPPORTER 在籍・status=APPROVED）、OFF なら PENDING の申請を作る。限定公開（PRIVATE）で受け入れ ON の組織への申請は、自動承認の設定にかかわらず常に手動承認（status=PENDING。CMP-261010-1128 御裁可 A1）。入口 GET と申請 POST は利用者単位の共通枠で 1 時間 30 回まで（超過は 429）
+         */
         post: operations["followOrganization"];
         /** 組織サポーター解除・申請取消（APPROVED/PENDING どちらも取消可） */
         delete: operations["unfollowOrganization"];
@@ -38588,6 +38594,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{slug}/supporter-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * チームサポーター申請の入口（CMP-261010-1128）
+         * @description チームを閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC のチームなら名前と本人の申請状態だけを返す。資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で1 時間 30 回まで（超過は 429）
+         */
+        get: operations["getTeamSupporterEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{slug}/supporter-applications": {
         parameters: {
             query?: never;
@@ -42868,6 +42894,26 @@ export interface paths {
         };
         /** 承認済みサポーター一覧 */
         get: operations["getSupporters_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/supporter-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 組織サポーター申請の入口（CMP-261010-1128）
+         * @description 組織を閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC の組織なら名前と本人の申請状態だけを返す。資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で1 時間 30 回まで（超過は 429）
+         */
+        get: operations["getOrganizationSupporterEntry"];
         put?: never;
         post?: never;
         delete?: never;
@@ -59976,7 +60022,6 @@ export interface components {
             data?: components["schemas"]["PermissionGroupResponse"];
         };
         PermissionGroupResponse: {
-            containsAdminOnlyPermission?: boolean;
             /** Format: date-time */
             createdAt?: string;
             /** Format: int64 */
@@ -63817,6 +63862,8 @@ export interface components {
             lineName?: string;
             name?: string;
             price?: number;
+            /** @description 担当者が今も担当スタッフになれるか。担当者がいれば true / false、担当者なしなら null。false のテンプレから生成される枠は担当なしになる */
+            staffAssignable?: boolean;
             staffName?: string;
             /** Format: int64 */
             staffUserId?: number;
@@ -66935,6 +66982,11 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string;
             status?: string;
+        };
+        /** @description レート制限の超過（429）の応答本文。共通のレート制限フィルタが返す */
+        RateLimitExceededResponse: {
+            /** @example Too many requests */
+            error: string;
         };
         ApiResponseFollowStatusResponse: {
             data?: components["schemas"]["FollowStatusResponse"];
@@ -82104,6 +82156,23 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
+        ApiResponseSupporterEntryResponse: {
+            data?: components["schemas"]["SupporterEntryResponse"];
+        };
+        SupporterEntryResponse: {
+            /**
+             * @description 本人の状態（SUPPORTER 在籍があれば APPROVED を優先）
+             * @enum {string}
+             */
+            followStatus: "NONE" | "PENDING" | "APPROVED";
+            /** @description チーム名・組織名 */
+            name: string;
+            /**
+             * @description TEAM または ORGANIZATION
+             * @enum {string}
+             */
+            scopeType: "TEAM" | "ORGANIZATION";
+        };
         PagedResponseSupporterApplicationResponse: {
             data?: components["schemas"]["SupporterApplicationResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -85867,7 +85936,6 @@ export interface components {
             data?: components["schemas"]["PermissionCatalogItemResponse"][];
         };
         PermissionCatalogItemResponse: {
-            adminOnlyGrantable?: boolean;
             assignableTargetRoles?: string[];
             displayName?: string;
             /** Format: int64 */
@@ -88753,6 +88821,8 @@ export interface components {
         InvitePreviewResponse: {
             roleName?: string;
             targetName?: string;
+            /** @description 招待先の slug。valid=true のときだけ値を持ち、無効な招待では null（キーは常にある） */
+            targetSlug: string | null;
             targetType?: string;
             valid?: boolean;
         };
@@ -98169,7 +98239,10 @@ export interface operations {
     updateSettings_6: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
             };
@@ -98192,7 +98265,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
             };
-            /** @description 入力不正・未知または重複キー */
+            /** @description 入力不正・未知または重複キー / FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -98227,6 +98300,13 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -101444,7 +101524,10 @@ export interface operations {
     updateSettings_12: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 取得時に受け取った範囲外機能の表示版（任意。送ったときだけ照合し、現在と違えば 409） */
+                "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
+            };
             path: {
                 slug: string;
             };
@@ -101467,7 +101550,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
             };
-            /** @description 入力不正・未知または重複キー */
+            /** @description 入力不正・未知または重複キー / FEATURE_GATE_003: 表示版ヘッダの形式が不正（OPEN／CLOSED 以外） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -101502,6 +101585,13 @@ export interface operations {
                 content: {
                     "*/*": components["schemas"]["ApiResponseFeatureDisplayPoliciesResponse"];
                 };
+            };
+            /** @description 範囲外機能の表示版の不一致（FEATURE_GATE_002: 取得時の表示版と現在の表示版が違う（画面の読み直しが必要）） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -123384,7 +123474,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 申請/承認成功 */
+            /** @description 申請成功（PUBLIC の自動承認 ON は APPROVED、それ以外は PENDING） */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -123393,22 +123483,42 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
                 };
             };
-            /** @description 可視性レベル未満（当該チームを閲覧できない）/ サポーター受け入れが無効 */
+            /** @description 閲覧できず入口資格もない、または限定公開の拒否（アーカイブ・メンバー限定・受け入れ OFF・ブロック済み）は VISIBILITY_001 / PUBLIC のブロック済みは TEAM_004 / 閲覧者で受け入れ無効は MEMBERSHIP_SUPPORTER_DISABLED / 運営アカウントは MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description チームが存在しない / 論理削除済み */
+            /** @description チームが存在しない / 論理削除済み（TEAM_001） */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 在籍済み（SUPPORTER_002）/ 申請済み（SUPPORTER_001） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: unknown;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -130800,7 +130910,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 申請/承認成功 */
+            /** @description 申請成功（PUBLIC の自動承認 ON は APPROVED、それ以外は PENDING） */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -130809,22 +130919,42 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
                 };
             };
-            /** @description 可視性レベル未満（当該組織を閲覧できない）/ サポーター受け入れが無効 */
+            /** @description 閲覧できず入口資格もない、または限定公開の拒否（アーカイブ・メンバー限定・受け入れ OFF・ブロック済み）は VISIBILITY_001 / PUBLIC のブロック済みは TEAM_004 / 閲覧者で受け入れ無効は MEMBERSHIP_SUPPORTER_DISABLED / 運営アカウントは MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 組織が存在しない / 論理削除済み */
+            /** @description 組織が存在しない / 論理削除済み（ORG_001） */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 在籍済み（SUPPORTER_002）/ 申請済み（SUPPORTER_001） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: unknown;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -169113,6 +169243,48 @@ export interface operations {
             };
         };
     };
+    getTeamSupporterEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入口資格あり */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupporterEntryResponse"];
+                };
+            };
+            /** @description 入口資格なし（不在の slug と同一の応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: unknown;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
     getSupporterApplications: {
         parameters: {
             query: {
@@ -175055,6 +175227,48 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["PagedResponseSupporterResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationSupporterEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入口資格あり */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupporterEntryResponse"];
+                };
+            };
+            /** @description 入口資格なし（不在の slug と同一の応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: unknown;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };

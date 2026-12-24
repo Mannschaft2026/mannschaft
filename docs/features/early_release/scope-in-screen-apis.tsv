@@ -575,7 +575,7 @@ GET	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationContr
 POST	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/invite-tokens/{tokenId}	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
-GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		71
+GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		72
 GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
 DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
@@ -688,7 +688,7 @@ GET	/api/v1/organizations/{slug}/transfer-ownership-offers/pending	in	role	Owner
 DELETE	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}	in	role	OwnershipTransferOfferController		2
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/accept	in	role	OwnershipTransferOfferController		2
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/decline	in	role	OwnershipTransferOfferController		2
-GET	/api/v1/permissions	in	role	PermissionCatalogController		2
+GET	/api/v1/permissions	in	role	PermissionCatalogController		3
 GET	/api/v1/teams/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -885,7 +885,7 @@ GET	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		69
+GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		70
 GET	/api/v1/teams/{slug}/members	in	team	TeamController		26
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
 DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7

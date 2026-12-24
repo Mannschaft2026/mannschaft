@@ -1,0 +1,82 @@
+{
+  "onboarding": {
+    "title": "Onboarding",
+    "manage_title": "Onboarding management",
+    "load_failed": "Failed to load data",
+    "tab_templates": "Templates",
+    "tab_progress": "Member progress",
+    "status_label": "Status",
+    "template": {
+      "create": "Create template",
+      "edit": "Edit template",
+      "empty": "No templates",
+      "name": "Template name",
+      "step_count": "Steps",
+      "actions": "Actions",
+      "status": {
+        "DRAFT": "Draft",
+        "ACTIVE": "Active",
+        "ARCHIVED": "Archived"
+      },
+      "created": "Template created",
+      "updated": "Template updated",
+      "save_failed": "Failed to save the template",
+      "activated": "Template activated",
+      "activate_failed": "Failed to activate",
+      "archived": "Template archived",
+      "archive_failed": "Failed to archive"
+    },
+    "progress": {
+      "all": "All",
+      "status": {
+        "IN_PROGRESS": "In progress",
+        "COMPLETED": "Completed",
+        "SKIPPED": "Skipped"
+      },
+      "remind": "Remind incomplete members",
+      "reminded": "Reminder sent",
+      "remind_failed": "Failed to send the reminder",
+      "empty": "No members are currently onboarding",
+      "member": "Member",
+      "rate": "Progress",
+      "deadline": "Deadline",
+      "started_on": "Start date"
+    },
+    "checklist": {
+      "steps_done": "{done} / {total} steps completed",
+      "deadline": "Deadline: {date}",
+      "open_link": "Open link",
+      "complete": "Mark as done"
+    },
+    "mine": {
+      "load_failed": "Failed to load onboarding information",
+      "step_completed": "Step completed",
+      "step_failed": "Failed to complete the step",
+      "empty": "You have no onboarding at the moment",
+      "active_heading": "In progress",
+      "done_heading": "Completed"
+    },
+    "builder": {
+      "from_preset": "Create from a preset",
+      "name_placeholder": "Onboarding for new members",
+      "description": "Description",
+      "deadline_days": "Deadline (days)",
+      "reminder_days": "Reminder (days before deadline)",
+      "not_set": "Not set",
+      "enforce_order": "Require steps to be completed in order",
+      "notify_admin": "Notify admins when all steps are completed",
+      "post_timeline": "Post to the timeline automatically on completion",
+      "steps": "Steps ({count})",
+      "add_step": "Add step",
+      "step_title": "Step title",
+      "steps_empty": "Add at least one step"
+    },
+    "step_type": {
+      "MANUAL": "Manual check",
+      "URL": "Visit URL",
+      "FORM": "Form submission",
+      "KNOWLEDGE_BASE": "Knowledge base",
+      "PROFILE_COMPLETION": "Profile completion"
+    }
+  }
+}

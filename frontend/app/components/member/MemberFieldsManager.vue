@@ -70,7 +70,7 @@ async function loadFields() {
     const organizationId = props.scopeType === 'ORGANIZATION' ? numericScopeId.value : undefined
     fields.value = await memberProfileApi.listFields(teamId, organizationId)
   } catch {
-    notification.error('フィールド一覧の取得に失敗しました')
+    notification.error(t('memberProfileForm.fields.load_failed'))
   } finally {
     loading.value = false
   }
@@ -141,7 +141,7 @@ async function save() {
         options,
         isRequired: form.value.isRequired,
       })
-      notification.success('フィールドを更新しました')
+      notification.success(t('memberProfileForm.fields.updated'))
     } else {
       await memberProfileApi.createField({
         teamId: props.scopeType === 'TEAM' ? numericScopeId.value : undefined,
@@ -151,13 +151,13 @@ async function save() {
         options,
         isRequired: form.value.isRequired,
       })
-      notification.success('フィールドを追加しました')
+      notification.success(t('memberProfileForm.fields.created'))
     }
 
     showDialog.value = false
     await loadFields()
   } catch {
-    notification.error('保存に失敗しました')
+    notification.error(t('memberProfileForm.fields.save_failed'))
   }
 }
 
@@ -170,10 +170,10 @@ async function executeDelete() {
   if (confirmDeleteId.value === null) return
   try {
     await memberProfileApi.deactivateField(confirmDeleteId.value)
-    notification.success('フィールドを無効化しました')
+    notification.success(t('memberProfileForm.fields.deactivated'))
     await loadFields()
   } catch {
-    notification.error('削除に失敗しました')
+    notification.error(t('memberProfileForm.fields.delete_failed'))
   } finally {
     showDeleteDialog.value = false
     confirmDeleteId.value = null
@@ -185,8 +185,8 @@ onMounted(loadFields)
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <span class="text-sm text-gray-500">{{ fields.length }} 件のフィールド</span>
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <span class="text-sm text-gray-500">{{ $t('memberProfileForm.fields.count', { count: fields.length }) }}</span>
       <Button :label="$t('activity.member_fields.add_button')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
@@ -201,8 +201,8 @@ onMounted(loadFields)
       </Column>
       <Column :header="$t('activity.member_fields.table_required')">
         <template #body="{ data }">
-          <span v-if="data.isRequired" class="text-red-500 font-bold">必須</span>
-          <span v-else class="text-gray-400">任意</span>
+          <span v-if="data.isRequired" class="text-red-500 font-bold">{{ $t('memberProfileForm.fields.required') }}</span>
+          <span v-else class="text-gray-400">{{ $t('memberProfileForm.fields.optional') }}</span>
         </template>
       </Column>
       <Column :header="$t('activity.member_fields.table_actions')">
@@ -241,7 +241,7 @@ onMounted(loadFields)
         </div>
 
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">型</label>
+          <label class="text-sm font-medium">{{ $t('memberProfileForm.fields.type') }}</label>
           <Select
             v-model="form.fieldType"
             :options="fieldTypeOptions"
@@ -253,16 +253,16 @@ onMounted(loadFields)
 
         <div class="flex items-center gap-2">
           <Checkbox v-model="form.isRequired" input-id="field-required" :binary="true" />
-          <label for="field-required" class="text-sm font-medium">必須項目にする</label>
+          <label for="field-required" class="text-sm font-medium">{{ $t('memberProfileForm.fields.required_check') }}</label>
         </div>
 
         <div v-if="form.fieldType === 'SELECT'" class="flex flex-col gap-1">
-          <label class="text-sm font-medium">選択肢（1行に1項目）</label>
+          <label class="text-sm font-medium">{{ $t('memberProfileForm.fields.options') }}</label>
           <Textarea
             v-model="form.optionsText"
             class="w-full"
             rows="4"
-            placeholder="例:&#10;選択肢A&#10;選択肢B&#10;選択肢C"
+            :placeholder="$t('activity.member_fields.options_placeholder')"
           />
         </div>
       </div>
@@ -285,7 +285,7 @@ onMounted(loadFields)
       :modal="true"
       class="w-full max-w-sm"
     >
-      <p>このフィールドを削除しますか？この操作は元に戻せません。</p>
+      <p>{{ $t('memberProfileForm.fields.delete_confirm') }}</p>
       <template #footer>
         <Button :label="$t('button.cancel')" severity="secondary" @click="showDeleteDialog = false" />
         <Button :label="$t('button.delete')" severity="danger" icon="pi pi-trash" @click="executeDelete" />
