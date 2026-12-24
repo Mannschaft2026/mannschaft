@@ -92,11 +92,61 @@ class SurveyResponseServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private com.mannschaft.app.membership.repository.MembershipRepository membershipRepository;
+
+    @Mock
+    private com.mannschaft.app.organization.service.OrganizationMembershipService organizationMembershipService;
+
+    @Mock
+    private com.mannschaft.app.common.storage.MediaUrlResolver mediaUrlResolver;
+
     @InjectMocks
     private SurveyResponseService surveyResponseService;
 
     private static final Long SURVEY_ID = 100L;
     private static final Long USER_ID = 10L;
+
+    /** 回答者名の解決（名無しさん・CMP-261222-2300）は実クラスを差し込み、最下層だけをスタブする。 */
+    @org.junit.jupiter.api.BeforeEach
+    void 回答者名の解決を実クラスで注入する() {
+        org.springframework.test.util.ReflectionTestUtils.setField(surveyResponseService, "authorResolver",
+                new com.mannschaft.app.common.authorship.ScopedAuthorResolver(
+                        userRepository, membershipRepository, organizationMembershipService, mediaUrlResolver));
+        // 引かれた users は全員チームに在籍している（名無しの分岐は SurveyNanashiRespondentContractIT が固定する）
+        org.mockito.Mockito.lenient()
+                .when(membershipRepository.findActiveScopeUserPairs(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> {
+                    com.mannschaft.app.membership.domain.ScopeType type = invocation.getArgument(0);
+                    java.util.Collection<Long> scopeIds = invocation.getArgument(1);
+                    java.util.Collection<Long> userIds = invocation.getArgument(2);
+                    return scopeIds.stream()
+                            .flatMap(scopeId -> userIds.stream().map(userId -> activePair(type, scopeId, userId)))
+                            .toList();
+                });
+    }
+
+    private static com.mannschaft.app.membership.repository.MembershipRepository.ActiveScopeUserPair activePair(
+            com.mannschaft.app.membership.domain.ScopeType type, Long scopeId, Long userId) {
+        return new com.mannschaft.app.membership.repository.MembershipRepository.ActiveScopeUserPair() {
+            @Override
+            public com.mannschaft.app.membership.domain.ScopeType getScopeType() {
+                return type;
+            }
+
+            @Override
+            public Long getScopeId() {
+                return scopeId;
+            }
+
+            @Override
+            public Long getUserId() {
+                return userId;
+            }
+        };
+    }
 
     private SurveyEntity createPublishedSurvey() {
         SurveyEntity entity = SurveyEntity.builder()
@@ -682,6 +732,7 @@ class SurveyResponseServiceTest {
                     .id(1L).surveyId(SURVEY_ID).questionId(10L)
                     .userId(targetUser).textResponse("回答内容").build();
             UserEntity user = org.mockito.Mockito.mock(UserEntity.class);
+            given(user.getId()).willReturn(targetUser);
             given(user.getLastName()).willReturn("田中");
             given(user.getFirstName()).willReturn("太郎");
 
@@ -690,7 +741,7 @@ class SurveyResponseServiceTest {
                     .willReturn(List.of(r));
             given(questionRepository.findBySurveyIdOrderByDisplayOrderAsc(SURVEY_ID))
                     .willReturn(List.of(q));
-            given(userRepository.findById(targetUser)).willReturn(Optional.of(user));
+            given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(user));
 
             // When
             UserResponseDetailResponse result =

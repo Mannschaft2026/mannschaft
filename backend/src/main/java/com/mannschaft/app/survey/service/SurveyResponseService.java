@@ -1,10 +1,13 @@
 package com.mannschaft.app.survey.service;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.authorship.AuthorScope;
+import com.mannschaft.app.common.authorship.AuthorView;
+import com.mannschaft.app.common.authorship.NameStyle;
+import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
 import com.mannschaft.app.proxy.repository.ProxyInputRecordRepository;
@@ -61,7 +64,8 @@ public class SurveyResponseService {
     private final ProxyInputContext proxyInputContext;
     private final ProxyInputRecordRepository proxyInputRecordRepository;
     private final AccessControlService accessControlService;
-    private final UserRepository userRepository;
+    /** 回答者名を、アンケートのスコープの在籍で決める正準の入口（名無しさん・CMP-261222-2300）。 */
+    private final ScopedAuthorResolver authorResolver;
 
     /**
      * アンケートに回答を送信する。
@@ -202,6 +206,8 @@ public class SurveyResponseService {
      *   <li>匿名アンケート（{@code is_anonymous=true}）の場合は無条件で 403</li>
      *   <li>ADMIN+ / 作成者 / {@code survey_result_viewers} 登録者のみ閲覧可</li>
      *   <li>指定ユーザーが未回答の場合 404</li>
+     *   <li>指定ユーザーが名無しの対象（スコープに在籍していない・退会受付中など）の場合も、
+     *       未回答と同じ 404（回答の有無と身元を結び付けさせない・CMP-261222-2300）</li>
      * </ul>
      *
      * @param surveyId      対象アンケート ID
@@ -229,6 +235,14 @@ public class SurveyResponseService {
 
         List<SurveyResponseEntity> responses = responseRepository.findBySurveyIdAndUserId(surveyId, userId);
         if (responses.isEmpty()) {
+            throw new BusinessException(SurveyErrorCode.USER_RESPONSE_NOT_FOUND);
+        }
+        // 判定スコープはアンケート実体から取る。名無しの対象は未回答者と同一の応答にする
+        AuthorScope scope = new AuthorScope(ScopeType.valueOf(survey.getScopeType()), survey.getScopeId());
+        AuthorView author = authorResolver
+                .resolveInScope(scope, List.of(userId), NameStyle.FULL_NAME)
+                .get(scope, userId);
+        if (author.anonymous()) {
             throw new BusinessException(SurveyErrorCode.USER_RESPONSE_NOT_FOUND);
         }
 
@@ -270,13 +284,8 @@ public class SurveyResponseService {
                     answerText));
         }
 
-        UserEntity user = userRepository.findById(userId).orElse(null);
-        String displayName = user != null
-                ? (user.getLastName() != null ? user.getLastName() : "") + " "
-                  + (user.getFirstName() != null ? user.getFirstName() : "")
-                : null;
         UserResponseDetailResponse.UserSummary summary =
-                new UserResponseDetailResponse.UserSummary(userId, displayName != null ? displayName.trim() : null);
+                new UserResponseDetailResponse.UserSummary(userId, author.displayName().trim());
         // 未使用変数を黙らせるためのフィールド参照（questionMap は将来拡張用に保持）
         if (questionMap.isEmpty()) {
             log.debug("questionMap empty for surveyId={}", surveyId);

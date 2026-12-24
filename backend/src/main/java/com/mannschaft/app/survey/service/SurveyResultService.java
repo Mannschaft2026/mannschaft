@@ -1,11 +1,14 @@
 package com.mannschaft.app.survey.service;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.storage.MediaUrlResolver;
+import com.mannschaft.app.common.authorship.AuthorDirectory;
+import com.mannschaft.app.common.authorship.AuthorScope;
+import com.mannschaft.app.common.authorship.AuthorView;
+import com.mannschaft.app.common.authorship.NameStyle;
+import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.survey.DistributionMode;
 import com.mannschaft.app.survey.QuestionType;
@@ -54,6 +57,12 @@ public class SurveyResultService {
     /** CSV エクスポート時の匿名性保証のための最小回答者数（5名未満は集計マスク）。 */
     private static final int MIN_RESPONDENTS_FOR_DETAIL_EXPORT = 5;
 
+    /**
+     * CSV の回答者列で、名無しの回答者に出す表記（CMP-261222-2300）。
+     * CSV は FE のロケールを通らないので、匿名アンケートの「匿名」と同じく BE が持つ。
+     */
+    private static final String CSV_ANONYMOUS_AUTHOR = "名無しさん";
+
     /** CMP-041: ADMIN+ 委任判定に用いる permission 名。 */
     private static final String PERMISSION_MANAGE_SURVEYS = "MANAGE_SURVEYS";
 
@@ -64,14 +73,14 @@ public class SurveyResultService {
     private final SurveyResultViewerRepository resultViewerRepository;
     private final SurveyService surveyService;
     private final AccessControlService accessControlService;
-    private final UserRepository userRepository;
     /** 結果閲覧可否の唯一の判定点（詳細応答の viewerCanViewResults と共用）。 */
     private final SurveyResultAccessGuard resultAccessGuard;
     private final OrganizationMembershipService organizationMembershipService;
 
     /** 母集団解決の唯一の窓口（公開時の target_count スナップショットと同一定義）。 */
     private final SurveyUniverseResolver universeResolver;
-    private final MediaUrlResolver mediaUrlResolver;
+    /** 回答者名を、アンケートのスコープの在籍で決める正準の入口（名無しさん・CMP-261222-2300）。 */
+    private final ScopedAuthorResolver authorResolver;
 
     /**
      * アンケート結果を取得する。閲覧権限チェックを行う。
@@ -139,6 +148,11 @@ public class SurveyResultService {
      *   <li>{@link DistributionMode#TARGETED} → {@code survey_targets} 登録ユーザー</li>
      * </ul>
      *
+     * <p><b>名無し（CMP-261222-2300）</b>: 行数は閲覧者の権限と母集団で決まる。スコープに在籍していない人
+     * （脱退・除名・退会受付中・物理削除済みなど）の行も落とさず、userId・姓名・アバターを持たない
+     * 名無しの行として返す。回答状態はユーザー情報の有無と切り離して判定する。
+     * 行のキーは userId ではなく応答内の連番（{@code rowKey}）。</p>
+     *
      * @param surveyId 対象アンケートID
      * @param userId   閲覧者ユーザーID
      * @return 回答者一覧
@@ -180,33 +194,29 @@ public class SurveyResultService {
 
         List<Long> universeUserIds = resolveUniverseUserIds(survey);
 
-        List<UserEntity> users = userRepository.findAllById(universeUserIds);
-        Map<Long, UserEntity> userById = users.stream()
-                .collect(Collectors.toMap(UserEntity::getId, u -> u));
+        AuthorScope scope = authorScopeOf(survey);
+        AuthorDirectory authors = authorResolver.resolveInScope(scope, universeUserIds, NameStyle.FULL_NAME);
 
         List<RespondentResponse> result = new ArrayList<>();
         for (Long uid : universeUserIds) {
-            UserEntity u = userById.get(uid);
-            if (u == null) {
+            boolean hasResponded = respondedUserIds.contains(uid);
+            // MEMBER 経路: 未回答者のみ（respondedAt は null）
+            if (!fullAccess && hasResponded) {
                 continue;
             }
-            boolean hasResponded = respondedUserIds.contains(uid);
-
-            if (!fullAccess) {
-                // MEMBER 経路: 未回答者のみ・respondedAt は null
-                if (hasResponded) {
-                    continue;
-                }
-                result.add(new RespondentResponse(u.getId(), u.getLastName() + " " + u.getFirstName(), mediaUrlResolver.resolve(u.getAvatarUrl()), false, null));
-            } else {
-                java.time.LocalDateTime respondedAt = hasResponded
-                        ? firstResponseByUser.get(uid).getCreatedAt()
-                        : null;
-                result.add(new RespondentResponse(u.getId(), u.getLastName() + " " + u.getFirstName(), mediaUrlResolver.resolve(u.getAvatarUrl()),
-                        hasResponded, respondedAt));
-            }
+            java.time.LocalDateTime respondedAt = hasResponded
+                    ? firstResponseByUser.get(uid).getCreatedAt()
+                    : null;
+            AuthorView author = authors.get(scope, uid);
+            result.add(new RespondentResponse(String.valueOf(result.size() + 1), author.anonymous(),
+                    author.userId(), author.displayName(), author.avatarUrl(), hasResponded, respondedAt));
         }
         return result;
+    }
+
+    /** 回答者名を判定するスコープは、リクエスト値ではなくアンケート実体から取る。 */
+    private static AuthorScope authorScopeOf(SurveyEntity survey) {
+        return new AuthorScope(ScopeType.valueOf(survey.getScopeType()), survey.getScopeId());
     }
 
     /**
@@ -214,6 +224,7 @@ public class SurveyResultService {
      *
      * <p>認可: ADMIN+ / 作成者 / {@code survey_result_viewers} 登録者。
      * 匿名アンケート（{@code is_anonymous=true}）の場合は「回答者」列を「匿名」と表示する。
+     * 非匿名でも、スコープに在籍していない回答者は「名無しさん」と表示する（CMP-261222-2300）。
      * 5名未満の場合は匿名性保証のため詳細データをマスクし、集計サマリのみ返す。</p>
      *
      * <p>BOM 付き UTF-8 で出力し、Excel での文字化けを防ぐ。</p>
@@ -278,6 +289,12 @@ public class SurveyResultService {
 
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
+        // 回答者名は 1 回でまとめて解決する（匿名アンケートは名前を引かない）
+        AuthorScope scope = authorScopeOf(survey);
+        AuthorDirectory authors = isAnonymous
+                ? AuthorDirectory.empty()
+                : authorResolver.resolveInScope(scope, byUser.keySet(), NameStyle.FULL_NAME);
+
         for (Map.Entry<Long, List<SurveyResponseEntity>> entry : byUser.entrySet()) {
             Long uid = entry.getKey();
             List<SurveyResponseEntity> userResponses = entry.getValue();
@@ -288,12 +305,8 @@ public class SurveyResultService {
             if (isAnonymous) {
                 sb.append("匿名");
             } else {
-                UserEntity u = userRepository.findById(uid).orElse(null);
-                String name = u != null
-                        ? ((u.getLastName() != null ? u.getLastName() : "") + " "
-                           + (u.getFirstName() != null ? u.getFirstName() : "")).trim()
-                        : "";
-                sb.append(escape(name));
+                AuthorView author = authors.get(scope, uid);
+                sb.append(escape(author.anonymous() ? CSV_ANONYMOUS_AUTHOR : author.displayName().trim()));
             }
 
             // 設問ごとの回答
