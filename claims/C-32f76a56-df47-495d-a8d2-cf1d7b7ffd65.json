@@ -1,0 +1,11 @@
+{
+  "id": "C-32f76a56-df47-495d-a8d2-cf1d7b7ffd65",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/components/equipment/EquipmentTrendingOptOutDialog.vue"
+  ],
+  "summary": "備品: 停止ダイアログの通知文言（5本目に追加）",
+  "claimedAt": "2026-12-24T00:22:57.639Z",
+  "reviewAt": "2026-12-25T00:22:57.639Z"
+}
