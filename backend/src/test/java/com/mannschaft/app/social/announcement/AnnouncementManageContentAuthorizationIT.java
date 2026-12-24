@@ -22,7 +22,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -78,7 +77,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * {@code AnnouncementManageContentDecisionOrderTest}・{@code AnnouncementCommitteeClosureTest} で見る。
  * 事前判定通過後・書き込み取引の中での権限剥奪（途中失敗）の判定順も同単体試験で見る。ここでは剥奪後の永続状態を見る（AC7）。</p>
  */
-@AutoConfigureMockMvc(addFilters = true)
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261224-0723 お知らせの管理操作は ADMIN と MANAGE_CONTENT を実効権限で持つ DEPUTY だけ（実JWT/filter）")

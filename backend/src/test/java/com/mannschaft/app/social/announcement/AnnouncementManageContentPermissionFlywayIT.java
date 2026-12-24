@@ -1,22 +1,14 @@
 package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.MySQLContainer;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.HashMap;
 import java.util.List;
@@ -29,7 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>{@code AnnouncementManageContentAuthorizationIT} は flyway 無効（ddl-auto=create）の試験 DB に本番相当の
  * 既定権限を手で入れて検査する（裁定 D4）。その「本番相当」が本当に本番の seed と一致していることを、ここで実マイグレーションに
- * 対して確かめる。手本: {@code ManageRecruitmentsPermissionFlywayIT}。</p>
+ * 対して確かめる。手本: {@code ManageRecruitmentsPermissionFlywayIT}。構成キーを増やさないため
+ * {@link AbstractFlywaySchemaIntegrationTest} を継承する（properties・{@code @MockitoBean} を足さない）。</p>
  *
  * <ol>
  *   <li>権限カタログに {@code MANAGE_CONTENT} があり、ADMIN と DEPUTY_ADMIN の両方に既定（is_default=1）で付いている
@@ -39,16 +32,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  *       対象ロール不一致（MEMBER 向け）のグループだけの DEPUTY を通さない（F01.2「未割当 DEPUTY は実効 0」）。チーム・組織とも。</li>
  * </ol>
  */
-@SpringBootTest(properties = {
-        "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=none"
-})
-@ActiveProfiles("test")
-@Testcontainers
 @Transactional
-@EnabledIf("com.mannschaft.app.social.announcement.AnnouncementManageContentPermissionFlywayIT#isDockerAvailable")
 @DisplayName("CMP-261224-0723 MANAGE_CONTENT の本番 seed とお知らせ管理資格の門（Flyway 実スキーマ）")
-class AnnouncementManageContentPermissionFlywayIT {
+class AnnouncementManageContentPermissionFlywayIT extends AbstractFlywaySchemaIntegrationTest {
 
     private static final String MANAGE_CONTENT = "MANAGE_CONTENT";
 
@@ -59,39 +45,6 @@ class AnnouncementManageContentPermissionFlywayIT {
     private static final long DEPUTY_NO_GROUP_USER_ID = 907_232L;
     private static final long DEPUTY_MC_USER_ID = 907_233L;
     private static final long DEPUTY_MEMBER_GROUP_USER_ID = 907_234L;
-
-    @SuppressWarnings("resource")
-    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("mannschaft_manage_content_flyway")
-            .withUsername("test")
-            .withPassword("test")
-            .withTmpFs(Map.of("/var/lib/mysql", "rw"))
-            .withCommand("--log_bin_trust_function_creators=1");
-
-    static {
-        if (isDockerAvailable()) {
-            MYSQL.start();
-        }
-    }
-
-    /** Redis は外部依存のためモック化。 */
-    @MockitoBean
-    org.springframework.data.redis.core.StringRedisTemplate redisTemplate;
-
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", MYSQL::getJdbcUrl);
-        registry.add("spring.datasource.username", MYSQL::getUsername);
-        registry.add("spring.datasource.password", MYSQL::getPassword);
-    }
-
-    public static boolean isDockerAvailable() {
-        try {
-            return DockerClientFactory.instance().isDockerAvailable();
-        } catch (Exception e) {
-            return false;
-        }
-    }
 
     @Autowired
     private ScopeContentAccessGate scopeContentAccessGate;
@@ -132,19 +85,24 @@ class AnnouncementManageContentPermissionFlywayIT {
                 DEPUTY_MEMBER_GROUP_USER_ID}) {
             MembershipTestHelper.insertActiveUser(em, userId);
         }
-        // FK 先（teams / organizations）は関心外のため、セッション限定で FK チェックを外す（ManageRecruitmentsPermissionFlywayIT と同じ）
+        // FK 先（teams / organizations）は関心外のため、セッション限定で FK チェックを外す（手本は ManageRecruitmentsPermissionFlywayIT）
         em.createNativeQuery("SET FOREIGN_KEY_CHECKS = 0").executeUpdate();
-        for (String scopeType : List.of("TEAM", "ORGANIZATION")) {
-            Long teamId = "TEAM".equals(scopeType) ? TEAM_ID : null;
-            Long orgId = "TEAM".equals(scopeType) ? null : ORG_ID;
-            assignRole(ADMIN_USER_ID, "ADMIN", teamId, orgId);
-            assignRole(DEPUTY_NO_GROUP_USER_ID, "DEPUTY_ADMIN", teamId, orgId);
-            assignRole(DEPUTY_MC_USER_ID, "DEPUTY_ADMIN", teamId, orgId);
-            assignRole(DEPUTY_MEMBER_GROUP_USER_ID, "DEPUTY_ADMIN", teamId, orgId);
-            MembershipTestHelper.assignPermissionGroup(em, DEPUTY_MC_USER_ID, teamId, orgId, "DEPUTY_ADMIN",
-                    MANAGE_CONTENT);
-            MembershipTestHelper.assignPermissionGroup(em, DEPUTY_MEMBER_GROUP_USER_ID, teamId, orgId, "MEMBER",
-                    MANAGE_CONTENT);
+        // セッション変数は rollback で戻らないので、共有の接続プールへ漏らさないよう必ず戻す
+        try {
+            for (String scopeType : List.of("TEAM", "ORGANIZATION")) {
+                Long teamId = "TEAM".equals(scopeType) ? TEAM_ID : null;
+                Long orgId = "TEAM".equals(scopeType) ? null : ORG_ID;
+                assignRole(ADMIN_USER_ID, "ADMIN", teamId, orgId);
+                assignRole(DEPUTY_NO_GROUP_USER_ID, "DEPUTY_ADMIN", teamId, orgId);
+                assignRole(DEPUTY_MC_USER_ID, "DEPUTY_ADMIN", teamId, orgId);
+                assignRole(DEPUTY_MEMBER_GROUP_USER_ID, "DEPUTY_ADMIN", teamId, orgId);
+                MembershipTestHelper.assignPermissionGroup(em, DEPUTY_MC_USER_ID, teamId, orgId, "DEPUTY_ADMIN",
+                        MANAGE_CONTENT);
+                MembershipTestHelper.assignPermissionGroup(em, DEPUTY_MEMBER_GROUP_USER_ID, teamId, orgId, "MEMBER",
+                        MANAGE_CONTENT);
+            }
+        } finally {
+            em.createNativeQuery("SET FOREIGN_KEY_CHECKS = 1").executeUpdate();
         }
         em.flush();
         em.clear();
