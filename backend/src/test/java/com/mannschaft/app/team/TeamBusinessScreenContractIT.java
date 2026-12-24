@@ -206,6 +206,31 @@ class TeamBusinessScreenContractIT extends AbstractMySqlIntegrationTest {
             assertThat(recordCount()).isEqualTo(2);
         }
 
+        @Test
+        @DisplayName("一括作成 ALL_OR_NOTHING: 前の行の担当者が不適格でも、後の行の対象者の不適格を先に返す")
+        void bulkChecksMembersFirst() throws Exception {
+            MvcResult result = perform(json(post(records() + "/bulk"), Map.of("mode", "ALL_OR_NOTHING",
+                    "records", List.of(recordBody(member, outsider), recordBody(outsider, null)))), 422);
+            assertThat((String) read(result, "$.error.code")).isEqualTo(MEMBER_NOT_IN_TEAM);
+        }
+
+        @Test
+        @DisplayName("更新: 対象者をチーム外の人や存在しない ID へ変えると同じ 422 で氏名を返さず、変えなければ脱退した人の記録も直せる")
+        void updateRejectsChangingToNonMember() throws Exception {
+            Object id = read(perform(json(post(records()), recordBody(member, null)), 201), "$.data.id");
+            for (Long target : List.of(outsider, 999_999_999L)) {
+                MvcResult result = perform(json(put(records() + "/" + id), recordBody(target, null)), 422);
+                assertThat((String) read(result, "$.error.code")).isEqualTo(MEMBER_NOT_IN_TEAM);
+                assertThat(result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                        .doesNotContain("memberDisplayName");
+            }
+            em.createNativeQuery("UPDATE memberships SET left_at = NOW(), leave_reason = 'SELF' WHERE user_id = :u")
+                    .setParameter("u", member).executeUpdate();
+            em.flush();
+            em.clear();
+            perform(json(put(records() + "/" + id), recordBody(member, null)), 200);
+        }
+
         private String records() {
             return "/api/v1/teams/" + team + "/service-records";
         }
@@ -368,6 +393,26 @@ class TeamBusinessScreenContractIT extends AbstractMySqlIntegrationTest {
             MvcResult result = perform(get(trending()), 200);
             assertThat((String) read(result, "$.data.ranking[0].itemName")).isEqualTo("ビブス");
             assertThat((String) read(result, "$.data.calculatedAt")).isNotNull();
+        }
+
+        @Test
+        @DisplayName("有効な Amazon 設定が掲載場所ごとに複数あっても落ちず、未設定（プレースホルダ）でないタグで補充リンクを作る")
+        void multipleAmazonConfigs() throws Exception {
+            em.createNativeQuery("DELETE FROM affiliate_configs").executeUpdate();
+            for (String[] row : new String[][] {{"PLACEHOLDER_AMAZON_TAG", "DASHBOARD_TILE"}, {"tbsc-22", "IN_FEED"}}) {
+                em.createNativeQuery("INSERT INTO affiliate_configs (provider, tag_id, placement, display_priority, is_active) "
+                        + "VALUES ('AMAZON', :tag, :placement, 0, 1)")
+                        .setParameter("tag", row[0]).setParameter("placement", row[1]).executeUpdate();
+            }
+            em.createNativeQuery("UPDATE teams SET template = 'TBSC' WHERE id = :t").setParameter("t", team).executeUpdate();
+            em.clear();
+            equipmentRankingRepository.save(EquipmentRankingEntity.builder().teamTemplate("TBSC")
+                    .category("__ALL__").rank((short) 1).itemName("ビブス").normalizedName("ビブス").teamCount(9)
+                    .totalQuantity(10).consumeEventCount(1).score(BigDecimal.ONE).amazonAsin("B01234567X")
+                    .calculatedAt(LocalDateTime.of(2026, 12, 1, 3, 0)).build());
+            openFlags(RANKING_FLAGS);
+            assertThat((String) read(perform(get(trending()), 200), "$.data.ranking[0].replenishUrl"))
+                    .isEqualTo("https://www.amazon.co.jp/dp/B01234567X?tag=tbsc-22");
         }
 
         private void assertStopAndResume(String template) throws Exception {

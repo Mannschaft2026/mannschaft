@@ -51,10 +51,11 @@ public interface AffiliateConfigRepository extends JpaRepository<AffiliateConfig
             LocalDateTime now, String template, String prefecture, String locale);
 
     /**
-     * AMAZON プロバイダかつ有効なアフィリエイト設定を取得する（備品補充リンク生成用）。
+     * AMAZON プロバイダかつ有効なアフィリエイト設定をすべて取得する。設定は掲載場所（placement）ごとに
+     * 1 行あるため、複数返りうる。
      *
      * @param now 現在日時
-     * @return 有効な Amazon アフィリエイト設定（存在しない場合は空）
+     * @return 有効な Amazon アフィリエイト設定（ID 順）
      */
     @Query("""
             SELECT a FROM AffiliateConfigEntity a
@@ -62,6 +63,20 @@ public interface AffiliateConfigRepository extends JpaRepository<AffiliateConfig
               AND a.isActive = true
               AND (a.activeFrom IS NULL OR a.activeFrom <= :now)
               AND (a.activeUntil IS NULL OR a.activeUntil >= :now)
+            ORDER BY a.id
             """)
-    Optional<AffiliateConfigEntity> findActiveAmazonConfig(@Param("now") LocalDateTime now);
+    List<AffiliateConfigEntity> findActiveAmazonConfigs(@Param("now") LocalDateTime now);
+
+    /**
+     * 備品補充リンクに使う Amazon アフィリエイト設定を 1 件選ぶ。補充リンクは掲載場所を持たないため、
+     * タグが設定済み（プレースホルダでない）の行のうち ID が最も小さいものとする。
+     *
+     * @param now 現在日時
+     * @return Amazon アフィリエイト設定（設定済みの行が無ければ空）
+     */
+    default Optional<AffiliateConfigEntity> findActiveAmazonConfig(LocalDateTime now) {
+        return findActiveAmazonConfigs(now).stream()
+                .filter(config -> !config.isPlaceholderTagId())
+                .findFirst();
+    }
 }

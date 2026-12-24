@@ -230,6 +230,12 @@ public class ServiceRecordService {
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
         // BOLA厳禁: entity 由来 teamId で認可する。
         requireAdminWithinCap(actorUserId, entity.getTeamId(), SCOPE_TEAM);
+        // CMP-261216-2253: 対象者を変えるときは作成と同じ条件で検証する（応答に氏名が載るため、チーム外の人を指定できると
+        // 氏名を引ける）。変えないときは検証しない（脱退した人の過去の記録も直せるようにする）
+        if (!Objects.equals(request.getMemberUserId(), entity.getMemberUserId())
+                && !scopeContentAccessGate.isActiveRegularTeamMember(request.getMemberUserId(), entity.getTeamId())) {
+            throw new BusinessException(ServiceRecordErrorCode.MEMBER_NOT_IN_TEAM);
+        }
         // CMP-261216-1048: 送られた担当者は、変えていなくても null でなければ毎回検証する
         //（カルテと同じ裁定。不成立は 422 SERVICE_RECORD_023 で行は変えない。記録の 404・権限の 403 の後）
         requireStaffInTeam(request.getStaffUserId(), entity.getTeamId());
@@ -370,10 +376,11 @@ public class ServiceRecordService {
 
         if (mode == BulkCreateMode.ALL_OR_NOTHING) {
             // 1 件でも対象者・担当者になれない人がいれば、1 行も保存せずに 422
-            request.getRecords().stream().filter(Objects::nonNull).forEach(req -> {
-                requireMemberIn(eligibleMembers, req.getMemberUserId());
-                requireStaffIn(eligibleStaff, req.getStaffUserId());
-            });
+            //（行をまたいでも対象者の判定が先）
+            request.getRecords().stream().filter(Objects::nonNull)
+                    .forEach(req -> requireMemberIn(eligibleMembers, req.getMemberUserId()));
+            request.getRecords().stream().filter(Objects::nonNull)
+                    .forEach(req -> requireStaffIn(eligibleStaff, req.getStaffUserId()));
             return bulkCreateAllOrNothing(teamId, currentUserId, request.getRecords());
         } else {
             return bulkCreateBestEffort(teamId, currentUserId, request.getRecords(), eligibleMembers, eligibleStaff);
