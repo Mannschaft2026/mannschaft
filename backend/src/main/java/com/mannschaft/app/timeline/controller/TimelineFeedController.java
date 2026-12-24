@@ -40,6 +40,11 @@ public class TimelineFeedController {
     private final TimelineScopeIdResolver scopeIdResolver;
     /** F06.4.1 努力由来の投稿を F00 に通す共通 source guard（timeline の read TX の外で判定する）。 */
     private final com.mannschaft.app.timeline.service.TimelineEffortReadGuard effortReadGuard;
+    /**
+     * 名無しさん第1弾（CMP-261222-2300）: 投稿者の在籍で名無しを決め、行ごとの操作可否を載せる。
+     * 他ドメインの Repository を読むため timeline の read TX の外（ここ）で、努力由来の判定より先に通す。
+     */
+    private final com.mannschaft.app.timeline.service.TimelinePostAuthorDecorator authorDecorator;
 
     /**
      * スコープ別フィードを取得する。
@@ -62,12 +67,12 @@ public class TimelineFeedController {
             @RequestParam(defaultValue = "20") int size) {
         Long userId = SecurityUtils.getCurrentUserId();
         Long resolvedScopeId = scopeIdResolver.resolve(scopeType, scopeId);
-        List<PostResponse> posts = effortReadGuard.filterVisible(
-                postService.getFeed(scopeType, resolvedScopeId, scopeVillageId, size, userId), userId);
+        List<PostResponse> posts = effortReadGuard.filterVisible(authorDecorator.decorate(
+                postService.getFeed(scopeType, resolvedScopeId, scopeVillageId, size, userId), userId), userId);
         // 認可根治 Wave6: 村スコープのピン留めは scope_id（常に 0）ではなく scope_village_id で引く。
         // 村 ID を渡さないと全村のピン留めが混在するため、フィードと同じ村 ID を必ず伝播させる。
-        List<PostResponse> pinned = effortReadGuard.filterVisible(
-                postService.getPinnedPosts(scopeType, resolvedScopeId, scopeVillageId, userId), userId);
+        List<PostResponse> pinned = effortReadGuard.filterVisible(authorDecorator.decorate(
+                postService.getPinnedPosts(scopeType, resolvedScopeId, scopeVillageId, userId), userId), userId);
         TimelineFeedResponse response = TimelineFeedResponse.of(pinned, posts, size);
         return ResponseEntity.ok(response);
     }
@@ -90,12 +95,12 @@ public class TimelineFeedController {
         // F06.4.1: 見える投稿でページを埋める。カーソルは最後に見えた投稿の ID だけ（間引いた投稿の ID は出さない）
         com.mannschaft.app.timeline.service.TimelineVisiblePage page = effortReadGuard.fillVisiblePage(
                 cursor, pageSize,
-                (position, count) -> postService.getFeedPage(
-                        scopeType, resolvedScopeId, scopeVillageId, position, count, userId),
+                (position, count) -> authorDecorator.decorate(postService.getFeedPage(
+                        scopeType, resolvedScopeId, scopeVillageId, position, count, userId), userId),
                 userId);
         List<PostResponse> pinned = cursor == null
-                ? effortReadGuard.filterVisible(
-                        postService.getPinnedPosts(scopeType, resolvedScopeId, scopeVillageId, userId), userId)
+                ? effortReadGuard.filterVisible(authorDecorator.decorate(
+                        postService.getPinnedPosts(scopeType, resolvedScopeId, scopeVillageId, userId), userId), userId)
                 : List.of();
         return ResponseEntity.ok(TimelineFeedResponse.ofVisiblePage(pinned, page, pageSize));
     }
@@ -137,7 +142,9 @@ public class TimelineFeedController {
         int pageSize = limit > 0 ? limit : 20;
         // F06.4.1: 見える投稿でページを埋める。カーソルは最後に見えた投稿の ID だけ
         com.mannschaft.app.timeline.service.TimelineVisiblePage page = effortReadGuard.fillVisiblePage(
-                cursor, pageSize, (position, count) -> postService.getMyFeed(userId, position, count), userId);
+                cursor, pageSize,
+                (position, count) -> authorDecorator.decorate(postService.getMyFeed(userId, position, count), userId),
+                userId);
         return ResponseEntity.ok(TimelineFeedResponse.ofVisiblePage(List.of(), page, pageSize));
     }
 
@@ -163,8 +170,10 @@ public class TimelineFeedController {
         // （timeline の read TX の外で判定する。利用者 ID から匿名の共有へ辿らせない）
         // 匿名の共有を除いた分は、続きのページから補って要求件数まで埋める
         int pageSize = size > 0 ? size : 20;
+        // 名無しさん第1弾（CMP-261222-2300）: 投稿者が名無しになる行と代理投稿（個人を出さない行）も除く（AC7）
         List<PostResponse> posts = effortReadGuard.fillVisibleAuthorPosts(pageSize,
-                limit -> postService.getUserPosts(userId, limit, callerUserId), callerUserId);
+                limit -> authorDecorator.decorate(postService.getUserPosts(userId, limit, callerUserId), callerUserId),
+                callerUserId);
         return ResponseEntity.ok(ApiResponse.of(posts));
     }
 
@@ -181,8 +190,8 @@ public class TimelineFeedController {
         // 村 ID を取らない EP のため scopeVillageId は null を渡す（VILLAGE 指定は fail-closed）。
         // 4 引数版を直接呼ぶのは、認可番人の委譲追跡（深さ 2）で
         // accessControlService の呼び出しが可視な位置に留まるようにするため。
-        List<PostResponse> posts = effortReadGuard.filterVisible(
-                postService.getPinnedPosts(scopeType, scopeId, null, userId), userId);
+        List<PostResponse> posts = effortReadGuard.filterVisible(authorDecorator.decorate(
+                postService.getPinnedPosts(scopeType, scopeId, null, userId), userId), userId);
         return ResponseEntity.ok(ApiResponse.of(posts));
     }
 
@@ -203,7 +212,8 @@ public class TimelineFeedController {
             @RequestParam(defaultValue = "20") int limit) {
         Long userId = SecurityUtils.getCurrentUserId();
         // F06.4.1: F00 を通らない努力由来の投稿を除く（件数を返さない limit 付き一覧のため取得後に判定する）
-        List<PostResponse> posts = effortReadGuard.filterVisible(postService.searchPosts(q, limit, userId), userId);
+        List<PostResponse> posts = effortReadGuard.filterVisible(
+                authorDecorator.decorate(postService.searchPosts(q, limit, userId), userId), userId);
         return ResponseEntity.ok(ApiResponse.of(posts));
     }
 }

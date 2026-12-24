@@ -57,6 +57,9 @@ public class TimelineEffortReadGuard {
      * 特定ユーザーの投稿一覧（{@code GET /timeline/users/{userId}/posts}）用。{@link #filterVisible} と同じ判定に加え、
      * 著者を匿名にした共有（退会・purge 後）を載せる投稿を除く。利用者 ID で引く一覧に残すと、匿名の共有本文が
      * 過去の利用者 ID に紐付いてしまうため（退会フロー §13.13・API 契約 §4.2）。
+     *
+     * <p>名無しさん第1弾（CMP-261222-2300 AC7）: 同じ理由で、{@link TimelinePostAuthorDecorator} が投稿者の識別子を
+     * 外した行（スコープに在籍しない投稿者の行・代理投稿）も除く。渡す一覧は組立て済みであること。</p>
      */
     public List<PostResponse> filterVisibleForAuthorPosts(List<PostResponse> posts, Long viewerUserId) {
         return filter(posts, viewerUserId, false);
@@ -166,6 +169,13 @@ public class TimelineEffortReadGuard {
         if (posts == null || posts.isEmpty()) {
             return posts;
         }
+        if (!keepAnonymous) {
+            // 利用者 ID で引く一覧: 投稿者の識別子を返さない行（名無し・代理投稿）は、その ID に紐付けて出さない
+            posts = posts.stream().filter(TimelineEffortReadGuard::exposesAuthor).toList();
+            if (posts.isEmpty()) {
+                return posts;
+            }
+        }
         Map<Long, UUID> effort = effortShareIds(posts.stream().map(PostResponse::getId)
                 .filter(Objects::nonNull).toList());
         if (effort.isEmpty()) {
@@ -226,23 +236,44 @@ public class TimelineEffortReadGuard {
      * 過去の利用者 ID へ紐付けない（退会フロー §13.13: 本文は残し、書いた人の表示だけを匿名化する）。
      */
     private static PostResponse withShare(PostResponse post, EffortSharedRecord record) {
+        if (post.getUser() != null && post.getUser().anonymous() && !isAnonymous(record)) {
+            // 名無しさん第1弾（CMP-261222-2300）: 外側の投稿者が名無しなら、共有カードの著者も名無しにする
+            record = withAnonymousAuthor(record);
+        }
+        // 努力由来の投稿は通常の編集・削除をさせない（TimelineEffortOperationGuard）ので、操作可否も落とす
         PostResponse.PostResponseBuilder builder = post.toBuilder()
-                .sourceType(TimelinePostSourceType.PERSONAL_EFFORT_SHARE).effortShare(record);
+                .sourceType(TimelinePostSourceType.PERSONAL_EFFORT_SHARE).effortShare(record)
+                .canEdit(false).canDelete(false);
         if (isAnonymous(record)) {
             PostResponse.PostAuthorDto author = post.getAuthor();
-            EffortSharedRecord.Author anonymous = record.author();
             builder.author(author == null ? null : new PostResponse.PostAuthorDto(null, null, author.postedAsType(), null))
-                    .user(post.getUser() == null ? null
-                            : new PostResponse.PostUserDto(anonymous.userId(), anonymous.displayName(), anonymous.avatarUrl()));
+                    .user(post.getUser() == null ? null : PostResponse.PostUserDto.ANONYMOUS);
         }
         return builder.build();
     }
 
+    /** 共有カードの著者だけを名無し（ID・名前・アバターとも null）にする。共有本文は残す。 */
+    private static EffortSharedRecord withAnonymousAuthor(EffortSharedRecord r) {
+        return new EffortSharedRecord(r.id(), r.version(), r.teamId(), new EffortSharedRecord.Author(null, null, null),
+                r.recordedOn(), r.recordTimezone(), r.definitionUuid(), r.templateName(), r.fields(), r.createdAt(),
+                r.updatedAt(), r.interactions());
+    }
+
+    /** 投稿者の識別子を返す行か（名無しの行・代理投稿は {@code author.userId} が null）。 */
+    private static boolean exposesAuthor(PostResponse post) {
+        return post.getAuthor() != null && post.getAuthor().userId() != null;
+    }
+
     /** 投稿詳細へ SharedRecord を載せる（匿名の共有なら外側の投稿者も匿名にする。{@link #withShare(PostResponse, EffortSharedRecord)} と同じ）。 */
     private static PostDetailResponse withShare(PostDetailResponse detail, EffortSharedRecord record) {
-        PostDetailResponse.PostDetailResponseBuilder builder = detail.toBuilder()
-                .sourceType(TimelinePostSourceType.PERSONAL_EFFORT_SHARE).effortShare(record);
         PostDetailResponse.PostAuthorDto author = detail.getAuthor();
+        if ((author == null || author.userId() == null) && !isAnonymous(record)) {
+            // 名無しさん第1弾（CMP-261222-2300）: 外側の投稿者を出さないなら、共有カードの著者も名無しにする
+            record = withAnonymousAuthor(record);
+        }
+        PostDetailResponse.PostDetailResponseBuilder builder = detail.toBuilder()
+                .sourceType(TimelinePostSourceType.PERSONAL_EFFORT_SHARE).effortShare(record)
+                .canEdit(false).canDelete(false);
         if (isAnonymous(record) && author != null) {
             builder.author(new PostDetailResponse.PostAuthorDto(null, null, author.postedAsType(), null));
         }

@@ -56,6 +56,9 @@ class TimelineFeedControllerTest {
     @Mock
     private com.mannschaft.app.timeline.service.TimelineEffortReadGuard effortReadGuard;
 
+    /** 名無しさん第1弾（CMP-261222-2300）の投稿者の組立て（本テストの対象外。入力をそのまま通す）。 */
+    @Mock private com.mannschaft.app.timeline.service.TimelinePostAuthorDecorator authorDecorator;
+
     @InjectMocks
     private TimelineFeedController controller;
 
@@ -93,6 +96,16 @@ class TimelineFeedControllerTest {
                             invocation.getArgument(1);
                     return fetch.apply(invocation.getArgument(0));
                 });
+        // 名無しさん第1弾の投稿者の組立て（本テストの対象外。入力をそのまま通す）
+        Mockito.lenient().when(authorDecorator.decorate(
+                        Mockito.<java.util.List<com.mannschaft.app.timeline.dto.PostResponse>>any(), Mockito.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.lenient().when(authorDecorator.decorate(
+                        Mockito.<com.mannschaft.app.timeline.dto.PostResponse>any(), Mockito.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.lenient().when(authorDecorator.decorate(
+                        Mockito.<com.mannschaft.app.timeline.dto.PostDetailResponse>any(), Mockito.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
