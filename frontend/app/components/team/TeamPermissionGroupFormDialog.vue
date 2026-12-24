@@ -2,6 +2,8 @@
 import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
+import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
+import { extendedScopeRejection, useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { permissionLabel } from '~/utils/permissionLabel'
 
 /**
@@ -14,6 +16,10 @@ import { permissionLabel } from '~/utils/permissionLabel'
  * 付与できない操作者（SYSTEM_ADMIN 兼任など）には ADMIN 専用権限を選べなくし、既に ADMIN 専用権限を含む
  * グループは外す操作も含めて編集させない（理由を表示）。
  * 保存後は成功表示に切り替え、メンバー一覧（割当の入口）への案内を出す（作成→割当の導線）。
+ *
+ * 陣 A4-7 T8a（表示版）: カタログは表示版と一緒に取得し、保存に添える。一覧の表示版（`groupsView`）と食い違えば
+ * `reload` で両方を 1 回だけ取り直す（それでも食い違えばエラー）。保存が開閉に由来して拒否されたら `reload` し、
+ * 親の取得の世代（`generation`）が進むと入力と選択を初期化する。
  */
 const props = defineProps<{
   teamSlug: string
@@ -21,19 +27,37 @@ const props = defineProps<{
   /** 対象スコープの数値 ID（権限カタログの問い合わせ用）。 */
   teamId: number | null
   /** 編集対象。null なら新規作成。 */
-  group: { id: number, name: string, targetRole?: string, permissions: string[], retainedByExtendedScope?: string[] } | null
+  group: {
+    id: number
+    name: string
+    targetRole?: string
+    permissions: string[]
+    retainedByExtendedScope?: string[]
+    restrictedByExtendedScope?: boolean
+  } | null
   /** ADMIN 専用権限を含む権限グループを作成・更新できる操作者か（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
+  /** 親の一覧の表示版。 */
+  groupsView?: ExtendedScopeView | null
+  /** 親が一覧を取り直している間は保存させない。 */
+  groupsLoading?: boolean
+  /** 親の一覧の取得の世代。 */
+  generation?: number
 }>()
 
 const visible = defineModel<boolean>('visible', { default: false })
 
 const emit = defineEmits<{
   saved: []
+  reload: []
 }>()
 
 const { t } = useI18n()
-const { listPermissionCatalog } = usePermissionCatalogApi()
+const { listPermissionCatalogWithView } = usePermissionCatalogApi()
+const { isStaleOpen } = useConsistentViewFetch()
+const { refreshClosure, syncClosure } = useExtendedScopeView()
+const { warn } = useNotification()
+const featureFlags = useFeatureFlagStore()
 const teamApi = useTeamMembers()
 const orgApi = useOrganizationApi()
 
@@ -53,6 +77,10 @@ const roleOptions = computed(() => [
 ])
 
 let requestSeq = 0
+/** 表示版の食い違いで取り直しを頼んだか（取り直しは 1 回）。 */
+let viewRetried = false
+/** 表示中のカタログの表示版。保存に添える。 */
+const catalogView = ref<ExtendedScopeView | null>(null)
 
 async function init() {
   const seq = ++requestSeq
@@ -61,6 +89,7 @@ async function init() {
   loadFailed.value = false
   loading.value = false
   catalog.value = []
+  catalogView.value = null
   name.value = props.group?.name ?? ''
   targetRole.value = props.group?.targetRole ?? 'MEMBER'
   selected.value = new Set()
@@ -70,15 +99,30 @@ async function init() {
   }
   loading.value = true
   try {
-    const items = await listPermissionCatalog(props.scopeType === 'organization' ? 'ORGANIZATION' : 'TEAM', props.teamId)
+    const before = featureFlags.closureState
+    const { data: items, view } = await listPermissionCatalogWithView(
+      props.scopeType === 'organization' ? 'ORGANIZATION' : 'TEAM', props.teamId)
     if (seq !== requestSeq) return
+    const mismatched = view !== null && !!props.groupsView && view !== props.groupsView
+    // 食い違うときは親の取り直しが開閉もそろえる（ここでそろえると一覧の取り直しが二重になる）。
+    if (!mismatched) await syncClosure(view)
+    if (seq !== requestSeq) return
+    if (mismatched || isStaleOpen(view, before)) {
+      if (viewRetried) throw new Error('permission catalog view mismatch')
+      viewRetried = true
+      emit('reload')
+      return
+    }
+    viewRetried = false
+    catalogView.value = view
     catalog.value = items
     // 既存グループの権限は名前で返るので、カタログの ID に写像する。
     const names = new Set(props.group?.permissions ?? [])
     selected.value = new Set(items.filter(i => names.has(i.name)).map(i => i.id))
   }
-  catch {
+  catch (error) {
     if (seq !== requestSeq) return
+    console.error('[permission-groups] 権限カタログの取得に失敗しました', error)
     // 取得失敗は「選べる権限なし」に見せず、エラー表示にして保存させない。
     catalog.value = []
     loadFailed.value = true
@@ -89,11 +133,17 @@ async function init() {
 watch(
   [visible, () => props.group?.id, () => props.teamSlug, () => props.scopeType, () => props.teamId],
   () => {
+    viewRetried = false
     if (visible.value) void init()
     else requestSeq++
   },
   { immediate: true, flush: 'sync' },
 )
+
+// 親が一覧を取り直したら、カタログも取り直して選択を初期化する（保存済みの成功表示は残す）。
+watch(() => props.generation, () => {
+  if (visible.value && !savedOk.value) void init()
+})
 
 onBeforeUnmount(() => {
   requestSeq++
@@ -135,6 +185,9 @@ const hasRetainedItems = computed(() => catalog.value.some(isRetainedByExtendedS
  * 変えられると下の watch が保持対象を選択から外し、保存が 409 ROLE_020 になるため、Select ごと止めて理由を出す。
  */
 const roleLockedByRetained = computed(() => retainedNames.value.size > 0)
+
+/** 閉鎖中の範囲外を含むグループ。対象ロールを変えられない（名前が応答から隠れていても BE の印で分かる）。 */
+const restrictedByExtendedScope = computed(() => props.group?.restrictedByExtendedScope === true)
 
 /** 選択中の対象ロールに付与できない権限か（課金権限は DEPUTY_ADMIN 向けのみ等。BE が 400 にする組合せ）。 */
 const roleAllows = (item: PermissionCatalogItem) =>
@@ -189,7 +242,7 @@ const staffOrgNotice = computed(() => props.scopeType === 'organization' && staf
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 
 async function save() {
-  if (loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
+  if (props.groupsLoading || loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
   saving.value = true
   saveFailed.value = false
   const body = {
@@ -199,14 +252,21 @@ async function save() {
   }
   try {
     const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
-    if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body)
-    else await scopeApi.createPermissionGroup(props.teamSlug, body)
+    if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body, catalogView.value)
+    else await scopeApi.createPermissionGroup(props.teamSlug, body, catalogView.value)
     savedOk.value = true
     emit('saved')
   }
-  catch {
-    // 失敗はダイアログ内に表示して残す（作成・更新できたように見せない）。
-    saveFailed.value = true
+  catch (error) {
+    if (extendedScopeRejection(error)) {
+      await refreshClosure()
+      warn(t('extended_scope.reloaded'))
+      emit('reload')
+    }
+    else {
+      // 失敗はダイアログ内に表示して残す（作成・更新できたように見せない）。
+      saveFailed.value = true
+    }
   }
   finally {
     saving.value = false
@@ -236,7 +296,7 @@ async function save() {
     </div>
 
     <div v-else class="space-y-3 text-sm">
-      <div v-if="loading" class="flex justify-center py-4">
+      <div v-if="loading || groupsLoading" class="flex justify-center py-4">
         <ProgressSpinner style="width: 2rem; height: 2rem" />
       </div>
 
@@ -264,7 +324,7 @@ async function save() {
             option-label="label"
             option-value="value"
             class="w-full"
-            :disabled="lockedByAdminOnly || roleLockedByRetained"
+            :disabled="lockedByAdminOnly || roleLockedByRetained || restrictedByExtendedScope"
             data-testid="pf-target-role"
           />
           <span class="block text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</span>
@@ -310,6 +370,10 @@ async function save() {
           </label>
         </fieldset>
 
+        <Message v-if="restrictedByExtendedScope" severity="warn" data-testid="pf-extended-scope-restricted">
+          {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
+        </Message>
+
         <Message v-if="hasRetainedItems" severity="info" data-testid="pf-retained-notice">
           {{ t('teamAffiliations.group_form.retained_notice') }}
         </Message>
@@ -354,7 +418,7 @@ async function save() {
     <template #footer>
       <Button :label="savedOk ? t('button.close') : t('button.cancel')" text @click="visible = false" />
       <Button
-        v-if="!savedOk && !loading && !loadFailed && !lockedByAdminOnly"
+        v-if="!savedOk && !loading && !groupsLoading && !loadFailed && !lockedByAdminOnly"
         :label="t('teamAffiliations.group_form.save')"
         :loading="saving"
         :disabled="saving || !valid"

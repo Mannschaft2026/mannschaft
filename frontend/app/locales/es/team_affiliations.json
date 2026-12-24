@@ -133,6 +133,7 @@
       "admin_only_locked": "Este grupo incluye permisos solo de administrador. Los cambios (incluido quitar permisos) solo los puede hacer el propio administrador del equipo (no si también es SYSTEM_ADMIN)",
       "role_reason": "No se puede conceder a este rol de destino (los permisos de facturación son solo para administradores adjuntos)",
       "role_conflict": "Este grupo incluye permisos que no se pueden conceder al rol de destino elegido, así que no se podría asignar a nadie. Revisa el rol de destino o los permisos",
+      "extended_scope_restricted": "Este grupo incluye permisos de funciones que no se ofrecen actualmente. No se puede asignar de nuevo ni cambiar su rol de destino (las asignaciones existentes sí se pueden quitar).",
       "retained_reason": "Este permiso es de una función que no se ofrece actualmente, por lo que no se puede quitar por ahora",
       "retained_notice": "Los permisos de funciones que no se ofrecen actualmente permanecen en este grupo y no se pueden quitar por ahora. Podrás quitarlos cuando la función esté disponible.",
       "retained_role_reason": "Este grupo incluye permisos de funciones que no se ofrecen actualmente, por lo que no se puede cambiar su rol de destino por ahora",

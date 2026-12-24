@@ -2,6 +2,8 @@
 import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
+import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
+import { extendedScopeRejection, useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -15,6 +17,9 @@ import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
  * BE は割当の前後の権限集合（現在の全割当と新しい全割当）に ADMIN 専用権限が含まれると、チーム ADMIN 本人
  * （SYSTEM_ADMIN 不可）だけに許す。付与できない操作者には、ADMIN 専用権限を含むグループを選べなくし、
  * 既にそのグループが割り当て済みのメンバーは外す操作も含めて変更させない（理由を表示）。
+ *
+ * 陣 A4-7 T8a: 閉鎖中の範囲外を含むグループ（`restrictedByExtendedScope`）は新しく付けられない（付いている分は外せる）。
+ * 一覧は表示版と一緒に持ち、保存に添える。開閉が変わった・保存が拒否されたときは取り直して選択を初期化する。
  */
 const props = defineProps<{
   teamSlug: string
@@ -43,6 +48,10 @@ function roleLabel(role: string | null | undefined): string {
   return te(`role.${role}`) ? t(`role.${role}`) : role
 }
 const toast = useToast()
+const { warn } = useNotification()
+const featureFlags = useFeatureFlagStore()
+const { fetchConsistent, disagrees } = useConsistentViewFetch()
+const { refreshClosure } = useExtendedScopeView()
 const teamApi = useTeamMembers()
 const orgApi = useOrganizationApi()
 
@@ -58,6 +67,8 @@ const saving = ref(false)
 const saveFailed = ref(false)
 
 let requestSeq = 0
+/** 表示中の一覧の表示版。保存に添える。 */
+const view = ref<ExtendedScopeView | null>(null)
 
 async function load() {
   const seq = ++requestSeq
@@ -67,10 +78,15 @@ async function load() {
   selected.value = new Set()
   current.value = new Set()
   unknownIds.value = false
+  view.value = null
+  groups.value = []
   try {
     const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
-    const res = await scopeApi.getPermissionGroups(props.teamSlug)
-    if (seq !== requestSeq) return
+    const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(
+      () => scopeApi.getPermissionGroupsWithView(props.teamSlug), () => seq !== requestSeq)
+    if (!response) return
+    const res = response.data
+    view.value = response.view
     groups.value = res.data
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
     const existing = new Set(res.data.map(g => g.id))
@@ -79,8 +95,9 @@ async function load() {
     current.value = initial
     selected.value = new Set(initial)
   }
-  catch {
+  catch (error) {
     if (seq !== requestSeq) return
+    console.error('[permission-groups] 権限グループの取得に失敗しました', error)
     // 取得失敗は「グループなし」に見せず、エラー表示にして保存させない。
     groups.value = []
     loadFailed.value = true
@@ -96,6 +113,10 @@ watch(
   },
   { immediate: true, flush: 'sync' },
 )
+
+watch(() => featureFlags.closureState, () => {
+  if (visible.value && props.member && disagrees(view.value)) void load()
+})
 
 onBeforeUnmount(() => {
   requestSeq++
@@ -127,6 +148,8 @@ const mismatchedSelected = computed(() => groups.value.filter(g => selected.valu
 const isDisabled = (g: TeamPermissionGroup) =>
   lockedByAssignedAdminOnly.value
   || (!selected.value.has(g.id) && ((!props.canGrantAdminOnly && isAdminOnlyGroup(g)) || isRoleMismatch(g)))
+  // 閉鎖中の範囲外を含むグループは、開いた時点で付いていなければ付けられない（BE は既存の割当を残すのは許す）。
+  || (g.restrictedByExtendedScope === true && !current.value.has(g.id) && !selected.value.has(g.id))
 const changed = computed(() => added.value.length > 0 || removed.value.length > 0)
 
 function toggle(groupId: number, checked: boolean) {
@@ -142,14 +165,22 @@ async function save() {
   saveFailed.value = false
   try {
     const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
-    await scopeApi.assignPermissionGroups(props.teamSlug, props.member.userId, [...selected.value].sort((a, b) => a - b))
+    await scopeApi.assignPermissionGroups(
+      props.teamSlug, props.member.userId, [...selected.value].sort((a, b) => a - b), view.value)
     toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
     emit('assigned')
     visible.value = false
   }
-  catch {
-    // 失敗はダイアログ内に表示して残す（付与・剥奪できたように見せない）。
-    saveFailed.value = true
+  catch (error) {
+    if (extendedScopeRejection(error)) {
+      await refreshClosure()
+      warn(t('extended_scope.reloaded'))
+      if (visible.value && props.member) await load()
+    }
+    else {
+      // 失敗はダイアログ内に表示して残す（付与・剥奪できたように見せない）。
+      saveFailed.value = true
+    }
   }
   finally {
     saving.value = false
@@ -201,6 +232,11 @@ async function save() {
                 class="ml-2 text-xs text-amber-600"
                 :data-testid="`pg-role-mismatch-${group.id}`"
               >{{ t('teamAffiliations.member_menu.role_mismatch', { role: roleLabel(member?.roleName) }) }}</span>
+              <span
+                v-if="group.restrictedByExtendedScope"
+                class="block text-xs text-amber-600"
+                :data-testid="`pg-restricted-${group.id}`"
+              >{{ t('teamAffiliations.group_form.extended_scope_restricted') }}</span>
               <Tag
                 v-if="group.permissions.includes(MANAGE_ORG_AFFILIATION)"
                 :value="t('teamAffiliations.permission_group_list.affiliation_mark')"

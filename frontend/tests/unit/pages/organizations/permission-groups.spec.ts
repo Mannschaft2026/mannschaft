@@ -21,7 +21,7 @@ vi.mock('~/composables/useOrgShellContext', () => ({
     org: ref({ numericId: 11 }), adminLens: ref(true), canGrantAdminOnlyPermissions: computed(() => true),
   }),
 }))
-mockNuxtImport('useOrganizationApi', () => () => ({ getPermissionGroups: vi.fn().mockResolvedValue({ data: [{ id: 11, name: '会計の係', description: '予算を見る', permissions: CODES, createdAt: '2026-01-01T00:00:00Z' }] }) }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getPermissionGroupsWithView: vi.fn().mockResolvedValue({ view: null, data: { data: [{ id: 11, name: '会計の係', description: '予算を見る', permissions: CODES, createdAt: '2026-01-01T00:00:00Z' }] } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {}, path: '/organizations/org-1/permission-groups' }))
 
 /** テスト環境の既定ロケールに依存しないよう、明示的に切り替えて再描画を待つ。 */

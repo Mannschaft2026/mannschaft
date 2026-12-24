@@ -12,6 +12,7 @@
  */
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
+import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 
 definePageMeta({
   middleware: 'auth',
@@ -23,50 +24,41 @@ const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 
 const { canManagePermissionGroups, canGrantAdminOnlyPermissions, team } = useTeamShellContext()
-const { getPermissionGroups } = useTeamMembers()
+const { getPermissionGroupsWithView } = useTeamMembers()
 
-const groups = ref<TeamPermissionGroup[]>([])
+const { groups, view, loading, loadFailed, generation, load } = usePermissionGroupList<TeamPermissionGroup>(
+  () => getPermissionGroupsWithView(teamSlug.value),
+  () => canManagePermissionGroups.value,
+)
+
 const showForm = ref(false)
-const editingGroup = ref<TeamPermissionGroup | null>(null)
+const editingId = ref<number | null>(null)
+const editingGroup = computed(() => groups.value.find(g => g.id === editingId.value) ?? null)
 
 function openCreate() {
-  editingGroup.value = null
+  editingId.value = null
   showForm.value = true
 }
 
 function openEdit(group: { id: number }) {
-  editingGroup.value = groups.value.find(g => g.id === group.id) ?? null
+  editingId.value = group.id
   showForm.value = true
 }
-const loading = ref(false)
-const loadFailed = ref(false)
 
-/** 最後の要求の応答だけを反映する（チーム切替・再試行で古い応答が新しい表示を上書きしない）。 */
-let requestSeq = 0
-
-async function load() {
-  if (!canManagePermissionGroups.value) return
-  const seq = ++requestSeq
-  loading.value = true
-  loadFailed.value = false
-  try {
-    const res = await getPermissionGroups(teamSlug.value)
-    if (seq !== requestSeq) return
-    groups.value = res.data
-  }
-  catch {
-    if (seq !== requestSeq) return
-    // 取得失敗は「グループなし」に見せず、エラー表示にする（症状を隠さない）。
-    groups.value = []
-    loadFailed.value = true
-  }
-  if (seq === requestSeq) loading.value = false
+function closeForm() {
+  showForm.value = false
+  editingId.value = null
 }
 
+// 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
+watch([loadFailed, generation], () => {
+  if (loadFailed.value || (editingId.value !== null && !editingGroup.value)) closeForm()
+})
+
 onMounted(() => void load())
-watch([canManagePermissionGroups, teamSlug], () => void load())
-onBeforeUnmount(() => {
-  requestSeq++
+watch([canManagePermissionGroups, teamSlug], () => {
+  closeForm()
+  void load()
 })
 </script>
 
@@ -129,7 +121,11 @@ onBeforeUnmount(() => {
       :team-id="team?.numericId ?? null"
       :group="editingGroup"
       :can-grant-admin-only="canGrantAdminOnlyPermissions"
+      :groups-view="view"
+      :groups-loading="loading"
+      :generation="generation"
       @saved="load"
+      @reload="load"
     />
   </div>
 </template>

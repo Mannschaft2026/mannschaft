@@ -1,10 +1,11 @@
+import { extendedScopeViewHeaders, fetchWithView, type ExtendedScopeView } from '~/constants/extendedScopeView'
 import type { components } from '~/types/generated'
 import type { MemberResponse } from '~/types/member'
 
 /** チームの権限グループ（生成型 PermissionGroupResponse の必須項目を確定させた形）。 */
 export type TeamPermissionGroup = Required<
   Pick<components['schemas']['PermissionGroupResponse'], 'id' | 'name' | 'permissions'>
-> & Pick<components['schemas']['PermissionGroupResponse'], 'targetRole' | 'createdAt' | 'retainedByExtendedScope'> & {
+> & Pick<components['schemas']['PermissionGroupResponse'], 'targetRole' | 'createdAt' | 'retainedByExtendedScope' | 'restrictedByExtendedScope'> & {
   /** ADMIN 専用権限を含むか（生成型の差し替え前の暫定。BE の PermissionGroupResponse.containsAdminOnlyPermission）。 */
   containsAdminOnlyPermission?: boolean
 }
@@ -111,29 +112,46 @@ export function useTeamMembers() {
   }
 
   /** BE（PermissionGroupRequest）は権限名ではなく permissionIds と targetRole を受け取る。 */
+  /** 版付き（陣 A4-7 T8a）。表示版は一覧と一緒に持ち、割当・更新の保存に添える。 */
+  async function getPermissionGroupsWithView(teamSlug: string) {
+    return fetchWithView<{ data: TeamPermissionGroup[] }>(api, `/api/v1/teams/${teamSlug}/permission-groups`)
+  }
+
   async function createPermissionGroup(
     teamSlug: string,
     body: { name: string; targetRole: string; permissionIds: number[] },
+    view: ExtendedScopeView | null = null,
   ) {
-    return api(`/api/v1/teams/${teamSlug}/permission-groups`, { method: 'POST', body })
+    return api(`/api/v1/teams/${teamSlug}/permission-groups`, { method: 'POST', body, ...extendedScopeViewHeaders(view) })
   }
 
   async function updatePermissionGroup(
     teamSlug: string,
     groupId: number,
     body: { name: string; targetRole: string; permissionIds: number[] },
+    view: ExtendedScopeView | null = null,
   ) {
-    return api(`/api/v1/teams/${teamSlug}/permission-groups/${groupId}`, { method: 'PATCH', body })
+    return api(`/api/v1/teams/${teamSlug}/permission-groups/${groupId}`, {
+      method: 'PATCH',
+      body,
+      ...extendedScopeViewHeaders(view),
+    })
   }
 
   async function deletePermissionGroup(teamSlug: string, groupId: number) {
     return api(`/api/v1/teams/${teamSlug}/permission-groups/${groupId}`, { method: 'DELETE' })
   }
 
-  async function assignPermissionGroups(teamSlug: string, userId: number, groupIds: number[]) {
+  async function assignPermissionGroups(
+    teamSlug: string,
+    userId: number,
+    groupIds: number[],
+    view: ExtendedScopeView | null = null,
+  ) {
     return api(`/api/v1/teams/${teamSlug}/members/${userId}/permission-groups`, {
       method: 'PUT',
       body: { groupIds },
+      ...extendedScopeViewHeaders(view),
     })
   }
 
@@ -147,6 +165,7 @@ export function useTeamMembers() {
     getInviteTokens,
     deleteInviteToken,
     getPermissionGroups,
+    getPermissionGroupsWithView,
     createPermissionGroup,
     updatePermissionGroup,
     deletePermissionGroup,

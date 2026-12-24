@@ -2,12 +2,19 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
+import { useAdminPermissionGroupApi, type AdminPermissionGroup } from '~/composables/useAdminPermissionGroupApi'
+import { useExtendedScope } from '~/composables/useExtendedScope'
+import { extendedScopeRejection, useExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 
 definePageMeta({ middleware: 'auth' })
 
-const api = useApi()
+const groupApi = useAdminPermissionGroupApi()
 const scopeStore = useScopeStore()
-const { success, error: showError } = useNotification()
+const { t } = useI18n()
+const { success, warn, error: showError } = useNotification()
+const { refreshClosure } = useExtendedScopeView()
+const { isOpen: extendedScopeOpen } = useExtendedScope()
 const { formatDate } = useDatetime()
 
 interface Permission {
@@ -22,6 +29,8 @@ interface PermissionGroup {
   permissionKeys: string[]
   assignedCount: number
   createdAt: string
+  /** 閉鎖中の範囲外の権限を含む（新しく割り当てられず、複製もできない）。 */
+  restricted: boolean
 }
 
 const AVAILABLE_PERMISSIONS: Permission[] = [
@@ -53,23 +62,42 @@ const apiScopeId = computed(() => {
   return Number.isSafeInteger(value) && value > 0 ? value : null
 })
 const hasValidScope = computed(() => apiScopeType.value !== null && apiScopeId.value !== null)
-const scopeQuery = computed(() => ({ scopeType: apiScopeType.value, scopeId: apiScopeId.value }))
+/** hasValidScope のときだけ使う。 */
+const apiScope = computed(() => ({ scopeType: apiScopeType.value!, scopeId: apiScopeId.value! }))
 
 // 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
 const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
-/** BE の PermissionGroupResponse（permissions / memberCount）。 */
-interface PermissionGroupWire {
-  id: number
-  name: string
-  description: string | null
-  permissions?: string[]
-  memberCount?: number
-  createdAt: string
-}
+const {
+  groups: loadedGroups,
+  view,
+  loading,
+  loadFailed,
+  load,
+} = usePermissionGroupList<AdminPermissionGroup>(
+  () => groupApi.getPermissionGroupsWithView(apiScope.value),
+  // 入口ガードの判定が通るまで admin API を呼ばない。
+  () => ready.value && hasValidScope.value,
+)
+const groups = computed<PermissionGroup[]>(() => loadedGroups.value.map(g => ({
+  id: g.id,
+  name: g.name,
+  description: g.description,
+  permissionKeys: g.permissions ?? [],
+  assignedCount: g.memberCount ?? 0,
+  createdAt: g.createdAt,
+  restricted: g.restrictedByExtendedScope === true,
+})))
 
-const groups = ref<PermissionGroup[]>([])
-const loading = ref(false)
+/** ファイル共有は範囲外。閉鎖中・開閉が未取得や取得失敗のときは選択肢を出さない。 */
+const fileOptionsAvailable = computed(() => extendedScopeOpen.value && view.value === 'OPEN')
+const isFileKey = (key: string) => key.startsWith('file.')
+const availablePermissions = computed(() =>
+  AVAILABLE_PERMISSIONS.filter(p => fileOptionsAvailable.value || !isFileKey(p.key)))
+/** 出していない選択肢は送らない。 */
+const submittedPermissions = () =>
+  selectedPermissions.value.filter(key => fileOptionsAvailable.value || !isFileKey(key))
+
 const showCreateDialog = ref(false)
 const showEditDialog = ref(false)
 const showAssignDialog = ref(false)
@@ -92,27 +120,30 @@ const { defineField, handleSubmit, resetForm, errors } = useForm<GroupForm>({
 const [name, nameAttrs] = defineField('name')
 const [description, descriptionAttrs] = defineField('description')
 
-async function load() {
-  // 入口ガードの判定が通るまで admin API を呼ばない。
-  if (!ready.value || !hasValidScope.value) return
-  loading.value = true
-  try {
-    const res = await api<{ data: PermissionGroupWire[] }>('/api/v1/admin/permission-groups', {
-      query: scopeQuery.value,
-    })
-    groups.value = res.data.map((g) => ({
-      id: g.id,
-      name: g.name,
-      description: g.description,
-      permissionKeys: g.permissions ?? [],
-      assignedCount: g.memberCount ?? 0,
-      createdAt: g.createdAt,
-    }))
-  } catch {
-    showError('権限グループの取得に失敗しました')
-  } finally {
-    loading.value = false
-  }
+watch(loadFailed, (failed) => {
+  if (failed) showError('権限グループの取得に失敗しました')
+})
+
+/** 一覧を取り直すときは、開いているダイアログと選択を捨てる（古い内容を保存させない）。 */
+function resetDialogs() {
+  showCreateDialog.value = false
+  showEditDialog.value = false
+  showAssignDialog.value = false
+  selectedGroup.value = null
+  selectedPermissions.value = []
+  assignUserId.value = null
+}
+watch(loading, (now) => {
+  if (now) resetDialogs()
+})
+
+/** 開閉に由来する拒否なら、取り直して知らせる。 */
+async function reloadIfRejected(error: unknown): Promise<boolean> {
+  if (!extendedScopeRejection(error)) return false
+  await refreshClosure()
+  warn(t('extended_scope.reloaded'))
+  await load()
+  return true
 }
 
 function openCreate() {
@@ -136,10 +167,11 @@ function openAssign(group: PermissionGroup) {
 
 async function duplicateGroup(group: PermissionGroup) {
   try {
-    await api(`/api/v1/admin/permission-groups/${group.id}/duplicate`, { method: 'POST' })
+    await groupApi.duplicatePermissionGroup(group.id, view.value)
     success('権限グループを複製しました')
     await load()
-  } catch {
+  } catch (error) {
+    if (await reloadIfRejected(error)) return
     showError('複製に失敗しました')
   }
 }
@@ -147,7 +179,7 @@ async function duplicateGroup(group: PermissionGroup) {
 async function deleteGroup(group: PermissionGroup) {
   if (!confirm(`「${group.name}」を削除しますか？`)) return
   try {
-    await api(`/api/v1/admin/permission-groups/${group.id}`, { method: 'DELETE' })
+    await groupApi.deletePermissionGroup(group.id)
     success('権限グループを削除しました')
     await load()
   } catch {
@@ -158,15 +190,13 @@ async function deleteGroup(group: PermissionGroup) {
 const onCreate = handleSubmit(async (values) => {
   saving.value = true
   try {
-    await api('/api/v1/admin/permission-groups', {
-      method: 'POST',
-      query: scopeQuery.value,
-      body: { ...values, permissionKeys: selectedPermissions.value },
-    })
+    await groupApi.createPermissionGroup(
+      apiScope.value, { ...values, permissionKeys: submittedPermissions() }, view.value)
     success('権限グループを作成しました')
     showCreateDialog.value = false
     await load()
-  } catch {
+  } catch (error) {
+    if (await reloadIfRejected(error)) return
     showError('作成に失敗しました')
   } finally {
     saving.value = false
@@ -177,14 +207,13 @@ const onEdit = handleSubmit(async (values) => {
   if (!selectedGroup.value) return
   saving.value = true
   try {
-    await api(`/api/v1/admin/permission-groups/${selectedGroup.value.id}`, {
-      method: 'PUT',
-      body: { ...values, permissionKeys: selectedPermissions.value },
-    })
+    await groupApi.updatePermissionGroup(
+      selectedGroup.value.id, { ...values, permissionKeys: submittedPermissions() }, view.value)
     success('権限グループを更新しました')
     showEditDialog.value = false
     await load()
-  } catch {
+  } catch (error) {
+    if (await reloadIfRejected(error)) return
     showError('更新に失敗しました')
   } finally {
     saving.value = false
@@ -195,13 +224,11 @@ async function assignToUser() {
   if (!selectedGroup.value || !assignUserId.value) return
   saving.value = true
   try {
-    await api(
-      `/api/v1/admin/permission-groups/${selectedGroup.value.id}/assign/${assignUserId.value}`,
-      { method: 'PATCH', query: scopeQuery.value },
-    )
+    await groupApi.assignPermissionGroup(apiScope.value, selectedGroup.value.id, assignUserId.value, view.value)
     success('ユーザーに権限グループを割り当てました')
     showAssignDialog.value = false
-  } catch {
+  } catch (error) {
+    if (await reloadIfRejected(error)) return
     showError('割り当てに失敗しました')
   } finally {
     saving.value = false
@@ -236,7 +263,16 @@ whenAdminGuardReady(ready, load)
       <template #empty>
         <div class="py-8 text-center text-surface-500">権限グループがありません</div>
       </template>
-      <Column field="name" header="グループ名" />
+      <Column field="name" header="グループ名">
+        <template #body="{ data }">
+          <span>{{ data.name }}</span>
+          <span
+            v-if="data.restricted"
+            class="block text-xs text-amber-600"
+            :data-testid="`group-restricted-${data.id}`"
+          >{{ t('teamAffiliations.group_form.extended_scope_restricted') }}</span>
+        </template>
+      </Column>
       <Column header="パーミッション数" style="width: 140px">
         <template #body="{ data }">
           <Tag :value="`${data.permissionKeys.length}件`" severity="info" />
@@ -256,8 +292,8 @@ whenAdminGuardReady(ready, load)
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button label="編集" size="small" severity="info" text @click="openEdit(data)" />
-            <Button label="複製" size="small" severity="secondary" text @click="duplicateGroup(data)" />
-            <Button label="割り当て" size="small" severity="success" text @click="openAssign(data)" />
+            <Button label="複製" size="small" severity="secondary" text :disabled="data.restricted" :data-testid="`group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
+            <Button label="割り当て" size="small" severity="success" text :disabled="data.restricted" :data-testid="`group-assign-${data.id}`" @click="openAssign(data)" />
             <Button label="削除" size="small" severity="danger" text @click="deleteGroup(data)" />
           </div>
         </template>
@@ -286,7 +322,7 @@ whenAdminGuardReady(ready, load)
           <label class="mb-2 block text-sm font-medium">パーミッション</label>
           <div class="grid grid-cols-2 gap-2 rounded-lg border border-surface-300 p-3">
             <div
-              v-for="perm in AVAILABLE_PERMISSIONS"
+              v-for="perm in availablePermissions"
               :key="perm.key"
               class="flex items-center gap-2"
             >
@@ -329,7 +365,7 @@ whenAdminGuardReady(ready, load)
           <label class="mb-2 block text-sm font-medium">パーミッション</label>
           <div class="grid grid-cols-2 gap-2 rounded-lg border border-surface-300 p-3">
             <div
-              v-for="perm in AVAILABLE_PERMISSIONS"
+              v-for="perm in availablePermissions"
               :key="perm.key"
               class="flex items-center gap-2"
             >

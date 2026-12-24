@@ -136,6 +136,8 @@ export interface PermissionGroupListItem {
   description?: string | null
   permissions: string[]
   targetRole?: string
+  /** 範囲外機能の閉鎖中に、範囲外の権限を含むグループか（陣 A4-7）。 */
+  restrictedByExtendedScope?: boolean
 }
 
 export interface OrgPermissionGroup {

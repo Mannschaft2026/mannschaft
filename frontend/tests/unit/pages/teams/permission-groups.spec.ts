@@ -29,7 +29,9 @@ vi.mock('~/composables/useTeamShellContext', () => ({
   }),
 }))
 vi.mock('~/composables/team/useTeamMembers', () => ({
-  useTeamMembers: () => ({ getPermissionGroups }),
+  useTeamMembers: () => ({
+    getPermissionGroupsWithView: (...args: unknown[]) => Promise.resolve(getPermissionGroups(...args)).then(data => ({ data, view: null })),
+  }),
 }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {}, path: '/teams/team-1/permission-groups' }))

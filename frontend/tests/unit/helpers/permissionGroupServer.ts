@@ -1,0 +1,107 @@
+/**
+ * 陣 A4-7 T8a（CMP-261217-2355）の spec 用の偽の BE（権限グループ）。表示版の契約（応答ヘッダ・要求ヘッダの照合）と、
+ * 閉鎖中の応答（`restrictedByExtendedScope`・`retainedByExtendedScope`、T3b＋T11 後の名前の絞り込み）だけを再現する。
+ */
+import { apiError, requireMatch, respond, type FakeRequest, type ServerView } from './extendedScopeApi'
+
+const OUT_OF_SCOPE = 'MANAGE_FILES'
+const ALL_CATALOG = [
+  { id: 2, name: 'MANAGE_SCHEDULES' },
+  { id: 4, name: 'MANAGE_POSTS' },
+  { id: 5, name: OUT_OF_SCOPE },
+].map(item => ({ ...item, displayName: item.name, scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN', 'MEMBER'] }))
+
+interface StoredGroup {
+  id: number
+  name: string
+  targetRole: string
+  permissions: string[]
+}
+
+export interface GroupWrite {
+  url: string
+  method: string
+  body: unknown
+  headers?: Record<string, string>
+}
+
+export function createPermissionGroupServer() {
+  const server = {
+    view: 'CLOSED' as ServerView,
+    /** T3b＋T11 後（閉鎖中は範囲外の名前を GET・カタログから消す）か。 */
+    namesHidden: false,
+    stored: [] as StoredGroup[],
+    writes: [] as GroupWrite[],
+    gets: { groups: 0, catalog: 0 },
+    /** 次の書き込みだけ失敗させる。 */
+    rejectOnce: null as null | [number, string],
+    /** GET の失敗（取り直しの失敗の再現）。 */
+    failGroups: false,
+    /** 公開フラグの取得の失敗。 */
+    failFlags: false,
+    /** カタログだけが返し続ける表示版（食い違いの再現）。 */
+    catalogView: null as ServerView | null,
+    /** 次の一覧 GET の応答を、この Promise が解決するまで保留する（表示版は要求時点）。 */
+    holdGroups: null as null | Promise<void>,
+    reset() {
+      server.view = 'CLOSED'
+      server.namesHidden = false
+      server.stored = [
+        { id: 1, name: '混在', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES', OUT_OF_SCOPE] },
+        { id: 2, name: '範囲外だけ', targetRole: 'MEMBER', permissions: [OUT_OF_SCOPE] },
+        { id: 3, name: '予定', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] },
+      ]
+      server.writes = []
+      server.gets = { groups: 0, catalog: 0 }
+      server.rejectOnce = null
+      server.failGroups = false
+      server.failFlags = false
+      server.catalogView = null
+      server.holdGroups = null
+    },
+    flags() {
+      if (server.failFlags) throw new Error('flags unavailable')
+      return [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: server.view === 'OPEN' }]
+    },
+    async api(url: string, options?: FakeRequest) {
+      const method = options?.method ?? 'GET'
+      if (method !== 'GET') {
+        if (server.rejectOnce) {
+          const [status, code] = server.rejectOnce
+          server.rejectOnce = null
+          throw apiError(status, code)
+        }
+        requireMatch(server.view, options)
+        server.writes.push({ url, method, body: options?.body, headers: options?.headers })
+        return { data: null }
+      }
+      if (url.startsWith('/api/v1/permissions')) {
+        server.gets.catalog++
+        const view = server.catalogView ?? server.view
+        const hidden = server.namesHidden && view === 'CLOSED'
+        return respond(view, options, { data: ALL_CATALOG.filter(c => !hidden || c.name !== OUT_OF_SCOPE) })
+      }
+      server.gets.groups++
+      if (server.failGroups) throw apiError(500, 'COMMON_999')
+      const view = server.view
+      const closed = view === 'CLOSED'
+      const hidden = closed && server.namesHidden
+      const data = server.stored.map(group => ({
+        ...group,
+        createdAt: '2026-01-01T00:00:00',
+        memberCount: 0,
+        permissions: group.permissions.filter(name => !hidden || name !== OUT_OF_SCOPE),
+        restrictedByExtendedScope: closed && group.permissions.includes(OUT_OF_SCOPE),
+        retainedByExtendedScope: closed && !hidden ? group.permissions.filter(name => name === OUT_OF_SCOPE) : [],
+      }))
+      if (server.holdGroups) {
+        const hold = server.holdGroups
+        server.holdGroups = null
+        await hold
+      }
+      return respond(view, options, { data })
+    },
+  }
+  server.reset()
+  return server
+}

@@ -5,6 +5,7 @@
  * 直リンク防御として、権限確定後に非管理者はダッシュボードへ戻す（二重ガード）。
  */
 import { useOrgShellContext } from '~/composables/useOrgShellContext'
+import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 
 definePageMeta({
   middleware: ['auth', 'org-role-guard'],
@@ -17,29 +18,31 @@ const orgSlug = computed(() => String(route.params.slug))
 const { isAdmin, roleName, org, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
 const { t } = useI18n()
 const api = useOrganizationApi()
-const groups = ref<Awaited<ReturnType<typeof api.getPermissionGroups>>['data']>([])
+const { groups, view, loading, loadFailed, generation, load } = usePermissionGroupList(
+  () => api.getPermissionGroupsWithView(orgSlug.value),
+  () => isAdmin.value && adminLens.value,
+)
 const showForm = ref(false)
-const editingGroup = ref<(typeof groups.value)[number] | null>(null)
-const loading = ref(false)
-const loadFailed = ref(false)
-let sequence = 0
-async function load() {
-  const current = ++sequence
-  if (!isAdmin.value || !adminLens.value) { groups.value = []; return }
-  loading.value = true; loadFailed.value = false
-  try {
-    const response = await api.getPermissionGroups(orgSlug.value)
-    if (current === sequence) groups.value = response.data
-  } catch {
-    if (current === sequence) { groups.value = []; loadFailed.value = true }
-  } finally { if (current === sequence) loading.value = false }
+const editingId = ref<number | null>(null)
+const editingGroup = computed(() => groups.value.find(item => item.id === editingId.value) ?? null)
+
+function closeForm() {
+  showForm.value = false
+  editingId.value = null
+}
+function openCreate() {
+  editingId.value = null
+  showForm.value = true
 }
 function openEdit(group: { id: number }) {
-  editingGroup.value = groups.value.find(item => item.id === group.id) ?? null
+  editingId.value = group.id
   if (editingGroup.value) showForm.value = true
 }
-watch([orgSlug, isAdmin, adminLens], () => { showForm.value = false; editingGroup.value = null; void load() }, { immediate: true, flush: 'sync' })
-onBeforeUnmount(() => { sequence++ })
+// 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
+watch([loadFailed, generation], () => {
+  if (loadFailed.value || (editingId.value !== null && !editingGroup.value)) closeForm()
+})
+watch([orgSlug, isAdmin, adminLens], () => { closeForm(); void load() }, { immediate: true, flush: 'sync' })
 
 watch(
   [roleName, isAdmin],
@@ -54,10 +57,10 @@ watch(
 
 <template>
   <div v-if="isAdmin && adminLens" class="mt-4 space-y-4">
-    <Button :label="t('teamAffiliations.permission_groups.create')" data-testid="permission-group-create" @click="editingGroup = null; showForm = true" />
+    <Button :label="t('teamAffiliations.permission_groups.create')" data-testid="permission-group-create" @click="openCreate" />
     <Message v-if="loadFailed" severity="error">{{ t('teamAffiliations.permission_groups.load_error') }} <Button :label="t('loadErrorState.retry')" @click="load" /></Message>
     <LoadingBounce v-else-if="loading" />
     <OrgPermissionGroupList v-else :groups="groups" editable @edit="openEdit" />
-    <TeamPermissionGroupFormDialog v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="canGrantAdminOnlyPermissions" @saved="load" />
+    <TeamPermissionGroupFormDialog v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="canGrantAdminOnlyPermissions" :groups-view="view" :groups-loading="loading" :generation="generation" @saved="load" @reload="load" />
   </div>
 </template>

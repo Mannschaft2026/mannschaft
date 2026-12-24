@@ -30,13 +30,16 @@ import { primeStubs } from '../organization/member-teams/stubs'
 
 const orgGet = vi.fn()
 const orgAssign = vi.fn()
-vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ getPermissionGroups: orgGet, assignPermissionGroups: orgAssign }) }))
+vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ getPermissionGroupsWithView: (...args: unknown[]) => Promise.resolve(orgGet(...args)).then(data => ({ data, view: null })), assignPermissionGroups: orgAssign }) }))
 
 const getPermissionGroups = vi.fn()
 const assignPermissionGroups = vi.fn()
 
 vi.mock('~/composables/team/useTeamMembers', () => ({
-  useTeamMembers: () => ({ getPermissionGroups, assignPermissionGroups }),
+  useTeamMembers: () => ({
+    getPermissionGroupsWithView: (...args: unknown[]) => Promise.resolve(getPermissionGroups(...args)).then(data => ({ data, view: null })),
+    assignPermissionGroups,
+  }),
 }))
 
 const stubs = { ...primeStubs }
@@ -87,7 +90,7 @@ describe('TeamMemberPermissionGroupsDialog', () => {
     expect(w.find('[data-testid="pg-diff-remove"]').exists()).toBe(false)
     await w.find('[data-testid="pg-assign-submit"]').trigger('click')
     await flushPromises()
-    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [1, 2])
+    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [1, 2], null)
     expect(w.emitted('assigned')).toHaveLength(1)
     expect(w.emitted('update:visible')?.at(-1)).toEqual([false])
   })
@@ -149,7 +152,7 @@ describe('TeamMemberPermissionGroupsDialog', () => {
     expect(w.find('[data-testid="pg-diff-remove"]').text()).toContain('予定担当')
     await w.find('[data-testid="pg-assign-submit"]').trigger('click')
     await flushPromises()
-    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [])
+    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [], null)
   })
 
   it('PD-10: 現在の割当が分からないときは保存させない', async () => {
@@ -193,7 +196,7 @@ describe('TeamMemberPermissionGroupsDialog', () => {
     await w.find('[data-testid="pg-check-1"]').setValue(true)
     await w.find('[data-testid="pg-assign-submit"]').trigger('click')
     await flushPromises()
-    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [1, 2])
+    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [1, 2], null)
   })
 
   it('PD-15: メンバーのロールと targetRole が不一致のグループは選べず、理由を出す', async () => {
@@ -248,7 +251,7 @@ describe('TeamMemberPermissionGroupsDialog', () => {
     expect((box(1).element as HTMLInputElement).disabled).toBe(true)
     await w.find('[data-testid="pg-assign-submit"]').trigger('click')
     await flushPromises()
-    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [2])
+    expect(assignPermissionGroups).toHaveBeenCalledWith('team-1', 42, [2], null)
   })
 
   it('PD-11: 別メンバーを開き直したら、そのメンバーの割当で初期化される', async () => {
@@ -268,7 +271,7 @@ describe('組織の権限割当', () => {
     await w.find('[data-testid="pg-check-1"]').setValue(true)
     await w.find('[data-testid="pg-assign-submit"]').trigger('click')
     await flushPromises()
-    expect(orgAssign).toHaveBeenCalledWith('org-1', 42, [1, 2])
+    expect(orgAssign).toHaveBeenCalledWith('org-1', 42, [1, 2], null)
   })
   it.each([undefined, null, [{ id: 999, name: '不明' }]])('現在の割当が不明なら保存しない: %s', async (permissionGroups) => {
     const w = await mountDialog({ scopeType: 'organization', member: { ...member, permissionGroups } })

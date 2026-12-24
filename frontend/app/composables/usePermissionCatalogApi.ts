@@ -5,6 +5,8 @@
  * 生成型（`types/generated`）は CI 成果物の差し替え待ちのため、一時的にここで局所型を定義する。
  * 生成後は `components['schemas']['PermissionCatalogItemResponse']` に寄せる。
  */
+import { fetchWithView, type Viewed } from '~/constants/extendedScopeView'
+
 export interface PermissionCatalogItem {
   id: number
   /** 権限名（コード。例: MANAGE_ORG_AFFILIATION）。 */
@@ -30,5 +32,17 @@ export function usePermissionCatalogApi() {
     return res.data ?? []
   }
 
-  return { listPermissionCatalog }
+  /** 版付き（陣 A4-7 T8a）。閉鎖中は範囲外の権限を返さないので、表示版を一緒に持って保存に添える。 */
+  async function listPermissionCatalogWithView(
+    scopeType: 'TEAM' | 'ORGANIZATION',
+    scopeId: number,
+  ): Promise<Viewed<PermissionCatalogItem[]>> {
+    const { data, view } = await fetchWithView<{ data?: PermissionCatalogItem[] }>(
+      api,
+      `/api/v1/permissions?scopeType=${scopeType}&scopeId=${scopeId}`,
+    )
+    return { data: data.data ?? [], view }
+  }
+
+  return { listPermissionCatalog, listPermissionCatalogWithView }
 }

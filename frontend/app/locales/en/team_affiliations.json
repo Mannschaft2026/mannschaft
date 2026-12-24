@@ -133,6 +133,7 @@
       "admin_only_locked": "This group includes admin-only permissions. Changes (including removing permissions) can only be made by the team admin themselves (not when also a SYSTEM_ADMIN)",
       "role_reason": "Cannot be granted to this target role (billing permissions are for deputy admins only)",
       "role_conflict": "This group includes permissions that cannot be granted to the selected target role, so it could not be assigned to anyone. Review the target role or the permissions",
+      "extended_scope_restricted": "This group includes permissions for features that are not currently offered. It cannot be newly assigned and its target role cannot be changed (existing assignments can still be removed).",
       "retained_reason": "This permission is for a feature not currently offered, so it cannot be removed right now",
       "retained_notice": "Permissions for features not currently offered stay in this group and cannot be removed right now. You can remove them once the feature becomes available.",
       "retained_role_reason": "This group includes permissions for features not currently offered, so its target role cannot be changed right now",

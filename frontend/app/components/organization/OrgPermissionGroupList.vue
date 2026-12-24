@@ -72,6 +72,13 @@ const emit = defineEmits<{
             <span class="text-sm text-gray-500" :data-testid="`group-count-${group.id}`">{{ $t('teamAffiliations.permission_group_list.count', { count: group.permissions.length }) }}</span>
           </div>
         </div>
+        <p
+          v-if="group.restrictedByExtendedScope"
+          class="mb-2 text-xs text-amber-600"
+          :data-testid="`group-restricted-${group.id}`"
+        >
+          {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
+        </p>
         <p v-if="group.description" class="mb-2 text-sm text-gray-600">
           {{ group.description }}
         </p>

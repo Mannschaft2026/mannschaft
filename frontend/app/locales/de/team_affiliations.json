@@ -133,6 +133,7 @@
       "admin_only_locked": "Diese Gruppe enthält Admin-Berechtigungen. Änderungen (auch das Entfernen von Berechtigungen) kann nur der Team-Admin selbst vornehmen (nicht, wenn er zugleich SYSTEM_ADMIN ist)",
       "role_reason": "Für diese Zielrolle nicht vergebbar (Abrechnungsberechtigungen nur für stellvertretende Leitung)",
       "role_conflict": "Diese Gruppe enthält Berechtigungen, die der gewählten Zielrolle nicht zugewiesen werden können, und wäre daher niemandem zuweisbar. Prüfen Sie Zielrolle oder Berechtigungen",
+      "extended_scope_restricted": "Diese Gruppe enthält Berechtigungen für derzeit nicht angebotene Funktionen. Sie kann nicht neu zugewiesen und ihre Zielrolle nicht geändert werden (bestehende Zuweisungen können entfernt werden).",
       "retained_reason": "Diese Berechtigung gehört zu einer derzeit nicht angebotenen Funktion und kann momentan nicht entfernt werden",
       "retained_notice": "Berechtigungen für derzeit nicht angebotene Funktionen bleiben in dieser Gruppe und können momentan nicht entfernt werden. Sie können sie entfernen, sobald die Funktion verfügbar ist.",
       "retained_role_reason": "Diese Gruppe enthält Berechtigungen für derzeit nicht angebotene Funktionen, daher kann ihre Zielrolle momentan nicht geändert werden",
