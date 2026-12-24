@@ -21,6 +21,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import jakarta.persistence.EntityManager;
@@ -628,9 +629,7 @@ class FamilyLifeUtilityRepairContractIT extends AbstractMySqlIntegrationTest {
 
     /** ADMIN は priority=2 で先に入れる（MembershipTestHelper の自動補完は priority=99 で管理者判定に届かない）。 */
     private void seedAdminRole() {
-        em.createNativeQuery("INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                + "SELECT 'ADMIN', '管理者', 2, 0, NOW(), NOW() FROM DUAL "
-                + "WHERE NOT EXISTS (SELECT 1 FROM roles WHERE name = 'ADMIN')").executeUpdate();
+        RoleSeedSupport.ensureCanonical(em, "ADMIN");
     }
 
     private Long user(String label, String displayName) {
