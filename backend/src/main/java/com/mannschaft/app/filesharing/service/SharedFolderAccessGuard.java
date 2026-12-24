@@ -231,8 +231,10 @@ public class SharedFolderAccessGuard {
                 String scopeType = folder.getScopeType().name();
                 // docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、管理者（ADMIN・DEPUTY_ADMIN）を在籍判定より先に見る。
                 // 在籍行を持たず user_roles だけに管理ロールがある管理者を、越境と誤判定して秘匿しないため（CMP-261222-1602 検分 P1）。
+                // 非公開チームの元管理者（在籍を失いロールだけ残った者）は管理者扱いしない（F00 §20.2 規則 9。CMP-261223-1725 Q2）。
+                // 付帯機能は読み書きともこの前段を通るため、元管理者は書き込み系の付帯操作もここで部外者と同じ秘匿になる。
                 // 最低可視ロールの検査は呼び出し側が続けて当てる。
-                if (userId != null && accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+                if (isScopeAdminForView(userId, scopeId, scopeType)) {
                     return;
                 }
                 if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
@@ -279,9 +281,27 @@ public class SharedFolderAccessGuard {
     }
 
     private void concealUnlessScopeContentAccess(Long userId, Long scopeId, String scopeType) {
+        // 管理者（user_roles だけの管理者を含む）を在籍判定より先に見る（§3.3.2。CMP-261223-1725）
+        if (isScopeAdminForView(userId, scopeId, scopeType)) {
+            return;
+        }
         if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
             throw new BusinessException(FileSharingErrorCode.FILE_NOT_FOUND);
         }
+    }
+
+    /**
+     * 閲覧の基本認可で、在籍判定より先に許可する管理者か（CMP-261223-1725）。
+     *
+     * <p>docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、ADMIN・DEPUTY_ADMIN を在籍判定より先に見て、
+     * 在籍行を持たず user_roles だけに管理ロールがある管理者を越境と誤判定しない。判定は
+     * {@link ScopeContentAccessGate#isScopeAdminOrAbove}（親チーム上限つき）で、非公開チームでは在籍を失って
+     * ロールだけ残った元管理者を管理者扱いしない（F00 §20.2 規則 9）。スコープ付きの user_roles だけを見るので、
+     * チームロールの無い SYSTEM_ADMIN を素通しさせない。書き込みの {@link #canWriteFiles} は規則 9 が据え置く
+     * 書き込みの契約のため素の判定のまま。</p>
+     */
+    private boolean isScopeAdminForView(Long userId, Long scopeId, String scopeType) {
+        return userId != null && scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType);
     }
 
     /**
@@ -309,12 +329,19 @@ public class SharedFolderAccessGuard {
                 }
             }
             // 親チーム上限（CMP-261124-0159）: 非公開チームの中身は正式メンバー以上だけ。拒否は従来の非所属拒否と同一（403 COMMON_002）。
-            case TEAM -> scopeContentAccessGate.checkScopeContentAccess(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION ->
-                    scopeContentAccessGate.checkScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
+            // 管理者（user_roles だけの管理者を含む。非公開チームの元管理者は除く）は在籍判定より先に許可する（CMP-261223-1725）。
+            case TEAM -> checkScopeContentAccessUnlessAdmin(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION -> checkScopeContentAccessUnlessAdmin(userId, folder.getOrganizationId(), "ORGANIZATION");
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFolderId(folder.getId(), userId);
         }
+    }
+
+    private void checkScopeContentAccessUnlessAdmin(Long userId, Long scopeId, String scopeType) {
+        if (isScopeAdminForView(userId, scopeId, scopeType)) {
+            return;
+        }
+        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
     }
 
     /**
@@ -352,9 +379,10 @@ public class SharedFolderAccessGuard {
      */
     boolean canViewTeamOrOrganizationBase(SharedFolderEntity folder, Long userId) {
         return switch (folder.getScopeType()) {
-            case TEAM -> scopeContentAccessGate.canAccessScopeContent(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION ->
-                    scopeContentAccessGate.canAccessScopeContent(userId, folder.getOrganizationId(), "ORGANIZATION");
+            case TEAM -> isScopeAdminForView(userId, folder.getTeamId(), "TEAM")
+                    || scopeContentAccessGate.canAccessScopeContent(userId, folder.getTeamId(), "TEAM");
+            case ORGANIZATION -> isScopeAdminForView(userId, folder.getOrganizationId(), "ORGANIZATION")
+                    || scopeContentAccessGate.canAccessScopeContent(userId, folder.getOrganizationId(), "ORGANIZATION");
             default -> throw new IllegalArgumentException("TEAM / ORGANIZATION 以外のフォルダ: " + folder.getScopeType());
         };
     }
