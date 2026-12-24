@@ -183,7 +183,7 @@ const canSave = computed(
         >
           <div class="mb-2 flex flex-wrap items-center gap-2">
             <span class="text-xs text-surface-400">{{ index + 1 }}</span>
-            <InputText v-model="step.title" class="min-w-40 flex-1" :placeholder="$t('onboarding.builder.step_title')" />
+            <InputText v-model="step.title" class="grow basis-40" :placeholder="$t('onboarding.builder.step_title')" />
             <Select
               v-model="step.stepType"
               :options="stepTypeOptions"

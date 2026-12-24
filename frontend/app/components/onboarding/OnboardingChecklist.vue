@@ -49,7 +49,7 @@ function stepIcon(stepType: string) {
       <div class="px-4 pt-4">
         <div class="mb-2 flex items-center justify-between gap-2">
           <h3 class="text-lg font-semibold">{{ progress.templateName }}</h3>
-          <Badge :value="statusLabel" :severity="statusSeverity" />
+          <Badge class="shrink-0 whitespace-nowrap" :value="statusLabel" :severity="statusSeverity" />
         </div>
         <ProgressBar :value="progressPercent" :show-value="true" class="mb-2" />
         <p class="text-sm text-surface-500">

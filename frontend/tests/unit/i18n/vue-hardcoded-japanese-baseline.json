@@ -66,7 +66,6 @@
   "components/landing/themes/landing-theme-2000/LandingTheme2000Cta.vue": { "template": 1, "script": 0 },
   "components/landing/themes/landing-theme-2000/LandingTheme2000Hero.vue": { "template": 1, "script": 0 },
   "components/landing/themes/landing-theme-2000/LandingTheme2000Sidebar.vue": { "template": 3, "script": 0 },
-  "components/member/MemberFieldsManager.vue": { "template": 8, "script": 6 },
   "components/mention/MentionList.vue": { "template": 1, "script": 5 },
   "components/organization/OrgExtendedProfileDisplay.vue": { "template": 0, "script": 3 },
   "components/organization/OrgInfoTab.vue": { "template": 8, "script": 0 },

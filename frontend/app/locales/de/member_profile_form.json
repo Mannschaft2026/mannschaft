@@ -1,6 +1,5 @@
 {
   "memberProfileForm": {
-    "fields_title": "Mitgliederfelder verwalten",
     "updated": "Mitglied wurde aktualisiert",
     "created": "Mitglied wurde hinzugefügt",
     "name": "Name",
@@ -9,6 +8,21 @@
     "position": "Funktion / Position",
     "position_placeholder": "z. B. FW",
     "bio": "Vorstellung",
-    "bulk_placeholder": "Anna Müller,10\nLukas Schmidt,11"
+    "bulk_placeholder": "Anna Müller,10\nLukas Schmidt,11",
+    "fields": {
+      "load_failed": "Felder konnten nicht geladen werden",
+      "updated": "Feld wurde aktualisiert",
+      "created": "Feld wurde hinzugefügt",
+      "save_failed": "Speichern fehlgeschlagen",
+      "deactivated": "Feld wurde deaktiviert",
+      "delete_failed": "Löschen fehlgeschlagen",
+      "count": "Felder: {count}",
+      "required": "Erforderlich",
+      "optional": "Optional",
+      "type": "Typ",
+      "required_check": "Als Pflichtfeld festlegen",
+      "options": "Optionen (eine pro Zeile)",
+      "delete_confirm": "Dieses Feld löschen? Diese Aktion kann nicht rückgängig gemacht werden."
+    }
   }
 }

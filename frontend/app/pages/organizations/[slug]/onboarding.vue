@@ -138,6 +138,7 @@ onMounted(loadData)
               <Column :header="$t('onboarding.status_label')">
                 <template #body="{ data }">
                   <Badge
+                    class="shrink-0 whitespace-nowrap"
                     :value="statusLabel(data.status)"
                     :severity="statusSeverity(data.status)"
                   />

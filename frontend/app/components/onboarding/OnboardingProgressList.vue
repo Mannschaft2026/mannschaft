@@ -39,7 +39,7 @@ const statusLabel = (status: OnboardingProgressStatus) => {
 <template>
   <div>
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <SelectButton v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" />
+      <SelectButton v-model="statusFilter" class="flex-wrap" :options="statusOptions" option-label="label" option-value="value" />
       <Button :label="$t('onboarding.progress.remind')" icon="pi pi-bell" size="small" severity="warn" outlined @click="emit('remind')" />
     </div>
 
@@ -65,7 +65,7 @@ const statusLabel = (status: OnboardingProgressStatus) => {
       </Column>
       <Column :header="$t('onboarding.status_label')">
         <template #body="{ data }">
-          <Badge :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+          <Badge class="shrink-0 whitespace-nowrap" :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
       <Column :header="$t('onboarding.progress.deadline')">

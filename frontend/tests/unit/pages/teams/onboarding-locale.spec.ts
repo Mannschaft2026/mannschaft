@@ -12,6 +12,7 @@ import MyOnboarding from '~/pages/my/onboarding.vue'
 import TeamProfiles from '~/pages/teams/[slug]/member-profiles.vue'
 import OrgProfiles from '~/pages/organizations/[slug]/member-profiles.vue'
 import MemberFields from '~/pages/teams/[slug]/member-fields.vue'
+import MemberFieldsManager from '~/components/member/MemberFieldsManager.vue'
 import MemberProfileList from '~/components/member-profile/MemberProfileList.vue'
 import OnboardingChecklist from '~/components/onboarding/OnboardingChecklist.vue'
 import OnboardingProgressList from '~/components/onboarding/OnboardingProgressList.vue'
@@ -41,7 +42,7 @@ mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, userT
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: async () => ({ data: { numericId: 1 } }) }))
 mockNuxtImport('useOrganizationApi', () => () => ({ getOrganization: async () => ({ data: { numericId: 1 } }) }))
 mockNuxtImport('useOnboardingApi', () => () => pick(['listTemplates', 'listProgresses', 'listPresets', 'createTemplate', 'updateTemplate', 'activateTemplate', 'archiveTemplate', 'sendReminder', 'listMyProgresses', 'completeStep']))
-mockNuxtImport('useMemberProfileApi', () => () => pick(['listPages', 'listMembers', 'listFields', 'createMember', 'updateMember']))
+mockNuxtImport('useMemberProfileApi', () => () => pick(['listPages', 'listMembers', 'listFields', 'createMember', 'updateMember', 'createField', 'updateField', 'deactivateField']))
 
 type Tree = { [key: string]: string | Tree }
 const locales = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
@@ -49,7 +50,7 @@ type Locale = typeof locales[number]
 // import した辞書はビルド時にコンパイル済みの形になるため、JSON の原文を読む。
 const read = (locale: Locale, name: string) =>
   JSON.parse(readFileSync(resolve(process.cwd(), `app/locales/${locale}/${name}.json`), 'utf8').replace(/^\uFEFF/, '')) as Tree
-const messages = Object.fromEntries(locales.map(l => [l, { ...read(l, 'common'), ...read(l, 'onboarding'), ...read(l, 'member_profile_form') }])) as Record<Locale, Tree>
+const messages = Object.fromEntries(locales.map(l => [l, { ...read(l, 'common'), ...read(l, 'activity'), ...read(l, 'onboarding'), ...read(l, 'member_profile_form') }])) as Record<Locale, Tree>
 
 /** 辞書の原文を引き、{名前} を値で埋める。無いキーはテストを落とす。 */
 function text(locale: Locale, path: string, values: Record<string, string | number> = {}): string {
@@ -82,7 +83,7 @@ const Column = defineComponent({
     return () => h('div', { 'data-column': props.header }, rows.value.map(data => slots.body?.({ data })))
   },
 })
-const NAMES = ['PageHeader', 'Button', 'Badge', 'Tag', 'Card', 'Dialog', 'InputText', 'InputNumber', 'Textarea', 'Select', 'SelectButton', 'ToggleSwitch', 'ProgressBar', 'Tabs', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound', 'MemberFieldsManager', 'MemberProfileFieldManager', 'MemberProfileCard', 'MemberProfileDetailDialog', 'OnboardingProgressList', 'OnboardingTemplateBuilder', 'OnboardingChecklist', 'MemberProfileList']
+const NAMES = ['PageHeader', 'Button', 'Badge', 'Tag', 'Card', 'Dialog', 'InputText', 'InputNumber', 'Textarea', 'Select', 'SelectButton', 'ToggleSwitch', 'Checkbox', 'ProgressBar', 'Tabs', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound', 'MemberFieldsManager', 'MemberProfileFieldManager', 'MemberProfileCard', 'MemberProfileDetailDialog', 'OnboardingProgressList', 'OnboardingTemplateBuilder', 'OnboardingChecklist', 'MemberProfileList']
 
 async function render(component: Parameters<typeof mount>[0], locale: Locale, props: Record<string, unknown> = {}) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages: messages as never })
@@ -90,7 +91,7 @@ async function render(component: Parameters<typeof mount>[0], locale: Locale, pr
   await flushPromises()
   // 未解決のキーが残らず、日本語以外では仮名が出ないこと
   const html = wrapper.html().replace(/<!--[\s\S]*?-->/g, '')
-  expect(html).not.toMatch(/\b(?:onboarding|memberProfile|memberProfileForm|button)\.[a-zA-Z_]+/)
+  expect(html).not.toMatch(/\b(?:onboarding|memberProfile|memberProfileForm|activity|button)\.[a-zA-Z_]+/)
   if (locale !== 'ja') expect(html).not.toMatch(/[ぁ-んァ-ヶ]/)
   return { wrapper, i18n }
 }
@@ -121,6 +122,7 @@ beforeEach(() => {
   api.listPresets!.mockResolvedValue([])
   api.listPages!.mockResolvedValue({ data: [{ id: 5, teamId: 1, title: 'P', status: 'PUBLISHED' }] })
   api.listMembers!.mockResolvedValue({ data: [] })
+  api.listFields!.mockResolvedValue([])
 })
 
 describe.each(locales)('オンボーディングとメンバー紹介（%s）', (locale) => {
@@ -258,7 +260,42 @@ describe.each(locales)('オンボーディングとメンバー紹介（%s）', 
     const { wrapper } = await render(MemberProfileList, locale, { profiles: [], editable: true })
     expect(attr(wrapper, 'label')).toEqual([tx('memberProfile.members.add')])
     expect(wrapper.find('p').text()).toBe(tx('memberProfile.members.empty'))
-    expect((await render(MemberFields, locale)).wrapper.find('h1').text()).toBe(pf('fields_title'))
+    expect((await render(MemberFields, locale)).wrapper.find('h1').text()).toBe(tx('activity.member_fields.page_title'))
+  })
+
+  it('メンバーフィールドの管理', async () => {
+    const f = (key: string, values?: Record<string, string | number>) => tx(`memberProfileForm.fields.${key}`, values)
+    const af = (key: string) => tx(`activity.member_fields.${key}`)
+    const field = { id: 1, fieldName: 'F', fieldType: 'SELECT', isRequired: true, options: '["A"]' }
+    api.listFields!.mockResolvedValue([field, { ...field, id: 2, isRequired: false }])
+    const { wrapper } = await render(MemberFieldsManager, locale, { scopeType: 'TEAM', scopeId: 's' })
+    expect(wrapper.find('span').text()).toBe(f('count', { count: 2 }))
+    expect(attr(wrapper, 'column')).toEqual([af('table_name'), af('table_type'), af('table_required'), af('table_actions')])
+    expect(wrapper.findAll('[data-column]')[2]!.findAll('span').map(e => e.text())).toEqual([f('required'), f('optional')])
+    expect(wrapper.text()).toContain(f('delete_confirm'))
+    const save = () => click(wrapper, '[data-icon="pi pi-check"]')
+    await click(wrapper, '[data-icon="pi pi-pencil"]')
+    expect(fields(wrapper)).toEqual([[`${af('field_name_label')} *`, af('field_name_placeholder')], [f('type'), null], [f('required_check'), null], [f('options'), af('options_placeholder')]])
+    await save()
+    expect(last('success')).toBe(f('updated'))
+    await click(wrapper, '[data-icon="pi pi-plus"]')
+    wrapper.findAllComponents({ name: 'InputText' })[0]!.vm.$emit('update:modelValue', 'N')
+    await save()
+    expect(last('success')).toBe(f('created'))
+    const remove = async () => {
+      await wrapper.findAll('[data-icon="pi pi-trash"]')[0]!.trigger('click')
+      await click(wrapper, '[data-icon="pi pi-trash"]')
+    }
+    await remove()
+    expect(last('success')).toBe(f('deactivated'))
+    for (const n of ['updateField', 'deactivateField', 'listFields']) api[n]!.mockRejectedValue(new Error('x'))
+    await remove()
+    expect(last('error')).toBe(f('delete_failed'))
+    await click(wrapper, '[data-icon="pi pi-pencil"]')
+    await save()
+    expect(last('error')).toBe(f('save_failed'))
+    await render(MemberFieldsManager, locale, { scopeType: 'TEAM', scopeId: 's' })
+    expect(last('error')).toBe(f('load_failed'))
   })
 })
 
@@ -281,6 +318,11 @@ it('日本語の文言は直書きだったときのまま', () => {
     'onboarding.step_type.KNOWLEDGE_BASE': 'ナレッジベース', 'onboarding.step_type.PROFILE_COMPLETION': 'プロフィール完了',
     'memberProfileForm.name': '名前', 'memberProfileForm.number': '背番号・番号', 'memberProfileForm.position': '役職・ポジション', 'memberProfileForm.bio': '自己紹介',
     'memberProfileForm.created': 'メンバーを追加しました', 'memberProfileForm.updated': 'メンバーを更新しました', 'memberProfileForm.bulk_placeholder': '田中太郎,10\n鈴木花子,11',
+    'activity.member_fields.page_title': 'メンバーフィールド管理', 'memberProfileForm.fields.load_failed': 'フィールド一覧の取得に失敗しました',
+    'memberProfileForm.fields.updated': 'フィールドを更新しました', 'memberProfileForm.fields.created': 'フィールドを追加しました', 'memberProfileForm.fields.deactivated': 'フィールドを無効化しました',
+    'memberProfileForm.fields.save_failed': '保存に失敗しました', 'memberProfileForm.fields.delete_failed': '削除に失敗しました', 'memberProfileForm.fields.count': '{count} 件のフィールド',
+    'memberProfileForm.fields.required': '必須', 'memberProfileForm.fields.optional': '任意', 'memberProfileForm.fields.type': '型', 'memberProfileForm.fields.required_check': '必須項目にする',
+    'memberProfileForm.fields.options': '選択肢（1行に1項目）', 'memberProfileForm.fields.delete_confirm': 'このフィールドを削除しますか？この操作は元に戻せません。',
     'memberProfile.members.add': 'メンバー追加', 'memberProfile.members.empty': 'メンバーが登録されていません',
   }
   for (const [key, value] of Object.entries(expected)) expect(text('ja', key), key).toBe(value)
