@@ -10,6 +10,7 @@ import type { OrgDashboardResponse } from '~/types/dashboard-scope'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useScopeDashboardStore } from '~/stores/useScopeDashboardStore'
 import { useDashboardApi } from '~/composables/useDashboardApi'
+import { applyDashboardNoticeChange, type DashboardNoticeChange } from '~/utils/announcementAdapter'
 
 const store = useScopeDashboardStore()
 const { getOrganizationDashboard } = useDashboardApi()
@@ -20,6 +21,10 @@ const errorKey = ref<string | null>(null)
 // 親refreshで子Widgetが再生成されても、不可視と確定したfeedを復活させない。
 const hiddenAnnouncementIds = ref(new Set<number>())
 const visibleAnnouncements = computed(() => data.value?.orgNotices?.filter(item => !hiddenAnnouncementIds.value.has(Number(item.id))) ?? [])
+
+function onAnnouncementChanged(change: DashboardNoticeChange) {
+  if (data.value?.orgNotices) data.value.orgNotices = applyDashboardNoticeChange(data.value.orgNotices, change)
+}
 
 const selectedOrgId = computed(() => store.selectedOrgId)
 const announcementScopeId = computed(() => store.tabPages.ORGANIZATION?.items.find(item => item.slug === selectedOrgId.value)?.scopeId)
@@ -194,6 +199,7 @@ watch(() => auth.user?.id, () => {
         :items="visibleAnnouncements"
         @refresh="load(selectedOrgId)"
         @unavailable="hiddenAnnouncementIds.add($event)"
+        @changed="onAnnouncementChanged"
       />
       <DashboardAdminWidgetGrid
         v-if="hasResolvedSlug && selectedOrgId && announcementScopeId && store.isAdminLensOn('ORGANIZATION', selectedOrgId)"

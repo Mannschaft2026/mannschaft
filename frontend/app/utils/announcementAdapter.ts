@@ -90,3 +90,43 @@ export function toDashboardAnnouncementItem(input: Record<string, unknown>): Ann
     targetAudience,
   })
 }
+
+/** ピン留め優先 → 作成日時の新しい順 → id の大きい順（BE と同じ並び） */
+export function sortAnnouncementFeed<T extends { id: number; isPinned: boolean; createdAt: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1
+    const ta = Date.parse(a.createdAt)
+    const tb = Date.parse(b.createdAt)
+    if (ta !== tb && !Number.isNaN(ta) && !Number.isNaN(tb)) return tb - ta
+    return b.id - a.id
+  })
+}
+
+/** ダッシュボードのお知らせウィジェットで成功した操作のうち、項目の状態が変わるもの。 */
+export interface DashboardNoticeChange {
+  id: number
+  isPinned?: boolean
+  isRead?: boolean
+}
+
+/** ウィジェットの操作結果を、親パネルが持つダッシュボード応答（snake_case）へ反映した新しい配列を返す。 */
+export function applyDashboardNoticeChange(
+  notices: Record<string, unknown>[],
+  change: DashboardNoticeChange,
+): Record<string, unknown>[] {
+  const updated = notices.map(notice => Number(notice.id) !== change.id
+    ? notice
+    : {
+        ...notice,
+        ...(change.isPinned !== undefined && { is_pinned: change.isPinned }),
+        ...(change.isRead !== undefined && { is_read: change.isRead }),
+      })
+  if (change.isPinned === undefined) return updated
+  // ウィジェットは受け取った順で表示するので、ピン状態を変えたら BE と同じ並びへ直す
+  return sortAnnouncementFeed(updated.map(notice => ({
+    id: Number(notice.id),
+    isPinned: notice.is_pinned === true,
+    createdAt: String(notice.created_at ?? ''),
+    notice,
+  }))).map(entry => entry.notice)
+}

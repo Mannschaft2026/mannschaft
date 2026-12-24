@@ -10,6 +10,7 @@ import type { TeamDashboardResponse } from '~/types/dashboard-scope'
 import { computed, ref, watch } from 'vue'
 import { useScopeDashboardStore } from '~/stores/useScopeDashboardStore'
 import { useDashboardApi } from '~/composables/useDashboardApi'
+import { applyDashboardNoticeChange, type DashboardNoticeChange } from '~/utils/announcementAdapter'
 
 const store = useScopeDashboardStore()
 const { getTeamDashboard } = useDashboardApi()
@@ -20,6 +21,10 @@ const errorKey = ref<string | null>(null)
 // 親refreshで子Widgetが再生成されても、不可視と確定したfeedを復活させない。
 const hiddenAnnouncementIds = ref(new Set<number>())
 const visibleAnnouncements = computed(() => data.value?.teamNotices?.filter(item => !hiddenAnnouncementIds.value.has(Number(item.id))) ?? [])
+
+function onAnnouncementChanged(change: DashboardNoticeChange) {
+  if (data.value?.teamNotices) data.value.teamNotices = applyDashboardNoticeChange(data.value.teamNotices, change)
+}
 
 const selectedTeamId = computed(() => store.selectedTeamId)
 const announcementScopeId = computed(() => store.tabPages.TEAM?.items.find(item => item.slug === selectedTeamId.value)?.scopeId)
@@ -184,6 +189,7 @@ watch(() => auth.user?.id, () => {
         :items="visibleAnnouncements"
         @refresh="load(selectedTeamId)"
         @unavailable="hiddenAnnouncementIds.add($event)"
+        @changed="onAnnouncementChanged"
       />
       <DashboardAdminWidgetGrid
         v-if="hasResolvedSlug && selectedTeamId && announcementScopeId && store.isAdminLensOn('TEAM', selectedTeamId)"

@@ -10,6 +10,7 @@ import { useAnnouncementFeed } from '~/composables/useAnnouncementFeed'
 import { useAnnouncementPreview } from '~/composables/useAnnouncementPreview'
 import { useRoleAccess } from '~/composables/useRoleAccess'
 import { useAuthStore } from '~/stores/useAuthStore'
+import type { DashboardNoticeChange } from '~/utils/announcementAdapter'
 import { canManageAnnouncements, canUnflagAnnouncement } from '~/utils/announcementPermissions'
 import {
   NO_PAYWALL_SCOPE_LINK,
@@ -27,7 +28,8 @@ const props = defineProps<{
   initialItems?: AnnouncementFeedItem[]
   scopeSlug?: string
 }>()
-const emit = defineEmits<{ refresh: []; unavailable: [id: number] }>()
+// initialItems は親のデータなので、ここで成功した操作は親にも返す（返さないと親の再計算で操作前に戻る）。
+const emit = defineEmits<{ refresh: []; unavailable: [id: number]; changed: [change: DashboardNoticeChange] }>()
 
 const { t } = useI18n()
 const router = useRouter()
@@ -50,7 +52,10 @@ const {
   setFeedItemsLocally,
 } = useAnnouncementFeed(props.scopeType, props.scopeId)
 const preview = useAnnouncementPreview({
-  onRead: item => setReadLocally(item.id),
+  onRead: item => {
+    setReadLocally(item.id)
+    emit('changed', { id: item.id, isRead: true })
+  },
   onUnavailable: item => {
     removeFromFeedLocally(item.id)
     emit('unavailable', item.id)
@@ -171,15 +176,27 @@ async function onItemClick(item: (typeof feed.value)[number], trigger: HTMLEleme
     if (!feed.value.some(entry => entry.id === item.id)) emit('unavailable', item.id)
     return
   }
+  // 既読化できた場合だけ親へ返す（通信失敗でも遷移はするが、そのときは未読のまま）
+  if (feed.value.some(entry => entry.id === item.id && entry.isRead)) emit('changed', { id: item.id, isRead: true })
   router.push(item.sourceUrl)
 }
 
 async function onTogglePin(id: number) {
-  try { await runKeepingPinFocus(id, () => togglePin(id)) } catch (error) { handleApiError(error) }
+  try {
+    await runKeepingPinFocus(id, async () => {
+      await togglePin(id)
+      const item = feed.value.find(entry => entry.id === id)
+      if (item) emit('changed', { id, isPinned: item.isPinned })
+    })
+  } catch (error) { handleApiError(error) }
 }
 
 async function onDelete(id: number) {
-  try { await deleteAnnouncement(id) } catch (error) { handleApiError(error) }
+  try {
+    await deleteAnnouncement(id)
+    // 親から見ても「もう一覧に出さない項目」。閲覧不能と同じ経路で除外する
+    emit('unavailable', id)
+  } catch (error) { handleApiError(error) }
 }
 
 async function onMarkAllRead() {
