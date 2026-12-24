@@ -167,7 +167,8 @@ const isAnonymousAuthor = computed(() => !isSystemPost.value && !props.post.post
 
 /** TEAM・ORG の投稿の削除可否はサーバー判定（本人は所属を外れた後も削除できる）。 */
 const canDeleteByServer = computed(() => ['TEAM', 'ORGANIZATION'].includes(props.post.scope?.scopeType ?? '')
-  && props.post.canDelete === true)
+  && ownershipFlag(props.post.canDelete,
+    () => auth.currentUser?.id != null && auth.currentUser.id === props.post.author?.userId))
 
 const menuItems = computed(() => {
   const items = []

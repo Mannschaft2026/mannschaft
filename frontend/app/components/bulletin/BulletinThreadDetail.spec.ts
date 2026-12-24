@@ -319,7 +319,8 @@ describe('添付の削除ボタンは本人性と管理権限を分けて判定�
  * スレッドの管理ボタンの出し分け（CMP-261216-0922）。BE（BulletinThreadService#deleteThread）は、
  * 本人のスレッド削除を権限なしで許し、他人のスレッド削除・ピン・ロックは requireManageContent（ADMIN か
  * MANAGE_CONTENT を明示付与された DEPUTY）で判定する。canManage はその資格を親画面が渡す。
- * VILLAGE・TOURNAMENT・PERSONAL は従来どおり canManage だけで出す。
+ * VILLAGE・TOURNAMENT・PERSONAL も、サーバーが canDelete（本人かどうか）を返せば本人に削除を出し、
+ * モデレーターは canManage で出す。canDelete が無いときは canManage だけで出す（CMP-261222-2300）。
  */
 describe('掲示板詳細の管理ボタンの出し分け', () => {
   const labels = (view: ReturnType<typeof mount>) => view.findAll('button').map(button => button.text())
@@ -330,7 +331,7 @@ describe('掲示板詳細の管理ボタンの出し分け', () => {
     { who: '他人（管理の資格なし: MEMBER・付与なし DEPUTY）', scopeType: 'TEAM', authorId: 2, canManage: false, del: false, pinLock: false },
     { who: '他人（管理の資格あり: ADMIN・付与あり DEPUTY）', scopeType: 'TEAM', authorId: 2, canManage: true, del: true, pinLock: true },
     { who: '本人（管理の資格あり）', scopeType: 'ORGANIZATION', authorId: 1, canManage: true, del: true, pinLock: true },
-    { who: '村の本人（管理の資格なし・従来どおり出さない）', scopeType: 'VILLAGE', authorId: 1, canManage: false, del: false, pinLock: false },
+    { who: '村の本人（管理の資格なし・サーバーが canDelete を返す）', scopeType: 'VILLAGE', authorId: 1, canManage: false, del: true, pinLock: false },
   ] as const)('$scopeType の $who → 削除 $del・ピン/ロック $pinLock', async ({ scopeType, authorId, canManage, del, pinLock }) => {
     mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: authorId, displayName: '投稿者', avatarUrl: null }, canDelete: authorId === 1 } })
     const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage }, global: { stubs } })

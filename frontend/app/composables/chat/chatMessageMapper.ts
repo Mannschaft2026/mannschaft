@@ -276,9 +276,10 @@ export function mapBeMessage(
     id: raw.id,
     channelId: raw.channelId,
     sender,
-    isMine: raw.isMine === true,
-    canEdit: raw.canEdit === true,
-    canDelete: raw.canDelete === true,
+    // 印の無い応答（DM・村ロビーなど）は undefined のまま残し、画面側で従来判定に戻す。
+    isMine: raw.isMine,
+    canEdit: raw.canEdit,
+    canDelete: raw.canDelete,
     parentId: raw.thread?.parentId ?? null,
     body: raw.content?.body ?? null,
     isEdited: raw.content?.isEdited ?? false,

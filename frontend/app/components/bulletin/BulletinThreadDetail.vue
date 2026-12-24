@@ -36,6 +36,7 @@ const { showSuccess, showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { t } = useI18n()
 const confirm = useConfirm()
+const authStore = useAuthStore()
 
 const thread = ref<BulletinThreadResponse | null>(null)
 /** 返信一覧（スレッド詳細とは別APIで取得: GET /api/v1/bulletin/threads/{threadId}/replies） */
@@ -54,19 +55,26 @@ const downloadingIds = ref<Set<number>>(new Set())
 /** 削除確認中の attachment id */
 const deletingId = ref<number | null>(null)
 
+/** 現在のユーザー ID（サーバーが印を返さない面の従来判定に使う） */
+const currentUserId = computed(() => authStore.currentUser?.id ?? null)
+
 /**
- * スレッドの削除。TEAM・ORG は BE（BulletinThreadService#deleteThread）と同じく、本人は権限なしで、
- * 他人のスレッドは管理の資格（canManage）がある者だけ。村・大会・個人は従来どおり canManage だけで出す。
+ * スレッドの削除。他人のスレッドは管理の資格（canManage）がある者だけ。本人はサーバーの canDelete で出す。
+ * canDelete が無いときは従来判定（TEAM・ORG は本人、村・大会・個人は canManage だけ）。
  */
 const canDeleteThread = computed(() => {
   if (props.canManage) return true
-  const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
-  return scoped && thread.value?.canDelete === true
+  return ownershipFlag(thread.value?.canDelete, () => {
+    const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
+    return scoped && currentUserId.value !== null && thread.value?.author?.id === currentUserId.value
+  })
 })
 
-/** 自分の添付の可否はサーバー判定（canDelete）。他人の添付は管理の資格がある者だけ。 */
+/** 本人はいつでも自分の添付を削除できる。他人の添付は管理の資格がある者だけ。 */
 function canDeleteAttachment(attachment: BulletinAttachment): boolean {
-  if (attachment.canDelete === true) return true
+  const own = ownershipFlag(attachment.canDelete,
+    () => currentUserId.value !== null && attachment.createdBy === currentUserId.value)
+  if (own) return true
   const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
   return (props.canDeleteOthersAttachments ?? (!scoped && props.canManage)) === true
 }

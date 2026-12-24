@@ -73,8 +73,16 @@ function openContextMenu(x: number, y: number) {
   showContextMenu.value = true
 }
 
-/** この投稿を削除できるか（サーバー判定、または管理者として他人の投稿を削除できる場合） */
-const canDeleteThis = computed(() => Boolean(props.message.canDelete || props.canDelete))
+const authStore = useAuthStore()
+
+/** ログイン中ユーザー本人の投稿か（サーバーが印を返さない面の従来判定に使う） */
+function isOwnBySender(): boolean {
+  const me = authStore.user?.id
+  return me != null && props.message.sender?.id === me
+}
+
+/** この投稿を削除できるか（本人、または管理者として他人の投稿を削除できる場合） */
+const canDeleteThis = computed(() => Boolean(ownershipFlag(props.message.canDelete, isOwnBySender) || props.canDelete))
 
 /** コンテキストメニュー項目（権限に応じて出し分け） */
 const contextMenuItems = computed<ChatContextMenuItem[]>(() => {
@@ -93,9 +101,9 @@ const contextMenuItems = computed<ChatContextMenuItem[]>(() => {
     })
   }
 
-  // サーバーが編集可と返し、かつ 24h 以内
+  // 本人（サーバーが印を返す面では canEdit）、かつ 24h 以内
   const isEditable =
-    props.message.canEdit === true && Date.now() - new Date(props.message.createdAt).getTime() < 24 * 60 * 60 * 1000
+    ownershipFlag(props.message.canEdit, isOwnBySender) && Date.now() - new Date(props.message.createdAt).getTime() < 24 * 60 * 60 * 1000
   if (isEditable) {
     items.push({ key: 'edit', label: t('chat.contextMenu.edit'), icon: 'pi pi-pencil' })
   }

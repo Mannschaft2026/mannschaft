@@ -47,6 +47,7 @@ function makeMessage(overrides: Partial<ChatMessageResponse> = {}): ChatMessageR
 }
 
 const OWN = { isMine: true, canEdit: true, canDelete: true }
+const NOT_OWN = { isMine: false, canEdit: false, canDelete: false }
 
 async function menuKeys(props: Record<string, unknown>): Promise<string[]> {
   const wrapper = await mountSuspended(ChatMessageBubble, { props: { message: makeMessage(), ...props } })
@@ -62,13 +63,13 @@ describe('ChatMessageBubble.vue（本人・管理者の操作出し分け）', (
   })
 
   it('本人でも管理者でもない利用者には編集も削除も出ない', async () => {
-    const keys = await menuKeys({ canDelete: false })
+    const keys = await menuKeys({ message: makeMessage(NOT_OWN), canDelete: false })
     expect(keys).not.toContain('edit')
     expect(keys).not.toContain('delete')
   })
 
   it('管理者には他人の投稿の削除だけが出る（編集は出ない）', async () => {
-    const keys = await menuKeys({ canDelete: true })
+    const keys = await menuKeys({ message: makeMessage(NOT_OWN), canDelete: true })
     expect(keys).toContain('delete')
     expect(keys).not.toContain('edit')
   })
@@ -83,7 +84,7 @@ describe('ChatMessageBubble.vue（本人・管理者の操作出し分け）', (
 
   it('本人でも管理者でもなければホバーのゴミ箱は出ない', async () => {
     const wrapper = await mountSuspended(ChatMessageBubble, {
-      props: { message: makeMessage(), canDelete: false },
+      props: { message: makeMessage(NOT_OWN), canDelete: false },
     })
     await wrapper.trigger('mouseenter')
     expect(wrapper.find('[data-testid="chat-message-delete"]').exists()).toBe(false)
