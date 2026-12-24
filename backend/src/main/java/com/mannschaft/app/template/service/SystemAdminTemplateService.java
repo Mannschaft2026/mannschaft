@@ -52,7 +52,7 @@ public class SystemAdminTemplateService {
      */
     @Transactional
     @Caching(evict = {
-            @CacheEvict(value = "templates", allEntries = true),
+            @CacheEvict(value = TemplateService.TEMPLATE_CATALOG_CACHE, allEntries = true),
             @CacheEvict(value = "templateDetail", allEntries = true),
             @CacheEvict(value = "templateModules", allEntries = true)
     })
@@ -91,7 +91,7 @@ public class SystemAdminTemplateService {
      */
     @Transactional
     @Caching(evict = {
-            @CacheEvict(value = "templates", allEntries = true),
+            @CacheEvict(value = TemplateService.TEMPLATE_CATALOG_CACHE, allEntries = true),
             @CacheEvict(value = "templateDetail", key = "#id"),
             @CacheEvict(value = "templateModules", key = "#id")
     })
@@ -131,7 +131,7 @@ public class SystemAdminTemplateService {
      */
     @Transactional
     @Caching(evict = {
-            @CacheEvict(value = "templates", allEntries = true),
+            @CacheEvict(value = TemplateService.TEMPLATE_CATALOG_CACHE, allEntries = true),
             @CacheEvict(value = "templateDetail", key = "#id"),
             @CacheEvict(value = "templateModules", key = "#id")
     })

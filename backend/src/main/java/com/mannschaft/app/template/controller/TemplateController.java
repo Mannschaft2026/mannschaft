@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.template.dto.ModuleSummaryResponse;
 import com.mannschaft.app.template.dto.TemplateResponse;
 import com.mannschaft.app.template.dto.TemplateSummaryResponse;
+import com.mannschaft.app.template.service.ModuleScopeView;
 import com.mannschaft.app.template.service.TemplateService;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import io.swagger.v3.oas.annotations.Operation;
@@ -19,6 +20,8 @@ import java.util.List;
 
 /**
  * テンプレート参照コントローラー。テンプレート一覧・詳細・紐付きモジュール取得を提供する。
+ *
+ * <p>閉鎖中は範囲外のモジュールを除き、一覧の {@code moduleCount} は除いた後の件数にする（陣 A4-7 T1。キャッシュの外で絞る）。</p>
  */
 @RestController
 @RequestMapping("/api/v1/templates")
@@ -27,6 +30,7 @@ import java.util.List;
 public class TemplateController {
 
     private final TemplateService templateService;
+    private final ModuleScopeView moduleScopeView;
 
     /**
      * アクティブなテンプレート一覧を取得する。
@@ -39,7 +43,7 @@ public class TemplateController {
     @Operation(summary = "テンプレート一覧取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<TemplateSummaryResponse>>> getTemplates() {
-        return ResponseEntity.ok(ApiResponse.of(templateService.getTemplates()));
+        return ResponseEntity.ok(ApiResponse.of(moduleScopeView.templates(templateService.getTemplates())));
     }
 
     /**
@@ -53,7 +57,7 @@ public class TemplateController {
     @Operation(summary = "テンプレート詳細取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<TemplateResponse>> getTemplate(@PathVariable Long id) {
-        return ResponseEntity.ok(templateService.getTemplate(id));
+        return ResponseEntity.ok(ApiResponse.of(moduleScopeView.template(templateService.getTemplate(id).getData())));
     }
 
     /**
@@ -67,6 +71,6 @@ public class TemplateController {
     @Operation(summary = "テンプレートモジュール一覧取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<ModuleSummaryResponse>>> getTemplateModules(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.of(templateService.getTemplateModules(id)));
+        return ResponseEntity.ok(ApiResponse.of(moduleScopeView.templateModules(templateService.getTemplateModules(id))));
     }
 }

@@ -45,9 +45,35 @@
         "periodStartRequired": "開始日を入力してください",
         "periodEndRequired": "終了日を入力してください",
         "periodEndBeforeStart": "終了日は開始日以降にしてください",
-        "optionsLoading": "候補を読み込んでいます", "optionsError": "候補の取得に失敗しました", "retryOptions": "再試行", "organizationScope": "組織全体", "projectScope": "プロジェクトの範囲", "organizationProjects": "組織のプロジェクト", "teamProjects": "選択チームのプロジェクト", "selectPlaceholder": "選択してください", "noProject": "プロジェクトなし", "previousPage": "前へ", "nextPage": "次へ", "optionsRequired": "必須候補を選択してください", "noFiscalYears": "選択できる会計年度がありません", "noCategories": "この年度に選択できる費目がありません", "noProjects": "条件に一致するプロジェクトがありません"
+        "optionsLoading": "候補を読み込んでいます",
+        "optionsError": "候補の取得に失敗しました",
+        "retryOptions": "再試行",
+        "organizationScope": "組織全体",
+        "projectScope": "プロジェクトの範囲",
+        "organizationProjects": "組織のプロジェクト",
+        "teamProjects": "選択チームのプロジェクト",
+        "selectPlaceholder": "選択してください",
+        "noProject": "プロジェクトなし",
+        "previousPage": "前へ",
+        "nextPage": "次へ",
+        "optionsRequired": "必須候補を選択してください",
+        "noFiscalYears": "選択できる会計年度がありません",
+        "noCategories": "この年度に選択できる費目がありません",
+        "noProjects": "条件に一致するプロジェクトがありません"
       },
-      "categoryType": { "INCOME": "収入", "EXPENSE": "支出" }, "optionStatus": { "ACTIVE": "進行中", "COMPLETED": "完了", "ARCHIVED": "アーカイブ" }, "fiscalYearStatus": { "OPEN": "開始", "CLOSED": "締め済み" },
+      "categoryType": {
+        "INCOME": "収入",
+        "EXPENSE": "支出"
+      },
+      "optionStatus": {
+        "ACTIVE": "進行中",
+        "COMPLETED": "完了",
+        "ARCHIVED": "アーカイブ"
+      },
+      "fiscalYearStatus": {
+        "OPEN": "開始",
+        "CLOSED": "締め済み"
+      },
       "empty": "割当が登録されていません",
       "loadError": "割当一覧の取得に失敗しました",
       "createSuccess": "割当を作成しました",
@@ -55,7 +81,8 @@
       "updateSuccess": "割当を更新しました",
       "updateError": "割当の更新に失敗しました（楽観ロック競合の可能性があります）",
       "deleteSuccess": "割当を削除しました",
-      "deleteError": "割当の削除に失敗しました"
+      "deleteError": "割当の削除に失敗しました",
+      "correctionMark": "締め後の訂正: {amount}"
     },
     "confirmedConsumption": {
       "column": "確定済み",
@@ -81,7 +108,10 @@
       "releaseError": "確定済み消化の解除に失敗しました",
       "loadError": "確定済み消化の取得に失敗しました",
       "close": "閉じる",
-      "deleteBlocked": "確定済みの消化が {count} 件残っているため、このままでは削除できません。先に「確定済み消化を見る」から解除してください。"
+      "deleteBlocked": "確定済みの消化が {count} 件残っているため、このままでは削除できません。先に「確定済み消化を見る」から解除してください。",
+      "closedAmount": "締めた時点の額",
+      "correctionTotal": "締め後の累計",
+      "correctedAmount": "訂正後の額"
     },
     "consumption": {
       "openSummary": "消化内訳",
@@ -103,7 +133,8 @@
       "planned": "見込額",
       "confirmed": "確定額",
       "byUser": "個人別消化内訳",
-      "byUserHidden": "個人別内訳は権限がないため表示できません"
+      "byUserHidden": "個人別内訳は権限がないため表示できません",
+      "addedBreakdown": "うち締め後追加 {count} 件 / {amount}"
     },
     "status": {
       "OK": "正常",
@@ -280,9 +311,14 @@
       "notClosed": "この月はまだ締められていません。月次締めの後に、未計上の勤務を確認できます。",
       "conflictRetry": "他の管理者がこの締め期間を訂正したため、一覧と訂正番号を読み直しました。内容を確認して、もう一度追加してください。",
       "rateChanged": "勤務日の時給の初期値が {rate} 円に変わりました。入力した時給のままでよいか確認してから追加してください。",
-      "conflictGone": "この勤務は他の操作で既に計上されたため、追加をやめました。",
+      "conflictGone": "対象の勤務が未計上の一覧から外れたため、追加を中止しました。",
+      "lostResult": "直前に送ったこの勤務の追加は、登録された後に取り消されている可能性があります。締めと訂正の履歴を確かめてから追加してください。",
+      "maybeRegistered": "直前の送信で、この勤務はすでに登録されている可能性があります。締めと訂正の履歴で確かめてください。",
+      "latestChanged": "他の操作でこの勤務の内容が変わりました。最新の内容を確認してください。",
+      "latestValues": "最新の値: 勤務日 {date} / 時間 {hours} / 時給 {rate}",
       "monthLabel": "対象の締め月",
-      "monthHint": "複数の月にまたがる割当は月ごとに締められます。締め済みの月を選んでください。"
+      "monthHint": "複数の月にまたがる割当は月ごとに締められます。締め済みの月を選んでください。",
+      "descriptionViewOnly": "月次締めの後に、この割当の勤務なのに計上されていない勤務です（再公開でスキップされた分を含みます）。閲覧のみの権限のため、計上は予算管理者が行います。"
     },
     "closingDay": {
       "title": "締め日設定",
@@ -317,6 +353,102 @@
       "select": "締める期間",
       "empty": "締められる期間がありません",
       "notEnded": "未終了"
+    },
+    "corrections": {
+      "title": "締めと訂正の履歴",
+      "open": "締めと訂正の履歴",
+      "periodLabel": "締め期間",
+      "notClosed": "この期間はまだ締められていません。月次締めの後に、訂正と履歴を確認できます。",
+      "invalidTarget": "指定された割当または締め月が正しくありません。割当一覧から開き直してください。",
+      "viewOnly": "閲覧のみの権限です。訂正・取消は予算管理者が行います。",
+      "originalSection": "締めた時点",
+      "afterSection": "締め後",
+      "totalSection": "訂正後の合計",
+      "originalAmount": "締めた時点の額",
+      "lineCount": "明細件数",
+      "closedAt": "締めた日時",
+      "closeActor": "締めた操作者",
+      "closeActorKind": {
+        "MANUAL": "手動",
+        "BATCH": "自動処理",
+        "UNKNOWN": "不明"
+      },
+      "addedCount": "締め後追加の件数",
+      "addedAmount": "締め後追加の金額",
+      "addedIsBreakdown": "追加の金額は訂正累計の内訳です。",
+      "correctionDeltaTotal": "訂正累計",
+      "postedTotal": "訂正後の合計",
+      "linesTitle": "明細の現在値",
+      "linesEmpty": "この締め期間の明細はありません",
+      "addedBadge": "締め後追加",
+      "cancelledBadge": "取消済み",
+      "periodUnknown": "どの締め期間の明細か特定できないため、操作できません。",
+      "modify": "訂正",
+      "cancelLine": "計上を取り消す",
+      "reverse": "この訂正を取り消す",
+      "historyTitle": "訂正の履歴",
+      "historyEmpty": "締め後の訂正はありません",
+      "kind": {
+        "ADD": "追加",
+        "MODIFY": "訂正",
+        "CANCEL": "取消",
+        "REVERSAL": "訂正の取消"
+      },
+      "actor": "操作者",
+      "delta": "月合計の増減",
+      "hours": "時間",
+      "rate": "時給",
+      "amount": "金額",
+      "reason": "理由",
+      "content": "摘要",
+      "visibilityNote": "入力した理由は、予算の閲覧者にも表示されます。",
+      "dialogTitle": {
+        "MODIFY": "勤務の訂正",
+        "CANCEL": "計上の取消",
+        "REVERSE": "訂正の取消"
+      },
+      "submitLabel": {
+        "MODIFY": "訂正を登録する",
+        "CANCEL": "計上を取り消す",
+        "REVERSE": "この訂正を取り消す"
+      },
+      "effect": {
+        "MODIFY": "この勤務の時間・時給を直し、この月の予算の計上額に反映します。",
+        "CANCEL": "この勤務をこの月の予算の計上から外します。直前の訂正を元に戻すときは、訂正の履歴の「この訂正を取り消す」を使ってください。",
+        "REVERSE": "この訂正を取り消し、訂正する前の状態に戻します。"
+      },
+      "amountChange": "この明細の金額: 今 {current} → 登録後 {next}",
+      "close": "閉じる",
+      "done": {
+        "MODIFY": "訂正を登録しました",
+        "CANCEL": "計上を取り消しました",
+        "REVERSE": "訂正を取り消しました"
+      },
+      "submitError": "訂正の登録に失敗しました",
+      "unknownResult": "登録できたか確認できませんでした。同じ内容のまま、もう一度登録できます（二重には登録されません）。",
+      "conflictRetry": "他の操作でこの締め期間が変わったため、最新の内容を読み直しました。確認して、もう一度操作してください。",
+      "unstable": "読み込み中も訂正が続いたため、内容を確定できませんでした。しばらくしてから再読込してください。",
+      "reloadFailed": "最新の内容を読み込めませんでした。表示は古い可能性があるため、再読込するまで操作できません。",
+      "reload": "再読込",
+      "errors": {
+        "HOURS_INVALID": "時間は0より大きく999.99以下で入力してください",
+        "RATE_INVALID": "時給は0以上99999999.99以下で入力してください",
+        "REASON_REQUIRED": "理由を入力してください",
+        "REASON_TOO_LONG": "理由は500文字以内で入力してください",
+        "UNCHANGED": "時間か時給を変更してください",
+        "AMOUNT_TOO_LARGE": "時間×時給の金額は9,999,999,999.99円以下になるように入力してください"
+      },
+      "registeredButSuperseded": "登録は済んでいますが、その後に別の訂正が入っています",
+      "registeredButUnverified": "登録は済んでいますが、最新の状態は確認できていません",
+      "targetGone": "開いていた対象が他の操作で変わり、操作できなくなったため閉じました。",
+      "latestChanged": "他の操作でこの明細が変わりました。最新の内容を確認してください。",
+      "latestValues": "最新の値: 時間 {hours} / 時給 {rate} / 状態 {status}",
+      "confirmLatest": "最新の内容を確認しました",
+      "lineStatus": {
+        "CONFIRMED": "計上中",
+        "CANCELLED": "取消済み",
+        "ABSENT": "追加を取り消し済み"
+      }
     }
   }
 }

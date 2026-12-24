@@ -197,7 +197,7 @@ describe('SkillList: カテゴリ取得', () => {
   it('絞り込みの選択肢には有効カテゴリだけを出す', async () => {
     api.getSkillCategories.mockResolvedValue({ data: [cat(7, '旧運転', false), cat(8, '救急', true)] })
     const w = await render(true)
-    const options = w.find('[data-ph="カテゴリ"]').text()
+    const options = w.find('[data-ph="teamBusiness.skill.category"]').text()
     expect(options).toContain('救急')
     expect(options).not.toContain('旧運転')
   })
@@ -312,13 +312,13 @@ describe('SkillList: F-AC6 カテゴリ再取得', () => {
     await refresh(w)
     await flushPromises()
     expect(w.text()).toContain('運転（改）')
-    expect(w.find('[data-ph="カテゴリ"]').text()).toContain('新規')
+    expect(w.find('[data-ph="teamBusiness.skill.category"]').text()).toContain('新規')
   })
 
   it('選択中のカテゴリが削除されたらフィルタを解除して一覧を取り直す', async () => {
     api.getSkillCategories.mockResolvedValue({ data: [cat(7, '運転'), cat(8, '救急')] })
     const w = await render(true)
-    await w.find('[data-ph="カテゴリ"] button[data-v="8"]').trigger('click')
+    await w.find('[data-ph="teamBusiness.skill.category"] button[data-v="8"]').trigger('click')
     await flushPromises()
     expect(api.searchSkills.mock.calls.at(-1)?.[1]).toMatchObject({ categoryId: 8 })
     api.getSkillCategories.mockResolvedValue({ data: [cat(7, '運転')] })
