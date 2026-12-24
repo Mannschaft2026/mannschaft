@@ -137,9 +137,14 @@ export type AllocationOptionsResponse = components['schemas']['ShiftBudgetAlloca
 // ===== 確定済み消化の一覧・解除（CMP-260910-1558） =====
 
 /** 確定済み消化 1 件（BUDGET_ADMIN のみ取得可）。 */
-export type ConfirmedConsumptionItem = components['schemas']['ConfirmedConsumptionItem']
+export type ConfirmedConsumptionItem =
+  Omit<components['schemas']['ConfirmedConsumptionItem'], 'close_period_key'> & {
+    /** どの締め期間のものか（YYYY-MM）。特定できない旧明細は null（生成型には null が付かないため広げる）。 */
+    close_period_key?: string | null
+  }
 /** 割当の確定済み消化の一覧と、確定合計・会計計上額・解除可否。 */
-export type ConfirmedConsumptionListResponse = components['schemas']['ConfirmedConsumptionListResponse']
+export type ConfirmedConsumptionListResponse =
+  Omit<components['schemas']['ConfirmedConsumptionListResponse'], 'items'> & { items?: ConfirmedConsumptionItem[] }
 /** 確定済み消化の解除リクエスト（理由必須）。 */
 export type ConfirmedConsumptionReleaseRequest = components['schemas']['ConfirmedConsumptionReleaseRequest']
 /** 確定済み消化の解除結果。 */
@@ -301,6 +306,13 @@ export interface ClosePeriodListResponse {
   items: ClosePeriodResponse[]
 }
 
+/** 割当の締め期間 1 件。組織の一覧の項目に、この割当で締め済みか（closed）を足した形（CMP-260909-2152）。 */
+export type AllocationClosePeriodResponse = Required<ApiSchemas['AllocationClosePeriodItem']>
+
+export interface AllocationClosePeriodListResponse {
+  items: AllocationClosePeriodResponse[]
+}
+
 // ===== 失敗イベント（Phase 10-β） =====
 
 export interface FailedEventResponse {
@@ -366,4 +378,11 @@ export interface MonthlyCloseCorrectionResponse {
   line_kind: 'ORIGINAL' | 'ADDED'
   posted_delta: number
   after_amount: number
+}
+
+/** 訂正の取消（REVERSAL）の登録リクエスト。 */
+export interface MonthlyCloseReversalRequest {
+  command_id: string
+  expected_revision: number
+  reason: string
 }

@@ -267,10 +267,6 @@
       "description": "F03.4.1 チーム予約メニューCRUD（所要時間・提供可否・料金表示のみ）"
     },
     {
-      "name": "マイシフト",
-      "description": "F03.5 ログインユーザー自身の確定シフト照会"
-    },
-    {
       "name": "組織確認通知宛先グループ",
       "description": "F04.9 確認通知の宛先グループ CRUD（CMP-260920-1040）"
     },
@@ -601,6 +597,10 @@
     {
       "name": "シフト予算 締め日設定 (F08.7)",
       "description": "組織ごとの締め日（1〜28・0＝末日）の参照と変更"
+    },
+    {
+      "name": "マイシフト",
+      "description": "F03.5 ログインユーザー自身のシフト照会"
     },
     {
       "name": "組織コルクボード",
@@ -137297,6 +137297,38 @@
         }
       }
     },
+    "/api/v1/shifts/my/swap-requests": {
+      "get": {
+        "tags": [
+          "マイシフト"
+        ],
+        "summary": "本人の交代申請履歴取得",
+        "description": "親シフト表の公開状態によらず本人の保存済み交代申請を取得する",
+        "operationId": "listMySwapRequests",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListSwapRequestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未認証",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListSwapRequestResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/my/requests": {
       "get": {
         "tags": [
@@ -137819,7 +137851,7 @@
         "tags": [
           "シフト予算 締め期間 (F08.7)"
         ],
-        "summary": "割当と重なる締め期間の一覧",
+        "summary": "割当と重なる締め期間の一覧（この割当で締め済みかを含む）",
         "operationId": "listByAllocation",
         "parameters": [
           {
@@ -137847,7 +137879,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseClosePeriodListResponse"
+                  "$ref": "#/components/schemas/ApiResponseAllocationClosePeriodListResponse"
                 }
               }
             }
@@ -252118,6 +252150,9 @@
           "amount": {
             "type": "number"
           },
+          "close_period_key": {
+            "type": "string"
+          },
           "confirmed_at": {
             "type": "string",
             "format": "date-time"
@@ -252150,6 +252185,10 @@
           "user_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "work_date": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -252178,6 +252217,51 @@
           },
           "releasable": {
             "type": "boolean"
+          }
+        }
+      },
+      "AllocationClosePeriodItem": {
+        "type": "object",
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          },
+          "closing_day": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ended": {
+            "type": "boolean"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_key": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "AllocationClosePeriodListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllocationClosePeriodItem"
+            }
+          }
+        }
+      },
+      "ApiResponseAllocationClosePeriodListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AllocationClosePeriodListResponse"
           }
         }
       },

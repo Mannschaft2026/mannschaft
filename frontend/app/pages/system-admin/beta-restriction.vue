@@ -27,7 +27,7 @@ async function load() {
     formMaxTeamId.value = res.data.maxTeamId
     formMaxOrgId.value = res.data.maxOrgId
   } catch {
-    notification.error('設定の取得に失敗しました')
+    notification.error(t('admin_system.beta_restriction.load_failed'))
   } finally {
     loading.value = false
   }
@@ -44,7 +44,7 @@ async function save() {
     config.value = res.data
     notification.success(t('beta_restriction.save_success'))
   } catch {
-    notification.error('設定の保存に失敗しました')
+    notification.error(t('admin_system.beta_restriction.save_failed'))
   } finally {
     saving.value = false
   }
@@ -121,7 +121,7 @@ onMounted(() => {
         </h2>
         <div class="space-y-2 text-sm">
           <div class="flex items-center justify-between">
-            <span class="text-surface-500">制限</span>
+            <span class="text-surface-500">{{ $t('admin_system.beta_restriction.restriction') }}</span>
             <Tag
               :value="config.isEnabled ? $t('beta_restriction.status_on') : $t('beta_restriction.status_off')"
               :severity="config.isEnabled ? 'warn' : 'success'"
