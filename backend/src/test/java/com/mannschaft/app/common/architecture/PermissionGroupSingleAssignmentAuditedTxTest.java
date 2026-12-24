@@ -36,10 +36,10 @@ class PermissionGroupSingleAssignmentAuditedTxTest {
     }
 
     @Test
-    @DisplayName("全件置換の入口（凍結済みの負債）は監査済み例外に入れない。監査済み例外は既存 9 件と単件の 2 件の計 11 件")
+    @DisplayName("全件置換の入口（凍結済みの負債）は監査済み例外に入れない。監査済み例外は既存 9 件・単件の 2 件・モジュール上限の直列化 2 入口（A4-7 T1）の計 13 件")
     void 全件置換は免除しない() {
         Map<String, Set<String>> audited = CrossDomainTransactionalTransitiveArchTest.AUDITED_CROSS_DOMAIN_TRANSACTIONS;
         assertThat(audited.keySet()).noneMatch(key -> key.startsWith(SERVICE + "assignUserPermissionGroups("));
-        assertThat(audited).hasSize(11);
+        assertThat(audited).hasSize(13);
     }
 }

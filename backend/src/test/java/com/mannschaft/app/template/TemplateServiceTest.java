@@ -4,13 +4,13 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.template.dto.ModuleSummaryResponse;
 import com.mannschaft.app.template.dto.TemplateResponse;
-import com.mannschaft.app.template.dto.TemplateSummaryResponse;
 import com.mannschaft.app.template.entity.ModuleDefinitionEntity;
 import com.mannschaft.app.template.entity.TeamTemplateEntity;
 import com.mannschaft.app.template.entity.TemplateModuleEntity;
 import com.mannschaft.app.template.repository.ModuleDefinitionRepository;
 import com.mannschaft.app.template.repository.TeamTemplateRepository;
 import com.mannschaft.app.template.repository.TemplateModuleRepository;
+import com.mannschaft.app.template.service.TemplateCatalogEntry;
 import com.mannschaft.app.template.service.TemplateService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -76,6 +76,7 @@ class TemplateServiceTest {
 
     private ModuleDefinitionEntity createModule(Long id, String name, String slug) {
         return ModuleDefinitionEntity.builder()
+                .id(id)
                 .name(name)
                 .slug(slug)
                 .description(name + "の説明")
@@ -95,26 +96,31 @@ class TemplateServiceTest {
     class GetTemplates {
 
         @Test
-        @DisplayName("取得_アクティブテンプレートあり_サマリーリスト返却")
+        @DisplayName("取得_アクティブテンプレートあり_構成とモジュール定義を一括で読み_slug付きで返却")
         void 取得_アクティブテンプレートあり_サマリーリスト返却() {
             // Given
-            TeamTemplateEntity template = createTemplate();
+            TeamTemplateEntity template = createTemplate().toBuilder().id(TEMPLATE_ID).build();
             given(teamTemplateRepository.findByIsActiveTrue()).willReturn(List.of(template));
-            given(templateModuleRepository.findByTemplateId(template.getId()))
+            given(templateModuleRepository.findByTemplateIdIn(List.of(TEMPLATE_ID)))
                     .willReturn(List.of(
-                            createTemplateModule(template.getId(), MODULE_ID_1),
-                            createTemplateModule(template.getId(), MODULE_ID_2)));
+                            createTemplateModule(TEMPLATE_ID, MODULE_ID_1),
+                            createTemplateModule(TEMPLATE_ID, MODULE_ID_2),
+                            createTemplateModule(TEMPLATE_ID, 30L)));
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID_1, MODULE_ID_2, 30L)))
+                    .willReturn(List.of(createModule(MODULE_ID_2, "シフト", "shift"),
+                            createModule(MODULE_ID_1, "予約管理", "reservation")));
 
             // When
-            List<TemplateSummaryResponse> result = templateService.getTemplates();
+            List<TemplateCatalogEntry> result = templateService.getTemplates();
 
             // Then
             assertThat(result).hasSize(1);
-            TemplateSummaryResponse summary = result.get(0);
-            assertThat(summary.getName()).isEqualTo("スポーツチーム");
-            assertThat(summary.getSlug()).isEqualTo("sports-team");
-            assertThat(summary.getCategory()).isEqualTo("sports");
-            assertThat(summary.getModuleCount()).isEqualTo(2);
+            TemplateCatalogEntry entry = result.get(0);
+            assertThat(entry.getName()).isEqualTo("スポーツチーム");
+            assertThat(entry.getSlug()).isEqualTo("sports-team");
+            assertThat(entry.getCategory()).isEqualTo("sports");
+            assertThat(entry.getModuleSlugs()).as("構成の順。定義が無い行は含めない")
+                    .containsExactly("reservation", "shift");
         }
 
         @Test
@@ -124,7 +130,7 @@ class TemplateServiceTest {
             given(teamTemplateRepository.findByIsActiveTrue()).willReturn(List.of());
 
             // When
-            List<TemplateSummaryResponse> result = templateService.getTemplates();
+            List<TemplateCatalogEntry> result = templateService.getTemplates();
 
             // Then
             assertThat(result).isEmpty();
@@ -150,7 +156,7 @@ class TemplateServiceTest {
             given(templateModuleRepository.findByTemplateId(TEMPLATE_ID)).willReturn(List.of(tm));
 
             ModuleDefinitionEntity module = createModule(MODULE_ID_1, "予約管理", "reservation");
-            given(moduleDefinitionRepository.findById(MODULE_ID_1)).willReturn(Optional.of(module));
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID_1))).willReturn(List.of(module));
 
             // When
             ApiResponse<TemplateResponse> response = templateService.getTemplate(TEMPLATE_ID);
@@ -187,7 +193,7 @@ class TemplateServiceTest {
 
             TemplateModuleEntity tm = createTemplateModule(TEMPLATE_ID, MODULE_ID_1);
             given(templateModuleRepository.findByTemplateId(TEMPLATE_ID)).willReturn(List.of(tm));
-            given(moduleDefinitionRepository.findById(MODULE_ID_1)).willReturn(Optional.empty());
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID_1))).willReturn(List.of());
 
             // When
             ApiResponse<TemplateResponse> response = templateService.getTemplate(TEMPLATE_ID);
@@ -218,8 +224,8 @@ class TemplateServiceTest {
 
             ModuleDefinitionEntity module1 = createModule(MODULE_ID_1, "予約管理", "reservation");
             ModuleDefinitionEntity module2 = createModule(MODULE_ID_2, "掲示板", "bulletin");
-            given(moduleDefinitionRepository.findById(MODULE_ID_1)).willReturn(Optional.of(module1));
-            given(moduleDefinitionRepository.findById(MODULE_ID_2)).willReturn(Optional.of(module2));
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID_1, MODULE_ID_2)))
+                    .willReturn(List.of(module2, module1));
 
             // When
             List<ModuleSummaryResponse> result = templateService.getTemplateModules(TEMPLATE_ID);
