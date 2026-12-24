@@ -46,18 +46,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest {
     private static final ZoneId JST = ZoneId.of("Asia/Tokyo");
-    private final String fixtureSuffix = "_" + UUID.randomUUID();
-    private final String customerRef = "cus_approved_renewal_it" + fixtureSuffix;
-    private final String subscriptionRef = "sub_approved_renewal_it" + fixtureSuffix;
-    private final String scheduleRef = "sched_approved_renewal_it" + fixtureSuffix;
-    private final String paymentMethodRef = "pm_approved_renewal_it" + fixtureSuffix;
-    private final String checkoutRef = "cs_approved_renewal_it" + fixtureSuffix;
-    private final String invoiceRef = "in_approved_renewal_it" + fixtureSuffix;
-    private final String paidEventId = "evt_approved_renewal_paid_it" + fixtureSuffix;
-    private final String priceRef = "price_approved_renewal_it" + fixtureSuffix;
-    private final String taxRateRef = "txr_approved_renewal_it" + fixtureSuffix;
+    private final String fixtureSuffix = UUID.randomUUID().toString().replace("-", "");
+    private final String customerRef = "cus_" + fixtureSuffix;
+    private final String subscriptionRef = "sub_" + fixtureSuffix;
+    private final String scheduleRef = "sched_" + fixtureSuffix;
+    private final String paymentMethodRef = "pm_" + fixtureSuffix;
+    private final String checkoutRef = "cs_test_" + fixtureSuffix;
+    private final String invoiceRef = "in_first_" + fixtureSuffix;
+    private final String paidEventId = "evt_paid_" + fixtureSuffix;
+    private final String priceRef = "price_" + fixtureSuffix;
+    private final String taxRateRef = "txr_" + fixtureSuffix;
     private static final long INITIAL_AMOUNT = 852L;
     private static final long MONTHLY_AMOUNT = 3300L;
+    private static final long MONTHLY_TAX = 300L;
 
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
@@ -103,9 +104,9 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
                         "monthly", Map.of("taxName", "消費税", "taxRateBasisPoints", 1000))))
                 .stripeCustomerRef(customerRef).stripePriceRef(priceRef).initialAmount(INITIAL_AMOUNT)
                 .monthlyAmount(MONTHLY_AMOUNT).currency("JPY").nextStartAt(start.toInstant())
-                .stripeSessionRef(checkoutRef).stripeInitialIntentRef("pi_approved_initial_it" + fixtureSuffix)
-                .stripeInitialInvoiceRef("in_approved_initial_it" + fixtureSuffix).stripePaymentMethodRef(paymentMethodRef)
-                .stripeScheduleRef(scheduleRef).verifiedCheckoutEventRef("evt_approved_initial_it" + fixtureSuffix)
+                .stripeSessionRef(checkoutRef).stripeInitialIntentRef("pi_" + fixtureSuffix)
+                .stripeInitialInvoiceRef("in_initial_" + fixtureSuffix).stripePaymentMethodRef(paymentMethodRef)
+                .stripeScheduleRef(scheduleRef).verifiedCheckoutEventRef("evt_checkout_" + fixtureSuffix)
                 .stripeLivemode(false).status(BillingCheckoutAttemptStatus.ACTIVE)
                 .createdAt(clock.instant()).updatedAt(clock.instant()).build());
         var terms = new BillingApprovedCheckoutStripeGateway.Terms(attempt.getId(), contract.getId(), quoteId,
@@ -137,18 +138,21 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
             assertThat(invoices.findByPspInvoiceRef(invoiceRef)).isEmpty();
 
             var finalized = (ObjectNode) mapper.readTree(paid);
-            finalized.put("id", "evt_approved_renewal_finalized_it" + fixtureSuffix).put("type", "invoice.finalized")
+            String finalizedEventId = "evt_finalized_" + fixtureSuffix;
+            finalized.put("id", finalizedEventId).put("type", "invoice.finalized")
                     .put("created", finalized.path("created").asLong() + 5);
             ((ObjectNode) finalized.path("data").path("object"))
                     .put("status", "open").put("amount_paid", 0).put("amount_remaining", MONTHLY_AMOUNT);
             assertThat(postSigned(mapper.writeValueAsString(finalized))).isEqualTo(200);
+            assertThat(events.findByEventId(finalizedEventId).orElseThrow().getProcessStatus())
+                    .isEqualTo(WebhookProcessStatus.PROCESSED);
             assertThat(invoices.findByPspInvoiceRef(invoiceRef).orElseThrow().getStatus()).isEqualTo("OPEN");
 
             if (laterPaymentFailed) {
                 assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getStatus())
                         .isEqualTo(ContractStatus.ACTIVE);
-                String laterInvoice = "in_approved_renewal_later_it" + fixtureSuffix;
-                String laterEventId = "evt_approved_renewal_later_failed_it" + fixtureSuffix;
+                String laterInvoice = "in_later_" + fixtureSuffix;
+                String laterEventId = "evt_later_fail_" + fixtureSuffix;
                 var later = finalized.deepCopy();
                 later.put("id", laterEventId).put("type", "invoice.payment_failed")
                         .put("created", finalized.path("created").asLong() + 1);
@@ -159,7 +163,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
                 var laterLines = (ObjectNode) laterObject.path("lines");
                 laterLines.put("url", "/v1/invoices/" + laterInvoice + "/lines");
                 var laterLine = (ObjectNode) laterLines.path("data").get(0);
-                laterLine.put("id", "il_approved_renewal_later_it" + fixtureSuffix);
+                laterLine.put("id", "il_later_" + fixtureSuffix);
                 laterLine.putObject("period").put("start", end.toEpochSecond()).put("end", laterEnd);
 
                 assertThat(postSigned(mapper.writeValueAsString(later))).isEqualTo(200);
@@ -171,7 +175,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
                         customer.getId(), List.of(laterInvoice))).isTrue();
             } else {
                 var failed = finalized.deepCopy();
-                failed.put("id", "evt_approved_renewal_failed_it" + fixtureSuffix).put("type", "invoice.payment_failed")
+                failed.put("id", "evt_first_fail_" + fixtureSuffix).put("type", "invoice.payment_failed")
                         .put("created", finalized.path("created").asLong() + 1);
                 assertThat(postSigned(mapper.writeValueAsString(failed))).isEqualTo(200);
 
@@ -180,7 +184,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
                 var openRefs = invoices.findLaterUnpaidRenewalRefs(contract.getId(), customer.getId(),
                         subscriptionRef, invoiceRef, end.toInstant());
                 assertThat(openRefs).containsExactly(laterInvoice);
-                events.saveAndFlush(StripeWebhookEventEntity.builder().eventId("evt_renewal_later_live_fixture" + fixtureSuffix)
+                events.saveAndFlush(StripeWebhookEventEntity.builder().eventId("evt_live_fail_" + fixtureSuffix)
                         .type("invoice.payment_failed").livemode(true).stripeObjectRef(laterInvoice)
                         .billingContractId(contract.getId()).billingCustomerId(customer.getId())
                         .processStatus(WebhookProcessStatus.PROCESSED).attemptCount(0).build());
@@ -212,7 +216,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
     }
 
     private String saveLaterOpenInvoice(UUID contractId, UUID customerId, long scopeId, ZonedDateTime nextStart) {
-        String ref = "in_approved_renewal_later_it" + fixtureSuffix;
+        String ref = "in_later_" + fixtureSuffix;
         Instant now = clock.instant();
         var invoice = invoices.saveAndFlush(BillingInvoiceEntity.builder()
                 .billingCustomerId(customerId).contractId(contractId).scopeKind(EntitlementScopeKind.USER).scopeId(scopeId)
@@ -220,7 +224,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
                 .status("OPEN").currency("JPY").subtotalAmount(3000L).discountAmount(0L).taxAmount(300L)
                 .totalAmount(3300L).issuerNameSnapshot("運営").version(0L).createdAt(now).updatedAt(now).build());
         lines.saveAndFlush(BillingInvoiceLineEntity.builder().invoiceId(invoice.getId())
-                .pspLineRef("il_approved_renewal_later_it" + fixtureSuffix).stripePriceRef(priceRef).descriptionSnapshot("月額")
+                .pspLineRef("il_later_" + fixtureSuffix).stripePriceRef(priceRef).descriptionSnapshot("月額")
                 .quantity(BigDecimal.ONE).amountExcludingTax(3000L).discountAmount(0L).taxAmount(300L)
                 .includedInPrice(true).amountIncludingTax(3300L).periodStart(nextStart.toInstant())
                 .periodEnd(nextStart.plusMonths(1).toInstant()).createdAt(now).build());
@@ -235,10 +239,11 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
     }
 
     private String paidEvent(Map<String, String> metadata, long start, long end) throws Exception {
-        String line = StripeWebhookPayloadFixture.lineObject("il_approved_renewal_it" + fixtureSuffix, "月額", 1, MONTHLY_AMOUNT,
-                0, 300, true, 1000);
+        String line = StripeWebhookPayloadFixture.lineObject("il_first_" + fixtureSuffix, "月額", 1, MONTHLY_AMOUNT,
+                0, MONTHLY_TAX, true, 1000);
         var invoice = (ObjectNode) mapper.readTree(StripeWebhookPayloadFixture.invoiceObject(
-                invoiceRef, customerRef, subscriptionRef, "paid", "jpy", MONTHLY_AMOUNT, 0, 300, MONTHLY_AMOUNT, line));
+                invoiceRef, customerRef, subscriptionRef, "paid", "jpy", MONTHLY_AMOUNT, 0, MONTHLY_TAX, MONTHLY_AMOUNT, line));
+        invoice.put("subtotal_excluding_tax", MONTHLY_AMOUNT - MONTHLY_TAX);
         invoice.put("billing_reason", "subscription_create").put("amount_paid", MONTHLY_AMOUNT)
                 .put("amount_remaining", 0).put("period_start", start).put("period_end", start);
         invoice.putObject("subscription_details").set("metadata", mapper.valueToTree(metadata));
@@ -277,9 +282,9 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
         String paymentMethod = """
                 {"id":"%s","object":"payment_method","customer":"%s","livemode":false,"type":"card"}
                 """.formatted(paymentMethodRef, customerRef);
-        String started = StripeWebhookPayloadFixture.event("evt_approved_renewal_created_it" + fixtureSuffix, "customer.subscription.created", subscription);
-        String scheduleEvent = StripeWebhookPayloadFixture.event("evt_approved_schedule_it" + fixtureSuffix, "subscription_schedule.updated", schedule);
-        String paymentMethodEvent = StripeWebhookPayloadFixture.event("evt_approved_pm_it" + fixtureSuffix, "payment_method.attached", paymentMethod);
+        String started = StripeWebhookPayloadFixture.event("evt_created_" + fixtureSuffix, "customer.subscription.created", subscription);
+        String scheduleEvent = StripeWebhookPayloadFixture.event("evt_schedule_" + fixtureSuffix, "subscription_schedule.updated", schedule);
+        String paymentMethodEvent = StripeWebhookPayloadFixture.event("evt_pm_" + fixtureSuffix, "payment_method.attached", paymentMethod);
         subscriptionApi.when(() -> Subscription.retrieve(subscriptionRef)).thenReturn(readStripeFixture(started, Subscription.class));
         scheduleApi.when(() -> SubscriptionSchedule.retrieve(scheduleRef)).thenReturn(readStripeFixture(scheduleEvent, SubscriptionSchedule.class));
         paymentMethodApi.when(() -> PaymentMethod.retrieve(paymentMethodRef)).thenReturn(readStripeFixture(paymentMethodEvent, PaymentMethod.class));
