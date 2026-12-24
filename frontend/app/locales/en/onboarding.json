@@ -24,7 +24,9 @@
       "activated": "Template activated",
       "activate_failed": "Failed to activate",
       "archived": "Template archived",
-      "archive_failed": "Failed to archive"
+      "archive_failed": "Failed to archive",
+      "activate": "Activate",
+      "archive": "Archive"
     },
     "progress": {
       "all": "All",
@@ -40,13 +42,21 @@
       "member": "Member",
       "rate": "Progress",
       "deadline": "Deadline",
-      "started_on": "Start date"
+      "started_on": "Start date",
+      "unknown_member": "(Name unavailable)"
     },
     "checklist": {
       "steps_done": "{done} / {total} steps completed",
       "deadline": "Deadline: {date}",
       "open_link": "Open link",
-      "complete": "Mark as done"
+      "complete": "Mark as done",
+      "scope_team": "Team: {name}",
+      "scope_organization": "Organization: {name}",
+      "locked": "Finish the previous steps to continue",
+      "profile_auto": "Completes automatically once you set a display name and profile picture",
+      "profile_link": "Open profile settings",
+      "auto_form": "Completes automatically when you submit the form",
+      "auto_knowledge": "Completes automatically when you read the article"
     },
     "mine": {
       "load_failed": "Failed to load onboarding information",
@@ -69,7 +79,13 @@
       "steps": "Steps ({count})",
       "add_step": "Add step",
       "step_title": "Step title",
-      "steps_empty": "Add at least one step"
+      "steps_empty": "Add at least one step",
+      "welcome_message": "Welcome message",
+      "move_up": "Move up",
+      "move_down": "Move down",
+      "remove_step": "Remove step",
+      "step_type_label": "Step type",
+      "reference_url": "Reference URL"
     },
     "step_type": {
       "MANUAL": "Manual check",

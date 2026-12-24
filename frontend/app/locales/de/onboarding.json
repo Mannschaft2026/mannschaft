@@ -24,7 +24,9 @@
       "activated": "Vorlage wurde aktiviert",
       "activate_failed": "Aktivierung fehlgeschlagen",
       "archived": "Vorlage wurde archiviert",
-      "archive_failed": "Archivierung fehlgeschlagen"
+      "archive_failed": "Archivierung fehlgeschlagen",
+      "activate": "Aktivieren",
+      "archive": "Archivieren"
     },
     "progress": {
       "all": "Alle",
@@ -40,13 +42,21 @@
       "member": "Mitglied",
       "rate": "Fortschritt",
       "deadline": "Frist",
-      "started_on": "Startdatum"
+      "started_on": "Startdatum",
+      "unknown_member": "(Name nicht verfügbar)"
     },
     "checklist": {
       "steps_done": "{done} / {total} Schritte abgeschlossen",
       "deadline": "Frist: {date}",
       "open_link": "Link öffnen",
-      "complete": "Als erledigt markieren"
+      "complete": "Als erledigt markieren",
+      "scope_team": "Team: {name}",
+      "scope_organization": "Organisation: {name}",
+      "locked": "Schließe zuerst die vorherigen Schritte ab",
+      "profile_auto": "Wird automatisch abgeschlossen, sobald Anzeigename und Profilbild festgelegt sind",
+      "profile_link": "Profileinstellungen öffnen",
+      "auto_form": "Wird automatisch abgeschlossen, wenn du das Formular absendest",
+      "auto_knowledge": "Wird automatisch abgeschlossen, wenn du den Artikel liest"
     },
     "mine": {
       "load_failed": "Informationen zur Einführung konnten nicht geladen werden",
@@ -69,7 +79,13 @@
       "steps": "Schritte ({count})",
       "add_step": "Schritt hinzufügen",
       "step_title": "Titel des Schritts",
-      "steps_empty": "Mindestens einen Schritt hinzufügen"
+      "steps_empty": "Mindestens einen Schritt hinzufügen",
+      "welcome_message": "Willkommensnachricht",
+      "move_up": "Nach oben",
+      "move_down": "Nach unten",
+      "remove_step": "Schritt entfernen",
+      "step_type_label": "Schrittart",
+      "reference_url": "Referenz-URL"
     },
     "step_type": {
       "MANUAL": "Manuell abhaken",

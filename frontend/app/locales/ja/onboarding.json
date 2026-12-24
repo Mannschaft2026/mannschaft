@@ -24,7 +24,9 @@
       "activated": "テンプレートを有効化しました",
       "activate_failed": "有効化に失敗しました",
       "archived": "テンプレートをアーカイブしました",
-      "archive_failed": "アーカイブに失敗しました"
+      "archive_failed": "アーカイブに失敗しました",
+      "activate": "有効化",
+      "archive": "アーカイブ"
     },
     "progress": {
       "all": "すべて",
@@ -40,13 +42,21 @@
       "member": "メンバー",
       "rate": "進捗",
       "deadline": "期限",
-      "started_on": "開始日"
+      "started_on": "開始日",
+      "unknown_member": "（名前を表示できないメンバー）"
     },
     "checklist": {
       "steps_done": "{done} / {total} ステップ完了",
       "deadline": "期限: {date}",
       "open_link": "リンクを開く",
-      "complete": "完了にする"
+      "complete": "完了にする",
+      "scope_team": "チーム: {name}",
+      "scope_organization": "組織: {name}",
+      "locked": "前のステップを終えると進めます",
+      "profile_auto": "表示名とプロフィール画像を設定すると自動で完了します",
+      "profile_link": "プロフィール設定を開く",
+      "auto_form": "フォームを提出すると自動で完了します",
+      "auto_knowledge": "記事を閲覧すると自動で完了します"
     },
     "mine": {
       "load_failed": "オンボーディング情報の取得に失敗しました",
@@ -69,7 +79,13 @@
       "steps": "ステップ（{count}）",
       "add_step": "ステップ追加",
       "step_title": "ステップのタイトル",
-      "steps_empty": "ステップを追加してください"
+      "steps_empty": "ステップを追加してください",
+      "welcome_message": "歓迎メッセージ",
+      "move_up": "上へ移動",
+      "move_down": "下へ移動",
+      "remove_step": "ステップを削除",
+      "step_type_label": "ステップの種類",
+      "reference_url": "参照URL"
     },
     "step_type": {
       "MANUAL": "手動チェック",
