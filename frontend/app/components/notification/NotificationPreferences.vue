@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {
+  extendedScopeRejection,
+  useExtendedScopeView,
+  type ExtendedScopeView,
+} from '~/composables/useExtendedScopeView'
 import type {
   NotificationPreference,
   NotificationTypePreference,
@@ -8,30 +13,43 @@ import type {
 const {
   getPreferences,
   updatePreferences,
-  getTypePreferences,
-  updateTypePreferences,
+  getTypePreferencesWithView,
+  updateTypePreferencesWithView,
   getSettings,
   updateSettings,
 } = useNotificationApi()
-const { showSuccess, showError } = useNotification()
+const { showSuccess, showError, showWarn } = useNotification()
+const { refreshClosure, syncClosure } = useExtendedScopeView()
 const { t } = useI18n()
 
 const scopePrefs = ref<NotificationPreference[]>([])
 const typePrefs = ref<NotificationTypePreference[]>([])
+/** 表示中の種別一覧を取得したときの表示版。保存に添える。 */
+const typeView = ref<ExtendedScopeView | null>(null)
+let typeRequestId = 0
 const priorityAutoDelivery = ref(true)
 const loading = ref(false)
 const saving = ref(false)
 
+/** 種別一覧と表示版を一緒に差し替える。後から始めた取得があれば、この応答は捨てる。 */
+async function loadTypePreferences() {
+  const requestId = ++typeRequestId
+  const res = await getTypePreferencesWithView()
+  if (requestId !== typeRequestId) return
+  typePrefs.value = res.data
+  typeView.value = res.view
+  void syncClosure(res.view)
+}
+
 async function load() {
   loading.value = true
   try {
-    const [scopeRes, typeRes, settingsRes] = await Promise.all([
+    const [scopeRes, , settingsRes] = await Promise.all([
       getPreferences(),
-      getTypePreferences(),
+      loadTypePreferences(),
       getSettings(),
     ])
     scopePrefs.value = scopeRes.data
-    typePrefs.value = typeRes.data
     priorityAutoDelivery.value = settingsRes.data.priorityAutoDelivery
   } catch {
     showError(t('settings.notification.load_error'))
@@ -105,13 +123,26 @@ function buildEntry(tp: NotificationTypePreference): NotificationTypePreferenceU
 async function saveTypePreferences() {
   saving.value = true
   try {
-    await updateTypePreferences(
+    await updateTypePreferencesWithView(
       // URGENT（ロック）種別は送信対象外（BE 側でもスキップされるが無駄な送信を避ける）
       typePrefs.value.filter((tp) => !tp.isLocked).map(buildEntry),
+      typeView.value,
     )
     showSuccess(t('settings.notification.save_success'))
-  } catch {
-    showError(t('settings.notification.save_error'))
+  } catch (cause) {
+    if (!extendedScopeRejection(cause)) {
+      showError(t('settings.notification.save_error'))
+      return
+    }
+    await refreshClosure()
+    showWarn(t('extended_scope.reloaded'))
+    try {
+      await loadTypePreferences()
+    } catch {
+      // 古い一覧と表示版は残さない。
+      typePrefs.value = []
+      showError(t('settings.notification.load_error'))
+    }
   } finally {
     saving.value = false
   }

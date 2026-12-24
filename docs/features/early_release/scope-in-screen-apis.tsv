@@ -43,7 +43,7 @@ PATCH	/api/v1/admin/permission-groups/{id}/assign/{userId}	in	admin	AdminPermiss
 POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGroupController		1
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
-GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		3
+GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		15
 GET	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
 POST	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
 DELETE	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		11

@@ -1,0 +1,120 @@
+/**
+ * S10（陣 A4-7 T8b。CMP-261217-2355）: 閉鎖中は有料の 3 文言（札・上限・有料必須）を閉鎖用に替え、切替の 403 は専用の文言にする。
+ */
+import { flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import ModuleSettingsPanel from './ModuleSettingsPanel.vue'
+import { apiError, respond, type FakeRequest, type ServerView } from '../../tests/unit/helpers/extendedScopeApi'
+
+const boundary = vi.hoisted(() => ({ api: vi.fn(), success: vi.fn(), error: vi.fn(), warn: vi.fn(), getAnonymousFlags: vi.fn() }))
+mockNuxtImport('useApi', () => () => boundary.api)
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: boundary.getAnonymousFlags, getPublicFlags: vi.fn() }))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useNotification', () => () => ({ success: boundary.success, error: boundary.error, warn: boundary.warn, info: vi.fn() }))
+mockNuxtImport('useModuleCatalogI18n', () => () => ({
+  moduleName: (m: { name?: string }) => m.name ?? '',
+  moduleDescription: () => '',
+}))
+
+const server = { view: 'CLOSED' as ServerView, toggleError: null as string | null, enabledCount: 0 }
+
+function install() {
+  boundary.api.mockImplementation(async (_url: string, options?: FakeRequest) => {
+    if (options?.method === 'PATCH') {
+      if (server.toggleError) {
+        const code = server.toggleError
+        server.toggleError = null
+        throw apiError(403, code)
+      }
+      return {}
+    }
+    return respond(server.view, options, {
+      data: {
+        planLimit: 10,
+        enabledCount: server.enabledCount,
+        hasPaidPlan: false,
+        modules: [
+          { moduleId: 1, name: 'paid', isEnabled: false, requiresPaidPlan: true, levelAvailable: true },
+          { moduleId: 2, name: 'free', isEnabled: false, requiresPaidPlan: false, levelAvailable: true },
+        ],
+      },
+    })
+  })
+  boundary.getAnonymousFlags.mockImplementation(async () => [
+    { flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: server.view === 'OPEN' },
+  ])
+}
+
+async function mountPanel() {
+  const wrapper = await mountSuspended(ModuleSettingsPanel, {
+    props: { scopeType: 'team', scopeId: 'team-a' },
+    global: { stubs: { FeatureDisplaySettingsPanel: true, ModuleSettingsGuideModal: true, LoadingBounce: true } },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+describe('ModuleSettingsPanel の閉鎖中の文言（S10）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    server.view = 'CLOSED'
+    server.toggleError = null
+    server.enabledCount = 0
+    install()
+    useFeatureFlagStore().closureState = 'closed'
+  })
+
+  it('閉鎖中は有料の札を閉鎖用の文言にする', async () => {
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('module_settings.badge.paid_plan_closed')
+    expect(wrapper.text()).not.toMatch(/module_settings\.badge\.paid_plan(?!_closed)/)
+  })
+
+  it('開放中は従来の有料の札', async () => {
+    server.view = 'OPEN'
+    useFeatureFlagStore().closureState = 'open'
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).toContain('module_settings.badge.paid_plan')
+    expect(wrapper.text()).not.toContain('paid_plan_closed')
+  })
+
+  it.each([
+    ['CLOSED', 'TMPL_004', 'module_settings.error.paid_required_closed'],
+    ['CLOSED', 'TMPL_003', 'module_settings.error.limit_reached_closed'],
+    ['OPEN', 'TMPL_004', 'module_settings.error.paid_required'],
+    ['OPEN', 'TMPL_003', 'module_settings.error.limit_reached'],
+  ] as const)('%s の切替エラー %s は %s', async (view, code, key) => {
+    server.view = view
+    useFeatureFlagStore().closureState = view === 'OPEN' ? 'open' : 'closed'
+    const wrapper = await mountPanel()
+    server.toggleError = code
+    wrapper.findAllComponents({ name: 'ToggleSwitch' })[1]!.vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(boundary.error).toHaveBeenCalledWith(key)
+  })
+
+  it('切替の 403 FEATURE_GATE_001 は閉鎖の文言にし、カタログを取り直す', async () => {
+    server.view = 'OPEN'
+    useFeatureFlagStore().closureState = 'open'
+    const wrapper = await mountPanel()
+    const before = boundary.api.mock.calls.length
+    server.view = 'CLOSED'
+    server.toggleError = 'FEATURE_GATE_001'
+    wrapper.findAllComponents({ name: 'ToggleSwitch' })[1]!.vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(boundary.error).toHaveBeenCalledWith('module_settings.error.feature_closed')
+    expect(useFeatureFlagStore().closureState).toBe('closed')
+    expect(boundary.api.mock.calls.length).toBeGreaterThan(before + 1)
+    expect(wrapper.text()).toContain('module_settings.badge.paid_plan_closed')
+  })
+
+  it('応答の表示版と公開フラグが食い違ったら強制で取り直し、応答の表示版に従う', async () => {
+    server.view = 'CLOSED'
+    useFeatureFlagStore().closureState = 'open'
+    const wrapper = await mountPanel()
+    expect(boundary.getAnonymousFlags).toHaveBeenCalled()
+    expect(useFeatureFlagStore().closureState).toBe('closed')
+    expect(wrapper.text()).toContain('module_settings.badge.paid_plan_closed')
+  })
+})

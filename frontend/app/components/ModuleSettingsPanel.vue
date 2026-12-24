@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import type { ModuleCatalog, ModuleCatalogItem } from '~/composables/useAdminDashboardApi'
+import type { ModuleCatalogItem } from '~/composables/useAdminDashboardApi'
+import {
+  closureStateOfView,
+  extendedScopeRejection,
+  useExtendedScopeView,
+  type ExtendedScopeView,
+} from '~/composables/useExtendedScopeView'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -10,6 +16,9 @@ const { t } = useI18n()
 const { moduleName, moduleDescription } = useModuleCatalogI18n()
 const adminApi = useAdminDashboardApi()
 const notification = useNotification()
+const flagStore = useFeatureFlagStore()
+const extendedScopeOpen = useExtendedScopeOpen()
+const { refreshClosure, syncClosure } = useExtendedScopeView()
 
 const modules = ref<ModuleCatalogItem[]>([])
 const planLimit = ref(0)
@@ -18,21 +27,33 @@ const hasPaidPlan = ref(false)
 const loading = ref(false)
 const togglingIds = ref<number[]>([])
 const showGuide = ref(false)
+/** 表示中のカタログの表示版。 */
+const view = ref<ExtendedScopeView | null>(null)
+let catalogRequestId = 0
+/** 閉鎖中の文言にするか。BE が返した表示版に従い、無ければ公開フラグ（未取得・失敗は閉鎖側）。 */
+const scopeClosed = computed(() =>
+  view.value === null ? !extendedScopeOpen.value : view.value === 'CLOSED',
+)
 
 async function fetchCatalog() {
+  const requestId = ++catalogRequestId
   loading.value = true
   try {
-    const data: ModuleCatalog = await adminApi.getModuleCatalog(props.scopeType, props.scopeId)
+    const res = await adminApi.getModuleCatalogWithView(props.scopeType, props.scopeId)
+    if (requestId !== catalogRequestId) return
+    const data = res.data
+    view.value = res.view
+    void syncClosure(res.view)
     modules.value = data.modules ?? []
     planLimit.value = data.planLimit ?? 0
     enabledCount.value = data.enabledCount ?? 0
     hasPaidPlan.value = data.hasPaidPlan ?? false
   }
   catch {
-    notification.error(t('module_settings.fetch_error'))
+    if (requestId === catalogRequestId) notification.error(t('module_settings.fetch_error'))
   }
   finally {
-    loading.value = false
+    if (requestId === catalogRequestId) loading.value = false
   }
 }
 
@@ -61,7 +82,9 @@ function badgeLabel(item: ModuleCatalogItem): string | null {
     case 'level':
       return t('module_settings.badge.level_unavailable')
     case 'paid':
-      return t('module_settings.badge.paid_plan')
+      return scopeClosed.value
+        ? t('module_settings.badge.paid_plan_closed')
+        : t('module_settings.badge.paid_plan')
     case 'limit':
       return t('module_settings.badge.limit_reached', { limit: planLimit.value })
     default:
@@ -73,10 +96,16 @@ function badgeLabel(item: ModuleCatalogItem): string | null {
 function resolveToggleErrorMessage(err: unknown): string {
   const code = (err as { data?: { error?: { code?: string } } })?.data?.error?.code
   switch (code) {
+    case 'FEATURE_GATE_001':
+      return t('module_settings.error.feature_closed')
     case 'TMPL_004':
-      return t('module_settings.error.paid_required')
+      return scopeClosed.value
+        ? t('module_settings.error.paid_required_closed')
+        : t('module_settings.error.paid_required')
     case 'TMPL_003':
-      return t('module_settings.error.limit_reached')
+      return scopeClosed.value
+        ? t('module_settings.error.limit_reached_closed')
+        : t('module_settings.error.limit_reached')
     case 'TMPL_005':
       return t('module_settings.error.level_unavailable')
     default:
@@ -100,11 +129,26 @@ async function toggle(item: ModuleCatalogItem, enabled: boolean) {
   }
   catch (err) {
     notification.error(resolveToggleErrorMessage(err))
+    // 閉鎖中の拒否は、公開フラグと一覧を取り直して非表示に揃える。
+    if (extendedScopeRejection(err)) {
+      await refreshClosure()
+      await fetchCatalog()
+    }
   }
   finally {
     togglingIds.value = togglingIds.value.filter((tid) => tid !== id)
   }
 }
+
+// 画面の他の操作で開閉の変化が分かったら、このカタログも取り直す。
+watch(
+  () => flagStore.closureState,
+  (state) => {
+    if (state !== 'unknown' && view.value !== null && closureStateOfView(view.value) !== state) {
+      void fetchCatalog()
+    }
+  },
+)
 
 onMounted(fetchCatalog)
 </script>

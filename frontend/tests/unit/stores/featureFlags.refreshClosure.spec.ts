@@ -1,0 +1,64 @@
+/**
+ * S11（陣 A4-7 T8b。CMP-261217-2355）: `refreshClosureState()` は取得済みでも取り直し、同時の呼び出しを束ね、失敗すると unknown。
+ */
+import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
+
+const { getAnonymousFlags } = vi.hoisted(() => ({ getAnonymousFlags: vi.fn() }))
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags, getPublicFlags: vi.fn() }))
+
+const flag = (enabled: boolean) => [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled }]
+
+describe('featureFlags.refreshClosureState', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    getAnonymousFlags.mockReset()
+  })
+
+  it('取得済みでも取り直して開閉を更新する', async () => {
+    getAnonymousFlags.mockResolvedValueOnce(flag(false)).mockResolvedValueOnce(flag(true))
+    const store = useFeatureFlagStore()
+    await store.loadClosureState()
+    expect(store.closureState).toBe('closed')
+    await store.refreshClosureState()
+    expect(store.closureState).toBe('open')
+    expect(getAnonymousFlags).toHaveBeenCalledTimes(2)
+  })
+
+  it('同時の呼び出しは 1 本に束ねる', async () => {
+    let finish!: (v: ReturnType<typeof flag>) => void
+    getAnonymousFlags.mockImplementation(() => new Promise((resolve) => { finish = resolve }))
+    const store = useFeatureFlagStore()
+    const a = store.refreshClosureState()
+    const b = store.refreshClosureState()
+    finish(flag(true))
+    await Promise.all([a, b])
+    expect(getAnonymousFlags).toHaveBeenCalledTimes(1)
+    expect(store.closureState).toBe('open')
+  })
+
+  it('失敗したら unknown にして失敗を伝え、次は再試行する', async () => {
+    getAnonymousFlags.mockResolvedValueOnce(flag(true)).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(flag(false))
+    const store = useFeatureFlagStore()
+    await store.loadClosureState()
+    await expect(store.refreshClosureState()).rejects.toThrow('offline')
+    expect(store.closureState).toBe('unknown')
+    await store.refreshClosureState()
+    expect(store.closureState).toBe('closed')
+  })
+
+  it('先に始まった古い取得の応答は、強制の再取得を上書きしない', async () => {
+    let finishOld!: (v: ReturnType<typeof flag>) => void
+    getAnonymousFlags
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve }))
+      .mockResolvedValueOnce(flag(false))
+    const store = useFeatureFlagStore()
+    const old = store.loadClosureState()
+    await store.refreshClosureState()
+    finishOld(flag(true))
+    await old
+    expect(store.closureState).toBe('closed')
+  })
+})

@@ -81,6 +81,19 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
    */
   const closureState = ref<ClosureState>('unknown')
   let closureInFlight: Promise<void> | null = null
+  let closureRefreshInFlight: Promise<void> | null = null
+  /** 取得の通し番号。後から始めた取得があれば、先の応答は書き込まない。 */
+  let closureSequence = 0
+
+  async function fetchClosureState(): Promise<void> {
+    const sequence = ++closureSequence
+    const { getAnonymousFlags } = useFeatureFlagsApi()
+    const anonymousFlags = await getAnonymousFlags()
+    // 後続の強制再取得に追い越されたら、その結果を待つ（古い応答で上書きしない）。
+    if (sequence !== closureSequence) return closureRefreshInFlight ?? undefined
+    const entry = anonymousFlags.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)
+    closureState.value = entry?.enabled === true ? 'open' : 'closed'
+  }
 
   /**
    * 閉鎖状態を取得する。取得済み（SSR からの引き継ぎを含む）なら API を叩かない（1 セッション 1 回）。
@@ -89,19 +102,38 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
    */
   async function loadClosureState(): Promise<void> {
     if (closureState.value !== 'unknown') return
+    if (closureRefreshInFlight) return closureRefreshInFlight
     if (closureInFlight) return closureInFlight
 
-    closureInFlight = (async () => {
-      const { getAnonymousFlags } = useFeatureFlagsApi()
-      const anonymousFlags = await getAnonymousFlags()
-      const entry = anonymousFlags.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)
-      closureState.value = entry?.enabled === true ? 'open' : 'closed'
-    })()
+    closureInFlight = fetchClosureState()
 
     try {
       await closureInFlight
     } finally {
       closureInFlight = null
+    }
+  }
+
+  /**
+   * 閉鎖状態を強制的に取り直す（陣 A4-7 T8b。CMP-261217-2355）。表示版の食い違い・409・`FEATURE_GATE_001` で呼ぶ。
+   * 同時の呼び出しは 1 本に束ねる。失敗したら `unknown` に戻して呼び出し元へ伝える（古い開閉を信じない）。
+   */
+  async function refreshClosureState(): Promise<void> {
+    if (closureRefreshInFlight) return closureRefreshInFlight
+
+    closureRefreshInFlight = (async () => {
+      try {
+        await fetchClosureState()
+      } catch (error) {
+        closureState.value = 'unknown'
+        throw error
+      }
+    })()
+
+    try {
+      await closureRefreshInFlight
+    } finally {
+      closureRefreshInFlight = null
     }
   }
 
@@ -117,6 +149,7 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
     loadFlags,
     loadPublicFlags,
     loadClosureState,
+    refreshClosureState,
     isEnabled,
   }
 })
