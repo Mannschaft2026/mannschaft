@@ -34,9 +34,35 @@
         "periodStartRequired": "Introduzca la fecha de inicio",
         "periodEndRequired": "Introduzca la fecha de fin",
         "periodEndBeforeStart": "La fecha de fin debe ser igual o posterior a la de inicio",
-        "optionsLoading": "Cargando opciones", "optionsError": "No se pudieron cargar las opciones", "retryOptions": "Reintentar", "organizationScope": "Toda la organización", "projectScope": "Ámbito del proyecto", "organizationProjects": "Proyectos de la organización", "teamProjects": "Proyectos del equipo seleccionado", "selectPlaceholder": "Seleccionar", "noProject": "Sin proyecto", "previousPage": "Anterior", "nextPage": "Siguiente", "optionsRequired": "Seleccione las opciones obligatorias", "noFiscalYears": "No hay ejercicios fiscales disponibles", "noCategories": "No hay categorías para este ejercicio", "noProjects": "No hay proyectos que coincidan"
+        "optionsLoading": "Cargando opciones",
+        "optionsError": "No se pudieron cargar las opciones",
+        "retryOptions": "Reintentar",
+        "organizationScope": "Toda la organización",
+        "projectScope": "Ámbito del proyecto",
+        "organizationProjects": "Proyectos de la organización",
+        "teamProjects": "Proyectos del equipo seleccionado",
+        "selectPlaceholder": "Seleccionar",
+        "noProject": "Sin proyecto",
+        "previousPage": "Anterior",
+        "nextPage": "Siguiente",
+        "optionsRequired": "Seleccione las opciones obligatorias",
+        "noFiscalYears": "No hay ejercicios fiscales disponibles",
+        "noCategories": "No hay categorías para este ejercicio",
+        "noProjects": "No hay proyectos que coincidan"
       },
-      "categoryType": { "INCOME": "Ingresos", "EXPENSE": "Gastos" }, "optionStatus": { "ACTIVE": "Activo", "COMPLETED": "Completado", "ARCHIVED": "Archivado" }, "fiscalYearStatus": { "OPEN": "Abierto", "CLOSED": "Cerrado" },
+      "categoryType": {
+        "INCOME": "Ingresos",
+        "EXPENSE": "Gastos"
+      },
+      "optionStatus": {
+        "ACTIVE": "Activo",
+        "COMPLETED": "Completado",
+        "ARCHIVED": "Archivado"
+      },
+      "fiscalYearStatus": {
+        "OPEN": "Abierto",
+        "CLOSED": "Cerrado"
+      },
       "empty": "No hay asignaciones registradas",
       "loadError": "Error al cargar las asignaciones",
       "createSuccess": "Asignación creada",
@@ -44,7 +70,8 @@
       "updateSuccess": "Asignación actualizada",
       "updateError": "Error al actualizar la asignación (posible conflicto de bloqueo optimista)",
       "deleteSuccess": "Asignación eliminada",
-      "deleteError": "Error al eliminar la asignación"
+      "deleteError": "Error al eliminar la asignación",
+      "correctionMark": "Correcciones tras el cierre: {amount}"
     },
     "confirmedConsumption": {
       "column": "Confirmados",
@@ -70,7 +97,10 @@
       "releaseError": "No se pudieron anular los consumos confirmados",
       "loadError": "No se pudieron cargar los consumos confirmados",
       "close": "Cerrar",
-      "deleteBlocked": "Quedan {count} consumos confirmados, por lo que la asignación no se puede eliminar así. Anúlelos primero desde 'Ver consumos confirmados'."
+      "deleteBlocked": "Quedan {count} consumos confirmados, por lo que la asignación no se puede eliminar así. Anúlelos primero desde 'Ver consumos confirmados'.",
+      "closedAmount": "Importe al cierre",
+      "correctionTotal": "Acumulado tras el cierre",
+      "correctedAmount": "Importe corregido"
     },
     "consumption": {
       "openSummary": "Desglose del consumo",
@@ -92,7 +122,8 @@
       "byUserHidden": "El desglose por usuario no está disponible por falta de permisos",
       "planned": "Monto planificado",
       "confirmed": "Monto confirmado",
-      "byUser": "Desglose por miembro"
+      "byUser": "Desglose por miembro",
+      "addedBreakdown": "Incluye {count} añadidas tras el cierre / {amount}"
     },
     "threshold": {
       "warn80": "El presupuesto ha alcanzado el 80% del umbral",
@@ -197,7 +228,7 @@
     },
     "failedEvent": {
       "title": "Gestión de eventos fallidos",
-      "subtitle": "Revise los fallos de notificación/hook, reintente individualmente y marque como resueltos manualmente",
+      "subtitle": "Revise los procesos automáticos fallidos, como las notificaciones, y reinténtelos uno a uno o márquelos como resueltos manualmente",
       "id": "ID",
       "eventType": "Tipo de evento",
       "sourceId": "ID de origen",
@@ -216,6 +247,16 @@
       "retrySuccess": "Evento fallido reintentado",
       "retryError": "Error al reintentar el evento",
       "retryConflict": "Este reintento ya no se puede aplicar. Consulta la lista actualizada.",
+      "retryFailed": "El reintento ha fallado. Compruebe el estado en la lista; si persiste, contáctenos con el ID.",
+      "retryExhausted": "El reintento ha fallado. Se alcanzó el límite de reintentos y los reintentos automáticos se han detenido.",
+      "retryProcessing": "El reintento se está procesando. Vuelva a abrir la página más tarde y compruebe el estado.",
+      "retryManualResolved": "Este evento figura como resuelto manualmente. El resultado de este reintento no se ha registrado.",
+      "retryAlreadySucceeded": "Este evento ya se ha reintentado correctamente.",
+      "resolveDescription": "Úselo cuando haya resuelto el problema por otro medio. No se crea ninguna solicitud ni se envía ninguna notificación.",
+      "resultUnknown": "No se pudo confirmar el resultado. Compruebe el estado en la lista.",
+      "latestStateUnknown": "No se pudo confirmar el estado más reciente. Vuelva a abrir la página y compruébelo.",
+      "rowFilteredOut": "El elemento no aparece con el filtro actual. Vuelva a poner el filtro en «Todos» y compruebe su estado.",
+      "reload": "Recargar",
       "resolveSuccess": "Evento fallido marcado como resuelto",
       "resolveError": "Error al marcar el evento",
       "loadError": "Error al cargar los eventos fallidos",
@@ -240,7 +281,7 @@
         "CONSUMPTION_RECORD": "Falló el registro del consumo del turno. Indique el ID al contactarnos.",
         "CONSUMPTION_CANCEL": "Falló la cancelación del consumo del turno. Indique el ID al contactarnos.",
         "THRESHOLD_ALERT": "Falló el procesamiento de la alerta de umbral. Puede reintentarlo; si persiste, contáctenos con el ID.",
-        "WORKFLOW_START": "Falló el inicio del flujo de aprobación. Puede reintentarlo; si persiste, contáctenos con el ID.",
+        "WORKFLOW_START": "Falló el inicio del flujo de aprobación. Compruebe que la plantilla del flujo de aprobación esté activa y vuelva a intentarlo; si persiste, contáctenos con el ID.",
         "NOTIFICATION_SEND": "Falló el envío de la notificación. Puede reintentarlo; si persiste, contáctenos con el ID.",
         "MONTHLY_CLOSE": "El cierre del período falló. No se reintenta automáticamente. Revise la configuración del día de cierre y el estado del período, y vuelva a ejecutar el cierre mensual. Si persiste, contacte con soporte indicando el ID.",
         "UNKNOWN": "Falló el procesamiento. Indique el ID al contactarnos."
@@ -280,9 +321,14 @@
       "notClosed": "Este mes aún no se ha cerrado. Podrá revisar los turnos no contabilizados después del cierre mensual.",
       "conflictRetry": "Otro administrador corrigió este período de cierre, así que se volvieron a cargar la lista y el número de corrección. Revise los datos y vuelva a añadir.",
       "rateChanged": "La tarifa por hora predeterminada de este día de trabajo cambió a {rate} yenes. Compruebe si la tarifa que introdujo sigue siendo correcta antes de añadir.",
-      "conflictGone": "Este turno ya se contabilizó mediante otra operación, por lo que no se añadió.",
+      "conflictGone": "Este turno ya no está en la lista de turnos sin contabilizar, por lo que se canceló la adición.",
+      "lostResult": "Es posible que la adición de este turno que acaba de enviar se registrara y después se anulara. Revise el historial de cierres y correcciones antes de añadirlo.",
+      "maybeRegistered": "Es posible que su último envío ya haya registrado este turno. Compruébelo en el historial de cierres y correcciones.",
+      "latestChanged": "Otra operación ha cambiado este turno. Revise los datos más recientes.",
+      "latestValues": "Valores actuales: fecha {date} / horas {hours} / tarifa por hora {rate}",
       "monthLabel": "Mes cerrado",
-      "monthHint": "Una asignación que abarca varios meses se cierra mes a mes. Elija un mes ya cerrado."
+      "monthHint": "Una asignación que abarca varios meses se cierra mes a mes. Elija un mes ya cerrado.",
+      "descriptionViewOnly": "Turnos de esta asignación que no se registraron tras el cierre mensual (incluidos los omitidos al volver a publicar). Solo tiene permiso de lectura; los registra un administrador de presupuesto."
     },
     "closingDay": {
       "title": "Configuración del día de cierre",
@@ -317,6 +363,102 @@
       "select": "Período a cerrar",
       "empty": "No hay períodos que se puedan cerrar",
       "notEnded": "No finalizado"
+    },
+    "corrections": {
+      "title": "Historial de cierres y correcciones",
+      "open": "Historial de cierres y correcciones",
+      "periodLabel": "Periodo de cierre",
+      "notClosed": "Este periodo aún no está cerrado. Las correcciones y el historial estarán disponibles tras el cierre mensual.",
+      "invalidTarget": "La asignación o el mes de cierre indicado no es válido. Vuelva a abrir la página desde la lista de asignaciones.",
+      "viewOnly": "Solo tiene permiso de lectura. Las correcciones y anulaciones las realiza un administrador de presupuesto.",
+      "originalSection": "Al cierre",
+      "afterSection": "Después del cierre",
+      "totalSection": "Total tras correcciones",
+      "originalAmount": "Importe al cierre",
+      "lineCount": "Número de líneas",
+      "closedAt": "Fecha de cierre",
+      "closeActor": "Cerrado por",
+      "closeActorKind": {
+        "MANUAL": "Manual",
+        "BATCH": "Proceso automático",
+        "UNKNOWN": "Desconocido"
+      },
+      "addedCount": "Líneas añadidas tras el cierre",
+      "addedAmount": "Importe añadido tras el cierre",
+      "addedIsBreakdown": "El importe añadido forma parte del total de correcciones.",
+      "correctionDeltaTotal": "Total de correcciones",
+      "postedTotal": "Total tras correcciones",
+      "linesTitle": "Líneas actuales",
+      "linesEmpty": "No hay líneas en este periodo de cierre",
+      "addedBadge": "Añadida tras el cierre",
+      "cancelledBadge": "Anulada",
+      "periodUnknown": "No se puede modificar porque no es posible determinar su periodo de cierre.",
+      "modify": "Corregir",
+      "cancelLine": "Quitar del presupuesto",
+      "reverse": "Revertir esta corrección",
+      "historyTitle": "Historial de correcciones",
+      "historyEmpty": "No hay correcciones desde el cierre",
+      "kind": {
+        "ADD": "Alta",
+        "MODIFY": "Corrección",
+        "CANCEL": "Anulación",
+        "REVERSAL": "Reversión"
+      },
+      "actor": "Operador",
+      "delta": "Variación del total mensual",
+      "hours": "Horas",
+      "rate": "Tarifa por hora",
+      "amount": "Importe",
+      "reason": "Motivo",
+      "content": "Concepto",
+      "visibilityNote": "El motivo que escriba también lo verán quienes consultan el presupuesto.",
+      "dialogTitle": {
+        "MODIFY": "Corregir turno",
+        "CANCEL": "Quitar del presupuesto",
+        "REVERSE": "Revertir corrección"
+      },
+      "submitLabel": {
+        "MODIFY": "Registrar corrección",
+        "CANCEL": "Quitar del presupuesto",
+        "REVERSE": "Revertir esta corrección"
+      },
+      "effect": {
+        "MODIFY": "Corrige las horas y la tarifa de este turno y actualiza el importe imputado al presupuesto de este mes.",
+        "CANCEL": "Quita este turno del presupuesto de este mes. Para deshacer la última corrección, use «Revertir esta corrección» en el historial de correcciones.",
+        "REVERSE": "Revierte esta corrección y restaura el estado anterior a ella."
+      },
+      "amountChange": "Importe de esta línea: ahora {current} → después {next}",
+      "close": "Cerrar",
+      "done": {
+        "MODIFY": "Se registró la corrección",
+        "CANCEL": "El turno se quitó del presupuesto",
+        "REVERSE": "Se revirtió la corrección"
+      },
+      "submitError": "No se pudo registrar la corrección",
+      "unknownResult": "No se pudo confirmar si se guardó. Puede volver a enviar el mismo contenido; no se registrará dos veces.",
+      "conflictRetry": "Otra operación modificó este periodo de cierre y se han recargado los datos. Revíselos e inténtelo de nuevo.",
+      "unstable": "Siguieron llegando correcciones durante la carga y no se pudo fijar el contenido. Recargue en unos momentos.",
+      "reloadFailed": "No se pudieron cargar los datos más recientes. La vista puede estar desactualizada; recargue antes de continuar.",
+      "reload": "Recargar",
+      "errors": {
+        "HOURS_INVALID": "Las horas deben ser mayores que 0 y como máximo 999,99",
+        "RATE_INVALID": "La tarifa debe estar entre 0 y 99999999,99",
+        "REASON_REQUIRED": "Indique un motivo",
+        "REASON_TOO_LONG": "El motivo no puede superar los 500 caracteres",
+        "UNCHANGED": "Cambie las horas o la tarifa",
+        "AMOUNT_TOO_LARGE": "El importe de horas × tarifa por hora no puede superar 9.999.999.999,99 yenes"
+      },
+      "registeredButSuperseded": "La corrección se registró, pero después se ha hecho otra corrección",
+      "registeredButUnverified": "La corrección se ha registrado, pero no se ha podido comprobar el estado más reciente",
+      "targetGone": "El elemento abierto cambió por otra operación y ya no se puede modificar, por lo que se cerró el cuadro de diálogo.",
+      "latestChanged": "Otra operación modificó esta línea. Revise los valores más recientes.",
+      "latestValues": "Valores actuales: horas {hours} / tarifa por hora {rate} / estado {status}",
+      "confirmLatest": "He revisado los valores más recientes",
+      "lineStatus": {
+        "CONFIRMED": "Imputada",
+        "CANCELLED": "Anulada",
+        "ABSENT": "Adición revertida"
+      }
     }
   }
 }

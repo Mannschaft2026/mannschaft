@@ -23,6 +23,7 @@
 /admin/reports                                                   # rule: 通報（moderation）は範囲外
 /admin/shift-budget/alerts                                       # api: 機械判定
 /admin/shift-budget/allocations                                  # api: 機械判定
+/admin/shift-budget/close-corrections                            # api: 機械判定
 /admin/shift-budget/dashboard                                    # api: 機械判定
 /admin/shift-budget/failed-events                                # api: 機械判定
 /admin/shift-budget/settings                                     # api: 機械判定

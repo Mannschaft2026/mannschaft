@@ -25,6 +25,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {},
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
+    canViewPermissionGroups: computed(() => true),
     canManagePermissionGroups: computed(() => true),
     canGrantAdminOnlyPermissions: computed(() => true),
     displayName: computed(() => 'チームA'),
@@ -35,6 +36,7 @@ vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
     isAdmin: computed(() => true),
     roleName: computed(() => 'ADMIN'),
+    canViewPermissionGroups: computed(() => true),
     adminLens: computed(() => true),
     canGrantAdminOnlyPermissions: computed(() => true),
     org: computed(() => ({ numericId: 88 })),
@@ -78,7 +80,7 @@ async function openEdit(w: Page, id: number) {
   await w.find(`[data-testid="group-edit-${id}"]`).trigger('click')
   await settle()
 }
-const nameValue = (w: Page) => (w.find('[data-testid="pf-name"]').element as HTMLInputElement).value
+const nameValue = (w: Page) => (w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').element as HTMLInputElement).value
 const submitDisabled = (w: Page) => (w.find('[data-testid="pf-submit"]').element as HTMLButtonElement).disabled
 async function submit(w: Page) {
   await w.find('[data-testid="pf-submit"]').trigger('click')
@@ -165,7 +167,7 @@ describe.each([
     if (row.interrupt !== 'none') await closeForm(w)
     if (row.interrupt === 'switch') {
       await open(w, 1)
-      await w.find('[data-testid="pf-name"]').setValue('入力中')
+      await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('入力中')
     }
     const before = server.gets.groups
     arrange(row.outcome)
@@ -174,7 +176,7 @@ describe.each([
     expect(server.gets.groups - before).toBe(row.gets)
     expect(boundary.warn).toHaveBeenCalledTimes(row.warns)
     expect(boundary.error).toHaveBeenCalledTimes(row.errors)
-    if (row.interrupt === 'cancel') expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
+    if (row.interrupt === 'cancel') expect(w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').exists()).toBe(false)
     if (row.interrupt === 'switch') {
       expect(nameValue(w)).toBe(row.keepsInput ? '入力中' : '混在')
       expect(w.find('[data-testid="pf-error"]').exists()).toBe(false)
@@ -221,7 +223,7 @@ describe.each([
     arrange('closureChanged')
     await release()
     expect(server.gets.groups - before).toBe(1)
-    expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').exists()).toBe(false)
   })
 })
 
@@ -258,7 +260,7 @@ describe.each([
     await open(w, 3)
     // 先の保存が終わって取り直すまでは、保存できない。
     expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
-    expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').exists()).toBe(false)
 
     const before = server.gets.groups
     if (outcome !== 'success') arrange(outcome)
@@ -268,14 +270,14 @@ describe.each([
 
     if (refresh === 'fail') {
       // 一覧のエラー区画から再試行すれば、最新値で編集できる。
-      expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
+      expect(w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').exists()).toBe(false)
       server.failGroups = false
       await retryButton(w).trigger('click')
       await settle()
       await open(w, 3)
     }
     expect((permission(w, 4).element as HTMLInputElement).checked).toBe(outcome === 'success')
-    await w.find('[data-testid="pf-name"]').setValue('改名')
+    await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('改名')
     expect(submitDisabled(w)).toBe(false)
     await submit(w)
     expect(server.writes.at(-1)!.body).toMatchObject({ name: '改名', permissionIds: outcome === 'success' ? [2, 4] : [2] })
@@ -605,7 +607,7 @@ describe('管理の画面: 保存待ち中のスコープ切替と、他のダ�
       await submit(w)
       await switchScope(8)
       await edit(vm, 1)
-      await w.find('[data-testid="pf-name"]').setValue('入力中')
+      await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('入力中')
       const before = server.gets.groups
       if (outcome !== 'success') arrange(outcome)
       await release()
@@ -707,7 +709,7 @@ describe.each([
       await settle()
       await w.find('[data-testid="pf-perm-2"]').setValue(true)
     }
-    await w.find('[data-testid="pf-name"]').setValue('離脱後に反映')
+    await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('離脱後に反映')
     const release = holdNextWrite()
     await submit(w)
     w.unmount()
@@ -741,7 +743,7 @@ describe.each([
     const release = await saveAndLeave('create')
     const back = await mountPage(page)
     await open(back, 1)
-    await back.find('[data-testid="pf-name"]').setValue('入力中')
+    await back.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('入力中')
     const before = server.gets.groups
     await release()
     expect(server.gets.groups - before).toBe(0)
@@ -861,7 +863,7 @@ describe('管理の画面: 割当と複製の応答が遅れて届く', () => {
     void vm.duplicateGroup({ id: 3 })
     vm.openEdit({ id: 1 })
     await settle()
-    await w.find('[data-testid="pf-name"]').setValue('入力中')
+    await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('入力中')
     const before = server.gets.groups
     arrange(outcome)
     await release()

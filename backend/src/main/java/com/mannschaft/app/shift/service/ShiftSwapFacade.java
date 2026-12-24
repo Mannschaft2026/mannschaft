@@ -32,9 +32,9 @@ import java.util.stream.Stream;
  * 主体＼EP                      一覧(teamId)   作成(slot)        承諾(swap)        承認/却下(swap)   取消(swap)
  * 部外者(非メンバー)            403 COMMON_002 404 SHIFT_002     404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
  * 同チーム SUPPORTER            403 COMMON_002 403 COMMON_002    403 COMMON_002    403 COMMON_002    403 COMMON_002
- * 同チーム一般メンバー          200(関係分のみ) 201(作成資格※)   200(状態次第)     403 COMMON_002    403 COMMON_002(本人以外)
- * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)      201(作成資格※)   200(状態次第)     200(状態次第)     204(状態次第)
- * MANAGE_SHIFTS 無しの DEPUTY    切替OFF=一般メンバーと同じ／閲覧切替ON=一覧のみ全件。承認/却下・他人の取消は常に 403 COMMON_002
+ * 同チーム一般メンバー          200(関係分のみ) 201(作成資格※)   200(承諾資格††)   403 COMMON_002    403 COMMON_002(本人以外)
+ * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)      201(作成資格※)   200(承諾資格††)   200(状態次第‡)    204(状態次第)
+ * MANAGE_SHIFTS 無しの DEPUTY    切替OFF=一般メンバーと同じ／閲覧切替ON=一覧のみ全件（承諾の指名外は 403）。承認/却下・他人の取消は常に 403 COMMON_002
  * 申請者本人                    200            -                (自己承諾は 400 SWAP_SELF_REQUEST) - 204(PENDING のみ。親の存在に依存しない)
  * SYSTEM_ADMIN(チームロール無し) 一覧 403／承認・取消は部外者と同じ（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない）
  * user_roles のみの ADMIN       403 COMMON_002 403 COMMON_002    403 COMMON_002    403 COMMON_002    403 COMMON_002
@@ -42,6 +42,11 @@ import java.util.stream.Stream;
  * 親が不在(枠/スケジュール)     (n/a)          404 SHIFT_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005(本人以外)
  * DB 変更: 拒否・不在はすべて変更なし。承認はswap・枠の担当・割当履歴を同時更新する。
  * </pre>
+ * <p>††承諾資格（CMP-261223-1753）: 全体募集（OPEN_CALL。旧行の isOpenCall を含む）なら誰でも、相手を指名した依頼（SPECIFIC）は
+ * 指名に自分が含まれるときだけ。宛先が null・空・壊れた値の SPECIFIC は誰も承諾できない。資格の無い人は、依頼を閲覧できる
+ * （{@code canView}）なら 403 {@code COMMON_002}、閲覧できなければ不在の依頼と同じ 404 {@code SHIFT_005}。状態（409）より前に
+ * 判定し、指名外の人には状態の差でも実在を読ませない。書き込み tx でも読み直した依頼で再判定する。
+ * ‡承認（APPROVE）は受諾者に承諾資格が無ければ（指名外の人が承諾した是正前のデータ）403 {@code COMMON_002}。却下はできる。</p>
  * <p>※作成資格はPUBLISHEDかつ現在のassigned_user_idsに本人を含むこと。スコープ認可通過後の業務TXで
  * 状態を先に確認し、非PUBLISHEDは409 SHIFT_012、本人外・未割当は403 SHIFT_019とする。
  * 管理者のスコープ認可バイパスも、この業務資格を免除しない。個別指名・全体募集とも同じ条件である。</p>
@@ -61,11 +66,13 @@ import java.util.stream.Stream;
  * 主体＼EP（親が未公開）          一覧(teamId)          作成(slot)       承諾(swap)        承認/却下(swap)   取消(swap)
  * 一般メンバー・切替OFFの権限なしDEPUTY 200(未公開の枠を除く) 404 SHIFT_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
  * 申請者本人（同上の立場）        200(未公開の枠を除く) -                400 SWAP_SELF     403 COMMON_002    204(PENDING のみ)
- * 閲覧切替 ON の権限なし DEPUTY   200(全件)             409 SHIFT_012    200(状態次第)     403 COMMON_002    403 COMMON_002
- * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)            409 SHIFT_012    200(状態次第)     却下200/承認409   204(状態次第)
+ * 閲覧切替 ON の権限なし DEPUTY   200(全件)             409 SHIFT_012    200(承諾資格††)   403 COMMON_002    403 COMMON_002
+ * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)            409 SHIFT_012    200(承諾資格††)   却下200/承認409‡  204(状態次第)
  * SUPPORTER・user_roles のみの ADMIN 公開側と同じ（403。D-2127-1: 403/404 の差で公開状態を読ませない）
  * 越境・SYSTEM_ADMIN(チームロール無し) 公開側と同じ（全状態で不在と同一の 404）
  * </pre>
+ * <p>‡未公開でも、受諾者に承諾資格が無い（指名外の人が承諾した是正前のデータ）承認は 409 {@code SHIFT_012} より先に
+ * 403 {@code COMMON_002} になる（指名の確認は業務 tx へ入る前の Facade で行うため。DB 不変。CMP-261223-1753）。</p>
  * <p>作成の 404 は不在の枠と status・本文 JSON 全体・Content-Type まで同一（担当・担当外とも、業務 tx へ入らず DB 不変）。
  * 公開側（COLLECTING・ADJUSTING・公開済み ARCHIVED）の作成は従来どおり業務 tx で 409 SHIFT_012。
  * 申請者本人の経路は親の状態を読まない（本人は作成時に実在を知っているため新しいオラクルにならない）。</p>
@@ -131,7 +138,7 @@ public class ShiftSwapFacade {
     }
 
     /**
-     * 交代リクエストを承諾する（当該チームのメンバー、SUPPORTER 不可）。
+     * 交代リクエストを承諾する（当該チームのメンバー、SUPPORTER 不可。全体募集か、指名された人だけ。CMP-261223-1753）。
      *
      * @param swapId     交代リクエスト ID
      * @param accepterId 承諾者 ID
@@ -148,6 +155,15 @@ public class ShiftSwapFacade {
         }
         manageGate.requireMemberOrConceal(
                 accepterId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true, access);
+        if (!accepterId.equals(scope.requesterId()) && !scope.isAcceptableBy(accepterId)) {
+            // CMP-261223-1753: 相手を指名した依頼は、指名された人しか承諾できない（全体募集は誰でも）。依頼を閲覧できる人
+            // （管理者の形）には 403、閲覧できない人には不在の依頼と同じ 404（指名の有無・状態の差で実在を読ませない）。
+            // 秘匿ゲートで評価した閲覧権限を使い、canView を 2 回評価しない。書き込み tx へは入らない。
+            if (manageGate.canView(accepterId, scope.teamId(), access)) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            throw new BusinessException(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        }
         return swapService.acceptSwapRequest(swapId, accepterId);
     }
 
@@ -172,6 +188,11 @@ public class ShiftSwapFacade {
         Long expectedAccepterId = null;
         if ("APPROVE".equals(req.getAction())) {
             expectedAccepterId = swapService.resolveApprovalAccepterId(swapId);
+            // CMP-261223-1753（マスター裁可 2026-12-23）: 指名外の人が承諾した ACCEPTED（是正前の既存データ）は承認しない。
+            // 承認者は管理者（依頼を閲覧できる）なので 403。却下はできる。宛先は作成後に変わらないので scope の値で判定する。
+            if (!scope.isAcceptableBy(expectedAccepterId)) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
             // 承諾後の脱退・資格変更を再検査する。却下は受諾者の現在資格に依存しない。
             if (!manageGate.canAccessContent(expectedAccepterId, scope.teamId())
                     || accessControlService.isSupporter(expectedAccepterId, scope.teamId(), TEAM)

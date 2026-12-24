@@ -40682,6 +40682,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/my/swap-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 本人の交代申請履歴取得
+         * @description 親シフト表の公開状態によらず本人の保存済み交代申請を取得する
+         */
+        get: operations["listMySwapRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/my/requests": {
         parameters: {
             query?: never;
@@ -40903,7 +40923,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 割当と重なる締め期間の一覧 */
+        /** 割当と重なる締め期間の一覧（この割当で締め済みかを含む） */
         get: operations["listByAllocation"];
         put?: never;
         post?: never;
@@ -59786,7 +59806,6 @@ export interface components {
             data?: components["schemas"]["PermissionGroupResponse"];
         };
         PermissionGroupResponse: {
-            containsAdminOnlyPermission?: boolean;
             /** Format: date-time */
             createdAt?: string;
             /** Format: int64 */
@@ -63627,6 +63646,8 @@ export interface components {
             lineName?: string;
             name?: string;
             price?: number;
+            /** @description 担当者が今も担当スタッフになれるか。担当者がいれば true / false、担当者なしなら null。false のテンプレから生成される枠は担当なしになる */
+            staffAssignable?: boolean;
             staffName?: string;
             /** Format: int64 */
             staffUserId?: number;
@@ -84272,6 +84293,7 @@ export interface components {
         };
         ConfirmedConsumptionItem: {
             amount?: number;
+            close_period_key?: string;
             /** Format: date-time */
             confirmed_at?: string;
             currency?: string;
@@ -84287,6 +84309,8 @@ export interface components {
             slot_id?: number;
             /** Format: int64 */
             user_id?: number;
+            /** Format: date */
+            work_date?: string;
         };
         ConfirmedConsumptionListResponse: {
             /** Format: int64 */
@@ -84297,6 +84321,23 @@ export interface components {
             items?: components["schemas"]["ConfirmedConsumptionItem"][];
             posted_amount?: number;
             releasable?: boolean;
+        };
+        AllocationClosePeriodItem: {
+            closed?: boolean;
+            /** Format: int32 */
+            closing_day?: number;
+            ended?: boolean;
+            /** Format: date */
+            period_end?: string;
+            period_key?: string;
+            /** Format: date */
+            period_start?: string;
+        };
+        AllocationClosePeriodListResponse: {
+            items?: components["schemas"]["AllocationClosePeriodItem"][];
+        };
+        ApiResponseAllocationClosePeriodListResponse: {
+            data?: components["schemas"]["AllocationClosePeriodListResponse"];
         };
         ApiResponseShiftBudgetCorrectionHistoryView: {
             data?: components["schemas"]["ShiftBudgetCorrectionHistoryView"];
@@ -85585,7 +85626,6 @@ export interface components {
             data?: components["schemas"]["PermissionCatalogItemResponse"][];
         };
         PermissionCatalogItemResponse: {
-            adminOnlyGrantable?: boolean;
             assignableTargetRoles?: string[];
             displayName?: string;
             /** Format: int64 */
@@ -171668,6 +171708,35 @@ export interface operations {
             };
         };
     };
+    listMySwapRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListSwapRequestResponse"];
+                };
+            };
+            /** @description 未認証 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListSwapRequestResponse"];
+                };
+            };
+        };
+    };
     listMyRequests_1: {
         parameters: {
             query?: never;
@@ -172003,7 +172072,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseClosePeriodListResponse"];
+                    "*/*": components["schemas"]["ApiResponseAllocationClosePeriodListResponse"];
                 };
             };
         };

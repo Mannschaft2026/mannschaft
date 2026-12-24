@@ -2,7 +2,7 @@
 import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
-import { classifyLoadError } from '~/utils/loadError'
+import { classifyLoadError, isAssignedMemberAdminOnlyError } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
@@ -12,6 +12,12 @@ const props = defineProps<{
   canRemove: boolean
   /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
+  /**
+   * 権限グループの割当を持つメンバーの除名・ロール変更ができる操作者か（スコープの ADMIN 本人。BE の checkScopeAdminOnly と同じ
+   * canGrantAdminOnlyPermissions）。false のとき、割当（permissionGroups）が分かっている行は操作を出さず理由を出す
+   * （CMP-261211-1354・マスター裁定 2026-12-15）。未指定は従来どおり（行ごとの出し分けをしない）。
+   */
+  canManageAssignedMembers?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -222,6 +228,32 @@ const roleChoices = computed(() => ROLE_CHOICES.map(choice => ({ value: choice.i
  * 所属だけのサポーターや ADMIN の行には出さない。
  */
 const OPERABLE_ROLES: Record<string, number> = { DEPUTY_ADMIN: 3, MEMBER: 4, GUEST: 6 }
+/** 権限グループの割当を持つため、この操作者には除名・ロール変更を出さない行か（ADMIN 本人だけが操作できる）。 */
+function lockedByAssignment(member: Member): boolean {
+  return props.canManageAssignedMembers === false && (member.permissionGroups?.length ?? 0) > 0
+}
+/** 除名・ロール変更の 403（COMMON_002）は、割当を持つメンバーの操作が ADMIN 専用であることを理由として示す。 */
+/** 割当のために除名・ロール変更を出さない行があるか（あれば理由の全文を表の上に 1 回だけ出す）。 */
+const hasAssignmentLockedRow = computed(() =>
+  (props.canChangeRole || props.canRemove) && members.value.some(member => lockedByAssignment(member)),
+)
+
+function forbiddenReason(error: unknown): string | null {
+  // 割当起因の拒否（403 ROLE_021）だけ理由を出す。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
+  return isAssignedMemberAdminOnlyError(error)
+    ? t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    : null
+}
+/**
+ * 表示後に別の管理者が割当を付けたため 403 ROLE_021 になったときは、一覧を取り直して割当を反映し、
+ * その行の除名・ロール変更を出さないようにする（lockedByAssignment）。
+ */
+async function reloadIfAssignedAdminOnly(error: unknown): Promise<void> {
+  if (!isAssignedMemberAdminOnlyError(error)) return
+  await loadMembers()
+  await awaitLatestMembersLoad()
+}
+
 function currentRoleId(roleName: string): number | null {
   return OPERABLE_ROLES[roleName] ?? null
 }
@@ -248,7 +280,8 @@ async function onChangeRole(userId: number, roleId: number) {
     // 失敗した行の Select だけを確定済みのロールへ戻す。TEAM_073 等は BE の文言を出す。
     roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
-    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : t('member.roleChangeFailed'))
+    notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : forbiddenReason(error) ?? t('member.roleChangeFailed'))
+    await reloadIfAssignedAdminOnly(error)
   }
   finally {
     changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
@@ -266,8 +299,9 @@ async function onRemoveMember(userId: number, displayName: string) {
     await loadMembers()
     emit('memberRemoved')
   }
-  catch {
-    notification.error(t('member.removeFailed'))
+  catch (error) {
+    notification.error(forbiddenReason(error) ?? t('member.removeFailed'))
+    await reloadIfAssignedAdminOnly(error)
   }
   finally {
     removingMemberId.value = null
@@ -328,6 +362,13 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
 </script>
 
 <template>
+  <Message
+    v-if="hasAssignmentLockedRow"
+    severity="info"
+    size="small"
+    class="mb-2"
+    data-testid="member-assigned-admin-only-notice"
+  >{{ t('teamAffiliations.member_menu.assigned_admin_only') }}</Message>
   <DataTable
     :value="members"
     :loading="loading"
@@ -361,7 +402,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         <div class="flex flex-col gap-1">
           <RoleBadge :role="data.roleName" />
           <Select
-            v-if="canChangeRole && currentRoleId(data.roleName) !== null"
+            v-if="canChangeRole && currentRoleId(data.roleName) !== null && !lockedByAssignment(data)"
             :key="`${data.userId}-${roleSelectRevisions[data.userId] ?? 0}`"
             :disabled="changingRoleUserIds.includes(data.userId)"
             :model-value="currentRoleId(data.roleName)"
@@ -375,6 +416,12 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             :data-testid="`member-role-select-${data.userId}`"
             @update:model-value="(roleId: number | null) => roleId !== null && roleId !== currentRoleId(data.roleName) && onChangeRole(data.userId, roleId)"
           />
+          <!-- 狭いロール列でも読めるよう短い表示だけを出す。理由の全文は表の上に 1 回だけ出す（hasAssignmentLockedRow） -->
+          <span
+            v-if="(canChangeRole || canRemove) && lockedByAssignment(data)"
+            class="inline-flex items-center gap-1 whitespace-nowrap text-xs text-surface-500"
+            :data-testid="`member-assigned-admin-only-${data.userId}`"
+          ><i class="pi pi-lock text-[10px]" aria-hidden="true" />{{ t('teamAffiliations.member_menu.assigned_admin_only_short') }}</span>
         </div>
       </template>
     </Column>
@@ -444,7 +491,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups, listPage: loadedPage })"
           />
           <Button
-            v-if="canRemove"
+            v-if="canRemove && !lockedByAssignment(data)"
             icon="pi pi-trash"
             severity="danger"
             text

@@ -11,17 +11,25 @@ import { expectedPermissionLabel } from '../../helpers/permissionLabelExpectatio
  *
  *   AC-ALIC2-02 組織ページでも権限コードではなく i18n の訳を出す（ja）。コード文字列は DOM に出さない
  *   AC-ALIC2-09 件数は不変（回帰）。組織側は対象ロールを出さず編集ボタンを出す（回帰）
+ *   CMP-261211-1354 閲覧はチーム画面（canViewPermissionGroups）と同じ基準: 組織の ADMIN・DEPUTY_ADMIN は一覧を読め
+ *     （編集は ADMIN 本人だけ）、SYSTEM_ADMIN 単独（組織の ADMIN 割当なし）は URL 直打ちでもダッシュボードへ戻す
  */
 const CODES = ['BUDGET_VIEW', 'MANAGE_VOTES', 'PROXY_INPUT_EXECUTE']
+const shell = vi.hoisted(() => ({ canGrant: true, roleName: 'ADMIN', isAdmin: true, canView: true }))
+const navigateToMock = vi.hoisted(() => vi.fn())
+const getPermissionGroupsMock = vi.hoisted(() => vi.fn())
 
 vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
-    isAdmin: computed(() => true),
-    roleName: computed(() => 'ADMIN'),
-    org: ref({ numericId: 11 }), adminLens: ref(true), canGrantAdminOnlyPermissions: computed(() => true),
+    isAdmin: computed(() => shell.isAdmin),
+    roleName: computed(() => shell.roleName),
+    roleResolved: ref(true),
+    canViewPermissionGroups: computed(() => shell.canView),
+    org: ref({ numericId: 11 }), adminLens: ref(true), canGrantAdminOnlyPermissions: computed(() => shell.canGrant),
   }),
 }))
-mockNuxtImport('useOrganizationApi', () => () => ({ getPermissionGroupsWithView: vi.fn().mockResolvedValue({ view: null, data: { data: [{ id: 11, name: '会計の係', description: '予算を見る', permissions: CODES, createdAt: '2026-01-01T00:00:00Z' }] } }) }))
+mockNuxtImport('navigateTo', () => navigateToMock)
+mockNuxtImport('useOrganizationApi', () => () => ({ getPermissionGroupsWithView: getPermissionGroupsMock }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {}, path: '/organizations/org-1/permission-groups' }))
 
 /** テスト環境の既定ロケールに依存しないよう、明示的に切り替えて再描画を待つ。 */
@@ -36,6 +44,7 @@ async function switchLocale(w: { vm: unknown }, locale: 'ja' | 'en'): Promise<vo
 }
 
 async function mountPage() {
+  getPermissionGroupsMock.mockResolvedValue({ view: null, data: { data: [{ id: 11, name: '会計の係', description: '予算を見る', permissions: CODES, createdAt: '2026-01-01T00:00:00Z' }] } })
   const w = await mountSuspended(OrgPermissionGroupsPage)
   await flushPromises()
   await switchLocale(w, 'ja')
@@ -52,6 +61,54 @@ describe('pages/organizations/[slug]/permission-groups.vue — 権限名の表�
       expect(label, `ja の teamAffiliations.permission_names に ${code} の訳が無い`).toBeTypeOf('string')
       expect(text).toContain(label)
       expect(text).not.toContain(code)
+    }
+  })
+
+  it('CMP-261211-1354: 権限グループを操作できない管理者（SYSTEM_ADMIN 兼任者）には作成・編集を出さず、閲覧専用の注記を出す（チーム画面と揃える）', async () => {
+    shell.canGrant = false
+    try {
+      const w = await mountPage()
+      expect(w.text()).toContain('会計の係')
+      expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+      expect(w.find('[data-testid="group-edit-11"]').exists()).toBe(false)
+      expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
+    }
+    finally {
+      shell.canGrant = true
+    }
+  })
+
+  it('CMP-261211-1354: 組織の DEPUTY_ADMIN は一覧を閲覧でき（ダッシュボードへ戻さない）、作成・編集は出さず注記を出す', async () => {
+    Object.assign(shell, { canGrant: false, roleName: 'DEPUTY_ADMIN', isAdmin: false, canView: true })
+    navigateToMock.mockClear()
+    try {
+      const w = await mountPage()
+      expect(w.text()).toContain('会計の係')
+      expect(getPermissionGroupsMock).toHaveBeenCalledWith('org-1')
+      expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+      expect(w.find('[data-testid="group-edit-11"]').exists()).toBe(false)
+      expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
+      expect(navigateToMock).not.toHaveBeenCalled()
+    }
+    finally {
+      Object.assign(shell, { canGrant: true, roleName: 'ADMIN', isAdmin: true, canView: true })
+    }
+  })
+
+  it('CMP-261211-1354: SYSTEM_ADMIN 単独（組織の ADMIN 割当なし）は URL 直打ちでも一覧 API を呼ばずダッシュボードへ戻す', async () => {
+    Object.assign(shell, { canGrant: false, roleName: 'SYSTEM_ADMIN', isAdmin: true, canView: false })
+    navigateToMock.mockClear()
+    getPermissionGroupsMock.mockClear()
+    try {
+      const w = await mountSuspended(OrgPermissionGroupsPage)
+      await flushPromises()
+      expect(getPermissionGroupsMock).not.toHaveBeenCalled()
+      expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+      expect(w.text()).not.toContain('会計の係')
+      expect(navigateToMock).toHaveBeenCalledWith('/organizations/org-1')
+    }
+    finally {
+      Object.assign(shell, { canGrant: true, roleName: 'ADMIN', isAdmin: true, canView: true })
     }
   })
 

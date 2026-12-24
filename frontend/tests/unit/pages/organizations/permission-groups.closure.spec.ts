@@ -18,7 +18,7 @@ vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
     isAdmin: computed(() => true),
     roleName: computed(() => 'ADMIN'),
-    org: ref({ numericId: 11 }), adminLens: ref(true), canGrantAdminOnlyPermissions: computed(() => true),
+    org: ref({ numericId: 11 }), canViewPermissionGroups: computed(() => true), adminLens: ref(true), canGrantAdminOnlyPermissions: computed(() => true),
   }),
 }))
 

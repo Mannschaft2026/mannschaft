@@ -739,6 +739,15 @@ public class DefaultAccessControlService implements AccessControlService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<Long> listTeamAdminAndPermittedDeputyIds(Long teamId, String permissionName) {
+        if (teamId == null) {
+            return List.of();
+        }
+        return roleService.getAdminAndPermittedDeputyUserIdsByTeamId(teamId, permissionName);
+    }
+
+    @Override
     public boolean isActiveUser(Long userId) {
         return userRoleRepository.isActiveUser(userId);
     }

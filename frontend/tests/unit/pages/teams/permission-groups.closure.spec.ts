@@ -20,6 +20,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {},
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
+    canViewPermissionGroups: computed(() => true),
     canManagePermissionGroups: computed(() => true),
     canGrantAdminOnlyPermissions: computed(() => true),
     displayName: computed(() => 'チームA'),

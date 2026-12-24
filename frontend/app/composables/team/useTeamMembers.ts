@@ -6,8 +6,6 @@ import type { MemberResponse } from '~/types/member'
 export type TeamPermissionGroup = Required<
   Pick<components['schemas']['PermissionGroupResponse'], 'id' | 'name' | 'permissions'>
 > & Pick<components['schemas']['PermissionGroupResponse'], 'targetRole' | 'createdAt' | 'retainedByExtendedScope' | 'restrictedByExtendedScope'> & {
-  /** ADMIN 専用権限を含むか（生成型の差し替え前の暫定。BE の PermissionGroupResponse.containsAdminOnlyPermission）。 */
-  containsAdminOnlyPermission?: boolean
 }
 
 /** 一覧の 1 行。平文トークンは持たない（サーバーにはハッシュしか残らず、再表示できない）。 */

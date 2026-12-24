@@ -27,6 +27,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {},
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
+    canViewPermissionGroups: computed(() => true),
     canManagePermissionGroups: computed(() => true),
     canGrantAdminOnlyPermissions: computed(() => true),
     displayName: computed(() => 'チームA'),
@@ -37,6 +38,7 @@ vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
     isAdmin: computed(() => true),
     roleName: computed(() => 'ADMIN'),
+    canViewPermissionGroups: computed(() => true),
     adminLens: computed(() => true),
     canGrantAdminOnlyPermissions: computed(() => true),
     org: computed(() => ({ numericId: 88 })),
@@ -104,6 +106,7 @@ async function mountPage(page: typeof TeamPermissionGroupsPage) {
 }
 type Page = Awaited<ReturnType<typeof mountPage>>
 const disabled = (w: Page, testid: string) => (w.find(`[data-testid="${testid}"]`).element as HTMLButtonElement).disabled
+const assignDisabled = (w: Page) => (w.find('#admin-pg-assign-submit').element as HTMLButtonElement).disabled
 async function closeForm(w: Page) {
   w.findComponent(TeamPermissionGroupFormDialog).vm.$emit('update:visible', false)
   await settle()
@@ -119,7 +122,7 @@ describe.each([
     await settle()
   }
   async function fill(w: Page) {
-    await w.find('[data-testid="pf-name"]').setValue('新規')
+    await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('新規')
     await w.find('[data-testid="pf-perm-2"]').setValue(true)
   }
 
@@ -169,8 +172,8 @@ describe.each([
 })
 
 describe.each([
-  ['W7 複製', (vm: AdminVm) => vm.duplicateGroup({ id: 3 }), 'group-duplicate-3', 'group-duplicate-1'],
-  ['W8 削除', (vm: AdminVm) => vm.deleteGroup({ id: 3, name: '予定' }), 'group-delete-3', 'group-delete-1'],
+  ['W7 複製', (vm: AdminVm) => vm.duplicateGroup({ id: 3 }), 'permission-group-duplicate-3', 'permission-group-duplicate-1'],
+  ['W8 削除', (vm: AdminVm) => vm.deleteGroup({ id: 3, name: '予定' }), 'permission-group-delete-3', 'permission-group-delete-1'],
 ] as const)('管理の画面 %s: 応答待ちの同じ対象', (_, run, sameButton, otherButton) => {
   it.each(OUTCOMES)('%s: 応答までは再送できず、完了後は押せる', async (outcome) => {
     server.view = 'OPEN'
@@ -210,9 +213,9 @@ describe('管理の画面 W6×W8: 同じグループの更新と削除', () => {
     const release = holdNextWrite()
     await w.find('[data-testid="pf-submit"]').trigger('click')
     await settle()
-    expect(disabled(w, 'group-delete-3')).toBe(true)
+    expect(disabled(w, 'permission-group-delete-3')).toBe(true)
     await release()
-    expect(disabled(w, 'group-delete-3')).toBe(false)
+    expect(disabled(w, 'permission-group-delete-3')).toBe(false)
   })
 
   it('削除の応答を待つ間に開いた編集は、応答まで保存できない', async () => {
@@ -249,21 +252,21 @@ describe('管理の画面 W11 割当: 同じグループ・ユーザーの二重
     vm.showAssignDialog = false
     await settle()
     await start(w, 42)
-    expect(disabled(w, 'assign-submit')).toBe(true)
+    expect(assignDisabled(w)).toBe(true)
     void vm.assignToUser()
     await settle()
     expect(sent()).toHaveLength(1)
     // 別のユーザーは止めない。
     vm.assignUserId = 43
     await settle()
-    expect(disabled(w, 'assign-submit')).toBe(false)
+    expect(assignDisabled(w)).toBe(false)
     vm.assignUserId = 42
     arrange(outcome)
     const before = server.gets.groups
     await release()
     // 入力中は一覧を取り直さない。
     expect(server.gets.groups - before).toBe(0)
-    expect(disabled(w, 'assign-submit')).toBe(false)
+    expect(assignDisabled(w)).toBe(false)
     vm.showAssignDialog = false
     await settle()
     expect(server.gets.groups - before).toBe(outcome === 'success' ? 1 : 0)

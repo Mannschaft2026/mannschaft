@@ -28,8 +28,9 @@ class NotificationTypeTest {
         //       ＋ CMP-261107-1833 PR3 依頼者への INVITE_REISSUED / INVITE_REISSUE_DECLINED（2種）
         //       ＋ C09 の欠席免除結果と運営反復通知（2種）
         //       ＋ CMP-261207-0834 ブログの掲載申請（申請・即掲載・承認・却下の 4種）
-        //       = 計 59 種別。
-        assertThat(NotificationType.values()).hasSize(59);
+        //       ＋ CMP-261216-1048 PR-3 予約枠テンプレの担当者の警告 RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE（1種）
+        //       = 計 60 種別。
+        assertThat(NotificationType.values()).hasSize(60);
         assertThat(NotificationType.values())
                 .contains(NotificationType.BETA_PERK_GRANTED, NotificationType.BETA_PERK_REVOKED,
                         NotificationType.BETA_PERK_EXTENDED, NotificationType.BETA_PERK_REVIEW_FLAGGED,
@@ -69,6 +70,15 @@ class NotificationTypeTest {
                 .isEqualTo(NotificationPriority.NORMAL);
         // sourceType は F00 visibility / 受信権の判定キー。予約ドメインの既存種別と揃える。
         assertThat(NotificationType.RESERVATION_PENDING_EXPIRED.getSourceType()).isEqualTo("RESERVATION");
+    }
+
+    @Test
+    @DisplayName("CMP-261216-1048 PR-3: RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE は NORMAL 優先度・sourceType=RESERVATION・既定で受信 ON")
+    void テンプレ担当者警告の優先度とsourceType() {
+        NotificationType type = NotificationType.valueOf("RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE");
+        assertThat(type.getPriority()).isEqualTo(NotificationPriority.NORMAL);
+        assertThat(type.getSourceType()).isEqualTo("RESERVATION");
+        assertThat(type.isDefaultEnabled()).isTrue();
     }
 
     @Test

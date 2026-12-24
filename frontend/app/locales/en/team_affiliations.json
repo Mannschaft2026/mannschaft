@@ -86,7 +86,8 @@
       "load_error": "Could not load the permission groups. Please try again later.",
       "create": "Create permission group",
       "go_members": "Assign from the member list",
-      "admin_only_notice": "Creating, changing or assigning groups with admin-only permissions (such as \"Manage organization affiliation\") can only be done by the team admin themselves, not when also a SYSTEM_ADMIN"
+      "admin_only_notice": "Only the team admin themselves can create, change, delete or assign permission groups (deputy admins can only view them)",
+      "org_admin_only_notice": "Only the organization admin themselves can create, change, or delete permission groups or assign them to members (deputy admins can only view them)"
     },
     "permission_group_list": {
       "empty": "No permission groups have been created yet",
@@ -109,10 +110,12 @@
       "diff_remove": "Remove: {groups}",
       "assigned_changed": "This member's assignment has been updated. Reload and make your changes again",
       "current_unknown": "The current assignment could not be loaded, so saving is disabled to avoid removing existing groups. Reload the member list and try again.",
-      "admin_only_reason": "Groups that include admin-only permissions such as \"Manage organization affiliation\" can only be granted by the team admin themselves (not when also a SYSTEM_ADMIN). Those groups cannot be selected",
-      "admin_only_locked": "This member already has a group with admin-only permissions. Changes involving admin-only permissions (including removing them) can only be made by the team admin themselves (not when also a SYSTEM_ADMIN)",
+      "admin_only_locked": "Only the team admin themselves can assign or remove permission groups (deputy admins can only view them)",
       "role_mismatch": "Target role mismatch (this member is {role})",
-      "role_mismatch_remove": "Groups whose target role no longer matches are still assigned ({groups}). Uncheck them before saving (they cannot be checked again)"
+      "role_mismatch_remove": "Groups whose target role no longer matches are still assigned ({groups}). Uncheck them before saving (they cannot be checked again)",
+      "assigned_admin_only": "This member has permission groups assigned, so only an admin can remove them or change their role",
+      "assigned_admin_only_short": "Admin only",
+      "assigned_admin_only_forbidden": "Only an admin can do this. Removing, changing the role of, or blocking a member who has permission groups assigned is limited to the admin themselves"
     },
     "group_form": {
       "create_title": "Create permission group",
@@ -123,15 +126,13 @@
       "target_role_deputy": "Deputy admin",
       "target_role_member": "Member",
       "permissions": "Permissions",
-      "admin_only": "Team admin only",
       "load_error": "Could not load the permissions. Please try again later.",
       "save": "Save",
       "save_error": "Could not save. Please try again later.",
       "saved": "Permission group saved",
       "saved_hint": "Use the \"Permission groups\" button for each member on the member list to assign this group.",
       "go_members": "Assign from the member list",
-      "admin_only_reason": "Admin-only permissions such as \"Manage organization affiliation\" can only be granted by the team admin themselves (not when also a SYSTEM_ADMIN). Those permissions cannot be selected",
-      "admin_only_locked": "This group includes admin-only permissions. Changes (including removing permissions) can only be made by the team admin themselves (not when also a SYSTEM_ADMIN)",
+      "admin_only_locked": "Only the team admin themselves can create or change permission groups (deputy admins can only view them)",
       "role_reason": "Cannot be granted to this target role (billing permissions are for deputy admins only)",
       "role_conflict": "This group includes permissions that cannot be granted to the selected target role, so it could not be assigned to anyone. Review the target role or the permissions",
       "extended_scope_restricted": "This group includes permissions for features that are not currently offered. It cannot be newly assigned and its target role cannot be changed (existing assignments can still be removed).",

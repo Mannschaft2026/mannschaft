@@ -12,11 +12,9 @@ import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedSco
  * F01.2.1 8-D — チーム・組織の権限グループ 作成・編集ダイアログ（設計書 §3.2・AC-P03/P04/P10）。
  *
  * チーム ADMIN 割当・管理レンズ ON のときだけ親（permission-groups）が開く。権限は権限カタログ
- * （GET /api/v1/permissions）から選ぶ。加盟操作権限（MANAGE_ORG_AFFILIATION）などチーム ADMIN だけが
- * 含められる権限には印を付ける（DEPUTY_ADMIN が含めると BE が 403 にする）。
- * BE は ADMIN 専用権限が変更の前後どちらかに含まれる更新・作成を、チーム ADMIN 本人（SYSTEM_ADMIN 不可）だけに許す。
- * 付与できない操作者（SYSTEM_ADMIN 兼任など）には ADMIN 専用権限を選べなくし、既に ADMIN 専用権限を含む
- * グループは外す操作も含めて編集させない（理由を表示）。
+ * （GET /api/v1/permissions）から選ぶ。BE は権限グループの作成・更新を、含む権限を問わずスコープの ADMIN 本人
+ * （SYSTEM_ADMIN 不可）だけに許す（CMP-261211-1354）。操作できない操作者（副管理者・SYSTEM_ADMIN 兼任者）には
+ * 全体を読み取り専用にして保存させない（理由を表示）。
  * 保存後は成功表示に切り替え、メンバー一覧（割当の入口）への案内を出す（作成→割当の導線）。
  *
  * 陣 A4-7 T8a（表示版）: カタログは表示版と一緒に取得し、保存に添える。一覧の表示版（`groupsView`）と食い違えば
@@ -53,6 +51,8 @@ const props = defineProps<{
   generation?: number
   /** 親の一覧の取り直し（書き込みの後に使う）。 */
   reloadSince?: (mark: number) => Promise<boolean>
+  /** 名前の入力欄の data-testid（管理画面は画面固有の名前にする）。 */
+  nameTestid?: string
   /** 保存先の差し替え（admin API）。無ければ slug の API（チーム・組織）へ保存する。 */
   submit?: (
     groupId: number | null,
@@ -206,26 +206,24 @@ function toggle(id: number, checked: boolean) {
   selected.value = next
 }
 
-/** 付与できない操作者が、既に ADMIN 専用権限を含むグループを開いた（外す操作も BE は 403）。 */
-const lockedByAdminOnly = computed(() => {
-  if (props.canGrantAdminOnly || !props.group) return false
-  const adminOnlyNames = new Set(catalog.value.filter(i => i.adminOnlyGrantable).map(i => i.name))
-  return props.group.permissions.some(name => adminOnlyNames.has(name))
-})
-const hasAdminOnlyItems = computed(() => !props.canGrantAdminOnly && visibleCatalog.value.some(i => i.adminOnlyGrantable))
 /** 開放が確認できたか（カタログの表示版と公開フラグの両方が開放）。未確定・取得失敗は閉鎖側。 */
 const extendedScopeConfirmedOpen = computed(() =>
   catalogView.value === 'OPEN' && featureFlags.closureState === 'open')
 const isOutOfScopeName = (permissionName: string) => OUT_OF_SCOPE_PERMISSION_NAMES.includes(permissionName)
 
 /**
- * チェックボックスの無効判定。制約に反する選択（ADMIN 専用権限・対象ロールに付与できない権限）を新規に加えることはできないが、
+ * 権限グループを操作できない操作者（副管理者・SYSTEM_ADMIN 兼任者）。BE は作成・更新を権限名を問わずスコープの ADMIN 本人だけに
+ * 許すため（CMP-261211-1354）、全体を読み取り専用にして保存させない。
+ */
+const lockedByAdminOnly = computed(() => !props.canGrantAdminOnly)
+/**
+ * チェックボックスの無効判定。制約に反する選択（対象ロールに付与できない権限）を新規に加えることはできないが、
  * 既に選択されている不適合な権限は外せる（既存の違反を解消する方向の操作は許す）。外した後は再チェックできない。
  */
 const isItemDisabled = (item: PermissionCatalogItem) =>
   lockedByAdminOnly.value
   || isRetainedByExtendedScope(item)
-  || (!selected.value.has(item.id) && ((!props.canGrantAdminOnly && item.adminOnlyGrantable) || !roleAllows(item)))
+  || (!selected.value.has(item.id) && !roleAllows(item))
 
 /**
  * 陣 A4-7 T3a: 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限（BE の retainedByExtendedScope）。
@@ -344,6 +342,12 @@ async function save() {
     },
   })
 }
+
+/** 保存ボタンは form の送信ボタンでもあるので、押したときは既定の送信を止めて 1 回だけ保存する（Enter はフォームの submit）。 */
+function submitByClick(event?: Event) {
+  event?.preventDefault()
+  void save()
+}
 </script>
 
 <template>
@@ -353,153 +357,152 @@ async function save() {
     :header="group ? t('teamAffiliations.group_form.edit_title') : t('teamAffiliations.group_form.create_title')"
     class="w-full max-w-lg"
   >
-    <div v-if="savedOk" class="space-y-3 text-sm" data-testid="pf-saved">
-      <Message severity="success">
-        {{ t('teamAffiliations.group_form.saved') }}
-      </Message>
-      <p v-if="teamSlug">
-        {{ t('teamAffiliations.group_form.saved_hint') }}
-      </p>
-      <NuxtLink
-        v-if="teamSlug"
-        :to="`/${scopeType === 'organization' ? 'organizations' : 'teams'}/${teamSlug}/members`"
-        class="text-primary-600 hover:underline"
-        data-testid="pf-go-members"
-      >
-        {{ t('teamAffiliations.group_form.go_members') }}
-      </NuxtLink>
-    </div>
-
-    <div v-else class="space-y-3 text-sm">
-      <div v-if="loading || groupsLoading" class="flex justify-center py-4">
-        <ProgressSpinner style="width: 2rem; height: 2rem" />
+    <form @submit.prevent="save">
+      <div v-if="savedOk" class="space-y-3 text-sm" data-testid="pf-saved">
+        <Message severity="success">
+          {{ t('teamAffiliations.group_form.saved') }}
+        </Message>
+        <p v-if="teamSlug">
+          {{ t('teamAffiliations.group_form.saved_hint') }}
+        </p>
+        <NuxtLink
+          v-if="teamSlug"
+          :to="`/${scopeType === 'organization' ? 'organizations' : 'teams'}/${teamSlug}/members`"
+          class="text-primary-600 hover:underline"
+          data-testid="pf-go-members"
+        >
+          {{ t('teamAffiliations.group_form.go_members') }}
+        </NuxtLink>
       </div>
 
-      <Message v-else-if="loadFailed" severity="error" data-testid="pf-load-error">
-        {{ t('teamAffiliations.group_form.load_error') }}
-      </Message>
+      <div v-else class="space-y-3 text-sm">
+        <div v-if="loading || groupsLoading" class="flex justify-center py-4">
+          <ProgressSpinner style="width: 2rem; height: 2rem" />
+        </div>
 
-      <template v-else>
-        <label class="block space-y-1">
-          <span class="font-medium">{{ t('teamAffiliations.group_form.name') }}</span>
-          <InputText
-            v-model="name"
-            class="w-full"
-            maxlength="100"
-            :disabled="lockedByAdminOnly"
-            data-testid="pf-name"
-          />
-        </label>
+        <Message v-else-if="loadFailed" severity="error" data-testid="pf-load-error">
+          {{ t('teamAffiliations.group_form.load_error') }}
+        </Message>
 
-        <label class="block space-y-1">
-          <span class="font-medium">{{ t('teamAffiliations.group_form.target_role') }}</span>
-          <Select
-            v-model="targetRole"
-            :options="roleOptions"
-            option-label="label"
-            option-value="value"
-            class="w-full"
-            :disabled="lockedByAdminOnly || roleLockedByRetained || restrictedByExtendedScope"
-            data-testid="pf-target-role"
-          />
-          <span class="block text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</span>
-          <span
-            v-if="roleLockedByRetained"
-            class="block text-xs text-amber-600"
-            data-testid="pf-retained-role-reason"
-          >{{ t('teamAffiliations.group_form.retained_role_reason') }}</span>
-        </label>
-
-        <fieldset class="space-y-2">
-          <legend class="font-medium">
-            {{ t('teamAffiliations.group_form.permissions') }}
-          </legend>
-          <label v-for="item in visibleCatalog" :key="item.id" class="flex items-start gap-2">
-            <Checkbox
-              binary
-              :model-value="selected.has(item.id)"
-              :disabled="isItemDisabled(item)"
-              :data-testid="`pf-perm-${item.id}`"
-              @update:model-value="(v: boolean) => toggle(item.id, v)"
+        <template v-else>
+          <label class="block space-y-1">
+            <span class="font-medium">{{ t('teamAffiliations.group_form.name') }}</span>
+            <InputText
+              v-model="name"
+              class="w-full"
+              maxlength="100"
+              :disabled="lockedByAdminOnly"
+              :data-testid="nameTestid ?? 'pf-name'"
             />
-            <span class="min-w-0">
-              <span>{{ permissionLabel(t, item.name) }}</span>
-              <span
-                v-if="!roleAllows(item)"
-                class="ml-2 text-xs text-amber-600"
-                :data-testid="`pf-role-reason-${item.id}`"
-              >{{ t('teamAffiliations.group_form.role_reason') }}</span>
-              <span
-                v-if="isRetainedByExtendedScope(item)"
-                class="ml-2 text-xs text-amber-600"
-                :data-testid="`pf-retained-reason-${item.id}`"
-              >{{ t('teamAffiliations.group_form.retained_reason') }}</span>
-              <Tag
-                v-if="item.adminOnlyGrantable"
-                :value="t('teamAffiliations.group_form.admin_only')"
-                severity="warn"
-                class="ml-2 text-xs"
-                :data-testid="`pf-admin-only-${item.id}`"
-              />
-            </span>
           </label>
-        </fieldset>
 
-        <Message v-if="restrictedByExtendedScope" severity="warn" data-testid="pf-extended-scope-restricted">
-          {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
-        </Message>
+          <label class="block space-y-1">
+            <span class="font-medium">{{ t('teamAffiliations.group_form.target_role') }}</span>
+            <Select
+              v-model="targetRole"
+              :options="roleOptions"
+              option-label="label"
+              option-value="value"
+              class="w-full"
+              :disabled="lockedByAdminOnly || roleLockedByRetained || restrictedByExtendedScope"
+              data-testid="pf-target-role"
+            />
+            <span class="block text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</span>
+            <span
+              v-if="roleLockedByRetained"
+              class="block text-xs text-amber-600"
+              data-testid="pf-retained-role-reason"
+            >{{ t('teamAffiliations.group_form.retained_role_reason') }}</span>
+          </label>
 
-        <Message v-if="hasRetainedItems" severity="info" data-testid="pf-retained-notice">
-          {{ t('teamAffiliations.group_form.retained_notice') }}
-        </Message>
+          <fieldset class="space-y-2">
+            <legend class="font-medium">
+              {{ t('teamAffiliations.group_form.permissions') }}
+            </legend>
+            <label
+              v-for="item in visibleCatalog"
+              :key="item.id"
+              class="flex items-start gap-2"
+              :data-testid="`permission-option-${item.id}`"
+            >
+              <Checkbox
+                binary
+                :model-value="selected.has(item.id)"
+                :disabled="isItemDisabled(item)"
+                :data-testid="`pf-perm-${item.id}`"
+                @update:model-value="(v: boolean) => toggle(item.id, v)"
+              />
+              <span class="min-w-0">
+                <span>{{ permissionLabel(t, item.name) }}</span>
+                <span
+                  v-if="!roleAllows(item)"
+                  class="ml-2 text-xs text-amber-600"
+                  :data-testid="`pf-role-reason-${item.id}`"
+                >{{ t('teamAffiliations.group_form.role_reason') }}</span>
+                <span
+                  v-if="isRetainedByExtendedScope(item)"
+                  class="ml-2 text-xs text-amber-600"
+                  :data-testid="`pf-retained-reason-${item.id}`"
+                >{{ t('teamAffiliations.group_form.retained_reason') }}</span>
+              </span>
+            </label>
+          </fieldset>
 
-        <Message v-if="roleConflict" severity="warn" data-testid="pf-role-conflict">
-          {{ t('teamAffiliations.group_form.role_conflict') }}
-        </Message>
+          <Message v-if="restrictedByExtendedScope" severity="warn" data-testid="pf-extended-scope-restricted">
+            {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
+          </Message>
 
-        <Message v-if="shiftRoleNotice" severity="warn" data-testid="pf-shift-role-notice">
-          {{ t('teamAffiliations.group_form.shift_role_notice') }}
-        </Message>
+          <Message v-if="hasRetainedItems" severity="info" data-testid="pf-retained-notice">
+            {{ t('teamAffiliations.group_form.retained_notice') }}
+          </Message>
 
-        <Message v-if="chartRoleNotice" severity="warn" data-testid="pf-chart-role-notice">
-          {{ t('teamAffiliations.group_form.chart_role_notice') }}
-        </Message>
+          <Message v-if="roleConflict" severity="warn" data-testid="pf-role-conflict">
+            {{ t('teamAffiliations.group_form.role_conflict') }}
+          </Message>
 
-        <Message v-if="memberGroupNotice" severity="info" data-testid="pf-member-group-notice">
-          {{ t('teamAffiliations.group_form.member_group_notice') }}
-        </Message>
+          <Message v-if="shiftRoleNotice" severity="warn" data-testid="pf-shift-role-notice">
+            {{ t('teamAffiliations.group_form.shift_role_notice') }}
+          </Message>
 
-        <Message v-if="staffDeputyNotice" severity="info" data-testid="pf-staff-deputy-notice">
-          {{ t('teamAffiliations.group_form.staff_deputy_notice') }}
-        </Message>
+          <Message v-if="chartRoleNotice" severity="warn" data-testid="pf-chart-role-notice">
+            {{ t('teamAffiliations.group_form.chart_role_notice') }}
+          </Message>
 
-        <Message v-if="staffOrgNotice" severity="warn" data-testid="pf-staff-org-notice">
-          {{ t('teamAffiliations.group_form.staff_org_notice') }}
-        </Message>
+          <Message v-if="memberGroupNotice" severity="info" data-testid="pf-member-group-notice">
+            {{ t('teamAffiliations.group_form.member_group_notice') }}
+          </Message>
 
-        <Message v-if="lockedByAdminOnly" severity="warn" data-testid="pf-admin-only-locked">
-          {{ t('teamAffiliations.group_form.admin_only_locked') }}
-        </Message>
-        <Message v-else-if="hasAdminOnlyItems" severity="info" data-testid="pf-admin-only-reason">
-          {{ t('teamAffiliations.group_form.admin_only_reason') }}
-        </Message>
+          <Message v-if="staffDeputyNotice" severity="info" data-testid="pf-staff-deputy-notice">
+            {{ t('teamAffiliations.group_form.staff_deputy_notice') }}
+          </Message>
 
-        <Message v-if="saveFailed" severity="error" data-testid="pf-error">
-          {{ t('teamAffiliations.group_form.save_error') }}
-        </Message>
-      </template>
-    </div>
+          <Message v-if="staffOrgNotice" severity="warn" data-testid="pf-staff-org-notice">
+            {{ t('teamAffiliations.group_form.staff_org_notice') }}
+          </Message>
 
-    <template #footer>
-      <Button :label="savedOk ? t('button.close') : t('button.cancel')" text @click="visible = false" />
-      <Button
-        v-if="!savedOk && !loading && !groupsLoading && !loadFailed && !lockedByAdminOnly"
-        :label="t('teamAffiliations.group_form.save')"
-        :loading="saving"
-        :disabled="saving || !valid"
-        data-testid="pf-submit"
-        @click="save"
-      />
-    </template>
+          <Message v-if="lockedByAdminOnly" severity="info" data-testid="pf-admin-only-locked">
+            {{ t('teamAffiliations.group_form.admin_only_locked') }}
+          </Message>
+
+          <Message v-if="saveFailed" severity="error" data-testid="pf-error">
+            {{ t('teamAffiliations.group_form.save_error') }}
+          </Message>
+        </template>
+      </div>
+
+      <!-- 保存ボタンは form の中に置く（Enter でも保存でき、送信ボタンとフォームが対応する） -->
+      <div class="mt-4 flex justify-end gap-2">
+        <Button :label="savedOk ? t('button.close') : t('button.cancel')" text @click="visible = false" />
+        <Button
+          v-if="!savedOk && !loading && !groupsLoading && !loadFailed && !lockedByAdminOnly"
+          :label="t('teamAffiliations.group_form.save')"
+          :loading="saving"
+          :disabled="saving || !valid"
+          data-testid="pf-submit"
+          type="submit"
+          @click="submitByClick"
+        />
+      </div>
+    </form>
   </Dialog>
 </template>

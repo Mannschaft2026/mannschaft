@@ -138,6 +138,8 @@ export function createPermissionGroupServer() {
         }
         return { data: null }
       }
+      // 管理画面の操作可否の確認（CMP-261211-1354）。一覧の GET には数えない。
+      if (url.endsWith('/me/permissions')) return { data: { canGrantAdminOnlyPermissions: true } }
       if (url.startsWith('/api/v1/permissions')) {
         server.gets.catalog++
         const view = server.catalogView ?? server.view

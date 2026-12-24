@@ -122,7 +122,7 @@ describe('/admin/permission-groups の作成・更新（実 DTO の本文）', (
   it('作成は name・targetRole・permissionIds と表示版を送って成功する', async () => {
     const { w } = await mountPage()
     await openCreate(w)
-    await w.find('[data-testid="pf-name"]').setValue('新規')
+    await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('新規')
     await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
     await w.find('[data-testid="pf-perm-2"]').setValue(true)
     await submit(w)
@@ -181,10 +181,10 @@ describe('/admin/permission-groups の表示版と制限（S11b）', () => {
   it('制限を表示し、そのグループの複製・割当は押せない', async () => {
     const { w } = await mountPage()
     expect(w.find('[data-testid="group-restricted-1"]').exists()).toBe(true)
-    expect(w.find('[data-testid="group-duplicate-1"]').attributes('disabled')).toBeDefined()
-    expect(w.find('[data-testid="group-assign-1"]').attributes('disabled')).toBeDefined()
-    expect(w.find('[data-testid="group-duplicate-3"]').attributes('disabled')).toBeUndefined()
-    expect(w.find('[data-testid="group-assign-3"]').attributes('disabled')).toBeUndefined()
+    expect(w.find('[data-testid="permission-group-duplicate-1"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="permission-group-assign-1"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-testid="permission-group-duplicate-3"]').attributes('disabled')).toBeUndefined()
+    expect(w.find('[data-testid="permission-group-assign-3"]').attributes('disabled')).toBeUndefined()
   })
 
   it('複製・割当は表示版を添える', async () => {
@@ -217,15 +217,16 @@ describe('/admin/permission-groups の表示版と制限（S11b）', () => {
 })
 
 describe('/admin/permission-groups の取得失敗', () => {
-  const emptyText = '権限グループがありません'
+  // 画面の文言は i18n 化された（CMP-261211-1354）。
+  const emptyText = (w: Awaited<ReturnType<typeof mountPage>>['w']) => w.vm.$t('adminConsole.permissionGroups.empty')
 
   it('失敗は空と区別してエラー表示し、再試行で復旧する', async () => {
     server.failGroups = true
     const { w } = await mountPage()
     expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
-    expect(w.text()).not.toContain(emptyText)
+    expect(w.text()).not.toContain(emptyText(w))
     server.failGroups = false
-    await w.find('[data-testid="permission-groups-load-error-retry"]').trigger('click')
+    await w.find('[data-testid="permission-groups-load-retry"]').trigger('click')
     await settle()
     expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(false)
     expect(w.text()).toContain('予定')
@@ -234,7 +235,7 @@ describe('/admin/permission-groups の取得失敗', () => {
   it('取得に成功して 0 件なら、空状態だけを出す', async () => {
     server.stored = []
     const { w } = await mountPage()
-    expect(w.text()).toContain(emptyText)
+    expect(w.text()).toContain(emptyText(w))
     expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(false)
   })
 
