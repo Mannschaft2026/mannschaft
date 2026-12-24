@@ -119,55 +119,69 @@ watch(loading, (now) => {
 
 const writes = useViewWriteOperations({
   reloadSince,
-  scopeKey: () => `${apiScopeType.value}:${apiScopeId.value}`,
+  scopeKey: () => scopeKey(),
   listScopes,
 })
+/** 同一対象ロックのキーの先頭（作成・編集ダイアログと同じ形）。 */
+const scopeKey = () => `${apiScopeType.value?.toLowerCase()}:${apiScopeId.value}`
+const groupKey = (groupId: number) => `${scopeKey()}:group:${groupId}`
+const duplicateKey = (groupId: number) => `${scopeKey()}:duplicate:${groupId}`
+const assignKey = (groupId: number, userId: number) => `${scopeKey()}:assign:${groupId}:${userId}`
+/** 同じグループ・ユーザーの割当の応答を待っているか。 */
+const assignWriting = computed(() =>
+  !!selectedGroup.value && !!assignUserId.value && writes.isWriting(assignKey(selectedGroup.value.id, assignUserId.value)))
 // 作成・編集ダイアログは自分で登録する。割当ダイアログは画面が持つので、ここで登録する。
 useInputRegistration(() => showAssignDialog.value)
 // ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
 // 取り直しのために割当を閉じるのは利用者の操作ではないので、数えない（拒否を知らせられるようにする）。
-watch([showForm, editingId, showAssignDialog, selectedGroup, apiScopeType, apiScopeId], () => {
+watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiScopeType, apiScopeId], () => {
   if (closingForReload) return
   saving.value = false
   writes.invalidate()
 }, { flush: 'sync' })
 
 async function duplicateGroup(group: AdminPermissionGroup) {
-  const operation = writes.begin()
-  try {
-    await groupApi.duplicatePermissionGroup(group.id, view.value)
-    success('権限グループを複製しました')
-    operation.succeeded()
-  } catch (error) {
-    if (!await operation.failed(error)) showError('複製に失敗しました')
-  }
+  const formView = view.value
+  await writes.run({
+    target: duplicateKey(group.id),
+    hold: 'write',
+    write: () => groupApi.duplicatePermissionGroup(group.id, formView),
+    onSuccess: () => success('権限グループを複製しました'),
+    onFailure: () => showError('複製に失敗しました'),
+  })
 }
 
 async function deleteGroup(group: AdminPermissionGroup) {
   if (!confirm(`「${group.name}」を削除しますか？`)) return
-  const operation = writes.begin()
-  try {
-    await groupApi.deletePermissionGroup(group.id)
-    success('権限グループを削除しました')
-    operation.succeeded()
-  } catch {
-    showError('削除に失敗しました')
-  }
+  await writes.run({
+    target: groupKey(group.id),
+    hold: 'refetch',
+    write: () => groupApi.deletePermissionGroup(group.id),
+    onSuccess: () => success('権限グループを削除しました'),
+    onFailure: () => showError('削除に失敗しました'),
+  })
 }
 
 async function assignToUser() {
   if (!selectedGroup.value || !assignUserId.value) return
+  const groupId = selectedGroup.value.id
+  const userId = assignUserId.value
+  const scope = apiScope.value
+  const formView = view.value
   saving.value = true
-  const operation = writes.begin()
-  try {
-    await groupApi.assignPermissionGroup(apiScope.value, selectedGroup.value.id, assignUserId.value, view.value)
-    success('ユーザーに権限グループを割り当てました')
-    if (operation.isCurrent()) showAssignDialog.value = false
-  } catch (error) {
-    if (!await operation.failed(error)) showError('割り当てに失敗しました')
-  } finally {
-    if (operation.isCurrent()) saving.value = false
-  }
+  await writes.run({
+    target: assignKey(groupId, userId),
+    hold: 'write',
+    write: () => groupApi.assignPermissionGroup(scope, groupId, userId, formView),
+    onSuccess: (current) => {
+      success('ユーザーに権限グループを割り当てました')
+      if (current) showAssignDialog.value = false
+    },
+    onFailure: () => showError('割り当てに失敗しました'),
+    onFinish: () => {
+      saving.value = false
+    },
+  })
 }
 
 watch([apiScopeType, apiScopeId], () => {
@@ -228,9 +242,9 @@ whenAdminGuardReady(ready, load)
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button label="編集" size="small" severity="info" text @click="openEdit(data)" />
-            <Button label="複製" size="small" severity="secondary" text :disabled="data.restrictedByExtendedScope" :data-testid="`group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
+            <Button label="複製" size="small" severity="secondary" text :disabled="data.restrictedByExtendedScope || writes.isWriting(duplicateKey(data.id))" :data-testid="`group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
             <Button label="割り当て" size="small" severity="success" text :disabled="data.restrictedByExtendedScope" :data-testid="`group-assign-${data.id}`" @click="openAssign(data)" />
-            <Button label="削除" size="small" severity="danger" text @click="deleteGroup(data)" />
+            <Button label="削除" size="small" severity="danger" text :disabled="writes.isWriting(groupKey(data.id))" :data-testid="`group-delete-${data.id}`" @click="deleteGroup(data)" />
           </div>
         </template>
       </Column>
@@ -268,7 +282,7 @@ whenAdminGuardReady(ready, load)
         </div>
         <div class="flex justify-end gap-2">
           <Button label="キャンセル" severity="secondary" text @click="showAssignDialog = false" />
-          <Button label="割り当て" :loading="saving" :disabled="!assignUserId" @click="assignToUser" />
+          <Button label="割り当て" :loading="saving" :disabled="!assignUserId || assignWriting" data-testid="assign-submit" @click="assignToUser" />
         </div>
       </div>
     </Dialog>

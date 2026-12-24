@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
@@ -63,6 +64,9 @@ async function mountDialog(props: Record<string, unknown> = {}) {
 beforeEach(() => {
   useFeatureFlagStore().closureState = 'open'
 })
+
+// 保存中のロックはモジュールで持つので、前の試行の分を持ち越さない。
+beforeEach(() => resetViewWriteLocks())
 
 describe('TeamPermissionGroupFormDialog', () => {
   beforeEach(() => {

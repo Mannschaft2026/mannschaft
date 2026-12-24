@@ -1,0 +1,368 @@
+/**
+ * 陣 A4-7 T8a（CMP-261217-2355）: 書き込みの入口すべてについて、同一対象のロック・後始末・保存中の親の更新を固定する。
+ * 行は PR 本文の「書き込みの入口の表」に対応する（W1〜W11）。
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { computed, ref } from 'vue'
+import { flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import TeamPermissionGroupsPage from '~/pages/teams/[slug]/permission-groups.vue'
+import OrgPermissionGroupsPage from '~/pages/organizations/[slug]/permission-groups.vue'
+import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
+import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
+import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
+import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
+import { primeStubs } from '../components/organization/member-teams/stubs'
+import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
+
+const server = createPermissionGroupServer()
+const boundary = vi.hoisted(() => ({ api: vi.fn(), warn: vi.fn(), error: vi.fn(), flags: vi.fn() }))
+
+mockNuxtImport('useApi', () => () => boundary.api)
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: boundary.flags, getPublicFlags: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: boundary.error, warn: boundary.warn, info: vi.fn() }))
+mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {}, path: '/teams/team-1/permission-groups' }))
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
+vi.mock('~/composables/useTeamShellContext', () => ({
+  useTeamShellContext: () => ({
+    canManagePermissionGroups: computed(() => true),
+    canGrantAdminOnlyPermissions: computed(() => true),
+    displayName: computed(() => 'チームA'),
+    team: computed(() => ({ numericId: 77 })),
+  }),
+}))
+vi.mock('~/composables/useOrgShellContext', () => ({
+  useOrgShellContext: () => ({
+    isAdmin: computed(() => true),
+    roleName: computed(() => 'ADMIN'),
+    adminLens: computed(() => true),
+    canGrantAdminOnlyPermissions: computed(() => true),
+    org: computed(() => ({ numericId: 88 })),
+  }),
+}))
+vi.mock('~/composables/useAdminScopeGuard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('~/composables/useAdminScopeGuard')>()
+  return { ...actual, useAdminScopeGuard: () => ({ ready: ref(true) }) }
+})
+
+const stubs = { ...primeStubs, NuxtLink: true, PageHeader: true }
+
+async function settle() {
+  for (let i = 0; i < 6; i++) {
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+}
+function holdNextWrite() {
+  let release!: () => void
+  server.holdWrite = new Promise<void>((resolve) => { release = resolve })
+  return async () => {
+    release()
+    await settle()
+  }
+}
+/** 送った書き込み（保留中を含む）。 */
+const sent = () => boundary.api.mock.calls
+  .map(call => call as [string, { method?: string }?])
+  .filter(([, options]) => (options?.method ?? 'GET') !== 'GET')
+  .map(([url, options]) => `${options!.method} ${url}`)
+
+const OUTCOMES = ['success', 'rejected', 'failure'] as const
+function arrange(outcome: typeof OUTCOMES[number]) {
+  if (outcome === 'rejected') server.rejectOnce = [409, 'FEATURE_GATE_002']
+  if (outcome === 'failure') server.rejectOnce = [500, 'COMMON_999']
+}
+
+beforeEach(() => {
+  server.reset()
+  resetViewWriteLocks()
+  boundary.warn.mockReset()
+  boundary.error.mockReset()
+  boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
+  boundary.flags.mockReset().mockImplementation(async () => server.flags())
+  useFeatureFlagStore().closureState = 'unknown'
+  useTeamStore().myTeams = [{ id: 7, role: 'ADMIN' }] as never
+  useScopeStore().setTeamScope(7, 'テストチーム')
+  vi.stubGlobal('confirm', () => true)
+})
+
+interface AdminVm {
+  showAssignDialog: boolean
+  assignUserId: number | null
+  openAssign: (g: { id: number }) => void
+  openEdit: (g: { id: number }) => void
+  assignToUser: () => Promise<void>
+  duplicateGroup: (g: { id: number }) => Promise<void>
+  deleteGroup: (g: { id: number, name: string }) => Promise<void>
+}
+async function mountPage(page: typeof TeamPermissionGroupsPage) {
+  const w = await mountSuspended(page, { global: { stubs } })
+  await settle()
+  return w
+}
+type Page = Awaited<ReturnType<typeof mountPage>>
+const disabled = (w: Page, testid: string) => (w.find(`[data-testid="${testid}"]`).element as HTMLButtonElement).disabled
+async function closeForm(w: Page) {
+  w.findComponent(TeamPermissionGroupFormDialog).vm.$emit('update:visible', false)
+  await settle()
+}
+
+describe.each([
+  ['W1 チーム', TeamPermissionGroupsPage],
+  ['W3 組織', OrgPermissionGroupsPage],
+  ['W5 管理', AdminPermissionGroupsPage],
+] as const)('%s: 作成の保存中に作成を開き直す', (_, page) => {
+  async function openCreate(w: Page) {
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+  }
+  async function fill(w: Page) {
+    await w.find('[data-testid="pf-name"]').setValue('新規')
+    await w.find('[data-testid="pf-perm-2"]').setValue(true)
+  }
+
+  it.each(OUTCOMES)('保存 %s: 完了と取り直しまで二重に作成できない', async (outcome) => {
+    const w = await mountPage(page)
+    await openCreate(w)
+    await fill(w)
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    await openCreate(w)
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    arrange(outcome)
+    const before = server.gets.groups
+    await release()
+    expect(server.gets.groups - before).toBe(1)
+    expect(sent()).toHaveLength(1)
+    await fill(w)
+    expect(disabled(w, 'pf-submit')).toBe(false)
+  })
+})
+
+describe.each([
+  ['W2 チーム', TeamPermissionGroupsPage],
+  ['W4 組織', OrgPermissionGroupsPage],
+  ['W6 管理', AdminPermissionGroupsPage],
+] as const)('%s: 更新の保存中に一覧が取り直される', (label, page) => {
+  it('保存が失敗したら、取り直した最新の値で開き直し、失敗を示す', async () => {
+    const w = await mountPage(page)
+    if (label.startsWith('W6')) (w.vm as unknown as AdminVm).openEdit({ id: 3 })
+    else await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    server.stored[2]!.permissions = ['MANAGE_POSTS']
+    server.view = 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+    arrange('failure')
+    await release()
+    expect((w.find('[data-testid="pf-perm-4"]').element as HTMLInputElement).checked).toBe(true)
+    expect((w.find('[data-testid="pf-perm-2"]').element as HTMLInputElement).checked).toBe(false)
+    expect(w.find('[data-testid="pf-error"]').exists()).toBe(true)
+  })
+})
+
+describe.each([
+  ['W7 複製', (vm: AdminVm) => vm.duplicateGroup({ id: 3 }), 'group-duplicate-3', 'group-duplicate-1'],
+  ['W8 削除', (vm: AdminVm) => vm.deleteGroup({ id: 3, name: '予定' }), 'group-delete-3', 'group-delete-1'],
+] as const)('管理の画面 %s: 応答待ちの同じ対象', (_, run, sameButton, otherButton) => {
+  it.each(OUTCOMES)('%s: 応答までは再送できず、完了後は押せる', async (outcome) => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    const release = holdNextWrite()
+    void run(vm)
+    await settle()
+    expect(disabled(w, sameButton)).toBe(true)
+    expect(disabled(w, otherButton)).toBe(false)
+    void run(vm)
+    await settle()
+    expect(sent()).toHaveLength(1)
+    arrange(outcome)
+    await release()
+    expect(disabled(w, sameButton)).toBe(false)
+  })
+
+  it('画面を離れて失敗しても、戻った画面で押せる', async () => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const release = holdNextWrite()
+    void run(w.vm as unknown as AdminVm)
+    await settle()
+    w.unmount()
+    arrange('failure')
+    await release()
+    const back = await mountPage(AdminPermissionGroupsPage)
+    expect(disabled(back, sameButton)).toBe(false)
+  })
+})
+
+describe('管理の画面 W6×W8: 同じグループの更新と削除', () => {
+  it('更新の応答を待つ間は、削除できない', async () => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    ;(w.vm as unknown as AdminVm).openEdit({ id: 3 })
+    await settle()
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(disabled(w, 'group-delete-3')).toBe(true)
+    await release()
+    expect(disabled(w, 'group-delete-3')).toBe(false)
+  })
+
+  it('削除の応答を待つ間に開いた編集は、応答まで保存できない', async () => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    const release = holdNextWrite()
+    void vm.deleteGroup({ id: 3, name: '予定' })
+    await settle()
+    vm.openEdit({ id: 3 })
+    await settle()
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    server.rejectOnce = [500, 'COMMON_999']
+    await release()
+    expect(disabled(w, 'pf-submit')).toBe(false)
+    expect(sent()).toHaveLength(1)
+  })
+})
+
+describe('管理の画面 W11 割当: 同じグループ・ユーザーの二重送信', () => {
+  async function start(w: Page, userId: number) {
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = userId
+    await settle()
+    return vm
+  }
+
+  it.each(OUTCOMES)('%s: 応答までは閉じて指定し直しても送れず、完了後は送れる', async (outcome) => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = await start(w, 42)
+    const release = holdNextWrite()
+    void vm.assignToUser()
+    await settle()
+    vm.showAssignDialog = false
+    await settle()
+    await start(w, 42)
+    expect(disabled(w, 'assign-submit')).toBe(true)
+    void vm.assignToUser()
+    await settle()
+    expect(sent()).toHaveLength(1)
+    // 別のユーザーは止めない。
+    vm.assignUserId = 43
+    await settle()
+    expect(disabled(w, 'assign-submit')).toBe(false)
+    vm.assignUserId = 42
+    arrange(outcome)
+    const before = server.gets.groups
+    await release()
+    // 入力中は一覧を取り直さない。
+    expect(server.gets.groups - before).toBe(0)
+    expect(disabled(w, 'assign-submit')).toBe(false)
+    vm.showAssignDialog = false
+    await settle()
+    expect(server.gets.groups - before).toBe(outcome === 'success' ? 1 : 0)
+  })
+
+  it('成功したら一覧を 1 回取り直す（割り当て人数）', async () => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = await start(w, 42)
+    const before = server.gets.groups
+    await vm.assignToUser()
+    await settle()
+    expect(server.gets.groups - before).toBe(1)
+  })
+})
+
+describe.each(['team', 'organization'] as const)('%s W9/W10 メンバー割当: 保存中に親の割当が変わる', (scopeType) => {
+  const member = (ids: number[]) => ({ userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: ids.map(id => ({ id, name: String(id) })) })
+
+  it.each(OUTCOMES)('保存 %s', async (outcome) => {
+    server.view = 'OPEN'
+    const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+      props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member: member([]) },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    const submit = () => w.find('[data-testid="pg-assign-submit"]')
+    const checked = (id: number) => (w.find(`[data-testid="pg-check-${id}"]`).element as HTMLInputElement).checked
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const release = holdNextWrite()
+    await submit().trigger('click')
+    await settle()
+    server.assignments = { 42: [1] }
+    await w.setProps({ member: member([1]) })
+    await settle()
+    arrange(outcome)
+    await release()
+    if (outcome === 'success') {
+      expect(w.emitted('assigned')).toHaveLength(1)
+      return
+    }
+    if (outcome === 'rejected') {
+      // 開閉に由来する拒否は、取り直した最新の割当で初期化し直す。
+      expect(checked(1)).toBe(true)
+      expect(checked(3)).toBe(false)
+      return
+    }
+    expect(w.find('[data-testid="pg-assign-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(true)
+    expect((submit().element as HTMLButtonElement).disabled).toBe(true)
+    await submit().trigger('click')
+    await settle()
+    expect(sent()).toHaveLength(1)
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    expect(checked(1)).toBe(true)
+    expect(checked(3)).toBe(false)
+  })
+})
+
+describe('書き込みの入口の番人', () => {
+  const WRITE_CALL = /\b(createPermissionGroup|updatePermissionGroup|deletePermissionGroup|duplicatePermissionGroup|assignPermissionGroups?|unassignPermissionGroup)\(/g
+  function vueFiles(dir: string): string[] {
+    return readdirSync(dir).flatMap((name) => {
+      const path = join(dir, name)
+      if (statSync(path).isDirectory()) return vueFiles(path)
+      return name.endsWith('.vue') ? [path] : []
+    })
+  }
+  /** `marker` の直後の括弧の対応する範囲を取り除く。 */
+  function strip(source: string, marker: string): string {
+    let rest = source
+    for (let at = rest.indexOf(marker); at >= 0; at = rest.indexOf(marker)) {
+      let depth = 0
+      let end = at + marker.length - 1
+      do {
+        if ('({'.includes(rest[end]!)) depth++
+        if (')}'.includes(rest[end]!)) depth--
+        end++
+      } while (depth > 0 && end < rest.length)
+      rest = rest.slice(0, at) + rest.slice(end)
+    }
+    return rest
+  }
+
+  it('画面の書き込み API の呼び出しは、すべて writes.run の中にある', () => {
+    const root = resolve(process.cwd(), 'app')
+    const outside: string[] = []
+    let inside = 0
+    for (const file of vueFiles(root)) {
+      const source = readFileSync(file, 'utf8')
+      const total = source.match(WRITE_CALL)?.length ?? 0
+      if (total === 0) continue
+      // 管理画面の submitForm は、作成・編集ダイアログの writes.run の中から呼ばれる。
+      const rest = strip(strip(source, 'writes.run('), 'function submitForm(groupId: number | null, body: AdminPermissionGroupBody, formView: ExtendedScopeView | null) {')
+      const left = rest.match(WRITE_CALL)?.length ?? 0
+      if (left > 0) outside.push(`${file}: ${left}`)
+      inside += total - left
+    }
+    expect(outside).toEqual([])
+    expect(inside).toBeGreaterThanOrEqual(8)
+  })
+})

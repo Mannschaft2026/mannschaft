@@ -106,8 +106,8 @@ const writes = useViewWriteOperations({
 })
 useInputRegistration(() => visible.value)
 const scopeKey = () => `${props.scopeType ?? 'team'}:${props.teamId ?? props.teamSlug}`
-/** 保存中ロックの対象キー（新規作成は対象が無い）。 */
-const lockKey = () => (props.group ? `${scopeKey()}:group:${props.group.id}` : null)
+/** 同一対象ロックのキー。新規作成はスコープで 1 件（作成中に開き直しても二重に作らない）。 */
+const lockKey = () => `${scopeKey()}:${props.group ? `group:${props.group.id}` : 'create'}`
 /** 表示版の食い違いで取り直しを頼んだか（取り直しは 1 回）。 */
 let viewRetried = false
 /** 表示中のカタログの表示版。保存に添える。 */
@@ -122,9 +122,9 @@ async function init() {
   catalog.value = []
   catalogView.value = null
   selected.value = new Set()
-  // このグループの保存がまだ終わっていなければ、終わって最新の一覧を取り直すまで読み込み中にする。
+  // この対象の保存がまだ終わっていなければ、終わって最新の一覧を取り直すまで読み込み中にする。
   const key = lockKey()
-  if (key !== null && writes.isLocked(key)) {
+  if (writes.isLocked(key)) {
     loading.value = true
     await writes.written(key)
     // 待つ間に閉じた・対象が変わった初期化は、ここで打ち切って取り直しを始めない。
@@ -309,32 +309,40 @@ async function save() {
   if (props.groupsLoading || loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
   saving.value = true
   saveFailed.value = false
-  const operation = writes.begin(lockKey())
+  // 送り先と内容は開始時の値で固定する。
+  const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
+  const { teamSlug, submit } = props
+  const groupId = props.group?.id ?? null
+  const view = catalogView.value
   const body = {
     name: name.value.trim(),
     targetRole: targetRole.value,
     permissionIds: [...selected.value].sort((a, b) => a - b),
   }
-  try {
-    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
-    if (props.submit) await props.submit(props.group?.id ?? null, body, catalogView.value)
-    else if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body, catalogView.value)
-    else await scopeApi.createPermissionGroup(props.teamSlug, body, catalogView.value)
-    // 閉じた・対象を切り替えた後の成功は、今の入力を書き換えず一覧にだけ反映する。
-    const current = operation.isCurrent()
-    if (current) savedOk.value = true
-    operation.succeeded(current ? () => emit('saved') : undefined)
-  }
-  catch (error) {
-    if (!await operation.failed(error)) {
+  await writes.run({
+    target: lockKey(),
+    hold: 'refetch',
+    write: () => {
+      if (submit) return submit(groupId, body, view)
+      return groupId === null
+        ? scopeApi.createPermissionGroup(teamSlug, body, view)
+        : scopeApi.updatePermissionGroup(teamSlug, groupId, body, view)
+    },
+    onSuccess: (current) => {
+      // 閉じた・対象を切り替えた後の成功は、今の入力を書き換えず一覧にだけ反映する。
+      if (!current) return
+      savedOk.value = true
+      emit('saved')
+    },
+    onFailure: (current) => {
       // 失敗は残して示す（作成・更新できたように見せない）。閉じた後は、今のフォームではなく通知で知らせる。
-      if (operation.isCurrent()) saveFailed.value = true
+      if (current) saveFailed.value = true
       else notifyError(t('teamAffiliations.group_form.save_error'))
-    }
-  }
-  finally {
-    if (operation.isCurrent()) saving.value = false
-  }
+    },
+    onFinish: () => {
+      saving.value = false
+    },
+  })
 }
 </script>
 

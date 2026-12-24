@@ -839,7 +839,8 @@ describe('管理の画面: 割当と複製の応答が遅れて届く', () => {
     arrange(row.outcome)
     await release()
 
-    const gets = row.outcome === 'closureChanged' ? 1 : 0
+    // 閉じた後の成功は、割り当て人数を反映するために 1 回取り直す（別のグループを開いている間は閉じた後）。
+    const gets = row.outcome === 'closureChanged' || (row.outcome === 'success' && row.interrupt === 'cancel') ? 1 : 0
     expect(server.gets.groups - before).toBe(gets)
     expect(boundary.warn).not.toHaveBeenCalled()
     expect(boundary.error).toHaveBeenCalledTimes(row.errors)

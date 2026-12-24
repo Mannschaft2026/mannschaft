@@ -204,13 +204,18 @@ watch(
   { immediate: true },
 )
 
-// 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。
-watch(() => props.member, (member, previous) => {
-  if (!visible.value || !member || member.userId !== previous?.userId || saving.value) return
-  const source = member.permissionGroups
+/** 親が渡す割当が基準と違えば、未操作なら初期化し直し、操作済みなら保存を止める。 */
+function reconcileMember() {
+  if (!visible.value || !props.member) return
+  const source = props.member.permissionGroups
   if (assignedKey(source && writes.latestOf(source)) === baselineKey) return
   if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
   else void load()
+}
+
+// 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中の分は失敗後に照合する。
+watch(() => props.member, (member, previous) => {
+  if (member && member.userId === previous?.userId && !saving.value) reconcileMember()
 })
 
 watch(() => featureFlags.closureState, () => {
@@ -264,26 +269,33 @@ async function save() {
   if (!context) return
   saving.value = true
   saveFailed.value = false
-  const operation = writes.begin(context.lockKey)
-  try {
-    const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
-    await scopeApi.assignPermissionGroups(
-      context.teamSlug, context.userId, [...selected.value].sort((a, b) => a - b), view.value)
-    toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
-    operation.succeeded()
-    emit('assigned')
-    if (operation.isCurrent()) visible.value = false
-  }
-  catch (error) {
-    if (!await operation.failed(error)) {
+  const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
+  const groupIds = [...selected.value].sort((a, b) => a - b)
+  const savedView = view.value
+  await writes.run({
+    target: context.lockKey,
+    hold: 'refetch',
+    write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
+    onSuccess: (current) => {
+      toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
+      emit('assigned')
+      if (current) visible.value = false
+    },
+    onFailure: (current) => {
       // 失敗は残して示す（付与・剥奪できたように見せない）。閉じた後は、今の選択ではなく通知で知らせる。
-      if (operation.isCurrent()) saveFailed.value = true
-      else notifyError(t('teamAffiliations.member_menu.save_error'))
-    }
-  }
-  finally {
-    if (operation.isCurrent()) saving.value = false
-  }
+      if (!current) {
+        notifyError(t('teamAffiliations.member_menu.save_error'))
+        return
+      }
+      saveFailed.value = true
+      // 保存中に親の割当が変わっていれば、古い選択のまま送り直させない。
+      saving.value = false
+      reconcileMember()
+    },
+    onFinish: () => {
+      saving.value = false
+    },
+  })
 }
 </script>
 
