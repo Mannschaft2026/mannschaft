@@ -4,7 +4,9 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.shift.dto.MyConfirmedSlotResponse;
+import com.mannschaft.app.shift.dto.SwapRequestResponse;
 import com.mannschaft.app.shift.service.ShiftMyService;
+import com.mannschaft.app.shift.service.ShiftSwapService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -25,11 +27,12 @@ import java.util.List;
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/shifts/my")
-@Tag(name = "マイシフト", description = "F03.5 ログインユーザー自身の確定シフト照会")
+@Tag(name = "マイシフト", description = "F03.5 ログインユーザー自身のシフト照会")
 @RequiredArgsConstructor
 public class ShiftMyController {
 
     private final ShiftMyService shiftMyService;
+    private final ShiftSwapService shiftSwapService;
 
     /**
      * ログインユーザーの確定シフト枠一覧を取得する。
@@ -48,5 +51,21 @@ public class ShiftMyController {
         Long userId = SecurityUtils.getCurrentUserId();
         List<MyConfirmedSlotResponse> responses = shiftMyService.getMyConfirmedSlots(userId);
         return ResponseEntity.ok(ApiResponse.of(responses));
+    }
+    /**
+     * 親シフト表の公開状態にかかわらず、本人が提出した交代申請の保存履歴を取得する。
+     * 親シフト表や枠の情報は補完せず、詳細・割当の閲覧権限も変更しない。
+     *
+     * @return 本人の交代申請履歴
+     */
+    @SelfScopedEndpoint("ShiftSwapService#listMySwapRequests がSecurityUtils.getCurrentUserId()のみを対象に"
+            + "本人が提出した交代申請を検索する")
+    @GetMapping("/swap-requests")
+    @Operation(summary = "本人の交代申請履歴取得", description = "親シフト表の公開状態によらず本人の保存済み交代申請を取得する")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "未認証")
+    public ResponseEntity<ApiResponse<List<SwapRequestResponse>>> listMySwapRequests() {
+        Long userId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.of(shiftSwapService.listMySwapRequests(userId)));
     }
 }

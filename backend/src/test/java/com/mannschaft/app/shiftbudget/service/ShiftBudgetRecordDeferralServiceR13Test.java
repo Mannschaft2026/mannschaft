@@ -46,7 +46,8 @@ class ShiftBudgetRecordDeferralServiceR13Test {
     private static final ClaimedDeferral CLAIMED = new ClaimedDeferral(DEFERRAL_ID, SHIFT_ID, CREATED_AT);
     private static final ShiftBudgetConsumptionService.CancelOutcome CANCELLED =
             new ShiftBudgetConsumptionService.CancelOutcome(2, 0, 0, Map.of(ORGANIZATION_ID, 2L),
-                    Map.of(1L, ORGANIZATION_ID));
+                    Map.of(1L, ORGANIZATION_ID), Map.of(ORGANIZATION_ID, Map.of(
+                            com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason.SHIFT_UNPUBLISHED, 2L)));
 
     @Mock private ShiftBudgetRecordDeferralRepository deferralRepository;
     @Mock private ShiftBudgetRateQueryRepository rateQueryRepository;

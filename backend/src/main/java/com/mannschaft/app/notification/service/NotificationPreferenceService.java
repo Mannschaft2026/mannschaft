@@ -5,6 +5,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.notification.NotificationErrorCode;
@@ -65,6 +66,8 @@ public class NotificationPreferenceService {
     private final CommitteeAccessGuard committeeAccessGuard;
     /** 先行リリース（戦役 CMP-261201-2347）で範囲外（委員会）が閉じているかの判定（陣 A3-1）。 */
     private final ExtendedScopeGate extendedScopeGate;
+    /** 通知種別設定の絞り込みと、保存時の表示版の照合（陣 A4-7 T2）。 */
+    private final ExtendedScopeView extendedScopeView;
 
     // ============================================================
     // スコープ別設定（notification_preferences）
@@ -346,6 +349,7 @@ public class NotificationPreferenceService {
      *
      * <p>{@link NotificationType} 全種別 × DB 既存行を merge して全種別を返す
      * （真因A=空配列回帰の防止）。行のない種別は enum 既定値を返す。
+     * 範囲外が閉じている間は、範囲外の種別（{@link NotificationType#isExtendedScope()}）を返さない（陣 A4-7）。
      * label は MessageSource でユーザーロケール解決する。</p>
      *
      * @param userId ユーザーID
@@ -361,7 +365,11 @@ public class NotificationPreferenceService {
 
         Locale locale = LocaleContextHolder.getLocale();
         List<TypePreferenceResponse> result = new ArrayList<>();
+        boolean closed = extendedScopeView.isClosed();
         for (NotificationType type : NotificationType.values()) {
+            if (closed && type.isExtendedScope()) {
+                continue;
+            }
             NotificationTypePreferenceEntity row = saved.get(type.name());
             result.add(buildTypeResponse(userId, type, row, locale));
         }
@@ -407,7 +415,10 @@ public class NotificationPreferenceService {
      *
      * <p>各エントリの {@code channelOverride} で単一/Dual を分岐し、条件付き必須を検証する。
      * URGENT（ロック）種別はスキップし {@code ignoredLockedCount} に計上する。
-     * 未知の種別・必須欠落は {@link IllegalArgumentException}（→ 400）。</p>
+     * 未知の種別・必須欠落は 400（{@code NOTIFICATION_009}）。</p>
+     *
+     * <p>検査の順序（陣 A4-7）: エントリの構造（400）→ 表示版の照合（400／409）→ 閉鎖中に範囲外の種別が
+     * 1 件でもあれば 403（ロック種別でも。全体を拒否し 1 件も更新しない）→ ロック種別のスキップ。</p>
      *
      * @param userId  ユーザーID
      * @param request 一括更新リクエスト
@@ -420,6 +431,8 @@ public class NotificationPreferenceService {
         for (TypePreferenceBulkUpdateRequest.TypePreferenceEntry entry : request.getPreferences()) {
             validateEntry(entry);
         }
+        extendedScopeView.requireMatch();
+        rejectExtendedScopeWhileClosed(request);
 
         int updatedCount = 0;
         int ignoredLockedCount = 0;
@@ -471,6 +484,16 @@ public class NotificationPreferenceService {
                 .updatedCount(updatedCount)
                 .ignoredLockedCount(ignoredLockedCount)
                 .build();
+    }
+
+    /** 範囲外が閉じている間に範囲外の種別が含まれていれば、403 で全体を拒否する（保存値は変えない）。 */
+    private void rejectExtendedScopeWhileClosed(TypePreferenceBulkUpdateRequest request) {
+        if (extendedScopeView.isClosed() && request.getPreferences().stream()
+                .anyMatch(e -> NotificationType.fromValue(e.getNotificationType())
+                        .map(NotificationType::isExtendedScope)
+                        .orElse(false))) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
     }
 
     /**

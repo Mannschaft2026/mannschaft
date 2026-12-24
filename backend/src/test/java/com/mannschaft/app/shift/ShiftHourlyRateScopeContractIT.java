@@ -1,6 +1,7 @@
 package com.mannschaft.app.shift;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.shift.entity.ShiftHourlyRateEntity;
@@ -16,6 +17,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -23,9 +27,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -75,6 +82,9 @@ class ShiftHourlyRateScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private ShiftHourlyRateRepository hourlyRateRepository;
+
+    @Autowired
+    private UserLocaleCache userLocaleCache;
 
     @PersistenceContext
     private EntityManager em;
@@ -750,6 +760,213 @@ class ShiftHourlyRateScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                             .jsonPath("$.data.length()").value(0));
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 5. 時給の上限 100,000 円（CMP-261223-1612）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("5. 時給の上限（CMP-261223-1612）")
+    class HourlyRateUpperLimit {
+
+        private static final String BULK = "/api/v1/shifts/hourly-rates";
+        private static final LocalDate EXISTING_FROM = LocalDate.of(2026, 3, 1);
+        private static final LocalDate NEW_FROM = LocalDate.of(2026, 5, 1);
+
+        @ParameterizedTest
+        @ValueSource(strings = {"100000", "0.01"})
+        @DisplayName("AC-1: 上限ちょうどと最小の端数は 201 で、保存値も同じ")
+        void 上限ちょうどと最小値は登録できる(String rate) throws Exception {
+            long before = hourlyRateRepository.count();
+            postAs(adminTeamAId, rate, NEW_FROM).andExpect(status().isCreated());
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before + 1);
+            assertThat(rateOn(NEW_FROM).getHourlyRate()).isEqualByComparingTo(rate);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"100000.01", "100001", "100000000"})
+        @DisplayName("AC-2/3: 上限超過（DECIMAL の桁あふれを含む）は 400 で、上限額入りの文言が付き、行は増えない")
+        void 上限超過の新規登録は400でDB不変(String rate) throws Exception {
+            long before = hourlyRateRepository.count();
+            assertOverLimit(postAs(adminTeamAId, rate, NEW_FROM));
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"100000.01", "100001", "100000000"})
+        @DisplayName("AC-2/3: 同じ日への上限超過の再登録は 400 で、既存の金額が変わらない")
+        void 上限超過の同日訂正は400で既存値不変(String rate) throws Exception {
+            long before = hourlyRateRepository.count();
+            assertOverLimit(postAs(adminTeamAId, rate, EXISTING_FROM));
+            assertUnchanged(before);
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+                "ja, en, 時給",
+                "en, ja, hourly",
+                "zh, ja, 时薪",
+                "ko, ja, 시급",
+                "es, ja, hora",
+                "de, ja, stunden"
+        })
+        @DisplayName("AC-5: 上限超過の文言は Accept-Language より利用者の言語が優先され、時給の専用文言で返る")
+        void 上限超過の文言は利用者の言語(String userLocale, String acceptLanguage, String hourlyRateWord) throws Exception {
+            em.createNativeQuery("UPDATE users SET locale = :locale WHERE id = :id")
+                    .setParameter("locale", userLocale)
+                    .setParameter("id", adminTeamAId)
+                    .executeUpdate();
+            userLocaleCache.clear();
+            try {
+                setAuth(adminTeamAId);
+                String message = assertOverLimit(mockMvc.perform(request("100001", NEW_FROM)
+                        .with(authentication(currentAuthentication))
+                        .header("Accept-Language", acceptLanguage)));
+                assertThat(message).containsIgnoringCase(hourlyRateWord);
+            } finally {
+                // テスト TX の巻き戻し後に、この利用者の言語をキャッシュへ残さない
+                userLocaleCache.clear();
+            }
+        }
+
+        @Test
+        @DisplayName("AC-6: 権限なし・他チーム管理者・SYSTEM_ADMIN の超過額は入力検証が先で 400、DB 不変")
+        void 権限なしの超過額は400でDB不変() throws Exception {
+            long before = hourlyRateRepository.count();
+            for (Long actorId : List.of(memberTeamAId, adminTeamBId, systemAdminId)) {
+                assertOverLimit(postAs(actorId, "100001", EXISTING_FROM));
+            }
+            assertUnchanged(before);
+        }
+
+        @Test
+        @DisplayName("AC-6: 未認証は正しい金額でも超過額でも 401、DB 不変")
+        void 未認証は金額によらず401でDB不変() throws Exception {
+            long before = hourlyRateRepository.count();
+            for (String rate : List.of("100000", "100001")) {
+                mockMvc.perform(request(rate, EXISTING_FROM)).andExpect(status().isUnauthorized());
+            }
+            assertUnchanged(before);
+        }
+
+        @Test
+        @DisplayName("AC-12: 既存の上限超過の行は、履歴・日付指定・一括の GET で元額のまま返る")
+        void 既存の超過行は元額で読める() throws Exception {
+            saveExcessRate(NEW_FROM);
+            String userId = memberTeamAId.toString();
+            getAs(BASE, "userId", userId).andExpect(jsonPath("$.data[0].hourlyRate").value(150000));
+            getAs(BASE, "userId", userId, "date", NEW_FROM.toString())
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(150000));
+            getAs(BULK, "date", NEW_FROM.toString())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(150000));
+        }
+
+        @Test
+        @DisplayName("AC-12: 適用開始前の上限超過の行は upcoming で元額・開始日のまま返る")
+        void 適用開始前の超過行は元額で読める() throws Exception {
+            saveExcessRate(NEW_FROM);
+            assertUpcoming(150000);
+        }
+
+        @Test
+        @DisplayName("AC-12: 既存の超過行へ超過額で再保存すると 400 で、id・金額・件数が変わらない")
+        void 既存の超過行への超過額の再保存は400で不変() throws Exception {
+            Long id = saveExcessRate(NEW_FROM);
+            long before = hourlyRateRepository.count();
+            assertOverLimit(postAs(adminTeamAId, "150000", NEW_FROM));
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before);
+            assertThat(rateOn(NEW_FROM).getId()).isEqualTo(id);
+            assertThat(rateOn(NEW_FROM).getHourlyRate()).isEqualByComparingTo("150000");
+        }
+
+        @Test
+        @DisplayName("AC-12: 既存の超過行を上限額へ訂正すると 201 で、同じ id・同じ開始日・件数不変")
+        void 既存の超過行は上限額へ訂正できる() throws Exception {
+            Long id = saveExcessRate(NEW_FROM);
+            long before = hourlyRateRepository.count();
+            postAs(adminTeamAId, "100000", NEW_FROM)
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.id").value(id))
+                    .andExpect(jsonPath("$.data.effectiveFrom").value(NEW_FROM.toString()));
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before);
+            assertThat(rateOn(NEW_FROM).getId()).isEqualTo(id);
+            assertThat(rateOn(NEW_FROM).getHourlyRate()).isEqualByComparingTo("100000");
+            assertUpcoming(100000);
+        }
+
+        private MockHttpServletRequestBuilder request(String rate, LocalDate from) throws Exception {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("userId", memberTeamAId);
+            body.put("hourlyRate", new BigDecimal(rate));
+            body.put("effectiveFrom", from.toString());
+            return post(BASE).param("teamId", teamAId.toString())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(body));
+        }
+
+        private ResultActions postAs(Long actorId, String rate, LocalDate from) throws Exception {
+            setAuth(actorId);
+            return mockMvc.perform(request(rate, from).with(authentication(currentAuthentication)));
+        }
+
+        /** 400 COMMON_001・hourlyRate の項目エラー 1 件・上限額入りの文言を確かめ、その文言を返す。 */
+        private String assertOverLimit(ResultActions result) throws Exception {
+            String json = result.andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                    .andExpect(jsonPath("$.error.fieldErrors.length()").value(1))
+                    .andExpect(jsonPath("$.error.fieldErrors[0].field").value("hourlyRate"))
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            String message = objectMapper.readTree(json).at("/error/fieldErrors/0/message").asText();
+            // 桁区切りは言語で異なる（100,000 / 100.000）ので数字だけを見る
+            assertThat(message.replaceAll("[^0-9]", "")).isEqualTo("100000");
+            return message;
+        }
+
+        private void assertUnchanged(long before) {
+            em.clear();
+            assertThat(hourlyRateRepository.count()).isEqualTo(before);
+            assertThat(rateOn(EXISTING_FROM).getHourlyRate()).isEqualByComparingTo("1200");
+        }
+
+        private ShiftHourlyRateEntity rateOn(LocalDate from) {
+            return hourlyRateRepository.findByUserIdAndTeamIdAndEffectiveFrom(memberTeamAId, teamAId, from).orElseThrow();
+        }
+
+        /** 上限を設ける前に登録された行（入力検証を通らない額）を直接置く。 */
+        private Long saveExcessRate(LocalDate from) {
+            Long id = hourlyRateRepository.save(ShiftHourlyRateEntity.builder()
+                    .userId(memberTeamAId)
+                    .teamId(teamAId)
+                    .hourlyRate(new BigDecimal("150000.00"))
+                    .effectiveFrom(from)
+                    .build()).getId();
+            em.flush();
+            em.clear();
+            return id;
+        }
+
+        private void assertUpcoming(int rate) throws Exception {
+            getAs(BULK + "/upcoming", "date", NEW_FROM.minusDays(1).toString())
+                    .andExpect(jsonPath("$.data.length()").value(1))
+                    .andExpect(jsonPath("$.data[0].hourlyRate").value(rate))
+                    .andExpect(jsonPath("$.data[0].effectiveFrom").value(NEW_FROM.toString()));
+        }
+
+        private ResultActions getAs(String path, String... params) throws Exception {
+            setAuth(adminTeamAId);
+            MockHttpServletRequestBuilder builder = get(path).with(authentication(currentAuthentication))
+                    .param("teamId", teamAId.toString());
+            for (int i = 0; i < params.length; i += 2) {
+                builder.param(params[i], params[i + 1]);
+            }
+            return mockMvc.perform(builder).andExpect(status().isOk());
         }
     }
 

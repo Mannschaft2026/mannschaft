@@ -6,8 +6,14 @@ const props = withDefaults(defineProps<{
   canManage?: boolean
   /** 返信欄を出すか（参加者画面の VIEW 利用者は false。既定 true） */
   canReply?: boolean
+  /**
+   * 他人の添付を削除できるか。TEAM・ORG は ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN だけなので、
+   * canManage（ピン・ロック・スレッド削除の表示）とは分けて渡す。村・大会・個人は未指定なら canManage に従う。
+   */
+  canDeleteOthersAttachments?: boolean
 }>(), {
   canReply: true,
+  canDeleteOthersAttachments: undefined,
 })
 
 const emit = defineEmits<{
@@ -29,6 +35,7 @@ const {
 const { showSuccess, showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { t } = useI18n()
+const confirm = useConfirm()
 const authStore = useAuthStore()
 
 const thread = ref<BulletinThreadResponse | null>(null)
@@ -53,9 +60,21 @@ const deletingId = ref<number | null>(null)
 /** 現在のユーザー ID */
 const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 
-/** 本人 or モデレーター判定（削除ボタン表示に使用） */
+/**
+ * スレッドの削除。TEAM・ORG は BE（BulletinThreadService#deleteThread）と同じく、本人は権限なしで、
+ * 他人のスレッドは管理の資格（canManage）がある者だけ。村・大会・個人は従来どおり canManage だけで出す。
+ */
+const canDeleteThread = computed(() => {
+  if (props.canManage) return true
+  const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
+  return scoped && currentUserId.value !== null && thread.value?.author?.id === currentUserId.value
+})
+
+/** 本人はいつでも自分の添付を削除できる。他人の添付は管理の資格がある者だけ。 */
 function canDeleteAttachment(attachment: BulletinAttachment): boolean {
-  return props.canManage === true || attachment.createdBy === currentUserId.value
+  if (currentUserId.value !== null && attachment.createdBy === currentUserId.value) return true
+  const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
+  return (props.canDeleteOthersAttachments ?? (!scoped && props.canManage)) === true
 }
 
 async function loadThread() {
@@ -140,7 +159,20 @@ async function onLock() {
   }
 }
 
-async function onDelete() {
+/** スレッドの削除は取り消せないので、確認を通してから送る。 */
+function onDelete() {
+  confirm.require({
+    header: t('bulletin.thread.deleteConfirmHeader'),
+    message: t('bulletin.thread.deleteConfirmMessage'),
+    icon: 'pi pi-exclamation-triangle',
+    acceptClass: 'p-button-danger',
+    acceptLabel: t('bulletin.thread.deleteAccept'),
+    rejectLabel: t('bulletin.thread.deleteCancel'),
+    accept: () => doDeleteThread(),
+  })
+}
+
+async function doDeleteThread() {
   try {
     await deleteThread(props.threadId)
     showSuccess('スレッドを削除しました')
@@ -159,10 +191,12 @@ watch(() => props.threadId, () => loadThread())
     <!-- 戻るボタン + アクション -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <Button icon="pi pi-arrow-left" label="一覧へ戻る" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="emit('back')" />
-      <div v-if="canManage" class="flex flex-wrap items-center gap-1">
-        <Button :icon="thread.isPinned ? 'pi pi-thumbtack' : 'pi pi-thumbtack'" :label="thread.isPinned ? 'ピン解除' : 'ピン留め'" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onPin" />
-        <Button :icon="thread.isLocked ? 'pi pi-unlock' : 'pi pi-lock'" :label="thread.isLocked ? 'ロック解除' : 'ロック'" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onLock" />
-        <Button icon="pi pi-trash" label="削除" text size="small" severity="danger" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onDelete" />
+      <div v-if="canManage || canDeleteThread" class="flex flex-wrap items-center gap-1">
+        <template v-if="canManage">
+          <Button :icon="thread.isPinned ? 'pi pi-thumbtack' : 'pi pi-thumbtack'" :label="thread.isPinned ? 'ピン解除' : 'ピン留め'" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onPin" />
+          <Button :icon="thread.isLocked ? 'pi pi-unlock' : 'pi pi-lock'" :label="thread.isLocked ? 'ロック解除' : 'ロック'" text size="small" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onLock" />
+        </template>
+        <Button v-if="canDeleteThread" icon="pi pi-trash" label="削除" text size="small" severity="danger" class="min-h-11 min-w-11 shrink-0 whitespace-nowrap" @click="onDelete" />
       </div>
     </div>
 

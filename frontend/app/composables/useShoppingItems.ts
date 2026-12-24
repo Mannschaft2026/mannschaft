@@ -1,6 +1,7 @@
 import type { ShoppingListResponse, ShoppingItemResponse } from '~/types/shopping-list'
 
 export function useShoppingItems(teamId: string, selectedList: Ref<ShoppingListResponse | null>) {
+  const { t } = useI18n()
   const shoppingApi = useShoppingListApi()
   const { showError } = useNotification()
 
@@ -15,7 +16,7 @@ export function useShoppingItems(teamId: string, selectedList: Ref<ShoppingListR
       const res = await shoppingApi.listItems(teamId, selectedList.value.id)
       items.value = res.data
     } catch {
-      showError('アイテムの取得に失敗しました')
+      showError(t('familyTeam.shopping.items_load_failed'))
     } finally {
       loadingItems.value = false
     }
@@ -28,7 +29,7 @@ export function useShoppingItems(teamId: string, selectedList: Ref<ShoppingListR
       newItemName.value = ''
       await loadItems()
     } catch {
-      showError('アイテムの追加に失敗しました')
+      showError(t('familyTeam.shopping.item_add_failed'))
     }
   }
 
@@ -38,7 +39,7 @@ export function useShoppingItems(teamId: string, selectedList: Ref<ShoppingListR
       await shoppingApi.checkItem(teamId, selectedList.value.id, item.id)
       await loadItems()
     } catch {
-      showError('更新に失敗しました')
+      showError(t('familyTeam.common.update_failed'))
     }
   }
 
@@ -48,17 +49,17 @@ export function useShoppingItems(teamId: string, selectedList: Ref<ShoppingListR
       await shoppingApi.deleteItem(teamId, selectedList.value.id, item.id)
       await loadItems()
     } catch {
-      showError('削除に失敗しました')
+      showError(t('familyTeam.common.delete_failed'))
     }
   }
 
   async function clearChecked() {
-    if (!selectedList.value || !confirm('チェック済みのアイテムを削除しますか？')) return
+    if (!selectedList.value || !confirm(t('familyTeam.shopping.clear_checked_confirm'))) return
     try {
       await shoppingApi.deleteCheckedItems(teamId, selectedList.value.id)
       await loadItems()
     } catch {
-      showError('削除に失敗しました')
+      showError(t('familyTeam.common.delete_failed'))
     }
   }
 

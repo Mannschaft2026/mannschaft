@@ -49,7 +49,12 @@ function swapListRoot(page: Page) {
 
 /** SwapRequestResponse の雛形（BE DTO 準拠）。 */
 function buildSwapRequest(
-  overrides: { status?: string; accepterId?: number | null } = {},
+  overrides: {
+    status?: string
+    accepterId?: number | null
+    recipientMode?: 'SPECIFIC' | 'OPEN_CALL'
+    targetUserIds?: number[]
+  } = {},
 ) {
   return {
     id: SWAP_REQUEST_ID,
@@ -60,6 +65,8 @@ function buildSwapRequest(
     reason: 'E2E: 交代をお願いします',
     createdAt: '2026-05-01T00:00:00Z',
     updatedAt: '2026-05-01T00:00:00Z',
+    ...(overrides.recipientMode ? { recipientMode: overrides.recipientMode } : {}),
+    ...(overrides.targetUserIds ? { targetUserIds: overrides.targetUserIds } : {}),
   }
 }
 
@@ -250,8 +257,8 @@ test.describe('SWAP-001〜005: シフト交代募集の一往復（依頼→承�
     expect(listCalled).toBe(true)
   })
 
-  // 注: 承諾ボタンの表示条件は「PENDING かつ申請者本人でないこと」であり、BE の
-  // ShiftSwapService#acceptSwapRequest の認可条件に揃えている（CMP-260908-2116）。
+  // 注: 承諾ボタンの表示条件は「PENDING かつ申請者本人でなく、全体募集か、宛先に自分を含む指名であること」であり、
+  // BE の ShiftSwapFacade#acceptSwapRequest の承諾資格に揃えている（CMP-260908-2116・CMP-261223-1753。BE も指名外を拒否する）。
   // 旧実装は「ログインユーザーが accepterId であること」を条件にしていたが、accepterId は
   // 承諾した瞬間に初めて確定するため、承諾前は常に null で誰にも押せなかった。
   test('SWAP-003: 承諾ボタンで accept API が飛び、再取得後に状態が進む', async ({ page }) => {
@@ -269,7 +276,16 @@ test.describe('SWAP-001〜005: シフト交代募集の一往復（依頼→承�
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ data: [buildSwapRequest({ status: currentStatus })] }),
+        // CMP-261223-1753: 承諾ボタンは指名された人（または全体募集）にだけ出る。ログイン中の管理者を指名した依頼にする。
+        body: JSON.stringify({
+          data: [
+            buildSwapRequest({
+              status: currentStatus,
+              recipientMode: 'SPECIFIC',
+              targetUserIds: [ADMIN_USER_ID],
+            }),
+          ],
+        }),
       })
     })
 
@@ -283,7 +299,13 @@ test.describe('SWAP-001〜005: シフト交代募集の一往復（依頼→承�
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ data: buildSwapRequest({ status: 'ACCEPTED' }) }),
+          body: JSON.stringify({
+            data: buildSwapRequest({
+              status: 'ACCEPTED',
+              recipientMode: 'SPECIFIC',
+              targetUserIds: [ADMIN_USER_ID],
+            }),
+          }),
         })
       },
     )

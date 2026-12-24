@@ -88,6 +88,10 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
                 scope(ShiftScheduleStatus.ARCHIVED, true));
     }
 
+    static Stream<ShiftScheduleScope> allScopes() {
+        return Stream.concat(hiddenScopes(), visibleScopes());
+    }
+
     private static ShiftScheduleScope scope(ShiftScheduleStatus status, boolean hasPublishedAt) {
         return new ShiftScheduleScope(SCHEDULE_ID, TEAM_ID, status, hasPublishedAt);
     }
@@ -398,7 +402,8 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
         }
 
         private ShiftSwapService.SwapScope swapScope(ShiftScheduleScope schedule) {
-            return new ShiftSwapService.SwapScope(TEAM_ID, REQUESTER_ID, schedule);
+            // 全体募集（承諾資格は誰にでもある）。未公開の秘匿・SUPPORTER の判定を、指名の有無と切り離して見る。
+            return new ShiftSwapService.SwapScope(TEAM_ID, REQUESTER_ID, schedule, true, java.util.List.of());
         }
 
         @ParameterizedTest
@@ -448,11 +453,27 @@ class ShiftUnpublishedReadConcealmentFacadeTest {
             verifyNoMoreInteractions(swapService);
         }
 
+        /** CMP-261223-1753: 指名されていない SPECIFIC の依頼の scope（宛先に USER_ID を含まない）。 */
+        private ShiftSwapService.SwapScope notDesignatedSwapScope(ShiftScheduleScope schedule) {
+            return new ShiftSwapService.SwapScope(TEAM_ID, REQUESTER_ID, schedule, false,
+                    java.util.List.of(REQUESTER_ID + 1));
+        }
+
+        @ParameterizedTest
+        @MethodSource("com.mannschaft.app.shift.service.ShiftUnpublishedReadConcealmentFacadeTest#allScopes")
+        @DisplayName("CMP-261223-1753: SUPPORTER は指名されていない依頼でも、公開状態に依らず従来どおり 403 COMMON_002（指名外の 404 より SUPPORTER の 403 が先。D-2127-1）。tx 本体に入らない")
+        void SUPPORTERは指名外でも403(ShiftScheduleScope scope) {
+            given(swapService.resolveSwapScope(SWAP_ID)).willReturn(notDesignatedSwapScope(scope));
+            givenSupporter();
+            assertCode(catchThrowable(() -> facade().acceptSwapRequest(SWAP_ID, USER_ID)), CommonErrorCode.COMMON_002);
+            verify(swapService, never()).acceptSwapRequest(anyLong(), anyLong());
+        }
+
         @Test
         @DisplayName("未公開の枠の依頼でも、申請者本人の承諾は秘匿せず従来の判定へ進む（本人の経路は親の状態を読まない）")
         void 申請者本人の承諾は秘匿しない() {
             given(swapService.resolveSwapScope(SWAP_ID)).willReturn(new ShiftSwapService.SwapScope(TEAM_ID, USER_ID,
-                    scope(ShiftScheduleStatus.DRAFT, false)));
+                    scope(ShiftScheduleStatus.DRAFT, false), false, java.util.List.of()));
             givenMember();
             facade().acceptSwapRequest(SWAP_ID, USER_ID);
             verify(swapService).acceptSwapRequest(SWAP_ID, USER_ID);

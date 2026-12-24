@@ -3,6 +3,7 @@ import type { UserViolationHistoryResponse } from '~/types/system-admin'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const systemAdminApi = useSystemAdminApi()
 const { success, error: showError } = useNotification()
 const { formatDateTime } = useDatetime()
@@ -27,7 +28,7 @@ async function load() {
     users.value = []
     totalRecords.value = 0
     loadFailed.value = true
-    showError('ユーザー一覧の取得に失敗しました')
+    showError(t('admin_support.users.load_failed'))
   } finally {
     loading.value = false
   }
@@ -40,19 +41,19 @@ async function viewViolations(userId: number) {
     violationHistory.value = res.data
     showViolationDialog.value = true
   } catch {
-    showError('違反履歴の取得に失敗しました')
+    showError(t('admin_support.users.violations_load_failed'))
   }
 }
 
 async function unflagYabai(userId: number) {
   try {
     await systemAdminApi.unflagYabaiUser(userId)
-    success('やばいフラグを解除しました')
+    success(t('admin_support.users.unflagged'))
     if (violationHistory.value) {
       violationHistory.value.yabai = false
     }
   } catch {
-    showError('フラグ解除に失敗しました')
+    showError(t('admin_support.users.unflag_failed'))
   }
 }
 
@@ -66,7 +67,7 @@ onMounted(load)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <PageHeader title="ユーザー管理" />
+    <PageHeader :title="$t('admin_support.users.title')" />
 
     <DashboardErrorState v-if="loadFailed" testid="admin-users-error-state" @retry="load" />
     <DataTable
@@ -83,40 +84,40 @@ onMounted(load)
       @page="onPage"
     >
       <template #empty>
-        <div class="py-8 text-center text-surface-500">ユーザーがありません</div>
+        <div class="py-8 text-center text-surface-500">{{ $t('admin_support.users.empty') }}</div>
       </template>
       <Column header="ID" style="width: 60px">
         <template #body="{ data }">
           <span class="text-xs text-surface-500">#{{ data.id }}</span>
         </template>
       </Column>
-      <Column header="名前">
+      <Column :header="$t('admin_support.users.column_name')">
         <template #body="{ data }">
           {{ data.displayName ?? data.name ?? '-' }}
         </template>
       </Column>
-      <Column header="メール">
+      <Column :header="$t('admin_support.users.column_email')">
         <template #body="{ data }">
           {{ data.email ?? '-' }}
         </template>
       </Column>
-      <Column header="ロール" style="width: 100px">
+      <Column :header="$t('admin_support.users.column_role')" style="width: 100px">
         <template #body="{ data }">
           <Tag v-if="data.role" :value="String(data.role)" severity="info" />
           <span v-else>-</span>
         </template>
       </Column>
-      <Column header="登録日" style="width: 140px">
+      <Column :header="$t('admin_support.users.column_registered_at')" style="width: 140px">
         <template #body="{ data }">
           <span class="text-sm">{{
             data.createdAt ? String(data.createdAt).substring(0, 10) : '-'
           }}</span>
         </template>
       </Column>
-      <Column header="操作" style="width: 140px">
+      <Column :header="$t('label.actions')" style="width: 140px">
         <template #body="{ data }">
           <Button
-            label="違反履歴"
+            :label="$t('admin_support.users.violation_history')"
             size="small"
             severity="warn"
             text
@@ -129,7 +130,7 @@ onMounted(load)
     <!-- 違反履歴ダイアログ -->
     <Dialog
       v-model:visible="showViolationDialog"
-      header="違反履歴"
+      :header="$t('admin_support.users.violation_history')"
       :style="{ width: '600px' }"
       modal
     >
@@ -137,7 +138,7 @@ onMounted(load)
         <div class="grid grid-cols-2 gap-3">
           <Card>
             <template #content>
-              <p class="text-xs text-surface-500">有効警告数</p>
+              <p class="text-xs text-surface-500">{{ $t('admin_support.users.active_warnings') }}</p>
               <p class="text-xl font-bold text-yellow-500">
                 {{ violationHistory.activeWarningCount }}
               </p>
@@ -145,7 +146,7 @@ onMounted(load)
           </Card>
           <Card>
             <template #content>
-              <p class="text-xs text-surface-500">コンテンツ削除数</p>
+              <p class="text-xs text-surface-500">{{ $t('admin_support.users.content_deletions') }}</p>
               <p class="text-xl font-bold text-red-500">
                 {{ violationHistory.activeContentDeleteCount }}
               </p>
@@ -153,7 +154,7 @@ onMounted(load)
           </Card>
           <Card>
             <template #content>
-              <p class="text-xs text-surface-500">違反合計</p>
+              <p class="text-xs text-surface-500">{{ $t('admin_support.users.total_violations') }}</p>
               <p class="text-xl font-bold text-primary">
                 {{ violationHistory.totalViolationCount }}
               </p>
@@ -161,7 +162,7 @@ onMounted(load)
           </Card>
           <Card>
             <template #content>
-              <p class="text-xs text-surface-500">やばいフラグ</p>
+              <p class="text-xs text-surface-500">{{ $t('admin_support.users.yabai_flag') }}</p>
               <div class="flex items-center gap-2">
                 <Tag
                   :value="violationHistory.yabai ? 'ON' : 'OFF'"
@@ -169,7 +170,7 @@ onMounted(load)
                 />
                 <Button
                   v-if="violationHistory.yabai"
-                  label="解除"
+                  :label="$t('admin_support.users.unflag')"
                   size="small"
                   severity="success"
                   @click="unflagYabai(selectedUserId)"
@@ -180,26 +181,26 @@ onMounted(load)
         </div>
 
         <div v-if="violationHistory.violations.length">
-          <h3 class="mb-2 text-sm font-semibold">違反一覧</h3>
+          <h3 class="mb-2 text-sm font-semibold">{{ $t('admin_support.users.violation_list') }}</h3>
           <DataTable :value="violationHistory.violations" striped-rows data-key="id">
-            <Column field="violationType" header="種別" style="width: 120px" />
-            <Column field="reason" header="理由" />
-            <Column header="有効" style="width: 80px">
+            <Column field="violationType" :header="$t('admin_support.users.column_type')" style="width: 120px" />
+            <Column field="reason" :header="$t('admin_support.users.column_reason')" />
+            <Column :header="$t('admin_support.users.active')" style="width: 80px">
               <template #body="{ data }">
                 <Tag
-                  :value="data.isActive ? '有効' : '無効'"
+                  :value="data.isActive ? $t('admin_support.users.active') : $t('admin_support.users.inactive')"
                   :severity="data.isActive ? 'danger' : 'secondary'"
                 />
               </template>
             </Column>
-            <Column header="日時" style="width: 140px">
+            <Column :header="$t('admin_support.users.column_occurred_at')" style="width: 140px">
               <template #body="{ data }">
                 <span class="text-sm">{{ formatDateTime(data.createdAt) }}</span>
               </template>
             </Column>
           </DataTable>
         </div>
-        <p v-else class="text-center text-surface-400">違反履歴はありません</p>
+        <p v-else class="text-center text-surface-400">{{ $t('admin_support.users.no_violations') }}</p>
       </div>
     </Dialog>
   </div>

@@ -24,6 +24,9 @@ import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
@@ -499,9 +502,10 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    @Test
-    @DisplayName("本人限定DELETE障害はdashboardだけPENDINGに残り、失敗記録と実retry後commitでSUCCESSになる")
-    void partialDeleteFailureRemainsPendingUntilRealRetryCommits() {
+    @ParameterizedTest
+    @CsvSource({"dashboard,dashboard_widget_settings", "knowledgebase,kb_page_favorites"})
+    @DisplayName("本人限定DELETE障害は消去を巻き戻して対象ドメインをPENDINGに残し、実retry後にSUCCESSになる")
+    void partialDeleteFailureRemainsPendingUntilRealRetryCommits(String domain, String settingTable) {
         stubRedisValueOperations();
         Long target = createUser("部分失敗の本人");
         Long other = createUser("別所有者");
@@ -515,31 +519,31 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             scopeFolders.addAll(seedAdditionalSettings(target, contact));
             scopeFolders.addAll(seedAdditionalSettings(other, contact));
             Map<String, Long> retained = readOwnerCounts(other);
-            executeOwnedTriggerDdl("CREATE TRIGGER " + trigger + " BEFORE DELETE ON dashboard_widget_settings FOR EACH ROW "
+            executeOwnedTriggerDdl("CREATE TRIGGER " + trigger + " BEFORE DELETE ON " + settingTable + " FOR EACH ROW "
                             + "BEGIN IF OLD.user_id = " + target + " THEN SIGNAL SQLSTATE '45000' "
                             + "SET MESSAGE_TEXT = 'cmp1243 owned delete failure'; END IF; END");
             prepareExpiredWithdrawal(target);
             accountPurgeService.purgeExpiredAccounts();
             Map<String, Long> expected = new LinkedHashMap<>();
-            addExpectedCompletionCounts(expected, "dashboard");
+            addExpectedCompletionCounts(expected, domain);
             await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
                 Map<String, Long> actual = new LinkedHashMap<>();
                 addActualCompletionCounts(actual, target);
                 assertThat(actual).as("部分失敗と他domainのcommit").containsExactlyInAnyOrderEntriesOf(expected);
-                assertThat(countDomain(target, "dashboard", "PENDING")).isEqualTo(1);
-                assertThat(countOwner("dashboard_widget_settings", target)).isEqualTo(1);
+                assertThat(countDomain(target, domain, "PENDING")).isEqualTo(1);
+                assertThat(countOwner(settingTable, target)).isEqualTo(1);
                 assertThat(count("SELECT COUNT(*) FROM users WHERE id = " + target)).isZero();
             });
             awaitPurgePoolIdle();
-            RetryResultResponse failed = retryService.retryDomainPurge(target, "dashboard");
+            RetryResultResponse failed = retryService.retryDomainPurge(target, domain);
             assertThat(failed.succeeded()).isFalse();
             assertThat(failed.newStatus()).isEqualTo("PENDING");
             assertThat(failed.retryCount()).isEqualTo(1);
             assertThat(count("SELECT COUNT(*) FROM account_purge_completion_status WHERE user_id = " + target
-                    + " AND domain_name = 'dashboard' AND status = 'PENDING' AND retry_count = 1"
+                    + " AND domain_name = '" + domain + "' AND status = 'PENDING' AND retry_count = 1"
                     + " AND last_retried_at IS NOT NULL AND completed_at IS NULL")).isEqualTo(1);
             dropOwnedTrigger(trigger);
-            RetryResultResponse recovered = retryService.retryDomainPurge(target, "dashboard");
+            RetryResultResponse recovered = retryService.retryDomainPurge(target, domain);
             assertThat(recovered.succeeded()).isTrue();
             assertThat(recovered.newStatus()).isEqualTo("SUCCESS");
             assertThat(recovered.retryCount()).isEqualTo(2);
@@ -547,8 +551,8 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             assertThat(readOwnerCounts(target).values()).containsOnly(0L);
             assertThat(count("SELECT COUNT(*) FROM chat_contact_folder_items WHERE folder_id = " + chatFolders.get(0)))
                     .isZero();
-            assertThat(countDomain(target, "dashboard", "SUCCESS")).isEqualTo(1);
-            assertThat(retryService.retryDomainPurge(target, "dashboard").retryCount()).isEqualTo(2);
+            assertThat(countDomain(target, domain, "SUCCESS")).isEqualTo(1);
+            assertThat(retryService.retryDomainPurge(target, domain).retryCount()).isEqualTo(2);
             assertThat(readOwnerCounts(other)).containsExactlyInAnyOrderEntriesOf(retained);
         } finally {
             awaitPurgePoolIdle();
@@ -701,9 +705,10 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(strings = {"dashboard", "knowledgebase"})
     @DisplayName("owner DELETE commit後のSUCCESS記録障害はデータ0のPENDINGを残し、実retryで完了記録を回復する")
-    void completionFailureRemainsPendingAfterOwnerDeleteCommit() {
+    void completionFailureRemainsPendingAfterOwnerDeleteCommit(String domain) {
         stubRedisValueOperations();
         Long target = createUser("完了記録障害の本人");
         Long other = createUser("別所有者");
@@ -718,28 +723,28 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             scopeFolders.addAll(seedAdditionalSettings(other, contact));
             Map<String, Long> retained = readOwnerCounts(other);
             executeOwnedTriggerDdl("CREATE TRIGGER " + trigger + " BEFORE UPDATE ON account_purge_completion_status FOR EACH ROW "
-                            + "BEGIN IF OLD.user_id = " + target + " AND OLD.domain_name = 'dashboard' "
+                            + "BEGIN IF OLD.user_id = " + target + " AND OLD.domain_name = '" + domain + "' "
                             + "AND NEW.status = 'SUCCESS' THEN SIGNAL SQLSTATE '45000' "
                             + "SET MESSAGE_TEXT = 'cmp1243 owned completion failure'; END IF; END");
             prepareExpiredWithdrawal(target);
             accountPurgeService.purgeExpiredAccounts();
             Map<String, Long> expected = new LinkedHashMap<>();
-            addExpectedCompletionCounts(expected, "dashboard");
+            addExpectedCompletionCounts(expected, domain);
             await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
                 Map<String, Long> actual = new LinkedHashMap<>();
                 addActualCompletionCounts(actual, target);
                 assertThat(actual).as("owner commit後の完了記録障害").containsExactlyInAnyOrderEntriesOf(expected);
                 assertThat(readOwnerCounts(target).values()).containsOnly(0L);
-                assertThat(countDomain(target, "dashboard", "PENDING")).isEqualTo(1);
+                assertThat(countDomain(target, domain, "PENDING")).isEqualTo(1);
                 assertThat(count("SELECT COUNT(*) FROM chat_contact_folder_items WHERE folder_id = " + chatFolders.get(0))).isZero();
                 assertThat(countFolderItems(scopeFolders.subList(0, 2))).isZero();
             });
             awaitPurgePoolIdle();
             dropOwnedTrigger(trigger);
-            RetryResultResponse recovered = retryService.retryDomainPurge(target, "dashboard");
+            RetryResultResponse recovered = retryService.retryDomainPurge(target, domain);
             assertThat(recovered.succeeded()).isTrue();
             assertThat(recovered.retryCount()).isEqualTo(1);
-            assertThat(countDomain(target, "dashboard", "SUCCESS")).isEqualTo(1);
+            assertThat(countDomain(target, domain, "SUCCESS")).isEqualTo(1);
             assertThat(readOwnerCounts(other)).containsExactlyInAnyOrderEntriesOf(retained);
         } finally {
             awaitPurgePoolIdle();

@@ -11,6 +11,7 @@ import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.template.dto.TeamModuleCatalogResponse;
 import com.mannschaft.app.template.dto.TeamModuleResponse;
 import com.mannschaft.app.template.dto.ToggleModuleRequest;
+import com.mannschaft.app.template.service.ModuleScopeView;
 import com.mannschaft.app.template.service.ModuleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,6 +31,11 @@ import java.util.List;
 
 /**
  * チームモジュール管理コントローラー。チーム単位のモジュール有効化・テンプレート適用を提供する。
+ *
+ * <p>先行リリースの閉鎖（陣 A4-7 T1）: 一覧・カタログは閉鎖中に範囲外を除く（{@link ModuleScopeView}。キャッシュの外で絞る）。
+ * 切替とテンプレート適用は ADMIN 限定で、在籍も確かめる（在籍を失ってロールだけが残った元管理者を通さない。裁可 Q6 (a)）。
+ * 評価の順序: スコープの実在 → ADMIN（403）→ 在籍（403）→ パスと本文の ID の一致（400）→ モジュールの実在 → 閉鎖（403）
+ * → レベル・有料・上限（陣立て書 §2-2-4）。</p>
  */
 @RestController
 @RequestMapping("/api/v1/teams/{slug}/modules")
@@ -41,6 +47,7 @@ public class TeamModuleController {
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final TeamService teamService;
+    private final ModuleScopeView moduleScopeView;
 
 
     /**
@@ -58,7 +65,7 @@ public class TeamModuleController {
         teamService.assertActiveTeamExists(teamId);
         // 在籍を共通の門で確認する（CMP-261124-0159。非公開チームは正式メンバー以上。在籍サポーター等は部外者と同一の 403）
         scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
-        return ResponseEntity.ok(ApiResponse.of(moduleService.getTeamModules(teamId)));
+        return ResponseEntity.ok(ApiResponse.of(moduleScopeView.teamModules(moduleService.getTeamModules(teamId))));
     }
 
     /**
@@ -77,7 +84,7 @@ public class TeamModuleController {
         teamService.assertActiveTeamExists(teamId);
         // 在籍を共通の門で確認する（CMP-261124-0159。非公開チームは正式メンバー以上。在籍サポーター等は部外者と同一の 403）
         scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, "TEAM");
-        return ResponseEntity.ok(ApiResponse.of(moduleService.getTeamModuleCatalog(teamId)));
+        return ResponseEntity.ok(ApiResponse.of(moduleScopeView.teamCatalog(moduleService.getTeamModuleCatalog(teamId))));
     }
 
     /**
@@ -99,6 +106,12 @@ public class TeamModuleController {
         // ADMINのみ許可（手本: OrganizationModuleController#toggleOrganizationModule）
         if (!accessControlService.isAdmin(currentUserId, teamId, "TEAM")) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        // 在籍を確かめる（isAdmin は user_roles しか見ない。陣 A4-7 T1・裁可 Q6 (a)）
+        scopeContentAccessGate.checkMembershipForWrite(currentUserId, teamId, "TEAM");
+        // パスと本文の moduleId は一致させる（実際の更新対象は本文。食い違いは 400）
+        if (!moduleId.equals(request.getModuleId())) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
         }
         moduleService.toggleTeamModule(teamId, request, currentUserId);
         return ResponseEntity.ok().build();
@@ -123,6 +136,8 @@ public class TeamModuleController {
         if (!accessControlService.isAdmin(currentUserId, teamId, "TEAM")) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+        // 在籍を確かめる（陣 A4-7 T1・裁可 Q6 (a)）
+        scopeContentAccessGate.checkMembershipForWrite(currentUserId, teamId, "TEAM");
         moduleService.applyTemplate(teamId, templateId, currentUserId);
         return ResponseEntity.ok().build();
     }

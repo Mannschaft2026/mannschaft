@@ -43,7 +43,7 @@ public class BulletinReadStatusController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable Long threadId) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         readStatusService.markAsRead(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).build();
@@ -60,7 +60,7 @@ public class BulletinReadStatusController {
             @PathVariable String scopeId,
             @PathVariable Long threadId,
             @RequestParam(required = false) String filter) {
-        ScopeType type = ScopeType.fromPathSegment(scopeType);
+        ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         List<ReadStatusResponse> responses =
                 readStatusService.listReadUsers(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), filter);

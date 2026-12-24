@@ -43,16 +43,11 @@ const selectedDivisionId = ref<number>(0)
 
 // ===== ステータス表示ヘルパー =====
 
+const STATUS_VALUES = ['DRAFT', 'OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'ARCHIVED']
+const FORMAT_VALUES = ['LEAGUE', 'KNOCKOUT', 'GROUP_KNOCKOUT']
+
 function getStatusLabel(s: string): string {
-  const map: Record<string, string> = {
-    DRAFT: '準備中',
-    OPEN: '受付中',
-    IN_PROGRESS: '開催中',
-    COMPLETED: '終了',
-    CANCELLED: '中止',
-    ARCHIVED: 'アーカイブ',
-  }
-  return map[s] ?? s
+  return STATUS_VALUES.includes(s) ? t(`tournament.status.${s}`) : s
 }
 
 function getStatusClass(s: string): string {
@@ -68,12 +63,7 @@ function getStatusClass(s: string): string {
 }
 
 function getFormatLabel(f: string): string {
-  const map: Record<string, string> = {
-    LEAGUE: 'リーグ戦',
-    KNOCKOUT: 'トーナメント',
-    GROUP_KNOCKOUT: 'グループ+T',
-  }
-  return map[f] ?? f
+  return FORMAT_VALUES.includes(f) ? t(`tournament.formats.${f}`) : f
 }
 
 // ===== エントリーサマリー =====
@@ -82,7 +72,7 @@ function getEntryCount(divId: number, participantId: number): string {
   const summary = entrySummaryMap.value[divId]
   if (!summary) return '-'
   const item = summary.summary.find(s => s.participantId === participantId)
-  return item ? `${item.entryCount}名` : '0名'
+  return t('tournament.detail.entryCountValue', { count: item?.entryCount ?? 0 })
 }
 
 // ===== データ取得 =====
@@ -99,7 +89,7 @@ async function loadParticipantsForDivision(divId: number) {
       entrySummaryMap.value[divId] = summary
     }
   } catch {
-    notification.error('参加チームの取得に失敗しました')
+    notification.error(t('tournament.detail.participantsLoadError'))
   } finally {
     participantsLoading.value[divId] = false
   }

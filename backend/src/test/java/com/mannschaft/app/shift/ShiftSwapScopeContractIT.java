@@ -150,6 +150,8 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         specificSwapAId = swapRepository.save(specific).getId();
 
         ShiftSwapRequestEntity accepted = buildSwap(slotAId, memberTeamAId, SwapRequestStatus.PENDING, false);
+        // CMP-261223-1753: 承認時にも指名を確かめるので、承認・却下の対象は「指名された member2 が承諾した」形にする。
+        accepted.setTargetUserIds("[" + member2TeamAId + "]");
         accepted.accept(member2TeamAId);
         acceptedSwapAId = swapRepository.save(accepted).getId();
 
@@ -402,11 +404,53 @@ class ShiftSwapScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当メンバーは200（正常系）")
+        @DisplayName("正当メンバーは全体募集（OPEN_CALL）の依頼を200で承諾できる（正常系）")
         void 正当メンバーは200() throws Exception {
+            // CMP-261223-1753: 以前は宛先 null の SPECIFIC（pendingSwapAId）を指名外の member2 が 200 で承諾できることを
+            // 固定していた（＝不具合の固定）。正常系は全体募集で固定する。
             setAuth(member2TeamAId);
-            mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", pendingSwapAId))
-                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", openCallSwapAId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("ACCEPTED"))
+                    .andExpect(jsonPath("$.data.accepterId").value(member2TeamAId));
+        }
+
+        @Test
+        @DisplayName("★CMP-261223-1753: 指名されていない一般メンバーは、宛先 null の SPECIFIC・他人を指名した依頼とも不在の swapId と同一の 404 SHIFT_005（DB 不変）")
+        void 指名外の一般メンバーは404() throws Exception {
+            ShiftSwapRequestEntity specificToAdmin = buildSwap(slotAId, memberTeamAId, SwapRequestStatus.PENDING, false);
+            specificToAdmin.setTargetUserIds("[" + adminTeamAId + "]");
+            Long specificToAdminId = swapRepository.save(specificToAdmin).getId();
+            em.flush();
+            em.clear();
+            setAuth(member2TeamAId);
+            MvcResult absent = mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", 999_999_999L))
+                    .andReturn();
+            for (Long swapId : List.of(pendingSwapAId, specificToAdminId)) {
+                MvcResult actual = mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", swapId))
+                        .andExpect(status().isNotFound())
+                        .andExpect(jsonPath("$.error.code").value("SHIFT_005"))
+                        .andReturn();
+                org.assertj.core.api.Assertions.assertThat(actual.getResponse().getContentAsString())
+                        .as("本文も不在と同一").isEqualTo(absent.getResponse().getContentAsString());
+                em.clear();
+                ShiftSwapRequestEntity after = swapRepository.findById(swapId).orElseThrow();
+                org.assertj.core.api.Assertions.assertThat(after.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+                org.assertj.core.api.Assertions.assertThat(after.getAccepterId()).isNull();
+                org.assertj.core.api.Assertions.assertThat(after.getVersion()).isEqualTo(0L);
+            }
+        }
+
+        @Test
+        @DisplayName("★CMP-261223-1753: 指名されていない当該チームの ADMIN は、member2 を指名した依頼を 403 COMMON_002 で承諾できない（DB 不変）")
+        void 指名外のADMINは403() throws Exception {
+            setAuth(adminTeamAId);
+            mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", specificSwapAId))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            em.clear();
+            org.assertj.core.api.Assertions.assertThat(swapRepository.findById(specificSwapAId).orElseThrow()
+                    .getStatus()).isEqualTo(SwapRequestStatus.PENDING);
         }
 
         @Test

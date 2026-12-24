@@ -1116,3 +1116,14 @@ CMP-261008-1704（FOLLOWERS_ONLY の記事が誰にも見えない）PR-A。マ�
 - `PermissionGroupService.addUserPermissionGroup(Long, Long, Long, String, Long)`・`removeUserPermissionGroup(同)` → `auth.repository.UserRepository`（`UserRowLockService#lockAll`。一意制約の無い割当の重複防止と退会との直列化）・`membership.repository.MembershipRepository`（`AccessControlService` による在籍・実効ロールの読み取り）・`auth.repository.AuditLogRepository`（`BillingPermissionGroupGuard` の拒否・成功の監査）
 
 書き込みは自ドメインの `user_permission_groups` だけ。到達先の集合は `PermissionGroupSingleAssignmentAuditedTxTest` が完全一致で固定し、全件置換の入口を免除していないことも確かめる。D-1・D-3・D-5・UUID・`stored.rules` と凍結ストアは変更していない。監査済み例外の追加は、到達先を 3 Repository に限ることを条件にオーナー裁可済み（2026-12-22）。
+
+## 2026-12-23 陣 A4-7 T1 モジュール上限の直列化とテンプレート適用の資格判定の監査済み例外 4 件（マスター裁可済み（2026-12-23））
+
+モジュールの有効件数の上限（無料プラン 10）は「件数の数え → 保存」で守るので一意制約では守れず、管理者 2 人が同時に切替・適用すると 11 件目が入る。これを防ぐため、切替とテンプレート適用は、親のチーム行（組織行）を各ドメインの公開 port `team/service/TeamRowLockPort`・`organization/service/OrganizationRowLockPort` の `lockForModuleChange`（中身は既存の `findByIdForUpdate`）でロックしてから数えて保存する。port は REQUIRED で呼び出し側の取引に参加する（ドメインをまたぐ MANDATORY は D-3P-1 が禁じるので使わない）。テンプレート適用は、有料の候補があるとき `EntitlementQueryService#isEntitled` で資格を読み、無ければ `TMPL_004` で全体を拒否する。
+
+D-3T の監査済み例外（`CrossDomainTransactionalTransitiveArchTest.MODULE_LIMIT_SERIALIZATION`）に次の 4 件を足した:
+
+- `ModuleService.toggleTeamModule(Long, ToggleModuleRequest, Long)` → `team.repository.TeamRepository`（チーム行のロック）
+- `ModuleService.applyTemplate(Long, Long, Long)` → `team.repository.TeamRepository`（チーム行のロック）・`organization.repository.OrganizationRepository`・`team.repository.TeamOrgMembershipRepository`（有料資格の読み取り。`toggleTeamModule` の凍結済みの到達と同じ）
+
+書き込みは自ドメインの `team_enabled_modules` だけ。`toggleTeamModule` の資格判定の到達と `toggleOrganizationModule` → `OrganizationRepository` は従来の凍結のままで、免除していない。到達先は `ModuleLimitSerializationAuditedTxTest` が完全一致で固定し、`PermissionGroupSingleAssignmentAuditedTxTest` の監査済み例外の総数を 11 → 13 に移した。D-1・D-3・D-5・D-3P・UUID・`stored.rules` と凍結ストアは変更していない。
