@@ -404,6 +404,9 @@ async function saveTimezone() {
         </label>
         <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
           {{ $t('team.timezone.help') }}
+          <span v-if="extendedScopeOpen" data-testid="team-timezone-help-reservation">
+            {{ $t('team.timezone.helpReservation') }}
+          </span>
         </p>
         <InputText
           id="team-timezone"
