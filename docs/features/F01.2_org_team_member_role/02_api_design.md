@@ -59,13 +59,13 @@
 > **先行リリース（CMP-261201-2347 陣 A3-4）**: チーム・組織の `follow`（登録・解除・状態）、`supporters`、`supporter-applications`（承認・却下・一括承認を含む）、`supporter-settings`、`supporter-entry`（CMP-261010-1128）は範囲外機能。範囲外が閉じている間は 403 `FEATURE_GATE_001`。詳細: [`early_release/README.md`](../early_release/README.md) の A3-4。
 
 | GET | `/api/v1/teams/{slug}/blocks` | 必要（ADMIN）| ブロック一覧 |
-| POST | `/api/v1/teams/{slug}/blocks` | 必要（ADMIN/DEPUTY_ADMIN）| ユーザーをブロック（自己登録禁止・現在のロールも同時除名）|
+| POST | `/api/v1/teams/{slug}/blocks` | 必要（ADMIN/DEPUTY_ADMIN。対象が権限グループの割当を持つなら ADMIN 本人のみ）| ユーザーをブロック（自己登録禁止・現在のロールと当該スコープの権限グループ割当も同時に削除）|
 | DELETE | `/api/v1/teams/{slug}/blocks/{userId}` | 必要（ADMIN/DEPUTY_ADMIN）| ブロック解除 |
 | GET | `/api/v1/organizations/{slug}/supporter-entry` | 必要 | 組織のサポーター申請の入口（チームと同じ契約）|
 | POST | `/api/v1/organizations/{slug}/follow` | 必要 | 組織をフォロー（SUPPORTER 自己登録・招待コード不要。PRIVATE は申請＝常に PENDING）|
 | DELETE | `/api/v1/organizations/{slug}/follow` | 必要 | 組織フォロー解除 |
 | GET | `/api/v1/organizations/{slug}/blocks` | 必要（ADMIN）| 組織ブロック一覧 |
-| POST | `/api/v1/organizations/{slug}/blocks` | 必要（ADMIN/DEPUTY_ADMIN）| 組織ユーザーをブロック |
+| POST | `/api/v1/organizations/{slug}/blocks` | 必要（ADMIN/DEPUTY_ADMIN。対象が権限グループの割当を持つなら ADMIN 本人のみ）| 組織ユーザーをブロック（ロールと当該スコープの権限グループ割当も削除）|
 | DELETE | `/api/v1/organizations/{slug}/blocks/{userId}` | 必要（ADMIN/DEPUTY_ADMIN）| 組織ブロック解除 |
 | GET | `/api/v1/organizations/{slug}/members/all` | 必要（ADMIN+）| 組織サブツリーの全メンバー一覧（WITH RECURSIVE で全子組織・子チームを網羅・カスケード通知対象確認用）|
 | DELETE | `/api/v1/teams/{slug}/me` | 必要 | 自主退会（ADMIN / DEPUTY_ADMIN / MEMBER が自ら離脱。SUPPORTER は `DELETE /teams/{slug}/follow` を使用）|
@@ -136,7 +136,6 @@
 | `name` | String | 権限名（コード。例: `MANAGE_ORG_AFFILIATION`）|
 | `displayName` | String | 表示名 |
 | `scope` | String | 権限の対象スコープ（`TEAM` / `ORGANIZATION`）|
-| `adminOnlyGrantable` | Boolean | スコープの ADMIN だけが権限グループへ含められる権限か（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`。DEPUTY_ADMIN が含めると作成・更新・割当が 403）|
 | `assignableTargetRoles` | String[] | この権限を含められる権限グループの対象ロール（`DEPUTY_ADMIN` / `MEMBER`）。通常の権限は両方、**課金権限（`MANAGE_TEAM_BILLING` / `MANAGE_ORGANIZATION_BILLING`）は `DEPUTY_ADMIN` のみ**（`BillingPermissionGroupGuard` は課金権限の割当先を DEPUTY_ADMIN に限定するため、MEMBER 向けに含めると誰にも割り当てられないグループになる）。定義は `BillingPermissionGroupGuard.assignableTargetRoles` の 1 箇所で、カタログと作成・更新の検証が共用する |
 
 #### メンバー一覧の `permissionGroups`（`GET /api/v1/teams/{slug}/members` と `/members/all`）
@@ -1546,10 +1545,10 @@ officers と同じ仕様・エラーハンドリング（数値上限のみ 20 �
 | フィールド | 型 | 説明 |
 |---|---|---|
 | `scopeAdmin` | Boolean | 対象スコープの ADMIN 割当があるか（SYSTEM_ADMIN の有無とは独立）|
-| `canGrantAdminOnlyPermissions` | Boolean | ADMIN 専用権限（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`）を含む権限グループの作成・更新・割当（付与・剥奪とも）ができるか。`AccessControlService.canActAsScopeAdminOnly`（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN とスコープ ADMIN の兼任者は `scopeAdmin=true` でも `false`（`checkScopeAdminOnly` が拒否するため）|
+| `canGrantAdminOnlyPermissions` | Boolean | 権限グループの作成・更新・複製・削除・割当（付与・剥奪とも）ができるか（CMP-261211-1354 以降は権限名にかかわらず全操作。名前は互換のため維持）。`AccessControlService.canActAsScopeAdminOnly`（スコープ ADMIN 本人で、かつ SYSTEM_ADMIN でない）。SYSTEM_ADMIN とスコープ ADMIN の兼任者は `scopeAdmin=true` でも `false`（`checkScopeAdminOnly` が拒否するため）|
 | `scopeAdminOrDeputy` | Boolean | 対象スコープの ADMIN または DEPUTY_ADMIN か（`AccessControlService.isAdminOrAbove` の結果。CMP-261124-0159 PR-R）。SYSTEM_ADMIN 単独（対象スコープの割当なし）は `false`、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は `true`、MEMBER 以下は `false`。FE の `useRoleAccess().canManageScope` が管理者 UI の出し分けに使う（旧 BE が返さない間は roleName が ADMIN/DEPUTY_ADMIN のときだけ true）|
 
-権限グループ一覧の各要素には `containsAdminOnlyPermission`（そのグループが ADMIN 専用権限を含むか）を載せる。含むグループの更新・削除・割当（外す操作も）は `canGrantAdminOnlyPermissions=true` の操作者だけができる。
+権限グループの作成・更新・複製・削除・割当（外す操作も）は、含む権限にかかわらず `canGrantAdminOnlyPermissions=true` の操作者（スコープの ADMIN 本人）だけができる（CMP-261211-1354）。権限グループの割当を 1 件でも持つメンバーのロール変更（降格・昇格）・除名・ブロックも同じ操作者だけができる（2026-12-15 マスター裁定。割当の権限の中身は問わない）。それ以外の操作者が試みたときは 403 `ROLE_021`（割当起因の拒否。所属の無い SYSTEM_ADMIN は手前の権限確認で部外者と同じ `COMMON_002`。ロール変更・除名で兼任時は `COMMON_002`、ブロックは `ROLE_021` に一本化。他の権限不足の `COMMON_002` と区別し、FE は `ROLE_021` のときだけ理由を出す）。割当の有無は、管理者向けのメンバー一覧の `permissionGroups` で分かる。旧 `containsAdminOnlyPermission`（権限グループ一覧）・`adminOnlyGrantable`（権限カタログ）は撤去した。
 
 ---
 

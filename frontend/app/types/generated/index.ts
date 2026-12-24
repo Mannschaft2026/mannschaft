@@ -59852,7 +59852,6 @@ export interface components {
             data?: components["schemas"]["PermissionGroupResponse"];
         };
         PermissionGroupResponse: {
-            containsAdminOnlyPermission?: boolean;
             /** Format: date-time */
             createdAt?: string;
             /** Format: int64 */
@@ -85693,7 +85692,6 @@ export interface components {
             data?: components["schemas"]["PermissionCatalogItemResponse"][];
         };
         PermissionCatalogItemResponse: {
-            adminOnlyGrantable?: boolean;
             assignableTargetRoles?: string[];
             displayName?: string;
             /** Format: int64 */

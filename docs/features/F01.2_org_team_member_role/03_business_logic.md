@@ -864,7 +864,7 @@ README 記載の 3 層制御は DEPUTY_ADMIN と MEMBER の両ロールに適用
 **担当スタッフの権限 `SERVE_AS_STAFF`（表示名「担当スタッフになれる」。CMP-261216-1048・V308）**
 
 - カルテ・施術記録の担当者（`staff_user_id`）になれる資格を MEMBER に渡すための権限。新しいロールは作らない。V308 でカタログへ登録し、ADMIN にだけ `is_default=1` で既定付与する。DEPUTY_ADMIN・MEMBER には `role_permissions` 行（天井行を含む）を作らない（MEMBER に行を置くと `team_role_permissions` の上書きで、グループを持たないメンバー全員の `hasPermission` が真になり、担当者の判定とずれるため）。権限グループの作成・更新は `role_permissions` の天井を見ないので、行が無くても MEMBER 向け・DEPUTY_ADMIN 向けのグループに含められる。
-- ADMIN 専用（`ADMIN_ONLY_GRANTABLE_PERMISSIONS`）にはしない。DEPUTY_ADMIN も MEMBER 向けグループに含めて割り当てられる（マスター裁定 A）。DEPUTY_ADMIN 向けグループにも含められるが、DEPUTY_ADMIN は権限が無くても担当者になれるので画面で注記する（裁定 B）。組織のグループに含めても担当者の判定では数えない（画面で注記する）。
+- 権限グループの作成・更新・複製・削除・割当は、含む権限にかかわらずスコープの ADMIN 本人だけができる（CMP-261211-1354）。`SERVE_AS_STAFF` もこれに従い、ADMIN が MEMBER 向けグループに含めて割り当てる（2026-12-23 マスター裁定。当初の裁定 A「DEPUTY_ADMIN も割り当てられる」を置き換えた。DEPUTY_ADMIN は 403）。DEPUTY_ADMIN 向けグループにも含められるが、DEPUTY_ADMIN は権限が無くても担当者になれるので画面で注記する（裁定 B）。組織のグループに含めても担当者の判定では数えない（画面で注記する）。
 - **担当者の判定で数えるのは、削除されていないチームの MEMBER 向け（`target_role='MEMBER'`）グループだけ**。判定の正本は `TeamRecipientAccessQuery#findActiveTeamStaff` で、在籍（アーカイブなし・SUPPORTER 行なし）と本人の有効（未削除かつ ACTIVE）も要求する。上の「権限解決ロジック」（実効権限）とは別の判定で、`hasPermission(SERVE_AS_STAFF)` とは一致しない（違いは `docs/security/03_role_authority_model.md`「担当スタッフの権限」）。
 - **MEMBER に一致するグループを割り当てると、既定の権限からグループの権限に切り替わる**（上の手順 6c・オーバーライドモデル。規則は変えない）。`SERVE_AS_STAFF` だけのグループを割り当てると、そのメンバーの既定の権限（MANAGE_SCHEDULES・MANAGE_FILES・MANAGE_POSTS と、チームの上書きで ON にした権限）は外れる。既定の権限も要るなら同じグループに含める。権限グループの作成・編集ダイアログは、対象ロールがメンバーのとき常にこの注記を出す。最後のグループを外すと既定に戻り、担当者にはなれなくなる（`ServeAsStaffPermissionIT`）。
 
