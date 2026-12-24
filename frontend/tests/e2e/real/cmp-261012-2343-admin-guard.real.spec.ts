@@ -111,10 +111,10 @@ test.afterAll(async () => {
   for (const c of [...Object.values(contexts), anonContext]) await c?.close()
 })
 
-test('番人の23入口を画面22件と互換URL1件に分類する', async () => {
-  expect(PAGES).toHaveLength(23)
-  expect(new Set(PAGES).size).toBe(23)
-  expect(SCREEN_PAGES).toHaveLength(22)
+test('番人の22入口を画面21件と互換URL1件に分類する', async () => {
+  expect(PAGES).toHaveLength(22)
+  expect(new Set(PAGES).size).toBe(22)
+  expect(SCREEN_PAGES).toHaveLength(21)
   expect(PAGES).toContain('module-pricing')
 })
 
@@ -307,7 +307,6 @@ const ADMIN_APIS: Record<string, string[]> = {
   reports: ['/api/v1/system-admin/reports', '/api/v1/admin/reports/stats'],
   'seasonal-wallpapers': ['/api/v1/system-admin/template-wallpapers'],
   'storage-plans': ['/api/v1/system-admin/storage-plans', '/api/v1/system-admin/storage-usage'],
-  'tax-settings': ['/api/v1/system-admin/tax-settings'],
   users: ['/api/v1/system-admin/dashboard/users'],
   'villages/creation-requests': ['/api/v1/admin/village-creation-requests'],
 }
@@ -315,7 +314,7 @@ const WRITE_ONLY_PROBES: Record<string, string> = {
   templates: '/api/v1/system-admin/templates/999999999',
 }
 
-test('G0 BE 確認の対象表が画面22件を過不足なく覆っている', () => {
+test('G0 BE 確認の対象表が画面21件を過不足なく覆っている', () => {
   const covered = new Set([...Object.keys(ADMIN_APIS), ...Object.keys(WRITE_ONLY_PROBES)])
   expect([...covered].sort()).toEqual([...SCREEN_PAGES].sort())
 })
@@ -362,7 +361,6 @@ test.describe('G. BE 側: 権限なしでは各ページの管理系 API が 403
  */
 const KNOWN_ADMIN_API_DEFECTS: Record<string, string> = {
   campaigns: 'CMP-260917-0121: BE に system-admin/discount-campaigns の Controller が無い',
-  'tax-settings': 'CMP-260917-0123: BE に system-admin/tax-settings の Controller が無い（税設定は billing/tax-codes のみ）',
   'storage-plans': 'CMP-261123-1833: BE に system-admin/storage-plans・storage-usage の Controller が無い',
 }
 
