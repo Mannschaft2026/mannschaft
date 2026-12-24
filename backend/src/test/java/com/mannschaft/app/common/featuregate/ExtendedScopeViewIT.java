@@ -30,6 +30,8 @@ import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -67,6 +69,13 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
     private static Long teamId;
     private static String teamSlug;
 
+    /** 本クラスが種まきする前の状態。ceilingDefault が null なら MEMBER の role_permissions 行は無かった。 */
+    private record SeedBefore(boolean permissionExisted, Boolean ceilingDefault) {
+    }
+
+    /** 権限名ごとの種まき前の状態。共有 DB を後続クラスへ元どおり返すために使う。 */
+    private static final Map<String, SeedBefore> SEEDED = new LinkedHashMap<>();
+
     @Autowired
     private JdbcTemplate jdbc;
     @Autowired
@@ -94,36 +103,65 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
         });
     }
 
-    /**
-     * /admin/member-permissions が 200 になるよう、MEMBER ロールと既定 3 権限の天井を用意する（test profile は Flyway 無効）。
-     *
-     * <p>既定値は本番の V223（MEMBER 管理権限3件の初期 OFF）と同じ {@code is_default = 0} にする。この fixture は
-     * TransactionTemplate でコミットされ、同じ JVM・同じ DB を共有する後続 IT に残る。{@code is_default = 1} で残すと
-     * 全チームの MEMBER が MANAGE_FILES 等を既定で持つ状態になり、共有ファイルの書き込み認可 IT
-     * （SharedFileWriteAuthzIT・SharedFileQuotaCallerIT）が「MANAGE_FILES の無い部員」を拒否できず落ちる。</p>
-     */
+    /** /admin/member-permissions が 200 になるよう、MEMBER ロールと既定 3 権限の天井を用意する（test profile は Flyway 無効）。 */
     private void seedMemberDefaultPermissions() {
         RoleSeedSupport.ensureCanonical(em, "MEMBER");
         RoleSeedSupport.ensureCanonical(em, "SUPPORTER");
         long memberRoleId = ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = 'MEMBER'")
                 .getSingleResult()).longValue();
         for (String name : java.util.List.of("MANAGE_SCHEDULES", "MANAGE_FILES", "MANAGE_POSTS")) {
-            em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
-                    + "VALUES (:n, :n, 'TEAM', NOW(6), NOW(6)) ON DUPLICATE KEY UPDATE updated_at = NOW(6)")
-                    .setParameter("n", name).executeUpdate();
+            boolean permissionExisted = !em.createNativeQuery("SELECT id FROM permissions WHERE name = :n")
+                    .setParameter("n", name).getResultList().isEmpty();
+            if (!permissionExisted) {
+                em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                        + "VALUES (:n, :n, 'TEAM', NOW(6), NOW(6))")
+                        .setParameter("n", name).executeUpdate();
+            }
             long pid = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = :n")
                     .setParameter("n", name).getSingleResult()).longValue();
-            em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
-                    + "SELECT :r, :p, 0, NOW(6) FROM DUAL WHERE NOT EXISTS "
-                    + "(SELECT 1 FROM role_permissions WHERE role_id = :r AND permission_id = :p)")
-                    .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
-            em.createNativeQuery("UPDATE role_permissions SET is_default = 0 WHERE role_id = :r AND permission_id = :p")
-                    .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
+            java.util.List<?> before = em.createNativeQuery("SELECT CAST(is_default AS SIGNED) FROM role_permissions "
+                            + "WHERE role_id = :r AND permission_id = :p")
+                    .setParameter("r", memberRoleId).setParameter("p", pid).getResultList();
+            Boolean ceilingDefault = before.isEmpty() ? null : ((Number) before.get(0)).intValue() == 1;
+            // 作り直しで再実行されても、最初に見た（本クラスが触る前の）状態を保つ。
+            SEEDED.putIfAbsent(name, new SeedBefore(permissionExisted, ceilingDefault));
+            if (ceilingDefault == null) {
+                em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
+                        + "VALUES (:r, :p, 1, NOW(6))")
+                        .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
+            } else {
+                em.createNativeQuery("UPDATE role_permissions SET is_default = 1 "
+                        + "WHERE role_id = :r AND permission_id = :p")
+                        .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
+            }
         }
+    }
+
+    /**
+     * MEMBER の天井と権限を種まき前へ戻す。残すと同じ JVM・同じ DB の後続クラスで
+     * 「権限の無い部員」が権限ありになる。roles は他テストも前提にする共通シードなので戻さない。
+     */
+    private static void restoreMemberDefaultPermissions(JdbcTemplate jdbc) {
+        SEEDED.forEach((name, before) -> {
+            if (before.ceilingDefault() == null) {
+                jdbc.update("DELETE rp FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
+                        + "JOIN permissions p ON p.id = rp.permission_id "
+                        + "WHERE r.name = 'MEMBER' AND p.name = ?", name);
+            } else {
+                jdbc.update("UPDATE role_permissions rp JOIN roles r ON r.id = rp.role_id "
+                        + "JOIN permissions p ON p.id = rp.permission_id SET rp.is_default = ? "
+                        + "WHERE r.name = 'MEMBER' AND p.name = ?", before.ceilingDefault(), name);
+            }
+            if (!before.permissionExisted()) {
+                jdbc.update("DELETE FROM permissions WHERE name = ?", name);
+            }
+        });
+        SEEDED.clear();
     }
 
     @AfterAll
     static void cleanupFixture(@Autowired JdbcTemplate jdbc) {
+        restoreMemberDefaultPermissions(jdbc);
         jdbc.update("DELETE FROM user_roles WHERE user_id = ?", ADMIN_ID);
         jdbc.update("DELETE FROM memberships WHERE user_id = ?", ADMIN_ID);
         jdbc.update("DELETE FROM users WHERE id = ?", ADMIN_ID);
