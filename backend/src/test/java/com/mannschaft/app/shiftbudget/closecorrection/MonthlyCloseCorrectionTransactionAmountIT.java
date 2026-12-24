@@ -332,4 +332,37 @@ class MonthlyCloseCorrectionTransactionAmountIT extends MonthlyCloseCorrectionTe
         assertThat(order(viewer, plain, "sort=amount,asc")).isEqualTo("小,中,大");
         assertThat(order(viewer, plain, "sort=amount,desc")).isEqualTo("大,中,小");
     }
+
+    // ───────────── 監査ログ ─────────────
+
+    @Test
+    @DisplayName("監査ログ: 訂正の全種別の記録は対象と訂正番号だけを持ち、増減額を持たない")
+    void 監査ログの訂正の記録は増減額を持たない() throws Exception {
+        String cancelId = data(postCorrection(adminId, allocationId, cancel(lineId, 1, "計上の取消"))
+                .andExpect(status().isCreated())).path("id").asText();
+        String reversalId = data(postReversal(adminId, allocationId, cancelId, 2, "取消を戻す")
+                .andExpect(status().isCreated())).path("id").asText();
+        postReversal(adminId, allocationId, reversalId, 3, "取消の取消").andExpect(status().isCreated());
+        postCorrection(adminId, allocationId, add(workerId, LocalDate.of(2026, 6, 15), null, null, "1", "1200", 4,
+                "勤務の追加")).andExpect(status().isCreated());
+
+        // 監査ログは非同期で書かれる
+        await().atMost(Duration.ofSeconds(30)).until(() -> auditMetadata().size() == 5);
+
+        List<String> kinds = new ArrayList<>();
+        for (String metadata : auditMetadata()) {
+            JsonNode node = objectMapper.readTree(metadata);
+            assertThat(node.fieldNames()).toIterable().containsExactlyInAnyOrder(
+                    "allocation_id", "target_month", "correction_id", "kind", "revision");
+            assertThat(node.path("allocation_id").asLong()).isEqualTo(allocationId);
+            assertThat(node.path("target_month").asText()).isEqualTo(JUNE_KEY);
+            kinds.add(node.path("kind").asText());
+        }
+        assertThat(kinds).containsExactlyInAnyOrder("MODIFY", "CANCEL", "REVERSAL", "REVERSAL", "ADD");
+    }
+
+    private List<String> auditMetadata() {
+        return jdbc.queryForList("SELECT metadata FROM audit_logs WHERE event_type = "
+                + "'SHIFT_BUDGET_CORRECTION_RECORDED' AND organization_id = ?", String.class, orgId);
+    }
 }
