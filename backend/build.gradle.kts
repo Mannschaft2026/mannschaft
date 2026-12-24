@@ -173,6 +173,10 @@ dependencyCheck {
 
     // HTML + JSON レポートを出力（CI Artifact に保存する）
     formats = listOf("HTML", "JSON")
+    // レポートの出力先を明示する。security-scan.yml の upload-artifact の path と必ず一致させること
+    // （13.x の既定は build/reports/dependency-check。旧版の build/reports 直下を前提にした path では
+    //  アップロードされなかった。CMP-261223-1441）
+    outputDirectory = layout.buildDirectory.dir("reports/dependency-check")
 
     // NVD API キー（CI では環境変数 NVD_API_KEY から取得）
     // ローカルで動かす場合は gradle.properties か環境変数で NVD_API_KEY を設定すること
@@ -180,6 +184,14 @@ dependencyCheck {
         apiKey = System.getenv("NVD_API_KEY") ?: ""
         // API レート制限: 無料枠は 5 req/30s。余裕を持って 4000ms 間隔
         delay = 4000
+    }
+
+    // NVD データベースの置き場所を明示する。
+    // 週次 CI (.github/workflows/security-scan.yml) の actions/cache はこのディレクトリ
+    // （backend/.gradle/dependency-check-data）を保存・復元するため、両者を必ず一致させること。
+    // 既定値（Gradle ユーザーホーム配下）のままだとキャッシュが一度も当たらない（CMP-261223-1441）。
+    data {
+        directory = layout.projectDirectory.dir(".gradle/dependency-check-data").asFile.absolutePath
     }
 
     // テスト専用ライブラリはスキャン対象から除外（本番デプロイされないため）

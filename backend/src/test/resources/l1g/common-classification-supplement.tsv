@@ -60,3 +60,7 @@ com.mannschaft.app.common.calendar.CalendarScopeAutoColor	kernel
 # CMP-261021-0838: slug の自動採番と一意制約違反の判定。依存は JDK と common の kernel 型（BusinessException / ErrorCode / SlugGenerator）のみ。
 com.mannschaft.app.common.util.SlugAllocator	kernel
 com.mannschaft.app.common.event.ScopeInactivityArchivedEvent	業務返却
+# CMP-261021-0658: ストレージパス移行バッチの内部型（移行対象の表の定数・行移行の呼び出し口・後始末の結果。親クラスと同じ分類）。
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$MigrationTarget	業務返却
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$RowMigrator	業務返却
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$CleanupResult	業務返却

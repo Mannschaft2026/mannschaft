@@ -62,7 +62,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'orgSidebar.memberList', icon: 'pi pi-users', path: 'members', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.memberProfiles', icon: 'pi pi-id-card', path: 'member-profiles', moduleSlug: 'member_intro', requiredRole: 'MEMBER' },
       { labelKey: 'orgSidebar.invite', icon: 'pi pi-user-plus', path: 'invites', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
-      { labelKey: 'orgSidebar.permissionGroups', icon: 'pi pi-shield', path: 'permission-groups', moduleSlug: null, requiredRole: 'ADMIN' },
+      { labelKey: 'orgSidebar.permissionGroups', icon: 'pi pi-shield', path: 'permission-groups', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'scope-admin-or-deputy' },
       { labelKey: 'orgSidebar.onboarding', icon: 'pi pi-flag', path: 'onboarding', moduleSlug: null, requiredRole: 'ADMIN' },
     ],
   },

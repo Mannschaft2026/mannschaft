@@ -53,6 +53,11 @@ import java.util.UUID;
  *   <li><b>日付単位のチャンク tx（§5.2）</b>: 手動 generate 最悪 13,440 INSERT/チームの巨大単一 tx を避け、
  *       1 日 = 最大 480 INSERT = 1 tx（REQUIRES_NEW）でコミットする。チャンク間で失敗しても
  *       冪等キーにより再実行が安全（既生成分はスキップされ、二重生成も欠損も起きない）</li>
+ *   <li><b>担当者の判定（CMP-261216-1048 PR-3）</b>: 2 つの入口（{@code generateInternal}・{@link #generateSingleDay}）が
+ *       チャンクより前に {@link ReservationGenerationStaffGuard} を呼び、その実行で枠を作り得るテンプレの担当者を
+ *       1 本の照会で判定する。担当者になれない人のテンプレからは枠を作るが担当は NULL にし、管理者へ 1 回だけ警告する。
+ *       枠にはテンプレの担当者をそのまま書かず、判定の結果だけを書く（判定に無いテンプレは担当なし）。
+ *       判定の照会が失敗したら生成全体を失敗させる（担当なしの枠を 1 つも作らない）</li>
  *   <li><b>予約不可枠（機能B）は生成時にチェックしない（確定方針）</b>: enforcement は runtime overlap
  *       ユーティリティ 1 本（親 §5.B）。生成時にもスキップすると二重管理と「ブロック解除後に枠がない」穴が生じる</li>
  * </ul>
@@ -88,6 +93,8 @@ public class ReservationSlotGenerationService {
     private final TransactionTemplate chunkTransactionTemplate;
     private final Clock clock;
     private final TeamTimezoneResolver teamTimezoneResolver;
+    /** 担当者の判定と警告（CMP-261216-1048 PR-3）。 */
+    private final ReservationGenerationStaffGuard staffGuard;
 
     @org.springframework.beans.factory.annotation.Autowired
     public ReservationSlotGenerationService(ReservationSlotTemplateRepository templateRepository,
@@ -95,7 +102,8 @@ public class ReservationSlotGenerationService {
                                             ReservationBusinessHourRepository businessHourRepository,
                                             PlatformTransactionManager transactionManager,
                                             Clock clock,
-                                            TeamTimezoneResolver teamTimezoneResolver) {
+                                            TeamTimezoneResolver teamTimezoneResolver,
+                                            ReservationGenerationStaffGuard staffGuard) {
         this.templateRepository = templateRepository;
         this.slotRepository = slotRepository;
         this.businessHourRepository = businessHourRepository;
@@ -104,14 +112,7 @@ public class ReservationSlotGenerationService {
         this.chunkTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.clock = clock;
         this.teamTimezoneResolver = teamTimezoneResolver;
-    }
-
-    public ReservationSlotGenerationService(ReservationSlotTemplateRepository templateRepository,
-                                            ReservationSlotRepository slotRepository,
-                                            ReservationBusinessHourRepository businessHourRepository,
-                                            PlatformTransactionManager transactionManager,
-                                            Clock clock) {
-        this(templateRepository, slotRepository, businessHourRepository, transactionManager, clock, null);
+        this.staffGuard = java.util.Objects.requireNonNull(staffGuard, "staffGuard");
     }
 
     /**
@@ -247,6 +248,10 @@ public class ReservationSlotGenerationService {
                     "templates", "この曜日のテンプレートがありません")));
         }
 
+        // 担当者の判定と警告（CMP-261216-1048 PR-3）: 臨時営業は営業時間を見ないので、その曜日のテンプレすべてが対象。
+        // チャンクより前に行う（判定の失敗は生成全体の失敗、警告の確保は生成の成否と切り離す）。
+        Map<UUID, Long> staffByTemplate = staffGuard.resolveStaffForGeneration(teamId, dayTemplates);
+
         // 冪等の先読み（対象日 1 日ぶん）。並行実行は INSERT IGNORE が最終防御（§5.3）。
         Set<String> existingCells = new HashSet<>();
         for (Object[] key : slotRepository.findGeneratedCellKeysByTeamIdAndSlotDateBetween(teamId, date, date)) {
@@ -257,8 +262,8 @@ public class ReservationSlotGenerationService {
         LocalDate targetDate = date;
         // 単日 = 1 チャンク tx（REQUIRES_NEW）。営業時間チェックはスキップ（skipBusinessHours=true）。
         chunkTransactionTemplate.executeWithoutResult(status ->
-                generateForDate(teamId, targetDate, sourceDow, dayTemplates, null, existingCells, createdBy,
-                        counts, true, teamTimezoneResolver == null ? ZoneId.of(TeamTimezoneResolver.DEFAULT_TIMEZONE) : teamTimezoneResolver.resolveZone(teamId)));
+                generateForDate(teamId, targetDate, sourceDow, dayTemplates, null, existingCells, staffByTemplate,
+                        createdBy, counts, true, teamTimezoneResolver == null ? ZoneId.of(TeamTimezoneResolver.DEFAULT_TIMEZONE) : teamTimezoneResolver.resolveZone(teamId)));
         log.info("臨時営業（単日テンプレ適用）: teamId={}, date={}, sourceDow={}, generated={}, skippedExisting={}",
                 teamId, date, sourceDow, counts.generated, counts.skippedExisting);
         return GenerateSlotsResponse.builder()
@@ -340,6 +345,15 @@ public class ReservationSlotGenerationService {
             businessHours.putIfAbsent(hour.getDayOfWeek(), hour);
         }
 
+        // 担当者の判定と警告（CMP-261216-1048 PR-3）: その実行で枠を作り得るテンプレ（対象期間にその曜日の営業日がある）だけを
+        // 対象に、チャンクより前に 1 回だけ行う。判定の失敗はここで投げて生成全体を失敗させる（枠を 1 つも作らない）。
+        List<ReservationSlotTemplateEntity> staffTargets = templates.stream()
+                .filter(tpl -> canGenerateInRange(tpl, maxDate(horizonFrom, fromByTemplate.get(tpl.getId())),
+                        horizonTo, businessHours, skipBusinessHours))
+                .toList();
+        Map<UUID, Long> staffByTemplate = staffTargets.isEmpty()
+                ? Map.of() : staffGuard.resolveStaffForGeneration(teamId, staffTargets);
+
         // 冪等の一括先読み（§5.3・N+1 回避）: チーム単位で horizon 全域を 1 クエリ → Set 化してメモリ突合
         Set<String> existingCells = new HashSet<>();
         // horizon 末日の夜間テンプレートは翌日側にもセルを持つため、先読みも翌日まで含める。
@@ -369,7 +383,7 @@ public class ReservationSlotGenerationService {
             try {
                 chunkTransactionTemplate.executeWithoutResult(status ->
                         generateForDate(teamId, currentDate, dow, dayTemplates,
-                                businessHours.get(dow.name()), existingCells, createdBy, chunkCounts,
+                                businessHours.get(dow.name()), existingCells, staffByTemplate, createdBy, chunkCounts,
                                 skipBusinessHours, teamZone));
             } catch (RuntimeException chunkFailure) {
                 // 先行チャンクは既にコミット済み。その実件数を例外に載せて上位（保存フローのコントローラ）が
@@ -406,6 +420,7 @@ public class ReservationSlotGenerationService {
                                  List<ReservationSlotTemplateEntity> dayTemplates,
                                  ReservationBusinessHourEntity businessHour,
                                  Set<String> existingCells,
+                                 Map<UUID, Long> staffByTemplate,
                                  Long createdBy,
                                  Counts counts,
                                  boolean skipBusinessHours,
@@ -456,8 +471,9 @@ public class ReservationSlotGenerationService {
                         continue;
                     }
                 }
-                int inserted = insertCell(
-                        teamId, template, cellStartDate, cellEndDate, cellStart, cellEnd, createdBy);
+                // 担当者は判定の結果だけを書く（判定に無いテンプレ・なれない人は担当なし。CMP-261216-1048 PR-3）
+                int inserted = insertCell(teamId, template, staffByTemplate.get(template.getId()),
+                        cellStartDate, cellEndDate, cellStart, cellEnd, createdBy);
                 if (inserted == 1) {
                     counts.generated++;
                 } else {
@@ -475,13 +491,13 @@ public class ReservationSlotGenerationService {
      * TIME/DATE/BINARY(16) のバインドをエンティティ永続化と同一の変換規則にする
      * （素の JDBC 直挿入は JVM≠DB タイムゾーン環境で時刻が非対称にずれる実測バグがあった）。</p>
      */
-    private int insertCell(Long teamId, ReservationSlotTemplateEntity template,
+    private int insertCell(Long teamId, ReservationSlotTemplateEntity template, Long staffUserId,
                            LocalDate slotDate, LocalDate endDate, LocalTime cellStart,
                            LocalTime cellEnd, Long createdBy) {
         return slotRepository.insertGeneratedCellIgnoreDuplicate(
                 teamId,
                 template.getLineId(),
-                template.getStaffUserId(),
+                staffUserId,
                 uuidToBytes(template.getId()),
                 slotDate,
                 endDate,
@@ -492,6 +508,34 @@ public class ReservationSlotGenerationService {
                 template.getPrice(),
                 template.getApprovalMode() != null ? template.getApprovalMode().name() : null,
                 createdBy);
+    }
+
+    /**
+     * テンプレがこの実行で枠を作り得るか（担当者の検知の対象。CMP-261216-1048 PR-3）。
+     *
+     * <p>対象期間 {@code [from, horizonTo]} に、テンプレの曜日に当たり、かつ枠を作り得る日があれば真。臨時営業以外は
+     * {@link #generateForDate} の防御分岐と同じ条件（その曜日の営業時間の行があり、is_open=TRUE で時刻が NULL でない）を見る。
+     * 日の単位で見る粗い判定で、セルが既にある・営業時間外で全セルがスキップされる場合も真になる。</p>
+     */
+    private static boolean canGenerateInRange(ReservationSlotTemplateEntity template, LocalDate from, LocalDate horizonTo,
+                                              Map<String, ReservationBusinessHourEntity> businessHours,
+                                              boolean skipBusinessHours) {
+        if (from == null || from.isAfter(horizonTo)) {
+            return false;
+        }
+        if (!skipBusinessHours) {
+            ReservationBusinessHourEntity hour = businessHours.get(template.getDayOfWeek().name());
+            if (hour == null || !Boolean.TRUE.equals(hour.getIsOpen())
+                    || hour.getOpenTime() == null || hour.getCloseTime() == null) {
+                return false;
+            }
+        }
+        for (LocalDate date = from; !date.isAfter(horizonTo); date = date.plusDays(1)) {
+            if (ReservationDayOfWeek.from(date) == template.getDayOfWeek()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private LocalDate teamLocalDate(Long teamId) {

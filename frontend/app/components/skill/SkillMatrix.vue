@@ -50,9 +50,9 @@ function getCellIcon(state: CellState): string {
 function getCellTooltip(row: SkillMatrixRow, categoryId: number): string {
   const state = getCellState(row, categoryId)
   const labels: Record<CellState, string> = {
-    ACTIVE: '有効',
-    EXPIRED: '期限切れ',
-    NONE: '未登録',
+    ACTIVE: t('teamBusiness.skill.status.ACTIVE'),
+    EXPIRED: t('teamBusiness.skill.status.EXPIRED'),
+    NONE: t('teamBusiness.skill.status.NONE'),
   }
   return labels[state]
 }
@@ -63,7 +63,7 @@ async function loadMatrix() {
     const res = await getSkillMatrix(props.teamId)
     matrixData.value = res.data
   } catch {
-    notification.error('スキルマトリクスの取得に失敗しました')
+    notification.error(t('teamBusiness.skill.matrix.load_failed'))
   } finally {
     loading.value = false
   }
@@ -76,7 +76,7 @@ defineExpose({ refresh: loadMatrix })
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <h2 class="text-lg font-semibold">スキルマトリクス</h2>
+      <h2 class="text-lg font-semibold">{{ t('teamBusiness.skill.matrix_title') }}</h2>
       <Button
         :aria-label="t('skill.matrix.refresh')"
         icon="pi pi-refresh"
@@ -92,7 +92,7 @@ defineExpose({ refresh: loadMatrix })
 
     <div v-else-if="!matrixData || categories.length === 0 || rows.length === 0" class="py-12 text-center">
       <i class="pi pi-th-large mb-3 text-4xl text-surface-300" />
-      <p class="text-surface-400">マトリクスデータがありません</p>
+      <p class="text-surface-400">{{ t('teamBusiness.skill.matrix.empty') }}</p>
     </div>
 
     <div v-else class="overflow-x-auto rounded-xl border border-surface-300 dark:border-surface-600">
@@ -100,7 +100,7 @@ defineExpose({ refresh: loadMatrix })
         <thead>
           <tr class="bg-surface-100 dark:bg-surface-700">
             <th class="sticky left-0 z-10 bg-surface-100 px-4 py-3 text-left font-medium dark:bg-surface-700">
-              メンバー
+              {{ t('teamBusiness.skill.matrix.member') }}
             </th>
             <th
               v-for="cat in categories"
@@ -140,15 +140,15 @@ defineExpose({ refresh: loadMatrix })
     <div class="mt-3 flex flex-wrap gap-4 text-xs text-surface-500">
       <span class="flex items-center gap-1">
         <span class="inline-block h-3 w-3 rounded bg-green-100 dark:bg-green-900" />
-        有効
+        {{ t('teamBusiness.skill.status.ACTIVE') }}
       </span>
       <span class="flex items-center gap-1">
         <span class="inline-block h-3 w-3 rounded bg-red-100 dark:bg-red-900" />
-        期限切れ
+        {{ t('teamBusiness.skill.status.EXPIRED') }}
       </span>
       <span class="flex items-center gap-1">
         <span class="inline-block h-3 w-3 rounded bg-surface-50 dark:bg-surface-900" />
-        未登録
+        {{ t('teamBusiness.skill.status.NONE') }}
       </span>
       <span class="text-surface-400">{{ t('skill.matrix.legendPendingNote') }}</span>
     </div>

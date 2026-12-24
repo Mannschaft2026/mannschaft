@@ -1,0 +1,96 @@
+{
+  "admin_system": {
+    "analytics": {
+      "title": "ビジネス分析",
+      "description": "収益・ユーザー・モジュールの統計を確認します",
+      "reload": "再読み込み",
+      "this_month": "今月",
+      "last_month": "先月",
+      "last_3_months": "過去3ヶ月",
+      "this_year": "今年",
+      "load_failed": "分析データの取得に失敗しました",
+      "net_revenue": "純収益（円）",
+      "new_users": "新規ユーザー",
+      "churned_users": "離脱ユーザー",
+      "mrr": "月間収益 (MRR)",
+      "month_over_month": "前月比 {rate}%",
+      "active_users": "アクティブユーザー",
+      "paying_users_count": "有料ユーザー: {count}名",
+      "churn_rate_latest": "解約率（直近）",
+      "user_churn_rate": "ユーザーチャーンレート",
+      "converted_users": "有料転換ユーザー数",
+      "conversion_rate": "転換率: {rate}",
+      "revenue_trend": "収益トレンド",
+      "user_changes": "ユーザー増減",
+      "no_data": "データがありません",
+      "module_ranking": "モジュール別収益ランキング",
+      "module_name": "モジュール名",
+      "active_teams": "利用チーム数",
+      "revenue": "収益（円）",
+      "revenue_share": "収益シェア",
+      "growth_rate": "成長率",
+      "churn_rate": "解約率"
+    },
+    "beta_restriction": {
+      "load_failed": "設定の取得に失敗しました",
+      "save_failed": "設定の保存に失敗しました",
+      "restriction": "制限"
+    },
+    "email_outbox": {
+      "var_key": "キー",
+      "var_value": "値",
+      "range": "{total} 件中 {from}〜{to} 件"
+    },
+    "feedbacks": {
+      "untitled": "（タイトルなし）"
+    },
+    "incident_banners": {
+      "reload": "再読み込み",
+      "period": "{from} 〜 {to}"
+    },
+    "nav_features": {
+      "title": "ナビゲーション機能管理",
+      "add_item": "項目を追加",
+      "dialog_create": "ナビ項目を追加",
+      "dialog_edit": "編集: {key}",
+      "key": "キー",
+      "key_with_pattern": "キー（{pattern}）",
+      "label_key": "i18nキー",
+      "icon": "アイコン",
+      "path": "パス",
+      "order": "順序",
+      "sort_order": "表示順",
+      "fixed": "固定",
+      "paid": "課金",
+      "paid_required": "課金必須",
+      "enabled": "有効",
+      "mobile_visible": "モバイル表示",
+      "example": "例: {value}",
+      "add": "追加",
+      "load_failed": "取得に失敗しました",
+      "enabled_done": "有効にしました",
+      "disabled_done": "無効にしました",
+      "updated": "更新しました",
+      "update_failed": "更新に失敗しました",
+      "added": "追加しました",
+      "add_failed": "追加に失敗しました",
+      "delete_confirm": "「{key}」を削除しますか？",
+      "deleted": "削除しました",
+      "delete_failed": "削除に失敗しました"
+    },
+    "village_categories": {
+      "reload": "再読み込み",
+      "load_failed": "村カテゴリ管理 — 取得に失敗しました",
+      "name_required": "カテゴリ名は必須です",
+      "name_too_long": "{max}文字以内で入力してください",
+      "added": "カテゴリを追加しました",
+      "updated": "カテゴリを編集しました",
+      "save_failed": "保存に失敗しました",
+      "deleted": "削除しました",
+      "delete_failed": "削除に失敗しました",
+      "level_n": "{level}階層",
+      "level": "階層",
+      "empty": "カテゴリはまだ登録されていません"
+    }
+  }
+}
