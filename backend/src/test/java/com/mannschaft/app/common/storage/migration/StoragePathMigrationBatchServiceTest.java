@@ -1,5 +1,9 @@
 package com.mannschaft.app.common.storage.migration;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatMessageAttachmentEntity;
 import com.mannschaft.app.chat.entity.ChatMessageEntity;
@@ -30,6 +34,7 @@ import org.mockito.InjectMocks;
 import org.springframework.beans.factory.ObjectProvider;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -38,6 +43,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -432,6 +438,63 @@ class StoragePathMigrationBatchServiceTest {
             // Then
             assertThat(migrated).isEqualTo(0L);
             verify(r2StorageService, never()).copyObject(any(), any());
+        }
+    }
+
+    // ==================== エラー記録の保存失敗（CMP-261021-0658） ====================
+
+    @Nested
+    @DisplayName("エラー記録の保存失敗 (CMP-261021-0658)")
+    class RecordErrorFailureTest {
+
+        @Test
+        @DisplayName("AC-16 エラー記録の保存自体が失敗しても、元の失敗理由を ERROR ログに出して次の行へ進む")
+        void 記録の保存が失敗しても次の行へ進む() {
+            String firstKey = "user/42/timetable-notes/first.png";
+            String secondKey = "user/42/timetable-notes/second.png";
+            TimetableSlotUserNoteAttachmentEntity first = noteAttachment(firstKey);
+            TimetableSlotUserNoteAttachmentEntity second = noteAttachment(secondKey);
+            given(timetableNoteAttachmentRepository.findAll(any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(first, second)));
+            lenient().when(timetableNoteAttachmentRepository.findById(any())).thenReturn(Optional.of(second));
+            lenient().doAnswer(inv -> {
+                if (firstKey.equals(inv.getArgument(0))) {
+                    throw new IllegalStateException("元の失敗理由-AC16");
+                }
+                return null;
+            }).when(r2StorageService).copyObject(any(), any());
+            given(errorRepository.save(any())).willThrow(new IllegalStateException("エラー記録の保存に失敗"));
+
+            Logger logger = (Logger) LoggerFactory.getLogger(StoragePathMigrationBatchService.class);
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+            try {
+                assertThatCode(() -> service.migrateTimetableNoteAttachments())
+                        .as("エラー記録の保存失敗でバッチ全体を止めない")
+                        .doesNotThrowAnyException();
+            } finally {
+                logger.detachAppender(appender);
+            }
+
+            verify(r2StorageService).copyObject(eq(secondKey), any());
+            assertThat(appender.list)
+                    .as("元の失敗理由が ERROR ログに出る")
+                    .anySatisfy(event -> {
+                        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                        assertThat(event.getFormattedMessage()).contains("元の失敗理由-AC16");
+                    });
+        }
+
+        private TimetableSlotUserNoteAttachmentEntity noteAttachment(String key) {
+            return TimetableSlotUserNoteAttachmentEntity.builder()
+                    .noteId(10L)
+                    .userId(42L)
+                    .r2ObjectKey(key)
+                    .originalFilename("note.png")
+                    .mimeType("image/png")
+                    .sizeBytes(1024L)
+                    .build();
         }
     }
 
