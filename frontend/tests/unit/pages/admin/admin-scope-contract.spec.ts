@@ -5,7 +5,7 @@
  * 入口ガード（別の番人で検査する）だけにする。
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, type DOMWrapper } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import DashboardPage from '~/pages/admin/dashboard.vue'
 import ScheduleSettingsPage from '~/pages/admin/schedule-settings.vue'
@@ -422,7 +422,7 @@ describe('E. 保存ボタンの連打', () => {
   const dialogSave = () => [...document.querySelectorAll<HTMLButtonElement>('.p-dialog button')]
     .find((b) => b.textContent!.trim() === '保存')!
   const openDialog = async (wrapper: Awaited<ReturnType<typeof mountSuspended>>, label: string) => {
-    await wrapper.findAll('button').find((b) => b.text() === label)!.trigger('click')
+    await wrapper.findAll('button').find((b: DOMWrapper<Element>) => b.text() === label)!.trigger('click')
     await flushPromises()
     const input = document.querySelector<HTMLInputElement>('.p-dialog input[type="text"]')!
     input.value = 'name'
