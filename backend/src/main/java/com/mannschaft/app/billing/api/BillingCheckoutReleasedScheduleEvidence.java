@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 
 /** 解放後の継続予約を、保存済み条件とStripeに残る歴史・現行入金の両方に照合する。 */
@@ -19,7 +20,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 class BillingCheckoutReleasedScheduleEvidence {
     private final BillingApprovedCheckoutStripeGateway stripe;
-    private final Clock clock;
+    @Qualifier("wallClock") private final Clock clock;
 
     record PaidWindow(Instant start, Instant end) { }
 
