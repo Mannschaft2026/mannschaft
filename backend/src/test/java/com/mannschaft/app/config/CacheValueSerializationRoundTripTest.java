@@ -302,10 +302,11 @@ class CacheValueSerializationRoundTripTest {
     }
 
     @Test
-    @DisplayName("equipment:trending: 停止中・未集計の空の結果も往復後に optOut と空のランキングが保たれる")
-    void equipmentTrending_emptyResult_roundTrips() {
+    @DisplayName("equipment:trending: 停止中の集計済みの結果は往復後に optOut・空のランキング・集計日時が保たれる")
+    void equipmentTrending_optedOutResult_roundTrips() {
         var result = new com.mannschaft.app.advertising.ranking.service.EquipmentRankingService.EquipmentTrendingResult(
-                "soccer_youth", null, true, new java.util.ArrayList<>(), null, null, 0L);
+                "soccer_youth", null, true, new java.util.ArrayList<>(),
+                java.time.LocalDateTime.of(2026, 12, 1, 3, 0), null, 7L);
 
         assertThat(roundTrip(result)).isEqualTo(result);
     }

@@ -53,7 +53,9 @@ public class EquipmentRankingService {
      * @param linkedOnly true の場合 ASIN あり（Amazon リンクあり）のみ返却
      * @return ランキングデータ
      */
-    @Cacheable(value = "equipment:trending", key = "#teamId + ':' + (#category != null ? #category : '__ALL__') + ':' + #linkedOnly")
+    // calculatedAt が null（未集計・機能無効・template 未設定）の空の結果は載せない。初回集計の直後に「準備中」が残るのを防ぐ
+    @Cacheable(value = "equipment:trending", key = "#teamId + ':' + (#category != null ? #category : '__ALL__') + ':' + #linkedOnly",
+            unless = "#result.calculatedAt() == null")
     public EquipmentTrendingResult getTrending(Long teamId, String category, int limit, boolean linkedOnly) {
         // opt-out 状態は最初に確認する。機能が無効・template 未設定・未集計でも実際の設定を返し、画面から再開できるようにする
         boolean isOptOut = exclusionRepository.existsByTeamIdAndExclusionType(
@@ -230,8 +232,8 @@ public class EquipmentRankingService {
             long totalTemplatesTeams) {
 
         static EquipmentTrendingResult empty(boolean optOut) {
-            // issue #2544 B 群: List.of() は ImmutableCollections$List12/ListN を返し復元できない。
-            // 本 record は equipment:trending キャッシュに載るため可変の ArrayList を渡す。
+            // 空の結果は equipment:trending に載せないが、キャッシュ可能な型の制約（issue #2544 B 群。List.of() は
+            // 復元できない）は戻り値の型として一律に守り、可変の ArrayList を渡す。
             return new EquipmentTrendingResult(null, null, optOut, new ArrayList<>(), null, null, 0L);
         }
     }
