@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam, mockTeamFeatureApis } from './helpers'
 
@@ -91,8 +92,29 @@ const MOCK_PRIVACY_SETTINGS = {
   showBadges: true,
 }
 
+/** 未モックの API を空で返す（シェル・ヘッダーの取得先） */
+async function mockCatchAll(page: import('@playwright/test').Page) {
+  await page.route('**/api/v1/**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [] }) })
+  })
+}
+
 /** ゲーミフィケーション関連 API をモックする */
 async function mockGamificationApis(page: import('@playwright/test').Page) {
+  await mockExtendedScopeOpen(page)
+  await page.route('**/api/v1/feature-flags', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: [{ flagKey: 'FEATURE_GAMIFICATION_ENABLED', enabled: true }] }),
+    })
+  })
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'currentUser',
+      JSON.stringify({ id: 1, email: 'e2e-user@example.com', displayName: 'e2e_user', profileImageUrl: null }),
+    )
+  })
   // ゲーミフィケーション設定
   await page.route(`**/api/v1/teams/${TEAM_ID}/gamification/config`, async (route) => {
     await route.fulfill({
@@ -179,6 +201,7 @@ async function mockGamificationApis(page: import('@playwright/test').Page) {
 
 test.describe('F04.7: ゲーミフィケーション（ポイント・バッジ・ランキング）', () => {
   test.beforeEach(async ({ page }) => {
+    await mockCatchAll(page)
     await mockTeam(page)
     await mockTeamFeatureApis(page)
     await mockGamificationApis(page)
@@ -242,6 +265,7 @@ test.describe('F04.7: ゲーミフィケーション（ポイント・バッジ�
 
 test.describe('F04.7: ゲーミフィケーション - ランキング表示', () => {
   test.beforeEach(async ({ page }) => {
+    await mockCatchAll(page)
     await mockTeam(page)
     await mockTeamFeatureApis(page)
     await mockGamificationApis(page)
@@ -291,6 +315,7 @@ test.describe('F04.7: ゲーミフィケーション - ランキング表示', (
 
 test.describe('F04.7: ゲーミフィケーション - バッジ詳細', () => {
   test.beforeEach(async ({ page }) => {
+    await mockCatchAll(page)
     await mockTeam(page)
     await mockTeamFeatureApis(page)
     await mockGamificationApis(page)
@@ -318,6 +343,7 @@ test.describe('F04.7: ゲーミフィケーション - バッジ詳細', () => {
 
 test.describe('F04.7: ゲーミフィケーション - プライバシー設定', () => {
   test.beforeEach(async ({ page }) => {
+    await mockCatchAll(page)
     await mockTeam(page)
     await mockTeamFeatureApis(page)
     await mockGamificationApis(page)

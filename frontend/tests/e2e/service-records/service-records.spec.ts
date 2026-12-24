@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
 
@@ -94,6 +95,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
   test('SVC-001: サービス履歴ページが表示される', async ({ page }) => {
     await mockServiceRecordApis(page)
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/service-records`)
     await waitForHydration(page)
 
@@ -105,6 +107,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
   test('SVC-002: 履歴一覧の取得と表示（GET）', async ({ page }) => {
     await mockServiceRecordApis(page)
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/service-records`)
     await waitForHydration(page)
 
@@ -139,6 +142,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
       })
     })
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/service-records`)
     await waitForHydration(page)
     await page.getByRole('button', { name: '記録を追加' }).click()
@@ -157,14 +161,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
   })
 
   test('SVC-004: サービス記録を編集できる（PUT）', async ({ page }) => {
-    await mockTeam(page)
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
+    await mockServiceRecordApis(page)
 
     await page.route(`**/api/v1/teams/${TEAM_ID}/service-records`, async (route) => {
       if (route.request().method() === 'GET') {
@@ -190,6 +187,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
       }
     })
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/service-records`)
     await waitForHydration(page)
 
@@ -198,14 +196,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
   })
 
   test('SVC-005: サービス記録を削除できる（DELETE）', async ({ page }) => {
-    await mockTeam(page)
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
+    await mockServiceRecordApis(page)
 
     await page.route(`**/api/v1/teams/${TEAM_ID}/service-records`, async (route) => {
       if (route.request().method() === 'GET') {
@@ -227,6 +218,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
       }
     })
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/service-records`)
     await waitForHydration(page)
 
@@ -252,6 +244,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
       })
     })
 
+    await mockExtendedScopeOpen(page)
     await page.goto('/my/charts')
     await waitForHydration(page)
 

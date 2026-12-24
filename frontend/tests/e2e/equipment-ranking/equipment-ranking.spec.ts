@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
 
@@ -81,6 +82,15 @@ async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
   })
 
   await mockTeam(page)
+
+  // 機能フラグ（備品の画面の表示条件）
+  await page.route('**/api/v1/feature-flags', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: [{ flagKey: 'FEATURE_FACILITY_ENABLED', enabled: true }] }),
+    })
+  })
 
   // 備品一覧（空）
   await page.route(`**/api/v1/teams/${TEAM_ID}/equipment**`, async (route) => {
@@ -218,6 +228,7 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
   test('ERANK-001: 備品管理画面でランキングが表示される', async ({ page }) => {
     await mockTrendingApis(page)
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
 
@@ -227,13 +238,14 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
 
     // ランキングアイテムが表示される
-    await expect(page.getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByText('コーン')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('サッカーボール').filter({ visible: true })).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('コーン').filter({ visible: true })).toBeVisible({ timeout: 10_000 })
   })
 
   test('ERANK-002: カテゴリタブ切替でランキングが更新される', async ({ page }) => {
     await mockTrendingApis(page)
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
 
@@ -253,7 +265,7 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     }
 
     // ランキングデータが表示されていることを確認
-    await expect(page.getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('サッカーボール').filter({ visible: true })).toBeVisible({ timeout: 10_000 })
   })
 
   test('ERANK-003: opt-out ダイアログで opt-out 設定ができる', async ({ page }) => {
@@ -281,6 +293,7 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
       },
     )
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
 
@@ -288,7 +301,7 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
 
     // ランキングが表示されている（opt-out ダイアログを開くボタンが存在する）
-    await expect(page.getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('サッカーボール').filter({ visible: true })).toBeVisible({ timeout: 10_000 })
 
     // EquipmentTrendingHeader の opt-out ボタンを探す（存在する場合のみクリック）
     const optOutButton = page.locator('[data-testid="opt-out-button"]')
@@ -308,6 +321,7 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     // opt-out 状態でランキングを返す
     await mockTrendingApis(page, true)
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
 
@@ -348,10 +362,11 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
       })
     })
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
     for (const [title, action] of [['データ提供を停止する', 'データ提供を停止する'], ['データ提供を再開する', 'データ提供を再開する']] as const) {
-      await page.getByTitle('データ提供設定').click()
+      await page.getByTitle('データ提供設定').filter({ visible: true }).click()
       const dialog = page.getByRole('dialog', { name: title })
       await dialog.getByRole('button', { name: action }).click()
       await expect(dialog).toBeHidden({ timeout: 10_000 })
@@ -362,6 +377,7 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
   test('ERANK-006: ランキング未準備（503）時に「準備中」メッセージが表示される', async ({ page }) => {
     await mockTrending503(page)
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
 

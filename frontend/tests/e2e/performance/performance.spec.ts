@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
 
@@ -111,6 +112,7 @@ test.describe('PERF-001〜005: F07.2 パフォーマンス管理', () => {
   test('PERF-001: パフォーマンスページが表示される', async ({ page }) => {
     await mockPerformanceApis(page)
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/performance`)
     await waitForHydration(page)
 
@@ -122,6 +124,7 @@ test.describe('PERF-001〜005: F07.2 パフォーマンス管理', () => {
   test('PERF-002: メトリクス一覧の取得と表示（GET）', async ({ page }) => {
     await mockPerformanceApis(page)
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/performance`)
     await waitForHydration(page)
 
@@ -169,6 +172,7 @@ test.describe('PERF-001〜005: F07.2 パフォーマンス管理', () => {
       }
     })
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/performance`)
     await waitForHydration(page)
 
@@ -197,6 +201,7 @@ test.describe('PERF-001〜005: F07.2 パフォーマンス管理', () => {
       })
     })
 
+    await mockExtendedScopeOpen(page)
     await page.goto('/my/performance')
     await waitForHydration(page)
 
@@ -235,6 +240,7 @@ test.describe('PERF-001〜005: F07.2 パフォーマンス管理', () => {
       }
     })
 
+    await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/performance`)
     await waitForHydration(page)
 
