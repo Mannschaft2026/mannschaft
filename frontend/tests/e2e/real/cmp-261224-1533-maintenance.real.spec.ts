@@ -16,7 +16,7 @@
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-261224-1533-maintenance.real.spec.ts -c playwright-real.config.ts --project chromium-real
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
   BE, button, denyDirectAccess, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
 } from './helpers/admin-i18n'
@@ -51,6 +51,14 @@ async function cleanUp(page: Page): Promise<void> {
 const rowOf = (page: Page, title: string) => page.locator('main tbody tr', { hasText: title })
 const written = (page: Page, method: string) =>
   page.waitForResponse((r) => new URL(r.url()).pathname.startsWith(PATH) && r.request().method() === method)
+
+/** ダイアログの開く動き（拡大）が終わるまで待つ。途中で測ると、欄ごとに違う時点の位置になる。 */
+const settled = (dialog: Locator) =>
+  expect.poll(() => dialog.evaluate((el) =>
+    // 動きが始まる前の縮んだ状態も、見た目の幅が本来の幅と違うことで見分ける
+    el.getAnimations().length === 0
+    && Math.abs(el.getBoundingClientRect().width - (el as HTMLElement).offsetWidth) < 1,
+  )).toBe(true)
 
 async function openCreate(page: Page) {
   await page.getByRole('button', { name: ja.create_new!, exact: true }).click()
@@ -114,6 +122,7 @@ test('SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる', asy
     const editDialog = page.getByRole('dialog', { name: ja.dialog_edit_title! })
     await expect(editDialog.getByLabel(ja.field_starts_at!, { exact: true })).toHaveValue(STARTS_AT)
     await expect(editDialog.getByLabel(ja.field_ends_at!, { exact: true })).toHaveValue(ENDS_AT)
+    await settled(editDialog)
     await shot(page, info, 'edit-dialog')
     const renamed = `${RUN}-renamed`
     await editDialog.getByLabel(ja.field_title!, { exact: true }).fill(renamed)
@@ -133,6 +142,7 @@ test('SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる', asy
     const confirmDialog = page.getByRole('alertdialog')
     await row.getByRole('button', { name: jaButton.delete!, exact: true }).click()
     await expect(confirmDialog).toContainText(renamed)
+    await settled(confirmDialog)
     await shot(page, info, 'delete-confirm')
     await confirmDialog.getByRole('button', { name: jaButton.cancel!, exact: true }).click()
     await expect(confirmDialog).toBeHidden()
@@ -169,6 +179,7 @@ test('SYSTEM_ADMIN: 入力が足りないと送られず、欄のそばに理由
     ]) {
       await expect(dialog.locator(`#maintenance-${id}-error`)).toHaveText(ja.error_required!.replace('{field}', field!))
     }
+    await settled(dialog)
     await shot(page, info, 'required')
     await dialog.getByLabel(ja.field_title!, { exact: true }).fill(`${RUN}-invalid`)
     await dialog.getByLabel(ja.field_starts_at!, { exact: true }).fill(ENDS_AT)
@@ -256,6 +267,7 @@ test('SYSTEM_ADMIN: スマートフォンの幅で日時欄と一覧が読める
       const dialog = page.getByRole('dialog', { name: ja.dialog_edit_title! })
       const [start, end] = [ja.field_starts_at!, ja.field_ends_at!].map((l) => dialog.getByLabel(l, { exact: true }))
       await expect(start!).toHaveValue(STARTS_AT)
+      await settled(dialog)
       const [startBox, endBox] = [(await start!.boundingBox())!, (await end!.boundingBox())!]
       expect(endBox.y).toBeGreaterThanOrEqual(startBox.y + startBox.height)
       expect(Math.abs(endBox.x - startBox.x)).toBeLessThan(1)
