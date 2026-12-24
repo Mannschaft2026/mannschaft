@@ -2432,6 +2432,7 @@ public class GlobalExceptionHandler {
             Map.entry("ONBOARDING_012", HttpStatus.NOT_FOUND),           // プリセットが見つからない
             Map.entry("ONBOARDING_014", HttpStatus.NOT_FOUND),           // ACTIVEテンプレートが存在しない
             Map.entry("ONBOARDING_015", HttpStatus.CONFLICT),            // 進行中の進捗がありテンプレート削除不可
+            Map.entry("ONBOARDING_016", HttpStatus.BAD_REQUEST),         // プリセットのステップ定義が不正
 
             // 認可監査 Wave6 ロットE: メンバーシップ基盤（MembershipBasisErrorCode・F00.5）の残り未登録分。
             // 役職割当のスコープ越境は専用コードを廃し、不在と同一の MEMBERSHIP_POSITION_CATALOG_NOT_FOUND で返す（CMP-260821-1027）。

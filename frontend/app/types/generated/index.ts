@@ -86662,6 +86662,8 @@ export interface components {
             data?: components["schemas"]["OnboardingProgressDetailResponse"];
         };
         OnboardingProgressDetailResponse: {
+            /** Format: date-time */
+            completedAt?: string;
             /** Format: int32 */
             completedSteps?: number;
             completionRate?: number;
@@ -86684,6 +86686,7 @@ export interface components {
             welcomeMessage?: string;
         };
         StepProgressResponse: {
+            canComplete?: boolean;
             /** Format: date-time */
             completedAt?: string;
             /** @enum {string} */
@@ -86692,6 +86695,7 @@ export interface components {
             deadlineAt?: string;
             description?: string;
             isCompleted?: boolean;
+            isLocked?: boolean;
             /** Format: int64 */
             referenceId?: number;
             referenceUrl?: string;
@@ -86701,8 +86705,8 @@ export interface components {
             stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
             title?: string;
         };
-        ApiResponseListOnboardingProgressResponse: {
-            data?: components["schemas"]["OnboardingProgressResponse"][];
+        ApiResponseListOnboardingProgressDetailResponse: {
+            data?: components["schemas"]["OnboardingProgressDetailResponse"][];
         };
         ApiResponseListPresetCatalogResponse: {
             data?: components["schemas"]["PresetCatalogResponse"][];
@@ -86717,8 +86721,19 @@ export interface components {
             id?: number;
             isOrderEnforced?: boolean;
             name?: string;
-            stepsJson?: string;
+            steps?: components["schemas"]["PresetStepResponse"][];
             welcomeMessage?: string;
+        };
+        PresetStepResponse: {
+            /** Format: int32 */
+            deadlineOffsetDays?: number;
+            description?: string;
+            referenceUrl?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+            /** @enum {string} */
+            stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
+            title?: string;
         };
         PagedResponseNotificationResponse: {
             data?: components["schemas"]["NotificationResponse"][];
@@ -177744,7 +177759,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressResponse"];
+                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressDetailResponse"];
                 };
             };
         };
