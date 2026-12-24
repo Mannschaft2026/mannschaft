@@ -21,6 +21,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -140,6 +141,20 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         if (updated != 1) {
             throw new IllegalStateException(
                     "billing contract is not attachable (missing, not PENDING, or bound to another session)");
+        }
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void lockPendingScheduleContract(UUID contractId, String sessionId, UUID billingCustomerId, String stripeCustomer) {
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
+                .orElseThrow(() -> new IllegalStateException("継続予約の契約がありません"));
+        if (contract.getDeletedAt() != null || contract.getCancelledAt() != null
+                || contract.getStatus() != ContractStatus.PENDING || contract.getPspSubscriptionRef() != null
+                || sessionId == null || !Objects.equals(sessionId, contract.getStripeCheckoutSessionRef())
+                || !Objects.equals(billingCustomerId, contract.getBillingCustomerId())
+                || (contract.getPspCustomerRef() != null && !Objects.equals(stripeCustomer, contract.getPspCustomerRef()))) {
+            throw new IllegalStateException("継続予約の契約が現在の試行と一致しません");
         }
     }
 

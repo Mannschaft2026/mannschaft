@@ -14,18 +14,23 @@ import static org.mockito.Mockito.*;
 class BillingCheckoutVerifiedEvidenceTest {
     @Test void 支払済み証拠が全束縛と一致する場合のみ状態を進める() {
         var attempts = mock(BillingCheckoutAttemptRepository.class);
+        var contractRows = mock(BillingCheckoutContractRepository.class);
+        var clock = mock(Clock.class);
+        Instant originalTime = Instant.parse("2026-12-20T00:00:00Z");
+        when(clock.instant()).thenReturn(originalTime);
         var tx = new BillingCheckoutAttemptTransactionService(mock(BillingQuoteJpaRepository.class), mock(BillingQuoteRepository.class), attempts,
-                mock(BillingCheckoutApprovalService.class), mock(PaymentApprovalService.class), mock(BillingCheckoutContractRepository.class),
+                mock(BillingCheckoutApprovalService.class), mock(PaymentApprovalService.class), contractRows,
                 mock(BillingCheckoutAccessGuard.class), mock(BillingCheckoutCustomerRepository.class), mock(BillingCheckoutPriceRepository.class),
-                new ObjectMapper(), Clock.fixed(Instant.parse("2026-12-20T00:00:00Z"), java.time.ZoneOffset.UTC),
-                mock(BillingCheckoutActivationService.class));
+                new ObjectMapper(), clock,
+                mock(BillingCheckoutActivationService.class), mock(BillingCheckoutSubscriptionBindingService.class));
         UUID id = UUID.randomUUID(), contract = UUID.randomUUID(), quote = UUID.randomUUID(), approval = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
         Instant next = Instant.parse("2026-12-31T15:00:00Z");
         var attempt = BillingCheckoutAttemptEntity.builder().contractId(contract).quoteId(quote).approvalId(approval)
                 .stripeCustomerRef("cus_fixed").stripePriceRef("price_fixed").stripeSessionRef("cs_fixed")
                 .currency("JPY").initialAmount(852L).monthlyAmount(3300L).nextStartAt(next)
                 .createdAt(Instant.parse("2026-12-20T00:00:00Z"))
-                .quoteSnapshot("{\"quoteId\":\"" + quote + "\",\"scopeKind\":\"TEAM\",\"scopeId\":42,\"stripeCustomer\":\"cus_fixed\",\"stripePrice\":\"price_fixed\",\"productKey\":\"PLAN\",\"stripeTaxRate\":\"txr_fixed\",\"initial\":{\"amountIncludingTax\":852},\"monthly\":{\"amountIncludingTax\":3300,\"taxName\":\"消費税\",\"taxRateBasisPoints\":1000}}")
+                .quoteSnapshot("{\"quoteId\":\"" + quote + "\",\"scopeKind\":\"TEAM\",\"scopeId\":42,\"customerId\":\"" + customerId + "\",\"stripeCustomer\":\"cus_fixed\",\"stripePrice\":\"price_fixed\",\"productKey\":\"PLAN\",\"stripeTaxRate\":\"txr_fixed\",\"initial\":{\"amountIncludingTax\":852},\"monthly\":{\"amountIncludingTax\":3300,\"taxName\":\"消費税\",\"taxRateBasisPoints\":1000}}")
                 .status(BillingCheckoutAttemptStatus.CHECKOUT_READY).build();
         attempt.setId(id); when(attempts.findByIdForUpdate(id)).thenReturn(Optional.of(attempt));
         var metadata = Map.ofEntries(Map.entry("billingCheckoutAttemptId", id.toString()), Map.entry("billingContractId", contract.toString()),
@@ -52,9 +57,24 @@ class BillingCheckoutVerifiedEvidenceTest {
         var schedule = tx.beginSchedule(id);
         assertThat(schedule.terms().nextStart()).isEqualTo(next);
         assertThat(attempt.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.SCHEDULE_CREATING);
+        assertThat(schedule.recoverOnly()).isFalse();
+        assertThat(tx.beginSchedule(id).recoverOnly()).isFalse();
         assertThat(tx.beginSchedule(id).terms()).isEqualTo(schedule.terms());
+        when(clock.instant()).thenReturn(originalTime.plusSeconds(23 * 3600L));
+        assertThat(tx.beginSchedule(id).recoverOnly()).isTrue();
+        assertThat(tx.beginSchedule(id).terms()).isEqualTo(schedule.terms());
+        when(clock.instant()).thenReturn(next);
+        assertThat(tx.beginSchedule(id).recoverOnly()).isTrue();
+        assertThat(tx.beginSchedule(id).terms()).isEqualTo(schedule.terms());
+        when(clock.instant()).thenReturn(originalTime);
         var evidence = new BillingCheckoutAttemptTransactionService.VerifiedScheduleEvidence("sched_fixed", "not_started",
                 "cus_fixed", "pm_fixed", "price_fixed", true, "jpy", 3300L, "month", next, "txr_fixed", false, null, metadata);
+        doThrow(new IllegalStateException("取消済み")).when(contractRows)
+                .lockPendingScheduleContract(contract, "cs_fixed", customerId, "cus_fixed");
+        assertThatThrownBy(() -> tx.acceptRecoveredSchedule(id, evidence, null))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(attempt.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.SCHEDULE_CREATING);
+        assertThat(attempt.getStripeScheduleRef()).isNull();
         tx.acceptVerifiedSchedule(id, evidence);
         assertThat(attempt.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.SCHEDULED);
         assertThat(attempt.getStripeSubscriptionRef()).isNull();

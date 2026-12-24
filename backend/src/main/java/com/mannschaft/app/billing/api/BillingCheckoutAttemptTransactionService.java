@@ -8,6 +8,7 @@ import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.UuidV7;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -22,7 +23,7 @@ import org.springframework.transaction.annotation.Isolation;
 
 /**
  * Checkout 用の耐久予約と状態遷移。外部 Stripe I/O は transaction に入れない。
- * 現時点では Webhook dispatcher と Checkout 起票へ接続しない WIP。
+ * 新規 Checkout 起票の公開 API へは接続しない。
  */
 @Service
 @RequiredArgsConstructor
@@ -39,6 +40,7 @@ class BillingCheckoutAttemptTransactionService {
     private final ObjectMapper mapper;
     @Qualifier("wallClock") private final Clock clock;
     private final BillingCheckoutActivationService activation;
+    private final BillingCheckoutSubscriptionBindingService subscriptionBinding;
 
     record Reservation(UUID attemptId, UUID contractId, BillingCheckoutAttemptStatus status, boolean existing) { }
     record Dispatch(UUID attemptId, UUID contractId, UUID quoteId, UUID approvalId, UUID billingCustomerId, String scopeKind, long scopeId,
@@ -62,7 +64,9 @@ class BillingCheckoutAttemptTransactionService {
                                     Long priceAmount, String priceInterval, Instant startAt, String taxRate,
                                     boolean livemode, String subscriptionId, Map<String,String> metadata) { }
     record ScheduleDispatch(BillingApprovedCheckoutStripeGateway.Terms terms, String paymentMethod,
-                            boolean livemode, String existingSchedule) { }
+                            boolean livemode, String existingSchedule, Instant postBefore) {
+        boolean recoverOnly() { return postBefore == null; }
+    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
     Reservation reserve(long actorId, String session, UUID quoteId, UUID approvalId, String idempotencyKey,
@@ -195,12 +199,16 @@ class BillingCheckoutAttemptTransactionService {
         Instant now = clock.instant();
         if (attempt.getStatus() == BillingCheckoutAttemptStatus.SCHEDULED || attempt.getStatus() == BillingCheckoutAttemptStatus.ACTIVE) return null;
         if (attempt.getStripeLivemode() == null || blank(attempt.getStripePaymentMethodRef())
-                || attempt.getNextStartAt() == null || !attempt.getNextStartAt().isAfter(now)
-                || attempt.getCreatedAt() == null || blank(attempt.getVerifiedCheckoutEventRef())) throw conflict();
-        if (attempt.getStatus() == BillingCheckoutAttemptStatus.INITIAL_VERIFIED) attempt.markScheduleCreating(now);
-        else if (attempt.getStatus() == BillingCheckoutAttemptStatus.SCHEDULE_CREATING) {
-            if (attempt.getUpdatedAt() == null || !attempt.getUpdatedAt().plusSeconds(23 * 3600L).isAfter(now)) throw conflict();
-        } else throw conflict();
+                || attempt.getNextStartAt() == null || attempt.getCreatedAt() == null
+                || blank(attempt.getVerifiedCheckoutEventRef())) throw conflict();
+        boolean alreadyCreating = attempt.getStatus() == BillingCheckoutAttemptStatus.SCHEDULE_CREATING;
+        if (!alreadyCreating && (attempt.getStatus() != BillingCheckoutAttemptStatus.INITIAL_VERIFIED
+                || attempt.getStripeScheduleRef() != null || !attempt.getNextStartAt().isAfter(now))) throw conflict();
+        // Stripe の同一冪等キーが有効な窓だけ、同じ作成要求を再送できる。
+        Instant submittedAt = alreadyCreating ? attempt.getUpdatedAt() : now;
+        Instant retryUntil = submittedAt == null ? now : submittedAt.plusSeconds(23 * 3600L);
+        Instant postDeadline = retryUntil.isBefore(attempt.getNextStartAt()) ? retryUntil : attempt.getNextStartAt();
+        Instant postBefore = attempt.getStripeScheduleRef() == null && postDeadline.isAfter(now) ? postDeadline : null;
         try {
             var snapshot = mapper.readTree(attempt.getQuoteSnapshot());
             var monthly = snapshot.path("monthly");
@@ -219,15 +227,32 @@ class BillingCheckoutAttemptTransactionService {
                     monthly.path("taxName").asText(), monthly.path("taxRateBasisPoints").asInt(), attempt.getInitialAmount(),
                     attempt.getMonthlyAmount(), attempt.getCurrency(), attempt.getNextStartAt(), expiry,
                     snapshot.path("productKey").asText(), null, null);
-            return new ScheduleDispatch(terms, attempt.getStripePaymentMethodRef(), attempt.getStripeLivemode(), attempt.getStripeScheduleRef());
+            contracts.lockPendingScheduleContract(attempt.getContractId(), attempt.getStripeSessionRef(),
+                    UUID.fromString(snapshot.path("customerId").asText()), attempt.getStripeCustomerRef());
+            if (!alreadyCreating) attempt.markScheduleCreating(now);
+            return new ScheduleDispatch(terms, attempt.getStripePaymentMethodRef(), attempt.getStripeLivemode(),
+                    attempt.getStripeScheduleRef(), postBefore);
         } catch (JsonProcessingException | NullPointerException e) { throw conflict(); }
     }
 
     @Transactional
     void acceptVerifiedSchedule(UUID attemptId, VerifiedScheduleEvidence e) {
-        var attempt = lock(attemptId);
-        if (e == null || blank(e.scheduleId()) || !"not_started".equals(e.scheduleStatus()) || e.subscriptionId() != null
-                || !attempt.getNextStartAt().isAfter(clock.instant())
+        saveSchedule(lock(attemptId), e, null, false);
+    }
+
+    @Transactional
+    void acceptRecoveredSchedule(UUID attemptId, VerifiedScheduleEvidence e,
+                                 BillingCheckoutSubscriptionBindingService.Evidence started) {
+        saveSchedule(lock(attemptId), e, started, true);
+    }
+
+    private void saveSchedule(BillingCheckoutAttemptEntity attempt, VerifiedScheduleEvidence e,
+                              BillingCheckoutSubscriptionBindingService.Evidence started, boolean recovered) {
+        Instant now = clock.instant();
+        boolean firstPhaseStarted = started != null;
+        if (e == null || blank(e.scheduleId())
+                || (firstPhaseStarted ? !"active".equals(e.scheduleStatus()) : !"not_started".equals(e.scheduleStatus()))
+                || (!firstPhaseStarted && (e.subscriptionId() != null || !attempt.getNextStartAt().isAfter(now)))
                 || !Objects.equals(attempt.getStripeLivemode(), e.livemode()) || !checkoutMetadata(attempt).equals(e.metadata())
                 || !Objects.equals(e.customer(), attempt.getStripeCustomerRef())
                 || !Objects.equals(e.paymentMethodId(), attempt.getStripePaymentMethodRef())
@@ -236,8 +261,30 @@ class BillingCheckoutAttemptTransactionService {
                 || !Objects.equals(e.priceAmount(), attempt.getMonthlyAmount()) || !"month".equals(e.priceInterval())
                 || !Objects.equals(e.startAt(), attempt.getNextStartAt())
                 || !Objects.equals(e.taxRate(), checkoutMetadata(attempt).get("stripeTaxRate"))) throw conflict();
-        attempt.attachSchedule(e.scheduleId(), clock.instant());
+        if (recovered) {
+            if (attempt.getStatus() != BillingCheckoutAttemptStatus.SCHEDULE_CREATING
+                    || (attempt.getStripeScheduleRef() != null && !attempt.getStripeScheduleRef().equals(e.scheduleId()))) throw conflict();
+            contracts.lockPendingScheduleContract(attempt.getContractId(), attempt.getStripeSessionRef(),
+                    snapshotCustomerId(attempt), e.customer());
+        }
+        if (firstPhaseStarted && (!Objects.equals(started.scheduleId(), e.scheduleId())
+                || !Objects.equals(started.subscriptionId(), e.subscriptionId()) || blank(e.subscriptionId())
+                || now.isBefore(attempt.getNextStartAt())
+                || !now.isBefore(attempt.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).plusMonths(1).toInstant()))) throw conflict();
+        attempt.attachSchedule(e.scheduleId(), now);
         activation.activateIfReady(attempt);
+        if (firstPhaseStarted) {
+            // 初回入金がまだなら、正本が揃うまで同じ通知でGET回収し直す。
+            subscriptionBinding.bind(attempt.getId(), started);
+        }
+    }
+
+    private UUID snapshotCustomerId(BillingCheckoutAttemptEntity attempt) {
+        try {
+            return UUID.fromString(mapper.readTree(attempt.getQuoteSnapshot()).path("customerId").asText());
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            throw conflict();
+        }
     }
 
     private void verifyCurrentQuoteForReplay(BillingCheckoutAttemptEntity attempt, long actorId,

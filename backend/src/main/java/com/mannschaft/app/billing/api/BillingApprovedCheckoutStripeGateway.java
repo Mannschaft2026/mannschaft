@@ -13,18 +13,26 @@ import com.stripe.model.Subscription;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.SubscriptionScheduleCreateParams;
+import com.stripe.param.SubscriptionScheduleListParams;
 import com.stripe.param.TaxRateListParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /** 承認済み見積の税込初回額と翌月以降の Price を Stripe に固定する。未接続の内部境界。 */
 @Component
+@RequiredArgsConstructor
 class BillingApprovedCheckoutStripeGateway {
+    private final Clock clock;
     record Terms(UUID attemptId, UUID contractId, UUID quoteId, UUID approvalId, String scopeKind, long scopeId,
                  String customer, String price, String taxRate, String taxName, int taxBasisPoints,
                  long initialAmount, long monthlyAmount, String currency, Instant nextStart, Instant expiresAt,
@@ -38,6 +46,32 @@ class BillingApprovedCheckoutStripeGateway {
     SetupIntent retrieveSetupIntent(String id) throws StripeException { return SetupIntent.retrieve(id); }
     PaymentMethod retrievePaymentMethod(String id) throws StripeException { return PaymentMethod.retrieve(id); }
     SubscriptionSchedule retrieveSchedule(String id) throws StripeException { return SubscriptionSchedule.retrieve(id); }
+
+    /** Customer の既存 Schedule を状態で絞らず、欠落や停止したページを成功扱いにしない。 */
+    List<SubscriptionSchedule> listSchedules(String customer) throws StripeException {
+        if (blank(customer)) throw new IllegalArgumentException("customer required");
+        var schedules = new ArrayList<SubscriptionSchedule>();
+        var seen = new HashSet<String>();
+        var params = SubscriptionScheduleListParams.builder().setCustomer(customer).setLimit(100L);
+        while (true) {
+            var page = SubscriptionSchedule.list(params.build());
+            if (page == null || page.getData() == null || page.getHasMore() == null) {
+                throw new IllegalStateException("Schedule の一覧が完全ではありません");
+            }
+            for (var schedule : page.getData()) {
+                if (schedule == null || blank(schedule.getId()) || !seen.add(schedule.getId())) {
+                    throw new IllegalStateException("Schedule 一覧の識別子が一致しません");
+                }
+                schedules.add(schedule);
+            }
+            if (!page.getHasMore()) return schedules;
+            if (page.getData().isEmpty()) {
+                throw new IllegalStateException("Schedule 一覧の次ページを特定できません");
+            }
+            params.setStartingAfter(page.getData().getLast().getId());
+        }
+    }
+
     Subscription retrieveSubscription(String id) throws StripeException { return Subscription.retrieve(id); }
     void verifyScheduleTerms(Terms terms, boolean livemode) throws StripeException { validate(terms); verifyStripeTerms(terms, livemode); }
 
@@ -65,9 +99,10 @@ class BillingApprovedCheckoutStripeGateway {
         return Session.create(params.build(), options("checkout", t.attemptId()));
     }
 
-    SubscriptionSchedule createSchedule(Terms t, String paymentMethod, boolean livemode) throws StripeException {
+    SubscriptionSchedule createSchedule(Terms t, String paymentMethod, boolean livemode, Instant postBefore) throws StripeException {
         validate(t);
         if (paymentMethod == null || paymentMethod.isBlank()) throw new IllegalArgumentException("payment method required");
+        requireSchedulePostWindow(t, postBefore);
         verifyStripeTerms(t, livemode);
         var phase = SubscriptionScheduleCreateParams.Phase.builder().setDefaultPaymentMethod(paymentMethod).setIterations(1L)
                 .putAllMetadata(metadataOf(t))
@@ -75,7 +110,16 @@ class BillingApprovedCheckoutStripeGateway {
                         .addTaxRate(t.taxRate()).build()).build();
         var params = SubscriptionScheduleCreateParams.builder().setCustomer(t.customer()).setStartDate(t.nextStart().getEpochSecond())
                 .setEndBehavior(SubscriptionScheduleCreateParams.EndBehavior.RELEASE).putAllMetadata(metadataOf(t)).addPhase(phase).build();
+        // Price/TaxRate の取得中に境界をまたいでも、新規作成は送らない。
+        requireSchedulePostWindow(t, postBefore);
         return SubscriptionSchedule.create(params, options("schedule", t.attemptId()));
+    }
+
+    private void requireSchedulePostWindow(Terms terms, Instant postBefore) {
+        Instant now = clock.instant();
+        if (postBefore == null || !now.isBefore(postBefore) || !now.isBefore(terms.nextStart())) {
+            throw new IllegalStateException("継続予約の再送期限が過ぎました");
+        }
     }
 
     private void verifyStripeTerms(Terms t, Boolean livemode) throws StripeException {

@@ -44,6 +44,8 @@ interface BillingCheckoutContractRepository {
 
     void attachStripeSession(UUID contractId, String stripeSessionId);
 
+    void lockPendingScheduleContract(UUID contractId, String sessionId, UUID billingCustomerId, String stripeCustomer);
+
     /**
      * 予約済み PENDING 契約を解放してスロットを空ける（Stripe 作成失敗時の補償）。
      *

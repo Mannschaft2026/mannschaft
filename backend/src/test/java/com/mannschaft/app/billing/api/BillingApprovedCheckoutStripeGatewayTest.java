@@ -4,13 +4,17 @@ import com.stripe.model.Price;
 import com.stripe.model.TaxRate;
 import com.stripe.model.TaxRateCollection;
 import com.stripe.model.SubscriptionSchedule;
+import com.stripe.model.SubscriptionScheduleCollection;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
 import com.stripe.param.SubscriptionScheduleCreateParams;
+import com.stripe.param.SubscriptionScheduleListParams;
 import com.stripe.param.TaxRateListParams;
 import com.stripe.param.checkout.SessionCreateParams;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -19,13 +23,53 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 class BillingApprovedCheckoutStripeGatewayTest {
-    private final BillingApprovedCheckoutStripeGateway gateway = new BillingApprovedCheckoutStripeGateway();
+    private final BillingApprovedCheckoutStripeGateway gateway = new BillingApprovedCheckoutStripeGateway(Clock.fixed(Instant.parse("2026-12-30T00:00:00Z"), ZoneOffset.UTC));
     private final UUID attempt = UUID.randomUUID(), contract = UUID.randomUUID();
     private BillingApprovedCheckoutStripeGateway.Terms terms(long initial) {
         return new BillingApprovedCheckoutStripeGateway.Terms(attempt, contract, UUID.fromString("00000000-0000-0000-0000-000000000001"),
                 UUID.fromString("00000000-0000-0000-0000-000000000002"), "TEAM", 42, "cus_fixed", "price_fixed", "txr_fixed", "消費税", 1000,
                 initial, 3300, "jpy", Instant.parse("2026-12-31T15:00:00Z"), Instant.parse("2026-12-30T15:00:00Z"), "プラン", "https://example.test/s", "https://example.test/c");
     }
+    @Test
+    void Customerを固定してScheduleの最終ページまで読み取る() throws Exception {
+        var first = new SubscriptionSchedule();
+        first.setId("sched_first");
+        var last = new SubscriptionSchedule();
+        last.setId("sched_last");
+        var firstPage = new SubscriptionScheduleCollection();
+        firstPage.setData(java.util.List.of(first));
+        firstPage.setHasMore(true);
+        var lastPage = new SubscriptionScheduleCollection();
+        lastPage.setData(java.util.List.of(last));
+        lastPage.setHasMore(false);
+
+        try (var schedules = mockStatic(SubscriptionSchedule.class)) {
+            schedules.when(() -> SubscriptionSchedule.list(any(SubscriptionScheduleListParams.class)))
+                    .thenAnswer(call -> {
+                        SubscriptionScheduleListParams params = call.getArgument(0);
+                        assertThat(params.getCustomer()).isEqualTo("cus_fixed");
+                        assertThat(params.getLimit()).isEqualTo(100L);
+                        if (params.getStartingAfter() == null) return firstPage;
+                        assertThat(params.getStartingAfter()).isEqualTo("sched_first");
+                        return lastPage;
+                    });
+
+            assertThat(gateway.listSchedules("cus_fixed")).containsExactly(first, last);
+            schedules.verify(() -> SubscriptionSchedule.list(any(SubscriptionScheduleListParams.class)), times(2));
+        }
+    }
+
+    @Test
+    void 途中のページが空なのに後続がある場合は不完全なSchedule一覧を採用しない() {
+        var page = new SubscriptionScheduleCollection();
+        page.setHasMore(true);
+        page.setData(java.util.List.of());
+        try (var schedules = mockStatic(SubscriptionSchedule.class)) {
+            schedules.when(() -> SubscriptionSchedule.list(any(SubscriptionScheduleListParams.class))).thenReturn(page);
+            assertThatThrownBy(() -> gateway.listSchedules("cus_fixed")).isInstanceOf(IllegalStateException.class);
+        }
+    }
+
     @Test void 固定金額とmetadataを支払と継続予約へ送る() throws Exception {
         var price = mock(Price.class); var recurring = mock(Price.Recurring.class); var rate = mock(TaxRate.class);
         when(price.getActive()).thenReturn(true); when(price.getCurrency()).thenReturn("jpy");
@@ -49,13 +93,28 @@ class BillingApprovedCheckoutStripeGatewayTest {
             assertThat(p.getValue().getMetadata()).containsEntry("scopeKind", "TEAM").containsEntry("scopeId", "42")
                     .containsEntry("billingApprovalId", "00000000-0000-0000-0000-000000000002");
             assertThat(opt.getValue().getIdempotencyKey()).contains(attempt.toString());
-            gateway.createSchedule(terms(852), "pm_fixed", false);
+            gateway.createSchedule(terms(852), "pm_fixed", false, terms(852).nextStart());
             var schedule = ArgumentCaptor.forClass(SubscriptionScheduleCreateParams.class);
             schedules.verify(() -> SubscriptionSchedule.create(schedule.capture(), any(RequestOptions.class)));
             assertThat(schedule.getValue().getCustomer()).isEqualTo("cus_fixed");
             assertThat(schedule.getValue().getStartDate()).isEqualTo(terms(852).nextStart().getEpochSecond());
             assertThat(schedule.getValue().getPhases().get(0).getItems().get(0).getPrice()).isEqualTo("price_fixed");
             assertThat(schedule.getValue().getPhases().get(0).getItems().get(0).getTaxRates()).isEqualTo(java.util.List.of("txr_fixed"));
+
+            var scheduleOptions = ArgumentCaptor.forClass(RequestOptions.class);
+            gateway.createSchedule(terms(852), "pm_fixed", false, terms(852).nextStart());
+            schedules.verify(() -> SubscriptionSchedule.create(any(SubscriptionScheduleCreateParams.class),
+                    scheduleOptions.capture()), times(2));
+            assertThat(scheduleOptions.getAllValues()).extracting(RequestOptions::getIdempotencyKey)
+                    .containsExactly("billing-approved-schedule-" + attempt, "billing-approved-schedule-" + attempt);
+
+            var clock = mock(Clock.class);
+            Instant deadline = terms(852).nextStart();
+            when(clock.instant()).thenReturn(deadline.minusSeconds(1), deadline);
+            assertThatThrownBy(() -> new BillingApprovedCheckoutStripeGateway(clock)
+                    .createSchedule(terms(852), "pm_fixed", false, deadline)).isInstanceOf(IllegalStateException.class);
+            schedules.verify(() -> SubscriptionSchedule.create(any(SubscriptionScheduleCreateParams.class),
+                    any(RequestOptions.class)), times(2));
         }
     }
     @Test void 初回ゼロは支払と請求書なしのsetup() throws Exception {
