@@ -74,8 +74,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       コメント一覧／投稿・版の一覧／詳細／追加）とフォルダ起点（フォルダ詳細・ファイル一覧・親フォルダ指定のフォルダ一覧）を、
  *       在籍のある同じロールの管理者と同じ結果で使える（docs/security/01_authorization_baseline.md §3.3.2）。</li>
  *   <li>非公開チーム（MEMBERS_AND_ABOVE）: ロールだけの管理者は F00 §20.2 規則 9 の「元管理者」で、閲覧の全経路と
- *       1602 の付帯機能（タグ・スター・コメント更新削除・ファイル権限）が部外者と同一の応答（Q1・Q2）。版の追加は書き込みの
- *       従来契約のまま（規則 9 は書き込みを据え置く）。</li>
+ *       1602 の付帯機能（タグ・スター・コメント更新削除・ファイル権限）が部外者と同一の応答（Q1・Q2）。版の追加も部外者・不在ファイルと
+ *       同一の 404（CMP-261224-2206 AC-5。2026-12-24 マスター裁定「書き込みも断る」で規則 9 の書き込みの据え置きを改めた。
+ *       書き込み・管理操作の全経路は {@code SharedFileRoleOnlyAdminWriteIT}）。</li>
  *   <li>スコープ ID 起点の一覧（{@code /files/folders?scope_type&scope_id}・{@code /teams/{id}/folders}・
  *       {@code /organizations/{id}/folders}）はロールだけの管理者に開かない（Q3）。</li>
  * </ul>
@@ -682,14 +683,22 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "[{0} {1}]")
     @MethodSource("privateTeam")
-    @DisplayName("AC-6c 非公開チーム: 元管理者の版の追加は書き込みの従来契約のまま（有効な pending があれば 201・版 +1。F00 §20.2 規則 9 は書き込みを据え置く）")
-    void ac06c_privateVersionWriteContractKept(Scope scope, Role role) throws Exception {
+    @DisplayName("AC-6c（CMP-261224-2206 AC-5）非公開チーム: 元管理者の版の追加は、有効な pending があっても佐藤さん・不在ファイルと同じ"
+            + " 404 FILE_SHARING_002 で、current_version は 1 のまま、版も増えず、pending は claim されない")
+    void ac06c_privateVersionWriteRejected(Scope scope, Role role) throws Exception {
         World w = world(scope, role);
         long fileId = file(w.folderId(), w.memberAdmin(), w.aclScope(), null, false);
         String key = pending(w.roleOnly(), w.aclScope(), w.folderId());
+        String outsider = fingerprint(http(json(post("/api/v1/files/{id}/versions", fileId), versionBody(key)), sato));
+        String absent = fingerprint(http(json(post("/api/v1/files/{id}/versions", absentId()), versionBody(key)), w.roleOnly()));
+        assertThat(outsider).as("前提: 佐藤さん").startsWith(FILE_NOT_FOUND);
+        assertThat(absent).as("前提: 不在ファイル").isEqualTo(outsider);
         MvcResult got = http(json(post("/api/v1/files/{id}/versions", fileId), versionBody(key)), w.roleOnly());
-        assertThat(outcome(got)).isEqualTo("201");
-        assertThat(count("SELECT current_version FROM shared_files WHERE id = ?", fileId)).isEqualTo(2);
+        assertThat(fingerprint(got)).as("元管理者の版の追加").isEqualTo(outsider);
+        assertThat(count("SELECT current_version FROM shared_files WHERE id = ?", fileId)).as("current_version").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM shared_file_versions WHERE file_id = ?", fileId)).as("版の行数").isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM storage_acls WHERE file_key = ?", String.class, key))
+                .as("pending は claim されない").isEqualTo("PENDING");
     }
 
     @ParameterizedTest(name = "[{0} {1}]")
