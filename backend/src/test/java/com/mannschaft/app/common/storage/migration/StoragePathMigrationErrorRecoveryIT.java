@@ -606,6 +606,79 @@ class StoragePathMigrationErrorRecoveryIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    @ParameterizedTest(name = "失敗後の論理削除 {0}")
+    @EnumSource(value = Feature.class, names = {"FILES", "NOTES"})
+    @DisplayName("コピー失敗のロールバック後、エラー記録の前に論理削除された行には未解決エラーを残さない")
+    void 記録の前に論理削除された行にはエラーを記録しない(Feature feature) {
+        Row row = seed(scope(feature));
+        AtomicBoolean deleted = new AtomicBoolean();
+        stubCopy(src -> {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    softDeleteCommitted(row);
+                    deleted.set(true);
+                }
+            });
+            throw new IllegalStateException(COPY_INJECTED);
+        });
+
+        long migrated = run(feature);
+
+        assertThat(deleted).as("前提: 論理削除が済んでいる").isTrue();
+        assertThat(migrated).isZero();
+        assertThat(errorCount(row)).as("論理削除された行は再実行の対象外なのでエラーにしない").isZero();
+    }
+
+    @ParameterizedTest(name = "AC-11 論理削除 {0}")
+    @EnumSource(value = Feature.class, names = {"FILES", "NOTES"})
+    @DisplayName("AC-11 走査後に行が論理削除された場合もコピーも更新もせず、件数にもエラーにもならない")
+    void 走査後に論理削除された行は対象外(Feature feature) {
+        Scope scope = scope(feature);
+        Row first = seed(scope);
+        Row second = seed(scope);
+        stubCopy(src -> {
+            if (src.equals(first.oldKey())) {
+                softDeleteCommitted(second);
+            }
+        });
+
+        long migrated = run(feature);
+
+        assertSoftly(s -> {
+            s.assertThat(migrated).as("件数には先行行だけを数える").isEqualTo(1);
+            s.check(() -> verify(r2StorageService, never()).copyObject(second.oldKey(), second.newKey()));
+            s.assertThat(keyOf(second)).as("キーは oldKey のまま").isEqualTo(second.oldKey());
+            s.assertThat(errorCount(second)).as("対象外の行はエラーにしない").isZero();
+        });
+    }
+
+    @ParameterizedTest(name = "AC-13 論理削除 {0}")
+    @EnumSource(value = Feature.class, names = {"FILES", "NOTES"})
+    @DisplayName("AC-13 コミット後に行が論理削除されてから例外が出ても、newKey を削除せず移行成功として数える")
+    void コミット後に論理削除されてもコピー先を残す(Feature feature) {
+        Row row = seed(scope(feature));
+        AtomicBoolean afterCommitThrown = new AtomicBoolean();
+        stubCopy(src -> TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                softDeleteCommitted(row);
+                afterCommitThrown.set(true);
+                throw new IllegalStateException("CMP-261021-0658: 注入したコミット後の失敗");
+            }
+        }));
+
+        long migrated = run(feature);
+
+        assertThat(afterCommitThrown).as("前提: 論理削除の後にコミット後の失敗が起きた").isTrue();
+        assertThat(keyOf(row)).as("前提: 更新はコミット済み").isEqualTo(row.newKey());
+        assertSoftly(s -> {
+            s.assertThat(migrated).as("移行成功として数える").isEqualTo(1);
+            s.assertThat(errorCount(row)).as("エラーを記録しない").isZero();
+            s.check(() -> verify(r2StorageService, never()).delete(anyString()));
+        });
+    }
+
     @ParameterizedTest(name = "AC-12 {0}")
     @EnumSource(Feature.class)
     @DisplayName("AC-12 コピー中は対象行の行ロックを持っていて、別接続の NOWAIT ロックが失敗する")
@@ -778,6 +851,20 @@ class StoragePathMigrationErrorRecoveryIT extends AbstractMySqlIntegrationTest {
 
     private void softDelete(Feature feature, Object id) {
         jdbcTemplate.update("UPDATE " + feature.table + " SET deleted_at = NOW() WHERE id = ?", id);
+    }
+
+    /** 別接続（自動コミット）で論理削除する。トランザクション同期の中からでも確実にコミットされる。 */
+    private static void softDeleteCommitted(Row row) {
+        String sql = "UPDATE " + row.feature().table + " SET deleted_at = NOW() WHERE id = ?";
+        try (Connection connection = newConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setObject(1, dbId(row.id()));
+            if (statement.executeUpdate() != 1) {
+                throw new IllegalStateException("論理削除の対象が無い: id=" + row.id());
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private Long saveError(String referenceType, Object referenceId, LocalDateTime resolvedAt) {

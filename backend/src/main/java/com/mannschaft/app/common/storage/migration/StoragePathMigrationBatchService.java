@@ -68,7 +68,7 @@ import java.util.function.Supplier;
  *   <li>1件ずつ {@code REQUIRES_NEW} トランザクションで処理し、1件失敗しても他が巻き戻らない。</li>
  *   <li>エラーは {@code storage_migration_errors} に記録してスキップ（バッチ続行）。再実行で移行できた行の
  *       未解決エラーは、キー更新と同じトランザクションで解消する。記録は対象行を行ロックしてから行い、
- *       行が消えた・キーが旧キーでない場合は記録しない。</li>
+ *       行が消えた・論理削除された・キーが旧キーでない場合は記録しない。</li>
  *   <li>コピー成功後に DB 更新・コミットが失敗した場合は、どこからも参照されないコピー先だけを削除する。
  *       旧キーは削除しない。</li>
  *   <li>ページング処理: 一度に最大 500 件ずつ処理してメモリ枯渇を防ぐ。</li>
@@ -95,20 +95,23 @@ public class StoragePathMigrationBatchService {
 
     /** 移行対象の表。表名・列名は native SQL に埋め込むため、ここの定数だけを使う。 */
     enum MigrationTarget {
-        CHAT("CHAT 添付", "chat_message_attachments", "file_key"),
-        FILE_SHARING("FILE_SHARING", "shared_files", "file_key"),
-        CIRCULATION("CIRCULATION", "circulation_attachments", "file_key"),
-        SCHEDULE_MEDIA("SCHEDULE_MEDIA", "schedule_media_uploads", "r2_key"),
-        TIMETABLE_NOTES("PERSONAL_TIMETABLE_NOTES", "timetable_slot_user_note_attachments", "r2_object_key");
+        CHAT("CHAT 添付", "chat_message_attachments", "file_key", false),
+        FILE_SHARING("FILE_SHARING", "shared_files", "file_key", true),
+        CIRCULATION("CIRCULATION", "circulation_attachments", "file_key", false),
+        SCHEDULE_MEDIA("SCHEDULE_MEDIA", "schedule_media_uploads", "r2_key", false),
+        TIMETABLE_NOTES("PERSONAL_TIMETABLE_NOTES", "timetable_slot_user_note_attachments", "r2_object_key", true);
 
         private final String label;
         private final String table;
         private final String keyColumn;
+        /** 論理削除がある表（Entity の {@code @SQLRestriction} で削除済み行は走査に出ない）。 */
+        private final boolean softDeletable;
 
-        MigrationTarget(String label, String table, String keyColumn) {
+        MigrationTarget(String label, String table, String keyColumn, boolean softDeletable) {
             this.label = label;
             this.table = table;
             this.keyColumn = keyColumn;
+            this.softDeletable = softDeletable;
         }
     }
 
@@ -493,7 +496,7 @@ public class StoragePathMigrationBatchService {
     public CleanupResult discardCopyUnlessCommitted(MigrationTarget target, Object id,
                                                     String oldKey, String newKey) {
         // 参照確認のスナップショットがロック取得後に作られるよう、ロック文を最初に発行する
-        if (lockRowKey(target, id).contains(newKey)) {
+        if (lockRowKey(target, id, false).contains(newKey)) {
             return new CleanupResult(true, null);
         }
         // oldKey を共有する行も見る: その行が未コミットのまま同じ newKey へ移行中かもしれないため
@@ -520,13 +523,15 @@ public class StoragePathMigrationBatchService {
     /**
      * 対象行を行ロックして、コミット済みのキーを読む。
      *
-     * <p>native で読むのは、論理削除された行も対象にするため。</p>
+     * <p>native で読むのは、論理削除された行も対象にできるようにするため。</p>
      *
-     * @return キー1件のリスト。行が無ければ空
+     * @param activeOnly true なら論理削除された行を除く
+     * @return キー1件のリスト。対象の行が無ければ空
      */
-    private List<?> lockRowKey(MigrationTarget target, Object id) {
-        Query query = entityManager.createNativeQuery(
-                "SELECT " + target.keyColumn + " FROM " + target.table + " WHERE id = :id FOR UPDATE");
+    private List<?> lockRowKey(MigrationTarget target, Object id, boolean activeOnly) {
+        String activeCondition = activeOnly && target.softDeletable ? " AND deleted_at IS NULL" : "";
+        Query query = entityManager.createNativeQuery("SELECT " + target.keyColumn + " FROM " + target.table
+                + " WHERE id = :id" + activeCondition + " FOR UPDATE");
         query.setParameter("id", id);
         return query.getResultList();
     }
@@ -821,8 +826,8 @@ public class StoragePathMigrationBatchService {
      * 移行エラーを {@code storage_migration_errors} に記録する。
      *
      * <p>対象行を行ロックしてから記録し、移行成功側の「キー更新＋エラー解消」と直列化する。
-     * 行が消えた・キーが oldKey でない（別の実行が移行した等）場合は、再実行の対象にならず
-     * 解消できないため記録しない。</p>
+     * 行が消えた・論理削除された・キーが oldKey でない（別の実行が移行した等）場合は、再実行の
+     * 対象にならず解消できないため記録しない。</p>
      *
      * @param target       移行対象
      * @param id           対象レコードID（Long か UUID）
@@ -833,8 +838,8 @@ public class StoragePathMigrationBatchService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordError(MigrationTarget target, Object id,
                             String oldKey, String newKey, String errorMessage) {
-        if (!lockRowKey(target, id).contains(oldKey)) {
-            log.warn("ストレージ移行エラーは記録しない（行が無いか、キーが旧キーではない）: "
+        if (!lockRowKey(target, id, true).contains(oldKey)) {
+            log.warn("ストレージ移行エラーは記録しない（行が無い・論理削除済みか、キーが旧キーではない）: "
                             + "referenceType={}, id={}, oldKey={}, newKey={}, 元の失敗理由={}",
                     target.table, id, oldKey, newKey, errorMessage);
             return;
