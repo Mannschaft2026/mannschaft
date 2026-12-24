@@ -4,10 +4,9 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
 import SeasonalWallpapersPage from '~/pages/admin/seasonal-wallpapers.vue'
 import StoragePlansPage from '~/pages/admin/storage-plans.vue'
-import TemplatesPage from '~/pages/admin/templates.vue'
 
 /**
- * 壁紙・ストレージプラン・テンプレートの画面のうち、BE の API が無い・契約が合わないため実機で通せない部分の
+ * 壁紙・ストレージプランの画面のうち、BE の API が無い・契約が合わないため実機で通せない部分の
  * 文言を確かめる（CMP-260905-2214）。
  */
 const { api, notice } = vi.hoisted(() => ({
@@ -15,7 +14,6 @@ const { api, notice } = vi.hoisted(() => ({
     getStoragePlans: vi.fn(), createStoragePlan: vi.fn(), updateStoragePlan: vi.fn(), deleteStoragePlan: vi.fn(),
     getStorageUsage: vi.fn(),
     getTemplateWallpapers: vi.fn(), createTemplateWallpaper: vi.fn(), deleteTemplateWallpaper: vi.fn(),
-    createTemplate: vi.fn(), deleteTemplate: vi.fn(),
   },
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }))
@@ -52,7 +50,7 @@ async function type(value: string) {
 }
 const messages = (fn: typeof notice.success) => fn.mock.calls.map(([message]) => message)
 
-describe('管理画面（壁紙・ストレージプラン・テンプレート）の表示言語', () => {
+describe('管理画面（壁紙・ストレージプラン）の表示言語', () => {
   // 初回の切替は言語ファイル一式の読み込みを伴い、混んだ環境ではテスト1件の制限時間を超えるため、先に済ませる
   beforeAll(async () => {
     const { $i18n } = useNuxtApp()
@@ -121,21 +119,6 @@ describe('管理画面（壁紙・ストレージプラン・テンプレート�
     expect(messages(notice.success)).toEqual(done)
     api.deleteTemplateWallpaper.mockRejectedValue(new Error('x'))
     await toggle(0)
-    expect(messages(notice.error)).toEqual([failed])
-  })
-
-  it.each([
-    ['ja', '新規作成', '作成', 'テンプレートを作成しました', '保存に失敗しました'],
-    ['en', 'Create new', 'Create', 'Template created', 'Failed to save'],
-  ] as const)('%s: テンプレートの作成の通知', async (locale, create, submit, done, failed) => {
-    await useNuxtApp().$i18n.setLocale(locale)
-    for (const fails of [false, true]) {
-      if (fails) api.createTemplate.mockRejectedValue(new Error('x'))
-      await mount(TemplatesPage)
-      await press(labelled(wrapper!.element, create))
-      await press(labelled(dialog(), submit))
-    }
-    expect(messages(notice.success)).toEqual([done])
     expect(messages(notice.error)).toEqual([failed])
   })
 
