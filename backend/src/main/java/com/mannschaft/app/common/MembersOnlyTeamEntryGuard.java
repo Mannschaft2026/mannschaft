@@ -1,8 +1,5 @@
 package com.mannschaft.app.common;
 
-import com.mannschaft.app.common.visibility.VisibilityErrorCode;
-import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
-import com.mannschaft.app.organization.OrgErrorCode;
 import com.mannschaft.app.team.TeamErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -34,8 +31,9 @@ import java.util.Set;
  * 共通の可視性基盤と同じく common に置く（{@code MembersOnlyTeamQueryService} と同じ理由。各入口のドメインから
  * team の Repository を直接参照させない）。書き込みはしない。</p>
  *
- * <p>サポーターの自己登録（CMP-261010-1127）は、0159 の判定に公開範囲・受け入れ・削除・アーカイブの判定を足した
- * {@link #lockUsersThenAssertSelfRegistrationAllowed} を通る（チームと組織の両方。スコープ行の共有ロックは 1 本のまま）。</p>
+ * <p>サポーターの自己登録（CMP-261010-1127）は、0159 の判定に公開範囲・受け入れ・削除・アーカイブ・ブロックの判定を足した
+ * {@link #lockUsersThenAssertSelfRegistrationAllowed} を通る（チームと組織の両方。スコープ行の共有ロックは 1 本のまま）。
+ * CMP-261010-1128 からは例外を投げずに判定結果（{@link SelfRegistrationDecision}）を返す。</p>
  */
 @Component
 public class MembersOnlyTeamEntryGuard {
@@ -127,41 +125,69 @@ public class MembersOnlyTeamEntryGuard {
     }
 
     /**
-     * サポーターの自己登録（{@code SupporterService#follow}）の関所（CMP-261010-1127・C1''）。0159 の
-     * {@link #lockUsersThenAssertSupporterEntryAllowed} を自己登録向けに置き換え、チームと組織の両方に当てる。
+     * 自己登録の関所の判定結果（CMP-261010-1128 §2.2）。関所は例外を投げず、ロックして読んだ値からこの結果を返す。
+     * 外部応答（HTTP のエラーコード）への変換は {@code SupporterService#follow} の一箇所で行う（§2.1-4 の表）。
+     * {@code _RESTRICTED}／{@code _PUBLIC} は、対象が限定公開（チーム {@code GUESTS_AND_ABOVE}・{@code SUPPORTERS_AND_ABOVE}、
+     * 組織 {@code PRIVATE}）か {@code PUBLIC} かを表す（限定公開の部外者には拒否の理由を区別させないため）。
+     */
+    public enum SelfRegistrationDecision {
+        /** スコープ行が無い（不存在・論理削除済み）。 */
+        NOT_FOUND,
+        /** アーカイブ済み。 */
+        ARCHIVED,
+        /** チームのメンバー限定（{@code MEMBERS_AND_ABOVE}）。受け入れの ON/OFF に依らない。 */
+        MEMBERS_ONLY,
+        /** 限定公開で、申請者がスコープからブロックされている。 */
+        BLOCKED_RESTRICTED,
+        /** PUBLIC で、申請者がスコープからブロックされている。 */
+        BLOCKED_PUBLIC,
+        /** 限定公開で、受け入れ OFF（{@code supporter_enabled = 0}）。 */
+        DISABLED_RESTRICTED,
+        /** PUBLIC で、受け入れ OFF。 */
+        DISABLED_PUBLIC,
+        /** 限定公開 × 受け入れ ON で、申請してよい（常に手動承認。御裁可 A1）。 */
+        ALLOW_RESTRICTED,
+        /** PUBLIC × 受け入れ ON で、申請してよい（自動承認の設定に従う）。 */
+        ALLOW_PUBLIC
+    }
+
+    /**
+     * サポーターの自己登録（{@code SupporterService#follow}）の関所（CMP-261010-1127・C1''、CMP-261010-1128 で判定結果を返す形に改めた）。
+     * 0159 の {@link #lockUsersThenAssertSupporterEntryAllowed} を自己登録向けに置き換え、チームと組織の両方に当てる。
      *
      * <p>申請者の {@code users} 行を {@code FOR UPDATE} で取り、続けて対象スコープの行（{@code teams}／{@code organizations}）を
      * {@code deleted_at IS NULL} 条件の {@code FOR SHARE} で読み、<b>ロックして読んだ値だけ</b>で判定する（先に読み込んだ
      * Entity やキャッシュでは判定しない）。設定の変更（チーム・組織の {@code PATCH}）・論理削除・アーカイブはスコープ行を
-     * {@code FOR UPDATE} で取るため、変更のコミットより後に共有ロックを取った登録は変更後の値で拒否され、登録が先に共有ロックを
-     * 取っていれば変更は登録のコミットを待つ（登録は変更より前の事象として成り立つ）。</p>
+     * {@code FOR UPDATE} で取るため、変更のコミットより後に共有ロックを取った登録は変更後の値で判定され、登録が先に共有ロックを
+     * 取っていれば変更は登録のコミットを待つ（登録は変更より前の事象として成り立つ）。ブロックの照会は users 行のロックの後に
+     * 固定の 1 本で読む（{@code blockUser} は対象者の users 行を先に {@code FOR UPDATE} で取るので直列化される）。</p>
      *
-     * <p>判定（この順）:</p>
+     * <p>判定（この順。§2.1-4）:</p>
      * <ol>
-     *   <li>行が無い（論理削除済み・不存在）: 404（チーム {@code TEAM_001}・組織 {@code ORG_001}。Controller の slug 解決と同じ）。
-     *       {@link #lockAndCheckMembersOnly} の「行が無ければ通す」は流用しない。</li>
-     *   <li>アーカイブ済み: 403 {@code VISIBILITY_001}（非所属者にアーカイブ済みは見せない閲覧規則と同じ）。</li>
-     *   <li>チームのメンバー限定（{@code MEMBERS_AND_ABOVE}）: 403 {@code TEAM_073}（0159 の既存の拒否）。</li>
-     *   <li>{@code PUBLIC} 以外: 403 {@code VISIBILITY_001}（限定公開への自己登録は CMP-261010-1128 の範囲。先取りしない）。</li>
-     *   <li>受け入れ OFF（{@code supporter_enabled = 0}）: 403 {@code MEMBERSHIP_SUPPORTER_DISABLED}。</li>
+     *   <li>行が無い: {@link SelfRegistrationDecision#NOT_FOUND}。{@link #lockAndCheckMembersOnly} の「行が無ければ通す」は流用しない。</li>
+     *   <li>アーカイブ済み: {@link SelfRegistrationDecision#ARCHIVED}。</li>
+     *   <li>チームのメンバー限定（{@link #isMembersOnlyVisibility}）: {@link SelfRegistrationDecision#MEMBERS_ONLY}。</li>
+     *   <li>ブロック済み: {@code BLOCKED_RESTRICTED}／{@code BLOCKED_PUBLIC}。</li>
+     *   <li>受け入れ OFF: {@code DISABLED_RESTRICTED}／{@code DISABLED_PUBLIC}。</li>
+     *   <li>それ以外: {@code ALLOW_RESTRICTED}／{@code ALLOW_PUBLIC}。</li>
      * </ol>
+     *
+     * <p>例外は投げない（{@link #rejection()} を作らない）。メンバー限定の拒否を {@code TEAM_073} として外へ出すのは承認・招待の
+     * 関所（{@link #lockUsersThenAssertSupporterEntryAllowed}）だけで、自己登録では {@code SupporterService#follow} が
+     * 部外者向けの応答に変換する。</p>
      *
      * <p>ロック順は 申請者の {@code users} → スコープ行 → 申請・在籍の書き込み（組織でも users を先に取る。
      * {@code MembershipGrantService#grantRole} と同じ順）。設定側はスコープ行だけを取り users を取らないため循環しない。
-     * 申請・在籍の最初の書き込みより前に呼ぶこと。承認・一括承認・招待の承諾には当てない（既存の PENDING・招待は OFF・
-     * 限定公開でも処理できる。それらは従来どおり {@link #lockUsersThenAssertSupporterEntryAllowed} だけを通す）。</p>
+     * 申請・在籍の最初の書き込みより前に呼ぶこと。承認・一括承認・招待の承諾には当てない。</p>
      *
      * @param scopeType {@code TEAM} または {@code ORGANIZATION}
      * @param scopeId   チーム ID または組織 ID
      * @param userId    申請者のユーザー ID
-     * @throws BusinessException 拒否するとき（判定の順は上記）
+     * @return 判定結果
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void lockUsersThenAssertSelfRegistrationAllowed(String scopeType, Long scopeId, Long userId) {
-        boolean team = "TEAM".equals(scopeType);
-        if (!team && !"ORGANIZATION".equals(scopeType)) {
-            throw new IllegalArgumentException("未知のスコープ種別: " + scopeType);
-        }
+    public SelfRegistrationDecision lockUsersThenAssertSelfRegistrationAllowed(String scopeType, Long scopeId, Long userId) {
+        boolean team = isTeam(scopeType);
         entityManager.createNativeQuery("SELECT id FROM users WHERE id = :id FOR UPDATE")
                 .setParameter("id", userId)
                 .unwrap(NativeQuery.class)
@@ -176,22 +202,95 @@ public class MembersOnlyTeamEntryGuard {
                 .addSynchronizedQuerySpace(table)
                 .getResultList();
         if (rows.isEmpty()) {
-            throw new BusinessException(team ? TeamErrorCode.TEAM_001 : OrgErrorCode.ORG_001);
+            return SelfRegistrationDecision.NOT_FOUND;
         }
         Object[] row = (Object[]) rows.get(0);
         String visibility = row[0] == null ? null : String.valueOf(row[0]);
         if (row[2] != null) {
-            throw new BusinessException(VisibilityErrorCode.VISIBILITY_001);
+            return SelfRegistrationDecision.ARCHIVED;
         }
         if (team && isMembersOnlyVisibility(visibility)) {
-            throw rejection();
+            return SelfRegistrationDecision.MEMBERS_ONLY;
         }
-        if (!PUBLIC.equals(visibility)) {
-            throw new BusinessException(VisibilityErrorCode.VISIBILITY_001);
+        boolean restricted = !PUBLIC.equals(visibility);
+        if (!findBlockedUserIds(scopeType, scopeId, List.of(userId)).isEmpty()) {
+            return restricted ? SelfRegistrationDecision.BLOCKED_RESTRICTED : SelfRegistrationDecision.BLOCKED_PUBLIC;
         }
         if (!isTrue(row[1])) {
-            throw new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_SUPPORTER_DISABLED);
+            return restricted ? SelfRegistrationDecision.DISABLED_RESTRICTED : SelfRegistrationDecision.DISABLED_PUBLIC;
         }
+        return restricted ? SelfRegistrationDecision.ALLOW_RESTRICTED : SelfRegistrationDecision.ALLOW_PUBLIC;
+    }
+
+    /**
+     * 本人の取消（{@code SupporterService#unfollow}）の排他（CMP-261010-1128 §2.1-6）。本人の {@code users} 行を {@code FOR UPDATE} で取り、
+     * 続けてスコープ行を {@code FOR SHARE} で読む（ロック順 users → スコープ行 → 在籍・申請。自己登録・承認と同じ）。
+     *
+     * <p><b>拒否はしない</b>（メンバー限定・受け入れ OFF・アーカイブでも本人の取消・解除はできる。1127 C1''）。行が無ければ何もしない
+     * （不在の判定は呼び出し側の既存処理に任せる）。共有ロックにより、users を取らないメンバー限定化（チーム行 {@code FOR UPDATE}）と
+     * 直列化され、取消は変更のコミット後の在籍・申請を読む。</p>
+     *
+     * @param scopeType {@code TEAM} または {@code ORGANIZATION}
+     * @param scopeId   チーム ID または組織 ID
+     * @param userId    本人のユーザー ID
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockUserThenShareScopeRow(String scopeType, Long scopeId, Long userId) {
+        String table = isTeam(scopeType) ? "teams" : "organizations";
+        lockUsersInIdOrder(userId);
+        entityManager.createNativeQuery("SELECT id FROM " + table + " WHERE id = :id FOR SHARE")
+                .setParameter("id", scopeId)
+                .unwrap(NativeQuery.class)
+                .addSynchronizedQuerySpace(table)
+                .getResultList();
+    }
+
+    /**
+     * 指定ユーザーのうち、スコープ（チーム・組織）からブロックされている者の ID（CMP-261010-1128 C1。固定の 1 本）。
+     *
+     * <p>自己登録の関所と承認・一括承認が、申請者の users 行をロックした後に呼ぶ。ブロック（{@code BlockService#blockUser}）は
+     * 対象者の users 行を先に {@code FOR UPDATE} で取るので、ロック後の READ COMMITTED の非ロック読みでコミット済みのブロックを見る。
+     * 行をロック読みしない（行が無いときのギャップロックで別利用者の書き込みと循環させない）。ブロック表は team / organization
+     * ドメインが持つが、判定材料（2 列）の読み取りは公開範囲の読み取りと同じく common に置く（申請の取引から team・organization の
+     * Repository を直接参照させない）。</p>
+     *
+     * @param scopeType {@code TEAM} または {@code ORGANIZATION}
+     * @param scopeId   チーム ID または組織 ID
+     * @param userIds   対象ユーザー ID（null・重複は無視。空なら照会しない）
+     * @return ブロックされているユーザー ID
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Set<Long> findBlockedUserIds(String scopeType, Long scopeId, java.util.Collection<Long> userIds) {
+        boolean team = isTeam(scopeType);
+        List<Long> ids = userIds == null ? List.of()
+                : userIds.stream().filter(java.util.Objects::nonNull).distinct().sorted().toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        String sql = team
+                ? "SELECT user_id FROM team_blocks WHERE team_id = :scopeId AND user_id IN (:ids)"
+                : "SELECT user_id FROM organization_blocks WHERE organization_id = :scopeId AND user_id IN (:ids)";
+        List<?> rows = entityManager.createNativeQuery(sql)
+                .setParameter("scopeId", scopeId)
+                .setParameter("ids", ids)
+                .unwrap(NativeQuery.class)
+                .addSynchronizedQuerySpace(team ? "team_blocks" : "organization_blocks")
+                .getResultList();
+        Set<Long> blocked = new java.util.HashSet<>();
+        for (Object value : rows) {
+            blocked.add(((Number) value).longValue());
+        }
+        return blocked;
+    }
+
+    private static boolean isTeam(String scopeType) {
+        if ("TEAM".equals(scopeType)) {
+            return true;
+        }
+        if ("ORGANIZATION".equals(scopeType)) {
+            return false;
+        }
+        throw new IllegalArgumentException("未知のスコープ種別: " + scopeType);
     }
 
     private static boolean isTrue(Object value) {

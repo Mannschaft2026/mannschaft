@@ -16,6 +16,8 @@ vi.mock('~/composables/useMemberProfileApi', () => ({ useMemberProfileApi: () =>
 
 const apiMock = vi.fn()
 vi.mock('~/composables/useApi', () => ({ useApi: () => apiMock }))
+const notificationMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() }))
+vi.mock('~/composables/useNotification', () => ({ useNotification: () => notificationMocks }))
 vi.mock('~/composables/returnStayPlan/useReturnStayPlanApi', () => ({
   useReturnStayPlanTeamApi: () => ({ fetchForMembers: vi.fn().mockResolvedValue([]) }),
 }))
@@ -158,4 +160,102 @@ describe('MemberTable — 権限グループ', () => {
     const w = await mountTable()
     expect(w.find('[data-testid="member-permission-groups-11"]').exists()).toBe(false)
   })
+
+  it('MTP-04（CMP-261211-1354 裁定 2026-12-15）: 割当を持つメンバーの除名・ロール変更は、権限グループを操作できない管理者（副管理者）には出さず理由を出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: false })
+    // 割当なしの行（11）は従来どおり操作できる
+    expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(true)
+    expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(true)
+    // 割当ありの行（12）は除名・ロール変更を出さず、ADMIN だけが操作できる理由を出す
+    expect(w.find('[data-testid="member-remove-12"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-role-select-12"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-assigned-admin-only-12"]').exists()).toBe(true)
+  })
+
+  it('MTP-05: 権限グループを操作できる管理者（ADMIN 本人）には割当ありの行も操作を出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: true })
+    expect(w.find('[data-testid="member-remove-12"]').exists()).toBe(true)
+    expect(w.find('[data-testid="member-role-select-12"]').exists()).toBe(true)
+    expect(w.find('[data-testid="member-assigned-admin-only-12"]').exists()).toBe(false)
+  })
+
+  it('MTP-06: 除名・ロール変更が 403 ROLE_021（割当起因）で拒否されたら、一般エラーではなく理由（割当があるメンバーは ADMIN だけ）を i18n で出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: true })
+    apiMock.mockReset()
+    apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'ROLE_021' } } })
+    apiMock.mockResolvedValue({ data: members, meta: { page: 0, size: 20, total: 2, totalPages: 1 } })
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    await w.get('[data-testid="member-remove-12"]').trigger('click')
+    await flushPromises()
+    const reason = (w.vm as unknown as { $t: (key: string) => string }).$t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    expect(reason).not.toBe('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    expect(notificationMocks.error).toHaveBeenCalledWith(reason)
+    vi.unstubAllGlobals()
+  })
+
+  it('MTP-07: 割当と無関係の 403（ROLE_021 以外。例: COMMON_002）では割当の理由を出さず汎用の失敗文言を出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: true })
+    apiMock.mockReset()
+    apiMock.mockRejectedValueOnce({ statusCode: 403, data: { error: { code: 'COMMON_002' } } })
+    apiMock.mockResolvedValue({ data: members, meta: { page: 0, size: 20, total: 2, totalPages: 1 } })
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    notificationMocks.error.mockClear()
+    await w.get('[data-testid="member-remove-12"]').trigger('click')
+    await flushPromises()
+    const reason = (w.vm as unknown as { $t: (key: string) => string }).$t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+    expect(notificationMocks.error).toHaveBeenCalledTimes(1)
+    expect(notificationMocks.error).not.toHaveBeenCalledWith(reason)
+    vi.unstubAllGlobals()
+  })
+  /** 表示中は割当の無かった 11 に、別の管理者が割当を付けたあとの一覧。 */
+  const membersAfterAssign = [{ ...members[0], permissionGroups: [{ id: 7, name: '会計' }] }, members[1]]
+  function staleThenAssigned(method: 'DELETE' | 'PATCH') {
+    apiMock.mockReset()
+    apiMock.mockImplementation(async (_url: string, options?: { method?: string }) => {
+      if (options?.method === method) throw { statusCode: 403, data: { error: { code: 'ROLE_021' } } }
+      return { data: membersAfterAssign, meta: { page: 0, size: 20, total: 2, totalPages: 1 } }
+    })
+  }
+
+  it('MTP-08: DEPUTY の除名が 403 ROLE_021（表示後に割当が付いた）なら一覧を取り直し、その行の除名・ロール変更を消して理由を出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: false })
+    expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(true)
+    staleThenAssigned('DELETE')
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    await w.get('[data-testid="member-remove-11"]').trigger('click')
+    await flushPromises()
+    expect(apiMock.mock.calls.some(([, options]) => !options?.method || options.method === 'GET')).toBe(true)
+    expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-assigned-admin-only-11"]').exists()).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
+  it('MTP-09: DEPUTY のロール変更が 403 ROLE_021 なら一覧を取り直し、その行の操作を消す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: false })
+    expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(true)
+    staleThenAssigned('PATCH')
+    await (w.vm as unknown as { changeRole: (userId: number, roleId: number) => Promise<void> }).changeRole(11, 3)
+    await flushPromises()
+    expect(w.find('[data-testid="member-role-select-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-remove-11"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-assigned-admin-only-11"]').exists()).toBe(true)
+  })
+
+  it('MTP-10: 狭い画面でも読めるよう、行には短い表示だけを出し、理由の全文は表の上に 1 回だけ出す', async () => {
+    const w = await mountTable({ canManageAssignedMembers: false })
+    const vm = w.vm as unknown as { $t: (key: string) => string }
+    const shortLabel = vm.$t('teamAffiliations.member_menu.assigned_admin_only_short')
+    const full = vm.$t('teamAffiliations.member_menu.assigned_admin_only')
+    expect(shortLabel).not.toBe('teamAffiliations.member_menu.assigned_admin_only_short')
+    expect(w.get('[data-testid="member-assigned-admin-only-12"]').text()).toBe(shortLabel)
+    expect(w.get('[data-testid="member-assigned-admin-only-notice"]').text()).toBe(full)
+    expect(w.findAll('[data-testid="member-assigned-admin-only-notice"]')).toHaveLength(1)
+  })
+
+  it('MTP-11: 割当で操作が止まる行が無ければ、表の上の注記は出さない', async () => {
+    const w = await mountTable({ canManageAssignedMembers: true })
+    expect(w.find('[data-testid="member-assigned-admin-only-notice"]').exists()).toBe(false)
+  })
 })
+

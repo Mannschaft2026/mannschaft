@@ -116,16 +116,21 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
      * 取引の外で済ませてから承認する。
      */
     private void approve(Long applicationId) {
+        // CMP-261010-1128: スコープで絞った投影の申請者を判定し、同じ投影を承認へ渡す（本番の Controller と同じ配線）
+        com.mannschaft.app.supporter.service.ApplicantProjection projection = supporterService.findApplicantProjection(List.of(applicationId), "TEAM",
+                fixture.teamId);
         PlatformAccountAffiliationPolicy.runJudged(
-                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(List.of(applicationId))),
-                () -> supporterService.approve(applicationId, "TEAM", fixture.teamId));
+                platformAccountAffiliationPolicy.judge(projection.userIds()),
+                () -> supporterService.approve(applicationId, "TEAM", fixture.teamId, projection));
     }
 
     /** Controller（TeamController#bulkApproveSupporterApplications）と同じ判定を置いて一括承認する。 */
     private void bulkApprove(BulkApproveRequest request) {
+        com.mannschaft.app.supporter.service.ApplicantProjection projection = supporterService.findApplicantProjection(request.getApplicationIds(),
+                "TEAM", fixture.teamId);
         PlatformAccountAffiliationPolicy.runJudged(
-                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(request.getApplicationIds())),
-                () -> supporterService.bulkApprove(request, "TEAM", fixture.teamId));
+                platformAccountAffiliationPolicy.judge(projection.userIds()),
+                () -> supporterService.bulkApprove(request, "TEAM", fixture.teamId, projection));
     }
 
     /** Controller（自己フォローの入口）と同じく、本人の運営アカウント判定を置いてフォローする。 */
@@ -198,13 +203,14 @@ class MembersOnlyTeamSupporterEntryIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-0159-44: 可視性ゲートを越えて呼ばれても、非公開チームへの自己フォローは SUPPORTER 在籍・PENDING 申請を作らない（403 TEAM_073）")
+    @DisplayName("AC-0159-44 / CMP-261010-1128 AC-05: 可視性ゲートを越えて呼ばれても、非公開チームへの自己フォローは SUPPORTER 在籍・PENDING 申請を作らない"
+            + "（Service 直呼びでも 403 VISIBILITY_001。TEAM_073 → VISIBILITY_001 の変換境界は SupporterService#follow）")
     void 非公開チームへの自己フォローはサービスでも拒否() {
         Long outsider = fixture.user(Actor.OUTSIDER);
 
         BusinessException e = business(() -> follow(outsider, () -> supporterService.follow(outsider, "TEAM", fixture.teamId)));
 
-        assertThat(e.getErrorCode()).isEqualTo(TeamErrorCode.TEAM_073);
+        assertThat(e.getErrorCode()).isEqualTo(VisibilityErrorCode.VISIBILITY_001);
         assertThat(activeSupporterCount(outsider)).isZero();
         Long applications = tx.execute(t -> ((Number) em.createNativeQuery("SELECT COUNT(*) FROM supporter_applications "
                         + "WHERE scope_type = 'TEAM' AND scope_id = :t AND user_id = :u")
