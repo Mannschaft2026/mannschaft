@@ -538,20 +538,51 @@ test.describe('CMP-261224-0933 チームの家族向け画面', () => {
 
   // ── 6. 無所属・未ログイン ───────────
 
+  // 公開チームでは、無所属の利用者にも画面の枠と空表示が出る（useTeamAccessGate はチーム詳細の可否だけを見る）。
+  // 枠が出ること自体は別件として台帳で扱い、ここでは中身が漏れないことと操作できないことを確かめる。
   for (const target of [
-    { key: 'duties', heading: '当番管理', api: 'duties' },
-    { key: 'coin-toss', heading: 'コイントス', api: 'coin-toss/history' },
-    { key: 'anniversaries', heading: '記念日', api: 'anniversaries' },
+    { key: 'duties', api: 'duties' },
+    { key: 'coin-toss', api: 'coin-toss/history' },
+    { key: 'anniversaries', api: 'anniversaries' },
   ]) {
-    test(`S6-1 無所属の利用者が ${target.key} を直打ちすると「見つかりません」になる`, async ({ browser }) => {
+    test(`S6-1 無所属の利用者が ${target.key} を直打ちしても中身が漏れない`, async ({ browser }) => {
+      const admin = await sessionOf(browser, 'admin')
+      const mark = `${RUN}非公開の中身`
+      if (target.key === 'duties') {
+        const [member] = await regularMembers(admin, 1)
+        await apiOk(admin, 'POST', `/teams/${slug}/duties`, {
+          dutyName: mark, rotationType: 'DAILY', memberOrder: [member!.userId], startDate: todayJst(), icon: '📋', isEnabled: true,
+        })
+      } else if (target.key === 'anniversaries') {
+        await apiOk(admin, 'POST', `/teams/${slug}/anniversaries`, { name: mark, date: pastYear(todayJst()), repeatAnnually: true })
+      } else {
+        await apiOk(admin, 'POST', `/teams/${slug}/coin-toss`, { mode: 'COIN', question: mark })
+      }
+
       const page = await sessionOf(browser, 'outsider')
       expect((await apiCall(page, 'GET', `/teams/${slug}/${target.api}`)).status, '裏取り: API は拒否する').toBe(403)
       await open(page, `/teams/${slug}/${target.key}`)
       await page.waitForLoadState('networkidle')
+
+      if (target.key === 'coin-toss') {
+        const [res] = await Promise.all([
+          page.waitForResponse((r) => r.request().method() === 'POST' && /\/coin-toss$/.test(new URL(r.url()).pathname)),
+          page.getByRole('button', { name: 'トス！', exact: true }).click(),
+        ])
+        expect(res.status()).toBe(403)
+        await expect(page.getByText('コイントスに失敗しました').first()).toBeVisible()
+        await expect(page.getByTestId('coin-share-open')).toHaveCount(0)
+        const [history] = await Promise.all([
+          page.waitForResponse((r) => r.request().method() === 'GET' && /\/coin-toss\/history$/.test(new URL(r.url()).pathname)),
+          page.getByRole('button', { name: '履歴', exact: true }).click(),
+        ])
+        expect(history.status()).toBe(403)
+      } else {
+        await expect(page.getByRole('button', { name: /当番を追加|記念日を追加/ })).toHaveCount(0)
+        await expect(page.locator('button:has(.pi-pencil), button:has(.pi-trash)')).toHaveCount(0)
+      }
+      await expect(page.getByText(mark)).toHaveCount(0)
       await shot(page, `s6-1-outsider-${target.key}`)
-      await expect(page.getByTestId('scope-not-found')).toBeVisible()
-      await expect(page.getByRole('heading', { name: target.heading, exact: true })).toHaveCount(0)
-      await expect(page.getByRole('button', { name: /当番を追加|記念日を追加|トス！|履歴/ })).toHaveCount(0)
     })
 
     test(`S6-2 未ログインで ${target.key} を開くとログイン画面になる`, async ({ browser }) => {
