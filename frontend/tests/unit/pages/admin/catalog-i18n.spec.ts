@@ -3,31 +3,24 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
 import SeasonalWallpapersPage from '~/pages/admin/seasonal-wallpapers.vue'
-import StoragePlansPage from '~/pages/admin/storage-plans.vue'
 
 /**
- * 壁紙・ストレージプランの画面のうち、BE の API が無い・契約が合わないため実機で通せない部分の
- * 文言を確かめる（CMP-260905-2214）。
+ * 壁紙の画面の文言を確かめる（CMP-260905-2214）。ストレージプランは storage-plans.spec.ts、
+ * テンプレートは templates.spec.ts。
  */
 const { api, notice, confirmAction } = vi.hoisted(() => ({
   api: {
-    getStoragePlans: vi.fn(), createStoragePlan: vi.fn(), updateStoragePlan: vi.fn(), deleteStoragePlan: vi.fn(),
-    getStorageUsage: vi.fn(),
     getTemplateWallpapers: vi.fn(), createTemplateWallpaper: vi.fn(), deleteTemplateWallpaper: vi.fn(),
     uploadTemplateWallpaperImage: vi.fn(), updateTemplateWallpaperStatus: vi.fn(), getWallpaperTemplateOptions: vi.fn(),
   },
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
   confirmAction: vi.fn(),
 }))
-mockNuxtImport('useStoragePlanApi', () => () => api)
 mockNuxtImport('useSystemAdminApi', () => () => api)
 mockNuxtImport('useTemplateWallpaperApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction }))
 
-const plan = {
-  id: 1, name: 'P', freeQuotaBytes: 1024, monthlyPrice: 100, yearlyPrice: 1000, overageUnitPrice: 5, hardCapBytes: 2048,
-}
 const wallpaper = { templateSlug: 's', imageUrl: '/a.png', thumbnailUrl: '/a.png', category: 'SEASONAL', sortOrder: 3 }
 
 let wrapper: VueWrapper | undefined
@@ -45,16 +38,9 @@ async function press(button: Element | null | undefined) {
 }
 const labelled = (root: ParentNode, text: string) =>
   [...root.querySelectorAll('button')].find((b) => b.textContent!.trim() === text)
-const icon = (name: string) => wrapper!.find(`main .${name}, tbody .${name}`).element.closest('button')
-async function type(value: string) {
-  const input = dialog().querySelector<HTMLInputElement>('input')!
-  input.value = value
-  input.dispatchEvent(new Event('input'))
-  await flushPromises()
-}
 const messages = (fn: typeof notice.success) => fn.mock.calls.map(([message]) => message)
 
-describe('管理画面（壁紙・ストレージプラン）の表示言語', () => {
+describe('管理画面（壁紙）の表示言語', () => {
   // 初回の切替は言語ファイル一式の読み込みを伴い、混んだ環境ではテスト1件の制限時間を超えるため、先に済ませる
   beforeAll(async () => {
     const { $i18n } = useNuxtApp()
@@ -69,38 +55,6 @@ describe('管理画面（壁紙・ストレージプラン）の表示言語', (
   afterEach(() => {
     wrapper?.unmount()
     wrapper = undefined
-  })
-
-  it.each([
-    {
-      locale: 'ja', states: ['有効', '無効'], create: '新規作成', titles: ['プランを作成', 'プランを編集'],
-      submits: ['作成する', '更新する'], done: ['プランを作成しました', 'プランを更新しました', 'プランを削除しました'],
-      failed: ['作成に失敗しました', '更新に失敗しました', '削除に失敗しました'],
-    },
-    {
-      locale: 'en', states: ['Active', 'Inactive'], create: 'Create new', titles: ['Create plan', 'Edit plan'],
-      submits: ['Create', 'Update'], done: ['Plan created', 'Plan updated', 'Plan deleted'],
-      failed: ['Failed to create', 'Failed to update', 'Failed to delete'],
-    },
-  ] as const)('$locale: ストレージプランの状態・ダイアログ・通知', async ({ locale, states, create, titles, submits, done, failed }) => {
-    await useNuxtApp().$i18n.setLocale(locale)
-    api.getStoragePlans.mockResolvedValue({ data: [{ ...plan, isActive: true }, { ...plan, id: 2, isActive: false }] })
-    for (const fails of [false, true]) {
-      if (fails) for (const fn of [api.createStoragePlan, api.updateStoragePlan, api.deleteStoragePlan]) fn.mockRejectedValue(new Error('x'))
-      await mount(StoragePlansPage)
-      expect(wrapper!.findAll('tbody .p-tag').map((tag) => tag.text())).toEqual(states)
-      await press(labelled(wrapper!.element, create))
-      expect(dialog().textContent).toContain(titles[0])
-      await type('N')
-      await press(labelled(dialog(), submits[0]))
-      await mount(StoragePlansPage)
-      await press(icon('pi-pencil'))
-      expect(dialog().textContent).toContain(titles[1])
-      await press(labelled(dialog(), submits[1]))
-      await press(icon('pi-trash'))
-    }
-    expect(messages(notice.success)).toEqual(done)
-    expect(messages(notice.error)).toEqual(failed)
   })
 
   it.each([

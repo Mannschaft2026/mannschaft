@@ -15295,6 +15295,48 @@
         }
       }
     },
+    "/api/v1/system-admin/storage-plans/{id}": {
+      "put": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "ストレージプランの名前と容量の変更",
+        "operationId": "updatePlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoragePlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStoragePlanAdminResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/receipt-settings": {
       "get": {
         "tags": [
@@ -16010,7 +16052,7 @@
         ],
         "summary": "プラン更新",
         "description": "不在は 404。",
-        "operationId": "updatePlan",
+        "operationId": "updatePlan_1",
         "parameters": [
           {
             "name": "planKey",
@@ -58244,6 +58286,37 @@
         }
       }
     },
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+      "post": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙画像のアップロードURL発行",
+        "operationId": "generateUploadUrl_5",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WallpaperUploadUrlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWallpaperUploadUrlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/storage-migration/run": {
       "post": {
         "tags": [
@@ -63753,7 +63826,7 @@
         ],
         "summary": "スケジュールメディアアップロード URL 発行",
         "description": "IMAGE → Presigned PUT URL 発行。VIDEO → Multipart Upload 開始。",
-        "operationId": "generateUploadUrl_5",
+        "operationId": "generateUploadUrl_6",
         "parameters": [
           {
             "name": "scheduleId",
@@ -76297,7 +76370,7 @@
           "プロフィールメディア"
         ],
         "summary": "組織プロフィールメディアアップロードURL発行",
-        "operationId": "generateUploadUrl_6",
+        "operationId": "generateUploadUrl_7",
         "parameters": [
           {
             "name": "orgId",
@@ -90245,7 +90318,7 @@
           "チャットファイル"
         ],
         "summary": "アップロードURL発行",
-        "operationId": "generateUploadUrl_7",
+        "operationId": "generateUploadUrl_8",
         "requestBody": {
           "content": {
             "application/json": {
@@ -92583,7 +92656,7 @@
         ],
         "summary": "メディアアップロード URL 発行",
         "description": "IMAGE → Presigned PUT URL 発行。VIDEO → Multipart Upload 開始。",
-        "operationId": "generateUploadUrl_8",
+        "operationId": "generateUploadUrl_9",
         "requestBody": {
           "content": {
             "application/json": {
@@ -106263,6 +106336,71 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTemplateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+      "delete": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙削除",
+        "operationId": "deleteWallpaper",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "削除成功"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙の公開状態切替",
+        "operationId": "updateWallpaperStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWallpaperStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "切替成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWallpaperResponse"
                 }
               }
             }
@@ -133355,6 +133493,105 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListSystemLogFileResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-usage": {
+      "get": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "全スコープのストレージ使用状況",
+        "operationId": "getUsage_1",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ORGANIZATION",
+                "TEAM",
+                "PERSONAL"
+              ]
+            }
+          },
+          {
+            "name": "overOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "USAGE_RATE",
+              "enum": [
+                "USAGE_RATE",
+                "USED_BYTES"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseSystemStorageUsageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-plans": {
+      "get": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "ストレージプラン一覧",
+        "operationId": "getPlans",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListStoragePlanAdminResponse"
                 }
               }
             }
@@ -161537,31 +161774,6 @@
         }
       }
     },
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-      "delete": {
-        "tags": [
-          "壁紙管理（SYSTEM_ADMIN）"
-        ],
-        "summary": "壁紙削除",
-        "operationId": "deleteWallpaper",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "削除成功"
-          }
-        }
-      }
-    },
     "/api/v1/system-admin/fee-policy-assignments/{id}": {
       "delete": {
         "tags": [
@@ -176111,6 +176323,80 @@
           },
           "parentId": {
             "type": "string"
+          }
+        }
+      },
+      "UpdateStoragePlanRequest": {
+        "type": "object",
+        "properties": {
+          "expectedIncludedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedName": {
+            "type": "string"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "maximum": 1125899906842624,
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?Us).*\\S.*"
+          }
+        },
+        "required": [
+          "expectedIncludedBytes",
+          "expectedName",
+          "includedBytes",
+          "name"
+        ]
+      },
+      "ApiResponseStoragePlanAdminResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StoragePlanAdminResponse"
+          }
+        }
+      },
+      "StoragePlanAdminResponse": {
+        "type": "object",
+        "description": "運営向けストレージプラン",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopeLevel": {
+            "type": "string",
+            "enum": [
+              "ORGANIZATION",
+              "TEAM",
+              "PERSONAL"
+            ]
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -205486,6 +205772,45 @@
           }
         }
       },
+      "WallpaperUploadUrlRequest": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "fileSize"
+        ]
+      },
+      "ApiResponseWallpaperUploadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WallpaperUploadUrlResponse"
+          }
+        }
+      },
+      "WallpaperUploadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "r2Key": {
+            "type": "string"
+          },
+          "uploadUrl": {
+            "type": "string"
+          }
+        }
+      },
       "SecurityIncidentCreateRequest": {
         "type": "object",
         "properties": {
@@ -230314,6 +230639,17 @@
           }
         }
       },
+      "UpdateWallpaperStatusRequest": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ]
+      },
       "SecurityIncidentUpdateRequest": {
         "type": "object",
         "properties": {
@@ -247183,6 +247519,75 @@
           },
           "type": {
             "type": "string"
+          }
+        }
+      },
+      "PagedResponseSystemStorageUsageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemStorageUsageResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "SystemStorageUsageResponse": {
+        "type": "object",
+        "description": "運営向けストレージ使用量",
+        "properties": {
+          "fileCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "planId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "PERSONAL",
+              "TEAM",
+              "ORGANIZATION"
+            ]
+          },
+          "usagePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiResponseListStoragePlanAdminResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoragePlanAdminResponse"
+            }
           }
         }
       },

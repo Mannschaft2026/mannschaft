@@ -73,6 +73,13 @@ public class StoragePlanEntity {
     @Column(name = "deleted_at")
     private LocalDateTime deletedAt;
 
+    /** 運営による名前と容量の変更。料金・対象種別・既定・表示順は変えない。 */
+    public void changeNameAndCapacity(String name, long includedBytes, Long maxBytes) {
+        this.name = name;
+        this.includedBytes = includedBytes;
+        this.maxBytes = maxBytes;
+    }
+
     @PrePersist
     protected void onCreate() {
         LocalDateTime now = LocalDateTime.now();
