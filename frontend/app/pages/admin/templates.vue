@@ -100,6 +100,8 @@ async function toggleActive(template: SystemTemplateResponse, isActive: boolean)
     await load()
   } catch {
     showError(t('admin_catalog.templates.status_change_failed'))
+    // ToggleSwitch は内部状態を持つため、表を作り直して実際の状態に戻す
+    await load()
   }
 }
 
@@ -113,6 +115,8 @@ async function remove() {
     await load()
   } catch {
     showError(t('admin_catalog.templates.delete_failed'))
+    // 対象が他で消えた場合などに一覧を実際の状態へ合わせる
+    await load()
   }
 }
 

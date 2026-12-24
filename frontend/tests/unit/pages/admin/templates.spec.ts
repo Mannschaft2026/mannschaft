@@ -137,6 +137,27 @@ describe('テンプレート管理画面', () => {
     expect(messages(notice.error)).toEqual(['状態の変更に失敗しました'])
   })
 
+  it('切替に失敗したらスイッチは元の状態に戻り、一覧を取り直す', async () => {
+    api.updateTemplate.mockRejectedValue(httpError(500))
+    await mount()
+    const input = () => wrapper!.findAll<HTMLInputElement>('input[role="switch"]')[0]!
+    expect(input().element.checked).toBe(true)
+    await input().trigger('change')
+    await flushPromises()
+    expect(input().element.checked).toBe(true)
+    expect(api.getSystemTemplates).toHaveBeenCalledTimes(2)
+  })
+
+  it('削除に失敗したら通知して一覧を取り直す', async () => {
+    api.deleteTemplate.mockRejectedValue(httpError(404))
+    await mount()
+    api.getSystemTemplates.mockResolvedValue({ data: [closed] })
+    await press(testid('template-delete-1'))
+    await press(testid('template-delete-confirm'))
+    expect(messages(notice.error)).toEqual(['削除に失敗しました'])
+    expect(wrapper!.findAll('tbody tr')).toHaveLength(1)
+  })
+
   it('削除は確認ダイアログで確定してから実行する', async () => {
     await mount()
     await press(testid('template-delete-1'))
