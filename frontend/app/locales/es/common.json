@@ -2165,7 +2165,8 @@
       "confirmLeave": "Tienes cambios sin guardar. Si sales de esta página, se perderá lo que has introducido. ¿Continuar?"
     },
     "moreActions": "Más acciones",
-    "openNavigation": "Abrir navegación"
+    "openNavigation": "Abrir navegación",
+    "anonymousAuthor": "Anónimo"
   },
   "teamHub": {
     "pageTitle": "Mis equipos",

@@ -2165,7 +2165,8 @@
     "unsavedChanges": {
       "title": "未保存の変更",
       "confirmLeave": "保存されていない変更があります。このページを離れると入力内容は失われます。よろしいですか？"
-    }
+    },
+    "anonymousAuthor": "名無しさん"
   },
   "teamHub": {
     "pageTitle": "マイチーム",

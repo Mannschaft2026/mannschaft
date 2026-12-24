@@ -2165,7 +2165,8 @@
       "confirmLeave": "저장되지 않은 변경 사항이 있습니다. 이 페이지를 벗어나면 입력한 내용이 사라집니다. 계속하시겠습니까?"
     },
     "moreActions": "더 많은 작업",
-    "openNavigation": "탐색 열기"
+    "openNavigation": "탐색 열기",
+    "anonymousAuthor": "익명"
   },
   "teamHub": {
     "pageTitle": "내 팀",

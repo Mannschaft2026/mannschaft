@@ -2165,7 +2165,8 @@
       "confirmLeave": "Es gibt ungespeicherte Änderungen. Wenn Sie diese Seite verlassen, gehen Ihre Eingaben verloren. Fortfahren?"
     },
     "moreActions": "Weitere Aktionen",
-    "openNavigation": "Navigation öffnen"
+    "openNavigation": "Navigation öffnen",
+    "anonymousAuthor": "Anonym"
   },
   "teamHub": {
     "pageTitle": "Meine Teams",

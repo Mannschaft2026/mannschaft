@@ -2165,7 +2165,8 @@
     "unsavedChanges": {
       "title": "Unsaved changes",
       "confirmLeave": "You have unsaved changes. If you leave this page, your input will be lost. Continue?"
-    }
+    },
+    "anonymousAuthor": "Anonymous"
   },
   "teamHub": {
     "pageTitle": "My Teams",
