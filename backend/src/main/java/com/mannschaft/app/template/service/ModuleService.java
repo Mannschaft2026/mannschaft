@@ -5,7 +5,10 @@ import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.FeatureKeys;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.organization.service.OrganizationRowLockPort;
 import com.mannschaft.app.payment.service.TeamPlanService;
+import com.mannschaft.app.team.service.TeamRowLockPort;
+import com.mannschaft.app.template.ModuleExtendedScope;
 import com.mannschaft.app.template.TemplateErrorCode;
 import com.mannschaft.app.template.dto.LevelAvailabilityResponse;
 import com.mannschaft.app.template.dto.ModuleResponse;
@@ -48,6 +51,16 @@ import java.util.stream.Collectors;
 
 /**
  * モジュール管理サービス。モジュールカタログ参照・チームモジュール有効化を提供する。
+ *
+ * <h2>先行リリースの閉鎖（陣 A4-7 T1）</h2>
+ * <ul>
+ *   <li>読み取りのキャッシュ値は開閉に依らない全件を持つ。閉鎖中の範囲外の除去は Controller がキャッシュの外で
+ *       {@link ModuleScopeView} にかける（{@code @Cacheable} の中では開閉を読まない）。</li>
+ *   <li>切替（チーム・組織）は、モジュールの実在の確認の後に {@link ModuleScopeView#requireToggleAllowed} で閉鎖を判定する
+ *       （範囲外は有効化・無効化とも 403。裁可 Q4 (a)）。認可・在籍・ID の一致は Controller が先に確かめる。</li>
+ *   <li>上限 10 の判定は、同じチーム（組織）の切替・テンプレート適用を親の行の PESSIMISTIC_WRITE で直列化してから数える
+ *       （陣立て書 §2-2-5）。</li>
+ * </ul>
  */
 @Service
 @Transactional(readOnly = true)
@@ -66,6 +79,13 @@ public class ModuleService {
     private final TeamTemplateRepository teamTemplateRepository;
     private final TeamPlanService teamPlanService;
     private final EntitlementQueryService entitlementQueryService;
+    private final ModuleScopeView moduleScopeView;
+    // 陣 A4-7 T1: 上限 10 の「数え → 保存」を同じスコープの切替・適用どうしで直列化するため、親の行をロックする。
+    // 行はチーム・組織ドメインの持ち物なので、各ドメインの公開 port 経由で取る（Repository を直接使わない）。
+    // ロックは本クラスの更新トランザクションの中で取る必要がある（数えと保存の両方を覆う）ため、トランザクションが
+    // team／organization の Repository へ届く（越境の理由: 一意制約で守れない上限を、親の行のロックで守るため）。
+    private final TeamRowLockPort teamRowLockPort;
+    private final OrganizationRowLockPort organizationRowLockPort;
 
     /**
      * 選択式モジュールカタログを取得する（OPTIONAL + is_active のみ）。
@@ -308,7 +328,11 @@ public class ModuleService {
     @Transactional
     @CacheEvict(value = "teamModules", key = "#teamId")
     public void toggleTeamModule(Long teamId, ToggleModuleRequest request, Long userId) {
+        // 同じチームの切替・テンプレート適用を直列化してから数える（陣 A4-7 T1・陣立て書 §2-2-5）
+        teamRowLockPort.lockForModuleChange(teamId);
         ModuleDefinitionEntity module = findModuleOrThrow(request.getModuleId());
+        // 閉鎖中の範囲外は有効化・無効化とも 403（裁可 Q4 (a)）。レベル・有料・上限より先に判定する
+        moduleScopeView.requireToggleAllowed(module.getSlug());
 
         // レベルチェック（TEAMレベルで利用可能か）
         moduleLevelAvailabilityRepository.findByModuleIdAndLevel(
@@ -331,10 +355,7 @@ public class ModuleService {
             // 無料上限チェック。
             // グランドファザリング行（is_grandfathered=1）は既得機能として上限カウントから除外する
             // （既存テナントが既得機能で無料枠を消費し新規有効化できなくなる事故の根治）。
-            long enabledCount = teamEnabledModuleRepository.findByTeamId(teamId).stream()
-                    .filter(row -> Boolean.TRUE.equals(row.getIsEnabled()))
-                    .filter(row -> !Boolean.TRUE.equals(row.getIsGrandfathered()))
-                    .count();
+            long enabledCount = countLimitedTeamModules(teamId);
             if (enabledCount >= FREE_PLAN_MODULE_LIMIT) {
                 throw new BusinessException(TemplateErrorCode.TMPL_003);
             }
@@ -373,6 +394,20 @@ public class ModuleService {
     /**
      * テンプレートの推奨モジュールをチームに自動適用する。
      *
+     * <p>追加する候補を先に確定してから、全体を検査して保存する（陣 A4-7 T1・陣立て書 §2-2-6）。</p>
+     * <ol>
+     *   <li>候補: テンプレートの構成のうち、有効な OPTIONAL で、チームに有効化行がまだ無いもの（DEFAULT・無効化済みは除く）。閉鎖中は範囲内だけ（範囲外・表に無い slug はスキップ）。
+     *       チームレベルで利用できないもの（{@code module_level_availability}）はスキップする。</li>
+     *   <li>有料の資格が無いのに有料の候補があれば {@code TMPL_004}、有効件数（grandfather を除く）に候補を足すと上限 10 を
+     *       超えるなら {@code TMPL_003}。どちらも全体を拒否し、1 件も保存しない。</li>
+     *   <li>保存中の DB 例外は全件 rollback（本メソッドのトランザクション）。</li>
+     * </ol>
+     * <p>件数の数えと保存の間に同じチームの切替・適用が割り込まないよう、最初にチーム行をロックする（§2-2-5）。</p>
+     * <p>SQL の予算（挿入を除く。候補数・有料候補数に比例しない）: 本体は 8 本以下（チーム行のロック・テンプレート・
+     * 有効化行・構成・定義・レベルの利用可否を各 1 回）。有料の候補があるときだけ、資格判定
+     * {@code EntitlementQueryService#isEntitled} を<b>1 回</b>呼び、冷えたキャッシュで 5 本以下を足す
+     * （F01.3 §6-1。試験 {@code ModuleApplyTemplateClosureIT}）。</p>
+     *
      * @param teamId     チームID
      * @param templateId テンプレートID
      * @param userId     操作ユーザーID
@@ -380,23 +415,28 @@ public class ModuleService {
     @Transactional
     @CacheEvict(value = "teamModules", key = "#teamId")
     public void applyTemplate(Long teamId, Long templateId, Long userId) {
+        teamRowLockPort.lockForModuleChange(teamId);
         teamTemplateRepository.findById(templateId)
                 .orElseThrow(() -> new BusinessException(TemplateErrorCode.TMPL_001));
 
-        List<TemplateModuleEntity> templateModules = templateModuleRepository.findByTemplateId(templateId);
-        LocalDateTime now = LocalDateTime.now();
+        // チームの有効化行は 1 回だけ読み、候補の確定（既存行の除外）と上限の数えの両方に使う（同じ取引・チーム行のロック下）。
+        List<TeamEnabledModuleEntity> teamRows = teamEnabledModuleRepository.findByTeamId(teamId);
+        List<ModuleDefinitionEntity> candidates = applicableCandidates(teamRows, templateId);
 
-        for (TemplateModuleEntity tm : templateModules) {
-            if (teamEnabledModuleRepository.findByTeamIdAndModuleId(teamId, tm.getModuleId()).isPresent()) {
-                continue;
-            }
-            ModuleDefinitionEntity module = moduleDefinitionRepository.findById(tm.getModuleId()).orElse(null);
-            if (module == null) {
-                continue;
-            }
+        boolean needsPremium = candidates.stream().anyMatch(m -> Boolean.TRUE.equals(m.getRequiresPaidPlan()));
+        if (needsPremium && !entitlementQueryService.isEntitled(
+                EntitlementScopeKind.TEAM, teamId, FeatureKeys.TEMPLATE_PREMIUM_MODULES)) {
+            throw new BusinessException(TemplateErrorCode.TMPL_004);
+        }
+        if (countLimited(teamRows) + candidates.size() > FREE_PLAN_MODULE_LIMIT) {
+            throw new BusinessException(TemplateErrorCode.TMPL_003);
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        for (ModuleDefinitionEntity module : candidates) {
             TeamEnabledModuleEntity newEntity = TeamEnabledModuleEntity.builder()
                     .teamId(teamId)
-                    .moduleId(tm.getModuleId())
+                    .moduleId(module.getId())
                     .isEnabled(true)
                     .enabledAt(now)
                     .enabledBy(userId)
@@ -407,7 +447,58 @@ public class ModuleService {
             teamEnabledModuleRepository.save(newEntity);
         }
 
-        log.info("テンプレート適用完了: teamId={}, templateId={}", teamId, templateId);
+        log.info("テンプレート適用完了: teamId={}, templateId={}, added={}", teamId, templateId, candidates.size());
+    }
+
+    /**
+     * テンプレート適用で追加する候補（構成の順）。有効化行が既にあるもの・定義が無いもの・閉鎖中の範囲外・
+     * チームレベルで利用できないものを除く。
+     */
+    private List<ModuleDefinitionEntity> applicableCandidates(List<TeamEnabledModuleEntity> teamRows, Long templateId) {
+        Set<Long> existing = teamRows.stream()
+                .map(TeamEnabledModuleEntity::getModuleId)
+                .collect(Collectors.toSet());
+        // 構成の登録順（id 昇順）。候補と挿入の順を一意にする。
+        List<Long> moduleIds = templateModuleRepository.findByTemplateIdOrderByIdAsc(templateId).stream()
+                .map(TemplateModuleEntity::getModuleId)
+                .filter(id -> !existing.contains(id))
+                .distinct()
+                .toList();
+        if (moduleIds.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, ModuleDefinitionEntity> definitions = moduleDefinitionRepository.findAllById(moduleIds).stream()
+                .collect(Collectors.toMap(ModuleDefinitionEntity::getId, Function.identity()));
+        boolean closed = moduleScopeView.isClosed();
+        // チームレベルの利用可否は候補全体を 1 本で読む（チーム行の排他ロック中なので、候補ごとの問い合わせで待ちを延ばさない）。
+        // 登録の無いモジュールは isLevelAvailable と同じく「利用可」。is_available が false の行だけを除く。
+        Set<Long> levelUnavailable = moduleLevelAvailabilityRepository
+                .findByModuleIdInAndLevel(moduleIds, ModuleLevelAvailabilityEntity.Level.TEAM).stream()
+                .filter(row -> Boolean.FALSE.equals(row.getIsAvailable()))
+                .map(ModuleLevelAvailabilityEntity::getModuleId)
+                .collect(Collectors.toSet());
+        return moduleIds.stream()
+                .map(definitions::get)
+                .filter(m -> m != null)
+                // 利用を開始できるのは有効な OPTIONAL だけ（DEFAULT は全チーム常時有効で有効化行を持たない。F01.3 template_modules の備考。
+                // 無効化済みの定義は有効化できない）。資格判定・上限判定・保存は、すべてこの候補で行う。
+                .filter(m -> m.getModuleType() == ModuleDefinitionEntity.ModuleType.OPTIONAL)
+                .filter(m -> Boolean.TRUE.equals(m.getIsActive()))
+                .filter(m -> !closed || ModuleExtendedScope.isInScope(m.getSlug()))
+                .filter(m -> !levelUnavailable.contains(m.getId()))
+                .toList();
+    }
+
+    /** 上限の対象になるチームの有効件数（有効かつ grandfather でない行）。表示の X と同じ定義。 */
+    private long countLimitedTeamModules(Long teamId) {
+        return countLimited(teamEnabledModuleRepository.findByTeamId(teamId));
+    }
+
+    private static long countLimited(List<TeamEnabledModuleEntity> teamRows) {
+        return teamRows.stream()
+                .filter(row -> Boolean.TRUE.equals(row.getIsEnabled()))
+                .filter(row -> !Boolean.TRUE.equals(row.getIsGrandfathered()))
+                .count();
     }
 
     /**
@@ -561,7 +652,11 @@ public class ModuleService {
     @Transactional
     @CacheEvict(value = "orgModules", key = "#orgId")
     public void toggleOrganizationModule(Long orgId, ToggleModuleRequest request, Long userId) {
+        // 同じ組織の切替を直列化してから数える（陣 A4-7 T1・陣立て書 §2-2-5）
+        organizationRowLockPort.lockForModuleChange(orgId);
         ModuleDefinitionEntity module = findModuleOrThrow(request.getModuleId());
+        // 閉鎖中の範囲外は有効化・無効化とも 403（裁可 Q4 (a)）。DEFAULT・レベル・有料・上限より先に判定する
+        moduleScopeView.requireToggleAllowed(module.getSlug());
 
         // DEFAULTモジュールは設定変更不可
         if (module.getModuleType() == ModuleDefinitionEntity.ModuleType.DEFAULT) {

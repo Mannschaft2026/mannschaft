@@ -3,6 +3,7 @@ import type { TaxSettingResponse, CreateTaxSettingRequest, UpdateTaxSettingReque
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const { getTaxSettings, createTaxSetting, updateTaxSetting, deleteTaxSetting } = useTaxSettingApi()
 const { success, error: showError } = useNotification()
 const { formatDate } = useDatetime()
@@ -27,7 +28,7 @@ const emptyForm = (): CreateTaxSettingRequest => ({
 })
 const form = ref<CreateTaxSettingRequest>(emptyForm())
 
-const dialogHeader = computed(() => editingId.value ? '税率を編集' : '税率を追加')
+const dialogHeader = computed(() => editingId.value ? t('admin_catalog.tax_settings.dialog_edit_title') : t('admin_catalog.tax_settings.add'))
 
 async function load() {
   loading.value = true
@@ -67,17 +68,17 @@ async function submit() {
     if (editingId.value) {
       const body: UpdateTaxSettingRequest = { ...form.value }
       await updateTaxSetting(editingId.value, body)
-      success('税率を更新しました')
+      success(t('admin_catalog.tax_settings.updated'))
     }
     else {
       await createTaxSetting(form.value)
-      success('税率を追加しました')
+      success(t('admin_catalog.tax_settings.added'))
     }
     showDialog.value = false
     await load()
   }
   catch {
-    showError(editingId.value ? '更新に失敗しました' : '追加に失敗しました')
+    showError(editingId.value ? t('admin_catalog.tax_settings.update_failed') : t('admin_catalog.tax_settings.add_failed'))
   }
   finally { submitting.value = false }
 }
@@ -91,12 +92,12 @@ async function handleDelete() {
   if (!deleteTarget.value) return
   try {
     await deleteTaxSetting(deleteTarget.value.id)
-    success('税率を削除しました')
+    success(t('admin_catalog.tax_settings.deleted'))
     confirmDelete.value = false
     deleteTarget.value = null
     await load()
   }
-  catch { showError('削除に失敗しました') }
+  catch { showError(t('admin_catalog.tax_settings.delete_failed')) }
 }
 
 onMounted(load)
@@ -105,8 +106,8 @@ onMounted(load)
 <template>
   <div class="mx-auto max-w-6xl">
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="消費税設定" />
-      <Button label="税率を追加" icon="pi pi-plus" @click="openCreate" />
+      <PageHeader :title="$t('admin_catalog.tax_settings.title')" />
+      <Button :label="$t('admin_catalog.tax_settings.add')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
     <PageLoading v-if="loading" />
@@ -124,36 +125,36 @@ onMounted(load)
       striped-rows
     >
       <template #empty>
-        <DashboardEmptyState icon="pi pi-percentage" message="税率が登録されていません" />
+        <DashboardEmptyState icon="pi pi-percentage" :message="$t('admin_catalog.tax_settings.empty')" />
       </template>
 
-      <Column field="name" header="税名称" />
+      <Column field="name" :header="$t('admin_catalog.tax_settings.name')" />
 
-      <Column header="税率" style="width: 120px">
+      <Column :header="$t('admin_catalog.tax_settings.column_rate')" style="width: 120px">
         <template #body="{ data }">
           {{ data.rate }}%
         </template>
       </Column>
 
-      <Column header="表示方式" style="width: 140px">
+      <Column :header="$t('admin_catalog.tax_settings.column_display')" style="width: 140px">
         <template #body="{ data }">
           <Tag
-            :value="data.isIncludedInPrice ? '税込' : '税抜'"
+            :value="data.isIncludedInPrice ? $t('admin_catalog.tax_settings.tax_included') : $t('admin_catalog.tax_settings.tax_excluded')"
             :severity="data.isIncludedInPrice ? 'info' : 'warning'"
           />
         </template>
       </Column>
 
-      <Column header="ステータス" style="width: 120px">
+      <Column :header="$t('label.status')" style="width: 120px">
         <template #body="{ data }">
           <Tag
-            :value="data.isActive ? '有効' : '無効'"
+            :value="data.isActive ? $t('admin_catalog.tax_settings.active') : $t('admin_catalog.tax_settings.inactive')"
             :severity="data.isActive ? 'success' : 'secondary'"
           />
         </template>
       </Column>
 
-      <Column header="更新日" style="width: 140px">
+      <Column :header="$t('admin_catalog.tax_settings.column_updated_at')" style="width: 140px">
         <template #body="{ data }">
           <span class="text-sm">
             {{ formatDate(data.updatedAt) }}
@@ -161,11 +162,11 @@ onMounted(load)
         </template>
       </Column>
 
-      <Column header="操作" style="width: 140px">
+      <Column :header="$t('label.actions')" style="width: 140px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button
-              v-tooltip="'編集'"
+              v-tooltip="$t('button.edit')"
               icon="pi pi-pencil"
               size="small"
               severity="secondary"
@@ -173,7 +174,7 @@ onMounted(load)
               @click="openEdit(data)"
             />
             <Button
-              v-tooltip="'削除'"
+              v-tooltip="$t('button.delete')"
               icon="pi pi-trash"
               size="small"
               severity="danger"
@@ -196,17 +197,17 @@ onMounted(load)
       <div class="flex flex-col gap-4">
         <div>
           <label class="mb-1 block text-sm font-medium">
-            税名称 <span class="text-red-500">*</span>
+            {{ $t('admin_catalog.tax_settings.name') }} <span class="text-red-500">*</span>
           </label>
           <InputText
             v-model="form.name"
             class="w-full"
-            placeholder="例: 消費税"
+            :placeholder="$t('admin_catalog.tax_settings.name_placeholder')"
           />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">
-            税率（%）<span class="text-red-500">*</span>
+            {{ $t('admin_catalog.tax_settings.rate_percent') }}<span class="text-red-500">*</span>
           </label>
           <InputNumber
             v-model="form.rate"
@@ -220,20 +221,20 @@ onMounted(load)
         <div class="flex items-center gap-3">
           <ToggleSwitch v-model="form.isIncludedInPrice" />
           <label class="text-sm font-medium">
-            {{ form.isIncludedInPrice ? '税込表示' : '税抜表示' }}
+            {{ form.isIncludedInPrice ? $t('admin_catalog.tax_settings.show_tax_included') : $t('admin_catalog.tax_settings.show_tax_excluded') }}
           </label>
         </div>
         <div class="flex items-center gap-3">
           <ToggleSwitch v-model="form.isActive" />
           <label class="text-sm font-medium">
-            {{ form.isActive ? '有効' : '無効' }}
+            {{ form.isActive ? $t('admin_catalog.tax_settings.active') : $t('admin_catalog.tax_settings.inactive') }}
           </label>
         </div>
       </div>
       <template #footer>
-        <Button label="キャンセル" severity="secondary" text @click="showDialog = false" />
+        <Button :label="$t('button.cancel')" severity="secondary" text @click="showDialog = false" />
         <Button
-          :label="editingId ? '更新する' : '追加する'"
+          :label="editingId ? $t('admin_catalog.tax_settings.submit_update') : $t('admin_catalog.tax_settings.submit_add')"
           icon="pi pi-check"
           :loading="submitting"
           :disabled="!form.name"
@@ -245,17 +246,17 @@ onMounted(load)
     <!-- 削除確認ダイアログ -->
     <Dialog
       v-model:visible="confirmDelete"
-      header="税率の削除"
+      :header="$t('admin_catalog.tax_settings.delete_title')"
       :style="{ width: '400px' }"
       modal
       :draggable="false"
     >
       <p>
-        「{{ deleteTarget?.name }}」（{{ deleteTarget?.rate }}%）を削除しますか？
+        {{ $t('admin_catalog.tax_settings.delete_confirm', { name: deleteTarget?.name, rate: deleteTarget?.rate }) }}
       </p>
       <template #footer>
-        <Button label="キャンセル" severity="secondary" text @click="confirmDelete = false" />
-        <Button label="削除する" icon="pi pi-trash" severity="danger" @click="handleDelete" />
+        <Button :label="$t('button.cancel')" severity="secondary" text @click="confirmDelete = false" />
+        <Button :label="$t('admin_catalog.tax_settings.submit_delete')" icon="pi pi-trash" severity="danger" @click="handleDelete" />
       </template>
     </Dialog>
   </div>

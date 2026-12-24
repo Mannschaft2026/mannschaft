@@ -89,9 +89,9 @@ public final class ExtendedScopeViewTargets {
             wired("PATCH", "/api/v1/admin/permission-groups/{id}/assign/{userId}", HeaderKind.OPTIONAL),
             wired("PATCH", "/api/v1/admin/permission-groups/{id}/unassign/{userId}", HeaderKind.OPTIONAL),
 
-            // ---- OPTIONAL: 既定権限（T3a が照合を導入済み）・通知種別・一般機能の表示（T4 が照合を導入済み） ----
+            // ---- OPTIONAL: 既定権限（T3a が照合を導入済み）・通知種別（T2 が導入済み）・一般機能の表示（T4 が照合を導入済み） ----
             wired("PUT", "/api/v1/admin/member-permissions", HeaderKind.OPTIONAL),
-            write("PUT", "/api/v1/notification-type-preferences", HeaderKind.OPTIONAL),
+            wired("PUT", "/api/v1/notification-type-preferences", HeaderKind.OPTIONAL),
             wired("PUT", "/api/v1/teams/{slug}/feature-display-policies", HeaderKind.OPTIONAL),
             wired("PUT", "/api/v1/organizations/{slug}/feature-display-policies", HeaderKind.OPTIONAL),
 

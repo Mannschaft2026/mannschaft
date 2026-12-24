@@ -95,12 +95,12 @@ class ExtendedScopeViewTargetsTest {
     }
 
     @Test
-    @DisplayName("matchWired: GET は常に false。書き込みは Service が requireMatch を呼ぶ操作だけ true（T3a: 権限グループ・既定権限／T4: 一般機能の表示）")
+    @DisplayName("matchWired: GET は常に false。書き込みは Service が requireMatch を呼ぶ操作だけ true（T3a: 権限グループ・既定権限、T2: 通知種別、T4: 一般機能の表示）")
     void 照合導入の印() {
         assertThat(ExtendedScopeViewTargets.all())
                 .filteredOn(t -> t.kind() == HeaderKind.RESPONSE_ONLY)
                 .noneMatch(Target::matchWired);
-        // T3a（権限）・T4（一般機能の表示）が照合を入れた操作。T2（通知種別）が入れたら、ここに足す。
+        // T3a（権限）・T2（通知種別）・T4（一般機能の表示）が照合を入れた操作。
         assertThat(ExtendedScopeViewTargets.all().stream().filter(Target::matchWired)
                 .map(t -> t.method() + " " + t.pathPattern()).toList())
                 .containsExactlyInAnyOrder(
@@ -113,6 +113,7 @@ class ExtendedScopeViewTargetsTest {
                         "PATCH /api/v1/admin/permission-groups/{}/assign/{}",
                         "PATCH /api/v1/admin/permission-groups/{}/unassign/{}",
                         "PUT /api/v1/admin/member-permissions",
+                        "PUT /api/v1/notification-type-preferences",
                         "PATCH /api/v1/teams/{}/permission-groups/{}",
                         "PATCH /api/v1/organizations/{}/permission-groups/{}",
                         "PUT /api/v1/admin/permission-groups/{}",
