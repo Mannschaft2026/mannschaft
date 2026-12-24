@@ -67,14 +67,27 @@ export interface PerformanceRecord {
   audit: RecordAuditDto
 }
 
-export interface PerformanceStats {
+/** チーム統計の指標 1 件（BE の TeamStatsResponse.MetricStats）。 */
+export interface TeamMetricStats {
   metricId: number
-  metricName: string
+  name: string
   unit: string | null
-  teamAverage: number
-  teamBest: number
-  totalRecords: number
-  trend: Array<{ date: string; value: number }>
+  aggregationType: string
+  teamTotal: number
+  /** 記録が無いとき 0 */
+  teamAvg: number
+  targetValue: number | null
+  achievementRate: number | null
+  /** 期間内の最高記録（MIN の指標は最小値）。LATEST の指標と記録が無いときは null */
+  teamBest: number | null
+  recordCount: number
+  ranking: Array<{ rank: number; userId: number; displayName: string; value: number }>
+}
+
+/** チーム統計（BE の TeamStatsResponse）。 */
+export interface TeamPerformanceStats {
+  metrics: TeamMetricStats[]
+  period: { from: string; to: string }
 }
 
 export interface MemberPerformance {

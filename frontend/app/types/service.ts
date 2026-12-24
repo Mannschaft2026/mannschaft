@@ -1,23 +1,47 @@
 export type ServiceRecordStatus = 'DRAFT' | 'CONFIRMED'
 
+/** BE の ServiceRecordResponse と同じ項目（省かれうる項目は null）。 */
 export interface ServiceRecordResponse {
   id: number
   teamId: number
-  targetUserId: number
-  targetUser: { id: number; displayName: string; avatarUrl: string | null }
-  recordedBy: { id: number; displayName: string } | null
+  teamName: string | null
+  memberUserId: number
+  /** 対象者の表示名。退会などで引けないときは null */
+  memberDisplayName: string | null
+  staffUserId: number | null
   serviceDate: string
   title: string
-  body: string | null
+  note: string | null
+  durationMinutes: number | null
   status: ServiceRecordStatus
-  templateId: number | null
-  templateName: string | null
   customFields: Array<{ fieldId: number; fieldName: string; fieldType: string; value: string | null }>
-  attachments: Array<{ id: number; fileName: string; fileSize: number; url: string }>
-  reactionSummary: Record<string, number>
-  myReactions: string[]
+  attachments: Array<{
+    id: number
+    fileName: string
+    contentType: string
+    fileSize: number
+    sortOrder: number | null
+    downloadUrl: string | null
+    createdAt: string
+  }>
+  duplicatedFrom: number | null
+  /** リアクションの項目は自分の履歴（/service-records/me）でだけ値が入る */
+  myReaction: string | null
+  reactionSummary: Record<string, number> | null
+  isReactionEnabled: boolean | null
   createdAt: string
-  updatedAt: string
+}
+
+/** BE の CreateServiceRecordRequest と同じ項目。 */
+export interface CreateServiceRecordRequest {
+  memberUserId: number
+  staffUserId?: number
+  serviceDate: string
+  title: string
+  note?: string
+  durationMinutes?: number
+  status?: ServiceRecordStatus
+  customFields?: Array<{ fieldId: number; value: string }>
 }
 
 export interface ServiceRecordTemplate {

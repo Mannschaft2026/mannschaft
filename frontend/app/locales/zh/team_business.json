@@ -40,8 +40,14 @@
       "confirmed": "已确认",
       "draft": "草稿",
       "empty": "暂无服务记录",
+      "member_unknown": "姓名未知",
+      "member_required": "请选择服务对象",
+      "member_invalid": "无法将此人设为服务对象，请从团队的正式成员中重新选择",
+      "member_load_failed": "获取成员失败",
       "form": {
         "title": "添加服务记录",
+        "member": "服务对象",
+        "member_placeholder": "选择成员",
         "name": "标题",
         "name_placeholder": "例如：剪发、染发",
         "date": "服务日期",
@@ -102,6 +108,7 @@
       "team_average_unit": "团队平均（{unit}）",
       "best": "最佳纪录",
       "records": "{count}条数据",
+      "period": "统计期间：{range}",
       "empty": "暂无表现数据"
     },
     "skill": {

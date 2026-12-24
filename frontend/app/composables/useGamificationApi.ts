@@ -1,4 +1,4 @@
-import type { GamificationConfig, PointRule, Badge, UserBadge, PointSummary, PointHistory, RankingEntry, GamificationPrivacy } from '~/types/gamification'
+import type { GamificationConfig, PointRule, Badge, PointSummary, PointHistory, RankingEntry, GamificationPrivacy } from '~/types/gamification'
 
 // CMP-260918-0024: ゲーミフィケーションはチーム固有機能（マスター裁可）。
 // backend/src/main/java/com/mannschaft/app/gamification/ 配下の全コントローラは
@@ -45,12 +45,12 @@ export function useGamificationApi() {
   }
 
   async function getRankings(teamId: string, period: 'WEEKLY' | 'MONTHLY' | 'YEARLY') {
-    const res = await api<{ data: RankingEntry[] }>(`/api/v1/teams/${teamId}/gamification/rankings?period=${period}`)
+    const res = await api<{ data: RankingEntry[] }>(`/api/v1/teams/${teamId}/gamification/rankings?periodType=${period}`)
     return res.data
   }
 
   async function getMyBadges(teamId: string) {
-    const res = await api<{ data: UserBadge[] }>(`/api/v1/teams/${teamId}/gamification/badges/me`)
+    const res = await api<{ data: Badge[] }>(`/api/v1/teams/${teamId}/gamification/badges/me`)
     return res.data
   }
 

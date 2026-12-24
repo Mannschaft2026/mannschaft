@@ -1,4 +1,5 @@
-export type BadgeConditionType = 'PERFECT_ATTENDANCE' | 'MVP' | 'POST_MASTER' | 'STREAK' | 'CUSTOM'
+export type BadgeType = 'STANDARD' | 'MILESTONE' | 'SPECIAL'
+export type BadgeConditionType = 'ATTENDANCE_RATE' | 'MONTHLY_RANK' | 'CUMULATIVE_COUNT' | 'CONSECUTIVE_DAYS' | 'MANUAL'
 
 export interface GamificationConfig {
   enabled: boolean
@@ -15,27 +16,28 @@ export interface PointRule {
   isActive: boolean
 }
 
+/** BE の BadgeResponse と同じ項目。自分の獲得バッジ（badges/me）もこの形で返る（獲得日・説明は無い）。 */
 export interface Badge {
   id: number
   name: string
-  description: string
-  iconUrl: string | null
-  conditionType: BadgeConditionType
+  badgeType: BadgeType
+  conditionType: BadgeConditionType | null
   conditionValue: number | null
-  isSystemBadge: boolean
-  createdAt: string
-}
-
-export interface UserBadge {
-  id: number
-  badge: Badge
-  awardedAt: string
-  awardedBy: string | null
+  conditionPeriod: string | null
+  iconEmoji: string | null
+  iconKey: string | null
+  isSystem: boolean
+  isRepeatable: boolean
+  isActive: boolean
+  version: number
 }
 
 export interface PointSummary {
   totalPoints: number
+  weeklyPoints: number
   monthlyPoints: number
+  yearlyPoints: number
+  /** 獲得バッジの種類数（badges/me の件数と同じ） */
   badgeCount: number
 }
 
@@ -47,12 +49,12 @@ export interface PointHistory {
   createdAt: string
 }
 
+/** BE の RankingResponse と同じ項目。 */
 export interface RankingEntry {
-  rank: number
   userId: number
   displayName: string
-  avatarUrl: string | null
-  points: number
+  totalPoints: number
+  rankPosition: number
 }
 
 export interface GamificationPrivacy {

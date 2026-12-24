@@ -40,8 +40,14 @@
       "confirmed": "Confirmed",
       "draft": "Draft",
       "empty": "No service records",
+      "member_unknown": "Name unavailable",
+      "member_required": "Select a recipient",
+      "member_invalid": "This person cannot be the recipient. Choose another full member of the team",
+      "member_load_failed": "Failed to load members",
       "form": {
         "title": "Add service record",
+        "member": "Recipient",
+        "member_placeholder": "Select a member",
         "name": "Title",
         "name_placeholder": "e.g. Cut and color",
         "date": "Service date",
@@ -102,6 +108,7 @@
       "team_average_unit": "Team average ({unit})",
       "best": "Best record",
       "records": "Records: {count}",
+      "period": "Period: {range}",
       "empty": "No performance data"
     },
     "skill": {

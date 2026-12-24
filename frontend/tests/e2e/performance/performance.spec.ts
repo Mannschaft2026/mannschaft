@@ -11,24 +11,38 @@ import { TEAM_ID, mockTeam } from '../teams/helpers'
  * 仕様書: docs/features/F07.2_performance.md
  */
 
-const MOCK_PERFORMANCE_STATS = [
-  {
-    metricId: 1,
-    metricName: '走行距離',
-    unit: 'km',
-    teamAverage: 8.5,
-    teamBest: 12.3,
-    totalRecords: 20,
-  },
-  {
-    metricId: 2,
-    metricName: 'シュート数',
-    unit: '本',
-    teamAverage: 4.2,
-    teamBest: 8.0,
-    totalRecords: 15,
-  },
-]
+// BE の TeamStatsResponse と同じ項目
+const MOCK_PERFORMANCE_STATS = {
+  metrics: [
+    {
+      metricId: 1,
+      name: '走行距離',
+      unit: 'km',
+      aggregationType: 'SUM',
+      teamTotal: 170,
+      teamAvg: 8.5,
+      targetValue: null,
+      achievementRate: null,
+      teamBest: 12.3,
+      recordCount: 20,
+      ranking: [],
+    },
+    {
+      metricId: 2,
+      name: 'シュート数',
+      unit: '本',
+      aggregationType: 'LATEST',
+      teamTotal: 63,
+      teamAvg: 4.2,
+      targetValue: null,
+      achievementRate: null,
+      teamBest: null,
+      recordCount: 15,
+      ranking: [],
+    },
+  ],
+  period: { from: '2026-01-12', to: '2026-04-12' },
+}
 
 const MOCK_MY_PERFORMANCE = {
   data: {
@@ -114,6 +128,8 @@ test.describe('PERF-001〜005: F07.2 パフォーマンス管理', () => {
     // メトリクス名が表示される
     await expect(page.getByText('走行距離')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('シュート数')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('12.3')).toBeVisible()
+    await expect(page.getByText('集計期間: 2026/01/12〜2026/04/12')).toBeVisible()
   })
 
   test('PERF-003: パフォーマンス記録を追加できる（POST）', async ({ page }) => {

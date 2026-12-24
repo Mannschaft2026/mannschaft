@@ -2,87 +2,50 @@ import { test, expect } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam, mockTeamFeatureApis } from './helpers'
 
+// BE の PointSummaryResponse / BadgeResponse / RankingResponse と同じ項目
 const MOCK_POINT_SUMMARY = {
-  userId: 42,
   totalPoints: 1250,
-  monthlyPoints: 180,
   weeklyPoints: 45,
-  rankPosition: 3,
-  rankTotalMembers: 25,
-  badgesEarnedCount: 5,
-  recentBadges: [
-    {
-      badgeId: 2,
-      name: 'MVP',
-      iconEmoji: null,
-      earnedOn: '2026-03-01',
-    },
-  ],
+  monthlyPoints: 180,
+  yearlyPoints: 900,
+  badgeCount: 2,
 }
 
 const MOCK_BADGES = [
   {
     id: 1,
     name: '皆勤賞',
-    description: '月間出欠回答率100%',
-    iconEmoji: null,
-    badgeType: 'PERFECT_ATTENDANCE',
+    badgeType: 'STANDARD',
     conditionType: 'ATTENDANCE_RATE',
     conditionValue: 100,
     conditionPeriod: 'MONTHLY',
+    iconEmoji: null,
+    iconKey: null,
     isSystem: true,
-    isActive: true,
     isRepeatable: true,
-    sortOrder: 0,
-    earnedOn: '2026-03-01',
-    periodLabel: '2026-03',
-    awardedBy: 'SYSTEM',
+    isActive: true,
+    version: 0,
   },
   {
     id: 2,
     name: 'MVP',
-    description: '月間ポイント1位',
-    iconEmoji: null,
-    badgeType: 'MVP',
+    badgeType: 'STANDARD',
     conditionType: 'MONTHLY_RANK',
     conditionValue: 1,
     conditionPeriod: 'MONTHLY',
+    iconEmoji: null,
+    iconKey: null,
     isSystem: true,
-    isActive: true,
     isRepeatable: true,
-    sortOrder: 1,
-    earnedOn: '2026-03-01',
-    periodLabel: '2026-03',
-    awardedBy: 'SYSTEM',
+    isActive: true,
+    version: 0,
   },
 ]
 
-const MOCK_RANKINGS = {
-  periodType: 'MONTHLY',
-  periodLabel: '2026-03',
-  rankings: [
-    {
-      rankPosition: 1,
-      userId: 15,
-      displayName: '田中太郎',
-      avatarUrl: null,
-      totalPoints: 320,
-    },
-    {
-      rankPosition: 2,
-      userId: 42,
-      displayName: '佐藤花子',
-      avatarUrl: null,
-      totalPoints: 280,
-    },
-  ],
-  myRank: {
-    rankPosition: 3,
-    totalPoints: 180,
-    isVisible: true,
-  },
-  totalMembers: 25,
-}
+const MOCK_RANKINGS = [
+  { userId: 15, displayName: '田中太郎', totalPoints: 320, rankPosition: 1 },
+  { userId: 42, displayName: '佐藤花子', totalPoints: 280, rankPosition: 2 },
+]
 
 const MOCK_GAMIFICATION_CONFIG = {
   id: 1,
@@ -287,49 +250,30 @@ test.describe('F04.7: ゲーミフィケーション - ランキング表示', (
   test('GM-006: ランキングの順位と名前が表示される', async ({ page }) => {
     await page.goto(`/teams/${TEAM_ID}/gamification`)
     await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
-      timeout: 10_000,
-    })
-    // ランキング1位のユーザー名が表示される
+    await page.getByRole('tab', { name: 'ランキング' }).click()
     await expect(page.getByText('田中太郎')).toBeVisible({ timeout: 10_000 })
+    await expect(page.getByText('320 pt')).toBeVisible()
   })
 
-  test('GM-007: 月次ランキングが初期表示される', async ({ page }) => {
+  test('GM-007: 月間ランキングが初期表示される', async ({ page }) => {
+    const request = page.waitForRequest(/gamification\/rankings/)
     await page.goto(`/teams/${TEAM_ID}/gamification`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
-      timeout: 10_000,
-    })
-    // 月次ランキングの期間ラベルが表示される
-    await expect(page.getByText('月次').first()).toBeVisible({ timeout: 10_000 })
+    expect(new URL((await request).url()).searchParams.get('periodType')).toBe('MONTHLY')
   })
 
   test('GM-008: ランキング期間の切り替えができる', async ({ page }) => {
-    // 週次ランキングのモック
-    await page.route(`**/api/v1/teams/${TEAM_ID}/gamification/rankings?period_type=WEEKLY**`, async (route) => {
+    await page.route(/gamification\/rankings\?periodType=WEEKLY/, async (route) => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          data: { ...MOCK_RANKINGS, periodType: 'WEEKLY', periodLabel: '2026-W12' },
-        }),
+        body: JSON.stringify({ data: [{ userId: 42, displayName: '佐藤花子', totalPoints: 77, rankPosition: 1 }] }),
       })
     })
     await page.goto(`/teams/${TEAM_ID}/gamification`)
     await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
-      timeout: 10_000,
-    })
-    // 週次ボタンが存在する場合クリック
-    const weeklyBtn = page.getByRole('button', { name: '週次' }).or(page.getByText('週次'))
-    const weeklyBtnCount = await weeklyBtn.count()
-    if (weeklyBtnCount > 0) {
-      await weeklyBtn.first().click()
-      // ページが壊れていない
-      await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
-        timeout: 5_000,
-      })
-    }
+    await page.getByRole('tab', { name: 'ランキング' }).click()
+    await page.getByRole('button', { name: '週間' }).click()
+    await expect(page.getByText('77 pt')).toBeVisible({ timeout: 10_000 })
   })
 
   test('GM-009: 自分のランキング順位が表示される', async ({ page }) => {
@@ -368,10 +312,7 @@ test.describe('F04.7: ゲーミフィケーション - バッジ詳細', () => {
     await expect(page.getByRole('heading', { name: 'ポイント・バッジ' })).toBeVisible({
       timeout: 10_000,
     })
-    // 獲得バッジ数（5）が表示される
-    const badgeCountText = page.getByText('5').filter({ hasText: '5' })
-    const count = await badgeCountText.count()
-    expect(count).toBeGreaterThanOrEqual(0) // 実装の表現方式に依存
+    await expect(page.locator('p.text-yellow-600')).toHaveText('2', { timeout: 10_000 })
   })
 })
 

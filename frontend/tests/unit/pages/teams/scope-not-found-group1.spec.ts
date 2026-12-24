@@ -5,6 +5,7 @@ import AuditLogsPage from '~/pages/teams/[slug]/audit-logs.vue'
 import VotingPage from '~/pages/teams/[slug]/voting.vue'
 import ServiceRecordsPage from '~/pages/teams/[slug]/service-records.vue'
 import GamificationPage from '~/pages/teams/[slug]/gamification.vue'
+import PerformancePage from '~/pages/teams/[slug]/performance.vue'
 import MemberInfoPage from '~/pages/teams/[slug]/member-info.vue'
 import SchedulePage from '~/pages/teams/[slug]/schedule.vue'
 
@@ -20,6 +21,7 @@ const getRecords = vi.fn()
 const getMyPoints = vi.fn()
 const getMyBadges = vi.fn()
 const getRankings = vi.fn()
+const getTeamStats = vi.fn()
 const getMyResponses = vi.fn()
 const listSchedules = vi.fn()
 const notifyError = vi.fn()
@@ -34,6 +36,7 @@ mockNuxtImport('useAuditLogApi', () => () => ({ listByTeam }))
 mockNuxtImport('useVotingApi', () => () => ({ getSessions, createSession: vi.fn() }))
 mockNuxtImport('useServiceRecordApi', () => () => ({ getRecords, createRecord: vi.fn() }))
 mockNuxtImport('useGamificationApi', () => () => ({ getMyPoints, getMyBadges, getRankings }))
+mockNuxtImport('usePerformanceApi', () => () => ({ getTeamStats }))
 mockNuxtImport('useMemberInfoApi', () => () => ({ getMyResponses, upsertMyResponses: vi.fn() }))
 mockNuxtImport('useScheduleApi', () => () => ({ listSchedules, getSchedule: vi.fn(), deleteSchedule: vi.fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({
@@ -48,6 +51,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
 mockNuxtImport('useNotification', () => () => ({
   success: vi.fn(),
   error: notifyError,
+  showError: notifyError,
   warn: vi.fn(),
   info: vi.fn(),
 }))
@@ -74,7 +78,7 @@ beforeAll(async () => {
 })
 
 beforeEach(() => {
-  for (const m of [getAnalytics, listByTeam, getSessions, getRecords, getMyPoints, getMyBadges, getRankings, getMyResponses, listSchedules, notifyError]) {
+  for (const m of [getAnalytics, listByTeam, getSessions, getRecords, getMyPoints, getMyBadges, getRankings, getTeamStats, getMyResponses, listSchedules, notifyError]) {
     m.mockReset()
   }
   getMyBadges.mockResolvedValue([])
@@ -91,6 +95,7 @@ const cases: Case[] = [
   // 投票は useVotingSessions の handleApiError 経由。5xx のトーストは useApi の onResponseError が一元的に出す（CMP-261125-1951）ため、画面側では出さない
   { name: 'voting', page: VotingPage, fail: (s) => getSessions.mockRejectedValue(err(s)), toastOn500: false },
   { name: 'service-records', page: ServiceRecordsPage, fail: (s) => getRecords.mockRejectedValue(err(s)), toastOn500: true },
+  { name: 'performance', page: PerformancePage, fail: (s) => getTeamStats.mockRejectedValue(err(s)), toastOn500: true },
   // gamification は 3 取得の認可が同一でない（ランキングだけ機能フラグも要する）ため、全取得の失敗で判定する
   {
     name: 'gamification',
@@ -133,7 +138,7 @@ describe('チーム子ページ グループ1 — 非所属・権限なし（CMP
 
 describe('gamification — 一部の取得だけが 403/404（CMP-261125-1108）', () => {
   it('ランキングだけ 403（機能フラグ無効）なら notFound を立てず、取得できたポイントを表示する', async () => {
-    getMyPoints.mockResolvedValue({ totalPoints: 1234, monthlyPoints: 56, badgeCount: 7 })
+    getMyPoints.mockResolvedValue({ totalPoints: 1234, weeklyPoints: 8, monthlyPoints: 56, yearlyPoints: 789, badgeCount: 7 })
     getRankings.mockRejectedValue(err(403))
     const wrapper = await mountSuspended(GamificationPage)
     await flush()

@@ -326,49 +326,37 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
   })
 
-  test('ERANK-005: opt-in で opt-out が解除される', async ({ page }) => {
-    // opt-out 状態から開始
-    await mockTrendingApis(page, true)
-
-    // opt-in (DELETE) エンドポイントをモック
-    await page.route(
-      `**/api/v1/teams/${TEAM_ID}/equipment/trending/opt-out`,
-      async (route) => {
-        if (route.request().method() === 'DELETE') {
-          await route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              data: {
-                teamId: TEAM_ID,
-                optOut: false,
-                message: '次回の集計（翌日）以降、このチームのデータがランキングに再び含まれます',
-              },
-            }),
-          })
-        } else {
-          await route.continue()
-        }
-      },
-    )
+  test('ERANK-005: ランキングが空のチームでも、停止したあと画面から再開できる', async ({ page }) => {
+    await mockTrendingApis(page)
+    // テンプレート未設定・機能無効・未集計のときの応答。optOut だけは実際の状態を返す
+    let optOut = false
+    const methods: string[] = []
+    await page.route(`**/api/v1/teams/${TEAM_ID}/equipment/trending**`, async (route) => {
+      const method = route.request().method()
+      if (method !== 'GET') {
+        methods.push(method)
+        optOut = method === 'POST'
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          data: method === 'GET'
+            ? { teamTemplate: null, category: null, optOut, ranking: [], totalTemplatesTeams: 0, calculatedAt: null }
+            : { teamId: 1, optOut },
+        }),
+      })
+    })
 
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
-
-    await expect(page.locator('body')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
-
-    // opt-in ボタンが存在する場合のみクリック
-    const optInButton = page.locator('[data-testid="opt-in-button"]')
-    const buttonCount = await optInButton.count()
-    if (buttonCount > 0) {
-      await optInButton.click()
-      // 正常に操作できることを確認
-      await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
+    for (const [title, action] of [['データ提供を停止する', 'データ提供を停止する'], ['データ提供を再開する', 'データ提供を再開する']] as const) {
+      await page.getByTitle('データ提供設定').click()
+      const dialog = page.getByRole('dialog', { name: title })
+      await dialog.getByRole('button', { name: action }).click()
+      await expect(dialog).toBeHidden({ timeout: 10_000 })
     }
-
-    // ページが正常に表示されている
-    await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
+    expect(methods).toEqual(['POST', 'DELETE'])
   })
 
   test('ERANK-006: ランキング未準備（503）時に「準備中」メッセージが表示される', async ({ page }) => {

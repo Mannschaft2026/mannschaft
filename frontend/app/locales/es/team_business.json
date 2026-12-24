@@ -40,8 +40,14 @@
       "confirmed": "Confirmado",
       "draft": "Borrador",
       "empty": "No hay registros de servicio",
+      "member_unknown": "Nombre no disponible",
+      "member_required": "Selecciona un destinatario",
+      "member_invalid": "Esta persona no puede ser la destinataria. Elige a otro miembro de pleno derecho del equipo",
+      "member_load_failed": "No se pudieron cargar los miembros",
       "form": {
         "title": "Añadir registro de servicio",
+        "member": "Destinatario",
+        "member_placeholder": "Seleccionar un miembro",
         "name": "Título",
         "name_placeholder": "Ej.: corte y color",
         "date": "Fecha del servicio",
@@ -102,6 +108,7 @@
       "team_average_unit": "Media del equipo ({unit})",
       "best": "Mejor marca",
       "records": "Registros: {count}",
+      "period": "Periodo: {range}",
       "empty": "No hay datos de rendimiento"
     },
     "skill": {

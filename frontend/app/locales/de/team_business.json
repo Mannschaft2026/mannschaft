@@ -40,8 +40,14 @@
       "confirmed": "Bestätigt",
       "draft": "Entwurf",
       "empty": "Keine Serviceeinträge",
+      "member_unknown": "Name nicht verfügbar",
+      "member_required": "Bitte einen Empfänger auswählen",
+      "member_invalid": "Diese Person kann nicht als Empfänger angegeben werden. Bitte ein anderes ordentliches Teammitglied auswählen",
+      "member_load_failed": "Mitglieder konnten nicht geladen werden",
       "form": {
         "title": "Serviceeintrag hinzufügen",
+        "member": "Empfänger",
+        "member_placeholder": "Mitglied auswählen",
         "name": "Titel",
         "name_placeholder": "z. B. Schneiden und Färben",
         "date": "Behandlungsdatum",
@@ -102,6 +108,7 @@
       "team_average_unit": "Teamdurchschnitt ({unit})",
       "best": "Bestwert",
       "records": "Datensätze: {count}",
+      "period": "Zeitraum: {range}",
       "empty": "Keine Leistungsdaten"
     },
     "skill": {

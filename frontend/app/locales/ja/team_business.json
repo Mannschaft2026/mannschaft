@@ -40,8 +40,14 @@
       "confirmed": "確定",
       "draft": "下書き",
       "empty": "サービス履歴がありません",
+      "member_unknown": "名前不明",
+      "member_required": "対象者を選択してください",
+      "member_invalid": "この人は対象者にできません。チームの正式メンバーから選び直してください",
+      "member_load_failed": "メンバーの取得に失敗しました",
       "form": {
         "title": "サービス履歴を追加",
+        "member": "対象者",
+        "member_placeholder": "メンバーを選択",
         "name": "タイトル",
         "name_placeholder": "例: カット・カラー",
         "date": "施術日",
@@ -102,6 +108,7 @@
       "team_average_unit": "チーム平均 ({unit})",
       "best": "最高記録",
       "records": "{count}件のデータ",
+      "period": "集計期間: {range}",
       "empty": "パフォーマンスデータがありません"
     },
     "skill": {

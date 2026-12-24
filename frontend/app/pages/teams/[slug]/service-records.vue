@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import type { MemberResponse } from '~/types/member'
 import type { ServiceRecordResponse } from '~/types/service'
+import { getApiErrorCode } from '~/utils/loadError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
@@ -9,9 +11,9 @@ const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const { getRecords, createRecord } = useServiceRecordApi()
+const { getAllMembers } = useTeamApi()
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
-const authStore = useAuthStore()
 const { userTimezone } = useDatetime()
 
 const records = ref<ServiceRecordResponse[]>([])
@@ -19,12 +21,23 @@ const loading = ref(false)
 
 const showCreateDialog = ref(false)
 const saving = ref(false)
-const form = ref({
-  targetUserId: authStore.currentUser?.id ?? 0,
-  serviceDate: dayjs().tz(userTimezone.value).format('YYYY-MM-DD'),
-  title: '',
-  body: '',
-})
+function emptyForm() {
+  return {
+    // 別の人の記録を自分に付ける誤りを防ぐため、対象者は既定値を持たせない
+    memberUserId: null as number | null,
+    serviceDate: dayjs().tz(userTimezone.value).format('YYYY-MM-DD'),
+    title: '',
+    note: '',
+  }
+}
+const form = ref(emptyForm())
+
+/** 対象者の候補。BE の検証（在籍する正式メンバー。満たさなければ 422 SERVICE_RECORD_012）に合わせ、サポーターとゲストを除く。 */
+const REGULAR_ROLES = ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER']
+const memberOptions = ref<MemberResponse[]>([])
+const membersLoading = ref(false)
+const memberError = ref<'member_required' | 'member_invalid' | null>(null)
+watch(() => form.value.memberUserId, () => { memberError.value = null })
 
 async function load() {
   loading.value = true
@@ -41,29 +54,44 @@ async function load() {
 }
 
 function openCreateDialog() {
-  form.value = {
-    targetUserId: authStore.currentUser?.id ?? 0,
-    serviceDate: dayjs().tz(userTimezone.value).format('YYYY-MM-DD'),
-    title: '',
-    body: '',
-  }
+  form.value = emptyForm()
+  memberError.value = null
   showCreateDialog.value = true
+  void loadMembers()
+}
+
+async function loadMembers() {
+  membersLoading.value = true
+  try {
+    const res = await getAllMembers(teamSlug)
+    memberOptions.value = res.data.filter(m => REGULAR_ROLES.includes(m.roleName))
+  } catch {
+    notification.error(t('teamBusiness.service_record.member_load_failed'))
+  } finally {
+    membersLoading.value = false
+  }
 }
 
 async function handleCreate() {
+  const { memberUserId } = form.value
+  if (memberUserId === null) {
+    memberError.value = 'member_required'
+    return
+  }
   if (!form.value.title.trim()) return
   saving.value = true
   try {
     await createRecord(teamSlug, {
-      targetUserId: form.value.targetUserId,
+      memberUserId,
       serviceDate: form.value.serviceDate,
       title: form.value.title,
-      body: form.value.body || undefined,
+      note: form.value.note || undefined,
     })
     notification.success(t('teamBusiness.service_record.created'))
     showCreateDialog.value = false
     await load()
-  } catch {
+  } catch (e) {
+    if (getApiErrorCode(e) === 'SERVICE_RECORD_012') memberError.value = 'member_invalid'
     notification.error(t('teamBusiness.service_record.create_failed'))
   } finally {
     saving.value = false
@@ -95,11 +123,11 @@ onGateOk(() => load())
         :key="rec.id"
         class="flex items-center gap-4"
       >
-        <Avatar :label="rec.targetUser?.displayName?.charAt(0) || '?'" shape="circle" />
+        <Avatar :label="rec.memberDisplayName?.charAt(0) || '?'" shape="circle" />
         <div class="min-w-0 flex-1">
           <h3 class="text-sm font-semibold">{{ rec.title }}</h3>
           <div class="flex flex-wrap items-center gap-x-2 text-xs text-surface-400">
-            <span>{{ rec.targetUser?.displayName }}</span>
+            <span>{{ rec.memberDisplayName || $t('teamBusiness.service_record.member_unknown') }}</span>
             <span>{{ rec.serviceDate }}</span>
             <span
               class="rounded px-1.5 py-0.5"
@@ -123,6 +151,23 @@ onGateOk(() => load())
     <Dialog v-model:visible="showCreateDialog" modal :header="$t('teamBusiness.service_record.form.title')" :style="{ width: '28rem' }">
       <div class="flex flex-col gap-4 py-2">
         <div class="flex flex-col gap-1">
+          <label for="service-record-member" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.member') }} <span class="text-red-500">*</span></label>
+          <Select
+            v-model="form.memberUserId"
+            input-id="service-record-member"
+            data-testid="service-record-member"
+            :options="memberOptions"
+            option-label="displayName"
+            option-value="userId"
+            filter
+            :loading="membersLoading"
+            :invalid="memberError !== null"
+            :placeholder="$t('teamBusiness.service_record.form.member_placeholder')"
+            class="w-full"
+          />
+          <small v-if="memberError" role="alert" class="text-red-500">{{ $t(`teamBusiness.service_record.${memberError}`) }}</small>
+        </div>
+        <div class="flex flex-col gap-1">
           <label class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.name') }} <span class="text-red-500">*</span></label>
           <InputText v-model="form.title" :placeholder="$t('teamBusiness.service_record.form.name_placeholder')" class="w-full" />
         </div>
@@ -132,7 +177,7 @@ onGateOk(() => load())
         </div>
         <div class="flex flex-col gap-1">
           <label class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.memo') }}</label>
-          <Textarea v-model="form.body" rows="3" class="w-full" />
+          <Textarea v-model="form.note" rows="3" class="w-full" />
         </div>
       </div>
       <template #footer>
