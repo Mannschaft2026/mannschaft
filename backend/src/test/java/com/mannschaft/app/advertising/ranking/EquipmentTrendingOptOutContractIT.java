@@ -2,6 +2,7 @@ package com.mannschaft.app.advertising.ranking;
 
 import com.jayway.jsonpath.JsonPath;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.advertising.ranking.entity.EquipmentRankingEntity;
 import com.mannschaft.app.advertising.ranking.repository.EquipmentRankingRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
@@ -20,7 +21,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -84,6 +87,24 @@ class EquipmentTrendingOptOutContractIT extends AbstractMySqlIntegrationTest {
         enableFeature();
         rankingRepository.deleteAllInBatch();
         assertOptOutCycle(TEMPLATE);
+    }
+
+    @Test
+    @DisplayName("未集計の結果はキャッシュしない: 初回集計の行が入った直後の取得で、ランキングと更新日時が出る")
+    void firstCalculationIsVisibleImmediately() throws Exception {
+        fx = new TeamScopeFixture(em, TEMPLATE);
+        enableFeature();
+        rankingRepository.deleteAllInBatch();
+        assertTrending(TEMPLATE, false);
+
+        // キャッシュは消さない（日次バッチの集計行だけが入った状態）
+        rankingRepository.saveAndFlush(EquipmentRankingEntity.builder().teamTemplate(TEMPLATE).rank((short) 1)
+                .itemName("ビブス").normalizedName("ビブス").teamCount(10).totalQuantity(30)
+                .score(BigDecimal.TEN).calculatedAt(LocalDateTime.of(2026, 12, 1, 3, 0)).build());
+
+        String body = call(fx.admin, get(TRENDING, fx.teamA), 200);
+        assertThat((List<String>) JsonPath.read(body, "$.data.ranking[*].itemName")).containsExactly("ビブス");
+        assertThat((Object) JsonPath.read(body, "$.data.calculatedAt")).isNotNull();
     }
 
     @Test
