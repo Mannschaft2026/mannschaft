@@ -51,8 +51,8 @@ const props = defineProps<{
   groupsLoading?: boolean
   /** 親の一覧の取得の世代。 */
   generation?: number
-  /** 親が一覧の取得を始めた回数。 */
-  requestCount?: number
+  /** 親の一覧の取り直し（書き込みの後に使う）。 */
+  reloadSince?: (mark: number) => Promise<boolean>
   /** 保存先の差し替え（admin API）。無ければ slug の API（チーム・組織）へ保存する。 */
   submit?: (
     groupId: number | null,
@@ -96,10 +96,17 @@ const roleOptions = computed(() => [
 
 let requestSeq = 0
 const writes = useViewWriteOperations({
-  requestCount: () => props.requestCount ?? 0,
-  reload: () => emit('reload'),
+  reloadSince: async (mark) => {
+    if (props.reloadSince) return props.reloadSince(mark)
+    emit('reload')
+    return true
+  },
   isOpen: () => visible.value,
 })
+/** 保存中ロックの対象キー（新規作成は対象が無い）。 */
+const lockKey = () => (props.group
+  ? `${props.scopeType ?? 'team'}:${props.teamId ?? props.teamSlug}:group:${props.group.id}`
+  : null)
 /** 表示版の食い違いで取り直しを頼んだか（取り直しは 1 回）。 */
 let viewRetried = false
 /** 表示中のカタログの表示版。保存に添える。 */
@@ -113,9 +120,25 @@ async function init() {
   loading.value = false
   catalog.value = []
   catalogView.value = null
+  selected.value = new Set()
+  // このグループの保存がまだ終わっていなければ、終わって最新の一覧を取り直すまで読み込み中にする。
+  const key = lockKey()
+  if (key !== null && writes.isLocked(key)) {
+    loading.value = true
+    await writes.written(key)
+    // 開き直しの途中（対象の切替前）の初期化は、ここで打ち切って取り直しを始めない。
+    if (seq !== requestSeq) return
+    const reloaded = await writes.settle(key)
+    await nextTick()
+    if (seq !== requestSeq) return
+    loading.value = false
+    if (!reloaded) {
+      loadFailed.value = true
+      return
+    }
+  }
   name.value = props.group?.name ?? ''
   targetRole.value = props.group?.targetRole ?? 'MEMBER'
-  selected.value = new Set()
   if (props.teamId === null) {
     loadFailed.value = true
     return
@@ -284,7 +307,7 @@ async function save() {
   if (props.groupsLoading || loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
   saving.value = true
   saveFailed.value = false
-  const operation = writes.begin()
+  const operation = writes.begin(lockKey())
   const body = {
     name: name.value.trim(),
     targetRole: targetRole.value,
@@ -295,12 +318,13 @@ async function save() {
     if (props.submit) await props.submit(props.group?.id ?? null, body, catalogView.value)
     else if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body, catalogView.value)
     else await scopeApi.createPermissionGroup(props.teamSlug, body, catalogView.value)
-    // 閉じた・対象を切り替えた後の成功は一覧にだけ反映する。
-    operation.applyWhenIdle(() => emit('saved'))
-    if (operation.isCurrent()) savedOk.value = true
+    // 閉じた・対象を切り替えた後の成功は、今の入力を書き換えず一覧にだけ反映する。
+    const current = operation.isCurrent()
+    if (current) savedOk.value = true
+    operation.succeeded(current ? () => emit('saved') : undefined)
   }
   catch (error) {
-    if (!await operation.recover(error)) {
+    if (!await operation.failed(error)) {
       // 失敗は残して示す（作成・更新できたように見せない）。閉じた後は、今のフォームではなく通知で知らせる。
       if (operation.isCurrent()) saveFailed.value = true
       else notifyError(t('teamAffiliations.group_form.save_error'))

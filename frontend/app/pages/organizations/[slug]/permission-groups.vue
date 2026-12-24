@@ -18,7 +18,7 @@ const orgSlug = computed(() => String(route.params.slug))
 const { isAdmin, roleName, org, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
 const { t } = useI18n()
 const api = useOrganizationApi()
-const { groups, view, loading, loadFailed, generation, requestCount, load } = usePermissionGroupList(
+const { groups, view, loading, loadFailed, generation, load, reloadSince } = usePermissionGroupList(
   () => api.getPermissionGroupsWithView(orgSlug.value),
   () => isAdmin.value && adminLens.value,
 )
@@ -61,6 +61,6 @@ watch(
     <Message v-if="loadFailed" severity="error">{{ t('teamAffiliations.permission_groups.load_error') }} <Button :label="t('loadErrorState.retry')" @click="load" /></Message>
     <LoadingBounce v-else-if="loading" />
     <OrgPermissionGroupList v-else :groups="groups" editable @edit="openEdit" />
-    <TeamPermissionGroupFormDialog v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="canGrantAdminOnlyPermissions" :groups-view="view" :groups-loading="loading" :generation="generation" :request-count="requestCount" @saved="load" @reload="load" />
+    <TeamPermissionGroupFormDialog v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="canGrantAdminOnlyPermissions" :groups-view="view" :groups-loading="loading" :generation="generation" :reload-since="reloadSince" @saved="load" @reload="load" />
   </div>
 </template>

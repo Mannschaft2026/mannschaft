@@ -5,6 +5,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
 import { primeStubs } from '../organization/member-teams/stubs'
 import { createPermissionGroupServer } from '../../helpers/permissionGroupServer'
+import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
 
 const server = createPermissionGroupServer()
 const boundary = vi.hoisted(() => ({ api: vi.fn(), warn: vi.fn(), flags: vi.fn() }))
@@ -34,6 +35,7 @@ const submit = (w: W) => w.find('[data-testid="pg-assign-submit"]')
 
 beforeEach(() => {
   server.reset()
+  resetViewWriteLocks()
   boundary.warn.mockReset()
   boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
   boundary.flags.mockReset().mockImplementation(async () => server.flags())

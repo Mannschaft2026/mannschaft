@@ -49,8 +49,8 @@ const {
   loadFailed,
   loadError,
   generation,
-  requestCount,
   load,
+  reloadSince,
 } = usePermissionGroupList<AdminPermissionGroup>(
   () => groupApi.getPermissionGroupsWithView(apiScope.value),
   // 入口ガードの判定が通るまで admin API を呼ばない。
@@ -112,8 +112,7 @@ watch(loading, (now) => {
 })
 
 const writes = useViewWriteOperations({
-  requestCount: () => requestCount.value,
-  reload: load,
+  reloadSince,
   isOpen: () => showForm.value || showAssignDialog.value,
 })
 // ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
@@ -129,9 +128,10 @@ async function duplicateGroup(group: AdminPermissionGroup) {
   try {
     await groupApi.duplicatePermissionGroup(group.id, view.value)
     success('権限グループを複製しました')
-    operation.applyWhenIdle(load)
+    if (operation.isCurrent()) await load()
+    else writes.applyWhenIdle(load)
   } catch (error) {
-    if (!await operation.recover(error)) showError('複製に失敗しました')
+    if (!await operation.failed(error)) showError('複製に失敗しました')
   }
 }
 
@@ -141,7 +141,8 @@ async function deleteGroup(group: AdminPermissionGroup) {
   try {
     await groupApi.deletePermissionGroup(group.id)
     success('権限グループを削除しました')
-    operation.applyWhenIdle(load)
+    if (operation.isCurrent()) await load()
+    else writes.applyWhenIdle(load)
   } catch {
     showError('削除に失敗しました')
   }
@@ -156,7 +157,7 @@ async function assignToUser() {
     success('ユーザーに権限グループを割り当てました')
     if (operation.isCurrent()) showAssignDialog.value = false
   } catch (error) {
-    if (!await operation.recover(error)) showError('割り当てに失敗しました')
+    if (!await operation.failed(error)) showError('割り当てに失敗しました')
   } finally {
     if (operation.isCurrent()) saving.value = false
   }
@@ -239,7 +240,7 @@ whenAdminGuardReady(ready, load)
       :groups-view="view"
       :groups-loading="loading"
       :generation="generation"
-      :request-count="requestCount"
+      :reload-since="reloadSince"
       :submit="submitForm"
       :hide-file-options="!fileOptionsAvailable"
       @saved="load"

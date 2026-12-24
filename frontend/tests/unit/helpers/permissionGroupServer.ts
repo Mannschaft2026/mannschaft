@@ -68,6 +68,8 @@ export function createPermissionGroupServer() {
     holdGroups: null as null | Promise<void>,
     /** 次の書き込みの応答を、この Promise が解決するまで保留する（照合・拒否は解決後）。 */
     holdWrite: null as null | Promise<void>,
+    /** メンバーの割当（userId → グループ ID）。割当の PUT が書き換え、メンバー一覧が返す。 */
+    assignments: {} as Record<number, number[]>,
     reset() {
       server.view = 'CLOSED'
       server.namesHidden = false
@@ -84,6 +86,7 @@ export function createPermissionGroupServer() {
       server.catalogView = null
       server.holdGroups = null
       server.holdWrite = null
+      server.assignments = {}
     },
     flags() {
       if (server.failFlags) throw new Error('flags unavailable')
@@ -105,6 +108,16 @@ export function createPermissionGroupServer() {
         }
         requireMatch(server.view, options)
         server.writes.push({ url, method, body: options?.body, headers: options?.headers })
+        // 更新と割当は保存内容に反映する（取り直した最新値で初期化することを確かめるため）。
+        const assigned = url.match(/\/members\/(\d+)\/permission-groups$/)
+        if (assigned) server.assignments[Number(assigned[1])] = (options?.body as { groupIds: number[] }).groupIds
+        const updated = !assigned && server.stored.find(g => url.endsWith(`/permission-groups/${g.id}`))
+        if (updated && (method === 'PATCH' || method === 'PUT')) {
+          const body = options?.body as { name: string, targetRole: string, permissionIds: number[] }
+          updated.name = body.name
+          updated.targetRole = body.targetRole
+          updated.permissions = ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name)
+        }
         return { data: null }
       }
       if (url.startsWith('/api/v1/permissions')) {
@@ -112,6 +125,12 @@ export function createPermissionGroupServer() {
         const view = server.catalogView ?? server.view
         const hidden = server.namesHidden && view === 'CLOSED'
         return respond(view, options, { data: ALL_CATALOG.filter(c => !hidden || c.name !== OUT_OF_SCOPE) })
+      }
+      if (/\/members(\/all)?(\?|$)/.test(url)) {
+        const data = Object.entries(server.assignments).map(([userId, ids]) => ({
+          userId: Number(userId), permissionGroups: ids.map(id => ({ id, name: String(id) })),
+        }))
+        return { data, meta: { page: 0, size: 100, total: data.length, totalPages: 1 } }
       }
       server.gets.groups++
       if (server.failGroups) throw apiError(500, 'COMMON_999')

@@ -219,7 +219,7 @@ BE が範囲外の内容を隠して返す GET は、応答ヘッダで取得時
 - 受け取った表示版は `syncClosure(view)` に渡す（公開フラグと食い違えば強制で取り直す）。
 - 保存の失敗は `extendedScopeRejection(error)` で判定し、開閉由来（409 `FEATURE_GATE_002`・400 `FEATURE_GATE_003`・403 `FEATURE_GATE_001`）なら `refreshClosure()` の後に取り直して知らせる。
 - 画面の出し分けは、BE が絞る一覧では応答の表示版に、FE だけで隠す要素では `useExtendedScopeOpen()`（未取得・失敗は閉鎖側）に従う。
-- ダイアログや一覧の操作から書き込むときは `useViewWriteOperations` を使う。開始時に `begin()`、開閉・対象切替で `invalidate()` し、古い応答で今の入力を書き換えない。開閉由来の拒否の取り直しは開閉の監視に任せ、監視が始めなかったときだけ取り直す（`recover`）。
+- ダイアログや一覧の操作から書き込むときは `useViewWriteOperations` を使う。開始時に `begin(対象キー)`、開閉・対象切替で `invalidate()` し、古い応答で今の入力を書き換えない。対象キー（スコープ種別・スコープ ID・対象種別・対象 ID）が `isLocked` の間は保存させず、書き込みの完了と最新の値の取り直しを待って初期化する。取り直しは `reloadSince` で行い、開閉の監視と同じ GET を重ねない。
 
 ### API へ渡すスコープ ID は数値 **【必須】**（CMP-261126-1100）
 - BE は slug（URL 識別子）を解決するのを、パスの **`/teams/{x}` `/organizations/{x}` 直後**だけに限る。クエリ（`?scopeId=` `?teamId=` `?organizationId=` `?scope_id=`）・ヘッダ（`X-Organization-Id`）・種類が変数のパス（`/scopes/${scopeType}/${scopeId}`、`/${scope}/${scopeId}`）に slug を送ると 400 になる（別テナントの同名スコープへ誤解決する越境を防ぐため）。

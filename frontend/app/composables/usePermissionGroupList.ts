@@ -3,10 +3,11 @@
  *
  * - 開閉の状態が表示版と食い違うようになったら取り直す（開閉の正本は featureFlags の closureState）。
  * - 取得に失敗したら一覧を空にする（古い内容を操作させない）。
- * - `requestCount` は取得を始めるたびに進む。書き込みの拒否後、監視が取り直しを始めたかの判定に使う。
+ * - `reloadSince` は書き込みの後の取り直し（`useViewWriteOperations`）に使う。
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
+import { nextLoadTick } from '~/composables/useViewWriteOperations'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 
 export function usePermissionGroupList<T>(
@@ -25,10 +26,29 @@ export function usePermissionGroupList<T>(
   const generation = ref(0)
 
   /** 最後の要求の応答だけを反映する（スコープ切替・再試行で古い応答が新しい表示を上書きしない）。 */
-  const requestCount = ref(0)
+  let requestSeq = 0
+  /** 最後に始めた取得の通し番号と、その完了。 */
+  let startedTick = 0
+  let latest: Promise<void> = Promise.resolve()
 
-  async function load(): Promise<void> {
-    const seq = ++requestCount.value
+  function load(): Promise<void> {
+    startedTick = nextLoadTick()
+    latest = fetchList()
+    return latest
+  }
+
+  /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。最後の取得が成功したら true。 */
+  async function reloadSince(mark: number): Promise<boolean> {
+    if (startedTick <= mark || loadFailed.value) void load()
+    for (;;) {
+      const awaited = latest
+      await awaited
+      if (awaited === latest) return !loadFailed.value
+    }
+  }
+
+  async function fetchList(): Promise<void> {
+    const seq = ++requestSeq
     view.value = null
     loadFailed.value = false
     loadError.value = undefined
@@ -39,20 +59,20 @@ export function usePermissionGroupList<T>(
     }
     loading.value = true
     try {
-      const response = await fetchConsistent(fetcher, () => seq !== requestCount.value)
+      const response = await fetchConsistent(fetcher, () => seq !== requestSeq)
       if (!response) return
       groups.value = response.data.data
       view.value = response.view
       generation.value++
     }
     catch (error) {
-      if (seq !== requestCount.value) return
+      if (seq !== requestSeq) return
       console.error('[permission-groups] 権限グループの取得に失敗しました', error)
       groups.value = []
       loadFailed.value = true
       loadError.value = error
     }
-    if (seq === requestCount.value) loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 
   watch(() => store.closureState, () => {
@@ -60,8 +80,8 @@ export function usePermissionGroupList<T>(
   })
 
   onScopeDispose(() => {
-    requestCount.value++
+    requestSeq++
   })
 
-  return { groups, view, loading, loadFailed, loadError, generation, requestCount, load }
+  return { groups, view, loading, loadFailed, loadError, generation, load, reloadSince }
 }

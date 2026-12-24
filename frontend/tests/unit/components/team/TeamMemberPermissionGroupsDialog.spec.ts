@@ -3,6 +3,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
 import { primeStubs } from '../organization/member-teams/stubs'
+import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（§3.2・AC-P03〜P05）。
@@ -65,6 +66,9 @@ async function mountDialog(props: Record<string, unknown> = {}) {
 
 const checked = (w: Awaited<ReturnType<typeof mountDialog>>, id: number) =>
   (w.find(`[data-testid="pg-check-${id}"]`).element as HTMLInputElement).checked
+
+// 保存中のロックはモジュールで持つので、前の試行の分を持ち越さない。
+beforeEach(() => resetViewWriteLocks())
 
 describe('TeamMemberPermissionGroupsDialog', () => {
   beforeEach(() => {

@@ -13,6 +13,7 @@ import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermis
 import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
 import { primeStubs } from '../components/organization/member-teams/stubs'
 import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
+import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
 
 const server = createPermissionGroupServer()
 const boundary = vi.hoisted(() => ({ api: vi.fn(), warn: vi.fn(), error: vi.fn(), flags: vi.fn() }))
@@ -135,6 +136,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   server.reset()
+  resetViewWriteLocks()
   boundary.warn.mockReset()
   boundary.error.mockReset()
   boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
@@ -221,6 +223,119 @@ describe.each([
     expect(server.gets.groups - before).toBe(1)
     expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
   })
+})
+
+/** 同じ対象を開き直したときの、先の保存の結果と取り直しの成否。 */
+const REOPEN = (['success', 'rejected', 'failure'] as const)
+  .flatMap(outcome => (['ok', 'fail'] as const).map(refresh => ({ outcome, refresh })))
+
+describe.each([
+  ['チーム', TeamPermissionGroupsPage],
+  ['組織', OrgPermissionGroupsPage],
+  ['管理', AdminPermissionGroupsPage],
+] as const)('%sの画面: 保存中に同じグループを開き直す', (label, page) => {
+  async function open(w: Page, id: number) {
+    if (label !== '管理') return openEdit(w, id)
+    ;(w.vm as unknown as { openEdit: (g: { id: number }) => void }).openEdit({ id })
+    await settle()
+  }
+  const permission = (w: Page, id: number) => w.find(`[data-testid="pf-perm-${id}"]`)
+  /** 一覧のエラー区画の再試行。 */
+  function retryButton(w: Page) {
+    const button = w.find('[data-testid="permission-groups-retry"]')
+    if (button.exists()) return button
+    if (label === '管理') return w.find('[data-testid="permission-groups-load-error"] button')
+    return w.findAll('button').find(b => b.text() === useNuxtApp().$i18n.t('loadErrorState.retry'))!
+  }
+
+  it.each(REOPEN)('保存 $outcome × 取り直し $refresh', async ({ outcome, refresh }) => {
+    const w = await mountPage(page)
+    await open(w, 3)
+    await permission(w, 4).setValue(true)
+    const release = holdNextWrite()
+    await submit(w)
+    await closeForm(w)
+    await open(w, 3)
+    // 先の保存が終わって取り直すまでは、保存できない。
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
+
+    const before = server.gets.groups
+    if (outcome !== 'success') arrange(outcome)
+    server.failGroups = refresh === 'fail'
+    await release()
+    expect(server.gets.groups - before).toBe(1)
+
+    if (refresh === 'fail') {
+      // 一覧のエラー区画から再試行すれば、最新値で編集できる。
+      expect(w.find('[data-testid="pf-name"]').exists()).toBe(false)
+      server.failGroups = false
+      await retryButton(w).trigger('click')
+      await settle()
+      await open(w, 3)
+    }
+    expect((permission(w, 4).element as HTMLInputElement).checked).toBe(outcome === 'success')
+    await w.find('[data-testid="pf-name"]').setValue('改名')
+    expect(submitDisabled(w)).toBe(false)
+    await submit(w)
+    expect(server.writes.at(-1)!.body).toMatchObject({ name: '改名', permissionIds: outcome === 'success' ? [2, 4] : [2] })
+  })
+
+  it('保存中でも、別のグループは編集して保存できる', async () => {
+    const w = await mountPage(page)
+    await open(w, 3)
+    const release = holdNextWrite()
+    await submit(w)
+    await closeForm(w)
+    await open(w, 1)
+    expect(submitDisabled(w)).toBe(false)
+    await release()
+  })
+})
+
+describe('メンバーの権限グループ割当: 保存中に同じメンバーを開き直す', () => {
+  const member = { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] }
+
+  it.each((['team', 'organization'] as const).flatMap(scopeType => REOPEN.map(row => ({ ...row, scopeType }))))(
+    '$scopeType: 保存 $outcome × 取り直し $refresh', async ({ scopeType, outcome, refresh }) => {
+      // グループ 1（範囲外の権限を含む）を付けられるよう、開放中で確かめる。
+      server.view = 'OPEN'
+      server.assignments = { 42: [] }
+      const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+        props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member },
+        global: { stubs: primeStubs },
+      })
+      await settle()
+      const submitButton = () => w.find('[data-testid="pg-assign-submit"]')
+      await w.find('[data-testid="pg-check-1"]').setValue(true)
+      const release = holdNextWrite()
+      await submitButton().trigger('click')
+      await settle()
+      await w.setProps({ visible: false })
+      // 親のメンバー一覧はまだ古い（割当なし）。
+      await w.setProps({ visible: true, member: { ...member } })
+      await settle()
+      expect(submitButton().exists()).toBe(false)
+      expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(false)
+
+      if (outcome !== 'success') arrange(outcome)
+      server.failGroups = refresh === 'fail'
+      await release()
+
+      if (refresh === 'fail') {
+        expect(w.find('[data-testid="pg-load-error"]').exists()).toBe(true)
+        expect(submitButton().exists()).toBe(false)
+        server.failGroups = false
+        await w.find('[data-testid="pg-retry"]').trigger('click')
+        await settle()
+      }
+      expect((w.find('[data-testid="pg-check-1"]').element as HTMLInputElement).checked).toBe(outcome === 'success')
+      await w.find('[data-testid="pg-check-3"]').setValue(true)
+      expect((submitButton().element as HTMLButtonElement).disabled).toBe(false)
+      await submitButton().trigger('click')
+      await settle()
+      expect(server.writes.at(-1)!.body).toEqual({ groupIds: outcome === 'success' ? [1, 3] : [3] })
+    })
 })
 
 describe('メンバーの権限グループ割当: 保存の応答が遅れて届く', () => {
