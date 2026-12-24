@@ -114,6 +114,9 @@ Authorization: Bearer <BUDGET_ADMIN token>
 - 月次締め失敗イベントは `event_type = CONSUMPTION_RECORD` のため、本APIは409を返す
 - → 月次締め失敗の復旧は §4.1 の **API #11 再起動** を使うこと。本 API は `THRESHOLD_ALERT` / `WORKFLOW_START` / `NOTIFICATION_SEND` 系の個別再実行用
 - 対応種別のEXHAUSTEDは手動再試行できる。再失敗しても初回診断を保持するため、最新の例外はイベントIDをキーにERRORログから確認する。SUCCEEDED / MANUAL_RESOLVEDは再実行不可
+- `RETRYING` で `last_retried_at` から 10 分以内の行は実行中（リース内）なので 409 `SHIFT_BUDGET_031` になる（CMP-260909-2152 β2）。10 分待ってから再実行する。実行中に §4.3 で手動補正済みにした場合、実行の結果は捨てられ `MANUAL_RESOLVED` が残る
+- `WORKFLOW_START` の再実行は保存済みの警告に対して起票し、同じ警告の下書き申請が残っていればその提出を再開する（新しい申請は作らない）。警告に結び付いた申請が削除されていれば作り直さない。警告そのものが無い行は閾値を判定し直す
+- `WORKFLOW_START` の `PENDING`・`retry_count=0` の行は「起票待ち」を含む。起票に成功すれば自動で消え、残っていればバッチが起票する
 
 ### 4.3 手動補正済マーク
 
