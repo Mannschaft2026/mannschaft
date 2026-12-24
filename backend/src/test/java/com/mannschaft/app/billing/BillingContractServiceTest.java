@@ -6,6 +6,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -333,32 +335,45 @@ class BillingContractServiceTest {
         verify(entitlementRepository, never()).saveAll(anyList());
     }
 
-    @Test
-    void 回収した有限権利を署名済み次回入金で一期間だけ延長する() {
+    @ParameterizedTest
+    @CsvSource({"6, PAST_DUE, PAST_DUE", "7, PAST_DUE, ACTIVE", "8, PAST_DUE, PAST_DUE",
+            "7, CANCELLED, CANCELLED"})
+    void 回収済み契約は現在の入金でのみ延滞を解除し取消済みなら更新しない(
+            int paidMonth, ContractStatus initialStatus, ContractStatus expectedStatus) {
         UUID id = UUID.randomUUID();
         String subscription = "sub_recovered";
         var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        var from = LocalDateTime.of(2026, paidMonth, 1, 0, 0);
+        var until = from.plusMonths(1);
         contract.setPspSubscriptionRef(subscription);
-        contract.setCurrentPeriodEnd(LocalDateTime.of(2026, 8, 1, 0, 0));
-        contract.setStatus(ContractStatus.PAST_DUE);
+        contract.setCurrentPeriodEnd(from);
+        contract.setStatus(initialStatus);
+        if (initialStatus == ContractStatus.CANCELLED) contract.setCancelledAt(from);
         var old = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
-                .validFrom(LocalDateTime.of(2026, 4, 1, 0, 0)).validUntil(LocalDateTime.of(2026, 5, 1, 0, 0)).build();
+                .validFrom(LocalDateTime.of(2026, 3, 1, 0, 0)).validUntil(LocalDateTime.of(2026, 4, 1, 0, 0)).build();
         var current = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
-                .featureKey(FeatureKeys.ADS_HIDE).validFrom(LocalDateTime.of(2026, 7, 1, 0, 0))
-                .validUntil(LocalDateTime.of(2026, 8, 1, 0, 0)).build();
+                .featureKey(FeatureKeys.ADS_HIDE).validFrom(from.minusMonths(1)).validUntil(from).build();
         given(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscription)).willReturn(Optional.of(contract));
         given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
         given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.PLAN, id))
                 .willReturn(List.of(old, current));
+        var jst = ZoneOffset.ofHours(9);
+        var evidence = new BillingContractService.ApprovedPaidPeriod(from.toInstant(jst), until.toInstant(jst));
 
-        assertThat(service.extendRecoveredApprovedCheckout(id, subscription,
-                () -> new BillingContractService.ApprovedPaidPeriod(
-                        Instant.parse("2026-07-31T15:00:00Z"), Instant.parse("2026-08-31T15:00:00Z")))).isTrue();
+        if (initialStatus == ContractStatus.CANCELLED) {
+            assertThatThrownBy(() -> service.extendRecoveredApprovedCheckout(id, subscription, () -> evidence))
+                    .isInstanceOf(IllegalStateException.class);
+            verify(billingContractRepository, never()).save(any());
+            verify(entitlementRepository, never()).saveAll(anyList());
+            assertThat(current.getValidUntil()).isEqualTo(from);
+        } else {
+            assertThat(service.extendRecoveredApprovedCheckout(id, subscription, () -> evidence)).isTrue();
+            assertThat(current.getValidUntil()).isEqualTo(until);
+        }
 
-        assertThat(old.getValidUntil()).isEqualTo(LocalDateTime.of(2026, 5, 1, 0, 0));
-        assertThat(current.getValidUntil()).isEqualTo(LocalDateTime.of(2026, 9, 1, 0, 0));
+        assertThat(old.getValidUntil()).isEqualTo(LocalDateTime.of(2026, 4, 1, 0, 0));
         assertThat(contract.getCurrentPeriodEnd()).isEqualTo(current.getValidUntil());
-        assertThat(contract.getStatus()).isEqualTo(ContractStatus.ACTIVE);
+        assertThat(contract.getStatus()).isEqualTo(expectedStatus);
     }
 
     @Test

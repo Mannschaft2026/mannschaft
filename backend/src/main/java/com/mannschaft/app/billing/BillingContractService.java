@@ -868,7 +868,11 @@ public class BillingContractService {
                     keys, source, contractId, from, until);
         }
         contract.setCurrentPeriodEnd(until);
-        contract.setStatus(ContractStatus.ACTIVE);
+        // 遅れて届いた過去の入金は、現在の請求に対する延滞を解消しない。
+        Instant now = clock.instant();
+        if (!now.isBefore(evidence.start()) && now.isBefore(evidence.end())) {
+            contract.setStatus(ContractStatus.ACTIVE);
+        }
         billingContractRepository.save(contract);
         evictAfterCommit(contract.getScopeKind(), contract.getScopeId(), keys);
         return true;
