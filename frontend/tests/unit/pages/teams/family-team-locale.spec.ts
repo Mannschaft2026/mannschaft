@@ -37,7 +37,7 @@ const confirmMock = vi.fn()
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path: '/' }))
 mockNuxtImport('useNotification', () => () => ({ showError, showSuccess, showWarn }))
-mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
+mockNuxtImport('useTeamAccessGate', () => () => ({ team: ref({ numericId: 7 }), state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (v: string) => v, userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('usePresenceApi', () => () => ({
@@ -48,7 +48,6 @@ mockNuxtImport('useAnniversaryApi', () => () => ({ listAnniversaries: api.annive
 mockNuxtImport('useDutyApi', () => () => ({ listDuties: api.duties, getTodayDuties: api.todayDuties, createDuty: api.create, updateDuty: api.updateDuty, deleteDuty: api.deleteDuty }))
 mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: api.members }))
 mockNuxtImport('useChatApi', () => () => ({ getChannels: api.channels }))
-mockNuxtImport('useTeamShellContext', () => () => ({ team: ref({ numericId: 7 }) }))
 mockNuxtImport('useShoppingListApi', () => () => ({
   createShoppingList: api.create, listShoppingLists: api.lists, listItems: api.items, createItem: api.createItem, checkItem: api.checkItem,
   deleteItem: api.deleteItem, deleteCheckedItems: api.deleteChecked, deleteShoppingList: api.deleteList,

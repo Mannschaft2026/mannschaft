@@ -6,7 +6,7 @@ definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
-const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
+const { team, state: gateState, error: gateError, load: reloadGate } = useTeamAccessGate(teamSlug)
 const { toss, getHistory } = useCoinTossApi()
 const { showError } = useNotification()
 const { formatDateTime } = useDatetime()
@@ -210,6 +210,7 @@ function onAlreadyShared() {
           <FamilyCoinTossShareDialog
             v-if="sharingTossId !== null"
             :team-slug="teamSlug"
+            :team-id="team?.numericId"
             :toss-id="sharingTossId"
             @close="sharingTossId = null"
             @shared="onShared"

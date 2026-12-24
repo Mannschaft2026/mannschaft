@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { computed, defineComponent, h, ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { createI18n } from 'vue-i18n'
@@ -20,7 +20,7 @@ dayjs.extend(timezone)
 const api = vi.hoisted(() => ({
   duties: vi.fn(), todayDuties: vi.fn(), createDuty: vi.fn(), updateDuty: vi.fn(), members: vi.fn(),
   toss: vi.fn(), coinHistory: vi.fn(), share: vi.fn(), channels: vi.fn(),
-  anniversaries: vi.fn(), upcoming: vi.fn(),
+  anniversaries: vi.fn(), upcoming: vi.fn(), team: vi.fn(),
 }))
 const notify = vi.hoisted(() => ({ showError: vi.fn(), showSuccess: vi.fn(), showWarn: vi.fn(), showInfo: vi.fn() }))
 const zone = vi.hoisted(() => ({ value: 'Asia/Tokyo' }))
@@ -28,14 +28,13 @@ const zone = vi.hoisted(() => ({ value: 'Asia/Tokyo' }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path: '/' }))
 mockNuxtImport('useNotification', () => () => notify)
-mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (v: string) => v, userTimezone: ref(zone.value) }))
 mockNuxtImport('useDutyApi', () => () => ({ listDuties: api.duties, getTodayDuties: api.todayDuties, createDuty: api.createDuty, updateDuty: api.updateDuty, deleteDuty: vi.fn() }))
-mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: api.members }))
+// チームは本物の useTeamAccessGate が取得する（実際のページと同じ経路）。coin-toss はシェル外なのでシェルの値は使えない
+mockNuxtImport('useTeamApi', () => () => ({ getTeam: api.team, getAllMembers: api.members }))
 mockNuxtImport('useCoinTossApi', () => () => ({ toss: api.toss, getHistory: api.coinHistory, shareToChat: api.share }))
 mockNuxtImport('useChatApi', () => () => ({ getChannels: api.channels }))
-mockNuxtImport('useTeamShellContext', () => () => ({ team: computed(() => ({ numericId: 7 })) }))
 mockNuxtImport('useAnniversaryApi', () => () => ({ listAnniversaries: api.anniversaries, getUpcoming: api.upcoming }))
 
 const read = (name: string) => JSON.parse(readFileSync(resolve(process.cwd(), `app/locales/ja/${name}.json`), 'utf8').replace(/^\uFEFF/, ''))
@@ -117,6 +116,7 @@ const channel = (id: number, extra: { teamId?: number; type?: string; archived?:
 beforeEach(() => {
   vi.resetAllMocks()
   zone.value = 'Asia/Tokyo'
+  api.team.mockResolvedValue({ data: { numericId: 7 } })
   api.duties.mockResolvedValue({ data: [] })
   api.todayDuties.mockResolvedValue({ data: [] })
   api.members.mockResolvedValue({ data: members })
@@ -364,6 +364,16 @@ describe('コイントスのチャット共有', () => {
     expect(q(w, 'coin-share-empty').exists()).toBe(true)
     expect(w.find('a').attributes('href')).toBe('/teams/s/chat')
     expect(disabled(w, 'coin-share-submit')).toBe(true)
+  })
+
+  it('チームの数値 ID が無ければ、読み込み中で止まらず再試行できる失敗表示にする', async () => {
+    api.team.mockResolvedValue({ data: {} })
+    const w = await tossAndOpen()
+    expect(q(w, 'coin-share-loading').exists()).toBe(false)
+    expect(q(w, 'coin-share-error').exists()).toBe(true)
+    expect(q(w, 'coin-share-retry').exists()).toBe(true)
+    expect(disabled(w, 'coin-share-submit')).toBe(true)
+    expect(api.channels).not.toHaveBeenCalled()
   })
 
   it('候補の取得失敗は再試行できる', async () => {

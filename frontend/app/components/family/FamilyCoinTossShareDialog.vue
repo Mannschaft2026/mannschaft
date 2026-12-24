@@ -5,6 +5,8 @@ import { parseApiError } from '~/utils/apiError'
 
 const props = defineProps<{
   teamSlug: string
+  /** チームの数値 ID。ページのアクセスゲートが取得した値を渡す（coin-toss は親シェル外のルート） */
+  teamId?: number
   /** 共有するコイントスの ID */
   tossId: number
 }>()
@@ -22,7 +24,6 @@ const { getChannels } = useChatApi()
 const { shareToChat } = useCoinTossApi()
 const { showError, showSuccess, showWarn } = useNotification()
 const errorReport = useErrorReport()
-const { team } = useTeamShellContext()
 
 const channels = ref<ChatChannelResponse[]>([])
 const status = ref<'loading' | 'ready' | 'error'>('loading')
@@ -31,12 +32,16 @@ const sending = ref(false)
 let seq = 0
 
 async function loadChannels() {
-  const teamId = team.value?.numericId
-  // チームの数値 ID が揃うまでは読み込み中のまま待つ（下の watch が取り直す）
-  if (teamId === undefined) return
+  const teamId = props.teamId
   const current = ++seq
   status.value = 'loading'
   channelId.value = null
+  if (teamId === undefined) {
+    // 待っても値は届かないので、読み込み中のままにせず失敗として示す
+    errorReport.captureQuiet(new Error('team numericId is missing'), { context: 'coin-toss-share-channels' })
+    status.value = 'error'
+    return
+  }
   try {
     // BE の一覧は本人が参加している全スコープを返すので、このチームの投稿できる部屋に絞る
     const res = await getChannels({ teamId })
@@ -57,7 +62,7 @@ async function loadChannels() {
   }
 }
 
-watch(() => team.value?.numericId, loadChannels, { immediate: true })
+loadChannels()
 
 async function submit() {
   const target = channelId.value
