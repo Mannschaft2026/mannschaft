@@ -31,17 +31,15 @@ const form = ref({ provider: 'INSTAGRAM', accountUsername: '', isActive: true })
 const saving = ref(false)
 const previewing = ref<number | null>(null)
 
-const providers = computed(() => [
-  { label: 'Instagram', value: 'INSTAGRAM' },
-  { label: t('admin_scope.sns_settings.provider_x'), value: 'TWITTER_X' },
-])
+// BE（SnsProvider）が受け付けるのは Instagram だけ
+const providers = [{ label: 'Instagram', value: 'INSTAGRAM' }]
 
 function providerLabel(p: string) {
-  return providers.value.find((pr) => pr.value === p)?.label ?? p
+  return providers.find((pr) => pr.value === p)?.label ?? p
 }
 
 function providerIcon(p: string) {
-  return p === 'INSTAGRAM' ? 'pi pi-instagram' : 'pi pi-twitter'
+  return p === 'INSTAGRAM' ? 'pi pi-instagram' : 'pi pi-share-alt'
 }
 
 async function load() {

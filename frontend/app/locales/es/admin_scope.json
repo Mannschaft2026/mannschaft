@@ -28,7 +28,6 @@
       "configured": "La integración con LINE está configurada (Channel ID: {id})",
       "api_settings": "Configuración de la API",
       "only_when_changing": "(solo si desea cambiarlo)",
-      "optional": "(opcional)",
       "notification_settings": "Configuración de notificaciones",
       "notification_enabled": "Activar notificaciones"
     },
@@ -49,10 +48,10 @@
       "dialog_edit_title": "Editar categoría",
       "dialog_add_title": "Añadir categoría",
       "name_placeholder": "Ej.: Entrenamiento",
-      "color": "Color"
+      "color": "Color",
+      "organization_category_locked": "Es una categoría de la organización. Puedes cambiarla en la administración de la organización"
     },
     "sns_settings": {
-      "provider_x": "X (antes Twitter)",
       "load_failed": "No se pudieron cargar los feeds de redes sociales",
       "updated": "Feed de redes sociales actualizado",
       "created": "Feed de redes sociales añadido",
@@ -79,7 +78,6 @@
       "account_placeholder": "Ej.: example_team (sin {'@'})"
     },
     "dashboard": {
-      "load_failed": "No se pudo cargar el panel de administración",
       "module_enabled": "Módulo activado",
       "module_disabled": "Módulo desactivado",
       "module_toggle_failed": "No se pudo cambiar el módulo",
@@ -88,7 +86,17 @@
       "tab_modules": "Gestión de módulos",
       "tab_reports": "Gestión de denuncias",
       "no_data": "No hay datos disponibles",
-      "to_reports": "Ir a denuncias y moderación"
+      "to_reports": "Ir a denuncias y moderación",
+      "summary_load_failed": "No se pudo obtener el resumen",
+      "modules_load_failed": "No se pudo obtener la lista de módulos",
+      "module_toggle_admin_only": "Solo los administradores pueden activar o desactivar módulos",
+      "summary": {
+        "totalMembers": "Miembros",
+        "activeMembers": "Miembros activos en los últimos 30 días",
+        "pendingFeedbacks": "Comentarios sin atender",
+        "openReports": "Denuncias sin atender",
+        "upcomingSchedules": "Próximos eventos"
+      }
     }
   }
 }

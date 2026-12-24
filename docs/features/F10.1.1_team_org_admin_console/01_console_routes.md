@@ -83,6 +83,7 @@
 | 予約（team のみ） | `/admin/reservations` | 承認待ち予約件数 | reservation モジュール有効 + ADMIN/DEPUTY |
 | 予算 | `/admin/budget` | 超過カテゴリ数（あれば赤） | budget モジュール有効 + 予算閲覧権（ADMIN 無条件・DEPUTY は `BUDGET_VIEW`） |
 | 承認待ち | `/admin/approvals` | `total_pending`（集約API・スコープ別ドメイン） | ADMIN/DEPUTY |
+| 管理者ダッシュボード | `/admin/dashboard?scope=teams\|organizations&scopeId=<数値ID>`（[F10.1](../F10.1_admin_dashboard.md)） | なし | ADMIN/DEPUTY。所属一覧から数値 ID が確定するまで出さない（取得に失敗したら理由と再試行を表示） |
 | メンバー | `/admin/members` | （入会申請バッジは team/org に該当機能が無いため出さない・[03](./03_admin_action_required_api.md) §3.2） | ADMIN/DEPUTY |
 | 設定 | `/admin/settings` | なし | ADMIN（DEPUTY は権限グループ依存） |
 | 支払（org のみ） | `/admin/payments` | 未収請求件数 | ADMIN/DEPUTY |
@@ -121,8 +122,8 @@
   - ロール変更: `PATCH /api/v1/admin/dashboard/users/{id}/role`（最後の ADMIN 自己降格防止は F10.1 母体既存ロジック）
   - 招待: 既存の招待 API（`InviteService`。team/org は招待方式のみで「入会申請」ドメインは存在しない・[03](./03_admin_action_required_api.md) §3.2）
   - 会員証/プロフィール/フィールド/情報: 既存 `member-cards`・`member-profiles`・`member-fields`・`member-info` 系ページ
-  - 統計: `GET /api/v1/admin/dashboard` の `member_stats`（total/active/new_this_month）
-- **画面**: 上部に member_stats サマリカード。下部にメンバー一覧（ロールバッジ・ロール変更・招待ボタン）。会員証/プロフィール/フィールド/情報は既存ページへの導線（サブタブまたはリンク）。
+  - 統計: `GET /api/v1/admin/dashboard` の `totalMembers`・`activeMembers`（直近30日に利用したメンバー）
+- **画面**: 上部にメンバー数のサマリカード。下部にメンバー一覧（ロールバッジ・ロール変更・招待ボタン）。会員証/プロフィール/フィールド/情報は既存ページへの導線（サブタブまたはリンク）。
 - **PII・退会中メンバーの扱い**: [04](./04_security_authorization.md) §6 に従う（匿名化済みは匿名表示・退会申請中（撤回可能）の区別含む）。
 - **新規 API は不要**。
 

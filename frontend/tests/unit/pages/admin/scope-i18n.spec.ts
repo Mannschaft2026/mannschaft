@@ -17,14 +17,17 @@ const { api, notice } = vi.hoisted(() => ({
     toggleModule: vi.fn(),
     getCategories: vi.fn(),
     createCategory: vi.fn(),
-    request: vi.fn(),
+    updateCategory: vi.fn(),
+    deleteCategory: vi.fn(),
   },
   notice: { success: vi.fn(), error: vi.fn() },
 }))
 mockNuxtImport('useSnsFeedApi', () => () => api)
 mockNuxtImport('useAdminDashboardApi', () => () => api)
 mockNuxtImport('useScheduleApi', () => () => api)
-mockNuxtImport('useApi', () => () => api.request)
+mockNuxtImport('useMyAffiliationLookup', () => () => ({
+  findMyAffiliation: vi.fn().mockResolvedValue({ slug: 'team-1', role: 'ADMIN' }),
+}))
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useAdminScopeGuard', () => () => ({ ready: ref(true) }))
 
@@ -46,7 +49,7 @@ describe('チーム・組織の設定画面の表示言語', () => {
   it('SNS: 一覧と確認文が ja では従来どおりで、en へ切り替えると追従する', async () => {
     api.listFeeds.mockResolvedValue({
       data: [
-        { id: 1, provider: 'TWITTER_X', accountUsername: 'team', displayCount: 6, isActive: true },
+        { id: 1, provider: 'INSTAGRAM', accountUsername: 'team', displayCount: 6, isActive: true },
         { id: 2, provider: 'INSTAGRAM', accountUsername: 'club', displayCount: 3, isActive: false },
       ],
     })
@@ -60,14 +63,14 @@ describe('チーム・組織の設定画面の表示言語', () => {
       await flushPromises()
     }
 
-    expect(rows()).toEqual([['X（旧Twitter）', '@team', '有効', '6件'], ['Instagram', '@club', '無効', '3件']])
+    expect(rows()).toEqual([['Instagram', '@team', '有効', '6件'], ['Instagram', '@club', '無効', '3件']])
     await remove()
     expect(confirm).toHaveBeenLastCalledWith('「@team」の連携を削除しますか？')
     expect(notice.success).toHaveBeenLastCalledWith('削除しました')
 
     await setLocale('en')
     await flushPromises()
-    expect(rows()).toEqual([['X (formerly Twitter)', '@team', 'Active', '6'], ['Instagram', '@club', 'Inactive', '3']])
+    expect(rows()).toEqual([['Instagram', '@team', 'Active', '6'], ['Instagram', '@club', 'Inactive', '3']])
     await remove()
     expect(confirm).toHaveBeenLastCalledWith('Delete the integration with "@team"?')
     expect(notice.success).toHaveBeenLastCalledWith('Deleted')
@@ -111,7 +114,8 @@ describe('チーム・組織の設定画面の表示言語', () => {
     await setLocale(locale)
     api.getCategories.mockResolvedValue({ data: [{ id: 7, name: '試合', color: '#3B82F6', isDefault: false }] })
     api.createCategory.mockResolvedValue({})
-    api.request.mockResolvedValue({})
+    api.updateCategory.mockResolvedValue({})
+    api.deleteCategory.mockResolvedValue({})
     const confirm = vi.fn(() => true)
     vi.stubGlobal('confirm', confirm)
     const wrapper = await mountSuspended(ScheduleSettingsPage, { attachTo: document.body })
@@ -138,7 +142,8 @@ describe('チーム・組織の設定画面の表示言語', () => {
     expect(confirm).toHaveBeenLastCalledWith(confirmed)
     expect(notice.success.mock.calls.map(([message]) => message)).toEqual(notices)
 
-    api.request.mockRejectedValue(new Error('x'))
+    api.updateCategory.mockRejectedValue(new Error('x'))
+    api.deleteCategory.mockRejectedValue(new Error('x'))
     await press(icon('pi-pencil'))
     await submit()
     await press(icon('pi-trash'))

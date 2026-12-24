@@ -35,6 +35,16 @@ const form = ref({
   notificationEnabled: true,
 })
 
+/** 空欄（空白だけを含む）は未入力として扱う。 */
+const entered = (value: string) => (value.trim() === '' ? undefined : value)
+
+// 新規作成は4欄すべて必須（BE の @NotBlank）。更新で空欄の秘密情報は送らず、BE が保存済みの値を保つ。
+const canSave = computed(() => {
+  const { channelId, channelSecret, channelAccessToken, webhookSecret } = form.value
+  const required = config.value ? [channelId] : [channelId, channelSecret, channelAccessToken, webhookSecret]
+  return required.every((value) => entered(value) !== undefined)
+})
+
 async function load() {
   loading.value = true
   try {
@@ -57,15 +67,15 @@ async function load() {
 }
 
 async function save() {
-  if (!form.value.channelId) return
+  if (!canSave.value) return
   saving.value = true
   try {
     if (config.value) {
       await updateConfig(scopeType.value, scopeId.value, {
-        channelId: form.value.channelId || undefined,
-        channelSecret: form.value.channelSecret || undefined,
-        channelAccessToken: form.value.channelAccessToken || undefined,
-        webhookSecret: form.value.webhookSecret || undefined,
+        channelId: form.value.channelId,
+        channelSecret: entered(form.value.channelSecret),
+        channelAccessToken: entered(form.value.channelAccessToken),
+        webhookSecret: entered(form.value.webhookSecret),
         notificationEnabled: form.value.notificationEnabled,
       })
     } else {
@@ -73,7 +83,7 @@ async function save() {
         channelId: form.value.channelId,
         channelSecret: form.value.channelSecret,
         channelAccessToken: form.value.channelAccessToken,
-        webhookSecret: form.value.webhookSecret || undefined,
+        webhookSecret: form.value.webhookSecret,
         notificationEnabled: form.value.notificationEnabled,
       })
     }
@@ -108,7 +118,7 @@ onMounted(() => { if (scopeId.value) load() })
       <template #actions>
         <div class="flex gap-2">
           <Button v-if="config && !isPersonalScope" :label="$t('button.delete')" severity="danger" outlined size="small" @click="remove" />
-          <Button v-if="!isPersonalScope" :label="$t('button.save')" icon="pi pi-check" :loading="saving" @click="save" />
+          <Button v-if="!isPersonalScope" :label="$t('button.save')" icon="pi pi-check" :loading="saving" :disabled="!canSave" @click="save" />
         </div>
       </template>
     </PageHeader>
@@ -153,7 +163,8 @@ onMounted(() => { if (scopeId.value) load() })
           <div>
             <label class="mb-1 block text-sm font-medium">
               Webhook Secret
-              <span class="ml-1 text-xs text-surface-400">{{ $t('admin_scope.line_settings.optional') }}</span>
+              <span v-if="config" class="ml-1 text-xs text-surface-400">{{ $t('admin_scope.line_settings.only_when_changing') }}</span>
+              <span v-else class="text-red-500"> *</span>
             </label>
             <InputText v-model="form.webhookSecret" type="password" class="w-full" />
           </div>

@@ -28,7 +28,6 @@
       "configured": "已设置LINE集成（Channel ID: {id}）",
       "api_settings": "API设置",
       "only_when_changing": "（仅在更改时填写）",
-      "optional": "（可选）",
       "notification_settings": "通知设置",
       "notification_enabled": "启用通知"
     },
@@ -49,10 +48,10 @@
       "dialog_edit_title": "编辑分类",
       "dialog_add_title": "添加分类",
       "name_placeholder": "例如：训练",
-      "color": "颜色"
+      "color": "颜色",
+      "organization_category_locked": "这是组织的类别。请在组织的管理页面中修改"
     },
     "sns_settings": {
-      "provider_x": "X（原Twitter）",
       "load_failed": "获取社交媒体动态失败",
       "updated": "已更新社交媒体动态",
       "created": "已添加社交媒体动态",
@@ -79,7 +78,6 @@
       "account_placeholder": "例如：example_team（无需{'@'}）"
     },
     "dashboard": {
-      "load_failed": "获取管理仪表盘失败",
       "module_enabled": "已启用模块",
       "module_disabled": "已停用模块",
       "module_toggle_failed": "切换模块失败",
@@ -88,7 +86,17 @@
       "tab_modules": "模块管理",
       "tab_reports": "举报管理",
       "no_data": "暂无数据",
-      "to_reports": "前往举报与内容审核管理"
+      "to_reports": "前往举报与内容审核管理",
+      "summary_load_failed": "统计数据获取失败",
+      "modules_load_failed": "模块列表获取失败",
+      "module_toggle_admin_only": "只有管理员可以切换模块",
+      "summary": {
+        "totalMembers": "成员数",
+        "activeMembers": "最近30天活跃的成员",
+        "pendingFeedbacks": "未处理的反馈",
+        "openReports": "未处理的举报",
+        "upcomingSchedules": "即将进行的日程"
+      }
     }
   }
 }

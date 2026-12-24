@@ -4,7 +4,6 @@ import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
 // スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
 definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
-const api = useApi()
 const scopeStore = useScopeStore()
 const scopeType = computed(() => scopeStore.current.type as 'team' | 'organization')
 const scopeId = computed(() => scopeStore.current.id ?? '')
@@ -14,13 +13,25 @@ const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
 useAdminScopeGuard('DEPUTY_ADMIN')
 const { t } = useI18n()
 const { success, error: showError } = useNotification()
-const { getCategories, createCategory } = useScheduleApi()
+const { getCategories, createCategory, updateCategory, deleteCategory } = useScheduleApi()
 
 interface CategoryItem {
   id: number
   name: string
   color: string
   isDefault: boolean
+  /** 所属スコープ（'TEAM' / 'ORGANIZATION'）。チームの一覧には親組織のカテゴリも混ざる */
+  scope?: string
+}
+
+/** 画面のスコープと違うカテゴリは、この画面の利用者には編集・削除の権限がない（BE は 403）。 */
+function isOtherScope(item: CategoryItem) {
+  return !!item.scope && item.scope !== scopeType.value.toUpperCase()
+}
+
+/** 編集・削除できない理由。できるカテゴリは undefined。チームの画面に混ざるのは親組織のカテゴリだけ。 */
+function lockedReason(item: CategoryItem) {
+  return isOtherScope(item) ? t('admin_scope.schedule_settings.organization_category_locked') : undefined
 }
 
 const categories = ref<CategoryItem[]>([])
@@ -29,12 +40,6 @@ const showDialog = ref(false)
 const editingItem = ref<CategoryItem | null>(null)
 const form = ref({ name: '', color: '#3B82F6' })
 const saving = ref(false)
-
-function buildBase() {
-  return scopeType.value === 'team'
-    ? `/api/v1/teams/${scopeId.value}/event-categories`
-    : `/api/v1/organizations/${scopeId.value}/event-categories`
-}
 
 const COLOR_PRESETS = [
   '#3B82F6', '#10B981', '#F59E0B', '#EF4444',
@@ -70,7 +75,7 @@ async function save() {
   saving.value = true
   try {
     if (editingItem.value) {
-      await api(`${buildBase()}/${editingItem.value.id}`, { method: 'PUT', body: form.value })
+      await updateCategory(editingItem.value.id, form.value)
       success(t('admin_scope.schedule_settings.updated'))
     } else {
       await createCategory(scopeType.value, scopeId.value, form.value)
@@ -88,7 +93,7 @@ async function save() {
 async function remove(item: CategoryItem) {
   if (!confirm(t('admin_scope.schedule_settings.delete_confirm', { name: item.name }))) return
   try {
-    await api(`${buildBase()}/${item.id}`, { method: 'DELETE' })
+    await deleteCategory(item.id)
     success(t('admin_scope.schedule_settings.deleted'))
     await load()
   } catch {
@@ -134,14 +139,24 @@ onMounted(() => { if (scopeId.value) load() })
         </Column>
         <Column :header="$t('label.actions')" style="width: 120px">
           <template #body="{ data }">
-            <div class="flex gap-1">
-              <Button icon="pi pi-pencil" size="small" text severity="info" @click="openEdit(data)" />
+            <!-- disabled のボタンはマウスの通知を受けないため、理由は外側の要素に付ける -->
+            <div class="flex gap-1" :title="lockedReason(data)">
+              <Button
+                icon="pi pi-pencil"
+                size="small"
+                text
+                severity="info"
+                :disabled="isOtherScope(data)"
+                :aria-label="lockedReason(data)"
+                @click="openEdit(data)"
+              />
               <Button
                 icon="pi pi-trash"
                 size="small"
                 text
                 severity="danger"
-                :disabled="data.isDefault"
+                :disabled="data.isDefault || isOtherScope(data)"
+                :aria-label="lockedReason(data)"
                 @click="remove(data)"
               />
             </div>

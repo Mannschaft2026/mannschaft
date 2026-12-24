@@ -16,7 +16,7 @@ export interface CreateLineBotConfigRequest {
   channelId?: string
   channelSecret: string
   channelAccessToken: string
-  webhookSecret?: string
+  webhookSecret: string
   botUserId?: string
   notificationEnabled?: boolean
 }

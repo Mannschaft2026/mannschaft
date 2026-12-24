@@ -83,7 +83,7 @@ describe.each([
     expect(listModules).toHaveBeenCalledWith(type, id)
     expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
     expect(wrapper.find('[data-testid="personal-scope-unsupported"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('totalMembers')
+    expect(wrapper.find('[data-testid="dashboard-summary-totalMembers"]').text()).toContain('12')
   })
 })
 
