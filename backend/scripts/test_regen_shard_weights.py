@@ -599,7 +599,7 @@ class GateJudgementExecutionTest(unittest.TestCase):
     COLOCATED = ["D5_LINT_OUTCOME", "REGEN_TEST_OUTCOME", "BUILD_LOGIC_TEST_OUTCOME", "SHARD_COVERAGE_OUTCOME"]
     ALL_SUCCESS = {
         "DETECT_RESULT": "success", "CHANGED": "true", "SIDEBAR_CHANGED": "false", "SIDEBAR_RESULT": "skipped", "SHARD_RESULT": "success", "NON_JST_RESULT": "success",
-        "ARCH_TEST_RESULT": "success", "D5_LINT_OUTCOME": "success", "REGEN_TEST_OUTCOME": "success",
+        "ARCH_TEST_RESULT": "success", "DOCKER_IMAGE_RESULT": "success", "D5_LINT_OUTCOME": "success", "REGEN_TEST_OUTCOME": "success",
         "BUILD_LOGIC_TEST_OUTCOME": "success", "SHARD_COVERAGE_OUTCOME": "success",
         "SCREEN_API_LIST_OUTCOME": "success",
     }
@@ -628,13 +628,13 @@ class GateJudgementExecutionTest(unittest.TestCase):
 
     def test_backend_unchanged_passes_with_skipped_checks(self):
         skipped = {k: "skipped" for k in self.COLOCATED}
-        skipped.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", CHANGED="false")
+        skipped.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", DOCKER_IMAGE_RESULT="skipped", CHANGED="false")
         self.assertEqual(self.run_gate(**skipped), 0)
 
     def test_screen_api_list_required_even_when_backend_unchanged(self):
         # CMP-261212-1245: 範囲内画面 API 一覧の照合は backend 無変更（FE-only / docs-only）でも常に走り、success 必須。
         base = {k: "skipped" for k in self.COLOCATED}
-        base.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", CHANGED="false")
+        base.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", DOCKER_IMAGE_RESULT="skipped", CHANGED="false")
         for bad in self.BAD:
             with self.subTest(value=bad, changed="false"):
                 self.assertNotEqual(self.run_gate(**base, SCREEN_API_LIST_OUTCOME=bad), 0)
@@ -674,7 +674,7 @@ class GateJudgementExecutionTest(unittest.TestCase):
                     self.assertNotEqual(self.run_gate(**{key: bad}), 0)
 
     def test_each_job_result_not_success_fails_when_backend_changed(self):
-        for key in ("SHARD_RESULT", "NON_JST_RESULT", "ARCH_TEST_RESULT"):
+        for key in ("SHARD_RESULT", "NON_JST_RESULT", "ARCH_TEST_RESULT", "DOCKER_IMAGE_RESULT"):
             for bad in ("failure", "cancelled", "skipped"):
                 with self.subTest(key=key, value=bad):
                     self.assertNotEqual(self.run_gate(**{key: bad}), 0)
