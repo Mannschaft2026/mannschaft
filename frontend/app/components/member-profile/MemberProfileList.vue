@@ -33,7 +33,7 @@ const emit = defineEmits<{
 <template>
   <div>
     <div v-if="editable" class="mb-4 flex justify-end">
-      <Button :label="$t('memberProfile.members.add')" icon="pi pi-plus" size="small" @click="emit('create')" />
+      <Button data-testid="member-profile-create" :label="$t('memberProfile.members.add')" icon="pi pi-plus" size="small" @click="emit('create')" />
     </div>
 
     <div v-if="profiles.length === 0" class="py-12 text-center text-surface-500">

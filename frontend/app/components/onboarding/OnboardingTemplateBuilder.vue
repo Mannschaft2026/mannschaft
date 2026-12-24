@@ -189,7 +189,7 @@ const canSave = computed(
               :options="stepTypeOptions"
               option-label="label"
               option-value="value"
-              class="w-40"
+              class="w-48"
             />
             <Button
               icon="pi pi-arrow-up"

@@ -64,7 +64,7 @@ const passthrough = (name: string) => defineComponent({
   setup: (_, { attrs, slots }) => () => h('div', {
     ...Object.fromEntries(['label', 'header', 'title', 'placeholder', 'message', 'icon', 'value'].filter(k => typeof attrs[k] === 'string').map(k => [`data-${k}`, attrs[k]])),
     'data-stub': name,
-    'data-options': Array.isArray(attrs.options) ? JSON.stringify((attrs.options as { label: string }[]).map(o => o.label)) : undefined,
+    'data-options': Array.isArray(attrs.options) ? JSON.stringify((attrs.options as { label: string; value: string }[]).map(o => [o.label, o.value])) : undefined,
     'onClick': attrs.onClick,
   }, [slots.header?.(), slots.content?.(), slots.default?.(), slots.footer?.()]),
 })
@@ -99,7 +99,7 @@ type Wrapper = Awaited<ReturnType<typeof render>>['wrapper']
 
 const attr = (w: Pick<Wrapper, 'findAll'>, name: string) => w.findAll(`[data-${name}]`).map(e => e.attributes(`data-${name}`))
 const badges = (w: Wrapper) => w.findAll('[data-stub="Badge"]').map(e => e.attributes('data-value'))
-const options = (w: Wrapper) => w.findAll('[data-options]').map(e => JSON.parse(e.attributes('data-options')!) as string[])
+const options = (w: Wrapper) => w.findAll('[data-options]').map(e => JSON.parse(e.attributes('data-options')!) as [string, string][])
 /** ラベルと、その入力欄の入力例の組（画面の並び順）。隣の欄との取り違えを検出する。 */
 const fields = (w: Pick<Wrapper, 'findAll'>) => w.findAll('label').map(l => [l.text(), l.element.parentElement?.querySelector('[data-placeholder]')?.getAttribute('data-placeholder') ?? null])
 const click = async (w: Wrapper, selector: string) => {
@@ -191,7 +191,7 @@ describe.each(locales)('オンボーディングとメンバー紹介（%s）', 
     await click(wrapper, '[data-icon="pi pi-plus"]')
     expect(wrapper.text()).toContain(ob('builder.steps', { count: 1 }))
     expect(attr(wrapper, 'placeholder').at(-1)).toBe(ob('builder.step_title'))
-    expect(options(wrapper)).toEqual([['MANUAL', 'URL', 'FORM', 'KNOWLEDGE_BASE', 'PROFILE_COMPLETION'].map(k => ob(`step_type.${k}`))])
+    expect(options(wrapper)).toEqual([['MANUAL', 'URL', 'FORM', 'KNOWLEDGE_BASE', 'PROFILE_COMPLETION'].map(k => [ob(`step_type.${k}`), k])])
     const edit = (await render(OnboardingTemplateBuilder, locale, { template: { ...template(1, 'DRAFT'), steps: [] } })).wrapper
     expect(attr(edit, 'label')).toEqual([ob('builder.add_step'), tx('button.cancel'), tx('button.update')])
   })
@@ -199,10 +199,13 @@ describe.each(locales)('オンボーディングとメンバー紹介（%s）', 
   it('メンバーの進捗', async () => {
     const { wrapper } = await render(OnboardingProgressList, locale, { progresses: [...STATUSES, 'NEW_CODE'].map((status, id) => progress({ id, status })) })
     const states = STATUSES.map(s => ob(`progress.status.${s}`))
-    expect(options(wrapper)).toEqual([[ob('progress.all'), ...states]])
+    expect(options(wrapper)).toEqual([[[ob('progress.all'), 'ALL'], ...STATUSES.map((s, i) => [states[i], s])]])
     expect(attr(wrapper, 'label')).toEqual([ob('progress.remind')])
     expect(attr(wrapper, 'column')).toEqual([ob('progress.member'), ob('progress.rate'), ob('status_label'), ob('progress.deadline'), ob('progress.started_on')])
     expect(badges(wrapper)).toEqual([...states, 'NEW_CODE'])
+    wrapper.findComponent({ name: 'SelectButton' }).vm.$emit('update:modelValue', 'COMPLETED')
+    await flushPromises()
+    expect(badges(wrapper)).toEqual([ob('progress.status.COMPLETED')])
     expect((await render(OnboardingProgressList, locale, { progresses: [] })).wrapper.find('[data-empty]').text()).toBe(ob('progress.empty'))
   })
 
@@ -323,14 +326,42 @@ it('日本語の文言は直書きだったときのまま', () => {
     'memberProfileForm.fields.save_failed': '保存に失敗しました', 'memberProfileForm.fields.delete_failed': '削除に失敗しました', 'memberProfileForm.fields.count': '{count} 件のフィールド',
     'memberProfileForm.fields.required': '必須', 'memberProfileForm.fields.optional': '任意', 'memberProfileForm.fields.type': '型', 'memberProfileForm.fields.required_check': '必須項目にする',
     'memberProfileForm.fields.options': '選択肢（1行に1項目）', 'memberProfileForm.fields.delete_confirm': 'このフィールドを削除しますか？この操作は元に戻せません。',
+    'onboarding.title': 'オンボーディング',
+    'onboarding.load_failed': 'データの取得に失敗しました',
+    'onboarding.status_label': 'ステータス',
+    'onboarding.template.empty': 'テンプレートがありません',
+    'onboarding.template.save_failed': 'テンプレートの保存に失敗しました',
+    'onboarding.progress.all': 'すべて',
+    'onboarding.progress.reminded': 'リマインダーを送信しました',
+    'onboarding.progress.remind_failed': 'リマインダーの送信に失敗しました',
+    'onboarding.progress.empty': 'オンボーディング中のメンバーはいません',
+    'onboarding.progress.member': 'メンバー',
+    'onboarding.checklist.open_link': 'リンクを開く',
+    'onboarding.mine.load_failed': 'オンボーディング情報の取得に失敗しました',
+    'onboarding.mine.step_completed': 'ステップを完了しました',
+    'onboarding.mine.step_failed': 'ステップの完了に失敗しました',
+    'onboarding.mine.empty': '現在オンボーディングはありません',
+    'onboarding.builder.from_preset': 'プリセットから作成',
+    'onboarding.builder.name_placeholder': '新メンバー向けオンボーディング',
+    'onboarding.builder.description': '説明',
+    'onboarding.builder.not_set': '未設定',
+    'onboarding.builder.add_step': 'ステップ追加',
+    'onboarding.builder.step_title': 'ステップのタイトル',
+    'onboarding.builder.steps_empty': 'ステップを追加してください',
+    'memberProfileForm.number_placeholder': '例: 10',
+    'memberProfileForm.position_placeholder': '例: FW',
     'memberProfile.members.add': 'メンバー追加', 'memberProfile.members.empty': 'メンバーが登録されていません',
   }
   for (const [key, value] of Object.entries(expected)) expect(text('ja', key), key).toBe(value)
 })
 
 it('表示中に言語を変えると選択肢も変わる', async () => {
-  const { wrapper, i18n } = await render(OnboardingProgressList, 'ja', { progresses: [] })
-  i18n.global.locale.value = 'de'
+  const list = await render(OnboardingProgressList, 'ja', { progresses: [] })
+  const builder = await render(OnboardingTemplateBuilder, 'ja')
+  await click(builder.wrapper, '[data-icon="pi pi-plus"]')
+  for (const { i18n } of [list, builder]) i18n.global.locale.value = 'de'
   await flushPromises()
-  expect(options(wrapper)[0]).toEqual([text('de', 'onboarding.progress.all'), ...STATUSES.map(s => text('de', `onboarding.progress.status.${s}`))])
+  const de = (key: string) => text('de', `onboarding.${key}`)
+  expect(options(list.wrapper)[0]).toEqual([[de('progress.all'), 'ALL'], ...STATUSES.map(s => [de(`progress.status.${s}`), s])])
+  expect(options(builder.wrapper)[0]).toEqual(['MANUAL', 'URL', 'FORM', 'KNOWLEDGE_BASE', 'PROFILE_COMPLETION'].map(k => [de(`step_type.${k}`), k]))
 })

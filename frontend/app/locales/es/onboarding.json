@@ -57,7 +57,7 @@
       "done_heading": "Completadas"
     },
     "builder": {
-      "from_preset": "Crear a partir de un modelo",
+      "from_preset": "Crear a partir de un ajuste predefinido",
       "name_placeholder": "Incorporación para nuevos miembros",
       "description": "Descripción",
       "deadline_days": "Plazo (días)",
@@ -69,7 +69,7 @@
       "steps": "Pasos ({count})",
       "add_step": "Añadir paso",
       "step_title": "Título del paso",
-      "steps_empty": "Añada al menos un paso"
+      "steps_empty": "Añade al menos un paso"
     },
     "step_type": {
       "MANUAL": "Marcado manual",
