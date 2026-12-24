@@ -358,6 +358,69 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
     }
 
     /**
+     * 名無しさん第1弾（CMP-261222-2300）: <b>1 種別の複数スコープ × 複数ユーザー</b>の在籍の組を 1 本で返す。
+     *
+     * <p>在籍の定義はマスター裁定 R4: {@code role_kind} が MEMBER / SUPPORTER で {@code left_at IS NULL}。
+     * {@code archived_at} は見ない（アーカイブ在籍は在籍扱い）。{@code user_roles} だけの権限ロール・GUEST・
+     * SYSTEM_ADMIN は memberships に行が無いので、ここでは在籍にならない。</p>
+     *
+     * <p>{@code scopeIds × userIds} の直積のうち実在する組だけを返す。投稿の組（スコープ, 著者）に無い余分な組は
+     * 呼び出し側がメモリで捨てる。空集合に対する {@code IN ()} を避けるため、どちらかが空なら呼ばないこと。</p>
+     *
+     * @param scopeType スコープ種別
+     * @param scopeIds  スコープ ID 集合
+     * @param userIds   ユーザー ID 集合
+     * @return 在籍している（スコープ種別, スコープ ID, ユーザー ID）の組
+     */
+    @Query("SELECT DISTINCT m.scopeType AS scopeType, m.scopeId AS scopeId, m.userId AS userId "
+            + "FROM MembershipEntity m "
+            + "WHERE m.scopeType = :scopeType AND m.scopeId IN (:scopeIds) AND m.userId IN (:userIds) "
+            + "AND m.leftAt IS NULL "
+            + "AND m.roleKind IN (com.mannschaft.app.membership.domain.RoleKind.MEMBER, "
+            + "com.mannschaft.app.membership.domain.RoleKind.SUPPORTER)")
+    List<ActiveScopeUserPair> findActiveScopeUserPairs(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeIds") Collection<Long> scopeIds,
+            @Param("userIds") Collection<Long> userIds);
+
+    /**
+     * {@link #findActiveScopeUserPairs} の TEAM・ORGANIZATION 混在版（名無しさん第1弾 CMP-261222-2300）。
+     *
+     * <p>TEAM と ORGANIZATION の両方を 1 本で引き、解決 1 回あたりの SQL 本数を種別の数に比例させない。
+     * 在籍の定義は {@link #findActiveScopeUserPairs} と同一。{@code teamIds}・{@code orgIds}・{@code userIds} の
+     * いずれかが空なら呼ばないこと（片方だけのときは {@link #findActiveScopeUserPairs} を使う）。</p>
+     *
+     * @param teamIds チーム ID 集合
+     * @param orgIds  組織 ID 集合
+     * @param userIds ユーザー ID 集合
+     * @return 在籍している（スコープ種別, スコープ ID, ユーザー ID）の組
+     */
+    @Query("SELECT DISTINCT m.scopeType AS scopeType, m.scopeId AS scopeId, m.userId AS userId "
+            + "FROM MembershipEntity m "
+            + "WHERE m.userId IN (:userIds) AND m.leftAt IS NULL "
+            + "AND m.roleKind IN (com.mannschaft.app.membership.domain.RoleKind.MEMBER, "
+            + "com.mannschaft.app.membership.domain.RoleKind.SUPPORTER) "
+            + "AND ((m.scopeType = com.mannschaft.app.membership.domain.ScopeType.TEAM AND m.scopeId IN (:teamIds)) "
+            + "  OR (m.scopeType = com.mannschaft.app.membership.domain.ScopeType.ORGANIZATION "
+            + "      AND m.scopeId IN (:orgIds)))")
+    List<ActiveScopeUserPair> findActiveTeamAndOrganizationUserPairs(
+            @Param("teamIds") Collection<Long> teamIds,
+            @Param("orgIds") Collection<Long> orgIds,
+            @Param("userIds") Collection<Long> userIds);
+
+    /** {@link #findActiveScopeUserPairs} の射影（スコープ × ユーザー）。 */
+    interface ActiveScopeUserPair {
+        /** スコープ種別。 */
+        ScopeType getScopeType();
+
+        /** スコープ ID。 */
+        Long getScopeId();
+
+        /** ユーザー ID。 */
+        Long getUserId();
+    }
+
+    /**
      * F10.1.1 / P3b Wave2: 指定スコープのアクティブ会員総数（role_kind 横断・DISTINCT user_id 件数）を返す。
      *
      * <p>管理者レンズ「メンバー統計」の「総数」用。{@code left_at IS NULL} を在籍の真実の源とし、
