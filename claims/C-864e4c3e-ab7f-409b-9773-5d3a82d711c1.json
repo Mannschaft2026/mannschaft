@@ -1,0 +1,20 @@
+{
+  "id": "C-864e4c3e-ab7f-409b-9773-5d3a82d711c1",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/pages/teams/[slug]/onboarding.vue",
+    "frontend/app/pages/teams/[slug]/member-profiles.vue",
+    "frontend/app/pages/teams/[slug]/member-fields.vue",
+    "frontend/app/pages/organizations/[slug]/onboarding.vue",
+    "frontend/app/pages/organizations/[slug]/member-profiles.vue",
+    "frontend/app/pages/my/onboarding.vue",
+    "frontend/app/components/onboarding/OnboardingChecklist.vue",
+    "frontend/app/components/onboarding/OnboardingProgressList.vue",
+    "frontend/app/components/onboarding/OnboardingTemplateBuilder.vue",
+    "frontend/app/components/member-profile/MemberProfileList.vue"
+  ],
+  "summary": "オンボーディング・メンバー紹介の画面と部品の直書きを解消",
+  "claimedAt": "2026-12-24T05:41:46.345Z",
+  "reviewAt": "2026-12-25T05:41:46.345Z"
+}
