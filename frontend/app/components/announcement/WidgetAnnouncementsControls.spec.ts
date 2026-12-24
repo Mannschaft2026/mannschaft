@@ -8,7 +8,8 @@ import { useAuthStore } from '~/stores/useAuthStore'
 import type { AnnouncementFeedItem } from '~/types/announcement'
 
 // 権限取得は実物の useRoleAccess を通し、/me/permissions の応答（成功・失敗・取得前）を差し替える
-const state = vi.hoisted(() => ({ api: vi.fn() }))
+const state = vi.hoisted(() => ({ api: vi.fn(), confirmRequire: vi.fn() }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: state.confirmRequire }) }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => state.api }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
@@ -61,6 +62,7 @@ const BOTH = { pin: 'true', remove: 'true' }
 describe('WidgetAnnouncements: ピン留め/解除の出し分け（CMP-261224-0722 AC10）', () => {
   beforeEach(() => {
     state.api.mockReset()
+    state.confirmRequire.mockReset()
     setActivePinia(createPinia())
     useAuthStore().user = { id: 7, email: 'a@example.com', fullName: '私', profileImageUrl: null }
   })
@@ -126,5 +128,35 @@ describe('WidgetAnnouncements: ピン留め/解除の出し分け（CMP-261224-0
     render()
     await flushPromises()
     expect(flags(4)).toEqual(NONE)
+  })
+
+  async function pressRemove(id: number) {
+    permissions('MEMBER')
+    render()
+    await flushPromises()
+    state.api.mockClear()
+    wrapper!.findAllComponents(Item)[0]!.vm.$emit('delete', id)
+    await flushPromises()
+  }
+
+  it('×を押すと確認が出て、承認しなければ API を呼ばない', async () => {
+    await pressRemove(1)
+    expect(state.confirmRequire).toHaveBeenCalledTimes(1)
+    expect(state.confirmRequire.mock.calls[0]![0]).toMatchObject({
+      message: 'announcement.remove_from_announcements', header: 'dialog.confirm_title',
+    })
+    expect(state.api).not.toHaveBeenCalled()
+    expect(wrapper!.emitted('unavailable')).toBeUndefined()
+    expect(flags(1)).toEqual(OWN)
+  })
+
+  it('承認すると解除し、親へ反映する', async () => {
+    await pressRemove(1)
+    state.api.mockResolvedValue({})
+    await state.confirmRequire.mock.calls[0]![0].accept()
+    await flushPromises()
+    expect(state.api.mock.calls).toEqual([['/api/v1/teams/2/announcements/1', { method: 'DELETE' }]])
+    expect(wrapper!.emitted('unavailable')).toEqual([[1]])
+    expect(wrapper!.find('[data-testid="item-1"]').exists()).toBe(false)
   })
 })

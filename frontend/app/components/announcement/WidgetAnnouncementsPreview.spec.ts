@@ -7,6 +7,7 @@ import Widget from './WidgetAnnouncements.vue'
 import { toAnnouncementItem } from '~/utils/announcementAdapter'
 
 const { api, push } = vi.hoisted(() => ({ api: vi.fn(), push: vi.fn() }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))

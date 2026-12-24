@@ -10,7 +10,11 @@ import { useAuthStore } from '~/stores/useAuthStore'
  * CMP-261224-0722: ウィジェット内の操作（解除・ピン・既読）は親パネルのデータにも反映する。
  * 反映しないと、別の項目が閲覧不能になって親が一覧を再計算したときに操作前の状態へ戻る。
  */
-const state = vi.hoisted(() => ({ api: vi.fn(), dashboard: vi.fn(), store: null as unknown }))
+const state = vi.hoisted(() => ({ api: vi.fn(), dashboard: vi.fn(), confirmRequire: vi.fn(), store: null as unknown }))
+vi.mock('primevue/useconfirm', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useConfirm: () => ({ require: state.confirmRequire }),
+}))
 mockNuxtImport('useApi', () => () => state.api)
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   ready: ref(true), error: ref(undefined), refresh: vi.fn(), isVisible: () => true,
@@ -36,6 +40,8 @@ let wrapper: Awaited<ReturnType<typeof mountSuspended>> | undefined
 beforeEach(() => {
   state.api.mockReset()
   state.dashboard.mockReset()
+  state.confirmRequire.mockReset()
+  state.confirmRequire.mockImplementation((options: { accept: () => void }) => options.accept())
   state.api.mockImplementation((url: string, options?: { method?: string; body?: { pinned: boolean } }) => {
     if (url.endsWith('/pin')) return Promise.resolve({ data: { isPinned: options!.body!.pinned, pinnedAt: null } })
     if (options?.method) return Promise.resolve({ data: {} })
@@ -78,6 +84,7 @@ describe.each([
     await card(1).find('[data-testid="announcement-remove"]').trigger('click')
     await flushPromises()
     await makeUnavailable(3)
+    expect(state.confirmRequire).toHaveBeenCalledTimes(1)
     expect(ids()).toEqual([2])
   })
 

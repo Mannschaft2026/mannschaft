@@ -12,6 +12,7 @@ import { toAnnouncementItem } from '~/utils/announcementAdapter'
  * 本物の DashboardWidgetCard 上で描画されること（card を stub にすると header スロットの欠落を見逃す）。
  */
 const { api, handleApiError } = vi.hoisted(() => ({ api: vi.fn(), handleApiError: vi.fn() }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, named?: { count?: number }) => named?.count !== undefined ? `${key}:${named.count}` : key }) }))

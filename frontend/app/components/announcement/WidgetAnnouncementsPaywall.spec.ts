@@ -14,6 +14,7 @@ const { api, push, toast, handleApiError, previewState, previewPaywall, previewI
   api: vi.fn(), push: vi.fn(), toast: vi.fn(), handleApiError: vi.fn(),
   previewState: { value: 'CLOSED' }, previewPaywall: { value: null as unknown }, previewItem: { value: null as unknown },
 }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))

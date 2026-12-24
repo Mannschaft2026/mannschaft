@@ -17,6 +17,7 @@ import { toAnnouncementItem } from '~/utils/announcementAdapter'
  *   AC-D17     1回目押下 → 自動再取得 → 2回目押下で、2回目の read-all も呼ばれる（initialItems あり／composable 経路）
  */
 const { api, handleApiError, toastAdd } = vi.hoisted(() => ({ api: vi.fn(), handleApiError: vi.fn(), toastAdd: vi.fn() }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, named?: { count?: number }) => named?.count !== undefined ? `${key}:${named.count}` : key }) }))
