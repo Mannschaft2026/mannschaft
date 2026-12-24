@@ -31,17 +31,18 @@ Chart.register(
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const analyticsApi = useSystemAdminAnalyticsApi()
 const notification = useNotification()
 const { userTimezone } = useDatetime()
 
 // ---- 期間選択 ----
-const periodOptions = [
-  { label: '今月', value: 'this_month' },
-  { label: '先月', value: 'last_month' },
-  { label: '過去3ヶ月', value: 'last_3_months' },
-  { label: '今年', value: 'this_year' },
-]
+const periodOptions = computed(() => [
+  { label: t('admin_system.analytics.this_month'), value: 'this_month' },
+  { label: t('admin_system.analytics.last_month'), value: 'last_month' },
+  { label: t('admin_system.analytics.last_3_months'), value: 'last_3_months' },
+  { label: t('admin_system.analytics.this_year'), value: 'this_year' },
+])
 const selectedPeriod = ref<string>('this_month')
 
 function getPeriodRange(period: string): { from: string; to: string } {
@@ -114,7 +115,7 @@ async function load() {
     churnAnalysis.value = (churn as { data: AnyRecord } | null)?.data ?? null
     moduleRanking.value = (modules as { data: AnyRecord } | null)?.data ?? null
   } catch {
-    notification.error('分析データの取得に失敗しました')
+    notification.error(t('admin_system.analytics.load_failed'))
   } finally {
     loading.value = false
   }
@@ -171,7 +172,7 @@ watch(revenueTrend, (data) => {
       labels,
       datasets: [
         {
-          label: '純収益（円）',
+          label: t('admin_system.analytics.net_revenue'),
           data: values,
           borderColor: '#6366f1',
           backgroundColor: 'rgba(99, 102, 241, 0.1)',
@@ -212,12 +213,12 @@ watch(usersTrend, (data) => {
       labels,
       datasets: [
         {
-          label: '新規ユーザー',
+          label: t('admin_system.analytics.new_users'),
           data: newUsers,
           backgroundColor: '#22c55e',
         },
         {
-          label: '離脱ユーザー',
+          label: t('admin_system.analytics.churned_users'),
           data: churnedUsers.map((v) => -v),
           backgroundColor: '#ef4444',
         },
@@ -256,8 +257,8 @@ onUnmounted(() => {
             SYSTEM ADMIN
           </span>
         </div>
-        <h1 class="text-2xl font-bold text-surface-800 dark:text-surface-100">ビジネス分析</h1>
-        <p class="mt-0.5 text-sm text-surface-500">収益・ユーザー・モジュールの統計を確認します</p>
+        <h1 class="text-2xl font-bold text-surface-800 dark:text-surface-100">{{ $t('admin_system.analytics.title') }}</h1>
+        <p class="mt-0.5 text-sm text-surface-500">{{ $t('admin_system.analytics.description') }}</p>
       </div>
       <div class="flex items-center gap-3">
         <Select
@@ -265,10 +266,10 @@ onUnmounted(() => {
           :options="periodOptions"
           option-label="label"
           option-value="value"
-          class="w-40"
+          class="w-48"
         />
         <Button
-          v-tooltip.left="'再読み込み'"
+          v-tooltip.left="$t('admin_system.analytics.reload')"
           icon="pi pi-refresh"
           text
           rounded
@@ -295,7 +296,7 @@ onUnmounted(() => {
           <template #content>
             <div class="flex items-start justify-between">
               <div>
-                <p class="text-sm text-surface-500">月間収益 (MRR)</p>
+                <p class="text-sm text-surface-500">{{ $t('admin_system.analytics.mrr') }}</p>
                 <p class="mt-1 text-3xl font-bold text-indigo-600 dark:text-indigo-400">
                   ¥{{ mrr }}
                 </p>
@@ -312,7 +313,7 @@ onUnmounted(() => {
               :class="mrrGrowthRate >= 0 ? 'text-green-600' : 'text-red-500'"
             >
               <i :class="mrrGrowthRate >= 0 ? 'pi pi-arrow-up' : 'pi pi-arrow-down'" />
-              前月比 {{ Math.abs(mrrGrowthRate * 100).toFixed(1) }}%
+              {{ $t('admin_system.analytics.month_over_month', { rate: Math.abs(mrrGrowthRate * 100).toFixed(1) }) }}
             </div>
           </template>
         </Card>
@@ -321,7 +322,7 @@ onUnmounted(() => {
           <template #content>
             <div class="flex items-start justify-between">
               <div>
-                <p class="text-sm text-surface-500">アクティブユーザー</p>
+                <p class="text-sm text-surface-500">{{ $t('admin_system.analytics.active_users') }}</p>
                 <p class="mt-1 text-3xl font-bold text-green-600 dark:text-green-400">
                   {{ totalUsers }}
                 </p>
@@ -332,7 +333,7 @@ onUnmounted(() => {
                 <i class="pi pi-users text-lg text-green-500" />
               </div>
             </div>
-            <div class="mt-2 text-xs text-surface-400">有料ユーザー: {{ payingUsers }}名</div>
+            <div class="mt-2 text-xs text-surface-400">{{ $t('admin_system.analytics.paying_users_count', { count: payingUsers }) }}</div>
           </template>
         </Card>
 
@@ -340,7 +341,7 @@ onUnmounted(() => {
           <template #content>
             <div class="flex items-start justify-between">
               <div>
-                <p class="text-sm text-surface-500">解約率（直近）</p>
+                <p class="text-sm text-surface-500">{{ $t('admin_system.analytics.churn_rate_latest') }}</p>
                 <p class="mt-1 text-3xl font-bold text-red-600 dark:text-red-400">
                   {{ churnRate }}
                 </p>
@@ -351,7 +352,7 @@ onUnmounted(() => {
                 <i class="pi pi-user-minus text-lg text-red-500" />
               </div>
             </div>
-            <div class="mt-2 text-xs text-surface-400">ユーザーチャーンレート</div>
+            <div class="mt-2 text-xs text-surface-400">{{ $t('admin_system.analytics.user_churn_rate') }}</div>
           </template>
         </Card>
 
@@ -359,7 +360,7 @@ onUnmounted(() => {
           <template #content>
             <div class="flex items-start justify-between">
               <div>
-                <p class="text-sm text-surface-500">有料転換ユーザー数</p>
+                <p class="text-sm text-surface-500">{{ $t('admin_system.analytics.converted_users') }}</p>
                 <p class="mt-1 text-3xl font-bold text-amber-600 dark:text-amber-400">
                   {{ payingUsers }}
                 </p>
@@ -371,11 +372,13 @@ onUnmounted(() => {
               </div>
             </div>
             <div class="mt-2 text-xs text-surface-400">
-              転換率:
               {{
-                revenueSummary?.payingRatio !== undefined
-                  ? (Number(revenueSummary.payingRatio) * 100).toFixed(1) + '%'
-                  : '—'
+                $t('admin_system.analytics.conversion_rate', {
+                  rate:
+                    revenueSummary?.payingRatio !== undefined
+                      ? (Number(revenueSummary.payingRatio) * 100).toFixed(1) + '%'
+                      : '—',
+                })
               }}
             </div>
           </template>
@@ -389,7 +392,7 @@ onUnmounted(() => {
           class="rounded-xl border border-surface-300 bg-surface-0 p-6 dark:border-surface-600 dark:bg-surface-800"
         >
           <h2 class="mb-4 text-base font-semibold text-surface-700 dark:text-surface-200">
-            収益トレンド
+            {{ $t('admin_system.analytics.revenue_trend') }}
           </h2>
           <div class="relative h-64">
             <canvas ref="revenueChartRef" />
@@ -404,7 +407,7 @@ onUnmounted(() => {
               v-else-if="!revenueTrend || ((revenueTrend.points as unknown[])?.length ?? 0) === 0"
               class="absolute inset-0 flex items-center justify-center text-sm text-surface-400"
             >
-              データがありません
+              {{ $t('admin_system.analytics.no_data') }}
             </div>
           </div>
         </div>
@@ -414,7 +417,7 @@ onUnmounted(() => {
           class="rounded-xl border border-surface-300 bg-surface-0 p-6 dark:border-surface-600 dark:bg-surface-800"
         >
           <h2 class="mb-4 text-base font-semibold text-surface-700 dark:text-surface-200">
-            ユーザー増減
+            {{ $t('admin_system.analytics.user_changes') }}
           </h2>
           <div class="relative h-64">
             <canvas ref="usersChartRef" />
@@ -422,7 +425,7 @@ onUnmounted(() => {
               v-if="!usersTrend || ((usersTrend.points as unknown[])?.length ?? 0) === 0"
               class="absolute inset-0 flex items-center justify-center text-sm text-surface-400"
             >
-              データがありません
+              {{ $t('admin_system.analytics.no_data') }}
             </div>
           </div>
         </div>
@@ -433,7 +436,7 @@ onUnmounted(() => {
         class="rounded-xl border border-surface-300 bg-surface-0 p-6 dark:border-surface-600 dark:bg-surface-800"
       >
         <h2 class="mb-4 text-base font-semibold text-surface-700 dark:text-surface-200">
-          モジュール別収益ランキング
+          {{ $t('admin_system.analytics.module_ranking') }}
         </h2>
         <DataTable
           :value="moduleRows"
@@ -442,30 +445,30 @@ onUnmounted(() => {
           :rows="10"
         >
           <template #empty>
-            <div class="py-6 text-center text-surface-400">データがありません</div>
+            <div class="py-6 text-center text-surface-400">{{ $t('admin_system.analytics.no_data') }}</div>
           </template>
           <Column header="#" style="width: 3rem">
             <template #body="{ index }">
               <span class="font-semibold text-surface-500">{{ index + 1 }}</span>
             </template>
           </Column>
-          <Column field="moduleName" header="モジュール名" />
-          <Column field="activeTeams" header="利用チーム数">
+          <Column field="moduleName" :header="$t('admin_system.analytics.module_name')" />
+          <Column field="activeTeams" :header="$t('admin_system.analytics.active_teams')">
             <template #body="{ data: row }">
               {{ Number(row.activeTeams ?? 0).toLocaleString() }}
             </template>
           </Column>
-          <Column field="revenue" header="収益（円）">
+          <Column field="revenue" :header="$t('admin_system.analytics.revenue')">
             <template #body="{ data: row }">
               ¥{{ Number(row.revenue ?? 0).toLocaleString() }}
             </template>
           </Column>
-          <Column field="revenueSharePct" header="収益シェア">
+          <Column field="revenueSharePct" :header="$t('admin_system.analytics.revenue_share')">
             <template #body="{ data: row }">
               {{ row.revenueSharePct !== undefined ? (Number(row.revenueSharePct) * 100).toFixed(1) + '%' : '—' }}
             </template>
           </Column>
-          <Column field="growthRate" header="成長率">
+          <Column field="growthRate" :header="$t('admin_system.analytics.growth_rate')">
             <template #body="{ data: row }">
               <span
                 :class="Number(row.growthRate ?? 0) >= 0 ? 'text-green-600' : 'text-red-500'"
@@ -474,7 +477,7 @@ onUnmounted(() => {
               </span>
             </template>
           </Column>
-          <Column field="churnRate" header="解約率">
+          <Column field="churnRate" :header="$t('admin_system.analytics.churn_rate')">
             <template #body="{ data: row }">
               {{ row.churnRate !== undefined ? (Number(row.churnRate) * 100).toFixed(1) + '%' : '—' }}
             </template>
