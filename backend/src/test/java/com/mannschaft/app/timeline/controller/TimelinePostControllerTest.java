@@ -48,6 +48,8 @@ class TimelinePostControllerTest {
     @Mock private com.mannschaft.app.timeline.service.TimelineRanchNativeOperationFacade ranchNative;
     /** F06.4.1 努力由来の投稿の F00 ガード（本テストの対象外。通常の投稿として通す）。 */
     @Mock private com.mannschaft.app.timeline.service.TimelineEffortReadGuard effortReadGuard;
+    /** CMP-261216-0924 の管理操作の到達判定（本テストの対象外）。 */
+    @Mock private com.mannschaft.app.timeline.service.TimelinePostAccessGuard postAccessGuard;
     private final org.springframework.mock.web.MockHttpServletRequest servletRequest = new org.springframework.mock.web.MockHttpServletRequest();
     private TimelinePostController controller;
     private MockedStatic<SecurityUtils> securityUtils;
@@ -58,7 +60,7 @@ class TimelinePostControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new TimelinePostController(postService, ranchNative, servletRequest, scopeIdResolver, effortReadGuard);
+        controller = new TimelinePostController(postService, ranchNative, servletRequest, scopeIdResolver, effortReadGuard, postAccessGuard);
         Mockito.lenient().when(effortReadGuard.isVisible(Mockito.any(), Mockito.any())).thenReturn(true);
         Mockito.lenient().when(effortReadGuard.visibleDetail(Mockito.any(), Mockito.any()))
                 .thenAnswer(invocation -> invocation.getArgument(0));

@@ -533,6 +533,8 @@
     "pinError": "Failed to change pin",
     "deleted": "Post deleted",
     "deleteError": "Failed to delete",
+    "deleteConfirmHeader": "Delete post",
+    "deleteConfirmMessage": "Delete this post? This cannot be undone.",
     "reposted": "Reposted",
     "repostError": "Failed to repost"
   }

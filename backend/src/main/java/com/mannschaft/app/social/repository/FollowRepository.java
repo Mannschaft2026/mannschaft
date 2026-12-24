@@ -20,6 +20,58 @@ import java.util.Optional;
  */
 public interface FollowRepository extends JpaRepository<FollowEntity, Long> {
 
+    /** 種別集合と順序を固定し、cursor条件を持たない初回一覧。 */
+    @Query("""
+            SELECT f FROM FollowEntity f
+            WHERE f.followerType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followerId = :userId
+              AND f.followedType IN :allowedTypes
+            ORDER BY f.createdAt DESC, f.id DESC
+            """)
+    List<FollowEntity> findFollowingFirst(@Param("userId") Long userId,
+            @Param("allowedTypes") java.util.Collection<FollowerType> allowedTypes,
+            Pageable pageable);
+
+    /** 種別集合と順序を固定し、境界後だけを読む継続一覧。 */
+    @Query("""
+            SELECT f FROM FollowEntity f
+            WHERE f.followerType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followerId = :userId
+              AND f.followedType IN :allowedTypes
+              AND (f.createdAt < :createdAt OR (f.createdAt = :createdAt AND f.id < :id))
+            ORDER BY f.createdAt DESC, f.id DESC
+            """)
+    List<FollowEntity> findFollowingBefore(@Param("userId") Long userId,
+            @Param("allowedTypes") java.util.Collection<FollowerType> allowedTypes,
+            @Param("createdAt") java.time.LocalDateTime createdAt, @Param("id") Long id,
+            Pageable pageable);
+
+    /** 種別集合と順序を固定し、cursor条件を持たない初回一覧。 */
+    @Query("""
+            SELECT f FROM FollowEntity f
+            WHERE f.followedType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followedId = :userId
+              AND f.followerType IN :allowedTypes
+            ORDER BY f.createdAt DESC, f.id DESC
+            """)
+    List<FollowEntity> findFollowersFirst(@Param("userId") Long userId,
+            @Param("allowedTypes") java.util.Collection<FollowerType> allowedTypes,
+            Pageable pageable);
+
+    /** 種別集合と順序を固定し、境界後だけを読む継続一覧。 */
+    @Query("""
+            SELECT f FROM FollowEntity f
+            WHERE f.followedType = com.mannschaft.app.social.FollowerType.USER
+              AND f.followedId = :userId
+              AND f.followerType IN :allowedTypes
+              AND (f.createdAt < :createdAt OR (f.createdAt = :createdAt AND f.id < :id))
+            ORDER BY f.createdAt DESC, f.id DESC
+            """)
+    List<FollowEntity> findFollowersBefore(@Param("userId") Long userId,
+            @Param("allowedTypes") java.util.Collection<FollowerType> allowedTypes,
+            @Param("createdAt") java.time.LocalDateTime createdAt, @Param("id") Long id,
+            Pageable pageable);
+
     String COUNT_PENDING_TEAM_FOLLOWS = """
             SELECT COUNT(f) FROM FollowEntity f
             WHERE f.followerType = com.mannschaft.app.social.FollowerType.TEAM

@@ -23,7 +23,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -34,8 +33,8 @@ import java.util.Set;
  *
  * <p><b>TX 境界（PR #3387 D-3T 根治）</b>: クラス単位の {@code @Transactional} を付けない。閲覧系メソッドは
  * 他ドメインの権限確認（{@code AccessControlService}）を読むので、member の TX の外で走らせる
- * （付けると権限確認が member の TX に入り、D-3T が赤になる）。書き込みメソッドは必ずメソッド単位の
- * {@code @Transactional} を持つこと。閲覧で生じる短い隙の扱いは
+ * （付けると権限確認が member の TX に入り、D-3T が赤になる）。書き込みも TX 外で認可し、保存は
+ * {@link MemberPageWriter} の単一 TX に渡す。閲覧で生じる短い隙の扱いは
  * docs/features/F06.6_member_subtab_visibility.md「TX 境界とレース」節を参照。</p>
  */
 @Slf4j
@@ -47,6 +46,7 @@ public class MemberProfileService {
     private final TeamPageService pageService;
     private final MemberMapper memberMapper;
     private final MemberProfileSelfEditWriter selfEditWriter;
+    private final MemberPageWriter pageWriter;
 
     private static final int BULK_LIMIT = 100;
     private static final int REORDER_LIMIT = 100;
@@ -92,53 +92,56 @@ public class MemberProfileService {
     /**
      * メンバープロフィールを作成する。
      */
-    @Transactional
     public MemberProfileResponse createProfile(Long actorUserId, CreateMemberProfileRequest request) {
         // ページ存在確認 + entity 由来スコープで ADMIN 以上検証（Wave3-B2 member 認可根治）
         TeamPageEntity page = pageService.findPageOrThrow(request.getTeamPageId());
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
+        boolean draftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, page);
 
-        // ユーザー重複チェック
-        if (request.getUserId() != null &&
-                profileRepository.existsByTeamPageIdAndUserId(request.getTeamPageId(), request.getUserId())) {
-            throw new BusinessException(MemberErrorCode.DUPLICATE_USER);
-        }
+        return pageWriter.write(request.getTeamPageId(), draftAllowed, locked -> {
+            // ユーザー重複チェック
+            if (request.getUserId() != null &&
+                    profileRepository.existsByTeamPageIdAndUserId(request.getTeamPageId(), request.getUserId())) {
+                throw new BusinessException(MemberErrorCode.DUPLICATE_USER);
+            }
 
-        MemberProfileEntity entity = MemberProfileEntity.builder()
-                .teamPageId(request.getTeamPageId())
-                .userId(request.getUserId())
-                .displayName(request.getDisplayName())
-                .memberNumber(request.getMemberNumber())
-                .photoS3Key(request.getPhotoS3Key())
-                .bio(request.getBio())
-                .position(request.getPosition())
-                .customFieldValues(request.getCustomFieldValues())
-                .build();
+            MemberProfileEntity entity = MemberProfileEntity.builder()
+                    .teamPageId(request.getTeamPageId())
+                    .userId(request.getUserId())
+                    .displayName(request.getDisplayName())
+                    .memberNumber(request.getMemberNumber())
+                    .photoS3Key(request.getPhotoS3Key())
+                    .bio(request.getBio())
+                    .position(request.getPosition())
+                    .customFieldValues(request.getCustomFieldValues())
+                    .build();
 
-        MemberProfileEntity saved = profileRepository.save(entity);
-        log.info("プロフィール作成: profileId={}, teamPageId={}", saved.getId(), request.getTeamPageId());
-        return memberMapper.toMemberProfileResponse(saved);
+            MemberProfileEntity saved = profileRepository.save(entity);
+            log.info("プロフィール作成: profileId={}, teamPageId={}", saved.getId(), request.getTeamPageId());
+            return memberMapper.toMemberProfileResponse(saved);
+        });
     }
 
     /**
      * メンバープロフィールを更新する。
      */
-    @Transactional
     public MemberProfileResponse updateProfile(Long actorUserId, Long profileId, UpdateMemberProfileRequest request) {
-        MemberProfileEntity entity = findProfileOrThrow(profileId);
-        TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
+        Long pageId = findProfileOrThrow(profileId).getTeamPageId();
+        TeamPageEntity page = pageService.findPageOrThrow(pageId);
+        boolean draftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, page);
 
-        Integer sortOrder = request.getSortOrder() != null ? request.getSortOrder() : entity.getSortOrder();
-        Boolean isVisible = request.getIsVisible() != null ? request.getIsVisible() : entity.getIsVisible();
+        return pageWriter.write(pageId, draftAllowed, locked -> {
+            MemberProfileEntity entity = findProfileOrThrow(profileId);
+            Integer sortOrder = request.getSortOrder() != null ? request.getSortOrder() : entity.getSortOrder();
+            Boolean isVisible = request.getIsVisible() != null ? request.getIsVisible() : entity.getIsVisible();
 
-        entity.update(request.getDisplayName(), request.getMemberNumber(),
-                request.getPhotoS3Key(), request.getBio(), request.getPosition(),
-                request.getCustomFieldValues(), sortOrder, isVisible);
+            entity.update(request.getDisplayName(), request.getMemberNumber(),
+                    request.getPhotoS3Key(), request.getBio(), request.getPosition(),
+                    request.getCustomFieldValues(), sortOrder, isVisible);
 
-        MemberProfileEntity saved = profileRepository.save(entity);
-        log.info("プロフィール更新: profileId={}", profileId);
-        return memberMapper.toMemberProfileResponse(saved);
+            MemberProfileEntity saved = profileRepository.save(entity);
+            log.info("プロフィール更新: profileId={}", profileId);
+            return memberMapper.toMemberProfileResponse(saved);
+        });
     }
 
     /** 本人の在籍・閲覧権限とページ設定を確認し、許可項目だけを部分更新する。 */
@@ -160,19 +163,20 @@ public class MemberProfileService {
     /**
      * メンバープロフィールを削除する。
      */
-    @Transactional
     public void deleteProfile(Long actorUserId, Long profileId) {
-        MemberProfileEntity entity = findProfileOrThrow(profileId);
-        TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        pageService.checkProfileDeleteOrNotFound(actorUserId, page);
-        profileRepository.delete(entity);
-        log.info("プロフィール削除: profileId={}", profileId);
+        Long pageId = findProfileOrThrow(profileId).getTeamPageId();
+        TeamPageEntity page = pageService.findPageOrThrow(pageId);
+        boolean draftAllowed = pageService.checkProfileDeleteOrNotFound(actorUserId, page);
+        pageWriter.write(pageId, draftAllowed, locked -> {
+            profileRepository.delete(findProfileOrThrow(profileId));
+            log.info("プロフィール削除: profileId={}", profileId);
+            return null;
+        });
     }
 
     /**
      * メンバープロフィールを一括登録する。
      */
-    @Transactional
     public BulkCreateMemberResponse bulkCreate(Long actorUserId, BulkCreateMemberRequest request) {
         if (request.getMembers().size() > BULK_LIMIT) {
             throw new BusinessException(MemberErrorCode.BULK_LIMIT_EXCEEDED);
@@ -180,7 +184,12 @@ public class MemberProfileService {
 
         // ページ存在確認 + entity 由来スコープで ADMIN 以上検証（Wave3-B2 member 認可根治）
         TeamPageEntity page = pageService.findPageOrThrow(request.getTeamPageId());
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
+        boolean draftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, page);
+
+        return pageWriter.write(request.getTeamPageId(), draftAllowed, locked -> saveBulk(request));
+    }
+
+    private BulkCreateMemberResponse saveBulk(BulkCreateMemberRequest request) {
 
         int createdCount = 0;
         List<Long> skippedUserIds = new ArrayList<>();
@@ -216,11 +225,10 @@ public class MemberProfileService {
     /**
      * 前年度ページからメンバーをコピーする。
      */
-    @Transactional
     public CopyMembersResponse copyMembers(Long actorUserId, Long targetPageId, CopyMembersRequest request) {
         // ターゲットページ存在確認 + ADMIN 以上検証（コピー書き込み先の変更系権限。Wave3-B2 member 認可根治）
         TeamPageEntity targetPage = pageService.findPageOrThrow(targetPageId);
-        pageService.checkPageAdminOrNotFound(actorUserId, targetPage);
+        boolean targetDraftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, targetPage);
 
         // AC-29: 同一ページをコピー元にすることは常に無意味な操作であり、コピー元の読み出し（存在確認・
         // スコープ照合・MEMBER 以上検証）より前に弾く（コピー元へは一切アクセスしない）。
@@ -236,8 +244,13 @@ public class MemberProfileService {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
         // コピー元は MEMBER 以上であること（業務操作のため、サブタブ公開設定の緩和は効かせない）
-        pageService.checkPageMemberRoleOrNotFound(actorUserId, sourcePage);
+        boolean sourceDraftAllowed = pageService.checkPageMemberRoleOrNotFound(actorUserId, sourcePage);
 
+        return pageWriter.writeCopy(request.getSourcePageId(), sourceDraftAllowed, targetPageId, targetDraftAllowed,
+                () -> saveCopies(targetPageId, request));
+    }
+
+    private CopyMembersResponse saveCopies(Long targetPageId, CopyMembersRequest request) {
         List<MemberProfileEntity> sourceMembers =
                 profileRepository.findByTeamPageIdAndIsVisibleTrueOrderBySortOrder(request.getSourcePageId());
 
@@ -286,7 +299,6 @@ public class MemberProfileService {
     /**
      * メンバーの表示順を一括更新する。
      */
-    @Transactional
     public ReorderResponse reorderMembers(Long actorUserId, ReorderRequest request) {
         if (request.getOrders().size() > REORDER_LIMIT) {
             throw new BusinessException(MemberErrorCode.REORDER_LIMIT_EXCEEDED);
@@ -294,7 +306,12 @@ public class MemberProfileService {
 
         // ページ存在確認 + entity 由来スコープで ADMIN 以上検証（Wave3-B2 member 認可根治）
         TeamPageEntity page = pageService.findPageOrThrow(request.getTeamPageId());
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
+        boolean draftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, page);
+
+        return pageWriter.write(request.getTeamPageId(), draftAllowed, locked -> saveOrders(request));
+    }
+
+    private ReorderResponse saveOrders(ReorderRequest request) {
 
         int updatedCount = 0;
         for (ReorderRequest.OrderItem item : request.getOrders()) {
