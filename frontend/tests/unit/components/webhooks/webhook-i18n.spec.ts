@@ -28,7 +28,7 @@ const endpoint = {
   id: 1, scopeType: 'TEAM', scopeId: '42', name: '通知先', url: 'https://example.com/hook', isActive: true,
   description: null, timeoutMs: 5000, eventTypes: ['team.member.joined', 'team.member.left'], createdAt: '2026-12-01T00:00:00',
 }
-const incoming = { id: 2, name: '受け口', token: 'abcdef123456', isActive: false, createdAt: '2026-12-01T00:00:00' }
+const incoming = { id: 2, name: '受け口', token: 'dummy-token', isActive: false, createdAt: '2026-12-01T00:00:00' }
 const apiKey = { id: 3, name: '連携キー', keyPrefix: 'mk_1', scopes: [], isActive: true, expiresAt: null, lastUsedAt: null }
 
 const Overlay = {
