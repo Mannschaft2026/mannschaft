@@ -1,0 +1,206 @@
+/**
+ * システム管理画面（pages/system-admin）8画面の i18n（直書きの解消）— 実機 E2E（CMP-260905-2214）
+ *
+ * API モックなし。実 BE・実 FE・実ブラウザで次を確かめる。
+ *   - 6言語それぞれで、8画面の見出し・一覧・ダイアログ・ツールチップが訳で出る。ja 以外に日本語の文言が残らず、
+ *     どの言語でも未解決のキーが出ない
+ *   - ナビゲーション機能と村カテゴリを画面で追加・編集・切替・削除し、通知と確認文が訳で出る
+ *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
+ *
+ * 失敗の通知（分析は API ごとに失敗を受けるため、画面全体の失敗の通知は出ない）・分析の集計値・フィードバックの「タイトルなし」（投稿時にタイトルが必須で、実データでは作れない）は
+ * 単体テスト（system-admin-i18n.spec.ts）で確かめる。
+ * メール送信キューの行はパスワード再設定の依頼で作る。画面からも API からも消せないため残る。
+ *
+ * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
+ *   tests/e2e/real/cmp-260905-2214-system-admin-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
+ */
+import { expect, test, type Page } from '@playwright/test'
+import {
+  BE, LANGS, button, denyDirectAccess, expectTranslated, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
+} from './helpers/admin-i18n'
+
+test.use({ storageState: { cookies: [], origins: [] } })
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(900_000)
+
+const API = `${BE}/api/v1/system-admin`
+
+const toast = (page: Page, text: string) =>
+  expect(page.locator('.p-toast').getByText(text, { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+const heading = (page: Page, name: string) =>
+  expect(page.getByRole('heading', { name, exact: true })).toBeVisible({ timeout: 60_000 })
+/** 再読み込みボタンのツールチップ。描画の更新と重なるとホバーが届かないことがあるため、出るまで乗せ直す。 */
+async function tooltip(page: Page, text: string) {
+  await expect(async () => {
+    await page.mouse.move(0, 0)
+    await page.locator('main button:has(.pi-refresh)').first().hover()
+    await expect(page.locator('.p-tooltip')).toHaveText(text, { timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+  await page.mouse.move(0, 0)
+}
+/** 確認ダイアログ（window.confirm）の文言を確かめて承諾する。 */
+const acceptConfirm = (page: Page, text: string) =>
+  page.once('dialog', (dialog) => {
+    expect.soft(dialog.message()).toBe(text)
+    void dialog.accept()
+  })
+
+test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async ({ page }, info) => {
+  await loginAsOperator(page)
+  let current: Lang = 'ja'
+  // 失敗したときに残さないよう、作ったものの URL を控える
+  const created = new Set<string>()
+  try {
+    const reset = await page.request.post(`${BE}/api/v1/auth/password-reset/request`, {
+      data: { email: 'e2e-user@test.mannschaft.local' },
+    })
+    expect(reset.ok()).toBe(true)
+    const banner = await page.request.post(`${API}/incident-banners`, { data: { message: 'i18n', level: 'INFO' } })
+    expect(banner.ok()).toBe(true)
+    created.add(`${API}/incident-banners/${((await banner.json()) as { data: { id: string } }).data.id}`)
+
+    for (const lang of LANGS) {
+      await switchLanguage(page, current, lang)
+      current = lang
+      const m = messages(lang, 'admin_system')
+      const b = button(lang)
+      const stamp = Date.now().toString(36)
+
+      const a = m.analytics!
+      await open(page, '/system-admin/analytics', lang)
+      await heading(page, a.title!)
+      await expect(page.getByRole('heading', { name: a.module_ranking!, exact: true })).toBeVisible({ timeout: 60_000 })
+      await expectTranslated(page, 'main', lang)
+      await tooltip(page, a.reload!)
+      await shot(page, info, `analytics-${lang}`)
+      await page.locator('main .p-select').click()
+      await expect(page.getByRole('option')).toHaveText([a.this_month!, a.last_month!, a.last_3_months!, a.this_year!])
+      await page.keyboard.press('Escape')
+
+      await open(page, '/system-admin/beta-restriction', lang)
+      await heading(page, messages(lang, 'beta_restriction').title as unknown as string)
+      await expect(page.getByText(m.beta_restriction!.restriction!, { exact: true })).toBeVisible({ timeout: 60_000 })
+      await expectTranslated(page, 'main', lang)
+      await shot(page, info, `beta-${lang}`)
+
+      const o = m.email_outbox!
+      await open(page, '/system-admin/email-outbox', lang)
+      const rows = page.locator('main tbody tr')
+      await expect(rows.first()).toBeVisible({ timeout: 60_000 })
+      const list = (await (await page.request.get(`${API}/email-outbox?page=0&size=20`)).json()) as {
+        data: { content: Array<{ id: string }>; totalElements: number }
+      }
+      const { content, totalElements } = list.data
+      await expect(
+        page.getByText(o.range!.replace('{total}', String(totalElements)).replace('{from}', '1').replace('{to}', String(content.length)), { exact: true }),
+      ).toBeVisible()
+      await expectTranslated(page, 'main', lang)
+      await shot(page, info, `outbox-${lang}`)
+      await open(page, `/system-admin/email-outbox/${content[0]!.id}`, lang)
+      await expect(page.locator('main thead th')).toHaveText([o.var_key!, o.var_value!], { timeout: 60_000 })
+      await expectTranslated(page, 'main', lang)
+      await shot(page, info, `outbox-detail-${lang}`)
+
+      await open(page, '/system-admin/feedbacks', lang)
+      await expect(page.locator('main table')).toBeVisible({ timeout: 60_000 })
+      await expectTranslated(page, 'main', lang)
+
+      const i = m.incident_banners!
+      const ib = messages(lang, 'system_admin_incident_banner', 'incident_banner') as unknown as Record<string, string>
+      await open(page, '/system-admin/incident-banners', lang)
+      await expect(
+        page.getByText(i.period!.replace('{from}', ib.period_immediate!).replace('{to}', ib.period_manual!), { exact: true }).first(),
+      ).toBeVisible({ timeout: 60_000 })
+      await expectTranslated(page, 'main', lang)
+      await tooltip(page, i.reload!)
+      await shot(page, info, `banners-${lang}`)
+
+      // ナビゲーション機能: 追加 → 無効 → 有効 → 編集 → 削除
+      const n = m.nav_features!
+      const key = `i18n-${lang}-${stamp}`
+      await open(page, '/system-admin/nav-features', lang)
+      await heading(page, n.title!)
+      const row = page.locator('main tbody tr', { hasText: key })
+      await page.getByRole('button', { name: n.add_item!, exact: true }).click()
+      const add = page.getByRole('dialog', { name: n.dialog_create! })
+      await expect(add.getByText(n.key_with_pattern!.replace('{pattern}', '^[a-z0-9-]+$'), { exact: true })).toBeVisible()
+      const example = (value: string) => add.getByPlaceholder(n.example!.replace('{value}', value), { exact: true })
+      await expectTranslated(page, add, lang)
+      await shot(page, info, `nav-dialog-${lang}`)
+      await example('reservation-management').fill(key)
+      await example('nav.reservationManagement').fill('nav.todo')
+      await example('/reservations').fill('/todos')
+      await add.locator('.p-toggleswitch-input').nth(1).click()
+      created.add(`${API}/nav-features/${key}`)
+      await add.getByRole('button', { name: n.add!, exact: true }).click()
+      await toast(page, n.added!)
+      await expect(row.getByText(n.paid!, { exact: true })).toBeVisible()
+      await expectTranslated(page, 'main', lang)
+      await shot(page, info, `nav-${lang}`)
+      await row.locator('.p-toggleswitch-input').click()
+      await toast(page, n.disabled_done!)
+      await row.locator('.p-toggleswitch-input').click()
+      await toast(page, n.enabled_done!)
+      await row.locator('button:has(.pi-pencil)').click()
+      const edit = page.getByRole('dialog', { name: n.dialog_edit!.replace('{key}', key) })
+      await expectTranslated(page, edit, lang)
+      await shot(page, info, `nav-edit-${lang}`)
+      await edit.getByRole('button', { name: b.update!, exact: true }).click()
+      await toast(page, n.updated!)
+      acceptConfirm(page, n.delete_confirm!.replace('{key}', key))
+      await row.locator('button:has(.pi-trash)').click()
+      await toast(page, n.deleted!)
+      await expect(row).toHaveCount(0)
+      created.delete(`${API}/nav-features/${key}`)
+
+      // 村カテゴリ: 追加 → 編集 → 削除
+      const v = m.village_categories!
+      const cm = messages(lang, 'village').categoryManagement!
+      await open(page, '/system-admin/village-categories', lang)
+      await heading(page, cm.title!)
+      await expect(page.locator('main thead th')).toContainText([cm.nameLabel!, v.level!, cm.orderLabel!], { timeout: 60_000 })
+      await expectTranslated(page, 'main', lang)
+      await tooltip(page, v.reload!)
+      await page.getByRole('button', { name: cm.addCategory!, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: cm.addCategory! })
+      await dialog.locator('input').first().fill('  ')
+      await expect(dialog.getByText(v.name_required!, { exact: true })).toBeVisible()
+      await expectTranslated(page, dialog, lang)
+      await shot(page, info, `category-dialog-${lang}`)
+      await dialog.locator('input').first().fill(key)
+      const posted = page.waitForResponse((r) => r.url() === `${API}/village-categories` && r.request().method() === 'POST')
+      await dialog.locator('.p-dialog-footer button').last().click()
+      const url = `${API}/village-categories/${((await (await posted).json()) as { data: { id: string } }).data.id}`
+      created.add(url)
+      await toast(page, v.added!)
+      const cat = page.locator('main tbody tr', { hasText: key })
+      await cat.getByRole('button', { name: b.edit!, exact: true }).click()
+      await page.getByRole('dialog', { name: cm.editCategory! }).locator('.p-dialog-footer button').last().click()
+      await toast(page, v.updated!)
+      await shot(page, info, `categories-${lang}`)
+      acceptConfirm(page, cm.deleteConfirm!)
+      await cat.getByRole('button', { name: b.delete!, exact: true }).click()
+      await toast(page, v.deleted!)
+      await expect(cat).toHaveCount(0)
+      created.delete(url)
+    }
+  } finally {
+    // 片付けの失敗で元の失敗を隠さないよう、消せなかったものは最後に知らせる
+    const left: string[] = []
+    for (const url of created) if (!(await page.request.delete(url)).ok()) left.push(url)
+    await switchLanguage(page, current, 'ja')
+    expect.soft(left, '作成したデータの削除').toEqual([])
+  }
+})
+
+const ja = messages('ja', 'admin_system')
+denyDirectAccess({
+  '/system-admin/analytics': ja.analytics!.title!,
+  '/system-admin/beta-restriction': messages('ja', 'beta_restriction').title as unknown as string,
+  '/system-admin/email-outbox': messages('ja', 'system_admin_email_outbox', 'email_outbox').title as unknown as string,
+  '/system-admin/email-outbox/00000000-0000-0000-0000-000000000000': messages('ja', 'system_admin_email_outbox', 'email_outbox').detail!.title!,
+  '/system-admin/feedbacks': messages('ja', 'feedback').inbox!.title!,
+  '/system-admin/incident-banners': messages('ja', 'system_admin_incident_banner', 'incident_banner').title as unknown as string,
+  '/system-admin/nav-features': ja.nav_features!.title!,
+  '/system-admin/village-categories': messages('ja', 'village').categoryManagement!.title!,
+})

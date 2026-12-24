@@ -1,0 +1,96 @@
+{
+  "admin_system": {
+    "analytics": {
+      "title": "Business analytics",
+      "description": "View revenue, user and module statistics",
+      "reload": "Reload",
+      "this_month": "This month",
+      "last_month": "Last month",
+      "last_3_months": "Last 3 months",
+      "this_year": "This year",
+      "load_failed": "Failed to load analytics data",
+      "net_revenue": "Net revenue (JPY)",
+      "new_users": "New users",
+      "churned_users": "Churned users",
+      "mrr": "Monthly revenue (MRR)",
+      "month_over_month": "{rate}% vs. previous month",
+      "active_users": "Active users",
+      "paying_users_count": "Paying users: {count}",
+      "churn_rate_latest": "Churn rate (latest)",
+      "user_churn_rate": "User churn rate",
+      "converted_users": "Users converted to paid",
+      "conversion_rate": "Conversion rate: {rate}",
+      "revenue_trend": "Revenue trend",
+      "user_changes": "User growth and churn",
+      "no_data": "No data",
+      "module_ranking": "Revenue ranking by module",
+      "module_name": "Module name",
+      "active_teams": "Active teams",
+      "revenue": "Revenue (JPY)",
+      "revenue_share": "Revenue share",
+      "growth_rate": "Growth rate",
+      "churn_rate": "Churn rate"
+    },
+    "beta_restriction": {
+      "load_failed": "Failed to load settings",
+      "save_failed": "Failed to save settings",
+      "restriction": "Restriction"
+    },
+    "email_outbox": {
+      "var_key": "Key",
+      "var_value": "Value",
+      "range": "{from}–{to} of {total}"
+    },
+    "feedbacks": {
+      "untitled": "(No title)"
+    },
+    "incident_banners": {
+      "reload": "Reload",
+      "period": "{from} – {to}"
+    },
+    "nav_features": {
+      "title": "Navigation feature management",
+      "add_item": "Add item",
+      "dialog_create": "Add navigation item",
+      "dialog_edit": "Edit: {key}",
+      "key": "Key",
+      "key_with_pattern": "Key ({pattern})",
+      "label_key": "i18n key",
+      "icon": "Icon",
+      "path": "Path",
+      "order": "Order",
+      "sort_order": "Sort order",
+      "fixed": "Fixed",
+      "paid": "Paid",
+      "paid_required": "Paid plan required",
+      "enabled": "Enabled",
+      "mobile_visible": "Show on mobile",
+      "example": "e.g. {value}",
+      "add": "Add",
+      "load_failed": "Failed to load",
+      "enabled_done": "Enabled",
+      "disabled_done": "Disabled",
+      "updated": "Updated",
+      "update_failed": "Failed to update",
+      "added": "Added",
+      "add_failed": "Failed to add",
+      "delete_confirm": "Delete \"{key}\"?",
+      "deleted": "Deleted",
+      "delete_failed": "Failed to delete"
+    },
+    "village_categories": {
+      "reload": "Reload",
+      "load_failed": "Village Category Management – Failed to load",
+      "name_required": "Category name is required",
+      "name_too_long": "Enter no more than {max} characters",
+      "added": "Category added",
+      "updated": "Category updated",
+      "save_failed": "Failed to save",
+      "deleted": "Deleted",
+      "delete_failed": "Failed to delete",
+      "level_n": "Level {level}",
+      "level": "Level",
+      "empty": "No categories registered yet"
+    }
+  }
+}
