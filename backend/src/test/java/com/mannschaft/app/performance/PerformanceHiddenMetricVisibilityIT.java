@@ -129,10 +129,10 @@ class PerformanceHiddenMetricVisibilityIT extends AbstractMySqlIntegrationTest {
     @DisplayName("指標定義の一覧: 管理者以外には非公開の指標を返さない。ただし自己記録できる指標は入力に要るので返す")
     void metricDefinitions() throws Exception {
         String path = TEAM + "/performance/metrics";
-        assertThat(names(call(fx.admin, path), "$.data[*].name"))
+        assertThat(names(call(fx.admin, path), "$.data[*].definition.name"))
                 .containsExactlyInAnyOrder("公開", "非公開", "非公開の自己記録");
         for (Long viewer : nonAdmins()) {
-            assertThat(names(call(viewer, path), "$.data[*].name")).as("viewer=%s", viewer)
+            assertThat(names(call(viewer, path), "$.data[*].definition.name")).as("viewer=%s", viewer)
                     .containsExactlyInAnyOrder("公開", "非公開の自己記録");
         }
     }
