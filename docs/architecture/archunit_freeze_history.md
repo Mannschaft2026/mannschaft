@@ -1116,3 +1116,16 @@ CMP-261008-1704（FOLLOWERS_ONLY の記事が誰にも見えない）PR-A。マ�
 - `PermissionGroupService.addUserPermissionGroup(Long, Long, Long, String, Long)`・`removeUserPermissionGroup(同)` → `auth.repository.UserRepository`（`UserRowLockService#lockAll`。一意制約の無い割当の重複防止と退会との直列化）・`membership.repository.MembershipRepository`（`AccessControlService` による在籍・実効ロールの読み取り）・`auth.repository.AuditLogRepository`（`BillingPermissionGroupGuard` の拒否・成功の監査）
 
 書き込みは自ドメインの `user_permission_groups` だけ。到達先の集合は `PermissionGroupSingleAssignmentAuditedTxTest` が完全一致で固定し、全件置換の入口を免除していないことも確かめる。D-1・D-3・D-5・UUID・`stored.rules` と凍結ストアは変更していない。監査済み例外の追加は、到達先を 3 Repository に限ることを条件にオーナー裁可済み（2026-12-22）。
+
+## 2026-12-24 管理画面の契約不一致の修正（管理者ダッシュボードのメンバー数）に伴う凍結行の付け替え（オーナー裁可済み（2026-12-24））
+
+管理画面の契約不一致の修正で、`AdminDashboardService.countMembers(String, Long)` がチーム・組織ごとの `countByTeamId` / `countByOrganizationId` の代わりに、スコープ種別を引数に取る `UserRoleRepository.countMembersByScope(String, Long)` 1 本を呼ぶようになった。D-5・D-3 の既存行は呼び出し先のメソッド名をキーに含むため、依存先が変わらなくても付け替えが要る。
+
+オーナー裁可（2026-12-24）: 範囲は下表の D-5・D-3 の行だけ。依存先 Repository は不変、新しいクラス対は 0、違反件数は各 1 減。refreeze はしない。
+
+| ストア | 対象 | 依存先 Repository | 変更 | 行数 |
+|---|---|---|---|---|
+| D-5（427c445d） | `AdminDashboardService.countMembers` | `role.repository.UserRoleRepository` | 旧 2 行（`countByOrganizationId`・`countByTeamId`）→ 新 1 行（`countMembersByScope`） | 1639 → 1638 |
+| D-3（f14374b1） | 同上 | 同上 | 同上 | 1141 → 1140 |
+
+上限定数は規約（返済 PR では変えず、締めレーン L-SHIME が引き下げる）に従い変更しない（実測が上限を下回るだけ）。D-1・D-1 API 境界・D-3T・D-2b・UUID・`stored.rules` は変更していない。ローカルの絞り込み無し `archUnitTest` が自動で消す D-3T の行は範囲外なので元に戻した。
