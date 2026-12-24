@@ -20,6 +20,7 @@ RUN chmod +x gradlew && ./gradlew dependencies --no-daemon --quiet
 # Copy source and build the fat JAR
 # lombok.config はコンパイル結果を変える（copyableAnnotations で @Qualifier をコンストラクタ引数へ写す）。
 # 欠けてもビルドは通り、同一型の複数 Bean を @Primary で取り違えたまま起動してしまうため必ず含める。
+COPY lombok.config ./
 COPY src/ src/
 RUN ./gradlew bootJar --no-daemon --quiet -x test
 

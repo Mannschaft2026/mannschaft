@@ -27,7 +27,7 @@ build-logic/.gradle/
 build-logic/build/
 # Dockerfile.deploy（事前ビルド済み JAR を COPY する runtime-only 構成）のために build/libs/ だけ残す。
 # .dockerignore は行内コメントを解釈しないため、注記は必ず別行に置く（同じ行に書くとパターンが一致せず JAR が除外される）
-!build/libs/
+!build/libs/          # kept only when using pre-built JAR (not used in multi-stage)
 
 # OS artefacts
 .DS_Store
