@@ -52,7 +52,8 @@ export interface PointHistory {
 /** BE の RankingResponse と同じ項目。 */
 export interface RankingEntry {
   userId: number
-  displayName: string
+  /** 利用者が見つからないときは null */
+  displayName: string | null
   totalPoints: number
   rankPosition: number
 }

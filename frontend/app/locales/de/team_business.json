@@ -64,6 +64,7 @@
       "tab_badges": "Abzeichen",
       "tab_ranking": "Rangliste",
       "badges_empty": "Noch keine Abzeichen erhalten",
+      "member_unknown": "Name nicht verfügbar",
       "ranking_empty": "Keine Ranglistendaten",
       "period": {
         "WEEKLY": "Woche",

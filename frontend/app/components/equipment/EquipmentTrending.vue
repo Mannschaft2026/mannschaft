@@ -10,9 +10,11 @@ const { getTrending } = useEquipmentTrending(props.teamId)
 const data = ref<EquipmentTrendingResponse | null>(null)
 const loading = ref(false)
 const visible = ref(true)  // エラー時に false にして非表示
-const is503 = ref(false)
 const showOptOutDialog = ref(false)
 const selectedCategory = ref<string | null>(null)
+
+// 対象チームなのに一度も集計されていない（機能が無効・テンプレート未設定なら teamTemplate が null）
+const preparing = computed(() => !!data.value?.teamTemplate && data.value.calculatedAt === null)
 
 // カテゴリ一覧を ranking から抽出（重複除去）
 const categories = computed(() => {
@@ -36,16 +38,9 @@ async function load() {
     const res = await getTrending({ limit: 10 })
     data.value = res.data
   } catch (err: unknown) {
-    // 503 = ランキング準備中
-    const status = (err as { statusCode?: number })?.statusCode
-    if (status === 503) {
-      is503.value = true
-      // 503 でも空状態として表示（非表示にはしない）
-    } else {
-      // その他のエラーはコンポーネントごと非表示
-      console.warn('[EquipmentTrending] API error, hiding component', err)
-      visible.value = false
-    }
+    // 補助的な欄なので、取得に失敗したらコンポーネントごと非表示
+    console.warn('[EquipmentTrending] API error, hiding component', err)
+    visible.value = false
   } finally {
     loading.value = false
   }
@@ -86,7 +81,7 @@ onMounted(() => load())
       />
     </template>
 
-    <EquipmentTrendingEmpty v-else-if="!loading" :is503="is503" />
+    <EquipmentTrendingEmpty v-else-if="!loading" :preparing="preparing" />
 
     <!-- Amazon アソシエイト表記 -->
     <p v-if="data && filteredItems.some((r) => r.replenishUrl)" class="mt-3 text-xs text-surface-300">

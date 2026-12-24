@@ -64,6 +64,7 @@
       "tab_badges": "バッジ",
       "tab_ranking": "ランキング",
       "badges_empty": "まだバッジを獲得していません",
+      "member_unknown": "名前不明",
       "ranking_empty": "ランキングデータがありません",
       "period": {
         "WEEKLY": "週間",

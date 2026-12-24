@@ -14,6 +14,7 @@ import MyServiceRecords from '~/pages/my/service-records.vue'
 import Gamification from '~/pages/teams/[slug]/gamification.vue'
 import Performance from '~/pages/teams/[slug]/performance.vue'
 import EquipmentTrending from '~/components/equipment/EquipmentTrending.vue'
+import EquipmentTrendingEmpty from '~/components/equipment/EquipmentTrendingEmpty.vue'
 import EquipmentTrendingHeader from '~/components/equipment/EquipmentTrendingHeader.vue'
 import EquipmentTrendingOptOutDialog from '~/components/equipment/EquipmentTrendingOptOutDialog.vue'
 
@@ -53,14 +54,14 @@ const passthrough = (name: string) => defineComponent({
   name, inheritAttrs: false, emits: ['update:modelValue'],
   setup: (_, { attrs, slots }) => () => (attrs.visible === false ? null : h('div', { 'data-stub': name, 'data-label': attrs.label, 'data-message': attrs.message, 'data-title': attrs.title, 'onClick': attrs.onClick }, [slots.content?.(), slots.default?.(), slots.footer?.()])),
 })
-const STUBS = ['PageHeader', 'SectionCard', 'Button', 'Select', 'SelectButton', 'Dialog', 'InputText', 'Textarea', 'Avatar', 'Card', 'Tabs', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound', 'EquipmentTrendingCategoryTabs', 'EquipmentTrendingSkeleton', 'EquipmentTrendingItem', 'EquipmentTrendingEmpty']
+const STUBS = ['PageHeader', 'SectionCard', 'Button', 'Select', 'SelectButton', 'Dialog', 'InputText', 'Textarea', 'Avatar', 'Card', 'Tabs', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound', 'EquipmentTrendingCategoryTabs', 'EquipmentTrendingSkeleton', 'EquipmentTrendingItem']
 
 let wrapper: VueWrapper
 async function render(component: Parameters<typeof mount>[0], props: Record<string, unknown> = {}) {
   const i18n = createI18n({ legacy: false, locale: 'ja', fallbackLocale: false, missingWarn: false, messages: messages as never })
   wrapper = mount(component, {
     props,
-    global: { plugins: [i18n], components: { EquipmentTrendingHeader, EquipmentTrendingOptOutDialog }, stubs: Object.fromEntries(STUBS.map(n => [n, passthrough(n)])) },
+    global: { plugins: [i18n], components: { EquipmentTrendingEmpty, EquipmentTrendingHeader, EquipmentTrendingOptOutDialog }, stubs: Object.fromEntries(STUBS.map(n => [n, passthrough(n)])) },
   })
   await flushPromises()
 }
@@ -223,13 +224,13 @@ describe('ポイント・バッジ', () => {
   beforeEach(() => {
     routes[`GET ${T}/gamification/points/me`] = () => ({ data: { totalPoints: 1250, weeklyPoints: 45, monthlyPoints: 180, yearlyPoints: 900, badgeCount: 2 } })
     routes[`GET ${T}/gamification/badges/me`] = () => ({ data: [badge(), badge({ id: 10, name: 'MVP', iconEmoji: null })] })
-    routes[RANKINGS] = () => ({ data: [{ userId: 15, displayName: '佐藤花子', totalPoints: 1320, rankPosition: 1 }] })
+    routes[RANKINGS] = () => ({ data: [{ userId: 15, displayName: '佐藤花子', totalPoints: 1320, rankPosition: 1 }, { userId: 16, displayName: null, totalPoints: 5, rankPosition: 2 }] })
   })
 
   it('獲得バッジの数・バッジ一覧・ランキングが出る', async () => {
     await render(Gamification)
     expect(wrapper.findAll('p.text-3xl').map(p => p.text())).toEqual(['1,250', '180', '2'])
-    for (const s of ['皆勤賞', '🏅', 'MVP', '佐藤花子', '1,320 pt']) expect(wrapper.text()).toContain(s)
+    for (const s of ['皆勤賞', '🏅', 'MVP', '佐藤花子', '1,320 pt', '名前不明']) expect(wrapper.text()).toContain(s)
     expect(wrapper.findAll('.pi-star-fill')).toHaveLength(1)
   })
 
@@ -241,6 +242,16 @@ describe('ポイント・バッジ', () => {
 })
 
 describe('備品のデータ提供の停止と再開', () => {
+  it.each([
+    ['対象チームで一度も集計していないときは準備中', 'SPORTS', 'preparing'],
+    ['テンプレート未設定・機能無効のときは表示なしの案内', null, 'no_data'],
+  ])('%s', async (_, teamTemplate, key) => {
+    routes[`GET ${T}/equipment/trending`] = () => ({ data: { ...trending(true), teamTemplate } })
+    await render(EquipmentTrending, { teamId: 's' })
+    const texts = (messages.ja.equipment as Tree).trending as Record<string, string>
+    expect(wrapper.text()).toContain(texts[key])
+  })
+
   it('テンプレート未設定（ランキングが空）でも、停止したあと画面から再開できる', async () => {
     let optOut = false
     const PATH = `${T}/equipment/trending`

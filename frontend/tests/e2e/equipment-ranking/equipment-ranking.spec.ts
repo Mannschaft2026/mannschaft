@@ -137,8 +137,8 @@ async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
   )
 }
 
-/** ランキング未準備（503）をモックする */
-async function mockTrending503(page: Page): Promise<void> {
+/** ランキングを一度も集計していない状態をモックする */
+async function mockTrendingNotCalculated(page: Page): Promise<void> {
   await page.route('**/api/v1/**', async (route) => {
     await route.fulfill({
       status: 200,
@@ -174,16 +174,16 @@ async function mockTrending503(page: Page): Promise<void> {
     })
   })
 
-  // ランキング: 503
+  // ランキング: 一度も集計していない（200・空）
   await page.route(
     `**/api/v1/teams/${TEAM_ID}/equipment/trending**`,
     async (route) => {
       if (route.request().method() === 'GET') {
         await route.fulfill({
-          status: 503,
+          status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
-            error: { code: 'ERANK_001', message: 'ランキングデータが準備中です' },
+            data: { teamTemplate: 'SPORTS', category: null, optOut: false, ranking: [], totalTemplatesTeams: 0, calculatedAt: null },
           }),
         })
       } else {
@@ -374,8 +374,8 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     expect(methods).toEqual(['POST', 'DELETE'])
   })
 
-  test('ERANK-006: ランキング未準備（503）時に「準備中」メッセージが表示される', async ({ page }) => {
-    await mockTrending503(page)
+  test('ERANK-006: ランキングを一度も集計していないとき「準備中」メッセージが表示される', async ({ page }) => {
+    await mockTrendingNotCalculated(page)
 
     await mockExtendedScopeOpen(page)
     await page.goto(`/teams/${TEAM_ID}/equipment`)
@@ -384,13 +384,7 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('body')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
 
-    // 503 エラー時は EquipmentTrendingEmpty の is503=true で「準備中」メッセージを表示
-    // EquipmentTrendingEmpty コンポーネントがエラーメッセージを描画することを確認
-    const emptyComponent = page.locator('[data-testid="trending-empty"]')
-    const emptyCount = await emptyComponent.count()
-    if (emptyCount > 0) {
-      await expect(emptyComponent).toBeVisible({ timeout: 5_000 })
-    }
+    await expect(page.getByText('ランキングは現在準備中です')).toBeVisible()
 
     // 少なくともページ全体が崩れずに表示されることを確認
     await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })

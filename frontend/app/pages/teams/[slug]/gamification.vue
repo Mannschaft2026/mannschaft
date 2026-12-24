@@ -166,7 +166,7 @@ onGateOk(loadData)
                       <i class="pi pi-user" />
                     </div>
                     <div class="flex-1">
-                      <p class="font-medium">{{ entry.displayName }}</p>
+                      <p class="font-medium">{{ entry.displayName || $t('teamBusiness.gamification.member_unknown') }}</p>
                     </div>
                     <p class="text-lg font-bold text-primary">{{ entry.totalPoints.toLocaleString() }} pt</p>
                   </SectionCard>

@@ -64,6 +64,7 @@
       "tab_badges": "Badges",
       "tab_ranking": "Ranking",
       "badges_empty": "No badges earned yet",
+      "member_unknown": "Name unavailable",
       "ranking_empty": "No ranking data",
       "period": {
         "WEEKLY": "Weekly",

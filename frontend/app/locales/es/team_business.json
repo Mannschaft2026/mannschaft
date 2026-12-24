@@ -64,6 +64,7 @@
       "tab_badges": "Insignias",
       "tab_ranking": "Clasificación",
       "badges_empty": "Aún no se han obtenido insignias",
+      "member_unknown": "Nombre no disponible",
       "ranking_empty": "No hay datos de clasificación",
       "period": {
         "WEEKLY": "Semanal",

@@ -64,6 +64,7 @@
       "tab_badges": "배지",
       "tab_ranking": "랭킹",
       "badges_empty": "아직 획득한 배지가 없습니다",
+      "member_unknown": "이름을 알 수 없음",
       "ranking_empty": "랭킹 데이터가 없습니다",
       "period": {
         "WEEKLY": "주간",
