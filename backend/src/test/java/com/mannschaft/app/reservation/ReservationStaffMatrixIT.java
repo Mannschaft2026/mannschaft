@@ -645,9 +645,11 @@ class ReservationStaffMatrixIT extends AbstractMySqlIntegrationTest {
             } else {
                 expectStatus(result, row.status(), row.label());
                 assertTemplate(template, row.expectedStaff(), NEW_TITLE, row.label());
-                assertThat((Object) JsonPath.read(body(result), "$.data.template.staffUserId"))
+                // JsonPath は値の大きさで Integer / Long を返し分けるので、Long に揃えて比べる（ID は 32 ビットを超えうる）
+                Number actualStaff = JsonPath.read(body(result), "$.data.template.staffUserId");
+                assertThat(actualStaff == null ? null : actualStaff.longValue())
                         .as("%s: 応答の担当", row.label())
-                        .isEqualTo(row.expectedStaff() == null ? null : row.expectedStaff().intValue());
+                        .isEqualTo(row.expectedStaff());
             }
         }
     }
