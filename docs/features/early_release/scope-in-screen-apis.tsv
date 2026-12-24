@@ -586,9 +586,10 @@ POST	/api/v1/organizations/{slug}/officers	in	organization	OrganizationExtendedP
 PUT	/api/v1/organizations/{slug}/officers/reorder	in	organization	OrganizationExtendedProfileController		1
 DELETE	/api/v1/organizations/{slug}/officers/{officerId}	in	organization	OrganizationExtendedProfileController		1
 PATCH	/api/v1/organizations/{slug}/officers/{officerId}	in	organization	OrganizationExtendedProfileController		1
-GET	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		5
-POST	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		4
-PATCH	/api/v1/organizations/{slug}/permission-groups/{groupId}	in	organization	OrganizationController		2
+GET	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		6
+POST	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		5
+DELETE	/api/v1/organizations/{slug}/permission-groups/{groupId}	in	organization	OrganizationController		1
+PATCH	/api/v1/organizations/{slug}/permission-groups/{groupId}	in	organization	OrganizationController		3
 GET	/api/v1/organizations/{slug}/profile	in	organization	OrganizationExtendedProfileController		2
 PATCH	/api/v1/organizations/{slug}/profile	in	organization	OrganizationExtendedProfileController		1
 PUT	/api/v1/organizations/{slug}/slug	in	organization	OrganizationController		2
@@ -688,7 +689,7 @@ GET	/api/v1/organizations/{slug}/transfer-ownership-offers/pending	in	role	Owner
 DELETE	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}	in	role	OwnershipTransferOfferController		2
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/accept	in	role	OwnershipTransferOfferController		2
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/decline	in	role	OwnershipTransferOfferController		2
-GET	/api/v1/permissions	in	role	PermissionCatalogController		2
+GET	/api/v1/permissions	in	role	PermissionCatalogController		3
 GET	/api/v1/teams/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -897,9 +898,10 @@ PUT	/api/v1/teams/{slug}/officers/reorder	in	team	TeamExtendedProfileController	
 DELETE	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 GET	/api/v1/teams/{slug}/organizations	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		4
-POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		4
-PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		2
+GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		5
+POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		5
+DELETE	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		1
+PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		3
 GET	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2
 PATCH	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/restore	in	team	TeamController		1

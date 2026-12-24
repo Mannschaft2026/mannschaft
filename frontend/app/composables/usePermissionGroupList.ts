@@ -19,6 +19,8 @@ export function usePermissionGroupList<T>(
   const view = ref<ExtendedScopeView | null>(null)
   const loading = ref(false)
   const loadFailed = ref(false)
+  /** 失敗の原因（画面の案内の出し分けに使う。成功・取得中は undefined）。 */
+  const loadError = shallowRef<unknown>(undefined)
   const generation = ref(0)
 
   /** 最後の要求の応答だけを反映する（スコープ切替・再試行で古い応答が新しい表示を上書きしない）。 */
@@ -28,6 +30,7 @@ export function usePermissionGroupList<T>(
     const seq = ++requestSeq
     view.value = null
     loadFailed.value = false
+    loadError.value = undefined
     if (!canLoad()) {
       groups.value = []
       loading.value = false
@@ -46,6 +49,7 @@ export function usePermissionGroupList<T>(
       console.error('[permission-groups] 権限グループの取得に失敗しました', error)
       groups.value = []
       loadFailed.value = true
+      loadError.value = error
     }
     if (seq === requestSeq) loading.value = false
   }
@@ -58,5 +62,5 @@ export function usePermissionGroupList<T>(
     requestSeq++
   })
 
-  return { groups, view, loading, loadFailed, generation, load }
+  return { groups, view, loading, loadFailed, loadError, generation, load }
 }

@@ -25,6 +25,26 @@ export interface GroupWrite {
   headers?: Record<string, string>
 }
 
+/**
+ * BE の Bean Validation（`role/dto/PermissionGroupRequest`）の再現。name・targetRole は `@NotBlank`、permissionIds は
+ * `@NotEmpty List<Long>`。targetRole は `PermissionGroupEntity.TargetRole`（DEPUTY_ADMIN / MEMBER）以外を Service が 400 にする。
+ * 本文の形は BE の結合テスト（`AdminScopeControllersAuthzContractIT` の JSON_GROUP、`AdminControllerTest` の作成）と同じ。
+ * Bean Validation は表示版の照合より先に働くので、不正な本文は照合に届かず 400 になる。
+ */
+function validatePermissionGroupBody(body: unknown): void {
+  const { name, targetRole, permissionIds } = (body ?? {}) as Record<string, unknown>
+  const valid = typeof name === 'string' && name.trim().length > 0
+    && (targetRole === 'DEPUTY_ADMIN' || targetRole === 'MEMBER')
+    && Array.isArray(permissionIds) && permissionIds.length > 0 && permissionIds.every(id => Number.isInteger(id))
+  if (!valid) throw apiError(400, 'COMMON_001')
+}
+
+/** 権限グループの作成（POST）・更新（PATCH／PUT）。本文が PermissionGroupRequest の要求。 */
+function takesGroupBody(url: string, method: string): boolean {
+  if (method === 'POST') return /\/permission-groups$/.test(url)
+  return (method === 'PUT' || method === 'PATCH') && /\/permission-groups\/\d+$/.test(url) && !url.includes('/members/')
+}
+
 export function createPermissionGroupServer() {
   const server = {
     view: 'CLOSED' as ServerView,
@@ -66,6 +86,7 @@ export function createPermissionGroupServer() {
     async api(url: string, options?: FakeRequest) {
       const method = options?.method ?? 'GET'
       if (method !== 'GET') {
+        if (takesGroupBody(url, method)) validatePermissionGroupBody(options?.body)
         if (server.rejectOnce) {
           const [status, code] = server.rejectOnce
           server.rejectOnce = null

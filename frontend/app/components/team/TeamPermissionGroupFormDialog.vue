@@ -20,6 +20,9 @@ import { permissionLabel } from '~/utils/permissionLabel'
  * 陣 A4-7 T8a（表示版）: カタログは表示版と一緒に取得し、保存に添える。一覧の表示版（`groupsView`）と食い違えば
  * `reload` で両方を 1 回だけ取り直す（それでも食い違えばエラー）。保存が開閉に由来して拒否されたら `reload` し、
  * 親の取得の世代（`generation`）が進むと入力と選択を初期化する。
+ *
+ * /admin/permission-groups も本ダイアログを使う。保存先は `submit`（admin API）に差し替え、slug が無いので
+ * メンバー一覧への案内は出さない。
  */
 const props = defineProps<{
   teamSlug: string
@@ -43,6 +46,14 @@ const props = defineProps<{
   groupsLoading?: boolean
   /** 親の一覧の取得の世代。 */
   generation?: number
+  /** 保存先の差し替え（admin API）。無ければ slug の API（チーム・組織）へ保存する。 */
+  submit?: (
+    groupId: number | null,
+    body: { name: string, targetRole: string, permissionIds: number[] },
+    view: ExtendedScopeView | null,
+  ) => Promise<unknown>
+  /** ファイルの権限の選択肢を出さない（選択済み＝保持している分は、送る内容に残す）。 */
+  hideFileOptions?: boolean
 }>()
 
 const visible = defineModel<boolean>('visible', { default: false })
@@ -239,6 +250,12 @@ const staffDeputyNotice = computed(() =>
 /** 担当スタッフの権限を組織のグループに含めたとき。担当者の判定はチームの権限グループだけを見る（保存は止めない）。 */
 const staffOrgNotice = computed(() => props.scopeType === 'organization' && staffSelected.value)
 
+/** 範囲外（ファイル共有）の権限。 */
+const FILE_PERMISSION_NAMES = ['MANAGE_FILES']
+const visibleCatalog = computed(() => props.hideFileOptions
+  ? catalog.value.filter(item => !FILE_PERMISSION_NAMES.includes(item.name))
+  : catalog.value)
+
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 
 async function save() {
@@ -252,7 +269,8 @@ async function save() {
   }
   try {
     const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
-    if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body, catalogView.value)
+    if (props.submit) await props.submit(props.group?.id ?? null, body, catalogView.value)
+    else if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body, catalogView.value)
     else await scopeApi.createPermissionGroup(props.teamSlug, body, catalogView.value)
     savedOk.value = true
     emit('saved')
@@ -285,8 +303,11 @@ async function save() {
       <Message severity="success">
         {{ t('teamAffiliations.group_form.saved') }}
       </Message>
-      <p>{{ t('teamAffiliations.group_form.saved_hint') }}</p>
+      <p v-if="teamSlug">
+        {{ t('teamAffiliations.group_form.saved_hint') }}
+      </p>
       <NuxtLink
+        v-if="teamSlug"
         :to="`/${scopeType === 'organization' ? 'organizations' : 'teams'}/${teamSlug}/members`"
         class="text-primary-600 hover:underline"
         data-testid="pf-go-members"
@@ -339,7 +360,7 @@ async function save() {
           <legend class="font-medium">
             {{ t('teamAffiliations.group_form.permissions') }}
           </legend>
-          <label v-for="item in catalog" :key="item.id" class="flex items-start gap-2">
+          <label v-for="item in visibleCatalog" :key="item.id" class="flex items-start gap-2">
             <Checkbox
               binary
               :model-value="selected.has(item.id)"

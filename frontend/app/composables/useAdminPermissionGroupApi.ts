@@ -11,35 +11,25 @@ import type { AdminApiScope } from '~/composables/useAdminReportApi'
 export interface AdminPermissionGroup {
   id: number
   name: string
-  description: string | null
+  targetRole?: string
   permissions?: string[]
   memberCount?: number
   createdAt: string
   /** 範囲外機能の閉鎖中に、範囲外の権限を含むグループか（新しく割り当てられず、複製もできない）。 */
   restrictedByExtendedScope?: boolean
+  /** 閉鎖中に保持している範囲外の権限名（外せない）。 */
+  retainedByExtendedScope?: string[]
 }
 
+/** BE の `PermissionGroupRequest`（name・targetRole は必須、permissionIds は 1 件以上）。 */
 export interface AdminPermissionGroupBody {
-  name?: string
-  description?: string
-  permissions?: string[]
-  permissionKeys?: string[]
+  name: string
+  targetRole: string
+  permissionIds: number[]
 }
 
 export function useAdminPermissionGroupApi() {
   const api = useApi()
-
-  async function getPermissionGroups(scope: AdminApiScope) {
-    return api<{
-      data: Array<{
-        id: number
-        name: string
-        description: string | null
-        permissions: string[]
-        createdAt: string
-      }>
-    }>('/api/v1/admin/permission-groups', { query: scope })
-  }
 
   /** 版付き（陣 A4-7 T8a）。表示版は一覧と一緒に持ち、作成・更新・複製・割当の保存に添える。 */
   async function getPermissionGroupsWithView(scope: AdminApiScope) {
@@ -127,7 +117,6 @@ export function useAdminPermissionGroupApi() {
   }
 
   return {
-    getPermissionGroups,
     getPermissionGroupsWithView,
     createPermissionGroup,
     updatePermissionGroup,

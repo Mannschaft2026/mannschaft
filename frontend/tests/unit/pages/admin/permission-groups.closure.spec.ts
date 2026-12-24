@@ -22,17 +22,12 @@ vi.mock('~/composables/useAdminScopeGuard', async (importOriginal) => {
 })
 
 interface PageVm {
-  groups: { id: number, name: string, permissionKeys: string[] }[]
-  selectedPermissions: string[]
-  showCreateDialog: boolean
-  showEditDialog: boolean
+  groups: { id: number, name: string }[]
   showAssignDialog: boolean
   assignUserId: number | null
-  openCreate: () => void
-  openEdit: (g: unknown) => void
-  openAssign: (g: unknown) => void
-  onEdit: () => Promise<void>
-  duplicateGroup: (g: unknown) => Promise<void>
+  openEdit: (g: { id: number }) => void
+  openAssign: (g: { id: number }) => void
+  duplicateGroup: (g: { id: number }) => Promise<void>
   assignToUser: () => Promise<void>
 }
 
@@ -43,11 +38,26 @@ async function settle() {
   }
 }
 async function mountPage() {
-  const w = await mountSuspended(PermissionGroupsPage, { global: { stubs: { Dialog: primeStubs.Dialog } } })
+  const w = await mountSuspended(PermissionGroupsPage, { global: { stubs: { ...primeStubs, NuxtLink: true } } })
   await settle()
   return { w, vm: w.vm as unknown as PageVm }
 }
-const fileOptions = (w: Awaited<ReturnType<typeof mountPage>>['w']) => w.findAll('label[for*="file."]')
+type Mounted = Awaited<ReturnType<typeof mountPage>>
+/** MANAGE_FILES（偽の BE のカタログの id=5）。ファイルの権限はこれだけ。 */
+const fileOption = (w: Mounted['w']) => w.find('[data-testid="pf-perm-5"]')
+async function openCreate(w: Mounted['w']) {
+  await w.find('[data-testid="permission-group-create"]').trigger('click')
+  await settle()
+}
+async function openEdit(vm: PageVm, id: number) {
+  vm.openEdit({ id })
+  await settle()
+}
+const checked = (w: Mounted['w'], id: number) => (w.find(`[data-testid="pf-perm-${id}"]`).element as HTMLInputElement).checked
+async function submit(w: Mounted['w']) {
+  await w.find('[data-testid="pf-submit"]').trigger('click')
+  await settle()
+}
 
 beforeEach(() => {
   server.reset()
@@ -56,33 +66,99 @@ beforeEach(() => {
   boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
   boundary.flags.mockReset().mockImplementation(async () => server.flags())
   useFeatureFlagStore().closureState = 'unknown'
+  useTeamStore().myTeams = [{ id: 7, role: 'ADMIN' }] as never
   useScopeStore().setTeamScope(7, 'テストチーム')
 })
 
 describe('/admin/permission-groups のファイルの選択肢（S11c）', () => {
-  it('閉鎖中は 0、開放中は 2（作成・編集）', async () => {
+  it('閉鎖中は 0、開放中は出る（作成）', async () => {
     const closed = await mountPage()
-    closed.vm.openCreate()
-    await settle()
-    expect(fileOptions(closed.w)).toHaveLength(0)
-    expect(closed.w.find('label[for="perm-create-post.create"]').exists()).toBe(true)
+    await openCreate(closed.w)
+    expect(fileOption(closed.w).exists()).toBe(false)
+    expect(closed.w.find('[data-testid="pf-perm-2"]').exists()).toBe(true)
     closed.w.unmount()
 
     server.view = 'OPEN'
     useFeatureFlagStore().closureState = 'unknown'
     const open = await mountPage()
-    open.vm.openCreate()
-    await settle()
-    expect(fileOptions(open.w)).toHaveLength(2)
+    await openCreate(open.w)
+    expect(fileOption(open.w).exists()).toBe(true)
   })
 
-  it('公開フラグが取得できないときは 0', async () => {
+  it('公開フラグが取得できないときは出さない', async () => {
     server.view = 'OPEN'
     server.failFlags = true
+    const { w } = await mountPage()
+    await openCreate(w)
+    expect(w.find('[data-testid="pf-perm-2"]').exists()).toBe(true)
+    expect(fileOption(w).exists()).toBe(false)
+  })
+
+  it('閉鎖中の編集は、出さないファイルの権限を保持して送る', async () => {
     const { w, vm } = await mountPage()
-    vm.openCreate()
-    await settle()
-    expect(fileOptions(w)).toHaveLength(0)
+    await openEdit(vm, 1)
+    expect(fileOption(w).exists()).toBe(false)
+    await submit(w)
+    expect((server.writes[0]!.body as { permissionIds: number[] }).permissionIds).toEqual([2, 5])
+  })
+})
+
+describe('/admin/permission-groups の作成・更新（実 DTO の本文）', () => {
+  it('作成は name・targetRole・permissionIds と表示版を送って成功する', async () => {
+    const { w } = await mountPage()
+    await openCreate(w)
+    await w.find('[data-testid="pf-name"]').setValue('新規')
+    await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
+    await w.find('[data-testid="pf-perm-2"]').setValue(true)
+    await submit(w)
+    expect(server.writes).toEqual([{
+      url: '/api/v1/admin/permission-groups',
+      method: 'POST',
+      body: { name: '新規', targetRole: 'DEPUTY_ADMIN', permissionIds: [2] },
+      headers: { 'X-Extended-Scope-View': 'CLOSED' },
+    }])
+    expect(boundary.api.mock.calls.find(([, o]) => o?.method === 'POST')![1].query)
+      .toEqual({ scopeType: 'TEAM', scopeId: 7 })
+    expect(w.find('[data-testid="pf-saved"]').exists()).toBe(true)
+    expect(server.gets.groups).toBe(2)
+  })
+
+  it('更新は PUT /{id} に同じ形と表示版を送って成功する', async () => {
+    const { w, vm } = await mountPage()
+    await openEdit(vm, 3)
+    await submit(w)
+    expect(server.writes).toEqual([{
+      url: '/api/v1/admin/permission-groups/3',
+      method: 'PUT',
+      body: { name: '予定', targetRole: 'MEMBER', permissionIds: [2] },
+      headers: { 'X-Extended-Scope-View': 'CLOSED' },
+    }])
+    expect(w.find('[data-testid="pf-saved"]').exists()).toBe(true)
+  })
+
+  it.each([[409, 'FEATURE_GATE_002'], [400, 'FEATURE_GATE_003']] as const)(
+    '%i %s なら取り直し、選択を初期化する', async (status, code) => {
+      const { w, vm } = await mountPage()
+      await openEdit(vm, 3)
+      await w.find('[data-testid="pf-perm-4"]').setValue(true)
+      server.rejectOnce = [status, code]
+      await submit(w)
+      expect(server.writes).toHaveLength(0)
+      expect(server.gets.groups).toBe(2)
+      expect(checked(w, 2)).toBe(true)
+      expect(checked(w, 4)).toBe(false)
+      expect(boundary.warn).toHaveBeenCalledTimes(1)
+      expect(w.find('[data-testid="pf-error"]').exists()).toBe(false)
+    })
+
+  it('取得の後に開閉が変わった保存は表示版で拒否され、取り直す', async () => {
+    const { w, vm } = await mountPage()
+    await openEdit(vm, 3)
+    server.view = 'OPEN'
+    await submit(w)
+    expect(server.writes).toHaveLength(0)
+    expect(boundary.warn).toHaveBeenCalledTimes(1)
+    expect(fileOption(w).exists()).toBe(true)
   })
 })
 
@@ -96,58 +172,65 @@ describe('/admin/permission-groups の表示版と制限（S11b）', () => {
     expect(w.find('[data-testid="group-assign-3"]').attributes('disabled')).toBeUndefined()
   })
 
-  it('更新・複製・割当は表示版を添える', async () => {
+  it('複製・割当は表示版を添える', async () => {
     const { vm } = await mountPage()
-    vm.openEdit(vm.groups[2])
-    await vm.onEdit()
+    await vm.duplicateGroup({ id: 3 })
     await settle()
-    await vm.duplicateGroup(vm.groups[2])
-    await settle()
-    vm.openAssign(vm.groups[2])
+    vm.openAssign({ id: 3 })
     vm.assignUserId = 55
     await vm.assignToUser()
     await settle()
     expect(server.writes.map(wr => [wr.method, wr.headers?.['X-Extended-Scope-View']])).toEqual([
-      ['PUT', 'CLOSED'], ['POST', 'CLOSED'], ['PATCH', 'CLOSED'],
+      ['POST', 'CLOSED'], ['PATCH', 'CLOSED'],
     ])
   })
 
-  it.each([[409, 'FEATURE_GATE_002'], [400, 'FEATURE_GATE_003']] as const)(
-    '%i %s なら取り直し、開いているダイアログと選択を初期化する', async (status, code) => {
-      const { vm } = await mountPage()
-      vm.openEdit(vm.groups[2])
-      server.rejectOnce = [status, code]
-      await vm.onEdit()
-      await settle()
-      expect(server.writes).toHaveLength(0)
-      expect(server.gets.groups).toBe(2)
-      expect(vm.showEditDialog).toBe(false)
-      expect(vm.selectedPermissions).toEqual([])
-      expect(boundary.warn).toHaveBeenCalledTimes(1)
-      expect(boundary.error).not.toHaveBeenCalled()
-    })
-
-  it('開閉が変わったのを知ったら取り直し、開いているダイアログを閉じる', async () => {
+  it('開閉が変わったのを知ったら取り直し、割当は閉じ、作成の入力は初期化する', async () => {
     server.view = 'OPEN'
     const { w, vm } = await mountPage()
-    vm.openCreate()
-    await settle()
-    expect(fileOptions(w)).toHaveLength(2)
+    vm.openAssign({ id: 3 })
+    await openCreate(w)
+    await fileOption(w).setValue(true)
     server.view = 'CLOSED'
     await useFeatureFlagStore().refreshClosureState()
     await settle()
-    expect(vm.showCreateDialog).toBe(false)
+    expect(vm.showAssignDialog).toBe(false)
+    expect(fileOption(w).exists()).toBe(false)
+    expect((w.find('[data-testid="pf-submit"]').element as HTMLButtonElement).disabled).toBe(true)
     expect(w.find('[data-testid="group-restricted-1"]').exists()).toBe(true)
   })
+})
 
-  it('取り直しに失敗したら、一覧を残さない', async () => {
-    const { vm } = await mountPage()
-    vm.openEdit(vm.groups[2])
+describe('/admin/permission-groups の取得失敗', () => {
+  const emptyText = '権限グループがありません'
+
+  it('失敗は空と区別してエラー表示し、再試行で復旧する', async () => {
+    server.failGroups = true
+    const { w } = await mountPage()
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
+    expect(w.text()).not.toContain(emptyText)
+    server.failGroups = false
+    await w.find('[data-testid="permission-groups-load-error-retry"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(false)
+    expect(w.text()).toContain('予定')
+  })
+
+  it('取得に成功して 0 件なら、空状態だけを出す', async () => {
+    server.stored = []
+    const { w } = await mountPage()
+    expect(w.text()).toContain(emptyText)
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(false)
+  })
+
+  it('保存後の取り直しに失敗したら、ダイアログを閉じてエラー表示にする', async () => {
+    const { w, vm } = await mountPage()
+    await openEdit(vm, 3)
     server.rejectOnce = [409, 'FEATURE_GATE_002']
     server.failGroups = true
-    await vm.onEdit()
-    await settle()
+    await submit(w)
     expect(vm.groups).toEqual([])
-    expect(vm.showEditDialog).toBe(false)
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
   })
 })
