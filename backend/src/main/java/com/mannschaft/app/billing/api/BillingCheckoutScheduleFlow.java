@@ -21,7 +21,17 @@ class BillingCheckoutScheduleFlow {
     private final BillingCheckoutReleasedScheduleEvidence releasedVerifier;
     private final BillingCheckoutActorOperations actorOperations;
 
+    private record PaidRenewal(String subscriptionId, String invoiceId) { }
+
     void schedule(UUID attemptId) {
+        schedule(attemptId, null);
+    }
+
+    void recoverFromPaidRenewal(UUID attemptId, String subscriptionId, String invoiceId) {
+        schedule(attemptId, new PaidRenewal(subscriptionId, invoiceId));
+    }
+
+    private void schedule(UUID attemptId, PaidRenewal renewal) {
         try {
             var d = transactions.beginSchedule(attemptId);
             if (d == null) return; // 既に schedule を保存済みの重複通知。
@@ -30,6 +40,7 @@ class BillingCheckoutScheduleFlow {
             if (d.recoverOnly()) {
                 id = findExistingSchedule(d);
             } else {
+                if (renewal != null) throw retry(); // 請求イベントからは Stripe への作成を行わない。
                 verifyMethod(stripe.retrievePaymentMethod(d.paymentMethod()), d);
                 SubscriptionSchedule created = stripe.createSchedule(t, d.paymentMethod(), d.livemode(), d.postBefore());
                 if (created == null || blank(created.getId())) throw retry();
@@ -47,6 +58,9 @@ class BillingCheckoutScheduleFlow {
                     || !Objects.equals(t.customer(), schedule.getCustomer())
                     || !Objects.equals(BillingApprovedCheckoutStripeGateway.metadataOf(t), schedule.getMetadata())
                     || schedule.getPhases() == null || schedule.getPhases().size() != 1) throw retry();
+            if (renewal != null && (!released || !renewal.subscriptionId().equals(schedule.getReleasedSubscription()))) {
+                throw retry();
+            }
             var phase = schedule.getPhases().get(0);
             long phaseEnd = t.nextStart().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).plusMonths(1).toEpochSecond();
             if (phase == null || !Objects.equals(t.nextStart().getEpochSecond(), phase.getStartDate())
@@ -69,7 +83,8 @@ class BillingCheckoutScheduleFlow {
                     t.currency(), t.monthlyAmount(), "month", Instant.ofEpochSecond(phase.getStartDate()), t.taxRate(),
                     d.livemode(), released ? schedule.getReleasedSubscription() : schedule.getSubscription(), schedule.getMetadata());
             if (released) {
-                var proof = releasedVerifier.verify(d, id, schedule.getReleasedSubscription(), schedule.getReleasedAt());
+                var proof = releasedVerifier.verify(d, id, schedule.getReleasedSubscription(), schedule.getReleasedAt(),
+                        renewal == null ? null : renewal.invoiceId());
                 actorOperations.acceptReleasedSchedule(attemptId, evidence, proof);
             } else if (d.recoverOnly()) {
                 var subscription = started

@@ -52,6 +52,17 @@ class BillingApprovedCheckoutWebhookRouterTest {
     }
 
     @Test
+    void 現行期間の署名で回収した後は従来の入金投影へ渡す() {
+        String payload = invoiceWith("\"subscription_details\":{\"metadata\":{\"billingCheckoutAttemptId\":\"attempt\"}}")
+                .replace("subscription_create", "subscription_cycle");
+        when(renewal.handle(payload, "signature")).thenReturn(true);
+
+        assertThat(router.handle("invoice.paid", payload, "signature")).isFalse();
+        verify(renewal).handle(payload, "signature");
+        verifyNoInteractions(initial, checkout, subscription);
+    }
+
+    @Test
     void 所有マーカーがあってもイベント種別が一致しなければ照合を開始しない() {
         String payload = invoiceWith("\"metadata\":{\"billingCheckoutAttemptId\":\"attempt\"}")
                 .replace("invoice.paid", "invoice.updated");

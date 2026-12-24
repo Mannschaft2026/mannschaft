@@ -174,7 +174,7 @@ class BillingCheckoutScheduleFlowTest {
 
             var proof = new BillingCheckoutReleasedScheduleEvidence.Released(binding,
                     new BillingCheckoutReleasedScheduleEvidence.PaidWindow(end, end.plusSeconds(31L * 86400L)));
-            if (released) when(releasedVerifier.verify(dispatch, "sched_existing", "sub_fixed", end.getEpochSecond())).thenReturn(proof);
+            if (released) when(releasedVerifier.verify(dispatch, "sched_existing", "sub_fixed", end.getEpochSecond(), null)).thenReturn(proof);
 
             flow.schedule(terms.attemptId());
 
@@ -196,6 +196,21 @@ class BillingCheckoutScheduleFlowTest {
                 UUID.randomUUID(), "TEAM", 42, "cus_fixed", "price_fixed", "txr_fixed", "消費税", 1000,
                 852, 3300, "JPY", Instant.parse("2027-01-31T15:00:00Z"), Instant.parse("2027-01-30T15:00:00Z"),
                 "プラン", null, null);
+    }
+
+    @Test void 現行入金から予約作成を送らない() {
+        var tx = mock(BillingCheckoutAttemptTransactionService.class);
+        var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
+        var terms = recoveryTerms();
+        when(tx.beginSchedule(terms.attemptId())).thenReturn(
+                new BillingCheckoutAttemptTransactionService.ScheduleDispatch(
+                        terms, "pm_fixed", false, null, terms.expiresAt()));
+        var flow = new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class),
+                mock(BillingCheckoutReleasedScheduleEvidence.class), mock(BillingCheckoutActorOperations.class));
+
+        assertThatThrownBy(() -> flow.recoverFromPaidRenewal(terms.attemptId(), "sub_fixed", "in_paid"))
+                .isInstanceOf(StripeWebhookRetryableException.class);
+        verifyNoInteractions(gateway);
     }
 
     @Test void 確定済みの重複イベントは再起票しない() {

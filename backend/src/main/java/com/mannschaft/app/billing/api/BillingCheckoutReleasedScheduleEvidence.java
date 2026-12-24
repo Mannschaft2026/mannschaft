@@ -27,7 +27,7 @@ class BillingCheckoutReleasedScheduleEvidence {
     record Released(BillingCheckoutSubscriptionBindingService.Evidence binding, PaidWindow current) { }
 
     Released verify(BillingCheckoutAttemptTransactionService.ScheduleDispatch dispatch, String scheduleId,
-                    String subscriptionId, Long releasedAt) throws StripeException {
+                    String subscriptionId, Long releasedAt, String requiredInvoiceId) throws StripeException {
         var terms = dispatch.terms();
         Instant firstEnd = nextMonth(terms.nextStart());
         if (subscriptionId == null || subscriptionId.isBlank() || !Objects.equals(releasedAt, firstEnd.getEpochSecond())) {
@@ -38,6 +38,7 @@ class BillingCheckoutReleasedScheduleEvidence {
                 || sub.getSchedule() != null || !Objects.equals(dispatch.livemode(), sub.getLivemode())
                 || !terms.customer().equals(sub.getCustomer()) || sub.getCurrentPeriodStart() == null
                 || sub.getCurrentPeriodEnd() == null || sub.getLatestInvoice() == null
+                || (requiredInvoiceId != null && !requiredInvoiceId.equals(sub.getLatestInvoice()))
                 || !dispatch.paymentMethod().equals(sub.getDefaultPaymentMethod())
                 || !BillingApprovedCheckoutStripeGateway.metadataOf(terms).equals(sub.getMetadata())
                 || sub.getItems() == null || !Boolean.FALSE.equals(sub.getItems().getHasMore())

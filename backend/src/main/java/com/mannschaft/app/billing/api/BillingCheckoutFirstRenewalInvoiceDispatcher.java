@@ -31,6 +31,7 @@ public class BillingCheckoutFirstRenewalInvoiceDispatcher {
     private final BillingSubscriptionWebhookService billing;
     private final StripeInvoiceRetriever invoices;
     private final ObjectMapper mapper;
+    private final BillingCheckoutScheduleFlow schedules;
 
     /** 専用請求が先着した場合は冪等ゲートに入らず、Stripe に同じイベントの再送を求める。 */
     public boolean handle(String payload, String signature) {
@@ -51,8 +52,9 @@ public class BillingCheckoutFirstRenewalInvoiceDispatcher {
                     ? parent.path("subscription_details") : mapper.missingNode();
             boolean legacyMarked = legacy.path("metadata").has("billingCheckoutAttemptId");
             boolean newerMarked = newer.path("metadata").has("billingCheckoutAttemptId");
-            if (!(legacyMarked || newerMarked)
-                    || !"subscription_create".equals(invoice.path("billing_reason").asText())) {
+            var billingReason = invoice.path("billing_reason").asText();
+            boolean cycle = "subscription_cycle".equals(billingReason);
+            if (!(legacyMarked || newerMarked) || (!cycle && !"subscription_create".equals(billingReason))) {
                 return false;
             }
             if (legacyMarked && newerMarked && !legacy.path("metadata").equals(newer.path("metadata"))) throw retry();
@@ -77,10 +79,25 @@ public class BillingCheckoutFirstRenewalInvoiceDispatcher {
             var attempt = attempts.findById(attemptId).orElseThrow(this::retry);
             if (!contractId.equals(attempt.getContractId())
                     || !customerId.equals(attempt.getStripeCustomerRef())
-                    || !Objects.equals(attempt.getStripeLivemode(), event.livemode())
-                    || !subscriptionId.equals(attempt.getStripeSubscriptionRef())) {
+                    || !Objects.equals(attempt.getStripeLivemode(), event.livemode())) {
                 throw retry();
             }
+            if (cycle) {
+                if (attempt.getStatus() == BillingCheckoutAttemptStatus.SCHEDULE_CREATING
+                        && attempt.getStripeSubscriptionRef() == null) {
+                    if (!"paid".equals(invoice.path("status").asText())
+                            || !"jpy".equalsIgnoreCase(invoice.path("currency").asText())
+                            || !invoice.path("amount_paid").isIntegralNumber()
+                            || !Objects.equals(attempt.getMonthlyAmount(), invoice.path("amount_paid").longValue())
+                            || invoice.path("paid_out_of_band").asBoolean(false)) throw retry();
+                    // 有効期限を過ぎた Checkout 通知の再送を待たず、新しい署名付き入金で GET 照合する。
+                    schedules.recoverFromPaidRenewal(attemptId, subscriptionId, invoiceId);
+                } else if (!subscriptionId.equals(attempt.getStripeSubscriptionRef())) {
+                    throw retry();
+                }
+                return true;
+            }
+            if (!subscriptionId.equals(attempt.getStripeSubscriptionRef())) throw retry();
 
             var contract = contracts.findByIdAndDeletedAtIsNull(contractId).orElseThrow(this::retry);
             if (!subscriptionId.equals(contract.getPspSubscriptionRef())

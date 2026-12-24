@@ -30,8 +30,9 @@ public class BillingApprovedCheckoutWebhookRouter {
             JsonNode root = mapper.readTree(payload);
             JsonNode object = root.path("data").path("object");
             boolean hasMarker = hasAttemptMarker(object);
+            String billingReason = object.path("billing_reason").asText();
             boolean renewal = "invoice.paid".equals(eventType)
-                    && "subscription_create".equals(object.path("billing_reason").asText())
+                    && ("subscription_create".equals(billingReason) || "subscription_cycle".equals(billingReason))
                     && (hasAttemptMarker(object.path("subscription_details"))
                         || hasAttemptMarker(object.path("parent").path("subscription_details")));
             if (!hasMarker && !renewal) {
@@ -43,15 +44,16 @@ public class BillingApprovedCheckoutWebhookRouter {
                     || !root.path("livemode").isBoolean()) {
                 throw new StripeWebhookRetryableException("Checkout の署名通知の配送情報が一致しません");
             }
+            boolean cycle = renewal && "subscription_cycle".equals(billingReason);
             boolean handled = switch (eventType) {
                 case "checkout.session.completed" -> checkout.handle(payload, signature);
                 case "customer.subscription.created" -> subscription.handle(payload, signature);
-                default -> hasMarker ? initialInvoice.handle(payload, signature) : firstRenewal.handle(payload, signature);
+                default -> hasMarker && !cycle ? initialInvoice.handle(payload, signature) : firstRenewal.handle(payload, signature);
             };
             if (!handled) {
                 throw new StripeWebhookRetryableException("Checkout の署名通知と承認試行を照合できません");
             }
-            return true;
+            return !cycle; // 現行期間の入金投影は従来の継続更新ハンドラで行う。
         } catch (StripeWebhookRetryableException e) {
             throw e;
         } catch (JsonProcessingException | RuntimeException e) {

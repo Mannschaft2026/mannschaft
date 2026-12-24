@@ -38,8 +38,9 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
     private final BillingContractRepository contracts = mock(BillingContractRepository.class);
     private final BillingSubscriptionWebhookService billing = mock(BillingSubscriptionWebhookService.class);
     private final StripeInvoiceRetriever invoices = mock(StripeInvoiceRetriever.class);
+    private final BillingCheckoutScheduleFlow schedules = mock(BillingCheckoutScheduleFlow.class);
     private final BillingCheckoutFirstRenewalInvoiceDispatcher dispatcher =
-            new BillingCheckoutFirstRenewalInvoiceDispatcher(stripe, attempts, contracts, billing, invoices, new ObjectMapper());
+            new BillingCheckoutFirstRenewalInvoiceDispatcher(stripe, attempts, contracts, billing, invoices, new ObjectMapper(), schedules);
 
     @Test
     void 先着なら処理を確定せず紐付け後の同じイベントだけを既存処理へ渡す() {
@@ -147,15 +148,35 @@ class BillingCheckoutFirstRenewalInvoiceDispatcherTest {
     }
 
     @Test
-    void 旧契約の初回請求と新方式の通常更新は呼び出し元に委ねる() {
+    void 旧契約の初回請求は呼び出し元に委ねる() {
         String legacy = paidInvoice("subscription_create", "");
-        String cycle = paidInvoice("subscription_cycle", METADATA);
         signed(legacy);
-        signed(cycle);
 
         assertThat(dispatcher.handle(legacy, SIGNATURE)).isFalse();
-        assertThat(dispatcher.handle(cycle, SIGNATURE)).isFalse();
-        verifyNoInteractions(attempts, contracts, billing);
+        verifyNoInteractions(attempts, contracts, billing, schedules);
+    }
+
+    @Test
+    void 現行入金の署名から継続予約の再照合を求める() {
+        String cycle = paidInvoice("subscription_cycle", METADATA);
+        signed(cycle);
+        var attempt = registeredAttempt();
+        when(attempt.getStatus()).thenReturn(BillingCheckoutAttemptStatus.SCHEDULE_CREATING);
+
+        assertThat(dispatcher.handle(cycle, SIGNATURE)).isTrue();
+        verify(schedules).recoverFromPaidRenewal(ATTEMPT_ID, "sub_renewal", "in_first_paid");
+        verifyNoInteractions(contracts, billing, invoices);
+    }
+
+    @Test
+    void 紐付け済みの継続入金から予約を再照合しない() {
+        String cycle = paidInvoice("subscription_cycle", METADATA);
+        signed(cycle);
+        var attempt = registeredAttempt();
+        when(attempt.getStripeSubscriptionRef()).thenReturn("sub_renewal");
+
+        assertThat(dispatcher.handle(cycle, SIGNATURE)).isTrue();
+        verifyNoInteractions(contracts, billing, invoices, schedules);
     }
 
     @Test
