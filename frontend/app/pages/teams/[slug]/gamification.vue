@@ -16,6 +16,8 @@ const { markIfDenied } = useScopeNotFound()
 const points = ref<PointSummary | null>(null)
 const badges = ref<EarnedBadge[]>([])
 const rankings = ref<RankingEntry[]>([])
+const rankingFailed = ref(false)
+const rankingError = shallowRef<unknown>()
 const loading = ref(true)
 const activeTab = ref('0')
 const rankingPeriod = ref<RankingPeriodType>('MONTHLY')
@@ -44,7 +46,12 @@ async function loadData() {
     }
     if (pts.status === 'fulfilled') points.value = pts.value
     if (bdg.status === 'fulfilled') badges.value = bdg.value
-    if (rnk.status === 'fulfilled') rankings.value = rnk.value
+    if (rnk.status === 'fulfilled') {
+      rankings.value = rnk.value
+    } else {
+      rankingFailed.value = true
+      rankingError.value = rnk.reason
+    }
     if (failures.length > 0) notification.error(t('teamBusiness.gamification.load_failed'))
   } finally {
     loading.value = false
@@ -52,9 +59,18 @@ async function loadData() {
 }
 
 async function loadRankings() {
+  const period = rankingPeriod.value
+  // 続けて切り替えると応答の順序が入れ替わりうるので、選択中の期間の応答だけを使う
+  const isStale = () => period !== rankingPeriod.value
   try {
-    rankings.value = await gamificationApi.getRankings(teamSlug.value, rankingPeriod.value)
-  } catch {
+    const result = await gamificationApi.getRankings(teamSlug.value, period)
+    if (isStale()) return
+    rankings.value = result
+    rankingFailed.value = false
+  } catch (e) {
+    if (isStale()) return
+    rankingFailed.value = true
+    rankingError.value = e
     notification.error(t('teamBusiness.gamification.ranking_load_failed'))
   }
 }
@@ -114,8 +130,8 @@ onGateOk(loadData)
                 />
                 <div v-else class="grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
                   <SectionCard
-                    v-for="(badge, index) in badges"
-                    :key="`${badge.id}-${badge.earnedOn}-${index}`"
+                    v-for="badge in badges"
+                    :key="badge.id"
                     class="flex flex-col items-center"
                     data-testid="earned-badge"
                   >
@@ -143,10 +159,17 @@ onGateOk(loadData)
                     ]"
                     option-label="label"
                     option-value="value"
+                    :allow-empty="false"
                   />
                 </div>
+                <DashboardErrorState
+                  v-if="rankingFailed"
+                  :error="rankingError"
+                  testid="ranking-error"
+                  @retry="loadRankings"
+                />
                 <DashboardEmptyState
-                  v-if="rankings.length === 0"
+                  v-else-if="rankings.length === 0"
                   icon="pi pi-chart-bar"
                   :message="$t('teamBusiness.gamification.ranking_empty')"
                 />

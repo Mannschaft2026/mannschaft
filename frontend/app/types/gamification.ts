@@ -31,7 +31,7 @@ export interface Badge {
 type MyBadgesBody = paths['/api/v1/teams/{teamId}/gamification/badges/me']['get']['responses'][200]['content']['*/*']
 type EarnedBadgeWire = NonNullable<MyBadgesBody['data']>[number]
 
-/** 自分が獲得したバッジ（badges/me の 1 件）。繰り返し獲得できるバッジは同じ id が複数並ぶ。 */
+/** 自分が獲得したバッジ（badges/me の 1 件）。繰り返し獲得したバッジも 1 件で、earnedOn は最新の日。 */
 export type EarnedBadge = Omit<EarnedBadgeWire, 'id' | 'name' | 'iconEmoji' | 'earnedOn'> & {
   id: NonNullable<EarnedBadgeWire['id']>
   name: NonNullable<EarnedBadgeWire['name']>

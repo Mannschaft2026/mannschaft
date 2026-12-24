@@ -302,12 +302,10 @@ describe('ポイント・バッジ', () => {
     expect(card.find('.pi-star-fill').exists()).toBe(false)
   })
 
-  it('絵文字の無いバッジは星を出す。同じバッジを複数回獲得しても全部出す', async () => {
-    routes['GET /teams/s/gamification/badges/me'] = { data: ['2026-03-01', '2026-04-01'].map(earnedOn => ({ ...earnedBadgeWire, iconEmoji: null, earnedOn })) }
+  it('絵文字の無いバッジは星を出す', async () => {
+    routes['GET /teams/s/gamification/badges/me'] = { data: [{ ...earnedBadgeWire, iconEmoji: null }] }
     const wrapper = await open(GamificationPage)
-    const cards = wrapper.findAll('[data-testid="earned-badge"]')
-    expect(cards).toHaveLength(2)
-    expect(cards.every(c => c.find('.pi-star-fill').exists())).toBe(true)
+    expect(wrapper.find('[data-testid="earned-badge"] .pi-star-fill').exists()).toBe(true)
   })
 
   it('ランキングは rankPosition・displayName・totalPoints を出し、期間を periodType で送る', async () => {
@@ -321,6 +319,46 @@ describe('ポイント・バッジ', () => {
     wrapper.findComponent({ name: 'SelectButton' }).vm.$emit('update:modelValue', 'YEARLY')
     await flushPromises()
     expect(sent()[1]).toEqual({ periodType: 'YEARLY' } satisfies RankingQuery)
+  })
+
+  const openRanking = async () => {
+    const wrapper = await open(GamificationPage)
+    await wrapper.findAll('[role="tab"]').at(1)!.trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+  const entries = (w: Wrapper) => w.findAll('[data-testid="ranking-entry"]').map(e => e.text())
+
+  it('選択中の期間をもう一度押しても選択は外れず、取り直さない', async () => {
+    const wrapper = await openRanking()
+    await press(wrapper, '月間')
+    expect(calls('GET', '/teams/s/gamification/rankings')).toHaveLength(1)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('期間を続けて切り替え、前の期間の応答が後から届いても、選択中の期間の順位を出す', async () => {
+    const wrapper = await openRanking()
+    let finishWeekly = (_: unknown) => {}
+    routes['GET /teams/s/gamification/rankings'] = new Promise((resolve) => { finishWeekly = resolve })
+    await press(wrapper, '週間')
+    routes['GET /teams/s/gamification/rankings'] = { data: [{ ...rankingWire, displayName: '年間一位' }] }
+    await press(wrapper, '年間')
+    finishWeekly({ data: [{ ...rankingWire, displayName: '週間一位' }] })
+    await flushPromises()
+    expect(entries(wrapper)).toHaveLength(1)
+    expect(entries(wrapper)[0]).toContain('年間一位')
+  })
+
+  it('期間の切り替えに失敗したら、前の期間の順位を残さず、再試行で表示できる', async () => {
+    const wrapper = await openRanking()
+    routes['GET /teams/s/gamification/rankings'] = fail(500)
+    await press(wrapper, '年間')
+    expect(entries(wrapper)).toEqual([])
+    expect(wrapper.text()).not.toContain('ランキングデータがありません')
+    routes['GET /teams/s/gamification/rankings'] = { data: [rankingWire] }
+    await wrapper.find('[data-testid="ranking-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(entries(wrapper)).toHaveLength(1)
   })
 })
 
