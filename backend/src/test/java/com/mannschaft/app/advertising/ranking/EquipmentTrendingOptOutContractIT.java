@@ -2,8 +2,12 @@ package com.mannschaft.app.advertising.ranking;
 
 import com.jayway.jsonpath.JsonPath;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
+import com.mannschaft.app.advertising.AdPlacement;
+import com.mannschaft.app.advertising.AffiliateProvider;
+import com.mannschaft.app.advertising.entity.AffiliateConfigEntity;
 import com.mannschaft.app.advertising.ranking.entity.EquipmentRankingEntity;
 import com.mannschaft.app.advertising.ranking.repository.EquipmentRankingRepository;
+import com.mannschaft.app.advertising.repository.AffiliateConfigRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.TeamScopeFixture;
@@ -49,6 +53,7 @@ class EquipmentTrendingOptOutContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
     @Autowired private EquipmentRankingRepository rankingRepository;
+    @Autowired private AffiliateConfigRepository affiliateConfigRepository;
     @Autowired private FeatureFlagRepository featureFlagRepository;
     @Autowired private CacheManager cacheManager;
     @PersistenceContext private EntityManager em;
@@ -108,6 +113,24 @@ class EquipmentTrendingOptOutContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("有効な AMAZON 設定が掲載枠ごとに複数あっても（V149 の初期データの形）500 にせず、設定済みの tag_id を 1 つ使う")
+    void multipleAmazonConfigs() throws Exception {
+        fx = new TeamScopeFixture(em, TEMPLATE);
+        enableFeature();
+        rankingRepository.deleteAllInBatch();
+        amazonConfig(AdPlacement.DASHBOARD_TILE, "PLACEHOLDER_AMAZON_TAG");
+        amazonConfig(AdPlacement.IN_FEED, "PLACEHOLDER_AMAZON_TAG");
+        assertOptOutCycle(TEMPLATE);
+        LocalDateTime now = LocalDateTime.of(2026, 12, 1, 3, 0);
+        assertThat(affiliateConfigRepository.findActiveAmazonConfig(now)).isEmpty();
+
+        amazonConfig(AdPlacement.IN_FEED, "mannschaft-22");
+        assertTrending(TEMPLATE, false);
+        assertThat(affiliateConfigRepository.findActiveAmazonConfig(now))
+                .get().extracting(AffiliateConfigEntity::getTagId).isEqualTo("mannschaft-22");
+    }
+
+    @Test
     @DisplayName("ADMIN 以外（MEMBER・SUPPORTER・他チームの ADMIN・SYSTEM_ADMIN）は取得も停止も 403")
     void nonAdmins_areForbidden() throws Exception {
         fx = new TeamScopeFixture(em, TEMPLATE);
@@ -134,6 +157,11 @@ class EquipmentTrendingOptOutContractIT extends AbstractMySqlIntegrationTest {
         assertThat(data).containsEntry("optOut", expectedOptOut).containsEntry("teamTemplate", expectedTemplate)
                 .containsEntry("calculatedAt", null);
         assertThat((List<?>) data.get("ranking")).isEmpty();
+    }
+
+    private void amazonConfig(AdPlacement placement, String tagId) {
+        affiliateConfigRepository.saveAndFlush(AffiliateConfigEntity.builder()
+                .provider(AffiliateProvider.AMAZON).placement(placement).tagId(tagId).build());
     }
 
     private void enableFeature() {
