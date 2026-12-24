@@ -33,6 +33,7 @@ mockNuxtImport('useTeamAccessGate', () => () => ({
   state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn(),
 }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
+mockNuxtImport('useScopeNumericId', () => () => ({ resolveTeamNumericId: vi.fn().mockResolvedValue(5) }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, formatDateTime: (v: string) => v }))
 mockNuxtImport('useRelativeTime', () => () => ({ relativeTime: () => '-' }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
