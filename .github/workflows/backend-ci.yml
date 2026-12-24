@@ -739,6 +739,60 @@ jobs:
           python3 scripts/verify_sidebar_reachability.py
 
   # ---------------------------------------------------------------------------
+  # docker-image: BE の Docker イメージ2種をビルドだけ行う（push しない）
+  #
+  # backend-deploy.yml の Docker 系 step は AWS 資格情報が無いと丸ごと skip されるため、
+  # Dockerfile がビルドできない状態でも CI は一度も気付けなかった（Gradle 9 移行時に、
+  # settings.gradle.kts の includeBuild("build-logic") を Dockerfile が COPY しておらず
+  # 設定フェーズで失敗する状態だったと判明。同時に .dockerignore の行内コメントで
+  # !build/libs/ が効かず Dockerfile.deploy も JAR を COPY できない状態だった）。
+  # 資格情報に依存しないこのジョブで両方を実際にビルドし、gate に集約して黙った退行を防ぐ。
+  #   1) Dockerfile（マルチステージ・docker-compose の dev-docker が使う）をビルド
+  #   2) 1) のイメージから JAR を取り出し、Dockerfile.deploy（デプロイ用 runtime-only）をビルド
+  #      （host の bootJar と同じ JAR を置いた状態を再現し、2度目の Gradle コンパイルを避ける）
+  # shard（26〜46 分）と並列に走るため、PR の壁時計は延びない。
+  # ---------------------------------------------------------------------------
+  docker-image:
+    name: Backend Docker image build
+    needs: detect
+    if: needs.detect.outputs.backend_changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ./backend
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Dockerfile（マルチステージ）をビルド
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          load: true
+          tags: mannschaft-backend:ci-verify
+          # 依存取得層（./gradlew dependencies）は build ファイル・build-logic が変わらなければ再利用できる。
+          cache-from: type=gha,scope=backend-image
+          cache-to: type=gha,mode=max,scope=backend-image
+
+      - name: イメージから JAR を取り出す（Dockerfile.deploy の前提を再現）
+        run: |
+          set -euo pipefail
+          mkdir -p build/libs
+          cid=$(docker create mannschaft-backend:ci-verify)
+          docker cp "${cid}:/app/app.jar" build/libs/app-0.0.1-SNAPSHOT.jar
+          docker rm "${cid}" > /dev/null
+          ls -l build/libs/
+
+      - name: Dockerfile.deploy（runtime-only）をビルド
+        run: docker build --file Dockerfile.deploy --tag mannschaft-backend:ci-verify-deploy .
+
+  # ---------------------------------------------------------------------------
   # gate: 必須チェック「Compile & Test」本体（集約ゲート）
   #
   # ★ このジョブ名「Compile & Test」が main ブランチ保護 Ruleset の必須チェック。★
@@ -778,7 +832,7 @@ jobs:
     name: Compile & Test
     # lint / shard-coverage-guard は detect の step へ同居した（CMP-261120-1301 PR-B）ため needs に無い。
     # 同居検査の結果は needs.detect.outputs.<id> の outcome で受け取る。
-    needs: [detect, shard, non-jst-timezone, arch-test, sidebar-reachability]
+    needs: [detect, shard, non-jst-timezone, arch-test, sidebar-reachability, docker-image]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -795,6 +849,7 @@ jobs:
           SHARD_RESULT: ${{ needs.shard.result }}
           NON_JST_RESULT: ${{ needs.non-jst-timezone.result }}
           ARCH_TEST_RESULT: ${{ needs.arch-test.result }}
+          DOCKER_IMAGE_RESULT: ${{ needs.docker-image.result }}
           # detect に同居した検査の outcome（success / failure / cancelled / skipped。欠落時は空文字）
           D5_LINT_OUTCOME: ${{ needs.detect.outputs.d5_lint }}
           REGEN_TEST_OUTCOME: ${{ needs.detect.outputs.regen_test }}
@@ -809,6 +864,7 @@ jobs:
           echo "[INFO] needs.shard.result                = ${SHARD_RESULT}"
           echo "[INFO] needs.non-jst-timezone.result     = ${NON_JST_RESULT}"
           echo "[INFO] needs.arch-test.result            = ${ARCH_TEST_RESULT}"
+          echo "[INFO] needs.docker-image.result         = ${DOCKER_IMAGE_RESULT}"
           echo "[INFO] detect 同居 d5_lint                = ${D5_LINT_OUTCOME}"
           echo "[INFO] detect 同居 regen_test             = ${REGEN_TEST_OUTCOME}"
           echo "[INFO] detect 同居 build_logic_test       = ${BUILD_LOGIC_TEST_OUTCOME}"
@@ -861,14 +917,15 @@ jobs:
           #     同居検査 4 つの outcome がすべて厳密に success であること。
           #     skipped・空文字・欠落は不合格（走らない番人は無意味なため）。
           if [ "${SHARD_RESULT}" = "success" ] && [ "${NON_JST_RESULT}" = "success" ] && [ "${ARCH_TEST_RESULT}" = "success" ] \
+             && [ "${DOCKER_IMAGE_RESULT}" = "success" ] \
              && [ "${D5_LINT_OUTCOME}" = "success" ] && [ "${REGEN_TEST_OUTCOME}" = "success" ] \
              && [ "${BUILD_LOGIC_TEST_OUTCOME}" = "success" ] && [ "${SHARD_COVERAGE_OUTCOME}" = "success" ]; then
-            echo "[OK] 全 shard + non-jst-timezone + arch-test + 同居検査（d5_lint / regen_test / build_logic_test / shard_coverage）が success。公開診断の検証へ進む。"
+            echo "[OK] 全 shard + non-jst-timezone + arch-test + docker-image + 同居検査（d5_lint / regen_test / build_logic_test / shard_coverage）が success。公開診断の検証へ進む。"
             exit 0
           fi
 
           # (3) それ以外（failure / cancelled / 走るべきなのに skipped・空文字 等の異常） → fail
-          echo "[NG] shard=${SHARD_RESULT}, non-jst-timezone=${NON_JST_RESULT}, arch-test=${ARCH_TEST_RESULT}," \
+          echo "[NG] shard=${SHARD_RESULT}, non-jst-timezone=${NON_JST_RESULT}, arch-test=${ARCH_TEST_RESULT}, docker-image=${DOCKER_IMAGE_RESULT}," \
                "d5_lint=${D5_LINT_OUTCOME}, regen_test=${REGEN_TEST_OUTCOME}, build_logic_test=${BUILD_LOGIC_TEST_OUTCOME}," \
                "shard_coverage=${SHARD_COVERAGE_OUTCOME} — いずれかが success ではない。Compile & Test を失敗とする。"
           exit 1
