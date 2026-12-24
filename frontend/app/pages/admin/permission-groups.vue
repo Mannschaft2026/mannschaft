@@ -233,6 +233,33 @@ const keyOf = {
 /** 同じメンバーの割当を書き換える応答を待っているか（どの画面からでも）。 */
 const assignWriting = computed(() =>
   !!currentScope() && !!assignUserId.value && writes.isWriting(keyOf.member(assignUserId.value)))
+/** グループ本体の書き込み中・取り直し待ちは、そのグループの割当・複製を始めさせない。 */
+const groupBusy = (groupId: number) => writes.isBusy(keyOf.group(groupId))
+/** 割当ダイアログの対象の内容が、まだ最新と確かめられていない。 */
+const assignGroupPending = computed(() =>
+  !!currentScope() && !!selectedGroup.value && writes.isLocked(keyOf.group(selectedGroup.value.id)))
+/** 書き込みの完了を待って対象のグループを取り直す。一覧の取り直しは入力中は保留されるので、ここで揃える。 */
+async function syncAssignGroup(groupId: number) {
+  const scope = apiScope.value
+  const superseded = () => !showAssignDialog.value || selectedGroup.value?.id !== groupId
+  try {
+    const latest = await writes.fetchLatest(keyOf.group(groupId), null,
+      async () => (await groupApi.getPermissionGroupsWithView(scope)).data.data, superseded)
+    if (!latest) return
+    const found = latest.find(group => group.id === groupId)
+    if (found) selectedGroup.value = found
+    else showAssignDialog.value = false
+  }
+  catch (error) {
+    if (superseded()) return
+    console.error('[permission-groups] 権限グループの取得に失敗しました', error)
+    showError(t('adminConsole.permissionGroups.loadError'))
+    showAssignDialog.value = false
+  }
+}
+watch(() => showAssignDialog.value && assignGroupPending.value ? selectedGroup.value!.id : null, (groupId) => {
+  if (groupId !== null) void syncAssignGroup(groupId)
+})
 // 作成・編集ダイアログは自分で登録する。割当ダイアログは画面が持つので、ここで登録する。
 useInputRegistration(() => showAssignDialog.value)
 // ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
@@ -244,7 +271,7 @@ watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiSc
 }, { flush: 'sync' })
 
 async function duplicateGroup(group: AdminPermissionGroup) {
-  if (!editable.value) return
+  if (!editable.value || groupBusy(group.id)) return
   const formView = view.value
   await writes.run({
     target: keyOf.duplicate(group.id),
@@ -268,7 +295,7 @@ async function deleteGroup(group: AdminPermissionGroup) {
 }
 
 async function assignToUser() {
-  if (!editable.value || !selectedGroup.value || !assignUserId.value) return
+  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value) return
   const groupId = selectedGroup.value.id
   const userId = assignUserId.value
   const scope = apiScope.value
@@ -409,8 +436,8 @@ whenAdminGuardReady(ready, () => {
           <template #body="{ data }">
             <div class="flex flex-wrap gap-1">
               <Button :label="t('adminConsole.permissionGroups.edit')" size="small" class="shrink-0 whitespace-nowrap" severity="info" text :data-testid="`permission-group-edit-${data.id}`" @click="openEdit(data)" />
-              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :disabled="data.restrictedByExtendedScope || writes.isWriting(keyOf.duplicate(data.id))" :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
-              <Button :label="t('adminConsole.permissionGroups.assign')" size="small" class="shrink-0 whitespace-nowrap" severity="success" text :disabled="data.restrictedByExtendedScope" :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
+              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :loading="groupBusy(data.id)" :disabled="data.restrictedByExtendedScope || groupBusy(data.id) || writes.isWriting(keyOf.duplicate(data.id))" :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
+              <Button :label="t('adminConsole.permissionGroups.assign')" size="small" class="shrink-0 whitespace-nowrap" severity="success" text :loading="groupBusy(data.id)" :disabled="data.restrictedByExtendedScope || groupBusy(data.id)" :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
               <Button :label="t('adminConsole.permissionGroups.delete')" size="small" class="shrink-0 whitespace-nowrap" severity="danger" text :disabled="writes.isWriting(keyOf.group(data.id))" :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
             </div>
           </template>
@@ -454,7 +481,7 @@ whenAdminGuardReady(ready, () => {
         </div>
         <div class="flex justify-end gap-2">
           <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text @click="showAssignDialog = false" />
-          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving" :disabled="!assignUserId || assignWriting" @click="assignToUser" />
+          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || assignWriting || assignGroupPending" @click="assignToUser" />
         </div>
       </div>
     </Dialog>

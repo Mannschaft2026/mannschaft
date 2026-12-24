@@ -105,6 +105,7 @@ interface MemberContext {
   /** 親が渡した割当（無い・分からないときは null）。 */
   readonly source: { id: number, name: string }[] | null
   readonly lockKey: ViewTargetKey
+  readonly viewScope: ViewScope
 }
 function scope(): ViewScope | null {
   return props.scopeId === null ? null : { type: props.scopeType ?? 'team', id: props.scopeId }
@@ -119,6 +120,7 @@ function currentContext(member: NonNullable<typeof props.member>, current: ViewS
     listPage: Object.freeze({ ...(member.listPage ?? { page: 0, size: 20 }) }),
     source: member.permissionGroups ?? null,
     lockKey: viewTargetKeys.memberAssignment(current, member.userId),
+    viewScope: current,
   })
 }
 /** 表示中の一覧・割当を取った文脈。保存はこれで行う。 */
@@ -184,9 +186,18 @@ async function fetchGroups() {
       if (seq !== requestSeq) return
     }
     const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
-    const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(
+    const fetchGroupList = () => fetchConsistent<{ data: TeamPermissionGroup[] }>(
       () => scopeApi.getPermissionGroupsWithView(context.teamSlug), () => seq !== requestSeq)
+    let response = await fetchGroupList()
     if (!response) return
+    // グループ本体の書き込み中（別の画面で保存して離れた等）は、完了を待って取り直してから選ばせる。
+    const pending = response.data.data.map(g => viewTargetKeys.group(context.viewScope, g.id)).filter(writes.isLocked)
+    if (pending.length > 0) {
+      await Promise.all(pending.map(writes.written))
+      if (seq !== requestSeq) return
+      response = await fetchGroupList()
+      if (!response) return
+    }
     const res = response.data
     view.value = response.view
     groups.value = res.data

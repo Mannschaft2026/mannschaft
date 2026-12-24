@@ -652,6 +652,120 @@ describe.each([
   })
 })
 
+/**
+ * グループ本体の書き込みと、同じグループの割当・複製。
+ *
+ * | グループの更新           | ほかの入力中 | 割当・複製の開始 | そのグループの割当ダイアログ        |
+ * | 応答待ち                 | 問わない     | 止める           | 読み込み中で割り当てられない        |
+ * | 成功・一覧の取り直し待ち | あり（保留） | 止める           | 最新のグループに揃えてから操作できる |
+ * | 成功・取り直し済み       | なし         | できる           | 最新                                |
+ * | 閉じた後の失敗           | なし         | できる           | 最新に揃えてから操作できる          |
+ */
+describe('管理の画面: グループの更新中の割当・複製', () => {
+  const rowDisabled = (w: Page, op: 'assign' | 'duplicate', id = 3) => disabled(w, `permission-group-${op}-${id}`)
+  async function saveAndClose(w: Page) {
+    const vm = w.vm as unknown as AdminVm
+    vm.openEdit({ id: 3 })
+    await settle()
+    await w.find('[data-testid="admin-pg-name"]').setValue('改名後')
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    return release
+  }
+  async function mountAdmin() {
+    server.view = 'OPEN'
+    return mountPage(AdminPermissionGroupsPage)
+  }
+  async function openAssign(w: Page) {
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    await settle()
+    vm.assignUserId = 42
+    await settle()
+  }
+  it('応答待ちは割当・複製を開始できず、取り直した後にできる', async () => {
+    const w = await mountAdmin()
+    const release = await saveAndClose(w)
+    for (const op of ['assign', 'duplicate'] as const) {
+      expect(rowDisabled(w, op), op).toBe(true)
+    }
+    await (w.vm as unknown as AdminVm).duplicateGroup({ id: 3 })
+    expect(sent()).toHaveLength(1)
+    await release()
+    for (const op of ['assign', 'duplicate'] as const) expect(rowDisabled(w, op), op).toBe(false)
+    expect(w.text()).toContain('改名後')
+  })
+
+  it('応答待ちに開いた割当ダイアログは、完了後に最新のグループに揃えてから操作できる', async () => {
+    const w = await mountAdmin()
+    const release = await saveAndClose(w)
+    await openAssign(w)
+    expect(assignDisabled(w)).toBe(true)
+    await (w.vm as unknown as AdminVm).assignToUser()
+    expect(sent()).toHaveLength(1)
+    await release()
+    expect((w.vm as unknown as AdminVm).showAssignDialog).toBe(true)
+    expect((w.vm as unknown as { selectedGroup: { name: string } }).selectedGroup.name).toBe('改名後')
+    expect(assignDisabled(w)).toBe(false)
+    // 見出し（対象のグループ名）も最新になる。
+    const headers = w.findAllComponents(primeStubs.Dialog).map(d => String(d.vm.$attrs.header ?? d.props('header') ?? ''))
+    expect(headers.some(header => header.includes('改名後'))).toBe(true)
+  })
+
+  it('ほかの入力中で一覧の取り直しを保留している間は、割当・複製を開始できない', async () => {
+    const w = await mountAdmin()
+    const release = await saveAndClose(w)
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    await release()
+    for (const op of ['assign', 'duplicate'] as const) expect(rowDisabled(w, op), op).toBe(true)
+    await closeForm(w)
+    for (const op of ['assign', 'duplicate'] as const) expect(rowDisabled(w, op), op).toBe(false)
+  })
+
+  it('閉じた後に失敗しても止めたままにせず、割当ダイアログは最新を取り直してから操作できる', async () => {
+    const w = await mountAdmin()
+    const release = await saveAndClose(w)
+    arrange('failure')
+    await release()
+    expect(rowDisabled(w, 'assign')).toBe(false)
+    server.stored[2]!.name = '別の場所で改名'
+    await openAssign(w)
+    expect(assignDisabled(w)).toBe(false)
+    expect((w.vm as unknown as { selectedGroup: { name: string } }).selectedGroup.name).toBe('別の場所で改名')
+  })
+})
+
+describe.each([
+  ['チーム', TeamPermissionGroupsPage, 'team', 77],
+  ['組織', OrgPermissionGroupsPage, 'organization', 88],
+] as const)('%s: グループの更新中のメンバー割当', (_, page, scopeType, scopeId) => {
+  it('画面を離れて割当ダイアログを開くと、完了後に最新のグループを取り直してから操作できる', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const groups = await mountPage(page)
+    await groups.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    await groups.find('[data-testid="pf-name"]').setValue('改名後')
+    const release = holdNextWrite()
+    await groups.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    groups.unmount()
+    const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+      props: { visible: true, scopeType, teamSlug: 'team-1', scopeId, canGrantAdminOnly: true, member: memberOf(42, []) },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
+    await release()
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(true)
+    expect(w.text()).toContain('改名後')
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

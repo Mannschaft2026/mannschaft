@@ -101,9 +101,15 @@ interface WriteLock {
   foreign: boolean
   settling?: Promise<boolean>
 }
-const locks = new Map<string, WriteLock>()
+const locks = shallowReactive(new Map<string, WriteLock>())
 /** 応答を待っている対象（ボタンの可否に使うのでリアクティブにする）。 */
 const writingKeys = shallowReactive(new Set<string>())
+/** 書き込みに成功し、一覧の取り直し（入力中なら保留）がまだの対象。 */
+const unsettledKeys = shallowReactive(new Set<string>())
+function unlock(key: string): void {
+  locks.delete(key)
+  unsettledKeys.delete(key)
+}
 /**
  * 書き込みで古くなった親の値（参照）→ 取り直した最新の値。ロックを解除した後も、親の一覧がまだ更新されず
  * 同じ古い値を渡してきたら、最新の値を使う。
@@ -176,6 +182,7 @@ export function useInputRegistration(isOpen: () => boolean): void {
 export function resetViewWriteLocks(): void {
   locks.clear()
   writingKeys.clear()
+  unsettledKeys.clear()
   latestValues = new WeakMap()
   openInputs.clear()
   idleTasks.length = 0
@@ -234,9 +241,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   }
 
   /** 古い操作の成功を反映する。どれかの入力中は、入力を消さないよう閉じた後に回す。 */
-  function applyWhenIdle(apply: () => unknown): void {
+  function applyWhenIdle(apply: () => unknown, skipped: () => void): void {
     whenInputIdle(() => {
-      if (!disposed) void apply()
+      if (disposed) skipped()
+      else void apply()
     })
   }
 
@@ -255,6 +263,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   const isLocked = (key: string): boolean => locks.has(key)
   const isWriting = (key: string): boolean => writingKeys.has(key)
+  /** 応答待ちか、成功後の取り直しがまだ。対象の内容を使う別の操作を始めさせない。 */
+  const isBusy = (key: string): boolean => writingKeys.has(key) || unsettledKeys.has(key)
   const rewrittenElsewhere = (key: string): boolean => locks.get(key)?.foreign ?? false
 
   /** 対象の書き込みが終わるまで待つ。 */
@@ -284,7 +294,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       if (isSuperseded()) return undefined
       if (locks.get(key) !== lock) continue
       if (value !== null) {
-        locks.delete(key)
+        unlock(key)
         if (source) latestValues.set(source, value)
       }
       return value
@@ -308,7 +318,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       // 取り直しの間に次の書き込みが始まっていれば、その完了を待ってもう一度取り直す。
       const next = locks.get(key)
       if (next && next !== lock) continue
-      locks.delete(key)
+      unlock(key)
       return true
     }
   }
@@ -336,7 +346,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       lock.stale ||= (stale && hold === 'refetch') || hold === 'foreign'
       if (locks.get(key) === lock) {
         writingKeys.delete(key)
-        if (!lock.stale) locks.delete(key)
+        if (!lock.stale) unlock(key)
       }
       lock.release()
     }
@@ -355,10 +365,16 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         const current = isCurrent()
         mark = loadTick
         notify()
+        if (reloadOnSuccess && hold === 'refetch') unsettledKeys.add(key)
         finish(true)
         if (reloadOnSuccess) {
-          if (current) void refresh()
-          else applyWhenIdle(refresh)
+          // 取り直せなかった・見送った場合も止めたままにしない（ロックは残り、次に使う画面が取り直す）。
+          const settled = () => {
+            unsettledKeys.delete(key)
+          }
+          const apply = () => refresh().finally(settled)
+          if (current) void apply()
+          else applyWhenIdle(apply, settled)
         }
         notifyScopeWritten(listScopes, mark)
       },
@@ -416,5 +432,5 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     session++
   })
 
-  return { run, invalidate, isLocked, isWriting, rewrittenElsewhere, written, settle, fetchLatest, latestOf }
+  return { run, invalidate, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest, latestOf }
 }
