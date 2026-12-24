@@ -19,7 +19,8 @@ export default defineNuxtPlugin(() => {
     if (scope) noteViewScope('route', scope)
   }
   note(router.currentRoute.value)
-  router.afterEach(to => note(to))
+  // 中断・取り消しされた遷移（failure あり）は、画面が移っていないので数えない。
+  router.afterEach((to, _from, failure) => { if (!failure) note(to) })
   // 管理画面の切り替えは URL に出ないので、選択中のスコープも見る。個人への切り替えは数えない
   // （画面を開いた後にチーム・組織が選ばれるだけの場合に、通知を落とさないため）。
   const scopeStore = useScopeStore()

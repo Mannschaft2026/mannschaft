@@ -4,7 +4,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
-import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, type ViewScope } from '~/composables/useViewWriteOperations'
+import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, type ViewScope } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -343,8 +343,8 @@ async function save() {
   /** 更新は権限を全置換するので、編集を始めた値のままであることを送る直前に確かめる。 */
   async function verifyUnchanged(id: number) {
     const latest = await fetchGroups()
-    // 開閉が変わっていれば、内容を比べられない。送れば BE が表示版の不一致として拒否する。
-    if (latest.view !== view) return
+    // 表示版が違えば内容を比べられない。送るまでに開閉が戻ると BE の照合を通ってしまうので、ここで止める。
+    if (latest.view !== view) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === id)
     if (!found || snapshotOf(found) !== started) throw new StaleBaselineError()
   }

@@ -61,6 +61,18 @@ export class StaleBaselineError extends Error {
 }
 
 /**
+ * 送る直前の照合で、表示版が編集を始めたときと違った（送っていない）。BE の表示版の拒否と同じ扱い
+ * （知らせて取り直し、入力を初期化する）にするため、同じコードを持たせる。
+ */
+export class ViewMismatchError extends Error {
+  readonly data = { error: { code: 'FEATURE_GATE_002' } }
+  constructor() {
+    super('the view changed since editing started')
+    this.name = 'ViewMismatchError'
+  }
+}
+
+/**
  * 画面が今見ているスコープと、切り替わった回数。知らせる元は呼び名が違うので別々に比べる
  * （`route`: URL のスコープ、`store`: スコープ切替の選択。どちらも plugins/view-scope が全画面で監視する。
  * `view`: 画面が持つ数値 ID のスコープ）。

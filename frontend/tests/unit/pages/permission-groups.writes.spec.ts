@@ -511,6 +511,22 @@ describe.each([
     expect(sent()).toHaveLength(1)
   })
 
+  it('照合で取り直した表示版が違えば、送信時に表示版が戻っていても送らない', async () => {
+    const w = await openEdit()
+    server.stored[2]!.permissions = ['MANAGE_POSTS']
+    server.view = 'CLOSED'
+    let release!: () => void
+    server.holdGroups = new Promise<void>((resolve) => { release = resolve })
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    server.view = 'OPEN'
+    release()
+    await settle()
+    expect(sent()).toHaveLength(0)
+    expect(server.stored[2]!.permissions).toEqual(['MANAGE_POSTS'])
+    expect(boundary.warn).toHaveBeenCalledTimes(1)
+  })
+
   it('照合の取得に失敗したら送らず、エラーを示す', async () => {
     const w = await openEdit()
     server.failGroups = true
@@ -531,10 +547,10 @@ describe('別のスコープのルートへ移った後の通知', () => {
     router.addRoute({ path: '/teams/:slug/__probe', component: empty })
     router.addRoute({ path: '/teams/:slug/__probe2', component: empty })
     router.addRoute({ path: '/organizations/:slug/__probe', component: empty })
-    await router.push('/teams/probe-a/__probe')
     server.view = 'OPEN'
     server.assignments = { 42: [] }
     const w = await mountMember(42, [])
+    await router.push('/teams/probe-a/__probe')
     await w.find('[data-testid="pg-check-3"]').setValue(true)
     const release = holdNextWrite()
     await w.find('[data-testid="pg-assign-submit"]').trigger('click')
@@ -545,6 +561,32 @@ describe('別のスコープのルートへ移った後の通知', () => {
     await release()
     expect(sent()).toHaveLength(1)
     expect(boundary.error).toHaveBeenCalledTimes(errors)
+  })
+})
+
+describe('中断された遷移の後の通知', () => {
+  it('チーム A で保存中に別団体への遷移が中断されて失敗: エラー通知を出す', async () => {
+    const router = useRouter()
+    const empty = { render: () => null }
+    router.addRoute({ path: '/teams/:slug/__abort', component: empty })
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    // マウントが '/' へ移すので、その後に団体 A のルートへ移る。
+    await router.push('/teams/abort-a/__abort')
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const release = holdNextWrite()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    w.unmount()
+    const remove = router.beforeEach(() => false)
+    await router.push('/teams/abort-b/__abort')
+    remove()
+    expect(router.currentRoute.value.path).toBe('/teams/abort-a/__abort')
+    arrange('failure')
+    await release()
+    expect(sent()).toHaveLength(1)
+    expect(boundary.error).toHaveBeenCalledTimes(1)
   })
 })
 
