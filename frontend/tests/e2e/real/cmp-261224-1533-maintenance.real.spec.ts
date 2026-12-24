@@ -5,6 +5,8 @@
  *   - 画面から読み取り専用と全面停止の予定を1件ずつ作成でき、一覧に訳で出る（ja / en）
  *   - 編集で日時が埋まっており、タイトルだけ変えて保存しても日時が変わらない
  *   - 削除は確認でキャンセルすると残り、承諾すると消える
+ *   - 作成と削除の承諾をダブルクリックしても、要求は1回しか飛ばない
+ *   - スマートフォンの幅で、日時欄が縦に並んで値が切れず、一覧のボタンなどが折れない
  *   - 入力が足りないと送られず、欄のそばに理由が出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
@@ -177,6 +179,96 @@ test('SYSTEM_ADMIN: 入力が足りないと送られず、欄のそばに理由
     await expect(dialog).toBeVisible()
     expect(posts).toEqual([])
     expect(await mySchedules(page)).toEqual([])
+  } finally {
+    await cleanUp(page)
+  }
+})
+
+test('SYSTEM_ADMIN: 作成と削除の承諾をダブルクリックしても1回しか送られない', async ({ page }) => {
+  await loginAsOperator(page)
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname.startsWith(PATH) && r.method() !== 'GET' && r.method() !== 'OPTIONS') sent.push(r.method())
+  })
+  try {
+    await open(page, '/admin/maintenance', 'ja')
+    const title = `${RUN}-double`
+    const dialog = await openCreate(page)
+    await dialog.getByLabel(ja.field_title!, { exact: true }).fill(title)
+    await dialog.getByLabel(ja.field_starts_at!, { exact: true }).fill(STARTS_AT)
+    await dialog.getByLabel(ja.field_ends_at!, { exact: true }).fill(ENDS_AT)
+    await dialog.getByRole('button', { name: jaButton.create!, exact: true }).dblclick({ delay: 50 })
+    await expect(dialog).toBeHidden()
+    await expect(rowOf(page, title)).toHaveCount(1)
+    expect(await mySchedules(page)).toHaveLength(1)
+    expect(sent).toEqual(['POST'])
+
+    await rowOf(page, title).getByRole('button', { name: jaButton.delete!, exact: true }).click()
+    const confirmDialog = page.getByRole('alertdialog')
+    await confirmDialog.getByRole('button', { name: jaButton.delete!, exact: true }).dblclick({ delay: 50 })
+    await expect(rowOf(page, title)).toHaveCount(0)
+    await expect(confirmDialog).toBeHidden()
+    expect(sent).toEqual(['POST', 'DELETE'])
+  } finally {
+    await cleanUp(page)
+  }
+})
+
+test('SYSTEM_ADMIN: スマートフォンの幅で日時欄と一覧が読める', async ({ page }, info) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await loginAsOperator(page)
+  try {
+    const title = `${RUN}-mobile`
+    const created = await page.request.post(API, {
+      data: { title, message: '', mode: 'READ_ONLY', startsAt: STARTS_AT, endsAt: ENDS_AT },
+    })
+    expect(created.status()).toBe(201)
+    await open(page, '/admin/maintenance', 'ja')
+    const row = rowOf(page, title)
+    await expect(row).toBeVisible({ timeout: 60_000 })
+
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: width === 360 ? 800 : 844 })
+      // ページ全体は横に伸びず、文言は1行に収まる
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+      const texts = [
+        page.getByRole('button', { name: ja.create_new!, exact: true }).locator('.p-button-label'),
+        row.getByRole('button', { name: ja.start!, exact: true }).locator('.p-button-label'),
+        row.getByText(ja.mode_read_only!, { exact: true }),
+        row.getByText(ja.status_scheduled!, { exact: true }),
+      ]
+      for (const text of texts) {
+        const lines = await text.evaluate((el) => {
+          const range = document.createRange()
+          range.selectNodeContents(el)
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+        })
+        expect(lines, await text.innerText()).toBe(1)
+      }
+      // 横に送り切ってもタイトルは見えている
+      await row.getByRole('button', { name: jaButton.delete!, exact: true }).scrollIntoViewIfNeeded()
+      const titleBox = (await row.locator('td').first().boundingBox())!
+      expect(titleBox.x).toBeGreaterThanOrEqual(0)
+      expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(width)
+      await shot(page, info, `mobile-list-${width}`)
+
+      await row.getByRole('button', { name: jaButton.edit!, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: ja.dialog_edit_title! })
+      const [start, end] = [ja.field_starts_at!, ja.field_ends_at!].map((l) => dialog.getByLabel(l, { exact: true }))
+      await expect(start!).toHaveValue(STARTS_AT)
+      const [startBox, endBox] = [(await start!.boundingBox())!, (await end!.boundingBox())!]
+      expect(endBox.y).toBeGreaterThanOrEqual(startBox.y + startBox.height)
+      expect(Math.abs(endBox.x - startBox.x)).toBeLessThan(1)
+      for (const [field, box] of [[start!, startBox], [end!, endBox]] as const) {
+        // 「2099/01/01 10:15」とカレンダーのアイコンが切れない幅
+        expect(box.width).toBeGreaterThanOrEqual(220)
+        expect(box.x + box.width).toBeLessThanOrEqual(width)
+        expect(await field.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+      }
+      await shot(page, info, `mobile-dialog-${width}`)
+      await dialog.getByRole('button', { name: jaButton.cancel!, exact: true }).click()
+      await expect(dialog).toBeHidden()
+    }
   } finally {
     await cleanUp(page)
   }

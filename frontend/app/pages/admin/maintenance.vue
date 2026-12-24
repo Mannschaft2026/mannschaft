@@ -12,6 +12,7 @@ const systemAdminApi = useSystemAdminApi()
 const confirm = useConfirm()
 const { success } = useNotification()
 const { handleApiError } = useErrorHandler()
+const { captureQuiet } = useErrorReport()
 const { formatDateTime, toLocalInputValue, buildOffsetDateTimeFromLocalInput } = useDatetime()
 
 const emptyForm = () => ({
@@ -22,8 +23,13 @@ const emptyForm = () => ({
   endsAt: '',
 })
 
-const items = ref<MaintenanceScheduleResponse[]>([])
 const loading = ref(true)
+const loadError = shallowRef<unknown>()
+// 一度も取得できていない一覧を「予定がありません」と見せないため、取得できるまで undefined にする
+const items = ref<MaintenanceScheduleResponse[]>()
+type RowAction = 'activate' | 'complete' | 'delete'
+const running = reactive(new Map<number, RowAction>())
+const DOUBLE_CLICK_MS = 500
 const showDialog = ref(false)
 const editingItem = ref<MaintenanceScheduleResponse | null>(null)
 const form = ref(emptyForm())
@@ -72,15 +78,23 @@ const errors = computed(() => {
 })
 const shownErrors = computed(() => (submitted.value ? errors.value : {}))
 
+let loadSeq = 0
+
+/** 一覧を取り直す。失敗しても手元の一覧は消さず、取得失敗として示す。 */
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   try {
     const res = await systemAdminApi.getMaintenanceSchedules()
+    // 続けて操作したとき、先に始めた取得の古い応答で上書きしない
+    if (seq !== loadSeq) return
     items.value = res.data
+    loadError.value = undefined
   } catch (e) {
-    handleApiError(e, 'admin-maintenance-load', t('admin_platform.maintenance.load_failed'))
+    captureQuiet(e, { context: 'admin-maintenance-load' })
+    if (seq === loadSeq) loadError.value = e
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -105,7 +119,8 @@ function openEdit(item: MaintenanceScheduleResponse) {
 }
 
 async function save() {
-  if (saving.value) return
+  // 閉じる途中のダイアログでもう一度押されても送らない
+  if (saving.value || !showDialog.value) return
   submitted.value = true
   if (Object.keys(errors.value).length > 0 || !startsAt.value || !endsAt.value) return
   const body = { ...form.value, startsAt: startsAt.value, endsAt: endsAt.value }
@@ -121,32 +136,46 @@ async function save() {
     showDialog.value = false
   } catch (e) {
     handleApiError(e, 'admin-maintenance-save', t('admin_platform.maintenance.save_failed'))
-    return
+    // 新規作成が断られても一覧は古くならない
+    if (!editingItem.value) return
   } finally {
     saving.value = false
   }
   await load()
 }
 
-async function activate(id: number) {
+/**
+ * 一覧の行の操作。送信から一覧の取り直しまで、同じ予定への次の操作を受け付けない。
+ * 断られたときも、他の画面で状態が変わっていることがあるため一覧を取り直す。
+ */
+async function runRowAction(
+  id: number,
+  action: RowAction,
+  send: (id: number) => Promise<unknown>,
+  messages: { done: string; failed: string },
+) {
+  if (running.has(id)) return
+  running.set(id, action)
   try {
-    await systemAdminApi.activateMaintenanceSchedule(id)
-    success(t('admin_platform.maintenance.started'))
-    await load()
+    await send(id)
+    success(t(`admin_platform.maintenance.${messages.done}`))
   } catch (e) {
-    handleApiError(e, 'admin-maintenance-activate', t('admin_platform.maintenance.start_failed'))
+    handleApiError(e, `admin-maintenance-${action}`, t(`admin_platform.maintenance.${messages.failed}`))
   }
+  // 「開始」が済むと同じ位置に「完了」が出る。ダブルクリックの2回目で完了させないよう、少しのあいだ押せないままにする
+  await Promise.all([load(), new Promise<void>((resolve) => setTimeout(resolve, DOUBLE_CLICK_MS))])
+  running.delete(id)
 }
 
-async function complete(id: number) {
-  try {
-    await systemAdminApi.completeMaintenanceSchedule(id)
-    success(t('admin_platform.maintenance.completed'))
-    await load()
-  } catch (e) {
-    handleApiError(e, 'admin-maintenance-complete', t('admin_platform.maintenance.complete_failed'))
-  }
-}
+const activate = (id: number) =>
+  runRowAction(id, 'activate', systemAdminApi.activateMaintenanceSchedule, { done: 'started', failed: 'start_failed' })
+const complete = (id: number) =>
+  runRowAction(id, 'complete', systemAdminApi.completeMaintenanceSchedule, { done: 'completed', failed: 'complete_failed' })
+const remove = (id: number) =>
+  runRowAction(id, 'delete', systemAdminApi.deleteMaintenanceSchedule, { done: 'deleted', failed: 'delete_failed' })
+
+/** 送信中の予定と、最新でないと分かっている一覧からは操作させない。 */
+const isLocked = (id: number) => running.has(id) || loadError.value !== undefined
 
 function requestRemove(item: MaintenanceScheduleResponse) {
   confirm.require({
@@ -159,16 +188,6 @@ function requestRemove(item: MaintenanceScheduleResponse) {
     rejectProps: { severity: 'secondary', outlined: true },
     accept: () => remove(item.id),
   })
-}
-
-async function remove(id: number) {
-  try {
-    await systemAdminApi.deleteMaintenanceSchedule(id)
-    success(t('admin_platform.maintenance.deleted'))
-    await load()
-  } catch (e) {
-    handleApiError(e, 'admin-maintenance-delete', t('admin_platform.maintenance.delete_failed'))
-  }
 }
 
 function statusSeverity(status: string) {
@@ -191,22 +210,36 @@ onMounted(load)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex items-center justify-between max-md:flex-wrap max-md:gap-x-3">
       <PageHeader :title="$t('admin_platform.maintenance.title')" />
-      <Button :label="$t('admin_platform.maintenance.create_new')" icon="pi pi-plus" @click="openCreate" />
+      <Button :label="$t('admin_platform.maintenance.create_new')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="openCreate" />
     </div>
 
-    <PageLoading v-if="loading" />
+    <PageLoading v-if="loading && !items" />
+    <DashboardErrorState
+      v-if="loadError && !(loading && !items)"
+      :error="loadError"
+      :title="$t('admin_platform.maintenance.load_failed')"
+      :show-retry="true"
+      testid="maintenance-load-error"
+      @retry="load"
+    />
 
-    <DataTable v-else :value="items" striped-rows data-key="id">
+    <!-- 狭い画面で横に送っても、どの予定か分かるようタイトル列を固定する -->
+    <DataTable v-if="items" :value="items" striped-rows data-key="id" scrollable>
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ $t('admin_platform.maintenance.empty') }}</div>
       </template>
-      <Column field="title" :header="$t('admin_platform.maintenance.field_title')" />
-      <Column :header="$t('admin_platform.maintenance.field_mode')" style="width: 140px">
+      <Column
+        field="title"
+        :header="$t('admin_platform.maintenance.field_title')"
+        frozen
+        body-class="max-md:min-w-28 max-md:max-w-36 max-md:[overflow-wrap:anywhere]"
+      />
+      <Column :header="$t('admin_platform.maintenance.field_mode')" style="width: 140px" class="max-md:whitespace-nowrap">
         <template #body="{ data }">{{ modeLabel(data.mode) }}</template>
       </Column>
-      <Column :header="$t('label.status')" style="width: 120px">
+      <Column :header="$t('label.status')" style="width: 120px" class="max-md:whitespace-nowrap">
         <template #body="{ data }">
           <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
@@ -227,6 +260,9 @@ onMounted(load)
             <Button
               v-if="data.status === 'SCHEDULED'"
               :label="$t('admin_platform.maintenance.start')"
+              class="max-md:shrink-0 max-md:[&_.p-button-label]:!whitespace-nowrap"
+              :loading="running.get(data.id) === 'activate'"
+              :disabled="isLocked(data.id)"
               size="small"
               severity="warn"
               @click="activate(data.id)"
@@ -234,6 +270,9 @@ onMounted(load)
             <Button
               v-if="data.status === 'ACTIVE'"
               :label="$t('admin_platform.maintenance.complete')"
+              class="max-md:shrink-0 max-md:[&_.p-button-label]:!whitespace-nowrap"
+              :loading="running.get(data.id) === 'complete'"
+              :disabled="isLocked(data.id)"
               size="small"
               severity="success"
               @click="complete(data.id)"
@@ -242,6 +281,8 @@ onMounted(load)
               v-if="data.status === 'SCHEDULED'"
               icon="pi pi-pencil"
               :aria-label="$t('button.edit')"
+              class="max-md:shrink-0"
+              :disabled="isLocked(data.id)"
               size="small"
               severity="secondary"
               text
@@ -251,6 +292,9 @@ onMounted(load)
               v-if="data.status === 'SCHEDULED'"
               icon="pi pi-trash"
               :aria-label="$t('button.delete')"
+              class="max-md:shrink-0"
+              :loading="running.get(data.id) === 'delete'"
+              :disabled="isLocked(data.id)"
               size="small"
               severity="danger"
               text
@@ -264,7 +308,7 @@ onMounted(load)
     <Dialog
       v-model:visible="showDialog"
       :header="editingItem ? $t('admin_platform.maintenance.dialog_edit_title') : $t('admin_platform.maintenance.dialog_create_title')"
-      :style="{ width: '600px' }"
+      :style="{ width: '600px', maxWidth: '95vw' }"
       :closable="!saving"
       :close-on-escape="!saving"
       modal
@@ -275,6 +319,7 @@ onMounted(load)
           <InputText
             id="maintenance-title"
             v-model="form.title"
+            maxlength="200"
             class="w-full"
             :invalid="!!shownErrors.title"
             :aria-describedby="shownErrors.title ? 'maintenance-title-error' : undefined"
@@ -296,7 +341,7 @@ onMounted(load)
             class="w-full"
           />
         </div>
-        <div class="grid grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div>
             <label for="maintenance-starts-at" class="mb-1 block text-sm font-medium">{{ $t('admin_platform.maintenance.field_starts_at') }}</label>
             <InputText

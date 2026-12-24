@@ -80,6 +80,10 @@ async function openEdit(item: Record<string, unknown>) {
   return wrapper
 }
 
+const EMPTY = 'メンテナンス予定がありません'
+const LOAD_ERROR = '[data-testid="maintenance-load-error"]'
+const rejection = () => ({ statusCode: 409, data: { error: { code: 'ADMIN_004', message: 'BE の理由' } } })
+
 const setTimezone = (timezone: string) => {
   useAuthStore().user = { timezone } as ReturnType<typeof useAuthStore>['user']
 }
@@ -272,6 +276,7 @@ describe('運営のメンテナンス予定', () => {
       await flushPromises()
       expect(showError).toHaveBeenLastCalledWith('エラーが発生しました', 'BE の理由')
       api[method].mockRejectedValueOnce(new Error('network'))
+      await vi.waitFor(() => expect(button.attributes('disabled')).toBeUndefined(), 3000)
       await button.trigger('click')
       await flushPromises()
       expect(showError).toHaveBeenLastCalledWith('エラーが発生しました', fallback)
@@ -298,5 +303,121 @@ describe('運営のメンテナンス予定', () => {
       expect(api.deleteMaintenanceSchedule).toHaveBeenCalledExactlyOnceWith(1)
       expect(success).toHaveBeenCalledWith('メンテナンス予定を削除しました')
     })
+  })
+
+  describe('二度押し', () => {
+    it.each([
+      ['開始', 'SCHEDULED', 'ACTIVE', 'activateMaintenanceSchedule'],
+      ['完了', 'ACTIVE', 'COMPLETED', 'completeMaintenanceSchedule'],
+    ] as const)('%sは送信中に同じ予定へ重ねて送らず、送信中と分かる', async (label, status, next, method) => {
+      let finish!: () => void
+      api[method].mockReturnValue(new Promise<void>((r) => { finish = r }))
+      const wrapper = await mountPage([{ ...BASE, status }, { ...BASE, id: 2, status }])
+      const [first, other] = wrapper.findAll('button').filter((b) => b.text() === label)
+      const element = first!.element as HTMLButtonElement
+      element.click()
+      element.click()
+      await flushPromises()
+      element.click()
+      expect(api[method]).toHaveBeenCalledExactlyOnceWith(1)
+      expect(element.disabled).toBe(true)
+      expect(first!.find('.p-button-loading-icon').exists()).toBe(true)
+      expect(wrapper.findAll('tbody tr')[0]!.findAll('button').every((b) => (b.element as HTMLButtonElement).disabled)).toBe(true)
+      expect((other!.element as HTMLButtonElement).disabled).toBe(false)
+      api.getMaintenanceSchedules.mockResolvedValue({ data: [{ ...BASE, status: next }] })
+      finish()
+      await flushPromises()
+      expect(api[method]).toHaveBeenCalledTimes(1)
+    })
+
+    it('開始の直後に同じ位置へ出る完了を、続けて押しても送らない', async () => {
+      const wrapper = await mountPage([BASE])
+      api.getMaintenanceSchedules.mockResolvedValue({ data: [{ ...BASE, status: 'ACTIVE' }] })
+      await wrapper.findAll('button').find((b) => b.text() === '開始')!.trigger('click')
+      await flushPromises()
+      const complete = wrapper.findAll('button').find((b) => b.text() === '完了')!
+      const element = complete.element as HTMLButtonElement
+      element.click()
+      await flushPromises()
+      expect(api.completeMaintenanceSchedule).not.toHaveBeenCalled()
+      await vi.waitFor(() => expect(element.disabled).toBe(false), 3000)
+      element.click()
+      await flushPromises()
+      expect(api.completeMaintenanceSchedule).toHaveBeenCalledExactlyOnceWith(1)
+    })
+
+    it('削除の確認を二度承諾しても1回しか送らない', async () => {
+      const wrapper = await mountPage([BASE])
+      await wrapper.find('button[aria-label="削除"]').trigger('click')
+      const { accept } = confirmation.current as Confirmation
+      accept()
+      accept()
+      await flushPromises()
+      expect(api.deleteMaintenanceSchedule).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('古い画面と取得失敗', () => {
+    it.each([
+      ['開始', 'SCHEDULED', 'activateMaintenanceSchedule'],
+      ['完了', 'ACTIVE', 'completeMaintenanceSchedule'],
+      ['削除', 'SCHEDULED', 'deleteMaintenanceSchedule'],
+    ] as const)('%sを断られたら一覧を取り直し、古いボタンを残さない', async (label, status, method) => {
+      const wrapper = await mountPage([{ ...BASE, status }])
+      api.getMaintenanceSchedules.mockResolvedValue({ data: [{ ...BASE, status: 'COMPLETED' }] })
+      api[method].mockRejectedValueOnce(rejection())
+      await wrapper.find(`tbody button[aria-label="${label}"]`).trigger('click')
+      if (label === '削除') (confirmation.current as Confirmation).accept()
+      await flushPromises()
+      expect(showError).toHaveBeenCalledExactlyOnceWith('エラーが発生しました', 'BE の理由')
+      expect(wrapper.find('tbody').text()).toContain('完了')
+      expect(wrapper.findAll('tbody button')).toHaveLength(0)
+    })
+
+    it('更新を断られたら一覧を取り直し、ダイアログと入力は残す', async () => {
+      const wrapper = await openEdit(BASE)
+      await fill({ 'maintenance-title': '改題' })
+      api.getMaintenanceSchedules.mockResolvedValue({ data: [{ ...BASE, status: 'ACTIVE' }] })
+      api.updateMaintenanceSchedule.mockRejectedValueOnce(rejection())
+      dialogButton('更新').click()
+      await flushPromises()
+      expect(showError).toHaveBeenCalledExactlyOnceWith('エラーが発生しました', 'BE の理由')
+      expect(input('maintenance-title').value).toBe('改題')
+      expect(wrapper.find('tbody').text()).toContain('実施中')
+    })
+
+    it('通信断なら一覧を残して取得失敗を示し、再試行するまで古い一覧から操作させない', async () => {
+      const wrapper = await mountPage([BASE])
+      api.activateMaintenanceSchedule.mockRejectedValueOnce(new Error('network'))
+      api.getMaintenanceSchedules.mockRejectedValueOnce(new Error('network'))
+      const start = wrapper.findAll('button').find((b) => b.text() === '開始')!
+      await start.trigger('click')
+      await flushPromises()
+      expect(showError).toHaveBeenCalledExactlyOnceWith('エラーが発生しました', '開始に失敗しました')
+      expect(wrapper.find('tbody').text()).toContain(BASE.title)
+      expect(wrapper.text()).not.toContain(EMPTY)
+      expect(wrapper.find(LOAD_ERROR).exists()).toBe(true)
+      expect((start.element as HTMLButtonElement).disabled).toBe(true)
+      await wrapper.find(`${LOAD_ERROR} button`).trigger('click')
+      await flushPromises()
+      expect(wrapper.find(LOAD_ERROR).exists()).toBe(false)
+      await vi.waitFor(() => expect((start.element as HTMLButtonElement).disabled).toBe(false), 3000)
+    })
+
+    it('初回の取得に失敗したら「予定がありません」とせず、再試行で一覧が出る', async () => {
+      api.getMaintenanceSchedules.mockRejectedValueOnce({ statusCode: 403 })
+      const wrapper = await mountPage([BASE])
+      expect(wrapper.find(LOAD_ERROR).exists()).toBe(true)
+      expect(wrapper.text()).not.toContain(EMPTY)
+      await wrapper.find(`${LOAD_ERROR} button`).trigger('click')
+      await flushPromises()
+      expect(wrapper.find(LOAD_ERROR).exists()).toBe(false)
+      expect(wrapper.find('tbody').text()).toContain(BASE.title)
+    })
+  })
+
+  it('タイトルは BE の上限の200文字までしか入力できない', async () => {
+    await openCreate()
+    expect(input('maintenance-title').maxLength).toBe(200)
   })
 })
