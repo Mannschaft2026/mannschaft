@@ -184632,9 +184632,6 @@
       "PermissionGroupResponse": {
         "type": "object",
         "properties": {
-          "containsAdminOnlyPermission": {
-            "type": "boolean"
-          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -255344,9 +255341,6 @@
       "PermissionCatalogItemResponse": {
         "type": "object",
         "properties": {
-          "adminOnlyGrantable": {
-            "type": "boolean"
-          },
           "assignableTargetRoles": {
             "type": "array",
             "items": {
