@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.line.dto.CreateLineBotConfigRequest;
 import com.mannschaft.app.line.dto.LineBotConfigResponse;
 import com.mannschaft.app.line.dto.TestMessageRequest;
@@ -21,10 +22,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -65,8 +71,21 @@ class LineBotConfigServiceTest {
     void delegateScopeContentGate() {
         ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
     }
+
+    @BeforeEach
+    void setBaseUrl() {
+        ReflectionTestUtils.setField(service, "baseUrl", BASE_URL);
+    }
+
+    /** 乱数を作る本物の金庫（生成値の形と、毎回違うことを確かめるため）。 */
+    @Spy
+    private SecretTokenVault secretTokenVault;
+
     @InjectMocks
     private LineBotConfigService service;
+
+    private static final String BASE_URL = "https://app.example.com";
+    private static final String WEBHOOK_PATH = "/api/v1/line/webhook/";
 
     private static final ScopeType SCOPE_TYPE = ScopeType.TEAM;
     private static final Long SCOPE_ID = 1L;
@@ -96,10 +115,10 @@ class LineBotConfigServiceTest {
             // Given
             LineBotConfigEntity entity = createConfigEntity();
             LineBotConfigResponse response = new LineBotConfigResponse(1L, SCOPE_TYPE.name(), SCOPE_ID,
-                    "ch123", "ws123", "bot123", true, true, USER_ID, null, null);
+                    "ch123", BASE_URL + WEBHOOK_PATH + "ws123", "bot123", true, true, USER_ID, null, null);
             given(lineBotConfigRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
-            given(lineMapper.toLineBotConfigResponse(entity)).willReturn(response);
+            given(lineMapper.toLineBotConfigResponse(entity, BASE_URL + WEBHOOK_PATH + "ws123")).willReturn(response);
 
             // When
             LineBotConfigResponse result = service.getConfig(SCOPE_TYPE, SCOPE_ID, USER_ID);
@@ -107,6 +126,20 @@ class LineBotConfigServiceTest {
             // Then
             assertThat(result.getChannelId()).isEqualTo("ch123");
             verify(accessControlService).checkAdminOrAbove(USER_ID, SCOPE_ID, SCOPE_TYPE.name());
+        }
+
+        @Test
+        @DisplayName("正常系: 起点の末尾スラッシュは重ねず、手入力された古いシークレットはパスとして安全に符号化する")
+        void 取得_URLの組み立て() {
+            ReflectionTestUtils.setField(service, "baseUrl", BASE_URL + "/");
+            LineBotConfigEntity entity = createConfigEntity().toBuilder().webhookSecret("a b/c?d#e;f%あ").build();
+            given(lineBotConfigRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+
+            service.getConfig(SCOPE_TYPE, SCOPE_ID, USER_ID);
+
+            verify(lineMapper).toLineBotConfigResponse(entity,
+                    BASE_URL + WEBHOOK_PATH + "a%20b%2Fc%3Fd%23e%3Bf%25%E3%81%82");
         }
 
         @Test
@@ -147,21 +180,23 @@ class LineBotConfigServiceTest {
         void 作成_正常_保存() {
             // Given
             CreateLineBotConfigRequest req = new CreateLineBotConfigRequest(
-                    "ch123", "secret", "token", "ws123", "bot123", true);
+                    "ch123", "secret", "token", "bot123", true);
             given(lineBotConfigRepository.existsByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(false);
             given(encryptionService.encryptBytes(any(byte[].class))).willReturn(new byte[]{1});
             given(lineBotConfigRepository.save(any(LineBotConfigEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
-            given(lineMapper.toLineBotConfigResponse(any(LineBotConfigEntity.class)))
-                    .willReturn(new LineBotConfigResponse(1L, SCOPE_TYPE.name(), SCOPE_ID,
-                            "ch123", "ws123", "bot123", true, true, USER_ID, null, null));
-
             // When
-            LineBotConfigResponse result = service.create(SCOPE_TYPE, SCOPE_ID, USER_ID, req);
+            service.create(SCOPE_TYPE, SCOPE_ID, USER_ID, req);
+            service.create(SCOPE_TYPE, SCOPE_ID, USER_ID, req);
 
-            // Then
-            assertThat(result).isNotNull();
-            verify(lineBotConfigRepository).save(any(LineBotConfigEntity.class));
+            // Then — シークレットは BE が毎回作り、応答の URL はその値で組み立てる
+            ArgumentCaptor<LineBotConfigEntity> saved = ArgumentCaptor.forClass(LineBotConfigEntity.class);
+            verify(lineBotConfigRepository, times(2)).save(saved.capture());
+            List<String> secrets = saved.getAllValues().stream().map(LineBotConfigEntity::getWebhookSecret).toList();
+            assertThat(secrets).allMatch(secret -> secret.matches("[0-9a-f]{64}")).doesNotHaveDuplicates();
+            for (LineBotConfigEntity entity : saved.getAllValues()) {
+                verify(lineMapper).toLineBotConfigResponse(entity, BASE_URL + WEBHOOK_PATH + entity.getWebhookSecret());
+            }
         }
 
         @Test
@@ -169,7 +204,7 @@ class LineBotConfigServiceTest {
         void 作成_重複_例外() {
             // Given
             CreateLineBotConfigRequest req = new CreateLineBotConfigRequest(
-                    "ch123", "secret", "token", "ws123", "bot123", true);
+                    "ch123", "secret", "token", "bot123", true);
             given(lineBotConfigRepository.existsByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID)).willReturn(true);
 
             // When / Then
@@ -205,7 +240,7 @@ class LineBotConfigServiceTest {
             LineBotConfigEntity entity = givenExisting();
 
             service.update(SCOPE_TYPE, SCOPE_ID, USER_ID,
-                    new UpdateLineBotConfigRequest("ch999", null, null, null, null, null));
+                    new UpdateLineBotConfigRequest("ch999", null, null, null, null));
 
             assertSecretsKept(entity);
             assertThat(entity.getBotUserId()).isEqualTo("bot123");
@@ -218,7 +253,7 @@ class LineBotConfigServiceTest {
             LineBotConfigEntity entity = givenExisting();
 
             service.update(SCOPE_TYPE, SCOPE_ID, USER_ID,
-                    new UpdateLineBotConfigRequest("ch999", "", "   ", "  ", null, null));
+                    new UpdateLineBotConfigRequest("ch999", "", "   ", null, null));
 
             assertSecretsKept(entity);
         }
@@ -231,11 +266,11 @@ class LineBotConfigServiceTest {
                     .willAnswer(inv -> inv.getArgument(0));
 
             service.update(SCOPE_TYPE, SCOPE_ID, USER_ID,
-                    new UpdateLineBotConfigRequest("ch999", "new-secret", "new-token", "new-ws", "new-bot", false));
+                    new UpdateLineBotConfigRequest("ch999", "new-secret", "new-token", "new-bot", false));
 
             assertThat(entity.getChannelSecretEnc()).isEqualTo("new-secret".getBytes());
             assertThat(entity.getChannelAccessTokenEnc()).isEqualTo("new-token".getBytes());
-            assertThat(entity.getWebhookSecret()).isEqualTo("new-ws");
+            assertThat(entity.getWebhookSecret()).as("更新では変えない").isEqualTo("ws123");
             assertThat(entity.getBotUserId()).isEqualTo("new-bot");
             assertThat(entity.getNotificationEnabled()).isFalse();
         }

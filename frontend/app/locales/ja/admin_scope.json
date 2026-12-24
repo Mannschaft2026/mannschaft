@@ -28,6 +28,11 @@
       "configured": "LINE連携が設定されています（Channel ID: {id}）",
       "api_settings": "API設定",
       "only_when_changing": "（変更する場合のみ入力）",
+      "webhook_url_copy": "コピー",
+      "webhook_url_copied": "Webhook URL をコピーしました",
+      "webhook_url_copy_failed": "コピーできませんでした",
+      "webhook_url_hint": "LINE Developers の Webhook URL に設定してください。",
+      "webhook_url_after_save": "Webhook URL は、保存すると自動で作られてここに表示されます。",
       "notification_settings": "通知設定",
       "notification_enabled": "通知を有効にする"
     },

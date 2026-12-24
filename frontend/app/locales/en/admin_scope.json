@@ -28,6 +28,11 @@
       "configured": "LINE integration is configured (Channel ID: {id})",
       "api_settings": "API settings",
       "only_when_changing": "(enter only to change it)",
+      "webhook_url_copy": "Copy",
+      "webhook_url_copied": "Webhook URL copied",
+      "webhook_url_copy_failed": "Could not copy",
+      "webhook_url_hint": "Set this as the Webhook URL in LINE Developers.",
+      "webhook_url_after_save": "The Webhook URL is created automatically when you save, and appears here.",
       "notification_settings": "Notification settings",
       "notification_enabled": "Enable notifications"
     },

@@ -25,7 +25,7 @@ async function mountSettings(component: Component) {
   await flushPromises()
   return wrapper
 }
-const config = { id: 1, channelId: 'test-channel', webhookSecret: null, botUserId: null, isActive: true, notificationEnabled: true }
+const config = { id: 1, channelId: 'test-channel', webhookUrl: 'https://app.example.com/api/v1/line/webhook/abc', botUserId: null, isActive: true, notificationEnabled: true }
 describe('CMP-261014-2035 P11/P12 設定ヘッダ操作', () => {
   beforeEach(async () => {
     const i18n = useNuxtApp().$i18n
@@ -36,8 +36,8 @@ describe('CMP-261014-2035 P11/P12 設定ヘッダ操作', () => {
     scope.current = { type: 'team', id: 't' }
     getConfig.mockReset().mockResolvedValue({ data: config })
     listFeeds.mockReset().mockResolvedValue({ data: [] })
-    updateConfig.mockReset().mockResolvedValue(undefined)
-    createConfig.mockReset().mockResolvedValue(undefined)
+    updateConfig.mockReset().mockResolvedValue({ data: config })
+    createConfig.mockReset().mockResolvedValue({ data: config })
     deleteConfig.mockReset().mockResolvedValue(undefined)
     vi.stubGlobal('confirm', vi.fn(() => true))
   })
@@ -64,7 +64,7 @@ describe('CMP-261014-2035 P11/P12 設定ヘッダ操作', () => {
   })
   it('P11 saving中は移行後の保存ボタンにもloadingを渡す', async () => {
     let finish!: () => void
-    updateConfig.mockReturnValue(new Promise<void>(resolve => { finish = resolve }))
+    updateConfig.mockReturnValue(new Promise(resolve => { finish = () => resolve({ data: config }) }))
     const wrapper = await mountSettings(LineSettings)
     const buttons = wrapper.get('[data-testid="settings-header"]').findAll('button')
     expect(buttons, '削除と保存をactions内に維持する').toHaveLength(2)

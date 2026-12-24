@@ -7,7 +7,8 @@
  *     どの言語でも未解決のキーが出ない
  *   - 掲示板とスケジュールのカテゴリ、SNS フィード、LINE 設定を画面で作成・編集・削除し、通知が訳で出る
  *   - SNS の選択肢は BE が対応する Instagram だけ
- *   - LINE 設定は、秘密情報を空欄のまま更新しても設定が保たれる
+ *   - LINE 設定は3欄だけで作成でき、保存直後に Webhook URL が出てコピーできる。秘密情報を空欄のまま更新しても
+ *     設定と URL が保たれる
  *   - ダッシュボードは管理コンソールのカードから開き、集計の5項目とモジュール一覧が出て、モジュールを切り替えられる
  *   - 組織スコープ（ja）でも、スケジュールのカテゴリの作成・更新・削除とダッシュボードの集計表示ができる
  *   - ロール横断: 対象チームに属さない利用者と SYSTEM_ADMIN は、チームを選んで URL を直打ちしても入れない
@@ -129,6 +130,7 @@ async function toggleTarget(page: Page, scopeApi: string) {
 }
 
 test('チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通知も訳で出る', async ({ page }, info) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
   const team = await adminTeam(page)
   await selectTeam(page, team)
@@ -247,7 +249,7 @@ test('チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通�
     await expect(feed).toHaveCount(0)
     undo.delete('sns')
 
-    // LINE: 未設定 → 全欄を入力して作成 → 秘密情報は空欄のまま更新 → 再読込 → 削除
+    // LINE: 未設定 → 3欄を入力して作成 → Webhook URL を表示・コピー → 秘密情報は空欄のまま更新 → 再読込（URL は不変）→ 削除
     const l = m.line_settings!
     await open(page, '/admin/line-settings', lang)
     await heading(page, sidebar.lineSettings!)
@@ -257,14 +259,23 @@ test('チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通�
     await expect(saveLine).toBeDisabled()
     await page.getByPlaceholder('1234567890').fill(name)
     const secrets = page.locator('main input[type="password"]')
-    await expect(secrets).toHaveCount(3)
+    await expect(secrets).toHaveCount(2)
+    const webhookUrl = page.getByTestId('line-webhook-url')
+    await expect(page.getByText(l.webhook_url_after_save!, { exact: true })).toBeVisible()
+    await expect(webhookUrl).toHaveCount(0)
     for (const secret of await secrets.all()) await secret.fill(name)
     undo.set('line', () => page.request.delete(`${teamApi}/line/config`))
     await saveLine.click()
     await toast(page, l.saved!)
     await expect(page.getByText(l.configured!.replace('{id}', name), { exact: true })).toBeVisible()
-    await expect(page.getByText(l.only_when_changing!, { exact: true })).toHaveCount(3)
+    await expect(page.getByText(l.only_when_changing!, { exact: true })).toHaveCount(2)
     for (const secret of await secrets.all()) await expect(secret).toHaveValue('')
+    await expect(webhookUrl).toHaveValue(/^https?:\/\/[^/]+\/api\/v1\/line\/webhook\/[0-9a-f]{64}$/)
+    const issuedUrl = await webhookUrl.inputValue()
+    await expect(page.getByText(l.webhook_url_hint!, { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: l.webhook_url_copy!, exact: true }).click()
+    await toast(page, l.webhook_url_copied!)
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(issuedUrl)
     const channelId = `${name}-2`
     await page.getByPlaceholder('1234567890').fill(channelId)
     const lineUpdated = page.waitForResponse(
@@ -277,6 +288,7 @@ test('チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通�
     await open(page, '/admin/line-settings', lang)
     await expect(page.getByText(l.configured!.replace('{id}', channelId), { exact: true })).toBeVisible({ timeout: 60_000 })
     await expect(page.getByPlaceholder('1234567890')).toHaveValue(channelId)
+    await expect(webhookUrl).toHaveValue(issuedUrl)
     await expectTranslated(page, 'main', lang)
     await shot(page, info, `line-${lang}`)
     await answerConfirm(page, true, l.delete_confirm!, () => page.getByRole('button', { name: b.delete!, exact: true }).click())

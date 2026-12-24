@@ -42,7 +42,7 @@ const lineConfig: LineBotConfigResponse = {
   scopeType: 'TEAM',
   scopeId: '1',
   channelId: '1234567890',
-  webhookSecret: null,
+  webhookUrl: 'https://app.example.com/api/v1/line/webhook/abc',
   botUserId: null,
   isActive: true,
   notificationEnabled: true,

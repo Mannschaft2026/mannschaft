@@ -6,7 +6,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * LINE BOT設定更新リクエスト。
+ * LINE BOT設定更新リクエスト。Webhook のシークレットは更新できない（LINE に登録済みの URL を保つ）。
  */
 @Getter
 @RequiredArgsConstructor
@@ -21,10 +21,6 @@ public class UpdateLineBotConfigRequest {
 
     /** 省略・空欄なら保存済みの値を保つ。 */
     private final String channelAccessToken;
-
-    /** 省略・空欄なら保存済みの値を保つ。 */
-    @Size(max = 64)
-    private final String webhookSecret;
 
     /** 省略（null）なら保存済みの値を保つ。 */
     @Size(max = 50)

@@ -289,7 +289,9 @@ describe('C. SNS のプラットフォーム', () => {
 
 describe('D. LINE 設定', () => {
   const URL = '/api/v1/teams/7/line/config'
-  const config = { id: 1, channelId: '123', webhookSecret: null, botUserId: null, isActive: true, notificationEnabled: true }
+  const WEBHOOK_URL = 'https://app.example.com/api/v1/line/webhook/abc123'
+  const config = { id: 1, channelId: '123', webhookUrl: WEBHOOK_URL, botUserId: null, isActive: true, notificationEnabled: true }
+  const NOT_YET = 'Webhook URL は、保存すると自動で作られてここに表示されます。'
 
   async function mountPage(configured: boolean) {
     routes[`GET ${URL}`] = () => {
@@ -298,18 +300,21 @@ describe('D. LINE 設定', () => {
     }
     const wrapper = await mountSuspended(LineSettingsPage)
     await flushPromises()
-    const inputs = () => wrapper.findAll('input').filter((i) => i.attributes('role') !== 'switch')
-    const saveButton = () => wrapper.findAll('button').find((b) => b.text() === '保存')!
+    const inputs = () => wrapper.findAll('input').filter((i) => i.attributes('role') !== 'switch' && i.attributes('readonly') === undefined)
+    const button = (name: string) => wrapper.findAll('button').find((b) => b.text() === name)
+    const saveButton = () => button('保存')!
     const label = (name: string) => wrapper.findAll('label').find((l) => l.text().startsWith(name))!.text().replace(/\s+/g, ' ')
-    return { wrapper, inputs, saveButton, label }
+    const webhookUrl = () => wrapper.find<HTMLInputElement>('[data-testid="line-webhook-url"]')
+    return { wrapper, inputs, button, saveButton, label, webhookUrl }
   }
 
-  it('新規作成は4欄がすべて必須で、そろうまで保存できない', async () => {
+  it('新規作成は3欄がすべて必須で、そろうまで保存できない', async () => {
     const { inputs, saveButton, label } = await mountPage(false)
-    for (const name of ['Channel ID', 'Channel Secret', 'Channel Access Token', 'Webhook Secret']) {
+    for (const name of ['Channel ID', 'Channel Secret', 'Channel Access Token']) {
       expect(label(name)).toBe(`${name} *`)
     }
-    const values = ['123', 'secret', 'token', 'hook']
+    const values = ['123', 'secret', 'token']
+    expect(inputs()).toHaveLength(values.length)
     for (let skipped = 0; skipped < values.length; skipped++) {
       for (const [i, input] of inputs().entries()) await input.setValue(i === skipped ? '' : values[i]!)
       expect(saveButton().attributes('disabled'), `欄 ${skipped} が空`).toBeDefined()
@@ -321,13 +326,54 @@ describe('D. LINE 設定', () => {
     expect(callsOf('POST')).toEqual([{
       url: URL,
       method: 'POST',
-      body: { channelId: '123', channelSecret: 'secret', channelAccessToken: 'token', webhookSecret: 'hook', notificationEnabled: true },
+      body: { channelId: '123', channelSecret: 'secret', channelAccessToken: 'token', notificationEnabled: true },
     }])
+  })
+
+  it('未設定では Webhook URL の案内だけを出し、作成に成功したら再取得なしで URL を表示する', async () => {
+    const { wrapper, inputs, saveButton, webhookUrl } = await mountPage(false)
+    expect(wrapper.text()).toContain(NOT_YET)
+    expect(webhookUrl().exists()).toBe(false)
+
+    routes[`POST ${URL}`] = () => ({ data: config })
+    for (const input of inputs()) await input.setValue('123')
+    await saveButton().trigger('click')
+    await flushPromises()
+
+    expect(callsOf('GET').filter((c) => c.url === URL)).toHaveLength(1)
+    expect(webhookUrl().element.value).toBe(WEBHOOK_URL)
+    expect(wrapper.text()).not.toContain(NOT_YET)
+    expect(inputs().map((i) => i.element.value)).toEqual(['123', '', ''])
+  })
+
+  it('設定済みなら Webhook URL を読み取り専用で表示し、コピーの成功・失敗を知らせる', async () => {
+    const { wrapper, button, webhookUrl } = await mountPage(true)
+    expect(webhookUrl().element.value).toBe(WEBHOOK_URL)
+    expect(webhookUrl().attributes('readonly')).toBeDefined()
+    expect(wrapper.text()).toContain('LINE Developers の Webhook URL に設定してください。')
+
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    try {
+      await button('コピー')!.trigger('click')
+      await flushPromises()
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(WEBHOOK_URL)
+      expect(notice.success).toHaveBeenCalledExactlyOnceWith('Webhook URL をコピーしました')
+
+      writeText.mockRejectedValue(new Error('denied'))
+      await button('コピー')!.trigger('click')
+      await flushPromises()
+      expect(notice.error).toHaveBeenCalledExactlyOnceWith('コピーできませんでした')
+      expect(notice.success).toHaveBeenCalledOnce()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('更新は空欄の秘密情報を送らない', async () => {
     const { inputs, saveButton, label } = await mountPage(true)
-    for (const name of ['Channel Secret', 'Channel Access Token', 'Webhook Secret']) {
+    routes[`PUT ${URL}`] = () => ({ data: { ...config, channelId: '456' } })
+    for (const name of ['Channel Secret', 'Channel Access Token']) {
       expect(label(name)).toBe(`${name} （変更する場合のみ入力）`)
     }
     await inputs()[0]!.setValue('456')

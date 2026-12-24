@@ -54844,7 +54844,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         ApiResponseLineBotConfigResponse: {
             data?: components["schemas"]["LineBotConfigResponse"];
@@ -54865,7 +54864,7 @@ export interface components {
             scopeType?: string;
             /** Format: date-time */
             updatedAt?: string;
-            webhookSecret?: string;
+            webhookUrl?: string;
         };
         UpdateGamificationUserSettingRequest: {
             showBadges?: boolean;
@@ -65066,7 +65065,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         KbUploadUrlRequest: {
             contentType?: string;

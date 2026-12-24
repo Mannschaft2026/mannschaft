@@ -28,6 +28,11 @@
       "configured": "已设置LINE集成（Channel ID: {id}）",
       "api_settings": "API设置",
       "only_when_changing": "（仅在更改时填写）",
+      "webhook_url_copy": "复制",
+      "webhook_url_copied": "已复制Webhook URL",
+      "webhook_url_copy_failed": "复制失败",
+      "webhook_url_hint": "请将其设置为LINE Developers的Webhook URL。",
+      "webhook_url_after_save": "保存后会自动生成Webhook URL并显示在此处。",
       "notification_settings": "通知设置",
       "notification_enabled": "启用通知"
     },

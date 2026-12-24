@@ -28,6 +28,11 @@
       "configured": "LINE 연동이 설정되어 있습니다(Channel ID: {id})",
       "api_settings": "API 설정",
       "only_when_changing": "(변경할 때만 입력)",
+      "webhook_url_copy": "복사",
+      "webhook_url_copied": "Webhook URL을 복사했습니다",
+      "webhook_url_copy_failed": "복사하지 못했습니다",
+      "webhook_url_hint": "LINE Developers의 Webhook URL에 설정하세요.",
+      "webhook_url_after_save": "Webhook URL은 저장하면 자동으로 생성되어 여기에 표시됩니다.",
       "notification_settings": "알림 설정",
       "notification_enabled": "알림 활성화"
     },
