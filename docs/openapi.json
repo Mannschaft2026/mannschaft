@@ -169221,6 +169221,9 @@
           "isReactionEnabled": {
             "type": "boolean"
           },
+          "memberDisplayName": {
+            "type": "string"
+          },
           "memberUserId": {
             "type": "integer",
             "format": "int64"
@@ -240021,10 +240024,17 @@
               "$ref": "#/components/schemas/RankingEntry"
             }
           },
+          "recordCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "targetValue": {
             "type": "number"
           },
           "teamAvg": {
+            "type": "number"
+          },
+          "teamBest": {
             "type": "number"
           },
           "teamTotal": {
@@ -241818,6 +241828,10 @@
       "PointSummaryResponse": {
         "type": "object",
         "properties": {
+          "badgeCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "monthlyPoints": {
             "type": "integer",
             "format": "int32"

@@ -103,12 +103,12 @@ public class GamificationMapper {
 
     /**
      * RankingSnapshotEntity → RankingResponse 変換。
-     * displayName はスナップショットに含まれないため userId の文字列表現を使用する。
+     * displayName はスナップショットに含まれないため呼び出し側が解決して渡す（見つからなければ null）。
      */
-    public RankingResponse toRankingResponse(RankingSnapshotEntity entity) {
+    public RankingResponse toRankingResponse(RankingSnapshotEntity entity, String displayName) {
         return new RankingResponse(
                 entity.getUserId(),
-                String.valueOf(entity.getUserId()),
+                displayName,
                 entity.getTotalPoints(),
                 entity.getRankPosition()
         );

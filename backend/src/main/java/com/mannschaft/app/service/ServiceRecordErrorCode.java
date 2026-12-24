@@ -44,7 +44,7 @@ public enum ServiceRecordErrorCode implements ErrorCode {
     /** 必須フィールド未入力 */
     REQUIRED_FIELD_MISSING("SERVICE_RECORD_011", "必須カスタムフィールドが入力されていません", Severity.WARN),
 
-    /** メンバーがチームに所属していない */
+    /** 対象者がチームに在籍する有効な正式メンバーでない（422） */
     MEMBER_NOT_IN_TEAM("SERVICE_RECORD_012", "指定されたメンバーはチームに所属していません", Severity.WARN),
 
     /** ダッシュボード共有が無効 */

@@ -54108,6 +54108,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             isReactionEnabled?: boolean;
+            memberDisplayName?: string;
             /** Format: int64 */
             memberUserId?: number;
             myReaction?: string;
@@ -79812,8 +79813,11 @@ export interface components {
             metricId?: number;
             name?: string;
             ranking?: components["schemas"]["RankingEntry"][];
+            /** Format: int32 */
+            recordCount?: number;
             targetValue?: number;
             teamAvg?: number;
+            teamBest?: number;
             teamTotal?: number;
             unit?: string;
         };
@@ -80461,6 +80465,8 @@ export interface components {
             data?: components["schemas"]["PointSummaryResponse"];
         };
         PointSummaryResponse: {
+            /** Format: int32 */
+            badgeCount?: number;
             /** Format: int32 */
             monthlyPoints?: number;
             /** Format: int32 */

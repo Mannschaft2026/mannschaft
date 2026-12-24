@@ -12,6 +12,7 @@ import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.dto.AdminAdjustPointRequest;
 import com.mannschaft.app.gamification.dto.PointSummaryResponse;
 import com.mannschaft.app.gamification.dto.PointTransactionResponse;
+import com.mannschaft.app.gamification.service.GamificationBadgeService;
 import com.mannschaft.app.gamification.service.GamificationPointService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -38,6 +39,7 @@ import java.util.List;
 public class GamificationPointController {
 
     private final GamificationPointService gamificationPointService;
+    private final GamificationBadgeService gamificationBadgeService;
     private final GamificationMapper gamificationMapper;
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
@@ -59,7 +61,8 @@ public class GamificationPointController {
                 result.totalPoints(),
                 result.weeklyPoints(),
                 result.monthlyPoints(),
-                result.yearlyPoints()
+                result.yearlyPoints(),
+                gamificationBadgeService.getUserBadges(userId, "TEAM", teamId).getData().size()
         );
         return ApiResponse.of(response);
     }

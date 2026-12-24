@@ -2,11 +2,13 @@ package com.mannschaft.app.gamification.controller;
 
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.PeriodType;
 import com.mannschaft.app.gamification.dto.RankingResponse;
+import com.mannschaft.app.gamification.entity.RankingSnapshotEntity;
 import com.mannschaft.app.gamification.service.GamificationRankingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ゲーミフィケーション・ランキングコントローラー。
@@ -30,6 +33,7 @@ public class GamificationRankingController {
 
     private final GamificationRankingService gamificationRankingService;
     private final GamificationMapper gamificationMapper;
+    private final NameResolverService nameResolverService;
     private final ScopeContentAccessGate scopeContentAccessGate;
 
     /**
@@ -53,11 +57,13 @@ public class GamificationRankingController {
                 ? periodLabel
                 : gamificationRankingService.buildPeriodLabel(periodType, LocalDate.now());
 
-        List<RankingResponse> responses = gamificationRankingService
+        List<RankingSnapshotEntity> snapshots = gamificationRankingService
                 .getRanking("TEAM", teamId, periodType, resolvedLabel)
-                .getData()
-                .stream()
-                .map(gamificationMapper::toRankingResponse)
+                .getData();
+        Map<Long, String> names = nameResolverService.resolveUserDisplayNames(
+                snapshots.stream().map(RankingSnapshotEntity::getUserId).distinct().toList());
+        List<RankingResponse> responses = snapshots.stream()
+                .map(s -> gamificationMapper.toRankingResponse(s, names.get(s.getUserId())))
                 .toList();
 
         return ApiResponse.of(responses);

@@ -158,23 +158,26 @@ class EquipmentRankingServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: ランキングデータ未集計（rankings空・lastCalculatedAt空）は RANKING_NOT_READY 例外")
-        void ランキング未集計でRANKING_NOT_READY例外() {
+        @DisplayName("CMP-261216-2253: 一度も集計していないときはエラーにせず、空のランキングと実際の optOut を返す")
+        void ランキング未集計は空のランキングとoptOut() {
             // Given
             given(featureFlagService.isEnabled("FEATURE_V9_ENABLED")).willReturn(true);
             given(featureFlagService.isEnabled("FEATURE_EQUIPMENT_RANKING_ENABLED")).willReturn(true);
             given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(createTeam()));
             given(exclusionRepository.existsByTeamIdAndExclusionType(TEAM_ID, ExclusionType.TEAM_OPT_OUT))
-                    .willReturn(false);
+                    .willReturn(true);
             given(rankingRepository.findByTeamTemplateAndCategoryOrderByRankAsc(any(), any()))
                     .willReturn(List.of());
             given(rankingRepository.findLastCalculatedAt()).willReturn(Optional.empty());
 
-            // When / Then
-            assertThatThrownBy(() -> service.getTrending(TEAM_ID, null, 10, false))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ERANK_001"));
+            // When
+            var result = service.getTrending(TEAM_ID, null, 10, false);
+
+            // Then
+            assertThat(result.optOut()).isTrue();
+            assertThat(result.ranking()).isEmpty();
+            assertThat(result.calculatedAt()).isNull();
+            assertThat(result.teamTemplate()).isNotNull();
         }
 
         @Test

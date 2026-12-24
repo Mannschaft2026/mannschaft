@@ -171,6 +171,7 @@ class ServiceRecordServiceTest {
             request.setServiceDate(LocalDate.now());
             request.setTitle("テスト");
             ServiceRecordEntity saved = createRecordEntity(ServiceRecordStatus.DRAFT);
+            given(scopeContentAccessGate.isActiveRegularTeamMember(USER_ID, TEAM_ID)).willReturn(true);
             given(recordRepository.save(any())).willReturn(saved);
             given(valueRepository.findByServiceRecordId(any())).willReturn(List.of());
             given(fieldRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
@@ -258,6 +259,7 @@ class ServiceRecordServiceTest {
             noStaff.setTitle("担当者なし");
             records.add(noStaff);
             request.setRecords(records);
+            given(scopeContentAccessGate.isActiveRegularTeamMember(USER_ID, TEAM_ID)).willReturn(true);
             given(scopeContentAccessGate.filterActiveTeamStaff(eq(TEAM_ID), any()))
                     .willReturn(java.util.Set.of(201L));
             given(recordRepository.save(any())).willReturn(createRecordEntity(ServiceRecordStatus.DRAFT));
@@ -271,6 +273,8 @@ class ServiceRecordServiceTest {
                     .containsExactly("SUCCESS", "FAILED", "SUCCESS", "SUCCESS");
             verify(scopeContentAccessGate, org.mockito.Mockito.times(1)).filterActiveTeamStaff(eq(TEAM_ID), any());
             verify(scopeContentAccessGate, org.mockito.Mockito.never()).isActiveTeamStaff(any(), any());
+            // CMP-261216-2253: 対象者も同じ人なら 1 回だけ判定する
+            verify(scopeContentAccessGate, org.mockito.Mockito.times(1)).isActiveRegularTeamMember(USER_ID, TEAM_ID);
             verify(recordRepository, org.mockito.Mockito.times(3)).save(any());
         }
 
@@ -289,6 +293,7 @@ class ServiceRecordServiceTest {
                 records.add(r);
             }
             request.setRecords(records);
+            given(scopeContentAccessGate.isActiveRegularTeamMember(USER_ID, TEAM_ID)).willReturn(true);
             given(scopeContentAccessGate.filterActiveTeamStaff(eq(TEAM_ID), any()))
                     .willReturn(java.util.Set.of(201L));
 

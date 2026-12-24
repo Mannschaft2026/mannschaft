@@ -26,6 +26,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -120,7 +121,10 @@ public class PerformanceStatsService {
             metricStats.add(new TeamStatsResponse.MetricStats(
                     metric.getId(), metric.getName(), metric.getUnit(),
                     metric.getAggregationType().name(),
-                    teamTotal, teamAvg, metric.getTargetValue(), achievementRate, ranking));
+                    teamTotal, teamAvg,
+                    findBestRecord(metric.getAggregationType(), records)
+                            .map(PerformanceRecordEntity::getValue).orElse(null),
+                    records.size(), metric.getTargetValue(), achievementRate, ranking));
         }
 
         return new TeamStatsResponse(metricStats, new TeamStatsResponse.Period(from, to));
@@ -181,16 +185,9 @@ public class PerformanceStatsService {
             }
 
             // personal best
-            MemberPerformanceResponse.PersonalBest personalBest = null;
-            if (metric.getAggregationType() != AggregationType.LATEST) {
-                PerformanceRecordEntity bestRecord = switch (metric.getAggregationType()) {
-                    case MIN -> records.stream().min(Comparator.comparing(PerformanceRecordEntity::getValue)).orElse(null);
-                    default -> records.stream().max(Comparator.comparing(PerformanceRecordEntity::getValue)).orElse(null);
-                };
-                if (bestRecord != null) {
-                    personalBest = new MemberPerformanceResponse.PersonalBest(bestRecord.getValue(), bestRecord.getRecordedDate());
-                }
-            }
+            MemberPerformanceResponse.PersonalBest personalBest = findBestRecord(metric.getAggregationType(), records)
+                    .map(r -> new MemberPerformanceResponse.PersonalBest(r.getValue(), r.getRecordedDate()))
+                    .orElse(null);
 
             // trend: group by month
             Map<String, List<PerformanceRecordEntity>> byMonth = records.stream()
@@ -448,6 +445,19 @@ public class PerformanceStatsService {
                     .max(Comparator.comparing(PerformanceRecordEntity::getRecordedDate))
                     .map(PerformanceRecordEntity::getValue)
                     .orElse(BigDecimal.ZERO);
+        };
+    }
+
+    /**
+     * 最高記録を選ぶ（チームと個人で共通）。MIN（タイム系）は最小値、LATEST はベストの概念が無いので空、ほかは最大値。
+     */
+    private static Optional<PerformanceRecordEntity> findBestRecord(AggregationType aggregationType,
+                                                                    List<PerformanceRecordEntity> records) {
+        Comparator<PerformanceRecordEntity> byValue = Comparator.comparing(PerformanceRecordEntity::getValue);
+        return switch (aggregationType) {
+            case LATEST -> Optional.empty();
+            case MIN -> records.stream().min(byValue);
+            default -> records.stream().max(byValue);
         };
     }
 }

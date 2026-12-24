@@ -182,7 +182,11 @@ public class ServiceRecordService {
                                                CreateServiceRecordRequest request) {
         // createは作成先スコープ（request/pathのteamId）でcheckAdminOrAbove。
         requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
-        // CMP-261216-1048: 担当者は null でなければ検証する（不成立は 422 SERVICE_RECORD_023。権限の 403 の後）
+        // CMP-261216-2253: 対象者はチームに在籍する有効な正式メンバー（不成立は 422 SERVICE_RECORD_012。権限の 403 の後）
+        if (!scopeContentAccessGate.isActiveRegularTeamMember(request.getMemberUserId(), teamId)) {
+            throw new BusinessException(ServiceRecordErrorCode.MEMBER_NOT_IN_TEAM);
+        }
+        // CMP-261216-1048: 担当者は null でなければ検証する（不成立は 422 SERVICE_RECORD_023。対象者の後）
         requireStaffInTeam(request.getStaffUserId(), teamId);
         return createRecordAuthorized(teamId, request);
     }
@@ -358,14 +362,21 @@ public class ServiceRecordService {
         Set<Long> eligibleStaff = scopeContentAccessGate.filterActiveTeamStaff(teamId,
                 request.getRecords().stream().filter(Objects::nonNull)
                         .map(CreateServiceRecordRequest::getStaffUserId).toList());
+        // CMP-261216-2253: 対象者は行ごとではなく人ごとに 1 回だけ判定する
+        Set<Long> eligibleMembers = request.getRecords().stream().filter(Objects::nonNull)
+                .map(CreateServiceRecordRequest::getMemberUserId).filter(Objects::nonNull).distinct()
+                .filter(memberUserId -> scopeContentAccessGate.isActiveRegularTeamMember(memberUserId, teamId))
+                .collect(Collectors.toSet());
 
         if (mode == BulkCreateMode.ALL_OR_NOTHING) {
-            // 1 件でも担当者になれない人がいれば、1 行も保存せずに 422
-            request.getRecords().stream().filter(Objects::nonNull)
-                    .forEach(req -> requireStaffIn(eligibleStaff, req.getStaffUserId()));
+            // 1 件でも対象者・担当者になれない人がいれば、1 行も保存せずに 422
+            request.getRecords().stream().filter(Objects::nonNull).forEach(req -> {
+                requireMemberIn(eligibleMembers, req.getMemberUserId());
+                requireStaffIn(eligibleStaff, req.getStaffUserId());
+            });
             return bulkCreateAllOrNothing(teamId, currentUserId, request.getRecords());
         } else {
-            return bulkCreateBestEffort(teamId, currentUserId, request.getRecords(), eligibleStaff);
+            return bulkCreateBestEffort(teamId, currentUserId, request.getRecords(), eligibleMembers, eligibleStaff);
         }
     }
 
@@ -910,6 +921,7 @@ public class ServiceRecordService {
 
     private BulkCreateResponse bulkCreateBestEffort(Long teamId, Long currentUserId,
                                                      List<CreateServiceRecordRequest> records,
+                                                     Set<Long> eligibleMembers,
                                                      Set<Long> eligibleStaff) {
         List<BulkCreateResponse.BulkResultEntry> results = new ArrayList<>();
         int created = 0;
@@ -917,8 +929,9 @@ public class ServiceRecordService {
 
         for (int i = 0; i < records.size(); i++) {
             try {
-                // 担当者になれない人の行は FAILED（他の行は作る。CMP-261216-1048）。null 要素は従来どおり作成側で失敗させる
+                // 対象者・担当者になれない人の行は FAILED（他の行は作る。CMP-261216-1048）。null 要素は従来どおり作成側で失敗させる
                 if (records.get(i) != null) {
+                    requireMemberIn(eligibleMembers, records.get(i).getMemberUserId());
                     requireStaffIn(eligibleStaff, records.get(i).getStaffUserId());
                 }
                 ServiceRecordResponse response = createRecordAuthorized(teamId, records.get(i));
@@ -960,6 +973,13 @@ public class ServiceRecordService {
         }
         if (!scopeContentAccessGate.isActiveTeamStaff(staffUserId, teamId)) {
             throw new BusinessException(ServiceRecordErrorCode.STAFF_NOT_IN_TEAM);
+        }
+    }
+
+    /** 対象者がチームの正式メンバーであることを、判定済みの集合で要求する（一括作成用。照会しない）。 */
+    private static void requireMemberIn(Set<Long> eligibleMembers, Long memberUserId) {
+        if (memberUserId == null || !eligibleMembers.contains(memberUserId)) {
+            throw new BusinessException(ServiceRecordErrorCode.MEMBER_NOT_IN_TEAM);
         }
     }
 

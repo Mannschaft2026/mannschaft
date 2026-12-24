@@ -55,10 +55,14 @@ public class EquipmentRankingService {
      */
     @Cacheable(value = "equipment:trending", key = "#teamId + ':' + (#category != null ? #category : '__ALL__') + ':' + #linkedOnly")
     public EquipmentTrendingResult getTrending(Long teamId, String category, int limit, boolean linkedOnly) {
+        // opt-out の状態は、機能が無効・template 未設定でも返す（画面が停止中を知り、再開できるようにするため）
+        boolean isOptOut = exclusionRepository.existsByTeamIdAndExclusionType(
+                teamId, ExclusionType.TEAM_OPT_OUT);
+
         // フィーチャーフラグチェック
         if (!featureFlagService.isEnabled("FEATURE_V9_ENABLED")
                 || !featureFlagService.isEnabled("FEATURE_EQUIPMENT_RANKING_ENABLED")) {
-            return EquipmentTrendingResult.empty();
+            return EquipmentTrendingResult.empty(isOptOut);
         }
 
         // チームのtemplateを取得
@@ -67,22 +71,16 @@ public class EquipmentRankingService {
                 .orElse(null);
 
         if (template == null) {
-            return EquipmentTrendingResult.empty();
+            return EquipmentTrendingResult.empty(isOptOut);
         }
-
-        // opt-out 状態確認
-        boolean isOptOut = exclusionRepository.existsByTeamIdAndExclusionType(
-                teamId, ExclusionType.TEAM_OPT_OUT);
 
         // ランキングデータ取得
         String cacheCategory = category != null ? category : "__ALL__";
         List<EquipmentRankingEntity> rankings = rankingRepository
                 .findByTeamTemplateAndCategoryOrderByRankAsc(template, cacheCategory);
 
+        // 一度も集計していなければ空（calculatedAt も空のランキングを返す）
         Optional<LocalDateTime> lastCalculated = rankingRepository.findLastCalculatedAt();
-        if (lastCalculated.isEmpty() && rankings.isEmpty()) {
-            throw new BusinessException(EquipmentRankingErrorCode.RANKING_NOT_READY);
-        }
 
         // Amazon アフィリエイトタグ（tag_id 未設定＝プレースホルダは未設定扱い。CMP-260918-0025）
         String amazonTag = affiliateConfigRepository
@@ -231,10 +229,10 @@ public class EquipmentRankingService {
             String amazonTag,
             long totalTemplatesTeams) {
 
-        static EquipmentTrendingResult empty() {
+        static EquipmentTrendingResult empty(boolean optOut) {
             // issue #2544 B 群: List.of() は ImmutableCollections$List12/ListN を返し復元できない。
             // 本 record は equipment:trending キャッシュに載るため可変の ArrayList を渡す。
-            return new EquipmentTrendingResult(null, null, false, new ArrayList<>(), null, null, 0L);
+            return new EquipmentTrendingResult(null, null, optOut, new ArrayList<>(), null, null, 0L);
         }
     }
 

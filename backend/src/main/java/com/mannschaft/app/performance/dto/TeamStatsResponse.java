@@ -26,6 +26,10 @@ public class TeamStatsResponse {
         private final String aggregationType;
         private final BigDecimal teamTotal;
         private final BigDecimal teamAvg;
+        /** 期間内の最高記録。MIN の指標は最小値。LATEST の指標と記録なしは null。 */
+        private final BigDecimal teamBest;
+        /** 期間内の記録件数。 */
+        private final int recordCount;
         private final BigDecimal targetValue;
         private final BigDecimal achievementRate;
         private final List<RankingEntry> ranking;
