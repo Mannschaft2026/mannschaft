@@ -43,6 +43,7 @@
       "member_unknown": "Name nicht verfügbar",
       "member_required": "Bitte einen Empfänger auswählen",
       "member_invalid": "Diese Person kann nicht als Empfänger angegeben werden. Bitte ein anderes ordentliches Teammitglied auswählen",
+      "title_required": "Bitte einen Titel eingeben",
       "member_load_failed": "Mitglieder konnten nicht geladen werden",
       "form": {
         "title": "Serviceeintrag hinzufügen",

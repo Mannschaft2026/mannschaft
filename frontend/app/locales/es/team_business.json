@@ -43,6 +43,7 @@
       "member_unknown": "Nombre no disponible",
       "member_required": "Selecciona un destinatario",
       "member_invalid": "Esta persona no puede ser la destinataria. Elige a otro miembro de pleno derecho del equipo",
+      "title_required": "Introduce un título",
       "member_load_failed": "No se pudieron cargar los miembros",
       "form": {
         "title": "Añadir registro de servicio",

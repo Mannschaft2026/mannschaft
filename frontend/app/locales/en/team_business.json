@@ -43,6 +43,7 @@
       "member_unknown": "Name unavailable",
       "member_required": "Select a recipient",
       "member_invalid": "This person cannot be the recipient. Choose another full member of the team",
+      "title_required": "Enter a title",
       "member_load_failed": "Failed to load members",
       "form": {
         "title": "Add service record",

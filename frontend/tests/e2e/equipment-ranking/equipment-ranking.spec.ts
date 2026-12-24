@@ -149,6 +149,15 @@ async function mockTrendingNotCalculated(page: Page): Promise<void> {
 
   await mockTeam(page)
 
+  // 機能フラグ（備品の画面の表示条件）
+  await page.route('**/api/v1/feature-flags', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: [{ flagKey: 'FEATURE_FACILITY_ENABLED', enabled: true }] }),
+    })
+  })
+
   await page.route(`**/api/v1/teams/${TEAM_ID}/equipment**`, async (route) => {
     if (
       route.request().method() === 'GET' &&
@@ -384,12 +393,6 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('body')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
 
-    await expect(page.getByText('ランキングは現在準備中です')).toBeVisible()
-
-    // 少なくともページ全体が崩れずに表示されることを確認
-    await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
-
-    // ページがエラー状態でないことを確認（500エラーページではない）
-    await expect(page.locator('h1')).not.toHaveText('500', { timeout: 3_000 })
+    await expect(page.getByText('ランキングは現在準備中です').filter({ visible: true })).toBeVisible()
   })
 })

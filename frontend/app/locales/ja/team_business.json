@@ -43,6 +43,7 @@
       "member_unknown": "名前不明",
       "member_required": "対象者を選択してください",
       "member_invalid": "この人は対象者にできません。チームの正式メンバーから選び直してください",
+      "title_required": "タイトルを入力してください",
       "member_load_failed": "メンバーの取得に失敗しました",
       "form": {
         "title": "サービス履歴を追加",

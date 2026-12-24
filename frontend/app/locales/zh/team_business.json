@@ -43,6 +43,7 @@
       "member_unknown": "姓名未知",
       "member_required": "请选择服务对象",
       "member_invalid": "无法将此人设为服务对象，请从团队的正式成员中重新选择",
+      "title_required": "请输入标题",
       "member_load_failed": "获取成员失败",
       "form": {
         "title": "添加服务记录",

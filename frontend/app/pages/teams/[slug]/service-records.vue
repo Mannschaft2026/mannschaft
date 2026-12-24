@@ -38,6 +38,8 @@ const memberOptions = ref<MemberResponse[]>([])
 const membersLoading = ref(false)
 const memberError = ref<'member_required' | 'member_invalid' | null>(null)
 watch(() => form.value.memberUserId, () => { memberError.value = null })
+const titleError = ref(false)
+watch(() => form.value.title, () => { titleError.value = false })
 
 async function load() {
   loading.value = true
@@ -56,6 +58,7 @@ async function load() {
 function openCreateDialog() {
   form.value = emptyForm()
   memberError.value = null
+  titleError.value = false
   showCreateDialog.value = true
   void loadMembers()
 }
@@ -74,11 +77,9 @@ async function loadMembers() {
 
 async function handleCreate() {
   const { memberUserId } = form.value
-  if (memberUserId === null) {
-    memberError.value = 'member_required'
-    return
-  }
-  if (!form.value.title.trim()) return
+  if (memberUserId === null) memberError.value = 'member_required'
+  titleError.value = !form.value.title.trim()
+  if (memberUserId === null || titleError.value) return
   saving.value = true
   try {
     await createRecord(teamSlug, {
@@ -169,7 +170,8 @@ onGateOk(() => load())
         </div>
         <div class="flex flex-col gap-1">
           <label class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.name') }} <span class="text-red-500">*</span></label>
-          <InputText v-model="form.title" :placeholder="$t('teamBusiness.service_record.form.name_placeholder')" class="w-full" />
+          <InputText v-model="form.title" :placeholder="$t('teamBusiness.service_record.form.name_placeholder')" :invalid="titleError" class="w-full" />
+          <small v-if="titleError" role="alert" class="text-red-500">{{ $t('teamBusiness.service_record.title_required') }}</small>
         </div>
         <div class="flex flex-col gap-1">
           <label class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.date') }} <span class="text-red-500">*</span></label>

@@ -147,6 +147,20 @@ describe('サービス履歴', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
+  it('タイトルが空（空白だけ）なら送らずに知らせ、対象者の未選択と同時に出し、入力すると消える', async () => {
+    await render(ServiceRecords)
+    const alerts = () => wrapper.findAll('[role="alert"]').map(a => a.text())
+    await click('記録を追加')
+    await input('InputText', '  ')
+    await click('登録')
+    expect(calls(POST)).toEqual([])
+    expect(alerts()).toEqual(['対象者を選択してください', 'タイトルを入力してください'])
+    await input('Select', 42)
+    expect(alerts()).toEqual(['タイトルを入力してください'])
+    await input('InputText', 'カット')
+    expect(alerts()).toEqual([])
+  })
+
   it('対象者がチームに在籍していない（422 SERVICE_RECORD_012）なら選び直しを促し、入力を残す', async () => {
     routes[POST] = () => { throw httpError(422, 'SERVICE_RECORD_012') }
     await render(ServiceRecords)

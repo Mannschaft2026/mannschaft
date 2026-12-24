@@ -43,6 +43,7 @@
       "member_unknown": "이름을 알 수 없음",
       "member_required": "대상자를 선택해 주세요",
       "member_invalid": "이 사람은 대상자로 지정할 수 없습니다. 팀의 정식 멤버 중에서 다시 선택해 주세요",
+      "title_required": "제목을 입력해 주세요",
       "member_load_failed": "멤버를 불러오지 못했습니다",
       "form": {
         "title": "서비스 기록 추가",
