@@ -103,6 +103,21 @@ describe('/admin/permission-groups のファイルの選択肢（S11c）', () =>
   })
 })
 
+describe('/admin/permission-groups の範囲外の権限', () => {
+  it('閉鎖中はファイル以外の範囲外も新規に選べない。開放中は選べる', async () => {
+    const closed = await mountPage()
+    await openCreate(closed.w)
+    for (const id of [6, 7]) expect(closed.w.find(`[data-testid="pf-perm-${id}"]`).exists()).toBe(false)
+    closed.w.unmount()
+
+    server.view = 'OPEN'
+    useFeatureFlagStore().closureState = 'unknown'
+    const open = await mountPage()
+    await openCreate(open.w)
+    for (const id of [6, 7]) expect(open.w.find(`[data-testid="pf-perm-${id}"]`).exists()).toBe(true)
+  })
+})
+
 describe('/admin/permission-groups の作成・更新（実 DTO の本文）', () => {
   it('作成は name・targetRole・permissionIds と表示版を送って成功する', async () => {
     const { w } = await mountPage()

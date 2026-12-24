@@ -9,6 +9,9 @@ const ALL_CATALOG = [
   { id: 2, name: 'MANAGE_SCHEDULES' },
   { id: 4, name: 'MANAGE_POSTS' },
   { id: 5, name: OUT_OF_SCOPE },
+  // 現行の BE カタログは、閉鎖中もファイル以外の範囲外の権限を返す。
+  { id: 6, name: 'MANAGE_SHIFTS' },
+  { id: 7, name: 'MANAGE_RESERVATIONS' },
 ].map(item => ({ ...item, displayName: item.name, scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN', 'MEMBER'] }))
 
 interface StoredGroup {

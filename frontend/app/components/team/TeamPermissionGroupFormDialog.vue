@@ -5,6 +5,7 @@ import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composabl
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { extendedScopeRejection, useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { permissionLabel } from '~/utils/permissionLabel'
+import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
 /**
  * F01.2.1 8-D — チーム・組織の権限グループ 作成・編集ダイアログ（設計書 §3.2・AC-P03/P04/P10）。
@@ -20,6 +21,9 @@ import { permissionLabel } from '~/utils/permissionLabel'
  * 陣 A4-7 T8a（表示版）: カタログは表示版と一緒に取得し、保存に添える。一覧の表示版（`groupsView`）と食い違えば
  * `reload` で両方を 1 回だけ取り直す（それでも食い違えばエラー）。保存が開閉に由来して拒否されたら `reload` し、
  * 親の取得の世代（`generation`）が進むと入力と選択を初期化する。
+ *
+ * 範囲外の機能の権限（BE の分類表から生成した `OUT_OF_SCOPE_PERMISSION_NAMES`）は、開放が確認できたとき以外は
+ * 新しく選ばせない（カタログが返しても出さない）。グループが保持している分だけを、外せない形で出して送る。
  *
  * /admin/permission-groups も本ダイアログを使う。保存先は `submit`（admin API）に差し替え、slug が無いので
  * メンバー一覧への案内は出さない。
@@ -65,7 +69,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { listPermissionCatalogWithView } = usePermissionCatalogApi()
-const { isStaleOpen } = useConsistentViewFetch()
+const { isStale } = useConsistentViewFetch()
 const { refreshClosure, syncClosure } = useExtendedScopeView()
 const { warn } = useNotification()
 const featureFlags = useFeatureFlagStore()
@@ -118,7 +122,7 @@ async function init() {
     // 食い違うときは親の取り直しが開閉もそろえる（ここでそろえると一覧の取り直しが二重になる）。
     if (!mismatched) await syncClosure(view)
     if (seq !== requestSeq) return
-    if (mismatched || isStaleOpen(view, before)) {
+    if (mismatched || isStale(view, before)) {
       if (viewRetried) throw new Error('permission catalog view mismatch')
       viewRetried = true
       emit('reload')
@@ -173,7 +177,12 @@ const lockedByAdminOnly = computed(() => {
   const adminOnlyNames = new Set(catalog.value.filter(i => i.adminOnlyGrantable).map(i => i.name))
   return props.group.permissions.some(name => adminOnlyNames.has(name))
 })
-const hasAdminOnlyItems = computed(() => !props.canGrantAdminOnly && catalog.value.some(i => i.adminOnlyGrantable))
+const hasAdminOnlyItems = computed(() => !props.canGrantAdminOnly && visibleCatalog.value.some(i => i.adminOnlyGrantable))
+/** 開放が確認できたか（カタログの表示版と公開フラグの両方が開放）。未確定・取得失敗は閉鎖側。 */
+const extendedScopeConfirmedOpen = computed(() =>
+  catalogView.value === 'OPEN' && featureFlags.closureState === 'open')
+const isOutOfScopeName = (permissionName: string) => OUT_OF_SCOPE_PERMISSION_NAMES.includes(permissionName)
+
 /**
  * チェックボックスの無効判定。制約に反する選択（ADMIN 専用権限・対象ロールに付与できない権限）を新規に加えることはできないが、
  * 既に選択されている不適合な権限は外せる（既存の違反を解消する方向の操作は許す）。外した後は再チェックできない。
@@ -187,7 +196,10 @@ const isItemDisabled = (item: PermissionCatalogItem) =>
  * 陣 A4-7 T3a: 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限（BE の retainedByExtendedScope）。
  * 閉鎖中は外す保存を BE が 409 ROLE_020 で拒否するため、チェックを外せないようにして理由を出す（開放中は空）。
  */
-const retainedNames = computed(() => new Set(props.group?.retainedByExtendedScope ?? []))
+const retainedNames = computed(() => new Set([
+  ...(props.group?.retainedByExtendedScope ?? []),
+  ...(extendedScopeConfirmedOpen.value ? [] : (props.group?.permissions ?? []).filter(isOutOfScopeName)),
+]))
 const isRetainedByExtendedScope = (item: PermissionCatalogItem) =>
   retainedNames.value.has(item.name) && selected.value.has(item.id)
 const hasRetainedItems = computed(() => catalog.value.some(isRetainedByExtendedScope))
@@ -250,11 +262,11 @@ const staffDeputyNotice = computed(() =>
 /** 担当スタッフの権限を組織のグループに含めたとき。担当者の判定はチームの権限グループだけを見る（保存は止めない）。 */
 const staffOrgNotice = computed(() => props.scopeType === 'organization' && staffSelected.value)
 
-/** 範囲外（ファイル共有）の権限。 */
+/** 管理画面で閉鎖中に 1 件も出さない、ファイル共有の権限（保持している分も出さず、送る内容には残る）。 */
 const FILE_PERMISSION_NAMES = ['MANAGE_FILES']
-const visibleCatalog = computed(() => props.hideFileOptions
-  ? catalog.value.filter(item => !FILE_PERMISSION_NAMES.includes(item.name))
-  : catalog.value)
+const visibleCatalog = computed(() => catalog.value.filter(item =>
+  (extendedScopeConfirmedOpen.value || !isOutOfScopeName(item.name) || retainedNames.value.has(item.name))
+  && !(props.hideFileOptions && FILE_PERMISSION_NAMES.includes(item.name))))
 
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 

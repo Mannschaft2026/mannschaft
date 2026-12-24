@@ -1,10 +1,10 @@
 /**
  * 版付きの取得を、手元の開閉と矛盾しないように受け取る部品（陣 A4-7 T8a。CMP-261217-2355）。
  *
- * BE の表示版が正本だが、応答が `OPEN` のときだけは、閉鎖対象を操作できてしまうので次の場合に取り直す。
- * - 公開フラグが閉鎖（取得の途中で閉鎖になった古い応答など）
- * - 取得の途中で開閉が分からなくなった（取り直しに失敗した）
- * 取り直しは 1 回で、それでも食い違えば失敗にする（閉鎖側）。
+ * BE の表示版が正本だが、手元の開閉と食い違う応答は、取得の途中で開閉が変わった古いものでありうるので取り直す。
+ * - `OPEN` なのに公開フラグが閉鎖、または取得の途中で開閉が分からなくなった（閉鎖対象を操作できてしまう）
+ * - `CLOSED` なのに公開フラグが開放（取得中は表示版が無く、状態の監視では取り直せない）
+ * 取り直しは 1 回で、それでも食い違えば失敗にする。
  */
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
 import type { ClosureState } from '~/constants/featureGates'
@@ -13,8 +13,9 @@ export function useConsistentViewFetch() {
   const store = useFeatureFlagStore()
   const { syncClosure } = useExtendedScopeView()
 
-  /** 取得前の状態 `before` も踏まえて、`OPEN` の応答を今は信じられないか。 */
-  function isStaleOpen(view: ExtendedScopeView | null, before: ClosureState): boolean {
+  /** 取得前の状態 `before` も踏まえて、受け取った応答を今は信じられないか。 */
+  function isStale(view: ExtendedScopeView | null, before: ClosureState): boolean {
+    if (view === 'CLOSED') return store.closureState === 'open'
     if (view !== 'OPEN') return false
     return store.closureState === 'closed' || (store.closureState === 'unknown' && before !== 'unknown')
   }
@@ -36,10 +37,10 @@ export function useConsistentViewFetch() {
       if (isSuperseded()) return null
       await syncClosure(response.view)
       if (isSuperseded()) return null
-      if (!isStaleOpen(response.view, before)) return response
+      if (!isStale(response.view, before)) return response
     }
     throw new Error('取得した内容の表示版が、提供中の機能の状態と一致しません')
   }
 
-  return { fetchConsistent, isStaleOpen, disagrees }
+  return { fetchConsistent, isStale, disagrees }
 }

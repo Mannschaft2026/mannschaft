@@ -33,7 +33,7 @@ const updatePermissionGroup = vi.fn()
 
 vi.mock('~/composables/usePermissionCatalogApi', () => ({
   usePermissionCatalogApi: () => ({
-    listPermissionCatalogWithView: (...args: unknown[]) => Promise.resolve(listPermissionCatalog(...args)).then(data => ({ data, view: null })),
+    listPermissionCatalogWithView: (...args: unknown[]) => Promise.resolve(listPermissionCatalog(...args)).then(data => ({ data, view: 'OPEN' })),
   }),
 }))
 vi.mock('~/composables/team/useTeamMembers', () => ({
@@ -58,6 +58,11 @@ async function mountDialog(props: Record<string, unknown> = {}) {
   await flushPromises()
   return w
 }
+
+// 範囲外の権限（MANAGE_SHIFTS 等）は開放が確認できたときだけ新しく選べる（陣 A4-7 T8a）。本 spec は開放を前提にする。
+beforeEach(() => {
+  useFeatureFlagStore().closureState = 'open'
+})
 
 describe('TeamPermissionGroupFormDialog', () => {
   beforeEach(() => {
@@ -88,7 +93,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '加盟担当',
       targetRole: 'MEMBER',
       permissionIds: [1],
-    }, null)
+    }, 'OPEN')
     expect(w.emitted('saved')).toHaveLength(1)
   })
 
@@ -115,7 +120,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '予定担当',
       targetRole: 'DEPUTY_ADMIN',
       permissionIds: [1, 2],
-    }, null)
+    }, 'OPEN')
     expect(createPermissionGroup).not.toHaveBeenCalled()
   })
 
@@ -157,7 +162,7 @@ describe('TeamPermissionGroupFormDialog', () => {
     await w.find('[data-testid="pf-perm-2"]').setValue(true)
     await w.find('[data-testid="pf-submit"]').trigger('click')
     await flushPromises()
-    expect(createPermissionGroup).toHaveBeenCalledWith('team-1', { name: '予定', targetRole: 'MEMBER', permissionIds: [2] }, null)
+    expect(createPermissionGroup).toHaveBeenCalledWith('team-1', { name: '予定', targetRole: 'MEMBER', permissionIds: [2] }, 'OPEN')
   })
 
   it('PF-09: 既に ADMIN 専用権限を含むグループは、付与できない操作者には編集させない', async () => {
@@ -217,7 +222,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '予定+課金',
       targetRole: 'MEMBER',
       permissionIds: [2],
-    }, null)
+    }, 'OPEN')
   })
 
   it('PF-15（A4-7 T3a）: 閉鎖中に保持される範囲外の権限（retainedByExtendedScope）はチェックを外せず、理由が出て、保存に含めて送る', async () => {
@@ -240,7 +245,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '予定+シフト改',
       targetRole: 'DEPUTY_ADMIN',
       permissionIds: [2, 4],
-    }, null)
+    }, 'OPEN')
   })
 
   it('PF-17（A4-7 T3a）: 保持される範囲外の権限があるグループは対象ロールを変えられず理由が出る。保持対象は自動で外れない', async () => {
@@ -284,7 +289,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '予定+シフト',
       targetRole: 'DEPUTY_ADMIN',
       permissionIds: [2],
-    }, null)
+    }, 'OPEN')
   })
 
   it('PF-07: 保存後に「メンバー一覧で割り当てる」案内が出る', async () => {
@@ -346,7 +351,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       await w.find('[data-testid="pf-perm-6"]').setValue(true)
       await w.find('[data-testid="pf-submit"]').trigger('click')
       await flushPromises()
-      expect(createPermissionGroup).toHaveBeenCalledWith('team-1', { name: '担当スタッフ', targetRole: 'MEMBER', permissionIds: [6] }, null)
+      expect(createPermissionGroup).toHaveBeenCalledWith('team-1', { name: '担当スタッフ', targetRole: 'MEMBER', permissionIds: [6] }, 'OPEN')
     })
 
     it('PF-16: 担当スタッフの権限を副管理者向けに含めると「副管理者は権限が無くても担当になれる」注記が出る（メンバー向けでは出ない）', async () => {
@@ -440,7 +445,7 @@ describe('組織の権限グループ', () => {
     await w.find('[data-testid="pf-perm-1"]').setValue(true)
     await w.find('[data-testid="pf-submit"]').trigger('click')
     await flushPromises()
-    expect(orgCreate).toHaveBeenCalledWith('org-1', { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] }, null)
+    expect(orgCreate).toHaveBeenCalledWith('org-1', { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] }, 'OPEN')
   })
   it('組織の既存グループをPATCHする', async () => {
     listPermissionCatalog.mockResolvedValue(catalog)
@@ -448,7 +453,7 @@ describe('組織の権限グループ', () => {
     const w = await mountDialog({ scopeType: 'organization', teamSlug: 'org-1', group: { id: 5, name: '担当', targetRole: 'DEPUTY_ADMIN', permissions: ['MANAGE_ORG_AFFILIATION'] } })
     await w.find('[data-testid="pf-submit"]').trigger('click')
     await flushPromises()
-    expect(orgUpdate).toHaveBeenCalledWith('org-1', 5, { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] }, null)
+    expect(orgUpdate).toHaveBeenCalledWith('org-1', 5, { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] }, 'OPEN')
   })
   it('付与権限がない場合はADMIN専用項目を選べない', async () => {
     listPermissionCatalog.mockResolvedValue(catalog)

@@ -105,4 +105,26 @@ describe('TeamMemberPermissionGroupsDialog の表示版と制限（S11b）', () 
     expect(input(w, 2).checked).toBe(false)
     expect(input(w, 2).disabled).toBe(true)
   })
+
+  it('取得の途中で開放になった古い閉鎖の応答は、表示せずに取り直す', async () => {
+    useFeatureFlagStore().closureState = 'closed'
+    let release!: () => void
+    server.holdGroups = new Promise<void>(resolve => { release = resolve })
+    const w = await mountDialog()
+    server.view = 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    release()
+    await settle()
+    expect(server.gets.groups).toBe(2)
+    expect(input(w, 2).disabled).toBe(false)
+    expect(w.find('[data-testid="pg-restricted-2"]').exists()).toBe(false)
+  })
+
+  it('公開フラグは開放なのに応答が閉鎖のままなら、表示せずエラーにする', async () => {
+    boundary.flags.mockImplementation(async () => [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: true }])
+    useFeatureFlagStore().closureState = 'open'
+    const w = await mountDialog()
+    expect(w.find('[data-testid="pg-load-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-check-2"]').exists()).toBe(false)
+  })
 })

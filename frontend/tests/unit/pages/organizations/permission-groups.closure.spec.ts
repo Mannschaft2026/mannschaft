@@ -58,4 +58,13 @@ describe('組織の権限グループ画面の表示版（S11b）', () => {
     expect(w.find('[data-testid="group-restricted-1"]').exists()).toBe(false)
     expect(w.find('[data-testid="pf-extended-scope-restricted"]').exists()).toBe(false)
   })
+
+  it('閉鎖中は、範囲外の権限をすべて新規に選べない', async () => {
+    const w = await mountSuspended(OrgPermissionGroupsPage, { global: { stubs } })
+    await settle()
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pf-perm-2"]').exists()).toBe(true)
+    for (const id of [5, 6, 7]) expect(w.find(`[data-testid="pf-perm-${id}"]`).exists()).toBe(false)
+  })
 })

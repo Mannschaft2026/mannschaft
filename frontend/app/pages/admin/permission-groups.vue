@@ -4,7 +4,6 @@ import {
   type AdminPermissionGroup,
   type AdminPermissionGroupBody,
 } from '~/composables/useAdminPermissionGroupApi'
-import { useExtendedScope } from '~/composables/useExtendedScope'
 import { extendedScopeRejection, useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 
@@ -17,7 +16,7 @@ const organizationStore = useOrganizationStore()
 const { t } = useI18n()
 const { success, warn, error: showError } = useNotification()
 const { refreshClosure } = useExtendedScopeView()
-const { isOpen: extendedScopeOpen } = useExtendedScope()
+const featureFlags = useFeatureFlagStore()
 const { formatDate } = useDatetime()
 
 // admin API は scopeType・scopeId が必須（欠落は 400）。チーム／組織スコープのときだけ呼ぶ（CMP-261123-2129）。
@@ -58,7 +57,7 @@ const {
 )
 
 /** ファイル共有は範囲外。閉鎖中・開閉が未取得や取得失敗のときは選択肢を出さない。 */
-const fileOptionsAvailable = computed(() => extendedScopeOpen.value && view.value === 'OPEN')
+const fileOptionsAvailable = computed(() => featureFlags.closureState === 'open' && view.value === 'OPEN')
 
 const showForm = ref(false)
 const editingId = ref<number | null>(null)

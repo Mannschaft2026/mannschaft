@@ -218,4 +218,65 @@ describe('チームの権限グループ画面の表示版（S11b）', () => {
     expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
     expect(w.find('[data-testid="group-edit-1"]').exists()).toBe(false)
   })
+
+  async function openCreate(w: Page) {
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+  }
+
+  it('閉鎖中は、範囲外の権限をすべて新規に選べない（ファイル以外も）', async () => {
+    const w = await mountPage()
+    await openCreate(w)
+    expect(checkbox(w, 2).exists()).toBe(true)
+    for (const id of [5, 6, 7]) expect(checkbox(w, id).exists()).toBe(false)
+  })
+
+  it('開放中は範囲外の権限も選べる', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage()
+    await openCreate(w)
+    for (const id of [5, 6, 7]) expect(checkbox(w, id).exists()).toBe(true)
+  })
+
+  it('開閉が確認できないときは、応答が開放でも範囲外を新規に選べない', async () => {
+    server.view = 'OPEN'
+    server.failFlags = true
+    const w = await mountPage()
+    await openCreate(w)
+    expect(checkbox(w, 2).exists()).toBe(true)
+    for (const id of [5, 6, 7]) expect(checkbox(w, id).exists()).toBe(false)
+  })
+
+  it('閉鎖中の編集は、保持している範囲外だけを外せない形で残して送る', async () => {
+    const w = await mountPage()
+    await openEdit(w, 1)
+    expect(isChecked(w, 5)).toBe(true)
+    expect((checkbox(w, 5).element as HTMLInputElement).disabled).toBe(true)
+    for (const id of [6, 7]) expect(checkbox(w, id).exists()).toBe(false)
+    await submit(w).trigger('click')
+    await settle()
+    expect((server.writes[0]!.body as { permissionIds: number[] }).permissionIds).toEqual([2, 5])
+  })
+
+  it('取得の途中で開放になった古い閉鎖の応答は、表示せずに取り直す', async () => {
+    useFeatureFlagStore().closureState = 'closed'
+    let release!: () => void
+    server.holdGroups = new Promise<void>(resolve => { release = resolve })
+    const w = await mountPage()
+    server.view = 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    release()
+    await settle()
+    expect(server.gets.groups).toBe(2)
+    expect(w.find('[data-testid="group-edit-1"]').exists()).toBe(true)
+    expect(w.find('[data-testid="group-restricted-1"]').exists()).toBe(false)
+  })
+
+  it('公開フラグは開放なのに応答が閉鎖のままなら、表示せずエラーにする', async () => {
+    boundary.flags.mockImplementation(async () => [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: true }])
+    useFeatureFlagStore().closureState = 'open'
+    const w = await mountPage()
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="group-edit-1"]').exists()).toBe(false)
+  })
 })
