@@ -4,7 +4,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { useViewWriteOperations } from '~/composables/useViewWriteOperations'
+import { useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -101,12 +101,12 @@ const writes = useViewWriteOperations({
     emit('reload')
     return true
   },
-  isOpen: () => visible.value,
+  scopeKey: () => scopeKey(),
 })
+useInputRegistration(() => visible.value)
+const scopeKey = () => `${props.scopeType ?? 'team'}:${props.teamId ?? props.teamSlug}`
 /** 保存中ロックの対象キー（新規作成は対象が無い）。 */
-const lockKey = () => (props.group
-  ? `${props.scopeType ?? 'team'}:${props.teamId ?? props.teamSlug}:group:${props.group.id}`
-  : null)
+const lockKey = () => (props.group ? `${scopeKey()}:group:${props.group.id}` : null)
 /** 表示版の食い違いで取り直しを頼んだか（取り直しは 1 回）。 */
 let viewRetried = false
 /** 表示中のカタログの表示版。保存に添える。 */

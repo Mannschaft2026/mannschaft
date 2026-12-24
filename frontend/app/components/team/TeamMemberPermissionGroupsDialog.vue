@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { nextLoadTick, useViewWriteOperations } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -79,18 +79,42 @@ const writes = useViewWriteOperations({
   // メンバー一覧（親）は古いことがあるので、保存した相手を開き直すときはここで最新の割当を取りに行く。
   reloadOnSuccess: false,
 })
-const lockKey = (userId: number) => `${props.scopeType ?? 'team'}:${props.teamSlug}:member:${userId}`
+useInputRegistration(() => visible.value)
+/**
+ * 取得・保存の文脈。開始時に固定し、待った後やページ送りの途中で props を読み直さない
+ * （切り替わった後の値で、別のスコープの相手を読まないため）。
+ */
+interface MemberContext {
+  readonly scopeType: 'team' | 'organization'
+  readonly teamSlug: string
+  readonly userId: number
+  /** 親が渡した割当（無い・分からないときは null）。 */
+  readonly source: { id: number, name: string }[] | null
+  readonly lockKey: string
+}
+function currentContext(member: NonNullable<typeof props.member>): MemberContext {
+  const scopeType = props.scopeType ?? 'team'
+  return Object.freeze({
+    scopeType,
+    teamSlug: props.teamSlug,
+    userId: member.userId,
+    source: member.permissionGroups ?? null,
+    lockKey: `${scopeType}:${props.teamSlug}:member:${member.userId}`,
+  })
+}
+/** 表示中の一覧・割当を取った文脈。保存はこれで行う。 */
+let loaded: MemberContext | null = null
 /** このダイアログで基準にする割当（通常は親が渡した値。保存した後は取り直した最新）。 */
 const assigned = ref<{ id: number, name: string }[] | null>(null)
 
 /** メンバーの現在の割当を取り直す。見つからない・返らないときは null（置き換え保存をさせない）。 */
-async function fetchAssigned(userId: number): Promise<{ id: number, name: string }[] | null> {
-  if (props.scopeType !== 'organization') {
-    const all = await teamApi.getAllMembers(props.teamSlug)
+async function fetchAssigned({ scopeType, teamSlug, userId }: MemberContext): Promise<{ id: number, name: string }[] | null> {
+  if (scopeType !== 'organization') {
+    const all = await teamApi.getAllMembers(teamSlug)
     return all.data.find(m => m.userId === userId)?.permissionGroups ?? null
   }
   for (let page = 0; ; page++) {
-    const res = await orgApi.getMembers(props.teamSlug, { page, size: 100 })
+    const res = await orgApi.getMembers(teamSlug, { page, size: 100 })
     const found = res.data.find(m => m.userId === userId)
     if (found) return found.permissionGroups ?? null
     if (page + 1 >= res.meta.totalPages) return null
@@ -116,26 +140,27 @@ async function fetchGroups() {
   view.value = null
   groups.value = []
   assigned.value = null
+  loaded = null
   try {
-    const userId = props.member!.userId
-    const key = lockKey(userId)
+    const context = currentContext(props.member!)
     let fresh: { id: number, name: string }[] | null | undefined
     // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
-    const source = props.member!.permissionGroups ?? null
-    if (writes.isLocked(key)) {
-      fresh = await writes.fetchLatest(key, source, () => fetchAssigned(userId))
+    if (writes.isLocked(context.lockKey)) {
+      fresh = await writes.fetchLatest(
+        context.lockKey, context.source, () => fetchAssigned(context), () => seq !== requestSeq)
       if (seq !== requestSeq) return
     }
-    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
+    const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
     const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(
-      () => scopeApi.getPermissionGroupsWithView(props.teamSlug), () => seq !== requestSeq)
+      () => scopeApi.getPermissionGroupsWithView(context.teamSlug), () => seq !== requestSeq)
     if (!response) return
     const res = response.data
     view.value = response.view
     groups.value = res.data
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
     const existing = new Set(res.data.map(g => g.id))
-    assigned.value = fresh !== undefined ? fresh : (source && writes.latestOf(source))
+    assigned.value = fresh !== undefined ? fresh : (context.source && writes.latestOf(context.source))
+    loaded = context
     const initial = new Set((assigned.value ?? []).map(g => g.id))
     unknownIds.value = [...initial].some(id => !existing.has(id))
     current.value = initial
@@ -209,13 +234,15 @@ function toggle(groupId: number, checked: boolean) {
 
 async function save() {
   if (!props.member || loading.value || loadFailed.value || saving.value || !currentKnown.value || !changed.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  const context = loaded
+  if (!context) return
   saving.value = true
   saveFailed.value = false
-  const operation = writes.begin(lockKey(props.member.userId))
+  const operation = writes.begin(context.lockKey)
   try {
-    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
+    const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
     await scopeApi.assignPermissionGroups(
-      props.teamSlug, props.member.userId, [...selected.value].sort((a, b) => a - b), view.value)
+      context.teamSlug, context.userId, [...selected.value].sort((a, b) => a - b), view.value)
     toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
     operation.succeeded()
     emit('assigned')

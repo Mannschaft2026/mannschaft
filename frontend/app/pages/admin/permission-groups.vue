@@ -6,7 +6,7 @@ import {
 } from '~/composables/useAdminPermissionGroupApi'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
-import { useViewWriteOperations } from '~/composables/useViewWriteOperations'
+import { useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -113,8 +113,10 @@ watch(loading, (now) => {
 
 const writes = useViewWriteOperations({
   reloadSince,
-  isOpen: () => showForm.value || showAssignDialog.value,
+  scopeKey: () => `${apiScopeType.value}:${apiScopeId.value}`,
 })
+// 作成・編集ダイアログは自分で登録する。割当ダイアログは画面が持つので、ここで登録する。
+useInputRegistration(() => showAssignDialog.value)
 // ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
 // 取り直しのために割当を閉じるのは利用者の操作ではないので、数えない（拒否を知らせられるようにする）。
 watch([showForm, editingId, showAssignDialog, selectedGroup, apiScopeType, apiScopeId], () => {
@@ -128,8 +130,7 @@ async function duplicateGroup(group: AdminPermissionGroup) {
   try {
     await groupApi.duplicatePermissionGroup(group.id, view.value)
     success('権限グループを複製しました')
-    if (operation.isCurrent()) await load()
-    else writes.applyWhenIdle(load)
+    operation.succeeded()
   } catch (error) {
     if (!await operation.failed(error)) showError('複製に失敗しました')
   }
@@ -141,8 +142,7 @@ async function deleteGroup(group: AdminPermissionGroup) {
   try {
     await groupApi.deletePermissionGroup(group.id)
     success('権限グループを削除しました')
-    if (operation.isCurrent()) await load()
-    else writes.applyWhenIdle(load)
+    operation.succeeded()
   } catch {
     showError('削除に失敗しました')
   }

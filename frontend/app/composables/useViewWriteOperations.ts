@@ -8,6 +8,9 @@
  *   残るよう、モジュールで持つ。別の対象は妨げない。
  * - ロックは、書き込みより後に取った最新の値が得られた時点で解除する（`settle`・`fetchLatest`）。取れなければ残して次に
  *   もう一度取り直す。取り直しの間に同じ対象の次の書き込みが始まっていれば、解除せず完了を待って取り直す。
+ * - 書き込み・取り直しは開始時の文脈（スコープ・対象）だけで行う。待っている間に切り替わったら、今の画面も
+ *   そのロックも書き換えない（切替先の値で旧い対象のロックを解除しない）。
+ * - 一覧の取り直しは、画面のどれかの入力ダイアログが開いている間（`useInputRegistration`）は閉じた後に回す。
  * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
  *   先に取り直していれば、同じ GET を重ねない。
  */
@@ -34,17 +37,42 @@ const locks = new Map<string, WriteLock>()
  */
 let latestValues = new WeakMap<object, unknown>()
 
-/** テストで、前の試行のロックを持ち越さないためのもの。 */
+/** 入力中のダイアログ。画面の中のどれかが入力中なら、一覧の取り直しは閉じるまで待つ。 */
+const openInputs = new Set<symbol>()
+const idleTasks: (() => void)[] = []
+
+function flushIdle(): void {
+  if (openInputs.size > 0) return
+  for (const task of idleTasks.splice(0)) task()
+}
+
+/** 入力を持つダイアログを「入力中」として登録する（作成編集・割当など、すべての入力ダイアログで呼ぶ）。 */
+export function useInputRegistration(isOpen: () => boolean): void {
+  const id = Symbol('input')
+  function set(open: boolean): void {
+    if (open) openInputs.add(id)
+    else if (openInputs.delete(id)) flushIdle()
+  }
+  watch(isOpen, set, { immediate: true, flush: 'sync' })
+  onScopeDispose(() => set(false))
+}
+
+/** テストで、前の試行のロックと入力中の登録を持ち越さないためのもの。 */
 export function resetViewWriteLocks(): void {
   locks.clear()
   latestValues = new WeakMap()
+  openInputs.clear()
+  idleTasks.length = 0
 }
 
 export interface ViewWriteOptions {
   /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。取得できたら true。 */
   reloadSince: (mark: number) => Promise<boolean>
-  /** 対象を開いている（入力がある）か。開いている間は、古い操作の反映を閉じるまで待つ。 */
-  isOpen?: () => boolean
+  /**
+   * 今の画面のスコープ（対象キーの先頭と同じ `種別:ID`）。一覧の取り直しは今のスコープを読むので、
+   * 別のスコープの対象は取り直さず、ロックも解除しない。
+   */
+  scopeKey?: () => string
   /**
    * 成功の後に一覧を取り直すか。false の画面（割当）は一覧に割当が無いので、ロックを残して次に開いたときに
    * 最新の値を取りに行かせる。
@@ -60,22 +88,21 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   let session = 0
   let disposed = false
-  let deferred: (() => unknown) | null = null
 
   function invalidate(): void {
     session++
-    if (!deferred || options.isOpen?.()) return
-    const run = deferred
-    deferred = null
-    void run()
   }
 
-  /** 古い操作の成功を反映する。別の対象を開いていれば、入力を消さないよう閉じた後に回す。 */
+  /** 古い操作の成功を反映する。どれかの入力中は、入力を消さないよう閉じた後に回す。 */
   function applyWhenIdle(apply: () => unknown): void {
-    if (disposed) return
-    if (!options.isOpen?.()) void apply()
-    else deferred = apply
+    idleTasks.push(() => {
+      if (!disposed) void apply()
+    })
+    flushIdle()
   }
+
+  const inCurrentScope = (key: string): boolean =>
+    options.scopeKey === undefined || key.startsWith(`${options.scopeKey()}:`)
 
   const isLocked = (key: string): boolean => locks.has(key)
 
@@ -89,13 +116,21 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   /**
    * 書き込んだ対象の最新の値を取り、取れたらロックを解除する。`source` は親が持つ書き込み前の値。
-   * 取れない（null）・失敗はロックを残す。
+   * `fetcher` は呼び出し側が固定した文脈だけを読む。取れない（null）・失敗はロックを残す。
+   * `isSuperseded`（対象の切替・閉じた）なら undefined を返し、取りに行かず、取った値も反映しない。
    */
-  async function fetchLatest<T extends object>(key: string, source: object | null, fetcher: () => Promise<T | null>): Promise<T | null> {
+  async function fetchLatest<T extends object>(
+    key: string,
+    source: object | null,
+    fetcher: () => Promise<T | null>,
+    isSuperseded: () => boolean,
+  ): Promise<T | null | undefined> {
     for (;;) {
       await written(key)
+      if (isSuperseded()) return undefined
       const lock = locks.get(key)
       const value = await fetcher()
+      if (isSuperseded()) return undefined
       if (locks.get(key) !== lock) continue
       if (value !== null) {
         locks.delete(key)
@@ -114,10 +149,11 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       await written(key)
       const lock = locks.get(key)
       if (!lock) return true
+      if (disposed || !inCurrentScope(key)) return false
       lock.settling ??= options.reloadSince(lock.mark).finally(() => {
         lock.settling = undefined
       })
-      if (!await lock.settling) return false
+      if (!await lock.settling || !inCurrentScope(key)) return false
       // 取り直しの間に次の書き込みが始まっていれば、その完了を待ってもう一度取り直す。
       const next = locks.get(key)
       if (next && next !== lock) continue
@@ -129,6 +165,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   function begin(key: string | null = null) {
     const started = session
     const isCurrent = () => started === session
+    const scope = options.scopeKey?.()
 
     let release = () => {}
     const lock: WriteLock = {
@@ -147,7 +184,12 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       lock.release()
     }
     // ロックを残す画面（割当）と対象の無い書き込みは、ロックの解除を介さず取り直す。
-    const refresh = () => (key === null || !reloadOnSuccess ? options.reloadSince(mark) : settle(key))
+    const refresh = () => {
+      if (key !== null && reloadOnSuccess) return settle(key)
+      // 別のスコープへ切り替えた後は、今の一覧を取り直す理由が無い。
+      if (options.scopeKey?.() !== scope) return Promise.resolve(true)
+      return options.reloadSince(mark)
+    }
 
     return {
       isCurrent,
@@ -187,7 +229,6 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   onScopeDispose(() => {
     disposed = true
     session++
-    deferred = null
   })
 
   return { begin, invalidate, applyWhenIdle, isLocked, written, settle, fetchLatest, latestOf }

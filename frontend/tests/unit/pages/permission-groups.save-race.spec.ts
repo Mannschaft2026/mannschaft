@@ -519,6 +519,136 @@ describe('グループ編集の保存中ロックの寿命', () => {
   })
 })
 
+/** 送ったメンバー一覧 GET の URL。 */
+const memberGets = () => boundary.api.mock.calls
+  .map(call => call as [string, { method?: string }?])
+  .filter(([url, options]) => (options?.method ?? 'GET') === 'GET' && /\/members(\/all)?(\?|$)/.test(url))
+  .map(([url]) => url.split('?')[0])
+
+/*
+ * 保存待ち中のスコープ切替。取り直しは開始時の文脈（スコープ・対象）だけで行い、切り替わった後は現在の画面を
+ * 書き換えず、旧スコープのロックも別スコープの値で解除しない。
+ */
+describe.each([
+  ['team', '/api/v1/teams'],
+  ['organization', '/api/v1/organizations'],
+] as const)('%s: 割当の保存待ち中にスコープを切り替える', (scopeType, base) => {
+  const member = { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] }
+  const path = (slug: string) => `${base}/${slug}/members${scopeType === 'team' ? '/all' : ''}`
+
+  it.each(['保存の完了待ち', '割当の取り直し中'] as const)('%s に切り替える', async (phase) => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+      props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member: { ...member } },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    const show = async (props: Record<string, unknown>) => {
+      await w.setProps(props)
+      await settle()
+    }
+    const checked = (id: number) => (w.find(`[data-testid="pg-check-${id}"]`).element as HTMLInputElement).checked
+    await w.find('[data-testid="pg-check-1"]').setValue(true)
+    const releaseWrite = holdNextWrite()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    await show({ visible: false })
+    let releaseMembers = () => {}
+    if (phase === '割当の取り直し中') server.holdMembers = new Promise<void>((resolve) => { releaseMembers = resolve })
+    await show({ visible: true })
+    if (phase === '割当の取り直し中') await releaseWrite()
+    boundary.api.mockClear()
+    await show({ teamSlug: 'team-2' })
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    if (phase === '割当の取り直し中') releaseMembers()
+    else await releaseWrite()
+    await settle()
+    // 旧スコープの操作は、切替後のスコープで取り直さず、今の選択も書き換えない。
+    expect(memberGets()).toEqual([])
+    expect(checked(3)).toBe(true)
+    expect(checked(1)).toBe(false)
+    // 旧スコープのロックは残っていて、旧スコープの値で 1 回だけ取り直して解除する。
+    await show({ visible: false })
+    await show({ visible: true, teamSlug: 'team-1' })
+    expect(memberGets()).toEqual([path('team-1')])
+    expect(checked(1)).toBe(true)
+    boundary.api.mockClear()
+    await show({ visible: false })
+    await show({ visible: true })
+    expect(memberGets()).toEqual([])
+    expect(checked(1)).toBe(true)
+  })
+})
+
+describe('管理の画面: 保存待ち中のスコープ切替と、他のダイアログの入力', () => {
+  type Vm = AdminVm & { deleteGroup: (g: { id: number, name: string }) => Promise<void> }
+  async function mountAdmin() {
+    useTeamStore().myTeams = [{ id: 7, role: 'ADMIN' }, { id: 8, role: 'ADMIN' }] as never
+    const w = await mountPage(AdminPermissionGroupsPage)
+    return { w, vm: w.vm as unknown as Vm }
+  }
+  async function edit(vm: Vm, id: number) {
+    vm.openEdit({ id })
+    await settle()
+  }
+  async function switchScope(teamId: number) {
+    useScopeStore().setTeamScope(teamId, `チーム${teamId}`)
+    await settle()
+  }
+
+  it.each(['success', 'failure', 'rejected'] as const)(
+    '保存待ち中のスコープ切替 × %s: 切替先を取り直さず、戻った後は余計な GET を出さない', async (outcome) => {
+      const { w, vm } = await mountAdmin()
+      await edit(vm, 3)
+      const release = holdNextWrite()
+      await submit(w)
+      await switchScope(8)
+      await edit(vm, 1)
+      await w.find('[data-testid="pf-name"]').setValue('入力中')
+      const before = server.gets.groups
+      if (outcome !== 'success') arrange(outcome)
+      await release()
+      await closeForm(w)
+      // 旧スコープの応答で、切替先の一覧は取り直さない。
+      expect(server.gets.groups - before).toBe(0)
+      await switchScope(7)
+      const back = server.gets.groups
+      await edit(vm, 3)
+      await closeForm(w)
+      await edit(vm, 3)
+      // 成功・拒否・失敗のどれも、戻った画面の取得（保存の完了より後）で足りる。
+      expect(server.gets.groups - back).toBe(0)
+      expect((w.find('[data-testid="pf-submit"]').element as HTMLButtonElement).disabled).toBe(false)
+    })
+
+  it.each(['編集の保存', '複製', '削除'] as const)(
+    '他ダイアログ入力中の遅延成功（%s）: 割当の入力を保ち、閉じた後に 1 回だけ取り直す', async (operation) => {
+      vi.stubGlobal('confirm', () => true)
+      const { w, vm } = await mountAdmin()
+      const release = holdNextWrite()
+      if (operation === '編集の保存') {
+        await edit(vm, 3)
+        await submit(w)
+        await closeForm(w)
+      }
+      else if (operation === '複製') void vm.duplicateGroup({ id: 3 })
+      else void vm.deleteGroup({ id: 3, name: '予定' })
+      await settle()
+      vm.openAssign({ id: 1 })
+      vm.assignUserId = 43
+      await settle()
+      const before = server.gets.groups
+      await release()
+      expect(server.gets.groups - before).toBe(0)
+      expect(vm.showAssignDialog).toBe(true)
+      expect(vm.assignUserId).toBe(43)
+      vm.showAssignDialog = false
+      await settle()
+      expect(server.gets.groups - before).toBe(1)
+    })
+})
+
 describe('メンバーの権限グループ割当: 保存の応答が遅れて届く', () => {
   const member = (userId: number) => ({ userId, displayName: `利用者${userId}`, roleName: 'MEMBER', permissionGroups: [] })
   async function mountDialog() {
