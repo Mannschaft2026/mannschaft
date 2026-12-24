@@ -60,3 +60,6 @@ com.mannschaft.app.common.calendar.CalendarScopeAutoColor	kernel
 # CMP-261021-0838: slug の自動採番と一意制約違反の判定。依存は JDK と common の kernel 型（BusinessException / ErrorCode / SlugGenerator）のみ。
 com.mannschaft.app.common.util.SlugAllocator	kernel
 com.mannschaft.app.common.event.ScopeInactivityArchivedEvent	業務返却
+# CMP-261011-0124: 共有記録の退会者判定は auth のユーザー状態を参照し、表示名の解決は退会者表示の業務メッセージを扱う。
+com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup	業務返却
+com.mannschaft.app.common.i18n.WithdrawnAuthorLabel	業務返却
