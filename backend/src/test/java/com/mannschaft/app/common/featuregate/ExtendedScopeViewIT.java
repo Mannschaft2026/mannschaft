@@ -94,7 +94,14 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
         });
     }
 
-    /** /admin/member-permissions が 200 になるよう、MEMBER ロールと既定 3 権限の天井を用意する（test profile は Flyway 無効）。 */
+    /**
+     * /admin/member-permissions が 200 になるよう、MEMBER ロールと既定 3 権限の天井を用意する（test profile は Flyway 無効）。
+     *
+     * <p>既定値は本番の V223（MEMBER 管理権限3件の初期 OFF）と同じ {@code is_default = 0} にする。この fixture は
+     * TransactionTemplate でコミットされ、同じ JVM・同じ DB を共有する後続 IT に残る。{@code is_default = 1} で残すと
+     * 全チームの MEMBER が MANAGE_FILES 等を既定で持つ状態になり、共有ファイルの書き込み認可 IT
+     * （SharedFileWriteAuthzIT・SharedFileQuotaCallerIT）が「MANAGE_FILES の無い部員」を拒否できず落ちる。</p>
+     */
     private void seedMemberDefaultPermissions() {
         RoleSeedSupport.ensureCanonical(em, "MEMBER");
         RoleSeedSupport.ensureCanonical(em, "SUPPORTER");
@@ -107,10 +114,10 @@ class ExtendedScopeViewIT extends AbstractMySqlIntegrationTest {
             long pid = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = :n")
                     .setParameter("n", name).getSingleResult()).longValue();
             em.createNativeQuery("INSERT INTO role_permissions (role_id, permission_id, is_default, created_at) "
-                    + "SELECT :r, :p, 1, NOW(6) FROM DUAL WHERE NOT EXISTS "
+                    + "SELECT :r, :p, 0, NOW(6) FROM DUAL WHERE NOT EXISTS "
                     + "(SELECT 1 FROM role_permissions WHERE role_id = :r AND permission_id = :p)")
                     .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
-            em.createNativeQuery("UPDATE role_permissions SET is_default = 1 WHERE role_id = :r AND permission_id = :p")
+            em.createNativeQuery("UPDATE role_permissions SET is_default = 0 WHERE role_id = :r AND permission_id = :p")
                     .setParameter("r", memberRoleId).setParameter("p", pid).executeUpdate();
         }
     }
