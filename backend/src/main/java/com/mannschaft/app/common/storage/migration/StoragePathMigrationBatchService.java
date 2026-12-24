@@ -19,9 +19,13 @@ import com.mannschaft.app.schedule.repository.ScheduleMediaUploadRepository;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.timetable.notes.entity.TimetableSlotUserNoteAttachmentEntity;
 import com.mannschaft.app.timetable.notes.repository.TimetableSlotUserNoteAttachmentRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.Query;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -30,12 +34,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * F13 Phase 5-b ストレージパス移行バッチサービス。
@@ -56,7 +65,10 @@ import java.util.function.Predicate;
  * <ul>
  *   <li>CopyObject のみ実行。旧パスの削除は R2 ライフサイクルルールで 30 日後に自動削除される。</li>
  *   <li>1件ずつ {@code REQUIRES_NEW} トランザクションで処理し、1件失敗しても他が巻き戻らない。</li>
- *   <li>エラーは {@code storage_migration_errors} に記録してスキップ（バッチ続行）。</li>
+ *   <li>エラーは {@code storage_migration_errors} に記録してスキップ（バッチ続行）。再実行で移行できた行の
+ *       未解決エラーは、キー更新と同じトランザクションで解消する。</li>
+ *   <li>コピー成功後に DB 更新・コミットが失敗した場合は、どこからも参照されないコピー先だけを削除する。
+ *       旧キーは削除しない。</li>
  *   <li>ページング処理: 一度に最大 500 件ずつ処理してメモリ枯渇を防ぐ。</li>
  * </ul>
  *
@@ -72,6 +84,46 @@ public class StoragePathMigrationBatchService {
 
     /** ステータス集計（{@link #getStatus}）走査の暴走を防ぐ最大ページ数。 */
     private static final int STATUS_MAX_PAGES = 2000;
+
+    /**
+     * エラー記録に残す失敗理由・後始末の説明それぞれの上限文字数。
+     * {@code error_message} は TEXT（65,535 バイト）なので、合計しても超えない値にする。
+     */
+    private static final int ERROR_PART_MAX_CHARS = 10_000;
+
+    /** 移行対象の表。表名・列名は native SQL に埋め込むため、ここの定数だけを使う。 */
+    enum MigrationTarget {
+        CHAT("CHAT 添付", "chat_message_attachments", "file_key"),
+        FILE_SHARING("FILE_SHARING", "shared_files", "file_key"),
+        CIRCULATION("CIRCULATION", "circulation_attachments", "file_key"),
+        SCHEDULE_MEDIA("SCHEDULE_MEDIA", "schedule_media_uploads", "r2_key"),
+        TIMETABLE_NOTES("PERSONAL_TIMETABLE_NOTES", "timetable_slot_user_note_attachments", "r2_object_key");
+
+        private final String label;
+        private final String table;
+        private final String keyColumn;
+
+        MigrationTarget(String label, String table, String keyColumn) {
+            this.label = label;
+            this.table = table;
+            this.keyColumn = keyColumn;
+        }
+    }
+
+    /** {@code migrateOneXxx} の呼び出し口。 */
+    @FunctionalInterface
+    private interface RowMigrator<I> {
+        boolean migrate(I id, String oldKey, String newKey, AtomicBoolean copied);
+    }
+
+    /**
+     * コピー先の後始末の結果。
+     *
+     * @param committed キー更新が実はコミット済みだった
+     * @param note      コピー先を残した理由（削除した場合・コミット済みの場合は null）
+     */
+    record CleanupResult(boolean committed, String note) {
+    }
 
     /**
      * 自分自身の Spring プロキシを取り出すための遅延解決プロバイダ（CMP-260912-1524）。
@@ -101,6 +153,9 @@ public class StoragePathMigrationBatchService {
     private final ScheduleMediaUploadRepository scheduleMediaUploadRepository;
     private final ScheduleRepository scheduleRepository;
     private final TimetableSlotUserNoteAttachmentRepository timetableNoteAttachmentRepository;
+    private final EntityManager entityManager;
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     // ==================== 公開API ====================
 
@@ -140,14 +195,10 @@ public class StoragePathMigrationBatchService {
                 if (!isOldChatPath(attachment.getFileKey())) {
                     continue;
                 }
-                try {
-                    String newKey = buildNewChatPath(attachment.getFileKey(), attachment.getMessageId());
-                    self().migrateOneChatAttachment(attachment.getId(), attachment.getFileKey(), newKey);
+                if (migrateRow(MigrationTarget.CHAT, attachment.getId(), attachment.getFileKey(),
+                        () -> buildNewChatPath(attachment.getFileKey(), attachment.getMessageId()),
+                        self()::migrateOneChatAttachment)) {
                     migrated++;
-                } catch (Exception e) {
-                    log.warn("CHAT 添付移行スキップ: id={}, error={}", attachment.getId(), e.getMessage());
-                    recordError("chat_message_attachments", attachment.getId(),
-                            attachment.getFileKey(), "", e.getMessage());
                 }
             }
             pageNum++;
@@ -175,14 +226,10 @@ public class StoragePathMigrationBatchService {
                 if (!isOldFilesPath(file.getFileKey())) {
                     continue;
                 }
-                try {
-                    String newKey = buildNewSharedFilePath(file.getFileKey(), file.getFolderId());
-                    self().migrateOneSharedFile(file.getId(), file.getFileKey(), newKey);
+                if (migrateRow(MigrationTarget.FILE_SHARING, file.getId(), file.getFileKey(),
+                        () -> buildNewSharedFilePath(file.getFileKey(), file.getFolderId()),
+                        self()::migrateOneSharedFile)) {
                     migrated++;
-                } catch (Exception e) {
-                    log.warn("FILE_SHARING 移行スキップ: id={}, error={}", file.getId(), e.getMessage());
-                    recordError("shared_files", file.getId(),
-                            file.getFileKey(), "", e.getMessage());
                 }
             }
             pageNum++;
@@ -210,14 +257,10 @@ public class StoragePathMigrationBatchService {
                 if (!isOldCirculationPath(attachment.getFileKey())) {
                     continue;
                 }
-                try {
-                    String newKey = buildNewCirculationPath(attachment.getFileKey(), attachment.getDocumentId());
-                    self().migrateOneCirculationAttachment(attachment.getId(), attachment.getFileKey(), newKey);
+                if (migrateRow(MigrationTarget.CIRCULATION, attachment.getId(), attachment.getFileKey(),
+                        () -> buildNewCirculationPath(attachment.getFileKey(), attachment.getDocumentId()),
+                        self()::migrateOneCirculationAttachment)) {
                     migrated++;
-                } catch (Exception e) {
-                    log.warn("CIRCULATION 移行スキップ: id={}, error={}", attachment.getId(), e.getMessage());
-                    recordError("circulation_attachments", attachment.getId(),
-                            attachment.getFileKey(), "", e.getMessage());
                 }
             }
             pageNum++;
@@ -245,14 +288,10 @@ public class StoragePathMigrationBatchService {
                 if (!isOldSchedulesPath(media.getR2Key())) {
                     continue;
                 }
-                try {
-                    String newKey = buildNewScheduleMediaPath(media.getR2Key(), media.getScheduleId());
-                    self().migrateOneScheduleMedia(media.getId(), media.getR2Key(), newKey);
+                if (migrateRow(MigrationTarget.SCHEDULE_MEDIA, media.getId(), media.getR2Key(),
+                        () -> buildNewScheduleMediaPath(media.getR2Key(), media.getScheduleId()),
+                        self()::migrateOneScheduleMedia)) {
                     migrated++;
-                } catch (Exception e) {
-                    log.warn("SCHEDULE_MEDIA 移行スキップ: id={}, error={}", media.getId(), e.getMessage());
-                    recordUuidError("schedule_media_uploads", media.getId(),
-                            media.getR2Key(), "", e.getMessage());
                 }
             }
             pageNum++;
@@ -280,14 +319,10 @@ public class StoragePathMigrationBatchService {
                 if (!isOldTimetableNotePath(attachment.getR2ObjectKey())) {
                     continue;
                 }
-                try {
-                    String newKey = buildNewTimetableNotePath(attachment.getR2ObjectKey(), attachment.getUserId());
-                    self().migrateOneTimetableNoteAttachment(attachment.getId(), attachment.getR2ObjectKey(), newKey);
+                if (migrateRow(MigrationTarget.TIMETABLE_NOTES, attachment.getId(), attachment.getR2ObjectKey(),
+                        () -> buildNewTimetableNotePath(attachment.getR2ObjectKey(), attachment.getUserId()),
+                        self()::migrateOneTimetableNoteAttachment)) {
                     migrated++;
-                } catch (Exception e) {
-                    log.warn("PERSONAL_TIMETABLE_NOTES 移行スキップ: id={}, error={}", attachment.getId(), e.getMessage());
-                    recordError("timetable_slot_user_note_attachments", attachment.getId(),
-                            attachment.getR2ObjectKey(), "", e.getMessage());
                 }
             }
             pageNum++;
@@ -333,54 +368,192 @@ public class StoragePathMigrationBatchService {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void migrateOneChatAttachment(Long attachmentId, String oldKey, String newKey) {
-        r2StorageService.copyObject(oldKey, newKey);
-        chatMessageAttachmentRepository.findById(attachmentId).ifPresent(attachment -> {
-            ChatMessageAttachmentEntity updated = attachment.toBuilder().fileKey(newKey).build();
-            chatMessageAttachmentRepository.save(updated);
-        });
-        log.debug("CHAT 添付移行完了: id={}, {} → {}", attachmentId, oldKey, newKey);
+    public boolean migrateOneChatAttachment(Long attachmentId, String oldKey, String newKey, AtomicBoolean copied) {
+        return migrateLockedRow(MigrationTarget.CHAT, ChatMessageAttachmentEntity.class, attachmentId,
+                ChatMessageAttachmentEntity::getFileKey, oldKey, newKey, copied,
+                row -> chatMessageAttachmentRepository.save(row.toBuilder().fileKey(newKey).build()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void migrateOneSharedFile(Long fileId, String oldKey, String newKey) {
-        r2StorageService.copyObject(oldKey, newKey);
-        sharedFileRepository.findById(fileId).ifPresent(file -> {
-            SharedFileEntity updated = file.toBuilder().fileKey(newKey).build();
-            sharedFileRepository.save(updated);
-        });
-        log.debug("FILE_SHARING 移行完了: id={}, {} → {}", fileId, oldKey, newKey);
+    public boolean migrateOneSharedFile(Long fileId, String oldKey, String newKey, AtomicBoolean copied) {
+        return migrateLockedRow(MigrationTarget.FILE_SHARING, SharedFileEntity.class, fileId,
+                SharedFileEntity::getFileKey, oldKey, newKey, copied,
+                row -> sharedFileRepository.save(row.toBuilder().fileKey(newKey).build()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void migrateOneCirculationAttachment(Long attachmentId, String oldKey, String newKey) {
-        r2StorageService.copyObject(oldKey, newKey);
-        circulationAttachmentRepository.findById(attachmentId).ifPresent(attachment -> {
-            CirculationAttachmentEntity updated = attachment.toBuilder().fileKey(newKey).build();
-            circulationAttachmentRepository.save(updated);
-        });
-        log.debug("CIRCULATION 移行完了: id={}, {} → {}", attachmentId, oldKey, newKey);
+    public boolean migrateOneCirculationAttachment(Long attachmentId, String oldKey, String newKey, AtomicBoolean copied) {
+        return migrateLockedRow(MigrationTarget.CIRCULATION, CirculationAttachmentEntity.class, attachmentId,
+                CirculationAttachmentEntity::getFileKey, oldKey, newKey, copied,
+                row -> circulationAttachmentRepository.save(row.toBuilder().fileKey(newKey).build()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void migrateOneScheduleMedia(UUID mediaId, String oldKey, String newKey) {
-        r2StorageService.copyObject(oldKey, newKey);
-        scheduleMediaUploadRepository.findById(mediaId).ifPresent(media -> {
-            ScheduleMediaUploadEntity updated = media.toBuilder().r2Key(newKey).build();
-            scheduleMediaUploadRepository.save(updated);
-        });
-        log.debug("SCHEDULE_MEDIA 移行完了: id={}, {} → {}", mediaId, oldKey, newKey);
+    public boolean migrateOneScheduleMedia(UUID mediaId, String oldKey, String newKey, AtomicBoolean copied) {
+        return migrateLockedRow(MigrationTarget.SCHEDULE_MEDIA, ScheduleMediaUploadEntity.class, mediaId,
+                ScheduleMediaUploadEntity::getR2Key, oldKey, newKey, copied,
+                row -> scheduleMediaUploadRepository.save(row.toBuilder().r2Key(newKey).build()));
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void migrateOneTimetableNoteAttachment(Long attachmentId, String oldKey, String newKey) {
+    public boolean migrateOneTimetableNoteAttachment(Long attachmentId, String oldKey, String newKey, AtomicBoolean copied) {
+        return migrateLockedRow(MigrationTarget.TIMETABLE_NOTES, TimetableSlotUserNoteAttachmentEntity.class, attachmentId,
+                TimetableSlotUserNoteAttachmentEntity::getR2ObjectKey, oldKey, newKey, copied,
+                row -> timetableNoteAttachmentRepository.save(row.toBuilder().r2ObjectKey(newKey).build()));
+    }
+
+    /**
+     * 対象行を行ロックしてから、R2 のコピー・キー更新・未解決エラーの解消を行う。
+     *
+     * @param copied コピーが成功したら true にする。呼び出し元が後始末の要否を判断する
+     *               （コミット時の失敗はこのメソッドの外で例外になるため戻り値では伝えられない）
+     * @return 移行した場合 true。走査後に行が消えた・キーが変わった場合は false
+     */
+    private <E> boolean migrateLockedRow(MigrationTarget target, Class<E> entityType, Object id,
+                                         Function<E, String> keyExtractor, String oldKey, String newKey,
+                                         AtomicBoolean copied, Consumer<E> saveWithNewKey) {
+        E row = entityManager.find(entityType, id, LockModeType.PESSIMISTIC_WRITE);
+        if (row == null || !oldKey.equals(keyExtractor.apply(row))) {
+            return false;
+        }
         r2StorageService.copyObject(oldKey, newKey);
-        timetableNoteAttachmentRepository.findById(attachmentId).ifPresent(attachment -> {
-            TimetableSlotUserNoteAttachmentEntity updated = attachment.toBuilder()
-                    .r2ObjectKey(newKey).build();
-            timetableNoteAttachmentRepository.save(updated);
-        });
-        log.debug("PERSONAL_TIMETABLE_NOTES 移行完了: id={}, {} → {}", attachmentId, oldKey, newKey);
+        copied.set(true);
+        saveWithNewKey.accept(row);
+        resolveErrors(target, id);
+        return true;
+    }
+
+    private void resolveErrors(MigrationTarget target, Object id) {
+        LocalDateTime now = LocalDateTime.now(wallClock);
+        if (id instanceof UUID uuid) {
+            errorRepository.resolveByReferenceUuid(target.table, uuid, now);
+        } else {
+            errorRepository.resolveByReferenceId(target.table, (Long) id, now);
+        }
+    }
+
+    // ==================== 失敗時の後始末 ====================
+
+    /**
+     * 1 件を移行し、失敗した場合は後始末とエラー記録を行う。
+     *
+     * @return 移行件数に数える場合 true
+     */
+    private <I> boolean migrateRow(MigrationTarget target, I id, String oldKey,
+                                   Supplier<String> newKeyBuilder, RowMigrator<I> migrator) {
+        String newKey = "";
+        AtomicBoolean copied = new AtomicBoolean();
+        try {
+            newKey = newKeyBuilder.get();
+            if (!migrator.migrate(id, oldKey, newKey, copied)) {
+                return false;
+            }
+        } catch (Exception e) {
+            String reason = truncate(describe(e));
+            if (copied.get()) {
+                try {
+                    CleanupResult cleanup = self().discardCopyUnlessCommitted(target, id, oldKey, newKey);
+                    if (cleanup.committed()) {
+                        log.warn("{} のキー更新はコミット済みですが、その後に例外が発生しました: id={}",
+                                target.label, id, e);
+                        logMigrated(target, id, oldKey, newKey);
+                        return true;
+                    }
+                    if (cleanup.note() != null) {
+                        reason = reason + " / " + truncate(cleanup.note());
+                    }
+                } catch (Exception cleanupFailure) {
+                    log.warn("{} コピー先の後始末に失敗: id={}, newKey={}", target.label, id, newKey, cleanupFailure);
+                    reason = reason + " / " + truncate("コピー先の後始末に失敗: " + describe(cleanupFailure));
+                }
+            }
+            log.warn("{} 移行スキップ: id={}, error={}", target.label, id, reason);
+            recordFailure(target, id, oldKey, newKey, reason);
+            return false;
+        }
+        // ここはコミット後（migrateOneXxx は REQUIRES_NEW のプロキシ越しに呼ぶ）
+        logMigrated(target, id, oldKey, newKey);
+        return true;
+    }
+
+    private void logMigrated(MigrationTarget target, Object id, String oldKey, String newKey) {
+        log.debug("{} 移行完了: id={}, {} → {}", target.label, id, oldKey, newKey);
+    }
+
+    /**
+     * コピー成功後に失敗した行を確認し直し、どこからも使われていないコピー先だけを削除する。
+     *
+     * <p>対象行の行ロックを持ったまま削除し、並行する実行が同じ newKey を使い始めるのを防ぐ。
+     * 自分の行のキーは native で読む。論理削除された行は JPA からは見えず、
+     * 使用中の newKey を消してしまうため。</p>
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public CleanupResult discardCopyUnlessCommitted(MigrationTarget target, Object id,
+                                                    String oldKey, String newKey) {
+        // 参照確認のスナップショットがロック取得後に作られるよう、ロック文を最初に発行する
+        Query ownRow = entityManager.createNativeQuery(
+                "SELECT " + target.keyColumn + " FROM " + target.table + " WHERE id = :id FOR UPDATE");
+        ownRow.setParameter("id", id);
+        if (ownRow.getResultList().contains(newKey)) {
+            return new CleanupResult(true, null);
+        }
+        // oldKey を共有する行も見る: その行が未コミットのまま同じ newKey へ移行中かもしれないため
+        Query otherRows = entityManager.createNativeQuery(
+                "SELECT COUNT(*) FROM " + target.table + " WHERE id <> :id AND ("
+                        + target.keyColumn + " = :oldKey OR " + target.keyColumn + " = :newKey)");
+        otherRows.setParameter("id", id);
+        otherRows.setParameter("oldKey", oldKey);
+        otherRows.setParameter("newKey", newKey);
+        if (exists(otherRows)) {
+            return new CleanupResult(false, "コピー先を残した: 別の行が oldKey または newKey を参照している");
+        }
+        if (target == MigrationTarget.FILE_SHARING
+                && isKeyReferenced("SELECT COUNT(*) FROM shared_file_versions WHERE file_key = :newKey", newKey)) {
+            return new CleanupResult(false, "コピー先を残した: shared_file_versions が newKey を参照している");
+        }
+        if (isKeyReferenced("SELECT COUNT(*) FROM storage_acls WHERE file_key = :newKey", newKey)) {
+            return new CleanupResult(false, "コピー先を残した: storage_acls が newKey を参照している");
+        }
+        r2StorageService.delete(newKey);
+        return new CleanupResult(false, null);
+    }
+
+    private boolean isKeyReferenced(String countSql, String newKey) {
+        Query query = entityManager.createNativeQuery(countSql);
+        query.setParameter("newKey", newKey);
+        return exists(query);
+    }
+
+    private static boolean exists(Query countQuery) {
+        return ((Number) countQuery.getSingleResult()).longValue() > 0;
+    }
+
+    /** エラー記録を保存する。保存できなくてもバッチは止めず、元の失敗理由をログに残す。 */
+    private void recordFailure(MigrationTarget target, Object id, String oldKey, String newKey, String reason) {
+        try {
+            if (id instanceof UUID uuid) {
+                self().recordUuidError(target.table, uuid, oldKey, newKey, reason);
+            } else {
+                self().recordError(target.table, (Long) id, oldKey, newKey, reason);
+            }
+        } catch (Exception saveFailure) {
+            log.error("ストレージ移行エラーの記録に失敗: referenceType={}, id={}, oldKey={}, newKey={}, 元の失敗理由={}",
+                    target.table, id, oldKey, newKey, reason, saveFailure);
+        }
+    }
+
+    /** 例外の説明。メッセージが無い例外はクラス名を使い、原因があれば併記する。 */
+    private static String describe(Throwable e) {
+        String message = e.getMessage() != null ? e.getMessage() : e.getClass().getName();
+        Throwable cause = e.getCause();
+        if (cause != null && cause.getMessage() != null && !message.contains(cause.getMessage())) {
+            return message + " (cause: " + cause.getMessage() + ")";
+        }
+        return message;
+    }
+
+    private static String truncate(String text) {
+        return text.length() <= ERROR_PART_MAX_CHARS ? text : text.substring(0, ERROR_PART_MAX_CHARS);
     }
 
     // ==================== 旧パス判定ロジック ====================
