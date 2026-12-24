@@ -10,6 +10,7 @@ import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.line.dto.CreateLineBotConfigRequest;
 import com.mannschaft.app.line.dto.LineBotConfigResponse;
 import com.mannschaft.app.line.dto.TestMessageRequest;
+import com.mannschaft.app.line.dto.UpdateLineBotConfigRequest;
 import com.mannschaft.app.line.entity.LineBotConfigEntity;
 import com.mannschaft.app.line.entity.LineMessageLogEntity;
 import com.mannschaft.app.line.repository.LineBotConfigRepository;
@@ -33,6 +34,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -175,6 +177,67 @@ class LineBotConfigServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("LINE_002"));
+        }
+    }
+
+    @Nested
+    @DisplayName("update")
+    class Update {
+
+        private LineBotConfigEntity givenExisting() {
+            LineBotConfigEntity entity = createConfigEntity();
+            given(lineBotConfigRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            return entity;
+        }
+
+        private void assertSecretsKept(LineBotConfigEntity entity) {
+            assertThat(entity.getChannelId()).isEqualTo("ch999");
+            assertThat(entity.getChannelSecretEnc()).containsExactly(1, 2, 3);
+            assertThat(entity.getChannelAccessTokenEnc()).containsExactly(4, 5, 6);
+            assertThat(entity.getWebhookSecret()).isEqualTo("ws123");
+            verify(encryptionService, never()).encryptBytes(any(byte[].class));
+        }
+
+        @Test
+        @DisplayName("正常系: 秘密情報とbotUserIdを省略すると保存済みの値を保つ")
+        void 更新_省略_保存済みの値を保つ() {
+            LineBotConfigEntity entity = givenExisting();
+
+            service.update(SCOPE_TYPE, SCOPE_ID, USER_ID,
+                    new UpdateLineBotConfigRequest("ch999", null, null, null, null, null));
+
+            assertSecretsKept(entity);
+            assertThat(entity.getBotUserId()).isEqualTo("bot123");
+            assertThat(entity.getNotificationEnabled()).isTrue();
+        }
+
+        @Test
+        @DisplayName("正常系: 秘密情報が空文字・空白だけなら保存済みの値を保つ")
+        void 更新_空白_保存済みの値を保つ() {
+            LineBotConfigEntity entity = givenExisting();
+
+            service.update(SCOPE_TYPE, SCOPE_ID, USER_ID,
+                    new UpdateLineBotConfigRequest("ch999", "", "   ", "  ", null, null));
+
+            assertSecretsKept(entity);
+        }
+
+        @Test
+        @DisplayName("正常系: 指定した値は上書きする")
+        void 更新_指定_上書きする() {
+            LineBotConfigEntity entity = givenExisting();
+            given(encryptionService.encryptBytes(any(byte[].class)))
+                    .willAnswer(inv -> inv.getArgument(0));
+
+            service.update(SCOPE_TYPE, SCOPE_ID, USER_ID,
+                    new UpdateLineBotConfigRequest("ch999", "new-secret", "new-token", "new-ws", "new-bot", false));
+
+            assertThat(entity.getChannelSecretEnc()).isEqualTo("new-secret".getBytes());
+            assertThat(entity.getChannelAccessTokenEnc()).isEqualTo("new-token".getBytes());
+            assertThat(entity.getWebhookSecret()).isEqualTo("new-ws");
+            assertThat(entity.getBotUserId()).isEqualTo("new-bot");
+            assertThat(entity.getNotificationEnabled()).isFalse();
         }
     }
 

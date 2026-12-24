@@ -171315,8 +171315,7 @@
             "minLength": 0
           },
           "channelAccessToken": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "channelId": {
             "type": "string",
@@ -171324,8 +171323,7 @@
             "minLength": 0
           },
           "channelSecret": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "notificationEnabled": {
             "type": "boolean"

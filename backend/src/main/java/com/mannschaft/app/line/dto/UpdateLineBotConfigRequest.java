@@ -16,16 +16,17 @@ public class UpdateLineBotConfigRequest {
     @Size(max = 100)
     private final String channelId;
 
-    @NotBlank
+    /** 省略・空欄なら保存済みの値を保つ。 */
     private final String channelSecret;
 
-    @NotBlank
+    /** 省略・空欄なら保存済みの値を保つ。 */
     private final String channelAccessToken;
 
-    @NotBlank
+    /** 省略・空欄なら保存済みの値を保つ。 */
     @Size(max = 64)
     private final String webhookSecret;
 
+    /** 省略（null）なら保存済みの値を保つ。 */
     @Size(max = 50)
     private final String botUserId;
 

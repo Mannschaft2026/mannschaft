@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -201,6 +202,36 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isCreated())
                     .andExpect(jsonPath("$.data.webhookSecret").value("wh-team-****0002"))
                     .andExpect(jsonPath("$.data.webhookSecret").value(not("wh-team-b-secret-0002")));
+        }
+
+        @Test
+        @DisplayName("秘密情報とbotUserIdを省略した更新は200で、保存済みの値を保つ")
+        void 秘密情報省略の更新は200で値を保つ() throws Exception {
+            em.createNativeQuery("UPDATE line_bot_configs SET bot_user_id = 'Ubot-a' "
+                            + "WHERE scope_type = 'TEAM' AND scope_id = :sid")
+                    .setParameter("sid", teamAId)
+                    .executeUpdate();
+            setAuthentication(adminAId);
+
+            mockMvc.perform(put("/api/v1/teams/{teamId}/line/config", teamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"channelId\":\"ch-renamed\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.channelId").value("ch-renamed"));
+
+            em.flush();
+            em.clear();
+            Object[] row = (Object[]) em.createNativeQuery(
+                            "SELECT channel_id, channel_secret_enc, channel_access_token_enc, "
+                                    + "webhook_secret, bot_user_id FROM line_bot_configs "
+                                    + "WHERE scope_type = 'TEAM' AND scope_id = :sid")
+                    .setParameter("sid", teamAId)
+                    .getSingleResult();
+            assertThat(row[0]).isEqualTo("ch-renamed");
+            assertThat((byte[]) row[1]).containsExactly(1, 2, 3);
+            assertThat((byte[]) row[2]).containsExactly(4, 5, 6);
+            assertThat(row[3]).isEqualTo(TEAM_A_WEBHOOK_SECRET);
+            assertThat(row[4]).isEqualTo("Ubot-a");
         }
 
         @Test

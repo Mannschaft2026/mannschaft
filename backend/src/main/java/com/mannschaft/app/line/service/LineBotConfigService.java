@@ -93,6 +93,9 @@ public class LineBotConfigService {
     /**
      * BOT設定を更新する。
      *
+     * <p>秘密情報（channelSecret・channelAccessToken・webhookSecret）は省略・空欄なら、
+     * botUserId は省略（null）なら、保存済みの値を保つ。</p>
+     *
      * @param actorUserId 操作者ユーザーID（認可検証用）
      */
     @Transactional
@@ -102,10 +105,13 @@ public class LineBotConfigService {
         LineBotConfigEntity entity = findByScope(scopeType, scopeId);
         entity.update(
                 request.getChannelId(),
-                encrypt(request.getChannelSecret()),
-                encrypt(request.getChannelAccessToken()),
-                request.getWebhookSecret(),
-                request.getBotUserId(),
+                isBlank(request.getChannelSecret())
+                        ? entity.getChannelSecretEnc() : encrypt(request.getChannelSecret()),
+                isBlank(request.getChannelAccessToken())
+                        ? entity.getChannelAccessTokenEnc() : encrypt(request.getChannelAccessToken()),
+                isBlank(request.getWebhookSecret())
+                        ? entity.getWebhookSecret() : request.getWebhookSecret(),
+                request.getBotUserId() != null ? request.getBotUserId() : entity.getBotUserId(),
                 request.getNotificationEnabled() != null
                         ? request.getNotificationEnabled() : entity.getNotificationEnabled()
         );
@@ -181,6 +187,10 @@ public class LineBotConfigService {
     private LineBotConfigEntity findByScope(ScopeType scopeType, Long scopeId) {
         return lineBotConfigRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(LineErrorCode.LINE_001));
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     /**
