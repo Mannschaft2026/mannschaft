@@ -1,7 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
@@ -46,9 +45,9 @@ import com.mannschaft.app.payment.spi.ContentGateTarget;
  * <b>権限モデル</b>:
  * <ul>
  *   <li>一覧取得: 閲覧者ロールに応じた可視性集合で絞り込み（SUPPORTER は MEMBERS_AND_ABOVE を除外、MEMBER 以上は全種）</li>
- *   <li>お知らせ化: 著者本人または ADMIN/DEPUTY_ADMIN</li>
- *   <li>お知らせ解除: 著者本人または ADMIN/DEPUTY_ADMIN</li>
- *   <li>ピン留め: ADMIN/DEPUTY_ADMIN のみ</li>
+ *   <li>お知らせ化: 著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN</li>
+ *   <li>お知らせ解除: 著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN</li>
+ *   <li>ピン留め: ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ</li>
  *   <li>既読マーク: <b>その閲覧者に一覧で見えているお知らせ</b>（＝可視性ベース。冪等）。
  *       一覧は非メンバーにも PUBLIC を返すため、既読も同じ集合に揃える
  *       （{@link AnnouncementReadService} のクラス Javadoc 参照）</li>
@@ -79,7 +78,7 @@ public class AnnouncementFeedService {
     private final AnnouncementFeedQueryRepository feedQueryRepository;
     private final AnnouncementReadService readService;
     private final AnnouncementCreationService creationService;
-    private final AccessControlService accessControlService;
+    private final AnnouncementManageAuthority manageAuthority;
     private final PaymentGateService paymentGateService;
 
     // ── 委員会関連リポジトリ（COMMITTEE スコープサポート用） ──
@@ -457,14 +456,13 @@ public class AnnouncementFeedService {
 
         requireCommitteeOpen(entity.getScopeType());
 
-        // 著者本人または ADMIN+（COMMITTEE スコープはメンバーチェック） のみ削除可
+        // 著者本人、またはお知らせを管理できる者（COMMITTEE スコープはメンバーチェック）のみ削除可
         boolean isAuthor = requestUserId.equals(entity.getAuthorId());
-        boolean isAdmin = AnnouncementScopeType.COMMITTEE.equals(entity.getScopeType())
+        boolean canManage = AnnouncementScopeType.COMMITTEE.equals(entity.getScopeType())
                 ? committeeMemberRepository.existsByCommitteeIdAndUserIdAndLeftAtIsNull(
                         entity.getScopeId(), requestUserId)
-                : accessControlService.isAdminOrAbove(
-                        requestUserId, entity.getScopeId(), entity.getScopeType().name());
-        if (!isAuthor && !isAdmin) {
+                : manageAuthority.canManage(requestUserId, entity.getScopeType(), entity.getScopeId());
+        if (!isAuthor && !canManage) {
             throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_002);
         }
 
@@ -484,7 +482,7 @@ public class AnnouncementFeedService {
      * </p>
      *
      * @param announcementId お知らせフィード ID
-     * @param requestUserId  リクエストユーザー ID（ADMIN+ のみ可）
+     * @param requestUserId  リクエストユーザー ID（ADMIN または MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可）
      * @return 更新後のお知らせフィードエンティティ
      */
     @Transactional
@@ -494,12 +492,11 @@ public class AnnouncementFeedService {
 
         requireCommitteeOpen(entity.getScopeType());
 
-        // ADMIN+（COMMITTEE スコープはメンバーチェック） のみピン留め操作可能
+        // お知らせを管理できる者（COMMITTEE スコープはメンバーチェック）のみピン留め操作可能
         boolean canPin = AnnouncementScopeType.COMMITTEE.equals(entity.getScopeType())
                 ? committeeMemberRepository.existsByCommitteeIdAndUserIdAndLeftAtIsNull(
                         entity.getScopeId(), requestUserId)
-                : accessControlService.isAdminOrAbove(
-                        requestUserId, entity.getScopeId(), entity.getScopeType().name());
+                : manageAuthority.canManage(requestUserId, entity.getScopeType(), entity.getScopeId());
         if (!canPin) {
             throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_002);
         }

@@ -9,7 +9,6 @@ import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.committee.repository.CommitteeDistributionLogRepository;
 import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.dashboard.ViewerRole;
 import com.mannschaft.app.dashboard.service.RoleResolver;
@@ -102,7 +101,7 @@ class AnnouncementFeedServiceTest {
     private AnnouncementFeedRepository feedRepository;
 
     @Mock
-    private AccessControlService accessControlService;
+    private AnnouncementManageAuthority manageAuthority;
 
     @Mock
     private ProxyInputContext proxyInputContext;
@@ -322,7 +321,7 @@ class AnnouncementFeedServiceTest {
             given(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
                     AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
                     .willReturn(Optional.empty());
-            given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(manageAuthority.canManage(ADMIN_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(true);
 
             // When
             AnnouncementFeedEntity result = announcementFeedService.createAnnouncement(
@@ -347,7 +346,6 @@ class AnnouncementFeedServiceTest {
             given(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
                     AnnouncementSourceType.TIMELINE_POST, TIMELINE_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
                     .willReturn(Optional.empty());
-            given(accessControlService.isAdminOrAbove(AUTHOR_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             // When
             AnnouncementFeedEntity result = announcementFeedService.createAnnouncement(
@@ -387,7 +385,7 @@ class AnnouncementFeedServiceTest {
             given(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
                     AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
                     .willReturn(Optional.of(existing));
-            lenient().when(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).thenReturn(true);
+            lenient().when(manageAuthority.canManage(ADMIN_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).thenReturn(true);
 
             assertThatThrownBy(() -> announcementFeedService.createAnnouncement(
                     AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, ADMIN_USER_ID))
@@ -406,7 +404,7 @@ class AnnouncementFeedServiceTest {
             given(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
                     AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
                     .willReturn(Optional.of(existing));
-            lenient().when(accessControlService.isAdminOrAbove(AUTHOR_USER_ID, TEAM_ID, "TEAM")).thenReturn(false);
+            lenient().when(manageAuthority.canManage(AUTHOR_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).thenReturn(false);
 
             assertThatThrownBy(() -> announcementFeedService.createAnnouncement(
                     AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AUTHOR_USER_ID))
@@ -426,7 +424,7 @@ class AnnouncementFeedServiceTest {
             lenient().when(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
                     AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
                     .thenReturn(Optional.of(existing));
-            lenient().when(accessControlService.isAdminOrAbove(OTHER_USER_ID, TEAM_ID, "TEAM")).thenReturn(false);
+            lenient().when(manageAuthority.canManage(OTHER_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).thenReturn(false);
 
             assertSameAsMissing(() -> announcementFeedService.createAnnouncement(
                     AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, OTHER_USER_ID));
@@ -440,7 +438,7 @@ class AnnouncementFeedServiceTest {
         void createAnnouncement_異常_個人ブログは不在と同一() {
             BlogPostEntity personalPost = buildPersonalBlogPost(BLOG_POST_ID, AUTHOR_USER_ID);
             given(blogPostRepository.findById(BLOG_POST_ID)).willReturn(Optional.of(personalPost));
-            lenient().when(accessControlService.isAdminOrAbove(anyLong(), anyLong(), any())).thenReturn(true);
+            lenient().when(manageAuthority.canManage(anyLong(), any(), anyLong())).thenReturn(true);
 
             assertSameAsMissing(() -> announcementFeedService.createAnnouncement(
                     AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AUTHOR_USER_ID));
@@ -455,7 +453,7 @@ class AnnouncementFeedServiceTest {
             lenient().when(feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(
                     AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AnnouncementScopeType.TEAM, TEAM_ID))
                     .thenReturn(Optional.empty());
-            given(accessControlService.isAdminOrAbove(AUTHOR_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(manageAuthority.canManage(AUTHOR_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(false);
 
             assertSameAsMissing(() -> announcementFeedService.createAnnouncement(
                     AnnouncementScopeType.TEAM, TEAM_ID, AnnouncementSourceType.BLOG_POST, BLOG_POST_ID, AUTHOR_USER_ID));
@@ -469,7 +467,7 @@ class AnnouncementFeedServiceTest {
             Long anotherTeamId = 99L;
             BlogPostEntity post = buildTeamBlogPost(BLOG_POST_ID, anotherTeamId, AUTHOR_USER_ID, PostPriority.NORMAL);
             given(blogPostRepository.findById(BLOG_POST_ID)).willReturn(Optional.of(post));
-            lenient().when(accessControlService.isAdminOrAbove(anyLong(), eq(TEAM_ID), eq("TEAM"))).thenReturn(true);
+            lenient().when(manageAuthority.canManage(anyLong(), eq(AnnouncementScopeType.TEAM), eq(TEAM_ID))).thenReturn(true);
 
             for (Long requester : List.of(ADMIN_USER_ID, AUTHOR_USER_ID)) {
                 assertSameAsMissing(() -> announcementFeedService.createAnnouncement(
@@ -493,7 +491,7 @@ class AnnouncementFeedServiceTest {
             // Given: ピン留めされていないお知らせ
             AnnouncementFeedEntity entity = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, false);
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(manageAuthority.canManage(ADMIN_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(true);
             given(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
                     AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(0L); // 上限未達
 
@@ -512,7 +510,7 @@ class AnnouncementFeedServiceTest {
             // Given: 既にピン留めされているお知らせ
             AnnouncementFeedEntity entity = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, true);
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(manageAuthority.canManage(ADMIN_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(true);
 
             // When
             AnnouncementFeedEntity result = announcementFeedService.togglePin(ANNOUNCEMENT_ID, ADMIN_USER_ID);
@@ -529,7 +527,7 @@ class AnnouncementFeedServiceTest {
             // Given: 既に5件ピン留め済み（上限達成）、今回のお知らせはピン未留め
             AnnouncementFeedEntity entity = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, false);
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(manageAuthority.canManage(ADMIN_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(true);
             given(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
                     AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(5L); // 上限到達
 
@@ -546,7 +544,7 @@ class AnnouncementFeedServiceTest {
             // Given: お知らせは存在するが、リクエストユーザーは MEMBER（非 ADMIN）
             AnnouncementFeedEntity entity = buildAnnouncement(ANNOUNCEMENT_ID, TEAM_ID, AUTHOR_USER_ID, false);
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(entity));
-            given(accessControlService.isAdminOrAbove(OTHER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(manageAuthority.canManage(OTHER_USER_ID, AnnouncementScopeType.TEAM, TEAM_ID)).willReturn(false);
 
             // When / Then
             assertThatThrownBy(() -> announcementFeedService.togglePin(ANNOUNCEMENT_ID, OTHER_USER_ID))

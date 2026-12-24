@@ -5,7 +5,6 @@ import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.committee.repository.CommitteeDistributionLogRepository;
 import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
@@ -77,7 +76,7 @@ class AnnouncementCommitteeClosureTest {
     @Mock private AnnouncementFeedQueryRepository feedQueryRepository;
     @Mock private AnnouncementReadService readService;
     @Mock private AnnouncementCreationService creationService;
-    @Mock private AccessControlService accessControlService;
+    @Mock private AnnouncementManageAuthority manageAuthority;
     @Mock private PaymentGateService paymentGateService;
     @Mock private CommitteeMemberRepository committeeMemberRepository;
     @Mock private RecentMembershipScopeQueryService recentMembershipScopeQueryService;
@@ -136,7 +135,7 @@ class AnnouncementCommitteeClosureTest {
                     .sourceType(AnnouncementSourceType.BLOG_POST).sourceId(1L)
                     .authorId(USER_ID + 1).titleCache("t").build();
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(feed));
-            given(accessControlService.isAdminOrAbove(USER_ID, 10L, "TEAM")).willReturn(true);
+            given(manageAuthority.canManage(USER_ID, AnnouncementScopeType.TEAM, 10L)).willReturn(true);
             feedService.deleteAnnouncement(ANNOUNCEMENT_ID, USER_ID);
             verify(feedRepository).delete(feed);
             verifyNoInteractions(committeeMemberRepository);
@@ -150,7 +149,7 @@ class AnnouncementCommitteeClosureTest {
                     .sourceType(AnnouncementSourceType.BLOG_POST).sourceId(1L)
                     .authorId(USER_ID + 1).titleCache("t").build();
             given(feedRepository.findById(ANNOUNCEMENT_ID)).willReturn(Optional.of(feed));
-            given(accessControlService.isAdminOrAbove(USER_ID, 10L, "TEAM")).willReturn(true);
+            given(manageAuthority.canManage(USER_ID, AnnouncementScopeType.TEAM, 10L)).willReturn(true);
             given(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
                     AnnouncementScopeType.TEAM, 10L)).willReturn(0L);
             given(feedRepository.save(feed)).willReturn(feed);
