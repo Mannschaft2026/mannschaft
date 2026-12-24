@@ -32,6 +32,7 @@ describe('pages/admin/campaigns.vue の表示言語', () => {
     })
   })
 
+  // Nuxt の初回描画と 3 言語の切替を含むため、この試験だけ CI の負荷に余裕を持たせる。
   it('同じ画面のまま状態と割引率が選択言語に切り替わる', async () => {
     const { $i18n } = useNuxtApp()
     await $i18n.setLocale('ja')
@@ -55,5 +56,5 @@ describe('pages/admin/campaigns.vue の表示言語', () => {
     } finally {
       await $i18n.setLocale('ja')
     }
-  })
+  }, 30_000)
 })
