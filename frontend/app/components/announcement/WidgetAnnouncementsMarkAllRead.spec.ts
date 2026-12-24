@@ -64,7 +64,8 @@ function sixUnreadOrgItems(): AnnouncementFeedItem[] {
 }
 
 function mountWithItems(items: AnnouncementFeedItem[]) {
-  wrapper = mount(Widget, { props: { scopeType: 'TEAM', scopeId: '2', initialItems: items }, global: { stubs } })
+  // 実画面は必ず slug を渡す（全件ページがあるチームはピン枠3件）
+  wrapper = mount(Widget, { props: { scopeType: 'TEAM', scopeId: '2', scopeSlug: 'alpha', initialItems: items }, global: { stubs } })
   return wrapper
 }
 const markAllButton = (view: VueWrapper) => view.find('button[data-label="announcement.mark_all_read"]')

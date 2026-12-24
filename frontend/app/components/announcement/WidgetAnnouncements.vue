@@ -124,8 +124,20 @@ const previewScopeLink = computed<PaywallScopeLink>(() => {
 
 const displayLimit = computed(() => props.limit ?? 5)
 
+/** 全件ページへの遷移パス */
+const allAnnouncementsPath = computed(() => {
+  if (props.scopeType === 'TEAM' && props.scopeSlug) return `/teams/${props.scopeSlug}/announcements`
+  return null
+})
+
+/**
+ * ピン留め枠の件数。全件ページがあれば 3 件（残りは全件ページで操作する）。
+ * 無い場合（組織）は解除の手段がここだけなので、ピン留め上限の 5 件まで出す。
+ */
+const pinnedLimit = computed(() => allAnnouncementsPath.value ? 3 : 5)
+
 /** ピン留めアイテムを先頭 + 残りを最大 displayLimit 件表示 */
-const pinnedItems = computed(() => feed.value.filter(item => item.isPinned).slice(0, 3))
+const pinnedItems = computed(() => feed.value.filter(item => item.isPinned).slice(0, pinnedLimit.value))
 const normalItems = computed(() =>
   feed.value.filter(item => !item.isPinned).slice(0, displayLimit.value),
 )
@@ -134,12 +146,6 @@ const displayItems = computed(() => [...pinnedItems.value, ...normalItems.value]
 const unreadCount = computed(() => props.initialItems !== undefined
   ? feed.value.filter(item => !item.isRead).length
   : meta.value?.unreadCount ?? 0)
-
-/** 全件ページへの遷移パス */
-const allAnnouncementsPath = computed(() => {
-  if (props.scopeType === 'TEAM' && props.scopeSlug) return `/teams/${props.scopeSlug}/announcements`
-  return null
-})
 
 watch(() => props.initialItems, value => {
   if (value !== undefined) setFeedItemsLocally(value.map(item => ({ ...item })))
