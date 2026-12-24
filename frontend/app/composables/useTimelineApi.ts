@@ -149,8 +149,12 @@ export function useTimelineApi() {
   }
 
   // === Pin ===
-  async function pinPost(postId: number) {
-    return api(`/api/v1/timeline/posts/${postId}/pin`, { method: 'POST' })
+  /** ピン留め（pinned=true）・解除（pinned=false）。BE は次の状態を必須のクエリで受ける。 */
+  async function pinPost(postId: number, pinned: boolean) {
+    return api<{ data: TimelinePostResponse }>(`/api/v1/timeline/posts/${postId}/pin`, {
+      method: 'POST',
+      query: { pinned },
+    })
   }
 
   async function getPinnedPosts() {

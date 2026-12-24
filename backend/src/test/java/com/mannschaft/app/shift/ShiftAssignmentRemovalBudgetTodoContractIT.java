@@ -188,7 +188,7 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-38 E1 差分割当の remove: 外した a の PLANNED 消化が USER_UNASSIGNED で取り消され consumed_amount が減算され、a の ToDo が CANCELLED。b は不変")
+    @DisplayName("AC-38 E1 差分割当の remove: 外した a の PLANNED 消化が USER_UNASSIGNED で取り消され consumed_amount が減算され、a の ToDo が CANCELLED。b は不変（CMP-261021-0654 AC-5）")
     void AC_38_E1_差分割当のremoveで消化とToDoが取り消される() throws Exception {
         MockHttpServletResponse response = patchAssignments(slotX, List.of(), List.of(aId));
         assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);

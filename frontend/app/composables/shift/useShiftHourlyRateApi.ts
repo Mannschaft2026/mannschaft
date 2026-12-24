@@ -3,23 +3,26 @@ import type {
   ShiftHourlyRateResponse,
 } from '~/types/shift'
 
+/** 時給の上限（円/時。ちょうどは可）。BE の `CreateHourlyRateRequest.hourlyRate` の上限と揃える（CMP-261223-1612）。 */
+export const HOURLY_RATE_MAX = 100_000
+
 /**
  * 時給として送信してよい値かを判定する（CMP-260910-1555）。
  *
- * BE の `CreateHourlyRateRequest.hourlyRate` は `@NotNull @Positive` なので、
- * 0 や負数は必ず 400 になる。画面側で 0 を有効値として通すと、
+ * BE の `CreateHourlyRateRequest.hourlyRate` は必須・正の数・上限 {@link HOURLY_RATE_MAX} なので、
+ * 外れた値は必ず 400 になる。画面側で有効値として通すと、
  * 利用者には正しい入力に見えるのに保存時だけ汎用エラーになるため、
- * BE の契約と同じ条件をここに置いて入口で弾く。
+ * BE の契約と同じ条件（{@link validateHourlyRate}）で入口で弾く。
  *
  * @param rate 入力された時給（未入力は null）
  * @returns 送信してよければ true
  */
 export function isValidHourlyRate(rate: number | null): rate is number {
-  return rate !== null && Number.isFinite(rate) && rate > 0
+  return validateHourlyRate(rate) === null
 }
 
 /** 時給入力の検証結果。null は「送信してよい」。値は i18n キーの末尾（validation.* 配下）。 */
-export type HourlyRateValidationKey = 'rateRequired' | 'ratePositive'
+export type HourlyRateValidationKey = 'rateRequired' | 'ratePositive' | 'rateMax'
 
 /**
  * 時給入力を検証し、問題があれば表示すべきメッセージのキーを返す（CMP-260913-1250）。
@@ -38,6 +41,7 @@ export type HourlyRateValidationKey = 'rateRequired' | 'ratePositive'
 export function validateHourlyRate(rate: number | null): HourlyRateValidationKey | null {
   if (rate === null || !Number.isFinite(rate)) return 'rateRequired'
   if (rate <= 0) return 'ratePositive'
+  if (rate > HOURLY_RATE_MAX) return 'rateMax'
   return null
 }
 

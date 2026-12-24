@@ -10,6 +10,7 @@ import com.mannschaft.app.shift.entity.ShiftScheduleEntity;
 import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.repository.ShiftScheduleRepository;
 import com.mannschaft.app.shift.repository.ShiftSlotRepository;
+import com.mannschaft.app.shift.service.ShiftAutoArchiveBatchService;
 import com.mannschaft.app.shift.service.ShiftScheduleService;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
@@ -100,6 +101,9 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
 
     @Autowired
     private ShiftBudgetAllocationService allocationService;
+
+    @Autowired
+    private ShiftAutoArchiveBatchService autoArchiveBatchService;
 
     @Autowired
     private ShiftBudgetConsumptionRepository consumptionRepository;
@@ -226,7 +230,7 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     // ═══════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-01 手動アーカイブのコミット後、PLANNED 消化が CANCELLED になり consumed_amount が減算される")
+    @DisplayName("AC-01 手動アーカイブのコミット後、PLANNED 消化が CANCELLED になり consumed_amount が減算される（CMP-261021-0654 AC-1）")
     void 手動アーカイブで消化が取り消される() {
         archive();
 
@@ -235,8 +239,19 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
                 .as("消化取消と対で allocation.consumed_amount が減算されること")
                 .isEqualByComparingTo(BigDecimal.ZERO);
         assertThat(cancelReason())
-                .as("取消理由が記録されること（監査証跡）")
-                .isNotNull();
+                .as("取消理由はアーカイブ（削除ではない）")
+                .isEqualTo("SHIFT_ARCHIVED");
+    }
+
+    @Test
+    @DisplayName("CMP-261021-0654 AC-2 自動アーカイブのバッチでも、取消理由は SHIFT_ARCHIVED になる")
+    void 自動アーカイブの取消理由はアーカイブ() {
+        autoArchiveBatchService.runArchive();
+
+        assertThat(scheduleStatus()).isEqualTo("ARCHIVED");
+        awaitConsumptionStatus("CANCELLED");
+        assertThat(cancelReason()).isEqualTo("SHIFT_ARCHIVED");
+        assertThat(consumedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
     }
 
     @Test
@@ -262,7 +277,7 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("AC-11 消化取消の監査ログに操作者IDが載る（バッチは null、手動は操作者）")
+    @DisplayName("AC-11 消化取消の監査ログに操作者IDが載る（バッチは null、手動は操作者。CMP-261021-0654 AC-6 理由内訳）")
     void 手動アーカイブの監査ログに操作者が載る() {
         archive();
 
@@ -271,6 +286,11 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
                 assertThat(latestCancelAuditUserId())
                         .as("誰が消化を取り消したのか追えないと経理監査に応えられない")
                         .isEqualTo(actorId));
+        assertThat(jdbcTemplate.queryForObject("SELECT JSON_EXTRACT(metadata, '$.cancel_reasons.SHIFT_ARCHIVED') "
+                        + "FROM audit_logs WHERE event_type = 'SHIFT_BUDGET_CONSUMPTION_CANCELLED' "
+                        + "AND team_id = ? ORDER BY id DESC LIMIT 1", Integer.class, teamId))
+                .as("通常の取消の監査に理由内訳が載る")
+                .isEqualTo(1);
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -354,12 +374,13 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     // ═══════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-07 deleteSchedule（論理削除）でも PLANNED 消化が CANCELLED になる")
+    @DisplayName("AC-07 deleteSchedule（論理削除）でも PLANNED 消化が CANCELLED になる（CMP-261021-0654 AC-4）")
     void 論理削除で消化が取り消される() {
         delete();
 
         awaitConsumptionStatus("CANCELLED");
         assertThat(consumedAmount()).isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(cancelReason()).isEqualTo("SHIFT_DELETED");
     }
 
     // ═══════════════════════════════════════════════════════════════
@@ -367,7 +388,7 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     // ═══════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC-13 公開取消（PUBLISHED→ADJUSTING）のコミット後、PLANNED 消化が CANCELLED になり公開日時は残る（CMP-260910-1812）")
+    @DisplayName("AC-13 公開取消（PUBLISHED→ADJUSTING）のコミット後、PLANNED 消化が CANCELLED になり公開日時は残る（CMP-260910-1812、CMP-261021-0654 AC-3）")
     void 公開取消で消化が取り消される() {
         var before = scheduleSnapshot();
 
@@ -377,6 +398,7 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
         assertThat(consumedAmount())
                 .as("公開取消で消化を残すと allocation が SHIFT_BUDGET_012 で削除不能になる")
                 .isEqualByComparingTo(BigDecimal.ZERO);
+        assertThat(cancelReason()).isEqualTo("SHIFT_UNPUBLISHED");
         var after = scheduleSnapshot();
         assertThat(after.get("status")).isEqualTo("ADJUSTING");
         assertThat(after.get("published_at")).as("公開日時は残す").isEqualTo(before.get("published_at"));
