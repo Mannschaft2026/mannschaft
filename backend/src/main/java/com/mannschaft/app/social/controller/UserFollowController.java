@@ -2,6 +2,8 @@ package com.mannschaft.app.social.controller;
 
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CursorPagedResponse;
+import com.mannschaft.app.social.dto.FollowListResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.social.FollowListVisibility;
@@ -73,13 +75,13 @@ public class UserFollowController {
     @Operation(summary = "他ユーザーのフォロー中一覧取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "閲覧権限なし（非公開設定）")
-    @AuthorizedInService // FollowService#getUserFollowing が checkFollowListAccess で対象ユーザーの FollowListVisibility を判定する
-    public ResponseEntity<ApiResponse<List<FollowResponse>>> getUserFollowing(
+    @AuthorizedInService // UserFollowListReader#getUserFollowing が checkFollowListAccess で対象ユーザーの FollowListVisibility を判定する
+    public ResponseEntity<CursorPagedResponse<FollowListResponse>> getUserFollowing(
             @PathVariable Long userId,
-            @RequestParam(defaultValue = "20") int size) {
-        Long requesterId = SecurityUtils.getCurrentUserId();
-        List<FollowResponse> following = userFollowListReader.getUserFollowing(userId, requesterId, size);
-        return ResponseEntity.ok(ApiResponse.of(following));
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String cursor) {
+        return ResponseEntity.ok(userFollowListReader.getUserFollowing(
+                userId, SecurityUtils.getCurrentUserId(), size, cursor));
     }
 
     /**
@@ -90,13 +92,13 @@ public class UserFollowController {
     @Operation(summary = "他ユーザーのフォロワー一覧取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "閲覧権限なし（非公開設定）")
-    @AuthorizedInService // FollowService#getUserFollowers が checkFollowListAccess で対象ユーザーの FollowListVisibility を判定する
-    public ResponseEntity<ApiResponse<List<FollowResponse>>> getUserFollowers(
+    @AuthorizedInService // UserFollowListReader#getUserFollowers が checkFollowListAccess で対象ユーザーの FollowListVisibility を判定する
+    public ResponseEntity<CursorPagedResponse<FollowListResponse>> getUserFollowers(
             @PathVariable Long userId,
-            @RequestParam(defaultValue = "20") int size) {
-        Long requesterId = SecurityUtils.getCurrentUserId();
-        List<FollowResponse> followers = userFollowListReader.getUserFollowers(userId, requesterId, size);
-        return ResponseEntity.ok(ApiResponse.of(followers));
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String cursor) {
+        return ResponseEntity.ok(userFollowListReader.getUserFollowers(
+                userId, SecurityUtils.getCurrentUserId(), size, cursor));
     }
 
     /**

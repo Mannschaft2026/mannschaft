@@ -581,7 +581,8 @@
       },
       "validation": {
         "rateRequired": "Bitte geben Sie einen Stundensatz ein",
-        "ratePositive": "Bitte geben Sie einen Stundensatz von mindestens 1 JPY ein"
+        "ratePositive": "Bitte geben Sie einen Stundensatz von mindestens 1 JPY ein",
+        "rateMax": "Bitte geben Sie einen Stundensatz von höchstens 100.000 JPY ein"
       },
       "readOnlyNotice": "Sie dürfen Stundenlöhne nur einsehen. Zum Erfassen oder Ändern ist die Berechtigung „Schichten verwalten“ erforderlich."
     },

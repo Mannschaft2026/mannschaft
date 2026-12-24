@@ -9,7 +9,9 @@
       "manageEntry": "管理参赛名单",
       "noDivisions": "尚未登记任何组别",
       "divisionsLoadError": "加载组别列表失败",
-      "loadError": "加载赛事信息失败"
+      "loadError": "加载赛事信息失败",
+      "participantsLoadError": "获取参赛队伍失败",
+      "entryCountValue": "{count}名"
     },
     "sport": {
       "label": "运动项目",
@@ -111,7 +113,10 @@
       "status": "状态",
       "created_at": "送出时间",
       "history_title": "移籍历史",
-      "empty_history": "没有移籍历史"
+      "empty_history": "没有移籍历史",
+      "target_org_id_hint": "（目标组织 ID）",
+      "message_optional": "留言（选填）",
+      "rank_value": "第{rank}名"
     },
     "roster": {
       "load_match": "加载",
@@ -165,7 +170,8 @@
       "no_candidates": "没有可添加的成员",
       "candidates_load_failed": "无法获取选手候选名单，请稍后重试",
       "skipped_players": "有 {count} 名选手不是球队正式成员或已由对方球队登记，因此未被添加",
-      "unknown_rows_notice": "请删除标有“未知用户”的行，删除前无法提交"
+      "unknown_rows_notice": "请删除标有“未知用户”的行，删除前无法提交",
+      "team_unit": "支队伍"
     },
     "communication": {
       "title": "联络空间",
@@ -275,7 +281,9 @@
       "error_load": "获取参赛费失败",
       "error_create": "设置参赛费失败",
       "error_delete": "删除参赛费失败",
-      "error_checkout": "支付处理失败"
+      "error_checkout": "支付处理失败",
+      "overdue": "已逾期",
+      "error_org_missing": "未指定组织 ID"
     },
     "standings": {
       "title": "积分榜",
@@ -454,6 +462,46 @@
       "LEAGUE": "联赛",
       "KNOCKOUT": "淘汰赛",
       "GROUP_KNOCKOUT": "小组赛+淘汰赛"
+    },
+    "status": {
+      "DRAFT": "准备中",
+      "OPEN": "报名中",
+      "IN_PROGRESS": "进行中",
+      "COMPLETED": "已结束",
+      "CANCELLED": "取消",
+      "ARCHIVED": "已归档"
+    },
+    "team_page": {
+      "title": "参加的赛事・联赛",
+      "load_failed": "获取赛事记录失败",
+      "final_rank": "第{rank}名",
+      "tournament_count": "参加赛事数",
+      "wins": "胜",
+      "draws": "平",
+      "losses": "负",
+      "tab_history": "参赛记录",
+      "tab_stats": "总成绩",
+      "tab_ranking": "得分榜",
+      "record_played": "{count}场",
+      "record_wins": "{count}胜",
+      "record_draws": "{count}平",
+      "record_losses": "{count}负",
+      "history_empty": "暂无参加的赛事",
+      "stats_played": "总场数",
+      "stats_tournaments_value": "{count} 项",
+      "stats_played_value": "{count} 场",
+      "stats_wins_value": "{count} 胜",
+      "stats_draws_value": "{count} 平",
+      "stats_losses_value": "{count} 负",
+      "stats_score": "得分 / 失分",
+      "stats_score_diff": "得失分差：{value}",
+      "stats_win_rate": "胜率：",
+      "ranking_rank": "排名",
+      "ranking_player": "球员姓名",
+      "ranking_team": "所属队伍",
+      "ranking_score": "得分",
+      "ranking_empty": "请从参赛记录中选择赛事以查看得分榜",
+      "record_points": "{count}分"
     }
   },
   "dashboard_widgets": {

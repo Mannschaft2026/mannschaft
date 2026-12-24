@@ -2,6 +2,9 @@ package com.mannschaft.app.social.controller;
 
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CursorPagedResponse;
+import com.mannschaft.app.social.dto.FollowListResponse;
+import com.mannschaft.app.social.service.UserFollowListReader;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
@@ -37,6 +40,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 public class FollowController {
 
     private final FollowService followService;
+    private final UserFollowListReader userFollowListReader;
     private final ExtendedScopeGate extendedScopeGate;
     /** 運営アカウントの所属禁止の判定を取引の外で済ませる（social の取引を role へ越境させない。D-3T）。 */
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
@@ -86,12 +90,12 @@ public class FollowController {
     @GetMapping("/following")
     @Operation(summary = "フォロー一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @SelfScopedEndpoint("FollowService#getFollowing の検索条件が (FollowerType.USER, "
-            + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:98-103）")
-    public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowing(
-            @RequestParam(defaultValue = "20") int size) {
-        List<FollowResponse> following = followService.getFollowing(SecurityUtils.getCurrentUserId(), size, extendedScopeGate.isClosed());
-        return ResponseEntity.ok(ApiResponse.of(following));
+    @SelfScopedEndpoint("UserFollowListReader#getFollowing の検索条件が (FollowerType.USER, "
+            + "SecurityUtils.getCurrentUserId()) のみに束縛される。FollowPageQueryService はこの認証IDで followerId を固定する")
+    public ResponseEntity<CursorPagedResponse<FollowListResponse>> getFollowing(
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String cursor) {
+        return ResponseEntity.ok(userFollowListReader.getFollowing(SecurityUtils.getCurrentUserId(), size, cursor));
     }
 
     /**
@@ -100,12 +104,12 @@ public class FollowController {
     @GetMapping("/followers")
     @Operation(summary = "フォロワー一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @SelfScopedEndpoint("FollowService#getFollowers の検索条件が (FollowedType.USER, "
-            + "SecurityUtils.getCurrentUserId()) のみに束縛される（FollowService.java:112-117）")
-    public ResponseEntity<ApiResponse<List<FollowResponse>>> getFollowers(
-            @RequestParam(defaultValue = "20") int size) {
-        List<FollowResponse> followers = followService.getFollowers(SecurityUtils.getCurrentUserId(), size, extendedScopeGate.isClosed());
-        return ResponseEntity.ok(ApiResponse.of(followers));
+    @SelfScopedEndpoint("UserFollowListReader#getFollowers の検索条件が (FollowedType.USER, "
+            + "SecurityUtils.getCurrentUserId()) のみに束縛される。FollowPageQueryService はこの認証IDで followedId を固定する")
+    public ResponseEntity<CursorPagedResponse<FollowListResponse>> getFollowers(
+            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(required = false) String cursor) {
+        return ResponseEntity.ok(userFollowListReader.getFollowers(SecurityUtils.getCurrentUserId(), size, cursor));
     }
 
     /**
@@ -130,7 +134,7 @@ public class FollowController {
      *
      * <p>種別による判定はここ一箇所に集約する。閉鎖中は対象種別が TEAM・ORGANIZATION の
      * フォロー・解除・状態確認を {@code FEATURE_GATE_001}（403）で拒否する。一覧（following / followers）と
-     * フォロー数からの TEAM・ORGANIZATION の除外は {@code FollowService} が DB 側で種別を絞って行う（取得後に除くと
+     * フォロー数からの TEAM・ORGANIZATION の除外は {@code FollowPageQueryService} が DB 側で種別を絞って行う（取得後に除くと
      * 1 ページの件数が size に満たなくなるため）。
      * 個人→ユーザーのフォロー（ソーシャルプロフィール）は範囲内なので閉じない。チーム間フレンドの相互フォローは
      * {@code TeamFriendsController} 経由で別経路のため巻き込まない。</p>

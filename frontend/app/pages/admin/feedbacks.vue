@@ -3,6 +3,7 @@ import type { FeedbackResponse } from '~/types/admin-report'
 
 definePageMeta({ middleware: 'auth' })
 
+const { t } = useI18n()
 const adminReportApi = useAdminReportApi()
 const scopeStore = useScopeStore()
 const { success, error: showError } = useNotification()
@@ -17,13 +18,13 @@ const respondForm = ref({ adminResponse: '', isPublicResponse: false })
 const showStatusDialog = ref(false)
 const newStatus = ref('')
 
-const statusOptions = [
-  { label: 'すべて', value: undefined },
-  { label: '新規', value: 'NEW' },
-  { label: '対応中', value: 'IN_PROGRESS' },
-  { label: '回答済み', value: 'RESPONDED' },
-  { label: 'クローズ', value: 'CLOSED' },
-]
+const statusOptions = computed(() => [
+  { label: t('admin_support.feedbacks.all'), value: undefined },
+  { label: t('admin_support.feedbacks.status_new'), value: 'NEW' },
+  { label: t('admin_support.feedbacks.status_in_progress'), value: 'IN_PROGRESS' },
+  { label: t('admin_support.feedbacks.status_responded'), value: 'RESPONDED' },
+  { label: t('admin_support.feedbacks.status_closed'), value: 'CLOSED' },
+])
 
 // admin API は scopeType・scopeId が必須（欠落は 400）。チーム／組織スコープのときだけ呼ぶ。
 const apiScopeType = computed<'TEAM' | 'ORGANIZATION' | null>(() => {
@@ -52,7 +53,7 @@ async function load() {
     })
     feedbacks.value = res.data
   } catch {
-    showError('フィードバック一覧の取得に失敗しました')
+    showError(t('admin_support.feedbacks.load_failed'))
   } finally {
     loading.value = false
   }
@@ -71,11 +72,11 @@ async function respond() {
   if (!selectedFeedback.value) return
   try {
     await adminReportApi.respondToFeedback(selectedFeedback.value.id, respondForm.value)
-    success('回答しました')
+    success(t('admin_support.feedbacks.responded'))
     showRespondDialog.value = false
     await load()
   } catch {
-    showError('回答に失敗しました')
+    showError(t('admin_support.feedbacks.respond_failed'))
   }
 }
 
@@ -91,11 +92,11 @@ async function changeStatus() {
     await adminReportApi.updateFeedbackStatus(selectedFeedback.value.id, {
       status: newStatus.value,
     })
-    success('ステータスを変更しました')
+    success(t('admin_support.feedbacks.status_changed'))
     showStatusDialog.value = false
     await load()
   } catch {
-    showError('ステータス変更に失敗しました')
+    showError(t('admin_support.feedbacks.status_change_failed'))
   }
 }
 
@@ -121,13 +122,13 @@ whenAdminGuardReady(ready, load)
 <template>
   <div v-if="ready" class="mx-auto max-w-6xl">
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="フィードバック管理" />
+      <PageHeader :title="$t('admin_support.feedbacks.title')" />
       <Select
         v-model="statusFilter"
         :options="statusOptions"
         option-label="label"
         option-value="value"
-        placeholder="ステータス"
+        :placeholder="$t('label.status')"
         class="w-40"
       />
     </div>
@@ -138,21 +139,21 @@ whenAdminGuardReady(ready, load)
 
     <DataTable v-else :value="feedbacks" striped-rows data-key="id">
       <template #empty>
-        <div class="py-8 text-center text-surface-500">フィードバックがありません</div>
+        <div class="py-8 text-center text-surface-500">{{ $t('admin_support.feedbacks.empty') }}</div>
       </template>
-      <Column field="category" header="カテゴリ" style="width: 100px" />
-      <Column field="title" header="タイトル" />
-      <Column header="ステータス" style="width: 120px">
+      <Column field="category" :header="$t('admin_support.feedbacks.column_category')" style="width: 100px" />
+      <Column field="title" :header="$t('admin_support.feedbacks.column_title')" />
+      <Column :header="$t('label.status')" style="width: 120px">
         <template #body="{ data }">
           <Tag :value="data.status" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column header="投票" style="width: 80px">
+      <Column :header="$t('admin_support.feedbacks.column_votes')" style="width: 80px">
         <template #body="{ data }">
           <span class="font-medium">{{ data.voteCount }}</span>
         </template>
       </Column>
-      <Column header="匿名" style="width: 80px">
+      <Column :header="$t('admin_support.feedbacks.column_anonymous')" style="width: 80px">
         <template #body="{ data }">
           <i
             :class="
@@ -161,17 +162,17 @@ whenAdminGuardReady(ready, load)
           />
         </template>
       </Column>
-      <Column header="受信日" style="width: 140px">
+      <Column :header="$t('admin_support.feedbacks.column_received_at')" style="width: 140px">
         <template #body="{ data }">
           <span class="text-sm">{{ formatDateTime(data.createdAt) }}</span>
         </template>
       </Column>
-      <Column header="操作" style="width: 200px">
+      <Column :header="$t('label.actions')" style="width: 200px">
         <template #body="{ data }">
           <div class="flex gap-1">
-            <Button label="回答" size="small" @click="openRespond(data)" />
+            <Button :label="$t('admin_support.feedbacks.respond')" size="small" @click="openRespond(data)" />
             <Button
-              label="ステータス"
+              :label="$t('label.status')"
               size="small"
               severity="secondary"
               @click="openStatusChange(data)"
@@ -184,7 +185,7 @@ whenAdminGuardReady(ready, load)
     <!-- 回答ダイアログ -->
     <Dialog
       v-model:visible="showRespondDialog"
-      header="フィードバック回答"
+      :header="$t('admin_support.feedbacks.respond_dialog_title')"
       :style="{ width: '600px' }"
       modal
     >
@@ -195,18 +196,18 @@ whenAdminGuardReady(ready, load)
           <p class="mt-1 text-sm">{{ selectedFeedback.body }}</p>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">回答</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_support.feedbacks.response') }}</label>
           <Textarea v-model="respondForm.adminResponse" rows="4" class="w-full" />
         </div>
         <div class="flex items-center gap-2">
           <Checkbox v-model="respondForm.isPublicResponse" :binary="true" input-id="isPublic" />
-          <label for="isPublic" class="text-sm">公開回答にする</label>
+          <label for="isPublic" class="text-sm">{{ $t('admin_support.feedbacks.public_response') }}</label>
         </div>
       </div>
       <template #footer>
         <div class="flex justify-end gap-2">
-          <Button label="キャンセル" severity="secondary" @click="showRespondDialog = false" />
-          <Button label="回答する" @click="respond" />
+          <Button :label="$t('button.cancel')" severity="secondary" @click="showRespondDialog = false" />
+          <Button :label="$t('admin_support.feedbacks.respond_submit')" @click="respond" />
         </div>
       </template>
     </Dialog>
@@ -214,19 +215,19 @@ whenAdminGuardReady(ready, load)
     <!-- ステータス変更ダイアログ -->
     <Dialog
       v-model:visible="showStatusDialog"
-      header="ステータス変更"
+      :header="$t('admin_support.feedbacks.status_dialog_title')"
       :style="{ width: '400px' }"
       modal
     >
       <div class="mb-4">
-        <label class="mb-1 block text-sm font-medium">新しいステータス</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('admin_support.feedbacks.new_status') }}</label>
         <Select
           v-model="newStatus"
           :options="[
-            { label: '新規', value: 'NEW' },
-            { label: '対応中', value: 'IN_PROGRESS' },
-            { label: '回答済み', value: 'RESPONDED' },
-            { label: 'クローズ', value: 'CLOSED' },
+            { label: $t('admin_support.feedbacks.status_new'), value: 'NEW' },
+            { label: $t('admin_support.feedbacks.status_in_progress'), value: 'IN_PROGRESS' },
+            { label: $t('admin_support.feedbacks.status_responded'), value: 'RESPONDED' },
+            { label: $t('admin_support.feedbacks.status_closed'), value: 'CLOSED' },
           ]"
           option-label="label"
           option-value="value"
@@ -235,8 +236,8 @@ whenAdminGuardReady(ready, load)
       </div>
       <template #footer>
         <div class="flex justify-end gap-2">
-          <Button label="キャンセル" severity="secondary" @click="showStatusDialog = false" />
-          <Button label="変更する" @click="changeStatus" />
+          <Button :label="$t('button.cancel')" severity="secondary" @click="showStatusDialog = false" />
+          <Button :label="$t('admin_support.feedbacks.change_submit')" @click="changeStatus" />
         </div>
       </template>
     </Dialog>

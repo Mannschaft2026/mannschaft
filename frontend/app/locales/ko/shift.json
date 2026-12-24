@@ -581,7 +581,8 @@
       },
       "validation": {
         "rateRequired": "시급을 입력해 주세요",
-        "ratePositive": "시급은 1엔 이상으로 입력해 주세요"
+        "ratePositive": "시급은 1엔 이상으로 입력해 주세요",
+        "rateMax": "시급은 100,000엔 이하로 입력해 주세요"
       },
       "readOnlyNotice": "시급은 열람만 허용됩니다. 등록·변경에는 \"근무 시프트 관리\" 권한이 필요합니다."
     },

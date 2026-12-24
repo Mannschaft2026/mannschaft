@@ -581,7 +581,8 @@
       },
       "validation": {
         "rateRequired": "Introduce una tarifa por hora",
-        "ratePositive": "Introduce una tarifa por hora de al menos 1 JPY"
+        "ratePositive": "Introduce una tarifa por hora de al menos 1 JPY",
+        "rateMax": "Introduce una tarifa por hora de 100.000 JPY como máximo"
       },
       "readOnlyNotice": "Solo puedes ver los salarios por hora. Registrarlos o modificarlos requiere el permiso \"Gestionar turnos\"."
     },

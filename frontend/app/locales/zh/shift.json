@@ -581,7 +581,8 @@
       },
       "validation": {
         "rateRequired": "请输入时薪",
-        "ratePositive": "时薪请输入不少于 1 日元的金额"
+        "ratePositive": "时薪请输入不少于 1 日元的金额",
+        "rateMax": "时薪请输入不超过 100,000 日元的金额"
       },
       "readOnlyNotice": "您只能查看时薪。登记或更改时薪需要“管理排班”权限。"
     },
