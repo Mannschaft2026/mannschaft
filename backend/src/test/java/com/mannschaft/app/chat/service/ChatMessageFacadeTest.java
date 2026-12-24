@@ -85,6 +85,11 @@ class ChatMessageFacadeTest {
 
     @Mock
     private ChatInviteCardPreviewRefresher inviteCardPreviewRefresher;
+    /** 名無しさん第1弾（CMP-261222-2300）: 表示の仕上げと配信。認可の配線の検証には関わらない。 */
+    @Mock
+    private ChatMessagePresenter presenter;
+    @Mock
+    private ChatMessagePublisher publisher;
 
     private ChatMessageFacade facade;
 
@@ -94,7 +99,8 @@ class ChatMessageFacadeTest {
                 accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)),
                 tournamentContactSpaceAccessGate, eventScopeAccessGuard, postingIdentityService,
                 org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
-        facade = new ChatMessageFacade(messageService, channelService, guard, inviteCardPreviewRefresher);
+        facade = new ChatMessageFacade(messageService, channelService, guard, inviteCardPreviewRefresher,
+                presenter, publisher);
     }
 
     private ChatChannelEntity dm(Long id) {

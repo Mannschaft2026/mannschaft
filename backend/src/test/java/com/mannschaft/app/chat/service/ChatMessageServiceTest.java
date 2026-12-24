@@ -919,47 +919,12 @@ class ChatMessageServiceTest {
     // 送信者情報（sender）付与 / N+1 回避
     // ========================================
     @Nested
-    @DisplayName("送信者情報(sender)の付与")
+    @DisplayName("送信者情報(sender)は tx 本体で付けない（名無しさん第1弾 CMP-261222-2300）")
     class SenderEnrichment {
 
         @Test
-        @DisplayName("正常系: enrich 後の sender に送信者の表示名・アバターが入る")
-        void enrich後のsenderに表示名とアバターが入る() {
-            // given: editMessage は単発 enrich を通る
-            ChatMessageEntity message = createMessage(); // senderId = SENDER_ID
-            EditMessageRequest req = new EditMessageRequest("更新メッセージ");
-            MessageResponse expected = createMessageResponse();
-
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(message));
-            given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(message);
-            given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
-            given(reactionRepository.findByMessageId(any())).willReturn(List.of());
-            given(nameResolver.resolveUserDisplayNames(any()))
-                    .willReturn(java.util.Map.of(SENDER_ID, "山田太郎"));
-            given(nameResolver.resolveUserAvatarUrls(any()))
-                    .willReturn(java.util.Map.of(SENDER_ID, "https://cdn.example/a.png"));
-            given(chatMapper.toMessageResponseWithDetails(any(), any(), any(), any())).willReturn(expected);
-            given(chatMapper.toAttachmentResponseList(any())).willReturn(List.of());
-            given(chatMapper.toReactionResponseList(any())).willReturn(List.of());
-
-            // when
-            chatMessageService.editMessage(MESSAGE_ID, req, SENDER_ID);
-
-            // then: mapper へ渡された SenderDto を捕捉して検証
-            org.mockito.ArgumentCaptor<MessageResponse.SenderDto> captor =
-                    org.mockito.ArgumentCaptor.forClass(MessageResponse.SenderDto.class);
-            verify(chatMapper).toMessageResponseWithDetails(any(), any(), any(), captor.capture());
-            MessageResponse.SenderDto sender = captor.getValue();
-            assertThat(sender).isNotNull();
-            assertThat(sender.id()).isEqualTo(SENDER_ID);
-            assertThat(sender.displayName()).isEqualTo("山田太郎");
-            assertThat(sender.avatarUrl()).isEqualTo("https://cdn.example/a.png");
-        }
-
-        @Test
-        @DisplayName("正常系: 送信者の表示名が解決できない場合は displayName=\"ユーザー\"・avatar=null")
-        void 送信者不在時はユーザーにフォールバック() {
-            // given: NameResolver が空 Map を返す（該当ユーザー解決不能）
+        @DisplayName("tx 本体は送信者を生の ID のまま返し（sender=null）、本名の一括解決を呼ばない")
+        void tx本体はsenderを付けない() {
             ChatMessageEntity message = createMessage();
             EditMessageRequest req = new EditMessageRequest("更新メッセージ");
             MessageResponse expected = createMessageResponse();
@@ -968,30 +933,21 @@ class ChatMessageServiceTest {
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(message);
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
             given(reactionRepository.findByMessageId(any())).willReturn(List.of());
-            given(nameResolver.resolveUserDisplayNames(any())).willReturn(java.util.Map.of());
-            given(nameResolver.resolveUserAvatarUrls(any())).willReturn(java.util.Map.of());
             given(chatMapper.toMessageResponseWithDetails(any(), any(), any(), any())).willReturn(expected);
             given(chatMapper.toAttachmentResponseList(any())).willReturn(List.of());
             given(chatMapper.toReactionResponseList(any())).willReturn(List.of());
 
-            // when
             chatMessageService.editMessage(MESSAGE_ID, req, SENDER_ID);
 
-            // then
-            org.mockito.ArgumentCaptor<MessageResponse.SenderDto> captor =
-                    org.mockito.ArgumentCaptor.forClass(MessageResponse.SenderDto.class);
-            verify(chatMapper).toMessageResponseWithDetails(any(), any(), any(), captor.capture());
-            MessageResponse.SenderDto sender = captor.getValue();
-            assertThat(sender).isNotNull();
-            assertThat(sender.id()).isEqualTo(SENDER_ID);
-            assertThat(sender.displayName()).isEqualTo("ユーザー");
-            assertThat(sender.avatarUrl()).isNull();
+            verify(chatMapper).toMessageResponseWithDetails(any(), any(), any(), org.mockito.ArgumentMatchers.isNull());
+            verify(nameResolver, never()).resolveUserDisplayNames(any());
+            verify(nameResolver, never()).resolveUserAvatarUrls(any());
+            verify(chatMessagePublisher, never()).publishUpdated(any(), any());
         }
 
         @Test
-        @DisplayName("N+1回避: メッセージ一覧の送信者は表示名・アバターを各1回の一括解決で取得する")
-        void メッセージ一覧はN1にならず一括解決する() {
-            // given: 2 名の送信者からなる 3 メッセージ
+        @DisplayName("N+1回避: メッセージ一覧の添付・リアクションはメッセージ数に依存せず各1回の一括取得")
+        void メッセージ一覧はN1にならず一括取得する() {
             Long cursor = 100L;
             ChatMessageEntity m1 = ChatMessageEntity.builder()
                     .channelId(CHANNEL_ID).senderId(SENDER_ID).body("a").build();
@@ -1005,20 +961,13 @@ class ChatMessageServiceTest {
                     .willReturn(List.of(m1, m2, m3));
             given(attachmentRepository.findByMessageIdInOrderByIdAsc(any())).willReturn(List.of());
             given(reactionRepository.findByMessageIdInOrderByIdAsc(any())).willReturn(List.of());
-            given(nameResolver.resolveUserDisplayNames(any()))
-                    .willReturn(java.util.Map.of(SENDER_ID, "山田太郎", OTHER_USER_ID, "佐藤花子"));
-            given(nameResolver.resolveUserAvatarUrls(any())).willReturn(java.util.Map.of());
             given(chatMapper.toMessageResponseWithDetails(any(), any(), any(), any())).willReturn(expected);
             given(chatMapper.toAttachmentResponseList(any())).willReturn(List.of());
             given(chatMapper.toReactionResponseList(any())).willReturn(List.of());
 
-            // when
             chatMessageService.listMessages(CHANNEL_ID, SENDER_ID, cursor, 10);
 
-            // then: 3 メッセージでも表示名・アバターの一括解決はそれぞれ 1 回のみ（メッセージ数に依存しない）
-            verify(nameResolver, org.mockito.Mockito.times(1)).resolveUserDisplayNames(any());
-            verify(nameResolver, org.mockito.Mockito.times(1)).resolveUserAvatarUrls(any());
-            // 単発解決メソッドは呼ばれない
+            verify(nameResolver, never()).resolveUserDisplayNames(any());
             verify(nameResolver, never()).resolveUserDisplayName(any());
             // CMP-261103-1225: 添付・リアクションもメッセージ数に依存せず各 1 回の一括取得
             verify(attachmentRepository, org.mockito.Mockito.times(1)).findByMessageIdInOrderByIdAsc(any());

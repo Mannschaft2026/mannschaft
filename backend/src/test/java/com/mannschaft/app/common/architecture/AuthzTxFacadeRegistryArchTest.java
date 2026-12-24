@@ -212,7 +212,7 @@ class AuthzTxFacadeRegistryArchTest {
         add(list, "W8", CHAT + "controller.ChatChannelController", CHAT + "service.ChatMessageFacade",
                 "getActiveThreads");
         add(list, "W8", CHAT + "controller.ChatMessageController", CHAT + "service.ChatMessageFacade",
-                "listMessages", "sendMessage", "editMessage", "deleteMessage", "getThread", "togglePin",
+                "listMessages", "getMessage", "sendMessage", "editMessage", "deleteMessage", "getThread", "togglePin",
                 "forwardMessage", "searchMessages");
         // WebSocket の投稿（/app/chat.send）も REST と同じ Facade を通す（経路で認可が抜ける非対称を作らない）
         add(list, "W8", CHAT + "controller.ChatWebSocketController", CHAT + "service.ChatMessageFacade",

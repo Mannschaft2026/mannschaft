@@ -214,8 +214,10 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
                 "{\"body\":\"予約の発言\",\"scheduledAt\":\"" + future + "\"}", 201).path("id").asLong();
         assertThat(of("MESSAGE_CREATED")).as("予約登録のコミット後に新規通知は届かない").isEmpty();
 
+        // 生 SQL は格納基準（hibernate.jdbc.time_zone=UTC）の UTC 壁時計で書く。JVM 既定（JST）で書くと
+        // Hibernate からは 9 時間先の予約に見え、予約時刻が到来しない（チャット隊が試験の時差を是正）。
         jdbc.update("UPDATE chat_messages SET scheduled_at = ? WHERE id = ?",
-                LocalDateTime.now().minusMinutes(1), messageId);
+                LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(1), messageId);
         committedProbe = id -> count(
                 "SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL", id) == 1;
         scheduledBatch.processScheduledMessages();

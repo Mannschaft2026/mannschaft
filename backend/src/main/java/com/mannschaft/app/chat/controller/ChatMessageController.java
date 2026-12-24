@@ -64,6 +64,26 @@ public class ChatMessageController {
     }
 
     /**
+     * チャンネル内のメッセージを 1 件取得する（名無しさん第1弾 CMP-261222-2300）。
+     * <p>
+     * WebSocket の新規・更新の通知（閲覧者別の印を載せない全員同一の配信）を受けた画面が、閲覧者別の
+     * isMine / canEdit / canDelete を得るために取り直す。応答の組立ては一覧と同じ。
+     * </p>
+     */
+    @GetMapping("/channels/{channelId}/messages/{messageId}")
+    @Operation(summary = "メッセージ単件取得",
+            description = "一覧と同じ組立てで 1 件返す。閲覧権限が無ければ一覧と同じ拒否。"
+                    + "別チャンネルのメッセージ・不在・送信前の予約（作成者本人以外）は 404（CHAT_002）。")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    public ResponseEntity<ApiResponse<MessageResponse>> getMessage(
+            @PathVariable Long channelId,
+            @PathVariable Long messageId) {
+        // 閲覧認可（存在秘匿つき）は ChatMessageFacade がトランザクションの外で強制する。
+        MessageResponse response = messageFacade.getMessage(channelId, messageId, SecurityUtils.getCurrentUserId());
+        return ResponseEntity.ok(ApiResponse.of(response));
+    }
+
+    /**
      * メッセージを送信する。
      */
     @PostMapping("/channels/{channelId}/messages")
