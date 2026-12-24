@@ -609,6 +609,49 @@ describe('画面の外で選択中のスコープを切り替えた後の通知'
   })
 })
 
+describe.each([
+  ['チーム', TeamPermissionGroupsPage],
+  ['組織', OrgPermissionGroupsPage],
+] as const)('%sの画面: 操作可否を一覧と一緒に取り直す', (_, page) => {
+  const create = (w: Page) => w.find('[data-testid="permission-group-create"]')
+  async function reload(w: Page) {
+    await (w.vm as unknown as { load: () => Promise<void> }).load()
+    await settle()
+  }
+  async function openEdit() {
+    server.view = 'OPEN'
+    const w = await mountPage(page)
+    await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    return w
+  }
+
+  it('取り直しで ADMIN でなくなっていれば、操作とダイアログを消して理由を出す', async () => {
+    const w = await openEdit()
+    server.canGrant = false
+    await reload(w)
+    expect(create(w).exists()).toBe(false)
+    expect(w.find('[data-testid="group-edit-3"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
+  })
+
+  it('取り直しで操作可否の確認に失敗したら操作させず、再試行で戻る', async () => {
+    const w = await openEdit()
+    server.failGrant = true
+    await reload(w)
+    expect(create(w).exists()).toBe(false)
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-groups-editable-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(false)
+    server.failGrant = false
+    await w.find('[data-testid="permission-groups-editable-retry"]').trigger('click')
+    await settle()
+    expect(create(w).exists()).toBe(true)
+    expect(w.find('[data-testid="permission-groups-editable-error"]').exists()).toBe(false)
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

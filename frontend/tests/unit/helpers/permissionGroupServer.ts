@@ -62,6 +62,10 @@ export function createPermissionGroupServer() {
     failGroups: false,
     /** 書き込みが届いた後の一覧 GET を失敗させる（送る直前の照合は成功させる）。 */
     failGroupsAfterWrite: false,
+    /** `/me/permissions` が返す操作可否。 */
+    canGrant: true,
+    /** `/me/permissions` の失敗。 */
+    failGrant: false,
     /** 公開フラグの取得の失敗。 */
     failFlags: false,
     /** カタログだけが返し続ける表示版（食い違いの再現）。 */
@@ -92,6 +96,8 @@ export function createPermissionGroupServer() {
       server.failGroups = false
       server.failGroupsAfterWrite = false
       server.failFlags = false
+      server.canGrant = true
+      server.failGrant = false
       server.catalogView = null
       server.holdGroups = null
       server.holdWrite = null
@@ -149,7 +155,10 @@ export function createPermissionGroupServer() {
         return { data: null }
       }
       // 管理画面の操作可否の確認（CMP-261211-1354）。一覧の GET には数えない。
-      if (url.endsWith('/me/permissions')) return { data: { canGrantAdminOnlyPermissions: true } }
+      if (url.endsWith('/me/permissions')) {
+        if (server.failGrant) throw apiError(500, 'COMMON_999')
+        return { data: { canGrantAdminOnlyPermissions: server.canGrant } }
+      }
       if (url.startsWith('/api/v1/permissions')) {
         server.gets.catalog++
         const view = server.catalogView ?? server.view

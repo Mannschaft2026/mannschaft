@@ -221,6 +221,15 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 固定ページに行が無いとき（別ページへ移った等）の復旧。親の一覧を取り直せば、行が移っていれば `targetMissing` になり、
+ * 同じページにあれば新しい値で初期化される。割当・グループの取り直しも行う。
+ */
+function reloadBoth() {
+  emit('reloadTarget')
+  void load()
+}
+
 /** 親が渡す割当が基準と違えば、未操作なら初期化し直し、操作済みなら保存を止める。 */
 function reconcileMember() {
   if (!visible.value || !props.member) return
@@ -358,9 +367,12 @@ async function save() {
         {{ t('teamAffiliations.member_menu.empty') }}
       </p>
 
-      <Message v-else-if="!currentKnown" severity="warn" data-testid="pg-current-unknown">
-        {{ t('teamAffiliations.member_menu.current_unknown') }}
-      </Message>
+      <div v-else-if="!currentKnown" class="space-y-2">
+        <Message severity="warn" data-testid="pg-current-unknown">
+          {{ t('teamAffiliations.member_menu.current_unknown') }}
+        </Message>
+        <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pg-unknown-reload" @click="reloadBoth" />
+      </div>
 
       <ul v-else class="space-y-2">
         <li v-for="group in groups" :key="group.id">

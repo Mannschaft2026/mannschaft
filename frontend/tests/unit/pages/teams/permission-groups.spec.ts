@@ -22,6 +22,8 @@ import { expectedPermissionLabel, expectedTargetRoleLabel } from '../../helpers/
 const state = { canView: true, canGroups: true, canGrant: true }
 const getPermissionGroups = vi.fn()
 
+// 一覧と一緒に確かめる操作可否（/me/permissions）。外枠の値と同じものを返す。
+mockNuxtImport('useApi', () => () => async () => ({ data: { canGrantAdminOnlyPermissions: state.canGrant } }))
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({
     canViewPermissionGroups: computed(() => state.canView),

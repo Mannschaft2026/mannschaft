@@ -48,6 +48,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
 }))
 
 const shell = vi.hoisted(() => ({ canGrant: false, roleName: 'DEPUTY_ADMIN', canView: true }))
+// 一覧と一緒に確かめる操作可否（/me/permissions）。外枠の値と同じものを返す。
+mockNuxtImport('useApi', () => () => async () => ({ data: { canGrantAdminOnlyPermissions: shell.canGrant } }))
 vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
     isAdmin: computed(() => shell.roleName === 'ADMIN'),

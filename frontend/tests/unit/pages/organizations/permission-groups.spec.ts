@@ -19,6 +19,8 @@ const shell = vi.hoisted(() => ({ canGrant: true, roleName: 'ADMIN', isAdmin: tr
 const navigateToMock = vi.hoisted(() => vi.fn())
 const getPermissionGroupsMock = vi.hoisted(() => vi.fn())
 
+// 一覧と一緒に確かめる操作可否（/me/permissions）。外枠の値と同じものを返す。
+mockNuxtImport('useApi', () => () => async () => ({ data: { canGrantAdminOnlyPermissions: shell.canGrant } }))
 vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
     isAdmin: computed(() => shell.isAdmin),

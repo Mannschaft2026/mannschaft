@@ -7,9 +7,38 @@
  * - `extra` は一覧と同じ取得で得る付随の値（操作可否など）。一覧と一緒にだけ反映し、片方だけを新しくしない。失敗したら捨てる。
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { nextLoadTick, subscribeScopeWrites } from '~/composables/useViewWriteOperations'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
+
+/** 操作可否。editable: ADMIN 本人／readonly: 権限なし／failed: 確認の取得に失敗（操作させない）。 */
+export type GrantState = 'editable' | 'readonly' | 'failed'
+export interface ScopeGrant { slug: string, state: GrantState }
+
+/**
+ * チーム・組織の画面の一覧取得。操作可否（`/me/permissions`）を同じ取得で揃え、権限が変わった後に古い操作を出し続けない。
+ */
+export async function fetchGroupsWithGrant<T>(
+  api: <R>(url: string) => Promise<R>,
+  scopePath: 'teams' | 'organizations',
+  slug: string,
+  list: () => Promise<Viewed<{ data: T[] }>>,
+): Promise<Viewed<{ data: T[], extra: ScopeGrant }>> {
+  const grant = async (): Promise<GrantState> => {
+    try {
+      const response = await api<{ data: { canGrantAdminOnlyPermissions?: boolean } }>(
+        `/api/v1/${scopePath}/${slug}/me/permissions`)
+      return response.data.canGrantAdminOnlyPermissions === true ? 'editable' : 'readonly'
+    }
+    catch (error) {
+      const status = getLoadErrorHttpStatus(error)
+      return status === 403 || status === 404 ? 'readonly' : 'failed'
+    }
+  }
+  const [response, state] = await Promise.all([list(), grant()])
+  return { view: response.view, data: { data: response.data.data, extra: { slug, state } } }
+}
 
 export function usePermissionGroupList<T, E = never>(
   fetcher: () => Promise<Viewed<{ data: T[], extra?: E }>>,

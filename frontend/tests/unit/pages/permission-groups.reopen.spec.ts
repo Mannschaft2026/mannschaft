@@ -240,6 +240,66 @@ describe.each([
     expect(checked(w, 1)).toBe(true)
   })
 
+  /** 親の一覧は古いまま、固定ページから対象の行が居なくなった状態にして、割当を読み込み直す。 */
+  async function loseRow() {
+    const w = await openDialog()
+    await check(w, 3)
+    server.assignments = {}
+    await save(w)
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    return w
+  }
+  const has = (w: Page, testid: string) => w.find(`[data-testid="${testid}"]`).exists()
+
+  it.each([
+    ['別ページへ移った', {}, 'pg-target-missing'],
+    ['同じページに戻った', { 42: [1] }, 'pg-check-1'],
+  ] as const)('固定ページに行が無い状態から親の一覧を取り直す: %s', async (_label, assignments, shown) => {
+    const w = await loseRow()
+    expect(has(w, 'pg-current-unknown')).toBe(true)
+    server.assignments = { ...assignments } as Record<number, number[]>
+    await w.find('[data-testid="pg-unknown-reload"]').trigger('click')
+    await settle()
+    expect(has(w, shown)).toBe(true)
+    expect(has(w, 'pg-current-unknown')).toBe(false)
+    if (shown === 'pg-check-1') expect(checked(w, 1)).toBe(true)
+  })
+
+  /** どの状態にも、閉じる以外の復旧の操作がある。 */
+  it.each([
+    ['一覧の取得失敗', 'pg-load-error', 'pg-retry', async () => {
+      server.failGroups = true
+      return openDialog()
+    }],
+    ['照合の不一致', 'pg-assigned-changed', 'pg-reload', async () => {
+      const w = await openDialog()
+      await check(w, 3)
+      server.assignments = { 42: [1] }
+      await save(w)
+      return w
+    }],
+    ['固定ページに行が無い', 'pg-current-unknown', 'pg-unknown-reload', loseRow],
+    ['親の一覧から行が消えた', 'pg-target-missing', 'pg-target-reload', async () => {
+      const w = await openDialog()
+      server.assignments = {}
+      await (w.findComponent(MemberTable).vm as unknown as { refresh: () => Promise<void> }).refresh()
+      await settle()
+      return w
+    }],
+  ] as const)('状態表: %s は %s を出し、%s で復旧できる', async (label, state, recover, arrive) => {
+    const w = await arrive()
+    expect(has(w, state)).toBe(true)
+    expect(has(w, recover)).toBe(true)
+    server.failGroups = false
+    server.assignments = { 42: [1] }
+    await w.find(`[data-testid="${recover}"]`).trigger('click')
+    await settle()
+    expect(has(w, state)).toBe(false)
+    // 一覧の取得失敗の再試行は、親の一覧の割当（空のまま）を使う。
+    expect(checked(w, 1)).toBe(label !== '一覧の取得失敗')
+  })
+
   it('照合が一致すれば送る', async () => {
     const w = await openDialog()
     await check(w, 3)
