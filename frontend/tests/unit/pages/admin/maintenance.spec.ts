@@ -29,7 +29,15 @@ mockNuxtImport('useConfirm', () => () => ({
   require: (options: unknown) => { confirmation.current = options },
 }))
 
-const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
+/** モード2つ・状態4つの訳（列挙の順）。 */
+const LABELS = {
+  ja: '読み取り専用|全面停止|予定|実施中|完了|キャンセル',
+  en: 'Read-only|Full outage|Scheduled|In progress|Completed|Cancelled',
+  zh: '只读|全面停机|已计划|进行中|已完成|已取消',
+  ko: '읽기 전용|전체 중단|예정|진행 중|완료|취소됨',
+  es: 'Solo lectura|Interrupción total|Programado|En curso|Completado|Cancelado',
+  de: 'Nur Lesezugriff|Vollständige Abschaltung|Geplant|Läuft|Abgeschlossen|Abgebrochen',
+}
 const BASE = {
   id: 1, title: '定期メンテナンス', message: '本文', mode: 'READ_ONLY', status: 'SCHEDULED',
   startsAt: '2026-12-24T10:00:00+09:00', endsAt: '2026-12-24T12:00:00+09:00',
@@ -79,8 +87,9 @@ const setTimezone = (timezone: string) => {
 describe('運営のメンテナンス予定', () => {
   // 初回の切替は言語ファイル一式の読み込みを伴うため、先に済ませる（platform-i18n.spec.ts と同じ）
   beforeAll(async () => {
-    for (const lang of [...LANGS].reverse()) await useNuxtApp().$i18n.setLocale(lang)
-  }, 120_000)
+    await useNuxtApp().$i18n.setLocale('en')
+    await useNuxtApp().$i18n.setLocale('ja')
+  }, 60_000)
 
   beforeEach(async () => {
     vi.resetAllMocks()
@@ -129,21 +138,24 @@ describe('運営のメンテナンス予定', () => {
     expect(api.createMaintenanceSchedule.mock.calls[0]![0].mode).toBe('READ_ONLY')
   })
 
-  it.each([
-    ['ja', '読み取り専用|全面停止|予定|実施中|完了|キャンセル'],
-    ['en', 'Read-only|Full outage|Scheduled|In progress|Completed|Cancelled'],
-    ['zh', '只读|全面停机|已计划|进行中|已完成|已取消'],
-    ['ko', '읽기 전용|전체 중단|예정|진행 중|완료|취소됨'],
-    ['es', 'Solo lectura|Interrupción total|Programado|En curso|Completado|Cancelado'],
-    ['de', 'Nur Lesezugriff|Vollständige Abschaltung|Geplant|Läuft|Abgeschlossen|Abgebrochen'],
-  ] as const)('%s: 一覧のモードと状態が訳で出て、未知の値は生の値で出る', async (lang, labels) => {
+  // 全言語を画面で切り替えると読み込みが重く、並走する他のテストを時間切れにするため、画面は ja / en で見て残りは訳の表で見る
+  it.each(Object.entries(LABELS))('%s: モードと状態の訳がすべてある', (lang, labels) => {
+    const path = resolve(__dirname, `../../../../app/locales/${lang}/admin_platform.json`)
+    const m = JSON.parse(readFileSync(path, 'utf-8')).admin_platform.maintenance as Record<string, string>
+    expect([
+      ...MAINTENANCE_MODES.map((v) => m[`mode_${v.toLowerCase()}`]),
+      ...MAINTENANCE_STATUSES.map((v) => m[`status_${v.toLowerCase()}`]),
+    ].join('|')).toBe(labels)
+  })
+
+  it.each(['ja', 'en'] as const)('%s: 一覧のモードと状態が訳で出て、未知の値は生の値で出る', async (lang) => {
     await useNuxtApp().$i18n.setLocale(lang)
     const wrapper = await mountPage([
       ...MAINTENANCE_STATUSES.map((status, i) => ({ ...BASE, id: i + 1, status, mode: MAINTENANCE_MODES[i % 2] })),
       { ...BASE, id: 9, status: 'PAUSED', mode: 'PARTIAL' },
     ])
     const cells = wrapper.findAll('tbody tr').map((tr) => [1, 2].map((i) => tr.findAll('td')[i]!.text()))
-    expect([cells[0]![0], cells[1]![0], ...cells.slice(0, 4).map((c) => c[1])].join('|')).toBe(labels)
+    expect([cells[0]![0], cells[1]![0], ...cells.slice(0, 4).map((c) => c[1])].join('|')).toBe(LABELS[lang])
     expect(cells[4]).toEqual(['PARTIAL', 'PAUSED'])
   })
 
