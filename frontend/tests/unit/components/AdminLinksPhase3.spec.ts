@@ -31,6 +31,8 @@ vi.mock('~/composables/useRoleAccess', () => ({
     isScopeAdmin: computed(() => roleName.value === 'ADMIN'),
     can: vi.fn(() => false),
     isAdmin: computed(() => roleName.value === 'ADMIN'),
+    // スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。組織メニューの権限グループ。CMP-261211-1354）
+    canManageScope: computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),
     isAdminOrDeputy: computed(
       () => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN',
     ),

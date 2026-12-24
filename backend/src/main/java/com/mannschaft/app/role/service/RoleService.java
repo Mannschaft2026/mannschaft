@@ -21,6 +21,7 @@ import com.mannschaft.app.role.repository.TeamRolePermissionRepository;
 import com.mannschaft.app.role.RoleErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.common.MembersOnlyTeamEntryGuard;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
@@ -151,21 +152,16 @@ public class RoleService {
     }
 
     /**
-     * 束1 権限昇格根治（Service 層二重防御）: ロール変更・除名の操作者が当該スコープの
-     * ADMIN/DEPUTY_ADMIN であることを要求する。違反時は 403（COMMON_002）。
+     * 操作者が当該スコープの ADMIN 本人であることを要求する（{@code AccessControlService#checkScopeAdminOnly} と同じ意味。
+     * SYSTEM_ADMIN は兼任でも拒否）。権限グループの割当を持つ対象の除名・ロール変更の判定（CMP-261211-1354）に使う。
      *
-     * <p>本メソッドは {@link com.mannschaft.app.common.AccessControlService} を注入せずに
-     * {@code user_roles}＋{@code roles} を直接引く「ローカル私設ヘルパー」である。
-     * AccessControlService は RoleService に依存するため、逆に注入すると DI 循環が発生する。
-     * ADMIN/DEPUTY_ADMIN は {@code user_roles} 由来の権限ロールであり判定に memberships は不要
-     * （所属ロール MEMBER/SUPPORTER では権限昇格・除名を許可しない）。</p>
+     * <p>AccessControlService は RoleService に依存するため、注入すると DI 循環になる。そのため {@code user_roles}＋{@code roles} を
+     * 直接引くローカル私設ヘルパーとして持つ。</p>
      *
-     * @param scopeId     スコープ ID（チーム ID or 組織 ID）
-     * @param scopeType   スコープ種別（{@code TEAM} or {@code ORGANIZATION}）
-     * @param actorUserId 操作者ユーザー ID
-     * @throws BusinessException 操作者が ADMIN/DEPUTY_ADMIN でない場合（COMMON_002）
+     * @param deniedCode SYSTEM_ADMIN 以外を拒否するときのエラーコード（割当起因の拒否は ROLE_021）。SYSTEM_ADMIN（兼任を含む）は
+     *                   checkScopeAdminOnly と同じ COMMON_002 で拒否する（運用管理専用で、割当の有無が理由ではないため）
      */
-    private void requireActorScopeAdminOnly(Long scopeId, String scopeType, Long actorUserId) {
+    private void requireActorScopeAdminOnly(Long scopeId, String scopeType, Long actorUserId, ErrorCode deniedCode) {
         // checkScopeAdminOnly と同じ意味: SYSTEM_ADMIN（監査 read-only）は兼任でも無条件拒否。
         // AccessControlService#isSystemAdmin と同じ下位層の判定（existsSystemAdminByUserId）を使う。
         boolean systemAdmin = userRoleRepository.existsSystemAdminByUserId(actorUserId) > 0;
@@ -176,7 +172,7 @@ public class RoleService {
                 .filter("ADMIN"::equals)
                 .isPresent();
         if (!isAdmin) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
+            throw new BusinessException(systemAdmin ? CommonErrorCode.COMMON_002 : deniedCode);
         }
     }
 
@@ -220,16 +216,18 @@ public class RoleService {
     }
 
     /**
-     * F01.2.1 5-A（AC-P11）: ロール変更で外れる割当に ADMIN 専用権限を含むグループがあれば ADMIN のみ許可。
-     * 剥奪は権限グループ割当の解除と等価なので、副作用（delete / 割当除去）より前に判定する。
+     * 対象が当該スコープの権限グループの割当を 1 件でも持つなら、操作者にスコープの ADMIN 本人（SYSTEM_ADMIN 不可）を要求する
+     * （CMP-261211-1354・マスター裁定 2026-12-15）。降格・昇格（ロール変更・上書き付与）・除名に共通で使い、
+     * 割当の権限の中身は問わない（割当は ADMIN だけが付けられるので、DEPUTY_ADMIN がロール操作で ADMIN の委譲を剥がせないようにする）。
+     * 割当の除去は不可逆なので、副作用（delete / 割当除去）より前に判定する。
      * AccessControlService は RoleService に依存するため注入できない（循環）。ADMIN 判定は
      * AccessControlService#checkScopeAdminOnly と同じ意味（ADMIN ロールのみ・同じ COMMON_002）を本クラスで行う。
      */
-    private void requireActorScopeAdminIfWouldRemoveAdminOnly(Long scopeId, String scopeType, Long targetUserId,
-                                                              RoleEntity requestedRole, Long changedBy) {
-        if (rolePermissionCleanupService.wouldRemoveAdminOnlyAssignments(
-                targetUserId, scopeId, scopeType, requestedRole.getName())) {
-            requireActorScopeAdminOnly(scopeId, scopeType, changedBy);
+    private void requireActorScopeAdminIfTargetHasAssignments(Long scopeId, String scopeType, Long targetUserId,
+                                                              Long actorUserId) {
+        if (rolePermissionCleanupService.hasAssignmentsInScope(targetUserId, scopeId, scopeType)) {
+            // 割当起因の拒否は ROLE_021（他の権限不足の COMMON_002 と区別し、FE が理由を出せるようにする）
+            requireActorScopeAdminOnly(scopeId, scopeType, actorUserId, RoleErrorCode.ROLE_021);
         }
     }
 
@@ -263,6 +261,10 @@ public class RoleService {
         if (existingAdmin) {
             requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
         }
+        // 上書き付与はロール変更と同じ（CMP-261211-1354）: 割当を持つ対象のロールを変えるのはスコープの ADMIN だけ。
+        // user_roles 行の有無で分けない: 在籍だけ（memberships のみ）のメンバーも実効ロールで割当を受けられ、末尾の
+        // removeMismatched が付与後のロールに合わない割当を外すため（Codex 3 回目 1）。
+        requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, grantedBy);
         requireSupporterOrGuestEntryAllowed(scopeId, scopeType, assignedRole.getName());
 
         // 既存ロール存在チェック → 上書き
@@ -404,7 +406,7 @@ public class RoleService {
                 && MembersOnlyTeamEntryGuard.isSupporterOrGuestRole(requestedRole.getName()))
                 || "SUPPORTER".equals(requestedRole.getName());
         if (entryGated) {
-            requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
+            requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, changedBy);
         }
         // CMP-261212-1852（early_release A3-4）: 閉鎖中は SUPPORTER への変更を拒否する（403 FEATURE_GATE_001）。招待の発行・承諾・
         // 申請の承認と同じ判定（InviteRolePolicy#requireOpenFor）。PR-RC（CMP-261124-0159）で changeRole が本物のサポーター在籍を作るようになったため。
@@ -442,7 +444,8 @@ public class RoleService {
         }
 
         if (!entryGated) {
-            requireActorScopeAdminIfWouldRemoveAdminOnly(scopeId, scopeType, targetUserId, requestedRole, changedBy);
+            // CMP-261211-1354（裁定 2026-12-15）: 割当を持つ対象の降格・昇格はスコープの ADMIN だけ（割当の中身を問わない）。
+            requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, changedBy);
         }
 
         // 既存を削除して新規作成
@@ -528,6 +531,11 @@ public class RoleService {
 
         UserRoleEntity current = findUserRole(targetUserId, scopeId, scopeType)
                 .orElseThrow(() -> new BusinessException(RoleErrorCode.ROLE_001));
+
+        // CMP-261211-1354（マスター裁定 2026-12-15）: 権限グループの割当を 1 件でも持つメンバーの除名は ADMIN だけ
+        // （ロール変更・ブロックと同じ条件。DEPUTY_ADMIN が ADMIN の委譲を除名で剥がせないように）。
+        // 割当の無いメンバーの除名は従来どおり ADMIN/DEPUTY_ADMIN。副作用（delete / 割当除去）より前に判定する。
+        requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, operatorUserId);
 
         // 最後のADMIN保護
         checkLastAdmin(scopeId, scopeType, current);

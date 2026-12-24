@@ -167,4 +167,11 @@ public interface AccessControlService {
 
     /** {@link #hasAdminOrDelegatedPermissionInScope} の例外版。違反時は 403（COMMON_002）。 */
     void checkAdminOrHasDelegatedPermissionInScope(Long userId, Long scopeId, String scopeType, String permissionName);
+
+    /**
+     * チームの在籍中の ADMIN と、指定した権限を持つ在籍中の DEPUTY_ADMIN のユーザー ID（通知の宛先の候補。CMP-261216-1048 PR-3）。
+     * {@code RoleService#getAdminAndPermittedDeputyUserIdsByTeamId} と同じ定義。在籍のアーカイブ・SUPPORTER 行は見ないので、
+     * 宛先には {@code ScopeContentAccessGate#listActiveTeamAdminRecipients} を使う。
+     */
+    List<Long> listTeamAdminAndPermittedDeputyIds(Long teamId, String permissionName);
 }
