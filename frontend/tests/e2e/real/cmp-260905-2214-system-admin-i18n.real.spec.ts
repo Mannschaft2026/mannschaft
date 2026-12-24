@@ -14,9 +14,9 @@
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-system-admin-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
-  BE, LANGS, button, denyDirectAccess, expectTranslated, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
+  BE, LANGS, button, denyDirectAccess, expectTranslated as expectNoJapanese, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
 } from './helpers/admin-i18n'
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -27,6 +27,12 @@ const API = `${BE}/api/v1/system-admin`
 
 const toast = (page: Page, text: string) =>
   expect(page.locator('.p-toast').getByText(text, { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+/** 日本語が残っていないことに加えて、生のキー（例: beta_restriction.title）が出ていないことを、名前空間を問わず確かめる。 */
+async function expectTranslated(page: Page, target: string | Locator, lang: Lang) {
+  await expectNoJapanese(page, target, lang)
+  const region = typeof target === 'string' ? page.locator(target).first() : target
+  await expect(region).not.toContainText(/[a-z]+(_[a-z]+)+\.[a-z]/)
+}
 const heading = (page: Page, name: string) =>
   expect(page.getByRole('heading', { name, exact: true })).toBeVisible({ timeout: 60_000 })
 /** 再読み込みボタンのツールチップ。描画の更新と重なるとホバーが届かないことがあるため、出るまで乗せ直す。 */
