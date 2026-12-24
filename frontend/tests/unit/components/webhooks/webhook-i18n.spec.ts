@@ -138,11 +138,11 @@ describe('送信Webhook', () => {
   })
 })
 
-it.each([
+it.each<[string, Component, string, string[]]>([
   ['送信Webhook', WebhookOutgoingTab, '追加', ['名前は必須です', '有効なURLを入力してください']],
   ['受信Webhook', WebhookIncomingTab, '追加', ['名前は必須です']],
   ['APIキー', WebhookApiKeyTab, '発行', ['名前は必須です']],
-] as const)('%s: 何も入力せずに送ると、必須の項目を日本語で知らせる', async (_, tab, add, errors) => {
+])('%s: 何も入力せずに送ると、必須の項目を日本語で知らせる', async (_, tab, add, errors) => {
   await mount(tab)
   await click(add)
   await submit()
@@ -154,12 +154,12 @@ it('画面を開いた後に表示言語が変わっても、入力の誤りは�
   const { $i18n } = useNuxtApp()
   await mount(WebhookOutgoingTab)
   try {
-    await $i18n.setLocale('de')
-    await click('Hinzufügen')
+    await $i18n.setLocale('en')
+    await click('Add')
     await submit()
     await vi.waitFor(() => {
-      expect(text()).toContain('Name ist erforderlich')
-      expect(text()).toContain('Geben Sie eine gültige URL ein')
+      expect(text()).toContain('Name is required')
+      expect(text()).toContain('Enter a valid URL')
     })
   } finally {
     await $i18n.setLocale('ja')
