@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { ClosureState } from '~/constants/featureGates'
 import { EXTENDED_SCOPE_FLAG_KEY } from '~/composables/useExtendedScope'
+import type { PublicFeatureFlag } from '~/composables/useFeatureFlagsApi'
 
 export const useFeatureFlagStore = defineStore('featureFlags', () => {
   const flags = ref<Record<string, boolean>>({})
@@ -36,6 +37,7 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
       const { getFeatureFlags } = useSystemAdminApi()
       const res = await getFeatureFlags()
       flags.value = Object.fromEntries(res.data.map((f) => [f.flagKey, f.isEnabled]))
+      await reconcileClosureState(res.data.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)?.isEnabled)
       loaded.value = true
     } catch {
       // サイレント失敗 — 一般ユーザーやネットワークエラー時はデフォルト(false)を維持
@@ -91,7 +93,14 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
   async function fetchClosureState(): Promise<void> {
     const sequence = ++closureSequence
     const { getAnonymousFlags } = useFeatureFlagsApi()
-    const anonymousFlags = await getAnonymousFlags()
+    let anonymousFlags: PublicFeatureFlag[]
+    try {
+      anonymousFlags = await getAnonymousFlags()
+    } catch (error) {
+      if (sequence === closureSequence) throw error
+      // 捨てた取得の失敗は、後続の取得の結果で置き換える。
+      return closureRefreshInFlight ?? undefined
+    }
     // 後続の強制再取得に追い越されたら、その結果を待つ（古い応答で上書きしない）。
     if (sequence !== closureSequence) return closureRefreshInFlight ?? undefined
     const entry = anonymousFlags.find((f) => f.flagKey === EXTENDED_SCOPE_FLAG_KEY)
@@ -99,14 +108,23 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
   }
 
   /**
-   * 公開フラグの閉鎖キーが {@link closureState}（SSR からの引き継ぎを含む）と食い違えば、どちらかが古いので取り直す。
-   * 結果が出るまで（失敗したままなら以後も）閉鎖側にする。キーが応答に無ければ比べない。
+   * 公開フラグの閉鎖キーが届いたとき、閉鎖の可能性があれば閉鎖側にして取り直す（状態遷移の表は
+   * `tests/unit/stores/featureFlags.closureTable.spec.ts`）。取り直すのは次のいずれか。
+   * - 確定している {@link closureState}（SSR からの引き継ぎを含む）と食い違う
+   * - 公開フラグが閉鎖で、先に始まった閉鎖状態の取得が進行中（後から古い開放が返りうる）
+   *
+   * 進行中の取得は待たずに捨てる（新しい取得が勝つ）。キーが応答に無ければ何もしない。
    */
   async function reconcileClosureState(publicOpen: boolean | undefined): Promise<void> {
     if (publicOpen === undefined) return
-    // 進行中の閉鎖状態の取得があれば、その結果と比べる（失敗はその呼び出し元が扱う）。
-    await Promise.allSettled([closureRefreshInFlight ?? closureInFlight])
-    if (closureState.value === 'unknown' || publicOpen === (closureState.value === 'open')) return
+    const fetching = closureRefreshInFlight !== null || closureInFlight !== null
+    const disagrees =
+      closureState.value !== 'unknown' && publicOpen !== (closureState.value === 'open')
+    if (!disagrees && !(fetching && !publicOpen)) return
+
+    closureSequence++
+    closureRefreshInFlight = null
+    closureInFlight = null
     closureState.value = 'unknown'
     closureInvalidated.value = true
     try {
@@ -127,12 +145,14 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
     if (closureRefreshInFlight) return closureRefreshInFlight
     if (closureInFlight) return closureInFlight
 
-    closureInFlight = fetchClosureState()
+    const request = fetchClosureState()
+    closureInFlight = request
 
     try {
-      await closureInFlight
+      await request
     } finally {
-      closureInFlight = null
+      // 捨てられた取得の後始末で、後続の要求を消さない。
+      if (closureInFlight === request) closureInFlight = null
     }
   }
 
@@ -143,7 +163,7 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
   async function refreshClosureState(): Promise<void> {
     if (closureRefreshInFlight) return closureRefreshInFlight
 
-    closureRefreshInFlight = (async () => {
+    const request = (async () => {
       try {
         await fetchClosureState()
       } catch (error) {
@@ -152,11 +172,12 @@ export const useFeatureFlagStore = defineStore('featureFlags', () => {
         throw error
       }
     })()
+    closureRefreshInFlight = request
 
     try {
-      await closureRefreshInFlight
+      await request
     } finally {
-      closureRefreshInFlight = null
+      if (closureRefreshInFlight === request) closureRefreshInFlight = null
     }
   }
 
