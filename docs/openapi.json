@@ -137739,7 +137739,7 @@
         "tags": [
           "シフト予算 締め期間 (F08.7)"
         ],
-        "summary": "割当と重なる締め期間の一覧",
+        "summary": "割当と重なる締め期間の一覧（この割当で締め済みかを含む）",
         "operationId": "listByAllocation",
         "parameters": [
           {
@@ -137767,7 +137767,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseClosePeriodListResponse"
+                  "$ref": "#/components/schemas/ApiResponseAllocationClosePeriodListResponse"
                 }
               }
             }
@@ -251928,6 +251928,9 @@
           "amount": {
             "type": "number"
           },
+          "close_period_key": {
+            "type": "string"
+          },
           "confirmed_at": {
             "type": "string",
             "format": "date-time"
@@ -251960,6 +251963,10 @@
           "user_id": {
             "type": "integer",
             "format": "int64"
+          },
+          "work_date": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -251988,6 +251995,51 @@
           },
           "releasable": {
             "type": "boolean"
+          }
+        }
+      },
+      "AllocationClosePeriodItem": {
+        "type": "object",
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          },
+          "closing_day": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ended": {
+            "type": "boolean"
+          },
+          "period_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "period_key": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "AllocationClosePeriodListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllocationClosePeriodItem"
+            }
+          }
+        }
+      },
+      "ApiResponseAllocationClosePeriodListResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AllocationClosePeriodListResponse"
           }
         }
       },
