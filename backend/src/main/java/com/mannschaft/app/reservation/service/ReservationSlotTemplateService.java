@@ -4,6 +4,7 @@ import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ratelimit.RateLimitResult;
 import com.mannschaft.app.common.ratelimit.ValkeyRateLimiter;
 import com.mannschaft.app.reservation.ReservationDayOfWeek;
@@ -52,6 +53,9 @@ public class ReservationSlotTemplateService {
     /** F03.4.2 §3.2: 1 チームあたりのテンプレ行数上限（20ライン×7曜日×帯3本=420 を包含する切りの良い値）。 */
     static final long MAX_TEMPLATES_PER_TEAM = 500L;
 
+    /** 名前が見つからない担当者の表示（{@code NameResolverService#resolveUserFullName} の既定と同じ）。 */
+    private static final String UNKNOWN_USER_NAME = "不明なユーザー";
+
     /** §6: generate のレートリミット（1 チーム 1 分間に 2 回まで）。 */
     private static final String GENERATE_RATE_ZONE = "reservation-template-generate";
     private static final int GENERATE_RATE_LIMIT = 2;
@@ -63,6 +67,10 @@ public class ReservationSlotTemplateService {
     private final ReservationSlotGenerationService generationService;
     /** 担当スタッフの検証（CMP-261216-1048。判定はカルテ・施術記録と同じ ScopeContentAccessGate#isActiveTeamStaff）。 */
     private final ReservationStaffValidator staffValidator;
+    /** 担当者が今も担当スタッフになれるかの判定（一覧の staffAssignable。CMP-261216-1048 PR-3）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 担当者の警告の通知済みの列の解除（担当者を変えた・外したとき。CMP-261216-1048 PR-3）。 */
+    private final ReservationTemplateStaffWarningService staffWarningService;
     private final NameResolverService nameResolverService;
     private final AuditLogService auditLogService;
     private final ValkeyRateLimiter rateLimiter;
@@ -72,6 +80,10 @@ public class ReservationSlotTemplateService {
      *
      * <p>曜日順は enum 序数（MON..SUN）。DB の VARCHAR ソートはアルファベット順で意味を持たないため
      * Service 層で整列する。</p>
+     *
+     * <p>担当者の名前と担当資格（{@code staffAssignable}）は、担当者 ID を集めてそれぞれ 1 本で解決する
+     * （照会の回数はテンプレの数・担当者の数に依らず一定。CMP-261216-1048 PR-3）。名前が見つからない ID は
+     * 「不明なユーザー」とし、担当者になれない扱い（false）になる。</p>
      */
     public SlotTemplateListResponse listTemplates(Long teamId) {
         List<ReservationSlotTemplateEntity> templates = templateRepository.findByTeamId(teamId).stream()
@@ -80,8 +92,15 @@ public class ReservationSlotTemplateService {
                         .thenComparing(ReservationSlotTemplateEntity::getStartTime))
                 .toList();
         Map<Long, String> lineNames = resolveLineNames(templates);
+        List<Long> staffIds = templates.stream()
+                .map(ReservationSlotTemplateEntity::getStaffUserId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, String> staffNames = staffIds.isEmpty() ? Map.of() : nameResolverService.resolveUserFullNames(staffIds);
+        Set<Long> assignableStaff = scopeContentAccessGate.filterActiveTeamStaff(teamId, staffIds);
         List<SlotTemplateResponse> responses = templates.stream()
-                .map(t -> toResponse(t, lineNames.get(t.getLineId())))
+                .map(t -> toResponse(t, lineNames.get(t.getLineId()), staffNames, assignableStaff))
                 .toList();
         return SlotTemplateListResponse.builder()
                 .templates(responses)
@@ -168,6 +187,7 @@ public class ReservationSlotTemplateService {
         if (!clearStaff) {
             staffValidator.requireAssignable(teamId, request.getStaffUserId());
         }
+        boolean staffTouched = clearStaff || request.getStaffUserId() != null;
 
         // ── 変更 ──
         if (request.getName() != null) {
@@ -213,6 +233,11 @@ public class ReservationSlotTemplateService {
                 entity.getStartTime(), entity.getEndTime(), Boolean.TRUE.equals(entity.getEndsNextDay()), entity.getId());
 
         ReservationSlotTemplateEntity saved = templateRepository.save(entity);
+        if (staffTouched) {
+            // 担当者を直した・外したら、担当者の警告の通知済みの列を同じトランザクションで NULL に戻す（CMP-261216-1048 PR-3）。
+            // 列は Entity では updatable=false なので専用の UPDATE で書く。更新が失敗すれば一緒にロールバックされる。
+            staffWarningService.resetOnStaffChange(teamId, templateId);
+        }
         log.info("週間テンプレート更新: teamId={}, templateId={}", teamId, templateId);
         recordAudit("RESERVATION_TEMPLATE_UPDATED", updatedBy, teamId, templateId);
         return toResponse(saved, resolveLineName(saved.getLineId()));
@@ -459,7 +484,25 @@ public class ReservationSlotTemplateService {
         return lineRepository.findById(lineId).map(ReservationLineEntity::getName).orElse(null);
     }
 
+    /** 1 件の応答（作成・更新）。担当者の名前と担当資格をその 1 人について解決する。 */
     private SlotTemplateResponse toResponse(ReservationSlotTemplateEntity entity, String lineName) {
+        Long staff = entity.getStaffUserId();
+        if (staff == null) {
+            return toResponse(entity, lineName, Map.of(), Set.of());
+        }
+        return toResponse(entity, lineName, nameResolverService.resolveUserFullNames(List.of(staff)),
+                scopeContentAccessGate.filterActiveTeamStaff(entity.getTeamId(), List.of(staff)));
+    }
+
+    /**
+     * 応答を組み立てる。{@code staffAssignable} は担当者がいれば真偽、担当者なしなら null（CMP-261216-1048 PR-3）。
+     *
+     * @param staffNames      担当者 ID → 名前（無い ID は「不明なユーザー」）
+     * @param assignableStaff 担当者になれる担当者 ID
+     */
+    private SlotTemplateResponse toResponse(ReservationSlotTemplateEntity entity, String lineName,
+                                            Map<Long, String> staffNames, Set<Long> assignableStaff) {
+        Long staff = entity.getStaffUserId();
         return SlotTemplateResponse.builder()
                 .id(entity.getId())
                 .name(entity.getName())
@@ -470,10 +513,10 @@ public class ReservationSlotTemplateService {
                 .endTime(entity.getEndTime())
                 .endsNextDay(entity.getEndsNextDay())
                 .capacity(entity.getCapacity())
-                .staffUserId(entity.getStaffUserId())
-                // staffName は管理画面のみで使う表示名（PII 考慮・§6）。null 安全に一括解決系と同じ Resolver を使う。
-                .staffName(entity.getStaffUserId() != null
-                        ? nameResolverService.resolveUserFullName(entity.getStaffUserId()) : null)
+                .staffUserId(staff)
+                // staffName は管理画面のみで使う表示名（PII 考慮・§6）。名前が見つからない ID は単件の解決と同じ「不明なユーザー」。
+                .staffName(staff != null ? staffNames.getOrDefault(staff, UNKNOWN_USER_NAME) : null)
+                .staffAssignable(staff != null ? assignableStaff.contains(staff) : null)
                 .title(entity.getTitle())
                 .price(entity.getPrice())
                 .approvalMode(entity.getApprovalMode() != null ? entity.getApprovalMode().name() : null)

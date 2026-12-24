@@ -19,6 +19,9 @@ public interface UserPermissionGroupRepository extends JpaRepository<UserPermiss
 
     List<UserPermissionGroupEntity> findByUserId(Long userId);
 
+    /** 指定ユーザーが指定グループ群のいずれかに割り当てられているか（CMP-261211-1354: 割当持ちメンバーの操作の判定）。 */
+    boolean existsByUserIdAndGroupIdIn(Long userId, Collection<Long> groupIds);
+
     /** 複数ユーザーの割当を 1 クエリで取得する（メンバー一覧の permission_groups 用。N+1 回避）。 */
     List<UserPermissionGroupEntity> findByUserIdIn(java.util.Collection<Long> userIds);
 
