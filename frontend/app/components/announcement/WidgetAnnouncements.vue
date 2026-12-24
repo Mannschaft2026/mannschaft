@@ -4,7 +4,7 @@ import { computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useConfirm } from 'primevue/useconfirm'
-import { runKeepingPinFocus } from '~/utils/announcementFocus'
+import { captureRemoveFocus, runKeepingPinFocus } from '~/utils/announcementFocus'
 import { useApi } from '~/composables/useApi'
 import { useErrorHandler } from '~/composables/useErrorHandler'
 import { useAnnouncementFeed } from '~/composables/useAnnouncementFeed'
@@ -201,6 +201,7 @@ async function onTogglePin(id: number) {
 
 /** 解除は他の閲覧者の一覧からも消える操作なので、確認が承認された場合だけ実行する。 */
 function onDelete(id: number) {
+  const runKeepingRemoveFocus = captureRemoveFocus(id)
   confirmDialog.require({
     message: t('announcement.remove_from_announcements'),
     header: t('dialog.confirm_title'),
@@ -208,9 +209,11 @@ function onDelete(id: number) {
     acceptClass: 'p-button-danger',
     accept: async () => {
       try {
-        await deleteAnnouncement(id)
-        // 親から見ても「もう一覧に出さない項目」。閲覧不能と同じ経路で除外する
-        emit('unavailable', id)
+        await runKeepingRemoveFocus(async () => {
+          await deleteAnnouncement(id)
+          // 親から見ても「もう一覧に出さない項目」。閲覧不能と同じ経路で除外する
+          emit('unavailable', id)
+        })
       } catch (error) { handleApiError(error) }
     },
   })
