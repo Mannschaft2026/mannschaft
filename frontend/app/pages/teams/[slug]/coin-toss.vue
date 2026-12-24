@@ -182,8 +182,8 @@ function onAlreadyShared() {
                         : '🎯'
                   }}
                 </div>
-                <p v-if="result.question" class="mb-1 text-sm text-surface-500">{{ result.question }}</p>
-                <p class="text-2xl font-bold text-primary">{{ resultLabel(result) }}</p>
+                <p v-if="result.question" class="mb-1 text-sm text-surface-500 [overflow-wrap:anywhere]">{{ result.question }}</p>
+                <p class="text-2xl font-bold text-primary [overflow-wrap:anywhere]">{{ resultLabel(result) }}</p>
                 <Button
                   v-if="!result.sharedToChat"
                   :label="$t('familyTeam.coin_toss.share')"
@@ -223,16 +223,16 @@ function onAlreadyShared() {
               <div
                 v-for="item in history"
                 :key="item.id"
-                class="flex items-center justify-between rounded-lg border border-surface-100 p-3 dark:border-surface-600"
+                class="flex items-center justify-between gap-2 rounded-lg border border-surface-100 p-3 dark:border-surface-600"
               >
-                <div>
+                <div class="min-w-0 [overflow-wrap:anywhere]">
                   <p v-if="item.question" class="text-sm text-surface-500">{{ item.question }}</p>
                   <p class="font-semibold">{{ resultLabel(item) }}</p>
                   <p class="text-xs text-surface-400">
                     {{ formatDateTime(item.createdAt) }}
                   </p>
                 </div>
-                <div class="flex flex-col items-end gap-1">
+                <div class="flex shrink-0 flex-col items-end gap-1">
                   <Tag :value="modeLabel(item.mode)" severity="info" />
                   <span
                     v-if="item.sharedToChat"

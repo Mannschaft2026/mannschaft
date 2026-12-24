@@ -269,7 +269,7 @@ onGateOk(async () => {
                 />
                 <p
                   v-if="memberOrder.length === 0"
-                  class="mt-1 text-sm text-red-600 dark:text-red-400"
+                  class="mt-1 text-sm text-surface-500"
                   data-testid="duty-members-required"
                 >
                   {{ $t('familyTeam.duty.form.members_required') }}
