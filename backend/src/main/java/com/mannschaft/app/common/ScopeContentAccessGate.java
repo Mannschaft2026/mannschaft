@@ -680,6 +680,27 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * チームの管理者宛の通知の宛先: 在籍中の ADMIN と、指定した権限を持つ在籍中の DEPUTY_ADMIN を、
+     * {@link #filterActiveMemberKindMembers} の在籍条件（MEMBER 種別・在籍のアーカイブなし・SUPPORTER 行なし・
+     * 未削除かつ ACTIVE）で絞ったもの（CMP-261216-1048 PR-3。両ロールで条件を揃える）。
+     *
+     * <p>候補は {@link AccessControlService#listTeamAdminAndPermittedDeputyIds} の 2 本、絞り込みは 1 本で、宛先の人数に依らない。
+     * 候補の順を保ち、重複を除く。チーム ID が null なら照会せずに空。トランザクションを開かない。
+     * {@code sourceId=null} の通知は可視性の検査が働かないので、この選定がすべてになる。</p>
+     */
+    public List<Long> listActiveTeamAdminRecipients(Long teamId, String permissionName) {
+        if (teamId == null) {
+            return List.of();
+        }
+        List<Long> candidates = accessControlService.listTeamAdminAndPermittedDeputyIds(teamId, permissionName);
+        if (candidates == null || candidates.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> active = filterActiveMemberKindMembers(teamId, candidates);
+        return candidates.stream().filter(active::contains).distinct().toList();
+    }
+
+    /**
      * 親チーム上限を越えるか（TEAM の非公開チームで、正式メンバー以上でない）。在籍の有無は問わない
      * （所有者・個別許可の成功経路に上限を AND するための判定。F00 §20.4・AC-0159-94）。
      * TEAM 以外・公開側のチームでは false（teams の主キーの問い合わせ 1 本だけ）。

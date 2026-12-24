@@ -59,4 +59,15 @@ com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver$FollowCon
 com.mannschaft.app.common.calendar.CalendarScopeAutoColor	kernel
 # CMP-261021-0838: slug の自動採番と一意制約違反の判定。依存は JDK と common の kernel 型（BusinessException / ErrorCode / SlugGenerator）のみ。
 com.mannschaft.app.common.util.SlugAllocator	kernel
+# CMP-261010-1128: 限定公開へのサポーター申請。自己登録の関所の判定結果（変換は SupporterService#follow）と、入口 API・申請の事前検査の門（slug から資格を固定の問い合わせで判定し、資格なしは不在と同じ例外）。いずれもチーム・組織の業務状態を返す。
+com.mannschaft.app.common.MembersOnlyTeamEntryGuard$SelfRegistrationDecision	業務返却
+com.mannschaft.app.common.SupporterEntryAccessGate	業務返却
+com.mannschaft.app.common.SupporterEntryAccessGate$ApplicantAccess	業務返却
+com.mannschaft.app.common.SupporterEntryAccessGate$SupporterEntryTarget	業務返却
+# CMP-261010-1128（検分 M-1）: レート制限の超過（429）の応答本文の型。AbstractRateLimitFilter が書き出す本文を OpenAPI に示す。依存は JDK と swagger の注釈だけで業務パッケージを参照しない（同じ ratelimit の型と同じ区分）。
+com.mannschaft.app.common.ratelimit.RateLimitExceededResponse	kernel
 com.mannschaft.app.common.event.ScopeInactivityArchivedEvent	業務返却
+# CMP-261021-0658: ストレージパス移行バッチの内部型（移行対象の表の定数・行移行の呼び出し口・後始末の結果。親クラスと同じ分類）。
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$MigrationTarget	業務返却
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$RowMigrator	業務返却
+com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$CleanupResult	業務返却

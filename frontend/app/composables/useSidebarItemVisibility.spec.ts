@@ -20,6 +20,9 @@
  *   // requiredRole 'DEPUTY_ADMIN' の判定に使う値。サイドバーは useRoleAccess.isAdminOrDeputy、
  *   // 管理メニューは「スコープの ADMIN / DEPUTY_ADMIN（兼任確認済みを含む）」を渡す
  *   isAdminOrDeputy: boolean
+ *   // access 'scope-admin-or-deputy' の判定に使う値（対象スコープの ADMIN・DEPUTY_ADMIN 割当。BE の scopeAdminOrDeputy。
+ *   // 運営ロール単独は含まない。CMP-261211-1354）
+ *   canManageScope: boolean
  *   can: (permission: string) => boolean
  *   enabledModuleSlugs: ReadonlySet<string>
  *   memberLensActive: boolean
@@ -58,6 +61,7 @@ function ctx(overrides: Partial<SidebarItemVisibilityContext> = {}): SidebarItem
     isScopeAdmin: true,
     isAdmin: true,
     isAdminOrDeputy: true,
+    canManageScope: true,
     can: () => false,
     enabledModuleSlugs: new Set(['bulletin', 'payment', 'repair_longterm_plan']),
     memberLensActive: false,
@@ -139,5 +143,15 @@ describe('isSidebarItemVisible（BaseSidebar.isItemVisible の純関数化）', 
   it('AC-6: メンバーレンズ中は管理項目を隠す（実ロールの昇格に使わない）', () => {
     expect(isSidebarItemVisible(lineSettings, ctx({ memberLensActive: true }))).toBe(false)
     expect(isSidebarItemVisible(memberPermissions, ctx({ memberLensActive: true }))).toBe(false)
+  })
+
+  it('CMP-261211-1354: scope-admin-or-deputy は canManageScope で判定し、運営の素通し・メンバーレンズでは出さない', () => {
+    const permissionGroups: SidebarItem = { labelKey: 'x', icon: '', path: 'permission-groups', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'scope-admin-or-deputy' }
+    const deputy = { roleName: 'DEPUTY_ADMIN', isScopeAdmin: false, isAdmin: false, isAdminOrDeputy: true }
+    expect(isSidebarItemVisible(permissionGroups, ctx({ ...deputy, canManageScope: true }))).toBe(true)
+    expect(isSidebarItemVisible(permissionGroups, ctx({ ...deputy, canManageScope: false }))).toBe(false)
+    // 運営ロール単独（スコープ割当なし）は素通しが立っていても出さない
+    expect(isSidebarItemVisible(permissionGroups, ctx({ roleName: 'SYSTEM_ADMIN', isScopeAdmin: false, isAdmin: true, isAdminOrDeputy: true, canManageScope: false, operatorBypass: true }))).toBe(false)
+    expect(isSidebarItemVisible(permissionGroups, ctx({ canManageScope: true, memberLensActive: true }))).toBe(false)
   })
 })

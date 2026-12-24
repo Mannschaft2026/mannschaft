@@ -3261,6 +3261,12 @@ Resolver を通らない読み取り経路（スコープ単位の一覧・集�
   - Resolver の `assertCanView` 経路: §7.4 どおり 403 `VISIBILITY_001` / 404 `VISIBILITY_004`（DenyReason 単位）。
 - チーム slug の実在は非機密（01_authorization_baseline.md の 2026-08-04 確定注記）。`GET /api/v1/teams/{slug}` が実在＝403 `VISIBILITY_001`・不在＝404 `TEAM_001` で分かれる既存挙動は維持し、FE は 403 でも 404 でも同じ中立な「見つかりません」を出す（2026-11-27 マスター裁定（MC-261125-0010 追記）で CMP-261125-1108 に合わせ、403 も 404 と同じ中立な「見つかりません」（`ScopeNotFound`）に統一した。権限・存在の別を画面に示さない。F05.1 / F05.5 §画面）。拒否時の本文にチーム名・メンバー・中身を含めない。
 - 公開範囲の段（非公開か SUPPORTERS_AND_ABOVE か等）を拒否応答に載せない。FE は理由を表示せず、共通の「見つかりません」（`common.scopeNotFound.*`）とする（§20.8。**AC-0159-86・87 の「403 の理由表示」は取り下げ**）。
+- **サポーター申請の入口 API と自己登録の外部応答（CMP-261010-1128・2026-12-23 マスター御裁可）**: 限定公開（チーム `GUESTS_AND_ABOVE`・`SUPPORTERS_AND_ABOVE`、組織 `PRIVATE`）で管理者が `supporter_enabled` を ON にしたスコープには、閲覧できない人にも名前と本人の申請状態だけを返す入口 `GET /api/v1/{teams|organizations}/{slug}/supporter-entry` を置く。これは上の「拒否応答に段を載せない」の例外ではなく、**入口資格のある人への別の応答**（資格ありの 200）である。
+  - **資格が無いときの応答は不在 slug と同一の 404**（チーム `TEAM_001`・組織 `ORG_001`。status・`error.code`・`error.message` が一致）。対象は、不在・論理削除・アーカイブ・プロビジョニング前・メンバー限定（`MEMBERS_AND_ABOVE`。ON/OFF とも）・受け入れ OFF・**ブロック済み（限定公開）**。呼び出し者のロール（ADMIN 本人を含む）・SYSTEM_ADMIN で変えない（新しい分岐を足さない）。上の `GET /api/v1/teams/{slug}`（実在＝403・不在＝404 の既存の差）の意図的な残置は、この新 API には及ばない（新設 API の応答差の包括許可ではない）。
+  - 優先順位: 未認証 401 → 上限超過 429 → 閉鎖中 403 `FEATURE_GATE_001`（資格の有無で変わらない）→ 資格なし 404／資格あり 200（レート制限は入口 GET と申請 POST の共通枠。30 回／1 時間・利用者単位。docs/security/06 §4.3.1）。
+  - **自己登録（`POST …/follow`）の外部応答は `SupporterService#follow` の一箇所で決める**。メンバー限定の `TEAM_073` を外へ出さず 403 `VISIBILITY_001`（段を載せない）。ブロック済みは、限定公開では入口資格なしと同一（入口 404・申請 403 `VISIBILITY_001`。限定公開の部外者にブロックの事実も名前も渡さない）、PUBLIC では招待経路と同じ 403 `TEAM_004`。1704 の裁可（F04.1。USER→USER のブロックされた側への応答は存在しない ID と同じ 404）をチーム・組織のブロックへ広げる新しい裁可でもある。F00.5 の 422 `MEMBERSHIP_BLOCKED` は 403 `TEAM_004` に改めた。受け入れ OFF は限定公開 403 `VISIBILITY_001`・PUBLIC 403 `MEMBERSHIP_SUPPORTER_DISABLED`。
+  - 入口の出し方は、slug の直リンクで詳細が拒否されたログイン済みの利用者だけ（B1。検索・一覧・公開ページには出さない）。FE は 403 でも 404 でも共通の「見つかりません」を出す従来の挙動を、入口資格のある人にだけ入口カードに置き換える。入口が 404 でも本人の申請が PENDING なら（受け入れ OFF の後を含む）名前を出さない取消カードを出す（本人の状態だけを返す `follow/status` を使うため存在の列挙にならない）。
+  - 詳細: F01.2 [02_api_design.md](F01.2_org_team_member_role/02_api_design.md)・[03_business_logic.md](F01.2_org_team_member_role/03_business_logic.md)の「CMP-261010-1128」。
 
 ### 20.5 読み取り経路の棚卸し（全パッケージ・2026-11-25 精査第1パス S-1 で差し替え）
 
@@ -3544,6 +3550,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 - `MembersOnlyTeamEntryChokePointTest`（新設・ArchUnit）: `memberships` への SUPPORTER 在籍の作成・変更と `user_roles` への GUEST 付与が、入口の関所（F01.2 03「入口の関所」）以外から行われないこと（入口の網羅の番人。精査 S-5）。
 - `MembersOnlyTeamSupporterInvariantIT`（新設）: 非公開化・招待承諾・申請承認・ロール変更の操作列の後、非公開チームに在籍中の SUPPORTER（`memberships.role_kind='SUPPORTER' AND left_at IS NULL`）と GUEST（`user_roles`）が 0 件であること。
 - `RoleOnlyAdminTeamGetParityIT`（PR-ALIC-BE・新設）: 経路台帳（`routes.tsv`）の HTTP の GET 行**すべて**（分類が「対象外」「Resolver」「門」のどれでも。公開経路を含む）を、非公開チームに対して在籍を失って `user_roles` の ADMIN だけが残った元管理者と部外者で呼び、status・`error.code`（両者 2xx なら時刻の項目を除いた本文）が食い違えば赤にする（分類の誤りを台帳の外から捕まえる）。正当な例外（本人の下書きなど本人分だけを返す経路）は `scope_content_gate/role_only_admin_parity_allowlist.tsv` に補助 ID と理由を載せ、食い違わなくなった行・台帳に無い行は赤（縮める一方）。偽 green 防止に、在籍のある ADMIN で 2xx になる経路の下限を持つ。
+- **入口経路の台帳の扱い（CMP-261010-1128）**: チームの `GET /api/v1/teams/{slug}/supporter-entry` は `routes.tsv`（`SCOPE_ROUTES_REGENERATE=1` で再生成）に分類「対象外」で載せる（理由: 名前と本人の申請状態だけを返し中身を返さない。資格なしは一律 404。メンバー限定のチームでは管理者を含め誰にでも 404）。`ScopeContentRouteLedgerCoverageTest`・`ScopeContentAccessMatrixIT`・検証事項表との双方向一致が緑のままで、`RoleOnlyAdminTeamGetParityIT` は在籍を失った元管理者を部外者と同じ 404 として扱う。組織の入口は台帳の対象外（TEAM スコープの GET ではない）だが同じ一律 404 の試験を持つ。入口の判定は `…AccessGate`（`SupporterEntryAccessGate`）の命名でシグナル (B) を持ち、`MembersOnlyTeamEntryChokePointTest` は自己登録の関所が `isMembersOnlyVisibility` を共用して**判定結果（enum）を返す**形を要求する（`rejection` の呼び出しの要求だけを外す。承認・招待の `TEAM_073`（`GUARDED_ENTRIES`）の監視は変えない）。
 - Resolver: `AbstractContentVisibilityResolver` の上限判定の単体テスト（チーム 4 段 × 閲覧者ロール 6 種＋未ログイン＋SystemAdmin の全組合せ）と、問い合わせ本数の番人（`filterAccessible` で 50 チーム混在でも追加問い合わせ 1 本）。
 
 ### 20.7 非機能要件
