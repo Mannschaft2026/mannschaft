@@ -1,0 +1,14 @@
+{
+  "memberProfileForm": {
+    "fields_title": "Member field management",
+    "updated": "Member updated",
+    "created": "Member added",
+    "name": "Name",
+    "number": "Jersey number / No.",
+    "number_placeholder": "e.g. 10",
+    "position": "Role / position",
+    "position_placeholder": "e.g. FW",
+    "bio": "Introduction",
+    "bulk_placeholder": "Alex Smith,10\nSam Jones,11"
+  }
+}

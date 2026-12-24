@@ -6,6 +6,7 @@ defineProps<{
   loading?: boolean
 }>()
 
+const { t } = useI18n()
 const emit = defineEmits<{
   select: [progress: OnboardingProgress]
   remind: []
@@ -14,12 +15,13 @@ const emit = defineEmits<{
 const statusFilter = ref<OnboardingProgressStatus | 'ALL'>('ALL')
 const { formatDate } = useDatetime()
 
-const statusOptions = [
-  { label: 'すべて', value: 'ALL' },
-  { label: '進行中', value: 'IN_PROGRESS' },
-  { label: '完了', value: 'COMPLETED' },
-  { label: 'スキップ', value: 'SKIPPED' },
-]
+// 選択肢は表示中の言語切替に追従させる
+const statusOptions = computed(() => [
+  { label: t('onboarding.progress.all'), value: 'ALL' },
+  { label: t('onboarding.progress.status.IN_PROGRESS'), value: 'IN_PROGRESS' },
+  { label: t('onboarding.progress.status.COMPLETED'), value: 'COMPLETED' },
+  { label: t('onboarding.progress.status.SKIPPED'), value: 'SKIPPED' },
+])
 
 const statusSeverity = (status: OnboardingProgressStatus) => {
   const map: Record<string, string> = { IN_PROGRESS: 'info', COMPLETED: 'success', SKIPPED: 'warn' }
@@ -27,7 +29,7 @@ const statusSeverity = (status: OnboardingProgressStatus) => {
 }
 
 const statusLabel = (status: OnboardingProgressStatus) => {
-  const map: Record<string, string> = { IN_PROGRESS: '進行中', COMPLETED: '完了', SKIPPED: 'スキップ' }
+  const map: Record<string, string> = { IN_PROGRESS: t('onboarding.progress.status.IN_PROGRESS'), COMPLETED: t('onboarding.progress.status.COMPLETED'), SKIPPED: t('onboarding.progress.status.SKIPPED') }
   return map[status] ?? status
 }
 
@@ -36,9 +38,9 @@ const statusLabel = (status: OnboardingProgressStatus) => {
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <SelectButton v-model="statusFilter" :options="statusOptions" option-label="label" option-value="value" />
-      <Button label="未完了者にリマインダー" icon="pi pi-bell" size="small" severity="warn" outlined @click="emit('remind')" />
+      <Button :label="$t('onboarding.progress.remind')" icon="pi pi-bell" size="small" severity="warn" outlined @click="emit('remind')" />
     </div>
 
     <DataTable
@@ -50,10 +52,10 @@ const statusLabel = (status: OnboardingProgressStatus) => {
       @row-click="(e: { data: OnboardingProgress }) => emit('select', e.data)"
     >
       <template #empty>
-        <div class="py-8 text-center text-surface-500">オンボーディング中のメンバーはいません</div>
+        <div class="py-8 text-center text-surface-500">{{ $t('onboarding.progress.empty') }}</div>
       </template>
-      <Column field="userName" header="メンバー" />
-      <Column header="進捗">
+      <Column field="userName" :header="$t('onboarding.progress.member')" />
+      <Column :header="$t('onboarding.progress.rate')">
         <template #body="{ data }">
           <div class="flex items-center gap-2">
             <ProgressBar :value="Math.round((data.completedSteps / data.totalSteps) * 100)" :show-value="false" class="w-24" style="height: 8px" />
@@ -61,12 +63,12 @@ const statusLabel = (status: OnboardingProgressStatus) => {
           </div>
         </template>
       </Column>
-      <Column header="ステータス">
+      <Column :header="$t('onboarding.status_label')">
         <template #body="{ data }">
           <Badge :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column header="期限">
+      <Column :header="$t('onboarding.progress.deadline')">
         <template #body="{ data }">
           <span v-if="data.deadlineAt" class="text-sm">
             {{ formatDate(data.deadlineAt) }}
@@ -74,7 +76,7 @@ const statusLabel = (status: OnboardingProgressStatus) => {
           <span v-else class="text-surface-400">-</span>
         </template>
       </Column>
-      <Column header="開始日">
+      <Column :header="$t('onboarding.progress.started_on')">
         <template #body="{ data }">
           <span class="text-sm">{{ formatDate(data.startedAt) }}</span>
         </template>

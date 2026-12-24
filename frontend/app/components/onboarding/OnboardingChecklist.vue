@@ -5,6 +5,7 @@ const props = defineProps<{
   progress: OnboardingProgress
 }>()
 
+const { t } = useI18n()
 const emit = defineEmits<{
   complete: [progressId: number, stepId: number]
 }>()
@@ -22,7 +23,7 @@ const statusSeverity = computed(() => {
 })
 
 const statusLabel = computed(() => {
-  const map: Record<string, string> = { IN_PROGRESS: '進行中', COMPLETED: '完了', SKIPPED: 'スキップ' }
+  const map: Record<string, string> = { IN_PROGRESS: t('onboarding.progress.status.IN_PROGRESS'), COMPLETED: t('onboarding.progress.status.COMPLETED'), SKIPPED: t('onboarding.progress.status.SKIPPED') }
   return map[props.progress.status] ?? props.progress.status
 })
 
@@ -46,16 +47,16 @@ function stepIcon(stepType: string) {
   <Card>
     <template #header>
       <div class="px-4 pt-4">
-        <div class="mb-2 flex items-center justify-between">
+        <div class="mb-2 flex items-center justify-between gap-2">
           <h3 class="text-lg font-semibold">{{ progress.templateName }}</h3>
           <Badge :value="statusLabel" :severity="statusSeverity" />
         </div>
         <ProgressBar :value="progressPercent" :show-value="true" class="mb-2" />
         <p class="text-sm text-surface-500">
-          {{ progress.completedSteps }} / {{ progress.totalSteps }} ステップ完了
+          {{ $t('onboarding.checklist.steps_done', { done: progress.completedSteps, total: progress.totalSteps }) }}
         </p>
         <p v-if="progress.deadlineAt" class="text-xs text-surface-400">
-          期限: {{ formatDate(progress.deadlineAt) }}
+          {{ $t('onboarding.checklist.deadline', { date: formatDate(progress.deadlineAt) }) }}
         </p>
       </div>
     </template>
@@ -85,18 +86,18 @@ function stepIcon(stepType: string) {
             <p v-if="step.description" class="mt-1 text-xs text-surface-500">
               {{ step.description }}
             </p>
-            <div v-if="!isCompleted(step.stepId) && progress.status === 'IN_PROGRESS'" class="mt-2 flex gap-2">
+            <div v-if="!isCompleted(step.stepId) && progress.status === 'IN_PROGRESS'" class="mt-2 flex flex-wrap items-center gap-2">
               <a
                 v-if="step.stepType === 'URL' && step.referenceUrl"
                 :href="step.referenceUrl"
                 target="_blank"
                 class="text-xs text-primary hover:underline"
               >
-                <i class="pi pi-external-link mr-1" />リンクを開く
+                <i class="pi pi-external-link mr-1" />{{ $t('onboarding.checklist.open_link') }}
               </a>
               <Button
                 v-if="step.stepType === 'MANUAL' || step.stepType === 'URL'"
-                label="完了にする"
+                :label="$t('onboarding.checklist.complete')"
                 icon="pi pi-check"
                 size="small"
                 severity="success"

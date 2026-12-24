@@ -1,0 +1,14 @@
+{
+  "memberProfileForm": {
+    "fields_title": "成员字段管理",
+    "updated": "已更新成员",
+    "created": "已添加成员",
+    "name": "姓名",
+    "number": "球衣号码／编号",
+    "number_placeholder": "例如：10",
+    "position": "职务／位置",
+    "position_placeholder": "例如：FW",
+    "bio": "个人介绍",
+    "bulk_placeholder": "张伟,10\n李娜,11"
+  }
+}

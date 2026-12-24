@@ -1,0 +1,14 @@
+{
+  "memberProfileForm": {
+    "fields_title": "Gestión de campos de miembros",
+    "updated": "Miembro actualizado",
+    "created": "Miembro añadido",
+    "name": "Nombre",
+    "number": "Dorsal / número",
+    "number_placeholder": "Ej.: 10",
+    "position": "Cargo / posición",
+    "position_placeholder": "Ej.: FW",
+    "bio": "Presentación",
+    "bulk_placeholder": "Ana García,10\nLuis Pérez,11"
+  }
+}

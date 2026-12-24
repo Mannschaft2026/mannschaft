@@ -1,0 +1,14 @@
+{
+  "memberProfileForm": {
+    "fields_title": "Mitgliederfelder verwalten",
+    "updated": "Mitglied wurde aktualisiert",
+    "created": "Mitglied wurde hinzugefügt",
+    "name": "Name",
+    "number": "Trikotnummer / Nummer",
+    "number_placeholder": "z. B. 10",
+    "position": "Funktion / Position",
+    "position_placeholder": "z. B. FW",
+    "bio": "Vorstellung",
+    "bulk_placeholder": "Anna Müller,10\nLukas Schmidt,11"
+  }
+}

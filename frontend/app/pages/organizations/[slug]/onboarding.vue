@@ -6,6 +6,7 @@ definePageMeta({
   middleware: ['auth', 'org-role-guard'],
 })
 
+const { t } = useI18n()
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
 const onboardingApi = useOnboardingApi()
@@ -37,7 +38,7 @@ async function loadData() {
   } catch (e) {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
-    notification.error('データの取得に失敗しました')
+    notification.error(t('onboarding.load_failed'))
   } finally {
     loading.value = false
   }
@@ -58,49 +59,49 @@ async function handleSave(data: { name: string; description: string; deadlineDay
   try {
     if (editingTemplate.value) {
       await onboardingApi.updateTemplate(editingTemplate.value.id, body)
-      notification.success('テンプレートを更新しました')
+      notification.success(t('onboarding.template.updated'))
     } else {
       await onboardingApi.createTemplate('organization', orgSlug.value, body)
-      notification.success('テンプレートを作成しました')
+      notification.success(t('onboarding.template.created'))
     }
     showTemplateDialog.value = false
     await loadData()
   } catch {
-    notification.error('テンプレートの保存に失敗しました')
+    notification.error(t('onboarding.template.save_failed'))
   }
 }
 
 async function activateTemplate(id: number) {
   try {
     await onboardingApi.activateTemplate(id)
-    notification.success('テンプレートを有効化しました')
+    notification.success(t('onboarding.template.activated'))
     await loadData()
   } catch {
-    notification.error('有効化に失敗しました')
+    notification.error(t('onboarding.template.activate_failed'))
   }
 }
 
 async function archiveTemplate(id: number) {
   try {
     await onboardingApi.archiveTemplate(id)
-    notification.success('テンプレートをアーカイブしました')
+    notification.success(t('onboarding.template.archived'))
     await loadData()
   } catch {
-    notification.error('アーカイブに失敗しました')
+    notification.error(t('onboarding.template.archive_failed'))
   }
 }
 
 async function handleRemind() {
   try {
     await onboardingApi.sendReminder('organization', orgSlug.value)
-    notification.success('リマインダーを送信しました')
+    notification.success(t('onboarding.progress.reminded'))
   } catch {
-    notification.error('リマインダーの送信に失敗しました')
+    notification.error(t('onboarding.progress.remind_failed'))
   }
 }
 
 const statusLabel = (s: string) =>
-  ({ DRAFT: '下書き', ACTIVE: '有効', ARCHIVED: 'アーカイブ' })[s] ?? s
+  ({ DRAFT: t('onboarding.template.status.DRAFT'), ACTIVE: t('onboarding.template.status.ACTIVE'), ARCHIVED: t('onboarding.template.status.ARCHIVED') })[s] ?? s
 const statusSeverity = (s: string) =>
   ({ DRAFT: 'warn', ACTIVE: 'success', ARCHIVED: 'secondary' })[s] ?? 'info'
 
@@ -109,32 +110,32 @@ onMounted(loadData)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <PageHeader title="オンボーディング管理" />
+    <PageHeader :title="$t('onboarding.manage_title')" />
 
     <PageLoading v-if="loading" />
 
     <template v-else>
       <Tabs v-model:value="activeTab">
         <TabList>
-          <Tab value="0">テンプレート</Tab>
-          <Tab value="1">メンバー進捗</Tab>
+          <Tab value="0">{{ $t('onboarding.tab_templates') }}</Tab>
+          <Tab value="1">{{ $t('onboarding.tab_progress') }}</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="0">
             <div class="mb-4 flex justify-end">
               <Button
                 v-if="isAdmin"
-                label="テンプレート作成"
+                :label="$t('onboarding.template.create')"
                 icon="pi pi-plus"
                 @click="openCreate"
               />
             </div>
             <DataTable :value="templates" data-key="id" striped-rows>
               <template #empty>
-                <div class="py-8 text-center text-surface-500">テンプレートがありません</div>
+                <div class="py-8 text-center text-surface-500">{{ $t('onboarding.template.empty') }}</div>
               </template>
-              <Column field="name" header="テンプレート名" />
-              <Column header="ステータス">
+              <Column field="name" :header="$t('onboarding.template.name')" />
+              <Column :header="$t('onboarding.status_label')">
                 <template #body="{ data }">
                   <Badge
                     :value="statusLabel(data.status)"
@@ -142,10 +143,10 @@ onMounted(loadData)
                   />
                 </template>
               </Column>
-              <Column header="ステップ数">
+              <Column :header="$t('onboarding.template.step_count')">
                 <template #body="{ data }">{{ data.steps?.length ?? 0 }}</template>
               </Column>
-              <Column v-if="isAdmin" header="操作" style="width: 200px">
+              <Column v-if="isAdmin" :header="$t('onboarding.template.actions')" style="width: 200px">
                 <template #body="{ data }">
                   <div class="flex gap-1">
                     <Button
@@ -184,7 +185,7 @@ onMounted(loadData)
 
       <Dialog
         v-model:visible="showTemplateDialog"
-        :header="editingTemplate ? 'テンプレート編集' : 'テンプレート作成'"
+        :header="editingTemplate ? $t('onboarding.template.edit') : $t('onboarding.template.create')"
         :modal="true"
         class="w-full max-w-2xl"
       >

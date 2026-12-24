@@ -1,0 +1,82 @@
+{
+  "onboarding": {
+    "title": "온보딩",
+    "manage_title": "온보딩 관리",
+    "load_failed": "데이터를 불러오지 못했습니다",
+    "tab_templates": "템플릿",
+    "tab_progress": "멤버 진행 상황",
+    "status_label": "상태",
+    "template": {
+      "create": "템플릿 만들기",
+      "edit": "템플릿 편집",
+      "empty": "템플릿이 없습니다",
+      "name": "템플릿 이름",
+      "step_count": "단계 수",
+      "actions": "작업",
+      "status": {
+        "DRAFT": "초안",
+        "ACTIVE": "활성",
+        "ARCHIVED": "보관됨"
+      },
+      "created": "템플릿을 만들었습니다",
+      "updated": "템플릿을 업데이트했습니다",
+      "save_failed": "템플릿을 저장하지 못했습니다",
+      "activated": "템플릿을 활성화했습니다",
+      "activate_failed": "활성화하지 못했습니다",
+      "archived": "템플릿을 보관했습니다",
+      "archive_failed": "보관하지 못했습니다"
+    },
+    "progress": {
+      "all": "전체",
+      "status": {
+        "IN_PROGRESS": "진행 중",
+        "COMPLETED": "완료",
+        "SKIPPED": "건너뜀"
+      },
+      "remind": "미완료 멤버에게 알림",
+      "reminded": "알림을 보냈습니다",
+      "remind_failed": "알림을 보내지 못했습니다",
+      "empty": "온보딩 중인 멤버가 없습니다",
+      "member": "멤버",
+      "rate": "진행률",
+      "deadline": "기한",
+      "started_on": "시작일"
+    },
+    "checklist": {
+      "steps_done": "{done} / {total} 단계 완료",
+      "deadline": "기한: {date}",
+      "open_link": "링크 열기",
+      "complete": "완료로 표시"
+    },
+    "mine": {
+      "load_failed": "온보딩 정보를 불러오지 못했습니다",
+      "step_completed": "단계를 완료했습니다",
+      "step_failed": "단계를 완료하지 못했습니다",
+      "empty": "현재 진행할 온보딩이 없습니다",
+      "active_heading": "진행 중",
+      "done_heading": "완료됨"
+    },
+    "builder": {
+      "from_preset": "프리셋으로 만들기",
+      "name_placeholder": "신규 멤버용 온보딩",
+      "description": "설명",
+      "deadline_days": "완료 기한(일수)",
+      "reminder_days": "알림(기한 N일 전)",
+      "not_set": "미설정",
+      "enforce_order": "단계 순서를 강제",
+      "notify_admin": "모든 단계 완료 시 관리자에게 알림",
+      "post_timeline": "완료 시 타임라인에 자동 게시",
+      "steps": "단계({count})",
+      "add_step": "단계 추가",
+      "step_title": "단계 제목",
+      "steps_empty": "단계를 추가하세요"
+    },
+    "step_type": {
+      "MANUAL": "수동 확인",
+      "URL": "URL 확인",
+      "FORM": "양식 제출",
+      "KNOWLEDGE_BASE": "지식 베이스",
+      "PROFILE_COMPLETION": "프로필 완성"
+    }
+  }
+}

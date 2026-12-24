@@ -1,0 +1,14 @@
+{
+  "memberProfileForm": {
+    "fields_title": "メンバーフィールド管理",
+    "updated": "メンバーを更新しました",
+    "created": "メンバーを追加しました",
+    "name": "名前",
+    "number": "背番号・番号",
+    "number_placeholder": "例: 10",
+    "position": "役職・ポジション",
+    "position_placeholder": "例: FW",
+    "bio": "自己紹介",
+    "bulk_placeholder": "田中太郎,10\n鈴木花子,11"
+  }
+}
