@@ -5,6 +5,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -45,6 +46,7 @@ class BillingDomainStartupSmokeTest extends AbstractMySqlIntegrationTest {
     @Autowired private EntitlementCacheEvictor entitlementCacheEvictor;
     @Autowired private BillingPayerHandoverSlotReservation slotReservation;
     @Autowired private Clock clock;
+    @Autowired @Qualifier("wallClock") private Clock wallClock;
 
     @Test
     @DisplayName("全 Bean が起動し、派生クエリ/@Query が例外なく実行できる")
@@ -164,6 +166,37 @@ class BillingDomainStartupSmokeTest extends AbstractMySqlIntegrationTest {
                 EntitlementScopeKind.TEAM, 7L, "handover.grace.example", end);
         assertThat(expired.getGrantCount()).isZero();
         assertThat(expired.getLatestEnd()).isNull();
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("現在の決済期間に発行した権利を壁時計の境界で利用できる")
+    void currentPaidGrantUsesTheSameWallClockAsBilling() {
+        String featureKey = "trial.paid_period_wall_clock";
+        long scopeId = 50852L;
+        LocalDateTime now = LocalDateTime.now(wallClock);
+        featureCatalogRepository.saveAndFlush(FeatureCatalogEntity.builder()
+                .featureKey(featureKey)
+                .category(FeatureCategory.INTERNAL)
+                .displayNameKey("trial.title")
+                .descriptionKey("trial.description")
+                .addonAvailable(false)
+                .freeForNonprofit(false)
+                .enabled(true)
+                .sortOrder(0)
+                .build());
+        entitlementRepository.saveAndFlush(EntitlementEntity.builder()
+                .scopeKind(EntitlementScopeKind.USER)
+                .scopeId(scopeId)
+                .featureKey(featureKey)
+                .sourceKind(EntitlementSourceKind.PLAN)
+                .sourceRefId(UUID.randomUUID())
+                .validFrom(now.minusMinutes(10))
+                .validUntil(now.plusMinutes(10))
+                .build());
+
+        assertThat(entitlementQueryService.entitledFeatureKeys(EntitlementScopeKind.USER, scopeId))
+                .contains(featureKey);
     }
 
     @Test

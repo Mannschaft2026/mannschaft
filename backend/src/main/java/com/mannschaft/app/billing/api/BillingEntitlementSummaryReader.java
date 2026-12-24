@@ -27,6 +27,7 @@ import com.mannschaft.app.billing.api.dto.BillingPlanChangeCancellationResponse;
 import com.mannschaft.app.billing.api.dto.EntitledFeature;
 import com.mannschaft.app.billing.api.dto.EntitlementSummaryResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,7 +56,7 @@ public class BillingEntitlementSummaryReader {
     private final PlanFeatureRepository planFeatureRepository;
     private final PlanRepository planRepository;
     private final BillingCurrentBandResolver currentBandResolver;
-    private final Clock clock;
+    @Qualifier("wallClock") private final Clock clock;
 
     /** 権利サマリの投影に載せる契約状態（AC-65。PAST_DUE は期末まで利用でき解約もできる・D4）。 */
     private static final List<ContractStatus> DISPLAYED_CONTRACT_STATUSES =

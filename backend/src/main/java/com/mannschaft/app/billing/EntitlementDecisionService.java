@@ -2,6 +2,7 @@ package com.mannschaft.app.billing;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
@@ -21,7 +22,7 @@ class EntitlementDecisionService {
     private final PlanFeatureRepository planFeatureRepository;
     private final EntitlementRepository entitlementRepository;
     private final ScopeClassificationService scopeClassificationService;
-    private final Clock clock;
+    @Qualifier("wallClock") private final Clock clock;
 
     @Cacheable(value = CACHE_NAME, key = "#scopeKind.name() + ':' + #scopeId + ':' + #featureKey")
     public Decision cached(EntitlementScopeKind scopeKind, Long scopeId, String featureKey) {
