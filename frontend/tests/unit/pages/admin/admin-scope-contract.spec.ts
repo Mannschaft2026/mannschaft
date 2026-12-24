@@ -471,3 +471,30 @@ describe('E. 保存ボタンの連打', () => {
     wrapper.unmount()
   })
 })
+
+describe('F. 保存成功後に閉じかけのダイアログで保存ボタンを押す', () => {
+  it.each([
+    ['スケジュールのカテゴリ', 'POST /api/v1/teams/7/event-categories', ScheduleSettingsPage, 'カテゴリを追加'],
+    ['SNS', 'POST /api/v1/teams/7/sns/feeds', SnsSettingsPage, 'アカウントを追加'],
+  ] as const)('%s: もう一度は送らない', async (_name, route, page, addLabel) => {
+    routes[route] = () => ({ data: {} })
+    const wrapper = await mountSuspended(page, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === addLabel)!.trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>('.p-dialog input[type="text"]')!
+    input.value = 'name'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const save = [...document.querySelectorAll<HTMLButtonElement>('.p-dialog button')]
+      .find((b) => b.textContent!.trim() === '保存')!
+
+    save.click()
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'Dialog' }).props('visible')).toBe(false)
+    save.click()
+    await flushPromises()
+    expect(callsOf('POST')).toHaveLength(1)
+    wrapper.unmount()
+  })
+})

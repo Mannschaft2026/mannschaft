@@ -67,7 +67,7 @@ function openEdit(item: SnsFeed) {
 }
 
 async function save() {
-  if (saving.value || !form.value.accountUsername) return
+  if (!showDialog.value || saving.value || !form.value.accountUsername) return
   saving.value = true
   try {
     const body = {
