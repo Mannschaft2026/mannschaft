@@ -12,7 +12,6 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
@@ -21,6 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -71,7 +71,7 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         String slotAddonKey = addon ? quote.productKey() : "";
         // F01.2.1 §9.2 #17: organizationId は作成時に解決済みの代表親組織（§9.3）。契約行・pointer へ記録する。
         // 入金後の entitlement 発行はこの契約行の値を使う（再解決しない）。
-        LocalDateTime now = LocalDateTime.now(clock.withZone(UserZoneLocalDateTimeParser.SERVER_ZONE));
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
 
         BillingContractEntity contract = BillingContractEntity.builder()
                 .scopeKind(quote.scopeKind())
@@ -128,7 +128,7 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         if (contractId == null || stripeSessionId == null || stripeSessionId.isBlank()) {
             throw new IllegalArgumentException("contractId and stripeSessionId must not be blank");
         }
-        LocalDateTime now = LocalDateTime.now(clock.withZone(UserZoneLocalDateTimeParser.SERVER_ZONE));
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         int updated;
         try {
             updated = billingContractRepository

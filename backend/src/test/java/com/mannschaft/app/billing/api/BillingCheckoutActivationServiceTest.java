@@ -7,7 +7,6 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
@@ -48,7 +47,7 @@ class BillingCheckoutActivationServiceTest {
         var result = mock(BillingContractService.ContractResult.class); when(result.status()).thenReturn(ContractStatus.ACTIVE); when(result.contractId()).thenReturn(id);
         when(billing.activateApprovedCheckout(eq(id), eq("cus_fixed"), any())).thenReturn(result);
         service.activateIfReady(a);
-        verify(billing).activateApprovedCheckout(eq(id), eq("cus_fixed"), eq(java.time.LocalDateTime.of(2027, 1, 1, 0, 0)));
+        verify(billing).activateApprovedCheckout(eq(id), eq("cus_fixed"), eq(Instant.parse("2026-12-31T15:00:00Z")));
         assertThat(a.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.ACTIVE);
         service.activateIfReady(a); verify(billing, times(1)).activateApprovedCheckout(any(), any(), any());
         var zero = BillingCheckoutAttemptEntity.builder().contractId(UUID.randomUUID()).initialAmount(0L)
@@ -80,7 +79,7 @@ class BillingCheckoutActivationServiceTest {
         when(result.status()).thenReturn(ContractStatus.ACTIVE); when(result.contractId()).thenReturn(id);
         when(billing.activateApprovedCheckout(eq(id), eq("cus_fixed"), any())).thenReturn(result);
         service.activateIfReady(verified);
-        verify(billing).activateApprovedCheckout(id, "cus_fixed", java.time.LocalDateTime.of(2027, 1, 1, 0, 0));
+        verify(billing).activateApprovedCheckout(id, "cus_fixed", Instant.parse("2026-12-31T15:00:00Z"));
         verifyNoInteractions(invoices);
         assertThat(verified.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.ACTIVE);
     }
@@ -116,10 +115,10 @@ class BillingCheckoutActivationServiceTest {
             var result = mock(BillingContractService.ContractResult.class);
             when(result.status()).thenReturn(ContractStatus.ACTIVE);
             when(result.contractId()).thenReturn(contractId);
-            when(billing.activateApprovedCheckout(contractId, "cus_fixed", LocalDateTime.of(2027, 1, 1, 0, 0)))
+            when(billing.activateApprovedCheckout(contractId, "cus_fixed", start))
                     .thenReturn(result);
             service.activateRecoveredFirstPhase(a, evidence);
-            verify(billing).activateApprovedCheckout(contractId, "cus_fixed", LocalDateTime.of(2027, 1, 1, 0, 0));
+            verify(billing).activateApprovedCheckout(contractId, "cus_fixed", start);
             assertThat(a.getStatus()).isEqualTo(BillingCheckoutAttemptStatus.ACTIVE);
         } else {
             assertThatThrownBy(() -> {

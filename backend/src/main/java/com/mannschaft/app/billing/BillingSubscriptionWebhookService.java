@@ -10,7 +10,6 @@ import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.EventEnvelope;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.WebhookIdempotencyService;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.WebhookProcessStatus;
@@ -275,8 +274,7 @@ public class BillingSubscriptionWebhookService {
         return webhookEventGate.run(envelope, payload, invoice.id(), contractId, owner.billingCustomerId(), () -> {
             invoiceProjectionService.projectApprovedFirstRenewal(invoice, owner, envelope.createdEpochSec());
             billingContractService.completeApprovedFirstRenewal(contractId, subscriptionId,
-                    LocalDateTime.ofInstant(Instant.ofEpochSecond(periodStart), UserZoneLocalDateTimeParser.SERVER_ZONE),
-                    LocalDateTime.ofInstant(Instant.ofEpochSecond(periodEnd), UserZoneLocalDateTimeParser.SERVER_ZONE),
+                    Instant.ofEpochSecond(periodStart), Instant.ofEpochSecond(periodEnd),
                     // 契約ロック取得後に、先行する支払失敗の投影と確定記録を非ロックで読む。
                     () -> idempotencyService.hasProcessedBillingPaymentFailure(signed.livemode(), contractId,
                             owner.billingCustomerId(), invoiceProjectionService.findLaterUnpaidRenewalRefs(

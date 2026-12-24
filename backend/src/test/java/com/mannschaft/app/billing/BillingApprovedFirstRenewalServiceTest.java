@@ -14,7 +14,6 @@ import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingSubscriptionWebhookEventInfo;
 import java.time.Clock;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
@@ -95,14 +94,14 @@ class BillingApprovedFirstRenewalServiceTest {
 
         verify(projection).projectApprovedFirstRenewal(invoice, owner, 1_798_729_210L);
         verify(contracts).completeApprovedFirstRenewal(eq(contractId), eq("sub_renewal"),
-                eq(LocalDateTime.ofInstant(Instant.ofEpochSecond(START), clock.getZone())),
-                eq(LocalDateTime.ofInstant(Instant.ofEpochSecond(END), clock.getZone())), any(BooleanSupplier.class));
+                eq(Instant.ofEpochSecond(START)),
+                eq(Instant.ofEpochSecond(END)), any(BooleanSupplier.class));
         verify(idempotency).markProcessed("evt_renewal", WebhookProcessStatus.PROCESSED);
         verifyNoInteractions(stripe, contractRows, planChanges, handover, recovery);
     }
 
     @Test
-    void UTCの時計を使う場合も初回更新の開始と終了は日本時間の月初になる() {
+    void UTCの時計を使う場合もStripeの開始終了時刻を変えず契約へ渡す() {
         Clock utcClock = Clock.fixed(Instant.ofEpochSecond(START), ZoneOffset.UTC);
         service = serviceWithClock(utcClock);
         when(invoice.id()).thenReturn("in_renewal");
@@ -116,7 +115,7 @@ class BillingApprovedFirstRenewalServiceTest {
                 contractId, "sub_renewal", START, END)).isTrue();
 
         verify(contracts).completeApprovedFirstRenewal(eq(contractId), eq("sub_renewal"),
-                eq(LocalDateTime.of(2027, 1, 1, 0, 0)), eq(LocalDateTime.of(2027, 2, 1, 0, 0)),
+                eq(Instant.ofEpochSecond(START)), eq(Instant.ofEpochSecond(END)),
                 any(BooleanSupplier.class));
     }
 

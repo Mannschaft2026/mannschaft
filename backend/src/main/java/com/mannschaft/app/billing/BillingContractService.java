@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -600,11 +601,12 @@ public class BillingContractService {
 
     /** 承認済み初月の権利は、継続請求が確認されるまで翌月初で終了する。 */
     @Transactional(propagation = Propagation.MANDATORY)
-    public ContractResult activateApprovedCheckout(UUID contractId, String customerRef, LocalDateTime periodEnd) {
+    public ContractResult activateApprovedCheckout(UUID contractId, String customerRef, Instant periodEnd) {
         if (periodEnd == null) {
             throw new IllegalArgumentException("初月の終了日時が必要です");
         }
-        return activatePaidContract(contractId, customerRef, null, periodEnd, periodEnd);
+        LocalDateTime storedEnd = LocalDateTime.ofInstant(periodEnd, ZoneOffset.UTC);
+        return activatePaidContract(contractId, customerRef, null, storedEnd, storedEnd);
     }
 
     private ContractResult activatePaidContract(UUID contractId, String pspCustomerRef,
@@ -624,7 +626,7 @@ public class BillingContractService {
 
         LocalDateTime entitlementStart = entitlementEnd == null
                 ? LocalDateTime.now(clock)
-                : LocalDateTime.ofInstant(clock.instant(), UserZoneLocalDateTimeParser.SERVER_ZONE);
+                : LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         if (entitlementEnd != null && !entitlementStart.isBefore(entitlementEnd)) {
             entitlementStart = contract.getContractedAt();
             if (entitlementStart == null || !entitlementStart.isBefore(entitlementEnd)) {
@@ -795,16 +797,16 @@ public class BillingContractService {
         if (subscriptionId == null || start == null || end == null || now.isBefore(start) || !now.isBefore(end)) {
             throw new IllegalStateException("回収できる支払期間がありません");
         }
-        var zone = UserZoneLocalDateTimeParser.SERVER_ZONE;
-        LocalDateTime from = LocalDateTime.ofInstant(start, zone);
-        LocalDateTime until = LocalDateTime.ofInstant(end, zone);
+        LocalDateTime from = LocalDateTime.ofInstant(start, ZoneOffset.UTC);
+        LocalDateTime until = LocalDateTime.ofInstant(end, ZoneOffset.UTC);
         BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
                 .orElseThrow(() -> new IllegalStateException("回収する契約が見つかりません"));
         LocalDateTime initialEnd = contract.getCurrentPeriodEnd();
         if (contract.getDeletedAt() != null || contract.getCancelledAt() != null || contract.getStatus() != ContractStatus.ACTIVE
                 || !subscriptionId.equals(contract.getPspSubscriptionRef()) || initialEnd == null
-                || from.isBefore(initialEnd.plusMonths(1)) || from.getDayOfMonth() != 1
-                || !from.toLocalTime().equals(LocalTime.MIDNIGHT) || !from.plusMonths(1).equals(until)) {
+                || !isCheckoutMonthlyWindow(start, end)
+                || start.isBefore(initialEnd.toInstant(ZoneOffset.UTC).atZone(UserZoneLocalDateTimeParser.SERVER_ZONE)
+                        .plusMonths(1).toInstant())) {
             throw new IllegalStateException("回収した支払期間と契約が一致しません");
         }
         var keys = resolveFeatureKeys(contract);
@@ -850,12 +852,11 @@ public class BillingContractService {
             throw new IllegalStateException("回収済み契約の権利を延長できません");
         }
         var evidence = verifiedPayment.get();
-        var zone = UserZoneLocalDateTimeParser.SERVER_ZONE;
-        LocalDateTime from = LocalDateTime.ofInstant(evidence.start(), zone);
-        LocalDateTime until = LocalDateTime.ofInstant(evidence.end(), zone);
-        if (!from.toLocalTime().equals(LocalTime.MIDNIGHT) || from.getDayOfMonth() != 1 || !from.plusMonths(1).equals(until)) {
+        if (!isCheckoutMonthlyWindow(evidence.start(), evidence.end())) {
             throw new IllegalStateException("回収済み契約の次回支払期間が不正です");
         }
+        LocalDateTime from = LocalDateTime.ofInstant(evidence.start(), ZoneOffset.UTC);
+        LocalDateTime until = LocalDateTime.ofInstant(evidence.end(), ZoneOffset.UTC);
         if (!until.isAfter(currentEnd)) return true; // 古い通知や再送で期限と状態を巻き戻さない。
         if (from.isBefore(currentEnd)) throw new IllegalStateException("回収済み契約の支払期間が重複しています");
         var keys = bounded.stream().map(EntitlementEntity::getFeatureKey).toList();
@@ -878,17 +879,25 @@ public class BillingContractService {
         return true;
     }
 
+    /** 月境界は JST、既存の契約・権利の DB 保存基準は UTC。 */
+    private static boolean isCheckoutMonthlyWindow(Instant start, Instant end) {
+        if (start == null || end == null) return false;
+        var local = start.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE);
+        return local.getDayOfMonth() == 1 && LocalTime.MIDNIGHT.equals(local.toLocalTime())
+                && local.plusMonths(1).toInstant().equals(end);
+    }
+
     /** 初回継続請求を照合した同じ取引内で、対象契約の初月権利を継続権利へ引き継ぐ。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void completeApprovedFirstRenewal(UUID contractId, String subscriptionId,
-                                             LocalDateTime periodStart, LocalDateTime periodEnd,
+                                             Instant renewalStart, Instant renewalEnd,
                                              BooleanSupplier hasLaterPaymentFailure) {
         if (contractId == null || subscriptionId == null || subscriptionId.isBlank()
-                || periodStart == null || periodEnd == null || periodStart.getDayOfMonth() != 1
-                || !periodStart.toLocalTime().equals(LocalTime.MIDNIGHT)
-                || !periodStart.plusMonths(1).equals(periodEnd)) {
+                || !isCheckoutMonthlyWindow(renewalStart, renewalEnd)) {
             throw new IllegalArgumentException("初回継続請求の対象期間が不正です");
         }
+        LocalDateTime periodStart = LocalDateTime.ofInstant(renewalStart, ZoneOffset.UTC);
+        LocalDateTime periodEnd = LocalDateTime.ofInstant(renewalEnd, ZoneOffset.UTC);
         BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
                 .orElseThrow(() -> new IllegalStateException("継続する契約が見つかりません"));
         // 所有照合で既に読み込んだ契約も、既存 invoice 処理と同じくロック後の値で判定する。
@@ -917,8 +926,7 @@ public class BillingContractService {
                 throw new IllegalStateException("初月の権利と継続請求が一致しません");
             }
         }
-        if (recoveredWindow || (!renewalPeriodCovered && !clock.instant().isBefore(
-                periodEnd.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()))) {
+        if (recoveredWindow || (!renewalPeriodCovered && !clock.instant().isBefore(renewalEnd))) {
             return;
         }
         for (EntitlementEntity row : rows) {

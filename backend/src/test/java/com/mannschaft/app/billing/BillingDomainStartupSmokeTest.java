@@ -5,7 +5,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -46,7 +45,6 @@ class BillingDomainStartupSmokeTest extends AbstractMySqlIntegrationTest {
     @Autowired private EntitlementCacheEvictor entitlementCacheEvictor;
     @Autowired private BillingPayerHandoverSlotReservation slotReservation;
     @Autowired private Clock clock;
-    @Autowired @Qualifier("wallClock") private Clock wallClock;
 
     @Test
     @DisplayName("全 Bean が起動し、派生クエリ/@Query が例外なく実行できる")
@@ -170,11 +168,11 @@ class BillingDomainStartupSmokeTest extends AbstractMySqlIntegrationTest {
 
     @Test
     @Transactional
-    @DisplayName("現在の決済期間に発行した権利を壁時計の境界で利用できる")
-    void currentPaidGrantUsesTheSameWallClockAsBilling() {
+    @DisplayName("現在の決済期間に発行した権利を既存のUTC保存基準で利用できる")
+    void currentPaidGrantUsesTheExistingBillingStorageClock() {
         String featureKey = "trial.paid_period_wall_clock";
         long scopeId = 50852L;
-        LocalDateTime now = LocalDateTime.now(wallClock);
+        LocalDateTime now = LocalDateTime.now(clock);
         featureCatalogRepository.saveAndFlush(FeatureCatalogEntity.builder()
                 .featureKey(featureKey)
                 .category(FeatureCategory.INTERNAL)

@@ -34,7 +34,7 @@ class BillingCheckoutSubscriptionBindingServiceTest {
                 .status(BillingCheckoutAttemptStatus.ACTIVE).build(); attempt.setId(attemptId);
         var contract = BillingContractEntity.builder().billingCustomerId(customerId).scopeKind(EntitlementScopeKind.TEAM).scopeId(42L)
                 .stripeCheckoutSessionRef("cs_fixed").pspCustomerRef("cus_fixed").status(ContractStatus.ACTIVE)
-                .currentPeriodEnd(java.time.LocalDateTime.of(2027, 1, 1, 0, 0)).build(); contract.setId(contractId);
+                .currentPeriodEnd(java.time.LocalDateTime.of(2026, 12, 31, 15, 0)).build(); contract.setId(contractId);
         when(attempts.findByIdForUpdate(attemptId)).thenReturn(Optional.of(attempt)); when(contracts.findByIdForUpdate(contractId)).thenReturn(Optional.of(contract));
         var metadata = Map.ofEntries(Map.entry("billingCheckoutAttemptId", attemptId.toString()), Map.entry("billingContractId", contractId.toString()),
                 Map.entry("billingQuoteId", quoteId.toString()), Map.entry("billingApprovalId", approvalId.toString()), Map.entry("scopeKind", "TEAM"),

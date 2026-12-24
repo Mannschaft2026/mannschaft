@@ -9,6 +9,7 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -60,7 +61,7 @@ class BillingCheckoutSubscriptionBindingService {
                     || !Objects.equals(c.getBillingCustomerId().toString(), snapshot.path("customerId").asText())
                     || !Objects.equals(c.getScopeKind().name(), snapshot.path("scopeKind").asText())
                     || !Objects.equals(c.getScopeId(), snapshot.path("scopeId").asLong())
-                    || c.getCurrentPeriodEnd() == null || c.getCurrentPeriodEnd().isBefore(a.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDateTime())
+                    || c.getCurrentPeriodEnd() == null || c.getCurrentPeriodEnd().toInstant(ZoneOffset.UTC).isBefore(a.getNextStartAt())
                     || (a.getStripeSubscriptionRef() != null && !a.getStripeSubscriptionRef().equals(e.subscriptionId()))
                     || (c.getPspSubscriptionRef() != null && !c.getPspSubscriptionRef().equals(e.subscriptionId()))) throw retry();
             a.attachSubscription(e.subscriptionId(), clock.instant());

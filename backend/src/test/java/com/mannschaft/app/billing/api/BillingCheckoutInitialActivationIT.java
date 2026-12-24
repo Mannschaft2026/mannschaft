@@ -171,7 +171,7 @@ class BillingCheckoutInitialActivationIT extends AbstractBillingPlanChangeApiIT 
     private void assertActiveOnce() throws Exception {
         var contract = billingContractRepository.findByIdAndDeletedAtIsNull(contractId).orElseThrow();
         assertThat(contract.getStatus()).isEqualTo(ContractStatus.ACTIVE);
-        var nextMonth = LocalDateTime.ofInstant(next, ZoneId.of("Asia/Tokyo"));
+        var nextMonth = LocalDateTime.ofInstant(next, java.time.ZoneOffset.UTC);
         assertThat(contract.getCurrentPeriodEnd()).isEqualTo(nextMonth);
         var invoiceId = assertProjectedInvoice().getId();
         assertThat(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.ADDON, contractId))

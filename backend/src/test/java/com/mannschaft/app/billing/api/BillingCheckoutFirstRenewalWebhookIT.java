@@ -93,7 +93,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
                 .scopeKind(EntitlementScopeKind.USER).scopeId(scopeId)
                 .contractKind(ContractKind.PLAN).planKey("BASIC").status(ContractStatus.ACTIVE)
                 .billingCustomerId(customer.getId()).pspCustomerRef(customerRef).stripeCheckoutSessionRef(checkoutRef)
-                .contractedAt(start.minusDays(5).toLocalDateTime()).currentPeriodEnd(start.toLocalDateTime())
+                .contractedAt(start.minusDays(5).withZoneSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime()).currentPeriodEnd(start.withZoneSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime())
                 .createdAt(LocalDateTime.now(clock)).updatedAt(LocalDateTime.now(clock)).version(0L).build());
         UUID quoteId = UUID.randomUUID();
         UUID approvalId = UUID.randomUUID();
@@ -128,7 +128,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
             assertThat(events.findByEventId(paidEventId)).isEmpty();
             assertThat(invoices.findByPspInvoiceRef(invoiceRef)).isEmpty();
             assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getCurrentPeriodEnd())
-                    .isEqualTo(start.toLocalDateTime());
+                    .isEqualTo(start.withZoneSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime());
 
             String started = subscriptionCreated(metadata, start.toEpochSecond(), end.toEpochSecond(), subscriptionApi, scheduleApi, paymentMethodApi);
             assertThat(postSigned(started)).isEqualTo(200);
@@ -203,7 +203,7 @@ class BillingCheckoutFirstRenewalWebhookIT extends AbstractMySqlIntegrationTest 
             assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getStatus())
                     .isEqualTo(laterPaymentFailed ? ContractStatus.PAST_DUE : ContractStatus.ACTIVE);
             assertThat(contracts.findByIdAndDeletedAtIsNull(contract.getId()).orElseThrow().getCurrentPeriodEnd())
-                    .isEqualTo(end.toLocalDateTime());
+                    .isEqualTo(end.withZoneSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime());
             assertThat(events.findByEventId(paidEventId).orElseThrow().getProcessStatus())
                     .isEqualTo(WebhookProcessStatus.PROCESSED);
 
