@@ -1,0 +1,184 @@
+{
+  "teamBusiness": {
+    "common": {
+      "add": "Añadir",
+      "register": "Registrar",
+      "description": "Descripción"
+    },
+    "ticket": {
+      "title": "Bonos",
+      "add": "Añadir bono",
+      "tab_products": "Productos",
+      "tab_books": "Emitidos",
+      "per_tickets": "{count} uso(s)",
+      "valid_days": "Válido {count} día(s)",
+      "remaining": "Quedan: {remaining}/{total}",
+      "status": {
+        "PENDING": "Pendiente de pago",
+        "ACTIVE": "Disponible",
+        "EXPIRED": "Caducado",
+        "EXHAUSTED": "Agotado",
+        "CANCELLED": "Cancelado"
+      },
+      "form": {
+        "title": "Añadir producto",
+        "name": "Nombre del producto",
+        "name_placeholder": "Ej.: curso de 10 sesiones",
+        "total": "N.º de tickets",
+        "validity_days": "Validez (días)",
+        "price": "Precio (sin impuestos)",
+        "tax_rate": "Tipo impositivo",
+        "online_purchase": "Activar la compra en línea"
+      }
+    },
+    "service_record": {
+      "title": "Historial de servicios",
+      "add": "Añadir registro",
+      "load_failed": "No se pudo cargar el historial de servicios",
+      "created": "Registro de servicio guardado",
+      "create_failed": "No se pudo guardar el registro de servicio",
+      "confirmed": "Confirmado",
+      "draft": "Borrador",
+      "empty": "No hay registros de servicio",
+      "form": {
+        "title": "Añadir registro de servicio",
+        "name": "Título",
+        "name_placeholder": "Ej.: corte y color",
+        "date": "Fecha del servicio",
+        "memo": "Notas detalladas"
+      }
+    },
+    "gamification": {
+      "title": "Puntos e insignias",
+      "load_failed": "No se pudieron cargar los datos de gamificación",
+      "ranking_load_failed": "No se pudo cargar la clasificación",
+      "total_points": "Puntos acumulados",
+      "monthly_points": "Puntos de este mes",
+      "badge_count": "Insignias obtenidas",
+      "tab_badges": "Insignias",
+      "tab_ranking": "Clasificación",
+      "badges_empty": "Aún no se han obtenido insignias",
+      "ranking_empty": "No hay datos de clasificación",
+      "period": {
+        "WEEKLY": "Semanal",
+        "MONTHLY": "Mensual",
+        "YEARLY": "Anual"
+      }
+    },
+    "equipment": {
+      "title": "Gestión de equipamiento",
+      "add": "Registrar equipamiento",
+      "list_load_failed": "No se pudo cargar la lista de equipamiento",
+      "empty": "No hay equipamiento",
+      "remaining": "Quedan: {available}/{total}",
+      "status": {
+        "AVAILABLE": "Disponible",
+        "ASSIGNED": "Prestado",
+        "MAINTENANCE": "Mantenimiento",
+        "RETIRED": "Dado de baja"
+      },
+      "updated_hours_ago": "Actualizado hace {count} hora(s)",
+      "updated_days_ago": "Actualizado hace {count} día(s)",
+      "created": "Equipamiento registrado",
+      "create_failed": "No se pudo registrar el equipamiento",
+      "form": {
+        "title": "Registrar equipamiento",
+        "name": "Nombre del equipamiento",
+        "name_placeholder": "Ej.: balón de fútbol",
+        "quantity": "Cantidad",
+        "type": "Tipo",
+        "category": "Categoría",
+        "category_placeholder": "Ej.: balones"
+      },
+      "type": {
+        "REUSABLE": "Reutilizable",
+        "CONSUMABLE": "Consumible"
+      }
+    },
+    "performance": {
+      "title": "Rendimiento",
+      "load_failed": "No se pudieron cargar los datos de rendimiento",
+      "team_average": "Media del equipo",
+      "team_average_unit": "Media del equipo ({unit})",
+      "best": "Mejor marca",
+      "records": "Registros: {count}",
+      "empty": "No hay datos de rendimiento"
+    },
+    "skill": {
+      "title": "Habilidades y certificaciones",
+      "load_failed": "No se pudieron cargar los datos",
+      "list_title": "Lista de habilidades",
+      "matrix_title": "Matriz de habilidades",
+      "category_title": "Gestión de categorías",
+      "category": "Categoría",
+      "status_label": "Estado",
+      "status": {
+        "ACTIVE": "Vigente",
+        "EXPIRED": "Caducada",
+        "PENDING_REVIEW": "Pendiente de revisión",
+        "NONE": "No registrada"
+      },
+      "list": {
+        "all": "Todas",
+        "all_categories": "Todas las categorías",
+        "load_failed": "No se pudo cargar la lista de habilidades",
+        "deleted": "Habilidad eliminada",
+        "delete_failed": "No se pudo eliminar la habilidad",
+        "verified": "Habilidad aprobada",
+        "verify_failed": "No se pudo aprobar la habilidad",
+        "certificate_failed": "No se pudo obtener el certificado",
+        "register": "Registrar habilidad",
+        "keyword": "Buscar por palabra clave",
+        "empty": "No hay habilidades ni certificaciones",
+        "acquired": "Obtenida: {date}",
+        "expires": "Caduca: {date}",
+        "approved_on": "Aprobada ({date})"
+      },
+      "matrix": {
+        "load_failed": "No se pudo cargar la matriz de habilidades",
+        "empty": "No hay datos de la matriz",
+        "member": "Miembro"
+      },
+      "category_form": {
+        "load_failed": "No se pudieron cargar las categorías",
+        "updated": "Categoría actualizada",
+        "created": "Categoría creada",
+        "save_failed": "No se pudo guardar la categoría",
+        "deleted": "Categoría eliminada",
+        "delete_failed": "No se pudo eliminar la categoría",
+        "add": "Añadir categoría",
+        "edit": "Editar categoría",
+        "empty": "No hay categorías",
+        "inactive": "Inactiva",
+        "active": "Activa",
+        "order_value": "Orden: {order}",
+        "order": "Orden de visualización",
+        "name": "Nombre de la categoría",
+        "name_placeholder": "Ej.: permiso de conducir",
+        "description_placeholder": "Descripción de la categoría",
+        "icon": "Icono",
+        "icon_placeholder": "Ej.: pi pi-car",
+        "icon_hint": "Introduzca el nombre de clase de PrimeIcons"
+      },
+      "form": {
+        "edit_title": "Editar habilidad",
+        "create_title": "Registrar habilidad",
+        "upload_failed": "No se pudo subir el certificado",
+        "updated": "Habilidad actualizada",
+        "created": "Habilidad registrada",
+        "save_failed": "No se pudo guardar la habilidad",
+        "category_placeholder": "Seleccione una categoría",
+        "name": "Nombre de la habilidad",
+        "name_placeholder": "Ej.: permiso de conducir de turismo",
+        "issuer": "Emisor",
+        "issuer_placeholder": "Ej.: Comisión de Seguridad Pública",
+        "number": "N.º de certificación",
+        "number_placeholder": "Ej.: ABC-12345",
+        "acquired_on": "Fecha de obtención",
+        "expires_at": "Fecha de caducidad",
+        "certificate": "Certificado",
+        "certificate_uploaded": "Certificado subido"
+      }
+    }
+  }
+}

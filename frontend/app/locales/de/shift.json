@@ -427,6 +427,10 @@
         "accepter": "Tauschpartner: {name}",
         "accepterUnavailable": "Tauschpartner nicht verfügbar",
         "accepterUndecided": "Tauschpartner offen",
+        "recipientOpenCall": "Offen für alle",
+        "recipientMe": "An Sie gerichtet",
+        "recipientSpecific": "An bestimmte Mitglieder gerichtet",
+        "approveBlockedNotDesignated": "Eine Genehmigung ist nicht möglich, weil eine nicht benannte Person angenommen hat. Bitte lehnen Sie die Anfrage ab.",
         "slotDetails": "{date} · {timeRange}",
         "slotUnavailable": "Schichtzeit nicht verfügbar",
         "endsNextDay": "endet am nächsten Tag",
@@ -575,7 +579,8 @@
       },
       "validation": {
         "rateRequired": "Bitte geben Sie einen Stundensatz ein",
-        "ratePositive": "Bitte geben Sie einen Stundensatz von mindestens 1 JPY ein"
+        "ratePositive": "Bitte geben Sie einen Stundensatz von mindestens 1 JPY ein",
+        "rateMax": "Bitte geben Sie einen Stundensatz von höchstens 100.000 JPY ein"
       },
       "readOnlyNotice": "Sie dürfen Stundenlöhne nur einsehen. Zum Erfassen oder Ändern ist die Berechtigung „Schichten verwalten“ erforderlich."
     },

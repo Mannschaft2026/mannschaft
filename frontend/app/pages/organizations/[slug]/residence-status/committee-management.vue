@@ -47,12 +47,12 @@ onMounted(async () => {
 <template>
   <div class="flex flex-col gap-6 p-6">
     <div class="flex items-center justify-between">
-      <h1 class="text-2xl font-bold">見守り委員会管理</h1>
+      <h1 class="text-2xl font-bold">{{ $t('residence_status.committee.title') }}</h1>
     </div>
 
     <!-- ダッシュボード統計サマリ -->
     <section class="flex flex-col gap-3">
-      <h2 class="text-lg font-semibold">リスク分布サマリ</h2>
+      <h2 class="text-lg font-semibold">{{ $t('residence_status.committee.risk_summary') }}</h2>
 
       <div v-if="loadingDashboard" class="flex items-center justify-center py-8">
         <LoadingBounce />
@@ -64,7 +64,7 @@ onMounted(async () => {
             {{ dashboard.highRiskCount }}
           </div>
           <div class="text-sm text-gray-500 mt-1">
-            高リスク住民数
+            {{ $t('residence_status.committee.high_risk_residents') }}
           </div>
         </div>
         <div class="border border-orange-300 rounded-lg p-4 text-center bg-orange-50 dark:bg-orange-950/20">
@@ -72,7 +72,7 @@ onMounted(async () => {
             {{ dashboard.midRiskCount }}
           </div>
           <div class="text-sm text-gray-500 mt-1">
-            中リスク住民数
+            {{ $t('residence_status.committee.mid_risk_residents') }}
           </div>
         </div>
         <div class="border border-green-300 rounded-lg p-4 text-center bg-green-50 dark:bg-green-950/20">
@@ -80,7 +80,7 @@ onMounted(async () => {
             {{ dashboard.lowRiskCount }}
           </div>
           <div class="text-sm text-gray-500 mt-1">
-            低リスク住民数
+            {{ $t('residence_status.committee.low_risk_residents') }}
           </div>
         </div>
         <div class="border rounded-lg p-4 text-center bg-white dark:bg-surface-800">
@@ -88,72 +88,72 @@ onMounted(async () => {
             {{ dashboard.totalResidents }}
           </div>
           <div class="text-sm text-gray-500 mt-1">
-            総住民数
+            {{ $t('residence_status.common.total_residents') }}
           </div>
         </div>
       </div>
 
       <div v-else class="text-center py-8 text-gray-400">
-        データがありません
+        {{ $t('residence_status.common.no_data') }}
       </div>
     </section>
 
     <!-- ActivityScoreCard デモ表示 -->
     <section class="flex flex-col gap-3">
-      <h2 class="text-lg font-semibold">リスクスコア表示例</h2>
+      <h2 class="text-lg font-semibold">{{ $t('residence_status.committee.score_example') }}</h2>
       <div class="flex flex-wrap gap-4">
         <ActivityScoreCard
           :score="45"
-          resident-name="見本 太郎"
+          :resident-name="$t('residence_status.committee.sample_name_1')"
           last-seen-at="2026-04-01T10:00:00Z"
         />
         <ActivityScoreCard
           :score="25"
-          resident-name="見本 花子"
+          :resident-name="$t('residence_status.committee.sample_name_2')"
           last-seen-at="2026-05-01T08:30:00Z"
         />
         <ActivityScoreCard
           :score="10"
-          resident-name="見本 三郎"
+          :resident-name="$t('residence_status.committee.sample_name_3')"
         />
       </div>
     </section>
 
     <!-- 委員会操作パネル -->
     <section class="flex flex-col gap-4">
-      <h2 class="text-lg font-semibold">委員会操作</h2>
+      <h2 class="text-lg font-semibold">{{ $t('residence_status.committee.operations') }}</h2>
 
       <div class="border rounded-lg p-4 bg-white dark:bg-surface-800 flex flex-col gap-4">
         <div class="flex flex-col gap-2">
-          <label class="text-sm font-medium">委員会ID</label>
+          <label class="text-sm font-medium">{{ $t('residence_status.common.committee_id') }}</label>
           <div class="flex items-center gap-2 flex-wrap">
             <InputText
               v-model="committeeIdInput"
               type="number"
-              placeholder="委員会IDを入力"
+              :placeholder="$t('residence_status.common.committee_id_placeholder')"
               style="width: 14rem"
             />
             <Button
-              label="訪問履歴を見る"
+              :label="$t('residence_status.committee.view_visits')"
               icon="pi pi-list"
               :disabled="!committeeIdInput || Number(committeeIdInput) <= 0"
               @click="goToVisitsReview"
             />
           </div>
           <p class="text-xs text-gray-400">
-            委員会IDを入力して訪問履歴を確認できます
+            {{ $t('residence_status.committee.view_visits_help') }}
           </p>
         </div>
 
         <div class="border-t pt-4">
           <Button
-            label="新規訪問記録を作成"
+            :label="$t('residence_status.committee.create_visit')"
             icon="pi pi-plus"
             severity="success"
             @click="goToVisitForm"
           />
           <p class="text-xs text-gray-400 mt-2">
-            見守り委員が実施した訪問の記録を新たに登録します
+            {{ $t('residence_status.committee.create_visit_help') }}
           </p>
         </div>
       </div>

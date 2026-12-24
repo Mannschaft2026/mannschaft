@@ -427,6 +427,10 @@
         "accepter": "교대 상대: {name}",
         "accepterUnavailable": "교대 상대 이름을 확인할 수 없습니다",
         "accepterUndecided": "교대 상대 미정",
+        "recipientOpenCall": "전원 모집",
+        "recipientMe": "나에게 지명됨",
+        "recipientSpecific": "지명 있음",
+        "approveBlockedNotDesignated": "지명되지 않은 사람이 수락했으므로 승인할 수 없습니다. 거절해 주세요.",
         "slotDetails": "{date} · {timeRange}",
         "slotUnavailable": "근무 시간을 확인할 수 없습니다",
         "endsNextDay": "다음 날 종료",
@@ -575,7 +579,8 @@
       },
       "validation": {
         "rateRequired": "시급을 입력해 주세요",
-        "ratePositive": "시급은 1엔 이상으로 입력해 주세요"
+        "ratePositive": "시급은 1엔 이상으로 입력해 주세요",
+        "rateMax": "시급은 100,000엔 이하로 입력해 주세요"
       },
       "readOnlyNotice": "시급은 열람만 허용됩니다. 등록·변경에는 \"근무 시프트 관리\" 권한이 필요합니다."
     },

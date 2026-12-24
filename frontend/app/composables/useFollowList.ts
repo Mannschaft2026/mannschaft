@@ -6,6 +6,7 @@ import type { FollowRecord, FollowListVisibility } from '~/types/social-profile'
  */
 export function useFollowList() {
   const socialApi = useSocialProfileApi()
+  const { handleError } = useErrorHandler()
 
   const following = ref<FollowRecord[]>([])
   const followers = ref<FollowRecord[]>([])
@@ -34,6 +35,8 @@ export function useFollowList() {
       const res = await socialApi.listFollowing({ cursor: followingCursor.value, size })
       following.value.push(...res.data)
       followingCursor.value = res.meta.nextCursor
+    } catch (error) {
+      handleError(error)
     } finally {
       followingLoading.value = false
     }
@@ -59,6 +62,8 @@ export function useFollowList() {
       const res = await socialApi.listFollowers({ cursor: followersCursor.value, size })
       followers.value.push(...res.data)
       followersCursor.value = res.meta.nextCursor
+    } catch (error) {
+      handleError(error)
     } finally {
       followersLoading.value = false
     }

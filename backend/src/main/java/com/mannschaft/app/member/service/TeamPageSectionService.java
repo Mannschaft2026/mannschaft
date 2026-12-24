@@ -14,7 +14,6 @@ import com.mannschaft.app.member.repository.TeamPageSectionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -34,6 +33,7 @@ public class TeamPageSectionService {
 
     private final TeamPageSectionRepository sectionRepository;
     private final TeamPageService pageService;
+    private final MemberPageWriter pageWriter;
     private final MemberMapper memberMapper;
 
     /**
@@ -50,11 +50,10 @@ public class TeamPageSectionService {
     /**
      * セクションを追加する。
      */
-    @Transactional
     public SectionResponse createSection(Long actorUserId, Long pageId, CreateSectionRequest request) {
         // ページ存在確認 + entity 由来スコープで ADMIN 以上検証（Wave3-B2 member 認可根治）
         TeamPageEntity page = pageService.findPageOrThrow(pageId);
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
+        boolean draftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, page);
 
         SectionType sectionType = EnumInputParser.parse(SectionType.class, request.getSectionType(), "sectionType");
         Integer sortOrder = request.getSortOrder() != null ? request.getSortOrder() : 0;
@@ -69,43 +68,49 @@ public class TeamPageSectionService {
                 .sortOrder(sortOrder)
                 .build();
 
-        TeamPageSectionEntity saved = sectionRepository.save(entity);
-        log.info("セクション作成: pageId={}, sectionId={}", pageId, saved.getId());
-        return memberMapper.toSectionResponse(saved);
+        return pageWriter.write(pageId, draftAllowed, locked -> {
+            TeamPageSectionEntity saved = sectionRepository.save(entity);
+            log.info("セクション作成: pageId={}, sectionId={}", pageId, saved.getId());
+            return memberMapper.toSectionResponse(saved);
+        });
     }
 
     /**
      * セクションを更新する。
      */
-    @Transactional
     public SectionResponse updateSection(Long actorUserId, Long sectionId, UpdateSectionRequest request) {
-        TeamPageSectionEntity entity = findSectionOrThrow(sectionId);
+        Long pageId = findSectionOrThrow(sectionId).getTeamPageId();
         // URL に pageId/teamId を含まない bare id エンドポイントのため、entity 由来（teamPageId経由の
         // ページ）スコープで ADMIN 以上を検証する（Wave3-B2 member BOLA対策）。
-        TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
+        TeamPageEntity page = pageService.findPageOrThrow(pageId);
+        boolean draftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, page);
 
-        Integer sortOrder = request.getSortOrder() != null ? request.getSortOrder() : entity.getSortOrder();
+        return pageWriter.write(pageId, draftAllowed, locked -> {
+            TeamPageSectionEntity entity = findSectionOrThrow(sectionId);
+            Integer sortOrder = request.getSortOrder() != null ? request.getSortOrder() : entity.getSortOrder();
 
-        entity.update(request.getTitle(), request.getContent(),
-                request.getImageS3Key(), request.getImageCaption(), sortOrder);
+            entity.update(request.getTitle(), request.getContent(),
+                    request.getImageS3Key(), request.getImageCaption(), sortOrder);
 
-        TeamPageSectionEntity saved = sectionRepository.save(entity);
-        log.info("セクション更新: sectionId={}", sectionId);
-        return memberMapper.toSectionResponse(saved);
+            TeamPageSectionEntity saved = sectionRepository.save(entity);
+            log.info("セクション更新: sectionId={}", sectionId);
+            return memberMapper.toSectionResponse(saved);
+        });
     }
 
     /**
      * セクションを削除する。
      */
-    @Transactional
     public void deleteSection(Long actorUserId, Long sectionId) {
-        TeamPageSectionEntity entity = findSectionOrThrow(sectionId);
+        Long pageId = findSectionOrThrow(sectionId).getTeamPageId();
         // BOLA対策: entity 由来（teamPageId経由のページ）スコープで ADMIN 以上を検証する（Wave3-B2 member）。
-        TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        pageService.checkPageAdminOrNotFound(actorUserId, page);
-        sectionRepository.delete(entity);
-        log.info("セクション削除: sectionId={}", sectionId);
+        TeamPageEntity page = pageService.findPageOrThrow(pageId);
+        boolean draftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, page);
+        pageWriter.write(pageId, draftAllowed, locked -> {
+            sectionRepository.delete(findSectionOrThrow(sectionId));
+            log.info("セクション削除: sectionId={}", sectionId);
+            return null;
+        });
     }
 
     /**

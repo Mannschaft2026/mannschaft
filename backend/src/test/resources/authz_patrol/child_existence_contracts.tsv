@@ -55,7 +55,7 @@ DELETE	/api/v1/parental-consent/invitations/{linkId}	SELF	linkId	保護者同意
 DELETE	/api/v1/parental-consent/parents/{linkId}	SELF	linkId	保護者同意リンク（本人）	要	秘匿済み
 GET	/api/v1/users/me/oauth/link/{provider}/auth-url	SELF	provider	OAuthプロバイダ名	不要	未確認
 DELETE	/api/v1/users/me/oauth/{provider}	SELF	provider	OAuthプロバイダ名	不要	未確認
-DELETE	/api/v1/bulletin/attachments/{id}	ADMIN	id	掲示板 添付	要	未是正
+DELETE	/api/v1/bulletin/attachments/{id}	DELEGATED	id	掲示板 添付	要	秘匿済み
 GET	/api/v1/bulletin/attachments/{id}/download-url	SCOPE_MEMBER	id	掲示板 添付	要	未是正
 DELETE	/api/v1/bulletin/categories/{categoryId}	DELEGATED	categoryId	掲示板 カテゴリ	要	未是正
 PUT	/api/v1/bulletin/categories/{categoryId}	DELEGATED	categoryId	掲示板 カテゴリ	要	未是正
@@ -425,10 +425,10 @@ DELETE	/api/v1/system-admin/templates/{id}	ADMIN	id	運営（system-admin）資�
 PATCH	/api/v1/system-admin/templates/{id}	ADMIN	id	運営（system-admin）資源	不要	秘匿済み
 DELETE	/api/v1/timeline/bookmarks/{postId}	SELF	postId	タイムライン ブックマーク（本人）	要	秘匿済み
 POST	/api/v1/timeline/bookmarks/{postId}	SCOPE_MEMBER	postId	タイムライン ブックマーク	要	秘匿済み
-DELETE	/api/v1/timeline/posts/{id}	ADMIN	id	タイムライン投稿（削除）	要	未是正
+DELETE	/api/v1/timeline/posts/{id}	DELEGATED	id	タイムライン投稿（削除）	要	秘匿済み
 GET	/api/v1/timeline/posts/{id}	SCOPE_MEMBER	id	タイムライン投稿	要	秘匿済み
-PATCH	/api/v1/timeline/posts/{id}	DELEGATED	id	タイムライン投稿（更新）	要	未是正
-POST	/api/v1/timeline/posts/{id}/pin	ADMIN	id	タイムライン投稿（ピン留め）	要	未是正
+PATCH	/api/v1/timeline/posts/{id}	SCOPE_MEMBER	id	タイムライン投稿（更新）	要	秘匿済み
+POST	/api/v1/timeline/posts/{id}/pin	DELEGATED	id	タイムライン投稿（ピン留め）	要	秘匿済み
 GET	/api/v1/timeline/posts/{id}/replies	SCOPE_MEMBER	id	タイムライン投稿（返信一覧）	要	秘匿済み
 DELETE	/api/v1/timeline/posts/{postId}/reactions	SCOPE_MEMBER	postId	タイムライン リアクション	要	秘匿済み
 POST	/api/v1/timeline/posts/{postId}/reactions	SCOPE_MEMBER	postId	タイムライン リアクション	要	秘匿済み
@@ -454,6 +454,4 @@ GET	/api/v1/users/me/projects/{id}	SELF	id	プロジェクト（個人）	要	�
 PUT	/api/v1/users/me/projects/{id}	SELF	id	プロジェクト（個人）	要	秘匿済み
 DELETE	/api/v1/users/me/todo-status-labels/{labelId}	SELF	labelId	TODO ステータスラベル（個人）	要	秘匿済み
 PUT	/api/v1/users/me/todo-status-labels/{labelId}	SELF	labelId	TODO ステータスラベル（個人）	要	秘匿済み
-PATCH	/api/v1/organizations/{orgId}/translations/{id}/publish	ADMIN	id	コンテンツ翻訳（組織）	要	未確認
-PATCH	/api/v1/organizations/{orgId}/translations/{id}/status	SCOPE_MEMBER	id	コンテンツ翻訳（組織）	要	未確認
 DELETE	/api/v1/visibility-templates/{id}	SELF	id	公開範囲テンプレート（本人）	要	秘匿済み

@@ -88,7 +88,7 @@ jobs:
           ./gradlew bootJar -x test --no-daemon --build-cache
 
       - name: Set up Node.js 22.23.2
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22.23.2'
 

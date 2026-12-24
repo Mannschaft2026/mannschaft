@@ -211,7 +211,9 @@ INDEX idx_shift_requests_admin_input_by (admin_input_by)                        
 
 公開後のシフト交代リクエスト。**v2.1 より 2 パターンをサポートする**:
 
-- **(A-2) 個別交代依頼**: `target_user_id` に特定メンバーを指名。`is_open_call = FALSE`。既存 v2 の挙動を踏襲
+- **(A-2) 個別交代依頼**: `target_user_id` に特定メンバーを指名。`is_open_call = FALSE`。既存 v2 の挙動を踏襲。
+  **現行の実装**は単数の `target_user_id` ではなく、JSON 配列の `target_user_ids`（複数指名可）と `recipient_mode = 'SPECIFIC'` を使う。
+  承諾できるのは `target_user_ids` に含まれる人だけで、null・空の SPECIFIC は誰も承諾できない。承認時も受諾者が宛先に含まれることを確かめる（CMP-261223-1753）
 - **(A-3) オープンコール（全体募集）**: `target_user_id = NULL` かつ `is_open_call = TRUE`。チーム全員に broadcast し、先着で手を挙げたメンバーが `claimed_by` に記録される
 
 | カラム名 | 型 | NULL | デフォルト | 説明 |
@@ -223,7 +225,7 @@ INDEX idx_shift_requests_admin_input_by (admin_input_by)                        
 | `is_open_call` | BOOLEAN | NO | FALSE | **【v2.1 新規】** TRUE = オープンコール全体募集。`target_user_id IS NULL` と組み合わせる |
 | `claimed_by` | BIGINT UNSIGNED | YES | NULL | **【v2.1 新規】** FK → users。オープンコールで先着した候補メンバー（先着優先、楽観ロックで競合防止） |
 | `claimed_at` | DATETIME | YES | NULL | **【v2.1 新規】** `claimed_by` が決まった日時 |
-| `accepter_id` | BIGINT UNSIGNED | YES | NULL | FK → users。実際に交代を引き受けるメンバー。個別交代では指名相手、オープンコールでは `claimed_by` と同値になるのが通常。管理者が別候補に差し替えると上書き可能 |
+| `accepter_id` | BIGINT UNSIGNED | YES | NULL | FK → users。実際に交代を引き受けるメンバー。個別交代では指名相手、オープンコールでは `claimed_by` と同値になるのが通常。管理者が別候補に差し替えると上書き可能（※ 差し替えは廃止済みの全体募集の先着 claim の設計。指名した依頼では、指名に含まれない人を受諾者にした承認を拒否する。CMP-261223-1753） |
 | `status` | VARCHAR(20) | NO | 'PENDING' | リクエスト状態（PENDING / ACCEPTED / APPROVED / REJECTED / CANCELLED）。`OPEN_CALL` / `CLAIMED` は **廃止（CMP-260903-0655）**。enum 定数は旧行の読み出し互換のため残置しているが、新規に書き込む経路は無い |
 | `reason` | VARCHAR(500) | YES | NULL | 交代理由（例: 「体調不良のため」） |
 | `admin_note` | VARCHAR(500) | YES | NULL | 管理者コメント（承認・却下時） |
@@ -357,7 +359,7 @@ INDEX idx_availability_team (team_id, user_id)                        -- チー�
 | `id` | BIGINT UNSIGNED | NO | AUTO_INCREMENT | PK |
 | `user_id` | BIGINT UNSIGNED | NO | — | FK → users。ON DELETE CASCADE |
 | `team_id` | BIGINT UNSIGNED | NO | — | FK → teams。ON DELETE CASCADE |
-| `hourly_rate` | DECIMAL(10,2) | NO | — | 時給（円）。例: 1200.00 |
+| `hourly_rate` | DECIMAL(10,2) | NO | — | 時給（円）。例: 1200.00。登録・訂正の入力上限は 100,000（API の検証。DB 制約ではないので、上限導入前の超過行は残りうる） |
 | `effective_from` | DATE | NO | — | 適用開始日。時給改定時に新レコードを追加 |
 | `created_at` | DATETIME | NO | CURRENT_TIMESTAMP | |
 | `updated_at` | DATETIME | NO | CURRENT_TIMESTAMP ON UPDATE | |

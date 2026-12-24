@@ -2,6 +2,7 @@ package com.mannschaft.app.template.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.template.dto.ModuleResponse;
+import com.mannschaft.app.template.service.ModuleScopeView;
 import com.mannschaft.app.template.service.ModuleService;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,6 +26,7 @@ import java.util.List;
 public class ModuleController {
 
     private final ModuleService moduleService;
+    private final ModuleScopeView moduleScopeView;
 
     /**
      * 選択式モジュールカタログを取得する。
@@ -37,7 +39,8 @@ public class ModuleController {
     @Operation(summary = "モジュールカタログ取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<ModuleResponse>>> getModuleCatalog() {
-        return ResponseEntity.ok(ApiResponse.of(moduleService.getModuleCatalog()));
+        // 閉鎖中は範囲外を除く（陣 A4-7 T1。キャッシュの外で絞る）
+        return ResponseEntity.ok(ApiResponse.of(moduleScopeView.moduleCatalog(moduleService.getModuleCatalog())));
     }
 
     /**
@@ -51,6 +54,7 @@ public class ModuleController {
     @Operation(summary = "モジュール詳細取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<ModuleResponse>> getModule(@PathVariable Long id) {
-        return ResponseEntity.ok(moduleService.getModule(id));
+        // 閉鎖中の範囲外は 403 FEATURE_GATE_001（陣 A4-7 T1・裁可）
+        return ResponseEntity.ok(ApiResponse.of(moduleScopeView.module(moduleService.getModule(id).getData())));
     }
 }

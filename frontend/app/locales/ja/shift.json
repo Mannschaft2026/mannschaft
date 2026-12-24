@@ -292,6 +292,10 @@
         "accepter": "交代相手: {name}",
         "accepterUnavailable": "交代相手名を確認できません",
         "accepterUndecided": "交代相手 未定",
+        "recipientOpenCall": "全員募集",
+        "recipientMe": "あなたへの指名",
+        "recipientSpecific": "指名あり",
+        "approveBlockedNotDesignated": "指名されていない人が引き受けたため承認できません。却下してください。",
         "slotDetails": "{date} {timeRange}",
         "slotUnavailable": "シフト日時を確認できません",
         "endsNextDay": "翌日終了",
@@ -575,7 +579,8 @@
       },
       "validation": {
         "rateRequired": "時給を入力してください",
-        "ratePositive": "時給は1円以上で入力してください"
+        "ratePositive": "時給は1円以上で入力してください",
+        "rateMax": "時給は100,000円以下で入力してください"
       },
       "readOnlyNotice": "時給の閲覧のみ許可されています。登録・変更には「シフトの管理」権限が必要です。"
     },

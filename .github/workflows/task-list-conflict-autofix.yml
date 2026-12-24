@@ -65,7 +65,7 @@ jobs:
       - name: App token を発行
         id: app-token
         if: steps.config.outputs.enabled == 'true'
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.LEDGER_BOT_APP_ID }}
           private-key: ${{ secrets.LEDGER_BOT_PRIVATE_KEY }}
@@ -87,7 +87,7 @@ jobs:
 
       - name: Node.js 24
         if: steps.config.outputs.enabled == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 24
 

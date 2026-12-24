@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261008-1705",
+  "scope": "app",
+  "implementation": {
+    "pr": 6116,
+    "sha": "09b12f2f2485e9a30aa13bfde381972f7ab3e9c1"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織のダッシュボードに、既存カードと統一したブログ入口を表示する。アコーディオンを開かず利用でき、個人ブログと区別できる。",
+      "tests": [
+        { "name": "ScopeDashboard ブログへの導線", "evidence": "frontend/app/components/ScopeDashboard.spec.ts" },
+        { "name": "採用後のPC・モバイル実機と独立探索", "evidence": "docs/evidence/CMP-261008-1705-verification.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "チーム・組織それぞれで既存の表示条件を守り、同じ所属先の公開記事へ遷移する。PCとモバイルでアイコンが描画される。",
+      "tests": [
+        { "name": "所属先・表示条件・PrimeIconsの採用後確認", "evidence": "docs/evidence/CMP-261008-1705-verification.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51289470444 },
+    { "runId": 51289470459 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-261008-1705-verification.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261008-1705-verification.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261008-1705-verification.md" }
+  },
+  "regressions": [
+    {
+      "description": "チーム・組織のブログ入口をアコーディオンを開かずに見つけられず、既存ウィジェットと同じ見た目のカード全体で遷移できなかった。",
+      "test": "ScopeDashboard ブログへの導線",
+      "redEvidence": "docs/evidence/CMP-261008-1705-verification.md",
+      "greenEvidence": "docs/evidence/CMP-261008-1705-verification.md"
+    }
+  ]
+}

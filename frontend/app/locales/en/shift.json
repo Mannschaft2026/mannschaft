@@ -441,6 +441,10 @@
         "accepter": "Partner: {name}",
         "accepterUnavailable": "Partner unavailable",
         "accepterUndecided": "Partner not decided",
+        "recipientOpenCall": "Open to everyone",
+        "recipientMe": "Addressed to you",
+        "recipientSpecific": "Addressed to specific members",
+        "approveBlockedNotDesignated": "This cannot be approved because someone who was not designated accepted it. Please reject it.",
         "slotDetails": "{date} · {timeRange}",
         "slotUnavailable": "Shift details unavailable",
         "endsNextDay": "ends the next day",
@@ -575,7 +579,8 @@
       },
       "validation": {
         "rateRequired": "Please enter an hourly rate",
-        "ratePositive": "Please enter an hourly rate of 1 or more"
+        "ratePositive": "Please enter an hourly rate of 1 or more",
+        "rateMax": "Please enter an hourly rate of 100,000 JPY or less"
       },
       "readOnlyNotice": "You can only view hourly rates. Registering or changing them requires the \"Manage shifts\" permission."
     },

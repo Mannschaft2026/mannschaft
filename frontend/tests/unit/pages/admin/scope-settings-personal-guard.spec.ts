@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterAll, beforeAll, beforeEach, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import LineSettingsPage from '~/pages/admin/line-settings.vue'
 import ScheduleSettingsPage from '~/pages/admin/schedule-settings.vue'
@@ -47,7 +47,19 @@ async function settle() {
   await new Promise(resolve => setTimeout(resolve, 0))
 }
 
+const OPERATIONS = /保存|削除|カテゴリを追加|アカウントを追加/
+
 describe.each(pages)('pages/admin $name 設定 — 個人スコープガード', ({ name, page, api }) => {
+  // 操作ボタンの有無を日本語の文言で確かめるため、表示言語を固定する
+  let restoreLocale: () => Promise<void>
+  beforeAll(async () => {
+    const { $i18n } = useNuxtApp()
+    const initialLocale = $i18n.locale.value
+    restoreLocale = () => $i18n.setLocale(initialLocale)
+    await $i18n.setLocale('ja')
+  }, 60_000)
+  afterAll(() => restoreLocale())
+
   beforeEach(() => {
     api.mockReset()
     api.mockResolvedValue({ data: [] })
@@ -61,7 +73,7 @@ describe.each(pages)('pages/admin $name 設定 — 個人スコープガード',
     expect(wrapper.find('[data-testid="personal-scope-unsupported"]').exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
     // 追加・保存・削除などの操作ボタンは出さない（押しても API を呼べないため）。
-    expect(wrapper.text()).not.toMatch(/保存|削除|カテゴリを追加|アカウントを追加/)
+    expect(wrapper.text()).not.toMatch(OPERATIONS)
     expect(api).not.toHaveBeenCalled()
   })
 
@@ -71,6 +83,7 @@ describe.each(pages)('pages/admin $name 設定 — 個人スコープガード',
     await settle()
 
     expect(wrapper.find('[data-testid="personal-scope-unsupported"]').exists()).toBe(false)
+    expect(wrapper.text()).toMatch(OPERATIONS)
     expect(api).toHaveBeenCalled()
   })
 })
