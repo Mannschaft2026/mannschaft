@@ -73,9 +73,7 @@ public class PerformanceStatsService {
             metrics = metricService.getActiveMetrics(teamId);
         }
         // F07.2「MEMBER の閲覧制限」: メンバー非公開の指標は管理者以外の応答に含めない（metricId 指定でも同じ）
-        if (!scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, teamId, SCOPE_TEAM)) {
-            metrics = metrics.stream().filter(m -> Boolean.TRUE.equals(m.getIsVisibleToMembers())).toList();
-        }
+        metrics = PerformanceMetricViewScope.resolve(scopeContentAccessGate, actorUserId, teamId).filter(metrics);
 
         LocalDate from = dateFrom != null ? dateFrom : LocalDate.now().minusMonths(3);
         LocalDate to = dateTo != null ? dateTo : LocalDate.now();
@@ -147,7 +145,10 @@ public class PerformanceStatsService {
         // 閲覧系: checkMembership。特定メンバー（userIdパス）の成績・健康関連データの越境を防ぐ。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
+        // 本人と管理者以外には、メンバー非公開の指標を含めない
+        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
+                .resolveForMember(scopeContentAccessGate, actorUserId, teamId, userId)
+                .filter(metricService.getActiveMetrics(teamId));
         LocalDate from = dateFrom != null ? dateFrom : LocalDate.now().minusMonths(3);
         LocalDate to = dateTo != null ? dateTo : LocalDate.now();
 
@@ -341,7 +342,10 @@ public class PerformanceStatsService {
         // 閲覧系: checkMembership。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
+        // 管理者以外には、メンバー非公開の指標の記録を含めない（下の metricMap による絞り込みで記録ごと落ちる）
+        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
+                .resolve(scopeContentAccessGate, actorUserId, teamId)
+                .filter(metricService.getActiveMetrics(teamId));
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
                 .collect(Collectors.toMap(PerformanceMetricEntity::getId, m -> m));
 
@@ -389,7 +393,10 @@ public class PerformanceStatsService {
         // 閲覧系: checkMembership。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
+        // 管理者以外には、メンバー非公開の指標の記録を含めない（下の metricMap による絞り込みで記録ごと落ちる）
+        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
+                .resolve(scopeContentAccessGate, actorUserId, teamId)
+                .filter(metricService.getActiveMetrics(teamId));
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
                 .collect(Collectors.toMap(PerformanceMetricEntity::getId, m -> m));
 
