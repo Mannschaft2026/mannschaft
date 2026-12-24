@@ -586,7 +586,7 @@ POST	/api/v1/organizations/{slug}/officers	in	organization	OrganizationExtendedP
 PUT	/api/v1/organizations/{slug}/officers/reorder	in	organization	OrganizationExtendedProfileController		1
 DELETE	/api/v1/organizations/{slug}/officers/{officerId}	in	organization	OrganizationExtendedProfileController		1
 PATCH	/api/v1/organizations/{slug}/officers/{officerId}	in	organization	OrganizationExtendedProfileController		1
-GET	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		6
+GET	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		5
 POST	/api/v1/organizations/{slug}/permission-groups	in	organization	OrganizationController		5
 DELETE	/api/v1/organizations/{slug}/permission-groups/{groupId}	in	organization	OrganizationController		1
 PATCH	/api/v1/organizations/{slug}/permission-groups/{groupId}	in	organization	OrganizationController		3

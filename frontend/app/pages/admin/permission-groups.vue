@@ -98,6 +98,7 @@ const {
   loadFailed,
   generation,
   load,
+  refresh,
   reloadSince,
 } = usePermissionGroupList<AdminPermissionGroup, ResolvedEditable>(
   fetchGroupsWithEditable,
@@ -238,25 +239,26 @@ const groupBusy = (groupId: number) => writes.isBusy(keyOf.group(groupId))
 /** 割当ダイアログの対象の内容が、まだ最新と確かめられていない。 */
 const assignGroupPending = computed(() =>
   !!currentScope() && !!selectedGroup.value && writes.isLocked(keyOf.group(selectedGroup.value.id)))
-/** 書き込みの完了を待って対象のグループを取り直す。一覧の取り直しは入力中は保留されるので、ここで揃える。 */
+/**
+ * 書き込みの完了を待って一覧を取り直す（入力中は保留される取り直しを、ここで揃える）。一覧と同じ取得なので、
+ * 表示版・制限・操作可否も一緒に新しくなる。
+ */
 async function syncAssignGroup(groupId: number) {
-  const scope = apiScope.value
   const superseded = () => !showAssignDialog.value || selectedGroup.value?.id !== groupId
-  try {
-    const latest = await writes.fetchLatest(keyOf.group(groupId), null,
-      async () => (await groupApi.getPermissionGroupsWithView(scope)).data.data, superseded)
-    if (!latest) return
-    const found = latest.find(group => group.id === groupId)
-    if (found) selectedGroup.value = found
-    else showAssignDialog.value = false
+  const latest = await writes.fetchLatest(keyOf.group(groupId), null,
+    async () => await refresh() ? groups.value : null, superseded)
+  if (latest === undefined) return
+  const found = latest?.find(group => group.id === groupId)
+  if (found) {
+    selectedGroup.value = found
+    return
   }
-  catch (error) {
-    if (superseded()) return
-    console.error('[permission-groups] 権限グループの取得に失敗しました', error)
-    showError(t('adminConsole.permissionGroups.loadError'))
-    showAssignDialog.value = false
-  }
+  if (latest === null) showError(t('adminConsole.permissionGroups.loadError'))
+  showAssignDialog.value = false
 }
+/** 割当ダイアログの対象が、今の一覧で閉鎖中の割当禁止になっている。 */
+const assignRestricted = computed(() =>
+  groups.value.find(group => group.id === selectedGroup.value?.id)?.restrictedByExtendedScope === true)
 watch(() => showAssignDialog.value && assignGroupPending.value ? selectedGroup.value!.id : null, (groupId) => {
   if (groupId !== null) void syncAssignGroup(groupId)
 })
@@ -295,7 +297,7 @@ async function deleteGroup(group: AdminPermissionGroup) {
 }
 
 async function assignToUser() {
-  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value) return
+  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value) return
   const groupId = selectedGroup.value.id
   const userId = assignUserId.value
   const scope = apiScope.value
@@ -479,9 +481,12 @@ whenAdminGuardReady(ready, () => {
           <label for="admin-pg-assign-user" class="mb-1 block text-sm font-medium">{{ t('adminConsole.permissionGroups.userId') }}</label>
           <InputNumber v-model="assignUserId" input-id="admin-pg-assign-user" class="w-full" />
         </div>
+        <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">
+          {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
+        </Message>
         <div class="flex justify-end gap-2">
           <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text @click="showAssignDialog = false" />
-          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || assignWriting || assignGroupPending" @click="assignToUser" />
+          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || assignWriting || assignGroupPending || assignRestricted" @click="assignToUser" />
         </div>
       </div>
     </Dialog>

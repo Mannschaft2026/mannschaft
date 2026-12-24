@@ -5,6 +5,8 @@
  * - 取得に失敗したら一覧を空にする（古い内容を操作させない）。
  * - `reloadSince` は書き込みの後の取り直し（`useViewWriteOperations`）に使う。
  * - `extra` は一覧と同じ取得で得る付随の値（操作可否など）。一覧と一緒にだけ反映し、片方だけを新しくしない。失敗したら捨てる。
+ * - `refresh` は画面を読み込み中にせず（開いているダイアログを閉じず）取り直す。取得は `load` と同じで、一覧・表示版・
+ *   付随の値を一緒に反映する。一覧を取り直す経路はこの 2 つだけにし、表示版を捨てる取得を画面に作らない。
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
@@ -62,6 +64,8 @@ export function usePermissionGroupList<T, E = never>(
   /** 最後に始めた取得の通し番号と、その完了。 */
   let startedTick = 0
   let latest: Promise<void> = Promise.resolve()
+  /** 進行中の `refresh` の要求番号（無ければ 0）。開閉の食い違いはその応答が解消するので、読み込み直さない。 */
+  let refreshingSeq = 0
 
   function load(): Promise<void> {
     startedTick = nextLoadTick()
@@ -79,9 +83,22 @@ export function usePermissionGroupList<T, E = never>(
     }
   }
 
-  async function fetchList(): Promise<void> {
+  async function refresh(): Promise<boolean> {
+    startedTick = nextLoadTick()
+    latest = fetchList(true)
+    const seq = requestSeq
+    refreshingSeq = seq
+    for (;;) {
+      const awaited = latest
+      await awaited
+      if (refreshingSeq === seq) refreshingSeq = 0
+      if (awaited === latest) return !loadFailed.value
+    }
+  }
+
+  async function fetchList(keepShown = false): Promise<void> {
     const seq = ++requestSeq
-    view.value = null
+    if (!keepShown) view.value = null
     loadFailed.value = false
     loadError.value = undefined
     if (!canLoad()) {
@@ -90,7 +107,7 @@ export function usePermissionGroupList<T, E = never>(
       loading.value = false
       return
     }
-    loading.value = true
+    if (!keepShown) loading.value = true
     try {
       const response = await fetchConsistent(fetcher, () => seq !== requestSeq)
       if (!response) return
@@ -111,7 +128,7 @@ export function usePermissionGroupList<T, E = never>(
   }
 
   watch(() => store.closureState, () => {
-    if (disagrees(view.value)) void load()
+    if (refreshingSeq !== requestSeq && disagrees(view.value)) void load()
   })
 
   // 別の画面で始めた書き込み（保存中に離れた場合）の完了を受け取り、まだ反映していなければ取り直す。
@@ -124,5 +141,5 @@ export function usePermissionGroupList<T, E = never>(
     requestSeq++
   })
 
-  return { groups, extra, view, loading, loadFailed, loadError, generation, load, reloadSince }
+  return { groups, extra, view, loading, loadFailed, loadError, generation, load, refresh, reloadSince }
 }

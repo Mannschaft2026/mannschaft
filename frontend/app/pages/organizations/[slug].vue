@@ -121,7 +121,6 @@ const {
   orgTeams,
   orgTeamsError,
   orgTeamsLoading,
-  permissionGroups,
   loading,
   detailDenied,
   joinRequestStatus,
@@ -130,7 +129,6 @@ const {
   showLeaveConfirm,
   fetchOrg: fetchOrgRaw,
   fetchOrgTeams,
-  fetchPermissionGroups,
   fetchJoinRequestStatus,
   applyJoinRequest,
   withdrawJoinRequest,
@@ -411,7 +409,6 @@ async function loadShellData() {
   if (detailDenied.value) return
   await Promise.all([
     fetchOrgTeams(),
-    isAdmin.value ? fetchPermissionGroups() : Promise.resolve(),
     fetchFollowStatus(),
     fetchJoinRequestStatus(roleName),
     fetchAncestors(),
@@ -689,7 +686,6 @@ provideOrgShellContext({
   childrenHasNext,
   hierarchyLoading,
   fetchChildren,
-  permissionGroups,
   showChildrenTab,
   showTeamSearchLink,
   orgTeamsError,

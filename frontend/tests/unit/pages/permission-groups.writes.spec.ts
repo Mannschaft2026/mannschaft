@@ -738,6 +738,58 @@ describe('管理の画面: グループの更新中の割当・複製', () => {
   })
 })
 
+describe('管理の画面: 割当ダイアログの取り直しは一覧と同じ版付きの取得', () => {
+  /** 編集の保存が閉じた後に失敗し、ロックが残った状態にする。 */
+  async function failAfterClose() {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openEdit({ id: 3 })
+    await settle()
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    arrange('failure')
+    await release()
+    return w
+  }
+  async function openAssign(w: Page) {
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    await settle()
+    vm.assignUserId = 42
+    await settle()
+    return vm
+  }
+
+  it('取り直したら制限対象になっていれば、一覧に反映し、理由を出して割り当てない', async () => {
+    const w = await failAfterClose()
+    server.stored[2]!.permissions = ['MANAGE_FILES']
+    server.view = 'CLOSED'
+    const vm = await openAssign(w)
+    expect(vm.showAssignDialog).toBe(true)
+    expect(w.find('[data-testid="admin-pg-assign-restricted"]').exists()).toBe(true)
+    expect(assignDisabled(w)).toBe(true)
+    expect(w.find('[data-testid="group-restricted-3"]').exists()).toBe(true)
+    const before = sent().length
+    await vm.assignToUser()
+    await settle()
+    expect(sent()).toHaveLength(before)
+  })
+
+  it('取り直して開閉が変わっていれば、今の一覧の表示版で割り当てる', async () => {
+    const w = await failAfterClose()
+    server.view = 'CLOSED'
+    const vm = await openAssign(w)
+    expect(vm.showAssignDialog).toBe(true)
+    expect(w.find('[data-testid="admin-pg-assign-restricted"]').exists()).toBe(false)
+    await vm.assignToUser()
+    await settle()
+    expect(server.writes.at(-1)!.headers).toMatchObject({ 'X-Extended-Scope-View': 'CLOSED' })
+  })
+})
+
 describe.each([
   ['チーム', TeamPermissionGroupsPage, 'team', 77],
   ['組織', OrgPermissionGroupsPage, 'organization', 88],

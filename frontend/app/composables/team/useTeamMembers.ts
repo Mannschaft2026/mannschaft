@@ -105,10 +105,6 @@ export function useTeamMembers() {
   }
 
   // === 権限グループ管理 ===
-  async function getPermissionGroups(teamSlug: string) {
-    return api<{ data: TeamPermissionGroup[] }>(`/api/v1/teams/${teamSlug}/permission-groups`)
-  }
-
   /** BE（PermissionGroupRequest）は権限名ではなく permissionIds と targetRole を受け取る。 */
   /** 版付き（陣 A4-7 T8a）。表示版は一覧と一緒に持ち、割当・更新の保存に添える。 */
   async function getPermissionGroupsWithView(teamSlug: string) {
@@ -162,7 +158,6 @@ export function useTeamMembers() {
     createInviteToken,
     getInviteTokens,
     deleteInviteToken,
-    getPermissionGroups,
     getPermissionGroupsWithView,
     createPermissionGroup,
     updatePermissionGroup,
