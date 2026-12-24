@@ -1,0 +1,147 @@
+{
+  "familyTeam": {
+    "common": {
+      "save_failed": "Speichern fehlgeschlagen",
+      "update_failed": "Aktualisieren fehlgeschlagen",
+      "delete_failed": "Löschen fehlgeschlagen",
+      "delete_confirm": "„{name}“ löschen?",
+      "history_load_failed": "Verlauf konnte nicht geladen werden",
+      "history_empty": "Noch kein Verlauf"
+    },
+    "presence": {
+      "title": "Anwesenheit",
+      "load_failed": "Anwesenheitsdaten konnten nicht geladen werden",
+      "stats_load_failed": "Statistiken konnten nicht geladen werden",
+      "going_out_failed": "Eintrag „Weggehen“ fehlgeschlagen",
+      "home_failed": "Eintrag „Rückkehr“ fehlgeschlagen",
+      "status": {
+        "HOME": "Zu Hause",
+        "GOING_OUT": "Unterwegs",
+        "UNKNOWN": "Unbekannt"
+      },
+      "go_out": "Weggehen",
+      "go_home": "Bin zu Hause",
+      "tab_status": "Status",
+      "tab_history": "Verlauf",
+      "tab_stats": "Statistiken",
+      "expected_return_value": "Voraussichtlich zurück: {datetime}",
+      "empty": "Keine Anwesenheitsdaten der Mitglieder",
+      "event": {
+        "GOING_OUT": "Weggegangen",
+        "HOME": "Zurückgekehrt"
+      },
+      "stats": {
+        "total": "Ereignisse gesamt",
+        "going_out": "Weggegangen",
+        "home": "Zurückgekehrt",
+        "overdue": "Überfällig",
+        "by_member": "Statistik nach Mitglied",
+        "user_id": "Benutzer-ID",
+        "going_out_count": "Wie oft weggegangen",
+        "home_count": "Wie oft zurückgekehrt",
+        "overdue_count": "Wie oft überfällig",
+        "loading": "Statistiken werden geladen..."
+      },
+      "form": {
+        "title": "Weggehen eintragen",
+        "destination": "Ziel",
+        "destination_placeholder": "z. B. Supermarkt",
+        "expected_return": "Voraussichtliche Rückkehr",
+        "message": "Nachricht",
+        "message_placeholder": "Optionale Nachricht"
+      }
+    },
+    "coin_toss": {
+      "title": "Münzwurf",
+      "mode_label": "Modus",
+      "mode": {
+        "COIN": "Münze",
+        "DICE": "Würfel",
+        "CUSTOM": "Eigene"
+      },
+      "action": {
+        "COIN": "Werfen!",
+        "DICE": "Würfeln!",
+        "CUSTOM": "Entscheiden!"
+      },
+      "side": {
+        "heads": "Kopf",
+        "tails": "Zahl"
+      },
+      "toss_failed": "Münzwurf fehlgeschlagen",
+      "share_failed": "Teilen fehlgeschlagen",
+      "history": "Verlauf",
+      "history_title": "Münzwurf-Verlauf",
+      "question": "Frage (optional)",
+      "question_placeholder": "z. B. Was gibt es heute zu Mittag?",
+      "options": "Optionen",
+      "option_placeholder": "Option {number}",
+      "add_option": "Option hinzufügen",
+      "share": "Im Chat teilen"
+    },
+    "anniversary": {
+      "title": "Jahrestage",
+      "load_failed": "Jahrestage konnten nicht geladen werden",
+      "add": "Jahrestag hinzufügen",
+      "edit": "Jahrestag bearbeiten",
+      "upcoming": "Bevorstehende Jahrestage",
+      "days_left": "Noch {count} Tag(e)",
+      "yearly": "Jährlich",
+      "notify_before": "Erinnerung: {count} Tag(e) vorher",
+      "empty": "Keine Jahrestage eingetragen",
+      "form": {
+        "name": "Name",
+        "name_placeholder": "z. B. Gründungstag",
+        "date": "Datum",
+        "repeat": "Jährlich wiederholen",
+        "notify_days": "Erinnerung (Tage vorher)"
+      }
+    },
+    "duty": {
+      "title": "Dienste",
+      "load_failed": "Dienste konnten nicht geladen werden",
+      "add": "Dienst hinzufügen",
+      "edit": "Dienst bearbeiten",
+      "today": "Heutige Dienste",
+      "assignee_id": "ID der zuständigen Person: {id}",
+      "start_date_value": "Startdatum: {date}",
+      "disabled": "Deaktiviert",
+      "empty": "Keine Dienste eingetragen",
+      "rotation": {
+        "DAILY": "Täglich",
+        "WEEKLY": "Wöchentlich",
+        "MONTHLY": "Monatlich"
+      },
+      "form": {
+        "name": "Name des Dienstes",
+        "name_placeholder": "z. B. Müll rausbringen",
+        "rotation_type": "Rotationsart",
+        "start_date": "Startdatum",
+        "icon": "Symbol",
+        "enabled": "Aktiviert"
+      }
+    },
+    "shopping": {
+      "title": "Einkaufslisten",
+      "load_failed": "Einkaufslisten konnten nicht geladen werden",
+      "create_list": "Liste erstellen",
+      "create_title": "Liste erstellen",
+      "edit_title": "Liste bearbeiten",
+      "template": "Vorlage",
+      "archived": "Archiviert",
+      "empty": "Keine Listen",
+      "select_prompt": "Wähle eine Liste aus",
+      "clear_checked": "Abgehakte löschen",
+      "clear_checked_confirm": "Abgehakte Artikel löschen?",
+      "item_placeholder": "Artikel hinzufügen...",
+      "items_empty": "Keine Artikel",
+      "items_load_failed": "Artikel konnten nicht geladen werden",
+      "item_add_failed": "Artikel konnte nicht hinzugefügt werden",
+      "form": {
+        "name": "Listenname",
+        "name_placeholder": "z. B. Wochenendeinkauf",
+        "save_as_template": "Als Vorlage speichern"
+      }
+    }
+  }
+}

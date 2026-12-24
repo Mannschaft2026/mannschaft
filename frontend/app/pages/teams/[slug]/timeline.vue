@@ -8,7 +8,7 @@ definePageMeta({
 
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
-const { team, isAdmin, isAdminOrDeputy } = useTeamShellContext()
+const { team } = useTeamShellContext()
 // 切替前のshellを新しいURLの投稿先として使わず、取得済みの内部IDだけを渡す。
 const numericScopeId = computed(() => {
   const id = team.value?.numericId
@@ -16,6 +16,10 @@ const numericScopeId = computed(() => {
     ? id
     : null
 })
+
+// 操作の入口は画面表示時に取り直した権限で出し分ける（シェルの取得済みの役割は使わない）。
+const { canPost, canModerate, canInteract, reload } = useTimelineScopeCapabilities('team', teamSlug)
+onMounted(() => { void reload() })
 
 const feedRef = ref<{ refresh: () => void } | null>(null)
 const feedReadable = ref(false)
@@ -44,13 +48,14 @@ function onPosted() {
 
     <div class="mx-auto max-w-2xl">
       <TimelinePostForm
-        v-if="feedReadable"
+        v-if="feedReadable && canPost"
         :key="`${teamSlug}:${numericScopeId}`"
         scope-type="TEAM"
         :scope-id="numericScopeId"
         :scope-slug="teamSlug"
         class="mb-4"
         @posted="onPosted"
+        @failed="reload"
       />
 
       <TimelineFeed
@@ -58,8 +63,11 @@ function onPosted() {
         :key="`${teamSlug}:${numericScopeId}`"
         scope-type="TEAM"
         :scope-id="numericScopeId"
-        :can-pin="isAdminOrDeputy"
-        :can-delete-others="isAdmin"
+        :can-pin="canModerate"
+        :can-delete-others="canModerate"
+        :can-reply="canInteract"
+        :can-react="canInteract"
+        @permission-recheck="reload"
         @read-access="onReadAccess"
       />
     </div>

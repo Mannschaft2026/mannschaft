@@ -10,6 +10,8 @@ import { waitForHydration } from '../../helpers/wait'
 export const BE = process.env.API_BASE_URL ?? 'http://localhost:8080'
 export const PASSWORD = 'TestPass2026!'
 export const OPERATOR = 'e2e-operator@test.mannschaft.local'
+/** チーム ADMIN（SYSTEM_ADMIN ではない）。 */
+export const TEAM_ADMIN = 'e2e-dummy-1@test.mannschaft.local'
 export const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
 export type Lang = (typeof LANGS)[number]
 const LANGUAGE_OPTION: Record<Lang, string> = {
@@ -21,8 +23,8 @@ const KANA_OR_KANJI = /[぀-ヺー-ヿ一-鿿]/
 type Messages = Record<string, Record<string, string>>
 const load = (lang: Lang, file: string) =>
   JSON.parse(readFileSync(resolve(process.cwd(), 'app/locales', lang, file), 'utf-8')) as Record<string, Messages>
-/** 名前空間1つ分の文言。 */
-export const messages = (lang: Lang, file: string) => load(lang, `${file}.json`)[file]!
+/** 名前空間1つ分の文言。最上位のキーがファイル名と違うときは root で渡す。 */
+export const messages = (lang: Lang, file: string, root = file) => load(lang, `${file}.json`)[root]!
 export const campaign = (lang: Lang) => (load(lang, 'common.json') as unknown as Messages).campaigns!
 export const button = (lang: Lang) => (load(lang, 'common.json') as unknown as Messages).button!
 
@@ -86,6 +88,51 @@ export function denyDirectAccess(titles: Record<string, string>): void {
       }
     })
   }
+}
+
+type Team = { id: number; name: string; role: string }
+
+/** ログイン中の利用者が ADMIN を務めるチーム。 */
+export async function adminTeam(page: Page): Promise<Team> {
+  const res = await page.request.get(`${BE}/api/v1/me/teams`)
+  expect(res.ok()).toBe(true)
+  const team = ((await res.json()) as { data: Team[] }).data.find((t) => t.role === 'ADMIN')
+  expect(team, 'ADMIN を務めるチーム').toBeDefined()
+  return team!
+}
+
+/** 以後に開く画面の選択中スコープを、このチームにする。 */
+export async function selectTeam(page: Page, team: Team): Promise<void> {
+  await page.addInitScript(
+    (t) => localStorage.setItem('currentScope', JSON.stringify({ type: 'team', id: String(t.id), name: t.name })),
+    team,
+  )
+}
+
+/**
+ * ロール横断: チームに属さない利用者と SYSTEM_ADMIN は、そのチームを選んで URL を直接開いても入れない。
+ * titles は path → ja の見出し。api を渡すと、その API が呼ばれないことも確かめる。
+ */
+export function denyOutsiders(titles: Record<string, string>, api?: string): void {
+  test('対象チームに属さない利用者と SYSTEM_ADMIN は、チームを選んでも入れない', async ({ page, browser }) => {
+    await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+    const team = await adminTeam(page)
+    for (const email of ['e2e-user@test.mannschaft.local', OPERATOR]) {
+      const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+      const other = await context.newPage()
+      await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
+      await selectTeam(other, team)
+      const calls: string[] = []
+      other.on('request', (r) => { if (api && r.url().includes(api)) calls.push(r.url()) })
+      for (const [path, title] of Object.entries(titles)) {
+        await other.goto(path, { waitUntil: 'domcontentloaded', timeout: 180_000 })
+        await other.waitForURL(/\/(dashboard|admin)(\/?$|\?)/, { timeout: 60_000 })
+        await expect(other.getByRole('heading', { name: title, exact: true })).toHaveCount(0)
+      }
+      expect(calls).toEqual([])
+      await context.close()
+    }
+  })
 }
 
 export async function loginAsOperator(page: Page): Promise<void> {
