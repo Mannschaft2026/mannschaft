@@ -63646,6 +63646,8 @@ export interface components {
             lineName?: string;
             name?: string;
             price?: number;
+            /** @description 担当者が今も担当スタッフになれるか。担当者がいれば true / false、担当者なしなら null。false のテンプレから生成される枠は担当なしになる */
+            staffAssignable?: boolean;
             staffName?: string;
             /** Format: int64 */
             staffUserId?: number;
