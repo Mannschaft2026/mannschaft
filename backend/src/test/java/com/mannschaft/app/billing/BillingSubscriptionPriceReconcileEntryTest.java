@@ -49,7 +49,7 @@ class BillingSubscriptionPriceReconcileEntryTest {
         var parser = new StripeBillingPayloadParser(new ObjectMapper());
         service = new BillingSubscriptionWebhookService(provider, idempotency, contracts, repository,
                 invoices, new BillingWebhookEventGate(idempotency, parser), parser, handovers,
-                recovery, confirmations, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC), events, customers, requests);
+                recovery, confirmations, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC), events, customers, requests, org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal.class));
     }
 
     @Test

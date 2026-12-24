@@ -11,6 +11,8 @@ import org.springframework.data.repository.query.Param;
 interface BillingCheckoutAttemptRepository extends JpaRepository<BillingCheckoutAttemptEntity, UUID> {
     Optional<BillingCheckoutAttemptEntity> findByQuoteId(UUID quoteId);
 
+    Optional<BillingCheckoutAttemptEntity> findByStripeSubscriptionRef(String stripeSubscriptionRef);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select a from BillingCheckoutAttemptEntity a where a.id = :id")
     Optional<BillingCheckoutAttemptEntity> findByIdForUpdate(@Param("id") UUID id);

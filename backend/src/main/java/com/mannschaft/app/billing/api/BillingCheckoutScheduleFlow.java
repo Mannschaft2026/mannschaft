@@ -18,6 +18,8 @@ class BillingCheckoutScheduleFlow {
     private final BillingCheckoutAttemptTransactionService transactions;
     private final BillingApprovedCheckoutStripeGateway stripe;
     private final BillingCheckoutSubscriptionWebhookDispatcher subscriptionVerifier;
+    private final BillingCheckoutReleasedScheduleEvidence releasedVerifier;
+    private final BillingCheckoutActorOperations actorOperations;
 
     void schedule(UUID attemptId) {
         try {
@@ -34,15 +36,12 @@ class BillingCheckoutScheduleFlow {
                 id = created.getId();
             }
             SubscriptionSchedule schedule = stripe.retrieveSchedule(id);
-            if (d.recoverOnly() && schedule != null
-                    && ("completed".equals(schedule.getStatus()) || "released".equals(schedule.getStatus()))) {
-                // 初回phase終了後は現行Subscriptionの値から開始時の履歴を復元できない。
-                throw new StripeWebhookRetryableException("初回phase終了後の継続予約は履歴の照合が必要です");
-            }
+            boolean released = d.recoverOnly() && schedule != null && "released".equals(schedule.getStatus());
             boolean started = d.recoverOnly() && schedule != null && "active".equals(schedule.getStatus());
             if (schedule == null || !Objects.equals(id, schedule.getId())
-                    || (!started && (!"not_started".equals(schedule.getStatus()) || schedule.getSubscription() != null))
+                    || (!started && !released && (!"not_started".equals(schedule.getStatus()) || schedule.getSubscription() != null))
                     || (started && blank(schedule.getSubscription()))
+                    || (released && (schedule.getSubscription() != null || blank(schedule.getReleasedSubscription())))
                     || (d.recoverOnly() && !"release".equals(schedule.getEndBehavior()))
                     || !Objects.equals(d.livemode(), schedule.getLivemode())
                     || !Objects.equals(t.customer(), schedule.getCustomer())
@@ -68,8 +67,11 @@ class BillingCheckoutScheduleFlow {
             var evidence = new BillingCheckoutAttemptTransactionService.VerifiedScheduleEvidence(
                     id, schedule.getStatus(), schedule.getCustomer(), phase.getDefaultPaymentMethod(), item.getPrice(), true,
                     t.currency(), t.monthlyAmount(), "month", Instant.ofEpochSecond(phase.getStartDate()), t.taxRate(),
-                    d.livemode(), schedule.getSubscription(), schedule.getMetadata());
-            if (d.recoverOnly()) {
+                    d.livemode(), released ? schedule.getReleasedSubscription() : schedule.getSubscription(), schedule.getMetadata());
+            if (released) {
+                var proof = releasedVerifier.verify(d, id, schedule.getReleasedSubscription(), schedule.getReleasedAt());
+                actorOperations.acceptReleasedSchedule(attemptId, evidence, proof);
+            } else if (d.recoverOnly()) {
                 var subscription = started
                         ? subscriptionVerifier.verifyStartedSubscription(schedule.getSubscription(), d.livemode(), schedule.getMetadata(), true)
                         : null;

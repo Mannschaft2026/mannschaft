@@ -71,7 +71,7 @@ class BillingApprovedFirstRenewalServiceTest {
     private BillingSubscriptionWebhookService serviceWithClock(Clock serviceClock) {
         return new BillingSubscriptionWebhookService(stripe, idempotency, contracts, contractRows,
                 projection, new BillingWebhookEventGate(idempotency, parser), parser, handover, recovery,
-                planChanges, serviceClock, events, billingCustomers, priceReconcileRequests);
+                planChanges, serviceClock, events, billingCustomers, priceReconcileRequests, org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal.class));
     }
 
     private BillingSubscriptionWebhookEventInfo event(String id) {

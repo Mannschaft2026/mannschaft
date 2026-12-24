@@ -238,12 +238,12 @@ public class BillingInvoiceProjectionService {
     }
 
     /** 承認済み単発請求と最初の継続請求で、照合済みの内税明細を使用する。 */
-    public void projectApprovedCheckoutPayment(InvoiceView incoming, BillingInvoiceOwner owner, long eventCreatedEpoch) {
+    public ProjectionResult projectApprovedCheckoutPayment(InvoiceView incoming, BillingInvoiceOwner owner, long eventCreatedEpoch) {
         if (!"paid".equals(incoming.status()) || !incoming.linesComplete() || incoming.lines().size() != 1
                 || !incoming.lines().getFirst().taxInclusive() || incoming.lines().getFirst().taxAmount() != incoming.tax()) {
             throw new StripeWebhookRetryableException("承認済み請求の内税明細が一致しません");
         }
-        project(incoming, owner, "invoice.paid", eventCreatedEpoch, true);
+        return project(incoming, owner, "invoice.paid", eventCreatedEpoch, true);
     }
 
     /** 照合済みの Stripe 正本を、承認された初回継続請求として原子的に投影する。 */

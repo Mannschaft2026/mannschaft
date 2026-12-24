@@ -4,6 +4,7 @@ import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 
 import com.stripe.exception.StripeException;
 import com.stripe.model.Customer;
+import com.stripe.model.Invoice;
 import com.stripe.model.Price;
 import com.stripe.model.TaxRate;
 import com.stripe.model.SubscriptionSchedule;
@@ -14,6 +15,7 @@ import com.stripe.model.Subscription;
 import com.stripe.model.SubscriptionItem;
 import com.stripe.model.checkout.Session;
 import com.stripe.net.RequestOptions;
+import com.stripe.param.InvoiceListParams;
 import com.stripe.param.SubscriptionScheduleCreateParams;
 import com.stripe.param.SubscriptionScheduleListParams;
 import com.stripe.param.TaxRateListParams;
@@ -69,6 +71,32 @@ class BillingApprovedCheckoutStripeGateway {
             if (!page.getHasMore()) return schedules;
             if (page.getData().isEmpty()) {
                 throw new IllegalStateException("Schedule 一覧の次ページを特定できません");
+            }
+            params.setStartingAfter(page.getData().getLast().getId());
+        }
+    }
+
+    Invoice retrieveInvoice(String id) throws StripeException { return Invoice.retrieve(id); }
+
+    List<Invoice> listRenewalInvoices(String customer, String subscription) throws StripeException {
+        var invoices = new ArrayList<Invoice>();
+        var seen = new HashSet<String>();
+        var params = InvoiceListParams.builder().setCustomer(customer).setSubscription(subscription).setLimit(100L);
+        while (true) {
+            var page = Invoice.list(params.build());
+            if (page == null || page.getData() == null || page.getHasMore() == null) {
+                throw new IllegalStateException("継続請求の一覧が完全ではありません");
+            }
+            for (var invoice : page.getData()) {
+                if (invoice == null || blank(invoice.getId()) || !seen.add(invoice.getId())
+                        || !customer.equals(invoice.getCustomer()) || !subscription.equals(invoice.getSubscription())) {
+                    throw new IllegalStateException("継続請求の一覧が照合先と一致しません");
+                }
+                invoices.add(invoice);
+            }
+            if (!page.getHasMore()) return invoices;
+            if (page.getData().isEmpty()) {
+                throw new IllegalStateException("継続請求の次ページを特定できません");
             }
             params.setStartingAfter(page.getData().getLast().getId());
         }

@@ -300,6 +300,68 @@ class BillingContractServiceTest {
     }
 
     @Test
+    void 解放済み予約から現在入金した区間だけに権利を発行する() {
+        UUID id = UUID.randomUUID();
+        var contract = BillingContractEntity.builder().scopeKind(EntitlementScopeKind.USER).scopeId(3L)
+                .contractKind(ContractKind.ADDON).featureKey(FeatureKeys.ADS_HIDE).status(ContractStatus.ACTIVE)
+                .currentPeriodEnd(LocalDateTime.of(2026, 5, 1, 0, 0)).pspSubscriptionRef("sub_recovered").build();
+        contract.setId(id);
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+
+        service.restoreApprovedCheckoutPaidWindow(id, "sub_recovered",
+                Instant.parse("2026-06-30T15:00:00Z"), Instant.parse("2026-07-31T15:00:00Z"));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<EntitlementEntity>> grants = ArgumentCaptor.forClass(List.class);
+        verify(entitlementRepository).saveAll(grants.capture());
+        assertThat(grants.getValue()).singleElement().satisfies(grant -> {
+            assertThat(grant.getValidFrom()).isEqualTo(LocalDateTime.of(2026, 7, 1, 0, 0));
+            assertThat(grant.getValidUntil()).isEqualTo(LocalDateTime.of(2026, 8, 1, 0, 0));
+        });
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(LocalDateTime.of(2026, 8, 1, 0, 0));
+    }
+
+    @Test
+    void 歴史入金の期間が既に終了していれば回収した権利を発行しない() {
+        UUID id = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.restoreApprovedCheckoutPaidWindow(id, "sub_recovered",
+                Instant.parse("2026-05-31T15:00:00Z"), Instant.parse("2026-06-30T15:00:00Z")))
+                .isInstanceOf(IllegalStateException.class);
+
+        verify(billingContractRepository, never()).findByIdForUpdate(any());
+        verify(entitlementRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void 回収した有限権利を署名済み次回入金で一期間だけ延長する() {
+        UUID id = UUID.randomUUID();
+        String subscription = "sub_recovered";
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        contract.setPspSubscriptionRef(subscription);
+        contract.setCurrentPeriodEnd(LocalDateTime.of(2026, 8, 1, 0, 0));
+        contract.setStatus(ContractStatus.PAST_DUE);
+        var old = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
+                .validFrom(LocalDateTime.of(2026, 4, 1, 0, 0)).validUntil(LocalDateTime.of(2026, 5, 1, 0, 0)).build();
+        var current = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
+                .featureKey(FeatureKeys.ADS_HIDE).validFrom(LocalDateTime.of(2026, 7, 1, 0, 0))
+                .validUntil(LocalDateTime.of(2026, 8, 1, 0, 0)).build();
+        given(billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscription)).willReturn(Optional.of(contract));
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+        given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.PLAN, id))
+                .willReturn(List.of(old, current));
+
+        assertThat(service.extendRecoveredApprovedCheckout(id, subscription,
+                () -> new BillingContractService.ApprovedPaidPeriod(
+                        Instant.parse("2026-07-31T15:00:00Z"), Instant.parse("2026-08-31T15:00:00Z")))).isTrue();
+
+        assertThat(old.getValidUntil()).isEqualTo(LocalDateTime.of(2026, 5, 1, 0, 0));
+        assertThat(current.getValidUntil()).isEqualTo(LocalDateTime.of(2026, 9, 1, 0, 0));
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(current.getValidUntil());
+        assertThat(contract.getStatus()).isEqualTo(ContractStatus.ACTIVE);
+    }
+
+    @Test
     void 初回継続請求は初月の権利を継続して契約期間を更新する() {
         UUID id = UUID.randomUUID();
         LocalDateTime start = LocalDateTime.of(2027, 1, 1, 0, 0);
@@ -320,6 +382,27 @@ class BillingContractServiceTest {
         assertThat(contract.getCurrentPeriodEnd()).isEqualTo(start.plusMonths(1));
         verify(entitlementRepository).saveAll(List.of(entitlement));
         verify(billingContractRepository).save(contract);
+    }
+
+    @Test
+    void 既に終わった初回継続請求だけでは現在の権利を回復しない() {
+        UUID id = UUID.randomUUID();
+        LocalDateTime start = LocalDateTime.of(2026, 5, 1, 0, 0);
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 10L, ContractKind.PLAN, "FULL");
+        contract.setPspSubscriptionRef("sub_approved");
+        contract.setCurrentPeriodEnd(start);
+        var entitlement = EntitlementEntity.builder().scopeKind(EntitlementScopeKind.TEAM).scopeId(10L)
+                .featureKey(FeatureKeys.ADS_HIDE).validUntil(start).build();
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+        given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.PLAN, id))
+                .willReturn(List.of(entitlement));
+
+        service.completeApprovedFirstRenewal(id, "sub_approved", start, start.plusMonths(1), () -> false);
+
+        assertThat(entitlement.getValidUntil()).isEqualTo(start);
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(start);
+        verify(entitlementRepository, never()).saveAll(anyList());
+        verify(billingContractRepository, never()).save(any());
     }
 
     @Test

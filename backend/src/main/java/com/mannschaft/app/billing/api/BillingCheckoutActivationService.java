@@ -28,17 +28,30 @@ class BillingCheckoutActivationService {
     /** 呼出元は attempt 行をロック済みで、invoice/Schedule 更新と同一 DB 取引内。 */
     @Transactional(propagation = Propagation.MANDATORY)
     void activateIfReady(BillingCheckoutAttemptEntity a) {
-        activate(a, null);
+        activate(a, null, false);
     }
 
     /** 開始時のStripe正本を照合済みのSchedule回収から、同じ取引でだけ呼ぶ。 */
     @Transactional(propagation = Propagation.MANDATORY)
     void activateRecoveredFirstPhase(BillingCheckoutAttemptEntity a, BillingCheckoutSubscriptionBindingService.Evidence started) {
         if (started == null) throw retry();
-        activate(a, started);
+        activate(a, started, false);
     }
 
-    private void activate(BillingCheckoutAttemptEntity a, BillingCheckoutSubscriptionBindingService.Evidence started) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    void activateRecoveredReleasedPhase(BillingCheckoutAttemptEntity a,
+                                        BillingCheckoutSubscriptionBindingService.Evidence started) {
+        if (started == null) throw retry();
+        activate(a, started, true);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void restorePaidWindow(BillingCheckoutAttemptEntity a, BillingCheckoutReleasedScheduleEvidence.PaidWindow window) {
+        billing.restoreApprovedCheckoutPaidWindow(a.getContractId(), a.getStripeSubscriptionRef(), window.start(), window.end());
+    }
+
+    private void activate(BillingCheckoutAttemptEntity a, BillingCheckoutSubscriptionBindingService.Evidence started,
+                          boolean released) {
         if (a.getStatus() == BillingCheckoutAttemptStatus.ACTIVE || a.getInitialAmount() == null
                 || a.getStatus() != BillingCheckoutAttemptStatus.SCHEDULED || blank(a.getStripeScheduleRef())) return;
         if (a.getInitialAmount() < 0) throw retry();
@@ -51,7 +64,7 @@ class BillingCheckoutActivationService {
         if (a.getStripeLivemode() == null || blank(a.getStripeSessionRef()) || blank(a.getStripeInitialIntentRef())
                 || blank(a.getStripePaymentMethodRef()) || blank(a.getStripeCustomerRef()) || blank(a.getVerifiedCheckoutEventRef())
                 || a.getNextStartAt() == null
-                || (!paid && !a.getNextStartAt().isAfter(clock.instant()) && !isVerifiedSetupRecovery(a, started))
+                || (!paid && !a.getNextStartAt().isAfter(clock.instant()) && !isVerifiedSetupRecovery(a, started, released))
                 || !Objects.equals(a.getStripeSessionRef(), contract.getStripeCheckoutSessionRef())
                 || (paid && (!Objects.equals(a.getContractId(), invoice.getContractId())
                     || !Objects.equals(invoice.getBillingCustomerId(), contract.getBillingCustomerId())
@@ -64,7 +77,7 @@ class BillingCheckoutActivationService {
         if (result == null || result.status() != ContractStatus.ACTIVE || !Objects.equals(result.contractId(), a.getContractId())) throw retry();
         a.markActive(clock.instant());
     }
-    private boolean isVerifiedSetupRecovery(BillingCheckoutAttemptEntity a, BillingCheckoutSubscriptionBindingService.Evidence started) {
+    private boolean isVerifiedSetupRecovery(BillingCheckoutAttemptEntity a, BillingCheckoutSubscriptionBindingService.Evidence started, boolean released) {
         Instant now = clock.instant();
         Instant firstPhaseEnd = a.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).plusMonths(1).toInstant();
         return started != null && a.getStripeInitialIntentRef().startsWith("seti_")
@@ -79,7 +92,7 @@ class BillingCheckoutActivationService {
                 && Objects.equals(a.getStripeLivemode(), started.livemode())
                 && Objects.equals(a.getNextStartAt(), started.periodStart())
                 && Objects.equals(firstPhaseEnd, started.periodEnd())
-                && !now.isBefore(a.getNextStartAt()) && now.isBefore(firstPhaseEnd);
+                && !now.isBefore(a.getNextStartAt()) && (released != now.isBefore(firstPhaseEnd));
     }
 
     private boolean blank(String s) { return s == null || s.isBlank(); }

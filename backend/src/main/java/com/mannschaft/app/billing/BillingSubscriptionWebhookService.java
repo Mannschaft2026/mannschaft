@@ -2,6 +2,7 @@ package com.mannschaft.app.billing;
 
 import com.mannschaft.app.billing.BillingPlanChangeConfirmationService.PaymentFailureDisposition;
 import com.mannschaft.app.billing.api.BillingCustomerJpaRepository;
+import com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner.ContractSource;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
@@ -83,6 +84,7 @@ public class BillingSubscriptionWebhookService {
     private final ApplicationEventPublisher eventPublisher;
     private final BillingCustomerJpaRepository billingCustomers;
     private final BillingContractPriceReconcileRequestRecorder priceReconcileRequests;
+    private final BillingCheckoutRecoveryRenewal checkoutRecoveryRenewal;
 
     /**
      * {@code checkout.session.completed} を処理する（billing 所有＝metadata に billingContractId あり）。
@@ -368,7 +370,9 @@ public class BillingSubscriptionWebhookService {
 
         if (owner.isEmpty()) {
             var contract = bySubscription.orElseThrow();
-            if (invoiceView.isEmpty() && contract.getInitialCardRegistrationId() == null) {
+            if (invoiceView.isEmpty() && contract.getInitialCardRegistrationId() == null
+                    && (!INVOICE_PAID.equals(event.type())
+                        || !checkoutRecoveryRenewal.requiresVerifiedPayment(contract.getId(), subscriptionId))) {
                 // 旧経路では本文が読めない場合も登録済み Subscription の契約遷移を維持する。
                 return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                         contract.getId(), contract.getBillingCustomerId(),
@@ -392,6 +396,9 @@ public class BillingSubscriptionWebhookService {
         // Stripe の補助照合は invoice の INSERT/UPDATE と行ロックより前に済ませる。
         Optional<BillingContractChangeEntity> resolvedPlanChange = projectionOnly ? Optional.empty()
                 : planChangeConfirmationService.resolveByInvoice(invoiceRef, subscriptionId);
+        var verifiedRecoveredCycle = !projectionOnly && !dedicated && resolvedPlanChange.isEmpty() && INVOICE_PAID.equals(event.type())
+                ? checkoutRecoveryRenewal.prepare(resolved, invoice, event.livemode(), payload)
+                : Optional.<BillingCheckoutRecoveryRenewal.VerifiedCycle>empty();
         return webhookEventGate.runWithStatus(envelope, payload, invoiceRef,
                 resolved.contractId(), resolved.billingCustomerId(),
                 () -> {
@@ -414,12 +421,15 @@ public class BillingSubscriptionWebhookService {
                             throw new StripeWebhookRetryableException("専用プラン変更の差額と元の操作をまだ確認できません");
                         }
                     }
+                    if (verifiedRecoveredCycle.isPresent()) {
+                        checkoutRecoveryRenewal.apply(verifiedRecoveredCycle.get(), resolved, envelope.createdEpochSec());
+                        return WebhookProcessStatus.PROCESSED;
+                    }
                     var projected = invoiceProjectionService.project(
                             invoice, resolved, event.type(), envelope.createdEpochSec());
                     if (projectionOnly) {
                         return WebhookProcessStatus.PROCESSED;
                     }
-
                     Long periodEnd = event.currentPeriodEndEpochSec();
                     if (dedicated && currentPlanChange.isEmpty()) {
                         // 専用契約の初回確定は引継ぎ専管。継続請求には Stripe 明細のサービス期間を使う。

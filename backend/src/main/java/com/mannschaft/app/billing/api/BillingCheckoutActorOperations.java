@@ -63,6 +63,16 @@ class BillingCheckoutActorOperations {
         });
     }
 
+    void acceptReleasedSchedule(UUID attemptId, BillingCheckoutAttemptTransactionService.VerifiedScheduleEvidence schedule,
+                                BillingCheckoutReleasedScheduleEvidence.Released proof) {
+        long actorId = attempts.findById(attemptId).map(BillingCheckoutAttemptEntity::getActorId)
+                .orElseThrow(this::required);
+        users.withActiveUser(actorId, () -> {
+            transactions.acceptReleasedSchedule(attemptId, actorId, schedule, proof);
+            return null;
+        });
+    }
+
     private <T> T withAttempt(long actor, UUID attemptId, Function<ScopeSnapshot, T> operation) {
         return users.withActiveUser(actor, () -> {
             var attempt = attempts.findById(attemptId).filter(a -> a.getActorId() != null && a.getActorId() == actor)

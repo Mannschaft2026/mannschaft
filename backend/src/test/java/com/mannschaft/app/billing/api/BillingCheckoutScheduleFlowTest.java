@@ -20,7 +20,8 @@ class BillingCheckoutScheduleFlowTest {
     @Test void 同じ試行のSchedule正本だけを保存し不一致なら保留する() throws Exception {
         var tx = mock(BillingCheckoutAttemptTransactionService.class);
         var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
-        var flow = new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class));
+        var flow = new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class),
+                mock(BillingCheckoutReleasedScheduleEvidence.class), mock(BillingCheckoutActorOperations.class));
         UUID attempt = UUID.randomUUID(), contract = UUID.randomUUID(), quote = UUID.randomUUID(), approval = UUID.randomUUID();
         var terms = new BillingApprovedCheckoutStripeGateway.Terms(attempt, contract, quote, approval, "TEAM", 42,
                 "cus_fixed", "price_fixed", "txr_fixed", "消費税", 1000, 852, 3300, "JPY",
@@ -62,7 +63,8 @@ class BillingCheckoutScheduleFlowTest {
     void 作成の応答が不明な試行で候補がなければStripe作成を再実行しない() throws Exception {
         var tx = mock(BillingCheckoutAttemptTransactionService.class);
         var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
-        var flow = new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class));
+        var flow = new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class),
+                mock(BillingCheckoutReleasedScheduleEvidence.class), mock(BillingCheckoutActorOperations.class));
         var terms = recoveryTerms();
         when(tx.beginSchedule(terms.attemptId())).thenReturn(
                 new BillingCheckoutAttemptTransactionService.ScheduleDispatch(terms, "pm_fixed", false, null, null));
@@ -78,7 +80,8 @@ class BillingCheckoutScheduleFlowTest {
     void 同じ試行の候補が複数なら別属性や別状態でも回収しない() throws Exception {
         var tx = mock(BillingCheckoutAttemptTransactionService.class);
         var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
-        var flow = new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class));
+        var flow = new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class),
+                mock(BillingCheckoutReleasedScheduleEvidence.class), mock(BillingCheckoutActorOperations.class));
         var terms = recoveryTerms();
         when(tx.beginSchedule(terms.attemptId())).thenReturn(
                 new BillingCheckoutAttemptTransactionService.ScheduleDispatch(terms, "pm_fixed", false, null, null));
@@ -96,22 +99,25 @@ class BillingCheckoutScheduleFlowTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"not_started", "active", "completed", "wrong_customer", "send_invoice",
+    @ValueSource(strings = {"not_started", "active", "released", "completed", "wrong_customer", "send_invoice",
             "inherited_send_invoice", "extra_invoice_item", "discount", "item_discount", "trial", "automatic_tax", "missing_defaults"})
-    void 同一候補が未開始または最初の稼働中phaseなら作成せず証拠を保存する(String status) throws Exception {
+    void 同一候補の状態と照合済み証拠に従って再作成せず回収する(String status) throws Exception {
         var tx = mock(BillingCheckoutAttemptTransactionService.class);
         var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
         var verifier = mock(BillingCheckoutSubscriptionWebhookDispatcher.class);
-        var flow = new BillingCheckoutScheduleFlow(tx, gateway, verifier);
+        var releasedVerifier = mock(BillingCheckoutReleasedScheduleEvidence.class);
+        var actorOperations = mock(BillingCheckoutActorOperations.class);
+        var flow = new BillingCheckoutScheduleFlow(tx, gateway, verifier, releasedVerifier, actorOperations);
         var terms = recoveryTerms();
         var metadata = BillingApprovedCheckoutStripeGateway.metadataOf(terms);
         var start = terms.nextStart();
         var end = Instant.parse("2027-02-28T15:00:00Z");
         boolean active = "active".equals(status);
-        boolean verified = active || "not_started".equals(status);
+        boolean released = "released".equals(status);
+        boolean verified = active || released || "not_started".equals(status);
         var schedule = new SubscriptionSchedule();
         schedule.setId("sched_existing");
-        schedule.setStatus(active || "completed".equals(status) ? status : "not_started");
+        schedule.setStatus(active || released || "completed".equals(status) ? status : "not_started");
         schedule.setCustomer("wrong_customer".equals(status) ? "cus_other" : "cus_fixed");
         schedule.setLivemode(false);
         schedule.setEndBehavior("release");
@@ -122,6 +128,10 @@ class BillingCheckoutScheduleFlowTest {
             schedule.setDefaultSettings(defaults);
         }
         if (active) schedule.setSubscription("sub_fixed");
+        if (released) {
+            schedule.setReleasedSubscription("sub_fixed");
+            schedule.setReleasedAt(end.getEpochSecond());
+        }
         var phase = new SubscriptionSchedule.Phase();
         phase.setStartDate(start.getEpochSecond());
         phase.setEndDate(end.getEpochSecond());
@@ -150,8 +160,8 @@ class BillingCheckoutScheduleFlowTest {
         method.setId("pm_fixed");
         method.setCustomer("cus_fixed");
         method.setLivemode(false);
-        when(tx.beginSchedule(terms.attemptId())).thenReturn(
-                new BillingCheckoutAttemptTransactionService.ScheduleDispatch(terms, "pm_fixed", false, null, null));
+        var dispatch = new BillingCheckoutAttemptTransactionService.ScheduleDispatch(terms, "pm_fixed", false, null, null);
+        when(tx.beginSchedule(terms.attemptId())).thenReturn(dispatch);
         when(gateway.listSchedules("cus_fixed")).thenReturn(List.of(schedule));
         when(gateway.retrieveSchedule("sched_existing")).thenReturn(schedule);
 
@@ -162,9 +172,18 @@ class BillingCheckoutScheduleFlowTest {
                     "txr_fixed", start, end, false, metadata);
             if (active) when(verifier.verifyStartedSubscription("sub_fixed", false, metadata, true)).thenReturn(binding);
 
+            var proof = new BillingCheckoutReleasedScheduleEvidence.Released(binding,
+                    new BillingCheckoutReleasedScheduleEvidence.PaidWindow(end, end.plusSeconds(31L * 86400L)));
+            if (released) when(releasedVerifier.verify(dispatch, "sched_existing", "sub_fixed", end.getEpochSecond())).thenReturn(proof);
+
             flow.schedule(terms.attemptId());
 
-            verify(tx).acceptRecoveredSchedule(eq(terms.attemptId()), any(), eq(active ? binding : null));
+            if (released) {
+                verify(actorOperations).acceptReleasedSchedule(eq(terms.attemptId()), any(), eq(proof));
+                verify(tx, never()).acceptRecoveredSchedule(any(), any(), any());
+            } else {
+                verify(tx).acceptRecoveredSchedule(eq(terms.attemptId()), any(), eq(active ? binding : null));
+            }
         } else {
             assertThatThrownBy(() -> flow.schedule(terms.attemptId())).isInstanceOf(StripeWebhookRetryableException.class);
             verify(tx, never()).acceptRecoveredSchedule(any(), any(), any());
@@ -182,7 +201,8 @@ class BillingCheckoutScheduleFlowTest {
     @Test void 確定済みの重複イベントは再起票しない() {
         var tx = mock(BillingCheckoutAttemptTransactionService.class); var gateway = mock(BillingApprovedCheckoutStripeGateway.class);
         UUID attempt = UUID.randomUUID();
-        new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class)).schedule(attempt);
+        new BillingCheckoutScheduleFlow(tx, gateway, mock(BillingCheckoutSubscriptionWebhookDispatcher.class),
+                mock(BillingCheckoutReleasedScheduleEvidence.class), mock(BillingCheckoutActorOperations.class)).schedule(attempt);
         verifyNoInteractions(gateway);
     }
 }

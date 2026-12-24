@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
  * F20.1: 契約サービス（作成/解約/変更・設計書 02 §3・01 §3.1.1 / §4）。
@@ -787,6 +788,92 @@ public class BillingContractService {
                 ? contract : null;
     }
 
+    /** 解放済み予約の回収で、Stripe で入金を確認した現行期間だけを付与する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restoreApprovedCheckoutPaidWindow(UUID contractId, String subscriptionId, Instant start, Instant end) {
+        Instant now = clock.instant();
+        if (subscriptionId == null || start == null || end == null || now.isBefore(start) || !now.isBefore(end)) {
+            throw new IllegalStateException("回収できる支払期間がありません");
+        }
+        var zone = UserZoneLocalDateTimeParser.SERVER_ZONE;
+        LocalDateTime from = LocalDateTime.ofInstant(start, zone);
+        LocalDateTime until = LocalDateTime.ofInstant(end, zone);
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
+                .orElseThrow(() -> new IllegalStateException("回収する契約が見つかりません"));
+        LocalDateTime initialEnd = contract.getCurrentPeriodEnd();
+        if (contract.getDeletedAt() != null || contract.getCancelledAt() != null || contract.getStatus() != ContractStatus.ACTIVE
+                || !subscriptionId.equals(contract.getPspSubscriptionRef()) || initialEnd == null
+                || from.isBefore(initialEnd.plusMonths(1)) || from.getDayOfMonth() != 1
+                || !from.toLocalTime().equals(LocalTime.MIDNIGHT) || !from.plusMonths(1).equals(until)) {
+            throw new IllegalStateException("回収した支払期間と契約が一致しません");
+        }
+        var keys = resolveFeatureKeys(contract);
+        entitlementIssuanceService.issueAt(contract.getScopeKind(), contract.getScopeId(), contract.getOrganizationId(),
+                keys, toSourceKind(contract.getContractKind()), contractId, from, until);
+        contract.setCurrentPeriodEnd(until);
+        billingContractRepository.save(contract);
+        evictAfterCommit(contract.getScopeKind(), contract.getScopeId(), keys);
+    }
+
+    public record ApprovedPaidPeriod(Instant start, Instant end) { }
+
+    public boolean hasRecoveredApprovedCheckout(UUID contractId, String subscriptionId) {
+        var contract = billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(subscriptionId).orElse(null);
+        if (contract == null || !contractId.equals(contract.getId()) || contract.getCurrentPeriodEnd() == null) return false;
+        var rows = entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(
+                toSourceKind(contract.getContractKind()), contractId);
+        return !recoveredPaidWindow(rows, contract.getCurrentPeriodEnd()).isEmpty();
+    }
+
+    private List<EntitlementEntity> recoveredPaidWindow(List<EntitlementEntity> rows, LocalDateTime currentEnd) {
+        var bounded = rows.stream().filter(row -> currentEnd.equals(row.getValidUntil())).toList();
+        return bounded.stream().anyMatch(current -> rows.stream().anyMatch(history ->
+                history.getValidUntil() != null && history.getValidUntil().isBefore(current.getValidFrom())))
+                ? bounded : List.of();
+    }
+
+    /** 回収で発行した現在の有限権利だけを、次の署名済み入金の区間へ延長する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean extendRecoveredApprovedCheckout(UUID contractId, String subscriptionId,
+                                                    Supplier<ApprovedPaidPeriod> verifiedPayment) {
+        var contract = lockInvoiceContract(subscriptionId);
+        if (contract == null || !contractId.equals(contract.getId()) || contract.getCurrentPeriodEnd() == null) return false;
+        var source = toSourceKind(contract.getContractKind());
+        var rows = entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(source, contractId);
+        var currentEnd = contract.getCurrentPeriodEnd();
+        var bounded = recoveredPaidWindow(rows, currentEnd);
+        if (bounded.isEmpty()) return false;
+        if (contract.getCancelledAt() != null
+                || (contract.getStatus() != ContractStatus.ACTIVE && contract.getStatus() != ContractStatus.PAST_DUE)
+                || rows.stream().anyMatch(row -> row.getDeletedAt() != null || row.getScopeKind() != contract.getScopeKind()
+                    || !Objects.equals(row.getScopeId(), contract.getScopeId()))) {
+            throw new IllegalStateException("回収済み契約の権利を延長できません");
+        }
+        var evidence = verifiedPayment.get();
+        var zone = UserZoneLocalDateTimeParser.SERVER_ZONE;
+        LocalDateTime from = LocalDateTime.ofInstant(evidence.start(), zone);
+        LocalDateTime until = LocalDateTime.ofInstant(evidence.end(), zone);
+        if (!from.toLocalTime().equals(LocalTime.MIDNIGHT) || from.getDayOfMonth() != 1 || !from.plusMonths(1).equals(until)) {
+            throw new IllegalStateException("回収済み契約の次回支払期間が不正です");
+        }
+        if (!until.isAfter(currentEnd)) return true; // 古い通知や再送で期限と状態を巻き戻さない。
+        if (from.isBefore(currentEnd)) throw new IllegalStateException("回収済み契約の支払期間が重複しています");
+        var keys = bounded.stream().map(EntitlementEntity::getFeatureKey).toList();
+        if (currentEnd.equals(from)) {
+            bounded.forEach(row -> row.setValidUntil(until));
+            entitlementRepository.saveAll(bounded);
+        } else {
+            // 飛んだ期間には権利を付与せず、実際に入金した区間から発行する。
+            entitlementIssuanceService.issueAt(contract.getScopeKind(), contract.getScopeId(), contract.getOrganizationId(),
+                    keys, source, contractId, from, until);
+        }
+        contract.setCurrentPeriodEnd(until);
+        contract.setStatus(ContractStatus.ACTIVE);
+        billingContractRepository.save(contract);
+        evictAfterCommit(contract.getScopeKind(), contract.getScopeId(), keys);
+        return true;
+    }
+
     /** 初回継続請求を照合した同じ取引内で、対象契約の初月権利を継続権利へ引き継ぐ。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void completeApprovedFirstRenewal(UUID contractId, String subscriptionId,
@@ -813,14 +900,22 @@ public class BillingContractService {
         }
         List<EntitlementEntity> rows = entitlementRepository
                 .findBySourceKindAndSourceRefIdAndRevokedAtIsNull(toSourceKind(contract.getContractKind()), contractId);
+        // 過去の初回請求を投影しても、すでに回収済みの現行の有限権利は更新しない。
+        boolean recoveredWindow = renewalPeriodCovered && currentPeriodEnd.isAfter(periodEnd)
+                && rows.stream().anyMatch(row -> Objects.equals(row.getValidUntil(), currentPeriodEnd));
         for (EntitlementEntity row : rows) {
             if (!Objects.equals(row.getScopeKind(), contract.getScopeKind())
                     || !Objects.equals(row.getScopeId(), contract.getScopeId())
                     || row.getDeletedAt() != null
                     || !(Objects.equals(row.getValidUntil(), periodStart)
-                        || (renewalPeriodCovered && row.getValidUntil() == null))) {
+                        || (renewalPeriodCovered && row.getValidUntil() == null)
+                        || (recoveredWindow && !row.getValidUntil().isAfter(currentPeriodEnd)))) {
                 throw new IllegalStateException("初月の権利と継続請求が一致しません");
             }
+        }
+        if (recoveredWindow || (!renewalPeriodCovered && !clock.instant().isBefore(
+                periodEnd.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()))) {
+            return;
         }
         for (EntitlementEntity row : rows) {
             row.setValidUntil(null);

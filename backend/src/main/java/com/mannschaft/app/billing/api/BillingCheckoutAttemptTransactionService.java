@@ -237,21 +237,31 @@ class BillingCheckoutAttemptTransactionService {
 
     @Transactional
     void acceptVerifiedSchedule(UUID attemptId, VerifiedScheduleEvidence e) {
-        saveSchedule(lock(attemptId), e, null, false);
+        saveSchedule(lock(attemptId), e, null, null, false);
     }
 
     @Transactional
     void acceptRecoveredSchedule(UUID attemptId, VerifiedScheduleEvidence e,
                                  BillingCheckoutSubscriptionBindingService.Evidence started) {
-        saveSchedule(lock(attemptId), e, started, true);
+        saveSchedule(lock(attemptId), e, started, null, true);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    void acceptReleasedSchedule(UUID attemptId, long actorId, VerifiedScheduleEvidence e,
+                                BillingCheckoutReleasedScheduleEvidence.Released proof) {
+        var attempt = lock(attemptId);
+        if (!Objects.equals(actorId, attempt.getActorId()) || proof == null || proof.binding() == null
+                || proof.current() == null) throw conflict();
+        saveSchedule(attempt, e, proof.binding(), proof.current(), true);
     }
 
     private void saveSchedule(BillingCheckoutAttemptEntity attempt, VerifiedScheduleEvidence e,
-                              BillingCheckoutSubscriptionBindingService.Evidence started, boolean recovered) {
+                              BillingCheckoutSubscriptionBindingService.Evidence started,
+                              BillingCheckoutReleasedScheduleEvidence.PaidWindow recoveredWindow, boolean recovered) {
         Instant now = clock.instant();
         boolean firstPhaseStarted = started != null;
-        if (e == null || blank(e.scheduleId())
-                || (firstPhaseStarted ? !"active".equals(e.scheduleStatus()) : !"not_started".equals(e.scheduleStatus()))
+        String expectedStatus = recoveredWindow != null ? "released" : (firstPhaseStarted ? "active" : "not_started");
+        if (e == null || blank(e.scheduleId()) || !expectedStatus.equals(e.scheduleStatus())
                 || (!firstPhaseStarted && (e.subscriptionId() != null || !attempt.getNextStartAt().isAfter(now)))
                 || !Objects.equals(attempt.getStripeLivemode(), e.livemode()) || !checkoutMetadata(attempt).equals(e.metadata())
                 || !Objects.equals(e.customer(), attempt.getStripeCustomerRef())
@@ -269,10 +279,19 @@ class BillingCheckoutAttemptTransactionService {
         }
         if (firstPhaseStarted && (!Objects.equals(started.scheduleId(), e.scheduleId())
                 || !Objects.equals(started.subscriptionId(), e.subscriptionId()) || blank(e.subscriptionId())
-                || now.isBefore(attempt.getNextStartAt())
-                || !now.isBefore(attempt.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).plusMonths(1).toInstant()))) throw conflict();
-        attempt.attachSchedule(e.scheduleId(), now);
+                || now.isBefore(attempt.getNextStartAt()))) throw conflict();
         if (firstPhaseStarted) {
+            var firstEnd = attempt.getNextStartAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).plusMonths(1).toInstant();
+            if (recoveredWindow == null ? !now.isBefore(firstEnd)
+                    : recoveredWindow.start().isBefore(firstEnd) || now.isBefore(recoveredWindow.start())
+                        || !now.isBefore(recoveredWindow.end())) throw conflict();
+        }
+        attempt.attachSchedule(e.scheduleId(), now);
+        if (recoveredWindow != null) {
+            activation.activateRecoveredReleasedPhase(attempt, started);
+            subscriptionBinding.bind(attempt.getId(), started);
+            activation.restorePaidWindow(attempt, recoveredWindow);
+        } else if (firstPhaseStarted) {
             activation.activateRecoveredFirstPhase(attempt, started);
             // 初回の条件が揃わない場合は、同じ取引での紐付けも確定せずGET回収を待つ。
             subscriptionBinding.bind(attempt.getId(), started);
