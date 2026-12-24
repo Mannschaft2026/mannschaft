@@ -293,6 +293,7 @@ class ShiftBudgetEndToEndIntegrationTest {
         assertThat(afterConsume.byUser().get(0).userId()).isEqualTo(5L);
         assertThat(afterConsume.byUser().get(0).amount()).isEqualByComparingTo("80000");
         assertThat(afterConsume.byUser().get(1).userId()).isEqualTo(6L);
+        assertThat(afterConsume.byUser()).allSatisfy(row -> assertThat(row.workDateBreakdown()).hasSize(1));
 
         // === ステージ 3: 80% 閾値 alert 発火を模擬 ===
         addAlert(80, new BigDecimal("245000"));

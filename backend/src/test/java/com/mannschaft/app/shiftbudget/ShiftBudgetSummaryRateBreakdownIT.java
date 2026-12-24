@@ -192,6 +192,14 @@ class ShiftBudgetSummaryRateBreakdownIT extends AbstractMySqlIntegrationTest {
         grant(adminId, organizationId, false, true);
         String adminBody = summary(adminId, organizationId).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.by_user", hasSize(2)))
+                .andExpect(jsonPath("$.data.by_user[0].user_id").value(userId + 1))
+                .andExpect(jsonPath("$.data.by_user[1].user_id").value(userId + 2))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].work_date").value("2026-06-01"))
+                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].work_date").value("2026-06-01"))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].hours").value(3))
+                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].hours").value(3))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].amount").value(3000))
+                .andExpect(jsonPath("$.data.by_user[1].work_date_breakdown[0].amount").value(3000))
                 .andReturn().getResponse().getContentAsString();
         assertThat(JsonPath.<List<Object>>read(body, "$.data.alerts"))
                 .hasSize(1)

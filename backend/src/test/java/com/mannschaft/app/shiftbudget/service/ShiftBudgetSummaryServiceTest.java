@@ -202,6 +202,7 @@ class ShiftBudgetSummaryServiceTest {
             assertThat(res.byUser().get(0).amount()).isEqualByComparingTo("80000");
             assertThat(res.byUser().get(0).hours()).isEqualByComparingTo("66.67");
             assertThat(res.byUser().get(1).userId()).isEqualTo(6L);
+            assertThat(res.byUser()).allSatisfy(row -> assertThat(row.workDateBreakdown()).hasSize(1));
             assertThat(res.flags()).isEmpty();
         }
 

@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -142,6 +143,13 @@ class ShiftBudgetSummaryControllerTest {
         given(summaryFacade.requireViewAndDetectAdmin(ORG_ID)).willReturn(false);
     }
 
+    /** 認可の再確認は集計の後（計算中の失効を拾うため。順序を前に移すと落ちる）。 */
+    private void verifyRecheckedAfterAggregation() {
+        var order = inOrder(summaryFacade);
+        order.verify(summaryFacade).getConsumptionSummary(ORG_ID, ALLOCATION_ID);
+        order.verify(summaryFacade).requireViewAndDetectAdmin(ORG_ID);
+    }
+
     @Test
     @DisplayName("BUDGET_ADMIN: 200 + by_user / alerts / 全金額フィールド出力")
     void admin_200() throws Exception {
@@ -161,7 +169,9 @@ class ShiftBudgetSummaryControllerTest {
                 .andExpect(jsonPath("$.data.by_user").isArray())
                 .andExpect(jsonPath("$.data.by_user[0].user_id").value(5))
                 .andExpect(jsonPath("$.data.by_user[0].amount").value(80000))
-                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].hourly_rate_snapshot").value(1200));
+                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].hourly_rate_snapshot").value(1200))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].work_date").value("2026-06-25"))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].amount").value(80000));
     }
 
     @Test
@@ -206,6 +216,7 @@ class ShiftBudgetSummaryControllerTest {
 
         assertThat(original.flags()).containsExactly("EXISTING_FLAG");
         assertThat(original.byUser()).hasSize(2);
+        verifyRecheckedAfterAggregation();
     }
 
     @Test
@@ -219,6 +230,7 @@ class ShiftBudgetSummaryControllerTest {
                         .header("X-Organization-Id", ORG_ID))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.data.by_user").doesNotHaveJsonPath());
+        verifyRecheckedAfterAggregation();
     }
 
     @Test

@@ -53,6 +53,7 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
     private Long org, user, group, allocation, schedule;
     private boolean enabled;
     private Long createdViewPermissionId;
+    private Long createdAdminPermissionId;
     private static final long PROJECT = 987654321L;
 
     @BeforeEach
@@ -110,6 +111,7 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
             if (group != null) jdbc.update("DELETE FROM permission_group_permissions WHERE group_id = ?", group);
             if (group != null) jdbc.update("DELETE FROM permission_groups WHERE id = ?", group);
             if (createdViewPermissionId != null) jdbc.update("DELETE FROM permissions WHERE id = ?", createdViewPermissionId);
+            if (createdAdminPermissionId != null) jdbc.update("DELETE FROM permissions WHERE id = ?", createdAdminPermissionId);
             if (user != null && org != null) jdbc.update("DELETE FROM memberships WHERE user_id = ? AND scope_type = 'ORGANIZATION' AND scope_id = ?", user, org);
             if (user != null) jdbc.update("DELETE FROM users WHERE id = ?", user);
             if (org != null) jdbc.update("DELETE FROM organizations WHERE id = ?", org);
@@ -128,6 +130,31 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
         assertThat(result.byUser()).isEmpty();
         assertThat(result.flags()).containsExactly("BY_USER_HIDDEN");
         assertThat(result.consumedAmount()).isEqualByComparingTo("1200");
+    }
+
+    @Test
+    void 予算管理者の消化サマリが人別明細を返し正常コミットする() {
+        grantBudgetAdmin();
+        var result = readOnly().execute(tx -> summaryFacade.getConsumptionSummary(org, allocation));
+        assertThat(result.byUser()).singleElement().satisfies(row ->
+                assertThat(row.workDateBreakdown()).singleElement()
+                        .satisfies(day -> assertThat(day.workDate()).isEqualTo(LocalDate.of(2026, 6, 1))));
+        assertThat(result.flags()).isEmpty();
+    }
+
+    /** 同じ権限グループに BUDGET_ADMIN を足す（後始末はグループ単位の削除と、作った権限の削除）。 */
+    private void grantBudgetAdmin() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            int created = em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                    + "SELECT 'BUDGET_ADMIN', 'BUDGET_ADMIN', 'ORGANIZATION', NOW(), NOW() FROM DUAL "
+                    + "WHERE NOT EXISTS (SELECT 1 FROM permissions WHERE name = 'BUDGET_ADMIN')").executeUpdate();
+            if (created == 1) {
+                createdAdminPermissionId = ((Number) em.createNativeQuery("SELECT id FROM permissions WHERE name = 'BUDGET_ADMIN'")
+                        .getSingleResult()).longValue();
+            }
+            em.createNativeQuery("INSERT INTO permission_group_permissions (group_id, permission_id, created_at) "
+                    + "SELECT :group, id, NOW() FROM permissions WHERE name = 'BUDGET_ADMIN'").setParameter("group", group).executeUpdate();
+        });
     }
 
     @Test

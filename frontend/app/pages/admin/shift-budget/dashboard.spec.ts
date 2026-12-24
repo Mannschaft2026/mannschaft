@@ -184,16 +184,64 @@ describe('記録時給別の消化内訳', () => {
       flags: ['BY_USER_HIDDEN'], by_user: [],
     })
     const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="closing-settings-link"]').exists()).toBe(false)
     await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
     await flushPromises()
-    const totals = wrapper.get('[data-testid="consumption-summary-totals"]').text()
-    for (const value of ['30,000', '9,600', '3,000', '6,600', '20,400', '32%']) {
-      expect(totals).toContain(value)
-    }
+    const totals = wrapper.get('[data-testid="consumption-summary-totals"]')
+    expect(totals.findAll('dt').map(term => [term.text(), term.element.nextElementSibling?.textContent?.trim()])).toEqual([
+      ['配分額', '30,000 JPY'],
+      ['消化額', '9,600 JPY'],
+      ['確定額', '3,000 JPY'],
+      ['見込額', '6,600 JPY'],
+      ['残額', '20,400 JPY'],
+      ['消化率', '32%'],
+    ])
     expect(wrapper.text()).toContain('個人別内訳は権限がないため表示できません')
     expect(wrapper.text()).not.toContain('記録された消化内訳はありません')
     expect(wrapper.find('[data-testid="consumption-summary-work-date-tab"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('利用者 ID')
+    expect(getConsumptionSummary.mock.calls).toEqual([[10, 1]])
+  })
+
+  it.each([
+    [0.7999, '79.99%'],
+    [0.9999, '99.99%'],
+    [1.1999, '119.99%'],
+  ])('閲覧者の消化率 %s は閾値に届いたように丸めず %s と出す', async (rate, shown) => {
+    canManageBudget.value = false
+    getConsumptionSummary.mockResolvedValueOnce({
+      ...summary(), consumption_rate: rate, flags: ['BY_USER_HIDDEN'], by_user: [],
+    })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    const values = wrapper.get('[data-testid="consumption-summary-totals"]').findAll('dd')
+    expect(values.at(-1)!.text()).toBe(shown)
+  })
+
+  it('予算管理者は2名の人別・勤務日別内訳を確認できる', async () => {
+    getConsumptionSummary.mockResolvedValueOnce({
+      ...summary(),
+      by_user: [6, 7].map(userId => ({
+        user_id: userId, currency: 'JPY', amount: 3000, hours: 3,
+        work_date_breakdown: [{ work_date: '2026-06-15', currency: 'JPY', hours: 3, amount: 3000 }],
+      })),
+    })
+    const wrapper = await mountPage()
+    await wrapper.get('[data-testid="consumption-summary-open-1"]').trigger('click')
+    await flushPromises()
+    for (const userId of [6, 7]) {
+      expect(wrapper.get(`[data-testid="consumption-summary-total-${userId}"]`).text()).toBe('合計 3,000 JPY / 3 時間')
+    }
+    await wrapper.get('[data-testid="consumption-summary-work-date-tab"]').trigger('click')
+    await flushPromises()
+    const rows = wrapper.findAll('[data-testid="consumption-summary-work-date-row"]')
+    expect(rows.map(row => row.findAll('td').map(cell => cell.text()))).toEqual([
+      ['6', '3', '3,000 JPY'],
+      ['7', '3', '3,000 JPY'],
+    ])
+    expect(rows.map(row => row.get('time').attributes('datetime'))).toEqual(['2026-06-15', '2026-06-15'])
+    expect(rows[0]!.get('time').text()).toBe('2026/06/15')
     expect(getConsumptionSummary.mock.calls).toEqual([[10, 1]])
   })
 
