@@ -1,6 +1,5 @@
 package com.mannschaft.app.shift;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.shift.dto.AvailabilityDefaultResponse;
 import com.mannschaft.app.shift.dto.HourlyRateResponse;
@@ -108,7 +107,8 @@ public abstract class ShiftMapper {
                 .resolvedBy(entity.getResolvedBy())
                 .resolvedAt(entity.getResolvedAt())
                 .createdAt(entity.getCreatedAt())
-                .recipientMode(entity.getRecipientMode())
+                // CMP-261223-1753: isOpenCall だけが立つ旧行も全体募集として返す（FE は募集モードで承諾ボタンを判定する）。
+                .recipientMode(Boolean.TRUE.equals(entity.getIsOpenCall()) ? "OPEN_CALL" : entity.getRecipientMode())
                 .targetUserIds(parseTargetUserIds(entity.getTargetUserIds()))
                 .claimedBy(entity.getClaimedBy())
                 .claimedAt(entity.getClaimedAt())
@@ -144,22 +144,15 @@ public abstract class ShiftMapper {
     public abstract List<MemberWorkConstraintResponse> toWorkConstraintResponseList(List<MemberWorkConstraintEntity> entities);
 
     /**
-     * JSON 配列文字列を {@code List<Long>} に変換する。
-     *
-     * <p>パース失敗時はログ出力のうえ空リストを返す（障害が伝播しないよう fail-safe）。
+     * 応答に載せる指名相手を組み立てる。解析は承諾資格の判定と同じ {@link ShiftSwapTargetUserIds} を使う。
      *
      * @param json JSON 配列文字列（例: "[1,2,3]"）
-     * @return ユーザーIDリスト（null または空文字列の場合は null を返す）
+     * @return ユーザーIDリスト（null または空文字列の場合は null、壊れた値は空リスト）
      */
     private List<Long> parseTargetUserIds(String json) {
         if (json == null || json.isBlank()) {
             return null;
         }
-        try {
-            return objectMapper.readValue(json, new TypeReference<List<Long>>() {});
-        } catch (Exception e) {
-            log.warn("targetUserIds の JSON パースに失敗しました: json={}, error={}", json, e.getMessage());
-            return Collections.emptyList();
-        }
+        return ShiftSwapTargetUserIds.parse(objectMapper, json);
     }
 }
