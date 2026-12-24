@@ -12,7 +12,6 @@ COPY settings.gradle.kts build.gradle.kts gradle.properties ./
 # settings.gradle.kts の pluginManagement { includeBuild("build-logic") } が参照する included build。
 # 設定フェーズで必要なので dependencies より前に置く（無いと「Included build '/workspace/build-logic'
 # does not exist.」で設定フェーズが失敗する）。ビルド用の Kotlin ソースなので変更頻度は低く、依存層のキャッシュを崩しにくい。
-COPY build-logic/ build-logic/
 
 # Download dependencies (cached as a separate layer if build files don't change)
 RUN chmod +x gradlew && ./gradlew dependencies --no-daemon --quiet
