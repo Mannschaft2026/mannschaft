@@ -22,6 +22,7 @@ public class ShiftBudgetPublicationPortAdapter implements ShiftBudgetPublication
     public Optional<PublicationState> lockPublication(Long scheduleId) {
         return scheduleRepository.findByIdForUpdate(scheduleId)
                 .map(schedule -> new PublicationState(schedule.getPublicationGeneration(),
-                        schedule.getStatus() == ShiftScheduleStatus.PUBLISHED));
+                        schedule.getStatus() == ShiftScheduleStatus.PUBLISHED,
+                        schedule.getStatus() == ShiftScheduleStatus.ARCHIVED));
     }
 }
