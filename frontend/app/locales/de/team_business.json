@@ -47,6 +47,7 @@
         "member": "Mitglied",
         "member_placeholder": "Mitglied auswählen",
         "member_required": "Bitte wähle ein Mitglied aus",
+        "member_ineligible": "Diese Person ist kein Vollmitglied des Teams und kann nicht ausgewählt werden",
         "members_load_failed": "Mitgliederliste konnte nicht geladen werden",
         "name": "Titel",
         "name_placeholder": "z. B. Schneiden und Färben",

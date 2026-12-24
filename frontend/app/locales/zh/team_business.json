@@ -47,6 +47,7 @@
         "member": "服务对象",
         "member_placeholder": "选择成员",
         "member_required": "请选择服务对象",
+        "member_ineligible": "此人不是团队的正式成员，无法选为服务对象",
         "members_load_failed": "无法获取成员列表",
         "name": "标题",
         "name_placeholder": "例如：剪发、染发",

@@ -28,7 +28,7 @@ mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path
 
 /** 経路（メソッド + パス）ごとの応答。Error 相当（statusCode 付き）は reject する。 */
 let routes: Record<string, unknown>
-const fail = (statusCode: number) => ({ statusCode, response: { status: statusCode } })
+const fail = (statusCode: number, code?: string) => ({ statusCode, response: { status: statusCode }, ...(code && { data: { error: { code } } }) })
 const isFailure = (v: unknown): v is { statusCode: number } => typeof v === 'object' && v !== null && 'statusCode' in v
 
 const calls = (method: string, path: string) => api.mock.calls
@@ -185,6 +185,30 @@ describe('サービス履歴', () => {
     await press(wrapper, '登録')
     expect(notify.error).toHaveBeenCalledWith('サービス履歴の登録に失敗しました')
     expect(wrapper.find('[data-testid="dialog"]').exists()).toBe(true)
+  })
+
+  it('対象者がチームの正式メンバーでない（SERVICE_RECORD_024）なら、対象者の欄に理由を出し、選び直すと消える', async () => {
+    routes['POST /teams/s/service-records'] = fail(422, 'SERVICE_RECORD_024')
+    const wrapper = await openForm()
+    await pickMember(wrapper, 10)
+    await wrapper.find('#service-record-title').setValue('カット')
+    await press(wrapper, '登録')
+    const reason = 'この人はチームの正式メンバーではないため、対象者にできません'
+    expect(wrapper.text()).toContain(reason)
+    expect(notify.error).not.toHaveBeenCalled()
+    await pickMember(wrapper, 11)
+    expect(wrapper.text()).not.toContain(reason)
+  })
+
+  it('一覧の取得が 500 なら「サービス履歴がありません」は出さず、再試行で表示できる', async () => {
+    routes['GET /teams/s/service-records'] = fail(500)
+    const wrapper = await open(ServiceRecordsPage)
+    expect(notify.error).toHaveBeenCalledWith('サービス履歴の取得に失敗しました')
+    expect(wrapper.text()).not.toContain('サービス履歴がありません')
+    routes['GET /teams/s/service-records'] = page([serviceRecordWire])
+    await wrapper.find('[data-testid="load-error-state-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('カット・カラー')
   })
 
   it('メンバー一覧の取得に失敗したら、その旨と再試行を出す', async () => {

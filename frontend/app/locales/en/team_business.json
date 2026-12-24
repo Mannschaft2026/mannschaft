@@ -47,6 +47,7 @@
         "member": "Member",
         "member_placeholder": "Select a member",
         "member_required": "Select a member",
+        "member_ineligible": "This person is not a full member of the team and cannot be selected",
         "members_load_failed": "Could not load the member list",
         "name": "Title",
         "name_placeholder": "e.g. Cut and color",

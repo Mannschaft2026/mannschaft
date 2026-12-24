@@ -3,6 +3,7 @@ import dayjs from 'dayjs'
 import type { MemberResponse } from '~/types/member'
 import type { ServiceRecordResponse, ServiceRecordStatus } from '~/types/service'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
+import { getApiErrorCode } from '~/utils/loadError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
@@ -20,6 +21,8 @@ const { userTimezone } = useDatetime()
 
 const records = ref<ServiceRecordResponse[]>([])
 const loading = ref(false)
+const failed = ref(false)
+const loadError = shallowRef<unknown>()
 
 const showCreateDialog = ref(false)
 const saving = ref(false)
@@ -37,6 +40,9 @@ const statusOptions = computed(() => [
   { label: t('teamBusiness.service_record.draft'), value: 'DRAFT' },
   { label: t('teamBusiness.service_record.confirmed'), value: 'CONFIRMED' },
 ])
+/** BE が「対象者にできない」と判定した利用者（在籍の無い管理者など）。候補からは見分けられない */
+const ineligibleUserId = ref<number | null>(null)
+const memberIneligible = computed(() => ineligibleUserId.value !== null && form.value.memberUserId === ineligibleUserId.value)
 const missing = computed(() => ({
   member: submitted.value && form.value.memberUserId === null,
   title: submitted.value && !form.value.title.trim(),
@@ -50,10 +56,13 @@ const membersError = shallowRef<unknown>()
 
 async function load() {
   loading.value = true
+  failed.value = false
   try {
     const res = await getRecords(teamSlug)
     records.value = res.data
   } catch (e) {
+    failed.value = true
+    loadError.value = e
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
     notification.error(t('teamBusiness.service_record.load_failed'))
@@ -87,6 +96,7 @@ async function loadMembers() {
 function openCreateDialog() {
   form.value = newForm()
   submitted.value = false
+  ineligibleUserId.value = null
   showCreateDialog.value = true
   void loadMembers()
 }
@@ -108,7 +118,11 @@ async function handleCreate() {
     notification.success(t('teamBusiness.service_record.created'))
     showCreateDialog.value = false
     await load()
-  } catch {
+  } catch (e) {
+    if (getApiErrorCode(e) === 'SERVICE_RECORD_024') {
+      ineligibleUserId.value = memberUserId
+      return
+    }
     notification.error(t('teamBusiness.service_record.create_failed'))
   } finally {
     saving.value = false
@@ -133,6 +147,7 @@ onGateOk(() => Promise.all([loadAccess(), load()]))
     </div>
 
     <PageLoading v-if="loading" size="40px" />
+    <DashboardErrorState v-else-if="failed" :error="loadError" @retry="load" />
 
     <div v-else class="flex flex-col gap-2">
       <SectionCard
@@ -186,11 +201,12 @@ onGateOk(() => Promise.all([loadAccess(), load()]))
             option-value="userId"
             filter
             :loading="membersLoading"
-            :invalid="missing.member"
+            :invalid="missing.member || memberIneligible"
             :placeholder="$t('teamBusiness.service_record.form.member_placeholder')"
             class="w-full"
           />
           <p v-if="missing.member" role="alert" class="text-xs text-red-500">{{ $t('teamBusiness.service_record.form.member_required') }}</p>
+          <p v-if="memberIneligible" role="alert" class="text-xs text-red-500">{{ $t('teamBusiness.service_record.form.member_ineligible') }}</p>
         </div>
         <div class="flex flex-col gap-1">
           <label for="service-record-title" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.name') }} <span class="text-red-500">*</span></label>

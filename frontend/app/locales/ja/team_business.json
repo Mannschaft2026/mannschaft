@@ -47,6 +47,7 @@
         "member": "対象者",
         "member_placeholder": "メンバーを選択",
         "member_required": "対象者を選択してください",
+        "member_ineligible": "この人はチームの正式メンバーではないため、対象者にできません",
         "members_load_failed": "メンバー一覧を取得できませんでした",
         "name": "タイトル",
         "name_placeholder": "例: カット・カラー",

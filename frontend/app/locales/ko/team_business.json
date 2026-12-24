@@ -47,6 +47,7 @@
         "member": "대상자",
         "member_placeholder": "멤버 선택",
         "member_required": "대상자를 선택해 주세요",
+        "member_ineligible": "이 사람은 팀의 정식 멤버가 아니므로 대상자로 선택할 수 없습니다",
         "members_load_failed": "멤버 목록을 불러오지 못했습니다",
         "name": "제목",
         "name_placeholder": "예: 커트·염색",

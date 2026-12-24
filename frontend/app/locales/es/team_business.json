@@ -47,6 +47,7 @@
         "member": "Miembro",
         "member_placeholder": "Seleccionar un miembro",
         "member_required": "Selecciona un miembro",
+        "member_ineligible": "Esta persona no es miembro de pleno derecho del equipo y no se puede seleccionar",
         "members_load_failed": "No se pudo cargar la lista de miembros",
         "name": "Título",
         "name_placeholder": "Ej.: corte y color",
