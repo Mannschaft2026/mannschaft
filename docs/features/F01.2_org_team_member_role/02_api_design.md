@@ -134,7 +134,7 @@
 | `name` | String | 権限名（コード。例: `MANAGE_ORG_AFFILIATION`）|
 | `displayName` | String | 表示名 |
 | `scope` | String | 権限の対象スコープ（`TEAM` / `ORGANIZATION`）|
-| `adminOnlyGrantable` | Boolean | スコープの ADMIN だけが権限グループへ含められる権限か（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`。DEPUTY_ADMIN が含めると作成・更新・割当が 403）|
+| `adminOnlyGrantable` | Boolean | スコープの ADMIN だけが権限グループへ含められる権限か（`PermissionGroupService.ADMIN_ONLY_GRANTABLE_PERMISSIONS`。対象は `SEND_PAID_TIMELINE` / `VIEW_TIMELINE_COST` / `MANAGE_ORG_AFFILIATION` / `MANAGE_RECRUITMENT_PENALTIES` / `RECEIPT_MANAGE` / `MANAGE_VOTES` / `MANAGE_CONTENT`。DEPUTY_ADMIN は含むグループの作成・更新・複製・削除・割当（外す操作も）が 403）|
 | `assignableTargetRoles` | String[] | この権限を含められる権限グループの対象ロール（`DEPUTY_ADMIN` / `MEMBER`）。通常の権限は両方、**課金権限（`MANAGE_TEAM_BILLING` / `MANAGE_ORGANIZATION_BILLING`）は `DEPUTY_ADMIN` のみ**（`BillingPermissionGroupGuard` は課金権限の割当先を DEPUTY_ADMIN に限定するため、MEMBER 向けに含めると誰にも割り当てられないグループになる）。定義は `BillingPermissionGroupGuard.assignableTargetRoles` の 1 箇所で、カタログと作成・更新の検証が共用する |
 
 #### メンバー一覧の `permissionGroups`（`GET /api/v1/teams/{slug}/members` と `/members/all`）

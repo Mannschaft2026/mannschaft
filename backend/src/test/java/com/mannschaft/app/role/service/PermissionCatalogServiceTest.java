@@ -58,7 +58,8 @@ class PermissionCatalogServiceTest {
         assertThat(forOrg).extracting(PermissionCatalogItemResponse::getName).isEqualTo(
                 forTeam.stream().map(PermissionCatalogItemResponse::getName).toList());
         assertThat(forTeam.get(2).isAdminOnlyGrantable()).isTrue();
-        assertThat(forTeam.get(0).isAdminOnlyGrantable()).isFalse();
+        assertThat(forTeam.get(0).isAdminOnlyGrantable()).as("MANAGE_CONTENT は ADMIN 専用").isTrue();
+        assertThat(forTeam.get(3).isAdminOnlyGrantable()).isFalse();
         assertThat(forTeam.get(2).getId()).isEqualTo(1L);
         assertThat(forTeam.get(2).getDisplayName()).isEqualTo("MANAGE_ORG_AFFILIATION 表示名");
         assertThat(forTeam.get(2).getScope()).isEqualTo("TEAM");

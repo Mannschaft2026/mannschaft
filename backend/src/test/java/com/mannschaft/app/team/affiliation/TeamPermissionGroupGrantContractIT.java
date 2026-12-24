@@ -2,6 +2,8 @@ package com.mannschaft.app.team.affiliation;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -12,6 +14,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
@@ -22,8 +25,11 @@ import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
  * F01.2.1 8-D — 権限グループの作成・編集 UI が依存する BE 契約を、実判定（モックしない）で固定する。
@@ -235,6 +241,116 @@ class TeamPermissionGroupGrantContractIT extends TeamAffiliationItSupport {
     // ---------------------------------------------------------------
     // FE が使う canGrantAdminOnlyPermissions ＝ BE の実判定
     // ---------------------------------------------------------------
+
+    // ---------------------------------------------------------------
+    // MANAGE_CONTENT は ADMIN だけが付けられる（CMP-261224-1219）
+    // ---------------------------------------------------------------
+
+    @Test
+    @DisplayName("MANAGE_CONTENT: DEPUTY_ADMIN は作成・権限追加・更新・複製・削除・自分や他人への割当が 403、ADMIN は可（チーム）")
+    void MANAGE_CONTENTはチームADMINだけが扱える() throws Exception {
+        long otherDeputy = newUser();
+        makeTeamDeputy(otherDeputy, team.id());
+        assertManageContentIsAdminOnly("teams", team.slug(), ta, td, otherDeputy);
+    }
+
+    @Test
+    @DisplayName("MANAGE_CONTENT: DEPUTY_ADMIN は作成・権限追加・更新・複製・削除・自分や他人への割当が 403、ADMIN は可（組織）")
+    void MANAGE_CONTENTは組織ADMINだけが扱える() throws Exception {
+        long deputy = newUser();
+        long otherDeputy = newUser();
+        makeOrgDeputy(deputy, org.id());
+        makeOrgDeputy(otherDeputy, org.id());
+        assertManageContentIsAdminOnly("organizations", org.slug(), orgAdmin, deputy, otherDeputy);
+    }
+
+    private void assertManageContentIsAdminOnly(String scopePath, String slug, long admin, long deputy,
+                                                long otherDeputy) throws Exception {
+        String base = "/api/v1/" + scopePath + "/" + slug;
+        ensurePermission("MANAGE_CONTENT");
+        long content = permissionId("MANAGE_CONTENT");
+        long ordinary = permissionId(orgPerm);
+
+        assertThat(status(post(base + "/permission-groups"), deputy, groupBody("cm-deputy-" + sfx, content)))
+                .as("作成").isEqualTo(403);
+        long contentGroup = createdId(base, admin, "cm-" + sfx, content);
+        long ordinaryGroup = createdId(base, deputy, "cm-plain-" + sfx, ordinary);
+
+        assertThat(status(patch(base + "/permission-groups/" + ordinaryGroup), deputy,
+                groupBody("cm-plain-" + sfx, ordinary, content))).as("権限追加").isEqualTo(403);
+        assertThat(status(patch(base + "/permission-groups/" + contentGroup), deputy,
+                groupBody("cm-" + sfx, ordinary))).as("権限を外す更新").isEqualTo(403);
+        assertThat(status(post("/api/v1/admin/permission-groups/" + contentGroup + "/duplicate"), deputy, null))
+                .as("複製").isEqualTo(403);
+        assertThat(status(delete("/api/v1/admin/permission-groups/" + contentGroup), deputy, null))
+                .as("削除").isEqualTo(403);
+
+        String assign = objectMapper.writeValueAsString(Map.of("groupIds", List.of(contentGroup)));
+        String clear = objectMapper.writeValueAsString(Map.of("groupIds", List.of()));
+        for (long target : new long[] {deputy, otherDeputy}) {
+            String url = base + "/members/" + target + "/permission-groups";
+            assertThat(status(put(url), deputy, assign)).as("割当 target=%d", target).isEqualTo(403);
+            assertThat(assignmentCount(target, contentGroup)).isZero();
+            assertThat(status(put(url), admin, assign)).as("ADMIN の割当").isEqualTo(200);
+            assertThat(assignmentCount(target, contentGroup)).isEqualTo(1L);
+            assertThat(status(put(url), deputy, clear)).as("剥奪 target=%d", target).isEqualTo(403);
+            assertThat(assignmentCount(target, contentGroup)).isEqualTo(1L);
+        }
+        // 単件の割当・解除（管理 API）も同じ扱い。
+        String scopeType = scopePath.equals("teams") ? "TEAM" : "ORGANIZATION";
+        long scopeId = scopePath.equals("teams") ? team.id() : org.id();
+        String query = "?scopeType=" + scopeType + "&scopeId=" + scopeId;
+        String single = "/api/v1/admin/permission-groups/" + contentGroup;
+        assertThat(status(patch(single + "/unassign/" + deputy + query), deputy, null)).as("単件解除").isEqualTo(403);
+        assertThat(status(patch(single + "/unassign/" + deputy + query), admin, null)).isEqualTo(200);
+        assertThat(status(patch(single + "/assign/" + deputy + query), deputy, null)).as("単件割当").isEqualTo(403);
+        assertThat(assignmentCount(deputy, contentGroup)).isZero();
+        assertThat(status(patch(single + "/assign/" + deputy + query), admin, null)).isEqualTo(200);
+        assertThat(assignmentCount(deputy, contentGroup)).isEqualTo(1L);
+
+        assertThat(status(patch(base + "/permission-groups/" + contentGroup), admin,
+                groupBody("cm-" + sfx, content, ordinary))).as("ADMIN の更新").isEqualTo(200);
+    }
+
+    private void makeOrgDeputy(long userId, long orgId) {
+        MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, userId, "DEPUTY_ADMIN", null, orgId);
+    }
+
+    private void ensurePermission(String name) {
+        em.createNativeQuery("INSERT INTO permissions (name, display_name, scope, created_at, updated_at) "
+                        + "SELECT :n, :n, 'TEAM', NOW(), NOW() FROM DUAL WHERE NOT EXISTS "
+                        + "(SELECT 1 FROM permissions WHERE name = :n)")
+                .setParameter("n", name).executeUpdate();
+    }
+
+    private String groupBody(String name, Long... permissionIds) throws Exception {
+        return objectMapper.writeValueAsString(Map.of(
+                "name", name, "targetRole", "DEPUTY_ADMIN", "permissionIds", List.of(permissionIds)));
+    }
+
+    private int status(MockHttpServletRequestBuilder request, long actor, String body) throws Exception {
+        if (body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(body);
+        }
+        return mockMvc.perform(request.with(user(String.valueOf(actor)))).andReturn().getResponse().getStatus();
+    }
+
+    private long createdId(String base, long actor, String name, long permissionId) throws Exception {
+        MvcResult result = mockMvc.perform(post(base + "/permission-groups")
+                        .with(user(String.valueOf(actor)))
+                        .contentType(MediaType.APPLICATION_JSON).content(groupBody(name, permissionId)))
+                .andReturn();
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        return json(result).get("data").get("id").asLong();
+    }
+
+    private long assignmentCount(long userId, long groupId) {
+        em.flush();
+        return ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM user_permission_groups WHERE user_id = :u AND group_id = :g")
+                .setParameter("u", userId).setParameter("g", groupId).getSingleResult()).longValue();
+    }
 
     @Test
     @DisplayName("canGrantAdminOnlyPermissions は、ADMIN 専用権限を含むグループを作れるか（BE の checkScopeAdminOnly）と一致する")

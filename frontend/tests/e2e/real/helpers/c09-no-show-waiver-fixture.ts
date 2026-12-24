@@ -255,11 +255,11 @@ export async function prepareWaiverFixture(
 
   // 組織は通常のグループだけを事前割当し、免除権限の作成・編集・追加割当は画面で行う。
   const isOrganization = a.type === 'ORGANIZATION'
-  const initialPermission = isOrganization ? catalog.find(item => item.name === 'MANAGE_CONTENT') : permission
+  const initialPermission = isOrganization ? catalog.find(item => item.name === 'MANAGE_SCHEDULES') : permission
   expect(initialPermission?.adminOnlyGrantable).toBe(!isOrganization)
   const group = await apiData<{ id: number }>(
     await api(request, aAdmin, 'POST', scopePath(a) + '/permission-groups', 201, {
-      name: tag + (isOrganization ? '-content' : '-waivers'),
+      name: tag + (isOrganization ? '-schedules' : '-waivers'),
       targetRole: 'DEPUTY_ADMIN',
       permissionIds: [initialPermission!.id],
     }),

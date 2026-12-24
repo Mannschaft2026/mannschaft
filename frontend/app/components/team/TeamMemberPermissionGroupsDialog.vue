@@ -106,7 +106,7 @@ const added = computed(() => [...selected.value].filter(id => !current.value.has
 const removed = computed(() => [...current.value].filter(id => !selected.value.has(id)).sort((a, b) => a - b))
 /** ADMIN 専用権限を含むグループか。 */
 const isAdminOnlyGroup = (g: TeamPermissionGroup) => g.containsAdminOnlyPermission === true
-  || g.permissions.some(name => ['MANAGE_ORG_AFFILIATION', 'MANAGE_RECRUITMENT_PENALTIES', 'SEND_PAID_TIMELINE', 'VIEW_TIMELINE_COST'].includes(name))
+  || g.permissions.some(name => ['MANAGE_ORG_AFFILIATION', 'MANAGE_RECRUITMENT_PENALTIES', 'SEND_PAID_TIMELINE', 'VIEW_TIMELINE_COST', 'RECEIPT_MANAGE', 'MANAGE_VOTES', 'MANAGE_CONTENT'].includes(name))
 /** 付与できない操作者で、メンバーに ADMIN 専用権限のグループが既に割り当て済み（外す操作も BE は 403）。 */
 const lockedByAssignedAdminOnly = computed(() =>
   !props.canGrantAdminOnly && groups.value.some(g => current.value.has(g.id) && isAdminOnlyGroup(g)))
