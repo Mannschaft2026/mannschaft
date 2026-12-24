@@ -35,7 +35,7 @@ const form = ref({
 })
 
 const isEdit = computed(() => !!props.skill)
-const dialogHeader = computed(() => (isEdit.value ? 'スキル編集' : 'スキル登録'))
+const dialogHeader = computed(() => (isEdit.value ? t('teamBusiness.skill.form.edit_title') : t('teamBusiness.skill.form.create_title')))
 
 const activeCategoryOptions = computed(() =>
   props.categories.filter((c) => c.isActive).map((c) => ({ label: c.name, value: c.id })),
@@ -80,7 +80,7 @@ async function uploadCertificate(): Promise<string | undefined> {
     })
     return s3Key
   } catch {
-    notification.error('証明書のアップロードに失敗しました')
+    notification.error(t('teamBusiness.skill.form.upload_failed'))
     return undefined
   } finally {
     uploading.value = false
@@ -118,7 +118,7 @@ async function submit() {
         certificateS3Key: s3Key || undefined,
         version: props.skill.version,
       })
-      notification.success('スキルを更新しました')
+      notification.success(t('teamBusiness.skill.form.updated'))
     } else {
       await registerSkill(props.teamId, {
         skillCategoryId: form.value.skillCategoryId,
@@ -129,12 +129,12 @@ async function submit() {
         expiresAt: form.value.expiresAt || undefined,
         certificateS3Key: s3Key || undefined,
       })
-      notification.success('スキルを登録しました')
+      notification.success(t('teamBusiness.skill.form.created'))
     }
     visible.value = false
     emit('saved')
   } catch {
-    notification.error('スキルの保存に失敗しました')
+    notification.error(t('teamBusiness.skill.form.save_failed'))
   } finally {
     saving.value = false
   }
@@ -152,14 +152,14 @@ async function submit() {
     <div class="space-y-4">
       <div>
         <label class="mb-1 block text-sm font-medium">
-          カテゴリ <span class="text-red-500">*</span>
+          {{ t('teamBusiness.skill.category') }} <span class="text-red-500">*</span>
         </label>
         <Select
           v-model="form.skillCategoryId"
           :options="activeCategoryOptions"
           option-label="label"
           option-value="value"
-          placeholder="カテゴリを選択"
+          :placeholder="t('teamBusiness.skill.form.category_placeholder')"
           class="w-full"
           :disabled="isEdit"
         />
@@ -175,36 +175,36 @@ async function submit() {
 
       <div>
         <label class="mb-1 block text-sm font-medium">
-          スキル名 <span class="text-red-500">*</span>
+          {{ t('teamBusiness.skill.form.name') }} <span class="text-red-500">*</span>
         </label>
         <InputText
           v-model="form.name"
           class="w-full"
-          placeholder="例: 普通自動車免許"
+          :placeholder="t('teamBusiness.skill.form.name_placeholder')"
         />
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">発行元</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('teamBusiness.skill.form.issuer') }}</label>
         <InputText
           v-model="form.issuer"
           class="w-full"
-          placeholder="例: 公安委員会"
+          :placeholder="t('teamBusiness.skill.form.issuer_placeholder')"
         />
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">資格番号</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('teamBusiness.skill.form.number') }}</label>
         <InputText
           v-model="form.credentialNumber"
           class="w-full"
-          placeholder="例: ABC-12345"
+          :placeholder="t('teamBusiness.skill.form.number_placeholder')"
         />
       </div>
 
       <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="mb-1 block text-sm font-medium">取得日</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('teamBusiness.skill.form.acquired_on') }}</label>
           <InputText
             v-model="form.acquiredOn"
             type="date"
@@ -212,7 +212,7 @@ async function submit() {
           />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">有効期限</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('teamBusiness.skill.form.expires_at') }}</label>
           <InputText
             v-model="form.expiresAt"
             type="date"
@@ -222,7 +222,7 @@ async function submit() {
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">証明書</label>
+        <label class="mb-1 block text-sm font-medium">{{ t('teamBusiness.skill.form.certificate') }}</label>
         <input
           type="file"
           accept="image/*,application/pdf"
@@ -233,15 +233,15 @@ async function submit() {
           {{ certificateFile.name }}
         </p>
         <p v-else-if="isEdit && skill?.hasCertificate" class="mt-1 text-xs text-green-600 dark:text-green-400">
-          <i class="pi pi-check-circle mr-1" />証明書アップロード済み
+          <i class="pi pi-check-circle mr-1" />{{ t('teamBusiness.skill.form.certificate_uploaded') }}
         </p>
       </div>
     </div>
 
     <template #footer>
-      <Button label="キャンセル" text @click="visible = false" />
+      <Button :label="t('button.cancel')" text @click="visible = false" />
       <Button
-        :label="isEdit ? '更新' : '登録'"
+        :label="isEdit ? t('button.update') : t('teamBusiness.common.register')"
         icon="pi pi-check"
         :loading="saving || uploading"
         :disabled="!form.skillCategoryId || !form.name.trim()"
