@@ -12,7 +12,7 @@ import com.mannschaft.app.bulletin.repository.BulletinReactionRepository;
 import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.authorship.AuthorView;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -28,7 +28,7 @@ import java.util.Set;
  *
  * <p>通常の {@link BulletinThreadService#getThread} はクラス全体が {@code @Transactional} で、他ドメインの Repository の組を
  * 凍結ストアに持ち、所属チェック（{@code checkMembership}）も行うため使えない。そこで bulletin 自身の Repository と
- * 投稿者名の公開 Service（{@link NameResolverService}）だけで同じ形のレスポンスを組み立てる。<b>認可は行わない</b>
+ * 投稿者表示の部品（{@link BulletinAuthorViews}）だけで同じ形のレスポンスを組み立てる。<b>認可は行わない</b>
  * （呼び出し元の {@link BulletinReadFacade} が委任役割での F00 評価と準備中判定を済ませてから呼ぶ）。
  * 呼び出しは {@link BulletinReadFacade} に限る（ArchUnit F02）。スレッドが所有スコープに属さない・不在なら
  * {@link BulletinErrorCode#THREAD_NOT_FOUND}。添付は返さない。</p>
@@ -37,8 +37,6 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class BulletinAnnouncementPreviewReader {
 
-    private static final String UNKNOWN_USER_DISPLAY_NAME = "不明なユーザー";
-
     private final BulletinThreadRepository threadRepository;
     /** 親アンケートが下書きの間、専用スレッドを非著者から隠すゲート（CMP-261126-2258）。 */
     private final BulletinSurveyDraftGate surveyDraftGate;
@@ -46,7 +44,7 @@ public class BulletinAnnouncementPreviewReader {
     private final BulletinReadStatusRepository readStatusRepository;
     private final BulletinReactionRepository reactionRepository;
     private final BulletinMapper bulletinMapper;
-    private final NameResolverService nameResolverService;
+    private final BulletinAuthorViews authorViews;
 
     /** 所有スコープ一致のスレッドを投稿者・カテゴリ・リアクション付きで返す（添付なし）。 */
     public ThreadResponse readThread(ScopeType scopeType, Long scopeId, Long threadId, Long viewerId) {
@@ -55,9 +53,6 @@ public class BulletinAnnouncementPreviewReader {
         // CMP-261126-2258: 親アンケートが下書きの間は非著者に不在と同一応答
         surveyDraftGate.requireVisible(entity, viewerId, BulletinErrorCode.THREAD_NOT_FOUND);
         Long authorId = entity.getAuthorId();
-        Set<Long> authorIds = authorId == null ? Set.of() : Set.of(authorId);
-        Map<Long, String> displayNames = nameResolverService.resolveUserDisplayNames(authorIds);
-        Map<Long, String> avatarUrls = nameResolverService.resolveUserAvatarUrls(authorIds);
         BulletinCategoryEntity category = entity.getCategoryId() == null ? null
                 : categoryRepository.findById(entity.getCategoryId()).orElse(null);
         boolean read = viewerId != null
@@ -73,12 +68,20 @@ public class BulletinAnnouncementPreviewReader {
                 myReactions.add((String) row[1]);
             }
         }
-        ThreadResponse.AuthorDto author = authorId != null
-                ? new ThreadResponse.AuthorDto(authorId,
-                        displayNames.getOrDefault(authorId, UNKNOWN_USER_DISPLAY_NAME), avatarUrls.get(authorId))
-                : new ThreadResponse.AuthorDto(null, null, null);
+        ThreadResponse.AuthorDto author = new ThreadResponse.AuthorDto(null, null, null);
+        if (authorId != null) {
+            AuthorView view = authorViews
+                    .resolve(List.of(new BulletinAuthorViews.Row(scopeType, scopeId, authorId)))
+                    .get(scopeType, scopeId, authorId);
+            author = new ThreadResponse.AuthorDto(
+                    view.userId(), view.displayName(), view.avatarUrl(), view.anonymous());
+        }
         return bulletinMapper.toThreadResponse(entity).toBuilder()
                 .author(author)
+                // 委任プレビューは読むだけ（組織での役割が無い人には編集も削除もさせない）
+                .isMine(viewerId != null && viewerId.equals(authorId))
+                .canEdit(false)
+                .canDelete(false)
                 .categoryName(category != null ? category.getName() : null)
                 .categoryColor(category != null ? category.getColor() : null)
                 .isRead(read)

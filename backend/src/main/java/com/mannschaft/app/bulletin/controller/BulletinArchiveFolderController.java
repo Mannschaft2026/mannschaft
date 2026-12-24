@@ -1,5 +1,6 @@
 package com.mannschaft.app.bulletin.controller;
 
+import com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher;
 import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.dto.ArchiveFolderResponse;
 import com.mannschaft.app.bulletin.dto.ArchiveFolderTreeResponse;
@@ -53,6 +54,7 @@ public class BulletinArchiveFolderController {
 
     private final BulletinArchiveFolderService folderService;
     private final BulletinThreadService threadService;
+    private final BulletinViewerResponseEnricher viewerEnricher;
     private final BulletinScopeIdResolver scopeIdResolver;
 
     /**
@@ -158,9 +160,10 @@ public class BulletinArchiveFolderController {
 
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         int pageSize = Math.min(size <= 0 ? DEFAULT_PAGE_SIZE : size, MAX_PAGE_SIZE);
-        Page<ThreadResponse> result = threadService.listArchiveThreads(
+        Page<ThreadResponse> result = viewerEnricher.threads(
+                threadService.listArchiveThreads(
                 type, resolvedScopeId, SecurityUtils.getCurrentUserId(),
-                folderUuid, allFolders, PageRequest.of(Math.max(page, 0), pageSize));
+                folderUuid, allFolders, PageRequest.of(Math.max(page, 0), pageSize)), SecurityUtils.getCurrentUserId());
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -180,8 +183,8 @@ public class BulletinArchiveFolderController {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         UUID archiveFolderId = request == null ? null : request.getArchiveFolderId();
-        ThreadResponse response = threadService.moveThreadToFolder(
-                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), archiveFolderId);
+        ThreadResponse response = viewerEnricher.thread(threadService.moveThreadToFolder(
+                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), archiveFolderId), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

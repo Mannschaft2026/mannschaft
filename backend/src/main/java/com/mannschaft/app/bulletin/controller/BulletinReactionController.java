@@ -1,5 +1,6 @@
 package com.mannschaft.app.bulletin.controller;
 
+import com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher;
 import com.mannschaft.app.bulletin.dto.CreateReactionRequest;
 import com.mannschaft.app.bulletin.dto.ReactionResponse;
 import com.mannschaft.app.bulletin.dto.ReactionSummaryResponse;
@@ -33,6 +34,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class BulletinReactionController {
 
     private final BulletinReactionService reactionService;
+    private final BulletinViewerResponseEnricher viewerEnricher;
     /** 大会/ディビジョン連絡スペースの存在秘匿つき閲覧認可（取引外・D-3T 回避。CMP-261116-0726）。 */
     private final BulletinTournamentScopeAccessGuard tournamentScopeAccessGuard;
 
@@ -47,7 +49,7 @@ public class BulletinReactionController {
             @Valid @RequestBody CreateReactionRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkReactionTarget(request.getTargetType(), request.getTargetId(), currentUserId);
-        ReactionResponse response = reactionService.addReaction(currentUserId, request);
+        ReactionResponse response = viewerEnricher.reaction(reactionService.addReaction(currentUserId, request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -78,7 +80,8 @@ public class BulletinReactionController {
             @RequestParam Long targetId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkReactionTarget(targetType, targetId, currentUserId);
-        List<ReactionResponse> responses = reactionService.listReactions(currentUserId, targetType, targetId);
+        List<ReactionResponse> responses =
+                viewerEnricher.reactions(reactionService.listReactions(currentUserId, targetType, targetId));
         return ResponseEntity.ok(ApiResponse.of(responses));
     }
 

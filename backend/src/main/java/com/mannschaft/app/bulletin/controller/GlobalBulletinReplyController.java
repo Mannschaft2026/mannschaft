@@ -80,7 +80,7 @@ public class GlobalBulletinReplyController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadView(threadId, currentUserId);
         Page<ReplyResponse> result = responseEnricher.enrich(replyService.listRepliesGlobal(
-                threadId, currentUserId, PageRequest.of(page, size)));
+                threadId, currentUserId, PageRequest.of(page, size)), currentUserId);
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -102,7 +102,7 @@ public class GlobalBulletinReplyController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
         ReplyResponse response = responseEnricher.enrich(replyService.createReplyGlobal(
-                threadId, null, currentUserId, request.getBody()));
+                threadId, null, currentUserId, request.getBody()), currentUserId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -124,7 +124,7 @@ public class GlobalBulletinReplyController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkReplyPost(replyId, currentUserId);
         ReplyResponse response = responseEnricher.enrich(replyService.createNestedReplyGlobal(
-                replyId, currentUserId, request.getBody()));
+                replyId, currentUserId, request.getBody()), currentUserId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -144,7 +144,7 @@ public class GlobalBulletinReplyController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkReplyAuthorOrPost(replyId, currentUserId, true);
         ReplyResponse response = responseEnricher.enrich(replyService.updateReplyGlobal(
-                replyId, currentUserId, request.getBody()));
+                replyId, currentUserId, request.getBody()), currentUserId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

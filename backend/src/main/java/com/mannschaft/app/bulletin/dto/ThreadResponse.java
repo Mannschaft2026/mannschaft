@@ -1,5 +1,6 @@
 package com.mannschaft.app.bulletin.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
@@ -39,6 +40,18 @@ public class ThreadResponse {
     // --- 投稿者 ---
     AuthorDto author;
 
+    /**
+     * 著者のユーザー ID（応答には出さない）。業務トランザクションの外で {@code BulletinViewerResponseEnricher} が
+     * 投稿者表示と可否を組み立てるために持つ。組み立て前の {@link #author} は名無し（本名・ID へ倒れない）。
+     */
+    @JsonIgnore
+    Long rawAuthorId;
+
+    // --- 閲覧者別の可否（サーバー判定。名無しの行は author.id が無いので FE は ID を比べない） ---
+    Boolean isMine;
+    Boolean canEdit;
+    Boolean canDelete;
+
     // --- コンテンツ ---
     String title;
     String body;
@@ -69,12 +82,18 @@ public class ThreadResponse {
     String sourceType;
     Long sourceId;
 
-    /** 投稿者情報（ID・表示名・アバター URL）。 */
+    /** 投稿者情報（ID・表示名・アバター URL）。名無しの行は anonymous=true で他はすべて null。 */
     public record AuthorDto(
             @JsonInclude(JsonInclude.Include.ALWAYS)
             @Schema(types = {"integer", "null"}, requiredMode = Schema.RequiredMode.REQUIRED,
-                    description = "投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null")
+                    description = "投稿者のユーザー ID。名無しの行（退会者・そのスコープに在籍しない人）は null")
             Long id,
             String displayName,
-            String avatarUrl) {}
+            String avatarUrl,
+            boolean anonymous) {
+
+        public AuthorDto(Long id, String displayName, String avatarUrl) {
+            this(id, displayName, avatarUrl, false);
+        }
+    }
 }

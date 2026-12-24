@@ -196,6 +196,14 @@ class GlobalBulletinControllerTest {
         @Mock
         private BulletinTournamentScopeAccessGuard tournamentScopeAccessGuard;
 
+        @org.mockito.Spy
+        private com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher viewerEnricher =
+                new com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher(
+                        org.mockito.Mockito.mock(com.mannschaft.app.bulletin.repository.BulletinThreadRepository.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.bulletin.repository.BulletinReplyRepository.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.bulletin.service.BulletinAuthorViews.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.bulletin.service.BulletinAccessGuard.class));
+
         @InjectMocks
         private GlobalBulletinThreadController controller;
 

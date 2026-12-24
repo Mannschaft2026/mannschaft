@@ -19,7 +19,6 @@ import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.village.VillageErrorCode;
 import com.mannschaft.app.village.entity.enums.VillageSubjectType;
 import com.mannschaft.app.village.service.PostingIdentityService;
@@ -89,9 +88,6 @@ class BulletinThreadServiceTest {
 
     @Mock
     private VillageBulletinAccessService villageBulletinAccessService;
-
-    @Mock
-    private NameResolverService nameResolverService;
 
     @Mock
     private BulletinCategoryRepository categoryRepository;
@@ -1377,44 +1373,16 @@ class BulletinThreadServiceTest {
         }
 
         @Test
-        @DisplayName("AC-2: author.displayName が NameResolver 解決値で入る")
-        void 投稿者表示名が解決される() {
+        @DisplayName("投稿者は業務TXでは解決せず、ID を出さない名無しにして著者IDだけを内部に持つ")
+        void 投稿者は取引の外で解決する() {
             BulletinThreadEntity t1 = threadWith(THREAD_ID, USER_ID, CATEGORY_ID);
             stubBaseMapper();
-            given(nameResolverService.resolveUserDisplayNames(any()))
-                    .willReturn(java.util.Map.of(USER_ID, "田中太郎"));
 
             List<ThreadResponse> result = bulletinThreadService.enrichThreads(List.of(t1), USER_ID);
 
-            assertThat(result).hasSize(1);
-            assertThat(result.get(0).getAuthor().id()).isEqualTo(USER_ID);
-            assertThat(result.get(0).getAuthor().displayName()).isEqualTo("田中太郎");
-        }
-
-        @Test
-        @DisplayName("AC-2: 未解決の投稿者はフォールバック表示名になる")
-        void 投稿者表示名_未解決はフォールバック() {
-            BulletinThreadEntity t1 = threadWith(THREAD_ID, USER_ID, CATEGORY_ID);
-            stubBaseMapper();
-            given(nameResolverService.resolveUserDisplayNames(any()))
-                    .willReturn(java.util.Collections.emptyMap());
-
-            List<ThreadResponse> result = bulletinThreadService.enrichThreads(List.of(t1), USER_ID);
-
-            assertThat(result.get(0).getAuthor().displayName()).isEqualTo("不明なユーザー");
-        }
-
-        @Test
-        @DisplayName("AC-2: avatarUrl が NameResolverService から解決される（auth 直参照を避け common 経由）")
-        void アバターURLが解決される() {
-            BulletinThreadEntity t1 = threadWith(THREAD_ID, USER_ID, CATEGORY_ID);
-            stubBaseMapper();
-            given(nameResolverService.resolveUserAvatarUrls(any()))
-                    .willReturn(java.util.Map.of(USER_ID, "https://cdn/avatar.png"));
-
-            List<ThreadResponse> result = bulletinThreadService.enrichThreads(List.of(t1), USER_ID);
-
-            assertThat(result.get(0).getAuthor().avatarUrl()).isEqualTo("https://cdn/avatar.png");
+            assertThat(result.get(0).getAuthor())
+                    .isEqualTo(new ThreadResponse.AuthorDto(null, null, null, true));
+            assertThat(result.get(0).getRawAuthorId()).isEqualTo(USER_ID);
         }
 
         @Test
@@ -1477,8 +1445,6 @@ class BulletinThreadServiceTest {
             bulletinThreadService.enrichThreads(List.of(t1, t2, t3), USER_ID);
 
             // 件数に比例しない（各 1 回）
-            verify(nameResolverService, org.mockito.Mockito.times(1)).resolveUserDisplayNames(any());
-            verify(nameResolverService, org.mockito.Mockito.times(1)).resolveUserAvatarUrls(any());
             verify(categoryRepository, org.mockito.Mockito.times(1)).findAllById(any());
             verify(readStatusRepository, org.mockito.Mockito.times(1)).findReadThreadIds(any(), eq(USER_ID));
             verify(reactionRepository, org.mockito.Mockito.times(1))
@@ -1494,7 +1460,6 @@ class BulletinThreadServiceTest {
 
             assertThat(result).isEmpty();
             // 空ならどの依存も呼ばれない
-            verify(nameResolverService, never()).resolveUserDisplayNames(any());
             verify(reactionRepository, never()).countByTargetIdsGroupedByEmoji(any(), any());
         }
     }

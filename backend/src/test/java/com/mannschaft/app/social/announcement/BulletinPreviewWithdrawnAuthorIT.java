@@ -187,6 +187,20 @@ class BulletinPreviewWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
 
     // ───────── helpers ─────────
 
+    /** 投稿者名が出るのは掲示板のスコープに在籍する人だけ（CMP-261222-2300）。利用者行の無い作者は対象外。 */
+    private void enrollIfPresent(Long userId, ScopeType scopeType, Long scopeId) {
+        em.flush();
+        Number users = (Number) em.createNativeQuery("SELECT COUNT(*) FROM users WHERE id = :id")
+                .setParameter("id", userId).getSingleResult();
+        Number enrolled = (Number) em.createNativeQuery("SELECT COUNT(*) FROM memberships WHERE user_id = :u "
+                        + "AND scope_type = :t AND scope_id = :s AND left_at IS NULL")
+                .setParameter("u", userId).setParameter("t", scopeType.name()).setParameter("s", scopeId)
+                .getSingleResult();
+        if (users.longValue() > 0 && enrolled.longValue() == 0) {
+            MembershipTestHelper.insertMembership(em, userId, scopeType, scopeId, RoleKind.MEMBER);
+        }
+    }
+
     /** 掲示板スレッド（投稿者 writer）を元にした PUBLIC のお知らせ（登録者は有効な管理者）。 */
     private AnnouncementFeedEntity threadFeed(AnnouncementScopeType scope, Long scopeId, Long writer, String groups) {
         BulletinThreadEntity thread = BulletinThreadEntity.builder()
@@ -194,6 +208,7 @@ class BulletinPreviewWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
                         : com.mannschaft.app.bulletin.ScopeType.ORGANIZATION)
                 .scopeId(scopeId).authorId(writer).title("退会者試練の掲示板").body("掲示板の本文").build();
         em.persist(thread);
+        enrollIfPresent(writer, scope == AnnouncementScopeType.TEAM ? ScopeType.TEAM : ScopeType.ORGANIZATION, scopeId);
         AnnouncementFeedEntity feed = AnnouncementFeedEntity.builder().scopeType(scope).scopeId(scopeId)
                 .sourceType(AnnouncementSourceType.BULLETIN_THREAD).sourceId(thread.getId()).authorId(registrant)
                 .titleCache("掲示板のお知らせ").excerptCache("要約").visibility(AnnouncementVisibility.PUBLIC)
