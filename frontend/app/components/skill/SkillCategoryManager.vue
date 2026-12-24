@@ -40,7 +40,7 @@ async function loadCategories() {
     const res = await getSkillCategories(props.teamId)
     categories.value = res.data
   } catch {
-    notification.error('カテゴリの取得に失敗しました')
+    notification.error(t('teamBusiness.skill.category_form.load_failed'))
   } finally {
     loading.value = false
   }
@@ -76,7 +76,7 @@ async function submit() {
         sortOrder: form.value.sortOrder,
         isActive: form.value.isActive,
       })
-      notification.success('カテゴリを更新しました')
+      notification.success(t('teamBusiness.skill.category_form.updated'))
     } else {
       await createSkillCategory(props.teamId, {
         name: form.value.name.trim(),
@@ -84,13 +84,13 @@ async function submit() {
         icon: form.value.icon.trim() || undefined,
         sortOrder: form.value.sortOrder,
       })
-      notification.success('カテゴリを作成しました')
+      notification.success(t('teamBusiness.skill.category_form.created'))
     }
     showDialog.value = false
     await loadCategories()
     emit('changed')
   } catch {
-    notification.error('カテゴリの保存に失敗しました')
+    notification.error(t('teamBusiness.skill.category_form.save_failed'))
   } finally {
     saving.value = false
   }
@@ -104,10 +104,10 @@ function handleDelete(cat: SkillCategoryResponse) {
       try {
         await deleteSkillCategory(props.teamId, cat.id)
       } catch {
-        notification.error('カテゴリの削除に失敗しました')
+        notification.error(t('teamBusiness.skill.category_form.delete_failed'))
         return
       }
-      notification.success('カテゴリを削除しました')
+      notification.success(t('teamBusiness.skill.category_form.deleted'))
       await loadCategories()
       emit('changed')
     },
@@ -120,9 +120,9 @@ defineExpose({ refresh: loadCategories })
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <h2 class="text-lg font-semibold">カテゴリ管理</h2>
-      <Button label="カテゴリ追加" icon="pi pi-plus" @click="openCreate" />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-lg font-semibold">{{ t('teamBusiness.skill.category_title') }}</h2>
+      <Button :label="t('teamBusiness.skill.category_form.add')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="openCreate" />
     </div>
 
     <div v-if="loading" class="flex justify-center py-8">
@@ -131,7 +131,7 @@ defineExpose({ refresh: loadCategories })
 
     <div v-else-if="categories.length === 0" class="py-12 text-center">
       <i class="pi pi-tags mb-3 text-4xl text-surface-300" />
-      <p class="text-surface-400">カテゴリがありません</p>
+      <p class="text-surface-400">{{ t('teamBusiness.skill.category_form.empty') }}</p>
     </div>
 
     <div v-else class="space-y-2">
@@ -150,11 +150,11 @@ defineExpose({ refresh: loadCategories })
               v-if="!cat.isActive"
               class="rounded bg-surface-200 px-1.5 py-0.5 text-xs text-surface-500 dark:bg-surface-600"
             >
-              無効
+              {{ t('teamBusiness.skill.category_form.inactive') }}
             </span>
           </div>
           <p v-if="cat.description" class="text-xs text-surface-400">{{ cat.description }}</p>
-          <p class="text-xs text-surface-400">表示順: {{ cat.sortOrder }}</p>
+          <p class="text-xs text-surface-400">{{ t('teamBusiness.skill.category_form.order_value', { order: cat.sortOrder }) }}</p>
         </div>
         <div class="flex shrink-0 gap-1">
           <Button
@@ -178,7 +178,7 @@ defineExpose({ refresh: loadCategories })
 
     <Dialog
       v-model:visible="showDialog"
-      :header="editingCategory ? 'カテゴリ編集' : 'カテゴリ追加'"
+      :header="editingCategory ? t('teamBusiness.skill.category_form.edit') : t('teamBusiness.skill.category_form.add')"
       modal
       :style="{ width: '450px' }"
       class="w-full max-w-md"
@@ -186,50 +186,50 @@ defineExpose({ refresh: loadCategories })
       <div class="space-y-4">
         <div>
           <label class="mb-1 block text-sm font-medium">
-            カテゴリ名 <span class="text-red-500">*</span>
+            {{ t('teamBusiness.skill.category_form.name') }} <span class="text-red-500">*</span>
           </label>
           <InputText
             v-model="form.name"
             class="w-full"
-            placeholder="例: 運転免許"
+            :placeholder="t('teamBusiness.skill.category_form.name_placeholder')"
             autofocus
           />
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">説明</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('teamBusiness.common.description') }}</label>
           <InputText
             v-model="form.description"
             class="w-full"
-            placeholder="カテゴリの説明"
+            :placeholder="t('teamBusiness.skill.category_form.description_placeholder')"
           />
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">アイコン</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('teamBusiness.skill.category_form.icon') }}</label>
           <InputText
             v-model="form.icon"
             class="w-full"
-            placeholder="例: pi pi-car"
+            :placeholder="t('teamBusiness.skill.category_form.icon_placeholder')"
           />
-          <p class="mt-1 text-xs text-surface-400">PrimeIcons のクラス名を入力</p>
+          <p class="mt-1 text-xs text-surface-400">{{ t('teamBusiness.skill.category_form.icon_hint') }}</p>
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">表示順</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('teamBusiness.skill.category_form.order') }}</label>
           <InputNumber v-model="form.sortOrder" class="w-full" :min="0" />
         </div>
 
         <div v-if="editingCategory" class="flex items-center gap-2">
           <ToggleSwitch v-model="form.isActive" />
-          <label class="text-sm">有効</label>
+          <label class="text-sm">{{ t('teamBusiness.skill.category_form.active') }}</label>
         </div>
       </div>
 
       <template #footer>
-        <Button label="キャンセル" text @click="showDialog = false" />
+        <Button :label="t('button.cancel')" text @click="showDialog = false" />
         <Button
-          :label="editingCategory ? '更新' : '作成'"
+          :label="editingCategory ? t('button.update') : t('button.create')"
           icon="pi pi-check"
           :loading="saving"
           :disabled="!form.name.trim()"

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 defineProps<{
   totalTeams: number
-  calculatedAt: string
+  /** 機能が無効、またはチームのテンプレートが未設定のときは null */
+  calculatedAt: string | null
   optOut: boolean
 }>()
 
+const { t } = useI18n()
 const emit = defineEmits<{
   openOptOut: []
 }>()
@@ -13,9 +15,9 @@ function formatDate(isoStr: string): string {
   const d = new Date(isoStr)
   const now = new Date()
   const diffH = Math.floor((now.getTime() - d.getTime()) / 3600000)
-  if (diffH < 24) return `${diffH}時間前更新`
+  if (diffH < 24) return t('teamBusiness.equipment.updated_hours_ago', { count: diffH })
   const diffD = Math.floor(diffH / 24)
-  return `${diffD}日前更新`
+  return t('teamBusiness.equipment.updated_days_ago', { count: diffD })
 }
 </script>
 
@@ -34,6 +36,6 @@ function formatDate(isoStr: string): string {
     <p class="mt-1 text-xs text-surface-400 leading-relaxed">
       {{ $t('equipment.trending.disclaimer', { count: totalTeams }) }}
     </p>
-    <p class="mt-0.5 text-xs text-surface-300">{{ formatDate(calculatedAt) }}</p>
+    <p v-if="calculatedAt" class="mt-0.5 text-xs text-surface-300">{{ formatDate(calculatedAt) }}</p>
   </div>
 </template>
