@@ -66,12 +66,7 @@ type Locale = typeof locales[number]
 // import した辞書はビルド時にコンパイル済みの形になるため、JSON の原文を読む。
 const read = (locale: Locale, name: string) =>
   JSON.parse(readFileSync(resolve(process.cwd(), `app/locales/${locale}/${name}.json`), 'utf8').replace(/^\uFEFF/, '')) as Tree
-const messages = Object.fromEntries(locales.map(l => [l, { ...read(l, 'common'), ...read(l, 'payment'), ...read(l, 'equipment'), ...wrapEquipment(l), ...read(l, 'team_business') }])) as Record<Locale, Tree>
-/** equipment.json は最上位が trending で、読み込み時は nuxt.config の設定どおり最上位へ置かれる。ヘッダーが引く equipment.trending も用意する。 */
-function wrapEquipment(locale: Locale): Tree {
-  const tree = read(locale, 'equipment')
-  return 'equipment' in tree ? {} : { equipment: tree }
-}
+const messages = Object.fromEntries(locales.map(l => [l, { ...read(l, 'common'), ...read(l, 'payment'), ...read(l, 'equipment'), ...read(l, 'team_business') }])) as Record<Locale, Tree>
 
 /** 辞書の原文を引き、{名前} を値で埋める。無いキーはテストを落とす。 */
 function text(locale: Locale, key: string, values: Record<string, string | number> = {}): string {
@@ -223,7 +218,10 @@ describe.each(locales)('回数券・サービス履歴・ポイント・備品�
     for (const [hours, expected] of [[5, tx('equipment.updated_hours_ago', { count: 5 })], [50, tx('equipment.updated_days_ago', { count: 2 })]] as const) {
       const header = await render(EquipmentTrendingHeader, locale, { totalTeams: 1, optOut: false, calculatedAt: new Date(Date.now() - hours * 3600000 - 1000).toISOString() })
       expect(header.wrapper.text()).toContain(expected)
+      expect(header.wrapper.find('h3').text()).toBe(String(((messages[locale].equipment as Tree).trending as Tree).title))
     }
+    // 初回の集計前は日時が無いので、更新時刻の行を出さない
+    expect((await render(EquipmentTrendingHeader, locale, { totalTeams: 0, optOut: false, calculatedAt: null })).wrapper.findAll('p')).toHaveLength(1)
   })
 
   it('パフォーマンス', async () => {

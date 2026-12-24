@@ -1,7 +1,8 @@
 <script setup lang="ts">
 defineProps<{
   totalTeams: number
-  calculatedAt: string
+  /** 初回の集計前は null */
+  calculatedAt: string | null
   optOut: boolean
 }>()
 
@@ -35,6 +36,6 @@ function formatDate(isoStr: string): string {
     <p class="mt-1 text-xs text-surface-400 leading-relaxed">
       {{ $t('equipment.trending.disclaimer', { count: totalTeams }) }}
     </p>
-    <p class="mt-0.5 text-xs text-surface-300">{{ formatDate(calculatedAt) }}</p>
+    <p v-if="calculatedAt" class="mt-0.5 text-xs text-surface-300">{{ formatDate(calculatedAt) }}</p>
   </div>
 </template>

@@ -151,7 +151,7 @@
         "empty": "No hay categorías",
         "inactive": "Inactiva",
         "active": "Activa",
-        "order_value": "Orden de visualización: {order}",
+        "order_value": "Orden: {order}",
         "order": "Orden de visualización",
         "name": "Nombre de la categoría",
         "name_placeholder": "Ej.: permiso de conducir",

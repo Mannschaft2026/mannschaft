@@ -151,7 +151,7 @@
         "empty": "Keine Kategorien",
         "inactive": "Inaktiv",
         "active": "Aktiv",
-        "order_value": "Anzeigereihenfolge: {order}",
+        "order_value": "Reihenfolge: {order}",
         "order": "Anzeigereihenfolge",
         "name": "Kategoriename",
         "name_placeholder": "z. B. Führerschein",
