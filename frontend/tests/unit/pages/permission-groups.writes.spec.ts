@@ -288,7 +288,7 @@ describe.each(['team', 'organization'] as const)('%s W9/W10 メンバー割当: 
   it.each(OUTCOMES)('保存 %s', async (outcome) => {
     server.view = 'OPEN'
     const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
-      props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member: member([]) },
+      props: { visible: true, scopeType, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: member([]) },
       global: { stubs: primeStubs },
     })
     await settle()
@@ -323,6 +323,168 @@ describe.each(['team', 'organization'] as const)('%s W9/W10 メンバー割当: 
     await settle()
     expect(checked(1)).toBe(true)
     expect(checked(3)).toBe(false)
+  })
+})
+
+const memberOf = (userId: number, ids: number[]) => ({ userId, displayName: `利用者${userId}`, roleName: 'MEMBER', permissionGroups: ids.map(id => ({ id, name: String(id) })) })
+async function mountMember(userId: number, ids: number[]) {
+  const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+    props: { visible: true, scopeType: 'team' as const, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: memberOf(userId, ids) },
+    global: { stubs: primeStubs },
+  })
+  await settle()
+  return w
+}
+
+describe('W9×W11: 管理画面の割当追加とメンバー画面の置き換えは、同じメンバーのキーで直列化する', () => {
+  async function startAdd() {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const page = await mountPage(AdminPermissionGroupsPage)
+    const vm = page.vm as unknown as AdminVm
+    vm.openAssign({ id: 1 })
+    vm.assignUserId = 42
+    await settle()
+    const release = holdNextWrite()
+    void vm.assignToUser()
+    await settle()
+    return { page, release }
+  }
+
+  it.each(OUTCOMES)('追加 %s の前にメンバー画面を開くと、応答と取り直しまで置き換えられない', async (outcome) => {
+    const { page, release } = await startAdd()
+    page.unmount()
+    const w = await mountMember(42, [])
+    expect(w.find('[data-testid="pg-assign-submit"]').exists() && !(w.find('[data-testid="pg-assign-submit"]').element as HTMLButtonElement).disabled).toBe(false)
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(false)
+    arrange(outcome)
+    const before = server.gets.members
+    await release()
+    expect(server.gets.members - before).toBe(1)
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect((server.writes.at(-1)!.body as { groupIds: number[] }).groupIds).toEqual(outcome === 'success' ? [1, 3] : [3])
+  })
+
+  it('追加が完了した後に古い親の一覧で開いても、最新の割当を取り直してから置き換える', async () => {
+    const { page, release } = await startAdd()
+    page.unmount()
+    await release()
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect((server.writes.at(-1)!.body as { groupIds: number[] }).groupIds).toEqual([1, 3])
+  })
+
+  it('置き換えの応答を待つ間は、同じメンバーへ追加できず、別のメンバーへは追加できる', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const release = holdNextWrite()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    w.unmount()
+    const page = await mountPage(AdminPermissionGroupsPage)
+    const vm = page.vm as unknown as AdminVm
+    vm.openAssign({ id: 1 })
+    vm.assignUserId = 42
+    await settle()
+    expect(assignDisabled(page)).toBe(true)
+    void vm.assignToUser()
+    await settle()
+    expect(sent()).toHaveLength(1)
+    vm.assignUserId = 43
+    await settle()
+    expect(assignDisabled(page)).toBe(false)
+    await release()
+  })
+})
+
+describe('保存中にスコープを切り替えた後の通知（全経路）', () => {
+  const switchScope = async () => {
+    useTeamStore().myTeams = [{ id: 7, role: 'ADMIN' }, { id: 8, role: 'ADMIN' }] as never
+    useScopeStore().setTeamScope(8, '別のチーム')
+    await settle()
+  }
+
+  it.each([
+    ['W5 作成', async (w: Page): Promise<() => unknown> => {
+      await w.find('[data-testid="permission-group-create"]').trigger('click')
+      await settle()
+      await w.find('[data-testid="admin-pg-name"]').setValue('新規')
+      await w.find('[data-testid="pf-perm-2"]').setValue(true)
+      return () => w.find('[data-testid="pf-submit"]').trigger('click')
+    }],
+    ['W6 更新', async (w: Page): Promise<() => unknown> => {
+      ;(w.vm as unknown as AdminVm).openEdit({ id: 3 })
+      await settle()
+      return () => w.find('[data-testid="pf-submit"]').trigger('click')
+    }],
+    ['W7 複製', async (w: Page): Promise<() => unknown> => () => void (w.vm as unknown as AdminVm).duplicateGroup({ id: 3 })],
+    ['W8 削除', async (w: Page): Promise<() => unknown> => () => void (w.vm as unknown as AdminVm).deleteGroup({ id: 3, name: '予定' })],
+    ['W11 割当', async (w: Page): Promise<() => unknown> => {
+      const vm = w.vm as unknown as AdminVm
+      vm.openAssign({ id: 3 })
+      vm.assignUserId = 42
+      await settle()
+      return () => void vm.assignToUser()
+    }],
+  ] as const)('管理 %s: 旧スコープの失敗は切替先に出さない', async (_, prepare) => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const send = await prepare(w)
+    const release = holdNextWrite()
+    await send()
+    await settle()
+    await switchScope()
+    arrange('failure')
+    await release()
+    expect(sent()).toHaveLength(1)
+    expect(boundary.error).not.toHaveBeenCalled()
+    expect(boundary.warn).not.toHaveBeenCalled()
+  })
+
+  it('W9 メンバー割当: 旧スコープの失敗は出さない。閉じただけなら出す', async () => {
+    for (const [props, errors] of [[{ teamSlug: 'team-2', scopeId: 8 }, 0], [{ visible: false }, 1]] as const) {
+      server.reset()
+      resetViewWriteLocks()
+      boundary.error.mockReset()
+      server.view = 'OPEN'
+      server.assignments = { 42: [] }
+      const w = await mountMember(42, [])
+      await w.find('[data-testid="pg-check-3"]').setValue(true)
+      const release = holdNextWrite()
+      await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+      await settle()
+      await w.setProps(props)
+      await settle()
+      arrange('failure')
+      await release()
+      expect(boundary.error).toHaveBeenCalledTimes(errors)
+      w.unmount()
+    }
+  })
+})
+
+describe('対象キーの番人', () => {
+  it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
+    const root = resolve(process.cwd(), 'app')
+    function sources(dir: string): string[] {
+      return readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name)
+        if (statSync(path).isDirectory()) return sources(path)
+        return /\.(vue|ts)$/.test(name) && !/\.spec\.ts$/.test(name) && name !== 'useViewWriteOperations.ts' ? [path] : []
+      })
+    }
+    const handmade = sources(root).filter((file) => {
+      const source = readFileSync(file, 'utf8')
+      if (/as ViewTargetKey\b/.test(source)) return true
+      return source.includes('useViewWriteOperations') && /:(group|create|duplicate|member|assign)\b[^`'\n]*[`']/.test(source)
+    })
+    expect(handmade).toEqual([])
   })
 })
 

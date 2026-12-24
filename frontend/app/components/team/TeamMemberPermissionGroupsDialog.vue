@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { nextLoadTick, useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, useInputRegistration, useViewWriteOperations, viewTargetKeys, type ViewScope, type ViewTargetKey } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -28,6 +28,8 @@ import { nextLoadTick, useInputRegistration, useViewWriteOperations } from '~/co
  */
 const props = defineProps<{
   teamSlug: string
+  /** スコープの数値 ID（同じメンバーの割当を書き換える画面と直列化するキーに使う）。分からないうちは保存させない。 */
+  scopeId: number | null
   scopeType?: 'team' | 'organization'
   member: {
     userId: number
@@ -82,6 +84,7 @@ const writes = useViewWriteOperations({
     await latest
     return !loadFailed.value
   },
+  scope: () => scope(),
   // メンバー一覧（親）は古いことがあるので、保存した相手を開き直すときはここで最新の割当を取りに行く。
   reloadOnSuccess: false,
 })
@@ -97,10 +100,13 @@ interface MemberContext {
   readonly listPage: { readonly page: number, readonly size: number }
   /** 親が渡した割当（無い・分からないときは null）。 */
   readonly source: { id: number, name: string }[] | null
-  readonly lockKey: string
+  readonly lockKey: ViewTargetKey
 }
-function currentContext(member: NonNullable<typeof props.member>): MemberContext {
-  const scopeType = props.scopeType ?? 'team'
+function scope(): ViewScope | null {
+  return props.scopeId === null ? null : { type: props.scopeType ?? 'team', id: props.scopeId }
+}
+function currentContext(member: NonNullable<typeof props.member>, current: ViewScope): MemberContext {
+  const scopeType = current.type
   return Object.freeze({
     scopeType,
     teamSlug: props.teamSlug,
@@ -108,7 +114,7 @@ function currentContext(member: NonNullable<typeof props.member>): MemberContext
     // 指定が無ければ一覧の最初のページ（MemberTable の初期の件数）。
     listPage: Object.freeze({ ...(member.listPage ?? { page: 0, size: 20 }) }),
     source: member.permissionGroups ?? null,
-    lockKey: `${scopeType}:${props.teamSlug}:member:${member.userId}`,
+    lockKey: viewTargetKeys.memberAssignment(current, member.userId),
   })
 }
 /** 表示中の一覧・割当を取った文脈。保存はこれで行う。 */
@@ -156,8 +162,15 @@ async function fetchGroups() {
   assigned.value = null
   loaded = null
   outdated.value = false
+  const viewScope = scope()
+  if (viewScope === null) {
+    // スコープが分からないうちは、対象キーが作れないので保存させない。
+    loadFailed.value = true
+    loading.value = false
+    return
+  }
   try {
-    const context = currentContext(props.member!)
+    const context = currentContext(props.member!, viewScope)
     baselineKey = assignedKey(context.source && writes.latestOf(context.source))
     let fresh: { id: number, name: string }[] | null | undefined
     // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
@@ -194,7 +207,7 @@ async function fetchGroups() {
 }
 
 watch(
-  [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType],
+  [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType, () => props.scopeId],
   () => {
     saving.value = false
     writes.invalidate()
@@ -261,6 +274,11 @@ async function save() {
   if (!props.member || loading.value || loadFailed.value || saving.value || !currentKnown.value || !changed.value || outdated.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   const context = loaded
   if (!context) return
+  // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
+  if (writes.rewrittenElsewhere(context.lockKey)) {
+    void load()
+    return
+  }
   saving.value = true
   saveFailed.value = false
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi

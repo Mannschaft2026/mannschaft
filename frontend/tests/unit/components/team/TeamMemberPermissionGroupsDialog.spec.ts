@@ -61,7 +61,7 @@ const groups = [
 
 async function mountDialog(props: Record<string, unknown> = {}) {
   const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
-    props: { visible: true, teamSlug: 'team-1', member, canGrantAdminOnly: true, ...props },
+    props: { visible: true, teamSlug: 'team-1', scopeId: 7, member, canGrantAdminOnly: true, ...props },
     global: { stubs },
   })
   await flushPromises()

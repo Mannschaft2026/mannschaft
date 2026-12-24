@@ -85,6 +85,7 @@ async function onOfferResolved() {
         v-if="canManagePermissionGroups"
         v-model:visible="showPermissionGroups"
         :team-slug="teamSlug"
+        :scope-id="team?.numericId ?? null"
         :member="permissionGroupTarget"
         :can-grant-admin-only="canGrantAdminOnlyPermissions"
         @assigned="memberTable?.refresh()"

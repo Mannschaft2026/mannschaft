@@ -304,7 +304,7 @@ describe('メンバーの権限グループ割当: 保存中に同じメンバ�
       server.view = 'OPEN'
       server.assignments = { 42: [] }
       const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
-        props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member },
+        props: { visible: true, scopeType, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member },
         global: { stubs: primeStubs },
       })
       await settle()
@@ -359,7 +359,7 @@ describe.each(['team', 'organization'] as const)('%s: 割当の保存中ロッ�
   })
   async function mountDialog(target = member()) {
     const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
-      props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member: target },
+      props: { visible: true, scopeType, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: target },
       global: { stubs: primeStubs },
     })
     await settle()
@@ -542,7 +542,7 @@ describe.each([
     server.view = 'OPEN'
     server.assignments = { 42: [] }
     const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
-      props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member: { ...member } },
+      props: { visible: true, scopeType, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: { ...member } },
       global: { stubs: primeStubs },
     })
     await settle()
@@ -561,7 +561,7 @@ describe.each([
     await show({ visible: true })
     if (phase === '割当の取り直し中') await releaseWrite()
     boundary.api.mockClear()
-    await show({ teamSlug: 'team-2' })
+    await show({ teamSlug: 'team-2', scopeId: 8 })
     await w.find('[data-testid="pg-check-3"]').setValue(true)
     if (phase === '割当の取り直し中') releaseMembers()
     else await releaseWrite()
@@ -572,7 +572,7 @@ describe.each([
     expect(checked(1)).toBe(false)
     // 旧スコープのロックは残っていて、旧スコープの値で 1 回だけ取り直して解除する。
     await show({ visible: false })
-    await show({ visible: true, teamSlug: 'team-1' })
+    await show({ visible: true, teamSlug: 'team-1', scopeId: 7 })
     expect(memberGets()).toEqual([path('team-1')])
     expect(checked(1)).toBe(true)
     boundary.api.mockClear()
@@ -670,7 +670,7 @@ describe.each([
     server.memberTotalPages = 5
     const member = { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [], listPage: { page: 2, size: 10 } }
     const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
-      props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member },
+      props: { visible: true, scopeType, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member },
       global: { stubs: primeStubs },
     })
     await settle()
@@ -767,7 +767,7 @@ describe('メンバーの権限グループ割当: 保存の応答が遅れて�
   const member = (userId: number) => ({ userId, displayName: `利用者${userId}`, roleName: 'MEMBER', permissionGroups: [] })
   async function mountDialog() {
     const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
-      props: { visible: true, teamSlug: 'team-1', canGrantAdminOnly: true, member: member(42) },
+      props: { visible: true, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: member(42) },
       global: { stubs: primeStubs },
     })
     await settle()

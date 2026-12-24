@@ -3,6 +3,10 @@
  *
  * - 画面の書き込みはすべて `run` で行う（開始・成功・拒否・失敗の後始末をここにまとめ、呼び忘れをなくす）。同じ対象の
  *   応答を待つ間は、もう一度送らない（ボタンは `isWriting` で止める）。
+ * - 対象キーは `viewTargetKeys` だけで作る（型 `ViewTargetKey`。文字列の手組みは番人 spec が禁止する）。メンバーの割当は、
+ *   どの画面からの書き換え（置き換え・1 件の追加）も `memberAssignment`（スコープ種別・スコープ ID・userId）で直列化する。
+ * - 書き込みの間にスコープが切り替わったら、成功も失敗も切替先に出さない（`run` がまとめて判定する）。ダイアログを
+ *   閉じただけ・対象を切り替えただけの失敗は知らせる。
  * - ダイアログの開閉・対象の切替で `invalidate()` する。応答が届いた時点で操作が古ければ、呼び出し側は今のフォーム・
  *   選択を書き換えない（FRONTEND_CODING_CONVENTION.md §5）。
  * - 対象キーのロック: 書き込みが終わり、最新の値を取り直すまで、同じ対象を開いたダイアログは保存させない
@@ -24,6 +28,38 @@ import { extendedScopeRejection, useExtendedScopeView } from '~/composables/useE
 let loadTick = 0
 export const nextLoadTick = (): number => ++loadTick
 
+export interface ViewScope {
+  type: 'team' | 'organization'
+  id: number
+}
+
+/** 同一対象ロックのキー。`viewTargetKeys` で作る。 */
+export type ViewTargetKey = string & { readonly viewTargetKey: unique symbol }
+
+const viewScopeKey = ({ type, id }: ViewScope): string => `${type}:${id}`
+const targetKey = (scope: ViewScope, ...parts: (string | number)[]) =>
+  [viewScopeKey(scope), ...parts].join(':') as ViewTargetKey
+
+export const viewTargetKeys = {
+  group: (scope: ViewScope, groupId: number) => targetKey(scope, 'group', groupId),
+  /** 新規作成はスコープで 1 件。 */
+  groupCreate: (scope: ViewScope) => targetKey(scope, 'create'),
+  duplicate: (scope: ViewScope, groupId: number) => targetKey(scope, 'duplicate', groupId),
+  /** あるスコープのあるメンバーの割当。 */
+  memberAssignment: (scope: ViewScope, userId: number) => targetKey(scope, 'member', userId),
+}
+
+/** 画面が今見ているスコープと、切り替わった回数。 */
+let activeScope: string | null = null
+let scopeGeneration = 0
+
+/** 画面が見ているスコープを知らせる。`run` は切り替わりをまたいだ結果を切替先に出さない。 */
+export function noteViewScope(scope: string): void {
+  if (activeScope === scope) return
+  if (activeScope !== null) scopeGeneration++
+  activeScope = scope
+}
+
 interface WriteLock {
   /** 書き込みが終わると解決する。 */
   written: Promise<void>
@@ -32,6 +68,8 @@ interface WriteLock {
   mark: number
   /** 画面の手元の値が、保存後の値より古いかもしれない。 */
   stale: boolean
+  /** 値を持たない画面からの書き換え（`foreign`）があり、まだ取り直していない。 */
+  foreign: boolean
   settling?: Promise<boolean>
 }
 const locks = new Map<string, WriteLock>()
@@ -113,16 +151,17 @@ export function resetViewWriteLocks(): void {
   openInputs.clear()
   idleTasks.length = 0
   subscribers.clear()
+  activeScope = null
 }
 
 export interface ViewWriteOptions {
   /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。取得できたら true。 */
   reloadSince: (mark: number) => Promise<boolean>
   /**
-   * 今の画面のスコープ（対象キーの先頭と同じ `種別:ID`）。一覧の取り直しは今のスコープを読むので、
-   * 別のスコープの対象は取り直さず、ロックも解除しない。
+   * 今の画面のスコープ（分からなければ null）。一覧の取り直しは今のスコープを読むので、別のスコープの対象は
+   * 取り直さず、ロックも解除しない。
    */
-  scopeKey?: () => string
+  scope: () => ViewScope | null
   /** この書き込みが内容を変える一覧のスコープ（`groupListScopes`）。成功の完了を知らせる。 */
   listScopes?: () => string[]
   /**
@@ -133,13 +172,15 @@ export interface ViewWriteOptions {
 }
 
 export interface ViewWriteRequest {
-  /** 同一対象ロックのキー（`スコープ種別:スコープ ID:対象種別:対象 ID`）。 */
-  target: string
+  /** 同一対象ロックのキー（`viewTargetKeys`）。 */
+  target: ViewTargetKey
   /**
    * `refetch`: 画面が対象の値を持つ（編集・割当の置き換え・削除）。応答の後、最新の値を取り直すまで同じ対象を保存させない。
-   * `write`: 値を持たない追加の操作（複製・1 件の割当追加）。応答までの二重送信だけを止める。
+   * `write`: 対象の値がどこにも無い追加の操作（複製）。応答までの二重送信だけを止める。
+   * `foreign`: この画面が値を持たない対象を書き換える（グループ側からのメンバーへの割当追加）。結果にかかわらず、値を持つ
+   * 画面が取り直す（`fetchLatest`）までロックを残す。
    */
-  hold: 'refetch' | 'write'
+  hold: 'refetch' | 'write' | 'foreign'
   /** 送る内容は呼び出し時の文脈で固定する（待った後の画面の値を読まない）。 */
   write: () => Promise<unknown>
   /** 成功。`current` が false なら、今の入力・選択は書き換えない。 */
@@ -170,11 +211,22 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     })
   }
 
-  const inCurrentScope = (key: string): boolean =>
-    options.scopeKey === undefined || key.startsWith(`${options.scopeKey()}:`)
+  const currentScope = (): string | null => {
+    const scope = options.scope()
+    return scope === null ? null : viewScopeKey(scope)
+  }
+  watch(currentScope, (scope) => {
+    if (scope !== null) noteViewScope(scope)
+  }, { immediate: true, flush: 'sync' })
+
+  const inCurrentScope = (key: string): boolean => {
+    const scope = currentScope()
+    return scope !== null && key.startsWith(`${scope}:`)
+  }
 
   const isLocked = (key: string): boolean => locks.has(key)
   const isWriting = (key: string): boolean => writingKeys.has(key)
+  const rewrittenElsewhere = (key: string): boolean => locks.get(key)?.foreign ?? false
 
   /** 対象の書き込みが終わるまで待つ。 */
   async function written(key: string): Promise<void> {
@@ -235,7 +287,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   function begin(key: string, hold: ViewWriteRequest['hold']) {
     const started = session
     const isCurrent = () => started === session
-    const scope = options.scopeKey?.()
+    const scope = currentScope()
     const listScopes = options.listScopes?.() ?? []
 
     let release = () => {}
@@ -243,7 +295,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       written: new Promise<void>((resolve) => { release = resolve }),
       release: () => release(),
       mark: 0,
-      stale: hold === 'refetch' && (locks.get(key)?.stale ?? false),
+      stale: hold !== 'write' && (locks.get(key)?.stale ?? false),
+      foreign: hold === 'foreign' || (locks.get(key)?.foreign ?? false),
     }
     locks.set(key, lock)
     writingKeys.add(key)
@@ -251,7 +304,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     let mark = 0
     function finish(stale: boolean): void {
       lock.mark = mark
-      lock.stale ||= stale && hold === 'refetch'
+      lock.stale ||= (stale && hold === 'refetch') || hold === 'foreign'
       if (locks.get(key) === lock) {
         writingKeys.delete(key)
         if (!lock.stale) locks.delete(key)
@@ -262,7 +315,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const refresh = () => {
       if (hold === 'refetch' && reloadOnSuccess) return settle(key)
       // 別のスコープへ切り替えた後は、今の一覧を取り直す理由が無い。
-      if (options.scopeKey?.() !== scope) return Promise.resolve(true)
+      if (currentScope() !== scope) return Promise.resolve(true)
       return options.reloadSince(mark)
     }
 
@@ -311,16 +364,21 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       return
     }
     const operation = begin(request.target, request.hold)
+    const generation = scopeGeneration
+    /** スコープを切り替えた後の結果は、切替先の通知・入力に出さない。 */
+    const sameScope = () => generation === scopeGeneration
     try {
       await request.write()
     }
     catch (error) {
-      if (!await operation.failed(error)) request.onFailure(operation.isCurrent())
+      if (!await operation.failed(error) && sameScope()) request.onFailure(operation.isCurrent())
       if (operation.isCurrent()) request.onFinish?.()
       return
     }
     const current = operation.isCurrent()
-    operation.succeeded(() => request.onSuccess(current))
+    operation.succeeded(() => {
+      if (sameScope()) request.onSuccess(current)
+    })
     if (operation.isCurrent()) request.onFinish?.()
   }
 
@@ -329,5 +387,5 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     session++
   })
 
-  return { run, invalidate, isLocked, isWriting, written, settle, fetchLatest, latestOf }
+  return { run, invalidate, isLocked, isWriting, rewrittenElsewhere, written, settle, fetchLatest, latestOf }
 }

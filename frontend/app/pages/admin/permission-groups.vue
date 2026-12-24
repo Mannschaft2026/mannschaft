@@ -6,7 +6,14 @@ import {
 } from '~/composables/useAdminPermissionGroupApi'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
-import { groupListScopes, useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
+import {
+  groupListScopes,
+  noteViewScope,
+  useInputRegistration,
+  useViewWriteOperations,
+  viewTargetKeys,
+  type ViewScope,
+} from '~/composables/useViewWriteOperations'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /**
@@ -90,8 +97,8 @@ const editableState = ref<EditableState>('checking')
 const editable = computed(() => editableState.value === 'editable')
 const retryingEditable = ref(false)
 /**
- * スコープの世代。切替で進める。操作可否の確認と、保存・割当・複製・削除の通知は開始時の世代を持ち、
- * 切替後に届いた応答では切替先の状態・通知に触れない。
+ * スコープの世代。切替で進める。操作可否の確認は開始時の世代を持ち、切替後に届いた結果は捨てる
+ * （保存・割当・複製・削除の通知は `run` が同じ扱いにする）。
  */
 let scopeGen = 0
 
@@ -202,17 +209,25 @@ watch(loading, (now) => {
 
 const writes = useViewWriteOperations({
   reloadSince,
-  scopeKey: () => scopeKey(),
+  scope: () => currentScope(),
   listScopes,
 })
-/** 同一対象ロックのキーの先頭（作成・編集ダイアログと同じ形）。 */
-const scopeKey = () => `${apiScopeType.value?.toLowerCase()}:${apiScopeId.value}`
-const groupKey = (groupId: number) => `${scopeKey()}:group:${groupId}`
-const duplicateKey = (groupId: number) => `${scopeKey()}:duplicate:${groupId}`
-const assignKey = (groupId: number, userId: number) => `${scopeKey()}:assign:${groupId}:${userId}`
-/** 同じグループ・ユーザーの割当の応答を待っているか。 */
+/** hasValidScope でなければ null。 */
+function currentScope(): ViewScope | null {
+  if (apiScopeType.value === null || apiScopeId.value === null) return null
+  return { type: apiScopeType.value === 'TEAM' ? 'team' : 'organization', id: apiScopeId.value }
+}
+// 個人スコープへ切り替えた場合も、切り替えとして数える。
+watch(() => `${scopeStore.current.type}:${scopeStore.current.id}`, noteViewScope, { immediate: true, flush: 'sync' })
+/** 表示中のスコープのキー。操作ボタンは hasValidScope のときだけ出る。 */
+const keyOf = {
+  group: (groupId: number) => viewTargetKeys.group(currentScope()!, groupId),
+  duplicate: (groupId: number) => viewTargetKeys.duplicate(currentScope()!, groupId),
+  member: (userId: number) => viewTargetKeys.memberAssignment(currentScope()!, userId),
+}
+/** 同じメンバーの割当を書き換える応答を待っているか（どの画面からでも）。 */
 const assignWriting = computed(() =>
-  !!selectedGroup.value && !!assignUserId.value && writes.isWriting(assignKey(selectedGroup.value.id, assignUserId.value)))
+  !!currentScope() && !!assignUserId.value && writes.isWriting(keyOf.member(assignUserId.value)))
 // 作成・編集ダイアログは自分で登録する。割当ダイアログは画面が持つので、ここで登録する。
 useInputRegistration(() => showAssignDialog.value)
 // ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
@@ -225,35 +240,25 @@ watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiSc
 
 async function duplicateGroup(group: AdminPermissionGroup) {
   if (!editable.value) return
-  const gen = scopeGen
   const formView = view.value
   await writes.run({
-    target: duplicateKey(group.id),
+    target: keyOf.duplicate(group.id),
     hold: 'write',
     write: () => groupApi.duplicatePermissionGroup(group.id, formView),
-    onSuccess: () => {
-      if (gen === scopeGen) success(t('adminConsole.permissionGroups.duplicated'))
-    },
-    onFailure: () => {
-      if (gen === scopeGen) showError(t('adminConsole.permissionGroups.duplicateError'))
-    },
+    onSuccess: () => success(t('adminConsole.permissionGroups.duplicated')),
+    onFailure: () => showError(t('adminConsole.permissionGroups.duplicateError')),
   })
 }
 
 async function deleteGroup(group: AdminPermissionGroup) {
   if (!editable.value) return
   if (!confirm(t('adminConsole.permissionGroups.deleteConfirm', { name: group.name }))) return
-  const gen = scopeGen
   await writes.run({
-    target: groupKey(group.id),
+    target: keyOf.group(group.id),
     hold: 'refetch',
     write: () => groupApi.deletePermissionGroup(group.id),
-    onSuccess: () => {
-      if (gen === scopeGen) success(t('adminConsole.permissionGroups.deleted'))
-    },
-    onFailure: () => {
-      if (gen === scopeGen) showError(t('adminConsole.permissionGroups.deleteError'))
-    },
+    onSuccess: () => success(t('adminConsole.permissionGroups.deleted')),
+    onFailure: () => showError(t('adminConsole.permissionGroups.deleteError')),
   })
 }
 
@@ -263,20 +268,16 @@ async function assignToUser() {
   const userId = assignUserId.value
   const scope = apiScope.value
   const formView = view.value
-  const gen = scopeGen
   saving.value = true
   await writes.run({
-    target: assignKey(groupId, userId),
-    hold: 'write',
+    target: keyOf.member(userId),
+    hold: 'foreign',
     write: () => groupApi.assignPermissionGroup(scope, groupId, userId, formView),
     onSuccess: (current) => {
-      if (gen !== scopeGen) return
       success(t('adminConsole.permissionGroups.assigned'))
       if (current) showAssignDialog.value = false
     },
-    onFailure: () => {
-      if (gen === scopeGen) showError(t('adminConsole.permissionGroups.assignError'))
-    },
+    onFailure: () => showError(t('adminConsole.permissionGroups.assignError')),
     onFinish: () => {
       saving.value = false
     },
@@ -398,9 +399,9 @@ whenAdminGuardReady(ready, () => {
           <template #body="{ data }">
             <div class="flex flex-wrap gap-1">
               <Button :label="t('adminConsole.permissionGroups.edit')" size="small" class="shrink-0 whitespace-nowrap" severity="info" text :data-testid="`permission-group-edit-${data.id}`" @click="openEdit(data)" />
-              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :disabled="data.restrictedByExtendedScope || writes.isWriting(duplicateKey(data.id))" :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
+              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :disabled="data.restrictedByExtendedScope || writes.isWriting(keyOf.duplicate(data.id))" :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
               <Button :label="t('adminConsole.permissionGroups.assign')" size="small" class="shrink-0 whitespace-nowrap" severity="success" text :disabled="data.restrictedByExtendedScope" :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
-              <Button :label="t('adminConsole.permissionGroups.delete')" size="small" class="shrink-0 whitespace-nowrap" severity="danger" text :disabled="writes.isWriting(groupKey(data.id))" :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
+              <Button :label="t('adminConsole.permissionGroups.delete')" size="small" class="shrink-0 whitespace-nowrap" severity="danger" text :disabled="writes.isWriting(keyOf.group(data.id))" :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
             </div>
           </template>
         </Column>

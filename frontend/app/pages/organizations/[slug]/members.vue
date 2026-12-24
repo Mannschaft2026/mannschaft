@@ -64,7 +64,7 @@ async function onOfferResolved() {
       :can-manage-assigned-members="canGrantAdminOnlyPermissions"
       @assign-permission-groups="openPermissionGroups"
     />
-    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :member="permissionGroupTarget" :can-grant-admin-only="canGrantAdminOnlyPermissions" @assigned="memberTable?.refresh()" />
+    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :scope-id="org?.numericId ?? null" :member="permissionGroupTarget" :can-grant-admin-only="canGrantAdminOnlyPermissions" @assigned="memberTable?.refresh()" />
     <!-- オーナー委譲の打診は ADMIN 本人のみ。権限変更は相手の承諾時に行う。 -->
     <TransferOwnershipPanel
       v-if="isAdmin"

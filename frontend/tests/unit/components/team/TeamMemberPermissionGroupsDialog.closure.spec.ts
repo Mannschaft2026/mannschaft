@@ -20,7 +20,7 @@ async function settle() {
 async function mountDialog(current: number[] = [], props: Record<string, unknown> = {}) {
   const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
     props: {
-      visible: true, teamSlug: 'team-1', canGrantAdminOnly: true,
+      visible: true, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true,
       member: { userId: 42, displayName: '山田', roleName: 'MEMBER', permissionGroups: current.map(id => ({ id, name: String(id) })) },
       ...props,
     },

@@ -120,6 +120,12 @@ export function createPermissionGroupServer() {
         // 更新と割当は保存内容に反映する（取り直した最新値で初期化することを確かめるため）。
         const assigned = url.match(/\/members\/(\d+)\/permission-groups$/)
         if (assigned) server.assignments[Number(assigned[1])] = (options?.body as { groupIds: number[] }).groupIds
+        // 管理画面の割当追加は、ほかの割当を残して 1 件足す（BE の addUserPermissionGroup と同じ）。
+        const added = url.match(/\/permission-groups\/(\d+)\/assign\/(\d+)$/)
+        if (added) {
+          const [, groupId, userId] = added.map(Number)
+          server.assignments[userId!] = [...new Set([...(server.assignments[userId!] ?? []), groupId!])].sort((a, b) => a - b)
+        }
         if (method === 'POST' && /\/permission-groups$/.test(url)) {
           const body = options?.body as { name: string, targetRole: string, permissionIds: number[] }
           server.stored.push({

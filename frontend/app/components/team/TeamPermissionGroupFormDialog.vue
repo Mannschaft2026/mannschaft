@@ -4,7 +4,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { groupListScopes, useInputRegistration, useViewWriteOperations } from '~/composables/useViewWriteOperations'
+import { groupListScopes, useInputRegistration, useViewWriteOperations, viewTargetKeys, type ViewScope } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -101,13 +101,19 @@ const writes = useViewWriteOperations({
     emit('reload')
     return true
   },
-  scopeKey: () => scopeKey(),
+  scope: () => scope(),
   listScopes: () => groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug),
 })
 useInputRegistration(() => visible.value)
-const scopeKey = () => `${props.scopeType ?? 'team'}:${props.teamId ?? props.teamSlug}`
-/** 同一対象ロックのキー。新規作成はスコープで 1 件（作成中に開き直しても二重に作らない）。 */
-const lockKey = () => `${scopeKey()}:${props.group ? `group:${props.group.id}` : 'create'}`
+function scope(): ViewScope | null {
+  return props.teamId === null ? null : { type: props.scopeType ?? 'team', id: props.teamId }
+}
+/** 同一対象ロックのキー（スコープが分からなければ null）。新規作成はスコープで 1 件（作成中に開き直しても二重に作らない）。 */
+const lockKey = () => {
+  const current = scope()
+  if (current === null) return null
+  return props.group ? viewTargetKeys.group(current, props.group.id) : viewTargetKeys.groupCreate(current)
+}
 /** 表示版の食い違いで取り直しを頼んだか（取り直しは 1 回）。 */
 let viewRetried = false
 /** 表示中のカタログの表示版。保存に添える。 */
@@ -124,7 +130,7 @@ async function init() {
   selected.value = new Set()
   // この対象の保存がまだ終わっていなければ、終わって最新の一覧を取り直すまで読み込み中にする。
   const key = lockKey()
-  if (writes.isLocked(key)) {
+  if (key !== null && writes.isLocked(key)) {
     loading.value = true
     await writes.written(key)
     // 待つ間に閉じた・対象が変わった初期化は、ここで打ち切って取り直しを始めない。
@@ -304,7 +310,8 @@ const visibleCatalog = computed(() => catalog.value.filter(item =>
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 
 async function save() {
-  if (props.groupsLoading || loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
+  const target = lockKey()
+  if (target === null || props.groupsLoading || loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
   saving.value = true
   saveFailed.value = false
   // 送り先と内容は開始時の値で固定する。
@@ -318,7 +325,7 @@ async function save() {
     permissionIds: [...selected.value].sort((a, b) => a - b),
   }
   await writes.run({
-    target: lockKey(),
+    target,
     hold: 'refetch',
     write: () => {
       if (submit) return submit(groupId, body, view)
