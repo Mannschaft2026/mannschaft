@@ -14,6 +14,8 @@ import com.mannschaft.app.member.repository.TeamPageRepository;
 import com.mannschaft.app.member.repository.TeamPageSectionRepository;
 import com.mannschaft.app.member.service.MemberSubtabVisibilityService;
 import com.mannschaft.app.member.service.TeamPageService;
+import com.mannschaft.app.member.service.MemberPageWriter;
+import com.mannschaft.app.member.service.PassThroughMemberPageWriter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,8 @@ class TeamPageServiceTest {
     @Mock private AccessControlService accessControlService;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Mock private MemberSubtabVisibilityService memberSubtabVisibilityService;
+    @org.mockito.Spy private MemberPageWriter pageWriter =
+            PassThroughMemberPageWriter.of(id -> this.pageRepository.findById(id).orElse(null));
     @InjectMocks private TeamPageService service;
 
     private static final Long ORG_ID = 500L;

@@ -52,6 +52,7 @@ updates:
 - **セキュリティ更新（patch/minor）**: 優先的にレビュー・マージ。CI（backend-ci / frontend-ci）が通ることを確認
 - **メジャー更新**: 破壊的変更を伴うため、個別に影響評価してからマージ
 - PR 上限を設けてレビュー負荷を制御。溜まった場合は手動で `@dependabot rebase` 等で消化
+- PrimeVue 系（`primevue`・`@primevue/*`・`@primeuix/*`・`primeicons`）のメジャー更新は `ignore` で自動 PR の対象外とする（移行は別途計画して行う）
 
 ---
 

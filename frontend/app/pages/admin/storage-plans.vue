@@ -7,6 +7,7 @@ import type {
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const {
   getStoragePlans,
   createStoragePlan,
@@ -53,7 +54,7 @@ async function loadPlans() {
     const res = await getStoragePlans()
     plans.value = res.data
   } catch {
-    showError('ストレージプラン一覧の取得に失敗しました')
+    showError(t('admin_catalog.storage_plans.load_failed'))
   } finally {
     loading.value = false
   }
@@ -64,7 +65,7 @@ async function loadUsage() {
     const res = await getStorageUsage()
     usageList.value = res.data
   } catch {
-    showError('ストレージ使用状況の取得に失敗しました')
+    showError(t('admin_catalog.storage_plans.usage_load_failed'))
   }
 }
 
@@ -87,15 +88,15 @@ async function submitForm() {
   try {
     if (editingId.value) {
       await updateStoragePlan(editingId.value, form.value)
-      success('プランを更新しました')
+      success(t('admin_catalog.storage_plans.updated'))
     } else {
       await createStoragePlan(form.value)
-      success('プランを作成しました')
+      success(t('admin_catalog.storage_plans.created'))
     }
     showDialog.value = false
     await loadPlans()
   } catch {
-    showError(editingId.value ? '更新に失敗しました' : '作成に失敗しました')
+    showError(editingId.value ? t('admin_catalog.storage_plans.update_failed') : t('admin_catalog.storage_plans.create_failed'))
   } finally {
     submitting.value = false
   }
@@ -104,10 +105,10 @@ async function submitForm() {
 async function handleDelete(id: number) {
   try {
     await deleteStoragePlan(id)
-    success('プランを削除しました')
+    success(t('admin_catalog.storage_plans.deleted'))
     await loadPlans()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('admin_catalog.storage_plans.delete_failed'))
   }
 }
 
@@ -119,66 +120,66 @@ onMounted(async () => {
 <template>
   <div class="mx-auto max-w-6xl">
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="ストレージプラン管理" />
-      <Button label="新規作成" icon="pi pi-plus" @click="openCreate" />
+      <PageHeader :title="$t('admin_catalog.storage_plans.title')" />
+      <Button :label="$t('admin_catalog.storage_plans.create_new')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
     <TabView v-model:active-index="activeTab">
       <!-- プラン一覧タブ -->
-      <TabPanel header="プラン一覧" value="0">
+      <TabPanel :header="$t('admin_catalog.storage_plans.tab_plans')" value="0">
         <PageLoading v-if="loading" size="40px" />
 
         <DataTable v-else :value="plans" data-key="id" striped-rows>
           <template #empty>
-            <DashboardEmptyState icon="pi pi-database" message="プランがありません" />
+            <DashboardEmptyState icon="pi pi-database" :message="$t('admin_catalog.storage_plans.empty')" />
           </template>
 
-          <Column field="name" header="プラン名" />
+          <Column field="name" :header="$t('admin_catalog.storage_plans.name')" />
 
-          <Column header="無料枠" style="width: 120px">
+          <Column :header="$t('admin_catalog.storage_plans.column_free_quota')" style="width: 120px">
             <template #body="{ data }">
               {{ formatBytes(data.freeQuotaBytes) }}
             </template>
           </Column>
 
-          <Column header="月額" style="width: 110px">
+          <Column :header="$t('admin_catalog.storage_plans.column_monthly_price')" style="width: 110px">
             <template #body="{ data }">
               {{ formatYen(data.monthlyPrice) }}
             </template>
           </Column>
 
-          <Column header="年額" style="width: 110px">
+          <Column :header="$t('admin_catalog.storage_plans.column_yearly_price')" style="width: 110px">
             <template #body="{ data }">
               {{ formatYen(data.yearlyPrice) }}
             </template>
           </Column>
 
-          <Column header="超過単価" style="width: 110px">
+          <Column :header="$t('admin_catalog.storage_plans.column_overage_price')" style="width: 110px">
             <template #body="{ data }">
               {{ formatYen(data.overageUnitPrice) }}/GB
             </template>
           </Column>
 
-          <Column header="ハードキャップ" style="width: 130px">
+          <Column :header="$t('admin_catalog.storage_plans.column_hard_cap')" style="width: 130px">
             <template #body="{ data }">
               {{ formatBytes(data.hardCapBytes) }}
             </template>
           </Column>
 
-          <Column header="状態" style="width: 80px">
+          <Column :header="$t('admin_catalog.storage_plans.column_state')" style="width: 80px">
             <template #body="{ data }">
               <Tag
-                :value="data.isActive ? '有効' : '無効'"
+                :value="data.isActive ? $t('admin_catalog.storage_plans.active') : $t('admin_catalog.storage_plans.inactive')"
                 :severity="data.isActive ? 'success' : 'secondary'"
               />
             </template>
           </Column>
 
-          <Column header="操作" style="width: 120px">
+          <Column :header="$t('label.actions')" style="width: 120px">
             <template #body="{ data }">
               <div class="flex gap-1">
                 <Button
-                  v-tooltip="'編集'"
+                  v-tooltip="$t('button.edit')"
                   icon="pi pi-pencil"
                   size="small"
                   severity="secondary"
@@ -186,7 +187,7 @@ onMounted(async () => {
                   @click="openEdit(data)"
                 />
                 <Button
-                  v-tooltip="'削除'"
+                  v-tooltip="$t('button.delete')"
                   icon="pi pi-trash"
                   size="small"
                   severity="danger"
@@ -200,22 +201,22 @@ onMounted(async () => {
       </TabPanel>
 
       <!-- チーム使用状況タブ -->
-      <TabPanel header="チーム使用状況" value="1">
+      <TabPanel :header="$t('admin_catalog.storage_plans.tab_usage')" value="1">
         <DataTable :value="usageList" data-key="teamId" striped-rows>
           <template #empty>
-            <DashboardEmptyState icon="pi pi-chart-bar" message="使用状況データがありません" />
+            <DashboardEmptyState icon="pi pi-chart-bar" :message="$t('admin_catalog.storage_plans.usage_empty')" />
           </template>
 
-          <Column field="teamName" header="チーム名" />
-          <Column field="planName" header="プラン" style="width: 140px" />
+          <Column field="teamName" :header="$t('admin_catalog.storage_plans.column_team')" />
+          <Column field="planName" :header="$t('admin_catalog.storage_plans.column_plan')" style="width: 140px" />
 
-          <Column header="使用量" style="width: 180px">
+          <Column :header="$t('admin_catalog.storage_plans.column_used')" style="width: 180px">
             <template #body="{ data }">
               {{ formatBytes(data.usedBytes) }} / {{ formatBytes(data.totalBytes) }}
             </template>
           </Column>
 
-          <Column header="使用率" style="width: 200px">
+          <Column :header="$t('admin_catalog.storage_plans.column_usage_rate')" style="width: 200px">
             <template #body="{ data }">
               <div class="flex items-center gap-2">
                 <ProgressBar
@@ -239,7 +240,7 @@ onMounted(async () => {
     <!-- 作成・編集ダイアログ -->
     <Dialog
       v-model:visible="showDialog"
-      :header="editingId ? 'プランを編集' : 'プランを作成'"
+      :header="editingId ? $t('admin_catalog.storage_plans.dialog_edit_title') : $t('admin_catalog.storage_plans.dialog_create_title')"
       :style="{ width: '520px' }"
       modal
       :draggable="false"
@@ -247,39 +248,39 @@ onMounted(async () => {
       <div class="flex flex-col gap-4">
         <div>
           <label class="mb-1 block text-sm font-medium">
-            プラン名 <span class="text-red-500">*</span>
+            {{ $t('admin_catalog.storage_plans.name') }} <span class="text-red-500">*</span>
           </label>
-          <InputText v-model="form.name" class="w-full" placeholder="例: スタンダード" />
+          <InputText v-model="form.name" class="w-full" :placeholder="$t('admin_catalog.storage_plans.name_placeholder')" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">無料枠 (bytes)</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.storage_plans.free_quota_bytes') }}</label>
           <InputNumber v-model="form.freeQuotaBytes" :min="0" class="w-full" />
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="mb-1 block text-sm font-medium">月額 (円)</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.storage_plans.monthly_price_yen') }}</label>
             <InputNumber v-model="form.monthlyPrice" :min="0" class="w-full" />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">年額 (円)</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.storage_plans.yearly_price_yen') }}</label>
             <InputNumber v-model="form.yearlyPrice" :min="0" class="w-full" />
           </div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="mb-1 block text-sm font-medium">超過従量単価 (円/GB)</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.storage_plans.overage_price_yen') }}</label>
             <InputNumber v-model="form.overageUnitPrice" :min="0" :max-fraction-digits="2" class="w-full" />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">ハードキャップ (bytes)</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.storage_plans.hard_cap_bytes') }}</label>
             <InputNumber v-model="form.hardCapBytes" :min="0" class="w-full" />
           </div>
         </div>
       </div>
       <template #footer>
-        <Button label="キャンセル" severity="secondary" text @click="showDialog = false" />
+        <Button :label="$t('button.cancel')" severity="secondary" text @click="showDialog = false" />
         <Button
-          :label="editingId ? '更新する' : '作成する'"
+          :label="editingId ? $t('admin_catalog.storage_plans.submit_update') : $t('admin_catalog.storage_plans.submit_create')"
           icon="pi pi-check"
           :loading="submitting"
           :disabled="!form.name"

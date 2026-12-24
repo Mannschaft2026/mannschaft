@@ -1,6 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'auth' })
 
+const { t } = useI18n()
 const adminApi = useAdminDashboardApi()
 const notification = useNotification()
 // 通報管理（先行リリースの範囲外）は、閉鎖中・閉鎖状態が未取得のときはタブごと出さない（A4-2）
@@ -33,7 +34,7 @@ async function loadData() {
     dashboard.value = dashData
     modules.value = modsData
   } catch {
-    notification.error('管理ダッシュボードの取得に失敗しました')
+    notification.error(t('admin_scope.dashboard.load_failed'))
   } finally {
     loading.value = false
   }
@@ -49,9 +50,9 @@ async function toggleModule(moduleId: string, enabled: boolean) {
     )
     const mod = modules.value.find((m) => m.moduleId === moduleId)
     if (mod) mod.enabled = enabled
-    notification.success(`モジュールを${enabled ? '有効' : '無効'}にしました`)
+    notification.success(t(enabled ? 'admin_scope.dashboard.module_enabled' : 'admin_scope.dashboard.module_disabled'))
   } catch {
-    notification.error('モジュールの切替に失敗しました')
+    notification.error(t('admin_scope.dashboard.module_toggle_failed'))
   }
 }
 
@@ -61,7 +62,7 @@ watch([scopeType, scopeId], loadData)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <PageHeader title="管理者ダッシュボード" />
+    <PageHeader :title="$t('admin_scope.dashboard.title')" />
 
     <!-- 入口ガードの判定が通るまで本文を出さない（権限なしで admin API に届かせない） -->
     <template v-if="!ready" />
@@ -73,9 +74,9 @@ watch([scopeType, scopeId], loadData)
     <template v-else>
       <Tabs v-model:value="activeTab">
         <TabList>
-          <Tab value="0">概要</Tab>
-          <Tab value="1">モジュール管理</Tab>
-          <Tab v-if="canOpenReports" value="2">通報管理</Tab>
+          <Tab value="0">{{ $t('admin_scope.dashboard.tab_overview') }}</Tab>
+          <Tab value="1">{{ $t('admin_scope.dashboard.tab_modules') }}</Tab>
+          <Tab v-if="canOpenReports" value="2">{{ $t('admin_scope.dashboard.tab_reports') }}</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="0">
@@ -87,7 +88,7 @@ watch([scopeType, scopeId], loadData)
                 </template>
               </Card>
             </div>
-            <div v-else class="py-8 text-center text-surface-500">データがありません</div>
+            <div v-else class="py-8 text-center text-surface-500">{{ $t('admin_scope.dashboard.no_data') }}</div>
           </TabPanel>
           <TabPanel value="1">
             <div class="space-y-3">
@@ -109,7 +110,7 @@ watch([scopeType, scopeId], loadData)
           </TabPanel>
           <TabPanel v-if="canOpenReports" value="2">
             <NuxtLink to="/admin/reports">
-              <Button label="通報・モデレーション管理へ" icon="pi pi-external-link" />
+              <Button :label="$t('admin_scope.dashboard.to_reports')" icon="pi pi-external-link" />
             </NuxtLink>
           </TabPanel>
         </TabPanels>

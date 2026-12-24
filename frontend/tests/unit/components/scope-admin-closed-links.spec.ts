@@ -1,13 +1,15 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { ref } from 'vue'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { computed, ref } from 'vue'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import type { VueWrapper } from '@vue/test-utils'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import SystemAdminQuickLinks from '~/components/system-admin/SystemAdminQuickLinks.vue'
 import MemberProfileCard from '~/components/member-profile/MemberProfileCard.vue'
 import TeamPageHeader from '~/components/team/TeamPageHeader.vue'
 import OrgPageHeader from '~/components/organization/OrgPageHeader.vue'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
-import { GATE_ROUTE_MAP, type ClosureState } from '~/constants/featureGates'
+import { useOrganizationStore } from '~/stores/useOrganizationStore'
+import { scopeRouteMountOptions, warmUpScopeRoute } from '../helpers/scopeRoute'
+import { GATE_ROUTE_MAP, matchesExtendedScopeClosure, type ClosureState } from '~/constants/featureGates'
 import type { TeamResponse } from '~/types/team'
 
 mockNuxtImport('useNoShowWaiverHeader', () => () => ({
@@ -20,6 +22,23 @@ mockNuxtImport('useNoShowWaiverHeader', () => () => ({
  * 先行リリース A4-2 T4（CMP-261201-2347）: チーム・組織・管理系の画面にある範囲外（閉鎖先）への導線は、
  * 閉鎖中・閉鎖状態が未取得のときは描かず、閉鎖が開のときだけ従来どおり出す（AC-1/2/4）。
  */
+
+// OrganizationSidebar の描画に要る依存（権限とモジュール一覧）。
+vi.mock('~/composables/useRoleAccess', () => ({
+  useRoleAccess: () => ({
+    roleName: ref('ADMIN'),
+    isScopeAdmin: computed(() => true),
+    can: vi.fn(() => false),
+    isAdmin: computed(() => true),
+    isAdminOrDeputy: computed(() => true),
+    loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
+  }),
+}))
+vi.mock('~/composables/useOrganizationModuleApi', () => ({
+  useOrganizationModuleApi: () => ({ getOrganizationModules: () => Promise.resolve([]) }),
+}))
+
+const OrganizationSidebar = (await import('~/components/OrganizationSidebar.vue')).default
 
 function setClosure(state: ClosureState) {
   const store = useFeatureFlagStore()
@@ -141,5 +160,42 @@ describe('TeamPageHeader / OrgPageHeader（市・募集・免除申請の導線�
       const keys = (wrapper.findComponent({ name: 'Menu' }).props('model') as Array<{ key?: string }>).map((i) => i.key)
       expect(keys).toEqual(expect.arrayContaining(['market', 'listing-new', 'waiver']))
     })
+  })
+})
+
+// 翻訳管理は範囲外（マスター裁可 2026-12-18。CMP-261217-2355 S12・AC-12）
+describe('翻訳管理（/organizations/*/translations）の入口と直打ち', () => {
+  const link = '/organizations/my-org/translations'
+
+  beforeAll(warmUpScopeRoute, 30000)
+  beforeEach(() => {
+    useOrganizationStore().myOrganizations = [
+      { id: 201, slug: 'my-org', name: 'O', nickname1: null, iconUrl: null, role: 'ADMIN', orgType: 'x', memberCount: 1 },
+    ]
+  })
+
+  async function mountSidebar() {
+    const wrapper = await mountSuspended(OrganizationSidebar, {
+      ...scopeRouteMountOptions('organization', 'my-org'),
+      props: { orgId: 'my-org' },
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s ではサイドバーに入口を出さず、直打ちは閉鎖対象', async (state) => {
+    setClosure(state)
+    const wrapper = await mountSidebar()
+    expect(wrapper.find(`a[href="${link}"]`).exists()).toBe(false)
+    // 範囲内の項目は残る（サイドバー自体が空で 0 件になっていないこと）
+    expect(wrapper.find('a[href="/organizations/my-org/members"]').exists()).toBe(true)
+    // ルートのミドルウェアと同じ閉鎖表で、直打ちはページを開かない（翻訳 API を呼ぶのはページだけ）
+    expect(matchesExtendedScopeClosure(link)).toBe(true)
+  })
+
+  it('閉鎖が開ならサイドバーに入口を出す', async () => {
+    setClosure('open')
+    const wrapper = await mountSidebar()
+    expect(wrapper.find(`a[href="${link}"]`).exists()).toBe(true)
   })
 })

@@ -129,7 +129,7 @@ jobs:
 
       - name: Set up Node.js ${{ env.NODE_VERSION }}
         if: steps.aws-check.outputs.skip != 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           # Cache npm dependencies keyed on package-lock.json

@@ -9,7 +9,7 @@ public interface ShiftBudgetPublicationPort {
     Optional<PublicationState> lockPublication(Long scheduleId);
 
     /** 消化判定に必要な公開状態だけを渡す。 */
-    record PublicationState(long publicationGeneration, boolean published) {
+    record PublicationState(long publicationGeneration, boolean published, boolean archived) {
         /** 現在の公開に対応するイベントかを判定する。 */
         public boolean accepts(long generation) {
             return published && publicationGeneration == generation;

@@ -1,0 +1,147 @@
+{
+  "familyTeam": {
+    "common": {
+      "save_failed": "No se pudo guardar",
+      "update_failed": "No se pudo actualizar",
+      "delete_failed": "No se pudo eliminar",
+      "delete_confirm": "¿Eliminar «{name}»?",
+      "history_load_failed": "No se pudo cargar el historial",
+      "history_empty": "Sin historial"
+    },
+    "presence": {
+      "title": "Presencia",
+      "load_failed": "No se pudo cargar la información de presencia",
+      "stats_load_failed": "No se pudieron cargar las estadísticas",
+      "going_out_failed": "No se pudo registrar la salida",
+      "home_failed": "No se pudo registrar el regreso",
+      "status": {
+        "HOME": "En casa",
+        "GOING_OUT": "Fuera",
+        "UNKNOWN": "Desconocido"
+      },
+      "go_out": "Salir",
+      "go_home": "Ya en casa",
+      "tab_status": "Estado",
+      "tab_history": "Historial",
+      "tab_stats": "Estadísticas",
+      "expected_return_value": "Regreso previsto: {datetime}",
+      "empty": "No hay información de presencia de los miembros",
+      "event": {
+        "GOING_OUT": "Salida",
+        "HOME": "Regreso"
+      },
+      "stats": {
+        "total": "Total de eventos",
+        "going_out": "Salidas",
+        "home": "Regresos",
+        "overdue": "Con retraso",
+        "by_member": "Estadísticas por miembro",
+        "user_id": "ID de usuario",
+        "going_out_count": "N.º de salidas",
+        "home_count": "N.º de regresos",
+        "overdue_count": "N.º de retrasos",
+        "loading": "Cargando estadísticas..."
+      },
+      "form": {
+        "title": "Registrar salida",
+        "destination": "Destino",
+        "destination_placeholder": "Ej.: supermercado",
+        "expected_return": "Regreso previsto",
+        "message": "Mensaje",
+        "message_placeholder": "Mensaje opcional"
+      }
+    },
+    "coin_toss": {
+      "title": "Cara o cruz",
+      "mode_label": "Modo",
+      "mode": {
+        "COIN": "Moneda",
+        "DICE": "Dado",
+        "CUSTOM": "Personalizado"
+      },
+      "action": {
+        "COIN": "¡Lanzar!",
+        "DICE": "¡Tirar!",
+        "CUSTOM": "¡Decidir!"
+      },
+      "side": {
+        "heads": "Cara",
+        "tails": "Cruz"
+      },
+      "toss_failed": "No se pudo realizar el lanzamiento",
+      "share_failed": "No se pudo compartir",
+      "history": "Historial",
+      "history_title": "Historial de lanzamientos",
+      "question": "Pregunta (opcional)",
+      "question_placeholder": "Ej.: ¿Qué comemos hoy?",
+      "options": "Opciones",
+      "option_placeholder": "Opción {number}",
+      "add_option": "Añadir opción",
+      "share": "Compartir en el chat"
+    },
+    "anniversary": {
+      "title": "Aniversarios",
+      "load_failed": "No se pudieron cargar los aniversarios",
+      "add": "Añadir aniversario",
+      "edit": "Editar aniversario",
+      "upcoming": "Próximos aniversarios",
+      "days_left": "Días restantes: {count}",
+      "yearly": "Cada año",
+      "notify_before": "Aviso: {count} día(s) antes",
+      "empty": "No hay aniversarios registrados",
+      "form": {
+        "name": "Nombre",
+        "name_placeholder": "Ej.: aniversario de la fundación",
+        "date": "Fecha",
+        "repeat": "Repetir cada año",
+        "notify_days": "Aviso (días antes)"
+      }
+    },
+    "duty": {
+      "title": "Guardias",
+      "load_failed": "No se pudieron cargar las guardias",
+      "add": "Añadir guardia",
+      "edit": "Editar guardia",
+      "today": "Guardias de hoy",
+      "assignee_id": "ID del responsable: {id}",
+      "start_date_value": "Fecha de inicio: {date}",
+      "disabled": "Desactivada",
+      "empty": "No hay guardias registradas",
+      "rotation": {
+        "DAILY": "Diaria",
+        "WEEKLY": "Semanal",
+        "MONTHLY": "Mensual"
+      },
+      "form": {
+        "name": "Nombre de la guardia",
+        "name_placeholder": "Ej.: sacar la basura",
+        "rotation_type": "Tipo de rotación",
+        "start_date": "Fecha de inicio",
+        "icon": "Icono",
+        "enabled": "Activada"
+      }
+    },
+    "shopping": {
+      "title": "Listas de la compra",
+      "load_failed": "No se pudieron cargar las listas de la compra",
+      "create_list": "Crear lista",
+      "create_title": "Crear lista",
+      "edit_title": "Editar lista",
+      "template": "Plantilla",
+      "archived": "Archivada",
+      "empty": "No hay listas",
+      "select_prompt": "Selecciona una lista",
+      "clear_checked": "Eliminar marcados",
+      "clear_checked_confirm": "¿Eliminar los artículos marcados?",
+      "item_placeholder": "Añadir artículo...",
+      "items_empty": "No hay artículos",
+      "items_load_failed": "No se pudieron cargar los artículos",
+      "item_add_failed": "No se pudo añadir el artículo",
+      "form": {
+        "name": "Nombre de la lista",
+        "name_placeholder": "Ej.: compra del fin de semana",
+        "save_as_template": "Guardar como plantilla"
+      }
+    }
+  }
+}

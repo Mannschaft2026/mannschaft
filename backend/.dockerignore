@@ -22,7 +22,12 @@
 # Gradle caches and local wrapper binaries (the wrapper scripts themselves ARE needed)
 .gradle/
 build/
-!build/libs/          # kept only when using pre-built JAR (not used in multi-stage)
+# included build（build-logic/）の生成物。パターンはコンテキスト直下に固定されるため個別に除く
+build-logic/.gradle/
+build-logic/build/
+# Dockerfile.deploy（事前ビルド済み JAR を COPY する runtime-only 構成）のために build/libs/ だけ残す。
+# .dockerignore は行内コメントを解釈しないため、注記は必ず別行に置く（同じ行に書くとパターンが一致せず JAR が除外される）
+!build/libs/
 
 # OS artefacts
 .DS_Store

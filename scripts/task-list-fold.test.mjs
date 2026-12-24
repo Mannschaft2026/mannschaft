@@ -456,7 +456,7 @@ test('workflow: 既定 dry-run（LEDGER_FOLD_ENABLED が true のときだけ --
   assert.match(y, /--apply/);
   assert.match(y, /vars\.LEDGER_BOT_APP_ID/);
   assert.match(y, /secrets\.LEDGER_BOT_PRIVATE_KEY/);
-  assert.match(y, /actions\/create-github-app-token@v2/);
+  assert.match(y, /actions\/create-github-app-token@v3/);
   assert.match(y, /concurrency:\s*\n\s*group: task-list-fold\s*\n\s*cancel-in-progress: false/);
   assert.match(y, /workflow_dispatch:/);
   assert.match(y, /schedule:/);

@@ -1,0 +1,184 @@
+{
+  "teamBusiness": {
+    "common": {
+      "add": "添加",
+      "register": "登记",
+      "description": "说明"
+    },
+    "ticket": {
+      "title": "次卡",
+      "add": "添加次卡",
+      "tab_products": "商品",
+      "tab_books": "已发放",
+      "per_tickets": "{count}次",
+      "valid_days": "有效期{count}天",
+      "remaining": "剩余 {remaining}/{total}",
+      "status": {
+        "PENDING": "待付款",
+        "ACTIVE": "可使用",
+        "EXPIRED": "已过期",
+        "EXHAUSTED": "已用完",
+        "CANCELLED": "已取消"
+      },
+      "form": {
+        "title": "添加商品",
+        "name": "商品名称",
+        "name_placeholder": "例如：10次课程",
+        "total": "张数",
+        "validity_days": "有效天数",
+        "price": "价格（不含税）",
+        "tax_rate": "税率",
+        "online_purchase": "启用在线购买"
+      }
+    },
+    "service_record": {
+      "title": "服务记录",
+      "add": "添加记录",
+      "load_failed": "获取服务记录失败",
+      "created": "已登记服务记录",
+      "create_failed": "登记服务记录失败",
+      "confirmed": "已确认",
+      "draft": "草稿",
+      "empty": "暂无服务记录",
+      "form": {
+        "title": "添加服务记录",
+        "name": "标题",
+        "name_placeholder": "例如：剪发、染发",
+        "date": "服务日期",
+        "memo": "详细备注"
+      }
+    },
+    "gamification": {
+      "title": "积分与徽章",
+      "load_failed": "获取游戏化数据失败",
+      "ranking_load_failed": "获取排行榜失败",
+      "total_points": "累计积分",
+      "monthly_points": "本月积分",
+      "badge_count": "获得的徽章",
+      "tab_badges": "徽章",
+      "tab_ranking": "排行榜",
+      "badges_empty": "尚未获得徽章",
+      "ranking_empty": "暂无排行榜数据",
+      "period": {
+        "WEEKLY": "每周",
+        "MONTHLY": "每月",
+        "YEARLY": "每年"
+      }
+    },
+    "equipment": {
+      "title": "物品管理",
+      "add": "登记物品",
+      "list_load_failed": "获取物品列表失败",
+      "empty": "暂无物品",
+      "remaining": "剩余 {available}/{total}",
+      "status": {
+        "AVAILABLE": "可使用",
+        "ASSIGNED": "借出中",
+        "MAINTENANCE": "维护",
+        "RETIRED": "已报废"
+      },
+      "updated_hours_ago": "{count}小时前更新",
+      "updated_days_ago": "{count}天前更新",
+      "created": "已登记物品",
+      "create_failed": "登记物品失败",
+      "form": {
+        "title": "登记物品",
+        "name": "物品名称",
+        "name_placeholder": "例如：足球",
+        "quantity": "数量",
+        "type": "类型",
+        "category": "类别",
+        "category_placeholder": "例如：球类"
+      },
+      "type": {
+        "REUSABLE": "可重复使用",
+        "CONSUMABLE": "消耗品"
+      }
+    },
+    "performance": {
+      "title": "表现",
+      "load_failed": "获取表现数据失败",
+      "team_average": "团队平均",
+      "team_average_unit": "团队平均（{unit}）",
+      "best": "最佳纪录",
+      "records": "{count}条数据",
+      "empty": "暂无表现数据"
+    },
+    "skill": {
+      "title": "技能与资格",
+      "load_failed": "获取数据失败",
+      "list_title": "技能列表",
+      "matrix_title": "技能矩阵",
+      "category_title": "分类管理",
+      "category": "分类",
+      "status_label": "状态",
+      "status": {
+        "ACTIVE": "有效",
+        "EXPIRED": "已过期",
+        "PENDING_REVIEW": "待确认",
+        "NONE": "未登记"
+      },
+      "list": {
+        "all": "全部",
+        "all_categories": "所有分类",
+        "load_failed": "获取技能列表失败",
+        "deleted": "已删除技能",
+        "delete_failed": "删除技能失败",
+        "verified": "已批准技能",
+        "verify_failed": "批准技能失败",
+        "certificate_failed": "获取证书失败",
+        "register": "登记技能",
+        "keyword": "关键词搜索",
+        "empty": "暂无技能或资格",
+        "acquired": "取得：{date}",
+        "expires": "有效期至：{date}",
+        "approved_on": "已批准（{date}）"
+      },
+      "matrix": {
+        "load_failed": "获取技能矩阵失败",
+        "empty": "暂无矩阵数据",
+        "member": "成员"
+      },
+      "category_form": {
+        "load_failed": "加载分类失败",
+        "updated": "已更新分类",
+        "created": "已创建分类",
+        "save_failed": "保存分类失败",
+        "deleted": "已删除分类",
+        "delete_failed": "删除分类失败",
+        "add": "添加分类",
+        "edit": "编辑分类",
+        "empty": "暂无分类",
+        "inactive": "停用",
+        "active": "启用",
+        "order_value": "显示顺序：{order}",
+        "order": "显示顺序",
+        "name": "分类名称",
+        "name_placeholder": "例如：驾照",
+        "description_placeholder": "分类说明",
+        "icon": "图标",
+        "icon_placeholder": "例如：pi pi-car",
+        "icon_hint": "请输入 PrimeIcons 的类名"
+      },
+      "form": {
+        "edit_title": "编辑技能",
+        "create_title": "登记技能",
+        "upload_failed": "上传证书失败",
+        "updated": "已更新技能",
+        "created": "已登记技能",
+        "save_failed": "保存技能失败",
+        "category_placeholder": "选择分类",
+        "name": "技能名称",
+        "name_placeholder": "例如：普通汽车驾照",
+        "issuer": "颁发机构",
+        "issuer_placeholder": "例如：公安委员会",
+        "number": "资格编号",
+        "number_placeholder": "例如：ABC-12345",
+        "acquired_on": "取得日期",
+        "expires_at": "有效期限",
+        "certificate": "证书",
+        "certificate_uploaded": "证书已上传"
+      }
+    }
+  }
+}

@@ -9,7 +9,9 @@
       "manageEntry": "Manage entries",
       "noDivisions": "No divisions are registered",
       "divisionsLoadError": "Failed to load the divisions",
-      "loadError": "Failed to load the tournament"
+      "loadError": "Failed to load the tournament",
+      "participantsLoadError": "Failed to load participating teams",
+      "entryCountValue": "{count}"
     },
     "sport": {
       "label": "Sport",
@@ -111,7 +113,10 @@
       "status": "Status",
       "created_at": "Dispatched At",
       "history_title": "Transfer History",
-      "empty_history": "No transfer history"
+      "empty_history": "No transfer history",
+      "target_org_id_hint": "(destination organization ID)",
+      "message_optional": "Message (optional)",
+      "rank_value": "#{rank}"
     },
     "roster": {
       "load_match": "Load",
@@ -165,7 +170,8 @@
       "no_candidates": "No members available to add",
       "candidates_load_failed": "Failed to load player candidates. Please try again later",
       "skipped_players": "{count} player(s) were not added because they are not regular team members or are already registered by the opposing team",
-      "unknown_rows_notice": "Remove the rows marked \"Unknown user\". You cannot submit until they are removed"
+      "unknown_rows_notice": "Remove the rows marked \"Unknown user\". You cannot submit until they are removed",
+      "team_unit": "team(s)"
     },
     "communication": {
       "title": "Communication Space",
@@ -275,7 +281,9 @@
       "error_load": "Failed to load entry fees",
       "error_create": "Failed to set entry fee",
       "error_delete": "Failed to delete entry fee",
-      "error_checkout": "Payment process failed"
+      "error_checkout": "Payment process failed",
+      "overdue": "Overdue",
+      "error_org_missing": "Organization ID is not specified"
     },
     "standings": {
       "title": "Standings",
@@ -454,6 +462,46 @@
       "LEAGUE": "League",
       "KNOCKOUT": "Knockout",
       "GROUP_KNOCKOUT": "Group stage + knockout"
+    },
+    "status": {
+      "DRAFT": "Draft",
+      "OPEN": "Open for entries",
+      "IN_PROGRESS": "In progress",
+      "COMPLETED": "Completed",
+      "CANCELLED": "Cancelled",
+      "ARCHIVED": "Archived"
+    },
+    "team_page": {
+      "title": "Tournaments & leagues entered",
+      "load_failed": "Failed to load tournament history",
+      "final_rank": "#{rank}",
+      "tournament_count": "Tournaments entered",
+      "wins": "Wins",
+      "draws": "Draws",
+      "losses": "Losses",
+      "tab_history": "History",
+      "tab_stats": "Overall record",
+      "tab_ranking": "Top scorers",
+      "record_played": "P {count}",
+      "record_wins": "W {count}",
+      "record_draws": "D {count}",
+      "record_losses": "L {count}",
+      "history_empty": "No tournaments entered yet",
+      "stats_played": "Matches played",
+      "stats_tournaments_value": "{count}",
+      "stats_played_value": "{count}",
+      "stats_wins_value": "{count}",
+      "stats_draws_value": "{count}",
+      "stats_losses_value": "{count}",
+      "stats_score": "Scored / conceded",
+      "stats_score_diff": "Score difference: {value}",
+      "stats_win_rate": "Win rate:",
+      "ranking_rank": "Rank",
+      "ranking_player": "Player name",
+      "ranking_team": "Team",
+      "ranking_score": "Points scored",
+      "ranking_empty": "Select a tournament from the history to see the top scorers",
+      "record_points": "{count} pts"
     }
   },
   "dashboard_widgets": {

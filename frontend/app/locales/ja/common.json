@@ -258,6 +258,8 @@
     "supporterCount": "サポーター数",
     "following": "フォロー中",
     "followers": "フォロワー",
+    "followTargetUnavailable": "利用できないフォロー対象",
+    "followRemoved": "フォローを解除しました",
     "followListVisibility": "フォロー一覧の公開設定",
     "visibilityPublic": "全員に公開",
     "visibilityFriendsOnly": "相互フォローのみ",
@@ -818,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "権限を確認できなかったため、操作を表示できません",
     "refresh": "更新",
     "detail": {
       "back": "戻る",
