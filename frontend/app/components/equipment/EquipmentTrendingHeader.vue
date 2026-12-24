@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   totalTeams: number
-  /** 機能が無効、またはチームのテンプレートが未設定のときは null */
+  /** 機能が無効・テンプレートが未設定・まだ集計していないときは null */
   calculatedAt: string | null
   optOut: boolean
 }>()

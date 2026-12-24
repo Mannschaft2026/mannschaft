@@ -40,11 +40,20 @@
       "confirmed": "확정",
       "draft": "초안",
       "empty": "서비스 기록이 없습니다",
+      "permission_load_failed": "권한을 확인하지 못했습니다. 잠시 후 다시 불러와 주세요",
+      "member_unknown": "알 수 없는 멤버",
       "form": {
         "title": "서비스 기록 추가",
+        "member": "대상자",
+        "member_placeholder": "멤버 선택",
+        "member_required": "대상자를 선택해 주세요",
+        "members_load_failed": "멤버 목록을 불러오지 못했습니다",
         "name": "제목",
         "name_placeholder": "예: 커트·염색",
+        "name_required": "제목을 입력해 주세요",
         "date": "시술일",
+        "date_required": "시술일을 입력해 주세요",
+        "status": "상태",
         "memo": "상세 메모"
       }
     },

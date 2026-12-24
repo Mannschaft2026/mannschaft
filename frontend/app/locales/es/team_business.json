@@ -40,11 +40,20 @@
       "confirmed": "Confirmado",
       "draft": "Borrador",
       "empty": "No hay registros de servicio",
+      "permission_load_failed": "No se pudieron comprobar los permisos. Vuelve a cargar la página más tarde",
+      "member_unknown": "Miembro desconocido",
       "form": {
         "title": "Añadir registro de servicio",
+        "member": "Miembro",
+        "member_placeholder": "Seleccionar un miembro",
+        "member_required": "Selecciona un miembro",
+        "members_load_failed": "No se pudo cargar la lista de miembros",
         "name": "Título",
         "name_placeholder": "Ej.: corte y color",
+        "name_required": "Introduce un título",
         "date": "Fecha del servicio",
+        "date_required": "Introduce la fecha del servicio",
+        "status": "Estado",
         "memo": "Notas detalladas"
       }
     },

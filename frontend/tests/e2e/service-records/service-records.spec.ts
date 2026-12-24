@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
+import { serviceRecordWire } from '../../unit/pages/teams/teamBusinessWire'
 
 /**
  * F07.1 サービス履歴 — Playwright E2E テスト
@@ -14,18 +15,10 @@ import { TEAM_ID, mockTeam } from '../teams/helpers'
 const RECORD_ID = 1
 
 const MOCK_SERVICE_RECORD = {
+  ...serviceRecordWire,
   id: RECORD_ID,
-  teamId: TEAM_ID,
   title: 'カット・カラー施術',
-  serviceDate: '2026-04-10',
-  status: 'CONFIRMED',
-  targetUser: {
-    id: 10,
-    displayName: '田中太郎',
-  },
-  notes: '初回来店',
-  createdAt: '2026-04-10T10:00:00Z',
-  updatedAt: '2026-04-10T10:00:00Z',
+  memberName: '田中太郎',
 }
 
 const MOCK_RECORDS_LIST = {
@@ -108,7 +101,7 @@ test.describe('SVC-001〜006: F07.1 サービス履歴', () => {
 
     // モックデータのタイトルが表示される
     await expect(page.getByText('カット・カラー施術')).toBeVisible({ timeout: 10_000 })
-    // 担当者名が表示される
+    // 対象者の名前が表示される
     await expect(page.getByText('田中太郎')).toBeVisible({ timeout: 10_000 })
   })
 

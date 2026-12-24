@@ -70,7 +70,7 @@ const MOCK_TRENDING_OPT_OUT_RESPONSE = {
 // ---------------------------------------------------------------------------
 
 /** 備品ランキング系 API をモックする（共通） */
-async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
+async function mockTrendingApis(page: Page, optOut = false, data: object = {}): Promise<void> {
   // キャッチオール
   await page.route('**/api/v1/**', async (route) => {
     await route.fulfill({
@@ -110,7 +110,8 @@ async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
   })
 
   // ランキング取得
-  const response = optOut ? MOCK_TRENDING_OPT_OUT_RESPONSE : MOCK_TRENDING_RESPONSE
+  const base = optOut ? MOCK_TRENDING_OPT_OUT_RESPONSE : MOCK_TRENDING_RESPONSE
+  const response = { data: { ...base.data, ...data } }
   await page.route(
     `**/api/v1/teams/${TEAM_ID}/equipment/trending**`,
     async (route) => {
@@ -119,62 +120,6 @@ async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify(response),
-        })
-      } else {
-        await route.continue()
-      }
-    },
-  )
-}
-
-/** ランキング未準備（503）をモックする */
-async function mockTrending503(page: Page): Promise<void> {
-  await page.route('**/api/v1/**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: [] }),
-    })
-  })
-
-  await mockTeam(page)
-
-  await page.route(`**/api/v1/teams/${TEAM_ID}/equipment**`, async (route) => {
-    if (
-      route.request().method() === 'GET' &&
-      !route.request().url().includes('trending')
-    ) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } }),
-      })
-    } else {
-      await route.continue()
-    }
-  })
-
-  await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: { roleName: 'ADMIN', permissions: ['member.manage'] },
-      }),
-    })
-  })
-
-  // ランキング: 503
-  await page.route(
-    `**/api/v1/teams/${TEAM_ID}/equipment/trending**`,
-    async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            error: { code: 'ERANK_001', message: 'ランキングデータが準備中です' },
-          }),
         })
       } else {
         await route.continue()
@@ -371,27 +316,12 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
   })
 
-  test('ERANK-006: ランキング未準備（503）時に「準備中」メッセージが表示される', async ({ page }) => {
-    await mockTrending503(page)
+  test('ERANK-006: まだ集計していない（calculatedAt が null）ときに「準備中」メッセージが表示される', async ({ page }) => {
+    await mockTrendingApis(page, false, { ranking: [], calculatedAt: null })
 
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
 
-    await expect(page.locator('body')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
-
-    // 503 エラー時は EquipmentTrendingEmpty の is503=true で「準備中」メッセージを表示
-    // EquipmentTrendingEmpty コンポーネントがエラーメッセージを描画することを確認
-    const emptyComponent = page.locator('[data-testid="trending-empty"]')
-    const emptyCount = await emptyComponent.count()
-    if (emptyCount > 0) {
-      await expect(emptyComponent).toBeVisible({ timeout: 5_000 })
-    }
-
-    // 少なくともページ全体が崩れずに表示されることを確認
-    await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
-
-    // ページがエラー状態でないことを確認（500エラーページではない）
-    await expect(page.locator('h1')).not.toHaveText('500', { timeout: 3_000 })
+    await expect(page.getByText('ランキングは現在準備中です')).toBeVisible({ timeout: 10_000 })
   })
 })
