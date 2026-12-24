@@ -347,6 +347,7 @@ describe('D. LINE 設定', () => {
     }
     for (const [i, input] of inputs().entries()) await input.setValue(values[i]!)
     expect(saveButton().attributes('disabled')).toBeUndefined()
+    routes[`POST ${URL}`] = () => ({ data: config })
     await saveButton().trigger('click')
     await flushPromises()
     expect(callsOf('POST')).toEqual([{
