@@ -123,13 +123,13 @@ describe('SkillMatrix: 空・失敗', () => {
   it('categories が 0 件なら既存の空表示文言を出す', async () => {
     api.getSkillMatrix.mockResolvedValue({ data: { categories: [], rows: [{ userId: 10, displayName: '山田', cells: {} }] } })
     const w = await render()
-    expect(w.text()).toContain('マトリクスデータがありません')
+    expect(w.text()).toContain('teamBusiness.skill.matrix.empty')
   })
 
   it('rows が 0 件なら既存の空表示文言を出す', async () => {
     api.getSkillMatrix.mockResolvedValue({ data: { categories: [category(1, '運転')], rows: [] } })
     const w = await render()
-    expect(w.text()).toContain('マトリクスデータがありません')
+    expect(w.text()).toContain('teamBusiness.skill.matrix.empty')
   })
 
   it('取得に失敗したら握りつぶさずエラー通知する', async () => {
@@ -149,7 +149,7 @@ describe('SkillMatrix: ALIC-3 更新ボタンにアクセシブルネーム（ar
 describe('SkillMatrix: ALIC-4凡例は実際に現れる状態だけを出す', () => {
   it('凡例に「確認待ち」が無い（BE は確認待ちを未登録として返すため決して現れない）', async () => {
     const w = await render()
-    expect(w.text()).not.toContain('確認待ち')
+    expect(w.text()).not.toContain('PENDING_REVIEW')
   })
 
   it('確認待ちは未登録として表示される旨の注記を出す', async () => {
