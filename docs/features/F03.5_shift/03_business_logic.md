@@ -252,12 +252,13 @@ Facadeのスコープ認可（越境は不在と同じ404、SUPPORTER等は403�
    b. 指名相手にプッシュ通知（ApplicationEvent: ShiftSwapRequestedEvent）
    c. 48 時間以内の応答がない場合、自動的に CANCELLED（将来拡張・Phase 4）。MVP では手動取下のみ
 
-2. 指名相手が引き受け（PATCH /swap-requests/{id}/accept）
-   a. PENDING → ACCEPTED に遷移
+2. 指名相手が引き受け（POST /swap-requests/{id}/accept。旧設計は PATCH）
+   a. PENDING → ACCEPTED に遷移。引き受けられるのは `targetUserIds`（旧設計の `target_user_id`）に含まれる人だけ（CMP-261223-1753）。
+      指名外の人は、依頼を閲覧できる人（管理者の形）に 403 `COMMON_002`、閲覧できない人に不在と同一の 404 `SHIFT_005`。状態の 409 より前に判定する
    b. 依頼者と管理者に通知
 
-3. 管理者が承認（PATCH /swap-requests/{id}/approve）
-   a. ACCEPTED → APPROVED に遷移
+3. 管理者が承認（POST /swap-requests/{id}/resolve の APPROVE。旧設計は PATCH /approve）
+   a. ACCEPTED → APPROVED に遷移。受諾者が `targetUserIds` に含まれない ACCEPTED（是正前に指名外の人が承諾したもの）は 403 `COMMON_002` で承認しない（却下は可。CMP-261223-1753）
    b. スロットの assigned_user_ids を自動更新（requester → accepter の差し替え）
    c. 両メンバーにプッシュ通知（ApplicationEvent: ShiftSwapApprovedEvent）
    d. 監査ログ: SHIFT_SWAP_APPROVED を記録
@@ -1016,7 +1017,7 @@ zh / ko / es / de は同一キーで翻訳、未翻訳時は日本語値を暫�
 | 監査ログ | 全 SHIFT_AUTO_ASSIGN_* イベントが AuditLog に記録される |
 | 時間帯分割スロット | ①同一 slot_date + position_id + 異なる時間帯で複数 INSERT ②完全時間帯重複で 409 ③部分重複は 200（警告なし）。※これは「枠」同士の重なり。**同じ人の割当**が同じシフト表の枠と重なる場合は 409 `SHIFT_042`（CMP-261125-2115） |
 | **【v2.1】変更依頼 (A-1)** | ①MEMBER が自分の割当に SWAP_SELF 作成（201）②MEMBER が他人の割当を指定して作成（403 IDOR）③PUBLISHED 状態に対して作成（409）④同一スケジュール OPEN 6 件目（429）⑤管理者が ACCEPTED / REJECTED レビュー ⑥依頼者が WITHDRAWN 取下 ⑦ADMIN 以外が /review 叩く（403）⑧楽観ロック競合（409）⑨監査ログ CREATED/REVIEWED/WITHDRAWN が記録される |
-| **【v2.1】個別交代 (A-2)** | ①is_open_call=false + target_user_id 必須相手指定で正常作成 ②target_user_id 未指定 + is_open_call=false で 400（排他違反チェック） ③指名相手以外が /accept 試行で 403 |
+| **【v2.1】個別交代 (A-2)** | ①is_open_call=false + target_user_id 必須相手指定で正常作成 ②target_user_id 未指定 + is_open_call=false で 400（排他違反チェック） ③指名相手以外が /accept 試行で、一般メンバーには不在と同一の 404 `SHIFT_005`、依頼を閲覧できる人（管理者の形）には 403 `COMMON_002`（CMP-261223-1753。一般メンバーへ 403 を返すと指名の有無と実在が割れるため 404 に畳む。閲覧できる人は一覧で全件を見られるので 403 で新しい情報を与えない）④指名相手以外が承諾した ACCEPTED の承認は 403（却下は可） |
 | **【v2.1】オープンコール (A-3)** | ①is_open_call=true + target_user_id=null で作成（201）②排他違反で 400 ③月次 4 件目で 429 ④通知オプトアウト設定 ON のユーザーには送信されない ⑤claim 先着 1 名のみ成功（楽観ロック）⑥2 人目の claim で 409 ⑦SUPPORTER の claim で 403 ⑧依頼者自身の claim で 403 ⑨CLAIMED で select-claimer 呼出 → ACCEPTED ⑩管理者が claimed_by 以外を select（許可）⑪依頼者が claimed_by 以外を select（403） |
 | **【v2.1】目視確認** | ①PATCH /publish 時に自動割当履歴あり + 目視未確認で 409 VISUAL_REVIEW_REQUIRED ②履歴ありで確認済みなら公開成功 ③履歴なし完全手動組みなら確認スキップで公開成功 ④visual_review_acknowledged=false で 400 ⑤再実行した新 run が未確認なら 409 に戻る ⑥FAILED run に対する confirm-visual-review で 409 ⑦監査ログ SHIFT_SCHEDULE_VISUAL_REVIEW_CONFIRMED が記録される |
 | **【v2.1】Flyway V3.083-V3.085** | ①V3.083 で shift_change_requests テーブル作成・CHECK 制約が機能 ②V3.084 で shift_swap_requests に is_open_call/target_user_id/claimed_by/claimed_at/version 列追加 + CHECK 制約 ③V3.085 で shift_assignment_runs に visual_review_* 3 列追加 ④ロールバック: 新規カラム drop で旧コード復活可能 |

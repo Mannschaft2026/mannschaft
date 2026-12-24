@@ -607,9 +607,17 @@ abstract class ShiftSwapApprovalTestSupport extends AbstractMySqlIntegrationTest
         return swap(slot, requester, accepter, SwapRequestStatus.ACCEPTED);
     }
 
+    /**
+     * 交代依頼を保存する。CMP-261223-1753: 承認時にも指名を確かめるため、受諾者がいる依頼は「指名された人が承諾した」形
+     * （SPECIFIC・宛先＝受諾者）にする。受諾者が無い・申請者本人の依頼は全体募集（OPEN_CALL）にする
+     * （以前は宛先 null の SPECIFIC で、是正後は誰も承諾できない依頼になり承認が 403 になる）。
+     */
     protected Long swap(Long slot, Long requester, Long accepter, SwapRequestStatus state) {
+        boolean designated = accepter != null && !accepter.equals(requester);
         return inTx(() -> swaps.save(ShiftSwapRequestEntity.builder().slotId(slot).requesterId(requester)
-                .accepterId(accepter).status(state).reason("承認試練").build()).getId());
+                .accepterId(accepter).status(state).reason("承認試練")
+                .isOpenCall(!designated).recipientMode(designated ? "SPECIFIC" : "OPEN_CALL")
+                .targetUserIds(designated ? "[" + accepter + "]" : null).build()).getId());
     }
 
     protected Long history(Long slot, Long user, ShiftAssignmentStatus status, Long run) {

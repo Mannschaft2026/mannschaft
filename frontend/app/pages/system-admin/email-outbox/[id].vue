@@ -230,8 +230,8 @@ onMounted(() => {
             <table class="w-full text-sm">
               <thead class="border-b border-surface-300 bg-surface-50 dark:border-surface-600 dark:bg-surface-700">
                 <tr>
-                  <th class="px-4 py-2 text-left font-medium text-surface-500">キー</th>
-                  <th class="px-4 py-2 text-left font-medium text-surface-500">値</th>
+                  <th class="px-4 py-2 text-left font-medium text-surface-500">{{ $t('admin_system.email_outbox.var_key') }}</th>
+                  <th class="px-4 py-2 text-left font-medium text-surface-500">{{ $t('admin_system.email_outbox.var_value') }}</th>
                 </tr>
               </thead>
               <tbody>

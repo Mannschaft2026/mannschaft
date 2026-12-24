@@ -608,6 +608,13 @@
       "generate_rate_limited": "Espera un momento antes de volver a intentarlo (la generación se ejecutó hace muy poco)",
       "generate_no_active_templates": "No hay plantilla para este día de la semana",
       "regenerate_guide": "Los cambios se aplican automáticamente al guardar (solo lo añadido). Si quieres que las franjas ya existentes sin reservar se ajusten a la nueva configuración, elimínalas y vuelve a guardar",
+      "staff_warning": {
+        "badge": "Revisar personal",
+        "staff": "Personal: {name}",
+        "message": "«{name}» ya no puede asignarse como personal a cargo (por ejemplo, dejó el equipo o perdió el permiso). Las franjas creadas con esta plantilla no tendrán personal a cargo. Quita a esa persona o revisa sus permisos.",
+        "clear": "Quitar personal a cargo",
+        "cleared": "Se quitó el personal a cargo"
+      },
       "limit_reached": "Puedes registrar hasta 500 plantillas",
       "empty_state": "Aún no hay plantillas semanales registradas",
       "empty_state_hint": "Usa \"Añadir plantilla\" para definir día y franja horaria: las franjas se crean automáticamente al guardar",

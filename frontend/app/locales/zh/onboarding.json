@@ -1,0 +1,82 @@
+{
+  "onboarding": {
+    "title": "入门引导",
+    "manage_title": "入门引导管理",
+    "load_failed": "获取数据失败",
+    "tab_templates": "模板",
+    "tab_progress": "成员进度",
+    "status_label": "状态",
+    "template": {
+      "create": "创建模板",
+      "edit": "编辑模板",
+      "empty": "暂无模板",
+      "name": "模板名称",
+      "step_count": "步骤数",
+      "actions": "操作",
+      "status": {
+        "DRAFT": "草稿",
+        "ACTIVE": "已启用",
+        "ARCHIVED": "已归档"
+      },
+      "created": "已创建模板",
+      "updated": "已更新模板",
+      "save_failed": "保存模板失败",
+      "activated": "已启用模板",
+      "activate_failed": "启用失败",
+      "archived": "已归档模板",
+      "archive_failed": "归档失败"
+    },
+    "progress": {
+      "all": "全部",
+      "status": {
+        "IN_PROGRESS": "进行中",
+        "COMPLETED": "已完成",
+        "SKIPPED": "已跳过"
+      },
+      "remind": "提醒未完成的成员",
+      "reminded": "已发送提醒",
+      "remind_failed": "发送提醒失败",
+      "empty": "目前没有正在进行入门引导的成员",
+      "member": "成员",
+      "rate": "进度",
+      "deadline": "截止日期",
+      "started_on": "开始日期"
+    },
+    "checklist": {
+      "steps_done": "已完成 {done} / {total} 个步骤",
+      "deadline": "截止日期：{date}",
+      "open_link": "打开链接",
+      "complete": "标记为完成"
+    },
+    "mine": {
+      "load_failed": "获取入门引导信息失败",
+      "step_completed": "已完成步骤",
+      "step_failed": "完成步骤失败",
+      "empty": "目前没有入门引导",
+      "active_heading": "进行中",
+      "done_heading": "已完成"
+    },
+    "builder": {
+      "from_preset": "从预设创建",
+      "name_placeholder": "面向新成员的入门引导",
+      "description": "说明",
+      "deadline_days": "完成期限（天数）",
+      "reminder_days": "提醒（截止前天数）",
+      "not_set": "未设置",
+      "enforce_order": "强制按顺序完成步骤",
+      "notify_admin": "全部步骤完成时通知管理员",
+      "post_timeline": "完成时自动发布到时间线",
+      "steps": "步骤（{count}）",
+      "add_step": "添加步骤",
+      "step_title": "步骤标题",
+      "steps_empty": "请添加步骤"
+    },
+    "step_type": {
+      "MANUAL": "手动确认",
+      "URL": "查看网址",
+      "FORM": "提交表单",
+      "KNOWLEDGE_BASE": "知识库",
+      "PROFILE_COMPLETION": "完善个人资料"
+    }
+  }
+}

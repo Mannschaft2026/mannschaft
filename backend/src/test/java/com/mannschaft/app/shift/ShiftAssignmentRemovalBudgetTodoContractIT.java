@@ -256,6 +256,8 @@ class ShiftAssignmentRemovalBudgetTodoContractIT extends AbstractMySqlIntegratio
     void AC_38_E6_交代承認の旧担当の消化とToDoが取り消される() throws Exception {
         Long swapId = transactionTemplate.execute(tx -> swapRepository.save(ShiftSwapRequestEntity.builder()
                 .slotId(slotX).requesterId(aId).accepterId(cId)
+                // CMP-261223-1753: 承認時にも指名を確かめるので、受諾者 c を指名した依頼にする。
+                .recipientMode("SPECIFIC").targetUserIds("[" + cId + "]")
                 .status(SwapRequestStatus.ACCEPTED).reason("AC38 交代").build()).getId());
         setAuth(adminId);
         Map<String, Object> body = new LinkedHashMap<>();
