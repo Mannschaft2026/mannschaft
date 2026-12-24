@@ -338,6 +338,187 @@ describe('メンバーの権限グループ割当: 保存中に同じメンバ�
     })
 })
 
+/**
+ * 保存中ロックの寿命。作成（保存の開始）→ 保存の完了 → 最新の値の取り直しが成功したら解除する。
+ *
+ * | 出来事                           | ロック               | 次に開いたときの取り直し |
+ * | 成功・古い操作の失敗             | 残る                 | 1 回                     |
+ * | 今の操作の失敗                   | 残らない             | なし                     |
+ * | 取り直しの失敗                   | 残る（再試行できる） | 再試行で 1 回            |
+ * | 取り直しの成功                   | 解除                 | なし                     |
+ * | 取り直し中に後続の書き込みが開始 | 解除しない           | 後続の完了を待って再取得 |
+ * | 画面離脱                         | 残る                 | 戻った画面で 1 回        |
+ */
+describe.each(['team', 'organization'] as const)('%s: 割当の保存中ロックの寿命', (scopeType) => {
+  const member = () => ({ userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] as { id: number, name: string }[] })
+  beforeEach(() => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+  })
+  async function mountDialog(target = member()) {
+    const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+      props: { visible: true, scopeType, teamSlug: 'team-1', canGrantAdminOnly: true, member: target },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    return w
+  }
+  type Dialog = Awaited<ReturnType<typeof mountDialog>>
+  const submitButton = (w: Dialog) => w.find('[data-testid="pg-assign-submit"]')
+  const checked = (w: Dialog, id: number) => (w.find(`[data-testid="pg-check-${id}"]`).element as HTMLInputElement).checked
+  async function save(w: Dialog, id: number) {
+    await w.find(`[data-testid="pg-check-${id}"]`).setValue(true)
+    await submitButton(w).trigger('click')
+    await settle()
+  }
+  /** 閉じて開き直し、増えた GET の回数を返す。 */
+  async function reopen(w: Dialog, target = w.props().member) {
+    await w.setProps({ visible: false })
+    const before = { ...server.gets }
+    await w.setProps({ visible: true, member: target })
+    await settle()
+    return { members: server.gets.members - before.members, groups: server.gets.groups - before.groups }
+  }
+
+  it('成功 → 取り直し成功で解除し、以後の開き直しは取り直さない（親の一覧が古いままでも保存した割当を保つ）', async () => {
+    const stale = member()
+    const w = await mountDialog(stale)
+    await save(w, 1)
+    expect(await reopen(w)).toEqual({ members: 1, groups: 1 })
+    for (let i = 0; i < 2; i++) expect(await reopen(w)).toEqual({ members: 0, groups: 1 })
+    expect(checked(w, 1)).toBe(true)
+    await save(w, 3)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [1, 3] })
+  })
+
+  it('解除後に親が更新した一覧を渡したら、その値を使う', async () => {
+    const w = await mountDialog()
+    await save(w, 1)
+    await reopen(w)
+    expect(await reopen(w, { ...member(), permissionGroups: [{ id: 3, name: '3' }] })).toEqual({ members: 0, groups: 1 })
+    expect(checked(w, 3)).toBe(true)
+    expect(checked(w, 1)).toBe(false)
+  })
+
+  it('取り直しに失敗したらロックを残して再試行でき、成功したら解除する', async () => {
+    const w = await mountDialog()
+    await save(w, 1)
+    server.failMembers = true
+    expect((await reopen(w)).members).toBe(1)
+    expect(w.find('[data-testid="pg-load-error"]').exists()).toBe(true)
+    expect(submitButton(w).exists()).toBe(false)
+    server.failMembers = false
+    const before = server.gets.members
+    await w.find('[data-testid="pg-retry"]').trigger('click')
+    await settle()
+    expect(server.gets.members - before).toBe(1)
+    expect(checked(w, 1)).toBe(true)
+    expect((await reopen(w)).members).toBe(0)
+  })
+
+  it('取り直しで相手が見つからなければ解除せず、次に開いたときも取り直す', async () => {
+    const w = await mountDialog()
+    await save(w, 1)
+    server.assignments = {}
+    expect((await reopen(w)).members).toBe(1)
+    expect(w.find('[data-testid="pg-current-unknown"]').exists()).toBe(true)
+    expect((await reopen(w)).members).toBe(1)
+  })
+
+  it('今の操作の失敗はロックを残さない', async () => {
+    const w = await mountDialog()
+    server.rejectOnce = [500, 'COMMON_999']
+    await save(w, 1)
+    expect((await reopen(w)).members).toBe(0)
+  })
+
+  it('閉じた後に届いた失敗は、次に開いたときに 1 回だけ取り直す', async () => {
+    const w = await mountDialog()
+    const release = holdNextWrite()
+    await save(w, 1)
+    await w.setProps({ visible: false })
+    server.rejectOnce = [500, 'COMMON_999']
+    await release()
+    expect((await reopen(w)).members).toBe(1)
+    expect((await reopen(w)).members).toBe(0)
+  })
+
+  it('取り直し中に後続の書き込みが始まったら解除せず、完了を待って取り直す', async () => {
+    const first = await mountDialog()
+    const second = await mountDialog()
+    await save(first, 1)
+    let releaseMembers!: () => void
+    server.holdMembers = new Promise<void>((resolve) => { releaseMembers = resolve })
+    await reopen(first)
+    const releaseWrite = holdNextWrite()
+    await save(second, 3)
+    const before = server.gets.members
+    releaseMembers()
+    await settle()
+    // 後続の保存が終わるまでは、古い割当で保存させない。
+    expect(submitButton(first).exists()).toBe(false)
+    await releaseWrite()
+    expect(server.gets.members - before).toBe(1)
+    expect(checked(first, 3)).toBe(true)
+    expect((await reopen(first)).members).toBe(0)
+  })
+
+  it('保存中に画面を離れても、戻った画面で 1 回取り直して解除する', async () => {
+    const left = await mountDialog()
+    const release = holdNextWrite()
+    await save(left, 1)
+    left.unmount()
+    await release()
+    const before = server.gets.members
+    const back = await mountDialog()
+    expect(server.gets.members - before).toBe(1)
+    expect(checked(back, 1)).toBe(true)
+    expect((await reopen(back)).members).toBe(0)
+  })
+})
+
+describe('グループ編集の保存中ロックの寿命', () => {
+  /** 開き直して、増えた一覧 GET の回数を返す。 */
+  async function reopen(w: Page, id: number) {
+    await closeForm(w)
+    const before = server.gets.groups
+    await openEdit(w, id)
+    return server.gets.groups - before
+  }
+
+  it.each(['success', 'rejected'] as const)('%s の後は解除され、開き直しても取り直さない', async (outcome) => {
+    const w = await mountPage(TeamPermissionGroupsPage)
+    await openEdit(w, 3)
+    arrange(outcome)
+    await submit(w)
+    for (let i = 0; i < 2; i++) expect(await reopen(w, 3)).toBe(0)
+  })
+
+  it.each(['failure', 'rejected'] as const)('閉じた後に届いた %s は、次に開いたときに 1 回だけ取り直して解除する', async (outcome) => {
+    const w = await mountPage(TeamPermissionGroupsPage)
+    await openEdit(w, 3)
+    const release = holdNextWrite()
+    await submit(w)
+    await closeForm(w)
+    arrange(outcome)
+    await release()
+    expect(await reopen(w, 3)).toBe(1)
+    expect(await reopen(w, 3)).toBe(0)
+  })
+
+  it('保存中に画面を離れても、戻った画面の取得で足り、開いても取り直さない', async () => {
+    const left = await mountPage(TeamPermissionGroupsPage)
+    await openEdit(left, 3)
+    const release = holdNextWrite()
+    await submit(left)
+    left.unmount()
+    await release()
+    const back = await mountPage(TeamPermissionGroupsPage)
+    expect(await reopen(back, 3)).toBe(0)
+    expect((back.find('[data-testid="pf-submit"]').element as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
 describe('メンバーの権限グループ割当: 保存の応答が遅れて届く', () => {
   const member = (userId: number) => ({ userId, displayName: `利用者${userId}`, roleName: 'MEMBER', permissionGroups: [] })
   async function mountDialog() {

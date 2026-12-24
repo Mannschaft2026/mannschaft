@@ -6,6 +6,8 @@
  * - 対象キーのロック: 書き込みが終わり、最新の値を取り直すまで、同じ対象を開いたダイアログは保存させない
  *   （`isLocked` の間は `settle`／`written` で待ち、取り直した値で初期化する）。ロックはダイアログや画面を作り直しても
  *   残るよう、モジュールで持つ。別の対象は妨げない。
+ * - ロックは、書き込みより後に取った最新の値が得られた時点で解除する（`settle`・`fetchLatest`）。取れなければ残して次に
+ *   もう一度取り直す。取り直しの間に同じ対象の次の書き込みが始まっていれば、解除せず完了を待って取り直す。
  * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
  *   先に取り直していれば、同じ GET を重ねない。
  */
@@ -26,10 +28,16 @@ interface WriteLock {
   settling?: Promise<boolean>
 }
 const locks = new Map<string, WriteLock>()
+/**
+ * 書き込みで古くなった親の値（参照）→ 取り直した最新の値。ロックを解除した後も、親の一覧がまだ更新されず
+ * 同じ古い値を渡してきたら、最新の値を使う。
+ */
+let latestValues = new WeakMap<object, unknown>()
 
 /** テストで、前の試行のロックを持ち越さないためのもの。 */
 export function resetViewWriteLocks(): void {
   locks.clear()
+  latestValues = new WeakMap()
 }
 
 export interface ViewWriteOptions {
@@ -79,17 +87,43 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }
   }
 
+  /**
+   * 書き込んだ対象の最新の値を取り、取れたらロックを解除する。`source` は親が持つ書き込み前の値。
+   * 取れない（null）・失敗はロックを残す。
+   */
+  async function fetchLatest<T extends object>(key: string, source: object | null, fetcher: () => Promise<T | null>): Promise<T | null> {
+    for (;;) {
+      await written(key)
+      const lock = locks.get(key)
+      const value = await fetcher()
+      if (locks.get(key) !== lock) continue
+      if (value !== null) {
+        locks.delete(key)
+        if (source) latestValues.set(source, value)
+      }
+      return value
+    }
+  }
+
+  /** 親の値が書き込み前の古いものなら、取り直した最新の値を返す。 */
+  const latestOf = <T extends object>(source: T): T => (latestValues.get(source) as T | undefined) ?? source
+
   /** 書き込みの完了を待ち、一覧を取り直してロックを外す。取り直せなければ false（次に開いたときにもう一度取り直す）。 */
   async function settle(key: string): Promise<boolean> {
-    await written(key)
-    const lock = locks.get(key)
-    if (!lock) return true
-    lock.settling ??= options.reloadSince(lock.mark).then((loaded) => {
-      lock.settling = undefined
-      if (loaded && locks.get(key) === lock) locks.delete(key)
-      return loaded
-    })
-    return lock.settling
+    for (;;) {
+      await written(key)
+      const lock = locks.get(key)
+      if (!lock) return true
+      lock.settling ??= options.reloadSince(lock.mark).finally(() => {
+        lock.settling = undefined
+      })
+      if (!await lock.settling) return false
+      // 取り直しの間に次の書き込みが始まっていれば、その完了を待ってもう一度取り直す。
+      const next = locks.get(key)
+      if (next && next !== lock) continue
+      locks.delete(key)
+      return true
+    }
   }
 
   function begin(key: string | null = null) {
@@ -156,5 +190,5 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     deferred = null
   })
 
-  return { begin, invalidate, applyWhenIdle, isLocked, written, settle }
+  return { begin, invalidate, applyWhenIdle, isLocked, written, settle, fetchLatest, latestOf }
 }

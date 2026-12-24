@@ -55,7 +55,7 @@ export function createPermissionGroupServer() {
     namesHidden: false,
     stored: [] as StoredGroup[],
     writes: [] as GroupWrite[],
-    gets: { groups: 0, catalog: 0 },
+    gets: { groups: 0, catalog: 0, members: 0 },
     /** 次の書き込みだけ失敗させる。 */
     rejectOnce: null as null | [number, string],
     /** GET の失敗（取り直しの失敗の再現）。 */
@@ -70,6 +70,10 @@ export function createPermissionGroupServer() {
     holdWrite: null as null | Promise<void>,
     /** メンバーの割当（userId → グループ ID）。割当の PUT が書き換え、メンバー一覧が返す。 */
     assignments: {} as Record<number, number[]>,
+    /** 次のメンバー一覧 GET の応答を、この Promise が解決するまで保留する（内容は要求時点）。 */
+    holdMembers: null as null | Promise<void>,
+    /** メンバー一覧 GET の失敗。 */
+    failMembers: false,
     reset() {
       server.view = 'CLOSED'
       server.namesHidden = false
@@ -79,7 +83,7 @@ export function createPermissionGroupServer() {
         { id: 3, name: '予定', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] },
       ]
       server.writes = []
-      server.gets = { groups: 0, catalog: 0 }
+      server.gets = { groups: 0, catalog: 0, members: 0 }
       server.rejectOnce = null
       server.failGroups = false
       server.failFlags = false
@@ -87,6 +91,8 @@ export function createPermissionGroupServer() {
       server.holdGroups = null
       server.holdWrite = null
       server.assignments = {}
+      server.holdMembers = null
+      server.failMembers = false
     },
     flags() {
       if (server.failFlags) throw new Error('flags unavailable')
@@ -127,9 +133,16 @@ export function createPermissionGroupServer() {
         return respond(view, options, { data: ALL_CATALOG.filter(c => !hidden || c.name !== OUT_OF_SCOPE) })
       }
       if (/\/members(\/all)?(\?|$)/.test(url)) {
+        server.gets.members++
+        if (server.failMembers) throw apiError(500, 'COMMON_999')
         const data = Object.entries(server.assignments).map(([userId, ids]) => ({
           userId: Number(userId), permissionGroups: ids.map(id => ({ id, name: String(id) })),
         }))
+        if (server.holdMembers) {
+          const hold = server.holdMembers
+          server.holdMembers = null
+          await hold
+        }
         return { data, meta: { page: 0, size: 100, total: data.length, totalPages: 1 } }
       }
       server.gets.groups++

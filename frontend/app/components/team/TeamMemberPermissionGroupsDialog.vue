@@ -120,11 +120,10 @@ async function fetchGroups() {
     const userId = props.member!.userId
     const key = lockKey(userId)
     let fresh: { id: number, name: string }[] | null | undefined
-    // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す。
+    // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
+    const source = props.member!.permissionGroups ?? null
     if (writes.isLocked(key)) {
-      await writes.written(key)
-      if (seq !== requestSeq) return
-      fresh = await fetchAssigned(userId)
+      fresh = await writes.fetchLatest(key, source, () => fetchAssigned(userId))
       if (seq !== requestSeq) return
     }
     const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
@@ -136,7 +135,7 @@ async function fetchGroups() {
     groups.value = res.data
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
     const existing = new Set(res.data.map(g => g.id))
-    assigned.value = fresh !== undefined ? fresh : (props.member?.permissionGroups ?? null)
+    assigned.value = fresh !== undefined ? fresh : (source && writes.latestOf(source))
     const initial = new Set((assigned.value ?? []).map(g => g.id))
     unknownIds.value = [...initial].some(id => !existing.has(id))
     current.value = initial
