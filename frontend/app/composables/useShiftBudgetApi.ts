@@ -439,6 +439,7 @@ export function useShiftBudgetApi() {
     status?: FailedEventStatus | null,
     page = 0,
     size = 20,
+    signal?: AbortSignal,
   ): Promise<FailedEventResponse[]> {
     const query = new URLSearchParams()
     if (status) query.set('status', status)
@@ -446,7 +447,7 @@ export function useShiftBudgetApi() {
     query.set('size', String(size))
     const res = await api<{ data: FailedEventResponse[] }>(
       `${BASE}/failed-events?${query.toString()}`,
-      { headers: orgHeaders(organizationId) },
+      { headers: orgHeaders(organizationId), signal },
     )
     return res.data
   }
@@ -457,10 +458,11 @@ export function useShiftBudgetApi() {
   async function retryFailedEvent(
     organizationId: number,
     id: number,
+    signal?: AbortSignal,
   ): Promise<FailedEventResponse> {
     const res = await api<{ data: FailedEventResponse }>(
       `${BASE}/failed-events/${id}/retry`,
-      { method: 'POST', headers: orgHeaders(organizationId) },
+      { method: 'POST', headers: orgHeaders(organizationId), signal },
     )
     return res.data
   }
@@ -471,10 +473,11 @@ export function useShiftBudgetApi() {
   async function resolveFailedEvent(
     organizationId: number,
     id: number,
+    signal?: AbortSignal,
   ): Promise<FailedEventResponse> {
     const res = await api<{ data: FailedEventResponse }>(
       `${BASE}/failed-events/${id}/resolve`,
-      { method: 'POST', headers: orgHeaders(organizationId) },
+      { method: 'POST', headers: orgHeaders(organizationId), signal },
     )
     return res.data
   }
