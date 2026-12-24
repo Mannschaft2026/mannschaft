@@ -1,0 +1,147 @@
+{
+  "familyTeam": {
+    "common": {
+      "save_failed": "Failed to save",
+      "update_failed": "Failed to update",
+      "delete_failed": "Failed to delete",
+      "delete_confirm": "Delete \"{name}\"?",
+      "history_load_failed": "Failed to load history",
+      "history_empty": "No history yet"
+    },
+    "presence": {
+      "title": "Presence",
+      "load_failed": "Failed to load presence information",
+      "stats_load_failed": "Failed to load statistics",
+      "going_out_failed": "Failed to record going out",
+      "home_failed": "Failed to record returning home",
+      "status": {
+        "HOME": "At home",
+        "GOING_OUT": "Out",
+        "UNKNOWN": "Unknown"
+      },
+      "go_out": "Go out",
+      "go_home": "I'm home",
+      "tab_status": "Status",
+      "tab_history": "History",
+      "tab_stats": "Statistics",
+      "expected_return_value": "Expected back: {datetime}",
+      "empty": "No presence information for members",
+      "event": {
+        "GOING_OUT": "Went out",
+        "HOME": "Came home"
+      },
+      "stats": {
+        "total": "Total events",
+        "going_out": "Outings",
+        "home": "Returns",
+        "overdue": "Overdue",
+        "by_member": "Statistics by member",
+        "user_id": "User ID",
+        "going_out_count": "Times out",
+        "home_count": "Times returned",
+        "overdue_count": "Times overdue",
+        "loading": "Loading statistics..."
+      },
+      "form": {
+        "title": "Record going out",
+        "destination": "Destination",
+        "destination_placeholder": "e.g. Supermarket",
+        "expected_return": "Expected return",
+        "message": "Message",
+        "message_placeholder": "Optional message"
+      }
+    },
+    "coin_toss": {
+      "title": "Coin toss",
+      "mode_label": "Mode",
+      "mode": {
+        "COIN": "Coin",
+        "DICE": "Dice",
+        "CUSTOM": "Custom"
+      },
+      "action": {
+        "COIN": "Toss!",
+        "DICE": "Roll!",
+        "CUSTOM": "Decide!"
+      },
+      "side": {
+        "heads": "Heads",
+        "tails": "Tails"
+      },
+      "toss_failed": "Coin toss failed",
+      "share_failed": "Failed to share",
+      "history": "History",
+      "history_title": "Coin toss history",
+      "question": "Question (optional)",
+      "question_placeholder": "e.g. What's for lunch today?",
+      "options": "Options",
+      "option_placeholder": "Option {number}",
+      "add_option": "Add option",
+      "share": "Share to chat"
+    },
+    "anniversary": {
+      "title": "Anniversaries",
+      "load_failed": "Failed to load anniversaries",
+      "add": "Add anniversary",
+      "edit": "Edit anniversary",
+      "upcoming": "Upcoming anniversaries",
+      "days_left": "Days left: {count}",
+      "yearly": "Yearly",
+      "notify_before": "Reminder: {count} day(s) before",
+      "empty": "No anniversaries registered",
+      "form": {
+        "name": "Name",
+        "name_placeholder": "e.g. Founding anniversary",
+        "date": "Date",
+        "repeat": "Repeat every year",
+        "notify_days": "Reminder (days before)"
+      }
+    },
+    "duty": {
+      "title": "Duties",
+      "load_failed": "Failed to load duties",
+      "add": "Add duty",
+      "edit": "Edit duty",
+      "today": "Today's duties",
+      "assignee_id": "Assignee ID: {id}",
+      "start_date_value": "Start date: {date}",
+      "disabled": "Disabled",
+      "empty": "No duties registered",
+      "rotation": {
+        "DAILY": "Daily",
+        "WEEKLY": "Weekly",
+        "MONTHLY": "Monthly"
+      },
+      "form": {
+        "name": "Duty name",
+        "name_placeholder": "e.g. Taking out the trash",
+        "rotation_type": "Rotation type",
+        "start_date": "Start date",
+        "icon": "Icon",
+        "enabled": "Enabled"
+      }
+    },
+    "shopping": {
+      "title": "Shopping lists",
+      "load_failed": "Failed to load shopping lists",
+      "create_list": "Create list",
+      "create_title": "Create list",
+      "edit_title": "Edit list",
+      "template": "Template",
+      "archived": "Archived",
+      "empty": "No lists",
+      "select_prompt": "Select a list",
+      "clear_checked": "Delete checked items",
+      "clear_checked_confirm": "Delete the checked items?",
+      "item_placeholder": "Add an item...",
+      "items_empty": "No items",
+      "items_load_failed": "Failed to load items",
+      "item_add_failed": "Failed to add the item",
+      "form": {
+        "name": "List name",
+        "name_placeholder": "e.g. Weekend shopping",
+        "save_as_template": "Save as template"
+      }
+    }
+  }
+}

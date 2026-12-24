@@ -1,0 +1,147 @@
+{
+  "familyTeam": {
+    "common": {
+      "save_failed": "保存に失敗しました",
+      "update_failed": "更新に失敗しました",
+      "delete_failed": "削除に失敗しました",
+      "delete_confirm": "「{name}」を削除しますか？",
+      "history_load_failed": "履歴の取得に失敗しました",
+      "history_empty": "履歴がありません"
+    },
+    "presence": {
+      "title": "在席管理",
+      "load_failed": "在席情報の取得に失敗しました",
+      "stats_load_failed": "統計の取得に失敗しました",
+      "going_out_failed": "外出登録に失敗しました",
+      "home_failed": "帰宅登録に失敗しました",
+      "status": {
+        "HOME": "在宅",
+        "GOING_OUT": "外出中",
+        "UNKNOWN": "不明"
+      },
+      "go_out": "外出する",
+      "go_home": "帰宅する",
+      "tab_status": "ステータス",
+      "tab_history": "履歴",
+      "tab_stats": "統計",
+      "expected_return_value": "帰宅予定: {datetime}",
+      "empty": "メンバーの在席情報がありません",
+      "event": {
+        "GOING_OUT": "外出",
+        "HOME": "帰宅"
+      },
+      "stats": {
+        "total": "合計イベント",
+        "going_out": "外出",
+        "home": "帰宅",
+        "overdue": "超過",
+        "by_member": "メンバー別統計",
+        "user_id": "ユーザーID",
+        "going_out_count": "外出回数",
+        "home_count": "帰宅回数",
+        "overdue_count": "超過回数",
+        "loading": "統計データを読み込んでいます..."
+      },
+      "form": {
+        "title": "外出登録",
+        "destination": "行き先",
+        "destination_placeholder": "例: スーパー",
+        "expected_return": "帰宅予定",
+        "message": "メッセージ",
+        "message_placeholder": "任意のメッセージ"
+      }
+    },
+    "coin_toss": {
+      "title": "コイントス",
+      "mode_label": "モード",
+      "mode": {
+        "COIN": "コイン",
+        "DICE": "サイコロ",
+        "CUSTOM": "カスタム"
+      },
+      "action": {
+        "COIN": "トス！",
+        "DICE": "振る！",
+        "CUSTOM": "決定！"
+      },
+      "side": {
+        "heads": "表",
+        "tails": "裏"
+      },
+      "toss_failed": "コイントスに失敗しました",
+      "share_failed": "共有に失敗しました",
+      "history": "履歴",
+      "history_title": "コイントス履歴",
+      "question": "質問（任意）",
+      "question_placeholder": "例: 今日のランチは？",
+      "options": "選択肢",
+      "option_placeholder": "選択肢 {number}",
+      "add_option": "選択肢を追加",
+      "share": "チャットに共有"
+    },
+    "anniversary": {
+      "title": "記念日",
+      "load_failed": "記念日情報の取得に失敗しました",
+      "add": "記念日を追加",
+      "edit": "記念日を編集",
+      "upcoming": "近日の記念日",
+      "days_left": "あと{count}日",
+      "yearly": "毎年",
+      "notify_before": "{count}日前に通知",
+      "empty": "記念日が登録されていません",
+      "form": {
+        "name": "名前",
+        "name_placeholder": "例: 創立記念日",
+        "date": "日付",
+        "repeat": "毎年繰り返す",
+        "notify_days": "通知（日前）"
+      }
+    },
+    "duty": {
+      "title": "当番管理",
+      "load_failed": "当番情報の取得に失敗しました",
+      "add": "当番を追加",
+      "edit": "当番を編集",
+      "today": "今日の当番",
+      "assignee_id": "担当者ID: {id}",
+      "start_date_value": "開始日: {date}",
+      "disabled": "無効",
+      "empty": "当番が登録されていません",
+      "rotation": {
+        "DAILY": "日替わり",
+        "WEEKLY": "週替わり",
+        "MONTHLY": "月替わり"
+      },
+      "form": {
+        "name": "当番名",
+        "name_placeholder": "例: ゴミ出し",
+        "rotation_type": "ローテーション種別",
+        "start_date": "開始日",
+        "icon": "アイコン",
+        "enabled": "有効"
+      }
+    },
+    "shopping": {
+      "title": "買い物リスト",
+      "load_failed": "買い物リストの取得に失敗しました",
+      "create_list": "リスト作成",
+      "create_title": "リストを作成",
+      "edit_title": "リストを編集",
+      "template": "テンプレート",
+      "archived": "アーカイブ",
+      "empty": "リストがありません",
+      "select_prompt": "リストを選択してください",
+      "clear_checked": "チェック済みを削除",
+      "clear_checked_confirm": "チェック済みのアイテムを削除しますか？",
+      "item_placeholder": "アイテムを追加...",
+      "items_empty": "アイテムがありません",
+      "items_load_failed": "アイテムの取得に失敗しました",
+      "item_add_failed": "アイテムの追加に失敗しました",
+      "form": {
+        "name": "リスト名",
+        "name_placeholder": "例: 週末の買い物",
+        "save_as_template": "テンプレートとして保存"
+      }
+    }
+  }
+}

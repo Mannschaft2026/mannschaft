@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-0923",
+  "scope": "app",
+  "implementation": {
+    "pr": 6177,
+    "sha": "20f1800c5c0b836d6ba8799a89dfb768f7485818"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "投稿の投票に属さない optionId は不在と同じ 404 になり、他の投票の票数が変わらない",
+      "tests": [
+        {
+          "name": "TimelinePollOptionScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePollOptionScopeContractIT.java"
+        },
+        {
+          "name": "TimelinePollServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelinePollServiceTest.java"
+        },
+        {
+          "name": "TimelinePollVoteAtomicityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePollVoteAtomicityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "既存の票の整合性を調べる（検出 SQL を整備し、開発DBで 0 件。本番に実データは無く補正は不要）",
+      "tests": [
+        {
+          "name": "票数汚染の検出SQLと調査記録",
+          "evidence": "docs/security/timeline_poll_vote_integrity.md"
+        },
+        {
+          "name": "TimelinePollOptionScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePollOptionScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機E2E・アリシゼーション",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261216-0922-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261216-0922-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51298256500
+    },
+    {
+      "runId": 51298266131
+    },
+    {
+      "runId": 51298256244
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-0922-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-0922-exploratory.md"
+    }
+  },
+  "regressions": []
+}

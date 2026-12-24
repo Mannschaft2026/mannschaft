@@ -7,6 +7,7 @@ import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetAssignmentRemovalService;
+import com.mannschaft.app.shiftbudget.service.ShiftBudgetCancellationAuditService;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetConsumptionService;
 import com.mannschaft.app.todo.service.ShiftScheduleTodoArchiveService;
 import com.mannschaft.app.todo.service.ShiftSlotTodoCancelService;
@@ -205,8 +206,9 @@ public class ShiftBudgetConsumptionReconcileBatchService {
                             null, null,
                             teamId, entry.getKey(),
                             null, null, null,
-                            String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d,\"source\":\"RECONCILE_BATCH\"}",
-                                    shiftId, entry.getValue()));
+                            String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d,\"source\":\"RECONCILE_BATCH\"%s}",
+                                    shiftId, entry.getValue(), ShiftBudgetCancellationAuditService.cancelReasonsMember(
+                                            outcome.cancelReasonsByOrganization().get(entry.getKey()))));
                 }
                 log.warn("シフト予算消化 整合バッチ: 孤児消化を取消: shiftId={}, teamId={}, 件数={}",
                         shiftId, teamId, cancelled);

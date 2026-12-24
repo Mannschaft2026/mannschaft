@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-0922",
+  "scope": "app",
+  "implementation": {
+    "pr": 6177,
+    "sha": "20f1800c5c0b836d6ba8799a89dfb768f7485818"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "TEAM・ORG で SUPPORTER・GUEST は新規投稿できず、GUEST は返信・リアクションもできない。メンバーは MANAGE_POSTS 無しで新規投稿できる",
+      "tests": [
+        {
+          "name": "TimelineScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelineScopeContractIT.java"
+        },
+        {
+          "name": "TimelineReadScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelineReadScopeContractIT.java"
+        },
+        {
+          "name": "TimelinePostServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelinePostServiceTest.java"
+        },
+        {
+          "name": "TimelineRanchNativeCreateAuthzIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelineRanchNativeCreateAuthzIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "本人は MANAGE_POSTS 無しで自分の投稿を編集でき、編集は本人のみ",
+      "tests": [
+        {
+          "name": "TimelinePostManagementAuthzContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostManagementAuthzContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "ロール横断の実機E2E・アリシゼーション",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261216-0922-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261216-0922-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51298256500
+    },
+    {
+      "runId": 51298266131
+    },
+    {
+      "runId": 51298256244
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-0922-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-0922-exploratory.md"
+    }
+  },
+  "regressions": []
+}
