@@ -1,0 +1,12 @@
+{
+  "id": "C-8e41e7e4-a6d0-4861-b087-8f81dcc9679c",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/pages/teams/[slug]/webhooks.vue",
+    "frontend/app/pages/organizations/[slug]/webhooks.vue"
+  ],
+  "summary": "セッションA: Webhook 画面（チーム・組織）の i18n 化",
+  "claimedAt": "2026-12-24T12:34:01.330Z",
+  "reviewAt": "2026-12-25T12:34:01.330Z"
+}
