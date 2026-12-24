@@ -18,6 +18,8 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.lang.reflect.Constructor;
@@ -104,7 +106,7 @@ class ShiftBudgetCorrectionAmountVisibilityTest {
     private void rows(BudgetTransactionEntity... entities) {
         BudgetTransactionRepository repository = dependency(BudgetTransactionRepository.class);
         when(repository.findByFiscalYearId(FY_ID)).thenReturn(List.of(entities));
-        when(repository.findByFiscalYearId(FY_ID, PageRequest.of(0, 20)))
+        when(repository.findByFiscalYearId(org.mockito.ArgumentMatchers.eq(FY_ID), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(entities)));
     }
 
@@ -133,6 +135,35 @@ class ShiftBudgetCorrectionAmountVisibilityTest {
 
         verify(dependency(ScopeContentAccessGate.class), times(1))
                 .hasScopeEffectivePermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+    }
+
+    @Test
+    @DisplayName("一覧の金額順: 金額の指定を外して id を末尾に足し、権限の問い合わせは伏せ判定と合わせて1回")
+    void list_amountSort_judgesOnce() throws Exception {
+        rows(transaction(1L, ShiftBudgetJournalSources.CORRECTION));
+        BudgetTransactionRepository repository = dependency(BudgetTransactionRepository.class);
+        when(repository.existsByFiscalYearIdAndSourceType(FY_ID, ShiftBudgetJournalSources.CORRECTION))
+                .thenReturn(true);
+
+        construct(BudgetTransactionService.class).listByScope(FY_ID, PageRequest.of(1, 5,
+                Sort.by(Sort.Order.desc("transactionDate"), Sort.Order.asc("Amount"))));
+
+        verify(repository).findByFiscalYearId(FY_ID, PageRequest.of(1, 5,
+                Sort.by(Sort.Order.desc("transactionDate"), Sort.Order.asc("id"))));
+        verify(dependency(ScopeContentAccessGate.class), times(1))
+                .hasScopeEffectivePermission(USER_ID, ORG_ID, "ORGANIZATION", "BUDGET_ADMIN");
+    }
+
+    @Test
+    @DisplayName("金額を含まない並びでは差額仕訳の有無を問い合わせない")
+    void list_otherSort_noExistsQuery() throws Exception {
+        rows(transaction(3L, null));
+
+        construct(BudgetTransactionService.class)
+                .listByScope(FY_ID, PageRequest.of(0, 20, Sort.by("transactionDate")));
+
+        verify(dependency(BudgetTransactionRepository.class), never())
+                .existsByFiscalYearIdAndSourceType(anyLong(), anyString());
     }
 
     @Test

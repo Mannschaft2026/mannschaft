@@ -12,10 +12,13 @@ import org.junit.jupiter.api.condition.EnabledIf;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -28,6 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class MonthlyCloseCorrectionTransactionAmountIT extends MonthlyCloseCorrectionTestBase {
 
     private Long budgetAdmin;
+    private Long allocationId;
+    private Long lineId;
     private Long viewer;
     private Long monthlyId;
     private Long correctionId;
@@ -37,10 +42,10 @@ class MonthlyCloseCorrectionTransactionAmountIT extends MonthlyCloseCorrectionTe
     @BeforeEach
     void correctClosedMonth() throws Exception {
         FeatureFlagTestSupport.enable(featureFlags, caches, "FEATURE_EXTENDED_SCOPE_ENABLED");
-        Long allocationId = allocation("50000");
-        Long line = planned(allocationId, workerId, "1200", "4");
+        allocationId = allocation("50000");
+        lineId = planned(allocationId, workerId, "1200", "4");
         closeJune();
-        postCorrection(adminId, allocationId, modify(line, "3", "1200", 0, "時間の訂正")).andExpect(status().isCreated());
+        postCorrection(adminId, allocationId, modify(lineId, "3", "1200", 0, "時間の訂正")).andExpect(status().isCreated());
 
         // 詳細はチームの仕訳なので、閲覧者はチームにも在籍させる（予算の権限は組織で判定する）
         budgetAdmin = adminId;
@@ -294,12 +299,21 @@ class MonthlyCloseCorrectionTransactionAmountIT extends MonthlyCloseCorrectionTe
         Long small = sortFixture("-1200");
         Long large = sortFixture("99999");
 
-        for (String sort : List.of("Amount,asc", "AMOUNT,asc", "amount_,asc", "_amount,asc", "amount.value,asc",
-                "amount,asc,ignorecase", "title,Amount,desc", " amount,asc")) {
-            assertThat(order(viewer, large, "sort=" + sort)).as("sort=%s", sort)
-                    .isEqualTo(order(viewer, small, "sort=" + sort));
-            System.out.println("SORTPROBE [" + sort + "] admin small=" + order(budgetAdmin, small, "sort=" + sort)
-                    + " large=" + order(budgetAdmin, large, "sort=" + sort));
+        // Spring Data が amount と解決する指定ゆれは、予算管理者には金額順として効く
+        for (String sort : List.of("Amount,asc", "amount_,asc", "amount,asc,ignorecase")) {
+            assertThat(order(budgetAdmin, large, "sort=" + sort)).as("sort=%s", sort).isEqualTo("低い,高い,訂正");
+            for (Long fy : List.of(small, large)) {
+                assertThat(order(viewer, fy, "sort=" + sort)).as("sort=%s", sort).isEqualTo("高い,訂正,低い");
+            }
+        }
+        // ほかの並びは保つ
+        assertThat(order(viewer, large, "sort=title,Amount,desc"))
+                .isEqualTo(order(viewer, small, "sort=title,Amount,desc"));
+        // 解決できない指定は誰の要求でも一覧を返さない
+        for (String sort : List.of("AMOUNT,asc", "_amount,asc", "amount.value,asc", " amount,asc")) {
+            for (Long actor : List.of(viewer, budgetAdmin)) {
+                assertThat(order(actor, large, "sort=" + sort)).as("sort=%s", sort).startsWith("status ");
+            }
         }
     }
 

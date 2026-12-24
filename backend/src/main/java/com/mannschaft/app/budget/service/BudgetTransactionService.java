@@ -182,9 +182,11 @@ public class BudgetTransactionService {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         scopeContentAccessGate.checkScopeContentAccess(currentUserId, fy.getScopeId(), fy.getScopeType());
 
-        Page<BudgetTransactionEntity> page = transactionRepository.findByFiscalYearId(fiscalYearId, pageable);
+        var viewer = correctionAmountPolicy.viewerOf(currentUserId, fiscalYearId);
+        Page<BudgetTransactionEntity> page =
+                transactionRepository.findByFiscalYearId(fiscalYearId, viewer.sortable(pageable));
         var categories = categoryService.historicalByFiscalYear(fiscalYearId);
-        var hiddenAmountIds = correctionAmountPolicy.hiddenAmountIds(currentUserId, fiscalYearId, page.getContent());
+        var hiddenAmountIds = viewer.hiddenAmountIds(page.getContent());
 
         List<TransactionResponse> data = page.getContent().stream()
                 .map(entity -> {
