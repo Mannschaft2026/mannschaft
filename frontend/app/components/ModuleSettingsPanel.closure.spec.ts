@@ -68,6 +68,9 @@ async function mountPanel() {
 describe('ModuleSettingsPanel の閉鎖中の文言（S10）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // 保留させた応答（mockImplementationOnce）を次のテストへ持ち越さない
+    boundary.api.mockReset()
+    boundary.getAnonymousFlags.mockReset()
     server.view = 'CLOSED'
     server.toggleError = null
     server.enabledCount = 0
@@ -158,6 +161,45 @@ describe('ModuleSettingsPanel の閉鎖中の文言（S10）', () => {
       expect(wrapper.text()).not.toContain('open-only')
       expect(wrapper.text()).toContain('module_settings.badge.paid_plan_closed')
       expect(gets()).toHaveLength(2)
+    })
+
+  /** 次の GET を保留し、あとから OPEN の応答を返す。 */
+  function holdOpenResponse() {
+    let finish!: () => void
+    boundary.api.mockImplementationOnce((_url: string, options?: FakeRequest) => new Promise((resolve) => {
+      finish = () => resolve(respond('OPEN', options, catalog('open-only')))
+    }))
+    return () => finish()
+  }
+
+  it.each(['取り直し成功', '取り直し失敗'])(
+    '開始時 unknown の取得中に閉鎖が確定したら、遅れた OPEN は途中でも表示しない（公開フラグの%s。再検分 P2）', async (result) => {
+      const finishOld = holdOpenResponse()
+      useFeatureFlagStore().closureState = 'unknown'
+      const wrapper = await mountPanel()
+      // 閉鎖確定後の取り直しは保留する（途中の表示を見るため）
+      boundary.api.mockImplementationOnce(() => new Promise(() => {}))
+      if (result === '取り直し失敗') boundary.getAnonymousFlags.mockRejectedValue(new Error('offline'))
+      useFeatureFlagStore().closureState = 'closed'
+      await flushPromises()
+      finishOld()
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('open-only')
+      expect(wrapper.findAllComponents({ name: 'ToggleSwitch' })).toHaveLength(0)
+    })
+
+  it.each(['取り直し成功', '取り直し失敗'])(
+    '公開フラグと食い違う OPEN の応答は表示せず、次の取得に失敗しても残さない（公開フラグの%s。再検分 P2）', async (result) => {
+      const finishOld = holdOpenResponse()
+      useFeatureFlagStore().closureState = 'closed'
+      const wrapper = await mountPanel()
+      if (result === '取り直し失敗') boundary.getAnonymousFlags.mockRejectedValue(new Error('offline'))
+      boundary.api.mockRejectedValue(new Error('offline'))
+      finishOld()
+      await flushPromises()
+      expect(wrapper.text()).not.toContain('open-only')
+      expect(wrapper.findAllComponents({ name: 'ToggleSwitch' })).toHaveLength(0)
+      expect(wrapper.find('[data-testid="catalog-retry"]').exists()).toBe(true)
     })
 
   it('FEATURE_GATE_001 の後の再取得は 1 回だけ（検分 P3）', async () => {

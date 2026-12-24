@@ -38,6 +38,27 @@ describe('featureFlags.refreshClosureState', () => {
     expect(store.isEnabled(KEY)).toBe(false)
   })
 
+  it('再取得に失敗した後、通常の取得で開放に戻れば useExtendedScope の側も戻る（再検分 P2）', async () => {
+    getPublicFlags.mockResolvedValue(flag(true))
+    getAnonymousFlags.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(flag(true))
+    const store = useFeatureFlagStore()
+    await store.loadPublicFlags()
+    await expect(store.refreshClosureState()).rejects.toThrow('offline')
+    expect(store.isEnabled(KEY)).toBe(false)
+    await store.loadClosureState()
+    expect(store.publicLoaded).toBe(true)
+    expect(store.isEnabled(KEY)).toBe(true)
+  })
+
+  it('閉鎖状態が確定していれば、useExtendedScope の側はそれに従う', async () => {
+    getPublicFlags.mockResolvedValue(flag(true))
+    getAnonymousFlags.mockResolvedValue(flag(false))
+    const store = useFeatureFlagStore()
+    await store.loadClosureState()
+    await store.loadPublicFlags()
+    expect(store.isEnabled(KEY)).toBe(false)
+  })
+
   it('再取得より前に始まった公開フラグの取得は、開閉を古い値に戻さない', async () => {
     let finishOld!: (v: ReturnType<typeof flag>) => void
     getPublicFlags.mockImplementation(() => new Promise((resolve) => { finishOld = resolve }))

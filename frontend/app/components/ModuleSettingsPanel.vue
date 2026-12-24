@@ -42,19 +42,29 @@ const scopeClosed = computed(() =>
 
 async function fetchCatalog(reconcile = true) {
   const requestId = ++catalogRequestId
-  pendingStartedState = flagStore.closureState
+  const startedState = flagStore.closureState
+  pendingStartedState = startedState
   loadFailed.value = false
   loading.value = true
   try {
     const res = await adminApi.getModuleCatalogWithView(props.scopeType, props.scopeId)
     if (requestId !== catalogRequestId) return
+    // 公開フラグと食い違う応答は表示しない。取得中に開閉が変わっていれば取り直し、
+    // そうでなければ公開フラグを取り直してから 1 回だけ取り直す（2 回目も食い違えば BE の応答に従う）。
+    if (isViewMismatched(res.view) && (reconcile || startedState !== flagStore.closureState)) {
+      await refreshClosure()
+      await nextTick()
+      if (requestId === catalogRequestId) await fetchCatalog(false)
+      return
+    }
     const data = res.data
     view.value = res.view
-    if (reconcile) void reconcileView(requestId, res.view)
     modules.value = data.modules ?? []
     planLimit.value = data.planLimit ?? 0
     enabledCount.value = data.enabledCount ?? 0
     hasPaidPlan.value = data.hasPaidPlan ?? false
+    // 公開フラグが未取得なら取り直す（食い違えば watcher がカタログを取り直す）。
+    if (reconcile) void syncClosure(res.view)
   }
   catch {
     if (requestId !== catalogRequestId) return
@@ -78,13 +88,6 @@ async function fetchCatalog(reconcile = true) {
 function isViewMismatched(value: ExtendedScopeView | null): boolean {
   const state = flagStore.closureState
   return value !== null && state !== 'unknown' && closureStateOfView(value) !== state
-}
-
-/** 応答の表示版と公開フラグが食い違えば取り直し、それでも古いままなら 1 回だけ取り直す。 */
-async function reconcileView(requestId: number, received: ExtendedScopeView | null) {
-  await syncClosure(received)
-  await nextTick()
-  if (requestId === catalogRequestId && isViewMismatched(received)) await fetchCatalog(false)
 }
 
 /**
@@ -178,9 +181,8 @@ watch(
   () => flagStore.closureState,
   (state) => {
     if (state === 'unknown') return
-    // 取得中に開閉が変わったら、その応答は捨てて取り直す。
-    const changedWhilePending =
-      pendingStartedState !== null && pendingStartedState !== 'unknown' && pendingStartedState !== state
+    // 取得中に開閉が変わった（未取得からの確定を含む）ら、その応答は捨てて取り直す。
+    const changedWhilePending = pendingStartedState !== null && pendingStartedState !== state
     if (changedWhilePending || (pendingStartedState === null && isViewMismatched(view.value))) {
       void fetchCatalog()
     }

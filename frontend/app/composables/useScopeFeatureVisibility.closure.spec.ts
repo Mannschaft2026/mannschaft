@@ -12,8 +12,9 @@ const boundary = vi.hoisted(() => ({ api: vi.fn(), getAnonymousFlags: vi.fn() })
 vi.mock('~/composables/useApi', () => ({ useApi: () => boundary.api }))
 mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: boundary.getAnonymousFlags, getPublicFlags: vi.fn() }))
 const shared = ref({})
-const app = {}
-mockNuxtImport('useNuxtApp', () => () => app)
+// 進行中の要求の共有は app 単位。保留した要求を次のテストへ持ち越さないよう、テストごとに作り直す
+const current = vi.hoisted(() => ({ app: {} }))
+mockNuxtImport('useNuxtApp', () => () => current.app)
 mockNuxtImport('useState', () => () => shared)
 const auth = reactive({ user: { id: 'viewer-a' }, isAuthenticated: false, loadFromStorage: vi.fn() })
 mockNuxtImport('useAuthStore', () => () => auth)
@@ -40,6 +41,7 @@ describe('useScopeFeatureVisibility の開閉追従', () => {
     // 表示版の追従で公開フラグのストアを読むため、pinia を用意する（CMP-261217-2355）
     setActivePinia(createPinia())
     shared.value = {}
+    current.app = {}
     server.view = 'CLOSED'
     server.saved = 0
     boundary.api.mockReset().mockImplementation(async (_url: string, options?: FakeRequest) => {
@@ -81,6 +83,43 @@ describe('useScopeFeatureVisibility の開閉追従', () => {
     finishOld()
     await flushPromises()
     expect(keys(context.policy)).toEqual(['chat', 'billing'])
+    context.wrapper.unmount()
+  })
+
+  it.each(['取り直し成功', '取り直し失敗'])(
+    '開始時 unknown の取得中に閉鎖が確定したら、遅れた OPEN は使わない（公開フラグの%s）', async (result) => {
+      let finishOld!: () => void
+      boundary.api.mockImplementationOnce((_url: string, options?: FakeRequest) => new Promise((resolve) => {
+        finishOld = () => resolve(respond('OPEN', options, {
+          data: { features: [{ featureKey: 'billing', memberVisible: true, supporterVisible: true }] },
+        }))
+      }))
+      useFeatureFlagStore().closureState = 'unknown'
+      const context = setup()
+      await flushPromises()
+      boundary.api.mockImplementationOnce(() => new Promise(() => {}))
+      if (result === '取り直し失敗') boundary.getAnonymousFlags.mockRejectedValue(new Error('offline'))
+      useFeatureFlagStore().closureState = 'closed'
+      await flushPromises()
+      finishOld()
+      await flushPromises()
+      expect(keys(context.policy)).toEqual([])
+      context.wrapper.unmount()
+    })
+
+  it('公開フラグと食い違う応答は、公開フラグの取り直しに失敗しても使わない', async () => {
+    let finishOld!: () => void
+    boundary.api.mockImplementationOnce((_url: string, options?: FakeRequest) => new Promise((resolve) => {
+      finishOld = () => resolve(respond('OPEN', options, {
+        data: { features: [{ featureKey: 'billing', memberVisible: true, supporterVisible: true }] },
+      }))
+    }))
+    const context = setup()
+    await flushPromises()
+    boundary.getAnonymousFlags.mockRejectedValue(new Error('offline'))
+    finishOld()
+    await flushPromises()
+    expect(keys(context.policy)).toEqual(['chat'])
     context.wrapper.unmount()
   })
 

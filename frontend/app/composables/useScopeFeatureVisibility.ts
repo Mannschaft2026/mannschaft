@@ -59,21 +59,18 @@ export function useScopeFeatureVisibility(
   }
   const inflight = pending
 
+  function isMismatched(view: ExtendedScopeView | null): boolean {
+    const known = flagStore.closureState
+    return view !== null && known !== 'unknown' && closureStateOfView(view) !== known
+  }
+
   /** 公開フラグの開閉と合わない（取り直しが要る）キャッシュか。unknown の間は応答の表示版に従う。 */
   function isStale(entry: PolicyState): boolean {
     const known = flagStore.closureState
     if (known === 'unknown') return false
-    if (entry.status === 'success') return !!entry.view && closureStateOfView(entry.view) !== known
-    return entry.status === 'loading' && entry.startedState !== 'unknown' && entry.startedState !== known
-  }
-
-  /** 応答の表示版と公開フラグが食い違えば取り直し、それでも古いままの一覧は 1 回だけ取り直す。 */
-  async function reconcile(requestKey: string, applied: PolicyState): Promise<void> {
-    await syncClosure(applied.view ?? null)
-    const current = states.value[requestKey]
-    if (requestKey === key.value && current && toRaw(current) === applied && isStale(current)) {
-      await refresh(true, false)
-    }
+    if (entry.status === 'success') return isMismatched(entry.view ?? null)
+    // 取得中に開閉が変わった（未取得からの確定を含む）応答は使わない。
+    return entry.status === 'loading' && entry.startedState !== known
   }
 
   async function refresh(force = false, reconcileView = true): Promise<void> {
@@ -102,13 +99,21 @@ export function useScopeFeatureVisibility(
             '/feature-display-policies',
         )
         if (toRaw(states.value[requestKey]) !== entry) return
-        const applied: PolicyState = {
+        // 公開フラグと食い違う応答は使わず、公開フラグを取り直してから 1 回だけ取り直す
+        // （2 回目も食い違えば BE の応答に従う）。
+        if (reconcileView && isMismatched(response.view)) {
+          await refreshClosure()
+          if (toRaw(states.value[requestKey]) !== entry) return
+          inflight.delete(requestKey)
+          return refresh(true, false)
+        }
+        states.value[requestKey] = {
           status: 'success',
           features: response.data.data.features,
           view: response.view,
         }
-        states.value[requestKey] = applied
-        if (reconcileView) void reconcile(requestKey, applied)
+        // 公開フラグが未取得なら取り直す（食い違えば閉鎖状態の watch が取り直す）。
+        if (reconcileView) void syncClosure(response.view)
       } catch (cause) {
         if (toRaw(states.value[requestKey]) !== entry) return
         states.value[requestKey] = { status: 'error', features: [], error: cause }
