@@ -49,7 +49,7 @@
       "dialog_add_title": "添加分类",
       "name_placeholder": "例如：训练",
       "color": "颜色",
-      "organization_category_locked": "这是组织的类别。请在组织的管理页面中修改"
+      "organization_category_locked": "这是组织的分类。请在组织的管理页面中修改"
     },
     "sns_settings": {
       "load_failed": "获取社交媒体动态失败",

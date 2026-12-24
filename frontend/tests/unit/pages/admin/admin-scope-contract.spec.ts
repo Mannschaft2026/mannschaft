@@ -221,6 +221,13 @@ describe('B. 管理者ダッシュボード', () => {
     await openModules()
     expect(wrapper.findAll('input[role="switch"]').map((s) => s.attributes('disabled') !== undefined))
       .toEqual([false, true, true, true])
+    // 切り替えられない理由は機能ごとにバッジで示す（切り替えられる機能には出さない）
+    expect(wrapper.findAll('[data-testid^="module-disabled-badge-"]').map((b) => [b.attributes('data-testid'), b.text()]))
+      .toEqual([
+        ['module-disabled-badge-5', '上限（1）に達しています'],
+        ['module-disabled-badge-6', '有料プラン'],
+        ['module-disabled-badge-7', 'このレベルでは利用できません'],
+      ])
   })
 
   it('切り替えに成功すると有効数を数え直し、上限に達したモジュールは操作できなくなる', async () => {

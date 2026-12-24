@@ -11,6 +11,7 @@
  *   - ダッシュボードは管理コンソールのカードから開き、集計の5項目とモジュール一覧が出て、モジュールを切り替えられる
  *   - 組織スコープ（ja）でも、スケジュールのカテゴリの作成・更新・削除とダッシュボードの集計表示ができる
  *   - ロール横断: 対象チームに属さない利用者と SYSTEM_ADMIN は、チームを選んで URL を直打ちしても入れない
+ *     （ダッシュボードの集計 API は画面から呼ばれず、直接呼んでも 403）
  *
  * 対象チームに LINE 設定が無いことを前提にする（あれば消さずに失敗させる）。
  *
@@ -120,8 +121,9 @@ async function toggleTarget(page: Page, scopeApi: string) {
     module: added!,
     count: catalog.modules.length,
     restore: () => set(added!.moduleId, true),
+    // 本体の失敗を隠さないよう soft にする
     cleanup: async () => {
-      expect((await set(added!.moduleId, false)).ok()).toBe(true)
+      expect.soft((await set(added!.moduleId, false)).ok()).toBe(true)
     },
   }
 }
@@ -302,8 +304,7 @@ test('チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通�
     }
     undo.delete('module')
     await shot(page, info, `dashboard-modules-${lang}`)
-  })
-  await target.cleanup()
+  }).finally(target.cleanup)
 })
 
 test('組織 ADMIN: スケジュールのカテゴリの作成・更新・削除と、ダッシュボードの集計が出る', async ({ page }, info) => {
@@ -360,4 +361,4 @@ denyOutsiders({
   '/admin/line-settings': jaSidebar.lineSettings!,
   '/admin/sns-settings': jaSidebar.snsSettings!,
   '/admin/dashboard': ja.dashboard!.title!,
-})
+}, '/api/v1/admin/dashboard', (teamId) => `/api/v1/admin/dashboard?scopeType=TEAM&scopeId=${teamId}`)

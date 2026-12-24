@@ -102,13 +102,30 @@ async function resolveToggleRole(request: number, type: 'team' | 'organization',
   }
 }
 
-function isToggleDisabled(item: ModuleCatalogItem): boolean {
-  const reason = moduleDisabledReason(item, {
+function disabledReason(item: ModuleCatalogItem) {
+  return moduleDisabledReason(item, {
     hasPaidPlan: hasPaidPlan.value,
     enabledCount: enabledCount.value,
     planLimit: planLimit.value,
   })
-  return !canToggleModules.value || reason !== null || togglingIds.value.includes(item.moduleId!)
+}
+
+function isToggleDisabled(item: ModuleCatalogItem): boolean {
+  return !canToggleModules.value || disabledReason(item) !== null || togglingIds.value.includes(item.moduleId!)
+}
+
+/** 機能ごとの切り替えられない理由（ModuleSettingsPanel と同じ文言）。 */
+function badgeLabel(item: ModuleCatalogItem): string | null {
+  switch (disabledReason(item)) {
+    case 'level':
+      return t('module_settings.badge.level_unavailable')
+    case 'paid':
+      return t('module_settings.badge.paid_plan')
+    case 'limit':
+      return t('module_settings.badge.limit_reached', { limit: planLimit.value })
+    default:
+      return null
+  }
 }
 
 async function toggleModule(item: ModuleCatalogItem, enabled: boolean) {
@@ -187,12 +204,20 @@ watch([scopeType, scopeId], loadData)
               <div
                 v-for="mod in modules"
                 :key="mod.moduleId"
-                class="flex items-center justify-between rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-700 dark:bg-surface-800"
+                class="flex items-center gap-3 rounded-xl border border-surface-200 bg-white p-4 dark:border-surface-700 dark:bg-surface-800"
               >
-                <p :data-testid="`dashboard-module-${mod.moduleId}`" class="font-medium">
+                <p :data-testid="`dashboard-module-${mod.moduleId}`" class="min-w-0 flex-1 font-medium">
                   {{ moduleName(mod) }}
                 </p>
+                <span
+                  v-if="badgeLabel(mod)"
+                  :data-testid="`module-disabled-badge-${mod.moduleId}`"
+                  class="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"
+                >
+                  {{ badgeLabel(mod) }}
+                </span>
                 <ToggleSwitch
+                  class="shrink-0"
                   :model-value="mod.isEnabled"
                   :disabled="isToggleDisabled(mod)"
                   :aria-label="moduleName(mod)"
