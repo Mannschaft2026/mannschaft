@@ -84,6 +84,8 @@ export default defineConfig({
         '**/real/cmp260902-0058-shared-schedule-detail.real.spec.ts',
         // CMP-260901-1246 も専用 MySQL を検証する Playwright 設定だけで実行する。
         '**/real/cmp260901-1246-calendar-color.real.spec.ts',
+        // 専用設定 playwright-cmp-261224-0933.config.ts でのみ実行（検証専用の使い捨て DB と後始末の SQL を使う）
+        '**/real/cmp-261224-0933-family-team.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],
