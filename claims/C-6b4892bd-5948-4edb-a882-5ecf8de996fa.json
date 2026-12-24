@@ -1,0 +1,13 @@
+{
+  "id": "C-6b4892bd-5948-4edb-a882-5ecf8de996fa",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/components/webhooks/",
+    "frontend/tests/unit/components/webhooks/",
+    "frontend/tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts"
+  ],
+  "summary": "セッションA: components/webhooks の i18n 化",
+  "claimedAt": "2026-12-24T12:33:51.475Z",
+  "reviewAt": "2026-12-25T12:33:51.475Z"
+}
