@@ -77,6 +77,9 @@ class BillingCheckoutControllerIdempotencyTest {
     private BillingQuoteService quoteService;
     @MockitoBean
     private BillingCheckoutApprovalService checkoutApprovals;
+    // Checkout の認可テストと同じ WebMvcTest 構成を共有する。
+    @MockitoBean
+    private BillingCheckoutApprovedFlow approvedFlow;
     @MockitoBean
     private BillingDurableIdempotencyService idempotencyService;
 
@@ -115,7 +118,7 @@ class BillingCheckoutControllerIdempotencyTest {
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.data.checkoutUrl").doesNotExist());
 
-        verifyNoInteractions(idempotencyService);
+        verifyNoInteractions(idempotencyService, approvedFlow);
     }
 
     @Test
