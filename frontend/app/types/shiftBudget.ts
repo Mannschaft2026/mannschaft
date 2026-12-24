@@ -377,7 +377,7 @@ export interface MonthlyCloseCorrectionResponse {
   revision: number
   kind: 'ADD' | 'MODIFY' | 'CANCEL' | 'REVERSAL'
   line_kind: 'ORIGINAL' | 'ADDED'
-  posted_delta: number | null
+  posted_delta: number
   after_amount: number
 }
 
