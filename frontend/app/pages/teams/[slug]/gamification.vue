@@ -4,6 +4,7 @@ import { isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
@@ -44,7 +45,7 @@ async function loadData() {
     if (pts.status === 'fulfilled') points.value = pts.value
     if (bdg.status === 'fulfilled') badges.value = bdg.value
     if (rnk.status === 'fulfilled') rankings.value = rnk.value
-    if (failures.length > 0) notification.error('ゲーミフィケーションデータの取得に失敗しました')
+    if (failures.length > 0) notification.error(t('teamBusiness.gamification.load_failed'))
   } finally {
     loading.value = false
   }
@@ -54,7 +55,7 @@ async function loadRankings() {
   try {
     rankings.value = await gamificationApi.getRankings(teamSlug.value, rankingPeriod.value)
   } catch {
-    notification.error('ランキングの取得に失敗しました')
+    notification.error(t('teamBusiness.gamification.ranking_load_failed'))
   }
 }
 
@@ -71,7 +72,7 @@ onGateOk(loadData)
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
       <div class="mx-auto max-w-4xl">
-        <PageHeader title="ポイント・バッジ" class="mb-6" />
+        <PageHeader :title="$t('teamBusiness.gamification.title')" class="mb-6" />
 
         <PageLoading v-if="loading" />
 
@@ -79,13 +80,13 @@ onGateOk(loadData)
           <div v-if="points" class="mb-6 grid gap-4 md:grid-cols-3">
             <Card>
               <template #content>
-                <p class="text-sm text-surface-500">累計ポイント</p>
+                <p class="text-sm text-surface-500">{{ $t('teamBusiness.gamification.total_points') }}</p>
                 <p class="text-3xl font-bold text-primary">{{ points.totalPoints.toLocaleString() }}</p>
               </template>
             </Card>
             <Card>
               <template #content>
-                <p class="text-sm text-surface-500">今月のポイント</p>
+                <p class="text-sm text-surface-500">{{ $t('teamBusiness.gamification.monthly_points') }}</p>
                 <p class="text-3xl font-bold text-green-600">
                   {{ points.monthlyPoints.toLocaleString() }}
                 </p>
@@ -93,7 +94,7 @@ onGateOk(loadData)
             </Card>
             <Card>
               <template #content>
-                <p class="text-sm text-surface-500">獲得バッジ</p>
+                <p class="text-sm text-surface-500">{{ $t('teamBusiness.gamification.badge_count') }}</p>
                 <p class="text-3xl font-bold text-yellow-600">{{ points.badgeCount }}</p>
               </template>
             </Card>
@@ -101,15 +102,15 @@ onGateOk(loadData)
 
           <Tabs v-model:value="activeTab">
             <TabList>
-              <Tab value="0">バッジ</Tab>
-              <Tab value="1">ランキング</Tab>
+              <Tab value="0">{{ $t('teamBusiness.gamification.tab_badges') }}</Tab>
+              <Tab value="1">{{ $t('teamBusiness.gamification.tab_ranking') }}</Tab>
             </TabList>
             <TabPanels>
               <TabPanel value="0">
                 <DashboardEmptyState
                   v-if="badges.length === 0"
                   icon="pi pi-star"
-                  message="まだバッジを獲得していません"
+                  :message="$t('teamBusiness.gamification.badges_empty')"
                 />
                 <div v-else class="grid gap-4 sm:grid-cols-3 lg:grid-cols-4">
                   <SectionCard
@@ -142,9 +143,9 @@ onGateOk(loadData)
                   <SelectButton
                     v-model="rankingPeriod"
                     :options="[
-                      { label: '週間', value: 'WEEKLY' },
-                      { label: '月間', value: 'MONTHLY' },
-                      { label: '年間', value: 'YEARLY' },
+                      { label: $t('teamBusiness.gamification.period.WEEKLY'), value: 'WEEKLY' },
+                      { label: $t('teamBusiness.gamification.period.MONTHLY'), value: 'MONTHLY' },
+                      { label: $t('teamBusiness.gamification.period.YEARLY'), value: 'YEARLY' },
                     ]"
                     option-label="label"
                     option-value="value"
@@ -153,7 +154,7 @@ onGateOk(loadData)
                 <DashboardEmptyState
                   v-if="rankings.length === 0"
                   icon="pi pi-chart-bar"
-                  message="ランキングデータがありません"
+                  :message="$t('teamBusiness.gamification.ranking_empty')"
                 />
                 <div v-else class="space-y-2">
                   <SectionCard
