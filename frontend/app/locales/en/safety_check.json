@@ -5,7 +5,7 @@
     "start": "Start safety check",
     "drill": "[Drill]",
     "active": "Open",
-    "closed": "Closed",
+    "closed": "Ended",
     "list_rate": "Response rate: {rate}%",
     "empty": "No safety checks yet",
     "select": "Select a safety check",
@@ -24,17 +24,17 @@
     },
     "results": {
       "load_failed": "Failed to load the results",
-      "ended": "Safety check closed",
-      "end_failed": "Failed to close",
+      "ended": "Safety check ended",
+      "end_failed": "Failed to end the safety check",
       "reminded": "Reminder sent",
       "remind_failed": "Failed to send",
       "remind": "Send reminder",
-      "end": "Close",
+      "end": "End safety check",
       "rate": "Response rate",
       "unresponded": "No response",
       "responses": "Responses",
       "unresponded_count": "No response ({count})",
-      "end_confirm": "Close this safety check?"
+      "end_confirm": "End this safety check?"
     },
     "response": {
       "SAFE": "Safe",

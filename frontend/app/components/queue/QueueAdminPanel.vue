@@ -64,7 +64,7 @@ onMounted(load)
         :key="counter.id"
         class="flex flex-wrap items-center gap-4 rounded-lg border border-surface-300 p-4 dark:border-surface-600"
       >
-        <div class="min-w-0 flex-1">
+        <div class="min-w-32 flex-1">
           <p class="font-medium">{{ counter.name }}</p>
           <p v-if="counter.currentTicket" class="text-sm text-primary">
             {{ $t('queue.admin.serving', { ticket: counter.currentTicket }) }}

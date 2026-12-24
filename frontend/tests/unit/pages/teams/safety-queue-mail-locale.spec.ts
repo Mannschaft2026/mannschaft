@@ -322,9 +322,19 @@ it('日本語の文言は直書きだったときのまま', () => {
     'directMail.empty': 'メールがありません',
     'directMail.sent_count': '{sent}/{total}送信',
     'directMail.open_count': '開封{count}',
+    'directMail.status.DRAFT': '下書き', 'directMail.status.SCHEDULED': '予約済み', 'directMail.status.SENDING': '送信中',
+    'directMail.status.SENT': '送信済み', 'directMail.status.FAILED': '送信失敗', 'directMail.status.CANCELLED': 'キャンセル',
     'safetyCheck.results.end_confirm': '安否確認を終了しますか？',
   }
   for (const [key, value] of Object.entries(expected)) expect(text('ja', key), key).toBe(value)
+})
+
+// 緊急時に読む回答の状態は、訳の取り違え（無事と支援必要など）を辞書どうしの比較では検出できないので、6言語の値を直接固定する。
+it.each([
+  ['ja', '無事', '支援必要', 'その他'], ['en', 'Safe', 'Needs help', 'Other'], ['zh', '平安', '需要帮助', '其他'],
+  ['ko', '무사', '지원 필요', '기타'], ['es', 'A salvo', 'Necesita ayuda', 'Otro'], ['de', 'In Sicherheit', 'Braucht Hilfe', 'Sonstiges'],
+] as const)('安否の回答の訳（%s）', (locale, ...values) => {
+  expect(['SAFE', 'NEED_SUPPORT', 'OTHER'].map(s => text(locale, `safetyCheck.response.${s}`))).toEqual(values)
 })
 
 it('表示中に言語を変えると、画面と状態の表示も変わる', async () => {

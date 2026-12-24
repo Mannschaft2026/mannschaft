@@ -21,7 +21,7 @@
       "about_minutes": "About {count} min",
       "waiting": "Waiting: {count}",
       "open": "Open",
-      "stopped": "Stopped",
+      "stopped": "Closed",
       "now_serving": "Now serving"
     },
     "form": {
