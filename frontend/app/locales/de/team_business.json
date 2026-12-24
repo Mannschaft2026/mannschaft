@@ -1,0 +1,184 @@
+{
+  "teamBusiness": {
+    "common": {
+      "add": "Hinzufügen",
+      "register": "Registrieren",
+      "description": "Beschreibung"
+    },
+    "ticket": {
+      "title": "Mehrfachkarten",
+      "add": "Mehrfachkarte hinzufügen",
+      "tab_products": "Produkte",
+      "tab_books": "Ausgestellt",
+      "per_tickets": "{count} Nutzung(en)",
+      "valid_days": "{count} Tag(e) gültig",
+      "remaining": "Übrig: {remaining}/{total}",
+      "status": {
+        "PENDING": "Zahlung ausstehend",
+        "ACTIVE": "Verfügbar",
+        "EXPIRED": "Abgelaufen",
+        "EXHAUSTED": "Aufgebraucht",
+        "CANCELLED": "Storniert"
+      },
+      "form": {
+        "title": "Produkt hinzufügen",
+        "name": "Produktname",
+        "name_placeholder": "z. B. 10er-Kurs",
+        "total": "Anzahl der Tickets",
+        "validity_days": "Gültigkeit (Tage)",
+        "price": "Preis (ohne Steuer)",
+        "tax_rate": "Steuersatz",
+        "online_purchase": "Online-Kauf aktivieren"
+      }
+    },
+    "service_record": {
+      "title": "Servicehistorie",
+      "add": "Eintrag hinzufügen",
+      "load_failed": "Servicehistorie konnte nicht geladen werden",
+      "created": "Serviceeintrag wurde registriert",
+      "create_failed": "Serviceeintrag konnte nicht registriert werden",
+      "confirmed": "Bestätigt",
+      "draft": "Entwurf",
+      "empty": "Keine Serviceeinträge",
+      "form": {
+        "title": "Serviceeintrag hinzufügen",
+        "name": "Titel",
+        "name_placeholder": "z. B. Schneiden und Färben",
+        "date": "Behandlungsdatum",
+        "memo": "Ausführliche Notizen"
+      }
+    },
+    "gamification": {
+      "title": "Punkte und Abzeichen",
+      "load_failed": "Gamification-Daten konnten nicht geladen werden",
+      "ranking_load_failed": "Rangliste konnte nicht geladen werden",
+      "total_points": "Punkte gesamt",
+      "monthly_points": "Punkte in diesem Monat",
+      "badge_count": "Erhaltene Abzeichen",
+      "tab_badges": "Abzeichen",
+      "tab_ranking": "Rangliste",
+      "badges_empty": "Noch keine Abzeichen erhalten",
+      "ranking_empty": "Keine Ranglistendaten",
+      "period": {
+        "WEEKLY": "Woche",
+        "MONTHLY": "Monat",
+        "YEARLY": "Jahr"
+      }
+    },
+    "equipment": {
+      "title": "Inventarverwaltung",
+      "add": "Inventar registrieren",
+      "list_load_failed": "Inventarliste konnte nicht geladen werden",
+      "empty": "Kein Inventar vorhanden",
+      "remaining": "Übrig: {available}/{total}",
+      "status": {
+        "AVAILABLE": "Verfügbar",
+        "ASSIGNED": "Ausgeliehen",
+        "MAINTENANCE": "Wartung",
+        "RETIRED": "Ausgemustert"
+      },
+      "updated_hours_ago": "Vor {count} Stunde(n) aktualisiert",
+      "updated_days_ago": "Vor {count} Tag(en) aktualisiert",
+      "created": "Inventar wurde registriert",
+      "create_failed": "Inventar konnte nicht registriert werden",
+      "form": {
+        "title": "Inventar registrieren",
+        "name": "Bezeichnung",
+        "name_placeholder": "z. B. Fußball",
+        "quantity": "Anzahl",
+        "type": "Art",
+        "category": "Kategorie",
+        "category_placeholder": "z. B. Bälle"
+      },
+      "type": {
+        "REUSABLE": "Wiederverwendbar",
+        "CONSUMABLE": "Verbrauchsmaterial"
+      }
+    },
+    "performance": {
+      "title": "Leistung",
+      "load_failed": "Leistungsdaten konnten nicht geladen werden",
+      "team_average": "Teamdurchschnitt",
+      "team_average_unit": "Teamdurchschnitt ({unit})",
+      "best": "Bestwert",
+      "records": "Datensätze: {count}",
+      "empty": "Keine Leistungsdaten"
+    },
+    "skill": {
+      "title": "Fähigkeiten & Zertifikate",
+      "load_failed": "Daten konnten nicht geladen werden",
+      "list_title": "Fähigkeitenliste",
+      "matrix_title": "Fähigkeitenmatrix",
+      "category_title": "Kategorienverwaltung",
+      "category": "Kategorie",
+      "status_label": "Status",
+      "status": {
+        "ACTIVE": "Gültig",
+        "EXPIRED": "Abgelaufen",
+        "PENDING_REVIEW": "Prüfung ausstehend",
+        "NONE": "Nicht registriert"
+      },
+      "list": {
+        "all": "Alle",
+        "all_categories": "Alle Kategorien",
+        "load_failed": "Fähigkeitenliste konnte nicht geladen werden",
+        "deleted": "Fähigkeit wurde gelöscht",
+        "delete_failed": "Fähigkeit konnte nicht gelöscht werden",
+        "verified": "Fähigkeit wurde genehmigt",
+        "verify_failed": "Fähigkeit konnte nicht genehmigt werden",
+        "certificate_failed": "Zertifikat konnte nicht geladen werden",
+        "register": "Fähigkeit registrieren",
+        "keyword": "Stichwortsuche",
+        "empty": "Keine Fähigkeiten oder Zertifikate",
+        "acquired": "Erworben: {date}",
+        "expires": "Gültig bis: {date}",
+        "approved_on": "Genehmigt ({date})"
+      },
+      "matrix": {
+        "load_failed": "Fähigkeitenmatrix konnte nicht geladen werden",
+        "empty": "Keine Matrixdaten",
+        "member": "Mitglied"
+      },
+      "category_form": {
+        "load_failed": "Die Kategorien konnten nicht geladen werden",
+        "updated": "Kategorie wurde aktualisiert",
+        "created": "Kategorie wurde erstellt",
+        "save_failed": "Kategorie konnte nicht gespeichert werden",
+        "deleted": "Kategorie wurde gelöscht",
+        "delete_failed": "Kategorie konnte nicht gelöscht werden",
+        "add": "Kategorie hinzufügen",
+        "edit": "Kategorie bearbeiten",
+        "empty": "Keine Kategorien",
+        "inactive": "Inaktiv",
+        "active": "Aktiv",
+        "order_value": "Anzeigereihenfolge: {order}",
+        "order": "Anzeigereihenfolge",
+        "name": "Kategoriename",
+        "name_placeholder": "z. B. Führerschein",
+        "description_placeholder": "Beschreibung der Kategorie",
+        "icon": "Symbol",
+        "icon_placeholder": "z. B. pi pi-car",
+        "icon_hint": "PrimeIcons-Klassennamen eingeben"
+      },
+      "form": {
+        "edit_title": "Fähigkeit bearbeiten",
+        "create_title": "Fähigkeit registrieren",
+        "upload_failed": "Zertifikat konnte nicht hochgeladen werden",
+        "updated": "Fähigkeit wurde aktualisiert",
+        "created": "Fähigkeit wurde registriert",
+        "save_failed": "Fähigkeit konnte nicht gespeichert werden",
+        "category_placeholder": "Kategorie auswählen",
+        "name": "Name der Fähigkeit",
+        "name_placeholder": "z. B. Pkw-Führerschein",
+        "issuer": "Ausstellende Stelle",
+        "issuer_placeholder": "z. B. Kommission für öffentliche Sicherheit",
+        "number": "Zertifikatsnummer",
+        "number_placeholder": "z. B. ABC-12345",
+        "acquired_on": "Erworben am",
+        "expires_at": "Gültig bis",
+        "certificate": "Zertifikat",
+        "certificate_uploaded": "Zertifikat hochgeladen"
+      }
+    }
+  }
+}

@@ -1,0 +1,184 @@
+{
+  "teamBusiness": {
+    "common": {
+      "add": "추가",
+      "register": "등록",
+      "description": "설명"
+    },
+    "ticket": {
+      "title": "횟수권",
+      "add": "횟수권 추가",
+      "tab_products": "상품",
+      "tab_books": "발행됨",
+      "per_tickets": "{count}회",
+      "valid_days": "유효 기간 {count}일",
+      "remaining": "잔여 {remaining}/{total}",
+      "status": {
+        "PENDING": "결제 대기",
+        "ACTIVE": "사용 가능",
+        "EXPIRED": "만료됨",
+        "EXHAUSTED": "모두 사용",
+        "CANCELLED": "취소됨"
+      },
+      "form": {
+        "title": "상품 추가",
+        "name": "상품명",
+        "name_placeholder": "예: 10회 코스",
+        "total": "매수",
+        "validity_days": "유효 일수",
+        "price": "가격(세금 별도)",
+        "tax_rate": "세율",
+        "online_purchase": "온라인 구매 사용"
+      }
+    },
+    "service_record": {
+      "title": "서비스 기록",
+      "add": "기록 추가",
+      "load_failed": "서비스 기록을 불러오지 못했습니다",
+      "created": "서비스 기록을 등록했습니다",
+      "create_failed": "서비스 기록을 등록하지 못했습니다",
+      "confirmed": "확정",
+      "draft": "임시 저장",
+      "empty": "서비스 기록이 없습니다",
+      "form": {
+        "title": "서비스 기록 추가",
+        "name": "제목",
+        "name_placeholder": "예: 커트·염색",
+        "date": "시술일",
+        "memo": "상세 메모"
+      }
+    },
+    "gamification": {
+      "title": "포인트·배지",
+      "load_failed": "게이미피케이션 데이터를 불러오지 못했습니다",
+      "ranking_load_failed": "랭킹을 불러오지 못했습니다",
+      "total_points": "누적 포인트",
+      "monthly_points": "이번 달 포인트",
+      "badge_count": "획득한 배지",
+      "tab_badges": "배지",
+      "tab_ranking": "랭킹",
+      "badges_empty": "아직 획득한 배지가 없습니다",
+      "ranking_empty": "랭킹 데이터가 없습니다",
+      "period": {
+        "WEEKLY": "주간",
+        "MONTHLY": "월간",
+        "YEARLY": "연간"
+      }
+    },
+    "equipment": {
+      "title": "비품 관리",
+      "add": "비품 등록",
+      "list_load_failed": "비품 목록을 불러오지 못했습니다",
+      "empty": "비품이 없습니다",
+      "remaining": "잔여 {available}/{total}",
+      "status": {
+        "AVAILABLE": "사용 가능",
+        "ASSIGNED": "대여 중",
+        "MAINTENANCE": "유지보수",
+        "RETIRED": "폐기"
+      },
+      "updated_hours_ago": "{count}시간 전 업데이트",
+      "updated_days_ago": "{count}일 전 업데이트",
+      "created": "비품을 등록했습니다",
+      "create_failed": "비품을 등록하지 못했습니다",
+      "form": {
+        "title": "비품 등록",
+        "name": "비품명",
+        "name_placeholder": "예: 축구공",
+        "quantity": "수량",
+        "type": "종류",
+        "category": "카테고리",
+        "category_placeholder": "예: 공류"
+      },
+      "type": {
+        "REUSABLE": "재사용 가능",
+        "CONSUMABLE": "소모품"
+      }
+    },
+    "performance": {
+      "title": "퍼포먼스",
+      "load_failed": "퍼포먼스 데이터를 불러오지 못했습니다",
+      "team_average": "팀 평균",
+      "team_average_unit": "팀 평균 ({unit})",
+      "best": "최고 기록",
+      "records": "데이터 {count}건",
+      "empty": "퍼포먼스 데이터가 없습니다"
+    },
+    "skill": {
+      "title": "스킬·자격",
+      "load_failed": "데이터를 불러오지 못했습니다",
+      "list_title": "스킬 목록",
+      "matrix_title": "스킬 매트릭스",
+      "category_title": "카테고리 관리",
+      "category": "카테고리",
+      "status_label": "상태",
+      "status": {
+        "ACTIVE": "유효",
+        "EXPIRED": "만료됨",
+        "PENDING_REVIEW": "확인 대기",
+        "NONE": "미등록"
+      },
+      "list": {
+        "all": "전체",
+        "all_categories": "모든 카테고리",
+        "load_failed": "스킬 목록을 불러오지 못했습니다",
+        "deleted": "스킬을 삭제했습니다",
+        "delete_failed": "스킬을 삭제하지 못했습니다",
+        "verified": "스킬을 승인했습니다",
+        "verify_failed": "스킬을 승인하지 못했습니다",
+        "certificate_failed": "증명서를 불러오지 못했습니다",
+        "register": "스킬 등록",
+        "keyword": "키워드 검색",
+        "empty": "스킬·자격이 없습니다",
+        "acquired": "취득: {date}",
+        "expires": "유효 기한: {date}",
+        "approved_on": "승인됨 ({date})"
+      },
+      "matrix": {
+        "load_failed": "스킬 매트릭스를 불러오지 못했습니다",
+        "empty": "매트릭스 데이터가 없습니다",
+        "member": "멤버"
+      },
+      "category_form": {
+        "load_failed": "카테고리를 불러오지 못했습니다",
+        "updated": "카테고리를 업데이트했습니다",
+        "created": "카테고리를 만들었습니다",
+        "save_failed": "카테고리를 저장하지 못했습니다",
+        "deleted": "카테고리를 삭제했습니다",
+        "delete_failed": "카테고리를 삭제하지 못했습니다",
+        "add": "카테고리 추가",
+        "edit": "카테고리 편집",
+        "empty": "카테고리가 없습니다",
+        "inactive": "비활성",
+        "active": "활성",
+        "order_value": "표시 순서: {order}",
+        "order": "표시 순서",
+        "name": "카테고리 이름",
+        "name_placeholder": "예: 운전면허",
+        "description_placeholder": "카테고리 설명",
+        "icon": "아이콘",
+        "icon_placeholder": "예: pi pi-car",
+        "icon_hint": "PrimeIcons 클래스 이름을 입력하세요"
+      },
+      "form": {
+        "edit_title": "스킬 편집",
+        "create_title": "스킬 등록",
+        "upload_failed": "증명서를 업로드하지 못했습니다",
+        "updated": "스킬을 업데이트했습니다",
+        "created": "스킬을 등록했습니다",
+        "save_failed": "스킬을 저장하지 못했습니다",
+        "category_placeholder": "카테고리 선택",
+        "name": "스킬명",
+        "name_placeholder": "예: 일반 자동차 운전면허",
+        "issuer": "발급 기관",
+        "issuer_placeholder": "예: 공안위원회",
+        "number": "자격 번호",
+        "number_placeholder": "예: ABC-12345",
+        "acquired_on": "취득일",
+        "expires_at": "유효 기한",
+        "certificate": "증명서",
+        "certificate_uploaded": "증명서 업로드됨"
+      }
+    }
+  }
+}

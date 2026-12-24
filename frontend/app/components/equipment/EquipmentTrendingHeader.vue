@@ -5,6 +5,7 @@ defineProps<{
   optOut: boolean
 }>()
 
+const { t } = useI18n()
 const emit = defineEmits<{
   openOptOut: []
 }>()
@@ -13,9 +14,9 @@ function formatDate(isoStr: string): string {
   const d = new Date(isoStr)
   const now = new Date()
   const diffH = Math.floor((now.getTime() - d.getTime()) / 3600000)
-  if (diffH < 24) return `${diffH}時間前更新`
+  if (diffH < 24) return t('teamBusiness.equipment.updated_hours_ago', { count: diffH })
   const diffD = Math.floor(diffH / 24)
-  return `${diffD}日前更新`
+  return t('teamBusiness.equipment.updated_days_ago', { count: diffD })
 }
 </script>
 
