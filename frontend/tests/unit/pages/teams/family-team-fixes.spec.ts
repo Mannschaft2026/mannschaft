@@ -193,6 +193,15 @@ describe('当番の担当メンバー', () => {
     expect(disabled(w, 'duty-save')).toBe(true)
   })
 
+  it('未選択の案内は補足の色、担当にできない人の案内はエラー色', async () => {
+    const created = await openCreate()
+    expect(q(created, 'duty-members-required').classes()).toContain('text-surface-500')
+    expect(q(created, 'duty-members-required').classes()).not.toContain('text-red-600')
+    const edited = await openEdit([99])
+    const warning = edited.findAll('p').find(p => p.text() === '担当にできないメンバーを外してください')!
+    expect(warning.classes()).toContain('text-red-600')
+  })
+
   it('保存中は二重に送らない', async () => {
     const d = deferred<unknown>()
     api.createDuty.mockReturnValue(d.promise)

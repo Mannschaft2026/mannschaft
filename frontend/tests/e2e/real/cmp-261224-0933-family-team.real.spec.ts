@@ -634,4 +634,28 @@ test.describe('CMP-261224-0933 チームの家族向け画面', () => {
     await submit.click()
     await expectShared(page)
   })
+
+  test('S7-3 幅360pxで区切りの無い長い質問があっても、結果と履歴は横にはみ出さない', async ({ browser }) => {
+    const page = await sessionOf(browser, 'admin', NARROW)
+    const question = `${RUN}${'abcdefghij'.repeat(10)}`
+    await open(page, `/teams/${slug}/coin-toss`)
+    const result = await toss(page, question)
+    const shownQuestion = (await page.getByText(question, { exact: true }).boundingBox())!
+    expect(shownQuestion.x, '結果の質問の左端').toBeGreaterThanOrEqual(0)
+    expect(shownQuestion.x + shownQuestion.width, '結果の質問の右端').toBeLessThanOrEqual(NARROW.width)
+    await shot(page, 's7-3-result')
+
+    const [channel] = await teamChannels(page)
+    await apiOk(page, 'POST', `/teams/${slug}/coin-toss/${result.id}/share`, { channelId: channel!.id })
+    await page.getByRole('button', { name: '履歴', exact: true }).click()
+    const history = page.getByRole('dialog', { name: 'コイントス履歴' })
+    const shared = history.locator('div.rounded-lg').filter({ hasText: question }).getByTestId('coin-history-shared')
+    await expect(shared).toHaveText('共有済み')
+    await shot(page, 's7-3-history')
+    await expectNoHorizontalOverflow(page, history)
+    const dialogBox = (await history.boundingBox())!
+    const sharedBox = (await shared.boundingBox())!
+    expect(sharedBox.x, '「共有済み」の左端').toBeGreaterThanOrEqual(dialogBox.x)
+    expect(sharedBox.x + sharedBox.width, '「共有済み」の右端').toBeLessThanOrEqual(dialogBox.x + dialogBox.width)
+  })
 })
