@@ -806,9 +806,10 @@ jobs:
           push: false
           load: true
           tags: mannschaft-backend:ci-verify
-          # 依存取得層（./gradlew dependencies）は build ファイル・build-logic が変わらなければ再利用できる。
-          cache-from: type=gha,scope=backend-image
-          cache-to: type=gha,mode=max,scope=backend-image
+          # BuildKit の GHA キャッシュは使わない。この workflow は main への push で動かないため、PR・merge queue の
+          # ref ごとに builder ステージ全層（Gradle 依存層を含む大容量）を書き出しても他の ref からはほぼ再利用されず、
+          # リポジトリのキャッシュ枠を圧迫して shard の Gradle キャッシュを追い出す。キャッシュ無しの初回でも実測 約8分
+          # （shard と並列のため PR の壁時計は延びない）。
 
       - name: イメージから JAR を取り出す（Dockerfile.deploy の前提を再現）
         run: |
