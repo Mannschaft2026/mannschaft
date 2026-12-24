@@ -7,7 +7,6 @@ import com.mannschaft.app.role.service.MembershipGrantService;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.support.test.LockDataPageResidency;
 import com.mannschaft.app.support.test.RoleSeedSupport;
-import com.mannschaft.app.support.test.scopecontent.AbstractSupporterScopeIT;
 import com.mannschaft.app.support.test.scopecontent.SupporterScopeFixture.Actor;
 import com.mannschaft.app.support.test.scopecontent.SupporterScopeFixture.Scope;
 import com.mannschaft.app.supporter.service.SupporterService;
@@ -22,7 +21,6 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -31,7 +29,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
@@ -50,10 +47,21 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * でも確かめる。付与の取引は users 行 → claim → チーム行（SUPPORTER 招待の 0159 の判定）の順にロックするので、チーム行を
  * 別の取引で排他に握って付与の取引をその手前で止める。組織の付与の取引には止められる途中のロック（チーム行に当たるもの）が無く、
  * 試験のためだけの差し込み口を本番コードに足さないため、組織は付与（{@code MembershipGrantService#grantRole}）を直接呼ぶ。</p>
+ *
+ * <p>CMP-261010-1128（AC-1128-27・検分 M-2）: 同じ型を限定公開 3 種（チーム {@code GUESTS_AND_ABOVE}・
+ * {@code SUPPORTERS_AND_ABOVE}、組織 {@code PRIVATE}）× 自動承認の設定（限定公開は設定を見ずに PENDING）へ展開し、
+ * 申請は実 HTTP 経路（{@code POST …/follow}。Controller の「閲覧できる、または入口資格」の事前検査を通る）で投げる。</p>
+ * <ul>
+ *   <li>招待が先: 招待の承諾が users 行を握っている間の申請は users 行のロック待ちに入り、承諾のコミット後に
+ *       409 {@code SUPPORTER_002}・申請なし・在籍は招待の 1 件だけ。</li>
+ *   <li>申請が先: 申請（MockMvc ごと）を取引の中で止め、招待の承諾（{@code POST /api/v1/invite/{token}/join}）が
+ *       users 行のロック待ちに入ったことを観測してから申請をコミットする。申請は 201 PENDING、承諾は 200 で、
+ *       逐次の場合と同じ「SUPPORTER 在籍 1 件と PENDING 1 件の併存」（D1 修正版・AC-1128-28 の前提）になる。</li>
+ * </ul>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261010-1127 検分: 自己登録と SUPPORTER 招待の承諾の競合")
-class SupporterSelfRegistrationInviteRaceIT extends AbstractSupporterScopeIT {
+class SupporterSelfRegistrationInviteRaceIT extends RestrictedSupporterItSupport {
 
     static final int REPEAT = 10;
 
@@ -147,10 +155,89 @@ class SupporterSelfRegistrationInviteRaceIT extends AbstractSupporterScopeIT {
         }
     }
 
-    @org.junit.jupiter.api.AfterEach
-    void deleteInviteClaims() {
-        jdbc.update("DELETE c FROM invite_token_claims c JOIN invite_tokens t ON t.id = c.token_id WHERE t.team_id = ?",
-                fixture.teamId);
+    // ───────── CMP-261010-1128 限定公開 3 種（AC-1128-27） ─────────
+
+    record RestrictedCase(Restricted target, boolean autoApprove) {
+        @Override
+        public String toString() {
+            return target + " autoApprove=" + autoApprove;
+        }
+    }
+
+    static Stream<RestrictedCase> restrictedCases() {
+        return restricted().flatMap(r -> Stream.of(new RestrictedCase(r, true), new RestrictedCase(r, false)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restrictedCases")
+    @DisplayName("AC-1128-27 限定公開・招待が先: 招待の承諾が users 行を握っている間の申請（POST …/follow）は、承諾のコミットを待って "
+            + "409 SUPPORTER_002。申請なし・在籍は招待の 1 件だけ")
+    void 限定公開_招待承諾が先なら申請は409(RestrictedCase c) throws Exception {
+        restrict(c.target());
+        Scope scope = c.target().scope();
+        setAutoApprove(scope, c.autoApprove());
+        Long supporterRole = roleId("SUPPORTER");
+        Long admin = fixture.user(scope, Actor.ADMIN);
+        for (int i = 0; i < REPEAT; i++) {
+            Long applicant = newUser();
+            CountDownLatch held = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            Future<Object> invite = holdInTransaction(() -> membershipGrantService.grantRole(scope.name(),
+                    fixture.scopeId(scope), applicant, supporterRole, admin, "INVITE_TOKEN"), held, release);
+            Resp resp;
+            try {
+                assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
+                Future<Resp> follow = async(() -> followAs(scope, applicant));
+                awaitUsersRowLockWait(applicant, follow);
+                release.countDown();
+                assertThat(errorCodeOf(invite)).as("%s 回目 %d 承諾", c, i).isNull();
+                resp = follow.get(60, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+            }
+            assertThat(resp.status()).as("%s 回目 %d 申請 %s", c, i, resp).isEqualTo(409);
+            assertThat(resp.code()).as("%s 回目 %d 申請", c, i).isEqualTo("SUPPORTER_002");
+            assertThat(allApplications(scope, applicant)).as("%s 回目 %d 申請", c, i).isZero();
+            assertThat(activeSupporterMemberships(scope, applicant)).as("%s 回目 %d SUPPORTER 在籍", c, i).isEqualTo(1);
+            assertThat(allMemberships(scope, applicant)).as("%s 回目 %d 在籍は招待の 1 件だけ", c, i).isEqualTo(1);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restrictedCases")
+    @DisplayName("AC-1128-27 限定公開・申請が先: 申請の取引が users 行を握っている間の招待の承諾（POST /invite/{token}/join）は、"
+            + "申請のコミットを待って 200。申請は 201 PENDING のまま、SUPPORTER 在籍 1 件と PENDING 1 件が併存する（D1）")
+    void 限定公開_申請が先なら招待承諾は待って併存(RestrictedCase c) throws Exception {
+        restrict(c.target());
+        Scope scope = c.target().scope();
+        setAutoApprove(scope, c.autoApprove());
+        String token = issueInvite(scope, "SUPPORTER");
+        for (int i = 0; i < REPEAT; i++) {
+            Long applicant = newUser();
+            CountDownLatch held = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            Future<Resp> follow = holdInTransaction(() -> followAs(scope, applicant), held, release);
+            Resp followed;
+            Resp accepted;
+            try {
+                assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
+                assertThat(follow.isDone()).as("申請は止めた位置で待っている").isFalse();
+                Future<Resp> accept = async(() -> joinInvite(token, applicant));
+                awaitUsersRowLockWait(applicant, accept);
+                release.countDown();
+                followed = follow.get(60, TimeUnit.SECONDS);
+                accepted = accept.get(60, TimeUnit.SECONDS);
+            } finally {
+                release.countDown();
+            }
+            assertThat(followed.status()).as("%s 回目 %d 申請 %s", c, i, followed).isEqualTo(201);
+            assertThat(followed.data().path("status").asText()).as("%s 回目 %d 申請", c, i).isEqualTo("PENDING");
+            assertThat(accepted.status()).as("%s 回目 %d 承諾 %s", c, i, accepted).isEqualTo(200);
+            assertThat(applications(scope, applicant, "PENDING")).as("%s 回目 %d PENDING", c, i).isEqualTo(1);
+            assertThat(allApplications(scope, applicant)).as("%s 回目 %d 申請は 1 行", c, i).isEqualTo(1);
+            assertThat(activeSupporterMemberships(scope, applicant)).as("%s 回目 %d SUPPORTER 在籍", c, i).isEqualTo(1);
+            assertThat(allMemberships(scope, applicant)).as("%s 回目 %d 在籍は招待の 1 件だけ", c, i).isEqualTo(1);
+        }
     }
 
     private String issueSupporterInvite() throws Exception {
@@ -191,30 +278,5 @@ class SupporterSelfRegistrationInviteRaceIT extends AbstractSupporterScopeIT {
         }
         return PlatformAccountAffiliationPolicy.callJudged(platformAccountAffiliationPolicy.judge(List.of(userId)),
                 () -> supporterService.follow(userId, scope.name(), scopeId));
-    }
-
-    /** 申請者の users 行のロックを待つ取引が 1 本以上になるまで待つ（相手が先に終わったら失敗）。 */
-    private void awaitUsersRowLockWait(Long userId, Future<?> contender) throws Exception {
-        String sql = "SELECT COUNT(DISTINCT w.REQUESTING_ENGINE_TRANSACTION_ID) FROM performance_schema.data_lock_waits w "
-                + "JOIN performance_schema.data_locks l "
-                + "ON l.ENGINE = w.ENGINE AND l.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID "
-                + "WHERE l.OBJECT_SCHEMA = DATABASE() AND l.LOCK_TYPE = 'RECORD' AND l.OBJECT_NAME = 'users' "
-                + "AND (l.LOCK_DATA = ? OR l.LOCK_DATA LIKE CONCAT('%, ', ?))";
-        String id = String.valueOf(userId);
-        try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
-             PreparedStatement statement = root.prepareStatement(sql)) {
-            statement.setString(1, id);
-            statement.setString(2, id);
-            await("users の行のロック待ちに入る")
-                    .atMost(Duration.ofSeconds(30))
-                    .pollInterval(Duration.ofMillis(20))
-                    .failFast("ロック待ちに入る前に処理が終わった（users 行のロックで直列化されていない）", contender::isDone)
-                    .until(() -> {
-                        LockDataPageResidency.touch(root, "users", userId);
-                        try (ResultSet rs = statement.executeQuery()) {
-                            return rs.next() && rs.getInt(1) >= 1;
-                        }
-                    });
-        }
     }
 }
