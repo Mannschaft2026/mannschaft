@@ -1,0 +1,96 @@
+{
+  "admin_system": {
+    "analytics": {
+      "title": "Geschäftsanalysen",
+      "description": "Statistiken zu Umsatz, Benutzern und Modulen ansehen",
+      "reload": "Neu laden",
+      "this_month": "Dieser Monat",
+      "last_month": "Letzter Monat",
+      "last_3_months": "Letzte 3 Monate",
+      "this_year": "Dieses Jahr",
+      "load_failed": "Analysedaten konnten nicht geladen werden",
+      "net_revenue": "Nettoumsatz (JPY)",
+      "new_users": "Neue Benutzer",
+      "churned_users": "Abgewanderte Benutzer",
+      "mrr": "Monatsumsatz (MRR)",
+      "month_over_month": "{rate}% ggü. Vormonat",
+      "active_users": "Aktive Benutzer",
+      "paying_users_count": "Zahlende Benutzer: {count}",
+      "churn_rate_latest": "Abwanderungsrate (aktuell)",
+      "user_churn_rate": "Abwanderungsrate der Benutzer",
+      "converted_users": "Zu zahlenden Benutzern konvertiert",
+      "conversion_rate": "Konversionsrate: {rate}",
+      "revenue_trend": "Umsatzentwicklung",
+      "user_changes": "Zu- und Abgänge von Benutzern",
+      "no_data": "Keine Daten vorhanden",
+      "module_ranking": "Umsatzrangliste nach Modul",
+      "module_name": "Modulname",
+      "active_teams": "Nutzende Teams",
+      "revenue": "Umsatz (JPY)",
+      "revenue_share": "Umsatzanteil",
+      "growth_rate": "Wachstumsrate",
+      "churn_rate": "Abwanderungsrate"
+    },
+    "beta_restriction": {
+      "load_failed": "Einstellungen konnten nicht geladen werden",
+      "save_failed": "Einstellungen konnten nicht gespeichert werden",
+      "restriction": "Einschränkung"
+    },
+    "email_outbox": {
+      "var_key": "Schlüssel",
+      "var_value": "Wert",
+      "range": "{from}–{to} von {total}"
+    },
+    "feedbacks": {
+      "untitled": "(Ohne Titel)"
+    },
+    "incident_banners": {
+      "reload": "Neu laden",
+      "period": "{from} – {to}"
+    },
+    "nav_features": {
+      "title": "Verwaltung der Navigationsfunktionen",
+      "add_item": "Eintrag hinzufügen",
+      "dialog_create": "Navigationseintrag hinzufügen",
+      "dialog_edit": "Bearbeiten: {key}",
+      "key": "Schlüssel",
+      "key_with_pattern": "Schlüssel ({pattern})",
+      "label_key": "i18n-Schlüssel",
+      "icon": "Symbol",
+      "path": "Pfad",
+      "order": "Position",
+      "sort_order": "Anzeigereihenfolge",
+      "fixed": "Fixiert",
+      "paid": "Abo",
+      "paid_required": "Abo erforderlich",
+      "enabled": "Aktiv",
+      "mobile_visible": "Mobil anzeigen",
+      "example": "z. B. {value}",
+      "add": "Hinzufügen",
+      "load_failed": "Laden fehlgeschlagen",
+      "enabled_done": "Aktiviert",
+      "disabled_done": "Deaktiviert",
+      "updated": "Aktualisiert",
+      "update_failed": "Aktualisierung fehlgeschlagen",
+      "added": "Hinzugefügt",
+      "add_failed": "Hinzufügen fehlgeschlagen",
+      "delete_confirm": "„{key}“ löschen?",
+      "deleted": "Gelöscht",
+      "delete_failed": "Löschen fehlgeschlagen"
+    },
+    "village_categories": {
+      "reload": "Neu laden",
+      "load_failed": "Dorf-Kategorie-Verwaltung – Laden fehlgeschlagen",
+      "name_required": "Der Kategoriename ist erforderlich",
+      "name_too_long": "Bitte höchstens {max} Zeichen eingeben",
+      "added": "Kategorie hinzugefügt",
+      "updated": "Kategorie bearbeitet",
+      "save_failed": "Speichern fehlgeschlagen",
+      "deleted": "Gelöscht",
+      "delete_failed": "Löschen fehlgeschlagen",
+      "level_n": "Ebene {level}",
+      "level": "Ebene",
+      "empty": "Noch keine Kategorien registriert"
+    }
+  }
+}
