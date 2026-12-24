@@ -137,12 +137,18 @@
       "error": "PDF-Erstellung fehlgeschlagen"
     },
     "myShifts": {
-      "title": "Meine Schichtanfragen",
+      "title": "Meine Schichtwünsche und Tauschanträge",
       "empty": "Keine Schichten gefunden",
       "fetchError": "Schichtinformationen konnten nicht abgerufen werden",
-      "description": "Eingereichte Anfragen und ihr Genehmigungsstatus",
+      "description": "Verlauf eingereichter Schichtwünsche und Tauschanträge",
       "scheduleDeleted": "Schichtplan wurde gelöscht",
-      "adminInput": "Vom Verwalter eingetragen"
+      "adminInput": "Vom Verwalter eingetragen",
+      "requestsTitle": "Schichtwünsche",
+      "swapsTitle": "Verlauf der Tauschanträge",
+      "swapsEmpty": "Keine Tauschanträge vorhanden",
+      "swapsFetchError": "Tauschanträge konnten nicht geladen werden",
+      "swapStatusOpenCall": "Offener Aufruf",
+      "swapStatusClaimed": "Freiwilliger gemeldet"
     },
     "page": {
       "title": "Schicht",
@@ -427,6 +433,10 @@
         "accepter": "Tauschpartner: {name}",
         "accepterUnavailable": "Tauschpartner nicht verfügbar",
         "accepterUndecided": "Tauschpartner offen",
+        "recipientOpenCall": "Offen für alle",
+        "recipientMe": "An Sie gerichtet",
+        "recipientSpecific": "An bestimmte Mitglieder gerichtet",
+        "approveBlockedNotDesignated": "Eine Genehmigung ist nicht möglich, weil eine nicht benannte Person angenommen hat. Bitte lehnen Sie die Anfrage ab.",
         "slotDetails": "{date} · {timeRange}",
         "slotUnavailable": "Schichtzeit nicht verfügbar",
         "endsNextDay": "endet am nächsten Tag",

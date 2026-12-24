@@ -9,6 +9,7 @@ const props = defineProps<{
   scopeNotFoundOnDenied?: boolean
 }>()
 
+const { t } = useI18n()
 const emit = defineEmits<{
   select: [equip: EquipmentResponse]
   create: []
@@ -29,7 +30,7 @@ async function loadItems() {
   } catch (e) {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (props.scopeNotFoundOnDenied && markIfDenied(e)) return
-    showError('備品一覧の取得に失敗しました')
+    showError(t('teamBusiness.equipment.list_load_failed'))
   } finally {
     loading.value = false
   }
@@ -38,6 +39,7 @@ async function loadItems() {
 function getStatusClass(status: string): string {
   switch (status) {
     case 'AVAILABLE': return 'bg-green-100 text-green-700'
+    case 'ALL_ASSIGNED':
     case 'ASSIGNED': return 'bg-blue-100 text-blue-700'
     case 'MAINTENANCE': return 'bg-yellow-100 text-yellow-700'
     case 'RETIRED': return 'bg-surface-100 text-surface-500'
@@ -46,8 +48,15 @@ function getStatusClass(status: string): string {
 }
 
 function getStatusLabel(status: string): string {
-  const labels: Record<string, string> = { AVAILABLE: '利用可能', ASSIGNED: '貸出中', MAINTENANCE: 'メンテナンス', RETIRED: '廃棄' }
-  return labels[status] || status
+  switch (status) {
+    case 'AVAILABLE': return t('teamBusiness.equipment.status.AVAILABLE')
+    // BE が返すのは ALL_ASSIGNED（全数貸出中）。ASSIGNED は旧来の値
+    case 'ALL_ASSIGNED':
+    case 'ASSIGNED': return t('teamBusiness.equipment.status.ASSIGNED')
+    case 'MAINTENANCE': return t('teamBusiness.equipment.status.MAINTENANCE')
+    case 'RETIRED': return t('teamBusiness.equipment.status.RETIRED')
+    default: return status
+  }
 }
 
 onMounted(() => loadItems())
@@ -56,9 +65,9 @@ defineExpose({ refresh: loadItems })
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <h2 class="text-lg font-semibold">備品管理</h2>
-      <Button v-if="canManage" label="備品登録" icon="pi pi-plus" @click="emit('create')" />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-lg font-semibold">{{ $t('teamBusiness.equipment.title') }}</h2>
+      <Button v-if="canManage" :label="$t('teamBusiness.equipment.add')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="emit('create')" />
     </div>
 
     <div v-if="loading" class="flex justify-center py-8">
@@ -83,7 +92,7 @@ defineExpose({ refresh: loadItems })
           <h3 class="text-sm font-semibold">{{ item.name }}</h3>
           <div class="text-xs text-surface-400">
             <span v-if="item.category">{{ item.category }} ・ </span>
-            <span>残 {{ item.availableQuantity }}/{{ item.quantity }}</span>
+            <span>{{ $t('teamBusiness.equipment.remaining', { available: item.availableQuantity, total: item.quantity }) }}</span>
             <span v-if="item.assignedTo"> ・ {{ item.assignedTo.displayName }}</span>
           </div>
         </div>
@@ -92,7 +101,7 @@ defineExpose({ refresh: loadItems })
 
     <div v-if="!loading && items.length === 0" class="py-12 text-center">
       <i class="pi pi-box mb-3 text-4xl text-surface-300" />
-      <p class="text-surface-400">備品がありません</p>
+      <p class="text-surface-400">{{ $t('teamBusiness.equipment.empty') }}</p>
     </div>
   </div>
 </template>

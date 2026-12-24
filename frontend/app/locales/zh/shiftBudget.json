@@ -34,9 +34,35 @@
         "periodStartRequired": "请输入开始日期",
         "periodEndRequired": "请输入结束日期",
         "periodEndBeforeStart": "结束日期不得早于开始日期",
-        "optionsLoading": "正在加载选项", "optionsError": "无法加载选项", "retryOptions": "重试", "organizationScope": "整个组织", "projectScope": "项目范围", "organizationProjects": "组织项目", "teamProjects": "所选团队的项目", "selectPlaceholder": "请选择", "noProject": "无项目", "previousPage": "上一页", "nextPage": "下一页", "optionsRequired": "请选择必填选项", "noFiscalYears": "没有可选的会计年度", "noCategories": "此会计年度没有可选费用类别", "noProjects": "没有符合条件的项目"
+        "optionsLoading": "正在加载选项",
+        "optionsError": "无法加载选项",
+        "retryOptions": "重试",
+        "organizationScope": "整个组织",
+        "projectScope": "项目范围",
+        "organizationProjects": "组织项目",
+        "teamProjects": "所选团队的项目",
+        "selectPlaceholder": "请选择",
+        "noProject": "无项目",
+        "previousPage": "上一页",
+        "nextPage": "下一页",
+        "optionsRequired": "请选择必填选项",
+        "noFiscalYears": "没有可选的会计年度",
+        "noCategories": "此会计年度没有可选费用类别",
+        "noProjects": "没有符合条件的项目"
       },
-      "categoryType": { "INCOME": "收入", "EXPENSE": "支出" }, "optionStatus": { "ACTIVE": "进行中", "COMPLETED": "已完成", "ARCHIVED": "已归档" }, "fiscalYearStatus": { "OPEN": "开放", "CLOSED": "已关闭" },
+      "categoryType": {
+        "INCOME": "收入",
+        "EXPENSE": "支出"
+      },
+      "optionStatus": {
+        "ACTIVE": "进行中",
+        "COMPLETED": "已完成",
+        "ARCHIVED": "已归档"
+      },
+      "fiscalYearStatus": {
+        "OPEN": "开放",
+        "CLOSED": "已关闭"
+      },
       "empty": "没有注册的分配",
       "loadError": "获取分配列表失败",
       "createSuccess": "分配已创建",
@@ -44,7 +70,8 @@
       "updateSuccess": "分配已更新",
       "updateError": "更新分配失败（可能是乐观锁冲突）",
       "deleteSuccess": "分配已删除",
-      "deleteError": "删除分配失败"
+      "deleteError": "删除分配失败",
+      "correctionMark": "结账后更正：{amount}"
     },
     "confirmedConsumption": {
       "column": "已确定",
@@ -70,7 +97,10 @@
       "releaseError": "解除已确定的消耗失败",
       "loadError": "获取已确定的消耗失败",
       "close": "关闭",
-      "deleteBlocked": "仍有 {count} 条已确定的消耗，因此无法直接删除。请先通过“查看已确定的消耗”解除。"
+      "deleteBlocked": "仍有 {count} 条已确定的消耗，因此无法直接删除。请先通过“查看已确定的消耗”解除。",
+      "closedAmount": "结账时金额",
+      "correctionTotal": "结账后累计",
+      "correctedAmount": "更正后金额"
     },
     "consumption": {
       "openSummary": "消化明细",
@@ -92,7 +122,8 @@
       "byUserHidden": "因权限不足，无法显示按用户的明细",
       "planned": "预计金额",
       "confirmed": "确定金额",
-      "byUser": "按成员消化明细"
+      "byUser": "按成员消化明细",
+      "addedBreakdown": "其中结账后追加 {count} 件 / {amount}"
     },
     "threshold": {
       "warn80": "预算已达到 80%",
@@ -280,9 +311,14 @@
       "notClosed": "该月尚未结账。月度结账后即可查看未计入的排班。",
       "conflictRetry": "其他管理员已更正此结算期间，因此已重新读取列表和更正编号。请确认内容后再次添加。",
       "rateChanged": "该工作日的时薪初始值已变为 {rate} 日元。请确认您输入的时薪是否仍然正确后再添加。",
-      "conflictGone": "该班次已通过其他操作计入，因此未添加。",
+      "conflictGone": "该班次已不在未计入列表中，因此已中止添加。",
+      "lostResult": "您刚才提交的该班次添加，可能在登记后又被撤销。请先查看结账与更正历史，再进行添加。",
+      "maybeRegistered": "您上次的提交可能已登记该班次。请在结账与更正历史中确认。",
+      "latestChanged": "此班次的内容已因其他操作而改变。请确认最新内容。",
+      "latestValues": "最新值: 出勤日 {date} / 工时 {hours} / 时薪 {rate}",
       "monthLabel": "结算月份",
-      "monthHint": "跨越多个月份的分配按月结算。请选择已结算的月份。"
+      "monthHint": "跨越多个月份的分配按月结算。请选择已结算的月份。",
+      "descriptionViewOnly": "月度结账后，属于该分配但尚未计入的班次（包括重新发布时跳过的班次）。您仅有查看权限，需由预算管理员计入。"
     },
     "closingDay": {
       "title": "结算日设置",
@@ -317,6 +353,102 @@
       "select": "要结算的期间",
       "empty": "没有可结算的期间",
       "notEnded": "未结束"
+    },
+    "corrections": {
+      "title": "结账与更正记录",
+      "open": "结账与更正记录",
+      "periodLabel": "结账期间",
+      "notClosed": "该期间尚未结账。月度结账后可查看更正与记录。",
+      "invalidTarget": "指定的预算分配或结账月份无效。请从分配列表重新打开。",
+      "viewOnly": "您仅有查看权限。更正和取消由预算管理员操作。",
+      "originalSection": "结账时点",
+      "afterSection": "结账后",
+      "totalSection": "更正后合计",
+      "originalAmount": "结账时金额",
+      "lineCount": "明细数",
+      "closedAt": "结账时间",
+      "closeActor": "结账操作者",
+      "closeActorKind": {
+        "MANUAL": "手动",
+        "BATCH": "自动处理",
+        "UNKNOWN": "未知"
+      },
+      "addedCount": "结账后追加件数",
+      "addedAmount": "结账后追加金额",
+      "addedIsBreakdown": "追加金额是更正累计的组成部分。",
+      "correctionDeltaTotal": "更正累计",
+      "postedTotal": "更正后合计",
+      "linesTitle": "当前明细",
+      "linesEmpty": "该结账期间没有明细",
+      "addedBadge": "结账后追加",
+      "cancelledBadge": "已取消",
+      "periodUnknown": "无法确定该明细所属的结账期间，因此不能操作。",
+      "modify": "更正",
+      "cancelLine": "取消计入",
+      "reverse": "撤销此更正",
+      "historyTitle": "更正记录",
+      "historyEmpty": "结账后没有更正",
+      "kind": {
+        "ADD": "追加",
+        "MODIFY": "更正",
+        "CANCEL": "取消",
+        "REVERSAL": "撤销更正"
+      },
+      "actor": "操作者",
+      "delta": "月合计增减",
+      "hours": "时间",
+      "rate": "时薪",
+      "amount": "金额",
+      "reason": "理由",
+      "content": "摘要",
+      "visibilityNote": "您输入的理由，预算查看者也能看到。",
+      "dialogTitle": {
+        "MODIFY": "更正此出勤",
+        "CANCEL": "取消计入",
+        "REVERSE": "撤销更正"
+      },
+      "submitLabel": {
+        "MODIFY": "登记更正",
+        "CANCEL": "取消计入",
+        "REVERSE": "撤销此更正"
+      },
+      "effect": {
+        "MODIFY": "修改此出勤的时间和时薪，并反映到本月预算的计入金额。",
+        "CANCEL": "将此出勤从本月预算的计入中移除。如需撤销最近一次更正，请使用更正历史中的“撤销此更正”。",
+        "REVERSE": "撤销此更正，恢复到更正前的状态。"
+      },
+      "amountChange": "此明细金额：当前 {current} → 登记后 {next}",
+      "close": "关闭",
+      "done": {
+        "MODIFY": "已登记更正",
+        "CANCEL": "已取消计入",
+        "REVERSE": "已撤销更正"
+      },
+      "submitError": "更正登记失败",
+      "unknownResult": "无法确认是否已登记。可以用相同内容再次提交（不会重复登记）。",
+      "conflictRetry": "该结账期间已被其他操作变更，已重新读取最新内容。请确认后再次操作。",
+      "unstable": "读取期间更正不断发生，无法确定内容。请稍后重新读取。",
+      "reloadFailed": "无法读取最新内容。当前显示可能已过期，重新读取前不能操作。",
+      "reload": "重新读取",
+      "errors": {
+        "HOURS_INVALID": "时间须大于0且不超过999.99",
+        "RATE_INVALID": "时薪须在0至99999999.99之间",
+        "REASON_REQUIRED": "请输入理由",
+        "REASON_TOO_LONG": "理由不能超过500个字符",
+        "UNCHANGED": "请修改时间或时薪",
+        "AMOUNT_TOO_LARGE": "时间×时薪的金额不能超过 9,999,999,999.99 日元"
+      },
+      "registeredButSuperseded": "已完成登记，但之后又有其他更正",
+      "registeredButUnverified": "登记已完成，但尚未确认最新状态",
+      "targetGone": "打开的对象已被其他操作更改，无法继续操作，对话框已关闭。",
+      "latestChanged": "该明细已被其他操作更改。请确认最新内容。",
+      "latestValues": "最新值：时间 {hours} / 时薪 {rate} / 状态 {status}",
+      "confirmLatest": "我已确认最新内容",
+      "lineStatus": {
+        "CONFIRMED": "已计入",
+        "CANCELLED": "已取消",
+        "ABSENT": "追加已撤销"
+      }
     }
   }
 }

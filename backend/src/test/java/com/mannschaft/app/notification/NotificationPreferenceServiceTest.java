@@ -85,6 +85,10 @@ class NotificationPreferenceServiceTest {
     @Mock
     private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
 
+    /** 陣 A4-7 T2: 通知種別の絞り込み。モックは既定 false＝開（従来動作）。 */
+    @Mock
+    private com.mannschaft.app.common.featuregate.ExtendedScopeView extendedScopeView;
+
     @InjectMocks
     private NotificationPreferenceService preferenceService;
 

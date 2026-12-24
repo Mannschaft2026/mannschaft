@@ -1,0 +1,184 @@
+{
+  "teamBusiness": {
+    "common": {
+      "add": "Add",
+      "register": "Register",
+      "description": "Description"
+    },
+    "ticket": {
+      "title": "Ticket books",
+      "add": "Add ticket book",
+      "tab_products": "Products",
+      "tab_books": "Issued",
+      "per_tickets": "{count} use(s)",
+      "valid_days": "Valid for {count} day(s)",
+      "remaining": "Left: {remaining}/{total}",
+      "status": {
+        "PENDING": "Awaiting payment",
+        "ACTIVE": "Available",
+        "EXPIRED": "Expired",
+        "EXHAUSTED": "Used up",
+        "CANCELLED": "Cancelled"
+      },
+      "form": {
+        "title": "Add product",
+        "name": "Product name",
+        "name_placeholder": "e.g. 10-session course",
+        "total": "Number of tickets",
+        "validity_days": "Validity (days)",
+        "price": "Price (excl. tax)",
+        "tax_rate": "Tax rate",
+        "online_purchase": "Enable online purchase"
+      }
+    },
+    "service_record": {
+      "title": "Service records",
+      "add": "Add record",
+      "load_failed": "Failed to load service records",
+      "created": "Service record registered",
+      "create_failed": "Failed to register the service record",
+      "confirmed": "Confirmed",
+      "draft": "Draft",
+      "empty": "No service records",
+      "form": {
+        "title": "Add service record",
+        "name": "Title",
+        "name_placeholder": "e.g. Cut and color",
+        "date": "Service date",
+        "memo": "Detailed notes"
+      }
+    },
+    "gamification": {
+      "title": "Points and badges",
+      "load_failed": "Failed to load gamification data",
+      "ranking_load_failed": "Failed to load rankings",
+      "total_points": "Total points",
+      "monthly_points": "Points this month",
+      "badge_count": "Badges earned",
+      "tab_badges": "Badges",
+      "tab_ranking": "Ranking",
+      "badges_empty": "No badges earned yet",
+      "ranking_empty": "No ranking data",
+      "period": {
+        "WEEKLY": "Weekly",
+        "MONTHLY": "Monthly",
+        "YEARLY": "Yearly"
+      }
+    },
+    "equipment": {
+      "title": "Equipment",
+      "add": "Register equipment",
+      "list_load_failed": "Failed to load the equipment list",
+      "empty": "No equipment",
+      "remaining": "Left: {available}/{total}",
+      "status": {
+        "AVAILABLE": "Available",
+        "ASSIGNED": "On loan",
+        "MAINTENANCE": "Maintenance",
+        "RETIRED": "Retired"
+      },
+      "updated_hours_ago": "Updated {count} hour(s) ago",
+      "updated_days_ago": "Updated {count} day(s) ago",
+      "created": "Equipment registered",
+      "create_failed": "Failed to register the equipment",
+      "form": {
+        "title": "Register equipment",
+        "name": "Equipment name",
+        "name_placeholder": "e.g. Soccer ball",
+        "quantity": "Quantity",
+        "type": "Type",
+        "category": "Category",
+        "category_placeholder": "e.g. Balls"
+      },
+      "type": {
+        "REUSABLE": "Reusable",
+        "CONSUMABLE": "Consumable"
+      }
+    },
+    "performance": {
+      "title": "Performance",
+      "load_failed": "Failed to load performance data",
+      "team_average": "Team average",
+      "team_average_unit": "Team average ({unit})",
+      "best": "Best record",
+      "records": "Records: {count}",
+      "empty": "No performance data"
+    },
+    "skill": {
+      "title": "Skills & Certifications",
+      "load_failed": "Failed to load data",
+      "list_title": "Skill list",
+      "matrix_title": "Skill matrix",
+      "category_title": "Category management",
+      "category": "Category",
+      "status_label": "Status",
+      "status": {
+        "ACTIVE": "Valid",
+        "EXPIRED": "Expired",
+        "PENDING_REVIEW": "Pending review",
+        "NONE": "Not registered"
+      },
+      "list": {
+        "all": "All",
+        "all_categories": "All categories",
+        "load_failed": "Failed to load the skill list",
+        "deleted": "Skill deleted",
+        "delete_failed": "Failed to delete the skill",
+        "verified": "Skill approved",
+        "verify_failed": "Failed to approve the skill",
+        "certificate_failed": "Failed to load the certificate",
+        "register": "Register skill",
+        "keyword": "Search by keyword",
+        "empty": "No skills or certifications",
+        "acquired": "Acquired: {date}",
+        "expires": "Expires: {date}",
+        "approved_on": "Approved ({date})"
+      },
+      "matrix": {
+        "load_failed": "Failed to load the skill matrix",
+        "empty": "No matrix data",
+        "member": "Member"
+      },
+      "category_form": {
+        "load_failed": "Failed to load the categories",
+        "updated": "Category updated",
+        "created": "Category created",
+        "save_failed": "Failed to save the category",
+        "deleted": "Category deleted",
+        "delete_failed": "Failed to delete the category",
+        "add": "Add category",
+        "edit": "Edit category",
+        "empty": "No categories",
+        "inactive": "Inactive",
+        "active": "Active",
+        "order_value": "Display order: {order}",
+        "order": "Display order",
+        "name": "Category name",
+        "name_placeholder": "e.g. Driver's license",
+        "description_placeholder": "Category description",
+        "icon": "Icon",
+        "icon_placeholder": "e.g. pi pi-car",
+        "icon_hint": "Enter a PrimeIcons class name"
+      },
+      "form": {
+        "edit_title": "Edit skill",
+        "create_title": "Register skill",
+        "upload_failed": "Failed to upload the certificate",
+        "updated": "Skill updated",
+        "created": "Skill registered",
+        "save_failed": "Failed to save the skill",
+        "category_placeholder": "Select a category",
+        "name": "Skill name",
+        "name_placeholder": "e.g. Standard driver's license",
+        "issuer": "Issuer",
+        "issuer_placeholder": "e.g. Public Safety Commission",
+        "number": "Certification number",
+        "number_placeholder": "e.g. ABC-12345",
+        "acquired_on": "Date acquired",
+        "expires_at": "Expiration date",
+        "certificate": "Certificate",
+        "certificate_uploaded": "Certificate uploaded"
+      }
+    }
+  }
+}

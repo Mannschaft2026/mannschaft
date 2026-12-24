@@ -52,6 +52,12 @@ class OrganizationModuleControllerTest {
     @Mock private AccessControlService accessControlService;
     @Mock private OrganizationService organizationService;
 
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    /** 陣 A4-7 T1: 実物の絞り込み（開放中に固定。範囲外もそのまま返す）。 */
+    @org.mockito.Spy
+    private com.mannschaft.app.template.service.ModuleScopeView moduleScopeView =
+            com.mannschaft.app.template.ModuleScopeViewTestSupport.open();
+
     @InjectMocks
     private OrganizationModuleController controller;
 

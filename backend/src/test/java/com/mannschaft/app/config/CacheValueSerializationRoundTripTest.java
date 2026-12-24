@@ -9,7 +9,7 @@ import com.mannschaft.app.template.dto.ModuleSummaryResponse;
 import com.mannschaft.app.template.dto.OrgModuleResponse;
 import com.mannschaft.app.template.dto.TeamModuleResponse;
 import com.mannschaft.app.template.dto.TemplateResponse;
-import com.mannschaft.app.template.dto.TemplateSummaryResponse;
+import com.mannschaft.app.template.service.TemplateCatalogEntry;
 import com.mannschaft.app.todo.dto.TodoStatusLabelView;
 import com.mannschaft.app.visibility.VisibilityTemplateRuleType;
 import com.mannschaft.app.visibility.dto.VisibilityTemplateRuleView;
@@ -223,18 +223,19 @@ class CacheValueSerializationRoundTripTest {
     // ============================================================
 
     @Test
-    @DisplayName("templates: TemplateSummaryResponse リストは往復後も値が保たれる")
+    @DisplayName("templates: TemplateCatalogEntry リスト（構成モジュールの slug 付き。陣 A4-7 T1）は往復後も値が保たれる")
     void templateSummaryList_往復できる() {
-        List<TemplateSummaryResponse> original = new ArrayList<>(List.of(
-                new TemplateSummaryResponse(1L, "少年野球", "youth-baseball", "SPORTS", 5)));
+        List<TemplateCatalogEntry> original = new ArrayList<>(List.of(
+                new TemplateCatalogEntry(1L, "少年野球", "youth-baseball", "SPORTS",
+                        new ArrayList<>(List.of("schedule", "shift")))));
 
         @SuppressWarnings("unchecked")
-        List<TemplateSummaryResponse> r = (List<TemplateSummaryResponse>) roundTrip(original);
+        List<TemplateCatalogEntry> r = (List<TemplateCatalogEntry>) roundTrip(original);
 
         assertThat(r).hasSize(1);
         assertThat(r.get(0).getName()).isEqualTo("少年野球");
         assertThat(r.get(0).getSlug()).isEqualTo("youth-baseball");
-        assertThat(r.get(0).getModuleCount()).isEqualTo(5);
+        assertThat(r.get(0).getModuleSlugs()).containsExactly("schedule", "shift");
     }
 
     @Test
