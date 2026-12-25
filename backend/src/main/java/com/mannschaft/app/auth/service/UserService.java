@@ -1,5 +1,6 @@
 package com.mannschaft.app.auth.service;
 
+import com.mannschaft.app.auth.event.UserProfileUpdatedEvent;
 import com.mannschaft.app.auth.AuthErrorCode;
 import com.mannschaft.app.auth.DmReceiveFrom;
 import com.mannschaft.app.auth.entity.EmailChangeTokenEntity;
@@ -430,6 +431,8 @@ public class UserService {
             eventPublisher.publish(new UserPostalCodeUpdatedEvent(userId));
             log.debug("UserPostalCodeUpdatedEvent 発行: userId={}", userId);
         }
+
+        eventPublisher.publish(new UserProfileUpdatedEvent(userId));
 
         return getUserProfile(userId);
     }

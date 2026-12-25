@@ -31,7 +31,7 @@ onGateOk(async () => {
       <PageLoading v-if="loading" />
       <div v-else>
         <div class="mb-4">
-          <BackButton :to="`/teams/${teamSlug}/workflows`" label="申請一覧に戻る" />
+          <BackButton :to="`/teams/${teamSlug}/workflows`" :label="$t('workflow.common.back_to_list')" />
         </div>
 
         <WorkflowTemplateList scope-type="team" :scope-id="teamSlug" :can-edit="isAdminOrDeputy" />
