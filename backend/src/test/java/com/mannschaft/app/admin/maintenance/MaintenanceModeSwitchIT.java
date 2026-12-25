@@ -334,13 +334,13 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
         rateLimitUses(live);
         MvcResult counted = get(STATUS_API, null);
         assertThat(statusOf(counted)).isEqualTo(200);
-        assertThat(counted.getResponse().getHeader("X-RateLimit-Limit")).as("レート制限の対象").isEqualTo("30");
-        assertThat(live.keys("mannschaft:rate:public-api:MISC_LOW:*")).as("実 Valkey で数えている").isNotEmpty();
+        assertThat(counted.getResponse().getHeader("X-RateLimit-Limit")).as("レート制限の対象").isEqualTo("300");
+        assertThat(live.keys("mannschaft:rate:public-api:MAINTENANCE_STATUS:*")).as("実 Valkey で数えている").isNotEmpty();
 
         valkeyIsDown();
         rateLimitUses(new StringRedisTemplate(deadConnection));
-        for (int i = 0; i < 35; i++) {
-            assertThat(statusOf(get(STATUS_API, null))).as("Valkey 停止中の %d 回目（上限は30）", i + 1).isEqualTo(200);
+        for (int i = 0; i < 305; i++) {
+            assertThat(statusOf(get(STATUS_API, null))).as("Valkey 停止中の %d 回目（上限は300）", i + 1).isEqualTo(200);
         }
     }
 
