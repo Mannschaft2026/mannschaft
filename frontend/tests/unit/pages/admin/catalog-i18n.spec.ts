@@ -4,32 +4,28 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
 import SeasonalWallpapersPage from '~/pages/admin/seasonal-wallpapers.vue'
 import StoragePlansPage from '~/pages/admin/storage-plans.vue'
-import TaxSettingsPage from '~/pages/admin/tax-settings.vue'
 import TemplatesPage from '~/pages/admin/templates.vue'
 
 /**
- * 壁紙・ストレージプラン・消費税・テンプレートの画面のうち、BE の API が無い・契約が合わないため実機で通せない部分の
+ * 壁紙・ストレージプラン・テンプレートの画面のうち、BE の API が無い・契約が合わないため実機で通せない部分の
  * 文言を確かめる（CMP-260905-2214）。
  */
 const { api, notice } = vi.hoisted(() => ({
   api: {
     getStoragePlans: vi.fn(), createStoragePlan: vi.fn(), updateStoragePlan: vi.fn(), deleteStoragePlan: vi.fn(),
     getStorageUsage: vi.fn(),
-    getTaxSettings: vi.fn(), createTaxSetting: vi.fn(), updateTaxSetting: vi.fn(), deleteTaxSetting: vi.fn(),
     getTemplateWallpapers: vi.fn(), createTemplateWallpaper: vi.fn(), deleteTemplateWallpaper: vi.fn(),
     createTemplate: vi.fn(), deleteTemplate: vi.fn(),
   },
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }))
 mockNuxtImport('useStoragePlanApi', () => () => api)
-mockNuxtImport('useTaxSettingApi', () => () => api)
 mockNuxtImport('useSystemAdminApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
 
 const plan = {
   id: 1, name: 'P', freeQuotaBytes: 1024, monthlyPrice: 100, yearlyPrice: 1000, overageUnitPrice: 5, hardCapBytes: 2048,
 }
-const tax = { name: 'T', updatedAt: '2026-01-01T00:00:00' }
 const wallpaper = { templateSlug: 's', imageUrl: '/a.png', thumbnailUrl: '/a.png', category: 'SEASONAL', sortOrder: 3 }
 
 let wrapper: VueWrapper | undefined
@@ -56,7 +52,7 @@ async function type(value: string) {
 }
 const messages = (fn: typeof notice.success) => fn.mock.calls.map(([message]) => message)
 
-describe('管理画面（壁紙・ストレージプラン・消費税・テンプレート）の表示言語', () => {
+describe('管理画面（壁紙・ストレージプラン・テンプレート）の表示言語', () => {
   // 初回の切替は言語ファイル一式の読み込みを伴い、混んだ環境ではテスト1件の制限時間を超えるため、先に済ませる
   beforeAll(async () => {
     const { $i18n } = useNuxtApp()
@@ -100,54 +96,6 @@ describe('管理画面（壁紙・ストレージプラン・消費税・テン�
       expect(dialog().textContent).toContain(titles[1])
       await press(labelled(dialog(), submits[1]))
       await press(icon('pi-trash'))
-    }
-    expect(messages(notice.success)).toEqual(done)
-    expect(messages(notice.error)).toEqual(failed)
-  })
-
-  it.each([
-    {
-      locale: 'ja', headers: ['税名称', '税率', '表示方式', 'ステータス', '更新日', '操作'],
-      toggled: ['税抜表示', '無効'], deleteTitle: '税率の削除',
-      rows: [['税込', '有効'], ['税抜', '無効']], add: '税率を追加', edit: '税率を編集',
-      submits: ['追加する', '更新する', '削除する'], confirm: '「T」（10%）を削除しますか？',
-      done: ['税率を追加しました', '税率を更新しました', '税率を削除しました'],
-      failed: ['追加に失敗しました', '更新に失敗しました', '削除に失敗しました'],
-    },
-    {
-      locale: 'en', headers: ['Tax name', 'Tax rate', 'Price display', 'Status', 'Updated on', 'Actions'],
-      toggled: ['Show prices without tax', 'Inactive'], deleteTitle: 'Delete tax rate',
-      rows: [['Tax included', 'Active'], ['Tax excluded', 'Inactive']], add: 'Add tax rate', edit: 'Edit tax rate',
-      submits: ['Add', 'Update', 'Delete'], confirm: 'Delete "T" (10%)?',
-      done: ['Tax rate added', 'Tax rate updated', 'Tax rate deleted'],
-      failed: ['Failed to add', 'Failed to update', 'Failed to delete'],
-    },
-  ] as const)('$locale: 消費税の表示方式・ダイアログ・確認文・通知', async ({
-    locale, headers, toggled, deleteTitle, rows, add, edit, submits, confirm, done, failed,
-  }) => {
-    await useNuxtApp().$i18n.setLocale(locale)
-    api.getTaxSettings.mockResolvedValue({
-      data: [
-        { ...tax, id: 1, rate: 10, isIncludedInPrice: true, isActive: true },
-        { ...tax, id: 2, rate: 8, isIncludedInPrice: false, isActive: false },
-      ],
-    })
-    for (const fails of [false, true]) {
-      if (fails) for (const fn of [api.createTaxSetting, api.updateTaxSetting, api.deleteTaxSetting]) fn.mockRejectedValue(new Error('x'))
-      await mount(TaxSettingsPage)
-      expect(wrapper!.findAll('thead th').map((th) => th.text())).toEqual(headers)
-      expect(wrapper!.findAll('tbody tr').map((tr) => tr.findAll('.p-tag').map((tag) => tag.text()))).toEqual(rows)
-      await press(labelled(wrapper!.element, add))
-      await type('N')
-      await press(labelled(dialog(), submits[0]))
-      await mount(TaxSettingsPage)
-      await press(wrapper!.findAll('tbody .pi-pencil')[1]!.element.closest('button'))
-      for (const text of [edit, ...toggled]) expect(dialog().textContent).toContain(text)
-      await press(labelled(dialog(), submits[1]))
-      await mount(TaxSettingsPage)
-      await press(icon('pi-trash'))
-      for (const text of [deleteTitle, confirm]) expect(dialog().textContent).toContain(text)
-      await press(labelled(dialog(), submits[2]))
     }
     expect(messages(notice.success)).toEqual(done)
     expect(messages(notice.error)).toEqual(failed)

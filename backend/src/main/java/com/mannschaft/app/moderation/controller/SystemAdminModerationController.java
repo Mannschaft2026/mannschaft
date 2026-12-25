@@ -4,6 +4,8 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
+import com.mannschaft.app.moderation.AppealStatus;
+import com.mannschaft.app.moderation.dto.AdminAppealResponse;
 import com.mannschaft.app.moderation.dto.AppealResponse;
 import com.mannschaft.app.moderation.dto.CreateModerationTemplateRequest;
 import com.mannschaft.app.moderation.dto.EscalateReReviewRequest;
@@ -21,6 +23,7 @@ import com.mannschaft.app.moderation.dto.YabaiUnflagResponse;
 import com.mannschaft.app.moderation.dto.SettingsHistoryResponse;
 import com.mannschaft.app.moderation.ModerationExtMapper;
 import com.mannschaft.app.moderation.service.ContentReportService;
+import com.mannschaft.app.moderation.service.ModerationAppealAdminQueryService;
 import com.mannschaft.app.moderation.service.ModerationAppealService;
 import com.mannschaft.app.moderation.service.ModerationSettingsService;
 import com.mannschaft.app.moderation.service.ModerationTemplateService;
@@ -76,6 +79,7 @@ public class SystemAdminModerationController {
     private final ContentReportService contentReportService;
     private final UserViolationService violationService;
     private final ModerationAppealService appealService;
+    private final ModerationAppealAdminQueryService appealAdminQueryService;
     private final YabaiUnflagService unflagService;
     private final WarningReReviewService reReviewService;
     private final ModerationTemplateService templateService;
@@ -123,15 +127,16 @@ public class SystemAdminModerationController {
     // ========== 異議申立て ==========
 
     /**
-     * 異議申立て一覧を取得する。
+     * 異議申立て一覧を新しい順に取得する。{@code status} の未指定・空文字は全件（INVITED を含む）。
      */
     @GetMapping("/appeals")
     @Operation(summary = "異議申立て一覧取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    public ResponseEntity<PagedResponse<AppealResponse>> getAppeals(
+    public ResponseEntity<PagedResponse<AdminAppealResponse>> getAppeals(
+            @RequestParam(required = false) AppealStatus status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Page<AppealResponse> appeals = appealService.getAppeals(PageRequest.of(page, size));
+        Page<AdminAppealResponse> appeals = appealAdminQueryService.getAppeals(status, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 appeals.getTotalElements(), page, size, appeals.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(appeals.getContent(), meta));

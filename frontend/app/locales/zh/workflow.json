@@ -1,0 +1,101 @@
+{
+  "workflow": {
+    "common": {
+      "back_to_list": "返回申请列表",
+      "status_draft": "草稿",
+      "status_submitted": "申请中",
+      "status_approved": "已批准",
+      "status_rejected": "已驳回",
+      "status_withdrawn": "已撤回",
+      "status_pending": "待处理",
+      "status_completed": "已完成",
+      "decision_approved": "批准",
+      "decision_rejected": "驳回",
+      "decision_none": "未处理",
+      "approve": "批准",
+      "reject": "驳回",
+      "request_fallback": "申请 #{id}",
+      "comment": "评论",
+      "title": "标题",
+      "new_request": "新建申请",
+      "delete_failed": "删除失败"
+    },
+    "list": {
+      "heading": "工作流申请",
+      "manage_templates": "模板管理",
+      "all": "全部",
+      "step": "步骤",
+      "requested_at": "申请日期",
+      "created_at": "创建日期",
+      "empty": "暂无申请"
+    },
+    "form": {
+      "template_required": "请选择模板",
+      "created": "申请已创建",
+      "template": "模板",
+      "template_placeholder": "选择模板",
+      "title_placeholder": "申请标题（可选）",
+      "values": "输入值（JSON）",
+      "values_placeholder": "字段值（JSON 格式，可选）"
+    },
+    "detail": {
+      "approval_flow": "审批流程",
+      "no_steps": "暂无审批步骤",
+      "approver": "审批人 #{id}：",
+      "quoted_comment": "“{comment}”",
+      "load_failed": "获取申请信息失败",
+      "submit_confirm": "确定要提交此申请吗？",
+      "submitted": "申请已提交",
+      "submit_failed": "提交失败",
+      "withdraw_confirm": "确定要撤回此申请吗？",
+      "withdrawn": "申请已撤回",
+      "withdraw_failed": "撤回失败",
+      "approved": "已批准",
+      "rejected": "已驳回",
+      "process_failed": "处理失败",
+      "comment_added": "评论已添加",
+      "comment_add_failed": "添加评论失败",
+      "comment_deleted": "评论已删除",
+      "submit": "提交",
+      "withdraw": "撤回",
+      "requested_at": "申请日期：{date}",
+      "values": "输入内容"
+    },
+    "comment": {
+      "delete_confirm": "确定要删除此评论吗？",
+      "placeholder": "输入评论...",
+      "heading": "评论 ({count})",
+      "user": "用户 #{id}",
+      "send": "发表评论"
+    },
+    "decision": {
+      "approve_confirm": "确定要批准此申请吗？",
+      "reject_confirm": "确定要驳回此申请吗？",
+      "seal": "电子印章",
+      "seal_placeholder": "选择印章",
+      "comment_placeholder": "评论（可选）"
+    },
+    "template": {
+      "delete_confirm": "确定要删除此模板吗？",
+      "deleted": "模板已删除",
+      "deactivated": "模板已停用",
+      "activated": "模板已启用",
+      "operation_failed": "操作失败",
+      "created": "模板已创建",
+      "create_failed": "创建失败",
+      "updated": "模板已更新",
+      "update_failed": "更新失败",
+      "heading": "工作流模板",
+      "create_title": "创建模板",
+      "edit_title": "编辑模板",
+      "name": "模板名称",
+      "description": "说明",
+      "description_placeholder": "说明（可选）",
+      "active": "启用",
+      "inactive": "停用",
+      "seal": "盖章",
+      "seal_required": "必须盖章",
+      "empty": "暂无模板"
+    }
+  }
+}
