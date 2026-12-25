@@ -25,6 +25,8 @@ const priority = ref<IncidentPriority>('MEDIUM')
 const categories = ref<IncidentCategoryResponse[]>([])
 const submitting = ref(false)
 const isEdit = computed(() => !!props.editId)
+/** 編集対象を読み込めるまでは保存させない（空の値で上書きしないため）。 */
+const loaded = ref(false)
 
 const priorityOptions = computed(() => [
   { label: t('incident.page.priority_low'), value: 'LOW' },
@@ -48,19 +50,21 @@ async function loadExisting() {
     description.value = res.data.description || ''
     categoryId.value = res.data.categoryId ?? undefined
     priority.value = res.data.priority
+    loaded.value = true
   } catch {
     showError(t('incident.page.load_failed'))
   }
 }
 
 async function onSubmit() {
-  if (!title.value.trim() || submitting.value) return
+  if (!title.value.trim() || submitting.value || (isEdit.value && !loaded.value)) return
   submitting.value = true
   try {
     if (isEdit.value && props.editId) {
       await updateIncident(props.editId, {
         title: title.value.trim(),
-        description: description.value.trim() || undefined,
+        // 空文字は「空にする」（未指定は変更なし）
+        description: description.value.trim(),
         priority: priority.value,
       })
       showSuccess(t('incident.form.updated'))
@@ -90,13 +94,14 @@ function resetForm() {
   description.value = ''
   categoryId.value = undefined
   priority.value = 'MEDIUM'
+  loaded.value = false
 }
 
 watch(visible, (v) => {
   if (v) {
     loadCategories()
+    resetForm()
     if (props.editId) loadExisting()
-    else resetForm()
   }
 })
 </script>
@@ -153,7 +158,7 @@ watch(visible, (v) => {
       <Button
         :label="isEdit ? $t('button.update') : $t('incident.list.report')"
         :loading="submitting"
-        :disabled="!title.trim()"
+        :disabled="!title.trim() || (isEdit && !loaded)"
         @click="onSubmit"
       />
     </template>

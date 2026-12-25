@@ -3,6 +3,7 @@ import type {
   IncidentResponse,
   IncidentStatus,
   IncidentCommentResponse,
+  IncidentStatusHistoryResponse,
 } from '~/types/incident'
 
 const props = defineProps<{
@@ -13,6 +14,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: []
   updated: []
+  edit: []
 }>()
 
 const { t } = useI18n()
@@ -22,48 +24,31 @@ const {
   assignIncident,
   deleteIncident,
   getComments,
+  getStatusHistories,
 } = useIncidentApi()
+const { getStatusLabel, getStatusClass } = useIncidentStatus()
 const { success: showSuccess, error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { formatDateTime } = useDatetime()
 
 const incident = ref<IncidentResponse | null>(null)
 const comments = ref<IncidentCommentResponse[]>([])
+const histories = ref<IncidentStatusHistoryResponse[]>([])
+const historyLoadFailed = ref(false)
 const loading = ref(false)
 const showStatusDialog = ref(false)
 const showAssignDialog = ref(false)
-const selectedStatus = ref<IncidentStatus>('OPEN')
+const selectedStatus = ref<IncidentStatus>('REPORTED')
 const statusComment = ref('')
 const assigneeId = ref<number | undefined>(undefined)
 const submitting = ref(false)
 const loadError = ref<'forbidden' | 'unexpected' | null>(null)
 
-const statusOptions = computed(() => [
-  { label: t('incident.page.status_open'), value: 'OPEN' },
-  { label: t('incident.page.status_in_progress'), value: 'IN_PROGRESS' },
-  { label: t('incident.page.status_resolved'), value: 'RESOLVED' },
-  { label: t('incident.page.status_closed'), value: 'CLOSED' },
-])
-
-function getStatusClass(status: IncidentStatus): string {
-  switch (status) {
-    case 'OPEN': return 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300'
-    case 'IN_PROGRESS': return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300'
-    case 'RESOLVED': return 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-    case 'CLOSED': return 'bg-surface-100 text-surface-500 dark:bg-surface-700 dark:text-surface-400'
-    default: return 'bg-surface-100'
-  }
-}
-
-function getStatusLabel(status: IncidentStatus): string {
-  const labels: Record<IncidentStatus, string> = {
-    OPEN: t('incident.page.status_open'),
-    IN_PROGRESS: t('incident.page.status_in_progress'),
-    RESOLVED: t('incident.page.status_resolved'),
-    CLOSED: t('incident.page.status_closed'),
-  }
-  return labels[status] || status
-}
+const statusOptions = computed(() =>
+  (incident.value?.allowedTransitions ?? []).map((status) => ({ label: getStatusLabel(status), value: status })),
+)
+const commentRequired = computed(() => selectedStatus.value === 'REOPENED')
+const canSubmitStatus = computed(() => !commentRequired.value || !!statusComment.value.trim())
 
 function getPriorityClass(priority: string): string {
   switch (priority) {
@@ -85,13 +70,17 @@ async function loadIncident() {
   loadError.value = null
   incident.value = null
   comments.value = []
+  histories.value = []
+  historyLoadFailed.value = false
   try {
-    const [incRes, comRes] = await Promise.all([
+    const [incRes, comRes, hisRes] = await Promise.all([
       getIncident(props.incidentId),
       getComments(props.incidentId),
+      getStatusHistories(props.incidentId),
     ])
     incident.value = incRes.data
     comments.value = comRes.data
+    histories.value = hisRes.data
   } catch (error) {
     const status = (error as { statusCode?: number; status?: number; response?: { status?: number } }).statusCode
       ?? (error as { status?: number }).status
@@ -103,25 +92,48 @@ async function loadIncident() {
   }
 }
 
+async function loadHistories() {
+  historyLoadFailed.value = false
+  try {
+    histories.value = (await getStatusHistories(props.incidentId)).data
+  } catch {
+    histories.value = []
+    historyLoadFailed.value = true
+    showError(t('incident.page.load_failed'))
+  }
+}
+
+/** 編集の保存後に、表示を保ったまま本体を取り直す。 */
+async function refresh() {
+  try {
+    incident.value = (await getIncident(props.incidentId)).data
+  } catch {
+    showError(t('incident.page.load_failed'))
+  }
+}
+defineExpose({ refresh })
+
 function openStatusDialog() {
-  if (!incident.value) return
-  selectedStatus.value = incident.value.status
+  const first = incident.value?.allowedTransitions[0]
+  if (!first) return
+  selectedStatus.value = first
   statusComment.value = ''
   showStatusDialog.value = true
 }
 
 async function onChangeStatus() {
-  if (submitting.value) return
+  if (submitting.value || !canSubmitStatus.value) return
   submitting.value = true
   try {
     const res = await changeStatus(props.incidentId, {
       status: selectedStatus.value,
-      comment: statusComment.value || undefined,
+      comment: statusComment.value.trim() || undefined,
     })
     incident.value = res.data
     showStatusDialog.value = false
     showSuccess(t('incident.detail.status_changed'))
     emit('updated')
+    await loadHistories()
   } catch {
     showError(t('incident.detail.status_change_failed'))
   } finally {
@@ -168,8 +180,17 @@ watch(() => props.incidentId, () => loadIncident())
     <!-- 戻るボタン + アクション -->
     <div class="mb-4 flex items-center justify-between">
       <Button icon="pi pi-arrow-left" :label="$t('incident.detail.back_to_list')" text size="small" @click="emit('back')" />
-      <div v-if="canManage" class="flex items-center gap-1">
+      <div class="flex flex-wrap items-center justify-end gap-1">
         <Button
+          v-if="incident.canEdit"
+          icon="pi pi-pencil"
+          :label="$t('button.edit')"
+          text
+          size="small"
+          @click="emit('edit')"
+        />
+        <Button
+          v-if="incident.allowedTransitions.length > 0"
           icon="pi pi-sync"
           :label="$t('incident.detail.change_status')"
           text
@@ -177,6 +198,7 @@ watch(() => props.incidentId, () => loadIncident())
           @click="openStatusDialog"
         />
         <Button
+          v-if="canManage"
           icon="pi pi-user"
           :label="$t('incident.detail.assign')"
           text
@@ -184,6 +206,7 @@ watch(() => props.incidentId, () => loadIncident())
           @click="showAssignDialog = true"
         />
         <Button
+          v-if="canManage"
           icon="pi pi-trash"
           :label="$t('button.delete')"
           text
@@ -198,6 +221,7 @@ watch(() => props.incidentId, () => loadIncident())
     <div class="rounded-xl border border-surface-300 bg-surface-0 p-6 dark:border-surface-600 dark:bg-surface-800">
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <span
+          data-testid="incident-status"
           :class="getStatusClass(incident.status)"
           class="rounded px-2 py-0.5 text-xs font-medium"
         >
@@ -233,6 +257,40 @@ watch(() => props.incidentId, () => loadIncident())
       <div v-else class="text-sm text-surface-400">{{ $t('incident.detail.no_description') }}</div>
     </div>
 
+    <!-- ステータス変更履歴 -->
+    <div class="mt-6" data-testid="incident-status-history">
+      <h3 class="mb-3 text-sm font-semibold text-surface-500">
+        {{ $t('incident.detail.status_history') }}
+      </h3>
+      <ul class="flex flex-col gap-3">
+        <li
+          v-for="history in histories"
+          :key="history.id"
+          class="rounded-lg border border-surface-100 bg-surface-0 p-4 dark:border-surface-600 dark:bg-surface-800"
+        >
+          <div class="flex flex-wrap items-center gap-2 text-sm">
+            <template v-if="history.fromStatus">
+              <span>{{ getStatusLabel(history.fromStatus) }}</span>
+              <i class="pi pi-arrow-right text-xs text-surface-400" />
+            </template>
+            <span class="font-medium">{{ getStatusLabel(history.toStatus) }}</span>
+          </div>
+          <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-surface-400">
+            <span class="font-medium text-surface-600 dark:text-surface-300">{{ history.user.displayName }}</span>
+            <span>{{ formatDateTime(history.createdAt) }}</span>
+          </div>
+          <p v-if="history.comment" class="mt-2 whitespace-pre-wrap text-sm">{{ history.comment }}</p>
+        </li>
+      </ul>
+      <div v-if="historyLoadFailed" class="py-4 text-center text-sm text-surface-400">
+        <p class="mb-2">{{ $t('incident.page.load_failed') }}</p>
+        <Button :label="$t('incident.page.retry')" size="small" @click="loadHistories" />
+      </div>
+      <div v-else-if="histories.length === 0" class="py-4 text-center text-sm text-surface-400">
+        {{ $t('incident.detail.no_status_history') }}
+      </div>
+    </div>
+
     <!-- コメント一覧 -->
     <div class="mt-6">
       <h3 class="mb-3 text-sm font-semibold text-surface-500">
@@ -246,7 +304,7 @@ watch(() => props.incidentId, () => loadIncident())
         >
           <div class="mb-2 flex items-center gap-2 text-xs text-surface-400">
             <span class="font-medium text-surface-600 dark:text-surface-300">
-              {{ $t('incident.detail.user', { id: comment.userId }) }}
+              {{ comment.user.displayName }}
             </span>
             <span>{{ relativeTime(comment.createdAt) }}</span>
           </div>
@@ -277,11 +335,13 @@ watch(() => props.incidentId, () => loadIncident())
           />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('incident.detail.comment_optional') }}</label>
+          <label class="mb-1 block text-sm font-medium">{{ commentRequired ? $t('incident.detail.comment_required') : $t('incident.detail.comment_optional') }}</label>
           <Textarea
             v-model="statusComment"
             auto-resize
             rows="3"
+            maxlength="500"
+            :required="commentRequired"
             class="w-full"
             :placeholder="$t('incident.detail.status_reason')"
           />
@@ -289,7 +349,7 @@ watch(() => props.incidentId, () => loadIncident())
       </div>
       <template #footer>
         <Button :label="$t('button.cancel')" text @click="showStatusDialog = false" />
-        <Button :label="$t('incident.detail.change')" :loading="submitting" @click="onChangeStatus" />
+        <Button :label="$t('incident.detail.change')" :loading="submitting" :disabled="!canSubmitStatus" @click="onChangeStatus" />
       </template>
     </Dialog>
 

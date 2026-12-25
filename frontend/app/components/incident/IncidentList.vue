@@ -28,38 +28,11 @@ const size = ref(20)
 const totalElements = ref(0)
 const totalPages = ref(0)
 
+const { getStatusLabel, getStatusClass } = useIncidentStatus()
 const statusOptions = computed(() => [
   { label: t('incident.list.all'), value: '' },
-  { label: t('incident.page.status_open'), value: 'OPEN' },
-  { label: t('incident.page.status_in_progress'), value: 'IN_PROGRESS' },
-  { label: t('incident.page.status_resolved'), value: 'RESOLVED' },
-  { label: t('incident.page.status_closed'), value: 'CLOSED' },
+  ...INCIDENT_STATUSES.map((status) => ({ label: getStatusLabel(status), value: status })),
 ])
-
-function getStatusClass(status: IncidentStatus): string {
-  switch (status) {
-    case 'OPEN':
-      return 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300'
-    case 'IN_PROGRESS':
-      return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300'
-    case 'RESOLVED':
-      return 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-    case 'CLOSED':
-      return 'bg-surface-100 text-surface-500 dark:bg-surface-700 dark:text-surface-400'
-    default:
-      return 'bg-surface-100'
-  }
-}
-
-function getStatusLabel(status: IncidentStatus): string {
-  const labels: Record<IncidentStatus, string> = {
-    OPEN: t('incident.page.status_open'),
-    IN_PROGRESS: t('incident.page.status_in_progress'),
-    RESOLVED: t('incident.page.status_resolved'),
-    CLOSED: t('incident.page.status_closed'),
-  }
-  return labels[status] || status
-}
 
 function getPriorityClass(priority: string): string {
   switch (priority) {
