@@ -5,6 +5,7 @@ import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 
 /**
@@ -21,7 +22,8 @@ import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
  * 権限名の一覧は持たない（新しい権限で判定が漏れないように）。
  *
  * 陣 A4-7 T8a: 閉鎖中の範囲外を含むグループ（`restrictedByExtendedScope`）は新しく付けられない（付いている分は外せる）。
- * 一覧は表示版と一緒に持ち、保存に添える。開閉が変わった・保存が拒否されたときは取り直して選択を初期化する。
+ * 一覧は表示版と一緒に持ち、保存に添える。保存が拒否されたときは取り直して選択を
+ * 初期化する（拒否の理由を知らせる）。開閉が変わっただけの取り直しは未保存の選択を残し、使えなくなった分だけを外して知らせる。
  *
  * 開くときの文脈は、props（visible・member・スコープ）の反映がすべて終わってから固定する（監視は既定の pre。
  * sync だと visible だけが先に変わり、古い member の割当を固定してしまう）。開いている間に親が渡す割当が変わったら、
@@ -65,6 +67,7 @@ function roleLabel(role: string | null | undefined): string {
 }
 const toast = useToast()
 const { error: notifyError } = useNotification()
+const dismiss = useDialogDismissal()
 const featureFlags = useFeatureFlagStore()
 const { fetchConsistent, disagrees } = useConsistentViewFetch()
 const teamApi = useTeamMembers()
@@ -257,7 +260,68 @@ function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
  * `parentNotified` は、この読み込み直しを親にもう知らせたとき(同じ読み込みで二重に知らせない)。
  * `withRow` は、対象の行も必ず取るとき。
  */
-function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadResult> {
+/** 取り直しをまたいで残す、未保存の選択（利用者の操作でない取り直しだけが使う）。 */
+interface Intent {
+  /** 選んだ時点の前提（`baselineKey`）。違えば選択は引き継げない。 */
+  readonly basis: string
+  readonly add: number[]
+  readonly remove: number[]
+  /** 選んだ時点で同意した内容の指紋。 */
+  readonly agreed: Map<number, string | undefined>
+  readonly names: Map<number, string>
+  readonly unconfirmed: number[]
+}
+let carried: Intent | null = null
+function captureIntent(): Intent | null {
+  if (baselineKey === null || outdated.value || !(changed.value || unconfirmed.value.size > 0)) return null
+  const ids = [...added.value, ...removed.value]
+  return {
+    basis: baselineKey,
+    add: added.value,
+    remove: removed.value,
+    agreed: new Map(ids.map(id => [id, agreed.get(id)])),
+    names: new Map(ids.map(id => [id, groupName(id)])),
+    unconfirmed: [...unconfirmed.value],
+  }
+}
+/** 取り直した一覧に、残せる選択を戻す。使えなくなった分は戻さず、1 回だけ知らせる。 */
+function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
+  if (unknownIds.value || intent.basis !== baselineKey) {
+    dismiss('pruned', true)
+    return
+  }
+  const next = new Set(selected.value)
+  const reverted = new Set(intent.unconfirmed.filter(id => latestGroups.some(g => g.id === id)))
+  const gone: string[] = []
+  let dropped = false
+  for (const id of [...intent.add, ...intent.remove]) {
+    const group = latestGroups.find(g => g.id === id)
+    const adding = intent.add.includes(id)
+    if (!group) {
+      gone.push(intent.names.get(id)!)
+      dropped = true
+    }
+    else if (permissionGroupFingerprint(group) !== intent.agreed.get(id)
+      || (adding && isDisabled(group))) {
+      reverted.add(id)
+      dropped = true
+    }
+    else {
+      agreed.set(id, permissionGroupFingerprint(group))
+      if (adding) next.add(id)
+      else next.delete(id)
+    }
+  }
+  selected.value = next
+  unconfirmed.value = reverted
+  removedNames.value = gone
+  dismiss('pruned', dropped)
+}
+
+/** `keep` は、利用者の操作でない取り直し。未保存の選択を残す。 */
+function load({ parentNotified = false, withRow = false, keep = false } = {}): Promise<ReloadResult> {
+  // 取り直しが重なったときは、まだ戻していない選択を持ち越す。
+  carried = keep ? carried ?? captureIntent() : null
   startedTick = nextLoadTick()
   latest = fetchGroups(parentNotified, withRow)
   return latest
@@ -316,7 +380,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
     const fetched = result.value
     if (!fetched) return 'discarded'
     // 取得の間に親が行を渡し直した。どちらが新しいか分からないので、取った結果は反映せず取り直す。
-    if (!parentRowUnchanged()) return load({ parentNotified, withRow: needsRow })
+    if (!parentRowUnchanged()) return load({ parentNotified, withRow: needsRow, keep: carried !== null })
     const { groups: fetchedGroups, target: read } = fetched.data
     if (read.kind === 'present') context = Object.freeze({ ...context, roleName: read.row.roleName })
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
@@ -341,6 +405,8 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
     for (const group of fetchedGroups) {
       if (initial.has(group.id)) agreed.set(group.id, permissionGroupFingerprint(group))
     }
+    if (carried) restoreIntent(carried, fetchedGroups)
+    carried = null
   }
   catch (error) {
     if (seq !== requestSeq) return 'discarded'
@@ -447,7 +513,7 @@ function reconcileMember() {
   if (!visible.value || !props.member) return
   if (keyOfRow(target.value!) === baselineKey) return
   if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
-  else void load()
+  else void load({ keep: carried !== null })
 }
 
 // 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中に届いた分は、
@@ -457,7 +523,8 @@ watch([() => props.member, saving], ([member], [previous]) => {
 })
 
 watch(() => featureFlags.closureState, () => {
-  if (visible.value && props.member && disagrees(view.value)) void load()
+  // 保存の途中なら、その書き込みの結末が理由を知らせる（選択は取り直した内容で初期化する）。
+  if (visible.value && props.member && disagrees(view.value)) void load({ keep: !saving.value })
 })
 
 onBeforeUnmount(() => {
@@ -560,7 +627,7 @@ async function save() {
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
   if (writes.rewrittenElsewhere(context.lockKey)) {
-    void load()
+    void load({ keep: true })
     return
   }
   saveFailed.value = false

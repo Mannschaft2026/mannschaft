@@ -152,6 +152,7 @@
       "refreshed_changed": "该权限组已在别处更改，已放弃您的输入并显示最新内容",
       "closed_reloaded": "权限组列表已重新获取，已关闭。请重新操作",
       "closed_not_editable": "无法再确认您是否可以执行此操作，已关闭",
+      "pruned_selection": "由于内容已变更，已从您的输入中移除无法再选择的项目。请确认",
       "changed_elsewhere": "此权限组已在其他位置更改。请重新加载后再试。",
       "reload": "重新加载"
     },

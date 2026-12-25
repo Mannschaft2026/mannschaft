@@ -152,6 +152,7 @@
       "refreshed_changed": "Este grupo de permisos se modificó en otro lugar, por lo que se descartó lo introducido y se muestra el contenido más reciente",
       "closed_reloaded": "Se cerró porque se volvió a cargar la lista de grupos de permisos. Inténtalo de nuevo",
       "closed_not_editable": "Se cerró porque ya no se pudo confirmar que puedas realizar esta acción",
+      "pruned_selection": "Se quitaron algunas de tus selecciones porque el contenido disponible cambió. Revísalas",
       "changed_elsewhere": "Este grupo de permisos se ha modificado en otro lugar. Vuelva a cargarlo e inténtelo de nuevo.",
       "reload": "Volver a cargar"
     },

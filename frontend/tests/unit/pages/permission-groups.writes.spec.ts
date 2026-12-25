@@ -2398,8 +2398,29 @@ describe('開いているダイアログの対象が取り直しで消えた・�
     return { w, vm }
   }
 
-  it('管理の割当ダイアログ: 一覧の取り直しで閉じるときは理由を知らせる', async () => {
+  it('管理の割当ダイアログ: 対象が変わっていなければ、取り直しても開いたまま入力を残す', async () => {
+    const { w, vm } = await openAssign3()
+    await relist()
+    expect(vm.showAssignDialog).toBe(true)
+    expect(vm.assignUserId).toBe(42)
+    expect(boundary.warn).not.toHaveBeenCalled()
+    expect(boundary.error).not.toHaveBeenCalled()
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    expect(sent()).toHaveLength(1)
+  })
+
+  it('管理の割当ダイアログ: 取り直しで対象が削除されていたら、削除を知らせて閉じる', async () => {
     const { vm } = await openAssign3()
+    server.stored = server.stored.filter(g => g.id !== 3)
+    await relist()
+    expect(vm.showAssignDialog).toBe(false)
+    expect(boundary.error.mock.calls).toEqual([[message('closed_deleted')]])
+  })
+
+  it('管理の割当ダイアログ: 未入力のまま取り直しで閉じるときは理由を知らせる', async () => {
+    const { vm } = await openAssign3()
+    vm.assignUserId = null
     await relist()
     expect(vm.showAssignDialog).toBe(false)
     expect(boundary.warn.mock.calls).toEqual([[message('closed_reloaded')]])
@@ -2433,6 +2454,152 @@ describe('開いているダイアログの対象が取り直しで消えた・�
     await settle()
     expect(vm.showAssignDialog).toBe(false)
     expect(boundary.error.mock.calls).toEqual([[message('closed_deleted')]])
+  })
+})
+
+describe('未保存の入力・選択は、利用者の操作以外で黙って捨てない', () => {
+  const message = (key: string) => useNuxtApp().$i18n.t(`teamAffiliations.group_form.${key}`)
+  async function relist() {
+    server.view = server.view === 'OPEN' ? 'CLOSED' : 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+  }
+  const box = (w: { find: Page['find'] }, testid: string) => w.find(`[data-testid="${testid}"]`).element as HTMLInputElement
+  const noNotice = () => {
+    expect(boundary.warn).not.toHaveBeenCalled()
+    expect(boundary.error).not.toHaveBeenCalled()
+  }
+
+  describe.each([
+    ['チーム', TeamPermissionGroupsPage],
+    ['組織', OrgPermissionGroupsPage],
+    ['管理', AdminPermissionGroupsPage],
+  ] as const)('%sの作成・編集ダイアログ', (_, page) => {
+    async function open(id: number | null) {
+      server.view = 'OPEN'
+      const w = await mountPage(page)
+      if (id === null) await w.find('[data-testid="permission-group-create"]').trigger('click')
+      else if (page === AdminPermissionGroupsPage) (w.vm as unknown as AdminVm).openEdit({ id })
+      else await w.find(`[data-testid="group-edit-${id}"]`).trigger('click')
+      await settle()
+      boundary.warn.mockReset()
+      boundary.error.mockReset()
+      return w
+    }
+    const nameInput = '[data-testid="pf-name"], [data-testid="admin-pg-name"]'
+    const nameOf = (w: Page) => (w.find(nameInput).element as HTMLInputElement).value
+
+    it('作成中に開閉が変わっても、入力と選択を残す', async () => {
+      const w = await open(null)
+      await w.find(nameInput).setValue('入力中')
+      await w.find('[data-testid="pf-perm-2"]').setValue(true)
+      await relist()
+      expect(nameOf(w)).toBe('入力中')
+      expect(box(w, 'pf-perm-2').checked).toBe(true)
+      noNotice()
+    })
+
+    it('内容が変わらないグループの編集中に開閉が変わっても、入力と選択を残す', async () => {
+      const w = await open(3)
+      await w.find(nameInput).setValue('改名中')
+      await w.find('[data-testid="pf-perm-4"]').setValue(true)
+      await relist()
+      expect(nameOf(w)).toBe('改名中')
+      expect(box(w, 'pf-perm-4').checked).toBe(true)
+      noNotice()
+    })
+
+    it('選べなくなった権限だけを外し、1 回だけ知らせる', async () => {
+      const w = await open(null)
+      await w.find(nameInput).setValue('入力中')
+      await w.find('[data-testid="pf-perm-2"]').setValue(true)
+      await w.find('[data-testid="pf-perm-5"]').setValue(true)
+      await relist()
+      expect(nameOf(w)).toBe('入力中')
+      expect(box(w, 'pf-perm-2').checked).toBe(true)
+      expect(w.find('[data-testid="pf-perm-5"]').exists()).toBe(false)
+      expect(boundary.warn.mock.calls).toEqual([[message('pruned_selection')]])
+      await w.find('[data-testid="pf-submit"]').trigger('click')
+      await settle()
+      expect((server.writes.at(-1)!.body as { permissionIds: number[] }).permissionIds).toEqual([2])
+    })
+
+    it('保存に失敗した後に入れ直した内容も、開閉の変化で残す', async () => {
+      const w = await open(null)
+      await w.find(nameInput).setValue('入力中')
+      await w.find('[data-testid="pf-perm-2"]').setValue(true)
+      server.rejectOnce = [500, 'COMMON_999']
+      await w.find('[data-testid="pf-submit"]').trigger('click')
+      await settle()
+      await w.find(nameInput).setValue('入れ直し')
+      await w.find('[data-testid="pf-perm-4"]').setValue(true)
+      boundary.warn.mockReset()
+      boundary.error.mockReset()
+      await relist()
+      expect(nameOf(w)).toBe('入れ直し')
+      expect(box(w, 'pf-perm-4').checked).toBe(true)
+      noNotice()
+    })
+
+    it('未入力なら、取り直しても知らせない', async () => {
+      await open(null)
+      await relist()
+      noNotice()
+    })
+  })
+
+  async function openMember() {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    boundary.warn.mockReset()
+    boundary.error.mockReset()
+    return w
+  }
+
+  it('割当の選択中に開閉が変わっても、選べるままの選択は残す', async () => {
+    const w = await openMember()
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    await relist()
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    noNotice()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect((server.writes.at(-1)!.body as { groupIds: number[] }).groupIds).toEqual([3])
+  })
+
+  it('割当の選択中に選べなくなったグループだけを外し、1 回だけ知らせる', async () => {
+    const w = await openMember()
+    await w.find('[data-testid="pg-check-2"]').setValue(true)
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    await relist()
+    expect(box(w, 'pg-check-2').checked).toBe(false)
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    expect(boundary.warn.mock.calls).toEqual([[message('pruned_selection')]])
+    expect(w.find('[data-testid="pg-unassignable"]').exists()).toBe(true)
+  })
+
+  it('取り直しが続けて 2 回起きても、割当の選択は残る', async () => {
+    const w = await openMember()
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    let release!: () => void
+    server.holdGroups = new Promise<void>(resolve => { release = resolve })
+    await relist()
+    await relist()
+    release()
+    await settle()
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    noNotice()
+  })
+
+  it('割当の保存が開閉で拒否されたときの取り直しは、通知を 1 回だけにする', async () => {
+    const w = await openMember()
+    await w.find('[data-testid="pg-check-2"]').setValue(true)
+    server.view = 'CLOSED'
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect(boundary.warn).toHaveBeenCalledTimes(1)
+    expect(box(w, 'pg-check-2').checked).toBe(false)
   })
 })
 

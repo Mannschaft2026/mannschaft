@@ -152,6 +152,7 @@
       "refreshed_changed": "This permission group was changed elsewhere, so your input was discarded and the latest content is shown",
       "closed_reloaded": "Closed because the permission group list was reloaded. Try again",
       "closed_not_editable": "Closed because we could no longer confirm that you can perform this action",
+      "pruned_selection": "Some of your selections were removed because the available content changed. Please check them",
       "changed_elsewhere": "This permission group was changed elsewhere. Reload it and try again.",
       "reload": "Reload"
     },

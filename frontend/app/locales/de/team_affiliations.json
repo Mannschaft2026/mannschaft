@@ -152,6 +152,7 @@
       "refreshed_changed": "Diese Berechtigungsgruppe wurde an anderer Stelle geändert. Ihre Eingaben wurden verworfen und der neueste Stand wird angezeigt",
       "closed_reloaded": "Geschlossen, weil die Liste der Berechtigungsgruppen neu geladen wurde. Bitte versuchen Sie es erneut",
       "closed_not_editable": "Geschlossen, weil nicht mehr bestätigt werden konnte, dass Sie diese Aktion ausführen dürfen",
+      "pruned_selection": "Einige Ihrer Auswahlen wurden entfernt, weil sich der verfügbare Inhalt geändert hat. Bitte prüfen Sie diese",
       "changed_elsewhere": "Diese Berechtigungsgruppe wurde an anderer Stelle geändert. Bitte neu laden und erneut versuchen.",
       "reload": "Neu laden"
     },

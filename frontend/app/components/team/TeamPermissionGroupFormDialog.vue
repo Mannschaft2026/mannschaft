@@ -136,16 +136,22 @@ let viewRetried = false
 /** 表示中のカタログの表示版。保存に添える。 */
 const catalogView = ref<ExtendedScopeView | null>(null)
 
-async function init() {
+/**
+ * `keep` は、同じ対象の取り直し。名前・対象ロール・選択を残してカタログだけを取り直し、
+ * 選べなくなった分だけを選択から外す（`reconcileSelection`）。
+ */
+async function init(keep = false) {
   const seq = ++requestSeq
   savedOk.value = false
   loadFailed.value = false
   loading.value = false
-  catalog.value = []
-  catalogView.value = null
-  selected.value = new Set()
-  outdated.value = false
-  baseline = null
+  if (!keep) {
+    catalog.value = []
+    catalogView.value = null
+    selected.value = new Set()
+    outdated.value = false
+    baseline = null
+  }
   // この対象の保存がまだ終わっていなければ、終わって最新の一覧を取り直すまで読み込み中にする。
   const key = lockKey()
   if (key !== null && writes.isLocked(key)) {
@@ -160,9 +166,11 @@ async function init() {
       return
     }
   }
-  name.value = props.group?.name ?? ''
-  baseline = props.group ? permissionGroupFingerprint(props.group) : null
-  targetRole.value = props.group?.targetRole ?? 'MEMBER'
+  if (!keep) {
+    name.value = props.group?.name ?? ''
+    baseline = props.group ? permissionGroupFingerprint(props.group) : null
+    targetRole.value = props.group?.targetRole ?? 'MEMBER'
+  }
   if (props.teamId === null) {
     loadFailed.value = true
     return
@@ -186,9 +194,14 @@ async function init() {
     viewRetried = false
     catalogView.value = view
     catalog.value = items
-    // 既存グループの権限は名前で返るので、カタログの ID に写像する。
-    const names = new Set(props.group?.permissions ?? [])
-    selected.value = new Set(items.filter(i => names.has(i.name)).map(i => i.id))
+    if (keep) {
+      reconcileSelection()
+    }
+    else {
+      // 既存グループの権限は名前で返るので、カタログの ID に写像する。
+      const names = new Set(props.group?.permissions ?? [])
+      selected.value = new Set(items.filter(i => names.has(i.name)).map(i => i.id))
+    }
   }
   catch (error) {
     if (seq !== requestSeq) return
@@ -215,14 +228,36 @@ watch(
 )
 
 const dismiss = useDialogDismissal()
-// 親が一覧を取り直したら、カタログも取り直して選択を初期化する（保存済みの成功表示は残す）。
+/**
+ * 取り直したカタログに合わせて選択を直す。選べなくなったものだけを外し、外せなくなった保持分は戻して、知らせる。
+ */
+function reconcileSelection() {
+  const held = new Set(props.group?.permissions ?? [])
+  const choosable = new Map(visibleCatalog.value.map(item => [item.id, item]))
+  const next = new Set([...selected.value].filter((id) => {
+    const item = catalog.value.find(i => i.id === id)
+    if (!item) return false
+    if (held.has(item.name)) return true
+    const shown = choosable.get(id)
+    return !!shown && roleAllows(shown)
+  }))
+  for (const item of catalog.value) {
+    if (held.has(item.name) && retainedNames.value.has(item.name)) next.add(item.id)
+  }
+  const changedSelection = next.size !== selected.value.size || [...next].some(id => !selected.value.has(id))
+  selected.value = next
+  dismiss('pruned', changedSelection)
+}
+
+// 親が一覧を取り直したら、カタログも取り直す（保存済みの成功表示は残す）。対象の内容が変わっていなければ入力と
+// 選択は残す。保存の途中（その書き込みの結末が理由を知らせる）と、別の場所の変更を表示済みのときは初期化する。
 watch(() => props.generation, () => {
   if (!visible.value || savedOk.value) return
-  // 見ていた内容が変わって入力を捨てるときは理由を知らせる。別の場所の変更を表示済み、または保存の途中
-  // (その書き込みの結末が理由を知らせる)なら重ねない。
-  dismiss('refreshed', !!props.group && baseline !== null && !outdated.value && !saving.value
-    && permissionGroupFingerprint(props.group) !== baseline)
-  void init()
+  const changedTarget = !!props.group && baseline !== null && permissionGroupFingerprint(props.group) !== baseline
+  // カタログを一度も取れていなければ、残す入力は無い。
+  const keep = catalog.value.length > 0 && !changedTarget && !saving.value && !outdated.value
+  dismiss('refreshed', changedTarget && !outdated.value && !saving.value)
+  void init(keep)
 })
 
 onBeforeUnmount(() => {

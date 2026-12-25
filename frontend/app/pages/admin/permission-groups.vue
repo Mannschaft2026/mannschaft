@@ -187,8 +187,14 @@ function submitForm(groupId: number | null, body: AdminPermissionGroupBody, form
 const dismiss = useDialogDismissal()
 // 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
 watch([loadFailed, generation], () => {
-  if (loadFailed.value) closeForm()
-  else if (editingId.value !== null && !editingGroup.value) dismiss('gone', showForm.value, closeForm)
+  if (loadFailed.value) {
+    closeForm()
+    // 取得失敗の表示が理由になる。
+    closeAssign()
+    return
+  }
+  if (editingId.value !== null && !editingGroup.value) dismiss('gone', showForm.value, closeForm)
+  reconcileAssignGroup()
 })
 
 const showAssignDialog = ref(false)
@@ -218,16 +224,30 @@ function closeAssign() {
   assignUserId.value = null
 }
 
-/** 一覧を取り直すときは、割当の対象と入力を捨てる（古い内容を保存させない）。 */
+/**
+ * 一覧を取り直すとき、割当の入力があれば残す（対象の確認は取り直した後の `generation` の監視が行う）。
+ * 未入力と保存の途中は閉じる。
+ */
 let closingForReload = false
 watch(loading, (now) => {
   if (!now) return
   closingForReload = true
   // 保存の途中の取り直しは、その書き込みの結末(成功・失敗・開閉が変わった)が理由を知らせる。
   if (saving.value) closeAssign()
-  else dismiss('reloaded', showAssignDialog.value, closeAssign)
+  else if (!assignUserId.value) dismiss('reloaded', showAssignDialog.value, closeAssign)
   closingForReload = false
 })
+
+/** 取り直した一覧で、開いている割当の対象を確かめる。 */
+function reconcileAssignGroup() {
+  const seen = selectedGroup.value
+  if (!showAssignDialog.value || !seen) return
+  const found = groups.value.find(group => group.id === seen.id)
+  if (!found) dismiss('gone', true, closeAssign)
+  // 割当禁止になった場合は、差し替えて理由を出す(送れない)。
+  else if (found.restrictedByExtendedScope) selectedGroup.value = found
+  else if (permissionGroupFingerprint(found) !== permissionGroupFingerprint(seen)) dismiss('changed', true, closeAssign)
+}
 
 /** このページの単一進行。進行中は、ほかの書き込みの開始を止める。 */
 const flight = providePageFlight()
