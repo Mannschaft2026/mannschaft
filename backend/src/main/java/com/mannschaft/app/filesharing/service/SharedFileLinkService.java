@@ -5,6 +5,7 @@ import com.mannschaft.app.common.MembersOnlyTeamQuery;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.token.IssuedToken;
 import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.filesharing.FileScopeType;
 import com.mannschaft.app.filesharing.FileSharingErrorCode;
 import com.mannschaft.app.filesharing.FileSharingMapper;
 import com.mannschaft.app.filesharing.dto.AccessLinkRequest;
@@ -14,8 +15,12 @@ import com.mannschaft.app.filesharing.dto.PublicFileLinkResponse;
 import com.mannschaft.app.filesharing.dto.LinkIssuedResponse;
 import com.mannschaft.app.filesharing.dto.LinkResponse;
 import com.mannschaft.app.filesharing.dto.SharedFileDownloadUrlResponse;
+import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFileLinkEntity;
+import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileLinkRepository;
+import com.mannschaft.app.filesharing.repository.SharedFileRepository;
+import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -52,6 +57,11 @@ public class SharedFileLinkService {
     private final SharedFolderQueryService folderQueryService;
     /** CMP-261124-0159: ファイルの所属チームが非公開チーム（メンバー限定）かの判定（F00 §20.5.3 ファイル行）。 */
     private final MembersOnlyTeamQuery membersOnlyTeamQuery;
+    /** CMP-261222-1959: リンク削除で、リンクのファイル・フォルダを不在リンクと同一の応答で解決する。 */
+    private final SharedFileRepository fileRepository;
+    private final SharedFolderRepository folderRepository;
+    /** CMP-261222-1959: リンク削除の管理認可（見られない者への応答を不在リンクと同一の LINK_NOT_FOUND にする）。 */
+    private final SharedFolderAccessGuard folderAccessGuard;
 
     /**
      * ファイルの共有リンク一覧を取得する。
@@ -127,14 +137,33 @@ public class SharedFileLinkService {
     /**
      * 共有リンクを削除する。
      *
+     * <p>認可はリンク行の {@code file_id} が属するファイルで当てる。中身を見られない者・他人の個人ファイル・リンクのファイルや
+     * フォルダが既に無い場合は、不在リンクと同一の 404 {@code LINK_NOT_FOUND}（CMP-261222-1959。リンク ID の存在を漏らさない）。
+     * 中身を見られるが管理者でない在籍者は 403 {@code COMMON_002}。</p>
+     *
      * @param linkId リンクID
      */
     @Transactional
     public void deleteLink(Long linkId) {
         SharedFileLinkEntity entity = linkRepository.findById(linkId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.LINK_NOT_FOUND));
+        Long userId = SecurityUtils.getCurrentUserIdOrNull();
         // PR-D 発行認可是正: 公開リンク削除もスコープの管理者（ADMIN/DEPUTY・PERSONAL は所有者）限定。
-        folderQueryService.authorizeLinkManageByFileId(entity.getFileId(), SecurityUtils.getCurrentUserIdOrNull());
+        // 判定は SharedFolderQueryService#authorizeLinkManageByFileId と同一で、応答だけを不在リンクと同一の LINK_NOT_FOUND にする
+        // （CMP-261222-1959）。リンクのファイル・フォルダが既に無い（論理削除済み）場合も LINK_NOT_FOUND にし、ファイル不在の
+        // FILE_SHARING_002 と割れないようにする。照会はリンク・ファイル・フォルダの 3 本で従来と同じ。
+        // 解決と判定を本メソッドに直接置くのは、取引の入口を新たに増やさないため（番人 D-3T）。
+        SharedFileEntity file = fileRepository.findById(entity.getFileId())
+                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.LINK_NOT_FOUND));
+        SharedFolderEntity folder = folderRepository.findById(file.getFolderId())
+                .orElseThrow(() -> new BusinessException(FileSharingErrorCode.LINK_NOT_FOUND));
+        if (folder.getScopeType() == FileScopeType.TOURNAMENT
+                || folder.getScopeType() == FileScopeType.TOURNAMENT_DIVISION) {
+            // 大会系はファイル ID 経路の投稿認可（FILE_SHARING_002 / 403 TOUR_031。CMP-261116-0726。1959 の範囲外）
+            folderAccessGuard.authorizeTournamentFilePost(file.getId(), userId);
+        } else {
+            folderAccessGuard.authorizeDelete(folder, userId, FileSharingErrorCode.LINK_NOT_FOUND);
+        }
         linkRepository.delete(entity);
         log.info("共有リンク削除: linkId={}", linkId);
     }

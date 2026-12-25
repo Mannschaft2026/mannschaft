@@ -156,6 +156,7 @@
       "create": "新建",
       "loadError": "获取权限组失败",
       "listRetry": "重新加载",
+      "guardLoadError": "无法确认您的权限，因此无法显示权限组。请检查网络连接后重试",
       "saved": "已保存权限组",
       "saveError": "保存失败",
       "duplicated": "已复制权限组",

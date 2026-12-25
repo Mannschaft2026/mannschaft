@@ -156,6 +156,7 @@
       "create": "Erstellen",
       "loadError": "Berechtigungsgruppen konnten nicht geladen werden",
       "listRetry": "Neu laden",
+      "guardLoadError": "Ihre Berechtigungen konnten nicht überprüft werden, daher können die Berechtigungsgruppen nicht angezeigt werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut",
       "saved": "Berechtigungsgruppe gespeichert",
       "saveError": "Speichern fehlgeschlagen",
       "duplicated": "Berechtigungsgruppe dupliziert",
