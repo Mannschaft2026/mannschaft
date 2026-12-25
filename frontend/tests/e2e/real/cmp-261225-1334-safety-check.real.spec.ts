@@ -248,6 +248,9 @@ for (const type of SCOPES) {
 
     // 発動。入口はスコープの画面のメニュー
     await openPage(admin.page, scope.path.replace(/\/safety$/, ''))
+    // 親ページは権限を取り直す間、枠ごと読み込み表示に替わり、その間に開いたメニューは閉じる（安否確認とは別の既存の挙動）。
+    // 通信が落ち着いてから押す
+    await admin.page.waitForLoadState('networkidle')
     await admin.page.locator('button:has(.pi-bars)').first().click()
     if (type === 'ORGANIZATION') await admin.page.locator('.p-drawer').getByText('業務・運用', { exact: true }).click()
     await admin.page.locator('.p-drawer').locator(`a[href="${scope.path}"]`).click()
