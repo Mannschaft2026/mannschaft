@@ -148,6 +148,20 @@ async function fillForm(page: Page, lastName: string, memo: string) {
   await page.getByLabel('考慮メモ').fill(memo)
 }
 const submit = (page: Page) => page.getByRole('button', { name: '登録する', exact: true })
+/** 利用者と同じく、ホイールで下端まで動かし、止まってから押す。滑らかなスクロールの途中で押すと、画面が動いてクリックがボタンから外れる。 */
+async function scrollToSubmit(page: Page) {
+  await page.mouse.move(640, 400)
+  let last = -1
+  await expect.poll(async () => {
+    const { y, bottom } = await page.evaluate(() => ({
+      y: window.scrollY, bottom: document.documentElement.scrollHeight - window.innerHeight,
+    }))
+    const settled = y === last && y >= bottom - 1
+    if (y === last && !settled) await page.mouse.wheel(0, 2000)
+    last = y
+    return settled
+  }, { intervals: [300], timeout: 20_000 }).toBe(true)
+}
 const isCreate = (r: { url(): string, method(): string }) =>
   r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/residence-status/monitoring-visits')
 
@@ -219,6 +233,7 @@ test.describe.serial('CMP-261224-1541 見守りの訪問記録の登録', () => 
     await fillForm(page, '二度', `double-${RUN}`)
     const sent: unknown[] = []
     page.on('request', (r) => { if (isCreate(r)) sent.push(r.postDataJSON()) })
+    await scrollToSubmit(page)
     await submit(page).dblclick({ delay: 50 })
     await expect(page).toHaveURL(/\/residence-status\/dashboard$/, { timeout: 60_000 })
     expect(sent).toHaveLength(1)
