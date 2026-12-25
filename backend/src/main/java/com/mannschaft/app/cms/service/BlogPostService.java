@@ -487,11 +487,11 @@ public class BlogPostService {
             return false;
         }
         if (post.getTeamId() != null) {
-            return scopeContentAccessGate.hasScopeAdminOrPermission(
+            return scopeContentAccessGate.hasScopeAdminOrDelegatedPermission(
                     userId, post.getTeamId(), "TEAM", BlogPostViewAccessGuard.MANAGE_CONTENT);
         }
         if (post.getOrganizationId() != null) {
-            return scopeContentAccessGate.hasScopeAdminOrPermission(
+            return scopeContentAccessGate.hasScopeAdminOrDelegatedPermission(
                     userId, post.getOrganizationId(), "ORGANIZATION", BlogPostViewAccessGuard.MANAGE_CONTENT);
         }
         return userId.equals(post.getAuthorId());
@@ -499,7 +499,7 @@ public class BlogPostService {
 
     /** チーム・組織のスコープ管理者でなければ 403（COMMON_002）。判定は書込の門（{@link BlogPostViewAccessGuard}）と同じ。 */
     private void requireScopeManager(Long userId, Long scopeId, String scopeType) {
-        if (!scopeContentAccessGate.hasScopeAdminOrPermission(
+        if (!scopeContentAccessGate.hasScopeAdminOrDelegatedPermission(
                 userId, scopeId, scopeType, BlogPostViewAccessGuard.MANAGE_CONTENT)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }

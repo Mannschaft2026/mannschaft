@@ -432,6 +432,25 @@ async function loadShellData() {
     await fetchMemberSubtabVisibility()
 }
 
+/**
+ * サポーターの承認後（非シェル）: 子の拒否を下ろし、対象ルートの閲覧資格を判定し直す（CMP-261010-1128 AC-1128-33）。
+ * ミドルウェア（org-role-guard 等）の拒否は reset では消えないので、同じルートへ強制遷移して判定させる
+ * （無条件には解除しない）。資格が無ければ拒否のまま、入口判定の部品が詳細を取り直して「見つかりません」になる。
+ */
+async function reevaluateChildAfterApproval() {
+  resetChildNotFound()
+  if (!isRouteDenied(route.path)) return
+  await navigateTo({ path: route.path, query: route.query, hash: route.hash, force: true }, { replace: true })
+}
+
+/** サポーターの承認後: 拒否で読み込みを打ち切ったシェルを最初からやり直す（CMP-261010-1128 AC-1128-33）。 */
+function reloadShellAfterApproval() {
+  detailDenied.value = false
+  orgLoaded.value = false
+  org.value = null
+  void loadShellData()
+}
+
 // 破棄されたインスタンスの解決待ち応答を失効させる。
 onBeforeUnmount(() => {
   ++loadShellDataSeq
@@ -709,7 +728,17 @@ provideOrgShellContext({
       bare <NuxtPage/> を描画する。各ページの layout:'organization' の見た目を変えない。
       （pageTransition out-in 対応でルートは単一 <div>。）
     -->
-    <ScopeNotFound v-if="!isShellRoute && childNotFound" />
+    <!--
+      非シェルの子の拒否は、詳細も拒否される相手（サポーターになれる部外者）かもしれないので入口判定へ
+      （詳細が取れる所属者には従来の「見つかりません」。CMP-261010-1128 AC-1128-30 (b)）。
+    -->
+    <ScopeDeniedEntry
+      v-if="!isShellRoute && childNotFound"
+      scope-type="ORGANIZATION"
+      :slug="orgSlug"
+      verify-detail
+      @approved="reevaluateChildAfterApproval"
+    />
     <NuxtPage v-else-if="!isShellRoute" />
 
     <!-- シェル対象ルート（8 タブ + ウィジェット遷移先）: 永続シェルで包む -->
@@ -772,7 +801,17 @@ provideOrgShellContext({
         </template>
       </ScopePageShell>
 
-      <!-- 403/404（非所属・権限なし・不存在）: 共通の「見つかりません」 -->
+      <!--
+        詳細の 403/404（非所属・権限なし・不存在）: サポーターの入口カード・取消カード・「見つかりません」を
+        部品が出し分ける（CMP-261010-1128）。承認されたらシェルの読み込みをやり直す。
+      -->
+      <ScopeDeniedEntry
+        v-else-if="detailDenied"
+        scope-type="ORGANIZATION"
+        :slug="orgSlug"
+        @approved="reloadShellAfterApproval"
+      />
+
       <ScopeNotFound v-else-if="showScopeNotFound" />
 
       <!--

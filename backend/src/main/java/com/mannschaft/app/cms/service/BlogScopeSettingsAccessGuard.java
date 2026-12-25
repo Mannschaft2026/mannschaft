@@ -76,7 +76,7 @@ public class BlogScopeSettingsAccessGuard {
             // 不存在・削除済み・ACTIVE でないの区別を応答に出さない（部外者の 404 とそろえる）
             throw new BusinessException(notFound);
         }
-        if (accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType,
+        if (accessControlService.hasAdminOrDelegatedPermissionInScope(userId, scopeId, scopeType,
                 BlogPostViewAccessGuard.MANAGE_CONTENT)
                 && !(read && scopeContentAccessGate.isBeyondTeamContentCap(userId, scopeId, scopeType))) {
             return;
