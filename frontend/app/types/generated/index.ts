@@ -73755,6 +73755,7 @@ export interface components {
             inviteData?: components["schemas"]["ChatInviteCardData"];
             isMine?: boolean;
             messageType?: string;
+            myReactions?: string[];
             sender?: components["schemas"]["SenderDto"];
             /** Format: int64 */
             senderId?: number;

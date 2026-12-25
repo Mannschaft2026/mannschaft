@@ -223265,6 +223265,12 @@
           "messageType": {
             "type": "string"
           },
+          "myReactions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "sender": {
             "$ref": "#/components/schemas/SenderDto"
           },
