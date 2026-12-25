@@ -2632,7 +2632,7 @@ export interface paths {
         };
         get?: never;
         /** ストレージプランの名前と容量の変更 */
-        put: operations["updatePlan"];
+        put: operations["updateSystemAdminStoragePlan"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2850,7 +2850,7 @@ export interface paths {
          * プラン更新
          * @description 不在は 404。
          */
-        put: operations["updatePlan_1"];
+        put: operations["updatePlan"];
         /**
          * プラン新規
          * @description 既存キーは 400（更新は PUT）。
@@ -13972,7 +13972,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート管理一覧 */
-        get: operations["listTemplates_6"];
+        get: operations["listSystemAdminTemplates"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_7"];
@@ -14010,7 +14010,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 壁紙画像のアップロードURL発行 */
-        post: operations["generateUploadUrl_5"];
+        post: operations["generateSystemAdminWallpaperUploadUrl"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14106,7 +14106,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート一覧（管理者用） */
-        get: operations["listTemplates_7"];
+        get: operations["listTemplates_6"];
         put?: never;
         /** テンプレート作成（管理者用） */
         post: operations["createTemplate_8"];
@@ -16024,7 +16024,7 @@ export interface paths {
          * スケジュールメディアアップロード URL 発行
          * @description IMAGE → Presigned PUT URL 発行。VIDEO → Multipart Upload 開始。
          */
-        post: operations["generateUploadUrl_6"];
+        post: operations["generateUploadUrl_5"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16167,7 +16167,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート一覧 */
-        get: operations["listTemplates_8"];
+        get: operations["listTemplates_7"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_10"];
@@ -18887,7 +18887,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート一覧 */
-        get: operations["listTemplates_9"];
+        get: operations["listTemplates_8"];
         put?: never;
         /** テンプレート作成（ゼロから） */
         post: operations["createTemplate_11"];
@@ -19699,7 +19699,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 組織プロフィールメディアアップロードURL発行 */
-        post: operations["generateUploadUrl_7"];
+        post: operations["generateUploadUrl_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20569,7 +20569,7 @@ export interface paths {
             cookie?: never;
         };
         /** 組織DMテンプレート一覧 */
-        get: operations["listTemplates_10"];
+        get: operations["listTemplates_9"];
         put?: never;
         /** 組織DMテンプレート作成 */
         post: operations["createTemplate_13"];
@@ -24592,7 +24592,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** アップロードURL発行 */
-        post: operations["generateUploadUrl_8"];
+        post: operations["generateUploadUrl_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -25396,7 +25396,7 @@ export interface paths {
          * メディアアップロード URL 発行
          * @description IMAGE → Presigned PUT URL 発行。VIDEO → Multipart Upload 開始。
          */
-        post: operations["generateUploadUrl_9"];
+        post: operations["generateUploadUrl_8"];
         delete?: never;
         options?: never;
         head?: never;
@@ -26671,7 +26671,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート一覧 */
-        get: operations["listTemplates_11"];
+        get: operations["listTemplates_10"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_15"];
@@ -39085,7 +39085,7 @@ export interface paths {
             cookie?: never;
         };
         /** 全スコープのストレージ使用状況 */
-        get: operations["getUsage_1"];
+        get: operations["getSystemAdminStorageUsage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42613,7 +42613,7 @@ export interface paths {
             cookie?: never;
         };
         /** 指標テンプレート一覧 */
-        get: operations["listTemplates_12"];
+        get: operations["listTemplates_11"];
         put?: never;
         post?: never;
         delete?: never;
@@ -98701,7 +98701,7 @@ export interface operations {
             };
         };
     };
-    updatePlan: {
+    updateSystemAdminStoragePlan: {
         parameters: {
             query?: never;
             header?: never;
@@ -99235,7 +99235,7 @@ export interface operations {
             };
         };
     };
-    updatePlan_1: {
+    updatePlan: {
         parameters: {
             query?: never;
             header?: never;
@@ -124353,7 +124353,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_6: {
+    listSystemAdminTemplates: {
         parameters: {
             query?: never;
             header?: never;
@@ -124441,7 +124441,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_5: {
+    generateSystemAdminWallpaperUploadUrl: {
         parameters: {
             query?: never;
             header?: never;
@@ -124573,7 +124573,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_7: {
+    listTemplates_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -128092,7 +128092,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_6: {
+    generateUploadUrl_5: {
         parameters: {
             query?: never;
             header?: never;
@@ -128365,7 +128365,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_8: {
+    listTemplates_7: {
         parameters: {
             query: {
                 scopeType: string;
@@ -133710,7 +133710,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_9: {
+    listTemplates_8: {
         parameters: {
             query?: {
                 page?: number;
@@ -135404,7 +135404,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_7: {
+    generateUploadUrl_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -137043,7 +137043,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_10: {
+    listTemplates_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -144224,7 +144224,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_8: {
+    generateUploadUrl_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -145728,7 +145728,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_9: {
+    generateUploadUrl_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -147862,7 +147862,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_11: {
+    listTemplates_10: {
         parameters: {
             query: {
                 scope_type: string;
@@ -169864,7 +169864,7 @@ export interface operations {
             };
         };
     };
-    getUsage_1: {
+    getSystemAdminStorageUsage: {
         parameters: {
             query?: {
                 scopeType?: "ORGANIZATION" | "TEAM" | "PERSONAL";
@@ -174649,7 +174649,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_12: {
+    listTemplates_11: {
         parameters: {
             query?: {
                 sportCategory?: string;

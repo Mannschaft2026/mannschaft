@@ -59,7 +59,7 @@ public class SystemAdminWallpaperController {
     }
 
     @PostMapping("/upload-url")
-    @Operation(summary = "壁紙画像のアップロードURL発行")
+    @Operation(operationId = "generateSystemAdminWallpaperUploadUrl", summary = "壁紙画像のアップロードURL発行")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "発行成功")
     public ResponseEntity<ApiResponse<WallpaperUploadUrlResponse>> generateUploadUrl(
             @Valid @RequestBody WallpaperUploadUrlRequest request) {

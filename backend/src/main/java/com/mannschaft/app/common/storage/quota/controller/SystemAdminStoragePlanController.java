@@ -52,7 +52,7 @@ public class SystemAdminStoragePlanController {
 
     @PutMapping("/storage-plans/{id}")
     @AlwaysReachable(category = AlwaysReachableCategory.PLATFORM_INFRA, reason = "運営のストレージ容量の管理")
-    @Operation(summary = "ストレージプランの名前と容量の変更")
+    @Operation(operationId = "updateSystemAdminStoragePlan", summary = "ストレージプランの名前と容量の変更")
     public ResponseEntity<ApiResponse<StoragePlanAdminResponse>> updatePlan(
             @PathVariable Long id, @Valid @RequestBody UpdateStoragePlanRequest request) {
         return ResponseEntity.ok(ApiResponse.of(
@@ -61,7 +61,7 @@ public class SystemAdminStoragePlanController {
 
     @GetMapping("/storage-usage")
     @AlwaysReachable(category = AlwaysReachableCategory.PLATFORM_INFRA, reason = "運営のストレージ容量の管理")
-    @Operation(summary = "全スコープのストレージ使用状況")
+    @Operation(operationId = "getSystemAdminStorageUsage", summary = "全スコープのストレージ使用状況")
     public ResponseEntity<PagedResponse<SystemStorageUsageResponse>> getUsage(
             @RequestParam(required = false) StorageScopeType scopeType,
             @RequestParam(defaultValue = "false") boolean overOnly,
