@@ -13,7 +13,7 @@ import OrgPermissionGroupsPage from '~/pages/organizations/[slug]/permission-gro
 import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
 import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
 import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
-import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
+import { resetViewWriteLocks, viewWriteRegistrySizes } from '~/composables/useViewWriteOperations'
 import { primeStubs } from '../components/organization/member-teams/stubs'
 import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
 
@@ -326,9 +326,9 @@ describe.each(['team', 'organization'] as const)('%s W9/W10 メンバー割当: 
 })
 
 const memberOf = (userId: number, ids: number[]) => ({ userId, displayName: `利用者${userId}`, roleName: 'MEMBER', permissionGroups: ids.map(id => ({ id, name: String(id) })) })
-async function mountMember(userId: number, ids: number[]) {
+async function mountMember(userId: number, ids: number[], scopeId = 7) {
   const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
-    props: { visible: true, scopeType: 'team' as const, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: memberOf(userId, ids) },
+    props: { visible: true, scopeType: 'team' as const, teamSlug: 'team-1', scopeId, canGrantAdminOnly: true, member: memberOf(userId, ids) },
     global: { stubs: primeStubs },
   })
   await settle()
@@ -1509,6 +1509,92 @@ describe('割当ダイアログの一覧の取り直し: 重ねて取らず、�
     expect(checked()).toBe(true)
     expect(w.find('[data-testid="pg-list-stale"]').exists()).toBe(false)
     expect(submit().disabled).toBe(false)
+  })
+})
+
+describe('更新元の画面がなくなった後: ロックは書き込みの完了で解除され、割当の一覧 GET は 1 回', () => {
+  /** チームの権限グループ画面で更新を送り、応答の前に画面を離れる。 */
+  async function saveAndLeave() {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const page = await mountPage(TeamPermissionGroupsPage)
+    await page.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    await page.find('[data-testid="pf-name"]').setValue('改名後')
+    const release = holdNextWrite()
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    page.unmount()
+    return release
+  }
+  async function openCounted(w: Awaited<ReturnType<typeof mountMember>>) {
+    await w.setProps({ visible: false })
+    const before = server.gets.groups
+    await w.setProps({ visible: true })
+    await settle()
+    return server.gets.groups - before
+  }
+
+  it.each(OUTCOMES)('保存 %s: 画面がなくても、完了でロックが解除される', async (outcome) => {
+    const release = await saveAndLeave()
+    arrange(outcome)
+    await release()
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: 0, writing: 0, unsettled: 0 })
+  })
+
+  // チームの画面の teamId はシェルの numericId（77）。割当ダイアログも同じ値で開く。
+  it.each(OUTCOMES)('保存 %s の完了の後に開くと GET は 1 回で、何度開き直しても 1 回ずつ', async (outcome) => {
+    const release = await saveAndLeave()
+    arrange(outcome)
+    await release()
+    const before = server.gets.groups
+    const w = await mountMember(42, [], 77)
+    expect(server.gets.groups - before).toBe(1)
+    for (let i = 0; i < 3; i++) expect(await openCounted(w)).toBe(1)
+  })
+
+  it('完了の前に開くと、完了を待って GET は 1 回で、開き直しても 1 回ずつ', async () => {
+    const release = await saveAndLeave()
+    const before = server.gets.groups
+    const w = await mountMember(42, [], 77)
+    await release()
+    expect(server.gets.groups - before).toBe(1)
+    expect(w.text()).toContain('改名後')
+    for (let i = 0; i < 3; i++) expect(await openCounted(w)).toBe(1)
+  })
+
+  /** 割当の一覧 GET の応答待ちの間に始まった保存が、応答の後に完了する。 */
+  async function completeAfterListStarted(failRefetch: boolean) {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const page = await mountPage(AdminPermissionGroupsPage)
+    await page.find('[data-testid="permission-group-edit-3"]').trigger('click')
+    await settle()
+    let releaseList!: () => void
+    server.holdGroups = new Promise<void>((resolve) => { releaseList = resolve })
+    const w = await mountMember(42, [])
+    await page.find('[data-testid="admin-pg-name"]').setValue('改名後')
+    const release = holdNextWrite()
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    releaseList()
+    await settle()
+    const before = server.gets.groups
+    server.failGroups = failRefetch
+    await release()
+    return { w, gets: server.gets.groups - before }
+  }
+
+  it('取得を始めた後に完了した保存は、割当の一覧と管理画面の一覧を 1 回ずつ取り直す', async () => {
+    const { w, gets } = await completeAfterListStarted(false)
+    expect(gets).toBe(2)
+    expect(w.text()).toContain('改名後')
+  })
+
+  it('取り直しだけが失敗しても、割当の一覧は消さない', async () => {
+    const { w } = await completeAfterListStarted(true)
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-list-stale"]').exists()).toBe(true)
   })
 })
 

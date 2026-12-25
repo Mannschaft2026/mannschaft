@@ -208,16 +208,9 @@ async function fetchGroups(): Promise<ReloadResult> {
       await writing
       if (seq !== requestSeq) return 'discarded'
     }
-    let response = await fetchGroupList()
+    // この取得を始めた後に終わる書き込みは、完了の通知（`refreshGroupList`）が取り直す。
+    const response = await fetchGroupList()
     if (!response) return 'discarded'
-    // グループ本体の書き込み中（別の画面で保存して離れた等）は、完了を待って取り直してから選ばせる。
-    const pending = response.data.data.map(g => viewTargetKeys.group(context.viewScope, g.id)).filter(writes.isLocked)
-    if (pending.length > 0) {
-      await Promise.all(pending.map(writes.written))
-      if (seq !== requestSeq) return 'discarded'
-      response = await fetchGroupList()
-      if (!response) return 'discarded'
-    }
     const res = response.data
     view.value = response.view
     groups.value = res.data

@@ -444,12 +444,19 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     writingKeys.add(key)
 
     let mark = 0
+    const ownsReload = hold === 'refetch' && reloadOnSuccess
+    /** 取り直しを担う画面が無くなった後に残る印を消す。 */
+    const forget = () => {
+      if (ownsReload && locks.get(key) === lock) unlock(key)
+    }
     function finish(stale: boolean): void {
       lock.mark = mark
       lock.stale ||= (stale && hold === 'refetch') || hold === 'foreign'
       if (locks.get(key) === lock) {
         writingKeys.delete(key)
-        if (!lock.stale) unlock(key)
+        // 残ったロックは、書き込んだ画面が取り直すための印。画面が無ければ残さない
+        // （値を持つ画面が別にある `reloadOnSuccess: false`・`foreign` の印は残す）。
+        if (!lock.stale || (disposed && ownsReload)) unlock(key)
       }
       lock.release()
     }
@@ -478,7 +485,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
           }
           const apply = () => refresh().finally(settled)
           if (current) refreshing = apply()
-          else applyWhenIdle(apply, settled)
+          else applyWhenIdle(apply, () => {
+            settled()
+            forget()
+          })
         }
         notifyScopeWritten(listScopes, mark)
         return refreshing
@@ -492,6 +502,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         if (!extendedScopeRejection(error)) {
           // 今の操作は入力を残して再試行する。閉じた後・照合の不一致は、次の読み込みで最新を取り直す。
           finish(!isCurrent() || error instanceof StaleBaselineError)
+          // 画面が無ければ取り直す者がいないので、同じ一覧を表示している画面へ知らせる（結果は分からない）。
+          if (disposed) notifyScopeWritten(listScopes, mark)
           return false
         }
         await refreshClosure()
@@ -499,6 +511,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         await nextTick()
         const current = isCurrent()
         finish(!current || reloadOnSuccess)
+        if (disposed) notifyScopeWritten(listScopes, mark)
         if (!current) return false
         warn(t('extended_scope.reloaded'))
         await refresh()
