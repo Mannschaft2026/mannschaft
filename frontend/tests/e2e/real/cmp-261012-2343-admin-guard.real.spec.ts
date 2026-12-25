@@ -44,7 +44,13 @@ function readGuardSpecPages(): string[] {
 const PAGES = readGuardSpecPages()
 // 互換 URL は旧画面や旧 API を持たない。B/C/F の認可確認は引き続き PAGES で行う。
 // 正常遷移・旧 API 非呼出・機能スコープ閉鎖は CMP-260911-0109 の実機 spec で検証する。
-const SCREEN_PAGES = PAGES.filter(p => p !== 'module-pricing')
+// moderation は /admin/reports へ転送するだけの旧 URL（CMP-260924-0011）。転送先は A+ で、残っている旧 API の認可は G で確認する。
+const REDIRECT_PAGES = ['module-pricing', 'moderation']
+const SCREEN_PAGES = PAGES.filter(p => !REDIRECT_PAGES.includes(p))
+/** 運営の案内文だけを出し、管理系 API を呼ばない画面。 */
+const NO_ADMIN_API_PAGES = ['packages']
+/** chromium-real の既定 storageState（ログイン済みの一般ユーザー）を引き継がせない。引き継ぐと「未ログイン」がログイン済みになる。 */
+const EMPTY_STATE = { cookies: [], origins: [] }
 const TITLE = 'アクセスできません'
 const BODY = '管理者権限が必要です'
 
@@ -99,23 +105,23 @@ test.setTimeout(240_000)
 
 test.beforeAll(async ({ browser }: { browser: Browser }) => {
   for (const role of Object.keys(ACCOUNTS) as Role[]) {
-    contexts[role] = await browser.newContext({ baseURL: process.env.BASE_URL, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
+    contexts[role] = await browser.newContext({ baseURL: process.env.BASE_URL, storageState: EMPTY_STATE, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
     const p = await contexts[role].newPage()
     await loginWithRetry(p, role)
     await p.close()
   }
-  anonContext = await browser.newContext({ baseURL: process.env.BASE_URL, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
+  anonContext = await browser.newContext({ baseURL: process.env.BASE_URL, storageState: EMPTY_STATE, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' })
 })
 
 test.afterAll(async () => {
   for (const c of [...Object.values(contexts), anonContext]) await c?.close()
 })
 
-test('番人の22入口を画面21件と互換URL1件に分類する', async () => {
+test('番人の22入口を画面20件と転送だけの旧URL2件に分類する', async () => {
   expect(PAGES).toHaveLength(22)
   expect(new Set(PAGES).size).toBe(22)
-  expect(SCREEN_PAGES).toHaveLength(21)
-  expect(PAGES).toContain('module-pricing')
+  expect(SCREEN_PAGES).toHaveLength(20)
+  expect(PAGES).toEqual(expect.arrayContaining(REDIRECT_PAGES))
 })
 
 test.describe('A. 正の視点: SYSTEM_ADMIN は各ページの本体が表示される', () => {
@@ -153,6 +159,14 @@ test.describe('A. 正の視点: SYSTEM_ADMIN は各ページの本体が表示�
       await page.close()
     })
   }
+
+  test('A+ 旧 URL /admin/moderation は未対応に絞った /admin/reports へ転送する', async () => {
+    const page = await newPageIn('sysadmin')
+    await page.goto('/admin/moderation', { waitUntil: 'domcontentloaded' })
+    await expect(page).toHaveURL(/\/admin\/reports\?status=PENDING$/, { timeout: 120_000 })
+    await expect(page.locator('h1').first()).toBeVisible({ timeout: 60_000 })
+    await page.close()
+  })
 
   test('A+ アプリ内遷移: /system-admin のクイックリンクをクリックして /admin/users へ入れる', async () => {
     const page = await newPageIn('sysadmin')
@@ -310,20 +324,20 @@ const ADMIN_APIS: Record<string, string[]> = {
   users: ['/api/v1/system-admin/dashboard/users'],
   'villages/creation-requests': ['/api/v1/admin/village-creation-requests'],
 }
-const WRITE_ONLY_PROBES: Record<string, string> = {
+const WRITE_PROBES: Record<string, string> = {
   templates: '/api/v1/system-admin/templates/999999999',
 }
 
-test('G0 BE 確認の対象表が画面21件を過不足なく覆っている', () => {
-  const covered = new Set([...Object.keys(ADMIN_APIS), ...Object.keys(WRITE_ONLY_PROBES)])
-  expect([...covered].sort()).toEqual([...SCREEN_PAGES].sort())
+test('G0 BE 確認の対象表が、管理系 API を呼ばない画面を除く全画面と旧 moderation を過不足なく覆っている', () => {
+  const covered = new Set([...Object.keys(ADMIN_APIS), ...Object.keys(WRITE_PROBES), ...NO_ADMIN_API_PAGES])
+  expect([...covered].sort()).toEqual([...SCREEN_PAGES, 'moderation'].sort())
 })
 
 test.describe('G. BE 側: 権限なしでは各ページの管理系 API が 403（未ログインは 401）', () => {
-  for (const p of SCREEN_PAGES) {
+  for (const p of [...SCREEN_PAGES.filter((x) => !NO_ADMIN_API_PAGES.includes(x)), 'moderation']) {
     test(`G /admin/${p} の管理系 API`, async ({ playwright }) => {
-      const anon = await playwright.request.newContext()
-      const probe = WRITE_ONLY_PROBES[p]
+      const anon = await playwright.request.newContext({ storageState: EMPTY_STATE })
+      const probe = WRITE_PROBES[p]
       if (probe) {
         const url = `${API}${probe}`
         const send = async (req: APIRequestContext) => (await req.patch(url, { data: {} })).status()
