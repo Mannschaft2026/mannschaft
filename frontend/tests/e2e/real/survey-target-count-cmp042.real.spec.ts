@@ -24,6 +24,7 @@ type Notification = { sourceId: number; notificationType: string }
 test('CMP042: 公開分母固定・現在所属の未回答者/督促・ロール境界を実UIで確認', async ({ page, browser }, info) => {
   const actors: Partial<Record<keyof typeof accounts, Actor>> = {}
   let orgSlug = ''
+  let orgId = 0
   let surveyId = 0
   let inviteToken = ''
   let verificationFailed = false
@@ -45,7 +46,7 @@ test('CMP042: 公開分母固定・現在所属の未回答者/督促・ロー�
     await apiOk(response, '自所有組織のMEMBER招待参加')
   }
   async function detail() {
-    const response = await actors.admin!.api.get(`/api/v1/organizations/${orgSlug}/surveys/${surveyId}`)
+    const response = await actors.admin!.api.get(`/api/v1/organizations/${orgId}/surveys/${surveyId}`)
     await apiOk(response, '対象人数永続化確認')
     return (await response.json()).data as { stats: { targetCount: number }; status: string }
   }
@@ -84,7 +85,9 @@ test('CMP042: 公開分母固定・現在所属の未回答者/督促・ロー�
       data: { name: `CMP042 実機 ${suffix}`, slug: `cmp042-${suffix}`, orgType: 'OTHER', visibility: 'PRIVATE' },
     })
     await apiOk(createOrg, '自所有検証組織の作成')
-    orgSlug = ((await createOrg.json()).data as { slug: string }).slug
+    const createdOrg = (await createOrg.json()).data as { slug: string; numericId: number }
+    orgSlug = createdOrg.slug
+    orgId = createdOrg.numericId
     expect(orgSlug).toMatch(/^cmp042-/)
     const adminPermissions = await actors.admin!.api.get(`/api/v1/organizations/${orgSlug}/me/permissions`)
     await apiOk(adminPermissions, '自所有組織のADMINロール確認')
@@ -110,7 +113,7 @@ test('CMP042: 公開分母固定・現在所属の未回答者/督促・ロー�
     } else {
       expect([403, 404], '非所属者の自所有組織権限照会は403/404').toContain(outsiderPermissions.status())
     }
-    const createSurvey = await actors.admin!.api.post(`/api/v1/organizations/${orgSlug}/surveys`, {
+    const createSurvey = await actors.admin!.api.post(`/api/v1/organizations/${orgId}/surveys`, {
       data: {
         title: `CMP042 固定分母 ${suffix}`, description: '自所有実機検証。完了後削除。',
         isAnonymous: false, allowMultipleSubmissions: false, distributionMode: 'ALL',
@@ -205,7 +208,7 @@ test('CMP042: 公開分母固定・現在所属の未回答者/督促・ロー�
     }
     if (surveyId && orgSlug && actors.admin) {
       await cleanup(`survey:${surveyId}`, async () => {
-        const deletion = await actors.admin!.api.delete(`/api/v1/organizations/${orgSlug}/surveys/${surveyId}`)
+        const deletion = await actors.admin!.api.delete(`/api/v1/organizations/${orgId}/surveys/${surveyId}`)
         await apiOk(deletion, '自所有アンケート後片付け')
         return deletion.status()
       })

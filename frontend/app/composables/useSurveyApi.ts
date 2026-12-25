@@ -397,6 +397,7 @@ function adaptMyResponse(rows: SurveyResponseRowWire[]): MyResponseFe {
 
 export function useSurveyApi() {
   const api = useApi()
+  const { resolveScopeNumericId } = useScopeNumericId()
 
   function buildQuery(params: Record<string, unknown>): string {
     const query = new URLSearchParams()
@@ -406,12 +407,16 @@ export function useSurveyApi() {
     return query.toString()
   }
 
-  /** Convert 'TEAM'/'ORGANIZATION' or 'teams'/'organizations' to path segment */
-  function toPathSegment(scopeType: string): string {
-    const s = scopeType.toLowerCase()
-    if (s === 'team' || s === 'teams') return 'teams'
-    if (s === 'organization' || s === 'organizations') return 'organizations'
-    return s
+  /**
+   * スコープ付きアンケート API の基底パスを組み立てる。
+   *
+   * BE の `/api/v1/{scopeType}/{scopeId}/surveys` は種類が変数のパスなので数値 ID しか受けない
+   * （slug は 400）。画面は slug を渡してくるため、ここで数値へ解決する。解決失敗は呼び出し元へ投げる。
+   */
+  async function surveysPath(scopeType: string, scopeId: string): Promise<string> {
+    const numericId = await resolveScopeNumericId(scopeType, scopeId)
+    const segment = /^teams?$/i.test(scopeType) ? 'teams' : 'organizations'
+    return `/api/v1/${segment}/${numericId}/surveys`
   }
 
   // === Surveys CRUD ===
@@ -426,12 +431,12 @@ export function useSurveyApi() {
     const raw = await api<{
       data: SurveyResponseWire[]
       meta: { page: number; size: number; total: number; totalPages: number }
-    }>(`/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys?${qs}`)
+    }>(`${await surveysPath(scopeType, scopeId)}?${qs}`)
     return { ...raw, data: (raw.data ?? []).map(adaptSurvey) }
   }
 
   async function getSurveyStats(scopeType: string, scopeId: string) {
-    return api(`/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/stats`)
+    return api(`${await surveysPath(scopeType, scopeId)}/stats`)
   }
 
   async function getSurvey(
@@ -441,7 +446,7 @@ export function useSurveyApi() {
   ): Promise<SurveyDetailResponse> {
     // 実 BE はフラットな詳細形・enum 生値で返すため wire 型で受ける。
     const raw = await api<SurveyDetailWire>(
-      `/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}`,
+      `${await surveysPath(scopeType, scopeId)}/${surveyId}`,
     )
     // 実 BE は hasResponded を返さないため、自分の回答（行配列）の有無から導出する。
     let responded = false
@@ -471,7 +476,7 @@ export function useSurveyApi() {
     body: CreateSurveyRequest,
   ): Promise<SurveyDetailResponse> {
     const raw = await api<SurveyDetailWire>(
-      `/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys`,
+      `${await surveysPath(scopeType, scopeId)}`,
       { method: 'POST', body: toWireCreateBody(body) },
     )
     return { data: adaptDetail(raw.data, false) }
@@ -490,26 +495,26 @@ export function useSurveyApi() {
   ): Promise<{ data: SurveyResponse }> {
     // 更新はフラットな SurveyResponse を返す（詳細のようなフラット化の影響は受けない）。
     const raw = await api<{ data: SurveyResponseWire }>(
-      `/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}`,
+      `${await surveysPath(scopeType, scopeId)}/${surveyId}`,
       { method: 'PATCH', body: toWireUpdateBody(body) },
     )
     return { data: adaptSurvey(raw.data) }
   }
 
   async function deleteSurvey(scopeType: string, scopeId: string, surveyId: number) {
-    return api(`/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}`, {
+    return api(`${await surveysPath(scopeType, scopeId)}/${surveyId}`, {
       method: 'DELETE',
     })
   }
 
   async function publishSurvey(scopeType: string, scopeId: string, surveyId: number) {
-    return api(`/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}/publish`, {
+    return api(`${await surveysPath(scopeType, scopeId)}/${surveyId}/publish`, {
       method: 'POST',
     })
   }
 
   async function closeSurvey(scopeType: string, scopeId: string, surveyId: number) {
-    return api(`/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}/close`, {
+    return api(`${await surveysPath(scopeType, scopeId)}/${surveyId}/close`, {
       method: 'POST',
     })
   }
@@ -529,7 +534,7 @@ export function useSurveyApi() {
     surveyId: number,
     body: SurveyQuestionInput,
   ) {
-    return api(`/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}/questions`, {
+    return api(`${await surveysPath(scopeType, scopeId)}/${surveyId}/questions`, {
       method: 'POST',
       body: toWireQuestion(body),
     })
@@ -542,7 +547,7 @@ export function useSurveyApi() {
     questionId: number,
   ) {
     return api(
-      `/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}/questions/${questionId}`,
+      `${await surveysPath(scopeType, scopeId)}/${surveyId}/questions/${questionId}`,
       { method: 'DELETE' },
     )
   }
@@ -597,7 +602,7 @@ export function useSurveyApi() {
    */
   async function getRespondents(scopeType: string, scopeId: string, surveyId: number) {
     return api<RespondentsResponse>(
-      `/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}/respondents`,
+      `${await surveysPath(scopeType, scopeId)}/${surveyId}/respondents`,
     )
   }
 

@@ -35,7 +35,7 @@ test.beforeAll(async () => {
   const role = await joinAsMember(ownerCtx, ownerToken, memberCtx, memberToken, team.slug)
   expect(role).toBe('MEMBER')
 
-  const create = await ownerCtx.post(`${BE_API}/teams/${team.slug}/surveys`, {
+  const create = await ownerCtx.post(`${BE_API}/teams/${team.id}/surveys`, {
     headers: authHeaders(ownerToken),
     data: {
       title: surveyTitle, description: 'G3457 実機E2E（後始末で削除）', isAnonymous: false,
@@ -47,7 +47,7 @@ test.beforeAll(async () => {
   })
   expect(create.status(), await create.text()).toBe(201)
   surveyId = (await create.json()).data.id
-  const pub = await ownerCtx.post(`${BE_API}/teams/${team.slug}/surveys/${surveyId}/publish`, { headers: authHeaders(ownerToken) })
+  const pub = await ownerCtx.post(`${BE_API}/teams/${team.id}/surveys/${surveyId}/publish`, { headers: authHeaders(ownerToken) })
   expect(pub.ok(), await pub.text()).toBeTruthy()
 })
 
@@ -59,7 +59,7 @@ test.afterAll(async () => {
     deleteNotificationsByIds(ids ? ids.split(/\s+/).map(Number) : [])
   } catch (e) { console.log('[後始末] 通知削除失敗', String(e)) }
   if (surveyId) {
-    const r = await ownerCtx.delete(`${BE_API}/teams/${team.slug}/surveys/${surveyId}`, { headers: authHeaders(ownerToken) })
+    const r = await ownerCtx.delete(`${BE_API}/teams/${team.id}/surveys/${surveyId}`, { headers: authHeaders(ownerToken) })
     console.log(`[後始末] survey ${surveyId} 削除 status=${r.status()}`)
   }
   if (team) await deleteTeam(ownerCtx, ownerToken, team.slug)

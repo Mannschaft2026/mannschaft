@@ -46,9 +46,11 @@ test.describe('SURVEY-REAL: アンケート回答フォーム', () => {
   let adminToken: string
   let unansweredSurveyId: number
   let answeredSurveyId: number
+  // アンケート API のスコープは数値 ID のみ受け付ける（slug は 400）
+  let teamId: number
 
   async function createPublishedSurvey(request: APIRequestContext, state: '未回答' | '回答済み'): Promise<number> {
-    const create = await request.post(`${BACKEND_URL}/api/v1/teams/${TEAM_SLUG}/surveys`, {
+    const create = await request.post(`${BACKEND_URL}/api/v1/teams/${teamId}/surveys`, {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
       data: {
         title: `実機E2E ${state} アンケート ${Date.now()}`,
@@ -92,7 +94,7 @@ test.describe('SURVEY-REAL: アンケート回答フォーム', () => {
     const surveyId = (await create.json())?.data?.id as number | undefined
     expect(surveyId, `${state} surveyId`).toBeTruthy()
 
-    const publish = await request.post(`${BACKEND_URL}/api/v1/teams/${TEAM_SLUG}/surveys/${surveyId}/publish`, {
+    const publish = await request.post(`${BACKEND_URL}/api/v1/teams/${teamId}/surveys/${surveyId}/publish`, {
       headers: { Authorization: `Bearer ${adminToken}` },
     })
     expect(publish.ok(), `${state}アンケートの公開`).toBeTruthy()
@@ -104,13 +106,18 @@ test.describe('SURVEY-REAL: アンケート回答フォーム', () => {
     const token = await loginToken(request, E2E_ADMIN.email, E2E_ADMIN.password)
     test.skip(!token, '管理者のAPIログインに失敗した')
     adminToken = token!
+    const team = await request.get(`${BACKEND_URL}/api/v1/teams/${TEAM_SLUG}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    expect(team.ok(), 'チームの数値 ID 取得').toBeTruthy()
+    teamId = (await team.json()).data.numericId as number
     unansweredSurveyId = await createPublishedSurvey(request, '未回答')
     answeredSurveyId = await createPublishedSurvey(request, '回答済み')
 
     // 保存済み browser auth を変更しないため、状態作成用の API token は別に取得する。
     const userToken = await loginToken(request, E2E_USER.email, E2E_USER.password)
     test.skip(!userToken, '回答済み状態を作るユーザーのAPIログインに失敗した')
-    const detail = await request.get(`${BACKEND_URL}/api/v1/teams/${TEAM_SLUG}/surveys/${answeredSurveyId}`, {
+    const detail = await request.get(`${BACKEND_URL}/api/v1/teams/${teamId}/surveys/${answeredSurveyId}`, {
       headers: { Authorization: `Bearer ${userToken}` },
     })
     expect(detail.ok(), '回答済み用アンケート詳細の取得').toBeTruthy()
@@ -137,7 +144,7 @@ test.describe('SURVEY-REAL: アンケート回答フォーム', () => {
     if (!adminToken) return
     for (const surveyId of [unansweredSurveyId, answeredSurveyId]) {
       if (!surveyId) continue
-      await request.delete(`${BACKEND_URL}/api/v1/teams/${TEAM_SLUG}/surveys/${surveyId}`, {
+      await request.delete(`${BACKEND_URL}/api/v1/teams/${teamId}/surveys/${surveyId}`, {
         headers: { Authorization: `Bearer ${adminToken}` },
       }).catch(() => {})
     }

@@ -439,6 +439,13 @@ test.describe('P2-03 ピッカー一致（ブラウザ=プロフィール=LA）+
 // ===========================================================================
 // 軸2/軸3: アンケート作成（distributionMode欠落・expiresAt欠落の根治）
 // ===========================================================================
+/** アンケート API のスコープは数値 ID のみ受け付ける（slug は 400）ため、TEAM_SLUG の数値 ID を引く。 */
+async function fetchTeamNumericId(ctx: APIRequestContext, token: string): Promise<number> {
+  const res = await api(ctx, token, 'GET', `/api/v1/teams/${TEAM_SLUG}`)
+  expect(res.ok(), `チームの数値 ID 取得に失敗: ${res.status()}`).toBeTruthy()
+  return ((await res.json()).data as { numericId: number }).numericId
+}
+
 test.describe('P2-04 アンケート作成: 締切保存+distributionMode', () => {
   test.describe.configure({ mode: 'serial' })
   test.use({ timezoneId: JST_TZ })
@@ -446,18 +453,20 @@ test.describe('P2-04 アンケート作成: 締切保存+distributionMode', () =
 
   let ctx: APIRequestContext
   let adminToken = ''
+  let teamId = 0
   let createdSurveyId: number | null = null
 
   test.beforeAll(async ({ playwright }) => {
     ctx = await playwright.request.newContext()
     adminToken = await loginToken(ctx, E2E_ADMIN.email, E2E_ADMIN.password)
+    teamId = await fetchTeamNumericId(ctx, adminToken)
     await api(ctx, adminToken, 'PUT', '/api/v1/users/me', { timezone: JST_TZ })
   })
 
   test.afterAll(async () => {
     if (createdSurveyId) {
       // eslint-disable-next-line no-restricted-syntax -- 後始末のため意図的な無視
-      await api(ctx, adminToken, 'DELETE', `/api/v1/teams/${TEAM_SLUG}/surveys/${createdSurveyId}`).catch(() => {})
+      await api(ctx, adminToken, 'DELETE', `/api/v1/teams/${teamId}/surveys/${createdSurveyId}`).catch(() => {})
     }
     await ctx.dispose()
   })
@@ -502,7 +511,7 @@ test.describe('P2-04 アンケート作成: 締切保存+distributionMode', () =
     //    一覧 GET は {data:[{id,...}]} のフラット）は Issue #2635 で解消され、
     //    作成 POST も {data:{id,...,questions:[]}} のフラット形になった。
     //    本テストは引き続き一覧から実 ID を引く（経路をもう一段検証できるため）。
-    const listRes = await api(ctx, adminToken, 'GET', `/api/v1/teams/${TEAM_SLUG}/surveys`)
+    const listRes = await api(ctx, adminToken, 'GET', `/api/v1/teams/${teamId}/surveys`)
     expect(listRes.ok()).toBeTruthy()
     const list = ((await listRes.json()).data ?? []) as Array<{ id: number; content?: { title?: string } }>
     const createdSurvey = list.find((s) => s.content?.title === title)
@@ -538,13 +547,15 @@ test.describe('P2-05 アンケート設問追加: enum翻訳+displayOrder', () =
 
   let ctx: APIRequestContext
   let adminToken = ''
+  let teamId = 0
   let draftSurveyId: number | null = null
 
   test.beforeAll(async ({ playwright }) => {
     ctx = await playwright.request.newContext()
     adminToken = await loginToken(ctx, E2E_ADMIN.email, E2E_ADMIN.password)
+    teamId = await fetchTeamNumericId(ctx, adminToken)
     // DRAFT の下書きアンケートをAPIで用意（設問追加UIの検証が本題のため、前提はAPIで作る）
-    const res = await api(ctx, adminToken, 'POST', `/api/v1/teams/${TEAM_SLUG}/surveys`, {
+    const res = await api(ctx, adminToken, 'POST', `/api/v1/teams/${teamId}/surveys`, {
       title: `#2508P2 設問追加下書き ${Date.now()}`,
       isAnonymous: false,
       allowMultipleSubmissions: false,
@@ -562,7 +573,7 @@ test.describe('P2-05 アンケート設問追加: enum翻訳+displayOrder', () =
   test.afterAll(async () => {
     if (draftSurveyId) {
       // eslint-disable-next-line no-restricted-syntax -- 後始末のため意図的な無視
-      await api(ctx, adminToken, 'DELETE', `/api/v1/teams/${TEAM_SLUG}/surveys/${draftSurveyId}`).catch(() => {})
+      await api(ctx, adminToken, 'DELETE', `/api/v1/teams/${teamId}/surveys/${draftSurveyId}`).catch(() => {})
     }
     await ctx.dispose()
   })
@@ -617,7 +628,7 @@ test.describe('P2-05 アンケート設問追加: enum翻訳+displayOrder', () =
     // 軸3: 公開後もBE側に2設問がdisplayOrder順で往復していること（round trip）。
     // ⚠️ 公開後の詳細画面は作成者=creatorのため「集計結果」パネル（設問文は展開しないと出ない）に
     // 遷移し、getByText では設問文が見えない。BEへ読み戻して確認する。
-    const detailRes = await api(ctx, adminToken, 'GET', `/api/v1/teams/${TEAM_SLUG}/surveys/${draftSurveyId}`)
+    const detailRes = await api(ctx, adminToken, 'GET', `/api/v1/teams/${teamId}/surveys/${draftSurveyId}`)
     expect(detailRes.ok(), `詳細取得に失敗: ${detailRes.status()}`).toBeTruthy()
     const detail = (await detailRes.json()).data as {
       questions: Array<{ questionType: string; content: { questionText: string; displayOrder: number } }>

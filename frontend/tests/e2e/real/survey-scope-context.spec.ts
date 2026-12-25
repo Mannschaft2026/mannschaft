@@ -14,6 +14,7 @@ const ADMIN = {
 
 interface TeamFixture {
   slug: string
+  numericId: number
   name: string
   surveyId: number
 }
@@ -71,9 +72,11 @@ async function createTeamWithSurvey(label: string): Promise<TeamFixture> {
     },
   })
   expect(teamResponse.status(), await teamResponse.text()).toBe(201)
-  const { slug } = ((await teamResponse.json()) as { data: { slug: string } }).data
+  const { slug, numericId } = (
+    (await teamResponse.json()) as { data: { slug: string; numericId: number } }
+  ).data
 
-  const surveyResponse = await api.post(`/api/v1/teams/${slug}/surveys`, {
+  const surveyResponse = await api.post(`/api/v1/teams/${numericId}/surveys`, {
     headers: headers(),
     data: {
       title: `CMP-1210 ${label} survey`,
@@ -87,7 +90,7 @@ async function createTeamWithSurvey(label: string): Promise<TeamFixture> {
   })
   expect(surveyResponse.status(), await surveyResponse.text()).toBe(201)
   const surveyId = ((await surveyResponse.json()) as { data: { id: number } }).data.id
-  return { slug, name, surveyId }
+  return { slug, numericId, name, surveyId }
 }
 
 test.beforeAll(async () => {
@@ -101,7 +104,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   for (const team of [...teams].reverse()) {
-    await api.delete(`/api/v1/teams/${team.slug}/surveys/${team.surveyId}`, {
+    await api.delete(`/api/v1/teams/${team.numericId}/surveys/${team.surveyId}`, {
       headers: headers(),
     })
     await api.delete(`/api/v1/teams/${team.slug}`, { headers: headers() })
