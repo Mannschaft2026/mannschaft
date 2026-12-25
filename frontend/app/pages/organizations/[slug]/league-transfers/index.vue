@@ -70,6 +70,13 @@ function toTournamentOptions(list: TournamentResponse[]) {
 }
 const tournamentOptions = computed(() => toTournamentOptions(tournaments.value))
 const approveTournamentOptions = computed(() => toTournamentOptions(approveTournaments.value))
+/** 選択後の欄を折り返して出すための、選択中の大会名。 */
+function selectedLabel(options: ReturnType<typeof toTournamentOptions>, id: number | null) {
+  return options.find(option => option.id === id)?.label
+}
+const approveDivisionName = computed(
+  () => approveDivisions.value.find(division => division.id === approveDivisionId.value)?.name,
+)
 
 // --- 大会一覧ロード ---
 async function loadTournaments() {
@@ -379,8 +386,16 @@ watch(selectedTournamentId, loadCandidates)
           option-label="label"
           option-value="id"
           :placeholder="$t('tournament.transfer.select_tournament')"
+          overlay-class="w-min max-w-[calc(100vw-2rem)]"
           class="w-full max-w-sm"
-        />
+        >
+          <template #value="{ placeholder }">
+            <span class="block min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ selectedLabel(tournamentOptions, selectedTournamentId) ?? placeholder }}</span>
+          </template>
+          <template #option="{ option }">
+            <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.label }}</span>
+          </template>
+        </Select>
       </div>
 
       <div v-if="candidatesLoading" class="text-center py-8 text-surface-500">
@@ -662,9 +677,17 @@ watch(selectedTournamentId, loadCandidates)
             option-label="label"
             option-value="id"
             :placeholder="$t('tournament.transfer.select_tournament')"
+            overlay-class="w-min max-w-[calc(100vw-2rem)]"
             class="w-full"
             @change="onApproveTournamentChange"
-          />
+          >
+            <template #value="{ placeholder }">
+              <span class="block min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ selectedLabel(approveTournamentOptions, approveTournamentId) ?? placeholder }}</span>
+            </template>
+            <template #option="{ option }">
+              <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.label }}</span>
+            </template>
+          </Select>
         </div>
         <div>
           <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.target_division') }}</label>
@@ -675,8 +698,16 @@ watch(selectedTournamentId, loadCandidates)
             option-value="id"
             :placeholder="$t('tournament.transfer.target_division')"
             :disabled="approveDivisions.length === 0"
+            overlay-class="w-min max-w-[calc(100vw-2rem)]"
             class="w-full"
-          />
+          >
+            <template #value="{ placeholder }">
+              <span class="block min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ approveDivisionName ?? placeholder }}</span>
+            </template>
+            <template #option="{ option }">
+              <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.name }}</span>
+            </template>
+          </Select>
         </div>
       </div>
       <template #footer>
