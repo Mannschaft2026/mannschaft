@@ -203,7 +203,7 @@
     "message": {
       "deleted": "삭제된 메시지입니다",
       "unknownSender": "알 수 없음",
-      "loadFailed": "메시지를 불러오지 못했습니다",
+      "itemLoadFailed": "메시지를 불러오지 못했습니다",
       "reload": "다시 불러오기",
       "edited": "(수정됨)",
       "loadOlder": "이전 메시지 불러오기",

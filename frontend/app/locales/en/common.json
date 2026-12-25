@@ -203,7 +203,7 @@
     "message": {
       "deleted": "This message was deleted",
       "unknownSender": "Unknown",
-      "loadFailed": "Could not load this message",
+      "itemLoadFailed": "Could not load this message",
       "reload": "Reload",
       "edited": "(edited)",
       "loadOlder": "Load earlier messages",

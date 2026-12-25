@@ -203,7 +203,7 @@
     "message": {
       "deleted": "このメッセージは削除されました",
       "unknownSender": "不明",
-      "loadFailed": "メッセージを読み込めませんでした",
+      "itemLoadFailed": "メッセージを読み込めませんでした",
       "reload": "再読込",
       "edited": "(編集済み)",
       "loadOlder": "過去のメッセージを読み込む",

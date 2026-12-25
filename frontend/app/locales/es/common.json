@@ -203,7 +203,7 @@
     "message": {
       "deleted": "Este mensaje fue eliminado",
       "unknownSender": "Desconocido",
-      "loadFailed": "No se pudo cargar el mensaje",
+      "itemLoadFailed": "No se pudo cargar el mensaje",
       "reload": "Recargar",
       "edited": "(editado)",
       "loadOlder": "Cargar mensajes anteriores",

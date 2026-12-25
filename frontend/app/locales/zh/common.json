@@ -203,7 +203,7 @@
     "message": {
       "deleted": "此消息已被删除",
       "unknownSender": "未知",
-      "loadFailed": "无法加载该消息",
+      "itemLoadFailed": "无法加载该消息",
       "reload": "重新加载",
       "edited": "（已编辑）",
       "loadOlder": "加载更早的消息",

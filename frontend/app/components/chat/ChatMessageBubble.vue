@@ -233,7 +233,7 @@ const indentStyle = computed(() => {
       class="flex flex-wrap items-center gap-2 py-1 text-sm text-surface-500"
       data-testid="chat-message-load-failed"
     >
-      <span>{{ $t('chat.message.loadFailed') }}</span>
+      <span>{{ $t('chat.message.itemLoadFailed') }}</span>
       <Button :label="$t('chat.message.reload')" icon="pi pi-refresh" text size="small" @click="emit('reload', message.id)" />
     </div>
 

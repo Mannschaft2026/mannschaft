@@ -203,7 +203,7 @@
     "message": {
       "deleted": "Diese Nachricht wurde gelöscht",
       "unknownSender": "Unbekannt",
-      "loadFailed": "Die Nachricht konnte nicht geladen werden",
+      "itemLoadFailed": "Die Nachricht konnte nicht geladen werden",
       "reload": "Neu laden",
       "edited": "(bearbeitet)",
       "loadOlder": "Ältere Nachrichten laden",
