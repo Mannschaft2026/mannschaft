@@ -244,8 +244,8 @@ function reconcileAssignGroup() {
   if (!showAssignDialog.value || !seen) return
   const found = groups.value.find(group => group.id === seen.id)
   if (!found) dismiss('gone', true, closeAssign)
-  // 割当禁止になった場合は、差し替えて理由を出す(送れない)。
-  else if (found.restrictedByExtendedScope) selectedGroup.value = found
+  // 割当禁止になった場合は、開いたまま理由を出す(送れない)。見た内容の基準は差し替えない。
+  else if (found.restrictedByExtendedScope) return
   else if (permissionGroupFingerprint(found) !== permissionGroupFingerprint(seen)) dismiss('changed', true, closeAssign)
 }
 
@@ -300,9 +300,8 @@ async function syncAssignGroup(groupId: number) {
   const seen = selectedGroup.value
   if (found && seen) {
     // 開いたときに見ていた内容が同意の基準。変わっていたら差し替えて進めず、選び直してもらう。
-    // 割当禁止になった場合は、差し替えて理由を出す(送れない)。
-    if (found.restrictedByExtendedScope) selectedGroup.value = found
-    else if (permissionGroupFingerprint(found) !== permissionGroupFingerprint(seen)) {
+    // 割当禁止になった場合は、開いたまま理由を出す(送れない)。見た内容の基準は差し替えない。
+    if (!found.restrictedByExtendedScope && permissionGroupFingerprint(found) !== permissionGroupFingerprint(seen)) {
       dismiss('changed', showAssignDialog.value, closeAssign)
     }
     return

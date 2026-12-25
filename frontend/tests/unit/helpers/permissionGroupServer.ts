@@ -60,6 +60,7 @@ export function createPermissionGroupServer() {
     rejectOnce: null as null | [number, string],
     /** GET の失敗（取り直しの失敗の再現）。 */
     failGroups: false,
+    failCatalog: false,
     /** 書き込みが届いた後の一覧 GET を失敗させる（送る直前の照合は成功させる）。 */
     failGroupsAfterWrite: false,
     /** `/me/permissions` が返す操作可否。 */
@@ -98,6 +99,7 @@ export function createPermissionGroupServer() {
       server.gets = { groups: 0, catalog: 0, members: 0 }
       server.rejectOnce = null
       server.failGroups = false
+      server.failCatalog = false
       server.failGroupsAfterWrite = false
       server.failFlags = false
       server.canGrant = true
@@ -174,6 +176,7 @@ export function createPermissionGroupServer() {
       }
       if (url.startsWith('/api/v1/permissions')) {
         server.gets.catalog++
+        if (server.failCatalog) throw apiError(500, 'COMMON_999')
         const view = server.catalogView ?? server.view
         const hidden = server.namesHidden && view === 'CLOSED'
         return respond(view, options, { data: ALL_CATALOG.filter(c => !hidden || c.name !== OUT_OF_SCOPE) })

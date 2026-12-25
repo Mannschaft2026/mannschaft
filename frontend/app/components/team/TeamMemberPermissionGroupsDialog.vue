@@ -82,10 +82,16 @@ const currentKnown = computed(() => Array.isArray(assigned.value) && !unknownIds
 const unknownIds = ref(false)
 const saveFailed = ref(false)
 /**
- * 同意の基準。利用者がグループを選んだ(外した)時点、または開いて確定した時点に見ていた内容の指紋。
- * 一覧の取り直しでは書き換えない(書き換えるのは読み込み直しと利用者の操作だけ)。
+ * 同意の基準。開いたときに初めて見た内容、または利用者がグループを選んだ（外した）時点の内容の指紋と名前。
+ * 不変条件: 取り直し（どの経路でも）は上書きしない。書くのは `recordConsent` だけ、消すのは `forgetInput` だけ。
  */
 const agreed = new Map<number, string>()
+const agreedNames = new Map<number, string>()
+function recordConsent(group: TeamPermissionGroup, { byUser }: { byUser: boolean }) {
+  if (!byUser && agreed.has(group.id)) return
+  agreed.set(group.id, permissionGroupFingerprint(group))
+  agreedNames.set(group.id, group.name)
+}
 /** 取り直しで内容が変わり、選んだ変更を戻したグループ。 */
 const unconfirmed = ref<Set<number>>(new Set())
 
@@ -260,33 +266,43 @@ function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
  * `parentNotified` は、この読み込み直しを親にもう知らせたとき(同じ読み込みで二重に知らせない)。
  * `withRow` は、対象の行も必ず取るとき。
  */
-/** 取り直しをまたいで残す、未保存の選択（利用者の操作でない取り直しだけが使う）。 */
+/**
+ * 取り直しをまたいで残す、未保存の選択。
+ * 不変条件: 取り直しが成功して照合される（`restoreIntent`）か、利用者が捨てる（`forgetInput`）まで持ち続ける。
+ */
 interface Intent {
   /** 選んだ時点の前提（`baselineKey`）。違えば選択は引き継げない。 */
   readonly basis: string
   readonly add: number[]
   readonly remove: number[]
-  /** 選んだ時点で同意した内容の指紋。 */
-  readonly agreed: Map<number, string | undefined>
-  readonly names: Map<number, string>
   readonly unconfirmed: number[]
 }
 let carried: Intent | null = null
 function captureIntent(): Intent | null {
+  // 別の場所の変更を表示済み（`outdated`）なら、読み込み直しは利用者が入力を捨てる操作になる。
   if (baselineKey === null || outdated.value || !(changed.value || unconfirmed.value.size > 0)) return null
-  const ids = [...added.value, ...removed.value]
-  return {
-    basis: baselineKey,
-    add: added.value,
-    remove: removed.value,
-    agreed: new Map(ids.map(id => [id, agreed.get(id)])),
-    names: new Map(ids.map(id => [id, groupName(id)])),
-    unconfirmed: [...unconfirmed.value],
-  }
+  return { basis: baselineKey, add: added.value, remove: removed.value, unconfirmed: [...unconfirmed.value] }
 }
-/** 取り直した一覧に、残せる選択を戻す。使えなくなった分は戻さず、1 回だけ知らせる。 */
+/** 利用者が入力を捨てた（閉じた・別の相手を開いた）。 */
+function forgetInput() {
+  carried = null
+  agreed.clear()
+  agreedNames.clear()
+  selected.value = new Set()
+  current.value = new Set()
+  unconfirmed.value = new Set()
+  outdated.value = false
+  baselineKey = null
+}
+/**
+ * 取り直した一覧に、残せる選択を戻す。使えなくなった分は戻さず、1 回だけ知らせる。
+ * 内容が変わった分は、続く `invalidateChanged` が取り消して再確認を求める。
+ */
 function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
-  if (unknownIds.value || intent.basis !== baselineKey) {
+  // 現在の割当が分からないうちは照合できないので、持ち続ける。
+  if (unknownIds.value) return
+  carried = null
+  if (intent.basis !== baselineKey) {
     dismiss('pruned', true)
     return
   }
@@ -298,19 +314,17 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
     const group = latestGroups.find(g => g.id === id)
     const adding = intent.add.includes(id)
     if (!group) {
-      gone.push(intent.names.get(id)!)
+      gone.push(agreedNames.get(id) ?? String(id))
       dropped = true
+      continue
     }
-    else if (permissionGroupFingerprint(group) !== intent.agreed.get(id)
-      || (adding && isDisabled(group))) {
+    if (agreed.get(id) !== permissionGroupFingerprint(group)) dropped = true
+    if (adding && isDisabled(group)) {
       reverted.add(id)
       dropped = true
     }
-    else {
-      agreed.set(id, permissionGroupFingerprint(group))
-      if (adding) next.add(id)
-      else next.delete(id)
-    }
+    else if (adding) next.add(id)
+    else next.delete(id)
   }
   selected.value = next
   unconfirmed.value = reverted
@@ -318,10 +332,14 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
   dismiss('pruned', dropped)
 }
 
-/** `keep` は、利用者の操作でない取り直し。未保存の選択を残す。 */
-function load({ parentNotified = false, withRow = false, keep = false } = {}): Promise<ReloadResult> {
-  // 取り直しが重なったときは、まだ戻していない選択を持ち越す。
-  carried = keep ? carried ?? captureIntent() : null
+/**
+ * `parentNotified` は、この読み込み直しを親にもう知らせたとき(同じ読み込みで二重に知らせない)。
+ * `withRow` は、対象の行も必ず取るとき。
+ */
+function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadResult> {
+  // 保存の途中の取り直しは、その書き込みの結末が理由を知らせて選択を初期化する。それ以外は呼び出し元によらず、
+  // 未保存の選択を持ち越す（失敗・重なりで戻していない分があればそれを優先する）。
+  carried = saving.value ? null : carried ?? captureIntent()
   startedTick = nextLoadTick()
   latest = fetchGroups(parentNotified, withRow)
   return latest
@@ -344,7 +362,6 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
   selected.value = new Set()
   current.value = new Set()
   unknownIds.value = false
-  agreed.clear()
   unconfirmed.value = new Set()
   outdated.value = false
   removedNames.value = []
@@ -380,7 +397,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
     const fetched = result.value
     if (!fetched) return 'discarded'
     // 取得の間に親が行を渡し直した。どちらが新しいか分からないので、取った結果は反映せず取り直す。
-    if (!parentRowUnchanged()) return load({ parentNotified, withRow: needsRow, keep: carried !== null })
+    if (!parentRowUnchanged()) return load({ parentNotified, withRow: needsRow })
     const { groups: fetchedGroups, target: read } = fetched.data
     if (read.kind === 'present') context = Object.freeze({ ...context, roleName: read.row.roleName })
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
@@ -403,10 +420,10 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
     current.value = initial
     selected.value = new Set(initial)
     for (const group of fetchedGroups) {
-      if (initial.has(group.id)) agreed.set(group.id, permissionGroupFingerprint(group))
+      if (initial.has(group.id)) recordConsent(group, { byUser: false })
     }
     if (carried) restoreIntent(carried, fetchedGroups)
-    carried = null
+    invalidateChanged(fetchedGroups)
   }
   catch (error) {
     if (seq !== requestSeq) return 'discarded'
@@ -489,11 +506,23 @@ async function applyGroupList(mark: number) {
 // 入力中でも反映する（このダイアログは選択を保って取り直せる）。
 subscribeScopeWrites(listScopes, mark => void refreshGroupList(mark), { whileInput: true })
 
+/** 同意の基準と入力が、どの相手のものか。 */
+let consentedFor: string | null = null
 watch(
   [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType, () => props.scopeId],
   () => {
     writes.invalidate()
-    if (visible.value && props.member) void load()
+    if (!visible.value) {
+      forgetInput()
+      consentedFor = null
+    }
+    if (visible.value && props.member) {
+      // 対象の行がいったん消えて同じ相手が戻るのは、利用者の操作ではないので入力を残す。
+      const key = sourceKeyOf(props.scopeType ?? 'team', props.scopeId, props.teamSlug, props.member.userId)
+      if (key !== consentedFor) forgetInput()
+      consentedFor = key
+      void load()
+    }
     else requestSeq++
   },
   { immediate: true },
@@ -513,7 +542,7 @@ function reconcileMember() {
   if (!visible.value || !props.member) return
   if (keyOfRow(target.value!) === baselineKey) return
   if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
-  else void load({ keep: carried !== null })
+  else void load()
 }
 
 // 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中に届いた分は、
@@ -523,8 +552,7 @@ watch([() => props.member, saving], ([member], [previous]) => {
 })
 
 watch(() => featureFlags.closureState, () => {
-  // 保存の途中なら、その書き込みの結末が理由を知らせる（選択は取り直した内容で初期化する）。
-  if (visible.value && props.member && disagrees(view.value)) void load({ keep: !saving.value })
+  if (visible.value && props.member && disagrees(view.value)) void load()
 })
 
 onBeforeUnmount(() => {
@@ -596,7 +624,7 @@ function invalidateChanged(latestGroups: TeamPermissionGroup[]) {
 function toggle(groupId: number, checked: boolean) {
   const group = groups.value.find(g => g.id === groupId)
   if (!group) return
-  agreed.set(groupId, permissionGroupFingerprint(group))
+  recordConsent(group, { byUser: true })
   unconfirmed.value = new Set([...unconfirmed.value].filter(id => id !== groupId))
   const next = new Set(selected.value)
   if (checked) next.add(groupId)
@@ -627,7 +655,7 @@ async function save() {
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
   if (writes.rewrittenElsewhere(context.lockKey)) {
-    void load({ keep: true })
+    void load()
     return
   }
   saveFailed.value = false

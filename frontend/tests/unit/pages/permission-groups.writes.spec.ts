@@ -2592,6 +2592,106 @@ describe('未保存の入力・選択は、利用者の操作以外で黙って�
     noNotice()
   })
 
+  it.each(['開閉の変化', '読み込み直しの失敗と再試行'])('%sの後も、割当済みグループの変更は再確認するまで保存させない', async (path) => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [1] }
+    const w = await mountMember(42, [1])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    // 別の管理者が、割当済みのグループの権限を変えた。
+    server.stored = server.stored.map(g => g.id === 1 ? { ...g, permissions: ['MANAGE_POSTS'] } : g)
+    if (path === '開閉の変化') {
+      await relist()
+    }
+    else {
+      server.failGroups = true
+      await relist()
+      server.failGroups = false
+      await w.find('[data-testid="pg-retry"]').trigger('click')
+      await settle()
+    }
+    const submit = () => w.find('[data-testid="pg-assign-submit"]')
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    expect(w.find('[data-testid="pg-reconfirm"]').exists()).toBe(true)
+    expect((submit().element as HTMLButtonElement).disabled).toBe(true)
+    await submit().trigger('click')
+    await settle()
+    expect(sent()).toHaveLength(0)
+    // 続けて取り直しても、基準は最新の内容に置き換わらない。
+    await relist()
+    expect((submit().element as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it.each([1, 2])('取り直しが %i 回失敗しても、再試行で割当の選択が残る', async (times) => {
+    const w = await openMember()
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    server.failGroups = true
+    await relist()
+    for (let i = 1; i < times; i++) {
+      await w.find('[data-testid="pg-retry"]').trigger('click')
+      await settle()
+    }
+    server.failGroups = false
+    await w.find('[data-testid="pg-retry"]').trigger('click')
+    await settle()
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    noNotice()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect((server.writes.at(-1)!.body as { groupIds: number[] }).groupIds).toEqual([3])
+  })
+
+  it('対象の行がいったん消えて戻っても、割当の選択は残る', async () => {
+    const w = await openMember()
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const member = w.props('member')
+    await w.setProps({ member: null, targetMissing: true })
+    await settle()
+    await w.setProps({ member, targetMissing: false })
+    await settle()
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+  })
+
+  it('閉じて開き直したら、選択は引き継がない', async () => {
+    const w = await openMember()
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    await w.setProps({ visible: false })
+    await settle()
+    await w.setProps({ visible: true })
+    await settle()
+    expect(box(w, 'pg-check-3').checked).toBe(false)
+  })
+
+  it('編集ダイアログの取り直しが失敗しても、次の取り直しで入力が残る', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage(TeamPermissionGroupsPage)
+    await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="pf-name"]').setValue('改名中')
+    await w.find('[data-testid="pf-perm-4"]').setValue(true)
+    server.failCatalog = true
+    await relist()
+    server.failCatalog = false
+    await relist()
+    expect((w.find('[data-testid="pf-name"]').element as HTMLInputElement).value).toBe('改名中')
+    expect(box(w, 'pf-perm-4').checked).toBe(true)
+  })
+
+  it.each([1, 2])('作成ダイアログの取り直しが %i 回失敗しても、次の取り直しで入力が残る', async (times) => {
+    server.view = 'OPEN'
+    const w = await mountPage(TeamPermissionGroupsPage)
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="pf-name"]').setValue('入力中')
+    await w.find('[data-testid="pf-perm-2"]').setValue(true)
+    server.failCatalog = true
+    for (let i = 0; i < times; i++) await relist()
+    expect(w.find('[data-testid="pf-load-error"]').exists()).toBe(true)
+    server.failCatalog = false
+    await relist()
+    expect((w.find('[data-testid="pf-name"]').element as HTMLInputElement).value).toBe('入力中')
+    expect(box(w, 'pf-perm-2').checked).toBe(true)
+  })
+
   it('割当の保存が開閉で拒否されたときの取り直しは、通知を 1 回だけにする', async () => {
     const w = await openMember()
     await w.find('[data-testid="pg-check-2"]').setValue(true)

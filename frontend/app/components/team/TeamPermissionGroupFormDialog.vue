@@ -99,6 +99,8 @@ const saveFailed = ref(false)
 const outdated = ref(false)
 /** 編集を始めた時点の値（`permissionGroupFingerprint`）。 */
 let baseline: string | null = null
+/** 入力欄を初期化し終えてカタログを表示した（残す入力がある）。取り直しに失敗しても下りない。 */
+let entered = false
 const savedOk = ref(false)
 
 const roleOptions = computed(() => [
@@ -151,6 +153,7 @@ async function init(keep = false) {
     selected.value = new Set()
     outdated.value = false
     baseline = null
+    entered = false
   }
   // この対象の保存がまだ終わっていなければ、終わって最新の一覧を取り直すまで読み込み中にする。
   const key = lockKey()
@@ -202,6 +205,7 @@ async function init(keep = false) {
       const names = new Set(props.group?.permissions ?? [])
       selected.value = new Set(items.filter(i => names.has(i.name)).map(i => i.id))
     }
+    entered = true
   }
   catch (error) {
     if (seq !== requestSeq) return
@@ -255,7 +259,7 @@ watch(() => props.generation, () => {
   if (!visible.value || savedOk.value) return
   const changedTarget = !!props.group && baseline !== null && permissionGroupFingerprint(props.group) !== baseline
   // カタログを一度も取れていなければ、残す入力は無い。
-  const keep = catalog.value.length > 0 && !changedTarget && !saving.value && !outdated.value
+  const keep = entered && !changedTarget && !saving.value && !outdated.value
   dismiss('refreshed', changedTarget && !outdated.value && !saving.value)
   void init(keep)
 })
