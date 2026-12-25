@@ -13954,7 +13954,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** テンプレート管理一覧 */
+        get: operations["listTemplates_6"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_7"];
@@ -14071,7 +14072,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート一覧（管理者用） */
-        get: operations["listTemplates_6"];
+        get: operations["listTemplates_7"];
         put?: never;
         /** テンプレート作成（管理者用） */
         post: operations["createTemplate_8"];
@@ -16132,7 +16133,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート一覧 */
-        get: operations["listTemplates_7"];
+        get: operations["listTemplates_8"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_10"];
@@ -18852,7 +18853,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート一覧 */
-        get: operations["listTemplates_8"];
+        get: operations["listTemplates_9"];
         put?: never;
         /** テンプレート作成（ゼロから） */
         post: operations["createTemplate_11"];
@@ -20534,7 +20535,7 @@ export interface paths {
             cookie?: never;
         };
         /** 組織DMテンプレート一覧 */
-        get: operations["listTemplates_9"];
+        get: operations["listTemplates_10"];
         put?: never;
         /** 組織DMテンプレート作成 */
         post: operations["createTemplate_13"];
@@ -26636,7 +26637,7 @@ export interface paths {
             cookie?: never;
         };
         /** テンプレート一覧 */
-        get: operations["listTemplates_10"];
+        get: operations["listTemplates_11"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_15"];
@@ -42526,7 +42527,7 @@ export interface paths {
             cookie?: never;
         };
         /** 指標テンプレート一覧 */
-        get: operations["listTemplates_11"];
+        get: operations["listTemplates_12"];
         put?: never;
         post?: never;
         delete?: never;
@@ -124188,6 +124189,26 @@ export interface operations {
             };
         };
     };
+    listTemplates_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListTemplateResponse"];
+                };
+            };
+        };
+    };
     createTemplate_7: {
         parameters: {
             query?: never;
@@ -124364,7 +124385,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_6: {
+    listTemplates_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -128156,7 +128177,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_7: {
+    listTemplates_8: {
         parameters: {
             query: {
                 scopeType: string;
@@ -133501,7 +133522,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_8: {
+    listTemplates_9: {
         parameters: {
             query?: {
                 page?: number;
@@ -136834,7 +136855,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_9: {
+    listTemplates_10: {
         parameters: {
             query?: never;
             header?: never;
@@ -147653,7 +147674,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_10: {
+    listTemplates_11: {
         parameters: {
             query: {
                 scope_type: string;
@@ -174348,7 +174369,7 @@ export interface operations {
             };
         };
     };
-    listTemplates_11: {
+    listTemplates_12: {
         parameters: {
             query?: {
                 sportCategory?: string;
