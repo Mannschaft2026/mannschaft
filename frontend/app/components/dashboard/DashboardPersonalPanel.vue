@@ -133,7 +133,11 @@ onMounted(() => {
           <h2 class="text-lg font-semibold">{{ $t('dashboard.personal.find_team_title') }}</h2>
         </div>
         <p class="mb-4 text-sm text-surface-500">
-          {{ $t('dashboard.personal.find_team_description') }}
+          {{
+            $t(scopeOpen
+              ? 'dashboard.personal.find_team_description'
+              : 'dashboard.personal.find_team_description_closed')
+          }}
         </p>
         <div class="flex flex-wrap gap-3">
           <Button

@@ -1,0 +1,45 @@
+{
+  "safetyCheck": {
+    "title": "Sicherheitscheck",
+    "load_failed": "Sicherheitschecks konnten nicht geladen werden",
+    "start": "Sicherheitscheck starten",
+    "drill": "[Übung]",
+    "active": "Offen",
+    "closed": "Beendet",
+    "list_rate": "Rücklaufquote: {rate} %",
+    "empty": "Noch keine Sicherheitschecks",
+    "select": "Bitte einen Sicherheitscheck auswählen",
+    "trigger": {
+      "started": "Sicherheitscheck wurde gestartet",
+      "started_drill": "[Übung] Sicherheitscheck wurde gestartet",
+      "failed": "Sicherheitscheck konnte nicht gestartet werden",
+      "warning": "Diese Aktion sendet eine Benachrichtigung an alle Mitglieder",
+      "name": "Titel",
+      "name_placeholder": "z. B. Sicherheitscheck nach einem Erdbeben",
+      "details": "Beschreibung",
+      "details_placeholder": "Beschreibung der Lage (optional)",
+      "drill_mode": "Übungsmodus (mit dem Zusatz „[Übung]“)",
+      "submit": "Starten",
+      "submit_drill": "[Übung] Starten"
+    },
+    "results": {
+      "load_failed": "Ergebnisse konnten nicht geladen werden",
+      "ended": "Sicherheitscheck wurde beendet",
+      "end_failed": "Beenden fehlgeschlagen",
+      "reminded": "Erinnerung wurde gesendet",
+      "remind_failed": "Senden fehlgeschlagen",
+      "remind": "Erinnerung senden",
+      "end": "Beenden",
+      "rate": "Rücklaufquote",
+      "unresponded": "Keine Antwort",
+      "responses": "Antworten",
+      "unresponded_count": "Keine Antwort ({count})",
+      "end_confirm": "Diesen Sicherheitscheck beenden?"
+    },
+    "response": {
+      "SAFE": "In Sicherheit",
+      "NEED_SUPPORT": "Braucht Hilfe",
+      "OTHER": "Sonstiges"
+    }
+  }
+}

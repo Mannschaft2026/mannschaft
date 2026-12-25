@@ -1,0 +1,18 @@
+{
+  "directMail": {
+    "title": "直邮",
+    "create": "新建邮件",
+    "load_failed": "获取邮件列表失败",
+    "empty": "暂无邮件",
+    "sent_count": "已发送 {sent}/{total}",
+    "open_count": "已打开 {count}",
+    "status": {
+      "DRAFT": "草稿",
+      "SCHEDULED": "已预约",
+      "SENDING": "发送中",
+      "SENT": "已发送",
+      "FAILED": "发送失败",
+      "CANCELLED": "已取消"
+    }
+  }
+}
