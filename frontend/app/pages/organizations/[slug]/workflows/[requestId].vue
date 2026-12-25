@@ -12,7 +12,7 @@ const requestId = Number(route.params.requestId)
 <template>
   <div>
     <div class="mb-4">
-      <BackButton :to="`/organizations/${orgSlug}/workflows`" label="申請一覧に戻る" />
+      <BackButton :to="`/organizations/${orgSlug}/workflows`" :label="$t('workflow.common.back_to_list')" />
     </div>
 
     <WorkflowRequestDetail scope-type="organization" :scope-id="orgSlug" :request-id="requestId" />
