@@ -24,7 +24,9 @@
       "activated": "已启用模板",
       "activate_failed": "启用失败",
       "archived": "已归档模板",
-      "archive_failed": "归档失败"
+      "archive_failed": "归档失败",
+      "activate": "启用",
+      "archive": "归档"
     },
     "progress": {
       "all": "全部",
@@ -40,13 +42,20 @@
       "member": "成员",
       "rate": "进度",
       "deadline": "截止日期",
-      "started_on": "开始日期"
+      "started_on": "开始日期",
+      "unknown_member": "（无法显示姓名的成员）"
     },
     "checklist": {
       "steps_done": "已完成 {done} / {total} 个步骤",
       "deadline": "截止日期：{date}",
       "open_link": "打开链接",
-      "complete": "标记为完成"
+      "complete": "标记为完成",
+      "scope_team": "团队：{name}",
+      "scope_organization": "组织：{name}",
+      "locked": "完成前面的步骤后即可继续",
+      "profile_auto": "设置显示名称和头像后会自动完成",
+      "profile_link": "打开个人资料设置",
+      "needs_admin": "此步骤无法由您自行完成，请联系管理员"
     },
     "mine": {
       "load_failed": "获取入门引导信息失败",
@@ -69,7 +78,14 @@
       "steps": "步骤（{count}）",
       "add_step": "添加步骤",
       "step_title": "步骤标题",
-      "steps_empty": "请添加步骤"
+      "step_description": "步骤说明（可选）",
+      "steps_empty": "请添加步骤",
+      "welcome_message": "欢迎语",
+      "move_up": "上移",
+      "move_down": "下移",
+      "remove_step": "删除步骤",
+      "step_type_label": "步骤类型",
+      "reference_url": "参考链接"
     },
     "step_type": {
       "MANUAL": "手动确认",
