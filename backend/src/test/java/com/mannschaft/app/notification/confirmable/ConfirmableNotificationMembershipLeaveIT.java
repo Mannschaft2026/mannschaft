@@ -904,8 +904,9 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
      * 本番の一意索引 {@code uq_memberships_history (user_id, scope_type, scope_id, joined_at)} の下ではあり得ない
      * 同じ (user, scope, joined_at) の 2 行になり、同じ JVM で後に走る IT（本番の索引を写して作る
      * {@code RoleChangeMembershipKindIT}）を Duplicate entry で落とすため。left_at だけをずらすと
-     * left_at &lt; joined_at という本番では起きない行にもなる。確認通知の判定は在籍の有無（left_at IS NULL）だけを見て
-     * joined_at を見ないので、試験の意味は変わらない。</p>
+     * left_at &lt; joined_at という本番では起きない行にもなる。確認通知の判定は在籍の有無と、受信時刻と最終脱退時刻
+     * （left_at の最大値）の前後で決まり、joined_at は使わない。left_at と同じだけずらすので前後関係は保たれ、
+     * 試験の意味は変わらない。</p>
      */
     private void ageLeave(Long user, Kind kind, Long scopeId, int minutes) {
         jdbc.update("UPDATE memberships SET joined_at = joined_at - INTERVAL ? MINUTE, "
