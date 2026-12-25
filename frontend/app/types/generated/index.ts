@@ -2735,6 +2735,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/maintenance-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 稼働モード取得 */
+        get: operations["getMode"];
+        /** 稼働モード即時切替 */
+        put: operations["updateMode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/incident-banners/{id}": {
         parameters: {
             query?: never;
@@ -42218,6 +42236,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/maintenance-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** メンテナンスの状態と予告の取得 */
+        get: operations["getStatus_6"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/feature-flags": {
         parameters: {
             query?: never;
@@ -42611,7 +42646,7 @@ export interface paths {
             cookie?: never;
         };
         /** Connect 状態照会 */
-        get: operations["getStatus_6"];
+        get: operations["getStatus_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43639,7 +43674,7 @@ export interface paths {
          * 提出状況ダッシュボード
          * @description 主催組織 ADMIN のみ。チーム別 未提出/提出済/受理/差戻し・締切超過フラグ
          */
-        get: operations["getStatus_7"];
+        get: operations["getStatus_8"];
         put?: never;
         post?: never;
         delete?: never;
@@ -48518,7 +48553,7 @@ export interface paths {
          * 押印済み証跡PDFエクスポート状況確認
          * @description 現在の生成状態（PENDING / COMPLETED / FAILED）を返却する。COMPLETED の場合は Pre-signed URL も含む
          */
-        get: operations["getStatus_8"];
+        get: operations["getStatus_9"];
         put?: never;
         post?: never;
         delete?: never;
@@ -48538,7 +48573,7 @@ export interface paths {
          * 回覧文書受信者押印状況一覧
          * @description 詳細画面の主要表示要素
          */
-        get: operations["getStatus_9"];
+        get: operations["getStatus_10"];
         put?: never;
         post?: never;
         delete?: never;
@@ -56740,6 +56775,23 @@ export interface components {
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        UpdateMaintenanceModeRequest: {
+            message?: string;
+            mode?: string;
+        };
+        ApiResponseMaintenanceModeResponse: {
+            data?: components["schemas"]["MaintenanceModeResponse"];
+        };
+        MaintenanceModeResponse: {
+            /** Format: date-time */
+            changedAt?: string;
+            /** Format: int64 */
+            changedBy?: number;
+            message?: string;
+            mode?: string;
+            /** Format: int64 */
+            scheduleId?: number;
         };
         IncidentBannerRequest: {
             /** Format: date-time */
@@ -85362,6 +85414,24 @@ export interface components {
         ApiResponseMarketListingResponse: {
             data?: components["schemas"]["MarketListingResponse"];
         };
+        ApiResponsePublicMaintenanceStatusResponse: {
+            data?: components["schemas"]["PublicMaintenanceStatusResponse"];
+        };
+        PublicMaintenanceNoticeResponse: {
+            /** Format: date-time */
+            endsAt?: string;
+            message?: string;
+            mode?: string;
+            /** Format: date-time */
+            startsAt?: string;
+            title?: string;
+        };
+        PublicMaintenanceStatusResponse: {
+            /** Format: date-time */
+            endsAt?: string;
+            mode?: string;
+            upcoming?: components["schemas"]["PublicMaintenanceNoticeResponse"][];
+        };
         ApiResponseListPublicFeatureFlagResponse: {
             data?: components["schemas"]["PublicFeatureFlagResponse"][];
         };
@@ -98835,6 +98905,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMaintenanceModeResponse"];
+                };
+            };
+        };
+    };
+    updateMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMaintenanceModeRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMaintenanceModeResponse"];
+                };
             };
         };
     };
@@ -173940,6 +174054,26 @@ export interface operations {
             };
         };
     };
+    getStatus_6: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicMaintenanceStatusResponse"];
+                };
+            };
+        };
+    };
     getAnonymousFlags: {
         parameters: {
             query?: never;
@@ -174467,7 +174601,7 @@ export interface operations {
             };
         };
     };
-    getStatus_6: {
+    getStatus_7: {
         parameters: {
             query: {
                 scopeKind: "USER" | "TEAM" | "ORG";
@@ -176087,7 +176221,7 @@ export interface operations {
             };
         };
     };
-    getStatus_7: {
+    getStatus_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -182740,7 +182874,7 @@ export interface operations {
             };
         };
     };
-    getStatus_8: {
+    getStatus_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -182762,7 +182896,7 @@ export interface operations {
             };
         };
     };
-    getStatus_9: {
+    getStatus_10: {
         parameters: {
             query?: never;
             header?: never;
