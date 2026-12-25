@@ -18,6 +18,7 @@ notification/credit/controller/NotificationCreditController.java#createCheckout 
 team/controller/TeamController.java#followTeam チームのサポーター登録（個人→チームのフォロー）
 team/controller/TeamController.java#unfollowTeam チームのサポーター解除・申請取消
 team/controller/TeamController.java#getFollowStatus チームのサポーター申請状態
+team/controller/TeamController.java#getSupporterEntry チームのサポーター申請の入口（CMP-261010-1128。名前と受け入れ状態だけを返す）
 team/controller/TeamController.java#getSupporters チームの承認済みサポーター一覧
 team/controller/TeamController.java#getSupporterApplications チームのサポーター申請一覧
 team/controller/TeamController.java#approveSupporterApplication チームのサポーター申請の承認
@@ -28,6 +29,7 @@ team/controller/TeamController.java#updateSupporterSettings チームのサポ�
 organization/controller/OrganizationController.java#followOrganization 組織のサポーター登録（個人→組織のフォロー）
 organization/controller/OrganizationController.java#unfollowOrganization 組織のサポーター解除・申請取消
 organization/controller/OrganizationController.java#getFollowStatus 組織のサポーター申請状態
+organization/controller/OrganizationController.java#getSupporterEntry 組織のサポーター申請の入口（CMP-261010-1128。名前と受け入れ状態だけを返す）
 organization/controller/OrganizationController.java#getSupporters 組織の承認済みサポーター一覧
 organization/controller/OrganizationController.java#getSupporterApplications 組織のサポーター申請一覧
 organization/controller/OrganizationController.java#approveSupporterApplication 組織のサポーター申請の承認

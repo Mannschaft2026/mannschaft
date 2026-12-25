@@ -114,6 +114,11 @@ export default defineNuxtConfig({
 
   components: [{ path: '~/components', pathPrefix: false }],
 
+  // JSON の型宣言（*.d.json.ts。allowArbitraryExtensions で JSON の推論型の代わりに使う）は型専用で実体を持たない。
+  // utils/ の自動インポート走査に拾われると実行時に存在しない値を import してしまうため、走査から外す
+  // （Nuxt 既定の ignore は *.d.ts だけを除外し、*.d.json.ts は除外しない）。
+  ignore: ['**/*.d.json.ts'],
+
   imports: {
     dirs: [
       'composables',
@@ -624,6 +629,7 @@ export default defineNuxtConfig({
           'ja/admin_scope.json',
           'ja/admin_catalog.json',
           'ja/admin_system.json',
+          'ja/webhook.json',
           'ja/beta_restriction.json',
           'ja/feedback.json',
           'ja/circulation.json',
@@ -725,6 +731,7 @@ export default defineNuxtConfig({
           'en/admin_scope.json',
           'en/admin_catalog.json',
           'en/admin_system.json',
+          'en/webhook.json',
           'en/beta_restriction.json',
           'en/feedback.json',
           'en/circulation.json',
@@ -826,6 +833,7 @@ export default defineNuxtConfig({
           'zh/admin_scope.json',
           'zh/admin_catalog.json',
           'zh/admin_system.json',
+          'zh/webhook.json',
           'zh/beta_restriction.json',
           'zh/feedback.json',
           'zh/circulation.json',
@@ -927,6 +935,7 @@ export default defineNuxtConfig({
           'ko/admin_scope.json',
           'ko/admin_catalog.json',
           'ko/admin_system.json',
+          'ko/webhook.json',
           'ko/beta_restriction.json',
           'ko/feedback.json',
           'ko/circulation.json',
@@ -1028,6 +1037,7 @@ export default defineNuxtConfig({
           'es/admin_scope.json',
           'es/admin_catalog.json',
           'es/admin_system.json',
+          'es/webhook.json',
           'es/beta_restriction.json',
           'es/feedback.json',
           'es/circulation.json',
@@ -1129,6 +1139,7 @@ export default defineNuxtConfig({
           'de/admin_scope.json',
           'de/admin_catalog.json',
           'de/admin_system.json',
+          'de/webhook.json',
           'de/beta_restriction.json',
           'de/feedback.json',
           'de/circulation.json',
