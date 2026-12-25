@@ -77,8 +77,10 @@ for (const kind of ['organizations', 'teams'] as const) {
       const row = page.getByRole('button').filter({ hasText: title })
       await expect(row).toContainText(common.status_reported!)
       await row.click()
-      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+      // 一覧の行にも同じ見出しがあるので、URL が変わるのを待ってから ID を読む
+      await page.waitForURL(/[?&]incidentId=\d+/)
       incidentId = new URL(page.url()).searchParams.get('incidentId')
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
       await expect(page.getByTestId('incident-status')).toHaveText(common.status_reported!)
 
       // 編集: タイトルを変え、説明を空にする
