@@ -26,6 +26,8 @@
  *   E2E-A3: 存在しないfolderId→404
  *   E2E-A4: 未認証でAPI呼び出し→401
  *   E2E-D1: ストレージ画面の詳細表示（ゲージ・%・formatBytes・無制限表記）
+ *   DASHBOARD-STORAGE-001: 開放時、ダッシュボードの容量カードからストレージへ遷移
+ *   DASHBOARD-STORAGE-002: 閉鎖時、容量カードを出さず使用量 API を呼ばない
  *
  * 認証戦略:
  *   beforeEach で clearCookies + loginViaApi による毎回フレッシュログイン。
@@ -48,7 +50,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
-import { test, expect } from '@playwright/test'
+import { test, expect, type APIRequestContext, type Browser } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
 import { waitForHydration } from '../helpers/wait'
 
@@ -71,6 +73,15 @@ const E2E_USER = {
  * curl.exe --noproxy で到達確認済みの 8080 を既定値とする。
  */
 const API_BASE_URL = process.env.API_BASE_URL ?? 'http://localhost:8080'
+
+/** 先行リリースの閉鎖キー。 */
+const CLOSURE_KEY = 'FEATURE_EXTENDED_SCOPE_ENABLED'
+
+/** 閉鎖キーを切り替える SYSTEM_ADMIN（seed-e2e-data.js 投入済みの運営アカウント）。 */
+const E2E_OPERATOR = {
+  email: process.env.TEST_OPERATOR_EMAIL ?? 'e2e-operator@test.mannschaft.local',
+  password: process.env.TEST_OPERATOR_PASSWORD ?? 'TestPass2026!',
+}
 
 // テスト後のクリーンアップ用: 作成したフォルダ ID・ファイル ID を蓄積する
 const createdFolderIds: number[] = []
@@ -128,6 +139,47 @@ async function installApibridge(page: import('@playwright/test').Page): Promise<
       body: buf,
     })
   })
+}
+
+// ── 閉鎖キーの切り替え ───────────────────────────────────────────────────
+
+/** SYSTEM_ADMIN の独立コンテキストで fn を実行する。 */
+async function withOperator<T>(
+  browser: Browser,
+  fn: (request: APIRequestContext) => Promise<T>,
+): Promise<T> {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  try {
+    await loginViaApi(await context.newPage(), E2E_OPERATOR, { apiBaseUrl: API_BASE_URL })
+    return await fn(context.request)
+  } finally {
+    await context.close()
+  }
+}
+
+/**
+ * 閉鎖キーを切り替え、FE サーバーの閉鎖判定（5 秒使い回し）が追従するまで待つ。
+ * 追従は範囲外ページ /pricing の HTTP 応答（開放 200・閉鎖 404）で確かめる。
+ */
+async function setClosureOpen(browser: Browser, open: boolean): Promise<void> {
+  await withOperator(browser, async (request) => {
+    const res = await request.put(`${API_BASE_URL}/api/v1/system-admin/feature-flags/${CLOSURE_KEY}`, {
+      data: { isEnabled: open },
+    })
+    expect(res.status(), `${CLOSURE_KEY} を ${open} に更新`).toBe(200)
+  })
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  try {
+    await expect
+      .poll(async () => (await context.request.get('/pricing', { headers: { Accept: 'text/html' }, maxRedirects: 0 })).status(), {
+        message: `FE サーバーの閉鎖判定が切り替わる（開放=${open}）`,
+        timeout: 60_000,
+        intervals: [1_000, 2_000],
+      })
+      .toBe(open ? 200 : 404)
+  } finally {
+    await context.close()
+  }
 }
 
 // ── beforeEach / afterAll ─────────────────────────────────────────────────
@@ -259,38 +311,79 @@ test('STORAGE-002: 設定メニュー(/settings) → 「ストレージ」クリ
   expect(page.url()).toContain('/settings/storage')
 })
 
-// ── DASHBOARD-STORAGE-001: ダッシュボード容量カードからの導線 ─────────────
+// ── DASHBOARD-STORAGE-001/002: ダッシュボード容量カード（開放時／閉鎖時） ──
+//
+// 容量カードは先行リリースの閉鎖中は出さず、使用量 API も呼ばない（CMP-261217-2355）。
+// 閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED は SYSTEM_ADMIN の管理 API で切り替え、終了時に開始前の値へ戻す。
 
-test('DASHBOARD-STORAGE-001: 実APIの容量カードからストレージへ遷移', async ({ page }) => {
-  const storageRes = await page.request.get(`${API_BASE_URL}/api/v1/me/storage/usage`)
-  expect(storageRes.status()).toBe(200)
-  const storageData = await storageRes.json() as Array<{
-    scopeType: string
-    includedBytes: number
-    usagePercent: number
-  }>
-  const personalUsage = storageData.find(usage => usage.scopeType === 'PERSONAL')
-  const shouldWarn = Boolean(personalUsage && personalUsage.includedBytes > 0 && personalUsage.usagePercent >= 90)
-  console.log(`DASHBOARD-STORAGE-001: PERSONAL usage=${personalUsage?.usagePercent ?? 'none'}%, warning=${shouldWarn}`)
+test.describe('DASHBOARD-STORAGE: 閉鎖キーと容量カード', () => {
+  let originalClosure: boolean | undefined
 
-  const usageResponse = page.waitForResponse(response =>
-    response.url().includes('/api/v1/me/storage/usage'),
-  )
-  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
-  await waitForHydration(page)
-  expect((await usageResponse).status()).toBe(200)
+  test.beforeAll(async ({ browser }) => {
+    originalClosure = await withOperator(browser, async (request) => {
+      const res = await request.get(`${API_BASE_URL}/api/v1/system-admin/feature-flags`)
+      expect(res.status(), '管理 API のフラグ一覧').toBe(200)
+      const flags = ((await res.json()) as { data: { flagKey: string; isEnabled: boolean }[] }).data
+      const flag = flags.find(f => f.flagKey === CLOSURE_KEY)
+      expect(flag, `${CLOSURE_KEY} の行が DB にある`).toBeDefined()
+      return flag!.isEnabled
+    })
+  })
 
-  const personalCard = page.getByTestId('storage-card-0')
-  await expect(personalCard).toBeVisible({ timeout: 15_000 })
-  await personalCard.click()
+  test.afterAll(async ({ browser }) => {
+    if (originalClosure !== undefined) await setClosureOpen(browser, originalClosure)
+  })
 
-  if (shouldWarn) {
-    await expect(page.getByRole('dialog')).toBeVisible()
-    await page.getByRole('button', { name: 'ストレージを確認' }).click()
-  }
+  test('DASHBOARD-STORAGE-001: 開放時は実APIの容量カードからストレージへ遷移', async ({ browser, page }) => {
+    await setClosureOpen(browser, true)
 
-  await page.waitForURL(/\/settings\/storage/, { timeout: 15_000 })
-  expect(page.url()).toContain('/settings/storage')
+    const storageRes = await page.request.get(`${API_BASE_URL}/api/v1/me/storage/usage`)
+    expect(storageRes.status()).toBe(200)
+    const storageData = await storageRes.json() as Array<{
+      scopeType: string
+      includedBytes: number
+      usagePercent: number
+    }>
+    const personalUsage = storageData.find(usage => usage.scopeType === 'PERSONAL')
+    const shouldWarn = Boolean(personalUsage && personalUsage.includedBytes > 0 && personalUsage.usagePercent >= 90)
+    console.log(`DASHBOARD-STORAGE-001: PERSONAL usage=${personalUsage?.usagePercent ?? 'none'}%, warning=${shouldWarn}`)
+
+    const usageResponse = page.waitForResponse(response =>
+      response.url().includes('/api/v1/me/storage/usage'),
+    )
+    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+    await waitForHydration(page)
+    expect((await usageResponse).status()).toBe(200)
+
+    const personalCard = page.getByTestId('storage-card-0')
+    await expect(personalCard).toBeVisible({ timeout: 15_000 })
+    await personalCard.click()
+
+    if (shouldWarn) {
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.getByRole('button', { name: 'ストレージを確認' }).click()
+    }
+
+    await page.waitForURL(/\/settings\/storage/, { timeout: 15_000 })
+    expect(page.url()).toContain('/settings/storage')
+  })
+
+  test('DASHBOARD-STORAGE-002: 閉鎖時は容量カードを出さず、使用量 API を呼ばない', async ({ browser, page }) => {
+    await setClosureOpen(browser, false)
+
+    const usageRequests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/api/v1/me/storage/usage')) usageRequests.push(request.url())
+    })
+    await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
+    await waitForHydration(page)
+    // ダッシュボード本体が描画され、初期取得が落ち着いてから「無いこと」を確かめる
+    await expect(page.getByTestId('scope-carousel')).toBeVisible({ timeout: 15_000 })
+    await page.waitForLoadState('networkidle')
+
+    await expect(page.getByTestId('dashboard-storage-summary')).toHaveCount(0)
+    expect(usageRequests).toEqual([])
+  })
 })
 
 // ── MYFILES-001: 個人ファイル画面表示 ────────────────────────────────────
