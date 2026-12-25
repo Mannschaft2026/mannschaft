@@ -49,6 +49,7 @@
     "detail": {
       "status_changed": "ステータスを変更しました",
       "status_change_failed": "ステータスの変更に失敗しました",
+      "status_conflict": "ステータスを変更できませんでした。他の人が先に変更した可能性があります。最新の状態を確認してください",
       "assigned": "担当者を割り当てました",
       "assign_failed": "担当者の割り当てに失敗しました",
       "deleted": "インシデントを削除しました",
@@ -87,7 +88,7 @@
       "name": "名前",
       "name_placeholder": "カテゴリ名",
       "description_placeholder": "カテゴリの説明",
-      "icon": "アイコン (PrimeIcon)",
+      "icon": "アイコン（絵文字または PrimeIcon 名）",
       "color": "カラー",
       "color_invalid": "カラーは #RRGGBB の形式で入力してください",
       "sla_hours": "SLA（時間）",

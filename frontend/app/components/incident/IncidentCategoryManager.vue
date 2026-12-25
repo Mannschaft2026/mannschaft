@@ -34,6 +34,11 @@ const isColorInvalid = computed(() => {
   return color !== '' && !/^#[0-9A-Fa-f]{6}$/.test(color)
 })
 
+/** PrimeIcons の名前（pi-xxx、pi pi-xxx）ならクラスにし、それ以外は絵文字などの文字として出す。 */
+function isIconClass(icon: string): boolean {
+  return /^(pi\s+)?pi-[\w-]+(\s+pi-[\w-]+)*$/.test(icon)
+}
+
 async function loadCategories() {
   loading.value = true
   try {
@@ -121,7 +126,13 @@ async function onDelete(cat: IncidentCategoryResponse) {
 }
 
 watch(visible, (v) => {
-  if (v) loadCategories()
+  if (v) {
+    loadCategories()
+  } else {
+    // 編集中に閉じても、次は一覧から始める
+    showForm.value = false
+    editTarget.value = null
+  }
 })
 </script>
 
@@ -150,7 +161,9 @@ watch(visible, (v) => {
               :style="cat.color ? { backgroundColor: cat.color + '20', color: cat.color } : {}"
               :class="!cat.color ? 'bg-surface-100 text-surface-500' : ''"
             >
-              <i :class="cat.icon || 'pi pi-tag'" />
+              <i v-if="!cat.icon" class="pi pi-tag" />
+              <i v-else-if="isIconClass(cat.icon)" :class="['pi', cat.icon]" />
+              <span v-else class="overflow-hidden whitespace-nowrap">{{ cat.icon }}</span>
             </div>
             <div>
               <div class="flex items-center gap-2">

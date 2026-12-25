@@ -49,6 +49,7 @@
     "detail": {
       "status_changed": "状态已更改",
       "status_change_failed": "更改状态失败",
+      "status_conflict": "无法更改状态。可能已有其他人先行更改，请确认最新状态",
       "assigned": "已分配负责人",
       "assign_failed": "分配负责人失败",
       "deleted": "事件已删除",
@@ -87,7 +88,7 @@
       "name": "名称",
       "name_placeholder": "分类名称",
       "description_placeholder": "分类说明",
-      "icon": "图标 (PrimeIcon)",
+      "icon": "图标（表情符号或 PrimeIcon 名称）",
       "color": "颜色",
       "color_invalid": "请按 #RRGGBB 格式输入颜色",
       "sla_hours": "SLA（小时）",

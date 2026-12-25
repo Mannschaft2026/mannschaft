@@ -1,5 +1,6 @@
 import { beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { reactive } from 'vue'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
 import IncidentCategoryManager from '~/components/incident/IncidentCategoryManager.vue'
@@ -27,7 +28,8 @@ mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async 
 mockNuxtImport('useOrganizationNumericId', () => () => ({ resolveOrganizationNumericId: async () => '42' }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), loadPermissions: async () => {} }))
 // ページは詳細を開いた URL（?incidentId=1）で描く。実際の遷移は公開状態の確認が挟まるため、経路の情報だけを差し替える。
-mockNuxtImport('useRoute', () => () => ({ path: '/incidents', params: { slug: 'abc' }, query: { incidentId: '1' } }))
+const route = reactive({ path: '/incidents', params: { slug: 'abc' }, query: { incidentId: '1' } })
+mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: async () => ({ data: { numericId: 42 } }) }))
 mockNuxtImport('useTeamAccessGate', () => () => ({
   state: ref('ok'),
@@ -73,12 +75,26 @@ async function click(label: string) {
 }
 const text = () => wrapper!.text().replace(/\s+/g, ' ')
 const select = () => wrapper!.getComponent({ name: 'Select' })
+/** 応答の順序を入れ替えて確かめるための、後から解決する約束。 */
+function deferred() {
+  let resolve!: (value: unknown) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+const titleValue = () => wrapper!.get('input').element.value
+async function reopen(props: Record<string, unknown>) {
+  await wrapper!.setProps({ visible: false })
+  await wrapper!.setProps({ ...props, visible: true })
+  await flushPromises()
+}
 
 beforeAll(async () => {
   await useNuxtApp().$i18n.setLocale('ja')
 })
 beforeEach(() => {
   vi.resetAllMocks()
+  route.query = { incidentId: '1' }
   api.listIncidents.mockResolvedValue({ data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } })
   api.getIncident.mockResolvedValue({ data: incident })
   api.getComments.mockResolvedValue({ data: [] })
@@ -237,5 +253,119 @@ describe('カテゴリ', () => {
     api.listCategories.mockResolvedValue({ data: [category, { ...category, id: 6, isActive: true }] })
     await openDialog(IncidentForm)
     expect(select().props('options')).toEqual([expect.objectContaining({ id: 6 })])
+  })
+})
+
+describe('古い応答と失敗', () => {
+  it('編集フォームは、別の件を開いた後に届いた古い応答（成功・失敗）を捨てる', async () => {
+    const old = deferred()
+    const failed = deferred()
+    api.getIncident
+      .mockReturnValueOnce(old.promise)
+      .mockReturnValueOnce(failed.promise)
+      .mockResolvedValue({ data: { ...incident, id: 3, title: '三件目' } })
+    await openDialog(IncidentForm, { editId: 1 })
+    await reopen({ editId: 2 })
+    await reopen({ editId: 3 })
+    old.resolve({ data: { ...incident, title: '一件目' } })
+    failed.reject(new Error('x'))
+    await flushPromises()
+    expect(titleValue()).toBe('三件目')
+    expect(notice.error).not.toHaveBeenCalled()
+  })
+
+  it('同じ件を開き直したとき、1回目の応答が入力中の文字を消さない', async () => {
+    const first = deferred()
+    api.getIncident.mockReturnValueOnce(first.promise)
+    await openDialog(IncidentForm, { editId: 1 })
+    await reopen({ editId: 1 })
+    await wrapper!.get('input').setValue('入力中')
+    first.resolve({ data: incident })
+    await flushPromises()
+    expect(titleValue()).toBe('入力中')
+  })
+
+  it('状態変更が 409 なら理由を出し、本体・履歴・選択肢を取り直す', async () => {
+    api.changeStatus.mockRejectedValue({ statusCode: 409 })
+    await mount(IncidentDetail, { incidentId: 1 })
+    await click('ステータス変更')
+    await select().vm.$emit('update:modelValue', 'REOPENED')
+    await wrapper!.get('textarea').setValue('理由')
+    api.getIncident.mockResolvedValue({ data: { ...incident, status: 'CONFIRMED', allowedTransitions: ['CLOSED'] } })
+    await click('変更')
+    expect(notice.error).toHaveBeenLastCalledWith(
+      'ステータスを変更できませんでした。他の人が先に変更した可能性があります。最新の状態を確認してください',
+    )
+    expect(wrapper!.get('[data-testid="incident-status"]').text()).toBe('確認済み')
+    expect(api.getStatusHistories).toHaveBeenCalledTimes(2)
+    expect(select().props('modelValue')).toBe('CLOSED')
+    expect(select().props('options')).toEqual([{ label: 'クローズ', value: 'CLOSED' }])
+  })
+
+  it('409 以外の失敗でも取り直し、選べる遷移が無くなればダイアログを閉じる', async () => {
+    api.changeStatus.mockRejectedValue({ statusCode: 403 })
+    await mount(IncidentDetail, { incidentId: 1 })
+    await click('ステータス変更')
+    api.getIncident.mockResolvedValue({ data: { ...incident, allowedTransitions: [] } })
+    await click('変更')
+    expect(notice.error).toHaveBeenLastCalledWith('ステータスの変更に失敗しました')
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('初回の読込で履歴だけ失敗しても詳細は出し、履歴欄で再試行できる', async () => {
+    api.getStatusHistories.mockRejectedValueOnce(new Error('x'))
+    await mount(IncidentDetail, { incidentId: 1 })
+    expect(text()).toContain('停電')
+    expect(notice.error).toHaveBeenLastCalledWith('インシデントの取得に失敗しました')
+    expect(text()).not.toContain('変更履歴はありません')
+    await click('再試行')
+    expect(text()).toContain('変更履歴はありません')
+  })
+
+  it.each([
+    ['organizations', OrganizationIncidentsPage],
+    ['teams', TeamIncidentsPage],
+  ])('%s のページで件が切り替わると、ダイアログを閉じて古い応答を捨てる', async (_kind, page) => {
+    const old = deferred()
+    api.getIncident.mockResolvedValueOnce({ data: incident })
+    await mount(page)
+    await click('ステータス変更')
+    api.changeStatus.mockReturnValue(old.promise)
+    await click('変更')
+    api.getIncident.mockResolvedValue({ data: { ...incident, id: 2, title: '漏水' } })
+    route.query = { incidentId: '2' }
+    await flushPromises()
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+    old.resolve({ data: { ...incident, title: '停電（古い応答）' } })
+    await flushPromises()
+    expect(wrapper!.get('h2.text-xl').text()).toBe('漏水')
+  })
+})
+
+describe('カテゴリのアイコンと初期化', () => {
+  it('PrimeIcons 名はクラスに、それ以外は文字として出す', async () => {
+    api.listCategories.mockResolvedValue({
+      data: [
+        { ...category, id: 1, icon: 'pi pi-home' },
+        { ...category, id: 2, icon: 'pi-bolt' },
+        { ...category, id: 3, icon: '💧' },
+        { ...category, id: 4, icon: '<b>x</b>' },
+      ],
+    })
+    await openDialog(IncidentCategoryManager)
+    expect(wrapper!.find('i.pi.pi-home').exists()).toBe(true)
+    expect(wrapper!.find('i.pi.pi-bolt').exists()).toBe(true)
+    expect(text()).toContain('💧')
+    expect(text()).toContain('<b>x</b>')
+    expect(wrapper!.find('b').exists()).toBe(false)
+  })
+
+  it('編集中に閉じて開き直すと、一覧に戻っている', async () => {
+    await openDialog(IncidentCategoryManager)
+    await wrapper!.get('button .pi-pencil').trigger('click')
+    await flushPromises()
+    await reopen({})
+    expect(buttons('新規作成')).toHaveLength(1)
+    expect(buttons('更新')).toHaveLength(0)
   })
 })

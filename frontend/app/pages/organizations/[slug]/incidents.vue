@@ -83,6 +83,7 @@ onMounted(async () => {
     <template v-else-if="scopeId">
       <div v-if="selectedIncidentId" class="mx-auto max-w-3xl">
         <IncidentDetail
+          :key="selectedIncidentId"
           ref="detailRef"
           :incident-id="selectedIncidentId"
           :can-manage="isAdminOrDeputy"
