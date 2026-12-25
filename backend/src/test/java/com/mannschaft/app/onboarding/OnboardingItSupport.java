@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.mannschaft.app.auth.entity.UserEntity;
+import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
@@ -14,12 +15,14 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -33,6 +36,9 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
@@ -41,7 +47,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <p>自動開始とプロフィール完了は AFTER_COMMIT + 非同期で動くため、テスト側に {@code @Transactional} を付けない
  * （付けるとコミットが起きず発火しない）。フィクスチャは実コミットし、{@link #cleanUp()} で作った行だけを消す。
- * DB・認可・自前の Bean はモックせず、要求は実フィルタ（基底の MockMvc）を通す。</p>
+ * DB・認可・自前の Bean はモックせず、要求は実フィルタ（基底の MockMvc）を通す。
+ * 差し替えるのは外部ストレージ（{@link R2StorageService}）だけ。署名つき URL は保存先の認証情報が無いと作れず、
+ * 実物のままだと認証情報の有無で結果が変わる。</p>
  */
 abstract class OnboardingItSupport extends AbstractMySqlIntegrationTest {
 
@@ -51,10 +59,17 @@ abstract class OnboardingItSupport extends AbstractMySqlIntegrationTest {
     @Autowired protected TransactionTemplate tx;
     @Autowired @Qualifier("event-pool") protected Executor eventPool;
     @PersistenceContext protected EntityManager em;
+    @MockitoBean private R2StorageService r2StorageService;
 
     private final List<Long> userIds = new ArrayList<>();
     private final List<Long> teamIds = new ArrayList<>();
     private final List<Long> orgIds = new ArrayList<>();
+
+    @BeforeEach
+    void stubStorage() {
+        given(r2StorageService.generateDownloadUrl(anyString(), any(Duration.class)))
+                .willAnswer(call -> "https://storage.example/" + call.getArgument(0) + "?X-Amz-Signature=stub");
+    }
 
     /** 応答の要約。{@code data} は成功応答の data、{@code code} は拒否応答の error.code。 */
     protected record Res(int status, String code, JsonNode data, JsonNode body) {
