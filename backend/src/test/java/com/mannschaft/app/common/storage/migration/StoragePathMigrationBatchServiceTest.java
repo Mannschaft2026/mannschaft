@@ -1,5 +1,9 @@
 package com.mannschaft.app.common.storage.migration;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatMessageAttachmentEntity;
 import com.mannschaft.app.chat.entity.ChatMessageEntity;
@@ -20,6 +24,9 @@ import com.mannschaft.app.schedule.repository.ScheduleMediaUploadRepository;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.timetable.notes.entity.TimetableSlotUserNoteAttachmentEntity;
 import com.mannschaft.app.timetable.notes.repository.TimetableSlotUserNoteAttachmentRepository;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.Query;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,18 +36,27 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.springframework.beans.factory.ObjectProvider;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -65,6 +81,8 @@ class StoragePathMigrationBatchServiceTest {
     @Mock private ScheduleMediaUploadRepository scheduleMediaUploadRepository;
     @Mock private ScheduleRepository scheduleRepository;
     @Mock private TimetableSlotUserNoteAttachmentRepository timetableNoteAttachmentRepository;
+    @Mock private EntityManager entityManager;
+    @Spy private Clock wallClock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
 
     /**
      * 自己プロキシ（CMP-260912-1524）。ユニットテストではプロキシが存在しないため、
@@ -78,6 +96,18 @@ class StoragePathMigrationBatchServiceTest {
     @BeforeEach
     void setUpSelfProxy() {
         lenient().when(selfProvider.getObject()).thenReturn(service);
+    }
+
+    /** 行ロックの取得（{@code EntityManager#find}）が対象行を返すようにする。 */
+    private <E> void stubLockedRow(Class<E> type, E row) {
+        given(entityManager.find(eq(type), any(), eq(LockModeType.PESSIMISTIC_WRITE))).willReturn(row);
+    }
+
+    /** エラー記録の前の行ロック（native の SELECT … FOR UPDATE）が返すキーを差し込む。 */
+    private void stubRowKey(String key) {
+        Query ownRow = mock(Query.class);
+        given(ownRow.getResultList()).willReturn(List.of(key));
+        given(entityManager.createNativeQuery(anyString())).willReturn(ownRow);
     }
 
     // ==================== isOldPath 判定テスト ====================
@@ -224,7 +254,7 @@ class StoragePathMigrationBatchServiceTest {
                     .build();
             given(chatChannelRepository.findById(channelId)).willReturn(Optional.of(channel));
 
-            given(chatMessageAttachmentRepository.findById(any())).willReturn(Optional.of(attachment));
+            stubLockedRow(ChatMessageAttachmentEntity.class, attachment);
 
             // When
             long migrated = service.migrateChatAttachments();
@@ -279,6 +309,7 @@ class StoragePathMigrationBatchServiceTest {
             given(chatMessageRepository.findById(messageId)).willReturn(Optional.empty());
 
             given(errorRepository.save(any())).willReturn(null);
+            stubRowKey(oldKey);
 
             // When
             long migrated = service.migrateChatAttachments();
@@ -320,7 +351,7 @@ class StoragePathMigrationBatchServiceTest {
                     .name("folder")
                     .build();
             given(sharedFolderRepository.findById(folderId)).willReturn(Optional.of(folder));
-            given(sharedFileRepository.findById(any())).willReturn(Optional.of(file));
+            stubLockedRow(SharedFileEntity.class, file);
 
             // When
             long migrated = service.migrateSharedFiles();
@@ -364,7 +395,7 @@ class StoragePathMigrationBatchServiceTest {
                     .body("本文")
                     .build();
             given(circulationDocumentRepository.findById(documentId)).willReturn(Optional.of(document));
-            given(circulationAttachmentRepository.findById(any())).willReturn(Optional.of(attachment));
+            stubLockedRow(CirculationAttachmentEntity.class, attachment);
 
             // When
             long migrated = service.migrateCirculationAttachments();
@@ -400,7 +431,7 @@ class StoragePathMigrationBatchServiceTest {
                     .build();
             Page<TimetableSlotUserNoteAttachmentEntity> page = new PageImpl<>(List.of(attachment));
             given(timetableNoteAttachmentRepository.findAll(any(Pageable.class))).willReturn(page);
-            given(timetableNoteAttachmentRepository.findById(any())).willReturn(Optional.of(attachment));
+            stubLockedRow(TimetableSlotUserNoteAttachmentEntity.class, attachment);
 
             // When
             long migrated = service.migrateTimetableNoteAttachments();
@@ -432,6 +463,139 @@ class StoragePathMigrationBatchServiceTest {
             // Then
             assertThat(migrated).isEqualTo(0L);
             verify(r2StorageService, never()).copyObject(any(), any());
+        }
+    }
+
+    private TimetableSlotUserNoteAttachmentEntity noteAttachment(Long id, String key) {
+        return TimetableSlotUserNoteAttachmentEntity.builder()
+                .id(id)
+                .noteId(10L)
+                .userId(42L)
+                .r2ObjectKey(key)
+                .originalFilename("note.png")
+                .mimeType("image/png")
+                .sizeBytes(1024L)
+                .build();
+    }
+
+    private void stubLockedRows(TimetableSlotUserNoteAttachmentEntity... rows) {
+        for (TimetableSlotUserNoteAttachmentEntity row : rows) {
+            given(entityManager.find(TimetableSlotUserNoteAttachmentEntity.class, row.getId(),
+                    LockModeType.PESSIMISTIC_WRITE)).willReturn(row);
+        }
+    }
+
+    // ==================== 参照確認（CMP-261021-0658） ====================
+
+    @Nested
+    @DisplayName("コピー先の参照確認 (CMP-261021-0658)")
+    class ReferenceCheckTest {
+
+        private static final String FIRST_KEY = "user/42/timetable-notes/first.png";
+        private static final String SECOND_KEY = "user/42/timetable-notes/second.png";
+
+        @Test
+        @DisplayName("AC-9 参照確認が失敗したら delete を呼ばず、次の行へ進み、エラーに記録する")
+        void 参照確認の失敗では削除せず次の行へ進む() {
+            TimetableSlotUserNoteAttachmentEntity first = noteAttachment(1L, FIRST_KEY);
+            TimetableSlotUserNoteAttachmentEntity second = noteAttachment(2L, SECOND_KEY);
+            given(timetableNoteAttachmentRepository.findAll(any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(first, second)));
+            stubLockedRows(first, second);
+            given(timetableNoteAttachmentRepository.save(any()))
+                    .willThrow(new IllegalStateException("キー更新の失敗-AC9"))
+                    .willReturn(second);
+            Query ownRow = mock(Query.class);
+            given(ownRow.getResultList()).willReturn(List.of(FIRST_KEY));
+            Query count = mock(Query.class);
+            given(count.getSingleResult()).willThrow(new IllegalStateException("参照確認の失敗-AC9"));
+            given(entityManager.createNativeQuery(anyString())).willAnswer(inv ->
+                    inv.<String>getArgument(0).startsWith("SELECT COUNT") ? count : ownRow);
+
+            long migrated = service.migrateTimetableNoteAttachments();
+
+            assertThat(migrated).isEqualTo(1L);
+            verify(r2StorageService, never()).delete(anyString());
+            verify(r2StorageService).copyObject(eq(SECOND_KEY), any());
+            ArgumentCaptor<StorageMigrationErrorEntity> error =
+                    ArgumentCaptor.forClass(StorageMigrationErrorEntity.class);
+            verify(errorRepository).save(error.capture());
+            assertThat(error.getValue().getErrorMessage())
+                    .contains("キー更新の失敗-AC9")
+                    .contains("参照確認の失敗-AC9");
+            assertThat(error.getValue().getNewFileKey())
+                    .isEqualTo("user/PERSONAL/42/timetable-notes/first.png");
+        }
+
+        @Test
+        @DisplayName("AC-17 正常な移行とコピー失敗では参照確認が走らない")
+        void 正常とコピー失敗では参照確認しない() {
+            TimetableSlotUserNoteAttachmentEntity first = noteAttachment(1L, FIRST_KEY);
+            TimetableSlotUserNoteAttachmentEntity second = noteAttachment(2L, SECOND_KEY);
+            given(timetableNoteAttachmentRepository.findAll(any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(first, second)));
+            stubLockedRows(first, second);
+            stubRowKey(FIRST_KEY);
+            lenient().doAnswer(inv -> {
+                if (FIRST_KEY.equals(inv.getArgument(0))) {
+                    throw new IllegalStateException("コピー失敗-AC17");
+                }
+                return null;
+            }).when(r2StorageService).copyObject(any(), any());
+
+            long migrated = service.migrateTimetableNoteAttachments();
+
+            assertThat(migrated).isEqualTo(1L);
+            // エラー記録の行ロックは走るが、参照確認（COUNT）は走らない
+            verify(entityManager, never()).createNativeQuery(startsWith("SELECT COUNT"));
+            verify(r2StorageService, never()).delete(anyString());
+        }
+    }
+
+    // ==================== エラー記録の保存失敗（CMP-261021-0658） ====================
+
+    @Nested
+    @DisplayName("エラー記録の保存失敗 (CMP-261021-0658)")
+    class RecordErrorFailureTest {
+
+        @Test
+        @DisplayName("AC-16 エラー記録の保存自体が失敗しても、元の失敗理由を ERROR ログに出して次の行へ進む")
+        void 記録の保存が失敗しても次の行へ進む() {
+            String firstKey = "user/42/timetable-notes/first.png";
+            String secondKey = "user/42/timetable-notes/second.png";
+            TimetableSlotUserNoteAttachmentEntity first = noteAttachment(1L, firstKey);
+            TimetableSlotUserNoteAttachmentEntity second = noteAttachment(2L, secondKey);
+            given(timetableNoteAttachmentRepository.findAll(any(Pageable.class)))
+                    .willReturn(new PageImpl<>(List.of(first, second)));
+            stubLockedRows(first, second);
+            stubRowKey(firstKey);
+            lenient().doAnswer(inv -> {
+                if (firstKey.equals(inv.getArgument(0))) {
+                    throw new IllegalStateException("元の失敗理由-AC16");
+                }
+                return null;
+            }).when(r2StorageService).copyObject(any(), any());
+            given(errorRepository.save(any())).willThrow(new IllegalStateException("エラー記録の保存に失敗"));
+
+            Logger logger = (Logger) LoggerFactory.getLogger(StoragePathMigrationBatchService.class);
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+            try {
+                assertThatCode(() -> service.migrateTimetableNoteAttachments())
+                        .as("エラー記録の保存失敗でバッチ全体を止めない")
+                        .doesNotThrowAnyException();
+            } finally {
+                logger.detachAppender(appender);
+            }
+
+            verify(r2StorageService).copyObject(eq(secondKey), any());
+            assertThat(appender.list)
+                    .as("元の失敗理由が ERROR ログに出る")
+                    .anySatisfy(event -> {
+                        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                        assertThat(event.getFormattedMessage()).contains("元の失敗理由-AC16");
+                    });
         }
     }
 
