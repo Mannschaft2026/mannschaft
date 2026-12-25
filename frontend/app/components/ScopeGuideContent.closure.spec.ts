@@ -208,3 +208,48 @@ describe('ScopeGuideContent の機能一覧と表示版（AC-10）', () => {
     expect(h.catalog).toHaveBeenCalledTimes(2)
   })
 })
+
+// Codex 検分 2 回目 P2: 公開フラグが開放のままサーバーが閉鎖すると、カタログは `CLOSED` で届く。
+// 開放側の案内は、公開フラグと表示版の両方が開放のときだけ出す。
+describe('ScopeGuideContent の案内の開放判定（AC-10）', () => {
+  function expectClosedSide(wrapper: Awaited<ReturnType<typeof mountGuide>>) {
+    const text = wrapper.text()
+    expect(wrapper.findAll('.tag').map(tag => tag.text())).not.toContain(PAID_TAG)
+    expect(text).not.toContain('有料になるのはどんなときですか')
+    expect(wrapper.find('a[href^="/billing/plans"]').exists()).toBe(false)
+    expect(text).not.toMatch(FORBIDDEN)
+    expect(text).toContain('機能数とストレージ')
+    expect(text).toContain('利用できる容量枠は')
+    expect(text).toContain('チームでは日々の予定やタスクなど')
+  }
+
+  it('公開フラグが開放・カタログが閉鎖版で、取り直しが未完了の間は閉鎖側の案内にする', async () => {
+    await setState('open')
+    let finish!: () => void
+    h.anonymous.mockReturnValue(new Promise((resolve) => { finish = () => resolve(publicFlag(false)) }))
+    const wrapper = await mountGuide('team', true)
+    expect(useFeatureFlagStore().closureState).toBe('open')
+    expectClosedSide(wrapper)
+    finish()
+    await flushPromises()
+    expect(useFeatureFlagStore().closureState).toBe('closed')
+    expectClosedSide(wrapper)
+    wrapper.unmount()
+  })
+
+  it('取り直しても公開フラグが開放のままなら、閉鎖版のカタログに合わせて閉鎖側を保つ', async () => {
+    await setState('open')
+    h.anonymous.mockResolvedValue(publicFlag(true))
+    const wrapper = await mountGuide('team', true)
+    expectClosedSide(wrapper)
+    wrapper.unmount()
+  })
+
+  it('表示版の無い応答は、公開フラグが開放でも閉鎖側の案内にする', async () => {
+    await setState('open')
+    h.catalog.mockResolvedValue(catalogResponse(null))
+    const wrapper = await mountGuide('team', true)
+    expectClosedSide(wrapper)
+    wrapper.unmount()
+  })
+})

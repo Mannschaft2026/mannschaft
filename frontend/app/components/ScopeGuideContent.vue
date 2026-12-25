@@ -13,13 +13,12 @@ const { t } = useI18n()
 const { moduleName, moduleDescription } = useModuleCatalogI18n()
 const moduleApi = useAdminDashboardApi()
 const storageApi = useStorageUsageApi()
-// 先行リリースの閉鎖中（未取得・取得失敗を含む）は、有料の案内と範囲外の語を出さない（fail-closed。陣 A4-7 T5）。
 const scopeOpen = useExtendedScopeOpen()
 const { syncClosure } = useExtendedScopeView()
 
-/** 範囲外の語を含む文言は、閉鎖中だけ `_closed` を引く。 */
+/** 範囲外の語を含む文言は、開放側の案内を出せないとき `_closed` を引く。 */
 function closable(key: string): string {
-  return scopeOpen.value ? key : `${key}_closed`
+  return guideOpen.value ? key : `${key}_closed`
 }
 
 /** チーム側だけに範囲外の語を含む、ロール別の文言キー。 */
@@ -39,9 +38,11 @@ const loadError = ref(false)
 let loadRequestId = 0
 
 const scopeKey = computed(() => props.scopeType === 'team' ? 'team' : 'organization')
-// 閉鎖側の表示（閉鎖・未取得・失敗）では、BE が範囲外を除いた応答（CLOSED）の項目だけを描く。
-// 開放版や表示版の無い応答は範囲外の機能を含みうるので描かない（fail-closed）。
-const featuresAvailable = computed(() => scopeOpen.value || catalogView.value === 'CLOSED')
+// 開放側の案内（有料の札・料金の Q&A・プランへの導線・範囲外の語）は、公開フラグとカタログの表示版の
+// 両方が開放のときだけ出す。閉鎖・未取得・失敗・食い違い・再同期中は閉鎖側（fail-closed。陣 A4-7 T5）。
+const guideOpen = computed(() => scopeOpen.value && catalogView.value === 'OPEN')
+// 閉鎖側では、BE が範囲外を除いた応答（CLOSED）の項目だけを描く。
+const featuresAvailable = computed(() => guideOpen.value || catalogView.value === 'CLOSED')
 const modules = computed<ModuleCatalogItem[]>(() =>
   featuresAvailable.value ? catalog.value?.modules ?? [] : [],
 )
@@ -138,7 +139,7 @@ onMounted(loadGuide)
                 :value="t(module.isEnabled ? 'scopeGuide.enabled' : 'scopeGuide.disabled')"
               />
               <Tag
-                v-if="scopeOpen && module.requiresPaidPlan"
+                v-if="guideOpen && module.requiresPaidPlan"
                 severity="warn"
                 :value="t('scopeGuide.paidRequired')"
               />
@@ -179,7 +180,7 @@ onMounted(loadGuide)
               <span v-else>{{ t(closable('scopeGuide.optionalLimitUnknown')) }}</span>
             </dd>
           </div>
-          <div v-if="scopeOpen">
+          <div v-if="guideOpen">
             <dt class="font-semibold">{{ t('scopeGuide.paidQuestion') }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
               {{ t('scopeGuide.paidAnswer') }}
