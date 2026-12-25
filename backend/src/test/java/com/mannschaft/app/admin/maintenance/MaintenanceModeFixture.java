@@ -17,6 +17,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 /**
  * 稼働モードの試練の共通部品（CMP-261224-2207）。
  *
@@ -62,6 +64,9 @@ public final class MaintenanceModeFixture {
     /** 通常稼働へ戻し、作った予定を消す。 */
     public void restoreNormal() {
         enter(SystemOperationMode.NORMAL);
+        // ここで読み直しておく。テストの保持時間は長いので、古い状態が残ると同じ context の他のテストが止まり、
+        // 期限切れのまま残すと次のテストの最初の要求に読み直しの SQL が混ざる。
+        assertThat(holder.current().mode()).as("後始末: 通常稼働に戻る").isEqualTo(SystemOperationMode.NORMAL);
         ownedSchedules.forEach(id -> jdbc.update("DELETE FROM maintenance_schedules WHERE id = ?", id));
         ownedSchedules.clear();
     }

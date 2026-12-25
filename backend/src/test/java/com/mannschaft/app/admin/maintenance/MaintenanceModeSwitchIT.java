@@ -6,6 +6,7 @@ import com.mannschaft.app.admin.MaintenanceStatus;
 import com.mannschaft.app.admin.SystemOperationMode;
 import com.mannschaft.app.admin.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.admin.service.MaintenanceModeStateHolder;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.support.test.BoundSqlCapture;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -23,6 +24,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpMethod;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -32,6 +34,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -370,6 +373,27 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
         assertThat(dbReads).as("DB の読み取り").isLessThanOrEqualTo(2 * refreshes);
     }
 
+    @Test
+    @DisplayName("AC-21: 本番の保持時間を過ぎる時間がたっても、テストの設定では普通の要求の SQL の本数が変わらない")
+    void AC21_時間がたっても要求のSQL本数は変わらない() throws Exception {
+        MaintenanceModeStateHolder holder = context.getBean(MaintenanceModeStateHolder.class);
+        holder.current();
+        live.delete(KEY); // 写しも期限切れ: 読み直しが起きれば DB の SQL になる
+        String path = "/api/v1/public/feature-flags";
+        assertThat(statusOf(get(path, null))).isEqualTo(200);
+        List<String> before = sqlsOf(path);
+
+        Object ticker = ReflectionTestUtils.getField(holder, "ticker");
+        long later = MaintenanceModeStateHolder.MEMORY_TTL.multipliedBy(720).toNanos(); // 1時間後
+        ReflectionTestUtils.setField(holder, "ticker", (LongSupplier) () -> System.nanoTime() + later);
+        try {
+            assertThat(sqlsOf(path)).as("時間がたった後の要求の SQL").hasSameSizeAs(before)
+                    .noneMatch(sql -> sql.contains("maintenance_"));
+        } finally {
+            ReflectionTestUtils.setField(holder, "ticker", ticker);
+        }
+    }
+
     // ===== AC-22 監査ログと現在の状態 =====
 
     @Test
@@ -447,9 +471,19 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
         return send(HttpMethod.PATCH, SCHEDULES_API + "/" + schedule.getId() + "/complete", operatorToken, null);
     }
 
-    /** 同じ DB・Valkey を見る、メモリだけが別の「もう1台のサーバー」。 */
+    private List<String> sqlsOf(String path) throws Exception {
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            assertThat(statusOf(get(path, null))).isEqualTo(200);
+            return capture.capturedSqls();
+        }
+    }
+
+    /** 同じ DB・Valkey を見る、メモリだけが別の「もう1台のサーバー」。保持時間はテストの設定でなく本番の値にする。 */
     private MaintenanceModeStateHolder anotherServer() {
-        return context.getAutowireCapableBeanFactory().createBean(MaintenanceModeStateHolder.class);
+        MaintenanceModeStateHolder server =
+                context.getAutowireCapableBeanFactory().createBean(MaintenanceModeStateHolder.class);
+        ReflectionTestUtils.setField(server, "memoryTtl", MaintenanceModeStateHolder.MEMORY_TTL);
+        return server;
     }
 
     private static void assertSees(MaintenanceModeStateHolder server, SystemOperationMode expected, String when) {

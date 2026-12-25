@@ -9,6 +9,7 @@ import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -20,11 +21,12 @@ import java.util.OptionalLong;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 
 /**
  * このサーバーが見ている稼働モード（F10.1）。
  *
- * <p>最大 {@link #MEMORY_TTL} メモリに持ち、Valkey → DB の順に読む。どちらも読めなければ、最後に分かっていた状態を
+ * <p>最大 {@link #MEMORY_TTL}（設定 {@code mannschaft.maintenance.memory-ttl} の既定値）メモリに持ち、Valkey → DB の順に読む。どちらも読めなければ、最後に分かっていた状態を
  * 続ける。起動後に一度も読めていなければ全面停止とみなす。DB に状態の行が無いとき（Flyway を使わない構成）は
  * 通常稼働とみなす。</p>
  *
@@ -46,8 +48,11 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
     /** Valkey の写しの有効期限。 */
     public static final Duration VALKEY_TTL = Duration.ofSeconds(30);
 
-    /** 各サーバーがメモリに持つ最大時間。 */
-    public static final Duration MEMORY_TTL = Duration.ofSeconds(5);
+    /** {@link #MEMORY_TTL} の文字列表記（設定の既定値と定数を1か所で定める）。 */
+    private static final String DEFAULT_MEMORY_TTL = "PT5S";
+
+    /** 各サーバーがメモリに持つ最大時間（本番の値。設定を書かなければこの値）。 */
+    public static final Duration MEMORY_TTL = Duration.parse(DEFAULT_MEMORY_TTL);
 
     /** Valkey も DB も読めなかったときに、次に読み直すまでの間隔。 */
     static final Duration RETRY_INTERVAL = Duration.ofSeconds(1);
@@ -64,6 +69,16 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
+    /**
+     * メモリに持つ時間。本番では設定せず {@link #MEMORY_TTL} のまま使う。テストの共通設定だけが長くする
+     * （期限切れの読み直しが要求に重なると、要求の SQL の本数が実行した時刻で変わるため）。
+     */
+    @Value("${mannschaft.maintenance.memory-ttl:" + DEFAULT_MEMORY_TTL + "}")
+    private Duration memoryTtl = MEMORY_TTL;
+
+    /** メモリの期限を測る単調時計（{@link System#nanoTime()}。壁時計の補正に左右されないため）。テストが時間を進める。 */
+    private LongSupplier ticker = System::nanoTime;
+
     /** 進行中の読み直し。無ければ null。 */
     private final AtomicReference<Refresh> refreshing = new AtomicReference<>();
     private final AtomicReference<Held> held =
@@ -78,10 +93,11 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
     /** 現在の稼働モードを返す。メモリが新しければ Valkey も DB も読まない。 */
     public MaintenanceModeSnapshot current() {
         Held before = held.get();
-        if (before.isFresh()) {
+        if (before.isFresh(ticker.getAsLong())) {
             return before.snapshot();
         }
-        Refresh mine = new Refresh(before.isOverdueBy(STALE_AFTER), System.nanoTime(), new CountDownLatch(1));
+        Refresh mine = new Refresh(before.isOverdueBy(STALE_AFTER, ticker.getAsLong()), System.nanoTime(),
+                new CountDownLatch(1));
         Refresh running = refreshing.compareAndExchange(null, mine);
         if (running != null) {
             running.awaitIfStale();
@@ -89,11 +105,12 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
         }
         try {
             before = held.get();
-            if (before.isFresh()) {
+            if (before.isFresh(ticker.getAsLong())) {
                 return before.snapshot();
             }
-            Held after = read().map(snapshot -> Held.lasting(snapshot, MEMORY_TTL))
-                    .orElse(Held.lasting(before.snapshot(), RETRY_INTERVAL));
+            Held last = before;
+            Held after = read().map(snapshot -> holding(snapshot, memoryTtl))
+                    .orElseGet(() -> holding(last.snapshot(), RETRY_INTERVAL));
             // 読んでいる間に publish・expire があれば、そちらが新しいので上書きしない。
             return held.compareAndSet(before, after) ? after.snapshot() : held.get().snapshot();
         } finally {
@@ -104,7 +121,7 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
 
     /** 次の {@link #current()} でメモリを使わずに読み直す。最後に分かっていた状態は、両方読めないときのために残す。 */
     public void expire() {
-        held.updateAndGet(now -> new Held(now.snapshot(), System.nanoTime()));
+        held.updateAndGet(now -> new Held(now.snapshot(), ticker.getAsLong()));
     }
 
     /** 終了予定までの残り秒数（1以上）。終了予定が無いか、過ぎていれば空。 */
@@ -123,13 +140,17 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
      * 各サーバーは DB から新しい状態を読む。</p>
      */
     void publish(MaintenanceModeSnapshot snapshot) {
-        held.set(Held.lasting(snapshot, MEMORY_TTL));
+        held.set(holding(snapshot, memoryTtl));
         try {
             redisTemplate.opsForValue().set(VALKEY_KEY, objectMapper.writeValueAsString(snapshot), VALKEY_TTL);
         } catch (RuntimeException | JsonProcessingException e) {
             log.warn("稼働モードの写しを Valkey に書けない（他のサーバーへは写しの期限切れ後に伝わる）: mode={}",
                     snapshot.mode(), e);
         }
+    }
+
+    private Held holding(MaintenanceModeSnapshot snapshot, Duration ttl) {
+        return new Held(snapshot, ticker.getAsLong() + ttl.toNanos());
     }
 
     /** モードと由来の予定から、終了予定を含む状態を組み立てる。 */
@@ -183,19 +204,15 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
         return Optional.of(snapshot);
     }
 
-    /** メモリに持つ状態と、その期限（{@link System#nanoTime()}。壁時計の補正に左右されないため）。 */
+    /** メモリに持つ状態と、その期限（{@link #ticker} の値）。 */
     private record Held(MaintenanceModeSnapshot snapshot, long expiresAt) {
 
-        static Held lasting(MaintenanceModeSnapshot snapshot, Duration ttl) {
-            return new Held(snapshot, System.nanoTime() + ttl.toNanos());
+        boolean isFresh(long now) {
+            return expiresAt - now > 0;
         }
 
-        boolean isFresh() {
-            return expiresAt - System.nanoTime() > 0;
-        }
-
-        boolean isOverdueBy(Duration duration) {
-            return System.nanoTime() - expiresAt >= duration.toNanos();
+        boolean isOverdueBy(Duration duration, long now) {
+            return now - expiresAt >= duration.toNanos();
         }
     }
 
