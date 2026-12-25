@@ -34,7 +34,13 @@ public class ChatScheduledMessageClaimService {
      */
     @Transactional
     public List<MessageResponse> claimDue(LocalDateTime now) {
-        List<ChatMessageEntity> due = messageRepository.findPendingScheduledMessages(now);
+        // 候補の ID を読み、行ロックを取って最新の状態で読み直す。編集・削除も同じ行をロックするので、確定が編集・削除の
+        // 途中に割り込まない（編集が確定済みの印を未送信へ書き戻す・削除の通知を誤って抑える競合を防ぐ。AC16・AC22）。
+        List<Long> candidateIds = messageRepository.findPendingScheduledMessageIds(now);
+        if (candidateIds.isEmpty()) {
+            return List.of();
+        }
+        List<ChatMessageEntity> due = messageRepository.lockPendingScheduledMessages(candidateIds, now);
         for (ChatMessageEntity message : due) {
             message.markScheduledSent(now);
         }

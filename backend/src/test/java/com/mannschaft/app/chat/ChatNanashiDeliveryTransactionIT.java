@@ -94,6 +94,7 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private ChatScheduledMessageBatchService scheduledBatch;
     @Autowired private CommitSaboteurConfig.CommitSaboteur saboteur;
     @Autowired private CommitFailureInjector commitFailure;
+    @Autowired private RacePauser racePauser;
     @Autowired @Qualifier("brokerChannel") private SubscribableChannel brokerChannel;
     @Autowired private PlatformTransactionManager txManager;
     @PersistenceContext private EntityManager em;
@@ -158,6 +159,7 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         brokerChannel.unsubscribe(recorder);
         saboteur.disarm();
         commitFailure.disarm();
+        racePauser.disarm();
         SecurityContextHolder.clearContext();
         for (Long c : channelIds) {
             jdbc.update("DELETE FROM chat_message_reactions WHERE message_id IN "
@@ -449,7 +451,9 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         assertThat(reactions.get(0).path("emoji").asText()).isEqualTo("👀");
         assertThat(absent(reactions.get(0).path("userId"))).as("名無しの人のリアクションの userId は null: %s",
                 reactions.get(0)).isTrue();
-        assertThat(updated.get(0).data().toString()).doesNotContain(String.valueOf(leftId));
+        // 本文の文字列一致で見ると、日時や別の ID の数字に偶然含まれて誤って赤になる。userId の値だけを比べる
+        assertThat(updated.get(0).data().findValues("userId")).as("どの userId にも名無しの人の ID が載らない")
+                .noneMatch(v -> v.asLong() == leftId);
     }
 
     @Test
@@ -490,9 +494,107 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         assertThat(of("MESSAGE_CREATED")).hasSize(2);
     }
 
+    @Test
+    @DisplayName("AC22/P1-1: 予約の編集が未送信を読んだ後に確定が割り込もうとしても、送信済みは未送信に戻らず一度だけ配る")
+    void AC22_予約確定は編集の途中に割り込まず二重配信しない() throws Exception {
+        Long messageId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+        LocalDateTime now = LocalDateTime.now();
+
+        // 編集のトランザクションが対象を読み込み、保存する直前で止める
+        racePauser.arm(RacePauser.Point.BEFORE_MESSAGE_SAVE, messageId);
+        CompletableFuture<String> edit = CompletableFuture.supplyAsync(() -> unchecked(() -> perform(
+                patch("/api/v1/chat/messages/" + messageId).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"body\":\"割り込みの編集後\"}"), memberId, 200)));
+        racePauser.awaitReached();
+        // その間に予約確定を走らせる（同じ行の排他が無ければ、ここで確定がコミットされる）
+        CompletableFuture<ChatScheduledMessageBatchService.DispatchResult> batch =
+                CompletableFuture.supplyAsync(() -> scheduledBatch.dispatchDue(now));
+        waitQuietly(batch);
+        racePauser.release();
+        edit.get(60, TimeUnit.SECONDS);
+        batch.get(60, TimeUnit.SECONDS);
+        // 次回のバッチ
+        scheduledBatch.dispatchDue(LocalDateTime.now());
+
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL",
+                messageId)).as("送信済みの記録は編集の保存で未送信に戻らない").isEqualTo(1);
+        List<Delivery> created = of("MESSAGE_CREATED");
+        assertThat(created).as("予約の発言は一度だけ配る（次回バッチで二重配信しない）").hasSize(1);
+        assertThat(created.get(0).data().path("content").path("body").asText())
+                .as("確定は編集のコミットを待つので、編集後の本文で配る").isEqualTo("割り込みの編集後");
+        assertThat(of("MESSAGE_UPDATED")).as("確定より前に済んだ送信前の編集は配らない").isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC22/P1-1: 予約の削除の途中に確定が割り込もうとしても、配った発言の削除を知らせ漏らさない")
+    void AC22_予約確定は削除の途中に割り込まない() throws Exception {
+        Long messageId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+        LocalDateTime now = LocalDateTime.now();
+
+        racePauser.arm(RacePauser.Point.BEFORE_MESSAGE_SAVE, messageId);
+        CompletableFuture<String> remove = CompletableFuture.supplyAsync(() -> unchecked(() -> perform(
+                delete("/api/v1/chat/messages/" + messageId), memberId, 204)));
+        racePauser.awaitReached();
+        CompletableFuture<ChatScheduledMessageBatchService.DispatchResult> batch =
+                CompletableFuture.supplyAsync(() -> scheduledBatch.dispatchDue(now));
+        waitQuietly(batch);
+        racePauser.release();
+        remove.get(60, TimeUnit.SECONDS);
+        batch.get(60, TimeUnit.SECONDS);
+        scheduledBatch.dispatchDue(LocalDateTime.now());
+
+        assertThat(of("MESSAGE_DELETED")).as("配った予約の発言には、必ず削除の通知が続く（受け手の画面に残さない）")
+                .hasSameSizeAs(of("MESSAGE_CREATED"));
+        assertThat(of("MESSAGE_CREATED")).as("確定は削除のコミットを待ち、削除済みは配らない").isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC22/P1-1: 削除の受付の後・削除のトランザクションの前に確定したら、削除の通知を配る")
+    void AC22_確定の後の削除は通知する() throws Exception {
+        Long messageId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+
+        // 受付（Facade）が未送信の状態を読んだ後、削除のトランザクションに入る前で止める
+        racePauser.arm(RacePauser.Point.BEFORE_DELETE_TX, messageId);
+        CompletableFuture<String> remove = CompletableFuture.supplyAsync(() -> unchecked(() -> perform(
+                delete("/api/v1/chat/messages/" + messageId), memberId, 204)));
+        racePauser.awaitReached();
+        scheduledBatch.dispatchDue(LocalDateTime.now());
+        assertThat(of("MESSAGE_CREATED")).as("確定で一度配った").hasSize(1);
+        racePauser.release();
+        remove.get(60, TimeUnit.SECONDS);
+
+        assertThat(of("MESSAGE_DELETED")).as("確定済みの発言の削除は通知する（受け手の画面に残さない）").hasSize(1);
+        assertThat(of("MESSAGE_DELETED").get(0).data().path("id").asLong()).isEqualTo(messageId);
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    /** 確定が行ロックを待っている間に返らないことを許して、少しだけ待つ（排他が無ければこの間に終わる）。 */
+    private static void waitQuietly(CompletableFuture<?> future) throws Exception {
+        try {
+            future.get(3, TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException expectedWhileLocked) {
+            // 行ロックの解放を待っている（排他が効いている）
+        }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingSupplier<T> {
+        T get() throws Exception;
+    }
+
+    /** 別スレッドで MockMvc を呼ぶ。そのスレッドに残した認証は終わったら消す。 */
+    private static <T> T unchecked(ThrowingSupplier<T> work) {
+        try {
+            return work.get();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
 
     private boolean probeInOtherConnection(long messageId) {
         LongPredicate probe = committedProbe;
@@ -685,11 +787,79 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    /**
+     * 予約確定と編集・削除の競合の注入（AC22/P1-1）。指定のメッセージについて、編集・削除のトランザクションが対象を
+     * 保存する直前（{@link Point#BEFORE_MESSAGE_SAVE}）、または受付が対象を読んだ後で削除のトランザクションに入る前
+     * （{@link Point#BEFORE_DELETE_TX}）で一度だけ止め、その間に予約確定を走らせる。トランザクションの外で止めるため、
+     * トランザクションの助言より外側で動かす（最優先は ExposeInvocationInterceptor に譲る）。
+     */
+    @Aspect
+    @org.springframework.core.annotation.Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 1)
+    static class RacePauser {
+        enum Point { BEFORE_MESSAGE_SAVE, BEFORE_DELETE_TX }
+
+        private final AtomicReference<Point> armedPoint = new AtomicReference<>();
+        private volatile Long armedMessageId;
+        private volatile java.util.concurrent.CountDownLatch reached = new java.util.concurrent.CountDownLatch(0);
+        private volatile java.util.concurrent.CountDownLatch released = new java.util.concurrent.CountDownLatch(0);
+
+        void arm(Point point, Long messageId) {
+            reached = new java.util.concurrent.CountDownLatch(1);
+            released = new java.util.concurrent.CountDownLatch(1);
+            armedMessageId = messageId;
+            armedPoint.set(point);
+        }
+
+        void awaitReached() throws InterruptedException {
+            assertThat(reached.await(60, TimeUnit.SECONDS)).as("競合の注入点に到達した").isTrue();
+        }
+
+        void release() {
+            released.countDown();
+        }
+
+        void disarm() {
+            armedPoint.set(null);
+            released.countDown();
+        }
+
+        private void pauseIf(Point point, Long messageId) {
+            if (messageId == null || !messageId.equals(armedMessageId) || !armedPoint.compareAndSet(point, null)) {
+                return;
+            }
+            reached.countDown();
+            try {
+                released.await(60, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        @org.aspectj.lang.annotation.Before("execution(* org.springframework.data.repository.CrudRepository+.save(..)) "
+                + "&& this(com.mannschaft.app.chat.repository.ChatMessageRepository)")
+        public void beforeSave(JoinPoint joinPoint) {
+            if (joinPoint.getArgs()[0] instanceof ChatMessageEntity message) {
+                pauseIf(Point.BEFORE_MESSAGE_SAVE, message.getId());
+            }
+        }
+
+        @org.aspectj.lang.annotation.Before(
+                "execution(* com.mannschaft.app.chat.service.ChatMessageService.deleteMessage(..)) && args(messageId, ..)")
+        public void beforeDeleteTx(Long messageId) {
+            pauseIf(Point.BEFORE_DELETE_TX, messageId);
+        }
+    }
+
     @TestConfiguration
     static class CommitFailureConfig {
         @Bean
         CommitFailureInjector commitFailureInjector() {
             return new CommitFailureInjector();
+        }
+
+        @Bean
+        RacePauser racePauser() {
+            return new RacePauser();
         }
     }
 }

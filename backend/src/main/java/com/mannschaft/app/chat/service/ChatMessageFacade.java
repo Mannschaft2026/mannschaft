@@ -119,10 +119,12 @@ public class ChatMessageFacade {
         // 先行リリース（A3-5）: 閉鎖中の範囲外チャンネルは、見える人・送信者本人に 403（所有者判定より先）
         channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         channelAccessGuard.requireMessageOwner(channel, message, userId);
-        MessageResponse raw = messageService.editMessage(messageId, request, userId);
+        ChatMessageService.EditResult edited = messageService.editMessage(messageId, request, userId);
+        MessageResponse raw = edited == null ? null : edited.message();
         // 送信前の予約の編集は配らない（予約時刻まで本文を流さない。AC22）。確定の後に予約配信バッチが編集後の本文を
-        // 一度だけ配る。読み込みの後に確定が割り込んだときだけ配るよう、送信前だった場合はコミットの後に取り直して確かめる。
-        if (raw != null && !stillUnsentSchedule(message)) {
+        // 一度だけ配る。送信前かどうかは、編集のトランザクションが予約確定と同じ行をロックして読んだ状態で決まる
+        // （ここで先に読んだ message は確定が割り込む前の古い状態のことがあるので使わない）。
+        if (raw != null && !edited.unsentSchedule()) {
             publisher.publishUpdated(channel.getId(), presenter.forBroadcast(channel, raw));
         }
         inviteCardPreviewRefresher.refresh(channel.getId());
@@ -138,9 +140,11 @@ public class ChatMessageFacade {
         ChatChannelEntity channel = channelAccessGuard.channelOfMessage(message);
         channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         boolean moderation = channelAccessGuard.requireMessageDeletable(channel, message, userId);
-        messageService.deleteMessage(messageId, userId);
-        // 送信前の予約の削除は配らない（受け手はその発言を知らない。削除済みは予約配信バッチも拾わない。AC22）
-        if (!message.isUnsentSchedule()) {
+        boolean unsentSchedule = messageService.deleteMessage(messageId, userId);
+        // 送信前の予約の削除は配らない（受け手はその発言を知らない。削除済みは予約配信バッチも拾わない。AC22）。
+        // 送信前かどうかは、削除のトランザクションが予約確定と同じ行をロックして読んだ状態で決まる
+        // （ここで先に読んだ message は確定が割り込む前の古い状態のことがあるので使わない）。
+        if (!unsentSchedule) {
             publisher.publishDeleted(channel.getId(), messageId,
                     LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
         }
@@ -194,15 +198,6 @@ public class ChatMessageFacade {
     /** 閲覧者（削除の印に使うモデレーション権限は、チャンネル実体のスコープとメンバー行だけで決める）。 */
     private ChatMessagePresenter.Viewer viewer(ChatChannelEntity channel, Long userId) {
         return new ChatMessagePresenter.Viewer(userId, channelAccessGuard.canModerateMessages(channel, userId));
-    }
-
-    /**
-     * 編集の前に読んだ時点で送信前の予約だったメッセージが、編集のコミットの後も送信前のままか。送信前でなかったものは
-     * 取り直さない（通常の編集で照会を増やさない）。
-     */
-    private boolean stillUnsentSchedule(ChatMessageEntity loadedBeforeEdit) {
-        return loadedBeforeEdit.isUnsentSchedule()
-                && messageService.findMessageOrThrow(loadedBeforeEdit.getId()).isUnsentSchedule();
     }
 
     private static boolean isPendingSchedule(MessageResponse raw) {

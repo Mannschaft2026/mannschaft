@@ -290,12 +290,14 @@ public class ChatMessageService {
      * @param messageId メッセージID
      * @param request   編集リクエスト
      * @param userId    操作ユーザーID
-     * @return 編集されたメッセージレスポンス
+     * @return 編集されたメッセージレスポンスと、行ロック時点で送信前の予約だったか
      */
     @Transactional
-    public MessageResponse editMessage(Long messageId, EditMessageRequest request, Long userId) {
+    public EditResult editMessage(Long messageId, EditMessageRequest request, Long userId) {
         // 送信者本人であることは ChatMessageFacade#editMessage がトランザクションの外で保証する。
-        ChatMessageEntity message = findMessageOrThrow(messageId);
+        // 予約送信の確定と同じ行をロックして読む（確定済みの印を未送信へ書き戻さない。名無しさん第1弾 CMP-261222-2300 AC22）。
+        ChatMessageEntity message = findMessageForUpdateOrThrow(messageId);
+        boolean unsentSchedule = message.isUnsentSchedule();
 
         message.editBody(request.getBody());
         ChatMessageEntity saved = messageRepository.save(message);
@@ -305,7 +307,17 @@ public class ChatMessageService {
 
         log.info("メッセージ編集完了: messageId={}", messageId);
         // WebSocket の配信はコミットの後に ChatMessageFacade が行う（名無しさん第1弾 CMP-261222-2300 AC17）。
-        return enrichMessage(saved);
+        return new EditResult(enrichMessage(saved), unsentSchedule);
+    }
+
+    /**
+     * 編集の結果（名無しさん第1弾 CMP-261222-2300 AC22）。
+     *
+     * @param message        編集後のメッセージ
+     * @param unsentSchedule 行ロックを取った時点で送信前の予約だったか（真なら更新通知を配らない。確定のときに
+     *                       予約配信バッチが編集後の本文を一度だけ配る）
+     */
+    public record EditResult(MessageResponse message, boolean unsentSchedule) {
     }
 
     /**
@@ -313,12 +325,16 @@ public class ChatMessageService {
      *
      * @param messageId メッセージID
      * @param userId    操作ユーザーID
+     * @return 行ロックを取った時点で送信前の予約だったか（真なら削除通知を配らない。受け手はその発言を知らない）
      */
     @Transactional
-    public void deleteMessage(Long messageId, Long userId) {
+    public boolean deleteMessage(Long messageId, Long userId) {
         // F04.2 §5 の削除権限（投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN / SYSTEM_ADMIN）と
         // 監査ログ（CHAT_MESSAGE_DELETED_BY_ADMIN）は ChatMessageFacade#deleteMessage が担う。
-        ChatMessageEntity message = findMessageOrThrow(messageId);
+        // 予約送信の確定と同じ行をロックして読み、確定済みかどうかをこのトランザクションの中で決める
+        // （確定の後の削除は通知し、送信前の予約の削除は通知しない。名無しさん第1弾 CMP-261222-2300 AC22）。
+        ChatMessageEntity message = findMessageForUpdateOrThrow(messageId);
+        boolean unsentSchedule = message.isUnsentSchedule();
         ChatChannelEntity channel = findChannelOfMessage(message);
 
         // F13 Phase 4-β: 論理削除前に添付ファイル一覧を取得し、各添付の使用量を減算
@@ -360,6 +376,7 @@ public class ChatMessageService {
 
         log.info("メッセージ削除完了: messageId={}", messageId);
         // WebSocket の配信（MESSAGE_DELETED）はコミットの後に ChatMessageFacade が行う（N9）。
+        return unsentSchedule;
     }
 
     /**
@@ -733,6 +750,12 @@ public class ChatMessageService {
      */
     ChatMessageEntity findMessageOrThrow(Long messageId) {
         return messageRepository.findById(messageId)
+                .orElseThrow(() -> new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND));
+    }
+
+    /** メッセージを行ロック付きで取得する（編集・削除のトランザクション用。予約送信の確定と排他する）。 */
+    private ChatMessageEntity findMessageForUpdateOrThrow(Long messageId) {
+        return messageRepository.findByIdForUpdate(messageId)
                 .orElseThrow(() -> new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND));
     }
 

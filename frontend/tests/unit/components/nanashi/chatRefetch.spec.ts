@@ -26,8 +26,9 @@ mockNuxtImport('useChatApi', () => () => ({
   isChannelClosed: () => false,
 }))
 mockNuxtImport('useChatChannelEventListener', () => () => undefined)
+const readSync = vi.hoisted(() => ({ markChannelRead: vi.fn() }))
 vi.mock('~/composables/chat/useChatReadSync', () => ({
-  useChatReadSync: () => ({ markChannelRead: vi.fn().mockResolvedValue(undefined), onChannelRead: () => () => undefined }),
+  useChatReadSync: () => ({ markChannelRead: readSync.markChannelRead, onChannelRead: () => () => undefined }),
 }))
 vi.mock('~/stores/useAuthStore', () => ({
   useAuthStore: () => ({ user: { id: 42 }, isAuthenticated: false, loadFromStorage: vi.fn() }),
@@ -63,6 +64,8 @@ async function emit(type: string, data: unknown) {
 beforeEach(() => {
   api.getMessage.mockReset()
   api.getMessages.mockReset()
+  readSync.markChannelRead.mockReset()
+  readSync.markChannelRead.mockResolvedValue(undefined)
 })
 afterEach(() => wrapper?.unmount())
 
@@ -194,6 +197,56 @@ describe('チャットの受信', () => {
     await flushPromises()
     expect(api.getMessage).toHaveBeenCalledTimes(2)
     expect(rows()[0]).toMatchObject({ id: 15, reactionCount: 2, reactionSummary: { '👍': 2 }, myReactions: ['👍'] })
+  })
+
+  it('P2-2: A の一覧取得が B へ移った後に返っても、B の一覧・カーソル・既読を書き換えない', async () => {
+    type Page = { data: ChatMessageResponse[], meta: { nextCursor: string | null, hasMore: boolean } }
+    let lateA: (v: Page) => void = () => {}
+    api.getMessages.mockReturnValueOnce(new Promise((r) => { lateA = r }))
+    wrapper = await mountSuspended(ChatMessagePanel, { props: { channel: CHANNEL }, shallow: true })
+    await flushPromises()
+    // B（88）へ移る。B の一覧はすぐ返る
+    api.getMessages.mockResolvedValueOnce({
+      data: [mapBeMessage(makeBeMessage(30, { channelId: 88 }), 42)], meta: { nextCursor: null, hasMore: false },
+    })
+    await wrapper.setProps({ channel: { ...CHANNEL, id: 88 } })
+    await flushPromises()
+    expect(readSync.markChannelRead).toHaveBeenCalledTimes(1)
+    // A の古い一覧が遅れて返る
+    lateA({ data: [mapBeMessage(makeBeMessage(19), 42)], meta: { nextCursor: 'cursorA', hasMore: true } })
+    await flushPromises()
+    expect(rows().map(m => m.id)).toEqual([30])
+    const list = wrapper.findComponent(ChatMessageList)
+    expect(list.props('hasMore')).toBe(false)
+    expect(list.props('nextCursor')).toBeNull()
+    expect(readSync.markChannelRead).toHaveBeenCalledTimes(1)
+    expect(readSync.markChannelRead).toHaveBeenCalledWith(88)
+  })
+
+  it('P2-2: A→B→A と戻った後、最初の A の一覧が遅れて返っても、戻った後の一覧と受信の反映を上書きしない', async () => {
+    type Page = { data: ChatMessageResponse[], meta: { nextCursor: string | null, hasMore: boolean } }
+    let lateA: (v: Page) => void = () => {}
+    api.getMessages.mockReturnValueOnce(new Promise((r) => { lateA = r }))
+    wrapper = await mountSuspended(ChatMessagePanel, { props: { channel: CHANNEL }, shallow: true })
+    await flushPromises()
+    api.getMessages
+      .mockResolvedValueOnce({ data: [], meta: { nextCursor: null, hasMore: false } })
+      .mockResolvedValueOnce({ data: [mapBeMessage(makeBeMessage(20), 42)], meta: { nextCursor: null, hasMore: false } })
+    await wrapper.setProps({ channel: { ...CHANNEL, id: 88 } })
+    await flushPromises()
+    await wrapper.setProps({ channel: CHANNEL })
+    await flushPromises()
+    // 戻った A で新着を受けて一覧に足す
+    api.getMessage.mockResolvedValue({ data: mapBeMessage(makeBeMessage(21), 42) })
+    await emit('MESSAGE_CREATED', { id: 21, channelId: 77 })
+    expect(rows().map(m => m.id)).toEqual([20, 21])
+    const readsBefore = readSync.markChannelRead.mock.calls.length
+    // 最初の A の一覧（古い）が遅れて返る
+    lateA({ data: [mapBeMessage(makeBeMessage(19), 42)], meta: { nextCursor: 'old', hasMore: true } })
+    await flushPromises()
+    expect(rows().map(m => m.id)).toEqual([20, 21])
+    expect(wrapper.findComponent(ChatMessageList).props('hasMore')).toBe(false)
+    expect(readSync.markChannelRead.mock.calls.length).toBe(readsBefore)
   })
 
   it('別チャンネルの通知は取り直さない', async () => {

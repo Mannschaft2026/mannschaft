@@ -314,7 +314,7 @@ class ChatMessageServiceTest {
             EditMessageRequest req = new EditMessageRequest("更新メッセージ");
             MessageResponse expected = createMessageResponse();
 
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(message));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(message));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(message);
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
             given(reactionRepository.findByMessageId(any())).willReturn(List.of());
@@ -323,7 +323,7 @@ class ChatMessageServiceTest {
             given(chatMapper.toReactionResponseList(any())).willReturn(List.of());
 
             // when
-            MessageResponse result = chatMessageService.editMessage(MESSAGE_ID, req, SENDER_ID);
+            MessageResponse result = chatMessageService.editMessage(MESSAGE_ID, req, SENDER_ID).message();
 
             // then
             assertThat(result).isEqualTo(expected);
@@ -343,7 +343,7 @@ class ChatMessageServiceTest {
         void メッセージを論理削除できる() {
             // given
             ChatMessageEntity message = createMessage();
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(message));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(message));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(message);
 
             // when
@@ -364,7 +364,7 @@ class ChatMessageServiceTest {
                             .messageId(MESSAGE_ID)
                             .fileKey("chat/uuid/x.png").fileName("x.png")
                             .fileSize(2048L).contentType("image/png").build();
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(message));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(message));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(message);
             given(attachmentRepository.findByMessageId(MESSAGE_ID))
                     .willReturn(java.util.List.of(att));
@@ -847,7 +847,7 @@ class ChatMessageServiceTest {
                     .channelId(CHANNEL_ID).senderId(SENDER_ID).body("返信")
                     .parentId(parentId).rootId(parentId).depth(1).build();
 
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(reply));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(reply));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(reply);
             given(messageRepository.findById(parentId)).willReturn(Optional.of(parent));
             given(channelService.findChannelOrThrow(CHANNEL_ID)).willReturn(channel);
@@ -929,7 +929,7 @@ class ChatMessageServiceTest {
             EditMessageRequest req = new EditMessageRequest("更新メッセージ");
             MessageResponse expected = createMessageResponse();
 
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(message));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(message));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(message);
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
             given(reactionRepository.findByMessageId(any())).willReturn(List.of());
@@ -1013,7 +1013,7 @@ class ChatMessageServiceTest {
             LocalDateTime at = LocalDateTime.of(2026, 11, 10, 9, 0);
             ChatMessageEntity msg = messageWithId(MESSAGE_ID, "古い本文", at);
             ChatChannelEntity ch = channelWithPreview("古い本文", at);
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(msg));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(msg));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(msg);
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(ch));
             given(messageRepository.findFirstByChannelIdOrderByCreatedAtDescIdDesc(CHANNEL_ID))
@@ -1033,7 +1033,7 @@ class ChatMessageServiceTest {
             ChatMessageEntity old = messageWithId(MESSAGE_ID, "古い本文", at.minusMinutes(5));
             ChatMessageEntity latest = messageWithId(MESSAGE_ID + 1, "最新本文", at);
             ChatChannelEntity ch = channelWithPreview("最新本文", at);
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(old));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(old));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(old);
             given(messageRepository.findFirstByChannelIdOrderByCreatedAtDescIdDesc(CHANNEL_ID))
                     .willReturn(Optional.of(latest));
@@ -1053,7 +1053,7 @@ class ChatMessageServiceTest {
             ChatMessageEntity prev = messageWithId(MESSAGE_ID - 1, "直前の本文", at.minusMinutes(3));
             ChatMessageEntity latest = messageWithId(MESSAGE_ID, "消す本文", at);
             ChatChannelEntity ch = channelWithPreview("消す本文", at);
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(latest));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(latest));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(latest);
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(ch));
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
@@ -1072,7 +1072,7 @@ class ChatMessageServiceTest {
             LocalDateTime at = LocalDateTime.of(2026, 11, 10, 9, 0);
             ChatMessageEntity only = messageWithId(MESSAGE_ID, "消す本文", at);
             ChatChannelEntity ch = channelWithPreview("消す本文", at);
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(only));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(only));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(only);
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(ch));
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
@@ -1092,7 +1092,7 @@ class ChatMessageServiceTest {
             ChatMessageEntity old = messageWithId(MESSAGE_ID, "古い本文", at.minusMinutes(5));
             ChatMessageEntity latest = messageWithId(MESSAGE_ID + 1, "最新本文", at);
             ChatChannelEntity ch = channelWithPreview("最新本文", at);
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(old));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(old));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(old);
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(ch));
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
@@ -1113,7 +1113,7 @@ class ChatMessageServiceTest {
             org.springframework.test.util.ReflectionTestUtils.setField(card, "inviteTokenId", 77L);
             ChatMessageEntity latest = messageWithId(MESSAGE_ID, "消す本文", at);
             ChatChannelEntity ch = channelWithPreview("消す本文", at);
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(latest));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(latest));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(latest);
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(ch));
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
@@ -1188,7 +1188,7 @@ class ChatMessageServiceTest {
             org.springframework.test.util.ReflectionTestUtils.setField(forwarded, "forwardedFromId", 3L);
             ChatMessageEntity latest = messageWithId(MESSAGE_ID, "消す本文", at);
             ChatChannelEntity ch = channelWithPreview("消す本文", at);
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(latest));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(latest));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(latest);
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(ch));
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());
@@ -1205,7 +1205,7 @@ class ChatMessageServiceTest {
         void 削除は未読数に触れない() {
             LocalDateTime at = LocalDateTime.of(2026, 11, 10, 9, 0);
             ChatMessageEntity msg = messageWithId(MESSAGE_ID, "消す本文", at);
-            given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(msg));
+            given(messageRepository.findByIdForUpdate(MESSAGE_ID)).willReturn(Optional.of(msg));
             given(messageRepository.save(any(ChatMessageEntity.class))).willReturn(msg);
             given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(channelWithPreview("消す本文", at)));
             given(attachmentRepository.findByMessageId(any())).willReturn(List.of());

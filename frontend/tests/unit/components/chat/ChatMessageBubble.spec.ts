@@ -69,7 +69,8 @@ describe('ChatMessageBubble.vue（本人・管理者の操作出し分け）', (
   })
 
   it('管理者には他人の投稿の削除だけが出る（編集は出ない）', async () => {
-    const keys = await menuKeys({ message: makeMessage(NOT_OWN), canDelete: true })
+    // 行の印を返さない面（DM・村ロビー等）では親の管理者フラグで決める。印を返す面は印が正（canDelete=false なら出さない）
+    const keys = await menuKeys({ message: makeMessage({ sender: { id: 7, displayName: '他人' } }), canDelete: true })
     expect(keys).toContain('delete')
     expect(keys).not.toContain('edit')
   })

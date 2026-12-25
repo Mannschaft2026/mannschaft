@@ -141,10 +141,23 @@ function onActiveThreadSelected(threadId: number) {
   showActiveThreadsDrawer.value = false
 }
 
+/** チャンネルを切り替えるたびに進める世代。切り替え前に始めた取得の結果は、同じチャンネルへ戻っても使わない。 */
+let channelGeneration = 0
+
+/**
+ * 一覧を取得する。開始時のチャンネルと世代を覚えておき、応答が返るまでにチャンネルを切り替えていたら
+ * （A→B も A→B→A も）その応答は捨てる（一覧・カーソル・既読・読み込み中の表示を古い応答で書き換えない。CMP-261222-2300）。
+ */
 async function loadMessages(cursor?: string) {
+  const channelId = props.channel.id
+  const generation = channelGeneration
+  const stale = () => channelGeneration !== generation || props.channel.id !== channelId
   loading.value = true
   try {
-    const res = await getMessages(props.channel.id, cursor)
+    const res = await getMessages(channelId, cursor)
+    if (stale()) return
+    nextCursor.value = res.meta.nextCursor
+    hasMore.value = res.meta.hasMore
     if (!cursor) {
       messages.value = res.data.reverse()
       await nextTick()
@@ -157,14 +170,14 @@ async function loadMessages(cursor?: string) {
         scrollContainer.value.scrollTop = scrollContainer.value.scrollHeight - prevHeight
       }
     }
-    nextCursor.value = res.meta.nextCursor
-    hasMore.value = res.meta.hasMore
   } catch {
+    if (stale()) return
     showError(t('chat.message.loadFailed'))
     return
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
+  if (stale()) return
   await markCurrentChannelRead()
 }
 
@@ -381,8 +394,6 @@ const wsEventBus = useEventBus<{ type: string; data: unknown; fromRest?: boolean
  */
 const fetchTokens = new Map<number, number>()
 let fetchSequence = 0
-/** チャンネルを切り替えるたびに進める世代。切り替え前に始めた取得の結果は、同じチャンネルへ戻っても使わない。 */
-let channelGeneration = 0
 /** 新規の通知を受けて、まだ一覧に出していないメッセージ */
 const pendingCreates = new Set<number>()
 /** 新規の通知を受けた順。取得の完了順ではなく、この順で並べる。 */

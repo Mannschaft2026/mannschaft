@@ -62,12 +62,27 @@ function onTouchEnd() {
   }
 }
 
+/**
+ * 削除済み・取り直しに失敗した行には操作が無い（本文が無く、返信・リアクション・ブックマーク等の対象にならない）。
+ * 右クリック・長押しでもメニューを開かず、表示中に削除・失敗へ変わったら開いているメニューを閉じる（CMP-261222-2300 AC20）。
+ */
+const isInert = computed(() => Boolean(props.message.isDeleted || props.message.loadFailed))
+
+watch(isInert, (inert) => {
+  if (!inert) return
+  onTouchEnd()
+  showContextMenu.value = false
+  showEmojiPicker.value = false
+})
+
 function onContextMenu(event: MouseEvent) {
+  if (isInert.value) return
   event.preventDefault()
   openContextMenu(event.clientX, event.clientY)
 }
 
 function openContextMenu(x: number, y: number) {
+  if (isInert.value) return
   contextMenuX.value = x
   contextMenuY.value = y
   showContextMenu.value = true
