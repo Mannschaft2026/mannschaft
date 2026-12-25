@@ -36,7 +36,7 @@ public class IncidentCategoryService {
     private static final String COLOR_OR_EMPTY = "^(#[0-9A-Fa-f]{6})?$";
 
     /** 空白以外の文字を 1 文字以上含む */
-    private static final String CONTAINS_NON_BLANK = "(?s).*\\S.*";
+    private static final String CONTAINS_NON_BLANK = "[\\s\\S]*\\S[\\s\\S]*";
 
     private final IncidentCategoryRepository categoryRepository;
 

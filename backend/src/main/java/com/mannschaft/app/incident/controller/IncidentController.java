@@ -54,8 +54,8 @@ public class IncidentController {
     // 内部DTO定義（ステータス変更リクエスト）
     // ========================================
 
-    /** ステータス変更リクエスト */
-    public record ChangeStatusRequest(
+    /** ステータス変更リクエスト（他ドメインの同名 DTO と OpenAPI のスキーマ名が衝突しないよう、ドメイン名を含める） */
+    public record ChangeIncidentStatusRequest(
             @NotNull String status,
             /* 変更コメント。REOPENED では必須（理由） */
             @Size(max = 500) String comment
@@ -132,7 +132,7 @@ public class IncidentController {
     @PatchMapping("/{id}/status")
     public ApiResponse<IncidentResponse> changeStatus(
             @PathVariable Long id,
-            @Validated @RequestBody ChangeStatusRequest request) {
+            @Validated @RequestBody ChangeIncidentStatusRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response =
                 incidentService.changeStatus(id, userId, request.status(), request.comment());
