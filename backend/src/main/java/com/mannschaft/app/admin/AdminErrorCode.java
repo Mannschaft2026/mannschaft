@@ -33,7 +33,15 @@ public enum AdminErrorCode implements ErrorCode {
     IMPERSONATION_SYSTEM_ADMIN_ONLY("ADMIN_007", "変身機能はシステム管理者のみ使用できます", Severity.WARN),
 
     /** 管理者変身ヘッダーの値が数値でない（AdminImpersonationFilter・400） */
-    IMPERSONATION_TARGET_INVALID("ADMIN_008", "X-Admin-Impersonate-User-Id の形式が不正です", Severity.WARN);
+    IMPERSONATION_TARGET_INVALID("ADMIN_008", "X-Admin-Impersonate-User-Id の形式が不正です", Severity.WARN),
+
+    // ADMIN_009 は不正なメンテナンスモード（別 PR）で使う。
+
+    /** 閲覧のみのメンテナンス中の書き込み（MaintenanceModeFilter・503） */
+    SERVICE_READ_ONLY("ADMIN_010", "現在は閲覧のみ可能です。保存や変更はメンテナンスの終了後にお試しください", Severity.WARN),
+
+    /** 全面停止のメンテナンス中（MaintenanceModeFilter・503） */
+    SERVICE_UNDER_MAINTENANCE("ADMIN_011", "ただいまメンテナンス中です。しばらくしてからもう一度お試しください", Severity.WARN);
 
     private final String code;
     private final String message;
