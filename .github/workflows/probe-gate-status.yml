@@ -1,0 +1,36 @@
+# 検証専用（マージ禁止）。GITHUB_TOKEN の commit status が main のルール（発行元 = GitHub Actions）を満たすかを確かめる。
+# PR 本文の目印 probe:<種別>-<状態> に従い、この PR の head にだけ報告する。
+name: Probe gate status
+
+on:
+  pull_request:
+    branches: [main]
+    types: [edited]
+
+permissions:
+  statuses: write
+  checks: write
+
+jobs:
+  probe:
+    name: Probe gate status
+    if: github.event.pull_request.head.ref == 'claude/verify-gate-commit-status'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const pr = context.payload.pull_request;
+            const name = 'Task-List PR Gate';
+            const m = (pr.body || '').match(/probe:(status|check)-(pending|success|failure)/);
+            if (!m) { core.info('no marker'); return; }
+            const [, kind, state] = m;
+            if (kind === 'status') {
+              const r = await github.rest.repos.createCommitStatus({ owner, repo, sha: pr.head.sha, context: name, state, description: `probe ${state}` });
+              core.info(JSON.stringify(r.data));
+            } else {
+              const r = await github.rest.checks.create({ owner, repo, name, head_sha: pr.head.sha, ...(state === 'pending' ? { status: 'in_progress' } : { status: 'completed', conclusion: state }) });
+              core.info(`check ${r.data.id} suite ${r.data.check_suite.id} app ${r.data.app.id}`);
+            }
