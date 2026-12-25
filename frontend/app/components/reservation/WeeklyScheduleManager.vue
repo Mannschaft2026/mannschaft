@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 週間スケジュール管理（旧 SlotTemplateManager・F03.4.5 §3.2/§4.5）ADMIN限定
+ * 週間スケジュール管理（旧 SlotTemplateManager・F03.4.5 §3.2/§4.5）ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ
  *
  * 【F03.4.5 W2-1 第一隊 改訂点（営業スケジュール中心モデル・マスターの実使用フィードバック起点）】
  * - テンプレ保存＝**即自動生成**（§3.1）。保存レスポンスは `SlotTemplateSaveResponse`
@@ -73,7 +73,8 @@ const { handleApiError } = useErrorHandler()
 const confirmDialog = useConfirm()
 // 多重防御（defense-in-depth）: 親タブの v-if に加え、破壊的操作ボタンを本コンポーネントでも
 // ロールで制御する。BE が本防御線だが、別画面から再利用された際の誤表示を防ぐ。
-const { isAdmin, loadPermissions } = useRoleAccess('team', computed(() => props.teamId))
+// 管理操作は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ（CMP-261225-0240）。
+const { canManageReservation, loadPermissions } = useReservationPermission(computed(() => props.teamId))
 
 /** 共通枠（lineId なし）を表すフォーム用センチネル値 */
 const COMMON_LINE = -1
@@ -754,7 +755,7 @@ defineExpose({
   <div>
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h3 class="text-lg font-semibold">{{ t('reservation.template.title') }}</h3>
-      <div v-if="isAdmin" class="flex flex-wrap gap-2">
+      <div v-if="canManageReservation" class="flex flex-wrap gap-2">
         <Button
           :label="t('reservation.template.add')"
           icon="pi pi-plus"
@@ -775,7 +776,7 @@ defineExpose({
     </div>
 
     <!-- 保存直後の自動反映ガイド（regenerate_guide 改訂値・§11） -->
-    <Message v-if="showRegenerateGuide && isAdmin" severity="info" :closable="true" class="mb-3 text-sm">
+    <Message v-if="showRegenerateGuide && canManageReservation" severity="info" :closable="true" class="mb-3 text-sm">
       {{ t('reservation.template.regenerate_guide') }}
     </Message>
 
@@ -789,9 +790,9 @@ defineExpose({
       </span>
     </p>
 
-    <!-- 週グリッド（ドラッグ範囲選択で枠を作成・ADMIN限定）。フォーム導線は下のダイアログに残置。 -->
+    <!-- 週グリッド（ドラッグ範囲選択で枠を作成・ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ）。フォーム導線は下のダイアログに残置。 -->
     <WeeklySlotDragGrid
-      v-if="isAdmin && !loading && !recurringLoading"
+      v-if="canManageReservation && !loading && !recurringLoading"
       class="mb-4"
       :occupied="occupiedCells"
       @select="onGridSelect"
@@ -808,7 +809,7 @@ defineExpose({
       >
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 p-2 dark:border-surface-700">
           <span class="text-sm font-semibold">{{ t(day.labelKey) }}</span>
-          <div v-if="isAdmin" class="flex gap-1">
+          <div v-if="canManageReservation" class="flex gap-1">
             <Button
               icon="pi pi-plus"
               text
@@ -863,8 +864,8 @@ defineExpose({
                 </span>
               </div>
             </div>
-            <Button v-if="isAdmin" icon="pi pi-pencil" text rounded size="small" @click="openEdit(template)" />
-            <Button v-if="isAdmin" icon="pi pi-trash" text rounded size="small" severity="danger" @click="remove(template)" />
+            <Button v-if="canManageReservation" icon="pi pi-pencil" text rounded size="small" @click="openEdit(template)" />
+            <Button v-if="canManageReservation" icon="pi pi-trash" text rounded size="small" severity="danger" @click="remove(template)" />
           </div>
 
           <!-- 定期予約不可（赤系・事由ラベル付き・§4.4/§4.5） -->
@@ -890,7 +891,7 @@ defineExpose({
               </div>
             </div>
             <Button
-              v-if="isAdmin"
+              v-if="canManageReservation"
               :icon="rule.isActive === false ? 'pi pi-play' : 'pi pi-pause'"
               text
               rounded
@@ -898,8 +899,8 @@ defineExpose({
               :data-testid="`recurring-toggle-${rule.id}`"
               @click="toggleRecurringActive(rule)"
             />
-            <Button v-if="isAdmin" icon="pi pi-pencil" text rounded size="small" @click="openEditRecurring(rule)" />
-            <Button v-if="isAdmin" icon="pi pi-trash" text rounded size="small" severity="danger" @click="removeRecurring(rule)" />
+            <Button v-if="canManageReservation" icon="pi pi-pencil" text rounded size="small" @click="openEditRecurring(rule)" />
+            <Button v-if="canManageReservation" icon="pi pi-trash" text rounded size="small" severity="danger" @click="removeRecurring(rule)" />
           </div>
 
           <p
@@ -915,11 +916,11 @@ defineExpose({
       v-else
       icon="pi pi-calendar-plus"
       :message="t('reservation.template.empty_state')"
-      :sub-message="isAdmin
+      :sub-message="canManageReservation
         ? (props.hasBusinessHours === false ? t('reservation.template.need_business_hours_hint') : t('reservation.template.empty_state_hint'))
         : undefined"
     >
-      <template v-if="isAdmin" #action>
+      <template v-if="canManageReservation" #action>
         <div class="flex flex-wrap justify-center gap-2">
           <Button
             v-if="props.hasBusinessHours === false"
@@ -1224,7 +1225,7 @@ defineExpose({
             </ul>
             <!-- 強行登録（既定 false・破壊的操作のため確認ダイアログを必ず経由する・殿の裁定） -->
             <Button
-              v-if="isAdmin"
+              v-if="canManageReservation"
               :label="t('reservation.recurring_block.force_cancel.button')"
               icon="pi pi-exclamation-triangle"
               size="small"
