@@ -161,6 +161,7 @@ L1 は**サマリ＋要対応バッジ＋専用ページへの導線のみ**の�
 |-------------|---------------------------|
 | `ADMIN_*_BUDGET` | `BUDGET_VIEW` パーミッション（権限グループ経由・実在 V11.034・scope=ORGANIZATION）|
 | `ADMIN_ORG_POINTCARDS` | `POINT_CARD_STAMP_ISSUE` パーミッション（既存）|
+| `ADMIN_TEAM_ALERT` の新規予約数（`new_reservations`）だけ | `MANAGE_RESERVATIONS`（予約管理の門 `ReservationManageAccessGate#canManage`。ADMIN と権限グループで `MANAGE_RESERVATIONS` を持つ在籍中の DEPUTY_ADMIN。CMP-261225-0240 Q4）。満たさない管理者には数えず `null`（項目ごと外す。0 埋めにしない）。未読問い合わせは従来どおり |
 
 判定:
 - **組織スコープ**: `accessControlService.checkAdminOrHasPermission(userId, orgId, "ORGANIZATION", "BUDGET_VIEW")`（ADMIN は無条件、DEPUTY は権限保有時のみ）。`BUDGET_VIEW` は scope=ORGANIZATION で実在（R5）。

@@ -1138,3 +1138,16 @@ D-3T の監査済み例外（`CrossDomainTransactionalTransitiveArchTest.MODULE_
 - `ModuleService.applyTemplate(Long, Long, Long)` → `team.repository.TeamRepository`（チーム行のロック）・`organization.repository.OrganizationRepository`・`team.repository.TeamOrgMembershipRepository`（有料資格の読み取り。`toggleTeamModule` の凍結済みの到達と同じ）
 
 書き込みは自ドメインの `team_enabled_modules` だけ。`toggleTeamModule` の資格判定の到達と `toggleOrganizationModule` → `OrganizationRepository` は従来の凍結のままで、免除していない。到達先は `ModuleLimitSerializationAuditedTxTest` が完全一致で固定し、`PermissionGroupSingleAssignmentAuditedTxTest` の監査済み例外の総数を 11 → 13 に移した。D-1・D-3・D-5・D-3P・UUID・`stored.rules` と凍結ストアは変更していない。
+
+## 2026-12-25 CMP-261225-0240 予約管理の判定を取引の外へ出したことによる削除と署名の付け替え（要マスター裁可）
+
+CMP-261225-0240 PR-2（予約管理を `MANAGE_RESERVATIONS` を持つ副管理者に絞る）。グループの取消と、メニュー一覧で無効メニューを含めるかの判定を、Controller が取引の外で予約管理の門（`ReservationManageAccessGate#canManage`）を評価して引数で渡す形にした（取引の中で役割を判定しない）。予約通知の宛先は `ScopeContentAccessGate#listActiveTeamAdminRecipients` で選ぶようにし、リスナーが `UserRoleRepository` を直接引かなくなった。
+
+| ストア | 入口・クラス | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `ReservationGroupService.cancelGroup(Long, UUID, Long, String)` | `role.repository.RoleRepository`・`role.repository.UserRoleRepository`（2） | 削除（取引の中の管理者判定をなくした） |
+| D-3T（296295dd） | 同上 | `auth.repository.AuditLogRepository`・`team.repository.TeamRepository`（2） | 署名末尾に `boolean`（予約を管理できるか）を足した付け替え。到達先は従来と同じ |
+| D-3T（296295dd） | `ReservationMenuService.listMenus(Long, Long)` | `role.repository.RoleRepository`・`role.repository.UserRoleRepository`（2） | 削除（同上。新しい署名 `listMenus(Long, Long, boolean)` は他ドメインの Repository に到達しない） |
+| D-5（427c445d） | `ReservationAdminNotificationEventListener` | `role.repository.UserRoleRepository`（4） | 削除（宛先の選定を共通の門へ寄せた） |
+
+D-3T は 6 行削除・2 行追加（差し引き −4）、D-5 は 4 行削除。新しい依存先・入口は 0、refreeze はしない。D-1・D-3・D-1 API 境界・UUID・`stored.rules` は変更していない。`cancelGroup` の付け替え 2 行は従来から凍結されていた到達（監査ログ・チーム）のキー改名で、新規の違反ではない。付け替えはマスター裁可待ち。
