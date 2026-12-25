@@ -1630,6 +1630,10 @@ public class GlobalExceptionHandler {
             Map.entry("FAMILY_022", HttpStatus.CONFLICT),
             Map.entry("FAMILY_028", HttpStatus.CONFLICT),
             Map.entry("FAMILY_031", HttpStatus.CONFLICT),
+            // CMP-261224-0933: FAMILY_033（当番の担当者が正式メンバーでない）は入力検証 → 400。
+            // FAMILY_034（共有先のチャンネルが使えない）は、不在・他チーム・未参加などを区別しない存在秘匿 → 404。
+            Map.entry("FAMILY_033", HttpStatus.BAD_REQUEST),
+            Map.entry("FAMILY_034", HttpStatus.NOT_FOUND),
             // 認可根治戦役 第2波 ロットA: F04.8 contact の *_NOT_FOUND は、対象が自分のスコープ外
             // （他ユーザーの連絡先・招待トークン・事前拒否・申請）の場合にも同一コードを返す存在秘匿の要。
             // Severity.WARN 既定の 400 では存在秘匿の契約にならないため 404 へ上書きする。

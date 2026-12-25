@@ -65882,6 +65882,10 @@ export interface components {
             resultIndex?: number;
             sharedToChat?: boolean;
         };
+        CoinTossShareRequest: {
+            /** Format: int64 */
+            channelId: number;
+        };
         CreateDocumentRequest: {
             body?: string;
             circulationMode?: string;
@@ -121267,7 +121271,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoinTossShareRequest"];
+            };
+        };
         responses: {
             /** @description 共有成功 */
             200: {
