@@ -99,9 +99,16 @@ public class SharedFolderAccessGuard {
      *
      * <ul>
      *   <li>PERSONAL: 所有者本人のみ。他人は {@code FOLDER_NOT_FOUND}（404・存在秘匿）。</li>
-     *   <li>TEAM / ORGANIZATION: {@link AccessControlService#checkAdminOrAbove}（ADMIN / DEPUTY_ADMIN）。</li>
+     *   <li>TEAM / ORGANIZATION: ADMIN / DEPUTY_ADMIN で、かつ非公開チームでは親チーム上限の内側
+     *       （{@link ScopeContentAccessGate#isScopeAdminOrAboveWithoutExemption}。区分 (b): SYSTEM_ADMIN の免除を要求の種類によらず
+     *       効かせない）。満たさなければ {@link AccessControlService#checkAdminOrAbove} の拒否と同一の 403 {@code COMMON_002}。
+     *       在籍を失って {@code user_roles} のロールだけが残った非公開チームの元管理者は、部外者と同じ 403 になる
+     *       （F00 §20.2 規則 9・CMP-261224-2206 マスター裁定 Q1／Q3）。公開側のチーム・組織では在籍行を持たない管理者も従来どおり通す。</li>
      *   <li>TOURNAMENT / TOURNAMENT_DIVISION: {@link FolderScopeAccessGuard#checkFolderPostByFolderId} へ委譲。</li>
      * </ul>
+     *
+     * <p>配下ごとの削除（{@code SharedFolderQueryService#deleteFolder}）は部分木の収集・ロックの前に、公開リンク管理
+     * （{@code SharedFolderQueryService#authorizeLinkManageByFileId}）は一覧の取得・非公開チームの発行制限の前に本判定を当てる。</p>
      */
     public void authorizeDelete(SharedFolderEntity folder, Long userId) {
         switch (folder.getScopeType()) {
@@ -110,12 +117,26 @@ public class SharedFolderAccessGuard {
                     throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
                 }
             }
-            case TEAM -> accessControlService.checkAdminOrAbove(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION ->
-                    accessControlService.checkAdminOrAbove(userId, folder.getOrganizationId(), "ORGANIZATION");
+            case TEAM, ORGANIZATION -> {
+                if (!scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(
+                        userId, writeScopeId(folder), folder.getScopeType().name())) {
+                    throw new BusinessException(CommonErrorCode.COMMON_002);
+                }
+            }
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderPostByFolderId(folder.getId(), userId);
         }
+    }
+
+    /**
+     * フォルダの<b>管理</b>（更新・単体の論理削除）の認可（CMP-261224-2206）。判定は {@link #authorizeDelete} と同一。
+     *
+     * <p>{@code SharedFolderService} のフォルダ管理（{@code PATCH} / {@code DELETE /teams/{teamId}/folders/{folderId}}）の
+     * TEAM / ORGANIZATION 分岐が同じ判定の写しを持たないよう、ここへ委ねる（呼び出し箇所の意図を明示する別名）。
+     * Entity を引数に取るため同一パッケージ内からのみ使う（D-1 API 境界）。</p>
+     */
+    void authorizeFolderManage(SharedFolderEntity folder, Long userId) {
+        authorizeDelete(folder, userId);
     }
 
     /**
@@ -124,7 +145,8 @@ public class SharedFolderAccessGuard {
      * <p>判定はフォルダ実体のスコープで行う（リクエストが申告したスコープは使わない）。</p>
      * <ul>
      *   <li>TEAM / ORGANIZATION: ADMIN・DEPUTY_ADMIN は許可（docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、
-     *       user_roles のみの管理者を越境と誤判定しないよう在籍判定より先に見る）。それ以外は、そのスコープの中身を見られるか
+     *       user_roles のみの管理者を越境と誤判定しないよう在籍判定より先に見る。ただし非公開チームの元管理者〔在籍を失いロールだけ
+     *       残った者〕は管理者扱いしない。F00 §20.2 規則 9・CMP-261224-2206）。それ以外は、そのスコープの中身を見られるか
      *       （{@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption}。書き込みなので SYSTEM_ADMIN の免除なし）を確かめ、
      *       見られない者（非所属者・他チーム／他組織の利用者・チームロールの無い SYSTEM_ADMIN・在籍の無いゲスト・
      *       非公開チームのサポーター）は {@code concealCode}（不在 ID と同一の 404。閲覧の {@link #authorizeFileView} の秘匿と同じ）。
@@ -164,7 +186,9 @@ public class SharedFolderAccessGuard {
      * 共有ファイルを書ける人（管理者）か（CMP-261222-1602。{@link #authorizeFileWrite} の判定本体）。
      *
      * <ul>
-     *   <li>TEAM / ORGANIZATION: ADMIN・DEPUTY_ADMIN、または中身を見られる（SYSTEM_ADMIN の免除なし）MANAGE_FILES を持つ MEMBER。</li>
+     *   <li>TEAM / ORGANIZATION: ADMIN・DEPUTY_ADMIN（非公開チームでは在籍が要る。
+     *       {@link ScopeContentAccessGate#isScopeAdminOrAboveWithoutExemption}。CMP-261224-2206）、または中身を見られる
+     *       （SYSTEM_ADMIN の免除なし）MANAGE_FILES を持つ MEMBER。</li>
      *   <li>PERSONAL: 所有者本人。</li>
      *   <li>TOURNAMENT / TOURNAMENT_DIVISION: 偽（大会は {@link FolderScopeAccessGuard} の投稿認可で判定する）。</li>
      * </ul>
@@ -182,8 +206,12 @@ public class SharedFolderAccessGuard {
                 Long scopeId = writeScopeId(folder);
                 String scopeType = folder.getScopeType().name();
                 // docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、user_roles のみの管理者を越境と誤判定しないよう
-                // 在籍判定より先に管理者を見る
-                if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
+                // 在籍判定より先に管理者を見る。非公開チームの元管理者（在籍を失いロールだけ残った者）は管理者扱いせず、
+                // 後段の判定で部外者と同じ秘匿 404 になる（F00 §20.2 規則 9・CMP-261224-2206）。
+                // 区分 (b)（免除なし）を使う: HTTP の書き込みでは区分 (a) の isScopeAdminOrAbove も免除が効かず結果は同じだが、
+                // 付帯機能の管理者判定（SharedFileAuxAuthorizer）など GET からも呼ばれ得る判定本体で免除の有無を要求の種類に
+                // 委ねず、フォルダ管理・リンク管理（authorizeDelete）と判定を揃えるため（マスター裁定 Q3 の推奨）
+                if (scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(userId, scopeId, scopeType)) {
                     yield true;
                 }
                 yield scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)
@@ -234,7 +262,7 @@ public class SharedFolderAccessGuard {
                 // 非公開チームの元管理者（在籍を失いロールだけ残った者）は管理者扱いしない（F00 §20.2 規則 9。CMP-261223-1725 Q2）。
                 // 付帯機能は読み書きともこの前段を通るため、元管理者は書き込み系の付帯操作もここで部外者と同じ秘匿になる。
                 // 最低可視ロールの検査は呼び出し側が続けて当てる。
-                if (isScopeAdminForView(userId, scopeId, scopeType)) {
+                if (isScopeAdminWithinContentCap(userId, scopeId, scopeType)) {
                     return;
                 }
                 if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
@@ -282,7 +310,7 @@ public class SharedFolderAccessGuard {
 
     private void concealUnlessScopeContentAccess(Long userId, Long scopeId, String scopeType) {
         // 管理者（user_roles だけの管理者を含む）を在籍判定より先に見る（§3.3.2。CMP-261223-1725）
-        if (isScopeAdminForView(userId, scopeId, scopeType)) {
+        if (isScopeAdminWithinContentCap(userId, scopeId, scopeType)) {
             return;
         }
         if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType)) {
@@ -291,16 +319,17 @@ public class SharedFolderAccessGuard {
     }
 
     /**
-     * 閲覧の基本認可で、在籍判定より先に許可する管理者か（CMP-261223-1725）。
+     * 閲覧の基本認可で、在籍判定より先に許可する管理者か（CMP-261223-1725。親チーム上限つき）。
      *
      * <p>docs/security/01_authorization_baseline.md §3.3.2 の判定順どおり、ADMIN・DEPUTY_ADMIN を在籍判定より先に見て、
      * 在籍行を持たず user_roles だけに管理ロールがある管理者を越境と誤判定しない。判定は
      * {@link ScopeContentAccessGate#isScopeAdminOrAbove}（親チーム上限つき）で、非公開チームでは在籍を失って
      * ロールだけ残った元管理者を管理者扱いしない（F00 §20.2 規則 9）。スコープ付きの user_roles だけを見るので、
-     * チームロールの無い SYSTEM_ADMIN を素通しさせない。書き込みの {@link #canWriteFiles} は規則 9 が据え置く
-     * 書き込みの契約のため素の判定のまま。</p>
+     * チームロールの無い SYSTEM_ADMIN を素通しさせない。閲覧者本人の読み取りなので区分 (a)（在籍確認を通過した SYSTEM_ADMIN の
+     * 免除つき。書き込みの要求では免除しない）。書き込み・管理操作（{@link #canWriteFiles}・{@link #authorizeDelete}）は
+     * 区分 (b) の {@link ScopeContentAccessGate#isScopeAdminOrAboveWithoutExemption} を使う（CMP-261224-2206）。</p>
      */
-    private boolean isScopeAdminForView(Long userId, Long scopeId, String scopeType) {
+    private boolean isScopeAdminWithinContentCap(Long userId, Long scopeId, String scopeType) {
         return userId != null && scopeContentAccessGate.isScopeAdminOrAbove(userId, scopeId, scopeType);
     }
 
@@ -338,7 +367,7 @@ public class SharedFolderAccessGuard {
     }
 
     private void checkScopeContentAccessUnlessAdmin(Long userId, Long scopeId, String scopeType) {
-        if (isScopeAdminForView(userId, scopeId, scopeType)) {
+        if (isScopeAdminWithinContentCap(userId, scopeId, scopeType)) {
             return;
         }
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
@@ -379,9 +408,9 @@ public class SharedFolderAccessGuard {
      */
     boolean canViewTeamOrOrganizationBase(SharedFolderEntity folder, Long userId) {
         return switch (folder.getScopeType()) {
-            case TEAM -> isScopeAdminForView(userId, folder.getTeamId(), "TEAM")
+            case TEAM -> isScopeAdminWithinContentCap(userId, folder.getTeamId(), "TEAM")
                     || scopeContentAccessGate.canAccessScopeContent(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION -> isScopeAdminForView(userId, folder.getOrganizationId(), "ORGANIZATION")
+            case ORGANIZATION -> isScopeAdminWithinContentCap(userId, folder.getOrganizationId(), "ORGANIZATION")
                     || scopeContentAccessGate.canAccessScopeContent(userId, folder.getOrganizationId(), "ORGANIZATION");
             default -> throw new IllegalArgumentException("TEAM / ORGANIZATION 以外のフォルダ: " + folder.getScopeType());
         };

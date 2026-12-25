@@ -8,7 +8,7 @@ const { team, state, error, load } = useTeamAccessGate(slug)
 <template>
   <div>
     <PageLoading v-if="state === 'loading'" />
-    <ScopeNotFound v-else-if="state === 'notFound'" />
+    <ScopeDeniedEntry v-else-if="state === 'notFound'" scope-type="TEAM" :slug="slug" />
     <DashboardErrorState v-else-if="state === 'error'" :error="error" @retry="load" />
     <RecruitmentManagementPage
       v-else-if="team"

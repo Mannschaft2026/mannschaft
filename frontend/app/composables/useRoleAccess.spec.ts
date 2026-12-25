@@ -24,7 +24,7 @@ function deferred<T = unknown>() {
   return { promise, resolve, reject }
 }
 
-function perms(roleName: string, flags: { scopeAdmin?: boolean; canCreateVoteSession?: boolean } = {}) {
+function perms(roleName: string, flags: { scopeAdmin?: boolean; canCreateVoteSession?: boolean; canManageReservations?: boolean } = {}) {
   return { data: { roleName, permissions: [`perm.${roleName}`], ...flags } }
 }
 
@@ -69,6 +69,33 @@ describe('useRoleAccess.loadPermissions（最後の要求が勝つ）', () => {
     await access.loadPermissions()
 
     expect(access.canCreateVoteSession.value).toBe(expected)
+  })
+
+  it.each([
+    [true, true],
+    [false, false],
+    [undefined, null],
+  ] as const)('予約の管理可否（CMP-261225-0240）: API の canManageReservations=%s は %s として公開する', async (value, expected) => {
+    apiMock.mockResolvedValue(perms('ADMIN', { scopeAdmin: true, canManageReservations: value }))
+    const access = useRoleAccess('team', 'team-a')
+    expect(access.canManageReservationsFromApi.value).toBeNull()
+    await access.loadPermissions()
+    expect(access.canManageReservationsFromApi.value).toBe(expected)
+  })
+
+  it('予約の管理可否（CMP-261225-0240）: 取得失敗・scope 切替で以前の値を捨てる', async () => {
+    apiMock.mockResolvedValueOnce(perms('ADMIN', { canManageReservations: true }))
+      .mockRejectedValueOnce(new Error('failed'))
+      .mockResolvedValueOnce(perms('ADMIN', { canManageReservations: true }))
+    const slug = ref('team-a')
+    const access = useRoleAccess('team', slug, { watchScope: false })
+    await access.loadPermissions()
+    expect(access.canManageReservationsFromApi.value).toBe(true)
+    await access.loadPermissions()
+    expect(access.canManageReservationsFromApi.value).toBeNull()
+    await access.loadPermissions()
+    slug.value = 'team-b'
+    expect(access.canManageReservationsFromApi.value).toBeNull()
   })
 
   it('同じscopeの資格再取得中と失敗後は以前の投票作成許可を使わない', async () => {

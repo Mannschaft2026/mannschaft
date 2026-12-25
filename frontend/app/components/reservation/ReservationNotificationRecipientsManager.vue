@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 予約通知メール宛先（機能D・F03.4 §4.D/§5.D）管理UI（ADMIN限定）
+ * 予約通知メール宛先（機能D・F03.4 §4.D/§5.D）管理UI（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ）
  *
  * - チーム単位で「予約が成立するたびにメール通知を送る宛先」を登録・管理する。
  *   宛先は非ユーザー（店の代表アドレス等）でも可。email＋label＋有効トグル。
