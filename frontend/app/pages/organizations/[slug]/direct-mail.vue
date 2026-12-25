@@ -5,6 +5,7 @@ const route = useRoute()
 const orgSlug = String(route.params.slug)
 const { getMails } = useDirectMailApi()
 const { error: showError } = useNotification()
+const { t } = useI18n()
 const orgApi = useOrganizationApi()
 const access = useRoleAccess('organization', orgSlug)
 /**
@@ -33,10 +34,15 @@ async function load() {
     const res = await getMails('organization', orgSlug)
     mails.value = res.data
   } catch {
-    showError('メール一覧の取得に失敗しました')
+    showError(t('directMail.load_failed'))
   } finally {
     loading.value = false
   }
+}
+const STATUSES = ['DRAFT', 'SCHEDULED', 'SENDING', 'SENT', 'FAILED', 'CANCELLED']
+/** 辞書に無い状態はコードのまま出す。 */
+function statusLabel(s: string) {
+  return STATUSES.includes(s) ? t(`directMail.status.${s}`) : s
 }
 function getStatusClass(s: string) {
   switch (s) {
@@ -59,9 +65,9 @@ onMounted(() => {
 </script>
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="ダイレクトメール" />
-      <Button label="メール作成" icon="pi pi-plus" />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <PageHeader :title="$t('directMail.title')" />
+      <Button :label="$t('directMail.create')" icon="pi pi-plus" />
     </div>
     <NotificationCreditQuotaPanel v-if="creditOrgId" class="mb-4" :organization-id="creditOrgId" />
     <PageLoading v-if="loading" size="40px" />
@@ -77,15 +83,15 @@ onMounted(() => {
         </div>
         <span
           :class="getStatusClass(String(m.status))"
-          class="rounded px-2 py-0.5 text-xs font-medium"
-          >{{ m.status }}</span
+          class="shrink-0 whitespace-nowrap rounded px-2 py-0.5 text-xs font-medium"
+          >{{ statusLabel(String(m.status)) }}</span
         >
         <div class="text-right text-xs text-surface-400">
-          <p>{{ m.sentCount }}/{{ m.recipientCount }}送信</p>
-          <p>開封{{ m.openCount }}</p>
+          <p>{{ $t('directMail.sent_count', { sent: m.sentCount, total: m.recipientCount }) }}</p>
+          <p>{{ $t('directMail.open_count', { count: m.openCount }) }}</p>
         </div>
       </div>
-      <DashboardEmptyState v-if="mails.length === 0" icon="pi pi-envelope" message="メールがありません" />
+      <DashboardEmptyState v-if="mails.length === 0" icon="pi pi-envelope" :message="$t('directMail.empty')" />
     </div>
   </div>
 </template>
