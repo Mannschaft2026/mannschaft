@@ -458,6 +458,7 @@ public class StoragePathMigrationBatchService {
 
     /**
      * 旧キーと厳密一致する版だけを新キーへ移す。別のキーを持つ過去の版は触らない。
+     * native SQL なのは、MySQL の BINARY で厳密照合し、他ドメインの Repository への依存を増やさないため。
      *
      * @return 移した版の ID
      */

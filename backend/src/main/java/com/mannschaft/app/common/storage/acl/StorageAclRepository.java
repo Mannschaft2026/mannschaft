@@ -55,6 +55,7 @@ public interface StorageAclRepository extends JpaRepository<StorageAclEntity, UU
     /**
      * ストレージパス移行で、添付そのものに束縛された ACL のキーを付け替える。状態や期限は変えない。
      * 同じ旧キーでも別の添付に束縛された ACL・束縛の無い ACL は、持ち主側が開けなくなるため動かさない。
+     * native SQL なのは、キーと binding を MySQL の BINARY で厳密照合する（大文字小文字を区別する）ため。
      */
     @Modifying(flushAutomatically = true)
     @Query(value = """

@@ -48,10 +48,12 @@ import com.mannschaft.app.schedule.EventType;
 import com.mannschaft.app.schedule.MinViewRole;
 import com.mannschaft.app.schedule.ScheduleStatus;
 import com.mannschaft.app.schedule.ScheduleVisibility;
+import com.mannschaft.app.schedule.dto.ScheduleMediaPatchRequest;
 import com.mannschaft.app.schedule.entity.ScheduleEntity;
 import com.mannschaft.app.schedule.entity.ScheduleMediaUploadEntity;
 import com.mannschaft.app.schedule.repository.ScheduleMediaUploadRepository;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
+import com.mannschaft.app.schedule.service.ScheduleMediaQueryService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.BoundSqlCapture;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -69,6 +71,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -107,6 +110,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -177,6 +181,8 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
     private ScheduleRepository scheduleRepository;
     @Autowired
     private ScheduleMediaUploadRepository mediaRepository;
+    @Autowired
+    private ScheduleMediaQueryService mediaQueryService;
     @Autowired
     private TimetableSlotUserNoteAttachmentRepository noteAttachmentRepository;
     @Autowired
@@ -886,6 +892,72 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
         assertThat(aclKey(aclId) + " " + aclStatus(aclId)).isEqualTo(item.newKey() + " REVOKED");
     }
 
+    // ═══════════════════════════════════════════════════════════════
+    // 移行と同時の予定メディアの編集 (AC-18)
+    // ═══════════════════════════════════════════════════════════════
+
+    @ParameterizedTest(name = "AC-18 カバー切り替え={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AC-18 編集が予定メディアを読んだ後に移行がコミットしても、編集は旧キーを書き戻さず、両方の結果が残る")
+    void AC18_旧キーを読んだ編集はキーを戻さない(boolean switchCover) {
+        Item media = seed(Feature.SCHEDULE);
+        // カバー切り替えは、現在のカバー（別の行）の保存も伴う
+        Item cover = switchCover ? claim(scheduleMedia(media.parentId(), null)) : null;
+        if (switchCover) {
+            jdbc.update("UPDATE schedule_media_uploads SET is_cover = TRUE WHERE id = ?", dbId(cover.id()));
+        }
+        ScheduleMediaPatchRequest request = mapper.convertValue(switchCover
+                ? Map.of("caption", "1301 試合後", "isCover", true)
+                : Map.of("caption", "1301 試合後"), ScheduleMediaPatchRequest.class);
+
+        // 編集と同じトランザクションで先に行を読み、旧キーを掴んだ状態を作ってから、別スレッドで移行をコミットする
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            assertThat(mediaRepository.findById((UUID) media.id()).orElseThrow().getR2Key()).isEqualTo(media.oldKey());
+            inAnotherThread(() -> migrated(media));
+            mediaQueryService.updateMedia(media.parentId(), (UUID) media.id(), owner, request);
+        });
+
+        assertSoftly(s -> {
+            s.assertThat(committedKeys(media, aclIdByKey(media.newKey()))).as("編集した行の 本体・ACL のキー")
+                    .isEqualTo(allKeys(media, media.newKey()));
+            s.assertThat(mediaColumn(media, "caption")).as("キャプション").isEqualTo("1301 試合後");
+            s.assertThat(open(media, member)).as("編集した行は一覧に出る").isEqualTo(opened(media.newKey()));
+            if (switchCover) {
+                s.assertThat(mediaColumn(media, "is_cover")).as("新しいカバー").isEqualTo("1");
+                s.assertThat(mediaColumn(cover, "is_cover")).as("元のカバー").isEqualTo("0");
+                s.assertThat(keyOf(cover)).as("元のカバーの本体のキー").isEqualTo(cover.newKey());
+                s.assertThat(open(cover, member)).as("元のカバーは一覧に出る").isEqualTo(opened(cover.newKey()));
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("AC-18 移行のコピー中に始まった予定メディアの編集は、行ロックを待ってから成功し、新キーと新しいキャプションが残る")
+    void AC18_移行と同時の編集は両方の結果が残る() {
+        Item media = seed(Feature.SCHEDULE);
+        UUID aclId = aclIdOf(media);
+
+        String update = requestDuringCopy(media, () -> status(http(json(
+                patch("/api/v1/schedules/{s}/media/{m}", media.parentId(), media.id()),
+                Map.of("caption", "1301 移行中")), owner)), true);
+
+        assertThat(update).as("移行と競合した編集").isEqualTo("200");
+        assertSoftly(s -> {
+            s.assertThat(errorCount(media)).as("移行側のエラー").isZero();
+            s.assertThat(committedKeys(media, aclId)).as("本体・ACL のキー").isEqualTo(allKeys(media, media.newKey()));
+            s.assertThat(mediaColumn(media, "caption")).as("キャプション").isEqualTo("1301 移行中");
+            s.assertThat(open(media, member)).as("一覧に出る").isEqualTo(opened(media.newKey()));
+        });
+    }
+
+    private UUID aclIdByKey(String key) {
+        return aclRepository.findByFileKey(key).orElseThrow().getId();
+    }
+
+    private static String mediaColumn(Item media, String column) {
+        return committedValue("SELECT " + column + " FROM schedule_media_uploads WHERE id = ?", media.id());
+    }
+
     /**
      * 移行のコピー中（移行が対象行をロックしている間）に、別スレッドで削除の API を呼ぶ。
      *
@@ -893,18 +965,23 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
      * @return 削除の応答
      */
     private String deleteDuringCopy(Item item, boolean waitsForRow) {
+        return requestDuringCopy(item, () -> status(http(deleteRequest(item), owner)), waitsForRow);
+    }
+
+    /** {@link #deleteDuringCopy} と同じ重ね方で、任意の操作を呼ぶ。 */
+    private String requestDuringCopy(Item item, Supplier<String> request, boolean waitsForRow) {
         ExecutorService pool = Executors.newSingleThreadExecutor();
-        AtomicReference<Future<String>> deletion = new AtomicReference<>();
+        AtomicReference<Future<String>> response = new AtomicReference<>();
         AtomicReference<String> precondition = new AtomicReference<>("コピーが呼ばれていない");
         try {
             stubCopy(src -> {
                 if (!src.equals(item.oldKey())) {
                     return;
                 }
-                Future<String> running = pool.submit(() -> status(http(deleteRequest(item), owner)));
-                deletion.set(running);
+                Future<String> running = pool.submit(request::get);
+                response.set(running);
                 if (waitsForRow) {
-                    await("削除が行ロック待ちに入る").atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(50))
+                    await("操作が行ロック待ちに入る").atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(50))
                             .until(() -> running.isDone() || rowLockWaits(item.feature().table) > 0);
                     precondition.set(running.isDone() ? "ロックを待たずに終わった" : "成立");
                 } else {
@@ -913,9 +990,9 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
                 }
             });
             run(item.feature());
-            assertThat(precondition.get()).as("前提: 削除と移行が重なった").isEqualTo("成立");
+            assertThat(precondition.get()).as("前提: 操作と移行が重なった").isEqualTo("成立");
             assertThat(keyOf(item)).as("前提: 本体は移行された").isIn(item.newKey(), null);
-            return getWithin60Seconds(deletion.get());
+            return getWithin60Seconds(response.get());
         } finally {
             pool.shutdownNow();
         }
@@ -1029,12 +1106,7 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
                         .visibility(ScheduleVisibility.MEMBERS_ONLY).minViewRole(MinViewRole.MEMBER_PLUS)
                         .status(ScheduleStatus.SCHEDULED).createdBy(owner).build()).getId();
                 cleanups.add(() -> jdbc.update("DELETE FROM schedules WHERE id = ?", scheduleId));
-                String rest = scheduleId + "/" + padded("schedules/" + scope + scheduleId + "/", ".png", newKeyLength);
-                UUID id = mediaRepository.save(ScheduleMediaUploadEntity.builder().scheduleId(scheduleId)
-                        .uploaderId(owner).r2Key("schedules/" + rest).fileName("a.png").fileSize(FILE_SIZE)
-                        .contentType("image/png").build()).getId();
-                deleteRowAfterwards(feature, id);
-                yield new Item(feature, id, null, scheduleId, null, "schedules/" + rest, "schedules/" + scope + rest);
+                yield scheduleMedia(scheduleId, newKeyLength);
             }
             case NOTES -> {
                 String base = owner + "/timetable-notes/";
@@ -1047,6 +1119,17 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
                 yield new Item(feature, id, null, null, null, "user/" + rest, "user/PERSONAL/" + rest);
             }
         };
+    }
+
+    /** 予定にメディアを1件、旧パスで作る。 */
+    private Item scheduleMedia(Long scheduleId, Integer newKeyLength) {
+        String scope = "TEAM/" + teamId + "/";
+        String rest = scheduleId + "/" + padded("schedules/" + scope + scheduleId + "/", ".png", newKeyLength);
+        UUID id = mediaRepository.save(ScheduleMediaUploadEntity.builder().scheduleId(scheduleId)
+                .uploaderId(owner).r2Key("schedules/" + rest).fileName("a.png").fileSize(FILE_SIZE)
+                .contentType("image/png").build()).getId();
+        deleteRowAfterwards(Feature.SCHEDULE, id);
+        return new Item(Feature.SCHEDULE, id, null, scheduleId, null, "schedules/" + rest, "schedules/" + scope + rest);
     }
 
     /** 一意な名前＋接尾辞。newKeyLength があれば prefix を含めた長さがそれになるまで伸ばす。 */
