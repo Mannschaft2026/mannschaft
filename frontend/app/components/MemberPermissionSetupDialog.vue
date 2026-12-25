@@ -1,4 +1,12 @@
 <script setup lang="ts">
+import {
+  extendedScopeRejection,
+  extendedScopeViewHeaders,
+  fetchWithView,
+  useExtendedScopeView,
+  type ExtendedScopeView,
+} from '~/composables/useExtendedScopeView'
+
 interface MemberPermissionSetting {
   name: string
   enabled: boolean
@@ -18,11 +26,14 @@ const props = defineProps<{
 
 const api = useApi()
 const { t } = useI18n()
-const { success, error: showError } = useNotification()
+const { success, warn, error: showError } = useNotification()
+const { refreshClosure, syncClosure } = useExtendedScopeView()
 
 const visible = ref(false)
 const saving = ref(false)
 const permissions = ref<MemberPermissionSetting[]>([])
+/** 表示中の権限を取得したときの表示版。保存に添える。 */
+const view = ref<ExtendedScopeView | null>(null)
 const guideUrl = computed(() =>
   props.scopeType === 'TEAM'
     ? `/teams/${props.slug}/guide`
@@ -36,29 +47,42 @@ function dismiss(): void {
   sessionStorage.setItem(dismissKey.value, '1')
 }
 
-async function checkInitialSetup(): Promise<void> {
-  const currentRequestId = ++requestId
-  visible.value = false
-  permissions.value = []
-  if (props.roleName !== 'ADMIN' || !props.scopeId || typeof window === 'undefined') return
-  if (sessionStorage.getItem(dismissKey.value) === '1') return
-
+/** 既定権限を取得し、未設定（すべて継承）のときだけ案内を出す。表示版は権限と一緒に差し替える。 */
+async function loadSettings(currentRequestId: number): Promise<void> {
   try {
-    const response = await api<{ data: MemberPermissionsResponse }>(
+    const response = await fetchWithView<{ data: MemberPermissionsResponse }>(
+      api,
       '/api/v1/admin/member-permissions',
       { query: { scopeType: props.scopeType, scopeId: props.scopeId } },
     )
     if (currentRequestId !== requestId) return
-    const settings = response.data.permissions
+    void syncClosure(response.view)
+    const settings = response.data.data.permissions
     // 件数は固定しない。先行リリースの閉鎖中は範囲外の MANAGE_FILES を除いた 2 件、開放中は 3 件が返る。
-    if (settings.length === 0 || !settings.every(setting => setting.inherited)) return
+    if (settings.length === 0 || !settings.every(setting => setting.inherited)) {
+      visible.value = false
+      return
+    }
     permissions.value = settings.map(setting => ({ ...setting }))
+    view.value = response.view
     visible.value = true
   }
   catch {
     // 初回案内の取得失敗で通常画面は塞がず、管理者へ取得失敗を知らせる。
-    if (currentRequestId === requestId) showError(t('scopeGuide.setup.loadFailed'))
+    if (currentRequestId !== requestId) return
+    visible.value = false
+    showError(t('scopeGuide.setup.loadFailed'))
   }
+}
+
+async function checkInitialSetup(): Promise<void> {
+  const currentRequestId = ++requestId
+  visible.value = false
+  permissions.value = []
+  view.value = null
+  if (props.roleName !== 'ADMIN' || !props.scopeId || typeof window === 'undefined') return
+  if (sessionStorage.getItem(dismissKey.value) === '1') return
+  await loadSettings(currentRequestId)
 }
 
 async function save(): Promise<void> {
@@ -72,14 +96,22 @@ async function save(): Promise<void> {
       method: 'PUT',
       query: { scopeType: requestedScopeType, scopeId: requestedScopeId },
       body: { permissions: permissions.value.map(({ name, enabled }) => ({ name, enabled })) },
+      ...extendedScopeViewHeaders(view.value),
     })
     if (props.scopeType === requestedScopeType && props.scopeId === requestedScopeId) {
       success(t('scopeGuide.setup.saved'))
       dismiss()
     }
   }
-  catch {
-    showError(t('memberPermissions.saveFailed'))
+  catch (cause) {
+    if (!extendedScopeRejection(cause)) {
+      showError(t('memberPermissions.saveFailed'))
+      return
+    }
+    await refreshClosure()
+    if (props.scopeType !== requestedScopeType || props.scopeId !== requestedScopeId) return
+    warn(t('extended_scope.reloaded'))
+    await loadSettings(++requestId)
   }
   finally {
     saving.value = false

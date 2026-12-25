@@ -398,6 +398,7 @@
       "reverse": "Reverse this correction",
       "historyTitle": "Correction history",
       "historyEmpty": "No corrections since closing",
+      "valuesHidden": "Hours, hourly rate, and amount for each entry are unavailable due to insufficient permissions",
       "kind": {
         "ADD": "Added",
         "MODIFY": "Corrected",

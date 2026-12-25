@@ -23,8 +23,16 @@
       "complete": "Abschließen",
       "dialog_edit_title": "Wartungstermin bearbeiten",
       "dialog_create_title": "Wartungstermin erstellen",
-      "mode_partial": "Teilweise Abschaltung",
-      "mode_full": "Vollständige Abschaltung"
+      "mode_read_only": "Nur Lesezugriff",
+      "mode_maintenance": "Vollständige Abschaltung",
+      "status_scheduled": "Geplant",
+      "status_active": "Läuft",
+      "status_completed": "Abgeschlossen",
+      "status_cancelled": "Abgebrochen",
+      "delete_confirm": "„{title}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
+      "error_required": "Bitte „{field}“ angeben",
+      "error_period": "Das Ende muss nach dem Beginn liegen",
+      "error_nonexistent_time": "Diese Uhrzeit existiert aufgrund der Sommerzeitumstellung nicht. Bitte wählen Sie eine andere Uhrzeit."
     },
     "modules": {
       "load_failed": "Module konnten nicht geladen werden",

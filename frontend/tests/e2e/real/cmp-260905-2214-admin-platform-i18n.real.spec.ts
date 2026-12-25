@@ -8,7 +8,7 @@
  *   - メンテナンス予定の編集・削除を画面で行い、通知が訳で出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
- * メンテナンス予定の作成は、画面が送るモードの値を BE が受け付けないため（i18n とは別の既存の不具合）、API で用意する。
+ * メンテナンス予定は API で用意する。画面からの作成は cmp-261224-1533-maintenance.real.spec.ts で確かめる。
  * 次の2つは検証環境に戻せない跡が残るため、単体テスト（platform-i18n.spec.ts）で確かめる。
  *   - メンテナンスの開始・完了（完了した予定を消す手段が無い）
  *   - 組織の凍結・解除（加盟申請の片付けなど、解除しても戻らない処理が走る）
@@ -149,9 +149,9 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await expect(createDialog.getByRole('button', { name: b.create!, exact: true })).toBeVisible()
       await expectTranslated(page, createDialog, lang)
       await createDialog.locator('.p-select').click()
-      await expect(page.getByRole('option', { name: w.mode_full!, exact: true })).toBeVisible()
+      await expect(page.getByRole('option', { name: w.mode_maintenance!, exact: true })).toBeVisible()
       await expectTranslated(page, '.p-select-overlay', lang)
-      await page.getByRole('option', { name: w.mode_partial!, exact: true }).click()
+      await page.getByRole('option', { name: w.mode_read_only!, exact: true }).click()
       await shot(page, info, `maintenance-dialog-${lang}`)
       await createDialog.getByRole('button', { name: b.cancel!, exact: true }).click()
       await expect(createDialog).toBeHidden()
@@ -162,6 +162,10 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await expect(editDialog).toBeHidden()
       await shot(page, info, `maintenance-${lang}`)
       await row.locator('button:has(.pi-trash)').click()
+      const confirmDialog = page.getByRole('alertdialog')
+      await expect(confirmDialog.getByText(w.delete_confirm!.replace('{title}', title), { exact: true })).toBeVisible()
+      await expectTranslated(page, confirmDialog, lang)
+      await confirmDialog.getByRole('button', { name: b.delete!, exact: true }).click()
       await toast(page, w.deleted!)
       await expect(row).toHaveCount(0)
       undo.delete('maintenance')
