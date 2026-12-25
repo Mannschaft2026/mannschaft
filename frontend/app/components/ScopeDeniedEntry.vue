@@ -22,7 +22,7 @@ const emit = defineEmits<{ approved: [] }>()
 /** 子ページ自身のゲート（useTeamAccessGate）配下なら、承認されたときにゲートを取り直す。 */
 const reloadGate = inject(TEAM_ACCESS_GATE_RELOAD, null)
 
-const { view, name, followStatus, submitting, messageKey, errorKey, load, apply, cancel, refresh } = useSupporterEntry({
+const { view, name, followStatus, submitting, messageKey, errorKey, load, apply, cancel, refresh, generation } = useSupporterEntry({
   scopeType: () => props.scopeType,
   slug: () => props.slug,
   verifyDetail: props.verifyDetail,
@@ -31,34 +31,49 @@ const { view, name, followStatus, submitting, messageKey, errorKey, load, apply,
 let unmounted = false
 onBeforeUnmount(() => { unmounted = true })
 
+const entryCard = ref<InstanceType<typeof SupporterEntryCard> | null>(null)
+const pendingCancelCard = ref<InstanceType<typeof SupporterPendingCancelCard> | null>(null)
+const scopeNotFound = ref<InstanceType<typeof ScopeNotFound> | null>(null)
+const errorBox = ref<HTMLElement | null>(null)
+
+/** 今の表示を表す要素（見出し・状態の文言）へフォーカスを移す。 */
+function focusCurrentView() {
+  if (view.value === 'notFound') scopeNotFound.value?.focusHeading?.()
+  else if (view.value === 'pendingCancel') pendingCancelCard.value?.focusStatus()
+  else if (view.value === 'error') errorBox.value?.focus()
+  else if (followStatus.value === 'PENDING') entryCard.value?.focusStatus()
+  else entryCard.value?.focusHeading()
+}
+
 async function onApproved() {
+  const started = generation()
   emit('approved')
   if (reloadGate) void reloadGate()
   if (!props.verifyDetail) return
   // 親の処理後もこの部品が残る（対象ルートがまだ拒否されている）なら、詳細を判定し直す
   await nextTick()
-  if (!unmounted) await load()
+  if (unmounted || generation() !== started) return
+  const reloading = load()
+  const reloaded = generation()
+  await reloading
+  await nextTick()
+  // 判定し直すと表示は作り直されるので、新しい表示へ移す
+  if (!unmounted && generation() === reloaded) focusCurrentView()
 }
 
-const entryCard = ref<InstanceType<typeof SupporterEntryCard> | null>(null)
-const pendingCancelCard = ref<InstanceType<typeof SupporterPendingCancelCard> | null>(null)
-const scopeNotFound = ref<InstanceType<typeof ScopeNotFound> | null>(null)
-
 /**
- * 申請・取消で表示が変わったら、新しい状態を表す要素へフォーカスを移す（押したボタンが消えて BODY に落ちないように）。
- * 表示が変わらない失敗、応答待ちの間の slug 切替では動かさない。
+ * 申請・取消で押したボタンが消えたら、新しい状態を表す要素へフォーカスを移す（BODY に落ちないように）。
+ * ボタンが残る失敗と、応答待ちの間の閉鎖・slug 切替で失効した操作では動かさない。
  */
 async function keepFocus<T>(operation: () => Promise<T>): Promise<T> {
-  const snapshot = () => `${view.value}:${followStatus.value}`
-  const slug = props.slug
-  const before = snapshot()
+  const started = generation()
+  const pressed = document.activeElement
+  const stale = () => unmounted || generation() !== started
   const result = await operation()
-  if (unmounted || props.slug !== slug || snapshot() === before) return result
+  if (stale()) return result
   await nextTick()
-  if (view.value === 'notFound') scopeNotFound.value?.focusHeading?.()
-  else if (view.value === 'pendingCancel') pendingCancelCard.value?.focusStatus()
-  else if (followStatus.value === 'PENDING') entryCard.value?.focusStatus()
-  else if (followStatus.value === 'NONE') entryCard.value?.focusHeading()
+  if (stale() || (pressed !== document.body && pressed?.isConnected)) return result
+  focusCurrentView()
   return result
 }
 
@@ -102,6 +117,8 @@ async function onRefresh() {
       />
       <div
         v-else-if="view === 'error'"
+        ref="errorBox"
+        tabindex="-1"
         class="mx-auto max-w-2xl p-6 text-center"
         role="alert"
         data-testid="scope-denied-entry-error"
@@ -117,7 +134,18 @@ async function onRefresh() {
           @click="load"
         />
       </div>
-      <ScopeNotFound v-else ref="scopeNotFound" />
+      <template v-else>
+        <ScopeNotFound ref="scopeNotFound" />
+        <!-- 申請が 409 で「見つかりません」に移ったときの理由（共有の ScopeNotFound には持たせない） -->
+        <p
+          v-if="messageKey"
+          class="px-6 text-center text-sm text-red-600 dark:text-red-400"
+          role="alert"
+          data-testid="supporter-entry-message"
+        >
+          {{ $t(messageKey) }}
+        </p>
+      </template>
     </div>
 
     <!-- カードの下の戻り導線（「見つかりません」は自前で持つ） -->

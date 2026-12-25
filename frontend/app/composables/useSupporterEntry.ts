@@ -276,6 +276,9 @@ export function useSupporterEntry(options: {
     }
   }
 
+  /** 今の判定の世代。閉鎖・slug 切替などで判定し直すと変わる（呼び出し側が、失効した操作を見分ける）。 */
+  const generation = () => seq
+
   watch(
     [() => toValue(options.scopeType), () => toValue(options.slug), extendedScopeOpen, () => authStore.isAuthenticated],
     () => { void load() },
@@ -283,5 +286,5 @@ export function useSupporterEntry(options: {
   )
   onBeforeUnmount(() => { ++seq })
 
-  return { view, name, followStatus, submitting, messageKey, errorKey, load, apply, cancel, refresh }
+  return { view, name, followStatus, submitting, messageKey, errorKey, load, apply, cancel, refresh, generation }
 }
