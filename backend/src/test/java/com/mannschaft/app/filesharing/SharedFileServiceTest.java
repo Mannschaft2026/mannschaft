@@ -514,10 +514,10 @@ class SharedFileServiceTest {
     class ListFilesAuthorization {
 
         @Test
-        @DisplayName("AC-A1相当: TEAM 非会員は 403（COMMON_002）で fileRepository を引かない")
-        void listFilesPaged_非会員_403_リポジトリ未参照() {
-            // Given: authorizeFolderViewById が内部 checkMembership で COMMON_002（→403）を投げる
-            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+        @DisplayName("AC-A1相当: TEAM 非会員は不在フォルダと同一の 404（FOLDER_NOT_FOUND。CMP-261222-1959）で fileRepository を引かない")
+        void listFilesPaged_非会員_404_リポジトリ未参照() {
+            // Given: authorizeFolderViewById が中身を見られない者に不在と同一の FOLDER_NOT_FOUND（→404）を投げる
+            willThrow(new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND))
                     .given(folderQueryService).authorizeFolderViewById(FOLDER_ID, USER_ID);
 
             // When & Then
@@ -525,7 +525,7 @@ class SharedFileServiceTest {
                     FOLDER_ID, USER_ID, PageRequest.of(0, 20)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CommonErrorCode.COMMON_002));
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
             // 認可で弾かれた場合はファイルを一切引かない（メタ漏洩の封鎖）
             verify(fileRepository, never()).findByFolderIdOrderByNameAsc(anyLong(), any());
             verify(fileRepository, never()).findByFolderIdOrderByNameAsc(anyLong());
@@ -570,9 +570,9 @@ class SharedFileServiceTest {
 
         @Test
         @DisplayName("listFiles（内部用）も認可を先に通し、弾かれたらリポジトリ未参照")
-        void listFiles_非会員_403_リポジトリ未参照() {
-            // Given
-            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+        void listFiles_非会員_404_リポジトリ未参照() {
+            // Given（中身を見られない者は不在フォルダと同一の 404。CMP-261222-1959）
+            willThrow(new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND))
                     .given(folderQueryService).authorizeFolderViewById(FOLDER_ID, USER_ID);
 
             // When & Then
