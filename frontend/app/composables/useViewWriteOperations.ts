@@ -315,6 +315,11 @@ export interface ViewWriteRequest {
    * 画面が取り直す（`fetchLatest`）までロックを残す。
    */
   hold: 'refetch' | 'write' | 'foreign'
+  /**
+   * 送信可能条件。画面の生存のほかの前提（対象の行がある・同じ対象・操作権限がある）を満たす間は対象を表す文字列、
+   * 満たさなければ null。`run` だけが監視し、送るまでに値が変われば操作を無効にして送らない。画面は条件を渡すだけにする。
+   */
+  sendable: () => string | null
   /** 送る直前の照合（不一致は `StaleBaselineError` などを投げる）。終わった時点で画面の破棄か `invalidate` があれば送らない。 */
   verify?: () => Promise<void>
   /** 送る内容は呼び出し時の文脈で固定する（待った後の画面の値を読まない）。 */
@@ -505,20 +510,21 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   /** 書き込みの唯一の入口。同じ対象の応答を待っている間と、画面の破棄の後は送らない。 */
   async function run(request: ViewWriteRequest): Promise<void> {
     // サーバーでは利用者の操作が無いので、ロックを持たない。
-    const done = !isClientRuntime() || disposed || isWriting(request.target) ? null : flight.start()
+    const sending = request.sendable()
+    const done = !isClientRuntime() || disposed || sending === null || isWriting(request.target) ? null : flight.start()
     if (!done) {
       request.onFinish?.()
       return
     }
     try {
-      await perform(request)
+      await perform(request, sending!)
     }
     finally {
       done()
     }
   }
 
-  async function perform(request: ViewWriteRequest): Promise<void> {
+  async function perform(request: ViewWriteRequest, sending: string): Promise<void> {
     const operation = begin(request.target, request.hold)
     const startedPage = pageScope()
     const startedView = currentScope()
@@ -527,11 +533,16 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       const view = currentScope()
       return startedPage === pageScope() && (view === null || view === startedView)
     }
+    // 一度でも前提が崩れたら、元に戻っても送らない。送った後の応答の扱いは変えないので、監視は送るまで。
+    const stop = watch(request.sendable, (value) => {
+      if (value !== sending) invalidate()
+    }, { flush: 'sync' })
     try {
-      if (request.verify) await request.verify()
-      // 送る直前の唯一の判定。照合の間に画面が破棄された・対象が無効になった（invalidate）なら送らない
+      if (request.verify) await request.verify().finally(stop)
+      stop()
+      // 送る直前の唯一の判定。照合の間に画面の破棄・`invalidate`・前提の変化があれば送らない
       // （送らなかったことは失敗として知らせる）。
-      if (disposed || !operation.isCurrent()) throw new AbandonedWriteError()
+      if (disposed || !operation.isCurrent() || request.sendable() !== sending) throw new AbandonedWriteError()
       await request.write()
     }
     catch (error) {

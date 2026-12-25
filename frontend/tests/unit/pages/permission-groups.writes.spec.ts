@@ -1380,6 +1380,138 @@ describe('メンバー割当のダイアログは、同じスコープの書き�
   })
 })
 
+describe('送信可能条件: 照合中に前提が崩れたら送らない', () => {
+  function hold(key: 'holdMembers' | 'holdGroups') {
+    let release!: () => void
+    server[key] = new Promise<void>((resolve) => { release = resolve })
+    return async () => {
+      release()
+      await settle()
+    }
+  }
+
+  it.each([
+    ['操作権限を失う', [{ canGrantAdminOnly: false }]],
+    ['操作権限を失って戻る', [{ canGrantAdminOnly: false }, { canGrantAdminOnly: true }]],
+    ['対象の行が消える', [{ targetMissing: true }]],
+    ['対象のロールが変わる', [{ member: { ...memberOf(42, []), roleName: 'DEPUTY_ADMIN' } }]],
+    ['別のメンバーになる', [{ member: memberOf(43, []) }]],
+  ] as const)('メンバー割当: %s', async (_, changes) => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [], 43: [] }
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const release = hold('holdMembers')
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    for (const change of changes) {
+      await w.setProps(change)
+      await settle()
+    }
+    await release()
+    expect(sent()).toHaveLength(0)
+  })
+
+  it.each([
+    ['操作権限を失う', [false]],
+    ['操作権限を失って戻る', [false, true]],
+  ] as const)('グループの更新: %s', async (_, changes) => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    ;(w.vm as unknown as AdminVm).openEdit({ id: 3 })
+    await settle()
+    const release = hold('holdGroups')
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    const form = w.findComponent(TeamPermissionGroupFormDialog)
+    for (const canGrantAdminOnly of changes) {
+      Object.assign(form.vm.$.props, { canGrantAdminOnly })
+      await settle()
+    }
+    await release()
+    expect(sent()).toHaveLength(0)
+  })
+
+  it('管理の割当: 対象のグループが一覧から消えたらダイアログが閉じ、送らない', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    await settle()
+    vm.assignUserId = 42
+    await settle()
+    server.stored.splice(2, 1)
+    server.view = 'CLOSED'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+    expect(vm.showAssignDialog).toBe(false)
+    await vm.assignToUser()
+    await settle()
+    expect(sent()).toHaveLength(0)
+  })
+})
+
+describe('割当ダイアログの一覧の取り直し: 重ねて取らず、後の失敗で消さない', () => {
+  async function adminCreate() {
+    const page = await mountPage(AdminPermissionGroupsPage)
+    await page.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    await page.find('[data-testid="admin-pg-name"]').setValue('新規')
+    await page.find('[data-testid="pf-perm-2"]').setValue(true)
+    return page
+  }
+  beforeEach(() => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+  })
+
+  it('進行中の作成を待って開いたときは、一覧を 1 回だけ取る', async () => {
+    const page = await adminCreate()
+    const release = holdNextWrite()
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    page.unmount()
+    const before = server.gets.groups
+    const w = await mountMember(42, [])
+    await release()
+    expect(server.gets.groups - before).toBe(1)
+    expect(w.find('[data-testid="pg-check-4"]').exists()).toBe(true)
+  })
+
+  it('書き込みより前に始めた取得の途中で作成が完了したら、取り直す', async () => {
+    const page = await adminCreate()
+    let releaseList!: () => void
+    server.holdGroups = new Promise<void>((resolve) => { releaseList = resolve })
+    const w = await mountMember(42, [])
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    releaseList()
+    await settle()
+    expect(w.find('[data-testid="pg-check-4"]').exists()).toBe(true)
+  })
+
+  it('後の取り直しが失敗しても一覧と選択を消さず、読み込み直すまで保存させない', async () => {
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const page = await adminCreate()
+    server.failGroupsAfterWrite = true
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    const checked = () => (w.find('[data-testid="pg-check-3"]').element as HTMLInputElement).checked
+    const submit = () => w.find('[data-testid="pg-assign-submit"]').element as HTMLButtonElement
+    expect(checked()).toBe(true)
+    expect(w.find('[data-testid="pg-list-stale"]').exists()).toBe(true)
+    expect(submit().disabled).toBe(true)
+    server.failGroups = false
+    await w.find('[data-testid="pg-list-reload"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-check-4"]').exists()).toBe(true)
+    expect(checked()).toBe(true)
+    expect(w.find('[data-testid="pg-list-stale"]').exists()).toBe(false)
+    expect(submit().disabled).toBe(false)
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

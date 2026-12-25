@@ -266,6 +266,12 @@ async function syncAssignGroup(groupId: number) {
   if (latest === null) showError(t('adminConsole.permissionGroups.loadError'))
   showAssignDialog.value = false
 }
+/** 一覧の行の操作の送信可能条件（操作権限・対象の行がある。`allowed` は行の追加の条件）。 */
+function rowSendable(groupId: number, allowed: (group: AdminPermissionGroup) => boolean = () => true): string | null {
+  const row = groups.value.find(group => group.id === groupId)
+  return editable.value && row && allowed(row) ? `${scopeKey()}:${groupId}` : null
+}
+const unrestricted = (group: AdminPermissionGroup) => !group.restrictedByExtendedScope
 /** 割当ダイアログの対象が、今の一覧で閉鎖中の割当禁止になっている。 */
 const assignRestricted = computed(() =>
   groups.value.find(group => group.id === selectedGroup.value?.id)?.restrictedByExtendedScope === true)
@@ -349,6 +355,7 @@ async function duplicate(group: AdminPermissionGroup) {
   await writes.run({
     target: keyOf.duplicate(group.id),
     hold: 'write',
+    sendable: () => rowSendable(group.id, unrestricted),
     write: () => groupApi.duplicatePermissionGroup(group.id, formView),
     onSuccess: () => success(t('adminConsole.permissionGroups.duplicated')),
     onFailure: () => showError(t('adminConsole.permissionGroups.duplicateError')),
@@ -364,6 +371,7 @@ async function confirmAndDelete(group: AdminPermissionGroup) {
   await writes.run({
     target: keyOf.group(group.id),
     hold: 'refetch',
+    sendable: () => rowSendable(group.id),
     write: () => groupApi.deletePermissionGroup(group.id),
     onSuccess: () => success(t('adminConsole.permissionGroups.deleted')),
     onFailure: () => showError(t('adminConsole.permissionGroups.deleteError')),
@@ -379,6 +387,12 @@ async function assignToUser() {
   await whileSaving(() => writes.run({
     target: keyOf.member(userId),
     hold: 'foreign',
+    sendable: () => {
+      const row = rowSendable(groupId, unrestricted)
+      return row !== null && showAssignDialog.value && selectedGroup.value?.id === groupId && assignUserId.value === userId
+        ? `${row}:${userId}`
+        : null
+    },
     write: () => groupApi.assignPermissionGroup(scope, groupId, userId, formView),
     onSuccess: (current) => {
       success(t('adminConsole.permissionGroups.assigned'))

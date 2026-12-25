@@ -351,6 +351,9 @@ async function save() {
   await whileSaving(() => writes.run({
     target,
     hold: 'refetch',
+    sendable: () => visible.value && props.canGrantAdminOnly && (props.group?.id ?? null) === groupId
+      ? `${props.scopeType ?? 'team'}:${props.teamId}:${props.teamSlug}:${groupId ?? 'create'}`
+      : null,
     verify: groupId === null ? undefined : () => verifyUnchanged(groupId),
     write: async () => {
       if (submit) return submit(groupId, body, view)

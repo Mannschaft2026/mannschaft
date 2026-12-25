@@ -146,6 +146,13 @@ async function fetchAssigned({ scopeType, teamSlug, userId, listPage }: MemberCo
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
 
+/** グループ一覧の GET を最後に始めた通し番号。書き込みの完了より後なら、その結果で足りる。 */
+let listTick = 0
+function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
+  listTick = nextLoadTick()
+  return api.getPermissionGroupsWithView(teamSlug)
+}
+
 function load(): Promise<ReloadResult> {
   startedTick = nextLoadTick()
   latest = fetchGroups()
@@ -174,6 +181,7 @@ async function fetchGroups(): Promise<ReloadResult> {
   loaded = null
   outdated.value = false
   removedNames.value = []
+  listStale.value = false
   const viewScope = scope()
   if (viewScope === null) {
     // スコープが分からないうちは、対象キーが作れないので保存させない。
@@ -193,7 +201,7 @@ async function fetchGroups(): Promise<ReloadResult> {
     }
     const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
     const fetchGroupList = () => fetchConsistent<{ data: TeamPermissionGroup[] }>(
-      () => scopeApi.getPermissionGroupsWithView(context.teamSlug), () => seq !== requestSeq)
+      () => getGroupList(scopeApi, context.teamSlug), () => seq !== requestSeq)
     // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
     const writing = pendingScopeWrites(listScopes())
     if (writing) {
@@ -239,16 +247,20 @@ const listScopes = () => groupListScopes(props.scopeType ?? 'team', props.scopeI
 /** 開いている間に削除され、選択から外したグループの名前。 */
 const removedNames = ref<string[]>([])
 let listSeq = 0
+/** 後の取り直しに失敗し、表示中の一覧が古いかもしれない。 */
+const listStale = ref(false)
 
 /**
  * 開いている間に同じスコープの書き込み（作成・複製・削除・更新）が終わったら、グループの一覧だけを取り直す。
  * 選択は残っているグループの分を保ち、消えたグループは選択と現在の割当から外して知らせる。
  */
-async function refreshGroupList() {
+async function refreshGroupList(mark: number) {
   if (!visible.value || !props.member) return
-  const tick = ++listSeq
-  // 読み込み中なら、その取得は書き込みより前のことがあるので、終わってから取り直す。
+  // 読み込み中なら終わりを待つ。
   if (loading.value && await latest !== 'applied') return
+  // 書き込みの完了より後に始めた取得があれば、その結果を共有して取り直さない。
+  if (listTick > mark) return
+  const tick = ++listSeq
   const seq = requestSeq
   const context = loaded
   const superseded = () => seq !== requestSeq || tick !== listSeq
@@ -261,8 +273,9 @@ async function refreshGroupList() {
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
   try {
     const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(
-      () => scopeApi.getPermissionGroupsWithView(context.teamSlug), superseded)
+      () => getGroupList(scopeApi, context.teamSlug), superseded)
     if (!response) return
+    listStale.value = false
     const existing = new Set(response.data.data.map(g => g.id))
     const gone = [...selected.value].filter(id => !existing.has(id)).map(groupName)
     view.value = response.view
@@ -277,17 +290,12 @@ async function refreshGroupList() {
   catch (error) {
     if (superseded()) return
     console.error('[permission-groups] 権限グループの取り直しに失敗しました', error)
-    // 古い一覧のまま操作させない。
-    groups.value = []
-    loadFailed.value = true
+    // 取れている一覧と選択は消さず、読み込み直すまで保存させない。
+    listStale.value = true
   }
 }
 // 入力中でも反映する（このダイアログは選択を保って取り直せる）。
-subscribeScopeWrites(listScopes, () => void refreshGroupList(), { whileInput: true })
-// 対象の行が親の一覧から消えたら、それより前に始めた保存は送らない。
-watch(() => props.targetMissing, (missing) => {
-  if (missing) writes.invalidate()
-}, { flush: 'sync' })
+subscribeScopeWrites(listScopes, mark => void refreshGroupList(mark), { whileInput: true })
 
 watch(
   [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType, () => props.scopeId],
@@ -361,8 +369,16 @@ function toggle(groupId: number, checked: boolean) {
   selected.value = next
 }
 
+/** 割当の送信可能条件（操作権限・対象の行・同じメンバーとロール）。 */
+function assignmentSendable(): string | null {
+  const { member } = props
+  const currentScope = scope()
+  if (!visible.value || !props.canGrantAdminOnly || props.targetMissing || !member || currentScope === null) return null
+  return `${viewTargetKeys.memberAssignment(currentScope, member.userId)}:${props.teamSlug}:${member.roleName}`
+}
+
 async function save() {
-  if (!props.member || loading.value || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  if (!props.member || loading.value || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   const context = loaded
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
@@ -378,6 +394,7 @@ async function save() {
   await whileSaving(() => writes.run({
     target: context.lockKey,
     hold: 'refetch',
+    sendable: assignmentSendable,
     // 全置換なので、編集を始めた割当のままであることを送る直前に確かめる（読めなければ送らない）。
     verify: async () => {
       const latest = await fetchAssigned(context)
@@ -508,6 +525,13 @@ async function save() {
           </p>
         </div>
 
+        <div v-if="listStale" class="space-y-2">
+          <Message severity="warn" data-testid="pg-list-stale">
+            {{ t('teamAffiliations.member_menu.load_error') }}
+          </Message>
+          <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-list-reload" @click="refreshGroupList(nextLoadTick())" />
+        </div>
+
         <div v-if="outdated" class="space-y-2">
           <Message severity="warn" data-testid="pg-assigned-changed">
             {{ t('teamAffiliations.member_menu.assigned_changed') }}
@@ -526,7 +550,7 @@ async function save() {
         v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="saving || flight.busy || !changed || outdated || mismatchedSelected.length > 0"
+        :disabled="saving || flight.busy || !changed || outdated || listStale || mismatchedSelected.length > 0"
         data-testid="pg-assign-submit"
         @click="save"
       />
