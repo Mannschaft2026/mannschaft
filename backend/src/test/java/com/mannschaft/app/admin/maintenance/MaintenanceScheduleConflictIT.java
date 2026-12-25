@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.mannschaft.app.admin.MaintenanceMode;
 import com.mannschaft.app.admin.MaintenanceStatus;
 import com.mannschaft.app.admin.SystemOperationMode;
+import com.mannschaft.app.admin.dto.CreateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
@@ -190,6 +191,94 @@ class MaintenanceScheduleConflictIT extends AbstractMaintenanceTransitionIT {
         assertThat(errorCode(create(START, END))).isEqualTo("ADMIN_012");
         assertThat(errorCode(update(another, START, END))).isEqualTo("ADMIN_012");
         assertThat(errorCode(activate(another))).isEqualTo("ADMIN_013");
+    }
+
+    // ===== 検分後の裁定13 =====
+
+    @Test
+    @DisplayName("裁定2: 完了した予定とは期間が重なっても登録できる")
+    void 裁定2_完了した予定との重なりは登録できる() throws Exception {
+        mode.schedule(MaintenanceMode.MAINTENANCE, MaintenanceStatus.COMPLETED, START, END, "完了済み");
+
+        assertThat(statusOf(create(START, END))).isEqualTo(201);
+    }
+
+    @Test
+    @DisplayName("裁定5: 過去の期間も登録でき、次の回のバッチで開始せずに CANCELLED になる")
+    void 裁定5_過去の期間も登録できる() throws Exception {
+        LocalDateTime past = START.minusDays(2);
+        MvcResult created = create(past, past.plusHours(1));
+        assertThat(statusOf(created)).isEqualTo(201);
+
+        runBatchAt(START);
+
+        assertThat(mode.statusInDb(json(created).path("data").path("id").asLong())).isEqualTo("CANCELLED");
+        assertThat(mode.modeInDb()).isEqualTo("NORMAL");
+    }
+
+    @Test
+    @DisplayName("裁定6: 早めに開始した予定も登録した期間で重なりを判定し、早めた分の時間には登録できる")
+    void 裁定6_早期開始中も登録した期間で判定する() throws Exception {
+        MaintenanceScheduleEntity startedEarly = planned(MaintenanceMode.MAINTENANCE, END, END.plusHours(1));
+        assertThat(statusOf(activate(startedEarly))).isEqualTo(200);
+
+        assertThat(statusOf(create(START, END))).as("登録した期間の前").isEqualTo(201);
+        assertThat(errorCode(create(END.plusMinutes(30), END.plusHours(2)))).as("登録した期間と重なる").isEqualTo("ADMIN_012");
+    }
+
+    @Test
+    @DisplayName("裁定13: 登録が先に確定したら、それと重なる同時の変更は 409 で変わらない")
+    void 裁定13_登録と変更の同時実行() throws Exception {
+        MaintenanceScheduleEntity target = planned(MaintenanceMode.READ_ONLY, END.plusHours(2), END.plusHours(3));
+
+        List<Integer> statuses = raceBehindStateLock(() -> scheduleService.createSchedule(
+                new CreateMaintenanceScheduleRequest("先の登録", null, "MAINTENANCE", START, END), operatorId),
+                List.of(() -> statusOf(update(target, START, END))));
+
+        assertThat(statuses).containsExactly(409);
+        assertThat(startsAtInDb(target)).isEqualTo(END.plusHours(2));
+    }
+
+    @Test
+    @DisplayName("裁定13: 自動開始が先に確定したら、同時の変更は 409 で、実施中の予定が未開始に戻らない")
+    void 裁定13_自動開始と変更の同時実行() throws Exception {
+        MaintenanceScheduleEntity schedule = planned(MaintenanceMode.MAINTENANCE, START, END);
+
+        List<Integer> statuses = raceBehindStateLock(() -> scheduleService.transitionIfDue(schedule.getId(), START),
+                List.of(() -> statusOf(update(schedule, END, END.plusHours(1)))));
+
+        assertThat(statuses).containsExactly(409);
+        assertState(schedule, "ACTIVE", "MAINTENANCE", "自動開始が先");
+        assertThat(startsAtInDb(schedule)).isEqualTo(START);
+    }
+
+    @Test
+    @DisplayName("認可: 予定の登録・変更・取消・開始・完了は、未ログインは 401・一般利用者は 403 で何も変わらない")
+    void 予定の操作の認可() throws Exception {
+        MaintenanceScheduleEntity scheduled = planned(MaintenanceMode.READ_ONLY, END, END.plusHours(1));
+        MaintenanceScheduleEntity active = planned(MaintenanceMode.MAINTENANCE, START, END);
+        String path = SCHEDULES_API + "/";
+
+        for (String token : new String[] {null, memberToken}) {
+            int expected = token == null ? 401 : 403;
+            assertThat(statusOf(post(path + scheduled.getId() + "/activate", token, null))).as("開始").isEqualTo(expected);
+        }
+        assertThat(statusOf(activate(active))).as("運営者は開始できる").isEqualTo(200);
+        for (String token : new String[] {null, memberToken}) {
+            int expected = token == null ? 401 : 403;
+            assertThat(statusOf(post(SCHEDULES_API, token, body(END.plusHours(2), END.plusHours(3))))).as("登録")
+                    .isEqualTo(expected);
+            assertThat(statusOf(send(HttpMethod.PUT, path + scheduled.getId(), token, body(END.plusHours(2), END.plusHours(3)))))
+                    .as("変更").isEqualTo(expected);
+            assertThat(statusOf(send(HttpMethod.DELETE, path + scheduled.getId(), token, null))).as("取消").isEqualTo(expected);
+            assertThat(statusOf(send(HttpMethod.PATCH, path + active.getId() + "/complete", token, null))).as("完了")
+                    .isEqualTo(expected);
+        }
+
+        assertThat(scheduleCount()).isEqualTo(2);
+        assertThat(startsAtInDb(scheduled)).isEqualTo(END);
+        assertThat(mode.statusInDb(scheduled.getId())).isEqualTo("SCHEDULED");
+        assertState(active, "ACTIVE", "MAINTENANCE", "拒否の後");
     }
 
     // ===== 補助 =====

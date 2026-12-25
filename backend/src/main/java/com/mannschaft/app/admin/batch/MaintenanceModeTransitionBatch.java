@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 
 /**
  * メンテナンス予定の自動開始・自動終了（F10.1）。1件ずつ別の取引で処理し、失敗した予定は次の回にやり直す。
+ * ほかの定期実行に待たされないよう、{@link MaintenanceTransitionSchedulerConfig} の専用スレッドで動く。
  */
 @Slf4j
 @Component
@@ -34,7 +35,7 @@ public class MaintenanceModeTransitionBatch {
     @BatchEndpoint(name = "maintenance-mode-transition", description = "メンテナンス予定を時刻どおりに毎分開始・終了する")
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "止めると予定したメンテナンスが始まらず、終了後もサービス全体の停止が解除されない")
-    @Scheduled(fixedDelay = 60_000)
+    @Scheduled(fixedDelay = 60_000, scheduler = MaintenanceTransitionSchedulerConfig.SCHEDULER)
     @SchedulerLock(name = "maintenanceModeTransitionBatch", lockAtLeastFor = "PT30S", lockAtMostFor = "PT2M")
     public Integer runBatch() {
         LocalDateTime now = LocalDateTime.now(wallClock);

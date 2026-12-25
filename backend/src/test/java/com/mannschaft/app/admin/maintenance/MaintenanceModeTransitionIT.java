@@ -8,6 +8,7 @@ import com.mannschaft.app.admin.SystemOperationMode;
 import com.mannschaft.app.admin.batch.MaintenanceModeTransitionBatch;
 import com.mannschaft.app.admin.dto.UpdateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.entity.MaintenanceScheduleEntity;
+import com.mannschaft.app.admin.service.MaintenanceModeSwitchService;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.junit.jupiter.api.DisplayName;
@@ -21,13 +22,23 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.http.HttpMethod;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.scheduling.config.TaskSchedulerRouter;
 import org.springframework.scheduling.support.CronExpression;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.web.servlet.MvcResult;
 
 import java.lang.reflect.Method;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,6 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class MaintenanceModeTransitionIT extends AbstractMaintenanceTransitionIT {
 
     @Autowired private MaintenanceScheduleService scheduleService;
+    @Autowired private MaintenanceModeSwitchService switchService;
 
     // ===== AC-14 境界 =====
 
@@ -316,7 +328,165 @@ class MaintenanceModeTransitionIT extends AbstractMaintenanceTransitionIT {
         assertThat(automaticSwitchAudits()).as("一瞬もモードを変えない").isEqualTo(before);
     }
 
+    // ===== 検分後の裁定12・13 =====
+
+    @Test
+    @DisplayName("壁時計の Bean を使う（UTC の時計を取り違えると9時間ずれる）")
+    void 壁時計を使う() {
+        assertThat(ReflectionTestUtils.getField(AopTestUtils.<Object>getUltimateTargetObject(batch), "wallClock"))
+                .isSameAs(context.getBean("wallClock"));
+    }
+
+    @Test
+    @DisplayName("裁定10: アプリ全体の構成でも、スケジューラを指定しない定期実行は WebSocket ブローカーの共有側で動く")
+    void 裁定10_共有スケジューラの解決は変わらない() throws Exception {
+        TaskSchedulerRouter router = new TaskSchedulerRouter();
+        router.setBeanFactory(((ConfigurableApplicationContext) context).getBeanFactory());
+        CompletableFuture<String> thread = new CompletableFuture<>();
+
+        router.schedule(() -> thread.complete(Thread.currentThread().getName()), Instant.now());
+
+        assertThat(thread.get(10, TimeUnit.SECONDS)).startsWith("MessageBroker-");
+        assertThat(context.getBean(TaskScheduler.class)).isSameAs(context.getBean("messageBrokerTaskScheduler"));
+    }
+
+    @Test
+    @DisplayName("裁定3: 即時切替のために見送ったまま終了時刻に達した予定は、切替中でも CANCELLED にし、稼働モードは変えない")
+    void 裁定3_見送りのまま過ぎた予定は取り消す() throws Exception {
+        MaintenanceScheduleEntity due = planned(MaintenanceMode.MAINTENANCE, START, END);
+        assertThat(statusOf(putMode("READ_ONLY"))).isEqualTo(200);
+        runBatchAt(END.minusSeconds(1));
+        assertState(due, "SCHEDULED", "READ_ONLY", "終了の1秒前までは見送り");
+
+        runBatchAt(END);
+
+        assertState(due, "CANCELLED", "READ_ONLY", "終了ちょうど");
+    }
+
+    @Test
+    @DisplayName("期間が重なる既存の予定でも、終える予定を先に処理して、同じ回で残りの予定を始める")
+    void 終える予定を先に処理する() throws Exception {
+        // 重なりを拒否する前に登録された予定。開始の早い順だけで並べると、外側の予定を先に見て見送ってしまう。
+        MaintenanceScheduleEntity outer = planned(MaintenanceMode.READ_ONLY, START, END.plusHours(1));
+        MaintenanceScheduleEntity inner = planned(MaintenanceMode.MAINTENANCE, START.plusMinutes(10), END);
+        assertThat(statusOf(activate(inner))).isEqualTo(200);
+
+        runBatchAt(END);
+
+        assertThat(mode.statusInDb(inner.getId())).as("終える予定").isEqualTo("COMPLETED");
+        assertState(outer, "ACTIVE", "READ_ONLY", "残りの予定");
+    }
+
+    @Test
+    @DisplayName("裁定13: 自動終了が先に確定したら、同時の「完了」は 409 で、監査は自動終了の1回だけ")
+    void 裁定13_自動終了と完了の同時実行() throws Exception {
+        MaintenanceScheduleEntity schedule = started();
+
+        List<Integer> statuses = raceBehindStateLock(() -> scheduleService.transitionIfDue(schedule.getId(), END),
+                List.of(() -> statusOf(complete(schedule))));
+
+        assertThat(statuses).containsExactly(409);
+        assertState(schedule, "COMPLETED", "NORMAL", "自動終了が先");
+        assertThat(automaticSwitchAudits()).containsExactly("NORMAL→MAINTENANCE", "MAINTENANCE→NORMAL");
+    }
+
+    @ParameterizedTest(name = "先に確定={0}")
+    @ValueSource(strings = {"完了", "PUT NORMAL"})
+    @DisplayName("裁定13: 運営者の「完了」・PUT NORMAL が先に確定したら、同時の自動終了は何もしない")
+    void 裁定13_運営者の終了と自動終了の同時実行(String first) {
+        MaintenanceScheduleEntity schedule = started();
+
+        int transitions = behindStateLockAt(END, () -> {
+            if ("完了".equals(first)) {
+                scheduleService.complete(schedule.getId());
+            } else {
+                switchService.switchMode(SystemOperationMode.NORMAL, null, operatorId);
+            }
+        }, List.of(batch::runBatch));
+
+        assertThat(transitions).isZero();
+        assertState(schedule, "COMPLETED", "NORMAL", first + "が先");
+    }
+
+    @Test
+    @DisplayName("裁定13: 自動終了が先に確定したら、同時の PUT NORMAL は 200 で何も変えない")
+    void 裁定13_自動終了とPUT_NORMALの同時実行() throws Exception {
+        MaintenanceScheduleEntity schedule = started();
+
+        List<Integer> statuses = raceBehindStateLock(() -> scheduleService.transitionIfDue(schedule.getId(), END),
+                List.of(() -> statusOf(putMode("NORMAL"))));
+
+        assertThat(statuses).containsExactly(200);
+        assertState(schedule, "COMPLETED", "NORMAL", "自動終了が先");
+        assertThat(jdbc.queryForObject("SELECT changed_by FROM maintenance_mode_state", Long.class))
+                .as("切り替えたのは自動終了").isNull();
+    }
+
+    @Test
+    @DisplayName("裁定12: 実施中の予定は変更できないが、終了と同時刻に始まる予定を足せば同じ回で引き継いで延ばせる")
+    void 裁定12_続きの予定で延ばす() throws Exception {
+        MaintenanceScheduleEntity schedule = started();
+        assertThat(statusOf(send(HttpMethod.PUT, SCHEDULES_API + "/" + schedule.getId(), operatorToken,
+                scheduleJson(START, END.plusHours(1))))).as("実施中の予定の変更").isEqualTo(409);
+        MvcResult created = post(SCHEDULES_API, operatorToken, scheduleJson(END, END.plusHours(1)));
+        assertThat(statusOf(created)).as("続きの予定").isEqualTo(201);
+
+        runBatchAt(END);
+
+        assertThat(mode.statusInDb(schedule.getId())).isEqualTo("COMPLETED");
+        assertThat(originInDb()).isEqualTo(json(created).path("data").path("id").asLong());
+        assertThat(mode.modeInDb()).isEqualTo("MAINTENANCE");
+    }
+
+    @Test
+    @DisplayName("裁定12: 通常へ戻してから即時切替をやり直せば、元の終了時刻を過ぎても停止が続く")
+    void 裁定12_即時切替で延ばす() throws Exception {
+        MaintenanceScheduleEntity schedule = started();
+        assertThat(statusOf(putMode("MAINTENANCE"))).as("同じモードの指定だけでは由来の予定が外れない").isEqualTo(200);
+        assertThat(originInDb()).isEqualTo(schedule.getId());
+
+        assertThat(statusOf(putMode("NORMAL"))).isEqualTo(200);
+        assertThat(statusOf(putMode("MAINTENANCE"))).isEqualTo(200);
+        runBatchAt(END.plusHours(5));
+
+        assertState(schedule, "COMPLETED", "MAINTENANCE", "元の終了時刻の後");
+    }
+
+    @Test
+    @DisplayName("手動起動: 運営者は時刻に達した予定を動かせ、未ログインは 401・一般利用者は 403 で何も動かない")
+    void 手動起動の認可() {
+        String trigger = "/api/v1/system-admin/batch/maintenance-mode-transition/trigger";
+        MaintenanceScheduleEntity schedule = planned(MaintenanceMode.MAINTENANCE, START, END);
+        atTime(START, () -> {
+            assertThat(triggerStatus(trigger, null)).as("未ログイン").isEqualTo(401);
+            assertThat(triggerStatus(trigger, memberToken)).as("一般利用者").isEqualTo(403);
+            assertState(schedule, "SCHEDULED", "NORMAL", "拒否の後");
+
+            assertThat(triggerStatus(trigger, operatorToken)).as("運営者").isEqualTo(200);
+            assertState(schedule, "ACTIVE", "MAINTENANCE", "手動起動の後");
+        });
+    }
+
     // ===== 補助 =====
+
+    private MaintenanceScheduleEntity started() {
+        MaintenanceScheduleEntity schedule = planned(MaintenanceMode.MAINTENANCE, START, END);
+        runBatchAt(START);
+        assertState(schedule, "ACTIVE", "MAINTENANCE", "前提: 自動開始");
+        return schedule;
+    }
+
+    private int triggerStatus(String path, String token) {
+        try {
+            return statusOf(mockMvc.perform(builder(HttpMethod.POST, path, token, null).param("sync", "true")).andReturn());
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static String scheduleJson(LocalDateTime startsAt, LocalDateTime endsAt) {
+        return "{\"title\":\"延長\",\"mode\":\"MAINTENANCE\",\"startsAt\":\"" + startsAt + "\",\"endsAt\":\"" + endsAt + "\"}";
+    }
 
     /** 2台で同時に動かし、遷移させた件数の合計を返す。切替え直しは最終状態にも監査にも出ないため、件数で見る。 */
     private int twoServersAt(LocalDateTime jst) {
