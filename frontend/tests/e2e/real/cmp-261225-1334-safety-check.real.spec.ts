@@ -145,6 +145,12 @@ async function shot(page: Page, name: string): Promise<void> {
 const detail = (page: Page) => page.getByTestId('safety-check-detail')
 const item = (page: Page, id: number) => page.getByTestId(`safety-check-item-${id}`)
 const toast = (page: Page, text: string) => page.locator('.p-toast-message', { hasText: text })
+/** 失敗の通知は 1 枚だけで、中身はこの文言。遅れて重なる 2 枚目も拾えるよう、少し待ってから数える。 */
+async function expectSingleToast(page: Page, text: string, where: string): Promise<void> {
+  await expect(toast(page, text), where).toBeVisible()
+  await page.waitForTimeout(1_500)
+  expect.soft(await page.locator('.p-toast-message').allInnerTexts(), `${where} の通知`).toEqual([expect.stringContaining(text)])
+}
 const checkUrl = (scope: SafetyScope, id: number | string) => `${scope.path}?check=${id}`
 
 async function openCheck(page: Page, scope: SafetyScope, id: number): Promise<void> {
@@ -197,7 +203,7 @@ async function respond(page: Page, status: 'SAFE' | 'NEED_SUPPORT' | 'OTHER', me
   return response.status()
 }
 
-/** お知らせの一覧から、この安否確認の通知を押して開く。リマインドの文面には題名が無いので、行は最新の通知の ID で特定する。 */
+/** お知らせの一覧から、この安否確認の通知を押して開く。同じ安否確認の発動とリマインドの通知が並ぶので、行は最新の通知の ID で特定する。 */
 async function openFromNotification(page: Page, actor: Actor, title: string, body: string, scope: SafetyScope, id: number): Promise<void> {
   const notificationId = sql(`SELECT MAX(id) FROM notifications WHERE user_id=${actor.id} AND source_type='SAFETY_CHECK' AND source_id=${id};`)
   await openPage(page, '/notifications')
@@ -349,7 +355,7 @@ for (const type of SCOPES) {
 
     // サポーターも対象者として回答できる（メッセージなし）
     const supporter = await signIn(browser, world.supporter)
-    await openFromNotification(supporter.page, world.supporter, '安否確認リマインド', '安否確認に未回答です。', scope, id)
+    await openFromNotification(supporter.page, world.supporter, '安否確認リマインド', `「${title}」の安否確認に未回答です。`, scope, id)
     expect(await respond(supporter.page, 'OTHER')).toBe(201)
     await expect(supporter.page.getByTestId('safety-my-response')).toContainText(ja('response.OTHER'))
     await expectNoManagement(supporter)
@@ -375,7 +381,7 @@ for (const type of SCOPES) {
 
     // 終了後に開いた未回答のメンバー（表示言語は英語）には、受付終了の案内だけが出る
     const silent = await signIn(browser, world.silent)
-    await openFromNotification(silent.page, world.silent, 'Safety check reminder', 'You have not responded to the safety check.', scope, id)
+    await openFromNotification(silent.page, world.silent, 'Safety check reminder', `You have not responded to the safety check: "${title}".`, scope, id)
     await expect(silent.page.getByTestId('safety-respond-closed')).toHaveText(en('respond.closed'))
     await expect(silent.page.getByTestId('safety-check-status')).toHaveText(en('closed'))
     await expect(silent.page.getByTestId('safety-respond-submit')).toHaveCount(0)
@@ -511,7 +517,7 @@ for (const type of SCOPES) {
 
     // 独語のお知らせ
     const german = await signIn(browser, stay)
-    await openFromNotification(german.page, stay, 'Erinnerung an den Sicherheitscheck', 'Du hast auf den Sicherheitscheck noch nicht geantwortet.', scope, id)
+    await openFromNotification(german.page, stay, 'Erinnerung an den Sicherheitscheck', `Du hast auf den Sicherheitscheck noch nicht geantwortet: „${title}“.`, scope, id)
     await openPage(german.page, '/notifications')
     await expect(german.page.locator('[data-notification-id]', { hasText: 'Dringender Sicherheitscheck' })).toContainText(`„${title}“`)
     await shot(german.page, `${type}-18-notification-de`)
@@ -611,9 +617,14 @@ test('直リンク・再読込・戻るで同じ安否確認が出て、無い I
 
     // 存在しない・他チーム・同じ人が見られる別スコープの ID
     for (const [name, id] of [['missing', 999_999_999], ['foreign', foreign], ['org', orgCheck]] as const) {
+      // 管理者が他チームの ID を開く場合は応答の順で案内が変わるので、順を固定した下の検査で見る
+      if (name === 'foreign' && actor === world.admin) continue
       await openPage(page, checkUrl(world.team, id))
       await expect(page.getByTestId('safety-check-detail-error')).toContainText('お探しの情報を表示できませんでした', { timeout: 30_000 })
       await expect(detail(page)).toHaveCount(0)
+      // 別スコープの ID は取得自体は成功するので、通知は出さず、欄の案内だけで知らせる
+      if (name === 'org') await expect(page.locator('.p-toast-message')).toHaveCount(0)
+      else await expectSingleToast(page, ja('error.not_found'), name)
       await expect(page.getByText(`${title}-${name}`)).toHaveCount(0)
       await expect(item(page, first)).toBeVisible()
       expect.soft(session.errors, `${name} のコンソールエラー`).toEqual([])
@@ -661,6 +672,36 @@ test('記録 0 件と管理者 1 人だけのチームで崩れず、発動か�
   expectProblems(session)
 })
 
+test('管理者が他チームの ID を開いたとき、詳細の応答が結果より遅くても「見つからない」と案内する', async ({ browser }) => {
+  // 既知の不具合: 他スコープの ID では詳細が 404、結果・未回答者が 403 を返し、画面は先に届いた失敗だけを使う。
+  // 403 が先だと「この画面をご利用いただけません」になり、案内が応答の順で変わる。直ったらこの行を外す。
+  test.fail()
+  const title = `Foreign-${RUN}`
+  const id = await seedCheck(world.outsider, world.otherTeam, title)
+  const { page } = await signIn(browser, world.admin)
+  // 応答の中身は変えず、詳細だけを遅らせる
+  await page.route((url) => url.pathname === `${API_PATH}/${id}`, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    await route.continue()
+  })
+  await openPage(page, checkUrl(world.team, id))
+  await expect(page.getByTestId('safety-check-detail-error')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(title)).toHaveCount(0)
+  await shot(page, 'TEAM-11-foreign-admin-late')
+  await expect(page.getByTestId('safety-check-detail-error')).toContainText('お探しの情報を表示できませんでした')
+})
+
+test('英語で使う人には、無い ID を開いたときも英語だけで知らせる', async ({ browser }) => {
+  const session = await signIn(browser, world.silent)
+  await openPage(session.page, checkUrl(world.team, 999_999))
+  await expect(session.page.getByTestId('safety-check-detail-error')).toBeVisible({ timeout: 30_000 })
+  await expectSingleToast(session.page, en('error.not_found'), 'missing-en')
+  await expectReadable(session.page.locator('body'), 'en', 'missing-en')
+  await shot(session.page, 'TEAM-11-missing-en')
+  expect.soft(session.errors, 'コンソールエラー').toEqual([])
+  expect.soft(session.failures.filter((f) => !f.startsWith(`404 GET ${API_PATH}/999999`)), '4xx/5xx の応答').toEqual([])
+})
+
 // ── ロール横断（URL 直打ち） ─────────────────────────────────────────
 
 for (const type of SCOPES) {
@@ -698,6 +739,7 @@ for (const type of SCOPES) {
         .or(session.page.getByTestId(type === 'TEAM' ? 'safety-team-list-error-state' : 'safety-org-list-error-state'))
       await expect(refused, name).toBeVisible({ timeout: 30_000 })
       await expect(session.page.getByText(title)).toHaveCount(0)
+      await expectSingleToast(session.page, ja('error.access_denied'), name)
       await expect(detail(session.page)).toHaveCount(0)
       await expect(session.page.getByTestId('safety-respond-submit')).toHaveCount(0)
       await expectNoManagement(session)
