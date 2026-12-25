@@ -7,6 +7,8 @@ const { isRouteAvailable } = useRouteAvailability()
 const dashboardStore = useScopeDashboardStore()
 const storageApi = useStorageUsageApi()
 const { handleApiError } = useErrorHandler()
+// 容量カードは先行リリースの閉鎖中（未取得・取得失敗を含む）は描かず、使用量 API も呼ばない（陣 A4-7 T5）。
+const scopeOpen = useExtendedScopeOpen()
 const usages = ref<StorageScopeUsage[]>([])
 const loading = ref(false)
 const error = ref(false)
@@ -26,7 +28,18 @@ async function loadUsage() {
   }
 }
 
-onMounted(loadUsage)
+onMounted(() => {
+  // 閉鎖状態が後から確定したとき（未取得→開／開→閉）に追従する
+  watch(scopeOpen, (open) => {
+    if (open) {
+      void loadUsage()
+      return
+    }
+    usages.value = []
+    warningVisible.value = false
+    warningUsage.value = null
+  }, { immediate: true })
+})
 
 const selectedUsages = computed<(StorageScopeUsage | null)[]>(() => [
   usages.value.find(usage => usage.scopeType === 'PERSONAL') ?? null,
@@ -96,6 +109,7 @@ function clearWarningAfterLeave(): void {
 
 <template>
   <DashboardWidgetCard
+    v-if="scopeOpen"
     :title="t('scopeDashboard.storageSummary.title')"
     icon="pi pi-database"
     :scrollable="false"

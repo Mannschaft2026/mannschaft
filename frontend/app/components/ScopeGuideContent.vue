@@ -12,6 +12,21 @@ const { t } = useI18n()
 const { moduleName, moduleDescription } = useModuleCatalogI18n()
 const moduleApi = useAdminDashboardApi()
 const storageApi = useStorageUsageApi()
+// 先行リリースの閉鎖中（未取得・取得失敗を含む）は、有料の案内と範囲外の語を出さない（fail-closed。陣 A4-7 T5）。
+const scopeOpen = useExtendedScopeOpen()
+
+/** 範囲外の語を含む文言は、閉鎖中だけ `_closed` を引く。 */
+function closable(key: string): string {
+  return scopeOpen.value ? key : `${key}_closed`
+}
+
+/** チーム側だけに範囲外の語を含む、ロール別の文言キー。 */
+const TEAM_CLOSABLE_KEYS: readonly string[] = ['intro', 'qa1Answer', 'qa3Answer']
+
+function guideKey(key: string): string {
+  const fullKey = `scopeGuide.${scopeKey.value}.${key}`
+  return scopeKey.value === 'team' && TEAM_CLOSABLE_KEYS.includes(key) ? closable(fullKey) : fullKey
+}
 
 const catalog = ref<ModuleCatalog | null>(null)
 const storage = ref<StorageScopeUsage | null>(null)
@@ -70,7 +85,7 @@ onMounted(loadGuide)
   <div class="mt-4 space-y-4" data-testid="scope-guide">
     <PageHeader :title="t(`scopeGuide.${scopeKey}.title`)">
       <template #subtitle>
-        <span class="text-sm text-surface-600 dark:text-surface-300">{{ t(`scopeGuide.${scopeKey}.intro`) }}</span>
+        <span class="text-sm text-surface-600 dark:text-surface-300">{{ t(guideKey('intro')) }}</span>
       </template>
     </PageHeader>
 
@@ -96,7 +111,7 @@ onMounted(loadGuide)
                 :value="t(module.isEnabled ? 'scopeGuide.enabled' : 'scopeGuide.disabled')"
               />
               <Tag
-                v-if="module.requiresPaidPlan"
+                v-if="scopeOpen && module.requiresPaidPlan"
                 severity="warn"
                 :value="t('scopeGuide.paidRequired')"
               />
@@ -116,21 +131,21 @@ onMounted(loadGuide)
         </p>
       </SectionCard>
 
-      <SectionCard :title="t('scopeGuide.limitsTitle')">
+      <SectionCard :title="t(closable('scopeGuide.limitsTitle'))">
         <dl class="space-y-3 text-sm">
           <div>
-            <dt class="font-semibold">{{ t('scopeGuide.optionalLimitQuestion') }}</dt>
+            <dt class="font-semibold">{{ t(closable('scopeGuide.optionalLimitQuestion')) }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
               <span v-if="catalog.planLimit != null">
-                {{ t('scopeGuide.optionalLimitAnswer', {
+                {{ t(closable('scopeGuide.optionalLimitAnswer'), {
                   count: catalog.planLimit,
                   enabled: catalog.enabledCount ?? 0,
                 }) }}
               </span>
-              <span v-else>{{ t('scopeGuide.optionalLimitUnknown') }}</span>
+              <span v-else>{{ t(closable('scopeGuide.optionalLimitUnknown')) }}</span>
             </dd>
           </div>
-          <div>
+          <div v-if="scopeOpen">
             <dt class="font-semibold">{{ t('scopeGuide.paidQuestion') }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
               {{ t('scopeGuide.paidAnswer') }}
@@ -143,7 +158,7 @@ onMounted(loadGuide)
             <dt class="font-semibold">{{ t('scopeGuide.storageQuestion') }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
               <span v-if="storage">
-                {{ t('scopeGuide.storageUsage', {
+                {{ t(closable('scopeGuide.storageUsage'), {
                   used: formatBytes(storage.usedBytes),
                   included: formatBytes(storage.includedBytes),
                 }) }}
@@ -151,7 +166,7 @@ onMounted(loadGuide)
                   {{ t('scopeGuide.storageMax', { max: formatBytes(storage.maxBytes) }) }}
                 </span>
               </span>
-              <span v-else>{{ t('scopeGuide.storageDynamic') }}</span>
+              <span v-else>{{ t(closable('scopeGuide.storageDynamic')) }}</span>
               <NuxtLink to="/settings/storage" class="ml-1 text-primary underline">
                 {{ t('scopeGuide.viewStorage') }}
               </NuxtLink>
@@ -165,7 +180,7 @@ onMounted(loadGuide)
           <div v-for="index in 3" :key="index">
             <dt class="font-semibold">{{ t(`scopeGuide.${scopeKey}.qa${index}Question`) }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
-              {{ t(`scopeGuide.${scopeKey}.qa${index}Answer`) }}
+              {{ t(guideKey(`qa${index}Answer`)) }}
             </dd>
           </div>
         </dl>

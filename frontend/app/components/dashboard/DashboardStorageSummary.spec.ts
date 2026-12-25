@@ -4,12 +4,20 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { reactive } from 'vue'
 import DashboardStorageSummary from '~/components/dashboard/DashboardStorageSummary.vue'
 import type { StorageScopeUsage } from '~/types/storage'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 // 先行リリース A4-2: 既定は導線を出せる側。閉鎖中の挙動は専用ケースで切り替える。
 const routes = vi.hoisted(() => ({ available: true }))
 mockNuxtImport('useRouteAvailability', () => () => ({
   isRouteAvailable: () => routes.available,
   filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
+// 起動プラグインが実 API で閉鎖状態を書き換えないようにモックする
+const getAnonymousFlags = vi.hoisted(() => vi.fn().mockResolvedValue([]))
+mockNuxtImport('useFeatureFlagsApi', () => () => ({
+  getPublicFlags: vi.fn().mockResolvedValue([]),
+  getAnonymousFlags,
 }))
 
 const getMyStorageUsage = vi.fn()
@@ -71,6 +79,9 @@ beforeEach(() => {
   dashboardStore.selectedTeamId = 'team-a'
   dashboardStore.selectedOrgId = 'org-a'
   routes.available = true
+  // 既存のケースは開放状態に固定する（閉鎖中の挙動は専用ケースで切り替える。陣 A4-7 T5）
+  getAnonymousFlags.mockReset().mockResolvedValue([])
+  useFeatureFlagStore().closureState = 'open'
 })
 afterEach(() => { document.body.innerHTML = '' })
 
@@ -205,6 +216,46 @@ describe('DashboardStorageSummary', () => {
       await wrapper.get('[data-testid="storage-card-1"]').trigger('click')
       expect(navigateTo).toHaveBeenNthCalledWith(1, '/settings/storage')
       expect(navigateTo).toHaveBeenNthCalledWith(2, '/settings/storage')
+    })
+  })
+
+  // 陣 A4-7 T5（CMP-261217-2355。AC-13）: 閉鎖中・未取得・取得失敗ではカードも使用量 API も 0
+  describe('閉鎖中は隠す', () => {
+    async function expectHidden() {
+      getMyStorageUsage.mockResolvedValue([usage('PERSONAL')])
+      const wrapper = await mountSummary()
+      expect(wrapper.find('[data-testid="dashboard-storage-summary"]').exists()).toBe(false)
+      expect(wrapper.find('a[href="/settings/storage"]').exists()).toBe(false)
+      expect(getMyStorageUsage).not.toHaveBeenCalled()
+    }
+
+    it.each(['closed', 'unknown'] as const)('%s では描画も API 呼び出しもしない', async (state) => {
+      useFeatureFlagStore().closureState = state
+      await expectHidden()
+    })
+
+    it('閉鎖状態の取得に失敗したときは描画も API 呼び出しもしない', async () => {
+      const store = useFeatureFlagStore()
+      getAnonymousFlags.mockRejectedValueOnce(new Error('network'))
+      await expect(store.refreshClosureState()).rejects.toThrow('network')
+      expect(store.closureState).toBe('unknown')
+      await expectHidden()
+    })
+
+    it('後から開放に確定したら 1 回取得して描き、閉鎖に変わったら消す', async () => {
+      const store = useFeatureFlagStore()
+      store.closureState = 'unknown'
+      getMyStorageUsage.mockResolvedValue([usage('PERSONAL')])
+      const wrapper = await mountSummary()
+      expect(getMyStorageUsage).not.toHaveBeenCalled()
+      store.closureState = 'open'
+      await flushPromises()
+      expect(getMyStorageUsage).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-testid="storage-card-0"]').exists()).toBe(true)
+      store.closureState = 'closed'
+      await flushPromises()
+      expect(wrapper.find('[data-testid="dashboard-storage-summary"]').exists()).toBe(false)
+      expect(getMyStorageUsage).toHaveBeenCalledTimes(1)
     })
   })
 })
