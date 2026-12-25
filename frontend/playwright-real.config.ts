@@ -84,6 +84,8 @@ export default defineConfig({
         '**/real/cmp260902-0058-shared-schedule-detail.real.spec.ts',
         // CMP-260901-1246 も専用 MySQL を検証する Playwright 設定だけで実行する。
         '**/real/cmp260901-1246-calendar-color.real.spec.ts',
+        // 戦役 Z-B（F10.9 サポート閲覧）は利用者の登録・有効化・運営権限の付与を SQL で行うため、専用設定 playwright-z-b-support-access.config.ts でだけ流す。
+        '**/real/z-b-support-access.real.spec.ts',
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],
