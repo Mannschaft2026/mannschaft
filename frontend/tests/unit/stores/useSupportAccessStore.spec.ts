@@ -85,3 +85,35 @@ describe('戦役Z-B S16 useSupportAccessStore', () => {
     expect(clearNuxtData).toHaveBeenCalled()
   })
 })
+
+describe('戦役Z-B SA-12 useSupportAccessStore BE 側で無効になった許可の後始末（expireLocally）', () => {
+  it('SA-12 expireLocally で閲覧中でなくなり、本人の取得結果（useAsyncData）を消す。BE の終了は呼ばない', () => {
+    const store = useSupportAccessStore()
+    store.startSession(SESSION)
+    clearNuxtData.mockReset()
+    store.expireLocally()
+    expect(store.isActive).toBe(false)
+    expect(store.grantId).toBeNull()
+    expect(store.remainingSeconds).toBe(0)
+    expect(clearNuxtData).toHaveBeenCalled()
+    expect(api).not.toHaveBeenCalled()
+  })
+
+  it('SA-12 expireLocally は画面全体の useState をその場で消さない（常駐する部品が壊れて画面の更新が止まる。useState は運営画面へ戻る全読み込みで捨てる）', () => {
+    const store = useSupportAccessStore()
+    store.startSession(SESSION)
+    store.expireLocally()
+    expect(clearNuxtState).not.toHaveBeenCalled()
+  })
+
+  it('SA-12 期限切れ（時計）の経路も同じく、閲覧中でなくなり useState はその場で消さない', () => {
+    vi.stubGlobal('window', globalThis)
+    const store = useSupportAccessStore()
+    store.startSession({ ...SESSION, remainingSeconds: 2 })
+    vi.advanceTimersByTime(3000)
+    expect(store.isActive).toBe(false)
+    expect(store.grantId).toBeNull()
+    expect(clearNuxtData).toHaveBeenCalled()
+    expect(clearNuxtState).not.toHaveBeenCalled()
+  })
+})

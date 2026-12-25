@@ -11,6 +11,9 @@ import type { SupportAccessSessionResponse } from '~/types/support-access'
  * - 期限（許可+24時間）を過ぎたら、BE の応答を待たずに手元で終了する。残り時間は端末の時計ではなく、
  *   閲覧開始の応答の remainingSeconds（BE の時刻基準）を受け取った時点から数える（端末の時計のずれで延命・早切れしない）。
  * - 終了時は BE の sessions/end を呼び、本人データのキャッシュ（useAsyncData・useState）を必ず消す。
+ * - BE 側で無効になった（期限切れ・取消・撤回）ときは、手元の状態と useAsyncData だけを消す。useState は画面に常駐する
+ *   部品（エラー報告など）の状態も含み、その場で消すと生きている部品が例外を出して Vue の更新がまとめて止まる
+ *   （バナーが消えず運営画面にも戻らなかった。実機E2E SA-12）。useState はバナーが行う運営画面への全読み込みで捨てる。
  */
 export interface SupportAccessSession {
   grantId: string
@@ -101,21 +104,27 @@ export const useSupportAccessStore = defineStore('supportAccess', () => {
     if (options.state) (seam.clearNuxtState ?? clearNuxtState)()
   }
 
-  /** 手元の閲覧状態と、本人データを含みうるキャッシュを消す。 */
-  function resetLocal() {
+  /**
+   * 手元の閲覧状態と、本人データを含みうるキャッシュを消す。
+   * state: true（useState も消す）は、直後に全読み込みで画面を捨てる経路（閲覧の終了）だけで使う。
+   */
+  function resetLocal(options: { state: boolean }) {
     stopTimer()
     grantId.value = null
     targetUserId.value = null
     targetDisplayName.value = ''
     expiresAt.value = null
     deadlineMs.value = null
-    clearCaches({ state: true })
+    clearCaches(options)
   }
 
-  /** BE 側で無効になった（期限切れ・取消・撤回）許可を、手元でも終える。BE は呼ばない。 */
+  /**
+   * BE 側で無効になった（期限切れ・取消・撤回）許可を、手元でも終える。BE は呼ばない。
+   * 画面はこのあとも動き続ける（バナーが知らせてから全読み込みで運営画面へ戻る）ため、useState はその場で消さない。
+   */
   function expireLocally(): void {
     if (!grantId.value) return
-    resetLocal()
+    resetLocal({ state: false })
   }
 
   /** 閲覧開始の応答（POST sessions）で閲覧中にする。運営者本人のキャッシュは持ち越さない。 */
@@ -147,8 +156,9 @@ export const useSupportAccessStore = defineStore('supportAccess', () => {
       await api(`/api/v1/system-admin/support-access/grants/${id}/sessions/end`, { method: 'POST' })
     }
     finally {
-      // BE の終了が失敗しても、手元の閲覧状態と本人データは必ず消す（失敗は呼び出し側へ伝える）
-      resetLocal()
+      // BE の終了が失敗しても、手元の閲覧状態と本人データは必ず消す（失敗は呼び出し側へ伝える）。
+      // 呼び出し側（バナー）はこのあと全読み込みで運営画面へ戻る
+      resetLocal({ state: true })
     }
   }
 

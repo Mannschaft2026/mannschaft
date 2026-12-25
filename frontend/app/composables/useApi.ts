@@ -298,6 +298,12 @@ const SUPPORT_ACCESS_ERROR_MESSAGES: Record<string, string> = {
   SUPPORT_ACCESS_014: 'supportAccess.error.unavailable',
 }
 
+/**
+ * 許可ヘッダー付きの要求に対して「許可が無効」を意味するコード。002（期限切れ・取消・撤回・未開始など）と、
+ * 運営者に見えない許可の 001。受けたら手元の閲覧も終える（以後の要求は運営者本人として行う）。
+ */
+const SUPPORT_ACCESS_GRANT_INVALID_CODES: ReadonlySet<string> = new Set(['SUPPORT_ACCESS_001', 'SUPPORT_ACCESS_002'])
+
 function isSupportAccessExpired(expiresAt: string | null | undefined): boolean {
   if (!expiresAt) return false
   const time = Date.parse(expiresAt)
@@ -334,9 +340,11 @@ export function useApi() {
     const sentHeader = new Headers(options.headers).has(SUPPORT_ACCESS_HEADER)
     const method = String(options.method ?? 'GET').toUpperCase()
     const isRead = method === 'GET' || method === 'HEAD'
-    const key = SUPPORT_ACCESS_ERROR_MESSAGES[code]
-    if (code === 'SUPPORT_ACCESS_002' && sentHeader) {
-      // 許可が期限切れ・取消・撤回された。次のリクエストから拒否されるので、手元の閲覧状態も終える。
+    const grantInvalid = sentHeader && SUPPORT_ACCESS_GRANT_INVALID_CODES.has(code)
+    const key = grantInvalid ? 'supportAccess.error.notActive' : SUPPORT_ACCESS_ERROR_MESSAGES[code]
+    if (grantInvalid) {
+      // 許可が期限切れ・取消・撤回された（または見えない）。次のリクエストからも拒否されるので、手元の閲覧状態も終える。
+      // バナーがこれを受けて消え、閲覧のみの抑止を外し、運営画面へ全読み込みで戻る。
       supportAccessStore.expireLocally()
     }
     if (code === 'SUPPORT_ACCESS_004' && isRead) return
@@ -471,7 +479,7 @@ export function useApi() {
         return
       }
 
-      // F10.9 サポート閲覧の拒否応答（SUPPORT_ACCESS_002/003/004/012/014）。
+      // F10.9 サポート閲覧の拒否応答（SUPPORT_ACCESS_001/002/003/004/012/014）。
       // 画面ごとに分岐させず、ここで一度だけ利用者に伝える。
       // 004（代理中は禁止の操作）の GET は書出し・認証・決済・招待など「見せない領域」への自然な到達で、
       // 画面側が導線を出さない前提の正常系なので通知しない。書込（003）と禁止操作の書込（004）は通知する。
