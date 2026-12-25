@@ -347,6 +347,24 @@ public interface MembershipRepository extends JpaRepository<MembershipEntity, Lo
             @Param("userIds") Collection<Long> userIds);
 
     /**
+     * {@link #findActiveRoleKindsByScopeAndUsers} と同じ問い合わせを、他ドメインへ渡せる値（record）で返す（CMP-261010-1128）。
+     * 空集合に対する {@code IN ()} を避けるため、{@code userIds} が空の場合は呼ばないこと。
+     *
+     * @param scopeType スコープ種別
+     * @param scopeId   スコープ ID
+     * @param userIds   候補ユーザー ID 集合（非空）
+     * @return ユーザー ID × role_kind（アクティブ行のみ）
+     */
+    @Query("SELECT new com.mannschaft.app.membership.dto.MembershipUserRoleKind(m.userId, m.roleKind) "
+            + "FROM MembershipEntity m "
+            + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId "
+            + "AND m.userId IN :userIds AND m.leftAt IS NULL")
+    List<com.mannschaft.app.membership.dto.MembershipUserRoleKind> findActiveUserRoleKindsByScopeAndUsers(
+            @Param("scopeType") ScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("userIds") Collection<Long> userIds);
+
+    /**
      * {@link #findActiveRoleKindsByScopeAndUsers} の射影（ユーザー ID × 所属ロール種別）。
      */
     interface MembershipUserRoleKindProjection {

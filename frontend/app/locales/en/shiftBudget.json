@@ -34,9 +34,35 @@
         "periodStartRequired": "Enter a start date",
         "periodEndRequired": "Enter an end date",
         "periodEndBeforeStart": "The end date must be on or after the start date",
-        "optionsLoading": "Loading options", "optionsError": "Failed to load options", "retryOptions": "Retry", "organizationScope": "Organization-wide", "projectScope": "Project scope", "organizationProjects": "Organization projects", "teamProjects": "Selected team projects", "selectPlaceholder": "Select", "noProject": "No project", "previousPage": "Previous", "nextPage": "Next", "optionsRequired": "Select the required options", "noFiscalYears": "No fiscal years are available", "noCategories": "No categories are available for this fiscal year", "noProjects": "No projects match these filters"
+        "optionsLoading": "Loading options",
+        "optionsError": "Failed to load options",
+        "retryOptions": "Retry",
+        "organizationScope": "Organization-wide",
+        "projectScope": "Project scope",
+        "organizationProjects": "Organization projects",
+        "teamProjects": "Selected team projects",
+        "selectPlaceholder": "Select",
+        "noProject": "No project",
+        "previousPage": "Previous",
+        "nextPage": "Next",
+        "optionsRequired": "Select the required options",
+        "noFiscalYears": "No fiscal years are available",
+        "noCategories": "No categories are available for this fiscal year",
+        "noProjects": "No projects match these filters"
       },
-      "categoryType": { "INCOME": "Income", "EXPENSE": "Expense" }, "optionStatus": { "ACTIVE": "Active", "COMPLETED": "Completed", "ARCHIVED": "Archived" }, "fiscalYearStatus": { "OPEN": "Open", "CLOSED": "Closed" },
+      "categoryType": {
+        "INCOME": "Income",
+        "EXPENSE": "Expense"
+      },
+      "optionStatus": {
+        "ACTIVE": "Active",
+        "COMPLETED": "Completed",
+        "ARCHIVED": "Archived"
+      },
+      "fiscalYearStatus": {
+        "OPEN": "Open",
+        "CLOSED": "Closed"
+      },
       "empty": "No allocations registered",
       "loadError": "Failed to load allocations",
       "createSuccess": "Allocation created",
@@ -44,7 +70,8 @@
       "updateSuccess": "Allocation updated",
       "updateError": "Failed to update allocation (possible optimistic lock conflict)",
       "deleteSuccess": "Allocation deleted",
-      "deleteError": "Failed to delete allocation"
+      "deleteError": "Failed to delete allocation",
+      "correctionMark": "Corrections after closing: {amount}"
     },
     "confirmedConsumption": {
       "column": "Confirmed",
@@ -70,7 +97,10 @@
       "releaseError": "Failed to release the confirmed consumptions",
       "loadError": "Failed to load the confirmed consumptions",
       "close": "Close",
-      "deleteBlocked": "{count} confirmed consumptions remain, so this allocation cannot be deleted as is. Release them first from 'View confirmed consumptions'."
+      "deleteBlocked": "{count} confirmed consumptions remain, so this allocation cannot be deleted as is. Release them first from 'View confirmed consumptions'.",
+      "closedAmount": "Amount at closing",
+      "correctionTotal": "Cumulative corrections after closing",
+      "correctedAmount": "Amount after corrections"
     },
     "consumption": {
       "openSummary": "Consumption breakdown",
@@ -92,7 +122,8 @@
       "byUserHidden": "Per-user breakdown is unavailable due to insufficient permissions",
       "planned": "Planned amount",
       "confirmed": "Confirmed amount",
-      "byUser": "Breakdown by member"
+      "byUser": "Breakdown by member",
+      "addedBreakdown": "Includes {count} added after closing / {amount}"
     },
     "threshold": {
       "warn80": "Budget has reached 80% of the threshold",
@@ -197,7 +228,7 @@
     },
     "failedEvent": {
       "title": "Failed event management",
-      "subtitle": "Review notification/hook failures, retry individually, and mark as manually resolved",
+      "subtitle": "Review failed notifications and other automatic processing, retry them individually, or mark them as manually resolved",
       "id": "ID",
       "eventType": "Event type",
       "sourceId": "Source ID",
@@ -216,6 +247,16 @@
       "retrySuccess": "Failed event retried",
       "retryError": "Failed to retry event",
       "retryConflict": "This retry no longer applies. Check the refreshed list.",
+      "retryFailed": "The retry failed. Check the status in the list. If it persists, contact us with the ID.",
+      "retryExhausted": "The retry failed. The retry limit has been reached, so automatic retries have stopped.",
+      "retryProcessing": "The retry is still being processed. Reopen this page later and check the status.",
+      "retryManualResolved": "This event is now marked as manually resolved. The result of this retry was not recorded.",
+      "retryAlreadySucceeded": "This event has already been retried successfully.",
+      "resolveDescription": "Use this when you have finished handling the issue another way. No request is created and no notification is sent.",
+      "resultUnknown": "The result could not be confirmed. Check the status in the list.",
+      "latestStateUnknown": "The latest state could not be confirmed. Reopen this page and check.",
+      "rowFilteredOut": "The item is not shown with the current filter. Set the filter back to \"All\" and check its status.",
+      "reload": "Reload",
       "resolveSuccess": "Failed event marked as resolved",
       "resolveError": "Failed to mark event",
       "loadError": "Failed to load failed events",
@@ -240,7 +281,7 @@
         "CONSUMPTION_RECORD": "Recording the shift consumption failed. Please quote the ID when contacting us.",
         "CONSUMPTION_CANCEL": "Cancelling the shift consumption failed. Please quote the ID when contacting us.",
         "THRESHOLD_ALERT": "Processing the threshold alert failed. You can retry it; if it persists, contact us with the ID.",
-        "WORKFLOW_START": "Starting the approval workflow failed. You can retry it; if it persists, contact us with the ID.",
+        "WORKFLOW_START": "Starting the approval workflow failed. Check that the approval workflow template is active, then retry. If it persists, contact us with the ID.",
         "NOTIFICATION_SEND": "Sending the notification failed. You can retry it; if it persists, contact us with the ID.",
         "MONTHLY_CLOSE": "Closing the period failed. It is not retried automatically. Check the closing-day settings and the period status, then run the monthly close again. If it persists, contact support with the ID.",
         "UNKNOWN": "Processing failed. Please quote the ID when contacting us."
@@ -280,9 +321,14 @@
       "notClosed": "This month has not been closed yet. Uncounted shifts can be checked after the monthly close.",
       "conflictRetry": "Another administrator corrected this closing period, so the list and correction number were reloaded. Review the details and add again.",
       "rateChanged": "The default hourly rate for this work date changed to {rate} yen. Check whether the rate you entered is still correct before adding.",
-      "conflictGone": "This shift was already counted by another operation, so it was not added.",
+      "conflictGone": "This shift is no longer in the uncounted list, so the addition was cancelled.",
+      "lostResult": "The addition of this shift that you just sent may have been registered and then reversed. Check the close and correction history before adding it.",
+      "maybeRegistered": "Your last submission may already have registered this shift. Check the close and correction history.",
+      "latestChanged": "Another operation changed this shift. Please check the latest details.",
+      "latestValues": "Latest values: work date {date} / hours {hours} / hourly rate {rate}",
       "monthLabel": "Closed month",
-      "monthHint": "An allocation spanning several months is closed month by month. Choose a month that has been closed."
+      "monthHint": "An allocation spanning several months is closed month by month. Choose a month that has been closed.",
+      "descriptionViewOnly": "Shifts for this allocation that were not recorded after the monthly close (including ones skipped on republishing). You have view-only access, so a budget administrator records them."
     },
     "closingDay": {
       "title": "Closing Day Settings",
@@ -317,6 +363,102 @@
       "select": "Period to close",
       "empty": "There are no periods that can be closed",
       "notEnded": "Not ended"
+    },
+    "corrections": {
+      "title": "Close and correction history",
+      "open": "Close and correction history",
+      "periodLabel": "Closing period",
+      "notClosed": "This period has not been closed yet. Corrections and history are available after the monthly close.",
+      "invalidTarget": "The allocation or closing month in the address is not valid. Open this page again from the allocation list.",
+      "viewOnly": "You have view-only access. Budget administrators make corrections and cancellations.",
+      "originalSection": "At closing",
+      "afterSection": "After closing",
+      "totalSection": "Total after corrections",
+      "originalAmount": "Amount at closing",
+      "lineCount": "Number of lines",
+      "closedAt": "Closed at",
+      "closeActor": "Closed by",
+      "closeActorKind": {
+        "MANUAL": "Manual",
+        "BATCH": "Automatic job",
+        "UNKNOWN": "Unknown"
+      },
+      "addedCount": "Lines added after closing",
+      "addedAmount": "Amount added after closing",
+      "addedIsBreakdown": "The added amount is part of the cumulative corrections.",
+      "correctionDeltaTotal": "Cumulative corrections",
+      "postedTotal": "Total after corrections",
+      "linesTitle": "Current lines",
+      "linesEmpty": "There are no lines in this closing period",
+      "addedBadge": "Added after closing",
+      "cancelledBadge": "Cancelled",
+      "periodUnknown": "This line cannot be changed because its closing period cannot be determined.",
+      "modify": "Correct",
+      "cancelLine": "Remove from budget",
+      "reverse": "Reverse this correction",
+      "historyTitle": "Correction history",
+      "historyEmpty": "No corrections since closing",
+      "kind": {
+        "ADD": "Added",
+        "MODIFY": "Corrected",
+        "CANCEL": "Cancelled",
+        "REVERSAL": "Reversal"
+      },
+      "actor": "Operator",
+      "delta": "Change to monthly total",
+      "hours": "Hours",
+      "rate": "Hourly rate",
+      "amount": "Amount",
+      "reason": "Reason",
+      "content": "Description",
+      "visibilityNote": "The reason you enter is also visible to budget viewers.",
+      "dialogTitle": {
+        "MODIFY": "Correct this shift",
+        "CANCEL": "Remove from budget",
+        "REVERSE": "Reverse correction"
+      },
+      "submitLabel": {
+        "MODIFY": "Save correction",
+        "CANCEL": "Remove from budget",
+        "REVERSE": "Reverse this correction"
+      },
+      "effect": {
+        "MODIFY": "Fixes the hours and hourly rate of this shift and updates the amount counted in this month's budget.",
+        "CANCEL": "Removes this shift from this month's budget. To undo your latest correction instead, use \"Reverse this correction\" in the correction history.",
+        "REVERSE": "Reverses this correction and restores the state before it."
+      },
+      "amountChange": "Amount of this line: now {current} → after saving {next}",
+      "close": "Close",
+      "done": {
+        "MODIFY": "The correction was saved",
+        "CANCEL": "The shift was removed from the budget",
+        "REVERSE": "The correction was reversed"
+      },
+      "submitError": "Could not record the correction",
+      "unknownResult": "We could not confirm whether it was saved. You can submit the same content again; it will not be recorded twice.",
+      "conflictRetry": "This closing period was changed by another operation, so the latest data has been reloaded. Please check it and try again.",
+      "unstable": "Corrections kept arriving while loading, so the data could not be confirmed. Reload in a moment.",
+      "reloadFailed": "The latest data could not be loaded. What you see may be out of date, so actions are disabled until you reload.",
+      "reload": "Reload",
+      "errors": {
+        "HOURS_INVALID": "Hours must be greater than 0 and at most 999.99",
+        "RATE_INVALID": "The hourly rate must be between 0 and 99999999.99",
+        "REASON_REQUIRED": "Enter a reason",
+        "REASON_TOO_LONG": "The reason must be 500 characters or fewer",
+        "UNCHANGED": "Change the hours or the hourly rate",
+        "AMOUNT_TOO_LARGE": "Hours × hourly rate must not exceed 9,999,999,999.99 yen"
+      },
+      "registeredButSuperseded": "Your correction was registered, but another correction has been made since then",
+      "registeredButUnverified": "The correction has been recorded, but the latest state could not be checked",
+      "targetGone": "The item you had open was changed by another action and can no longer be edited, so the dialog was closed.",
+      "latestChanged": "Another action changed this line. Please check the latest values.",
+      "latestValues": "Latest: hours {hours} / hourly rate {rate} / status {status}",
+      "confirmLatest": "I have checked the latest values",
+      "lineStatus": {
+        "CONFIRMED": "Recorded",
+        "CANCELLED": "Cancelled",
+        "ABSENT": "Addition reversed"
+      }
     }
   }
 }

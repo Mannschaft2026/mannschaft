@@ -182,7 +182,7 @@ public class DigestGenerationService {
         // 認可根治戦役 Wave2-2C: entity 由来スコープの管理者のみ公開可（BOLA対策）。
         // ブログ記事（チーム・組織の記事）を作るため、ブログへ直接書ける者と揃え、DEPUTY_ADMIN には MANAGE_CONTENT を
         // 求める（F06.1 掲載申請フロー。CMP-261207-0832）。
-        accessControlService.checkAdminOrHasPermissionInScope(
+        accessControlService.checkAdminOrHasDelegatedPermissionInScope(
                 actorUserId, digest.getScopeId(), digest.getScopeType().name(), BLOG_WRITE_PERMISSION);
 
         if (digest.getStatus() != DigestStatus.GENERATED) {

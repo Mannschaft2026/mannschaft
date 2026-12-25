@@ -10,7 +10,7 @@ import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.gdpr.controller.GdprController;
-import com.mannschaft.app.gdpr.entity.DataExportEntity;
+import com.mannschaft.app.gdpr.dto.DataExportResponse;
 import com.mannschaft.app.gdpr.service.DataExportService;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -101,10 +101,10 @@ class GdprControllerTest {
     class RequestExport {
 
         @Test
-        @DisplayName("正常系: 201 Accepted でエクスポートリクエストが受け付けられる")
-        void 正常_201Accepted() throws Exception {
-            DataExportEntity entity = DataExportEntity.builder()
-                    .userId(1L)
+        @DisplayName("正常系: 202 Accepted でエクスポートリクエストが受け付けられる")
+        void 正常_202Accepted() throws Exception {
+            DataExportResponse response = DataExportResponse.builder()
+                    .exportId(42L)
                     .status("PENDING")
                     .build();
             UserEntity mockUser = Mockito.mock(UserEntity.class);
@@ -113,13 +113,18 @@ class GdprControllerTest {
             given(mockUser.getLastName()).willReturn("山田");
             given(mockUser.getFirstName()).willReturn("太郎");
             given(userRepository.findById(1L)).willReturn(Optional.of(mockUser));
-            given(dataExportService.requestExport(anyLong(), any())).willReturn(entity);
+            given(dataExportService.requestExport(anyLong(), any())).willReturn(response);
 
             mockMvc.perform(post("/api/v1/account/data-export")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
                     .andExpect(status().isAccepted())
+                    .andExpect(jsonPath("$.data.exportId").value(42))
                     .andExpect(jsonPath("$.data.status").value("PENDING"));
+
+            var calls = Mockito.inOrder(dataExportService);
+            calls.verify(dataExportService).requestExport(Mockito.eq(1L), any());
+            calls.verify(dataExportService).processExportAsync(Mockito.eq(42L), any(), any());
         }
 
         @Test
@@ -161,11 +166,12 @@ class GdprControllerTest {
         @Test
         @DisplayName("正常系: 200 でステータスが返る")
         void 正常_200ステータス返却() throws Exception {
-            DataExportEntity entity = DataExportEntity.builder()
-                    .userId(1L)
+            DataExportResponse response = DataExportResponse.builder()
+                    .exportId(42L)
                     .status("COMPLETED")
+                    .progressPercent(0)
                     .build();
-            given(dataExportService.getExportStatus(anyLong())).willReturn(entity);
+            given(dataExportService.getExportStatus(anyLong())).willReturn(response);
 
             mockMvc.perform(get("/api/v1/account/data-export/status"))
                     .andExpect(status().isOk())
