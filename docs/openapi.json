@@ -163810,12 +163810,20 @@
               "type": "string"
             }
           },
+          "failureCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
           },
           "isActive": {
             "type": "boolean"
+          },
+          "lastDeliveredAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"
@@ -226870,20 +226878,24 @@
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
           },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
+          },
           "scopeType": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "scopePermission"
+        ]
       },
       "ApiKeyIssuedResponse": {
         "type": "object",
@@ -226903,17 +226915,18 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
           },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "name": {
             "type": "string"
-          },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "rawKey": {
             "type": "string"
@@ -226921,6 +226934,13 @@
           "scopeId": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
           },
           "scopeType": {
             "type": "string"
@@ -268497,21 +268517,29 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
           },
           "scopeType": {
             "type": "string"
