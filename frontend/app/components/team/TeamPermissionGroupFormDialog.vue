@@ -4,7 +4,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
-import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope } from '~/composables/useViewWriteOperations'
+import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -55,7 +55,7 @@ const props = defineProps<{
   /** 親の一覧の取得の世代。 */
   generation?: number
   /** 親の一覧の取り直し（書き込みの後に使う）。 */
-  reloadSince?: (mark: number) => Promise<boolean>
+  reloadSince?: (mark: number) => Promise<ReloadResult>
   /** 送信直前の照合に使う一覧の取得（管理画面の API）。無ければ `scopeType`・`teamSlug` の一覧。 */
   fetchGroups?: () => Promise<Viewed<{ data: GroupSnapshot[] }>>
   /** 名前の入力欄の data-testid（管理画面は画面固有の名前にする）。 */
@@ -112,7 +112,7 @@ const writes = useViewWriteOperations({
   reloadSince: async (mark) => {
     if (props.reloadSince) return props.reloadSince(mark)
     emit('reload')
-    return true
+    return 'applied'
   },
   scope: () => scope(),
   listScopes: () => groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug),
@@ -351,8 +351,8 @@ async function save() {
   await whileSaving(() => writes.run({
     target,
     hold: 'refetch',
+    verify: groupId === null ? undefined : () => verifyUnchanged(groupId),
     write: async () => {
-      if (groupId !== null) await verifyUnchanged(groupId)
       if (submit) return submit(groupId, body, view)
       return groupId === null
         ? scopeApi.createPermissionGroup(teamSlug, body, view)

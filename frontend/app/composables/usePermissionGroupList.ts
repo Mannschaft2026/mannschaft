@@ -7,11 +7,12 @@
  * - `extra` は一覧と同じ取得で得る付随の値（操作可否など）。一覧と一緒にだけ反映し、片方だけを新しくしない。失敗したら捨てる。
  * - `refresh` は画面を読み込み中にせず（開いているダイアログを閉じず）取り直す。取得は `load` と同じで、一覧・表示版・
  *   付随の値を一緒に反映する。一覧を取り直す経路はこの 2 つだけにし、表示版を捨てる取得を画面に作らない。
+ * - `load`・`refresh`・`reloadSince` は、呼び出しの応答を反映できたか（`ReloadResult`）を返す。画面の破棄の後は取りに行かない。
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
-import { nextLoadTick, subscribeScopeWrites } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, subscribeScopeWrites, type ReloadResult } from '~/composables/useViewWriteOperations'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 
 /** 操作可否。editable: ADMIN 本人／readonly: 権限なし／failed: 確認の取得に失敗（操作させない）。 */
@@ -63,40 +64,44 @@ export function usePermissionGroupList<T, E = never>(
   let requestSeq = 0
   /** 最後に始めた取得の通し番号と、その完了。 */
   let startedTick = 0
-  let latest: Promise<void> = Promise.resolve()
+  let latest: Promise<ReloadResult> = Promise.resolve('discarded')
+  let disposed = false
   /** 進行中の `refresh` の要求番号（無ければ 0）。開閉の食い違いはその応答が解消するので、読み込み直さない。 */
   let refreshingSeq = 0
 
-  function load(): Promise<void> {
+  function load(): Promise<ReloadResult> {
     startedTick = nextLoadTick()
     latest = fetchList()
     return latest
   }
 
-  /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。最後の取得が成功したら true。 */
-  async function reloadSince(mark: number): Promise<boolean> {
-    if (startedTick <= mark || loadFailed.value) void load()
+  /** 後の取得に追い越されたら、最後の取得の結果を返す。 */
+  async function latestResult(): Promise<ReloadResult> {
     for (;;) {
       const awaited = latest
-      await awaited
-      if (awaited === latest) return !loadFailed.value
+      const result = await awaited
+      if (awaited === latest) return disposed ? 'discarded' : result
     }
   }
 
-  async function refresh(): Promise<boolean> {
+  /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。 */
+  async function reloadSince(mark: number): Promise<ReloadResult> {
+    if (startedTick <= mark || loadFailed.value) void load()
+    return latestResult()
+  }
+
+  async function refresh(): Promise<ReloadResult> {
     startedTick = nextLoadTick()
     latest = fetchList(true)
     const seq = requestSeq
     refreshingSeq = seq
-    for (;;) {
-      const awaited = latest
-      await awaited
-      if (refreshingSeq === seq) refreshingSeq = 0
-      if (awaited === latest) return !loadFailed.value
-    }
+    const result = await latestResult()
+    if (refreshingSeq === seq) refreshingSeq = 0
+    return result
   }
 
-  async function fetchList(keepShown = false): Promise<void> {
+  async function fetchList(keepShown = false): Promise<ReloadResult> {
+    if (disposed) return 'discarded'
     const seq = ++requestSeq
     if (!keepShown) view.value = null
     loadFailed.value = false
@@ -105,26 +110,28 @@ export function usePermissionGroupList<T, E = never>(
       groups.value = []
       extra.value = undefined
       loading.value = false
-      return
+      return 'discarded'
     }
     if (!keepShown) loading.value = true
     try {
       const response = await fetchConsistent(fetcher, () => seq !== requestSeq)
-      if (!response) return
+      if (!response) return 'discarded'
       groups.value = response.data.data
       extra.value = response.data.extra
       view.value = response.view
       generation.value++
     }
     catch (error) {
-      if (seq !== requestSeq) return
+      if (seq !== requestSeq) return 'discarded'
       console.error('[permission-groups] 権限グループの取得に失敗しました', error)
       groups.value = []
       extra.value = undefined
       loadFailed.value = true
       loadError.value = error
     }
-    if (seq === requestSeq) loading.value = false
+    if (seq !== requestSeq) return 'discarded'
+    loading.value = false
+    return loadFailed.value ? 'failed' : 'applied'
   }
 
   watch(() => store.closureState, () => {
@@ -138,6 +145,7 @@ export function usePermissionGroupList<T, E = never>(
   })
 
   onScopeDispose(() => {
+    disposed = true
     requestSeq++
   })
 

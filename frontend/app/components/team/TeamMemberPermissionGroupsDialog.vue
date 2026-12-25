@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -80,15 +80,18 @@ const saveFailed = ref(false)
 let requestSeq = 0
 /** 最後に始めた取得の通し番号と、その完了。 */
 let startedTick = 0
-let latest: Promise<void> = Promise.resolve()
+let latest: Promise<ReloadResult> = Promise.resolve('discarded')
 const flight = usePageFlight()
 const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
 const writes = useViewWriteOperations({
   flight,
   reloadSince: async (mark) => {
     if (startedTick <= mark) void load()
-    await latest
-    return !loadFailed.value
+    for (;;) {
+      const awaited = latest
+      const result = await awaited
+      if (awaited === latest) return result
+    }
   },
   scope: () => scope(),
   // メンバー一覧（親）は古いことがあるので、保存した相手を開き直すときはここで最新の割当を取りに行く。
@@ -143,7 +146,7 @@ async function fetchAssigned({ scopeType, teamSlug, userId, listPage }: MemberCo
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
 
-function load(): Promise<void> {
+function load(): Promise<ReloadResult> {
   startedTick = nextLoadTick()
   latest = fetchGroups()
   return latest
@@ -157,7 +160,7 @@ let baselineKey: string | null = null
 /** 操作した後で親の割当が変わった（保存を止める）。 */
 const outdated = ref(false)
 
-async function fetchGroups() {
+async function fetchGroups(): Promise<ReloadResult> {
   const seq = ++requestSeq
   loading.value = true
   loadFailed.value = false
@@ -175,7 +178,7 @@ async function fetchGroups() {
     // スコープが分からないうちは、対象キーが作れないので保存させない。
     loadFailed.value = true
     loading.value = false
-    return
+    return 'failed'
   }
   try {
     const context = currentContext(props.member!, viewScope)
@@ -185,20 +188,20 @@ async function fetchGroups() {
     if (writes.isLocked(context.lockKey)) {
       fresh = await writes.fetchLatest(
         context.lockKey, context.source, () => fetchAssigned(context), () => seq !== requestSeq)
-      if (seq !== requestSeq) return
+      if (seq !== requestSeq) return 'discarded'
     }
     const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
     const fetchGroupList = () => fetchConsistent<{ data: TeamPermissionGroup[] }>(
       () => scopeApi.getPermissionGroupsWithView(context.teamSlug), () => seq !== requestSeq)
     let response = await fetchGroupList()
-    if (!response) return
+    if (!response) return 'discarded'
     // グループ本体の書き込み中（別の画面で保存して離れた等）は、完了を待って取り直してから選ばせる。
     const pending = response.data.data.map(g => viewTargetKeys.group(context.viewScope, g.id)).filter(writes.isLocked)
     if (pending.length > 0) {
       await Promise.all(pending.map(writes.written))
-      if (seq !== requestSeq) return
+      if (seq !== requestSeq) return 'discarded'
       response = await fetchGroupList()
-      if (!response) return
+      if (!response) return 'discarded'
     }
     const res = response.data
     view.value = response.view
@@ -214,13 +217,15 @@ async function fetchGroups() {
     selected.value = new Set(initial)
   }
   catch (error) {
-    if (seq !== requestSeq) return
+    if (seq !== requestSeq) return 'discarded'
     console.error('[permission-groups] 権限グループの取得に失敗しました', error)
     // 取得失敗は「グループなし」に見せず、エラー表示にして保存させない。
     groups.value = []
     loadFailed.value = true
   }
-  if (seq === requestSeq) loading.value = false
+  if (seq !== requestSeq) return 'discarded'
+  loading.value = false
+  return loadFailed.value ? 'failed' : 'applied'
 }
 
 watch(
@@ -312,12 +317,12 @@ async function save() {
   await whileSaving(() => writes.run({
     target: context.lockKey,
     hold: 'refetch',
-    write: async () => {
-      // 全置換なので、編集を始めた割当のままであることを送る直前に確かめる（読めなければ送らない）。
+    // 全置換なので、編集を始めた割当のままであることを送る直前に確かめる（読めなければ送らない）。
+    verify: async () => {
       const latest = await fetchAssigned(context)
       if (latest === null || assignedKey(latest) !== started) throw new StaleBaselineError()
-      await scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView)
     },
+    write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
     onSuccess: (current) => {
       toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
       emit('assigned')

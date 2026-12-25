@@ -11,6 +11,7 @@ import {
   providePageFlight,
   useInputRegistration,
   useSavingDialog,
+  type ReloadResult,
   useViewWriteOperations,
   viewTargetKeys,
   type ViewScope,
@@ -252,9 +253,11 @@ async function syncAssignGroup(groupId: number) {
   const superseded = () => !showAssignDialog.value || selectedGroup.value?.id !== groupId
   // 取り直しで入力中の別の作業が消えないよう、待つ間はほかの書き込みを始めさせない。
   const done = flight.start()
+  let result: ReloadResult = 'discarded'
   const latest = await writes.fetchLatest(keyOf.group(groupId), null,
-    async () => await refresh() ? groups.value : null, superseded).finally(() => done?.())
-  if (latest === undefined) return
+    async () => (result = await refresh()) === 'applied' ? groups.value : null, superseded).finally(() => done?.())
+  // 反映できなかった取り直し（画面の破棄など）の後は、何もしない。
+  if (latest === undefined || result === 'discarded') return
   const found = latest?.find(group => group.id === groupId)
   if (found) {
     selectedGroup.value = found
@@ -288,9 +291,10 @@ async function resolveGroup(group: AdminPermissionGroup): Promise<boolean> {
   const seen = contentOf(group)
   resolving.add(group.id)
   try {
+    let result: ReloadResult = 'discarded'
     const latest = await writes.fetchLatest(keyOf.group(group.id), null,
-      async () => await refresh() ? groups.value : null, () => scope !== scopeKey() || !editable.value)
-    if (latest === undefined) return false
+      async () => (result = await refresh()) === 'applied' ? groups.value : null, () => scope !== scopeKey() || !editable.value)
+    if (latest === undefined || result === 'discarded') return false
     if (latest === null) {
       showError(t('adminConsole.permissionGroups.loadError'))
       return false

@@ -55,6 +55,9 @@ export const viewTargetKeys = {
 }
 
 /** 送る直前の照合で、対象が編集を始めた値から変わっていた（送っていない）。 */
+/** 照合の間に画面が破棄され、送らなかった。 */
+class AbandonedWriteError extends Error {}
+
 export class StaleBaselineError extends Error {
   constructor() {
     super('the target changed since editing started')
@@ -153,6 +156,12 @@ export function useSavingDialog(flight: PageFlight, open: Ref<boolean>) {
   }
 }
 
+/**
+ * 一覧・対象の取り直しの結果。`applied` は画面に反映できた。`discarded` は画面の破棄・スコープの切替などで応答を捨てた
+ * （画面の値は古いまま）。`applied` 以外を最新とみなして、照合・ロックの解除・書き込みをしない。
+ */
+export type ReloadResult = 'applied' | 'discarded' | 'failed'
+
 interface WriteLock {
   /** 書き込みが終わると解決する。 */
   written: Promise<void>
@@ -163,7 +172,7 @@ interface WriteLock {
   stale: boolean
   /** 値を持たない画面からの書き換え（`foreign`）があり、まだ取り直していない。 */
   foreign: boolean
-  settling?: Promise<boolean>
+  settling?: Promise<ReloadResult>
 }
 const locks = shallowReactive(new Map<string, WriteLock>())
 /** 応答を待っている対象（ボタンの可否に使うのでリアクティブにする）。 */
@@ -257,8 +266,8 @@ export function resetViewWriteLocks(): void {
 }
 
 export interface ViewWriteOptions {
-  /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。取得できたら true。 */
-  reloadSince: (mark: number) => Promise<boolean>
+  /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。 */
+  reloadSince: (mark: number) => Promise<ReloadResult>
   /** このページの単一進行。`providePageFlight` を呼んだページ自身は渡す（配下の部品は省略する）。 */
   flight?: PageFlight
   /**
@@ -285,6 +294,8 @@ export interface ViewWriteRequest {
    * 画面が取り直す（`fetchLatest`）までロックを残す。
    */
   hold: 'refetch' | 'write' | 'foreign'
+  /** 送る直前の照合（不一致は `StaleBaselineError` などを投げる）。終わった時点で画面が破棄されていれば送らない。 */
+  verify?: () => Promise<void>
   /** 送る内容は呼び出し時の文脈で固定する（待った後の画面の値を読まない）。 */
   write: () => Promise<unknown>
   /** 成功。`current` が false なら、今の入力・選択は書き換えない。 */
@@ -379,7 +390,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       lock.settling ??= options.reloadSince(lock.mark).finally(() => {
         lock.settling = undefined
       })
-      if (!await lock.settling || !inCurrentScope(key)) return false
+      if (await lock.settling !== 'applied' || !inCurrentScope(key)) return false
       // 取り直しの間に次の書き込みが始まっていれば、その完了を待ってもう一度取り直す。
       const next = locks.get(key)
       if (next && next !== lock) continue
@@ -419,7 +430,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const refresh = () => {
       if (hold === 'refetch' && reloadOnSuccess) return settle(key)
       // 別のスコープへ切り替えた後は、今の一覧を取り直す理由が無い。
-      if (currentScope() !== scope) return Promise.resolve(true)
+      if (currentScope() !== scope) return Promise.resolve()
       return options.reloadSince(mark)
     }
 
@@ -469,10 +480,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }
   }
 
-  /** 書き込みの唯一の入口。同じ対象の応答を待っている間は送らない。 */
+  /** 書き込みの唯一の入口。同じ対象の応答を待っている間と、画面の破棄の後は送らない。 */
   async function run(request: ViewWriteRequest): Promise<void> {
     // サーバーでは利用者の操作が無いので、ロックを持たない。
-    const done = !isClientRuntime() || isWriting(request.target) ? null : flight.start()
+    const done = !isClientRuntime() || disposed || isWriting(request.target) ? null : flight.start()
     if (!done) {
       request.onFinish?.()
       return
@@ -495,6 +506,11 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       return startedPage === pageScope() && (view === null || view === startedView)
     }
     try {
+      if (request.verify) {
+        await request.verify()
+        // 照合の間に画面が破棄されていれば送らない（送らなかったことは失敗として知らせる）。
+        if (disposed) throw new AbandonedWriteError()
+      }
       await request.write()
     }
     catch (error) {

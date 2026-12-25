@@ -1100,6 +1100,73 @@ describe('管理の画面: 割当の保存中の入力欄', () => {
   })
 })
 
+describe('取り直し・照合の途中で画面が破棄されたら中止する（API を呼ばない）', () => {
+  function holdGroups() {
+    let release!: () => void
+    server.holdGroups = new Promise<void>((resolve) => { release = resolve })
+    return async () => {
+      release()
+      await settle()
+    }
+  }
+
+  it('管理: 複製の前の取り直しの途中', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openEdit({ id: 3 })
+    await settle()
+    // 照合の不一致で、未解消のロックを残す。
+    server.stored[2]!.name = '別の場所で改名'
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    // 画面の内容と取り直す内容が同じ（古い一覧のまま照合すると複製が送られる）。
+    server.stored[2]!.name = '予定'
+    boundary.error.mockReset()
+    const release = holdGroups()
+    await w.find('[data-testid="permission-group-duplicate-3"]').trigger('click')
+    await settle()
+    w.unmount()
+    await release()
+    expect(sent()).toHaveLength(0)
+    expect(boundary.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['チーム', TeamPermissionGroupsPage],
+    ['組織', OrgPermissionGroupsPage],
+    ['管理', AdminPermissionGroupsPage],
+  ] as const)('%s: グループの更新の保存前の照合の途中', async (label, page) => {
+    server.view = 'OPEN'
+    const w = await mountPage(page)
+    if (label === '管理') (w.vm as unknown as AdminVm).openEdit({ id: 3 })
+    else await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    const release = holdGroups()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    w.unmount()
+    await release()
+    expect(sent()).toHaveLength(0)
+  })
+
+  it('メンバー割当: 保存前の照合の途中', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    let release!: () => void
+    server.holdMembers = new Promise<void>((resolve) => { release = resolve })
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    w.unmount()
+    release()
+    await settle()
+    expect(sent()).toHaveLength(0)
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')
