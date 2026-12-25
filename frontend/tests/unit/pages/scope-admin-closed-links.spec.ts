@@ -8,6 +8,9 @@ import SystemAdminIndexPage from '~/pages/system-admin/index.vue'
 import { GATE_ROUTE_MAP, type ClosureState } from '~/constants/featureGates'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 
+// BE の表示版は閉鎖状態に合わせて返す（setClosure が切り替える）
+const guideCatalog = vi.hoisted(() => ({ view: 'CLOSED' as 'OPEN' | 'CLOSED' }))
+
 /**
  * 先行リリース A4-2 T4（CMP-261201-2347）: 管理系の画面にある範囲外（閉鎖先）への導線は、
  * 閉鎖中・閉鎖状態が未取得のときは出さず、閉鎖が開のときだけ従来どおり出す（AC-1/2/4）。
@@ -15,12 +18,16 @@ import { useFeatureFlagStore } from '~/stores/featureFlags'
 function setClosure(state: ClosureState) {
   const store = useFeatureFlagStore()
   store.closureState = state
+  guideCatalog.view = state === 'open' ? 'OPEN' : 'CLOSED'
   store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
 }
 
 // --- ScopeGuideContent（課金プランへの導線） ---
 mockNuxtImport('useAdminDashboardApi', () => () => ({
-  getModuleCatalog: vi.fn().mockResolvedValue({ modules: [], planLimit: 3, enabledCount: 1 }),
+  getModuleCatalogWithView: vi.fn(async () => ({
+    data: { modules: [], planLimit: 3, enabledCount: 1 },
+    view: guideCatalog.view,
+  })),
   getDashboard: vi.fn().mockResolvedValue({}),
   toggleModule: vi.fn(),
 }))

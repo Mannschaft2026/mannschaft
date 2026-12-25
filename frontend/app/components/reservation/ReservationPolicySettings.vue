@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * チーム予約ポリシー編集UI（ADMIN限定）
+ * チーム予約ポリシー編集UI（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ）
  *
  * - 承認モード（AUTO/MANUAL）のセレクタ
  * - キャンセル期限（cancelDeadlineHours）の数値入力

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 例外日カレンダー（F03.4.5 §3.3）ADMIN限定。
+ * 例外日カレンダー（F03.4.5 §3.3）ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ。
  *
  * 【第一隊（骨格）→ 第二隊（本実装）】
  * 月表示ミニカレンダー（PrimeVue DatePicker inline）で日をクリックすると
