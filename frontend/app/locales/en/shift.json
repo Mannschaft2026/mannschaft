@@ -137,12 +137,18 @@
       "error": "Failed to generate PDF"
     },
     "myShifts": {
-      "title": "My Shift Requests",
+      "title": "My Shift Request History",
       "empty": "No shifts found",
       "fetchError": "Failed to fetch shift information",
-      "description": "Submitted requests and their approval status",
+      "description": "History of submitted shift preferences and swap requests",
       "scheduleDeleted": "Shift schedule deleted",
-      "adminInput": "Entered by manager"
+      "adminInput": "Entered by manager",
+      "requestsTitle": "Shift preferences",
+      "swapsTitle": "Swap request history",
+      "swapsEmpty": "No swap requests yet",
+      "swapsFetchError": "Failed to fetch swap request history",
+      "swapStatusOpenCall": "Open call",
+      "swapStatusClaimed": "Claimed"
     },
     "myShift": {
       "confirmedTitle": "Confirmed Shifts",
@@ -441,6 +447,10 @@
         "accepter": "Partner: {name}",
         "accepterUnavailable": "Partner unavailable",
         "accepterUndecided": "Partner not decided",
+        "recipientOpenCall": "Open to everyone",
+        "recipientMe": "Addressed to you",
+        "recipientSpecific": "Addressed to specific members",
+        "approveBlockedNotDesignated": "This cannot be approved because someone who was not designated accepted it. Please reject it.",
         "slotDetails": "{date} · {timeRange}",
         "slotUnavailable": "Shift details unavailable",
         "endsNextDay": "ends the next day",
@@ -575,7 +585,8 @@
       },
       "validation": {
         "rateRequired": "Please enter an hourly rate",
-        "ratePositive": "Please enter an hourly rate of 1 or more"
+        "ratePositive": "Please enter an hourly rate of 1 or more",
+        "rateMax": "Please enter an hourly rate of 100,000 JPY or less"
       },
       "readOnlyNotice": "You can only view hourly rates. Registering or changing them requires the \"Manage shifts\" permission."
     },

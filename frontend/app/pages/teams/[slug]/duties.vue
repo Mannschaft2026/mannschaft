@@ -4,6 +4,7 @@ import type { DutyRotationResponse, DutyRotationRequest, DutyTodayResponse } fro
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
@@ -27,11 +28,17 @@ const form = reactive<DutyRotationRequest>({
   isEnabled: true,
 })
 
-const rotationTypes = [
-  { label: '日替わり', value: 'DAILY' },
-  { label: '週替わり', value: 'WEEKLY' },
-  { label: '月替わり', value: 'MONTHLY' },
-]
+// 選択肢は表示中の言語切替に追従させる
+const rotationTypes = computed(() => [
+  { label: t('familyTeam.duty.rotation.DAILY'), value: 'DAILY' },
+  { label: t('familyTeam.duty.rotation.WEEKLY'), value: 'WEEKLY' },
+  { label: t('familyTeam.duty.rotation.MONTHLY'), value: 'MONTHLY' },
+])
+
+/** 既知の種別だけを訳し、未知のコードはそのまま出す */
+function rotationLabel(code: string): string {
+  return rotationTypes.value.find((o) => o.value === code)?.label ?? code
+}
 
 async function load() {
   loading.value = true
@@ -40,7 +47,7 @@ async function load() {
     duties.value = dutiesRes.data
     todayDuties.value = todayRes.data
   } catch {
-    showError('当番情報の取得に失敗しました')
+    showError(t('familyTeam.duty.load_failed'))
   } finally {
     loading.value = false
   }
@@ -82,17 +89,17 @@ async function save() {
     showDialog.value = false
     await load()
   } catch {
-    showError('保存に失敗しました')
+    showError(t('familyTeam.common.save_failed'))
   }
 }
 
 async function remove(duty: DutyRotationResponse) {
-  if (!confirm(`「${duty.dutyName}」を削除しますか？`)) return
+  if (!confirm(t('familyTeam.common.delete_confirm', { name: duty.dutyName }))) return
   try {
     await deleteDuty(teamSlug, duty.id)
     await load()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('familyTeam.common.delete_failed'))
   }
 }
 
@@ -104,23 +111,23 @@ onGateOk(async () => {
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
         <div>
-          <div class="mb-4 flex items-center justify-between">
-            <PageHeader title="当番管理" />
-            <Button v-if="isAdminOrDeputy" label="当番を追加" icon="pi pi-plus" @click="openCreate" />
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <PageHeader :title="$t('familyTeam.duty.title')" />
+            <Button v-if="isAdminOrDeputy" :label="$t('familyTeam.duty.add')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="openCreate" />
           </div>
 
           <PageLoading v-if="loading" size="40px" />
 
           <!-- 今日の当番 -->
           <div v-if="todayDuties.length > 0" class="mb-6">
-            <h2 class="mb-2 text-lg font-semibold">今日の当番</h2>
+            <h2 class="mb-2 text-lg font-semibold">{{ $t('familyTeam.duty.today') }}</h2>
             <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <SectionCard
                 v-for="td in todayDuties"
@@ -130,7 +137,7 @@ onGateOk(async () => {
                 <span class="text-2xl">{{ td.icon }}</span>
                 <div>
                   <p class="font-semibold">{{ td.dutyName }}</p>
-                  <p class="text-sm text-surface-500">担当者ID: {{ td.assigneeUserId }}</p>
+                  <p class="text-sm text-surface-500">{{ $t('familyTeam.duty.assignee_id', { id: td.assigneeUserId }) }}</p>
                 </div>
               </SectionCard>
             </div>
@@ -147,14 +154,14 @@ onGateOk(async () => {
                   <span class="text-2xl">{{ duty.icon }}</span>
                   <div>
                     <p class="font-semibold">{{ duty.dutyName }}</p>
-                    <div class="flex items-center gap-2 text-sm text-surface-500">
-                      <Tag :value="duty.rotationType" severity="info" />
-                      <span>開始日: {{ duty.startDate }}</span>
-                      <Tag v-if="!duty.enabled" value="無効" severity="warn" />
+                    <div class="flex flex-wrap items-center gap-2 text-sm text-surface-500">
+                      <Tag :value="rotationLabel(duty.rotationType)" severity="info" class="whitespace-nowrap" />
+                      <span>{{ $t('familyTeam.duty.start_date_value', { date: duty.startDate }) }}</span>
+                      <Tag v-if="!duty.enabled" :value="$t('familyTeam.duty.disabled')" severity="warn" />
                     </div>
                   </div>
                 </div>
-                <div v-if="isAdminOrDeputy" class="flex gap-2">
+                <div v-if="isAdminOrDeputy" class="flex shrink-0 gap-2">
                   <Button icon="pi pi-pencil" text rounded @click="openEdit(duty)" />
                   <Button icon="pi pi-trash" text rounded severity="danger" @click="remove(duty)" />
                 </div>
@@ -164,24 +171,24 @@ onGateOk(async () => {
             <DashboardEmptyState
               v-if="duties.length === 0 && !loading"
               icon="pi pi-calendar-clock"
-              message="当番が登録されていません"
+              :message="$t('familyTeam.duty.empty')"
             />
           </div>
 
           <!-- 作成/編集ダイアログ -->
           <Dialog
             v-model:visible="showDialog"
-            :header="editingDuty ? '当番を編集' : '当番を追加'"
+            :header="editingDuty ? $t('familyTeam.duty.edit') : $t('familyTeam.duty.add')"
             modal
             class="w-full max-w-lg"
           >
             <div class="flex flex-col gap-4">
               <div>
-                <label class="mb-1 block text-sm font-medium">当番名</label>
-                <InputText v-model="form.dutyName" class="w-full" placeholder="例: ゴミ出し" />
+                <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.name') }}</label>
+                <InputText v-model="form.dutyName" class="w-full" :placeholder="$t('familyTeam.duty.form.name_placeholder')" />
               </div>
               <div>
-                <label class="mb-1 block text-sm font-medium">ローテーション種別</label>
+                <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.rotation_type') }}</label>
                 <Select
                   v-model="form.rotationType"
                   :options="rotationTypes"
@@ -191,21 +198,21 @@ onGateOk(async () => {
                 />
               </div>
               <div>
-                <label class="mb-1 block text-sm font-medium">開始日</label>
+                <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.start_date') }}</label>
                 <InputText v-model="form.startDate" type="date" class="w-full" />
               </div>
               <div>
-                <label class="mb-1 block text-sm font-medium">アイコン</label>
+                <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.icon') }}</label>
                 <InputText v-model="form.icon" class="w-20" />
               </div>
               <div class="flex items-center gap-2">
                 <Checkbox v-model="form.isEnabled" :binary="true" input-id="dutyEnabled" />
-                <label for="dutyEnabled" class="text-sm">有効</label>
+                <label for="dutyEnabled" class="text-sm">{{ $t('familyTeam.duty.form.enabled') }}</label>
               </div>
             </div>
             <template #footer>
-              <Button label="キャンセル" text @click="showDialog = false" />
-              <Button :label="editingDuty ? '更新' : '作成'" @click="save" />
+              <Button :label="$t('button.cancel')" text @click="showDialog = false" />
+              <Button :label="editingDuty ? $t('button.update') : $t('button.create')" @click="save" />
             </template>
           </Dialog>
         </div>

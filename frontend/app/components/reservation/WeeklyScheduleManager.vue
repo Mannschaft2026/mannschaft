@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 週間スケジュール管理（旧 SlotTemplateManager・F03.4.5 §3.2/§4.5）ADMIN限定
+ * 週間スケジュール管理（旧 SlotTemplateManager・F03.4.5 §3.2/§4.5）ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ
  *
  * 【F03.4.5 W2-1 第一隊 改訂点（営業スケジュール中心モデル・マスターの実使用フィードバック起点）】
  * - テンプレ保存＝**即自動生成**（§3.1）。保存レスポンスは `SlotTemplateSaveResponse`
@@ -73,7 +73,8 @@ const { handleApiError } = useErrorHandler()
 const confirmDialog = useConfirm()
 // 多重防御（defense-in-depth）: 親タブの v-if に加え、破壊的操作ボタンを本コンポーネントでも
 // ロールで制御する。BE が本防御線だが、別画面から再利用された際の誤表示を防ぐ。
-const { isAdmin, loadPermissions } = useRoleAccess('team', computed(() => props.teamId))
+// 管理操作は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ（CMP-261225-0240）。
+const { canManageReservation, loadPermissions } = useReservationPermission(computed(() => props.teamId))
 
 /** 共通枠（lineId なし）を表すフォーム用センチネル値 */
 const COMMON_LINE = -1
@@ -82,6 +83,8 @@ const templates = ref<SlotTemplateResponse[]>([])
 const lines = ref<ReservationLineResponse[]>([])
 const loading = ref(true)
 const saving = ref(false)
+/** 担当者を外す PATCH の進行中（保存と排他。CMP-261216-1048 PR-3） */
+const clearingStaff = ref(false)
 const showDialog = ref(false)
 const editingTemplate = ref<SlotTemplateResponse | null>(null)
 /** 保存直後に表示する自動反映の補足ガイド（§11 regenerate_guide 改訂値）。 */
@@ -134,6 +137,8 @@ const timeRangeValid = computed(() =>
 
 const saveDisabled = computed(() =>
   saving.value
+  // 担当者を外している途中は保存させない（同じテンプレへ PATCH を並行させない。後勝ちで解除・定員の変更が消えないように）
+  || clearingStaff.value
   || selectedDays.value.length === 0
   || !timeRangeValid.value
   || form.value.capacity < 1
@@ -216,6 +221,42 @@ function openEdit(template: SlotTemplateResponse) {
   showDialog.value = true
 }
 
+/**
+ * テンプレの担当者が今は担当スタッフになれない（CMP-261216-1048 PR-3）。
+ * BE の `staffAssignable` が false のときだけ警告する（担当者なし＝null・未取得＝undefined は警告しない）。
+ */
+function hasStaffWarning(template: SlotTemplateResponse | null | undefined): boolean {
+  return template?.staffUserId != null && template.staffAssignable === false
+}
+
+/**
+ * 編集中のテンプレから担当者を外す（`clearStaffUserId=true` だけを送る。担当者を選ぶ UI は作らない＝F03.4.5 §391）。
+ * 成功したら一覧を読み直し、編集中のテンプレからも担当者を消して警告を閉じる。失敗は共通のエラー処理へ渡す。
+ * 更新は保存後の同期生成が失敗しても 200（`generation.failed=true`）を返すので、通常の保存と同じく生成の結果を見て警告する。
+ * 保存の途中・外す途中は始めない（同じテンプレへの PATCH を並行させない）。
+ */
+async function clearTemplateStaff() {
+  const target = editingTemplate.value
+  if (!target?.id || clearingStaff.value || saving.value) return
+  clearingStaff.value = true
+  try {
+    const res = await reservationApi.updateSlotTemplate(props.teamId, target.id, { clearStaffUserId: true })
+    notification.success(t('reservation.template.staff_warning.cleared'))
+    const generation = res.data.generation
+    if (generation?.failed) reportGenerationOutcome([generation])
+    if (editingTemplate.value?.id === target.id) {
+      editingTemplate.value = { ...target, staffUserId: undefined, staffName: undefined, staffAssignable: undefined }
+    }
+    await loadTemplates()
+  }
+  catch (err) {
+    handleApiError(err)
+  }
+  finally {
+    clearingStaff.value = false
+  }
+}
+
 /** BE エラーコード → 利用者向け文言（握りつぶさない） */
 function notifySaveError(err: unknown) {
   const code = (err as { data?: { error?: { code?: string } } })?.data?.error?.code
@@ -263,7 +304,7 @@ function reportGenerationOutcome(generations: SlotGenerationResultDto[]) {
 }
 
 async function save() {
-  if (saveDisabled.value || selectedDays.value.length === 0) return
+  if (saveDisabled.value || clearingStaff.value || selectedDays.value.length === 0) return
   saving.value = true
   // dayOfWeek は必ず3文字大文字（'MON'..'SUN'）。時刻は既存 SlotFormDialog と同じ HH:mm:00。
   const base = {
@@ -714,7 +755,7 @@ defineExpose({
   <div>
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h3 class="text-lg font-semibold">{{ t('reservation.template.title') }}</h3>
-      <div v-if="isAdmin" class="flex flex-wrap gap-2">
+      <div v-if="canManageReservation" class="flex flex-wrap gap-2">
         <Button
           :label="t('reservation.template.add')"
           icon="pi pi-plus"
@@ -735,7 +776,7 @@ defineExpose({
     </div>
 
     <!-- 保存直後の自動反映ガイド（regenerate_guide 改訂値・§11） -->
-    <Message v-if="showRegenerateGuide && isAdmin" severity="info" :closable="true" class="mb-3 text-sm">
+    <Message v-if="showRegenerateGuide && canManageReservation" severity="info" :closable="true" class="mb-3 text-sm">
       {{ t('reservation.template.regenerate_guide') }}
     </Message>
 
@@ -749,9 +790,9 @@ defineExpose({
       </span>
     </p>
 
-    <!-- 週グリッド（ドラッグ範囲選択で枠を作成・ADMIN限定）。フォーム導線は下のダイアログに残置。 -->
+    <!-- 週グリッド（ドラッグ範囲選択で枠を作成・ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ）。フォーム導線は下のダイアログに残置。 -->
     <WeeklySlotDragGrid
-      v-if="isAdmin && !loading && !recurringLoading"
+      v-if="canManageReservation && !loading && !recurringLoading"
       class="mb-4"
       :occupied="occupiedCells"
       @select="onGridSelect"
@@ -768,7 +809,7 @@ defineExpose({
       >
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 p-2 dark:border-surface-700">
           <span class="text-sm font-semibold">{{ t(day.labelKey) }}</span>
-          <div v-if="isAdmin" class="flex gap-1">
+          <div v-if="canManageReservation" class="flex gap-1">
             <Button
               icon="pi pi-plus"
               text
@@ -812,10 +853,19 @@ defineExpose({
                   {{ t('reservation.template.cell_count', { n: template.cellCount }) }}
                 </span>
                 <span v-if="template.isActive === false">{{ t('reservation.state.inactive') }}</span>
+                <span
+                  v-if="hasStaffWarning(template)"
+                  class="inline-flex min-w-0 items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+                  :data-testid="`template-staff-warning-${template.id}`"
+                >
+                  <i class="pi pi-exclamation-triangle" aria-hidden="true" />
+                  <span>{{ t('reservation.template.staff_warning.badge') }}</span>
+                  <span class="break-all">{{ t('reservation.template.staff_warning.staff', { name: template.staffName ?? '' }) }}</span>
+                </span>
               </div>
             </div>
-            <Button v-if="isAdmin" icon="pi pi-pencil" text rounded size="small" @click="openEdit(template)" />
-            <Button v-if="isAdmin" icon="pi pi-trash" text rounded size="small" severity="danger" @click="remove(template)" />
+            <Button v-if="canManageReservation" icon="pi pi-pencil" text rounded size="small" @click="openEdit(template)" />
+            <Button v-if="canManageReservation" icon="pi pi-trash" text rounded size="small" severity="danger" @click="remove(template)" />
           </div>
 
           <!-- 定期予約不可（赤系・事由ラベル付き・§4.4/§4.5） -->
@@ -841,7 +891,7 @@ defineExpose({
               </div>
             </div>
             <Button
-              v-if="isAdmin"
+              v-if="canManageReservation"
               :icon="rule.isActive === false ? 'pi pi-play' : 'pi pi-pause'"
               text
               rounded
@@ -849,8 +899,8 @@ defineExpose({
               :data-testid="`recurring-toggle-${rule.id}`"
               @click="toggleRecurringActive(rule)"
             />
-            <Button v-if="isAdmin" icon="pi pi-pencil" text rounded size="small" @click="openEditRecurring(rule)" />
-            <Button v-if="isAdmin" icon="pi pi-trash" text rounded size="small" severity="danger" @click="removeRecurring(rule)" />
+            <Button v-if="canManageReservation" icon="pi pi-pencil" text rounded size="small" @click="openEditRecurring(rule)" />
+            <Button v-if="canManageReservation" icon="pi pi-trash" text rounded size="small" severity="danger" @click="removeRecurring(rule)" />
           </div>
 
           <p
@@ -866,11 +916,11 @@ defineExpose({
       v-else
       icon="pi pi-calendar-plus"
       :message="t('reservation.template.empty_state')"
-      :sub-message="isAdmin
+      :sub-message="canManageReservation
         ? (props.hasBusinessHours === false ? t('reservation.template.need_business_hours_hint') : t('reservation.template.empty_state_hint'))
         : undefined"
     >
-      <template v-if="isAdmin" #action>
+      <template v-if="canManageReservation" #action>
         <div class="flex flex-wrap justify-center gap-2">
           <Button
             v-if="props.hasBusinessHours === false"
@@ -922,10 +972,34 @@ defineExpose({
     <Dialog
       v-model:visible="showDialog"
       :header="editingTemplate ? t('reservation.template.edit') : t('reservation.template.add')"
-      :style="{ width: '440px' }"
+      :style="{ width: '440px', maxWidth: '95vw' }"
       modal
     >
       <div class="flex flex-col gap-4">
+        <!-- 担当者が今は担当スタッフになれない（CMP-261216-1048 PR-3）。外す操作だけを出す（選ぶ UI は作らない） -->
+        <Message
+          v-if="editingTemplate && hasStaffWarning(editingTemplate)"
+          severity="warn"
+          :closable="false"
+          data-testid="template-staff-warning-message"
+        >
+          <div class="flex flex-col gap-2">
+            <span class="break-words">{{ t('reservation.template.staff_warning.message', { name: editingTemplate.staffName ?? '' }) }}</span>
+            <div>
+              <Button
+                :label="t('reservation.template.staff_warning.clear')"
+                icon="pi pi-user-minus"
+                size="small"
+                severity="warn"
+                outlined
+                :loading="clearingStaff"
+                :disabled="saving || clearingStaff"
+                data-testid="template-staff-clear"
+                @click="clearTemplateStaff"
+              />
+            </div>
+          </div>
+        </Message>
         <!-- 対象ライン（共通枠含む） -->
         <div>
           <label class="mb-1 block text-sm font-medium">{{ t('reservation.template.line') }}</label>
@@ -1151,7 +1225,7 @@ defineExpose({
             </ul>
             <!-- 強行登録（既定 false・破壊的操作のため確認ダイアログを必ず経由する・殿の裁定） -->
             <Button
-              v-if="isAdmin"
+              v-if="canManageReservation"
               :label="t('reservation.recurring_block.force_cancel.button')"
               icon="pi pi-exclamation-triangle"
               size="small"

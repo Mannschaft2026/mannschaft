@@ -87,6 +87,7 @@
     "personal": {
       "find_team_title": "新しいチーム・組織を見つける",
       "find_team_description": "参加したいチームや組織を検索してサポーターとして申請できます。\nメンバーとして参加するには招待リンクが必要です。",
+      "find_team_description_closed": "参加したいチームや組織を検索できます。\nメンバーとして参加するには招待リンクが必要です。",
       "find_team_button": "チームを探す",
       "find_org_button": "組織を探す",
       "create_team_title": "新しいチーム・組織を作る",
@@ -533,6 +534,8 @@
     "pinError": "ピン操作に失敗しました",
     "deleted": "投稿を削除しました",
     "deleteError": "削除に失敗しました",
+    "deleteConfirmHeader": "投稿の削除",
+    "deleteConfirmMessage": "この投稿を削除しますか？この操作は取り消せません。",
     "reposted": "リポストしました",
     "repostError": "リポストに失敗しました"
   }

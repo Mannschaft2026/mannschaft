@@ -34,12 +34,13 @@ const keyword = ref('')
 const selectedCategoryId = ref<number | null>(null)
 const selectedStatus = ref<SkillStatus | null>(null)
 
-const statusOptions = [
-  { label: 'すべて', value: null },
-  { label: '有効', value: 'ACTIVE' as SkillStatus },
-  { label: '期限切れ', value: 'EXPIRED' as SkillStatus },
-  { label: '確認待ち', value: 'PENDING_REVIEW' as SkillStatus },
-]
+// 選択肢は表示中の言語切替に追従させる
+const statusOptions = computed(() => [
+  { label: t('teamBusiness.skill.list.all'), value: null },
+  { label: t('teamBusiness.skill.status.ACTIVE'), value: 'ACTIVE' as SkillStatus },
+  { label: t('teamBusiness.skill.status.EXPIRED'), value: 'EXPIRED' as SkillStatus },
+  { label: t('teamBusiness.skill.status.PENDING_REVIEW'), value: 'PENDING_REVIEW' as SkillStatus },
+])
 
 /** @returns 取得に成功したか（失敗時は通知済み） */
 async function loadCategories(): Promise<boolean> {
@@ -68,7 +69,7 @@ async function refreshCategories(): Promise<void> {
 }
 
 const categoryOptions = computed(() => [
-  { label: 'すべてのカテゴリ', value: null },
+  { label: t('teamBusiness.skill.list.all_categories'), value: null },
   ...categories.value.filter((c) => c.isActive).map((c) => ({ label: c.name, value: c.id })),
 ])
 
@@ -106,7 +107,7 @@ async function loadItems() {
     const res = await searchSkills(props.teamId, params)
     items.value = res.data
   } catch {
-    notification.error('スキル一覧の取得に失敗しました')
+    notification.error(t('teamBusiness.skill.list.load_failed'))
   } finally {
     loading.value = false
   }
@@ -134,9 +135,9 @@ function getStatusClass(status: SkillStatus): string {
 
 function getStatusLabel(status: SkillStatus): string {
   const labels: Record<string, string> = {
-    ACTIVE: '有効',
-    EXPIRED: '期限切れ',
-    PENDING_REVIEW: '確認待ち',
+    ACTIVE: t('teamBusiness.skill.status.ACTIVE'),
+    EXPIRED: t('teamBusiness.skill.status.EXPIRED'),
+    PENDING_REVIEW: t('teamBusiness.skill.status.PENDING_REVIEW'),
   }
   return labels[status] || status
 }
@@ -163,10 +164,10 @@ function handleDelete(skill: SkillSearchItem) {
       try {
         await deleteSkill(props.teamId, skill.memberSkillId)
       } catch {
-        notification.error('スキルの削除に失敗しました')
+        notification.error(t('teamBusiness.skill.list.delete_failed'))
         return
       }
-      notification.success('スキルを削除しました')
+      notification.success(t('teamBusiness.skill.list.deleted'))
       await loadItems()
       emit('changed')
     },
@@ -176,11 +177,11 @@ function handleDelete(skill: SkillSearchItem) {
 async function handleVerify(skill: SkillSearchItem) {
   try {
     await verifySkill(props.teamId, skill.memberSkillId)
-    notification.success('スキルを承認しました')
+    notification.success(t('teamBusiness.skill.list.verified'))
     await loadItems()
     emit('changed')
   } catch {
-    notification.error('スキルの承認に失敗しました')
+    notification.error(t('teamBusiness.skill.list.verify_failed'))
   }
 }
 
@@ -189,7 +190,7 @@ async function handleDownloadCertificate(skill: SkillSearchItem) {
     const res = await getCertificateUrl(props.teamId, skill.memberSkillId)
     window.open(res.data, '_blank')
   } catch {
-    notification.error('証明書の取得に失敗しました')
+    notification.error(t('teamBusiness.skill.list.certificate_failed'))
   }
 }
 
@@ -205,14 +206,14 @@ defineExpose({ refresh: loadItems, refreshCategories })
 <template>
   <div>
     <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <h2 class="text-lg font-semibold">{{ scope === 'mine' ? t('skill.list.mineTitle') : 'スキル一覧' }}</h2>
-      <Button label="スキル登録" icon="pi pi-plus" @click="emit('create')" />
+      <h2 class="text-lg font-semibold">{{ scope === 'mine' ? t('skill.list.mineTitle') : t('teamBusiness.skill.list_title') }}</h2>
+      <Button :label="t('teamBusiness.skill.list.register')" icon="pi pi-plus" @click="emit('create')" />
     </div>
 
     <div v-if="scope === 'all'" class="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
       <InputText
         v-model="keyword"
-        placeholder="キーワード検索"
+        :placeholder="t('teamBusiness.skill.list.keyword')"
         class="w-full sm:w-64"
         @keydown.enter="loadItems"
       />
@@ -221,7 +222,7 @@ defineExpose({ refresh: loadItems, refreshCategories })
         :options="categoryOptions"
         option-label="label"
         option-value="value"
-        placeholder="カテゴリ"
+        :placeholder="t('teamBusiness.skill.category')"
         class="w-full sm:w-48"
       />
       <Select
@@ -229,7 +230,7 @@ defineExpose({ refresh: loadItems, refreshCategories })
         :options="statusOptions"
         option-label="label"
         option-value="value"
-        placeholder="ステータス"
+        :placeholder="t('teamBusiness.skill.status_label')"
         class="w-full sm:w-40"
       />
       <Button :aria-label="t('skill.list.actions.search')" icon="pi pi-search" severity="secondary" @click="loadItems" />
@@ -241,7 +242,7 @@ defineExpose({ refresh: loadItems, refreshCategories })
 
     <div v-else-if="items.length === 0" class="py-12 text-center">
       <i class="pi pi-id-card mb-3 text-4xl text-surface-300" />
-      <p class="text-surface-400">スキル・資格がありません</p>
+      <p class="text-surface-400">{{ t('teamBusiness.skill.list.empty') }}</p>
     </div>
 
     <div v-else class="space-y-2">
@@ -268,11 +269,11 @@ defineExpose({ refresh: loadItems, refreshCategories })
           <h3 class="text-sm font-semibold">{{ skill.skillName }}</h3>
           <div class="text-xs text-surface-400">
             <span v-if="skill.issuer">{{ skill.issuer }}</span>
-            <span v-if="skill.acquiredOn"> ・ 取得: {{ formatSkillDate(skill.acquiredOn) }}</span>
-            <span v-if="skill.expiresAt"> ・ 有効期限: {{ formatSkillDate(skill.expiresAt) }}</span>
+            <span v-if="skill.acquiredOn"> ・ {{ t('teamBusiness.skill.list.acquired', { date: formatSkillDate(skill.acquiredOn) }) }}</span>
+            <span v-if="skill.expiresAt"> ・ {{ t('teamBusiness.skill.list.expires', { date: formatSkillDate(skill.expiresAt) }) }}</span>
           </div>
           <div v-if="skill.verifiedAt" class="mt-1 text-xs text-green-600 dark:text-green-400">
-            <i class="pi pi-check-circle mr-1" />承認済み ({{ formatSkillDate(skill.verifiedAt) }})
+            <i class="pi pi-check-circle mr-1" />{{ t('teamBusiness.skill.list.approved_on', { date: formatSkillDate(skill.verifiedAt) }) }}
           </div>
         </div>
         <div class="flex shrink-0 gap-1">

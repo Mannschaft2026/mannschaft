@@ -2,6 +2,7 @@
 import type { EquipmentType } from '~/types/equipment'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
@@ -46,11 +47,11 @@ async function handleCreate() {
       category: form.value.category || undefined,
       description: form.value.description || undefined,
     })
-    notification.success('備品を登録しました')
+    notification.success(t('teamBusiness.equipment.created'))
     showCreateDialog.value = false
     listRef.value?.refresh()
   } catch {
-    notification.error('備品の登録に失敗しました')
+    notification.error(t('teamBusiness.equipment.create_failed'))
   } finally {
     saving.value = false
   }
@@ -59,7 +60,7 @@ async function handleCreate() {
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -89,24 +90,24 @@ async function handleCreate() {
             <EquipmentTrending :team-id="teamSlug" />
           </div>
 
-          <Dialog v-model:visible="showCreateDialog" modal header="備品を登録" :style="{ width: '28rem' }">
+          <Dialog v-model:visible="showCreateDialog" modal :header="$t('teamBusiness.equipment.form.title')" :style="{ width: '28rem' }">
             <div class="flex flex-col gap-4 py-2">
               <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium">備品名 <span class="text-red-500">*</span></label>
-                <InputText v-model="form.name" placeholder="例: サッカーボール" class="w-full" />
+                <label class="text-sm font-medium">{{ $t('teamBusiness.equipment.form.name') }} <span class="text-red-500">*</span></label>
+                <InputText v-model="form.name" :placeholder="$t('teamBusiness.equipment.form.name_placeholder')" class="w-full" />
               </div>
               <div class="grid grid-cols-2 gap-3">
                 <div class="flex flex-col gap-1">
-                  <label class="text-sm font-medium">数量 <span class="text-red-500">*</span></label>
+                  <label class="text-sm font-medium">{{ $t('teamBusiness.equipment.form.quantity') }} <span class="text-red-500">*</span></label>
                   <InputNumber v-model="form.quantity" :min="1" class="w-full" />
                 </div>
                 <div class="flex flex-col gap-1">
-                  <label class="text-sm font-medium">種別</label>
+                  <label class="text-sm font-medium">{{ $t('teamBusiness.equipment.form.type') }}</label>
                   <Select
                     v-model="form.equipmentType"
                     :options="[
-                      { label: '再利用可能', value: 'REUSABLE' },
-                      { label: '消耗品', value: 'CONSUMABLE' },
+                      { label: $t('teamBusiness.equipment.type.REUSABLE'), value: 'REUSABLE' },
+                      { label: $t('teamBusiness.equipment.type.CONSUMABLE'), value: 'CONSUMABLE' },
                     ]"
                     option-label="label"
                     option-value="value"
@@ -115,17 +116,17 @@ async function handleCreate() {
                 </div>
               </div>
               <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium">カテゴリ</label>
-                <InputText v-model="form.category" placeholder="例: ボール類" class="w-full" />
+                <label class="text-sm font-medium">{{ $t('teamBusiness.equipment.form.category') }}</label>
+                <InputText v-model="form.category" :placeholder="$t('teamBusiness.equipment.form.category_placeholder')" class="w-full" />
               </div>
               <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium">説明</label>
+                <label class="text-sm font-medium">{{ $t('teamBusiness.common.description') }}</label>
                 <Textarea v-model="form.description" rows="2" class="w-full" />
               </div>
             </div>
             <template #footer>
-              <Button label="キャンセル" text :disabled="saving" @click="showCreateDialog = false" />
-              <Button label="登録" icon="pi pi-check" :loading="saving" @click="handleCreate" />
+              <Button :label="$t('button.cancel')" text :disabled="saving" @click="showCreateDialog = false" />
+              <Button :label="$t('teamBusiness.common.register')" icon="pi pi-check" :loading="saving" @click="handleCreate" />
             </template>
           </Dialog>
         </div>

@@ -25,6 +25,20 @@ const form = ref({
   preferred_date_to: '',
 })
 
+// 選択肢は表示中の言語切替に追従させる
+const categoryOptions = computed(() =>
+  (['ANY', 'ELEMENTARY', 'JUNIOR_HIGH', 'HIGH_SCHOOL', 'UNIVERSITY', 'ADULT', 'SENIOR'] as MatchCategory[]).map(value => ({ label: t(`matching.category.${value}`), value })),
+)
+const activityTypeOptions = computed(() =>
+  (['COMPETITION', 'PRACTICE', 'EXCHANGE', 'RECRUIT', 'OTHER'] as MatchActivityType[]).map(value => ({ label: t(`matching.activity_type.${value}`), value })),
+)
+const levelOptions = computed(() =>
+  (['ANY', 'BEGINNER', 'INTERMEDIATE', 'ADVANCED'] as MatchLevel[]).map(value => ({ label: t(`matching.level.${value}`), value })),
+)
+const visibilityOptions = computed(() =>
+  (['PLATFORM', 'ORGANIZATION'] as MatchVisibility[]).map(value => ({ label: t(`matching.visibility.${value}`), value })),
+)
+
 function openCreateDialog() {
   form.value = {
     title: '',
@@ -55,11 +69,11 @@ async function handleCreate() {
       preferred_date_from: form.value.preferred_date_from || undefined,
       preferred_date_to: form.value.preferred_date_to || undefined,
     })
-    notification.success('募集を作成しました')
+    notification.success(t('matching.form.created'))
     showCreateDialog.value = false
     listRef.value?.refresh()
   } catch {
-    notification.error('募集の作成に失敗しました')
+    notification.error(t('matching.form.create_failed'))
   } finally {
     saving.value = false
   }
@@ -68,7 +82,7 @@ async function handleCreate() {
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -83,25 +97,17 @@ async function handleCreate() {
           @create="openCreateDialog"
         />
 
-        <Dialog v-model:visible="showCreateDialog" modal header="募集を作成" :style="{ width: '30rem' }">
+        <Dialog v-model:visible="showCreateDialog" modal :header="$t('matching.create.button')" :style="{ width: '30rem' }">
           <div class="flex flex-col gap-4 py-2">
             <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">タイトル <span class="text-red-500">*</span></label>
-              <InputText v-model="form.title" placeholder="例: 練習試合 相手募集" class="w-full" />
+              <label class="text-sm font-medium">{{ $t('matching.form.title') }} <span class="text-red-500">*</span></label>
+              <InputText v-model="form.title" :placeholder="$t('matching.form.title_placeholder')" class="w-full" />
             </div>
             <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">カテゴリ <span class="text-red-500">*</span></label>
+              <label class="text-sm font-medium">{{ $t('matching.form.category') }} <span class="text-red-500">*</span></label>
               <Select
                 v-model="form.category"
-                :options="[
-                  { label: '指定なし', value: 'ANY' },
-                  { label: '小学生', value: 'ELEMENTARY' },
-                  { label: '中学生', value: 'JUNIOR_HIGH' },
-                  { label: '高校生', value: 'HIGH_SCHOOL' },
-                  { label: '大学生', value: 'UNIVERSITY' },
-                  { label: '一般', value: 'ADULT' },
-                  { label: 'シニア', value: 'SENIOR' },
-                ]"
+                :options="categoryOptions"
                 option-label="label"
                 option-value="value"
                 class="w-full"
@@ -109,31 +115,20 @@ async function handleCreate() {
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium">種別 <span class="text-red-500">*</span></label>
+                <label class="text-sm font-medium">{{ $t('matching.form.activity_type') }} <span class="text-red-500">*</span></label>
                 <Select
                   v-model="form.activity_type"
-                  :options="[
-                    { label: '試合', value: 'COMPETITION' },
-                    { label: '練習', value: 'PRACTICE' },
-                    { label: '交流', value: 'EXCHANGE' },
-                    { label: '補強募集', value: 'RECRUIT' },
-                    { label: 'その他', value: 'OTHER' },
-                  ]"
+                  :options="activityTypeOptions"
                   option-label="label"
                   option-value="value"
                   class="w-full"
                 />
               </div>
               <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium">レベル</label>
+                <label class="text-sm font-medium">{{ $t('matching.form.level') }}</label>
                 <Select
                   v-model="form.level"
-                  :options="[
-                    { label: '指定なし', value: 'ANY' },
-                    { label: '初級', value: 'BEGINNER' },
-                    { label: '中級', value: 'INTERMEDIATE' },
-                    { label: '上級', value: 'ADVANCED' },
-                  ]"
+                  :options="levelOptions"
                   option-label="label"
                   option-value="value"
                   class="w-full"
@@ -142,35 +137,32 @@ async function handleCreate() {
             </div>
             <div class="grid grid-cols-2 gap-3">
               <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium">希望日（開始）</label>
+                <label class="text-sm font-medium">{{ $t('matching.form.date_from') }}</label>
                 <InputText v-model="form.preferred_date_from" type="date" class="w-full" />
               </div>
               <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium">希望日（終了）</label>
+                <label class="text-sm font-medium">{{ $t('matching.form.date_to') }}</label>
                 <InputText v-model="form.preferred_date_to" type="date" class="w-full" />
               </div>
             </div>
             <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">公開範囲</label>
+              <label class="text-sm font-medium">{{ $t('matching.form.visibility') }}</label>
               <Select
                 v-model="form.visibility"
-                :options="[
-                  { label: 'プラットフォーム全体', value: 'PLATFORM' },
-                  { label: '組織内のみ', value: 'ORGANIZATION' },
-                ]"
+                :options="visibilityOptions"
                 option-label="label"
                 option-value="value"
                 class="w-full"
               />
             </div>
             <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">説明</label>
+              <label class="text-sm font-medium">{{ $t('matching.form.description') }}</label>
               <Textarea v-model="form.description" rows="3" class="w-full" />
             </div>
           </div>
           <template #footer>
-            <Button label="キャンセル" text :disabled="saving" @click="showCreateDialog = false" />
-            <Button label="作成" icon="pi pi-check" :loading="saving" @click="handleCreate" />
+            <Button :label="$t('button.cancel')" text :disabled="saving" @click="showCreateDialog = false" />
+            <Button :label="$t('button.create')" icon="pi pi-check" :loading="saving" @click="handleCreate" />
           </template>
         </Dialog>
       </div>

@@ -13,6 +13,7 @@ const emit = defineEmits<{
   saved: []
 }>()
 
+const { t } = useI18n()
 const { reportIncident, getIncident, updateIncident, listCategories } = useIncidentApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const { success: showSuccess, error: showError } = useNotification()
@@ -25,12 +26,12 @@ const categories = ref<IncidentCategoryResponse[]>([])
 const submitting = ref(false)
 const isEdit = computed(() => !!props.editId)
 
-const priorityOptions = [
-  { label: '低', value: 'LOW' },
-  { label: '中', value: 'MEDIUM' },
-  { label: '高', value: 'HIGH' },
-  { label: '緊急', value: 'CRITICAL' },
-]
+const priorityOptions = computed(() => [
+  { label: t('incident.page.priority_low'), value: 'LOW' },
+  { label: t('incident.page.priority_medium'), value: 'MEDIUM' },
+  { label: t('incident.page.priority_high'), value: 'HIGH' },
+  { label: t('incident.page.priority_critical'), value: 'CRITICAL' },
+])
 
 async function loadCategories() {
   try {
@@ -48,7 +49,7 @@ async function loadExisting() {
     categoryId.value = res.data.categoryId ?? undefined
     priority.value = res.data.priority
   } catch {
-    showError('インシデントの取得に失敗しました')
+    showError(t('incident.page.load_failed'))
   }
 }
 
@@ -62,7 +63,7 @@ async function onSubmit() {
         description: description.value.trim() || undefined,
         priority: priority.value,
       })
-      showSuccess('インシデントを更新しました')
+      showSuccess(t('incident.form.updated'))
     } else {
       await reportIncident({
         scopeType: props.scopeType,
@@ -72,13 +73,13 @@ async function onSubmit() {
         description: description.value.trim() || undefined,
         priority: priority.value,
       })
-      showSuccess('インシデントを報告しました')
+      showSuccess(t('incident.form.reported'))
     }
     visible.value = false
     resetForm()
     emit('saved')
   } catch {
-    showError(isEdit.value ? '更新に失敗しました' : '報告に失敗しました')
+    showError(isEdit.value ? t('incident.page.update_failed') : t('incident.form.report_failed'))
   } finally {
     submitting.value = false
   }
@@ -103,30 +104,30 @@ watch(visible, (v) => {
 <template>
   <Dialog
     v-model:visible="visible"
-    :header="isEdit ? 'インシデント編集' : 'インシデント報告'"
+    :header="isEdit ? $t('incident.form.edit_title') : $t('incident.form.report_title')"
     modal
     class="w-full max-w-2xl"
   >
     <div class="flex flex-col gap-4">
       <div>
-        <label class="mb-1 block text-sm font-medium">タイトル</label>
-        <InputText v-model="title" class="w-full" placeholder="インシデントのタイトル" />
+        <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.title') }}</label>
+        <InputText v-model="title" class="w-full" :placeholder="$t('incident.form.title_placeholder')" />
       </div>
       <div class="flex gap-4">
         <div class="flex-1">
-          <label class="mb-1 block text-sm font-medium">カテゴリ</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.category') }}</label>
           <Select
             v-model="categoryId"
             :options="categories"
             option-label="name"
             option-value="id"
-            placeholder="未分類"
+            :placeholder="$t('incident.form.uncategorized')"
             class="w-full"
             :disabled="isEdit"
           />
         </div>
         <div class="flex-1">
-          <label class="mb-1 block text-sm font-medium">優先度</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.priority') }}</label>
           <Select
             v-model="priority"
             :options="priorityOptions"
@@ -137,20 +138,20 @@ watch(visible, (v) => {
         </div>
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium">説明</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('incident.page.description') }}</label>
         <Textarea
           v-model="description"
           auto-resize
           rows="6"
           class="w-full"
-          placeholder="インシデントの詳細..."
+          :placeholder="$t('incident.form.description_placeholder')"
         />
       </div>
     </div>
     <template #footer>
-      <Button label="キャンセル" text @click="visible = false" />
+      <Button :label="$t('button.cancel')" text @click="visible = false" />
       <Button
-        :label="isEdit ? '更新' : '報告'"
+        :label="isEdit ? $t('button.update') : $t('incident.list.report')"
         :loading="submitting"
         :disabled="!title.trim()"
         @click="onSubmit"

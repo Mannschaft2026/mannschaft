@@ -3,6 +3,7 @@ import type { WallpaperResponse, CreateWallpaperRequest } from '~/types/system-a
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const systemAdminApi = useSystemAdminApi()
 const { success, error: showError } = useNotification()
 
@@ -22,11 +23,11 @@ const form = ref<CreateWallpaperRequest & { startDate?: Date; endDate?: Date }>(
   sortOrder: 0,
 })
 
-const categoryOptions = [
-  { label: 'シーズナル', value: 'SEASONAL' },
-  { label: 'イベント', value: 'EVENT' },
-  { label: '限定', value: 'LIMITED' },
-]
+const categoryOptions = computed(() => [
+  { label: t('admin_catalog.seasonal_wallpapers.category_seasonal'), value: 'SEASONAL' },
+  { label: t('admin_catalog.seasonal_wallpapers.category_event'), value: 'EVENT' },
+  { label: t('admin_catalog.seasonal_wallpapers.category_limited'), value: 'LIMITED' },
+])
 
 async function load() {
   loading.value = true
@@ -34,14 +35,14 @@ async function load() {
     const res = await systemAdminApi.getTemplateWallpapers()
     items.value = res.data
   } catch {
-    showError('壁紙一覧の取得に失敗しました')
+    showError(t('admin_catalog.seasonal_wallpapers.load_failed'))
   } finally {
     loading.value = false
   }
 }
 
 function statusLabel(item: WallpaperResponse): string {
-  return item.active ? '公開中' : '非公開'
+  return item.active ? t('admin_catalog.seasonal_wallpapers.published') : t('admin_catalog.seasonal_wallpapers.unpublished')
 }
 
 function statusSeverity(item: WallpaperResponse): 'success' | 'secondary' {
@@ -81,7 +82,7 @@ function onFileSelect(event: Event) {
 
 async function save() {
   if (!form.value.name || !form.value.imageUrl) {
-    showError('名前と画像は必須です')
+    showError(t('admin_catalog.seasonal_wallpapers.required'))
     return
   }
   saving.value = true
@@ -95,11 +96,11 @@ async function save() {
       sortOrder: form.value.sortOrder,
     }
     await systemAdminApi.createTemplateWallpaper(body)
-    success('壁紙を作成しました')
+    success(t('admin_catalog.seasonal_wallpapers.created'))
     showDialog.value = false
     await load()
   } catch {
-    showError('作成に失敗しました')
+    showError(t('admin_catalog.seasonal_wallpapers.create_failed'))
   } finally {
     saving.value = false
   }
@@ -109,7 +110,7 @@ async function toggleActive(item: WallpaperResponse) {
   try {
     if (item.active) {
       await systemAdminApi.deleteTemplateWallpaper(item.id)
-      success('壁紙を非公開にしました')
+      success(t('admin_catalog.seasonal_wallpapers.unpublish_done'))
     } else {
       await systemAdminApi.createTemplateWallpaper({
         templateSlug: item.templateSlug,
@@ -119,21 +120,21 @@ async function toggleActive(item: WallpaperResponse) {
         category: item.category,
         sortOrder: item.sortOrder,
       })
-      success('壁紙を公開しました')
+      success(t('admin_catalog.seasonal_wallpapers.publish_done'))
     }
     await load()
   } catch {
-    showError('状態の変更に失敗しました')
+    showError(t('admin_catalog.seasonal_wallpapers.toggle_failed'))
   }
 }
 
 async function remove(id: number) {
   try {
     await systemAdminApi.deleteTemplateWallpaper(id)
-    success('壁紙を削除しました')
+    success(t('admin_catalog.seasonal_wallpapers.deleted'))
     await load()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('admin_catalog.seasonal_wallpapers.delete_failed'))
   }
 }
 
@@ -143,14 +144,14 @@ onMounted(load)
 <template>
   <div class="mx-auto max-w-6xl">
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="シーズナル壁紙管理" />
-      <Button label="新規作成" icon="pi pi-plus" @click="openCreate" />
+      <PageHeader :title="$t('admin_catalog.seasonal_wallpapers.title')" />
+      <Button :label="$t('admin_catalog.seasonal_wallpapers.create_new')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
     <PageLoading v-if="loading" />
 
     <div v-else-if="items.length === 0" class="py-12 text-center text-surface-500">
-      壁紙が登録されていません
+      {{ $t('admin_catalog.seasonal_wallpapers.empty') }}
     </div>
 
     <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -186,7 +187,7 @@ onMounted(load)
           <h3 class="mb-1 truncate text-sm font-semibold">{{ item.name }}</h3>
           <div class="mb-2 flex items-center gap-2 text-xs text-surface-500">
             <Tag :value="item.category" severity="info" class="text-xs" />
-            <span>順序: {{ item.sortOrder }}</span>
+            <span>{{ $t('admin_catalog.seasonal_wallpapers.order_value', { order: item.sortOrder }) }}</span>
           </div>
 
           <div class="flex items-center justify-between">
@@ -218,18 +219,18 @@ onMounted(load)
     <!-- Create Dialog -->
     <Dialog
       v-model:visible="showDialog"
-      header="壁紙を作成"
+      :header="$t('admin_catalog.seasonal_wallpapers.dialog_title')"
       :style="{ width: '560px' }"
       modal
     >
       <div class="flex flex-col gap-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">壁紙名</label>
-          <InputText v-model="form.name" class="w-full" placeholder="例: 2026年 春の桜" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.seasonal_wallpapers.name') }}</label>
+          <InputText v-model="form.name" class="w-full" :placeholder="$t('admin_catalog.seasonal_wallpapers.name_placeholder')" />
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">画像アップロード</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.seasonal_wallpapers.image_upload') }}</label>
           <input
             type="file"
             accept="image/*"
@@ -241,19 +242,19 @@ onMounted(load)
         <div v-if="form.imageUrl" class="overflow-hidden rounded-lg border border-surface-200">
           <img
             :src="form.imageUrl"
-            alt="プレビュー"
+            :alt="$t('admin_catalog.seasonal_wallpapers.preview')"
             class="h-40 w-full object-cover"
           >
         </div>
 
         <div>
-          <label class="mb-1 block text-sm font-medium">テンプレートスラッグ</label>
-          <InputText v-model="form.templateSlug" class="w-full" placeholder="例: spring-2026" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.seasonal_wallpapers.template_slug') }}</label>
+          <InputText v-model="form.templateSlug" class="w-full" :placeholder="$t('admin_catalog.seasonal_wallpapers.template_slug_placeholder')" />
         </div>
 
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label class="mb-1 block text-sm font-medium">カテゴリ</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.seasonal_wallpapers.category') }}</label>
             <Select
               v-model="form.category"
               :options="categoryOptions"
@@ -263,18 +264,18 @@ onMounted(load)
             />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">表示順</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.seasonal_wallpapers.sort_order') }}</label>
             <InputNumber v-model="form.sortOrder" class="w-full" :min="0" />
           </div>
         </div>
 
         <div class="grid grid-cols-2 gap-4">
           <div>
-            <label class="mb-1 block text-sm font-medium">公開開始日</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.seasonal_wallpapers.start_date') }}</label>
             <DatePicker v-model="form.startDate" class="w-full" date-format="yy-mm-dd" />
           </div>
           <div>
-            <label class="mb-1 block text-sm font-medium">公開終了日</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('admin_catalog.seasonal_wallpapers.end_date') }}</label>
             <DatePicker v-model="form.endDate" class="w-full" date-format="yy-mm-dd" />
           </div>
         </div>
@@ -282,8 +283,8 @@ onMounted(load)
 
       <template #footer>
         <div class="flex justify-end gap-2">
-          <Button label="キャンセル" severity="secondary" @click="showDialog = false" />
-          <Button label="作成" :loading="saving" @click="save" />
+          <Button :label="$t('button.cancel')" severity="secondary" @click="showDialog = false" />
+          <Button :label="$t('button.create')" :loading="saving" @click="save" />
         </div>
       </template>
     </Dialog>
@@ -291,7 +292,7 @@ onMounted(load)
     <!-- Preview Dialog -->
     <Dialog
       v-model:visible="showPreview"
-      :header="previewItem?.name ?? 'プレビュー'"
+      :header="previewItem?.name ?? $t('admin_catalog.seasonal_wallpapers.preview')"
       :style="{ width: '720px' }"
       modal
     >
@@ -302,11 +303,11 @@ onMounted(load)
           class="w-full rounded-lg object-contain"
         >
         <div class="grid grid-cols-2 gap-2 text-sm">
-          <div><span class="font-medium">カテゴリ:</span> {{ previewItem.category }}</div>
-          <div><span class="font-medium">スラッグ:</span> {{ previewItem.templateSlug }}</div>
-          <div><span class="font-medium">表示順:</span> {{ previewItem.sortOrder }}</div>
+          <div><span class="font-medium">{{ $t('admin_catalog.seasonal_wallpapers.category') }}:</span> {{ previewItem.category }}</div>
+          <div><span class="font-medium">{{ $t('admin_catalog.seasonal_wallpapers.slug') }}:</span> {{ previewItem.templateSlug }}</div>
+          <div><span class="font-medium">{{ $t('admin_catalog.seasonal_wallpapers.sort_order') }}:</span> {{ previewItem.sortOrder }}</div>
           <div>
-            <span class="font-medium">状態:</span>
+            <span class="font-medium">{{ $t('admin_catalog.seasonal_wallpapers.state') }}:</span>
             <Tag
               :value="statusLabel(previewItem)"
               :severity="statusSeverity(previewItem)"

@@ -312,7 +312,7 @@
       "setting_title": "Cómo llamar a los elementos reservables",
       "custom_label": "Nombre personalizado",
       "custom_required": "Introduzca un nombre personalizado",
-      "deputy_hint": "Los subadministradores solo pueden cambiar cómo se llaman los elementos reservables. La gestión de líneas, menús, etc. la realizan los administradores."
+      "deputy_hint": "Como no tienes permiso para gestionar reservas, solo puedes cambiar cómo se llaman los elementos reservables. Para gestionar líneas, menús, franjas horarias y reservas, un administrador debe otorgarte «Gestionar reservas» en un grupo de permisos."
     },
     "settings": {
       "advanced": {
@@ -608,6 +608,13 @@
       "generate_rate_limited": "Espera un momento antes de volver a intentarlo (la generación se ejecutó hace muy poco)",
       "generate_no_active_templates": "No hay plantilla para este día de la semana",
       "regenerate_guide": "Los cambios se aplican automáticamente al guardar (solo lo añadido). Si quieres que las franjas ya existentes sin reservar se ajusten a la nueva configuración, elimínalas y vuelve a guardar",
+      "staff_warning": {
+        "badge": "Revisar personal",
+        "staff": "Personal: {name}",
+        "message": "«{name}» ya no puede asignarse como personal a cargo (por ejemplo, dejó el equipo o perdió el permiso). Las franjas creadas con esta plantilla no tendrán personal a cargo. Quita a esa persona o revisa sus permisos.",
+        "clear": "Quitar personal a cargo",
+        "cleared": "Se quitó el personal a cargo"
+      },
       "limit_reached": "Puedes registrar hasta 500 plantillas",
       "empty_state": "Aún no hay plantillas semanales registradas",
       "empty_state_hint": "Usa \"Añadir plantilla\" para definir día y franja horaria: las franjas se crean automáticamente al guardar",
@@ -818,6 +825,11 @@
         }
       },
       "line_manage": {
+        "resource_name_only_title": "Cambiar cómo se llaman los elementos reservables",
+        "resource_name_only_steps": {
+          "0": "En esta pestaña solo puedes cambiar cómo se llaman los elementos reservables (asientos, personal, pistas, etc.).",
+          "1": "Para gestionar líneas, menús, franjas horarias y reservas, un administrador debe otorgarte «Gestionar reservas» en un grupo de permisos."
+        },
         "setup0_title": "1. Configurar el horario comercial",
         "setup0_steps": {
           "0": "En \"Horario comercial\" define las horas de apertura de cada día de la semana. Es la base sobre la que se generan las franjas.",

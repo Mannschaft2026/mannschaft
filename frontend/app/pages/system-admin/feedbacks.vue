@@ -7,7 +7,7 @@ import Tag from 'primevue/tag'
 import Textarea from 'primevue/textarea'
 import Checkbox from 'primevue/checkbox'
 import Button from 'primevue/button'
-import type { FeedbackResponse } from '~/types/feedback'
+import type { FeedbackResponse, FeedbackStatus } from '~/types/feedback'
 
 // ─── ページメタ ───────────────────────────────────────────────────────────────
 definePageMeta({
@@ -29,12 +29,11 @@ const loading = ref(false)
 const totalRecords = ref(0)
 const page = ref(0)
 const pageSize = ref(20)
-const statusFilter = ref<string | null>(null)
+const statusFilter = ref<FeedbackStatus | null>(null)
 
 // ─── ステータス一覧 ────────────────────────────────────────────────────────────
 const statusOptions = computed(() => [
   { label: t('feedback.inbox.filter.all'), value: null },
-  { label: t('feedback.status.NEW'), value: 'NEW' },
   { label: t('feedback.status.OPEN'), value: 'OPEN' },
   { label: t('feedback.status.IN_PROGRESS'), value: 'IN_PROGRESS' },
   { label: t('feedback.status.RESPONDED'), value: 'RESPONDED' },
@@ -79,9 +78,8 @@ watch(statusFilter, () => {
 })
 
 // ─── ステータスバッジ ─────────────────────────────────────────────────────────
-function statusSeverity(status: string): 'info' | 'warn' | 'success' | 'secondary' {
+function statusSeverity(status: FeedbackStatus): 'info' | 'warn' | 'success' | 'secondary' {
   switch (status) {
-    case 'NEW': return 'info'
     case 'OPEN': return 'info'
     case 'IN_PROGRESS': return 'warn'
     case 'RESPONDED': return 'success'
@@ -91,7 +89,7 @@ function statusSeverity(status: string): 'info' | 'warn' | 'success' | 'secondar
 }
 
 // ─── ステータス変更 ────────────────────────────────────────────────────────────
-async function changeStatus(feedback: FeedbackResponse, newStatus: string) {
+async function changeStatus(feedback: FeedbackResponse, newStatus: FeedbackStatus) {
   try {
     await updateFeedbackStatus(feedback.id, { status: newStatus })
     toast.add({ severity: 'success', summary: t('feedback.inbox.statusChange.success'), life: 3000 })
@@ -200,7 +198,7 @@ function startImpersonation(feedback: FeedbackResponse) {
       <Column field="title" :header="t('feedback.title.label')">
         <template #body="{ data }">
           <div>
-            <p class="font-medium text-surface-800 dark:text-surface-100">{{ data.title || '（タイトルなし）' }}</p>
+            <p class="font-medium text-surface-800 dark:text-surface-100">{{ data.title || $t('admin_system.feedbacks.untitled') }}</p>
             <p class="mt-0.5 line-clamp-2 text-xs text-surface-500">{{ data.body }}</p>
           </div>
         </template>
@@ -290,7 +288,7 @@ function startImpersonation(feedback: FeedbackResponse) {
         <!-- 元のフィードバック内容（参考表示） -->
         <div class="rounded-lg bg-surface-100 p-3 dark:bg-surface-700">
           <p class="text-sm font-medium text-surface-700 dark:text-surface-200">
-            {{ respondTarget.title || '（タイトルなし）' }}
+            {{ respondTarget.title || $t('admin_system.feedbacks.untitled') }}
           </p>
           <p class="mt-1 text-sm text-surface-500">{{ respondTarget.body }}</p>
         </div>

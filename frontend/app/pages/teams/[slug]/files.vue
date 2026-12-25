@@ -27,7 +27,7 @@ const { team, state, error, load } = useTeamAccessGate(teamSlug)
       -->
       <FileBrowser scope-type="TEAM" :scope-id="String(team.numericId)" />
     </template>
-    <ScopeNotFound v-else-if="state === 'notFound'" />
+    <ScopeDeniedEntry v-else-if="state === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="state === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>

@@ -13,6 +13,7 @@ const emit = defineEmits<{
   manageCategories: []
 }>()
 
+const { t } = useI18n()
 const { listIncidents } = useIncidentApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const { relativeTime } = useRelativeTime()
@@ -27,13 +28,13 @@ const size = ref(20)
 const totalElements = ref(0)
 const totalPages = ref(0)
 
-const statusOptions = [
-  { label: 'すべて', value: '' },
-  { label: 'オープン', value: 'OPEN' },
-  { label: '対応中', value: 'IN_PROGRESS' },
-  { label: '解決済み', value: 'RESOLVED' },
-  { label: 'クローズ', value: 'CLOSED' },
-]
+const statusOptions = computed(() => [
+  { label: t('incident.list.all'), value: '' },
+  { label: t('incident.page.status_open'), value: 'OPEN' },
+  { label: t('incident.page.status_in_progress'), value: 'IN_PROGRESS' },
+  { label: t('incident.page.status_resolved'), value: 'RESOLVED' },
+  { label: t('incident.page.status_closed'), value: 'CLOSED' },
+])
 
 function getStatusClass(status: IncidentStatus): string {
   switch (status) {
@@ -52,10 +53,10 @@ function getStatusClass(status: IncidentStatus): string {
 
 function getStatusLabel(status: IncidentStatus): string {
   const labels: Record<IncidentStatus, string> = {
-    OPEN: 'オープン',
-    IN_PROGRESS: '対応中',
-    RESOLVED: '解決済み',
-    CLOSED: 'クローズ',
+    OPEN: t('incident.page.status_open'),
+    IN_PROGRESS: t('incident.page.status_in_progress'),
+    RESOLVED: t('incident.page.status_resolved'),
+    CLOSED: t('incident.page.status_closed'),
   }
   return labels[status] || status
 }
@@ -76,7 +77,7 @@ function getPriorityClass(priority: string): string {
 }
 
 function getPriorityLabel(priority: string): string {
-  const labels: Record<string, string> = { LOW: '低', MEDIUM: '中', HIGH: '高', CRITICAL: '緊急' }
+  const labels: Record<string, string> = { LOW: t('incident.page.priority_low'), MEDIUM: t('incident.page.priority_medium'), HIGH: t('incident.page.priority_high'), CRITICAL: t('incident.page.priority_critical') }
   return labels[priority] || priority
 }
 
@@ -132,11 +133,11 @@ defineExpose({ refresh: loadItems })
   <div>
     <!-- ヘッダー -->
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h2 class="text-lg font-semibold">インシデント管理</h2>
+      <h2 class="text-lg font-semibold">{{ $t('incident.page.title') }}</h2>
       <div class="flex items-center gap-2">
         <Button
           v-if="canManage"
-          label="カテゴリ管理"
+          :label="$t('incident.page.category_manage')"
           icon="pi pi-cog"
           text
           size="small"
@@ -144,7 +145,7 @@ defineExpose({ refresh: loadItems })
         />
         <Button
           v-if="canManage"
-          label="報告"
+          :label="$t('incident.list.report')"
           icon="pi pi-plus"
           size="small"
           @click="emit('create')"
@@ -159,7 +160,7 @@ defineExpose({ refresh: loadItems })
         :options="statusOptions"
         option-label="label"
         option-value="value"
-        placeholder="ステータスで絞り込み"
+        :placeholder="$t('incident.list.filter_placeholder')"
         class="w-48"
         @change="onFilterChange"
       />
@@ -172,11 +173,11 @@ defineExpose({ refresh: loadItems })
 
     <div v-else-if="loadError" class="py-12 text-center">
       <p class="mb-4 text-surface-600 dark:text-surface-300">
-        インシデント一覧を表示できませんでした
+        {{ $t('incident.list.load_failed') }}
       </p>
       <div class="flex justify-center gap-2">
-        <Button label="再試行" @click="loadItems" />
-        <Button label="ダッシュボードへ戻る" text @click="navigateTo('/dashboard')" />
+        <Button :label="$t('incident.page.retry')" @click="loadItems" />
+        <Button :label="$t('incident.list.to_dashboard')" text @click="navigateTo('/dashboard')" />
       </div>
     </div>
 
@@ -207,19 +208,19 @@ defineExpose({ refresh: loadItems })
               v-if="isSlaBreached(item)"
               class="rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900 dark:text-red-300"
             >
-              <i class="pi pi-exclamation-triangle mr-1" />SLA超過
+              <i class="pi pi-exclamation-triangle mr-1" />{{ $t('incident.page.sla_breached') }}
             </span>
             <span
               v-else-if="isSlaApproaching(item)"
               class="rounded bg-orange-100 px-1.5 py-0.5 text-xs font-medium text-orange-700 dark:bg-orange-900 dark:text-orange-300"
             >
-              <i class="pi pi-clock mr-1" />SLA間近
+              <i class="pi pi-clock mr-1" />{{ $t('incident.list.sla_approaching') }}
             </span>
           </div>
           <h3 class="text-sm font-semibold">{{ item.title }}</h3>
           <div class="mt-1 text-xs text-surface-400">
             <span>{{ relativeTime(item.createdAt) }}</span>
-            <span v-if="item.slaDeadline"> / 期限: {{ formatDateTime(item.slaDeadline) }}</span>
+            <span v-if="item.slaDeadline"> / {{ $t('incident.list.deadline', { date: formatDateTime(item.slaDeadline) }) }}</span>
           </div>
         </div>
         <i class="pi pi-chevron-right mt-1 text-surface-300" />
@@ -229,7 +230,7 @@ defineExpose({ refresh: loadItems })
     <!-- 空表示 -->
     <div v-if="!loading && !loadError && items.length === 0" class="py-12 text-center">
       <i class="pi pi-shield mb-3 text-4xl text-surface-300" />
-      <p class="text-surface-400">インシデントがありません</p>
+      <p class="text-surface-400">{{ $t('incident.list.empty') }}</p>
     </div>
 
     <!-- ページネーション -->
@@ -242,7 +243,7 @@ defineExpose({ refresh: loadItems })
         @click="onPageChange(page - 1)"
       />
       <span class="text-sm text-surface-500">
-        {{ page + 1 }} / {{ totalPages }} ({{ totalElements }}件)
+        {{ $t('incident.list.page_info', { page: page + 1, pages: totalPages, total: totalElements }) }}
       </span>
       <Button
         icon="pi pi-chevron-right"

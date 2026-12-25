@@ -16,6 +16,8 @@ const loading = ref(false)
 const failed = ref(false)
 const loadError = shallowRef<unknown>()
 const activeTab = ref('person')
+/** 締め後追加の明細は予算仕訳から作るため円建て（BE の ShiftBudgetSummaryService と同じ）。 */
+const ADDED_LINE_CURRENCY = 'JPY'
 let generation = 0
 
 const dailyRows = computed(() => (summary.value?.by_user ?? [])
@@ -39,6 +41,36 @@ function userTotal(user: UserConsumption): string {
   return totals.length
     ? t('shiftBudget.consumption.total', { amount: totals.join(' / '), hours })
     : t('shiftBudget.consumption.totalHours', { hours })
+}
+
+/** 人別内訳を返されない閲覧者向けに出す、割当の合計（仕様 F08.7 AC-D05）。 */
+const hidden = computed(() => summary.value?.flags.includes('BY_USER_HIDDEN') ?? false)
+const totals = computed(() => {
+  const value = summary.value
+  if (!value) return []
+  const money = (amount: number | null) => amount === null
+    ? '-'
+    : `${amount.toLocaleString(locale.value)} ${props.allocation?.currency ?? ''}`
+  return [
+    { label: t('shiftBudget.allocation.amount'), value: money(value.allocated_amount) },
+    { label: t('shiftBudget.consumption.consumed'), value: money(value.consumed_amount) },
+    { label: t('shiftBudget.consumption.confirmed'), value: money(value.confirmed_amount) },
+    { label: t('shiftBudget.consumption.planned'), value: money(value.planned_amount) },
+    { label: t('shiftBudget.consumption.remaining'), value: money(value.remaining_amount) },
+    {
+      label: t('shiftBudget.consumption.rate'),
+      // BE は小数第4位まで持って判定するので、丸めて閾値に届いたように見せない（小数第2位まで出す）。
+      value: value.consumption_rate?.toLocaleString(locale.value, { style: 'percent', maximumFractionDigits: 2 }) ?? '-',
+    },
+  ]
+})
+
+/** 締め後に追加した明細の件数・金額（合計の内訳。CMP-260909-2152）。 */
+function addedBreakdown(count: number, amount: number | undefined, currency: string): string {
+  return t('shiftBudget.consumption.addedBreakdown', {
+    count,
+    amount: `${(amount ?? 0).toLocaleString(locale.value)} ${currency}`,
+  })
 }
 
 async function load(): Promise<void> {
@@ -92,9 +124,17 @@ onBeforeUnmount(() => { generation++ })
       @retry="load"
     />
     <template v-else-if="summary">
-      <Message v-if="!summary.by_user || summary.flags.includes('BY_USER_HIDDEN')" severity="warn" :closable="false">
-        {{ t('shiftBudget.consumption.byUserHidden') }}
-      </Message>
+      <template v-if="hidden">
+        <dl data-testid="consumption-summary-totals" class="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
+          <template v-for="row in totals" :key="row.label">
+            <dt class="min-w-0 break-words text-surface-500">{{ row.label }}</dt>
+            <dd class="min-w-0 break-words text-right">{{ row.value }}</dd>
+          </template>
+        </dl>
+        <Message severity="warn" :closable="false">
+          {{ t('shiftBudget.consumption.byUserHidden') }}
+        </Message>
+      </template>
       <DashboardEmptyState
         v-else-if="summary.by_user.length === 0"
         :message="t('shiftBudget.consumption.empty')"
@@ -119,6 +159,13 @@ onBeforeUnmount(() => { generation++ })
                 <p :data-testid="`consumption-summary-total-${user.user_id}`" class="mb-2 text-sm">
                   {{ userTotal(user) }}
                 </p>
+                <p
+                  v-if="user.added_count"
+                  :data-testid="`consumption-summary-added-${user.user_id}`"
+                  class="mb-2 text-xs text-orange-600"
+                >
+                  {{ addedBreakdown(user.added_count, user.added_amount, user.currency ?? ADDED_LINE_CURRENCY) }}
+                </p>
                 <div
                   v-if="showRecordedRates && user.rate_breakdown?.length"
                   :data-testid="`consumption-summary-rates-${user.user_id}`"
@@ -141,7 +188,16 @@ onBeforeUnmount(() => { generation++ })
                           <span v-else>{{ rate.hourly_rate_snapshot.toLocaleString() }} {{ rate.currency }}</span>
                         </td>
                         <td class="p-2">{{ rate.hours.toLocaleString() }}</td>
-                        <td class="p-2">{{ rate.amount.toLocaleString() }} {{ rate.currency }}</td>
+                        <td class="p-2">
+                          {{ rate.amount.toLocaleString() }} {{ rate.currency }}
+                          <p
+                            v-if="rate.added_count"
+                            :data-testid="`consumption-summary-rate-added-${user.user_id}-${rate.hourly_rate_snapshot}`"
+                            class="text-xs text-orange-600"
+                          >
+                            {{ addedBreakdown(rate.added_count, rate.added_amount, rate.currency) }}
+                          </p>
+                        </td>
                       </tr>
                     </tbody>
                   </table>

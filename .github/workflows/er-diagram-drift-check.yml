@@ -40,9 +40,13 @@ on:
 
 # merge_group / push / workflow_dispatch は pull_request.number が無いので github.ref へフォールバックする
 # （merge_group の ref は gh-readonly-queue/main/pr-N-<sha> でエントリごとに一意）。
+# main への push の実行は、merge queue・PR が復元する main の Gradle キャッシュを書く唯一の書き手である。
+# 続けて push されたときに実行中のものを取り消すと、依存を上げた直後のキャッシュが書かれないまま次の実行を待つことになるため、
+# push は取り消さない。main での workflow_dispatch も同じ group（refs/heads/main）に入るので、それも実行中の push を
+# 取り消さないよう除く（CMP-261224-0936。保留中の実行は GitHub の concurrency により最新の 1 件へまとめられる）。
 concurrency:
   group: er-diagram-drift-check-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' && github.event_name != 'workflow_dispatch' }}
 
 env:
   JAVA_VERSION: "21"
@@ -158,7 +162,7 @@ jobs:
 
       - name: Upload regenerated ER diagrams（照合失敗時のみ）
         if: always() && steps.check.outcome == 'failure'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: regenerated-er-diagrams
           path: docs/architecture/er

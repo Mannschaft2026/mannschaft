@@ -16,6 +16,16 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    # PrimeVue 系のメジャー更新は自動 PR を作らない（移行は別途計画して行う。#6141 参照）
+    ignore:
+      - dependency-name: "primevue"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@primevue/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@primeuix/*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "primeicons"
+        update-types: ["version-update:semver-major"]
   # GitHub Actions ワークフロー
   - package-ecosystem: "github-actions"
     directory: "/"

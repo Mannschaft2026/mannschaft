@@ -258,6 +258,8 @@
     "supporterCount": "Supporters",
     "following": "Following",
     "followers": "Followers",
+    "followTargetUnavailable": "Unavailable account",
+    "followRemoved": "Unfollowed successfully",
     "followListVisibility": "Follow List Visibility",
     "visibilityPublic": "Public",
     "visibilityFriendsOnly": "Friends Only",
@@ -818,6 +820,7 @@
     }
   },
   "timeline": {
+    "permissionLoadFailed": "Could not check your permissions, so actions are hidden",
     "refresh": "Refresh",
     "detail": {
       "back": "Back",
@@ -2162,6 +2165,21 @@
     "unsavedChanges": {
       "title": "Unsaved changes",
       "confirmLeave": "You have unsaved changes. If you leave this page, your input will be lost. Continue?"
+    },
+    "supporterEntry": {
+      "title": "Supporters welcome",
+      "description": "Become a supporter to view this page. An administrator must approve your request.",
+      "apply": "Apply as supporter",
+      "statusPending": "Waiting for approval",
+      "cancel": "Cancel request",
+      "refresh": "Refresh status",
+      "pendingCancelMessage": "Your supporter request for this page is waiting for approval.",
+      "alreadyApplied": "You have already applied and cannot apply again.",
+      "rateLimited": "Please try again later.",
+      "applyFailed": "Your supporter request could not be sent.",
+      "cancelFailed": "Your request could not be cancelled.",
+      "loadFailed": "Could not load.",
+      "retry": "Try again"
     }
   },
   "teamHub": {
@@ -2712,18 +2730,19 @@
     }
   },
   "team": {
-    "mapEmbedUrlLabel": "Store map (Google Maps embed URL)",
+    "mapEmbedUrlLabel": "Map (Google Maps embed URL)",
     "mapEmbedUrlPlaceholder": "https://www.google.com/maps/embed?...",
     "mapEmbedUrlWarning": "⚠️ This URL is publicly visible to unauthenticated users",
     "mapEmbedUrlHelp": "In Google Maps, click \"Share > Embed a map > Copy HTML\" and paste the src= URL here",
     "mapEmbedUrlInvalidFormat": "Must be a Google Maps embed URL (https://www.google.com/maps/embed?...)",
-    "mapEmbedUrlSaved": "Store map URL saved",
+    "mapEmbedUrlSaved": "Map URL saved",
     "timezone": {
-      "label": "Reservation time zone",
-      "help": "IANA time zone used to interpret reservation start and end times.",
+      "label": "Team time zone",
+      "help": "IANA time zone used to interpret team times, such as activity record summaries.",
       "placeholder": "e.g. Asia/Tokyo",
       "invalid": "Enter a valid IANA time zone",
-      "saved": "Reservation time zone saved"
+      "saved": "Time zone saved",
+      "helpReservation": "It is also used to interpret reservation start and end times."
     },
     "regionCode": {
       "label": "Location (prefecture / city)",
@@ -2905,13 +2924,17 @@
     "badge": {
       "level_unavailable": "Not available at this level",
       "paid_plan": "Paid plan",
-      "limit_reached": "Limit ({limit}) reached"
+      "limit_reached": "Limit ({limit}) reached",
+      "paid_plan_closed": "Unavailable"
     },
     "error": {
       "paid_required": "This feature requires a paid plan",
       "limit_reached": "You have reached the limit (10) of features that can be enabled on the free plan",
       "level_unavailable": "This feature is not available at this level",
-      "generic": "Failed to switch the feature"
+      "generic": "Failed to switch the feature",
+      "paid_required_closed": "This feature is currently unavailable",
+      "limit_reached_closed": "You have reached the limit (10) of features that can be enabled",
+      "feature_closed": "This feature is not currently offered"
     }
   },
   "module_settings_guide": {
@@ -4007,7 +4030,9 @@
       "disableConfirm": {
         "title": "Stop accepting supporters",
         "body": "New supporter registrations will stop. Current supporters and pending applications are kept."
-      }
+      },
+      "restrictedEntryNoticeTeam": "If you accept supporters, people who cannot view this team will also see its name and a way to apply. Every request needs approval.",
+      "restrictedEntryNoticeOrg": "If you accept supporters, people who cannot view this organization will also see its name and a way to apply. Every request needs approval."
     },
     "conflictReload": "Someone else updated this first. Loading the latest state.",
     "savedButReloadFailed": "Saved, but the display could not be refreshed.",
@@ -4020,7 +4045,13 @@
     "applications": {
       "loadMore": "Show more",
       "bulkLimit": "Bulk approval is limited to {max} at a time (select all picks the first {max}).",
-      "loadFailed": "Could not load the application list. The list shown may be out of date."
+      "loadFailed": "Could not load the application list. The list shown may be out of date.",
+      "approveBlocked": "This user is blocked, so the request cannot be approved.",
+      "approveAlreadyMember": "The applicant has already joined, so the request cannot be approved.",
+      "autoApproveRestricted": "Restricted pages always require approval."
     }
+  },
+  "extended_scope": {
+    "reloaded": "The available features have changed, so the screen was reloaded. Please check the content and try again."
   }
 }

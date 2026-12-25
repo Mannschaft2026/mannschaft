@@ -11,6 +11,10 @@ import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.bulletin.repository.BulletinAttachmentRepository;
 import com.mannschaft.app.bulletin.repository.BulletinReplyRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
+import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
+import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
+import com.mannschaft.app.common.storage.acl.StorageAclScope;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.organization.entity.OrganizationEntity;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
@@ -110,6 +114,7 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
     @Autowired private BulletinThreadRepository threadRepository;
     @Autowired private BulletinReplyRepository replyRepository;
     @Autowired private BulletinAttachmentRepository attachmentRepository;
+    @Autowired private StorageAclService storageAclService;
     @PersistenceContext private EntityManager em;
 
     private final List<Long> userIds = new ArrayList<>();
@@ -263,6 +268,8 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
             if (!userIds.isEmpty()) {
                 jdbc.update("DELETE FROM storage_acls WHERE owner_id IN " + in(userIds));
                 jdbc.update("DELETE FROM storage_usage_logs WHERE actor_id IN " + in(userIds));
+                jdbc.update("DELETE FROM storage_subscriptions WHERE scope_type = 'PERSONAL' AND scope_id IN "
+                        + in(userIds));
             }
             for (Long id : tournamentIds) {
                 jdbc.update("DELETE FROM tournament_contact_space WHERE scope_type = 'TOURNAMENT' AND scope_id = ?", id);
@@ -464,10 +471,13 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
             }
             assertConcealed("POST reactions REPLY(親削除)", actor, id -> addReaction("REPLY", id), rA,
                     MISSING_REPLY_ID, 404, REPLY_NF);
-            assertConcealed("DELETE attachment(親削除)", actor, id -> delete(API + "/attachments/" + id), attA,
-                    MISSING_ATTACHMENT_ID, 404, ATTACHMENT_NF);
-            assertConcealed("DELETE attachment(返信の親削除)", actor, id -> delete(API + "/attachments/" + id), attRA,
-                    MISSING_ATTACHMENT_ID, 404, ATTACHMENT_NF);
+            // CMP-261216-0925: 添付の作成者本人（orgAdmin）は親が削除済みでも削除できるため、DELETE の秘匿は本人以外で確かめる
+            if (!actor.equals(orgAdmin)) {
+                assertConcealed("DELETE attachment(親削除)", actor, id -> delete(API + "/attachments/" + id), attA,
+                        MISSING_ATTACHMENT_ID, 404, ATTACHMENT_NF);
+                assertConcealed("DELETE attachment(返信の親削除)", actor, id -> delete(API + "/attachments/" + id),
+                        attRA, MISSING_ATTACHMENT_ID, 404, ATTACHMENT_NF);
+            }
             // 添付ID指定の DL URL も、親スレッド欠落時は不在添付IDと同一（BULLETIN_025 で実在を漏らさない）
             assertConcealed("GET download-url(親削除)", actor, id -> get(API + "/attachments/" + id + "/download-url"),
                     attA, MISSING_ATTACHMENT_ID, 404, ATTACHMENT_NF);
@@ -682,15 +692,29 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
                 404, REPLY_NF);
     }
 
+    // CMP-261216-0925: 旧契約（資格を失った本人は不在応答）は裁定で廃止。本人は所属・参加資格を失っても自分の添付を消せる
     @Test
-    @DisplayName("AC-16: WITHDRAWN チームの作成者本人による自添付の削除は不在添付IDと同一の 404 BULLETIN_007、件数・使用量不変")
-    void ac16_資格喪失者の自添付削除は不在と同一() throws Exception {
-        long usageBefore = countUsageLogs();
-        assertConcealed("DELETE own attachment", wAdmin, id -> delete(API + "/attachments/" + id), attW,
-                MISSING_ATTACHMENT_ID, 404, ATTACHMENT_NF);
-        assertThat(countUsageLogs()).as("使用量ログ不変").isEqualTo(usageBefore);
+    @DisplayName("0925 AC-15/AC-18: WITHDRAWN チームの作成者本人は大会ディビジョンの自添付を削除できる")
+    void ac16_資格喪失者も自添付は削除できる() throws Exception {
+        claim(attW, wAdmin, StorageAclScope.tournamentDivision(d1));
+        assertStatus(http(delete(API + "/attachments/" + attW), wAdmin), 204);
         Integer att = jdbc.queryForObject("SELECT COUNT(*) FROM bulletin_attachments WHERE id = ?", Integer.class, attW);
-        assertThat(att).isEqualTo(1);
+        assertThat(att).isZero();
+    }
+
+    @Test
+    @DisplayName("0925 AC-18: TOURNAMENT の他人の添付は投稿権限者（参加チーム代表）が削除できる（既存資格の回帰）")
+    void ac18_大会の他人添付は投稿権限者が削除できる() throws Exception {
+        claim(attA, orgAdmin, StorageAclScope.tournament(t1));
+        assertStatus(http(delete(API + "/attachments/" + attA), pAdmin), 204);
+    }
+
+    @Test
+    @DisplayName("0925 AC-18: TOURNAMENT_DIVISION の他人の添付は投稿権限者が削除でき、閲覧のみは 403")
+    void ac18_ディビジョンの他人添付は投稿権限者が削除できる() throws Exception {
+        claim(attW, wAdmin, StorageAclScope.tournamentDivision(d1));
+        assertStatusCode(http(delete(API + "/attachments/" + attW), pMember), 403, TOUR_031);
+        assertStatus(http(delete(API + "/attachments/" + attW), pAdmin), 204);
     }
 
     // ========================================================================
@@ -1185,6 +1209,21 @@ class BulletinTournamentContactExistenceOracleContractIT extends AbstractMySqlIn
                 .createdBy(createdBy).build()).getId());
         attachmentIds.add(id);
         return id;
+    }
+
+    /** 削除が成功する試験用に、添付の storage_acls を確定状態で張る。 */
+    private void claim(Long attachmentId, Long ownerId, StorageAclScope scope) {
+        tx(() -> {
+            BulletinAttachmentEntity attachment = attachmentRepository.findById(attachmentId).orElseThrow();
+            StorageAclContentReference parent = new StorageAclContentReference("BULLETIN_THREAD",
+                    String.valueOf(attachment.getTargetId()));
+            BulletinAttachmentQuotaSeed.ensureSubscription(jdbc, "PERSONAL", ownerId);
+            storageAclService.registerPending(attachment.getFileKey(), ownerId, scope, "image/png",
+                    java.time.Duration.ofMinutes(5), parent);
+            storageAclService.claimPending(attachment.getFileKey(), ownerId, scope, parent,
+                    new StorageAclAttachmentBinding("BULLETIN_ATTACHMENT", String.valueOf(attachmentId)));
+            return null;
+        });
     }
 
     private void readStatus(Long threadId, Long userId) {

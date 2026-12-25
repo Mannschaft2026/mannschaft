@@ -220,7 +220,11 @@ class PaymentModuleOrganizationAvailabilityIT {
                     mock(TemplateModuleRepository.class),
                     mock(TeamTemplateRepository.class),
                     mock(TeamPlanService.class),
-                    mock(EntitlementQueryService.class));
+                    mock(EntitlementQueryService.class),
+                    // 陣 A4-7 T1: 開放中に固定（閉鎖の判定はここの関心ではない）。行ロックの port は素通し
+                    ModuleScopeViewTestSupport.open(),
+                    mock(com.mannschaft.app.team.service.TeamRowLockPort.class),
+                    mock(com.mannschaft.app.organization.service.OrganizationRowLockPort.class));
 
             given(moduleDefinitionRepository.findById(moduleId)).willReturn(Optional.of(payment));
             // 実 DB から読んだ is_available をそのままレベル可否として食わせる（シードが判定を支配する）
@@ -272,7 +276,11 @@ class PaymentModuleOrganizationAvailabilityIT {
                     mock(TemplateModuleRepository.class),
                     mock(TeamTemplateRepository.class),
                     mock(TeamPlanService.class),
-                    mock(EntitlementQueryService.class));
+                    mock(EntitlementQueryService.class),
+                    // 陣 A4-7 T1: 開放中に固定（閉鎖の判定はここの関心ではない）。行ロックの port は素通し
+                    ModuleScopeViewTestSupport.open(),
+                    mock(com.mannschaft.app.team.service.TeamRowLockPort.class),
+                    mock(com.mannschaft.app.organization.service.OrganizationRowLockPort.class));
 
             given(moduleDefinitionRepository.findById(30L)).willReturn(Optional.of(payment));
             given(moduleLevelAvailabilityRepository.findByModuleIdAndLevel(

@@ -8,6 +8,14 @@ import OrgTimeline from '~/pages/organizations/[slug]/timeline.vue'
 
 const mocks = vi.hoisted(() => ({ route: null as unknown, shell: null as unknown }))
 mockNuxtImport('useRoute', () => () => mocks.route)
+mockNuxtImport('useNotification', () => () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+// 投稿欄は読取の成立に加えて MEMBER 以上の役割で出る（CMP-261216-0922）。ここでは役割を MEMBER に固定する。
+mockNuxtImport('useRoleAccess', () => () => ({
+  roleName: ref('MEMBER'), roleResolved: ref(true), roleLoadFailed: ref(false),
+  isScopeAdmin: ref(false), canManageScope: ref(false), can: () => false,
+  loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
+}))
 vi.mock('~/composables/useTeamShellContext', () => ({ useTeamShellContext: () => mocks.shell }))
 vi.mock('~/composables/useOrgShellContext', () => ({ useOrgShellContext: () => mocks.shell }))
 const Feed = defineComponent({

@@ -1,7 +1,7 @@
 # `pages/admin/` FE ガード棚卸し（CMP-261012-2343・CMP-261121-2127）
 
-> 対象: `frontend/app/pages/admin/` 配下の全 42 ページ。
-> 状況: SYSTEM_ADMIN 専用23ページ（CMP-261012-2343）と、スコープ系の残り12ページ（CMP-261121-2127。最低ロールを §3.2 のとおり決定し入口ガード適用）の全42ページに入口ガードがある。
+> 対象: `frontend/app/pages/admin/` 配下の全 41 ページ。
+> 状況: SYSTEM_ADMIN 専用22ページ（CMP-261012-2343）と、スコープ系の残り12ページ（CMP-261121-2127。最低ロールを §3.2 のとおり決定し入口ガード適用）の全41ページに入口ガードがある。消費税設定 `/admin/tax-settings` は CMP-261224-1648 で画面を廃止した（税率は `/system-admin/price-revisions` の税コードで管理する）。
 > 前提: FE ガードは UX（誤遷移の早期遮断）であり認可の最終判断ではない。BE が各 API で必ず認可する。
 > 番人: `frontend/tests/unit/middleware/admin-pages-guard.spec.ts`（全ページの分類漏れと、SYSTEM_ADMIN 専用ページの `system-admin` ミドルウェア欠落を検出する）。
 
@@ -13,9 +13,9 @@
   - SYSTEM_ADMIN: `/api/v1/system-admin/**`（`SecurityConfig` の `hasRole("SYSTEM_ADMIN")`）、`/api/v1/admin/{reports,moderation,warning-re-reviews,users}/**`（同 hasRole）、`/api/v1/admin/audit-logs`（`AuditLogQueryService`）、`/api/v1/admin/point-cards/synonyms`（Service 層 `checkSystemAdmin`）。
   - スコープ ADMIN 系: `AdminFeedbackController` 等（`accessControlService.checkAdminOrAbove`）。
 
-## 2. 是正済み（23 ページ: `['auth', 'system-admin']` を追加）
+## 2. 是正済み（22 ページ: `['auth', 'system-admin']` を追加）
 
-ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-settings / announcements / appeals / audit-logs / campaigns / feature-flags / maintenance / moderation / module-pricing / modules / organizations / packages / point-card-synonyms / reports / seasonal-wallpapers / storage-plans / tax-settings / templates / users / villages/creation-requests
+ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-settings / announcements / appeals / audit-logs / campaigns / feature-flags / maintenance / moderation / module-pricing / modules / organizations / packages / point-card-synonyms / reports / seasonal-wallpapers / storage-plans / templates / users / villages/creation-requests
 
 （villages/creation-requests はページ内にも `isSystemAdmin` 判定があるが、ミドルウェアでも早期遮断する。）
 
@@ -41,7 +41,7 @@ ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-setti
 | promotions | 開いた時点のスコープの ADMIN / DEPUTY_ADMIN | `useAdminScopeGuard('DEPUTY_ADMIN', source)` | BE の PromotionService は `checkAdminOrAbove`。スコープ入力欄は自由入力のため、入力途中の値ではなく開いた時点（クエリ→選択中スコープ）で判定する |
 | proxy/consents・proxy/records | いずれかの組織の ADMIN / DEPUTY_ADMIN | `useAdminAnyScopeGuard('organization')` | BE の ProxyInputConsentService は `checkAdminOrAbove`。ページ内で管理対象の組織を選ぶ設計のため、スコープ切替ではなく所属先で判定 |
 | proxy-desk | NEIGHBORHOOD / CONDO チームの ADMIN / DEPUTY_ADMIN | `useAdminAnyScopeGuard('proxy-desk-team')` | 導線の出し分け（useAppNavGroups）と同じ条件 |
-| shift-budget/{alerts,allocations,dashboard,failed-events} | 組織に在籍し **BUDGET_VIEW を持つ**（組織ロールでは判定しない） | `useShiftBudgetViewGuard(useShiftBudgetAdminAccess())` | BE の閲覧系 API（`ShiftBudgetSummaryService#hasOrgPermission`）は在籍＋BUDGET_VIEW。DEPUTY_ADMIN でも BUDGET_VIEW が無ければ BE は 403、MEMBER でも BUDGET_VIEW があれば通る。ロール判定だと BE と食い違うため、導線出し分けと同じ `useShiftBudgetAdminAccess`（権限 API）で判定する。先行リリースでは範囲外（閉鎖予定）だが URL 直打ちを止めるため付ける |
+| shift-budget/{alerts,allocations,close-corrections,dashboard,failed-events} | 組織に在籍し **BUDGET_VIEW を持つ**（組織ロールでは判定しない） | `useShiftBudgetViewGuard(useShiftBudgetAdminAccess())` | BE の閲覧系 API（`ShiftBudgetSummaryService#hasOrgPermission`）は在籍＋BUDGET_VIEW。DEPUTY_ADMIN でも BUDGET_VIEW が無ければ BE は 403、MEMBER でも BUDGET_VIEW があれば通る。ロール判定だと BE と食い違うため、導線出し分けと同じ `useShiftBudgetAdminAccess`（権限 API）で判定する。先行リリースでは範囲外（閉鎖予定）だが URL 直打ちを止めるため付ける |
 
 - 個人スコープ（チーム・組織でない）ではガードは何もしない。ページ自身が「対象外」の案内（`PersonalScopeUnsupportedNotice`）を出し、読み込み中のまま固まらせない。
 - 権限不足は `adminConsole.middleware.accessDeniedTitle` / `accessDeniedBody` のトーストを出して `/dashboard` へ戻す（既存の慣習）。所属一覧の取得失敗（通信失敗・5xx）は権限ありと見なさない（`ready` を立てず本文も読み込みも出さない＝fail closed）が、権限なしとも断定しないため `/dashboard` へは戻さず、`adminConsole.error.fetchFailedTitle` / `fetchFailedBody` のトーストで知らせて `loadError` を立てる（CMP-261208-1107。ページが自前でエラーを出す場合は `silentLoadError` でトーストを省く。例: `/admin/receipts`）。所属一覧に対象が無ければ一度取り直し、取得に成功して所属が無い（他テナント）・ロール不足は従来どおり戻す。`useAdminAnyScopeGuard` は従来どおり（取得失敗も戻す）。

@@ -67,7 +67,7 @@ const {
 } = useDatePickerManualValidation('yy-mm-dd')
 /**
  * 時給欄の検証エラー（表示中のメッセージキー）。null なら問題なし。
- * 入力欄側でクランプしないため、0 や未入力はここに載って画面に理由が出る。
+ * 入力欄側でクランプしないため、0・未入力・上限超過はここに載って画面に理由が出る。
  */
 const formRateError = ref<HourlyRateValidationKey | null>(null)
 
@@ -170,13 +170,23 @@ async function loadHistory(row: MemberRateRow) {
   }
 }
 
+/**
+ * 欄を離れた時点で新たに知らせるのは上限超過だけ（CMP-261223-1612）。
+ * 0・未入力の案内は従来どおり保存時に出し、確定値が同じ問題のままなら残す。
+ * IME 入力は clear-error が上がらないので、解消した案内はここで消す。
+ */
+function onRateCommit(rate: number | null) {
+  const key = validateHourlyRate(rate)
+  formRateError.value = key === 'rateMax' || key === formRateError.value ? key : null
+}
+
 async function submit() {
   const row = targetRow.value
   const teamId = teamNumericId.value
   const effectiveFrom = formEffectiveFrom.value
   if (!row || teamId === null || effectiveFromInvalid.value || !effectiveFrom) return
-  // BE は @Positive なので 0 以下は必ず 400 になる。画面側で同じ条件を課して入口で弾く。
-  // 入力欄は値をクランプしないので、0 を打てば 0 のままここへ来て弾かれ、理由が欄の下に出る。
+  // BE は 0 以下と上限超過を 400 にする。画面側で同じ条件を課して入口で弾く。
+  // 入力欄は値をクランプしないので、打った値のままここへ来て弾かれ、理由が欄の下に出る。
   const rate = formRate.value
   if (!isValidHourlyRate(rate)) {
     // isValidHourlyRate が false のとき validateHourlyRate は必ずキーを返す（?? は型を絞るための保険）。
@@ -226,7 +236,7 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -349,6 +359,7 @@ const hourlyRateEffectiveFromDescription = datePickerInputDescription('hourly-ra
                 :error-message="formRateErrorMessage"
                 error-id="hourly-rate-error"
                 @clear-error="formRateError = null"
+                @commit="onRateCommit"
               />
             </div>
             <div class="flex flex-col gap-2">

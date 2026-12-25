@@ -312,7 +312,7 @@
       "setting_title": "Bezeichnung für buchbare Elemente",
       "custom_label": "Benutzerdefinierte Bezeichnung",
       "custom_required": "Bitte geben Sie eine benutzerdefinierte Bezeichnung ein",
-      "deputy_hint": "Stellvertretende Administratoren können nur die Bezeichnung buchbarer Elemente ändern. Die Verwaltung von Linien, Menüs usw. übernehmen Administratoren."
+      "deputy_hint": "Da Sie keine Berechtigung zur Verwaltung von Reservierungen haben, können Sie nur die Bezeichnung buchbarer Elemente ändern. Für die Verwaltung von Linien, Menüs, Zeitfenstern und Reservierungen muss ein Administrator Ihnen in einer Berechtigungsgruppe „Reservierungen verwalten“ erteilen."
     },
     "settings": {
       "advanced": {
@@ -608,6 +608,13 @@
       "generate_rate_limited": "Bitte warten Sie einen Moment, bevor Sie es erneut versuchen (die Erzeugung wurde zu kürzlich ausgeführt)",
       "generate_no_active_templates": "Für diesen Wochentag gibt es keine Vorlage",
       "regenerate_guide": "Änderungen werden beim Speichern automatisch übernommen (nur neu hinzugefügte Slots). Wenn bereits vorhandene, nicht gebuchte Slots an die neuen Einstellungen angepasst werden sollen, löschen Sie sie und speichern Sie erneut",
+      "staff_warning": {
+        "badge": "Zuständige Person prüfen",
+        "staff": "Zuständig: {name}",
+        "message": "„{name}“ kann nicht mehr als zuständige Person zugewiesen werden (z. B. hat das Team verlassen oder die Berechtigung verloren). Aus dieser Vorlage erstellte Slots haben keine zuständige Person. Entfernen Sie die Person oder prüfen Sie ihre Berechtigungen.",
+        "clear": "Zuständige Person entfernen",
+        "cleared": "Zuständige Person entfernt"
+      },
       "limit_reached": "Sie können bis zu 500 Vorlagen registrieren",
       "empty_state": "Noch keine Wochenvorlagen registriert",
       "empty_state_hint": "Über \"Vorlage hinzufügen\" legen Sie Wochentag und Zeitraum fest – die Slots werden dann direkt beim Speichern automatisch erzeugt",
@@ -818,6 +825,11 @@
         }
       },
       "line_manage": {
+        "resource_name_only_title": "Bezeichnung buchbarer Elemente ändern",
+        "resource_name_only_steps": {
+          "0": "Auf diesem Tab können Sie nur die Bezeichnung buchbarer Elemente ändern (Plätze, Personal, Courts usw.).",
+          "1": "Für die Verwaltung von Linien, Menüs, Zeitfenstern und Reservierungen muss ein Administrator Ihnen in einer Berechtigungsgruppe „Reservierungen verwalten“ erteilen."
+        },
         "setup0_title": "1. Geschäftszeiten festlegen",
         "setup0_steps": {
           "0": "Lege unter \"Geschäftszeiten\" für jeden Wochentag die Öffnungszeiten fest. Das ist die Grundlage, auf der die Zeitfenster erzeugt werden.",

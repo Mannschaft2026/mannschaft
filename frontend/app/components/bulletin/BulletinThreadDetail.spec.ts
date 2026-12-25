@@ -13,14 +13,14 @@ import { sanitizeHtml } from '~/utils/sanitizeHtml'
 const mocks = vi.hoisted(() => ({
   getThread: vi.fn(), getReplies: vi.fn(), listThreadAttachments: vi.fn(), markRead: vi.fn(),
   getThreads: vi.fn(), getCategories: vi.fn(), getArchiveThreads: vi.fn(), getArchiveFolderTree: vi.fn(),
-  showError: vi.fn(), createReply: vi.fn(),
+  showError: vi.fn(), createReply: vi.fn(), deleteThread: vi.fn(), confirmRequire: vi.fn(),
 }))
 vi.mock('~/composables/useBulletinApi', () => ({ useBulletinApi: () => mocks }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ showError: mocks.showError, showSuccess: vi.fn() }) }))
 vi.mock('~/composables/useRelativeTime', () => ({ useRelativeTime: () => ({ relativeTime: () => '先ほど' }) }))
 vi.mock('~/composables/useUndoToast', () => ({ useUndoToast: () => ({ showUndoToast: vi.fn() }) }))
 vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => ({ currentUser: { id: 1 } }) }))
-vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: mocks.confirmRequire }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'bulletin.unknownAuthor' ? '投稿者不明' : key }) }))
 
 function thread(displayName: string | null = null, body = '<p>消えてはならない本文</p>'): BulletinThreadResponse {
@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.stubGlobal('useRelativeTime', () => ({ relativeTime: () => '先ほど' }))
   vi.stubGlobal('useUndoToast', () => ({ showUndoToast: vi.fn() }))
   vi.stubGlobal('useAuthStore', () => ({ currentUser: { id: 1 } }))
-  vi.stubGlobal('useConfirm', () => ({ require: vi.fn() }))
+  vi.stubGlobal('useConfirm', () => ({ require: mocks.confirmRequire }))
   vi.stubGlobal('useI18n', () => ({ t: (key: string) => key === 'bulletin.unknownAuthor' ? '投稿者不明' : key }))
   mocks.getThread.mockResolvedValue({ data: thread() })
   mocks.getReplies.mockResolvedValue({ data: [] })
@@ -277,5 +277,92 @@ describe('返信可否（canReply）とロック表示', () => {
     await flushPromises()
     expect(replyFormShown(view)).toBe(false)
     expect(lockNoticeShown(view)).toBe(true)
+  })
+})
+
+describe('添付の削除ボタンは本人性と管理権限を分けて判定する（CMP-261216-0922 AC-24）', () => {
+  const files = [1, 2].map(createdBy => ({
+    id: createdBy, targetType: 'THREAD', targetId: 163, originalFilename: `file-${createdBy}`, fileSize: 1, createdBy,
+  }))
+  async function deleteButtons(props: { canManage: boolean, canDeleteOthersAttachments?: boolean }, scopeType: string) {
+    mocks.getThread.mockResolvedValue({ data: { ...thread(), scopeType } })
+    mocks.listThreadAttachments.mockResolvedValue(files)
+    const view = mount(BulletinThreadDetail, {
+      props: { threadId: 163, ...props },
+      global: { stubs, mocks: { $t: (key: string) => key } },
+    })
+    await flushPromises()
+    return view.findAll('button').filter(button => button.text() === 'bulletin.attachment.delete').length
+  }
+
+  it.each(['TEAM', 'ORGANIZATION'])('%s: 他人の添付は canDeleteOthersAttachments のときだけ、本人の添付は常に出す', async (scopeType) => {
+    expect(await deleteButtons({ canManage: true, canDeleteOthersAttachments: false }, scopeType)).toBe(1)
+    expect(await deleteButtons({ canManage: true, canDeleteOthersAttachments: true }, scopeType)).toBe(2)
+    expect(await deleteButtons({ canManage: false }, scopeType)).toBe(1)
+  })
+
+  it('TEAM で専用の指定が無ければ、管理者表示でも他人の添付の削除は出さない', async () => {
+    expect(await deleteButtons({ canManage: true }, 'TEAM')).toBe(1)
+  })
+
+  it.each(['VILLAGE', 'TOURNAMENT', 'TOURNAMENT_DIVISION', 'PERSONAL'])('%s は従来どおり canManage で出す', async (scopeType) => {
+    expect(await deleteButtons({ canManage: true }, scopeType)).toBe(2)
+    expect(await deleteButtons({ canManage: false }, scopeType)).toBe(1)
+  })
+})
+
+/**
+ * スレッドの管理ボタンの出し分け（CMP-261216-0922）。BE（BulletinThreadService#deleteThread）は、
+ * 本人のスレッド削除を権限なしで許し、他人のスレッド削除・ピン・ロックは requireManageContent（ADMIN か
+ * MANAGE_CONTENT を明示付与された DEPUTY）で判定する。canManage はその資格を親画面が渡す。
+ * VILLAGE・TOURNAMENT・PERSONAL は従来どおり canManage だけで出す。
+ */
+describe('掲示板詳細の管理ボタンの出し分け', () => {
+  const labels = (view: ReturnType<typeof mount>) => view.findAll('button').map(button => button.text())
+
+  it.each([
+    { who: '本人（管理の資格なし）', scopeType: 'TEAM', authorId: 1, canManage: false, del: true, pinLock: false },
+    { who: '本人（管理の資格なし）', scopeType: 'ORGANIZATION', authorId: 1, canManage: false, del: true, pinLock: false },
+    { who: '他人（管理の資格なし: MEMBER・付与なし DEPUTY）', scopeType: 'TEAM', authorId: 2, canManage: false, del: false, pinLock: false },
+    { who: '他人（管理の資格あり: ADMIN・付与あり DEPUTY）', scopeType: 'TEAM', authorId: 2, canManage: true, del: true, pinLock: true },
+    { who: '本人（管理の資格あり）', scopeType: 'ORGANIZATION', authorId: 1, canManage: true, del: true, pinLock: true },
+    { who: '村の本人（管理の資格なし・従来どおり出さない）', scopeType: 'VILLAGE', authorId: 1, canManage: false, del: false, pinLock: false },
+  ] as const)('$scopeType の $who → 削除 $del・ピン/ロック $pinLock', async ({ scopeType, authorId, canManage, del, pinLock }) => {
+    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: authorId, displayName: '投稿者', avatarUrl: null } } })
+    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage }, global: { stubs } })
+    await flushPromises()
+    expect(labels(view).includes('削除')).toBe(del)
+    expect(labels(view).includes('ピン留め')).toBe(pinLock)
+    expect(labels(view).includes('ロック')).toBe(pinLock)
+  })
+})
+
+/** スレッドの削除は取り消せないので確認を通す（CMP-261216-0922。本人にも削除ボタンを出すようにしたため）。 */
+describe('掲示板詳細のスレッド削除の確認', () => {
+  it.each(['TEAM', 'ORGANIZATION'] as const)('%s: キャンセルでは削除を送らず、承認で送る', async (scopeType) => {
+    const confirmRequire = mocks.confirmRequire
+    mocks.deleteThread.mockResolvedValue({})
+    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: 1, displayName: '投稿者', avatarUrl: null } } })
+    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage: false }, global: { stubs } })
+    await flushPromises()
+    const deleteButton = () => view.findAll('button').find(button => button.text() === '削除')!
+
+    await deleteButton().trigger('click')
+    await flushPromises()
+    expect(confirmRequire).toHaveBeenCalledTimes(1)
+    expect(mocks.deleteThread).not.toHaveBeenCalled()
+    const first = confirmRequire.mock.calls[0]![0] as { header: string, message: string, reject?: () => void, accept: () => Promise<void> | void }
+    expect(first.header).toBe('bulletin.thread.deleteConfirmHeader')
+    expect(first.message).toBe('bulletin.thread.deleteConfirmMessage')
+    first.reject?.()
+    await flushPromises()
+    expect(mocks.deleteThread).not.toHaveBeenCalled()
+
+    await deleteButton().trigger('click')
+    await flushPromises()
+    await (confirmRequire.mock.calls[1]![0] as { accept: () => Promise<void> | void }).accept()
+    await flushPromises()
+    expect(mocks.deleteThread).toHaveBeenCalledWith(163)
+    expect(view.emitted('back')).toHaveLength(1)
   })
 })

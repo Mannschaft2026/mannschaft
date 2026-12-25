@@ -27,7 +27,7 @@ async function load() {
   } catch (e) {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
-    notification.error(t('transfer.empty_history'))
+    notification.error(t('tournament.transfer.empty_history'))
   } finally {
     loading.value = false
   }
@@ -35,10 +35,10 @@ async function load() {
 
 function statusLabel(status?: string): string {
   switch (status) {
-    case 'DISPATCHED': return t('transfer.status_dispatched')
-    case 'PLACED': return t('transfer.status_placed')
-    case 'DECLINED': return t('transfer.status_declined')
-    case 'CANCELLED': return t('transfer.status_cancelled')
+    case 'DISPATCHED': return t('tournament.transfer.status_dispatched')
+    case 'PLACED': return t('tournament.transfer.status_placed')
+    case 'DECLINED': return t('tournament.transfer.status_declined')
+    case 'CANCELLED': return t('tournament.transfer.status_cancelled')
     default: return status ?? '-'
   }
 }
@@ -54,8 +54,8 @@ function statusClass(status?: string): string {
 }
 
 function directionLabel(direction?: string): string {
-  if (direction === 'PROMOTION') return t('transfer.direction_promotion')
-  if (direction === 'RELEGATION') return t('transfer.direction_relegation')
+  if (direction === 'PROMOTION') return t('tournament.transfer.direction_promotion')
+  if (direction === 'RELEGATION') return t('tournament.transfer.direction_relegation')
   return direction ?? '-'
 }
 
@@ -70,7 +70,7 @@ onGateOk(load)
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -78,7 +78,7 @@ onGateOk(load)
     <template v-else>
       <div class="p-4 max-w-3xl mx-auto">
         <h1 class="text-2xl font-bold mb-6">
-          {{ $t('transfer.history_title') }}
+          {{ $t('tournament.transfer.history_title') }}
         </h1>
 
         <div v-if="loading" class="text-center py-12 text-surface-500">
@@ -87,7 +87,7 @@ onGateOk(load)
 
         <div v-else-if="transfers.length === 0" class="text-center py-12 text-surface-400">
           <i class="pi pi-arrow-right-arrow-left text-4xl mb-3 block opacity-30" />
-          <p>{{ $t('transfer.empty_history') }}</p>
+          <p>{{ $t('tournament.transfer.empty_history') }}</p>
         </div>
 
         <div v-else class="space-y-3">
@@ -110,14 +110,14 @@ onGateOk(load)
                   <span v-if="tr.season" class="text-sm text-surface-500">{{ tr.season }}</span>
                 </div>
                 <div class="text-sm text-surface-600">
-                  <span v-if="tr.finalRank">{{ $t('transfer.rank') }}: {{ tr.finalRank }}位</span>
+                  <span v-if="tr.finalRank">{{ $t('tournament.transfer.rank') }}: {{ $t('tournament.transfer.rank_value', { rank: tr.finalRank }) }}</span>
                   <span v-if="tr.fromOrganizationId" class="ml-3">
                     Org #{{ tr.fromOrganizationId }} → Org #{{ tr.toOrganizationId }}
                   </span>
                 </div>
                 <div v-if="tr.message" class="text-sm text-surface-500 italic">{{ tr.message }}</div>
                 <div v-if="tr.createdAt" class="text-xs text-surface-400">
-                  {{ $t('transfer.created_at') }}: {{ formatDate(tr.createdAt) }}
+                  {{ $t('tournament.transfer.created_at') }}: {{ formatDate(tr.createdAt) }}
                 </div>
               </div>
             </div>

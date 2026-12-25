@@ -300,13 +300,23 @@ class CommittedRoutesConsistencyTest(unittest.TestCase):
         self.assertIn("/teams/*/admin/person-reports", self.out_pats)
         self.assertIn("/organizations/*/admin/person-reports", self.out_pats)
 
+    def test_翻訳管理は範囲外_画面もAPI一覧も残さない(self):
+        # マスター裁可 2026-12-18: 翻訳管理の機能は不要（CMP-261217-2355 S12）
+        page = "/organizations/*/translations"
+        self.assertIn(page, self.out_pats)
+        self.assertNotIn(page, self.in_pats)
+        tsv = os.path.join(pi.OUT_DIR, "scope-in-screen-apis.tsv")
+        with open(tsv, encoding="utf-8") as f:
+            rows = [line for line in f if "/api/v1/organizations/{orgId}/translations" in line]
+        self.assertEqual(rows, [], "scope-in-screen-apis.tsv を extract_screen_api_deps.py で再生成すること")
+
     def test_裁可の反映(self):
         v = {r: g[0] for r, g in self.grouped.items()}
         self.assertEqual(v["/pricing"], OUT)
         self.assertEqual(v["/teams/*/supporters"], OUT)
         for r in ("/teams/*/nav", "/teams/*/friends", "/teams/*/friend-feed", "/teams/*/friend-folders", "/teams/*/friend-forward-exports"):
             self.assertEqual(v[r], IN, r)
-        for r in ("/admin/module-pricing", "/admin/storage-plans", "/admin/tax-settings", "/admin/campaigns", "/admin/packages"):
+        for r in ("/admin/module-pricing", "/admin/storage-plans", "/admin/campaigns", "/admin/packages"):
             self.assertEqual(v[r], OUT, r)
         self.assertEqual(v["/profile/followers"], OUT)
         self.assertEqual(v["/teams/*/settings/faq-settings"], OUT)

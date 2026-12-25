@@ -27,6 +27,8 @@ class ScopeFeatureDisplayPolicyServiceTest {
     @Mock private ScopeFeatureDisplayPolicyRepository repository;
     @Mock private ScopeFeatureDisplayPolicyWriter writer;
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+    // モックの isClosed() は false ＝開放中（全カタログを返す既定の契約を固定する）。
+    @Mock private com.mannschaft.app.common.featuregate.ExtendedScopeView extendedScopeView;
     @InjectMocks private ScopeFeatureDisplayPolicyService service;
 
     @ParameterizedTest

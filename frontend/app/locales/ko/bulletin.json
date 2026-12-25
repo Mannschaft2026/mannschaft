@@ -79,6 +79,12 @@
       "loadFailed": "첨부파일 불러오기 실패",
       "limitExceeded": "첨부파일은 최대 5개까지입니다",
       "sizeLimitExceeded": "파일 \"{name}\"이 10MB를 초과합니다"
+    },
+    "thread": {
+      "deleteConfirmHeader": "스레드 삭제",
+      "deleteConfirmMessage": "이 스레드를 삭제하시겠습니까? 답글도 더 이상 표시되지 않으며, 이 작업은 되돌릴 수 없습니다.",
+      "deleteAccept": "삭제",
+      "deleteCancel": "취소"
     }
   }
 }

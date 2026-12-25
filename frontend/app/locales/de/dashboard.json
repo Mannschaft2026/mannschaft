@@ -87,6 +87,7 @@
     "personal": {
       "find_team_title": "Neues Team oder Organisation finden",
       "find_team_description": "Suche nach Teams oder Organisationen, denen du beitreten möchtest, und bewerbe dich als Unterstützer.\nEin Einladungslink ist erforderlich, um als Mitglied beizutreten.",
+      "find_team_description_closed": "Suche nach Teams oder Organisationen, denen du beitreten möchtest.\nEin Einladungslink ist erforderlich, um als Mitglied beizutreten.",
       "find_team_button": "Teams suchen",
       "find_org_button": "Organisationen suchen",
       "create_team_title": "Neues Team oder Organisation erstellen",
@@ -533,6 +534,8 @@
     "pinError": "Anheftung konnte nicht geändert werden",
     "deleted": "Beitrag gelöscht",
     "deleteError": "Löschen fehlgeschlagen",
+    "deleteConfirmHeader": "Beitrag löschen",
+    "deleteConfirmMessage": "Diesen Beitrag löschen? Dies kann nicht rückgängig gemacht werden.",
     "reposted": "Erneut geteilt",
     "repostError": "Erneutes Teilen fehlgeschlagen"
   }

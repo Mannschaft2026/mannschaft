@@ -44,8 +44,10 @@ class MemberProfileDeleteAuthorizationTest {
     void setUp() {
         TeamPageService pageService = new TeamPageService(
                 pages, sections, profiles, mapper, access, scopeContentAccessGate, visibility,
-                new TeamPageSelfEditWriter(pages));
-        service = new MemberProfileService(profiles, pageService, mapper, writer);
+                new TeamPageSelfEditWriter(pages),
+                PassThroughMemberPageWriter.of(id -> pages.findById(id).orElse(null)));
+        service = new MemberProfileService(profiles, pageService, mapper, writer,
+                PassThroughMemberPageWriter.of(id -> pages.findById(id).orElse(null)));
         profile = MemberProfileEntity.builder().teamPageId(PAGE_ID).userId(101L).displayName("紹介").build();
         TeamPageEntity page = TeamPageEntity.builder().teamId(TEAM_ID).build();
         given(profiles.findById(PROFILE_ID)).willReturn(Optional.of(profile));
@@ -64,7 +66,7 @@ class MemberProfileDeleteAuthorizationTest {
     @Test
     @DisplayName("対象チームのMANAGE_CONTENT委任済みDEPUTY_ADMINは削除できる")
     void 委任済み副管理者は削除できる() {
-        given(access.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(true);
+        given(access.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(true);
 
         service.deleteProfile(ACTOR_ID, PROFILE_ID);
 

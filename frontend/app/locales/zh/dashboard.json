@@ -87,6 +87,7 @@
     "personal": {
       "find_team_title": "寻找新的团队或组织",
       "find_team_description": "搜索您想加入的团队或组织，以支持者身份申请。\n以成员身份加入需要邀请链接。",
+      "find_team_description_closed": "搜索您想加入的团队或组织。\n以成员身份加入需要邀请链接。",
       "find_team_button": "查找团队",
       "find_org_button": "查找组织",
       "create_team_title": "创建新的团队或组织",
@@ -533,6 +534,8 @@
     "pinError": "置顶操作失败",
     "deleted": "帖子已删除",
     "deleteError": "删除失败",
+    "deleteConfirmHeader": "删除帖子",
+    "deleteConfirmMessage": "要删除这条帖子吗？此操作无法撤销。",
     "reposted": "已转发",
     "repostError": "转发失败"
   }

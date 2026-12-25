@@ -114,6 +114,9 @@ Authorization: Bearer <BUDGET_ADMIN token>
 - 月次締め失敗イベントは `event_type = CONSUMPTION_RECORD` のため、本APIは409を返す
 - → 月次締め失敗の復旧は §4.1 の **API #11 再起動** を使うこと。本 API は `THRESHOLD_ALERT` / `WORKFLOW_START` / `NOTIFICATION_SEND` 系の個別再実行用
 - 対応種別のEXHAUSTEDは手動再試行できる。再失敗しても初回診断を保持するため、最新の例外はイベントIDをキーにERRORログから確認する。SUCCEEDED / MANUAL_RESOLVEDは再実行不可
+- `RETRYING` で `last_retried_at` から 10 分以内の行は実行中（リース内）なので 409 `SHIFT_BUDGET_031` になる（CMP-260909-2152 β2）。10 分待ってから再実行する。実行中に §4.3 で手動補正済みにした場合、実行の結果は捨てられ `MANUAL_RESOLVED` が残る
+- `WORKFLOW_START` の再実行は保存済みの警告に対して起票し、同じ警告の下書き申請が残っていればその提出を再開する（新しい申請は作らない）。警告に結び付いた申請が削除されていれば作り直さない。警告そのものが無い行は閾値を判定し直す
+- `WORKFLOW_START` の `PENDING`・`retry_count=0` の行は「起票待ち」を含む。起票に成功すれば自動で消え、残っていればバッチが起票する
 
 ### 4.3 手動補正済マーク
 
@@ -231,7 +234,8 @@ Authorization: Bearer <BUDGET_ADMIN token>
   複数の期間に跨る割当（締め期間の導入後は月次仕訳が複数ありうる）は、生存する月次仕訳の合計で判定する（どれか 1 件でも金額が立っていれば拒否）
 - 解除すると、対象の消化は `CANCELLED`（`cancel_reason = MANUAL_REVERSE`）になり、`consumed_amount` から差し引かれ、
   `confirmed_amount` は生存 CONFIRMED 消化の合計（0）で上書きされる。物理削除はしない。0 円の月次仕訳はそのまま残る（金額 0 で会計に影響しない）
-- 監査ログ `SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED`（`allocation_id`・`released_count`・`released_amount`・`consumption_ids`・`reason`）が残る
+- 監査ログ `SHIFT_BUDGET_CONFIRMED_CONSUMPTIONS_RELEASED`（`allocation_id`・`released_count`・`consumption_ids`・`reason`）が残る。解除額は監査ログに残さない
+  （解除額は解除 API の応答の `released_amount` で確認する。後から確かめる場合は `shift_budget_consumptions` の `consumption_ids` の番号の行の `amount` を合計する。取消後も行は残る）
 - その後 `DELETE /api/v1/shift-budget/allocations/<id>` が 204 で通る（PLANNED 消化が残っていれば従来どおり 409 `SHIFT_BUDGET_012`）
 
 ### 5.6 `shift_budget_consumptions` のロック競合

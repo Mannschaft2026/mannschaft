@@ -332,7 +332,7 @@ function getBannerMessage(banner: IncidentBannerResponse): string {
 function formatPeriod(banner: IncidentBannerResponse): string {
   const from = banner.startsAt ? formatDateTime(banner.startsAt) : t('incident_banner.period_immediate')
   const to = banner.endsAt ? formatDateTime(banner.endsAt) : t('incident_banner.period_manual')
-  return `${from} 〜 ${to}`
+  return t('admin_system.incident_banners.period', { from, to })
 }
 const incidentBannerStartDescription = datePickerInputDescription('incident-banner-start-error')
 const incidentBannerEndDescription = datePickerInputDescription('incident-banner-end-error')
@@ -364,7 +364,7 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         </div>
         <div class="flex items-center gap-2">
           <Button
-            v-tooltip.left="'再読み込み'"
+            v-tooltip.left="$t('admin_system.incident_banners.reload')"
             icon="pi pi-refresh"
             text
             rounded

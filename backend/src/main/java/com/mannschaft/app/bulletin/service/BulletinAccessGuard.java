@@ -195,6 +195,27 @@ public class BulletinAccessGuard {
     }
 
     /**
+     * ADMIN か、{@code MANAGE_CONTENT} を権限グループで明示的に付与された DEPUTY_ADMIN であることを要求する
+     * （他人の添付の削除・CMP-261216-0925・マスター裁定 D4「スレッド削除とそろえる」）。
+     *
+     * <p>判定は {@link #requireManageContent}（スレッド・返信の削除）と同じ「ADMIN か、有効権限に MANAGE_CONTENT を持つ」。
+     * {@code role_permissions.is_default} の既定権限だけでは DEPUTY_ADMIN を通さない（本番 seed では DEPUTY_ADMIN ×
+     * MANAGE_CONTENT が既定で付くため、既定権限も数える {@link ScopeContentAccessGate#hasScopeAdminOrPermission} を使うと、
+     * 権限グループを持たない副管理者まで他人の添付を消せてしまう）。共通の門 {@link ScopeContentAccessGate} を経由するため、
+     * {@code @Transactional} な入口から呼んでも role ドメインの Repository へ越境しない（番人 D-3T）。
+     * TEAM / ORGANIZATION 専用。</p>
+     *
+     * @throws BusinessException 権限なし（COMMON_002）
+     */
+    public void requireAdminOrContentDeputy(Long userId, ScopeType scopeType, Long scopeId) {
+        if (!isRoleManagedScope(scopeType)
+                || !scopeContentAccessGate.hasScopeAdminOrEffectivePermission(
+                        userId, scopeId, scopeType.name(), MANAGE_CONTENT)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
      * スレッド作成権限を要求する（設計書 §2 / §5）。
      *
      * <p>MEMBER 以上（SUPPORTER 不可）。さらにカテゴリの {@code post_min_role} を満たすこと。</p>

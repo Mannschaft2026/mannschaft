@@ -43,12 +43,13 @@ vi.mock('~/composables/shift/useShiftHourlyRateApi', async (importOriginal) => {
   }
 })
 
-async function mountPage(showDialog = false) {
+/** realAmountInput: 金額欄を実物で描画し、打鍵と欄を離れる操作から確かめる。 */
+async function mountPage(showDialog = false, realAmountInput = false) {
   const dialog = showDialog
     ? { props: ['visible'], template: '<div v-if="visible" role="dialog"><slot /></div>' }
     : true
   const wrapper = await mountSuspended(Page, {
-    global: { stubs: { PageHeader: true, PageLoading: true, Dialog: dialog, HourlyRateAmountInput: true, DashboardEmptyState: true } },
+    global: { stubs: { PageHeader: true, PageLoading: true, Dialog: dialog, HourlyRateAmountInput: !realAmountInput, DashboardEmptyState: true } },
   })
   await flushPromises()
   return wrapper
@@ -421,5 +422,184 @@ describe('CMP-261014-1426 AC-9 適用開始前の時給の編集', () => {
     } finally {
       wrapper.unmount()
     }
+  })
+})
+
+describe('CMP-261223-1612 時給の上限 100,000 円', () => {
+  const ERROR = '[data-testid="hourly-rate-error"]'
+  type Wrapper = Awaited<ReturnType<typeof mountPage>>
+  let wrapper: Wrapper
+
+  afterEach(() => {
+    wrapper.unmount()
+  })
+
+  async function openDialog(rows = [row(7, null, null)]) {
+    applyDatePickerManualInputFix(DatePicker)
+    mocks.loadAll.mockResolvedValue(list(rows))
+    mocks.setHourlyRate.mockResolvedValue({})
+    wrapper = await mountPage(true, true)
+    await wrapper.get('[data-testid="hourly-rate-edit-7"]').trigger('click')
+    await flushPromises()
+  }
+  const amount = () => wrapper.get('input#hourly-rate-input, #hourly-rate-input input')
+  const amountText = () => (amount().element as HTMLInputElement).value
+  /** 欄の中身をすべて選んでから 1 文字ずつ打つ。欄は離れない。 */
+  async function type(text: string) {
+    const element = amount().element as HTMLInputElement
+    await amount().trigger('focus')
+    element.setSelectionRange(0, element.value.length)
+    for (const key of text) await amount().trigger('keypress', { key })
+  }
+  async function leave() {
+    await amount().trigger('blur')
+    await flushPromises()
+  }
+  async function submit() {
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+  }
+  function expectLimitError() {
+    const error = wrapper.find(ERROR)
+    expect(error.exists()).toBe(true)
+    expect(error.text()).toContain('100,000')
+    expect(amount().attributes('aria-describedby')).toBe(error.attributes('id'))
+  }
+
+  it('AC-7: 100001 と打って欄を離れると上限の案内が出て値は残り、そのまま保存しても送信しない', async () => {
+    await openDialog()
+    await type('100001')
+    await leave()
+    expectLimitError()
+    expect(amountText()).toContain('100,001')
+
+    await submit()
+    expectLimitError()
+    expect(amountText()).toContain('100,001')
+    expect(mocks.setHourlyRate).not.toHaveBeenCalled()
+  })
+
+  it('AC-7: 欄の中で Enter を押して送信しても、超過なら送信せず上限の案内を出す', async () => {
+    await openDialog()
+    await type('100001')
+    await amount().trigger('keydown', { code: 'Enter', key: 'Enter' })
+    await submit()
+    expect(mocks.setHourlyRate).not.toHaveBeenCalled()
+    expectLimitError()
+  })
+
+  it('AC-8: 上限ちょうどは案内を出さずに保存できる', async () => {
+    await openDialog()
+    await type('100000')
+    await leave()
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    await submit()
+    expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, expect.objectContaining({ userId: 7, hourlyRate: 100000 }))
+  })
+
+  it('AC-8: 打ち直すと案内と aria-describedby が消え、再び超過して離れると再表示される', async () => {
+    await openDialog()
+    await type('100001')
+    await leave()
+    expectLimitError()
+
+    await type('1')
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    expect(amount().attributes('aria-describedby')).toBeUndefined()
+
+    await type('200000')
+    await leave()
+    expectLimitError()
+    expect(amountText()).toContain('200,000')
+  })
+
+  it('AC-12: 既存の上限超過の時給は一覧と欄に元額で出て、そのままでは保存できず、上限額へは開始日を保って訂正できる', async () => {
+    await openDialog([row(7, null, { hourlyRate: '150000.00', effectiveFrom: '2027-01-15' })])
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('150,000 JPY/h')
+    expect(amountText()).toContain('150,000')
+
+    await submit()
+    expect(mocks.setHourlyRate).not.toHaveBeenCalled()
+    expectLimitError()
+
+    await type('100000')
+    await leave()
+    await submit()
+    expect(mocks.setHourlyRate).toHaveBeenCalledExactlyOnceWith(10, { userId: 7, hourlyRate: 100000, effectiveFrom: '2027-01-15' })
+  })
+
+  it.each([
+    ['案内が無い状態', false],
+    ['上限の案内が出ている状態', true],
+  ])('%sから負数を逐次打鍵しても負号が消えず、保存しない', async (_, withError) => {
+    await openDialog([row(7, { hourlyRate: '1150', effectiveFrom: '2026-11-01' }, null)])
+    if (withError) {
+      await type('100001')
+      await leave()
+      expectLimitError()
+    }
+    await type('-1200')
+    await leave()
+    expect(amountText()).toContain('-')
+    await submit()
+    expect(mocks.setHourlyRate).not.toHaveBeenCalled()
+    expect(wrapper.find(ERROR).text()).toContain('1 or more')
+  })
+
+  /** IME 変換で欄の全体を置き換える。PrimeVue はこの経路で input を emit しない。 */
+  async function imeReplace(text: string) {
+    await amount().trigger('focus')
+    await amount().trigger('compositionstart')
+    await amount().trigger('keydown', { key: 'Process', keyCode: 229, isComposing: true })
+    ;(amount().element as HTMLInputElement).value = text
+    await amount().trigger('input', { isComposing: true })
+    await amount().trigger('compositionend', { data: text })
+  }
+
+  it('AC-8: 上限の案内が出たあと IME で正常な金額に置き換えて離れると、案内と aria-describedby が消える', async () => {
+    await openDialog()
+    await type('100001')
+    await leave()
+    expectLimitError()
+
+    await imeReplace('1200')
+    await leave()
+    expect(amountText()).toContain('1,200')
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    expect(amount().attributes('aria-describedby')).toBeUndefined()
+  })
+
+  it('保存時に出た案内は、値が同じ問題のまま欄を離れても残り、直して離れると消える', async () => {
+    await openDialog()
+    await type('0')
+    await leave()
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+    await submit()
+    expect(wrapper.find(ERROR).text()).toContain('1 or more')
+
+    await amount().trigger('focus')
+    await leave()
+    expect(wrapper.find(ERROR).text()).toContain('1 or more')
+
+    await imeReplace('1200')
+    await leave()
+    expect(wrapper.find(ERROR).exists()).toBe(false)
+  })
+
+  it('AC-13: 保存に失敗してもダイアログと入力値が残り、もう一度保存できる', async () => {
+    await openDialog()
+    mocks.setHourlyRate.mockReset()
+    mocks.setHourlyRate.mockRejectedValueOnce(httpError(500)).mockResolvedValueOnce({})
+    await type('1200')
+    await leave()
+    await submit()
+    expect(mocks.notifyError).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(amountText()).toContain('1,200')
+
+    await submit()
+    expect(mocks.setHourlyRate).toHaveBeenCalledTimes(2)
+    expect(mocks.setHourlyRate).toHaveBeenLastCalledWith(10, expect.objectContaining({ userId: 7, hourlyRate: 1200 }))
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   })
 })

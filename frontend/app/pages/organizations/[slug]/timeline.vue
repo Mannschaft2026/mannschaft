@@ -8,7 +8,7 @@ definePageMeta({
 
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
-const { org, isAdmin, isAdminOrDeputy } = useOrgShellContext()
+const { org } = useOrgShellContext()
 // OrgDetail.idは公開slug。現在のURLと一致したshellの内部IDだけを使う。
 const numericScopeId = computed(() => {
   const id = org.value?.numericId
@@ -16,6 +16,10 @@ const numericScopeId = computed(() => {
     ? id
     : null
 })
+
+// 操作の入口は画面表示時に取り直した権限で出し分ける（シェルの取得済みの役割は使わない）。
+const { canPost, canModerate, canInteract, reload } = useTimelineScopeCapabilities('organization', orgSlug)
+onMounted(() => { void reload() })
 
 const feedRef = ref<{ refresh: () => void } | null>(null)
 const feedReadable = ref(false)
@@ -44,13 +48,14 @@ function onPosted() {
 
     <div class="mx-auto max-w-2xl">
       <TimelinePostForm
-        v-if="feedReadable"
+        v-if="feedReadable && canPost"
         :key="`${orgSlug}:${numericScopeId}`"
         scope-type="ORGANIZATION"
         :scope-id="numericScopeId"
         :scope-slug="orgSlug"
         class="mb-4"
         @posted="onPosted"
+        @failed="reload"
       />
 
       <TimelineFeed
@@ -58,8 +63,11 @@ function onPosted() {
         :key="`${orgSlug}:${numericScopeId}`"
         scope-type="ORGANIZATION"
         :scope-id="numericScopeId"
-        :can-pin="isAdminOrDeputy"
-        :can-delete-others="isAdmin"
+        :can-pin="canModerate"
+        :can-delete-others="canModerate"
+        :can-reply="canInteract"
+        :can-react="canInteract"
+        @permission-recheck="reload"
         @read-access="onReadAccess"
       />
     </div>

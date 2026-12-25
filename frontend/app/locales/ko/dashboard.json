@@ -87,6 +87,7 @@
     "personal": {
       "find_team_title": "새로운 팀·조직 찾기",
       "find_team_description": "참여하고 싶은 팀이나 조직을 검색하여 서포터로 신청할 수 있습니다.\n멤버로 참가하려면 초대 링크가 필요합니다.",
+      "find_team_description_closed": "참여하고 싶은 팀이나 조직을 검색할 수 있습니다.\n멤버로 참가하려면 초대 링크가 필요합니다.",
       "find_team_button": "팀 찾기",
       "find_org_button": "조직 찾기",
       "create_team_title": "새로운 팀·조직 만들기",
@@ -533,6 +534,8 @@
     "pinError": "고정 작업에 실패했습니다",
     "deleted": "게시물이 삭제되었습니다",
     "deleteError": "삭제하지 못했습니다",
+    "deleteConfirmHeader": "게시물 삭제",
+    "deleteConfirmMessage": "이 게시물을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
     "reposted": "재게시했습니다",
     "repostError": "재게시하지 못했습니다"
   }

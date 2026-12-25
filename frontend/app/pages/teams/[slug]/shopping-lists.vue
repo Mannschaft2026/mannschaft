@@ -3,6 +3,7 @@ import type { ShoppingListResponse } from '~/types/shopping-list'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
@@ -30,7 +31,7 @@ async function loadLists() {
       await selectList(res.data[0]!)
     }
   } catch {
-    showError('買い物リストの取得に失敗しました')
+    showError(t('familyTeam.shopping.load_failed'))
   } finally {
     loading.value = false
   }
@@ -71,12 +72,12 @@ async function saveList() {
     showListDialog.value = false
     await loadLists()
   } catch {
-    showError('保存に失敗しました')
+    showError(t('familyTeam.common.save_failed'))
   }
 }
 
 async function removeList(list: ShoppingListResponse) {
-  if (!confirm(`「${list.name}」を削除しますか？`)) return
+  if (!confirm(t('familyTeam.common.delete_confirm', { name: list.name }))) return
   try {
     await shoppingApi.deleteShoppingList(teamSlug, list.id)
     if (selectedList.value?.id === list.id) {
@@ -85,7 +86,7 @@ async function removeList(list: ShoppingListResponse) {
     }
     await loadLists()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('familyTeam.common.delete_failed'))
   }
 }
 
@@ -97,21 +98,21 @@ onGateOk(async () => {
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
       <div>
-        <div class="mb-4 flex items-center justify-between">
-          <PageHeader title="買い物リスト" />
-          <Button label="リスト作成" icon="pi pi-plus" @click="openCreateList" />
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <PageHeader :title="$t('familyTeam.shopping.title')" />
+          <Button :label="$t('familyTeam.shopping.create_list')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="openCreateList" />
         </div>
 
         <PageLoading v-if="loading" size="40px" />
 
-        <div v-else class="grid gap-6 lg:grid-cols-3">
+        <div v-else class="grid grid-cols-1 gap-6 lg:grid-cols-3">
           <!-- リスト一覧 -->
           <div class="lg:col-span-1">
             <div class="flex flex-col gap-2">
@@ -131,13 +132,13 @@ onGateOk(async () => {
                   <div class="flex gap-1">
                     <Tag
                       v-if="list.template"
-                      value="テンプレート"
+                      :value="$t('familyTeam.shopping.template')"
                       severity="secondary"
                       class="text-xs"
                     />
                     <Tag
                       v-if="list.status === 'ARCHIVED'"
-                      value="アーカイブ"
+                      :value="$t('familyTeam.shopping.archived')"
                       severity="warn"
                       class="text-xs"
                     />
@@ -162,7 +163,7 @@ onGateOk(async () => {
                 </div>
               </div>
               <div v-if="lists.length === 0" class="py-4 text-center text-surface-400">
-                リストがありません
+                {{ $t('familyTeam.shopping.empty') }}
               </div>
             </div>
           </div>
@@ -174,7 +175,7 @@ onGateOk(async () => {
                 <h2 class="text-lg font-semibold">{{ selectedList.name }}</h2>
                 <Button
                   v-if="items.some((i) => i.checked)"
-                  label="チェック済みを削除"
+                  :label="$t('familyTeam.shopping.clear_checked')"
                   text
                   size="small"
                   severity="danger"
@@ -186,8 +187,8 @@ onGateOk(async () => {
               <div class="mb-4 flex gap-2">
                 <InputText
                   v-model="newItemName"
-                  class="flex-1"
-                  placeholder="アイテムを追加..."
+                  class="min-w-0 flex-1"
+                  :placeholder="$t('familyTeam.shopping.item_placeholder')"
                   @keyup.enter="addItem"
                 />
                 <Button icon="pi pi-plus" @click="addItem" />
@@ -223,12 +224,12 @@ onGateOk(async () => {
                   />
                 </div>
                 <div v-if="items.length === 0" class="py-4 text-center text-surface-400">
-                  アイテムがありません
+                  {{ $t('familyTeam.shopping.items_empty') }}
                 </div>
               </div>
             </SectionCard>
             <SectionCard v-else class="p-8 text-center text-surface-400">
-              リストを選択してください
+              {{ $t('familyTeam.shopping.select_prompt') }}
             </SectionCard>
           </div>
         </div>
@@ -236,23 +237,23 @@ onGateOk(async () => {
         <!-- リスト作成/編集ダイアログ -->
         <Dialog
           v-model:visible="showListDialog"
-          :header="editingList ? 'リストを編集' : 'リストを作成'"
+          :header="editingList ? $t('familyTeam.shopping.edit_title') : $t('familyTeam.shopping.create_title')"
           modal
           class="w-full max-w-md"
         >
           <div class="flex flex-col gap-4">
             <div>
-              <label class="mb-1 block text-sm font-medium">リスト名</label>
-              <InputText v-model="listName" class="w-full" placeholder="例: 週末の買い物" />
+              <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.shopping.form.name') }}</label>
+              <InputText v-model="listName" class="w-full" :placeholder="$t('familyTeam.shopping.form.name_placeholder')" />
             </div>
             <div class="flex items-center gap-2">
               <Checkbox v-model="isTemplate" :binary="true" input-id="isTemplate" />
-              <label for="isTemplate" class="text-sm">テンプレートとして保存</label>
+              <label for="isTemplate" class="text-sm">{{ $t('familyTeam.shopping.form.save_as_template') }}</label>
             </div>
           </div>
           <template #footer>
-            <Button label="キャンセル" text @click="showListDialog = false" />
-            <Button :label="editingList ? '更新' : '作成'" @click="saveList" />
+            <Button :label="$t('button.cancel')" text @click="showListDialog = false" />
+            <Button :label="editingList ? $t('button.update') : $t('button.create')" @click="saveList" />
           </template>
         </Dialog>
       </div>
