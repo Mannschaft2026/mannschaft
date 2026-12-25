@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { FeedbackResponse } from '~/types/admin-report'
+import type { FeedbackResponse, FeedbackStatus } from '~/types/admin-report'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -11,20 +11,32 @@ const { formatDateTime } = useDatetime()
 
 const feedbacks = ref<FeedbackResponse[]>([])
 const loading = ref(false)
-const statusFilter = ref<string | undefined>(undefined)
+const statusFilter = ref<FeedbackStatus | undefined>(undefined)
+const page = ref(0)
+const totalRecords = ref(0)
+const pageSize = 20
+// 後から発行した読み込みだけを反映する（絞り込み・スコープを素早く変えたとき古い応答で上書きしない）
+let loadSequence = 0
 const showRespondDialog = ref(false)
 const selectedFeedback = ref<FeedbackResponse | null>(null)
 const respondForm = ref({ adminResponse: '', isPublicResponse: false })
 const showStatusDialog = ref(false)
-const newStatus = ref('')
+const newStatus = ref<FeedbackStatus>('OPEN')
 
-const statusOptions = computed(() => [
-  { label: t('admin_support.feedbacks.all'), value: undefined },
-  { label: t('admin_support.feedbacks.status_new'), value: 'NEW' },
+const statusOptions = computed<{ label: string; value: FeedbackStatus }[]>(() => [
+  { label: t('admin_support.feedbacks.status_open'), value: 'OPEN' },
   { label: t('admin_support.feedbacks.status_in_progress'), value: 'IN_PROGRESS' },
   { label: t('admin_support.feedbacks.status_responded'), value: 'RESPONDED' },
   { label: t('admin_support.feedbacks.status_closed'), value: 'CLOSED' },
 ])
+const filterOptions = computed(() => [
+  { label: t('admin_support.feedbacks.all'), value: undefined },
+  ...statusOptions.value,
+])
+
+function statusLabel(status: FeedbackStatus) {
+  return statusOptions.value.find((option) => option.value === status)?.label ?? status
+}
 
 // admin API は scopeType・scopeId が必須（欠落は 400）。チーム／組織スコープのときだけ呼ぶ。
 const apiScopeType = computed<'TEAM' | 'ORGANIZATION' | null>(() => {
@@ -42,21 +54,42 @@ const hasValidScope = computed(() => apiScopeType.value !== null && apiScopeId.v
 const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
 async function load() {
+  const sequence = ++loadSequence
   // 入口ガードの判定が通るまで admin API を呼ばない。
-  if (!ready.value || !hasValidScope.value) return
+  const scopeType = apiScopeType.value
+  const scopeId = apiScopeId.value
+  if (!ready.value || scopeType === null || scopeId === null) return
   loading.value = true
   try {
     const res = await adminReportApi.getFeedbacks({
-      scopeType: apiScopeType.value,
-      scopeId: apiScopeId.value,
+      scopeType,
+      scopeId,
       status: statusFilter.value,
+      page: page.value,
+      size: pageSize,
     })
+    if (sequence !== loadSequence) return
+    // 状態の変更で現在のページが空になったら前のページへ戻す
+    if (res.data.length === 0 && page.value > 0) {
+      page.value = Math.max(0, Math.min(page.value - 1, res.meta.totalPages - 1))
+      await load()
+      return
+    }
     feedbacks.value = res.data
+    totalRecords.value = res.meta.total
   } catch {
+    if (sequence !== loadSequence) return
+    feedbacks.value = []
+    totalRecords.value = 0
     showError(t('admin_support.feedbacks.load_failed'))
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) loading.value = false
   }
+}
+
+function onPage(event: { page: number }) {
+  page.value = event.page
+  load()
 }
 
 function openRespond(fb: FeedbackResponse) {
@@ -100,9 +133,9 @@ async function changeStatus() {
   }
 }
 
-function statusSeverity(status: string) {
+function statusSeverity(status: FeedbackStatus) {
   switch (status) {
-    case 'NEW':
+    case 'OPEN':
       return 'info'
     case 'IN_PROGRESS':
       return 'warn'
@@ -110,12 +143,20 @@ function statusSeverity(status: string) {
       return 'success'
     case 'CLOSED':
       return 'secondary'
-    default:
-      return 'secondary'
   }
 }
 
-watch([statusFilter, apiScopeType, apiScopeId], () => load())
+watch(statusFilter, () => {
+  page.value = 0
+  load()
+})
+// スコープを切り替えたら、前のスコープの一覧を残さず1ページ目から読み直す
+watch([apiScopeType, apiScopeId], () => {
+  page.value = 0
+  feedbacks.value = []
+  totalRecords.value = 0
+  load()
+})
 whenAdminGuardReady(ready, load)
 </script>
 
@@ -125,7 +166,7 @@ whenAdminGuardReady(ready, load)
       <PageHeader :title="$t('admin_support.feedbacks.title')" />
       <Select
         v-model="statusFilter"
-        :options="statusOptions"
+        :options="filterOptions"
         option-label="label"
         option-value="value"
         :placeholder="$t('label.status')"
@@ -135,9 +176,19 @@ whenAdminGuardReady(ready, load)
 
     <PersonalScopeUnsupportedNotice v-if="!hasValidScope" />
 
-    <PageLoading v-else-if="loading" />
-
-    <DataTable v-else :value="feedbacks" striped-rows data-key="id">
+    <DataTable
+      v-else
+      :value="feedbacks"
+      :loading="loading"
+      lazy
+      paginator
+      :rows="pageSize"
+      :total-records="totalRecords"
+      :first="page * pageSize"
+      striped-rows
+      data-key="id"
+      @page="onPage"
+    >
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ $t('admin_support.feedbacks.empty') }}</div>
       </template>
@@ -145,7 +196,7 @@ whenAdminGuardReady(ready, load)
       <Column field="title" :header="$t('admin_support.feedbacks.column_title')" />
       <Column :header="$t('label.status')" style="width: 120px">
         <template #body="{ data }">
-          <Tag :value="data.status" :severity="statusSeverity(data.status)" />
+          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
       <Column :header="$t('admin_support.feedbacks.column_votes')" style="width: 80px">
@@ -223,12 +274,7 @@ whenAdminGuardReady(ready, load)
         <label class="mb-1 block text-sm font-medium">{{ $t('admin_support.feedbacks.new_status') }}</label>
         <Select
           v-model="newStatus"
-          :options="[
-            { label: $t('admin_support.feedbacks.status_new'), value: 'NEW' },
-            { label: $t('admin_support.feedbacks.status_in_progress'), value: 'IN_PROGRESS' },
-            { label: $t('admin_support.feedbacks.status_responded'), value: 'RESPONDED' },
-            { label: $t('admin_support.feedbacks.status_closed'), value: 'CLOSED' },
-          ]"
+          :options="statusOptions"
           option-label="label"
           option-value="value"
           class="w-full"
