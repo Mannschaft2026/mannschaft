@@ -52,13 +52,15 @@
       "submit": "Antwort senden",
       "submitted": "Deine Antwort wurde gesendet",
       "failed": "Antwort konnte nicht gesendet werden",
-      "closed": "Dieser Sicherheitscheck ist beendet. Du hast nicht geantwortet",
-      "not_target": "Du gehörst nicht zu den Empfängern dieses Sicherheitschecks"
+      "closed": "Dieser Sicherheitscheck ist beendet. Du hast nicht geantwortet"
     },
     "error": {
       "closed": "Dieser Sicherheitscheck ist bereits beendet",
       "already_responded": "Du hast bereits geantwortet",
-      "remind_too_frequent": "Vor Kurzem wurde bereits eine Erinnerung gesendet. Bitte später erneut versuchen"
+      "remind_too_frequent": "Vor Kurzem wurde bereits eine Erinnerung gesendet. Bitte später erneut versuchen",
+      "not_found": "Dieser Sicherheitscheck wurde nicht gefunden",
+      "invalid_status": "Bitte wähle deinen Status erneut aus",
+      "access_denied": "Du hast keinen Zugriff auf diesen Sicherheitscheck"
     }
   }
 }

@@ -171,7 +171,7 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
 
   it('安否確認の結果', async () => {
     const r = (key: string, values?: Record<string, string | number>) => sc(`results.${key}`, values)
-    const detailProps = { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: true, canRespond: true, reloadList: vi.fn() }
+    const detailProps = { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: true, reloadList: vi.fn(), listFailure: async () => null }
     const states = ['SAFE', 'NEED_SUPPORT', 'OTHER'].map(s => sc(`response.${s}`))
     const { wrapper } = await render(SafetyCheckDetail, locale, detailProps)
     expect(squash(wrapper.find('h2').text())).toBe(`${sc('drill')} C1`)
@@ -207,24 +207,29 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
     // 理由の分かる失敗は、BE の日本語文言ではなく利用中の言語で出す
     api.getSafetyCheck!.mockResolvedValue({ data: check(1, 'ACTIVE', true) })
     const again = (await render(SafetyCheckDetail, locale, detailProps)).wrapper
-    for (const [code, key] of [['SAFETY_002', 'closed'], ['SAFETY_011', 'remind_too_frequent']] as const) {
-      api.sendReminder!.mockRejectedValue({ statusCode: 409, data: { error: { code, message: 'BE の日本語' } } })
+    for (const [code, key] of [['SAFETY_001', 'not_found'], ['SAFETY_002', 'closed'], ['SAFETY_004', 'invalid_status'], ['SAFETY_010', 'access_denied'], ['SAFETY_011', 'remind_too_frequent']] as const) {
+      api.sendReminder!.mockRejectedValue({ statusCode: 400, data: { error: { code, message: 'BE の日本語' } } })
       await click(again, '[data-icon="pi pi-bell"]')
       expect(last('error')).toBe(sc(`error.${key}`))
+    }
+    for (const [code, expected] of [['COMMON_001', text(locale, 'error.COMMON_001')], ['COMMON_002', text(locale, 'error.COMMON_002')], ['NEW_001', r('remind_failed')]] as const) {
+      api.sendReminder!.mockRejectedValue({ statusCode: 400, data: { error: { code, message: 'BE の日本語' } } })
+      await click(again, '[data-icon="pi pi-bell"]')
+      expect(last('error')).toBe(expected)
     }
   })
 
   it('安否確認の回答', async () => {
     const re = (key: string) => sc(`respond.${key}`)
     const states = ['SAFE', 'NEED_SUPPORT', 'OTHER'].map(s => sc(`response.${s}`))
-    const { wrapper } = await render(SafetyResponseForm, locale, { check: check(1, 'ACTIVE', false), canRespond: true, submitting: false, disabled: false })
+    const { wrapper } = await render(SafetyResponseForm, locale, { check: check(1, 'ACTIVE', false), submitting: false, disabled: false })
     expect(wrapper.find('h3').text()).toBe(re('title'))
     expect(wrapper.find('legend').text()).toBe(re('prompt'))
     expect(wrapper.findAll('label').map(l => l.text())).toEqual([...states, re('message')])
     expect(attr(wrapper, 'label')).toEqual([re('submit')])
     await wrapper.find('form').trigger('submit')
     expect(wrapper.find('[role="alert"]').text()).toBe(re('status_required'))
-    const sender = (await render(SafetyCheckDetail, locale, { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: false, canRespond: true, reloadList: vi.fn() }, ['SafetyResponseForm'])).wrapper
+    const sender = (await render(SafetyCheckDetail, locale, { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: false, reloadList: vi.fn(), listFailure: async () => null }, ['SafetyResponseForm'])).wrapper
     const send = async () => {
       await sender.find('input[value="SAFE"]').setValue()
       await sender.find('form').trigger('submit')
@@ -240,8 +245,6 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
     expect(last('error')).toBe(sc('error.already_responded'))
     await wrapper.setProps({ check: check(1, 'CLOSED', false) } as never)
     expect(wrapper.find('p').text()).toBe(re('closed'))
-    await wrapper.setProps({ canRespond: false } as never)
-    expect(wrapper.find('p').text()).toBe(re('not_target'))
     await wrapper.setProps({ check: check(1, 'CLOSED', false, { myResponse: { status: 'NEED_SUPPORT', message: null, respondedAt: 'd' } }) } as never)
     expect(tags(wrapper)).toEqual([states[1]])
   })

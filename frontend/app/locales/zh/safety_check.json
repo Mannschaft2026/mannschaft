@@ -52,13 +52,15 @@
       "submit": "回复",
       "submitted": "已发送回复",
       "failed": "发送回复失败",
-      "closed": "此安全确认已结束，您未回复",
-      "not_target": "您不在此安全确认的对象范围内"
+      "closed": "此安全确认已结束，您未回复"
     },
     "error": {
       "closed": "此安全确认已经结束",
       "already_responded": "您已经回复过了",
-      "remind_too_frequent": "距离上次提醒时间过短，请稍后再试"
+      "remind_too_frequent": "距离上次提醒时间过短，请稍后再试",
+      "not_found": "找不到该安全确认",
+      "invalid_status": "请重新选择您的状态",
+      "access_denied": "您没有查看此安全确认的权限"
     }
   }
 }

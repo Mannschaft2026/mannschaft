@@ -50,7 +50,7 @@ async function fetchChecks(): Promise<SafetyCheck[]> {
   return (await safetyApi.listSafetyChecks({ scopeType: props.scopeType, scopeId: scopeId.value, size: 20 })).data
 }
 
-async function loadChecks() {
+async function runLoad() {
   // 送信中に画面を離れたあとの取り直しは要らない
   if (unmounted) return
   const seq = ++requestSeq
@@ -67,6 +67,23 @@ async function loadChecks() {
   } finally {
     if (seq === requestSeq) loading.value = false
   }
+}
+
+let latestLoad: Promise<void> = Promise.resolve()
+
+function loadChecks(): Promise<void> {
+  latestLoad = runLoad()
+  return latestLoad
+}
+
+/** 進行中の一覧の取得を待ち、その失敗を返す（成功なら null）。詳細が同じ原因の失敗を二重に知らせないために使う。 */
+async function listFailure(): Promise<unknown> {
+  let awaited: Promise<void>
+  do {
+    awaited = latestLoad
+    await awaited
+  } while (awaited !== latestLoad)
+  return loadError.value
 }
 
 async function selectCheck(checkId: number) {
@@ -139,7 +156,7 @@ onBeforeUnmount(() => {
                   $t('safetyCheck.list_rate', { rate: safetyResponseRate(check.respondedCount ?? 0, check.totalTargetCount) })
                 }}</span>
                 <Tag
-                  v-else-if="roleName !== 'GUEST'"
+                  v-else
                   :value="check.myResponse ? $t('safetyCheck.responded') : $t('safetyCheck.results.unresponded')"
                   :severity="check.myResponse ? 'success' : 'warn'"
                   rounded
@@ -163,8 +180,8 @@ onBeforeUnmount(() => {
             :scope-type="scopeType"
             :scope-id="scopeId"
             :can-manage="isAdminOrDeputy"
-            :can-respond="roleName !== 'GUEST'"
             :reload-list="loadChecks"
+            :list-failure="listFailure"
           />
         </SectionCard>
         <SectionCard v-else-if="selectedCheckId === null">
