@@ -3,7 +3,7 @@ import { waitForHydration } from '../helpers/wait'
 import { MOCK_PERMISSIONS, TEAM_ID, mockTeam, mockTeamFeatureApis } from './helpers'
 
 /**
- * F03.6 緊急安否確認（モック E2E）。CMP-261225-1334 でモックを BE の実際の要求・応答の形に直した。
+ * F03.6 緊急安否確認（モック E2E）。CMP-261226-0027 でモックを BE の実際の要求・応答の形に直した。
  *
  *  - 一覧・詳細の応答に responseStats は無い。回答数は respondedCount（管理者だけ。一般メンバーは null）
  *  - 結果は GET /{id}/results（件数と回答）、未回答者は GET /{id}/unresponded

@@ -3,7 +3,7 @@ package com.mannschaft.app.safetycheck.event;
 import java.util.List;
 
 /**
- * 安否確認の発動・リマインドの通知イベント（CMP-261225-1334）。
+ * 安否確認の発動・リマインドの通知イベント（CMP-261226-0027）。
  *
  * <p>業務トランザクションの内側では本イベントを publish するだけに留め、文面・言語・リンク先の組み立てと配送は
  * {@link SafetyCheckNotificationListener}（{@code AFTER_COMMIT}）が行う（Issue #2834 / CMP-056）。</p>

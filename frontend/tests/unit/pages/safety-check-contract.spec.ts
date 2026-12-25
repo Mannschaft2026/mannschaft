@@ -7,7 +7,7 @@ import OrgSafety from '~/pages/organizations/[slug]/safety.vue'
 import { createSafetyCheckServer, FakeApiError, ME, NUMERIC_SCOPE_ID, type FakeCall, type FakeCheck } from './safetyCheckFakeServer'
 
 /**
- * CMP-261225-1334: 安否確認の画面を、実際の API の要求・応答の形（safetyCheckFakeServer.ts）で動かして検証する。
+ * CMP-261226-0027: 安否確認の画面を、実際の API の要求・応答の形（safetyCheckFakeServer.ts）で動かして検証する。
  * useSafetyCheckApi ではなく useApi を差し替えるので、送る URL・本文と受け取る応答の食い違いがここで落ちる。
  */
 const mocks = vi.hoisted(() => ({

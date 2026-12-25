@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 結果・未回答者の応答に、利用者の表示名とアバターを一括で付ける（CMP-261225-1334）。
+ * 結果・未回答者の応答に、利用者の表示名とアバターを一括で付ける（CMP-261226-0027）。
  *
  * <p>照会の回数は人数に比例しない。利用者情報は他ドメインの照会なので、新しい呼び出しは安否確認の
  * {@code @Transactional} の外で行う（番人 D-3T）。結果集計は {@code SafetyCheckController} が Service の結果を

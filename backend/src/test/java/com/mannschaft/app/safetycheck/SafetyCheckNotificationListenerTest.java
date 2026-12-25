@@ -38,7 +38,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
- * {@link SafetyCheckNotificationListener} の単体テスト（CMP-261225-1334 AC-8 / AC-14）。
+ * {@link SafetyCheckNotificationListener} の単体テスト（CMP-261226-0027 AC-8 / AC-14）。
  *
  * <p>文面は本番のメッセージファイルで組み立てる。実 DB での宛先の照合は {@link SafetyCheckNotificationCommittedIT}。</p>
  */

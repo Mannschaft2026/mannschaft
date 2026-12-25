@@ -11,7 +11,7 @@ import SafetyOrgPage from '~/pages/organizations/[slug]/safety.vue'
  * そのまま落ちていた。エラー専用状態（DashboardErrorState / safety-org-list-error-state）
  * で修正した。
  *
- * 一覧の本文は共通部品 SafetyCheckPanel が描く（CMP-261225-1334）。応答の中身の検証は safety-check-contract.spec.ts。
+ * 一覧の本文は共通部品 SafetyCheckPanel が描く（CMP-261226-0027）。応答の中身の検証は safety-check-contract.spec.ts。
  *
  * 検証観点:
  *   SO-001 取得失敗時に safety-org-list-error-state が描画される

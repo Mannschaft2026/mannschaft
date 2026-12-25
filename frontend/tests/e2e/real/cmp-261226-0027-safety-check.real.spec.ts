@@ -1,5 +1,5 @@
 /**
- * 安否確認（/teams/{slug}/safety・/organizations/{slug}/safety）— 実機 E2E（CMP-261225-1334）
+ * 安否確認（/teams/{slug}/safety・/organizations/{slug}/safety）— 実機 E2E（CMP-261226-0027）
  *
  * API モックなし。実 BE・実 DB・実ブラウザで、チームと組織の両方について次を確かめる。
  *   - 管理者が画面から発動（通常・訓練）→ メンバーがお知らせから開いて回答 → 管理者の結果と一覧に反映
@@ -15,7 +15,7 @@
  * 実行（使い捨ての DB を使うこと）:
  *   BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> \
  *   N1P1_MYSQL_CONTAINER=<MySQL コンテナ> N1P1_VALKEY_CONTAINER=<Valkey コンテナ> \
- *   npx playwright test tests/e2e/real/cmp-261225-1334-safety-check.real.spec.ts \
+ *   npx playwright test tests/e2e/real/cmp-261226-0027-safety-check.real.spec.ts \
  *     -c playwright-real.config.ts --project chromium-real --no-deps
  * SHOT_DIR を指定すると、主な状態の画面をそのフォルダーへ保存する。
  */
@@ -28,7 +28,7 @@ import { API, FE, createActor, must, sql, type Actor } from './helpers/n1p1-worl
 import {
   TARGET_COUNT, buildWorld, createSafetyScope, ids, joinScope, recipients, resetErrorReportLimit, seedCheck, teardownWorld,
   type SafetyScope, type ScopeType, type World,
-} from './helpers/cmp261225-1334-world'
+} from './helpers/cmp261226-0027-world'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 test.setTimeout(240_000)

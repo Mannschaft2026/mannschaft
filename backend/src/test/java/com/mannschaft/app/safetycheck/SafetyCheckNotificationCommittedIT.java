@@ -36,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * 安否確認の通知が、正しい人だけに・実在する画面へのリンク付きで作られることを実 DB で確かめる
- * （CMP-261225-1334 AC-8 / AC-14）。
+ * （CMP-261226-0027 AC-8 / AC-14）。
  *
  * <p>通知は {@code AFTER_COMMIT} で発火する。テストをトランザクションで包むと通知が 1 件も作られず
  * 「届かないこと」の検査が偽の緑になるため、クラスに {@code @Transactional} を付けず実際にコミットする。
@@ -44,7 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  */
 @AutoConfigureMockMvc(addFilters = false)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("安否確認の通知の宛先・文面・リンク（CMP-261225-1334）")
+@DisplayName("安否確認の通知の宛先・文面・リンク（CMP-261226-0027）")
 class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
 
     private static final String BASE = "/api/v1/safety-checks";
@@ -227,7 +227,7 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
         jdbcTemplate.execute("CREATE TRIGGER " + FAIL_TRIGGER + " BEFORE INSERT ON notifications FOR EACH ROW "
                 + "IF NEW.source_type = 'SAFETY_CHECK' AND NEW.scope_id = " + fixtures.scopeId() + " THEN "
                 + "INSERT INTO " + FAIL_PROBE + " VALUES (NEW.scope_id); "
-                + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-261225-1334 injected failure'; END IF");
+                + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-261226-0027 injected failure'; END IF");
     }
 
     private void dropFailTrigger() {

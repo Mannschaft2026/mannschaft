@@ -7,7 +7,7 @@ import {
 } from './n1p1-world'
 
 /**
- * 安否確認（/teams/{slug}/safety・/organizations/{slug}/safety）の実機 E2E の前提データ（CMP-261225-1334）。
+ * 安否確認（/teams/{slug}/safety・/organizations/{slug}/safety）の実機 E2E の前提データ（CMP-261226-0027）。
  * API・SQL を使うのは前提データの作成・後始末と、画面に出ない事実（通知の受信者）の確認だけ。
  *
  * チーム・組織とも同じ顔ぶれ。対象者（分母）は 5 人:
@@ -17,7 +17,7 @@ import {
  *   outsider(別チームの ADMIN) / operator(SYSTEM_ADMIN のみ)
  */
 export const TAG = `Q${RUN}`
-const LEDGER = path.resolve('tests', 'e2e', '.auth', 'cmp261225-1334-assets.json')
+const LEDGER = path.resolve('tests', 'e2e', '.auth', 'cmp261226-0027-assets.json')
 const GUEST_ROLE_ID = 6
 const SYSTEM_ADMIN_ROLE_ID = 1
 export const TARGET_COUNT = 5

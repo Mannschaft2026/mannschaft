@@ -29,13 +29,13 @@ import static org.awaitility.Awaitility.await;
 
 /**
  * 終了・リマインド・回答が同時に走っても、終了が取り消されず、終了後の回答・催促・二重回答が残らないことを
- * 実 DB で確かめる（CMP-261225-1334）。
+ * 実 DB で確かめる（CMP-261226-0027）。
  *
  * <p>先の操作のトランザクションを開いたまま後の操作を別スレッドで始め、行ロックで待っていることを
  * {@code performance_schema.data_lock_waits} で観測してから先をコミットする（時間待ちで順序を作らない）。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("安否確認の並行操作（CMP-261225-1334）")
+@DisplayName("安否確認の並行操作（CMP-261226-0027）")
 class SafetyCheckConcurrencyIT extends AbstractMySqlIntegrationTest {
 
     private static final long TIMEOUT_SECONDS = 30;

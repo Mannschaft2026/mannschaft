@@ -1,7 +1,7 @@
 import type { SafetyCheck, SafetyCheckResults, SafetyResponder, SafetyUnrespondedUser } from '~/types/safety'
 
 /**
- * 安否確認 API（F03.6）の擬似サーバー。CMP-261225-1334。
+ * 安否確認 API（F03.6）の擬似サーバー。CMP-261226-0027。
  *
  * 画面が期待する形ではなく、**BE が実際に受け付ける要求・返す応答の形**だけを再現する。
  *  - `POST /safety-checks` の scopeId は数値（Long）。slug など数値でない値は 400

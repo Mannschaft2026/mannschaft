@@ -38,7 +38,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * 安否確認の発動→回答→集計→終了を、画面が使う HTTP の要求・応答 JSON の形で固定する統合テスト
- * （CMP-261225-1334。実 MySQL・サービスのモックなし）。
+ * （CMP-261226-0027。実 MySQL・サービスのモックなし）。
  *
  * <p>AC 番号は同戦役の受け入れ条件。通知（AC-8 / AC-14）は {@code AFTER_COMMIT} なので
  * コミットする {@link SafetyCheckNotificationCommittedIT} で確かめる。</p>
@@ -47,7 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("安否確認 発動〜回答〜集計〜終了の HTTP 契約（CMP-261225-1334）")
+@DisplayName("安否確認 発動〜回答〜集計〜終了の HTTP 契約（CMP-261226-0027）")
 class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
 
     private static final String BASE = "/api/v1/safety-checks";

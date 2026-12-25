@@ -3,7 +3,7 @@ import type { SafetyCheck } from '~/types/safety'
 import { safetyResponseRate } from '~/utils/safetyCheck'
 
 /**
- * チーム・組織で共通の安否確認の本文（一覧・発動・詳細）。CMP-261225-1334。
+ * チーム・組織で共通の安否確認の本文（一覧・発動・詳細）。CMP-261226-0027。
  * アクセスゲートとレイアウトは各ページが持ち、ゲートを通ったあとにだけこの部品を描く。
  * 選択は URL の `?check={id}` を唯一の状態とし、通知のリンク・再読込・戻るでも同じ表示になる。
  */
