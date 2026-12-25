@@ -63,6 +63,8 @@ async function mountPage() {
         Dialog: true,
         PageHeader: true,
         LoadingBounce: true,
+        // CMP-261010-1128 AC-1128-40: ゲート拒否は ScopeNotFound の代わりに入口判定の部品 ScopeDeniedEntry（実描画は app/components/ScopeDeniedEntry.spec.ts）
+        ScopeDeniedEntry: { template: '<div data-testid="scope-denied-entry" />' },
       },
     },
   })
@@ -82,12 +84,13 @@ beforeEach(() => {
 // チーム詳細の取得失敗は、ページ共通のゲート（useTeamAccessGate。CMP-261124-0159 PR-F2d）が受け持つ。
 // 403/404 は共通の「見つかりません」（ScopeNotFound）、5xx・通信断はエラー表示＋再試行。いずれも本文（シフト API）は描画・取得しない。
 describe('シフト画面のチーム取得失敗時の表示（CMP-261010-1814 / ゲート）', () => {
-  it.each([403, 404])('チーム詳細が %i なら共通の「見つかりません」を出し、エラーページ・トースト・再試行・本文を出さない', async (statusCode) => {
+  it.each([403, 404])('チーム詳細が %i なら入口判定の部品（ScopeDeniedEntry。CMP-261010-1128）を出し、エラーページ・トースト・再試行・本文を出さない', async (statusCode) => {
     const error = Object.assign(new Error('denied'), { statusCode, response: { status: statusCode } })
     mocks.getTeam.mockRejectedValue(error)
     const wrapper = await mountPage()
 
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: ゲート拒否は ScopeDeniedEntry').toBe(true)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(mocks.showError).not.toHaveBeenCalled()
     expect(mocks.notifyError).not.toHaveBeenCalled()
     expect(mocks.handleApiError).not.toHaveBeenCalled()
