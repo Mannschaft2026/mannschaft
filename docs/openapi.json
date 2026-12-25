@@ -210566,6 +210566,21 @@
           }
         }
       },
+      "MySafetyResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "SafetyCheckResponse": {
         "type": "object",
         "properties": {
@@ -210595,9 +210610,16 @@
           "message": {
             "type": "string"
           },
+          "myResponse": {
+            "$ref": "#/components/schemas/MySafetyResponse"
+          },
           "reminderIntervalMinutes": {
             "type": "integer",
             "format": "int32"
+          },
+          "respondedCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "scopeId": {
             "type": "integer",
@@ -253173,6 +253195,9 @@
       "UnrespondedUserResponse": {
         "type": "object",
         "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
           "displayName": {
             "type": "string"
           },
@@ -253187,6 +253212,51 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/SafetyCheckResultsResponse"
+          }
+        }
+      },
+      "SafetyCheckResultItemResponse": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "gpsLatitude": {
+            "type": "number"
+          },
+          "gpsLongitude": {
+            "type": "number"
+          },
+          "gpsShared": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          },
+          "messageSource": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "safetyCheckId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -253208,7 +253278,7 @@
           "responses": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SafetyResponseResponse"
+              "$ref": "#/components/schemas/SafetyCheckResultItemResponse"
             }
           },
           "safeCount": {
