@@ -2595,6 +2595,7 @@ public class GlobalExceptionHandler {
             // F01.3 テンプレート・モジュール管理機能（TemplateErrorCode）の残り未登録分。
             Map.entry("TMPL_001", HttpStatus.NOT_FOUND),                 // テンプレートが見つからない（兄弟 TMPL_002 と同流儀）
             Map.entry("TMPL_006", HttpStatus.CONFLICT),                  // DEFAULTモジュールは設定変更不可
+            Map.entry("TMPL_007", HttpStatus.CONFLICT),                  // テンプレートの slug 重複
             // TMPL_004/005（プラン/レベル制限）は課金ゲートの意味づけが割れるため見送り（既定 400 のまま）。
 
             // F05.2 回覧板（CirculationErrorCode）: 兄弟 EVENT_033/SCHEDULE_073（自己代理禁止）と同流儀で 422。

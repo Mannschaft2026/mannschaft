@@ -112,7 +112,7 @@
       "admin_only_locked": "Only the team admin themselves can assign or remove permission groups (deputy admins can only view them)",
       "role_mismatch": "Target role mismatch (this member is {role})",
       "role_mismatch_remove": "Groups whose target role no longer matches are still assigned ({groups}). Uncheck them before saving (they cannot be checked again)",
-      "assigned_admin_only": "This member has permission groups assigned, so only an admin can remove them or change their role",
+      "assigned_admin_only": "Members with permission groups assigned can only be removed or have their role changed by an admin",
       "assigned_admin_only_short": "Admin only",
       "assigned_admin_only_forbidden": "Only an admin can do this. Removing, changing the role of, or blocking a member who has permission groups assigned is limited to the admin themselves",
       "peer_admin_only": "Only an admin can remove admins or deputy admins or change their role",

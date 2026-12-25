@@ -112,7 +112,7 @@
       "admin_only_locked": "Berechtigungsgruppen zuweisen oder entfernen kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen)",
       "role_mismatch": "Zielrolle stimmt nicht überein (dieses Mitglied ist {role})",
       "role_mismatch_remove": "Es sind noch Gruppen zugewiesen, deren Zielrolle nicht mehr passt ({groups}). Entfernen Sie die Markierung vor dem Speichern (sie kann nicht erneut gesetzt werden)",
-      "assigned_admin_only": "Diesem Mitglied sind Berechtigungsgruppen zugewiesen, daher kann nur ein Administrator es entfernen oder seine Rolle ändern",
+      "assigned_admin_only": "Mitglieder mit zugewiesenen Berechtigungsgruppen können nur von einem Administrator entfernt oder in ihrer Rolle geändert werden",
       "assigned_admin_only_short": "Nur Admin",
       "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten",
       "peer_admin_only": "Nur ein Administrator kann Administratoren oder stellvertretende Administratoren entfernen oder ihre Rolle ändern",

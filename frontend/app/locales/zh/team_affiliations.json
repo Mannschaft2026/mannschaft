@@ -112,7 +112,7 @@
       "admin_only_locked": "权限组的分配与解除只能由团队管理员本人进行（副管理员仅可查看）",
       "role_mismatch": "对象角色不匹配（该成员为 {role}）",
       "role_mismatch_remove": "仍分配着对象角色已不匹配的权限组（{groups}）。请先取消勾选再保存（无法再次勾选）",
-      "assigned_admin_only": "该成员已分配权限组，只有管理员可以将其移除或更改角色",
+      "assigned_admin_only": "已分配权限组的成员，只有管理员可以将其移除或更改其角色",
       "assigned_admin_only_short": "仅管理员可更改",
       "assigned_admin_only_forbidden": "只有管理员可以执行此操作。对已分配权限组的成员进行移除、更改角色或屏蔽，仅限管理员本人",
       "peer_admin_only": "只有管理员可以移除管理员和副管理员或更改其角色",
