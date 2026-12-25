@@ -1,9 +1,11 @@
 package com.mannschaft.app.incident.repository;
 
 import com.mannschaft.app.incident.entity.IncidentEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -19,6 +21,13 @@ public interface IncidentRepository extends JpaRepository<IncidentEntity, Long> 
      * ID で未削除のインシデントを取得する。
      */
     Optional<IncidentEntity> findByIdAndDeletedAtIsNull(Long id);
+
+    /**
+     * ID で未削除のインシデントを、行をロックして取得する（同じインシデントへの割当を直列化する）。
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM IncidentEntity i WHERE i.id = :id AND i.deletedAt IS NULL")
+    Optional<IncidentEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * スコープに紐づく未削除インシデントを作成日時降順で取得する。

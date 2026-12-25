@@ -650,6 +650,28 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 利用者がスコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>か（CMP-261225-1443。インシデントの担当者の検証用）。
+     *
+     * <p>{@link #canAccessScopeContentWithoutExemption} が真で、SUPPORTER の在籍が無く、本人が未削除かつ ACTIVE の人。
+     * 条件は {@link TeamRecipientAccessQuery#findActiveRegularMemberIds} の 1 か所にあり、候補一覧
+     * {@link #listActiveRegularMemberIds} と共有する。ID が null なら照会せずに false。トランザクションを開かない。</p>
+     */
+    public boolean isActiveRegularMember(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        return !teamRecipientAccessQuery.findActiveRegularMemberIds(scopeType, scopeId, userId).isEmpty();
+    }
+
+    /** {@link #isActiveRegularMember} が真になる利用者 ID の一覧（昇順。照会は 1 本）。 */
+    public List<Long> listActiveRegularMemberIds(Long scopeId, String scopeType) {
+        if (scopeId == null) {
+            return List.of();
+        }
+        return teamRecipientAccessQuery.findActiveRegularMemberIds(scopeType, scopeId, null);
+    }
+
+    /**
      * チームの管理者宛の通知の宛先: 在籍中の ADMIN と、指定した権限を持つ在籍中の DEPUTY_ADMIN を、
      * {@link #filterActiveMemberKindMembers} の在籍条件（MEMBER 種別・在籍のアーカイブなし・SUPPORTER 行なし・
      * 未削除かつ ACTIVE）で絞ったもの（CMP-261216-1048 PR-3。両ロールで条件を揃える）。
