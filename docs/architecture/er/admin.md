@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 9
+- テーブル数: 10
 - ビュー数: 0
 
 ## ER 図
@@ -38,6 +38,12 @@ erDiagram
         bigint feedback_id FK
         bigint user_id "ID参照"
     }
+    maintenance_mode_state {
+        binary id PK
+        tinyint singleton_key UK
+        bigint schedule_id "ID参照"
+        bigint changed_by "ID参照"
+    }
     maintenance_schedules {
         bigint id PK
         bigint created_by "ID参照"
@@ -49,6 +55,7 @@ erDiagram
         bigint id PK
         bigint created_by "ID参照"
     }
+    schedules
     teams
     users
     users ||..o{ admin_action_templates : "ID参照(FKなし) created_by"
@@ -59,6 +66,8 @@ erDiagram
     users ||..o{ feedback_submissions : "ID参照(FKなし) submitted_by"
     feedback_submissions ||--o{ feedback_votes : "feedback_id"
     users ||..o{ feedback_votes : "ID参照(FKなし) user_id"
+    schedules |o..o{ maintenance_mode_state : "ID参照(FKなし) schedule_id"
+    users |o..o{ maintenance_mode_state : "ID参照(FKなし) changed_by"
     users ||..o{ maintenance_schedules : "ID参照(FKなし) created_by"
     users ||..o{ platform_announcements : "ID参照(FKなし) created_by"
 ```
@@ -162,6 +171,18 @@ erDiagram
 | `feedback_id` | `bigint unsigned` | NO | （なし） |  |
 | `user_id` | `bigint unsigned` | NO | （なし） |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+
+### `maintenance_mode_state`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `singleton_key` | `tinyint` | NO | （なし） |  |
+| `mode` | `varchar(20)` | NO | （なし） |  |
+| `schedule_id` | `bigint unsigned` | YES | NULL |  |
+| `message` | `text` | YES | NULL |  |
+| `changed_by` | `bigint unsigned` | YES | NULL |  |
+| `changed_at` | `datetime(6)` | NO | （なし） |  |
 
 ### `maintenance_schedules`
 

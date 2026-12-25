@@ -447,6 +447,8 @@ public enum AuditEventType {
     SYSTEM_ADMIN_EMAIL_OUTBOX_RETRIED(AuditEventCategory.ADMIN_ACTION),
     /** SYSTEM_ADMIN が PENDING メールをキャンセルした。 */
     SYSTEM_ADMIN_EMAIL_OUTBOX_CANCELLED(AuditEventCategory.ADMIN_ACTION),
+    /** F10.1 メンテナンスモードを切り替えた。metadata は旧モード（from）・新モード（to）。自動切替は実行者なし。 */
+    MAINTENANCE_MODE_CHANGED(AuditEventCategory.ADMIN_ACTION),
 
     // ─── BULLETIN (F05.1 掲示板モデレーション) ──────────────────
     /** 他者の掲示板スレッドを削除した（管理者/DEPUTY による削除）。本人削除は記録しない。 */
