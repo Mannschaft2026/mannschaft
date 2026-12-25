@@ -39,7 +39,8 @@ export interface IncidentResponse {
 
 export interface IncidentAssignee {
   userId: number
-  displayName: string
+  /** 退会などで名前を引けないときは null */
+  displayName: string | null
 }
 
 export interface IncidentCategoryResponse {

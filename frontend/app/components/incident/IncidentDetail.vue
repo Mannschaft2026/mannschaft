@@ -43,6 +43,9 @@ const assigneeId = ref<number | null>(null)
 const candidates = ref<IncidentAssignee[]>([])
 const candidatesLoading = ref(false)
 const candidatesFailed = ref(false)
+/** 名前を引けない利用者（退会など）は、BE が displayName を null で返す。 */
+const displayNameOf = (assignee: IncidentAssignee): string => assignee.displayName ?? t('incident.detail.unknown_user')
+const candidateOptions = computed(() => candidates.value.map((c) => ({ ...c, displayName: displayNameOf(c) })))
 /** 候補の取得は「最後の要求が勝つ」。閉じた後や開き直した後に届く古い応答は捨てる。 */
 let candidatesSeq = 0
 const submitting = ref(false)
@@ -262,7 +265,7 @@ watch(() => props.incidentId, () => {
           :key="assignee.userId"
           class="min-w-0 rounded bg-surface-100 px-2 py-0.5 [overflow-wrap:anywhere] dark:bg-surface-700"
         >
-          {{ assignee.displayName }}
+          {{ displayNameOf(assignee) }}
         </span>
         <span v-if="incident.assignees.length === 0" class="text-surface-400">
           {{ $t('incident.detail.unassigned') }}
@@ -358,7 +361,7 @@ watch(() => props.incidentId, () => {
         </label>
         <Select
           v-model="assigneeId"
-          :options="candidates"
+          :options="candidateOptions"
           option-label="displayName"
           option-value="userId"
           label-id="incident-assignee"

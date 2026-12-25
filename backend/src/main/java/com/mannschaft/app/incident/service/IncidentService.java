@@ -84,7 +84,7 @@ public class IncidentService {
             String assigneeType
     ) {}
 
-    /** 担当者（USER）の表示情報。担当者候補の応答にも使う。 */
+    /** 担当者（USER）の表示情報。担当者候補の応答にも使う。{@code displayName} は名前を引けないとき null。 */
     public record IncidentAssigneeResponse(Long userId, String displayName) {}
 
     /**

@@ -348,15 +348,57 @@ class IncidentInputContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("退会した担当者は落とさず、コメントの投稿者と同じ「不明なユーザー」で返す")
+        @DisplayName("名前を引けない退会した担当者も落とさず、displayName は null で返す（文言は画面が6言語で出す）")
         void 退会した担当者も残る() throws Exception {
             Long incidentId = insertIncident(teamScope());
             Long withdrawnId = insertUser("withdrawnassignee", "退会");
             withdraw(withdrawnId);
             insertAssignment(incidentId, withdrawnId, "USER");
 
-            assertAssignees(assertStatus(call(adminId, get("/api/v1/incidents/{id}", incidentId)), 200).at("/data"),
-                    List.of(withdrawnId), List.of("不明なユーザー"));
+            JsonNode assignees = assertStatus(call(adminId, get("/api/v1/incidents/{id}", incidentId)), 200)
+                    .at("/data/assignees");
+            assertThat(assignees.size()).isEqualTo(1);
+            assertThat(assignees.at("/0/userId").asLong()).isEqualTo(withdrawnId);
+            assertThat(assignees.at("/0/displayName").isNull()).as("項目はあり値は null: %s", assignees).isTrue();
+        }
+
+        @Test
+        @DisplayName("詳細を見られない操作者（SUPPORTER の報告者・担当者）には、更新・状態変更が 200 でも assignees を空で返す（TEAM・ORGANIZATION）")
+        void 詳細を見られない操作者には担当者を返さない() throws Exception {
+            for (Scope scope : scopes()) {
+                Long supporterId = insertUser("supporterreporter" + scope.type(), "支援");
+                join(supporterId, scope, RoleKind.SUPPORTER);
+                Long incidentId = insertIncident(scope, supporterId);
+                insertAssignment(incidentId, memberId, "USER");
+
+                assertError(call(supporterId, get("/api/v1/incidents/{id}", incidentId)), 404, "INCIDENT_002");
+                JsonNode updated = assertStatus(call(supporterId,
+                        json(put("/api/v1/incidents/{id}", incidentId), Map.of("title", "更新"))), 200).at("/data");
+                assertThat(updated.at("/title").asText()).isEqualTo("更新");
+                assertThat(updated.at("/reportedBy").asLong()).isEqualTo(supporterId);
+                assertAssignees(updated, List.of(), List.of());
+
+                // 降格などで SUPPORTER になった担当者の状態変更
+                insertAssignment(incidentId, supporterId, "USER");
+                JsonNode changed = assertStatus(call(supporterId, json(
+                        patch("/api/v1/incidents/{id}/status", incidentId), Map.of("status", "ACKNOWLEDGED"))), 200)
+                        .at("/data");
+                assertThat(changed.at("/status").asText()).isEqualTo("ACKNOWLEDGED");
+                assertAssignees(changed, List.of(), List.of());
+            }
+        }
+
+        @Test
+        @DisplayName("詳細を見られる一般メンバーの報告者には、更新の応答に担当者が入る")
+        void 一般メンバーの報告者には担当者を返す() throws Exception {
+            for (Scope scope : scopes()) {
+                Long incidentId = insertIncident(scope);
+                insertAssignment(incidentId, adminId, "USER");
+
+                assertAssignees(assertStatus(call(memberId,
+                        json(put("/api/v1/incidents/{id}", incidentId), Map.of("title", "更新"))), 200).at("/data"),
+                        List.of(adminId), List.of("管理 太郎"));
+            }
         }
     }
 
@@ -613,11 +655,15 @@ class IncidentInputContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertIncident(Scope scope) {
+        return insertIncident(scope, memberId);
+    }
+
+    private Long insertIncident(Scope scope, Long reporterId) {
         em.createNativeQuery("INSERT INTO incidents (scope_type, scope_id, title, status, priority, is_sla_breached, "
                         + "reported_by, version, created_at, updated_at) "
                         + "VALUES (:st, :sid, '契約テスト', 'REPORTED', 'MEDIUM', 0, :by, 0, NOW(), NOW())")
                 .setParameter("st", scope.type().name()).setParameter("sid", scope.id())
-                .setParameter("by", memberId).executeUpdate();
+                .setParameter("by", reporterId).executeUpdate();
         return lastInsertId();
     }
 

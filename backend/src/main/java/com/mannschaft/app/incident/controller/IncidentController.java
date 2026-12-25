@@ -79,7 +79,7 @@ public class IncidentController {
     public ApiResponse<IncidentResponse> getIncident(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response = incidentService.getIncident(id, userId);
-        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response));
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
@@ -116,7 +116,7 @@ public class IncidentController {
             @Validated @RequestBody UpdateIncidentRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response = incidentService.updateIncident(id, userId, request);
-        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response));
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
@@ -129,7 +129,7 @@ public class IncidentController {
             @Validated @RequestBody ChangeStatusRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response = incidentService.changeStatus(id, userId, request.status());
-        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response));
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
@@ -143,7 +143,7 @@ public class IncidentController {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response =
                 incidentService.assignIncident(id, request.assigneeId(), request.assigneeType(), userId);
-        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response));
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**

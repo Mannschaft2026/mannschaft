@@ -6,6 +6,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
 import IncidentCategoryManager from '~/components/incident/IncidentCategoryManager.vue'
 import IncidentDetail from '~/components/incident/IncidentDetail.vue'
+import IncidentForm from '~/components/incident/IncidentForm.vue'
 import IncidentList from '~/components/incident/IncidentList.vue'
 import OrganizationIncidentsPage from '~/pages/organizations/[slug]/incidents.vue'
 import TeamIncidentsPage from '~/pages/teams/[slug]/incidents.vue'
@@ -39,6 +40,8 @@ mockNuxtImport('useTeamAccessGate', () => () => ({
   state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (run: () => unknown) => { onMounted(run) },
 }))
 
+const messages = (lang: string) =>
+  JSON.parse(readFileSync(resolve(process.cwd(), 'app/locales', lang, 'incident.json'), 'utf-8')).incident as Record<string, Record<string, string>>
 const STATUSES = ['REPORTED', 'ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED', 'CONFIRMED', 'REOPENED', 'CLOSED']
 const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
 const incident = {
@@ -123,7 +126,7 @@ describe('状態', () => {
     try {
       for (const lang of LANGS) {
         await $i18n.setLocale(lang)
-        const page = JSON.parse(readFileSync(resolve(process.cwd(), 'app/locales', lang, 'incident.json'), 'utf-8')).incident.page as Record<string, string>
+        const page = messages(lang).page!
         const labels = STATUSES.map((s) => page[`status_${s.toLowerCase()}`])
         expect(new Set(labels).size, lang).toBe(7)
         expect(page.status_open, lang).toBeUndefined()
@@ -218,6 +221,97 @@ describe('担当者の割当', () => {
     await click('割当')
     expect(notice.error).toHaveBeenLastCalledWith(message)
     expect(notice.success).not.toHaveBeenCalled()
+  })
+})
+
+describe('名前を引けない担当者（displayName が null）', () => {
+  it('詳細では6言語の訳で出す', async () => {
+    api.getIncident.mockResolvedValue({ data: { ...incident, assignees: [{ userId: 9, displayName: null }] } })
+    const { $i18n } = useNuxtApp()
+    try {
+      for (const lang of LANGS) {
+        await $i18n.setLocale(lang)
+        const unknown = messages(lang).detail!.unknown_user
+        expect(unknown, lang).toBeTruthy()
+        await mount(IncidentDetail, { incidentId: 1 })
+        expect(wrapper!.get('[data-testid="incident-assignees"]').text(), lang).toContain(unknown)
+        wrapper!.unmount()
+      }
+    } finally {
+      await $i18n.setLocale('ja')
+    }
+  }, 60_000)
+
+  it('候補では空欄にせず「不明なユーザー」で選べる', async () => {
+    api.listAssigneeCandidates.mockResolvedValue({ data: [{ userId: 9, displayName: null }] })
+    await mount(IncidentDetail, { incidentId: 1, canManage: true })
+    await click('担当者割当')
+    expect(select().props('options')).toEqual([{ userId: 9, displayName: '不明なユーザー' }])
+  })
+})
+
+describe('報告中にカテゴリが使えなくなったとき', () => {
+  const category = (id: number, name: string) => ({ id, name, isActive: true })
+  const categorySelect = () => wrapper!.findAllComponents({ name: 'Select' })[0]!
+
+  /** フォームを開き、件名・本文・カテゴリ（設備）を入れる。 */
+  async function fillForm() {
+    api.listCategories.mockResolvedValueOnce({ data: [category(5, '設備'), category(6, '騒音')] })
+    await mount(IncidentForm, { ...scope, visible: false })
+    await wrapper!.setProps({ visible: true })
+    await flushPromises()
+    await wrapper!.get('input').setValue('停電')
+    await wrapper!.get('textarea').setValue('3階が停電')
+    categorySelect().vm.$emit('update:modelValue', 5)
+    await flushPromises()
+  }
+
+  it('その旨を6言語で知らせ、選択だけを外して候補を取り直し、件名と本文は残してそのまま報告し直せる', async () => {
+    const { $i18n } = useNuxtApp()
+    try {
+      for (const lang of LANGS) {
+        await $i18n.setLocale(lang)
+        const message = messages(lang).form!.category_unavailable
+        expect(message, lang).toBeTruthy()
+        api.reportIncident.mockReset()
+        api.reportIncident.mockRejectedValueOnce(apiError(404, 'INCIDENT_001')).mockResolvedValueOnce({ data: incident })
+        await fillForm()
+        api.listCategories.mockResolvedValueOnce({ data: [category(6, '騒音')] })
+        await click(messages(lang).list!.report!)
+
+        expect(notice.error).toHaveBeenLastCalledWith(message)
+        expect(categorySelect().props('modelValue')).toBeUndefined()
+        expect(categorySelect().props('options')).toEqual([category(6, '騒音')])
+        expect((wrapper!.get('input').element as HTMLInputElement).value).toBe('停電')
+        expect((wrapper!.get('textarea').element as HTMLTextAreaElement).value).toBe('3階が停電')
+
+        await click(messages(lang).list!.report!)
+        expect(api.reportIncident).toHaveBeenLastCalledWith(
+          expect.objectContaining({ title: '停電', description: '3階が停電', categoryId: undefined }),
+        )
+        expect(wrapper!.emitted('saved')).toHaveLength(1)
+        wrapper!.unmount()
+      }
+    } finally {
+      await $i18n.setLocale('ja')
+    }
+  }, 60_000)
+
+  it('候補の取り直しに失敗しても、使えないカテゴリは候補に残さない', async () => {
+    api.reportIncident.mockRejectedValue(apiError(404, 'INCIDENT_001'))
+    await fillForm()
+    api.listCategories.mockRejectedValueOnce(new Error('x'))
+    await click('報告')
+    expect(categorySelect().props('options')).toEqual([category(6, '騒音')])
+  })
+
+  it('ほかの失敗では、選んだカテゴリを外さない', async () => {
+    api.reportIncident.mockRejectedValue(apiError(500, 'COMMON_999'))
+    await fillForm()
+    await click('報告')
+    expect(notice.error).toHaveBeenLastCalledWith('報告に失敗しました')
+    expect(categorySelect().props('modelValue')).toBe(5)
+    expect(api.listCategories).toHaveBeenCalledTimes(1)
   })
 })
 

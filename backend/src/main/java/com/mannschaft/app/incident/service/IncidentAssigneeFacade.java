@@ -29,10 +29,8 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class IncidentAssigneeFacade {
 
-    /** 退会などで名前を引けない利用者の表示。コメントの投稿者（{@link IncidentCommentService}）と揃える。 */
-    private static final String UNKNOWN_USER_DISPLAY_NAME = "不明なユーザー";
-
     private final IncidentService incidentService;
+    private final IncidentAccessGuard incidentAccessGuard;
     private final IncidentAssignmentRepository assignmentRepository;
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
@@ -41,10 +39,17 @@ public class IncidentAssigneeFacade {
     /**
      * 応答に担当者を付ける。
      *
+     * <p>更新などの操作は、詳細を見られない人（SUPPORTER の報告者など）にも許される。担当者の名前だけがそこから
+     * 漏れないよう、操作者が詳細の可視条件を満たさないときは空で返す。</p>
+     *
      * @param response 認可を通過して {@link IncidentService} が返した応答
+     * @param userId   操作者ユーザー ID
      * @return USER の担当者（割当順・同じ利用者は 1 つ）を {@code assignees} に入れた応答
      */
-    public IncidentResponse withAssignees(IncidentResponse response) {
+    public IncidentResponse withAssignees(IncidentResponse response, Long userId) {
+        if (!incidentAccessGuard.canViewDetail(response, userId)) {
+            return response.withAssignees(List.of());
+        }
         return response.withAssignees(toResponses(assignedUserIds(response.id())));
     }
 
@@ -84,10 +89,11 @@ public class IncidentAssigneeFacade {
                 .toList();
     }
 
+    /** 退会などで名前を引けない利用者の表示名は null（文言は画面が表示言語で出す）。 */
     private List<IncidentAssigneeResponse> toResponses(Collection<Long> userIds) {
         Map<Long, String> names = nameResolverService.resolveUserFullNames(userIds);
         return userIds.stream()
-                .map(id -> new IncidentAssigneeResponse(id, names.getOrDefault(id, UNKNOWN_USER_DISPLAY_NAME)))
+                .map(id -> new IncidentAssigneeResponse(id, names.get(id)))
                 .toList();
     }
 }

@@ -2,6 +2,12 @@ import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
+import type {
+  IncidentResponse,
+  IncidentStatus,
+  IncidentSummaryResponse,
+  PagedResponseIncidentSummaryResponse,
+} from '../../../app/types/incident'
 
 /**
  * F07.6 インシデント・メンテナンス管理 — Playwright E2E テスト
@@ -13,85 +19,94 @@ import { TEAM_ID, mockTeam } from '../teams/helpers'
 
 const INCIDENT_ID = 1
 
-const MOCK_INCIDENT_SUMMARY = {
+const MOCK_INCIDENT: IncidentResponse = {
   id: INCIDENT_ID,
   scopeType: 'TEAM',
-  scopeId: TEAM_ID,
-  title: 'サーバー障害 2026-04-10',
-  status: 'REPORTED',
-  severity: 'HIGH',
+  scopeId: String(TEAM_ID),
   categoryId: null,
-  categoryName: null,
-  assignedToId: null,
-  assignedToName: null,
+  title: 'サーバー障害 2026-04-10',
+  description: null,
+  status: 'REPORTED',
+  priority: 'HIGH',
+  slaDeadline: null,
+  isSlaBreached: false,
   reportedBy: 1,
-  reportedByName: 'e2e_user',
-  occurredAt: '2026-04-10T02:00:00Z',
-  resolvedAt: null,
+  workflowRequestId: null,
   createdAt: '2026-04-10T02:05:00Z',
   updatedAt: '2026-04-10T02:05:00Z',
+  assignees: [{ userId: 2, displayName: '山田 次郎' }],
 }
 
-const MOCK_INCIDENT_RESOLVED = {
-  ...MOCK_INCIDENT_SUMMARY,
-  id: 2,
-  title: 'ネットワーク断続 2026-04-08',
-  status: 'RESOLVED',
-  severity: 'MEDIUM',
-  resolvedAt: '2026-04-08T18:00:00Z',
+const MOCK_INCIDENT_SUMMARY: IncidentSummaryResponse = {
+  id: INCIDENT_ID,
+  title: MOCK_INCIDENT.title,
+  status: 'REPORTED',
+  priority: 'HIGH',
+  slaDeadline: null,
+  isSlaBreached: false,
+  reportedBy: 1,
+  createdAt: '2026-04-10T02:05:00Z',
 }
 
-const MOCK_INCIDENT_IN_PROGRESS = {
-  ...MOCK_INCIDENT_SUMMARY,
-  id: 3,
-  title: '定期メンテナンス 2026-04-12',
-  status: 'IN_PROGRESS',
-  severity: 'LOW',
-}
-
-const MOCK_INCIDENTS_LIST = {
-  data: [MOCK_INCIDENT_SUMMARY, MOCK_INCIDENT_RESOLVED, MOCK_INCIDENT_IN_PROGRESS],
+const MOCK_INCIDENTS_LIST: PagedResponseIncidentSummaryResponse = {
+  data: [
+    MOCK_INCIDENT_SUMMARY,
+    {
+      ...MOCK_INCIDENT_SUMMARY,
+      id: 2,
+      title: 'ネットワーク断続 2026-04-08',
+      status: 'RESOLVED',
+      priority: 'MEDIUM',
+    },
+    {
+      ...MOCK_INCIDENT_SUMMARY,
+      id: 3,
+      title: '定期メンテナンス 2026-04-12',
+      status: 'IN_PROGRESS',
+      priority: 'LOW',
+    },
+  ],
   meta: { page: 0, size: 20, total: 3, totalPages: 1 },
 }
 
+const json = (body: unknown, status = 200) => ({
+  status,
+  contentType: 'application/json',
+  body: JSON.stringify(body),
+})
+
+/** 後から登録した route が優先されるので、広いものから順に登録する。 */
 async function mockIncidentApis(page: Page): Promise<void> {
   // キャッチオール
-  await page.route('**/api/v1/**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: [] }),
-    })
-  })
+  await page.route('**/api/v1/**', (route) => route.fulfill(json({ data: [] })))
 
   await mockTeam(page)
 
-  // インシデント一覧
-  await page.route('**/api/v1/incidents**', async (route) => {
-    if (route.request().method() === 'GET') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(MOCK_INCIDENTS_LIST),
-      })
-    } else {
-      await route.continue()
-    }
-  })
+  // インシデント一覧（クエリ付き）・報告
+  await page.route(/\/api\/v1\/incidents(\?.*)?$/, (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill(json({ data: { ...MOCK_INCIDENT, id: 99, title: '新規インシデント', assignees: [] } }, 201))
+      : route.fulfill(json(MOCK_INCIDENTS_LIST)),
+  )
+
+  // 詳細・削除
+  await page.route(`**/api/v1/incidents/${INCIDENT_ID}`, (route) =>
+    route.request().method() === 'DELETE'
+      ? route.fulfill({ status: 204 })
+      : route.fulfill(json({ data: MOCK_INCIDENT })),
+  )
 
   // 権限取得
-  await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: {
-          roleName: 'ADMIN',
-          permissions: ['member.manage'],
-        },
-      }),
-    })
-  })
+  await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, (route) =>
+    route.fulfill(json({ data: { roleName: 'ADMIN', permissions: ['member.manage'] } })),
+  )
+}
+
+/** 状態変更の応答をモックする */
+async function mockChangeStatus(page: Page, status: IncidentStatus): Promise<void> {
+  await page.route(`**/api/v1/incidents/${INCIDENT_ID}/status`, (route) =>
+    route.fulfill(json({ data: { ...MOCK_INCIDENT, status } })),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -124,7 +139,7 @@ test.describe('INCIDENT-001〜006: F07.6 インシデント管理', () => {
     await page.goto(`/teams/${TEAM_ID}/incidents`)
     await waitForHydration(page)
 
-    await expect(page.getByRole('heading', { name: 'インシデント管理' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'インシデント管理', level: 1 })).toBeVisible({
       timeout: 10_000,
     })
   })
@@ -141,104 +156,23 @@ test.describe('INCIDENT-001〜006: F07.6 インシデント管理', () => {
   })
 
   test('INCIDENT-003: インシデントを作成できる（POST）', async ({ page }) => {
-    await mockTeam(page)
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
-
-    await page.route('**/api/v1/incidents**', async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(MOCK_INCIDENTS_LIST),
-        })
-      } else if (route.request().method() === 'POST') {
-        await route.fulfill({
-          status: 201,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { ...MOCK_INCIDENT_SUMMARY, id: 99, title: '新規インシデント' },
-          }),
-        })
-      } else {
-        await route.continue()
-      }
-    })
-
-    await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: { roleName: 'ADMIN', permissions: ['member.manage'] },
-        }),
-      })
-    })
+    await mockIncidentApis(page)
 
     await page.goto(`/teams/${TEAM_ID}/incidents`)
     await waitForHydration(page)
 
-    // 「報告」または「作成」ボタンをクリック
-    const createButton = page.getByRole('button', { name: /報告|作成|追加/ })
-    if (await createButton.isVisible({ timeout: 5_000 })) {
-      await createButton.click()
-    }
+    // 一覧の行（「報告済み」を含む）もボタンなので、名前は完全一致で選ぶ
+    await page.getByRole('button', { name: '報告', exact: true }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
 
-    await expect(page.getByRole('heading', { name: 'インシデント管理' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'インシデント管理', level: 1 })).toBeVisible({
       timeout: 10_000,
     })
   })
 
   test('INCIDENT-004: インシデントのステータスを更新できる（PATCH）', async ({ page }) => {
-    await mockTeam(page)
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
-
-    await page.route('**/api/v1/incidents**', async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(MOCK_INCIDENTS_LIST),
-        })
-      } else {
-        await route.continue()
-      }
-    })
-
-    await page.route(`**/api/v1/incidents/${INCIDENT_ID}/status`, async (route) => {
-      if (route.request().method() === 'PATCH') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: { ...MOCK_INCIDENT_SUMMARY, status: 'IN_PROGRESS' },
-          }),
-        })
-      } else {
-        await route.continue()
-      }
-    })
-
-    await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: { roleName: 'ADMIN', permissions: ['member.manage'] },
-        }),
-      })
-    })
+    await mockIncidentApis(page)
+    await mockChangeStatus(page, 'IN_PROGRESS')
 
     await page.goto(`/teams/${TEAM_ID}/incidents`)
     await waitForHydration(page)
@@ -248,54 +182,8 @@ test.describe('INCIDENT-001〜006: F07.6 インシデント管理', () => {
   })
 
   test('INCIDENT-005: インシデントを解決済みにできる（PATCH）', async ({ page }) => {
-    await mockTeam(page)
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
-
-    await page.route('**/api/v1/incidents**', async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(MOCK_INCIDENTS_LIST),
-        })
-      } else {
-        await route.continue()
-      }
-    })
-
-    await page.route(`**/api/v1/incidents/${INCIDENT_ID}/status`, async (route) => {
-      if (route.request().method() === 'PATCH') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            data: {
-              ...MOCK_INCIDENT_SUMMARY,
-              status: 'RESOLVED',
-              resolvedAt: '2026-04-12T10:00:00Z',
-            },
-          }),
-        })
-      } else {
-        await route.continue()
-      }
-    })
-
-    await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: { roleName: 'ADMIN', permissions: ['member.manage'] },
-        }),
-      })
-    })
+    await mockIncidentApis(page)
+    await mockChangeStatus(page, 'RESOLVED')
 
     await page.goto(`/teams/${TEAM_ID}/incidents`)
     await waitForHydration(page)
@@ -305,44 +193,7 @@ test.describe('INCIDENT-001〜006: F07.6 インシデント管理', () => {
   })
 
   test('INCIDENT-006: インシデントを削除できる（DELETE）', async ({ page }) => {
-    await mockTeam(page)
-    await page.route('**/api/v1/**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [] }),
-      })
-    })
-
-    await page.route('**/api/v1/incidents**', async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify(MOCK_INCIDENTS_LIST),
-        })
-      } else {
-        await route.continue()
-      }
-    })
-
-    await page.route(`**/api/v1/incidents/${INCIDENT_ID}`, async (route) => {
-      if (route.request().method() === 'DELETE') {
-        await route.fulfill({ status: 204 })
-      } else {
-        await route.continue()
-      }
-    })
-
-    await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: { roleName: 'ADMIN', permissions: ['member.manage'] },
-        }),
-      })
-    })
+    await mockIncidentApis(page)
 
     await page.goto(`/teams/${TEAM_ID}/incidents`)
     await waitForHydration(page)

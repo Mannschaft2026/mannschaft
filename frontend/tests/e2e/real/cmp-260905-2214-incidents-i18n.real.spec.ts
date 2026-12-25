@@ -57,7 +57,7 @@ async function adminSlug(page: Page, kind: 'teams' | 'organizations'): Promise<s
 test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の文言が訳で出る', async ({ page }, info) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
   const org = await adminSlug(page, 'organizations')
-  const me = (await (await page.request.get(`${BE}/api/v1/users/me`)).json()) as { data: { displayName: string } }
+  const me = (await (await page.request.get(`${BE}/api/v1/users/me`)).json()) as { data: { id: number } }
   let current: Lang = 'ja'
   try {
     for (const lang of LANGS) {
@@ -131,7 +131,14 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
       await expect(dialog).toHaveCount(0)
       await named(page, detail.assign!).click()
       await expectTranslated(page, dialog, lang)
-      await choose(page, dialog.locator('.p-select'), me.data.displayName)
+      // 候補は「姓 名」で出る（/users/me の displayName はニックネーム）
+      const incidentId = new URL(page.url()).searchParams.get('incidentId')
+      const candidates = await page.request.get(`${BE}/api/v1/incidents/${incidentId}/assignee-candidates`)
+      expect(candidates.status()).toBe(200)
+      const assignee = ((await candidates.json()) as { data: { userId: number; displayName: string | null }[] }).data
+        .find((candidate) => candidate.userId === me.data.id)
+      expect(assignee?.displayName, '自分が候補に名前付きで出る').toBeTruthy()
+      await choose(page, dialog.locator('.p-select'), assignee!.displayName!)
       await named(dialog, detail.assign_submit!).click()
       await toast(page, detail.assigned!)
       await expect(dialog).toHaveCount(0)
