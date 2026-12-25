@@ -59,7 +59,7 @@ async function settle() {
 beforeEach(() => {
   getDashboard.mockReset().mockResolvedValue({})
   getModuleCatalog.mockReset().mockResolvedValue({ modules: [] })
-  getFeedbacks.mockReset().mockResolvedValue({ data: [] })
+  getFeedbacks.mockReset().mockResolvedValue({ data: [], meta: { total: 0, page: 0, size: 20, totalPages: 0 } })
   apiMock.mockReset().mockResolvedValue({ data: [] })
 })
 

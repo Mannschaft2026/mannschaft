@@ -1,7 +1,7 @@
 # `pages/admin/` FE ガード棚卸し（CMP-261012-2343・CMP-261121-2127）
 
-> 対象: `frontend/app/pages/admin/` 配下の全 42 ページ。
-> 状況: SYSTEM_ADMIN 専用23ページ（CMP-261012-2343）と、スコープ系の残り12ページ（CMP-261121-2127。最低ロールを §3.2 のとおり決定し入口ガード適用）の全42ページに入口ガードがある。
+> 対象: `frontend/app/pages/admin/` 配下の全 41 ページ。
+> 状況: SYSTEM_ADMIN 専用22ページ（CMP-261012-2343）と、スコープ系の残り12ページ（CMP-261121-2127。最低ロールを §3.2 のとおり決定し入口ガード適用）の全41ページに入口ガードがある。消費税設定 `/admin/tax-settings` は CMP-261224-1648 で画面を廃止した（税率は `/system-admin/price-revisions` の税コードで管理する）。
 > 前提: FE ガードは UX（誤遷移の早期遮断）であり認可の最終判断ではない。BE が各 API で必ず認可する。
 > 番人: `frontend/tests/unit/middleware/admin-pages-guard.spec.ts`（全ページの分類漏れと、SYSTEM_ADMIN 専用ページの `system-admin` ミドルウェア欠落を検出する）。
 
@@ -13,9 +13,9 @@
   - SYSTEM_ADMIN: `/api/v1/system-admin/**`（`SecurityConfig` の `hasRole("SYSTEM_ADMIN")`）、`/api/v1/admin/{reports,moderation,warning-re-reviews,users}/**`（同 hasRole）、`/api/v1/admin/audit-logs`（`AuditLogQueryService`）、`/api/v1/admin/point-cards/synonyms`（Service 層 `checkSystemAdmin`）。
   - スコープ ADMIN 系: `AdminFeedbackController` 等（`accessControlService.checkAdminOrAbove`）。
 
-## 2. 是正済み（23 ページ: `['auth', 'system-admin']` を追加）
+## 2. 是正済み（22 ページ: `['auth', 'system-admin']` を追加）
 
-ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-settings / announcements / appeals / audit-logs / campaigns / feature-flags / maintenance / moderation / module-pricing / modules / organizations / packages / point-card-synonyms / reports / seasonal-wallpapers / storage-plans / tax-settings / templates / users / villages/creation-requests
+ad-credit-limit-requests / ad-rate-cards / advertiser-accounts / affiliate-settings / announcements / appeals / audit-logs / campaigns / feature-flags / maintenance / moderation / module-pricing / modules / organizations / packages / point-card-synonyms / reports / seasonal-wallpapers / storage-plans / templates / users / villages/creation-requests
 
 （villages/creation-requests はページ内にも `isSystemAdmin` 判定があるが、ミドルウェアでも早期遮断する。）
 

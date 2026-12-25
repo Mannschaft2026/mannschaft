@@ -12,7 +12,7 @@ import type { LineBotConfigResponse } from '~/composables/useLineConfigApi'
  * 個人スコープ（scopeId = null）で開くと loading が true のまま解除されず永久スピナーになっていた。
  * 個人スコープでは対象外の案内を出し、API を呼ばず、操作ボタンも出さない。
  *
- * affiliate-settings / tax-settings は SYSTEM_ADMIN 専用でスコープに依存しない
+ * affiliate-settings は SYSTEM_ADMIN 専用でスコープに依存しない
  * （/api/v1/system-admin/*）ため対象外。reservation 設定は admin 配下に存在しない。
  *
  * テストケース一覧:
