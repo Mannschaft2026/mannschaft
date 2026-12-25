@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, reactive, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -26,6 +27,8 @@ async function render(scope: 'team' | 'organization') {
   return wrapper
 }
 beforeEach(() => {
+  // 詳細の拒否で描く ScopeDeniedEntry がストアを読む（CMP-261010-1128。閉鎖状態は未取得なので「見つかりません」になる）
+  setActivePinia(createPinia())
   vi.clearAllMocks()
   route.params.slug = 'test-scope'
   state.gate = 'ok'; state.teamId = 41; state.roleName = 'ADMIN'; state.canManage = true

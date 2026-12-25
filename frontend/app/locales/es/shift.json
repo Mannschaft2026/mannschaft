@@ -137,12 +137,18 @@
       "error": "Error al generar el PDF"
     },
     "myShifts": {
-      "title": "Mis solicitudes de turno",
+      "title": "Mi historial de turnos y cambios",
       "empty": "No hay turnos",
       "fetchError": "Error al obtener la información de turnos",
-      "description": "Solicitudes enviadas y su estado de aprobación",
+      "description": "Historial de preferencias de turno y solicitudes de cambio enviadas",
       "scheduleDeleted": "El cuadrante ha sido eliminado",
-      "adminInput": "Introducido por el responsable"
+      "adminInput": "Introducido por el responsable",
+      "requestsTitle": "Preferencias de turno",
+      "swapsTitle": "Historial de solicitudes de cambio",
+      "swapsEmpty": "No hay solicitudes de cambio",
+      "swapsFetchError": "No se pudo cargar el historial de cambios",
+      "swapStatusOpenCall": "Convocatoria abierta",
+      "swapStatusClaimed": "Voluntario presentado"
     },
     "page": {
       "title": "Turno",
@@ -427,6 +433,10 @@
         "accepter": "Compañero: {name}",
         "accepterUnavailable": "Compañero no disponible",
         "accepterUndecided": "Compañero sin definir",
+        "recipientOpenCall": "Abierta a todos",
+        "recipientMe": "Dirigida a ti",
+        "recipientSpecific": "Dirigida a miembros concretos",
+        "approveBlockedNotDesignated": "No se puede aprobar porque la aceptó una persona que no fue designada. Recházala.",
         "slotDetails": "{date} · {timeRange}",
         "slotUnavailable": "Horario del turno no disponible",
         "endsNextDay": "termina al día siguiente",

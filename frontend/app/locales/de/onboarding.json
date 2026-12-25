@@ -1,0 +1,82 @@
+{
+  "onboarding": {
+    "title": "Einführung",
+    "manage_title": "Einführung verwalten",
+    "load_failed": "Daten konnten nicht geladen werden",
+    "tab_templates": "Vorlagen",
+    "tab_progress": "Fortschritt der Mitglieder",
+    "status_label": "Status",
+    "template": {
+      "create": "Vorlage erstellen",
+      "edit": "Vorlage bearbeiten",
+      "empty": "Keine Vorlagen",
+      "name": "Name der Vorlage",
+      "step_count": "Anzahl der Schritte",
+      "actions": "Aktionen",
+      "status": {
+        "DRAFT": "Entwurf",
+        "ACTIVE": "Aktiv",
+        "ARCHIVED": "Archiviert"
+      },
+      "created": "Vorlage wurde erstellt",
+      "updated": "Vorlage wurde aktualisiert",
+      "save_failed": "Vorlage konnte nicht gespeichert werden",
+      "activated": "Vorlage wurde aktiviert",
+      "activate_failed": "Aktivierung fehlgeschlagen",
+      "archived": "Vorlage wurde archiviert",
+      "archive_failed": "Archivierung fehlgeschlagen"
+    },
+    "progress": {
+      "all": "Alle",
+      "status": {
+        "IN_PROGRESS": "Läuft",
+        "COMPLETED": "Abgeschlossen",
+        "SKIPPED": "Übersprungen"
+      },
+      "remind": "Offene Mitglieder erinnern",
+      "reminded": "Erinnerung wurde gesendet",
+      "remind_failed": "Erinnerung konnte nicht gesendet werden",
+      "empty": "Derzeit ist kein Mitglied in der Einführung",
+      "member": "Mitglied",
+      "rate": "Fortschritt",
+      "deadline": "Frist",
+      "started_on": "Startdatum"
+    },
+    "checklist": {
+      "steps_done": "{done} / {total} Schritte abgeschlossen",
+      "deadline": "Frist: {date}",
+      "open_link": "Link öffnen",
+      "complete": "Als erledigt markieren"
+    },
+    "mine": {
+      "load_failed": "Informationen zur Einführung konnten nicht geladen werden",
+      "step_completed": "Schritt wurde abgeschlossen",
+      "step_failed": "Schritt konnte nicht abgeschlossen werden",
+      "empty": "Derzeit gibt es keine Einführung",
+      "active_heading": "Läuft",
+      "done_heading": "Abgeschlossen"
+    },
+    "builder": {
+      "from_preset": "Aus Voreinstellung erstellen",
+      "name_placeholder": "Einführung für neue Mitglieder",
+      "description": "Beschreibung",
+      "deadline_days": "Frist (Tage)",
+      "reminder_days": "Erinnerung (Tage vor Fristende)",
+      "not_set": "Nicht festgelegt",
+      "enforce_order": "Reihenfolge der Schritte erzwingen",
+      "notify_admin": "Admins benachrichtigen, wenn alle Schritte abgeschlossen sind",
+      "post_timeline": "Bei Abschluss automatisch in der Timeline posten",
+      "steps": "Schritte ({count})",
+      "add_step": "Schritt hinzufügen",
+      "step_title": "Titel des Schritts",
+      "steps_empty": "Mindestens einen Schritt hinzufügen"
+    },
+    "step_type": {
+      "MANUAL": "Manuell abhaken",
+      "URL": "URL aufrufen",
+      "FORM": "Formular einreichen",
+      "KNOWLEDGE_BASE": "Wissensdatenbank",
+      "PROFILE_COMPLETION": "Profil vervollständigen"
+    }
+  }
+}

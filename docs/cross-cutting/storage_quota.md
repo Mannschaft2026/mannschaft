@@ -802,6 +802,17 @@ Phase 8 でチーム・組織ごとの GB 課金を実施するには、ドリ�
   4. コピー成功後、各機能テーブルの `file_key` カラムを新パスに UPDATE
   5. 旧オブジェクトを R2 から削除（ただし削除前に 30 日間保持後、R2 ライフサイクルルールで自動削除を推奨）
   6. 失敗行は `storage_migration_errors` テーブルに記録してスキップ（再試行可能）
+- **1件ごとの処理と失敗後始末**:
+  - `REQUIRES_NEW` で対象行を行ロックしてから処理する。走査後に行が消えた・論理削除された・キーが変わった場合はコピーせず、件数にもエラーにも数えない
+  - 移行できた行の未解決エラー（同じ `reference_type` と `reference_id` / `reference_uuid`）は、キー更新と同じトランザクションで `resolved_at` を埋める
+  - 移行完了ログはコミット後に出す
+  - 失敗のエラー記録は、別の `REQUIRES_NEW` で対象行を行ロックしてから保存する。行が消えた・論理削除された・キーが旧パスでなくなった場合（走査後の削除、別の実行による移行）は保存せず、失敗理由を WARN ログに残す。件数にも数えない
+  - コピー成功後に DB 更新・コミットが失敗した場合は、行を取り直して確認する。キーが新パスならコミット済みとして成功に数える。そうでなければ、次のいずれにも当たらないときだけ新パスのオブジェクトを削除する（旧パスは削除しない）
+    - 同じテーブルの別の行（論理削除済みを含む）が旧パスか新パスを持つ
+    - 共有ファイルで `shared_file_versions` が新パスを持つ
+    - `storage_acls` が新パスを持つ
+  - コピー自体が失敗した場合は掃除しない。掃除を見送った・失敗した場合は、その理由もエラー記録の `error_message` に残す
+  - エラー記録の保存自体が失敗した場合は、元の失敗理由を ERROR ログに出して次の行へ進む
 - **`R2StorageService` への追加**: `copyObject(String srcKey, String destKey): void`（現在未実装）
 - **Flyway**: `V14.020__create_storage_migration_errors_table.sql`（移行エラー記録テーブル）
 - **監視 API**: `GET /api/v1/system-admin/storage-migration-status`（移行進捗の可視化、Phase 5 スコープ内）
@@ -812,13 +823,14 @@ Phase 8 でチーム・組織ごとの GB 課金を実施するには、ドリ�
 |---------|---|------|------|
 | `id` | BIGINT UNSIGNED | NO | PK |
 | `reference_type` | VARCHAR(50) | NO | 対象テーブル名（例: `shared_files`） |
-| `reference_id` | BIGINT UNSIGNED | NO | 対象レコード ID |
+| `reference_id` | BIGINT UNSIGNED | YES | 対象レコード ID（数値主キー） |
+| `reference_uuid` | BINARY(16) | YES | 対象レコード ID（UUID 主キー。`reference_id` とどちらかは必須） |
 | `old_file_key` | VARCHAR(1000) | NO | 移行前の R2 キー |
-| `new_file_key` | VARCHAR(1000) | NO | 移行先の R2 キー |
+| `new_file_key` | VARCHAR(1000) | NO | 移行先の R2 キー（組み立てに失敗した場合は空文字） |
 | `error_message` | TEXT | YES | エラー内容 |
 | `retry_count` | INT | NO | リトライ回数 |
 | `created_at` | DATETIME | NO | エラー発生日時 |
-| `resolved_at` | DATETIME | YES | 解決日時（手動マーク用） |
+| `resolved_at` | DATETIME | YES | 解決日時（再実行で移行できると自動で埋まる。手動マークも可） |
 
 **Phase 5-c: ドリフトバッチをスコープ別走査に更新**
 
@@ -886,3 +898,4 @@ V14.020__create_storage_migration_errors_table.sql  -- 移行エラー記録テ�
 | 2026-05-04 | **Phase 4-ε 完了**: F05.5 ファイル共有を `StorageQuotaService` に統合。調査の結果 `team_storage_subscriptions` テーブル/エンティティは存在せず（V5.050 は不要）、直接 `StorageQuotaService` に接続する実装とした。`SharedFileQuotaService`（新規）を追加し、`FileScopeType` から `StorageScopeType` へのスコープ解決（TEAM/ORGANIZATION/PERSONAL）を実装。`SharedFileService` の `createFile`・`deleteFile` にクォータ統合を追加（削除時の actorId 引数追加）。`SharedFileVersionService` の `createVersion` にクォータ統合を追加。`FileSharingErrorCode` に `STORAGE_QUOTA_EXCEEDED`（FILE_SHARING_016）を追加。`GlobalExceptionHandler` に 409 マッピング追加。単体テスト（`SharedFileQuotaServiceTest` 新規・`SharedFileServiceTest` 更新・`SharedFileVersionServiceTest` 更新・`SharedFileServiceAdditionalTest` 更新・`FileSharingControllerTest` 更新）を整備 |
 | 2026-05-04 | **Phase 5 R2 スコープ別パス命名規則変更 設計完了**: R2 パスにスコープ情報を埋め込む新統一命名規則 `{feature}/{scopeType}/{scopeId}/{context}/{uuid}.{ext}` を確定。TIMELINE / GALLERY / CMS は既に適合済み。FILE_SHARING / CHAT / CIRCULATION / SCHEDULE_MEDIA / PERSONAL_TIMETABLE_NOTES / BULLETIN は新パターンへの変更対象。F05.5 fileKey 生成をサーバー側に移行（クライアント生成廃止）。3 段階実施計画: 5-a（新規アップロードのパス変更）→ 5-b（既存ファイル移行バッチ＋CopyObject 追加＋V14.020）→ 5-c（ドリフトバッチのスコープ別走査化）。全 8 OQ 決着済み。 |
 | 2026-05-05 | **Phase 5-b 実装完了**: 既存ファイル移行バッチ実装。`R2StorageService.copyObject`（CopyObjectRequest）を追加。`StorageMigrationErrorEntity` + `StorageMigrationErrorRepository` + Flyway `V14.020` を追加。`StoragePathMigrationBatchService`（CHAT / FILE_SHARING / CIRCULATION / SCHEDULE_MEDIA / PERSONAL_TIMETABLE_NOTES の5機能対応、ページング500件・REQUIRES_NEW トランザクション・エラー記録＆スキップ戦略）を実装。`StorageMigrationAdminController`（GET /status・POST /run）を追加。`StorageMigrationStatus` レスポンス型を追加。`StoragePathMigrationBatchServiceTest`（isOldPath判定・新パス生成・移行正常系・エラー時スキップ・Repository件数テスト）を追加。旧パス削除は行わず R2 ライフサイクルルールで 30 日後に自動削除。 |
+| 2026-12-24 | Phase 5-b 移行バッチの失敗後始末を追加（CMP-261021-0658）: 再実行成功時の未解決エラー解消、コミット失敗時の参照の無いコピー先の削除、移行完了ログをコミット後に出力 |

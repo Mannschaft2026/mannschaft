@@ -399,7 +399,9 @@ public class SharedFolderQueryService {
      *
      * <ul>
      *   <li>PERSONAL: 所有者本人のみ。他人は {@code FOLDER_NOT_FOUND}（404・存在隠蔽）。</li>
-     *   <li>TEAM / ORGANIZATION: {@link AccessControlService#checkAdminOrAbove}（ADMIN / DEPUTY_ADMIN のみ・一般は 403）。</li>
+     *   <li>TEAM / ORGANIZATION: ADMIN / DEPUTY_ADMIN のみ・一般は 403。非公開チームの元管理者（在籍を失いロールだけ残った者）は
+     *       要求の種類（一覧の GET を含む）によらず部外者と同じ 403 {@code COMMON_002}（{@link SharedFolderAccessGuard#authorizeDelete}。
+     *       CMP-261224-2206）。認可は一覧の取得・非公開チームの発行制限（{@code FILE_SHARING_021}）より先に当てる。</li>
      *   <li>TOURNAMENT / TOURNAMENT_DIVISION: 既存の編集認可（実質管理者）に委譲。</li>
      * </ul>
      *
@@ -511,10 +513,9 @@ public class SharedFolderQueryService {
      * 個人フォルダは従来どおり本人のみ。{@link #authorizeView} との差分:</p>
      * <ul>
      *   <li>PERSONAL: 本人以外は {@code FOLDER_NOT_FOUND}（404・存在隠蔽）。view と同一。</li>
-     *   <li>TEAM / ORGANIZATION: view は {@link AccessControlService#checkMembership}（メンバーなら可）だが、
-     *       delete は {@link AccessControlService#checkAdminOrAbove} に引き上げる。
-     *       {@code checkAdminOrAbove} は内部の {@code ADMIN_ROLES = {"ADMIN","DEPUTY_ADMIN"}} に基づき
-     *       <b>ADMIN と DEPUTY_ADMIN の両方を許可</b>し、一般 MEMBER 以下は 403（COMMON_002）で弾く。</li>
+     *   <li>TEAM / ORGANIZATION: view はメンバーなら可だが、delete は管理者に引き上げる
+     *       （{@link SharedFolderAccessGuard#authorizeDelete}: <b>ADMIN と DEPUTY_ADMIN の両方を許可</b>し、一般 MEMBER 以下は
+     *       403（COMMON_002）で弾く。非公開チームでは在籍を失ってロールだけ残った元管理者も同じ 403。CMP-261224-2206）。</li>
      *   <li>TOURNAMENT / TOURNAMENT_DIVISION: 既存どおり編集認可
      *       {@link FolderScopeAccessGuard#checkFolderPostByFolderId}（実質管理者）に委譲。</li>
      * </ul>

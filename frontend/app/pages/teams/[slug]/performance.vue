@@ -2,6 +2,7 @@
 import type { PerformanceStats } from '~/types/performance'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
+const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
@@ -18,7 +19,7 @@ async function load() {
     const res = await getTeamStats(teamSlug)
     stats.value = res.data
   } catch {
-    showError('パフォーマンスデータの取得に失敗しました')
+    showError(t('teamBusiness.performance.load_failed'))
   } finally {
     loading.value = false
   }
@@ -29,7 +30,7 @@ onGateOk(() => load())
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -37,7 +38,7 @@ onGateOk(() => load())
     <template v-else>
   <div>
     <div class="mb-4">
-      <PageHeader title="パフォーマンス" />
+      <PageHeader :title="$t('teamBusiness.performance.title')" />
     </div>
 
     <PageLoading v-if="loading" size="40px" />
@@ -52,22 +53,22 @@ onGateOk(() => load())
           <div>
             <p class="text-2xl font-bold text-primary">{{ stat.teamAverage.toFixed(1) }}</p>
             <p class="text-xs text-surface-400">
-              チーム平均{{ stat.unit ? ` (${stat.unit})` : '' }}
+              {{ stat.unit ? $t('teamBusiness.performance.team_average_unit', { unit: stat.unit }) : $t('teamBusiness.performance.team_average') }}
             </p>
           </div>
           <div>
             <p class="text-lg font-semibold text-green-600">{{ stat.teamBest.toFixed(1) }}</p>
-            <p class="text-xs text-surface-400">最高記録</p>
+            <p class="text-xs text-surface-400">{{ $t('teamBusiness.performance.best') }}</p>
           </div>
         </div>
-        <p class="mt-2 text-xs text-surface-400">{{ stat.totalRecords }}件のデータ</p>
+        <p class="mt-2 text-xs text-surface-400">{{ $t('teamBusiness.performance.records', { count: stat.totalRecords }) }}</p>
       </SectionCard>
     </div>
 
     <DashboardEmptyState
       v-if="!loading && stats.length === 0"
       icon="pi pi-chart-line"
-      message="パフォーマンスデータがありません"
+      :message="$t('teamBusiness.performance.empty')"
     />
   </div>
     </template>

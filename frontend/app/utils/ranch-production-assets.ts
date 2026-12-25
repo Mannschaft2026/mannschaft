@@ -110377,6 +110377,6 @@ const entries = [
     "frames": 1,
     "sourceSha256": "294720f0c1336ef837f238d6e0e35857b9495277ae043262e505d7ef4d8bd514"
   }
-] as const satisfies readonly RanchAssetEntry[]
+] satisfies readonly RanchAssetEntry[]
 export const productionRanchAssets: readonly RanchAssetEntry[] = Object.freeze(entries.map(entry => Object.freeze({ ...entry, columnBoundaries: Object.freeze(entry.columnBoundaries), rowBoundaries: Object.freeze(entry.rowBoundaries) })))
 export const productionRanchPack = Object.freeze({"packVersion":"ranch-approved-20261108-v1","catalogVersion":"20261108","manifestSha256":"62d2d045e480bab986619410168bfef145989937a2b994c8cc4e3eec9346d26b","masterSha256":"3037f7585d5bdb395bae86ac26276ac70e61b5c680629bacf02a2978f50eab1a"})

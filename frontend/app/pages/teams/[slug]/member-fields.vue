@@ -8,7 +8,7 @@ const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGa
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -16,7 +16,7 @@ const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGa
     <template v-else>
       <div class="p-4">
         <div class="flex items-center justify-between mb-4">
-          <h1 class="text-xl font-bold">メンバーフィールド管理</h1>
+          <h1 class="text-xl font-bold">{{ $t('activity.member_fields.page_title') }}</h1>
         </div>
         <MemberFieldsManager scope-type="TEAM" :scope-id="teamSlug" />
       </div>

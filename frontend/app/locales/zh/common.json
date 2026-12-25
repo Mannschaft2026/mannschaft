@@ -2165,7 +2165,22 @@
       "confirmLeave": "您有未保存的更改。离开此页面将丢失已输入的内容。要继续吗？"
     },
     "moreActions": "更多操作",
-    "openNavigation": "打开导航"
+    "openNavigation": "打开导航",
+    "supporterEntry": {
+      "title": "正在招募支持者",
+      "description": "成为支持者后即可查看此页面。申请需经管理员批准。",
+      "apply": "申请成为支持者",
+      "statusPending": "等待批准中",
+      "cancel": "撤销申请",
+      "refresh": "刷新状态",
+      "pendingCancelMessage": "您对此页面的支持者申请正在等待批准。",
+      "alreadyApplied": "您已申请过，无法再次申请",
+      "rateLimited": "请稍后再试",
+      "applyFailed": "无法提交支持者申请",
+      "cancelFailed": "无法撤销申请",
+      "loadFailed": "无法加载",
+      "retry": "重新加载"
+    }
   },
   "teamHub": {
     "pageTitle": "我的团队",
@@ -2715,18 +2730,19 @@
     }
   },
   "team": {
-    "mapEmbedUrlLabel": "店铺地图（Google Maps 嵌入 URL）",
+    "mapEmbedUrlLabel": "地图（Google Maps 嵌入 URL）",
     "mapEmbedUrlPlaceholder": "https://www.google.com/maps/embed?...",
     "mapEmbedUrlWarning": "⚠️ 此 URL 未登录用户也可查看",
     "mapEmbedUrlHelp": "在 Google Maps 中「分享 > 嵌入地图 > 复制 HTML」，然后粘贴 src= 的 URL",
     "mapEmbedUrlInvalidFormat": "必须为 Google Maps 嵌入 URL（https://www.google.com/maps/embed?...）格式",
-    "mapEmbedUrlSaved": "店铺地图 URL 已保存",
+    "mapEmbedUrlSaved": "地图 URL 已保存",
     "timezone": {
-      "label": "预约时区",
-      "help": "用于解释预约开始和结束时间的 IANA 时区。",
+      "label": "团队时区",
+      "help": "用于解释团队时间（如活动记录统计）的 IANA 时区。",
       "placeholder": "例如：Asia/Tokyo",
       "invalid": "请输入有效的 IANA 时区",
-      "saved": "预约时区已保存"
+      "saved": "时区已保存",
+      "helpReservation": "也用于解释预约时段的开始和结束时间。"
     },
     "regionCode": {
       "label": "所在地（都道府县・市区町村）",
@@ -2908,13 +2924,17 @@
     "badge": {
       "level_unavailable": "此级别不可用",
       "paid_plan": "付费方案",
-      "limit_reached": "已达上限（{limit}）"
+      "limit_reached": "已达上限（{limit}）",
+      "paid_plan_closed": "无法使用"
     },
     "error": {
       "paid_required": "此功能需要付费方案",
       "limit_reached": "已达到免费方案可启用功能的上限（10 个）",
       "level_unavailable": "此级别无法使用该功能",
-      "generic": "切换功能失败"
+      "generic": "切换功能失败",
+      "paid_required_closed": "该功能目前无法使用",
+      "limit_reached_closed": "可启用的功能数量已达上限（10个）",
+      "feature_closed": "该功能目前未提供"
     }
   },
   "module_settings_guide": {
@@ -4010,7 +4030,9 @@
       "disableConfirm": {
         "title": "停止接收支持者",
         "body": "将停止新的支持者登记。现有支持者和待审批申请会保留。"
-      }
+      },
+      "restrictedEntryNoticeTeam": "开启接收后，无法查看此页面的人也会看到团队名称和申请入口。申请需经批准",
+      "restrictedEntryNoticeOrg": "开启接收后，无法查看此页面的人也会看到组织名称和申请入口。申请需经批准"
     },
     "conflictReload": "其他人已先更新。正在获取最新状态。",
     "savedButReloadFailed": "已保存，但未能刷新显示。",
@@ -4023,7 +4045,13 @@
     "applications": {
       "loadMore": "显示更多",
       "bulkLimit": "批量批准一次最多 {max} 件（全选仅选取前 {max} 件）。",
-      "loadFailed": "无法获取申请列表。当前显示的内容可能已过期。"
+      "loadFailed": "无法获取申请列表。当前显示的内容可能已过期。",
+      "approveBlocked": "该用户已被拉黑，无法批准。",
+      "approveAlreadyMember": "申请人已加入该范围，无法批准。",
+      "autoApproveRestricted": "限定公开时始终需要批准"
     }
+  },
+  "extended_scope": {
+    "reloaded": "可用功能已发生变化，页面已重新加载。请确认内容后重新操作。"
   }
 }

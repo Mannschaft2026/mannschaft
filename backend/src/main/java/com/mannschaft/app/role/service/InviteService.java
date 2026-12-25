@@ -204,9 +204,15 @@ public class InviteService {
         String roleName = roleRepository.findById(token.getRoleId())
                 .map(RoleEntity::getName).orElse(null);
 
-        return ApiResponse.of(new InvitePreviewResponse(
-                targetName, scopeType, roleName, token.isValid()
-                        && scopeStates.isCurrent(scopeType, scopeId, token.getScopeClosureGeneration())));
+        // valid と targetSlug は同じ 1 回の判定結果から出す（CMP-261010-1128 AC-20。無効な招待には着地先を教えない）
+        boolean valid = token.isValid()
+                && scopeStates.isCurrent(scopeType, scopeId, token.getScopeClosureGeneration());
+        String targetSlug = !valid ? null : switch (scopeType) {
+            case "ORGANIZATION" -> organizationInviteQueryService.findSlug(scopeId);
+            case "TEAM" -> teamInviteQueryService.findSlug(scopeId);
+            default -> null;
+        };
+        return ApiResponse.of(new InvitePreviewResponse(targetName, scopeType, roleName, valid, targetSlug));
     }
 
     // ========================================

@@ -280,6 +280,21 @@ describe('useShiftBudgetApi', () => {
     })
   })
 
+  describe('失敗イベント API の中断', () => {
+    it('一覧・再実行・手動補正の要求に AbortSignal を渡す', async () => {
+      mockFetch.mockResolvedValue({ data: [] })
+      const api = useShiftBudgetApi()
+      const { signal } = new AbortController()
+      await api.listFailedEvents(42, null, 0, 20, signal)
+      await api.retryFailedEvent(42, 1, signal)
+      await api.resolveFailedEvent(42, 1, signal)
+
+      for (const call of mockFetch.mock.calls.slice(-3)) {
+        expect(call[1]).toEqual(expect.objectContaining({ signal }))
+      }
+    })
+  })
+
   describe('retryFailedEvent', () => {
     it('POST /failed-events/{id}/retry を呼ぶ', async () => {
       mockFetch.mockResolvedValueOnce({ data: { id: 1, status: 'RETRYING' } })
