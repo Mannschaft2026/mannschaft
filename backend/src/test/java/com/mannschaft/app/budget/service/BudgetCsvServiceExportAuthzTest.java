@@ -44,6 +44,7 @@ class BudgetCsvServiceExportAuthzTest {
     @Mock private BudgetCategoryService categoryService;
     @Mock private AccessControlService accessControlService;
     @Mock private StringRedisTemplate redisTemplate;
+    @Mock private ShiftBudgetCorrectionAmountPolicy correctionAmountPolicy;
 
     @InjectMocks
     private BudgetCsvService service;
