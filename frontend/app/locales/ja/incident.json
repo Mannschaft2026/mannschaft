@@ -2,6 +2,7 @@
   "incident": {
     "page": {
       "title": "インシデント管理",
+      "team_load_failed": "チーム情報の取得に失敗しました。",
       "org_load_failed": "組織情報の取得に失敗しました。",
       "retry": "再試行",
       "status_reported": "報告済み",

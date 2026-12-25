@@ -6,24 +6,32 @@ import IncidentCategoryManager from '~/components/incident/IncidentCategoryManag
 import IncidentDetail from '~/components/incident/IncidentDetail.vue'
 import IncidentForm from '~/components/incident/IncidentForm.vue'
 import IncidentList from '~/components/incident/IncidentList.vue'
+import TeamIncidentsPage from '~/pages/teams/[slug]/incidents.vue'
 
 /**
  * インシデント画面のうち、実機では出しにくい文言（失敗の通知・SLA・コメント・編集）を確かめる（CMP-260905-2214）。
  * 画面の操作と6言語の表示は実機 spec（cmp-260905-2214-incidents-i18n.real.spec.ts）で確かめる。
  */
-const { api, notice } = vi.hoisted(() => {
+const { api, notice, getTeam } = vi.hoisted(() => {
   const names = [
     'listIncidents', 'getIncident', 'reportIncident', 'updateIncident', 'deleteIncident', 'changeStatus',
     'assignIncident', 'getComments', 'getStatusHistories', 'listCategories', 'createCategory', 'updateCategory', 'deleteCategory',
   ] as const
   return {
     api: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>,
+    getTeam: vi.fn(),
     notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
   }
 })
 mockNuxtImport('useIncidentApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async () => 42 }))
+
+mockNuxtImport('useTeamApi', () => () => ({ getTeam }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: async () => ({ ok: true }) }))
+mockNuxtImport('useTeamAccessGate', () => () => ({
+  state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (run: () => unknown) => { onMounted(run) },
+}))
 
 const HOUR = 3_600_000
 const incident = {
@@ -112,6 +120,19 @@ describe('一覧', () => {
     expect(text()).toContain('ダッシュボードへ戻る')
     api.listIncidents.mockResolvedValue({ data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } })
     await click('再試行')
+    expect(text()).toContain('インシデントがありません')
+  })
+})
+
+describe('チームのページ', () => {
+  it('チーム情報の取得に失敗したら知らせ、再試行で一覧を出す', async () => {
+    getTeam.mockImplementationOnce(failing).mockResolvedValue({ data: { numericId: 42 } })
+    api.listIncidents.mockResolvedValue({ data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } })
+    await mount(TeamIncidentsPage, {})
+    expect(text()).toContain('インシデント管理')
+    expect(text()).toContain('チーム情報の取得に失敗しました。')
+    await click('再試行')
+    expect(text()).not.toContain('チーム情報の取得に失敗しました。')
     expect(text()).toContain('インシデントがありません')
   })
 })

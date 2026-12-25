@@ -2,6 +2,7 @@
   "incident": {
     "page": {
       "title": "Vorfallverwaltung",
+      "team_load_failed": "Die Teaminformationen konnten nicht geladen werden.",
       "org_load_failed": "Die Organisationsinformationen konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
       "status_reported": "Gemeldet",

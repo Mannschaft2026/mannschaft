@@ -312,7 +312,7 @@
       "setting_title": "Cómo llamar a los elementos reservables",
       "custom_label": "Nombre personalizado",
       "custom_required": "Introduzca un nombre personalizado",
-      "deputy_hint": "Los subadministradores solo pueden cambiar cómo se llaman los elementos reservables. La gestión de líneas, menús, etc. la realizan los administradores."
+      "deputy_hint": "Como no tienes permiso para gestionar reservas, solo puedes cambiar cómo se llaman los elementos reservables. Para gestionar líneas, menús, franjas horarias y reservas, un administrador debe otorgarte «Gestionar reservas» en un grupo de permisos."
     },
     "settings": {
       "advanced": {
@@ -825,6 +825,11 @@
         }
       },
       "line_manage": {
+        "resource_name_only_title": "Cambiar cómo se llaman los elementos reservables",
+        "resource_name_only_steps": {
+          "0": "En esta pestaña solo puedes cambiar cómo se llaman los elementos reservables (asientos, personal, pistas, etc.).",
+          "1": "Para gestionar líneas, menús, franjas horarias y reservas, un administrador debe otorgarte «Gestionar reservas» en un grupo de permisos."
+        },
         "setup0_title": "1. Configurar el horario comercial",
         "setup0_steps": {
           "0": "En \"Horario comercial\" define las horas de apertura de cada día de la semana. Es la base sobre la que se generan las franjas.",
