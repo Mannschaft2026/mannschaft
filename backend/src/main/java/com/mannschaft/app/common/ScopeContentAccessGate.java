@@ -316,6 +316,27 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * {@link #isScopeAdminOrAbove} の区分 (b)（SYSTEM_ADMIN の免除なし。CMP-261224-2206）。管理操作の管理者判定用。
+     *
+     * <p>当該スコープの ADMIN / DEPUTY_ADMIN（{@link AccessControlService#isAdminOrAbove}）で、かつ TEAM の非公開チームでは
+     * 親チーム上限の内側（在籍が要る。{@link #isBeyondTeamContentCap}）であるとき真。在籍を失って {@code user_roles} の
+     * ロールだけが残った非公開チームの元管理者は、SYSTEM_ADMIN を兼ねていても、要求の種類（GET を含む）によらず偽
+     * （F00 §20.2 規則 9・2026-12-24 マスター裁定 2206 Q3）。公開側のチーム・TEAM 以外のスコープでは
+     * {@code isAdminOrAbove} と同一（在籍行を持たない管理者の既存契約を変えない）。</p>
+     *
+     * <p>使う所: 中身の書き込み・管理操作（ファイル共有のファイルの作成・更新・移動・版の追加・削除、フォルダの更新・削除、
+     * 公開リンクの一覧・作成・削除）。閲覧者本人の読み取りで既存の SYSTEM_ADMIN の許可を回復する所は
+     * {@link #isScopeAdminOrAbove}（区分 (a)）を使う。</p>
+     */
+    public boolean isScopeAdminOrAboveWithoutExemption(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
      * 当該スコープの ADMIN か（プラットフォーム権限だけでは許可しない）。TEAM の非公開チームでは在籍も要る
      * （CMP-261124-0159 PR-SA。在籍を失ってロールだけ残った元管理者を管理者扱いしない）。
      */

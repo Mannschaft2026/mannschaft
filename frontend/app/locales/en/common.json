@@ -2165,6 +2165,21 @@
     "unsavedChanges": {
       "title": "Unsaved changes",
       "confirmLeave": "You have unsaved changes. If you leave this page, your input will be lost. Continue?"
+    },
+    "supporterEntry": {
+      "title": "Supporters welcome",
+      "description": "Become a supporter to view this page. An administrator must approve your request.",
+      "apply": "Apply as supporter",
+      "statusPending": "Waiting for approval",
+      "cancel": "Cancel request",
+      "refresh": "Refresh status",
+      "pendingCancelMessage": "Your supporter request for this page is waiting for approval.",
+      "alreadyApplied": "You have already applied and cannot apply again.",
+      "rateLimited": "Please try again later.",
+      "applyFailed": "Your supporter request could not be sent.",
+      "cancelFailed": "Your request could not be cancelled.",
+      "loadFailed": "Could not load.",
+      "retry": "Try again"
     }
   },
   "teamHub": {
@@ -4016,7 +4031,9 @@
       "disableConfirm": {
         "title": "Stop accepting supporters",
         "body": "New supporter registrations will stop. Current supporters and pending applications are kept."
-      }
+      },
+      "restrictedEntryNoticeTeam": "If you accept supporters, people who cannot view this team will also see its name and a way to apply. Every request needs approval.",
+      "restrictedEntryNoticeOrg": "If you accept supporters, people who cannot view this organization will also see its name and a way to apply. Every request needs approval."
     },
     "conflictReload": "Someone else updated this first. Loading the latest state.",
     "savedButReloadFailed": "Saved, but the display could not be refreshed.",
@@ -4029,7 +4046,10 @@
     "applications": {
       "loadMore": "Show more",
       "bulkLimit": "Bulk approval is limited to {max} at a time (select all picks the first {max}).",
-      "loadFailed": "Could not load the application list. The list shown may be out of date."
+      "loadFailed": "Could not load the application list. The list shown may be out of date.",
+      "approveBlocked": "This user is blocked, so the request cannot be approved.",
+      "approveAlreadyMember": "The applicant has already joined, so the request cannot be approved.",
+      "autoApproveRestricted": "Restricted pages always require approval."
     }
   },
   "extended_scope": {

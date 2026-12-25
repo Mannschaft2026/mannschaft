@@ -12,6 +12,7 @@ const emit = defineEmits<{
 
 const safetyApi = useSafetyCheckApi()
 const notification = useNotification()
+const { t } = useI18n()
 
 const submitting = ref(false)
 const form = ref({
@@ -32,12 +33,12 @@ async function submit() {
       isDrill: form.value.isDrill,
     })
     notification.success(
-      form.value.isDrill ? '【訓練】安否確認を発動しました' : '安否確認を発動しました',
+      form.value.isDrill ? t('safetyCheck.trigger.started_drill') : t('safetyCheck.trigger.started'),
     )
     emit('triggered')
     close()
   } catch {
-    notification.error('安否確認の発動に失敗しました')
+    notification.error(t('safetyCheck.trigger.failed'))
   } finally {
     submitting.value = false
   }
@@ -52,7 +53,7 @@ function close() {
 <template>
   <Dialog
     :visible="visible"
-    header="安否確認を発動"
+    :header="$t('safetyCheck.start')"
     :style="{ width: '450px' }"
     modal
     @update:visible="close"
@@ -63,33 +64,33 @@ function close() {
       >
         <p class="text-sm font-medium text-red-700 dark:text-red-300">
           <i class="pi pi-exclamation-triangle mr-1" />
-          この操作は全メンバーに通知が送信されます
+          {{ $t('safetyCheck.trigger.warning') }}
         </p>
       </div>
       <div>
         <label class="mb-1 block text-sm font-medium"
-          >タイトル <span class="text-red-500">*</span></label
+          >{{ $t('safetyCheck.trigger.name') }} <span class="text-red-500">*</span></label
         >
-        <InputText v-model="form.title" class="w-full" placeholder="例: 地震発生に伴う安否確認" />
+        <InputText v-model="form.title" class="w-full" :placeholder="$t('safetyCheck.trigger.name_placeholder')" />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium">詳細説明</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('safetyCheck.trigger.details') }}</label>
         <Textarea
           v-model="form.description"
           rows="3"
           class="w-full"
-          placeholder="状況の説明（任意）"
+          :placeholder="$t('safetyCheck.trigger.details_placeholder')"
         />
       </div>
       <div class="flex items-center gap-2">
         <ToggleSwitch v-model="form.isDrill" />
-        <label class="text-sm">訓練モード（【訓練】が付与されます）</label>
+        <label class="text-sm">{{ $t('safetyCheck.trigger.drill_mode') }}</label>
       </div>
     </div>
     <template #footer>
-      <Button label="キャンセル" text @click="close" />
+      <Button :label="$t('button.cancel')" text @click="close" />
       <Button
-        :label="form.isDrill ? '【訓練】発動する' : '発動する'"
+        :label="form.isDrill ? $t('safetyCheck.trigger.submit_drill') : $t('safetyCheck.trigger.submit')"
         icon="pi pi-exclamation-triangle"
         severity="danger"
         :loading="submitting"

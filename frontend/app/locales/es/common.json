@@ -2165,7 +2165,22 @@
       "confirmLeave": "Tienes cambios sin guardar. Si sales de esta página, se perderá lo que has introducido. ¿Continuar?"
     },
     "moreActions": "Más acciones",
-    "openNavigation": "Abrir navegación"
+    "openNavigation": "Abrir navegación",
+    "supporterEntry": {
+      "title": "Se buscan simpatizantes",
+      "description": "Hazte simpatizante para ver esta página. Un administrador debe aprobar la solicitud.",
+      "apply": "Solicitar ser simpatizante",
+      "statusPending": "Pendiente de aprobación",
+      "cancel": "Cancelar solicitud",
+      "refresh": "Actualizar estado",
+      "pendingCancelMessage": "Tu solicitud de simpatizante para esta página está pendiente de aprobación.",
+      "alreadyApplied": "Ya presentaste una solicitud y no puedes volver a hacerlo.",
+      "rateLimited": "Vuelve a intentarlo más tarde.",
+      "applyFailed": "No se pudo enviar la solicitud de simpatizante.",
+      "cancelFailed": "No se pudo cancelar la solicitud.",
+      "loadFailed": "No se pudo cargar.",
+      "retry": "Reintentar"
+    }
   },
   "teamHub": {
     "pageTitle": "Mis equipos",
@@ -4016,7 +4031,9 @@
       "disableConfirm": {
         "title": "Dejar de aceptar simpatizantes",
         "body": "Se detendrán los nuevos registros de simpatizantes. Los simpatizantes actuales y las solicitudes pendientes se conservan."
-      }
+      },
+      "restrictedEntryNoticeTeam": "Si aceptas simpatizantes, quienes no pueden ver el equipo también verán su nombre y cómo solicitarlo. Cada solicitud requiere aprobación.",
+      "restrictedEntryNoticeOrg": "Si aceptas simpatizantes, quienes no pueden ver la organización también verán su nombre y cómo solicitarlo. Cada solicitud requiere aprobación."
     },
     "conflictReload": "Alguien más lo actualizó antes. Cargando el estado más reciente.",
     "savedButReloadFailed": "Guardado, pero no se pudo actualizar la pantalla.",
@@ -4029,7 +4046,10 @@
     "applications": {
       "loadMore": "Mostrar más",
       "bulkLimit": "La aprobación masiva admite como máximo {max} a la vez (seleccionar todo toma las primeras {max}).",
-      "loadFailed": "No se pudo cargar la lista de solicitudes. La lista mostrada puede estar desactualizada."
+      "loadFailed": "No se pudo cargar la lista de solicitudes. La lista mostrada puede estar desactualizada.",
+      "approveBlocked": "No se puede aprobar porque este usuario está bloqueado.",
+      "approveAlreadyMember": "No se puede aprobar porque el solicitante ya participa.",
+      "autoApproveRestricted": "En las páginas restringidas siempre se requiere aprobación."
     }
   },
   "extended_scope": {
