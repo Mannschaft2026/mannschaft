@@ -273,7 +273,7 @@ describe('予算割当ページ 一覧の応答の追い越し（CMP-261225-1730
     scope.store!.current = { type: 'organization', id: '10' }
   })
 
-  it('組織の切替後に、前の組織の範囲外ページの空応答が遅れて返っても、新しい組織の1ページ目のまま', async () => {
+  it('組織の切替後に2ページ目へ移ってから、前の組織の範囲外ページの空応答が返っても、新しい組織の2ページ目のまま', async () => {
     const pending = holdResponses()
     const wrapper = mountPaged()
     await flushPromises()
@@ -285,14 +285,18 @@ describe('予算割当ページ 一覧の応答の追い越し（CMP-261225-1730
     await flushPromises()
     pending[2]!.resolve(rowsFrom(2001, 20, 30))
     await flushPromises()
+    await goToPage(wrapper, 1)
+    pending[3]!.resolve(rowsFrom(2021, 10, 30))
+    await flushPromises()
+    // 新しい組織で2ページ目を出してから返す（先頭ページのままだと、範囲外の読み直しが起きず世代の確認を検査できない）
     pending[1]!.resolve({ items: [], total: 20 })
     await flushPromises()
 
-    expect(pending.map(p => [p.org, p.page])).toEqual([[10, 0], [10, 2], [11, 0]])
+    expect(pending.map(p => [p.org, p.page])).toEqual([[10, 0], [10, 2], [11, 0], [11, 1]])
     const table = wrapper.findComponent(DataTableStub)
-    expect(table.props('first')).toBe(0)
+    expect(table.props('first')).toBe(20)
     expect(table.props('totalRecords')).toBe(30)
-    expect(wrapper.find('[data-testid="close-corrections-open-2001"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="close-corrections-open-2021"]').exists()).toBe(true)
   })
 
   it('続けてページを移ったとき、遅れて返った古いページの応答で表示が巻き戻らない', async () => {
