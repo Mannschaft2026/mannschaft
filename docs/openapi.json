@@ -164456,7 +164456,9 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           },
           "version": {
             "type": "integer",
@@ -164465,6 +164467,7 @@
         },
         "required": [
           "isSealRequired",
+          "steps",
           "version"
         ]
       },
@@ -164641,6 +164644,9 @@
       "ApproverResponse": {
         "type": "object",
         "properties": {
+          "approverDisplayName": {
+            "type": "string"
+          },
           "approverUserId": {
             "type": "integer",
             "format": "int64"
@@ -164676,6 +164682,9 @@
       "RequestStepResponse": {
         "type": "object",
         "properties": {
+          "approvalType": {
+            "type": "string"
+          },
           "approvers": {
             "type": "array",
             "items": {
@@ -164724,6 +164733,9 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "isSealRequired": {
+            "type": "boolean"
           },
           "requestedAt": {
             "type": "string",
@@ -185732,11 +185744,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           }
         },
         "required": [
-          "isSealRequired"
+          "isSealRequired",
+          "steps"
         ]
       },
       "CreateWorkflowRequestRequest": {

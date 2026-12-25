@@ -52214,7 +52214,7 @@ export interface components {
             name?: string;
             /** Format: int32 */
             sortOrder?: number;
-            steps?: components["schemas"]["TemplateStepRequest"][];
+            steps: components["schemas"]["TemplateStepRequest"][];
             /** Format: int64 */
             version: number;
         };
@@ -52284,6 +52284,7 @@ export interface components {
             data?: components["schemas"]["WorkflowRequestResponse"];
         };
         ApproverResponse: {
+            approverDisplayName?: string;
             /** Format: int64 */
             approverUserId?: number;
             /** Format: date-time */
@@ -52300,6 +52301,7 @@ export interface components {
             sealId?: number;
         };
         RequestStepResponse: {
+            approvalType?: string;
             approvers?: components["schemas"]["ApproverResponse"][];
             /** Format: date-time */
             completedAt?: string;
@@ -52321,6 +52323,7 @@ export interface components {
             fieldValues?: string;
             /** Format: int64 */
             id?: number;
+            isSealRequired?: boolean;
             /** Format: date-time */
             requestedAt?: string;
             /** Format: int64 */
@@ -60154,7 +60157,7 @@ export interface components {
             name?: string;
             /** Format: int32 */
             sortOrder?: number;
-            steps?: components["schemas"]["TemplateStepRequest"][];
+            steps: components["schemas"]["TemplateStepRequest"][];
         };
         CreateWorkflowRequestRequest: {
             fieldValues?: string;
