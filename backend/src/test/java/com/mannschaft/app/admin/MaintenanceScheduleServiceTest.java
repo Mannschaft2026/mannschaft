@@ -5,6 +5,7 @@ import com.mannschaft.app.admin.dto.MaintenanceScheduleResponse;
 import com.mannschaft.app.admin.dto.UpdateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.admin.repository.AdminMaintenanceScheduleRepository;
+import com.mannschaft.app.admin.service.MaintenanceModeSwitchService;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
 import com.mannschaft.app.common.BusinessException;
 import org.junit.jupiter.api.DisplayName;
@@ -22,8 +23,10 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link MaintenanceScheduleService} の単体テスト。
@@ -38,6 +41,9 @@ class MaintenanceScheduleServiceTest {
 
     @Mock
     private AdminMapper adminMapper;
+
+    @Mock
+    private MaintenanceModeSwitchService modeSwitchService;
 
     @InjectMocks
     private MaintenanceScheduleService service;
@@ -342,6 +348,7 @@ class MaintenanceScheduleServiceTest {
             // Then
             assertThat(entity.getStatus()).isEqualTo(MaintenanceStatus.ACTIVE);
             assertThat(result).isNotNull();
+            verify(modeSwitchService).startSchedule(eq(SCHEDULE_ID), eq(SystemOperationMode.MAINTENANCE), any());
         }
 
         @Test
@@ -356,6 +363,7 @@ class MaintenanceScheduleServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ADMIN_004"));
+            verifyNoInteractions(modeSwitchService);
         }
     }
 
@@ -384,6 +392,7 @@ class MaintenanceScheduleServiceTest {
             // Then
             assertThat(entity.getStatus()).isEqualTo(MaintenanceStatus.COMPLETED);
             assertThat(result).isNotNull();
+            verify(modeSwitchService).finishSchedule(eq(SCHEDULE_ID), any());
         }
 
         @Test
@@ -398,6 +407,7 @@ class MaintenanceScheduleServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ADMIN_004"));
+            verifyNoInteractions(modeSwitchService);
         }
     }
 }

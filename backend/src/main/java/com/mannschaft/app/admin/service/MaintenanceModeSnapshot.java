@@ -16,4 +16,8 @@ public record MaintenanceModeSnapshot(SystemOperationMode mode, Long scheduleId,
     /** 通常稼働。 */
     public static final MaintenanceModeSnapshot NORMAL =
             new MaintenanceModeSnapshot(SystemOperationMode.NORMAL, null, null);
+
+    /** 起動後に一度も状態を読めていないとき。止めるべき要求を通さないよう、全面停止とみなす。 */
+    static final MaintenanceModeSnapshot UNKNOWN =
+            new MaintenanceModeSnapshot(SystemOperationMode.MAINTENANCE, null, null);
 }

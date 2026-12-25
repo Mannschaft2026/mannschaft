@@ -46,4 +46,13 @@ public enum AdminErrorCode implements ErrorCode {
     private final String code;
     private final String message;
     private final Severity severity;
+
+    /** その稼働モードで要求を受け付けないときのエラーコード。通常稼働では使わない。 */
+    public static AdminErrorCode unavailableIn(SystemOperationMode mode) {
+        return switch (mode) {
+            case READ_ONLY -> SERVICE_READ_ONLY;
+            case MAINTENANCE -> SERVICE_UNDER_MAINTENANCE;
+            case NORMAL -> throw new IllegalArgumentException("通常稼働では要求を止めない");
+        };
+    }
 }

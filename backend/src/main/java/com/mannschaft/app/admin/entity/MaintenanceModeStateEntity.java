@@ -35,10 +35,11 @@ public class MaintenanceModeStateEntity extends UuidV7Entity {
     @Column(nullable = false, length = 20)
     private SystemOperationMode mode;
 
-    /** 切替の元になった予定（即時切替と NORMAL では null）。 */
+    /** 切替の元になった予定（予定によらない即時切替と NORMAL では null。実施中の別モードへの即時切替では残す）。 */
     @Column(name = "schedule_id")
     private Long scheduleId;
 
+    /** 運営向けの覚え書き。公開 API には出さない。 */
     @Column(columnDefinition = "TEXT")
     private String message;
 
