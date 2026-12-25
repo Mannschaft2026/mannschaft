@@ -24,6 +24,13 @@ mockNuxtImport('useTimelineDigestApi', () => () => ({
   publishDigest: vi.fn(),
   regenerateDigest: vi.fn(),
 }))
+// 公開ボタンの出し分けは timeline-digest.publish-permission.spec.ts で検査する。
+mockNuxtImport('useRoleAccess', () => () => ({
+  isScopeAdmin: ref(true),
+  roleName: ref('ADMIN'),
+  can: () => true,
+  loadPermissions: vi.fn(),
+}))
 mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: vi.fn() }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: mocks.markIfDenied }))
 mockNuxtImport('useSlugRedirect', () => () => ({ resolveSlug: mocks.resolveSlug }))
