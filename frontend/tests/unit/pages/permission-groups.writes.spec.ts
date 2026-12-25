@@ -13,6 +13,7 @@ import OrgPermissionGroupsPage from '~/pages/organizations/[slug]/permission-gro
 import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
 import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
 import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
+import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { resetViewWriteLocks, viewWriteRegistrySizes } from '~/composables/useViewWriteOperations'
 import { primeStubs } from '../components/organization/member-teams/stubs'
 import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
@@ -2901,6 +2902,106 @@ describe('自動で戻した入力は、画面の操作で保存できる状態�
       await settle()
       expect(server.writes.at(-1)!.body).toEqual({ name: '課金係', targetRole: 'MEMBER', permissionIds: [2, 4] })
     })
+  })
+})
+
+describe('送る入力は、画面に表示している選択肢にすべて含まれる', () => {
+  const box = (w: { find: Page['find'] }, id: string) => w.find(`[data-testid="${id}"]`).element as HTMLInputElement
+  async function relist() {
+    server.view = server.view === 'OPEN' ? 'CLOSED' : 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+  }
+
+  describe.each([
+    ['チーム', TeamPermissionGroupsPage],
+    ['組織', OrgPermissionGroupsPage],
+    ['管理', AdminPermissionGroupsPage],
+  ] as const)('%sの作成ダイアログ', (_, page) => {
+    async function typed() {
+      server.view = 'OPEN'
+      const w = await mountPage(page)
+      await w.find('[data-testid="permission-group-create"]').trigger('click')
+      await settle()
+      const name = '[data-testid="pf-name"], [data-testid="admin-pg-name"]'
+      await w.find(name).setValue('入力中')
+      await w.find('[data-testid="pf-perm-2"]').setValue(true)
+      return { w, name }
+    }
+
+    it('取り直しのカタログが 0 件なら、取得の失敗にして保存させない', async () => {
+      const { w } = await typed()
+      server.emptyCatalog = true
+      await relist()
+      expect(w.find('[data-testid="pf-load-error"]').exists()).toBe(true)
+      expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+      await w.find('form').trigger('submit')
+      await settle()
+      expect(sent()).toHaveLength(0)
+    })
+
+    it('0 件の後に再試行すると、入力が戻る', async () => {
+      const { w, name } = await typed()
+      server.emptyCatalog = true
+      await relist()
+      server.emptyCatalog = false
+      await w.find('[data-testid="pf-retry"]').trigger('click')
+      await settle()
+      expect((w.find(name).element as HTMLInputElement).value).toBe('入力中')
+      expect(box(w, 'pf-perm-2').checked).toBe(true)
+    })
+  })
+
+  it('照合中に選択した権限が表示されなくなったら、送らない', async () => {
+    // ページの取り直しを介さず、ダイアログ自身の送信直前の判定を確かめる。
+    server.view = 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    const listed = await useTeamMembers().getPermissionGroupsWithView('team-1')
+    const group = listed.data.data.find(g => g.id === 3)!
+    const w = await mountSuspended(TeamPermissionGroupFormDialog, {
+      props: { visible: true, teamSlug: 'team-1', scopeType: 'team', teamId: 7, group, canGrantAdminOnly: true, groupsView: 'OPEN' },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    await w.find('[data-testid="pf-perm-6"]').setValue(true)
+    let release!: () => void
+    server.holdGroups = new Promise<void>(resolve => { release = resolve })
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    // 開閉の確認に失敗し、範囲外の権限は表示されなくなる。
+    server.failFlags = true
+    await expect(useFeatureFlagStore().refreshClosureState()).rejects.toThrow()
+    release()
+    await settle()
+    expect(sent()).toHaveLength(0)
+    expect(w.find('[data-testid="pf-perm-6"]').exists()).toBe(false)
+  })
+
+  it('メンバー割当: 取り直したグループが 0 件なら、選んでいたグループは送らない', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    server.stored = []
+    await relist()
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(false)
+    const submit = w.find('[data-testid="pg-assign-submit"]')
+    if (submit.exists()) await submit.trigger('click')
+    await settle()
+    expect(sent()).toHaveLength(0)
+  })
+
+  it('管理の割当: 取り直した一覧が 0 件なら、知らせて閉じる', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    await settle()
+    server.stored = []
+    await relist()
+    expect(vm.showAssignDialog).toBe(false)
+    expect(sent()).toHaveLength(0)
   })
 })
 

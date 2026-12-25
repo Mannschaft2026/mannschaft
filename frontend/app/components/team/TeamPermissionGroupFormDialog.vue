@@ -206,6 +206,8 @@ async function init(keep = false, quiet = false) {
       return
     }
     viewRetried = false
+    // 範囲内の権限は常にあるので、0 件は異常。取得の失敗にして、入力を残したまま再試行させる。
+    if (items.length === 0) throw new Error('permission catalog is empty')
     catalogView.value = view
     catalog.value = items
     if (keep) {
@@ -393,7 +395,8 @@ const sameIds = (a: ReadonlySet<number>, b: ReadonlySet<number>) => a.size === b
  * 変えていなければ戻す。
  */
 function adjustInput(quiet: boolean) {
-  if (loadFailed.value || catalog.value.length === 0) return
+  // 取得に失敗している間は照合できるカタログが無い（入力は残し、保存はさせない）。
+  if (loadFailed.value) return
   const before = { role: targetRole.value, ids: selected.value }
   if (suspended && !(suspended.applied.role === before.role && sameIds(suspended.applied.ids, before.ids))) suspended = null
   let restored = false
@@ -437,7 +440,20 @@ watch([extendedScopeConfirmedOpen, loading, saving, () => !!props.groupsLoading,
   adjustInput(false)
 })
 
-const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
+/**
+ * 送ってよい権限の ID。画面に出している選択肢に限る。例外は、管理画面で選択肢を出さないファイルの権限のうち、
+ * グループが保持している分（外せないまま送る内容に残す）。
+ */
+const sendableIds = computed(() => new Set([
+  ...visibleCatalog.value.map(item => item.id),
+  ...(props.hideFileOptions
+    ? catalog.value.filter(item => FILE_PERMISSION_NAMES.includes(item.name) && props.group?.permissions.includes(item.name)).map(item => item.id)
+    : []),
+]))
+const allShown = (ids: Iterable<number>) => [...ids].every(id => sendableIds.value.has(id))
+
+const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value
+  && allShown(selected.value))
 
 async function save() {
   const target = lockKey()
@@ -467,6 +483,7 @@ async function save() {
     target,
     hold: 'refetch',
     sendable: () => visible.value && props.canGrantAdminOnly && (props.group?.id ?? null) === groupId
+      && allShown(body.permissionIds)
       ? `${props.scopeType ?? 'team'}:${props.teamId}:${props.teamSlug}:${groupId ?? 'create'}`
       : null,
     verify: groupId === null ? undefined : () => verifyUnchanged(groupId),

@@ -675,7 +675,8 @@ async function save() {
   await whileSaving(() => writes.run({
     target: context.lockKey,
     hold: 'refetch',
-    sendable: assignmentSendable,
+    // 送るグループは、画面の一覧に出ているものに限る。
+    sendable: () => groupIds.every(id => groups.value.some(g => g.id === id)) ? assignmentSendable() : null,
     // 全置換なので、選択の前提（ロール・割当・選んだグループの属性）が編集を始めたままであることを送る直前に確かめる
     // （読めなければ送らない）。
     verify: async () => {
