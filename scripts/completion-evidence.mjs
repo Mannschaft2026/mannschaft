@@ -205,12 +205,56 @@ function isNewerCompletedCheck(current, completed, id) {
 const TASK_LIST_GATE_CHECK = 'Task-List PR Gate';
 const TASK_LIST_GATE_WORKFLOW = '.github/workflows/task-list-pr-gate.yml';
 
+/** 公式ゲート（GITHUB_TOKEN）が投稿した Task-List PR Gate の commit status か（CMP-261225-2115）。 */
+function isOfficialGateStatus(status) {
+  return status?.context === TASK_LIST_GATE_CHECK && status.creator?.login === 'github-actions[bot]' && status.creator.type === 'Bot';
+}
+
+/**
+ * マージ時点の最新が pending だった公式ゲートの status を、最終結果に置き換える（CMP-261225-2115）。
+ * status は更新されず1件ずつ積まれるので、同じ run（target_url）の pending より後の最初の終了 status を探す。
+ * - 終了が無ければ、check run と同じく「マージ時点で実行中で、まだ完了していない」例外にする。
+ * - error（取り消し）は、check run の cancelled の規則（CMP-261215-0523）と同じ2条件を満たすときだけ除き、直前の success を結果とする。
+ *   1. その pending より前の最新の終了（status か、旧方式の同名 check run）が success。
+ *   2. 直後に始まった別の run（別の target_url の最初の pending）が success で終わっている。さらに後の run の success では代えない。
+ */
+function resolvePendingGateStatus(pending, statuses, checkRuns) {
+  const history = statuses.filter(isOfficialGateStatus)
+    .map(status => ({ status, time: parseTimestamp(status.created_at, `status ${status.context}`) }))
+    .filter(entry => entry.time !== null)
+    .sort((a, b) => a.time - b.time || (a.status.id ?? 0) - (b.status.id ?? 0));
+  const at = history.findIndex(entry => entry.status === pending);
+  const isFinal = entry => entry.status.state !== 'pending';
+  const finalStateFrom = index => history.slice(index + 1)
+    .find(entry => isFinal(entry) && entry.status.target_url === history[index].status.target_url)?.status.state;
+
+  const state = pending.target_url ? finalStateFrom(at) : undefined;
+  if (state === undefined) {
+    throw new Error(`status ${pending.context} はマージ時点で実行中で、まだ完了していません。完了後にゲートを再実行すれば最終結果で判定します（created_at=${pending.created_at}）`);
+  }
+  if (state !== 'error') return String(state);
+
+  const finals = history.slice(0, at).filter(isFinal).map(entry => ({ time: entry.time, result: entry.status.state }));
+  for (const check of checkRuns) {
+    if (check?.name !== TASK_LIST_GATE_CHECK || check.app?.slug !== 'github-actions') continue;
+    const completed = parseTimestamp(check.completed_at, `check ${check.name}`);
+    if (completed !== null && completed <= history[at].time) finals.push({ time: completed, result: check.conclusion });
+  }
+  const latestTime = finals.reduce((latest, entry) => Math.max(latest, entry.time), Number.NEGATIVE_INFINITY);
+  // 同時刻に並んだものは、すべて success でなければ根拠にしない。
+  const succeededBefore = finals.length > 0 && finals.every(entry => entry.time !== latestTime || entry.result === 'success');
+  const successor = history.findIndex((entry, index) => index > at && !isFinal(entry) && entry.status.target_url !== pending.target_url);
+  const succeededAfter = successor !== -1 && Boolean(history[successor].status.target_url) && finalStateFrom(successor) === 'success';
+  return succeededBefore && succeededAfter ? 'success' : state;
+}
+
 function gateJobStepContains(job, name, time) {
   return job.steps?.some(step => step.name === name && step.conclusion === 'success'
     && Date.parse(step.started_at) <= time && time <= Date.parse(step.completed_at));
 }
 
 /**
+ * checks API で報告していた時期（CMP-261203-1110〜CMP-261225-2115）の履歴だけを対象にする。ステップ名も当時の workflow のもので、現行に合わせて変えない。
  * Actions の公式 run とジョブを再取得し、同一 PR・head・suite の後続成功で置き換わった未完了記録を特定する。
  * チェック名や成功メッセージ単体では公式 run とみなさず、チェックの作成・完了時刻を公式ジョブの各ステップに突き合わせる。
  */
@@ -279,6 +323,7 @@ export async function verifySupersededTaskListGateChecks({
  * 同じhead SHAから後で開かれた別PRのcheck（マージ後に開始）は無視する。
  * マージ時点で実行中だったcheck（マージ前に開始し、マージ後に完了）は実装PRの世代なので最終結果で判定し、
  * まだ未完了なら拒否する（merge queue ではPR自身のcheckの完了前にマージされうる。CMP-261204-1619）。
+ * commit status は context ごとにマージ時点の最新1件を採る。公式の Task-List PR Gate がマージ時点で pending なら resolvePendingGateStatus で最終結果にする。
  */
 export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, waivedFailures = [], supersededTaskListGateChecks = new Set() } = {}) {
   const mergedTime = typeof mergedAt === 'string' ? Date.parse(mergedAt) : Number.NaN;
@@ -320,7 +365,7 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
     if (created === null || created > mergedTime) continue;
     const current = latestStatuses.get(status.context);
     if (!current || created > current.created || (created === current.created && (status.id ?? 0) > (current.id ?? 0))) {
-      latestStatuses.set(status.context, { created, id: status.id, state: status.state });
+      latestStatuses.set(status.context, { created, id: status.id, state: status.state, status });
     }
   }
   // マージ時点で実行中だった Task-List PR Gate の cancelled は、次の両方を満たすときだけ判定から除く（CMP-261215-0523）。
@@ -355,7 +400,8 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
   const summary = [
     ...[...latestChecks.values()].map(check => String(check.conclusion)),
     ...inFlightChecks.filter(check => !isGateCancelledAfterSuccess(check)).map(check => String(check.conclusion)),
-    ...[...latestStatuses.values()].map(status => status.state === 'success' ? 'success' : String(status.state)),
+    ...[...latestStatuses.values()].map(({ state, status }) => state === 'pending' && isOfficialGateStatus(status)
+      ? resolvePendingGateStatus(status, statuses, checkRuns) : String(state)),
   ];
   if (summary.length === 0) throw new Error('実装PRのマージ時点の世代のcheck/statusがありません');
   return summary;

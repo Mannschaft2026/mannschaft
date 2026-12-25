@@ -8,8 +8,10 @@
 #      checkout も main（github.sha）の検査器だけ。PR 側のコードは checkout・import・実行しない（データは API で読む）。
 #      対象 PR は workflow_run.pull_requests（fork の PR では空）→ head_sha に関連付いた PR → head ブランチの open PR の順で特定し、
 #      pulls.get で取り直した最新の PR（title/body/base/head）で判定する。PR の現在の head が workflow_run.head_sha と違えば古い起動なので何もしない。
-#      結果は checks API で PR の head_sha に "Task-List PR Gate" のチェックランとして報告する（開始時 in_progress、終了時 success / failure と要約）。
-#      必須チェックは integration_id 15368（GitHub Actions）なので、GITHUB_TOKEN で作ったチェックランで条件を満たす。
+#      結果は commit status で PR の head_sha に context "Task-List PR Gate" として報告する（開始時 pending、終了時 success / failure、取り消しは error。
+#      理由の全文は job summary）。必須チェックの発行元の指定（integration_id 15368 = GitHub Actions）は、GITHUB_TOKEN で投稿した status で満たせる。
+#      チェックランは作らない（CMP-261225-2115）: GITHUB_TOKEN で作ったチェックランは同じ commit の任意の check suite に付き、選べない。受付の古い run の
+#      suite に付くと、説明文の更新で受付の新しい run ができたときに suite ごと隠れ、合格していても必須チェックが Expected のまま残る（PR #6348）。
 #      ジョブ名は "Task-List PR Gate" にしない（workflow_run のジョブのチェックランは main の SHA に付くため、同名だと紛らわしい）。
 # merge queue の経路は別 workflow（task-list-pr-gate-merge-group.yml）。本 workflow には merge queue のイベントを入れない。
 name: Task-List PR Gate
@@ -23,12 +25,14 @@ on:
 permissions:
   contents: read
   actions: read
-  checks: write
+  checks: read
   pull-requests: read
+  statuses: write
 
 concurrency:
   # group は head SHA 単位。PR 番号にすると、受付の完了順が逆転した古い head の起動が新しい head の検査を取り消す（PR #6190）。
   # PR 番号は混ぜない（pull_requests は同じ head でも空になりうる）。同じ head の再評価（本文の編集）は後の起動が前を取り消し、最新の本文で判定する。
+  # 新しい起動は前の起動の終了後に始まるので、取り消された起動が最後に投稿する error は、後の起動の status を上書きしない（最新の status が結果になる）。
   group: task-list-pr-gate-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: true
 
@@ -102,8 +106,9 @@ jobs:
               throw error;
             }
 
-      # 必須チェック "Task-List PR Gate" を PR の head に in_progress で立てる（ジョブのチェックランは main の SHA に付くため、API で作る）。
-      - name: Start check run
+      # 必須チェック "Task-List PR Gate" を PR の head に pending の commit status で立てる（ジョブのチェックランは main の SHA に付くため、API で投稿する）。
+      # context と target_url（この run の URL）は報告ステップと同じにする。完了証拠の検査が、pending と終了の対を target_url で突き合わせる。
+      - name: Report pending status
         id: start
         if: github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'
         uses: actions/github-script@v9
@@ -113,12 +118,12 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const response = await github.rest.checks.create({
-              owner, repo, name: 'Task-List PR Gate', head_sha: process.env.HEAD_SHA, status: 'in_progress', started_at: new Date().toISOString(),
-              details_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
-              output: { title: 'Task-List PR Gate: 検査中', summary: `PR #${process.env.PULL_NUMBER} の台帳登録・完了証拠を検査している。` },
+            const response = await github.rest.repos.createCommitStatus({
+              owner, repo, sha: process.env.HEAD_SHA, context: 'Task-List PR Gate', state: 'pending',
+              target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+              description: `検査中: PR #${process.env.PULL_NUMBER} の台帳登録・完了証拠を検査している`,
             });
-            core.setOutput('check_run_id', String(response.data.id));
+            core.setOutput('status_id', String(response.data.id));
 
       # workflow_run は既定ブランチ（main）で動く。検査器は main（github.sha）だけから checkout する。PRのソースはcheckout/import/実行しない。
       - name: Checkout trusted base
@@ -153,10 +158,16 @@ jobs:
               for (const legacyPull of openPulls.filter(pr => Date.parse(pr.created_at) < rolloutAt)) {
                 const existingChecks = await github.paginate(github.rest.checks.listForRef, { owner, repo, ref: legacyPull.head.sha, per_page: 100 });
                 if (existingChecks.some(check => check.name === 'Task-List PR Gate' && check.conclusion === 'success')) continue;
+                const existingStatuses = await github.paginate(github.rest.repos.listCommitStatusesForRef, { owner, repo, ref: legacyPull.head.sha, per_page: 100 });
+                const latestStatus = existingStatuses.filter(status => status.context === 'Task-List PR Gate')
+                  .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id)[0];
+                if (latestStatus?.state === 'success') continue;
                 try {
-                  await github.rest.checks.create({ owner, repo, name: 'Task-List PR Gate', head_sha: legacyPull.head.sha, status: 'completed', conclusion: 'success', output: {
-                    title: 'Legacy PR migration grace', summary: `PR #${legacyPull.number} predates ${new Date(rolloutAt).toISOString()} and is grandfathered for registration.`
-                  }});
+                  await github.rest.repos.createCommitStatus({
+                    owner, repo, sha: legacyPull.head.sha, context: 'Task-List PR Gate', state: 'success',
+                    target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+                    description: `Legacy PR migration grace: PR #${legacyPull.number} predates ${new Date(rolloutAt).toISOString()}`,
+                  });
                   backfilled++;
                 } catch (error) { core.error(`Could not backfill PR #${legacyPull.number}: ${error.message}`); failed++; }
               }
@@ -165,7 +176,7 @@ jobs:
               return;
             }
 
-            // 不合格の理由は出力 failure にも残し、報告ステップがチェックランの要約に載せる。例外も握りつぶさず failure として報告させる（再送出する）。
+            // 不合格の理由は出力 failure にも残し、報告ステップが commit status の説明と job summary に載せる。例外も握りつぶさず failure として報告させる（再送出する）。
             const fail = (message) => { core.setOutput('failure', String(message)); core.setFailed(message); };
             try {
               // 判定は取得ステップで API から取り直した最新の PR（title/body/base.sha/head.sha）で行う（workflow_run のペイロードは PR の本文を持たない）。
@@ -441,13 +452,13 @@ jobs:
               throw error;
             }
 
-      # 結果を PR の head の "Task-List PR Gate" へ報告する。検査中の例外（PR の特定・checkout の失敗を含む）も握りつぶさず failure として報告する。
-      # 取り消し（同じ head の新しい起動に置き換えられた等）は cancelled で閉じる（in_progress のまま残すと、完了証拠の検査がマージ時点で実行中と判定する）。
-      - name: Report check run
+      # 結果を PR の head の "Task-List PR Gate" へ commit status で報告する。検査中の例外（PR の特定・checkout の失敗を含む）も握りつぶさず failure として報告する。
+      # 取り消し（同じ head の新しい起動に置き換えられた等）は error で閉じる（pending のまま残すと、完了証拠の検査がマージ時点で実行中と判定する）。
+      - name: Report result status
         if: always() && github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'
         uses: actions/github-script@v9
         env:
-          CHECK_RUN_ID: ${{ steps.start.outputs.check_run_id }}
+          PENDING_STATUS_ID: ${{ steps.start.outputs.status_id }}
           HEAD_SHA: ${{ steps.latest.outputs.head_sha || github.event.workflow_run.head_sha }}
           PULL_NUMBER: ${{ steps.latest.outputs.number }}
           VALIDATE_OUTCOME: ${{ steps.validate.outcome }}
@@ -456,28 +467,31 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const detailsUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const targetUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const cancelled = process.env.JOB_STATUS === 'cancelled';
-            const checkRunId = process.env.CHECK_RUN_ID ? Number(process.env.CHECK_RUN_ID) : null;
-            if (cancelled && !checkRunId) {
-              core.info('The run was cancelled before the check run was created; nothing to report.');
+            if (cancelled && !process.env.PENDING_STATUS_ID) {
+              core.info('The run was cancelled before the pending status was posted; nothing to report.');
               return;
             }
             const headSha = process.env.HEAD_SHA;
-            if (!/^[0-9a-f]{40}$/i.test(headSha || '')) throw new Error(`No valid head SHA to report the check run on (${headSha}).`);
+            if (!/^[0-9a-f]{40}$/i.test(headSha || '')) throw new Error(`No valid head SHA to report the status on (${headSha}).`);
+            // success は検査ステップが成功したときだけ。それ以外（不合格・例外・PR の特定や checkout の失敗）は failure。
             const passed = !cancelled && process.env.VALIDATE_OUTCOME === 'success';
-            const conclusion = passed ? 'success' : cancelled ? 'cancelled' : 'failure';
+            const state = passed ? 'success' : cancelled ? 'error' : 'failure';
             const target = process.env.PULL_NUMBER ? `PR #${process.env.PULL_NUMBER}` : `head ${headSha}`;
-            const reason = process.env.FAILURE || `検査ステップが成功しなかった（outcome: ${process.env.VALIDATE_OUTCOME || 'not run'}）。`;
-            const title = passed ? 'Task-List PR Gate: 合格' : cancelled ? 'Task-List PR Gate: 取り消し' : 'Task-List PR Gate: 不合格';
-            const body = passed ? `${target} の台帳登録・完了証拠の検査に合格した。`
-              : cancelled ? `${target} の検査は取り消された（新しい起動に置き換えられた等）。新しい起動の結果が判定する。`
-              : `${target} の検査に失敗した。\n\n${reason}`;
-            const output = { title, summary: `${body}\n\n詳細: ${detailsUrl}`.slice(0, 60000) };
-            const completedAt = new Date().toISOString();
-            if (checkRunId) {
-              await github.rest.checks.update({ owner, repo, check_run_id: checkRunId, status: 'completed', conclusion, completed_at: completedAt, output });
-            } else {
-              await github.rest.checks.create({ owner, repo, name: 'Task-List PR Gate', head_sha: headSha, status: 'completed', conclusion, completed_at: completedAt, details_url: detailsUrl, output });
-            }
-            core.info(`Reported Task-List PR Gate (${conclusion}) on ${headSha} for ${target}.`);
+            const reason = process.env.FAILURE?.trim() || `検査ステップが成功しなかった（outcome: ${process.env.VALIDATE_OUTCOME || 'not run'}）。`;
+            // commit status の description は140文字まで。改行などは空白にし、超過は末尾を … にする（サロゲートペアの途中では切らない）。
+            const toDescription = (text) => {
+              const line = text.replace(/[\s\p{Cc}]+/gu, ' ').trim();
+              return line.length <= 140 ? line : `${line.slice(0, 139).replace(/[\uD800-\uDBFF]$/, '')}…`;
+            };
+            const description = toDescription(passed ? `${target} の台帳登録・完了証拠の検査に合格した`
+              : cancelled ? '取り消し: 新しい起動に置き換えられた等。新しい起動の結果が判定する'
+              : `不合格: ${reason}`);
+            // status を先に投稿する。summary の書き込みに失敗しても必須チェックの結果は残り、失敗は例外のままこの run を赤にする。
+            await github.rest.repos.createCommitStatus({ owner, repo, sha: headSha, context: 'Task-List PR Gate', state, target_url: targetUrl, description });
+            core.info(`Reported Task-List PR Gate (${state}) on ${headSha} for ${target}.`);
+            // 理由の全文は job summary に残す。PR 由来の文字列を含むので HTML エスケープする。
+            const escapeHtml = (text) => text.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+            const body = passed || cancelled ? `<p>${escapeHtml(description)}</p>` : `<p>${escapeHtml(target)} の検査に失敗した。</p>\n<pre>${escapeHtml(reason)}</pre>`;
+            await core.summary.addRaw(`<h3>Task-List PR Gate: ${passed ? '合格' : cancelled ? '取り消し' : '不合格'}</h3>\n${body}\n<p>${targetUrl}</p>`).addEOL().write();
