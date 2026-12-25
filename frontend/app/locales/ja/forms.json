@@ -1,0 +1,108 @@
+{
+  "forms": {
+    "title": "フォーム",
+    "manage_templates": "テンプレート管理",
+    "submission_count": "提出数: {count}",
+    "submission_count_target": "提出数: {count} / {target}",
+    "deadline_value": "期限: {date}",
+    "empty": "公開中のフォームはありません",
+    "my_submissions": "自分の提出",
+    "templates_title": "フォームテンプレート",
+    "back_to_forms": "フォームに戻る",
+    "create_template": "テンプレート作成",
+    "load_template_failed": "テンプレート情報の取得に失敗しました",
+    "delete_failed": "削除に失敗しました",
+    "signature_clear": "クリア",
+    "column": {
+      "name": "フォーム名",
+      "description": "説明",
+      "status": "ステータス",
+      "submissions": "提出数",
+      "deadline": "期限",
+      "created": "作成日",
+      "updated": "更新日",
+      "actions": "操作",
+      "submitter": "提出者",
+      "attempts": "提出回数"
+    },
+    "answer": {
+      "required": "{label}は必須です",
+      "updated": "回答を更新しました",
+      "submitted": "回答を提出しました",
+      "edit_title": "回答を編集",
+      "submit_title": "回答を提出",
+      "select": "選択してください",
+      "submit_now": "すぐに提出する",
+      "submit": "提出"
+    },
+    "submission": {
+      "user": "ユーザー #{id}",
+      "approved": "提出を承認しました",
+      "approve_failed": "承認に失敗しました",
+      "rejected": "提出を却下しました",
+      "reject_failed": "却下に失敗しました",
+      "returned": "提出を差し戻しました",
+      "return_failed": "差戻しに失敗しました",
+      "delete_confirm": "この提出を削除しますか？",
+      "deleted": "提出を削除しました",
+      "approve": "承認",
+      "reject": "却下",
+      "return": "差戻し",
+      "empty": "提出はありません"
+    },
+    "submission_status": {
+      "DRAFT": "下書き",
+      "SUBMITTED": "提出済",
+      "APPROVED": "承認済",
+      "REJECTED": "却下",
+      "RETURNED": "差戻し"
+    },
+    "template": {
+      "all": "全て",
+      "published": "フォームを公開しました",
+      "publish_failed": "公開に失敗しました",
+      "closed": "フォームを終了しました",
+      "close_failed": "終了に失敗しました",
+      "delete_confirm": "このテンプレートを削除しますか？",
+      "deleted": "テンプレートを削除しました",
+      "publish": "公開",
+      "close": "終了",
+      "empty": "フォームテンプレートはありません"
+    },
+    "template_status": {
+      "DRAFT": "下書き",
+      "PUBLISHED": "公開中",
+      "CLOSED": "終了"
+    },
+    "editor": {
+      "name_required": "フォーム名は必須です",
+      "min_one": "1以上の値を入力してください",
+      "updated": "テンプレートを更新しました",
+      "created": "テンプレートを作成しました",
+      "edit_title": "フォームテンプレート編集",
+      "create_title": "フォームテンプレート作成",
+      "description_placeholder": "フォームの説明",
+      "target_count": "目標提出数",
+      "max_per_user": "最大提出回数/人",
+      "requires_approval": "承認制",
+      "allow_edit": "提出後の編集を許可",
+      "fields": "フィールド",
+      "add_field": "フィールド追加",
+      "field_number": "フィールド {number}",
+      "field_key": "フィールドキー",
+      "field_label": "ラベル",
+      "required": "必須",
+      "placeholder": "プレースホルダー",
+      "no_fields": "フィールドが追加されていません"
+    },
+    "field_type": {
+      "TEXT": "テキスト",
+      "TEXTAREA": "テキストエリア",
+      "NUMBER": "数値",
+      "DATE": "日付",
+      "SELECT": "選択",
+      "CHECKBOX": "チェックボックス",
+      "FILE": "ファイル"
+    }
+  }
+}
