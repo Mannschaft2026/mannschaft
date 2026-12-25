@@ -442,6 +442,7 @@ export function buildRespondent(
   opts: Partial<RespondentItem> & { userId: number; fullName: string },
 ): RespondentItem {
   return {
+    rowKey: opts.rowKey ?? String(opts.userId),
     userId: opts.userId,
     fullName: opts.fullName,
     avatarUrl: opts.avatarUrl ?? null,

@@ -153,7 +153,7 @@ describe('予定コメント', () => {
   it('author が null のコメントは名無しさんと表示する', async () => {
     const comment = toScheduleCommentResponse({ id: 'c1', scheduleId: 1, body: '本文', author: undefined })
     expect(comment.author).toBeNull()
-    const w = await mountSuspended(ScheduleCommentItem, { props: { comment: makeComment({ author: null }), canReply: false } })
+    const w = await mountSuspended(ScheduleCommentItem, { props: { comment: makeComment({ author: null }), canReply: false, editing: false, editSubmitting: false } })
     expect(w.text()).toContain(anonymousText())
   })
 })
