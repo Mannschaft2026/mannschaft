@@ -59,13 +59,13 @@ onUnmounted(() => {
           class="rounded-xl border border-surface-300 bg-surface-0 p-4 text-center dark:border-surface-600 dark:bg-surface-800"
         >
           <p class="text-3xl font-bold text-primary">{{ status.totalWaiting }}</p>
-          <p class="text-sm text-surface-500">待ち人数</p>
+          <p class="text-sm text-surface-500">{{ $t('queue.board.total_waiting') }}</p>
         </div>
         <div
           class="rounded-xl border border-surface-300 bg-surface-0 p-4 text-center dark:border-surface-600 dark:bg-surface-800"
         >
-          <p class="text-3xl font-bold text-primary">{{ status.averageWaitMinutes }}分</p>
-          <p class="text-sm text-surface-500">平均待ち時間</p>
+          <p class="text-3xl font-bold text-primary">{{ $t('queue.board.minutes', { count: status.averageWaitMinutes }) }}</p>
+          <p class="text-sm text-surface-500">{{ $t('queue.board.average_wait') }}</p>
         </div>
       </div>
 
@@ -84,7 +84,7 @@ onUnmounted(() => {
           <div class="mb-2 flex items-center justify-between">
             <h4 class="font-semibold">{{ counter.name }}</h4>
             <Tag
-              :value="counter.isActive ? '稼働中' : '停止'"
+              :value="counter.isActive ? $t('queue.board.open') : $t('queue.board.stopped')"
               :severity="counter.isActive ? 'success' : 'secondary'"
               rounded
             />
@@ -93,12 +93,12 @@ onUnmounted(() => {
             v-if="counter.currentTicket"
             class="mb-2 rounded-lg bg-white p-2 text-center dark:bg-surface-900"
           >
-            <p class="text-xs text-surface-500">現在対応中</p>
+            <p class="text-xs text-surface-500">{{ $t('queue.board.now_serving') }}</p>
             <p class="text-2xl font-bold text-primary">{{ counter.currentTicket }}</p>
           </div>
           <div class="flex justify-between text-xs text-surface-500">
-            <span>待ち: {{ counter.waitingCount }}人</span>
-            <span>約{{ counter.estimatedWaitMinutes }}分</span>
+            <span>{{ $t('queue.board.waiting', { count: counter.waitingCount }) }}</span>
+            <span>{{ $t('queue.board.about_minutes', { count: counter.estimatedWaitMinutes }) }}</span>
           </div>
         </div>
       </div>

@@ -69,6 +69,24 @@ const loaderOf = (file: string) => {
 }
 
 const NotFound = defineComponent({ setup: () => () => h('div', { 'data-testid': 'scope-not-found' }) })
+/**
+ * CMP-261010-1128 AC-1128-40: 詳細が 403/404 のとき、ページは ScopeNotFound を直接描かず、入口判定の部品 ScopeDeniedEntry を描く
+ * （入口・取消・見つかりませんの出し分けは部品側。実描画は app/components/ScopeDeniedEntry.spec.ts）。浅いマウントのままスタブで受け、
+ * 渡す props（scopeType='TEAM'・slug・verifyDetail は既定の false＝詳細を取り直さない）を属性に写して確かめる。
+ */
+const DeniedEntry = defineComponent({
+  props: { scopeType: { type: String, default: undefined }, slug: { type: String, default: undefined }, verifyDetail: { type: Boolean, default: false } },
+  setup: p => () => h('div', { 'data-testid': 'scope-denied-entry', 'data-scope-type': p.scopeType, 'data-slug': p.slug, 'data-verify-detail': String(p.verifyDetail) }),
+})
+/** 403/404 の描画: ScopeDeniedEntry（チーム・slug a・詳細の取り直しなし）を描き、ScopeNotFound を直接描かない。 */
+function expectDeniedEntry(wrapper: ReturnType<typeof mount>) {
+  const entry = wrapper.find('[data-testid="scope-denied-entry"]')
+  expect(entry.exists(), '詳細の拒否で ScopeDeniedEntry を描いていない（ScopeNotFound からの置き換え漏れ）').toBe(true)
+  expect(entry.attributes('data-scope-type')).toBe('TEAM')
+  expect(entry.attributes('data-slug')).toBe('a')
+  expect(entry.attributes('data-verify-detail')).toBe('false')
+  expect(wrapper.find('[data-testid="scope-not-found"]').exists(), 'ゲート拒否で ScopeNotFound を直接描いている').toBe(false)
+}
 
 const errors: unknown[] = []
 
@@ -77,7 +95,7 @@ async function mountPage(file: string) {
   errors.length = 0
   const wrapper = mount(page, {
     shallow: true,
-    global: { plugins: [createPinia()], stubs: { ScopeNotFound: NotFound }, config: { errorHandler: (e: unknown) => { errors.push(e) } } },
+    global: { plugins: [createPinia()], stubs: { ScopeNotFound: NotFound, ScopeDeniedEntry: DeniedEntry }, config: { errorHandler: (e: unknown) => { errors.push(e) } } },
   })
   return wrapper
 }
@@ -102,21 +120,21 @@ describe('F2c の対象画面が台帳どおり 23 件ある', () => {
 })
 
 describe.each(F2C_FILES)('%s（CMP-261124-0159 PR-F2c）', (file) => {
-  it('403: 「見つかりません」を出し、本文 API を呼ばない（404 と同一表示）', async () => {
+  it('403: 入口判定の部品（ScopeDeniedEntry）を出し、本文 API を呼ばない（404 と同一表示。CMP-261010-1128）', async () => {
     mocks.getTeam.mockRejectedValue({ response: { status: 403 } })
     const wrapper = await mountPage(file)
     await flushPromises()
     expect(errors).toEqual([])
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expectDeniedEntry(wrapper)
     expect(bodyCalls()).toBe(0)
   })
 
-  it('404: 「見つかりません」を出し、本文 API を呼ばない', async () => {
+  it('404: 入口判定の部品（ScopeDeniedEntry）を出し、本文 API を呼ばない（CMP-261010-1128）', async () => {
     mocks.getTeam.mockRejectedValue({ response: { status: 404 } })
     const wrapper = await mountPage(file)
     await flushPromises()
     expect(errors).toEqual([])
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expectDeniedEntry(wrapper)
     expect(bodyCalls()).toBe(0)
   })
 
@@ -134,6 +152,7 @@ describe.each(F2C_FILES)('%s（CMP-261124-0159 PR-F2c）', (file) => {
     await flushPromises()
     expect(errors).toEqual([])
     expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists()).toBe(false)
     expect(mocks.handleApiError).toHaveBeenCalledTimes(1)
     expect(bodyCalls()).toBe(0)
   })
@@ -143,6 +162,7 @@ describe.each(F2C_FILES)('%s（CMP-261124-0159 PR-F2c）', (file) => {
     const wrapper = await mountPage(file)
     await flushPromises()
     expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists()).toBe(false)
     expect(mocks.getTeam).toHaveBeenCalledWith('a')
   })
 })
