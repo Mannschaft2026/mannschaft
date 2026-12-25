@@ -80,6 +80,8 @@ export function createPermissionGroupServer() {
     holdMembers: null as null | Promise<void>,
     /** メンバー一覧 GET の失敗。 */
     failMembers: false,
+    /** 削除の要求を保存内容と割当に反映する（既定は反映しない）。 */
+    applyDeletes: false,
     /** メンバー一覧の総ページ数（1 ページ分だけを返す偽の BE）。 */
     memberTotalPages: 1,
     reset() {
@@ -104,6 +106,7 @@ export function createPermissionGroupServer() {
       server.assignments = {}
       server.holdMembers = null
       server.failMembers = false
+      server.applyDeletes = false
       server.memberTotalPages = 1
     },
     flags() {
@@ -144,6 +147,13 @@ export function createPermissionGroupServer() {
             targetRole: body.targetRole,
             permissions: ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name),
           })
+        }
+        // 削除は保存内容と割当から外す。
+        const removed = server.applyDeletes && method === 'DELETE' && url.match(/\/permission-groups\/(\d+)$/)
+        if (removed) {
+          const id = Number(removed[1])
+          server.stored = server.stored.filter(g => g.id !== id)
+          for (const [userId, ids] of Object.entries(server.assignments)) server.assignments[Number(userId)] = ids.filter(g => g !== id)
         }
         const updated = !assigned && server.stored.find(g => url.endsWith(`/permission-groups/${g.id}`))
         if (updated && (method === 'PATCH' || method === 'PUT')) {

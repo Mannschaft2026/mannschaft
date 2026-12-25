@@ -148,6 +148,21 @@ describe.each([
     expect(cancel().disabled).toBe(false)
   })
 
+  it('照合中に対象の行が親の一覧から消えたら、割当を送らない', async () => {
+    const w = await mountPage()
+    await open(w)
+    await checkbox(w, 3).setValue(true)
+    let release!: () => void
+    server.holdMembers = new Promise<void>((resolve) => { release = resolve })
+    await save(w)
+    server.assignments = {}
+    await refreshTable(w)
+    expect(w.find('[data-testid="pg-target-missing"]').exists()).toBe(true)
+    release()
+    await settle()
+    expect(server.writes).toHaveLength(0)
+  })
+
   it('一覧を取り直した後に同じメンバーを開き直すと、新しい割当を含めて保存する', async () => {
     const w = await mountPage()
     await open(w)

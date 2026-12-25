@@ -109,6 +109,7 @@
       "diff_add": "Hinzufügen: {groups}",
       "diff_remove": "Entfernen: {groups}",
       "assigned_changed": "Die Zuweisung dieses Mitglieds wurde aktualisiert. Bitte neu laden und die Änderungen erneut vornehmen",
+      "removed_groups": "Gelöschte Gruppen wurden aus der Auswahl entfernt: {groups}",
       "current_unknown": "Die aktuelle Zuweisung konnte nicht geladen werden; Speichern ist deaktiviert, damit keine bestehenden Zuweisungen gelöscht werden. Laden Sie die Mitgliederliste neu und versuchen Sie es erneut.",
       "admin_only_locked": "Berechtigungsgruppen zuweisen oder entfernen kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen)",
       "role_mismatch": "Zielrolle stimmt nicht überein (dieses Mitglied ist {role})",

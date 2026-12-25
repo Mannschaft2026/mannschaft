@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -173,6 +173,7 @@ async function fetchGroups(): Promise<ReloadResult> {
   assigned.value = null
   loaded = null
   outdated.value = false
+  removedNames.value = []
   const viewScope = scope()
   if (viewScope === null) {
     // スコープが分からないうちは、対象キーが作れないので保存させない。
@@ -193,6 +194,12 @@ async function fetchGroups(): Promise<ReloadResult> {
     const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
     const fetchGroupList = () => fetchConsistent<{ data: TeamPermissionGroup[] }>(
       () => scopeApi.getPermissionGroupsWithView(context.teamSlug), () => seq !== requestSeq)
+    // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
+    const writing = pendingScopeWrites(listScopes())
+    if (writing) {
+      await writing
+      if (seq !== requestSeq) return 'discarded'
+    }
     let response = await fetchGroupList()
     if (!response) return 'discarded'
     // グループ本体の書き込み中（別の画面で保存して離れた等）は、完了を待って取り直してから選ばせる。
@@ -227,6 +234,60 @@ async function fetchGroups(): Promise<ReloadResult> {
   loading.value = false
   return loadFailed.value ? 'failed' : 'applied'
 }
+
+const listScopes = () => groupListScopes(props.scopeType ?? 'team', props.scopeId, props.teamSlug)
+/** 開いている間に削除され、選択から外したグループの名前。 */
+const removedNames = ref<string[]>([])
+let listSeq = 0
+
+/**
+ * 開いている間に同じスコープの書き込み（作成・複製・削除・更新）が終わったら、グループの一覧だけを取り直す。
+ * 選択は残っているグループの分を保ち、消えたグループは選択と現在の割当から外して知らせる。
+ */
+async function refreshGroupList() {
+  if (!visible.value || !props.member) return
+  const tick = ++listSeq
+  // 読み込み中なら、その取得は書き込みより前のことがあるので、終わってから取り直す。
+  if (loading.value && await latest !== 'applied') return
+  const seq = requestSeq
+  const context = loaded
+  const superseded = () => seq !== requestSeq || tick !== listSeq
+  if (!context || superseded()) return
+  // 現在の割当に一覧に無いグループがあった場合は、守る入力が無いので最初から読み直す。
+  if (!currentKnown.value) {
+    void load()
+    return
+  }
+  const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
+  try {
+    const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(
+      () => scopeApi.getPermissionGroupsWithView(context.teamSlug), superseded)
+    if (!response) return
+    const existing = new Set(response.data.data.map(g => g.id))
+    const gone = [...selected.value].filter(id => !existing.has(id)).map(groupName)
+    view.value = response.view
+    groups.value = response.data.data
+    const keep = (ids: Set<number>) => new Set([...ids].filter(id => existing.has(id)))
+    selected.value = keep(selected.value)
+    current.value = keep(current.value)
+    assigned.value = assigned.value?.filter(g => existing.has(g.id)) ?? null
+    baselineKey = assignedKey(assigned.value)
+    removedNames.value = [...removedNames.value, ...gone]
+  }
+  catch (error) {
+    if (superseded()) return
+    console.error('[permission-groups] 権限グループの取り直しに失敗しました', error)
+    // 古い一覧のまま操作させない。
+    groups.value = []
+    loadFailed.value = true
+  }
+}
+// 入力中でも反映する（このダイアログは選択を保って取り直せる）。
+subscribeScopeWrites(listScopes, () => void refreshGroupList(), { whileInput: true })
+// 対象の行が親の一覧から消えたら、それより前に始めた保存は送らない。
+watch(() => props.targetMissing, (missing) => {
+  if (missing) writes.invalidate()
+}, { flush: 'sync' })
 
 watch(
   [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType, () => props.scopeId],
@@ -432,6 +493,10 @@ async function save() {
 
         <Message v-if="lockedByAssignedAdminOnly" severity="info" data-testid="pg-admin-only-locked">
           {{ t('teamAffiliations.member_menu.admin_only_locked') }}
+        </Message>
+
+        <Message v-if="removedNames.length > 0" severity="warn" data-testid="pg-groups-removed">
+          {{ t('teamAffiliations.member_menu.removed_groups', { groups: removedNames.join(', ') }) }}
         </Message>
 
         <div v-if="changed" class="space-y-1 rounded-lg bg-surface-50 p-2 dark:bg-surface-800" data-testid="pg-diff">

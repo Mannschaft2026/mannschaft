@@ -1297,6 +1297,89 @@ describe('ロックが残る対象の削除は照合が通るまで API を呼�
   })
 })
 
+describe('照合中に対象が無効になったら API を呼ばない: グループの更新', () => {
+  it.each([
+    ['チーム', TeamPermissionGroupsPage],
+    ['組織', OrgPermissionGroupsPage],
+    ['管理', AdminPermissionGroupsPage],
+  ] as const)('%s: 保存前の照合中に、一覧から対象の行が消える', async (label, page) => {
+    server.view = 'OPEN'
+    const w = await mountPage(page)
+    if (label === '管理') (w.vm as unknown as AdminVm).openEdit({ id: 3 })
+    else await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    let release!: () => void
+    server.holdGroups = new Promise<void>((resolve) => { release = resolve })
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    // 開閉が変わって一覧が取り直され、対象はもう無い。
+    server.stored.splice(2, 1)
+    server.view = 'CLOSED'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+    release()
+    await settle()
+    expect(sent()).toHaveLength(0)
+  })
+})
+
+describe('メンバー割当のダイアログは、同じスコープの書き込みの完了を一覧に反映する', () => {
+  async function adminCreate() {
+    const page = await mountPage(AdminPermissionGroupsPage)
+    await page.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    await page.find('[data-testid="admin-pg-name"]').setValue('新規')
+    await page.find('[data-testid="pf-perm-2"]').setValue(true)
+    return page
+  }
+  const checked = (w: Awaited<ReturnType<typeof mountMember>>, id: number) =>
+    (w.find(`[data-testid="pg-check-${id}"]`).element as HTMLInputElement).checked
+  beforeEach(() => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+  })
+
+  it('進行中の作成の完了後に、開いたダイアログに新しいグループが出る', async () => {
+    const page = await adminCreate()
+    const release = holdNextWrite()
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    page.unmount()
+    const w = await mountMember(42, [])
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(false)
+    await release()
+    expect(w.find('[data-testid="pg-check-4"]').exists()).toBe(true)
+  })
+
+  it('開いている間に作成が完了したら一覧に加わり、選択は保たれる', async () => {
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const page = await adminCreate()
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-check-4"]').exists()).toBe(true)
+    expect(checked(w, 3)).toBe(true)
+    expect(w.find('[data-testid="pg-groups-removed"]').exists()).toBe(false)
+  })
+
+  it('開いている間に選択中のグループが削除されたら、選択から外して知らせる', async () => {
+    vi.stubGlobal('confirm', () => true)
+    server.applyDeletes = true
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    await w.find('[data-testid="pg-check-2"]').setValue(true)
+    const page = await mountPage(AdminPermissionGroupsPage)
+    await page.find('[data-testid="permission-group-delete-3"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(false)
+    expect(checked(w, 2)).toBe(true)
+    expect(w.find('[data-testid="pg-groups-removed"]').text()).toContain('予定')
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [2] })
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

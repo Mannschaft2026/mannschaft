@@ -55,7 +55,7 @@ export const viewTargetKeys = {
 }
 
 /** 送る直前の照合で、対象が編集を始めた値から変わっていた（送っていない）。 */
-/** 照合の間に画面が破棄され、送らなかった。 */
+/** 照合の間に画面が破棄された・対象が無効になったので、送らなかった。 */
 class AbandonedWriteError extends Error {}
 
 export class StaleBaselineError extends Error {
@@ -173,6 +173,8 @@ interface WriteLock {
   /** 値を持たない画面からの書き換え（`foreign`）があり、まだ取り直していない。 */
   foreign: boolean
   settling?: Promise<ReloadResult>
+  /** この書き込みが内容を変える一覧のスコープ（`groupListScopes`）。 */
+  lists: string[]
 }
 const locks = shallowReactive(new Map<string, WriteLock>())
 /** 応答を待っている対象（ボタンの可否に使うのでリアクティブにする）。 */
@@ -188,6 +190,14 @@ function unlock(key: string): void {
  * 同じ古い値を渡してきたら、最新の値を使う。
  */
 let latestValues = new WeakMap<object, unknown>()
+
+/** 同じスコープの一覧を変える書き込み（作成・複製など）が進行中なら、その完了を返す。無ければ null。 */
+export function pendingScopeWrites(scopes: string[]): Promise<unknown> | null {
+  const pending = [...locks]
+    .filter(([key, lock]) => writingKeys.has(key) && lock.lists.some(scope => scopes.includes(scope)))
+    .map(([, lock]) => lock.written)
+  return pending.length > 0 ? Promise.all(pending) : null
+}
 
 /** 入力中のダイアログ。画面の中のどれかが入力中なら、一覧の取り直しは閉じるまで待つ。 */
 const openInputs = new Set<symbol>()
@@ -218,16 +228,27 @@ interface ScopeWriteSubscriber {
 }
 const subscribers = new Set<ScopeWriteSubscriber>()
 
-/** 同じスコープの一覧として、書き込みの完了を受け取る。`written` の `mark` より後に始まった取得が最新。 */
-export function subscribeScopeWrites(scopes: () => string[], written: (mark: number) => void): void {
+/**
+ * 同じスコープの一覧として、書き込みの完了を受け取る。`written` の `mark` より後に始まった取得が最新。
+ * 既定では入力中のダイアログがあれば閉じるまで待つ。`whileInput` は入力中でもすぐ知らせる（入力を保って反映できる側だけが使う）。
+ */
+export function subscribeScopeWrites(
+  scopes: () => string[],
+  written: (mark: number) => void,
+  { whileInput = false }: { whileInput?: boolean } = {},
+): void {
   // SSR では破棄が走らないので、モジュールで持つ状態へ登録しない。
   if (!isClientRuntime()) return
   let disposed = false
   const subscriber: ScopeWriteSubscriber = {
     scopes,
-    written: mark => whenInputIdle(() => {
-      if (!disposed) written(mark)
-    }),
+    written: (mark) => {
+      const deliver = () => {
+        if (!disposed) written(mark)
+      }
+      if (whileInput) deliver()
+      else whenInputIdle(deliver)
+    },
   }
   subscribers.add(subscriber)
   onScopeDispose(() => {
@@ -294,7 +315,7 @@ export interface ViewWriteRequest {
    * 画面が取り直す（`fetchLatest`）までロックを残す。
    */
   hold: 'refetch' | 'write' | 'foreign'
-  /** 送る直前の照合（不一致は `StaleBaselineError` などを投げる）。終わった時点で画面が破棄されていれば送らない。 */
+  /** 送る直前の照合（不一致は `StaleBaselineError` などを投げる）。終わった時点で画面の破棄か `invalidate` があれば送らない。 */
   verify?: () => Promise<void>
   /** 送る内容は呼び出し時の文脈で固定する（待った後の画面の値を読まない）。 */
   write: () => Promise<unknown>
@@ -412,6 +433,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       mark: 0,
       stale: hold !== 'write' && (locks.get(key)?.stale ?? false),
       foreign: hold === 'foreign' || (locks.get(key)?.foreign ?? false),
+      lists: listScopes,
     }
     locks.set(key, lock)
     writingKeys.add(key)
@@ -506,11 +528,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       return startedPage === pageScope() && (view === null || view === startedView)
     }
     try {
-      if (request.verify) {
-        await request.verify()
-        // 照合の間に画面が破棄されていれば送らない（送らなかったことは失敗として知らせる）。
-        if (disposed) throw new AbandonedWriteError()
-      }
+      if (request.verify) await request.verify()
+      // 送る直前の唯一の判定。照合の間に画面が破棄された・対象が無効になった（invalidate）なら送らない
+      // （送らなかったことは失敗として知らせる）。
+      if (disposed || !operation.isCurrent()) throw new AbandonedWriteError()
       await request.write()
     }
     catch (error) {
