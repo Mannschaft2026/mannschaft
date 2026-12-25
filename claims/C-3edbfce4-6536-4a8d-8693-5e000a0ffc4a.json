@@ -1,0 +1,15 @@
+{
+  "id": "C-3edbfce4-6536-4a8d-8693-5e000a0ffc4a",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/components/kb/",
+    "frontend/app/pages/teams/[slug]/kb.vue",
+    "frontend/app/pages/organizations/[slug]/kb.vue",
+    "frontend/tests/unit/components/kb/",
+    "frontend/tests/e2e/real/cmp-260905-2214-kb-i18n.real.spec.ts"
+  ],
+  "summary": "ナレッジベース画面を6言語に対応する",
+  "claimedAt": "2026-12-25T14:37:56.059Z",
+  "reviewAt": "2026-12-26T14:37:56.059Z"
+}
