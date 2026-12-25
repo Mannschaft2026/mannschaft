@@ -7,6 +7,7 @@
     "active": "进行中",
     "closed": "已结束",
     "list_rate": "回复率：{rate}%",
+    "responded": "已回复",
     "empty": "暂无安全确认记录",
     "select": "请选择安全确认",
     "trigger": {
@@ -20,7 +21,8 @@
       "details_placeholder": "情况说明（选填）",
       "drill_mode": "演练模式（会添加“【演练】”）",
       "submit": "发起",
-      "submit_drill": "【演练】发起"
+      "submit_drill": "【演练】发起",
+      "title_required": "请输入标题"
     },
     "results": {
       "load_failed": "获取结果失败",
@@ -34,12 +36,29 @@
       "unresponded": "未回复",
       "responses": "回复列表",
       "unresponded_count": "未回复（{count}人）",
-      "end_confirm": "要结束此安全确认吗？"
+      "end_confirm": "要结束此安全确认吗？",
+      "empty": "暂无回复"
     },
     "response": {
       "SAFE": "平安",
       "NEED_SUPPORT": "需要帮助",
       "OTHER": "其他"
+    },
+    "respond": {
+      "title": "您的回复",
+      "prompt": "请选择您当前的情况并回复",
+      "status_required": "请选择您的状态",
+      "message": "留言（选填，最多200字）",
+      "submit": "回复",
+      "submitted": "已发送回复",
+      "failed": "发送回复失败",
+      "closed": "此安全确认已结束，您未回复",
+      "not_target": "您不在此安全确认的对象范围内"
+    },
+    "error": {
+      "closed": "此安全确认已经结束",
+      "already_responded": "您已经回复过了",
+      "remind_too_frequent": "距离上次提醒时间过短，请稍后再试"
     }
   }
 }

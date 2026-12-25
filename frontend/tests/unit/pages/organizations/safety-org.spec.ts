@@ -11,6 +11,8 @@ import SafetyOrgPage from '~/pages/organizations/[slug]/safety.vue'
  * そのまま落ちていた。エラー専用状態（DashboardErrorState / safety-org-list-error-state）
  * で修正した。
  *
+ * 一覧の本文は共通部品 SafetyCheckPanel が描く（CMP-261225-1334）。応答の中身の検証は safety-check-contract.spec.ts。
+ *
  * 検証観点:
  *   SO-001 取得失敗時に safety-org-list-error-state が描画される
  *   SO-002（対照）取得成功・0件時はエラー状態を出さない
@@ -19,12 +21,12 @@ import SafetyOrgPage from '~/pages/organizations/[slug]/safety.vue'
 
 const listSafetyChecks = vi.fn()
 
-mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' } }))
+mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {} }))
 mockNuxtImport('useSafetyCheckApi', () => () => ({ listSafetyChecks }))
 // 一覧クエリの scopeId は数値 ID のみ（CMP-261126-1100）。slug の解決は useScopeNumericId に委ねる
-mockNuxtImport('useScopeNumericId', () => () => ({ resolveOrgNumericId: vi.fn(async () => 5) }))
+mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: vi.fn(async () => 5) }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), loadPermissions: vi.fn(async () => {}) }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), roleName: ref('MEMBER'), roleResolved: ref(true), loadPermissions: vi.fn(async () => ({ ok: true })) }))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (d: string) => d }))
 
 beforeAll(async () => {

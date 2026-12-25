@@ -7,6 +7,7 @@
     "active": "접수 중",
     "closed": "종료",
     "list_rate": "응답률: {rate}%",
+    "responded": "응답 완료",
     "empty": "안전 확인 기록이 없습니다",
     "select": "안전 확인을 선택하세요",
     "trigger": {
@@ -20,7 +21,8 @@
       "details_placeholder": "상황 설명(선택)",
       "drill_mode": "훈련 모드(\"[훈련]\"이 붙습니다)",
       "submit": "발동",
-      "submit_drill": "[훈련] 발동"
+      "submit_drill": "[훈련] 발동",
+      "title_required": "제목을 입력하세요"
     },
     "results": {
       "load_failed": "결과를 불러오지 못했습니다",
@@ -34,12 +36,29 @@
       "unresponded": "미응답",
       "responses": "응답 목록",
       "unresponded_count": "미응답({count}명)",
-      "end_confirm": "이 안전 확인을 종료할까요?"
+      "end_confirm": "이 안전 확인을 종료할까요?",
+      "empty": "아직 응답이 없습니다"
     },
     "response": {
       "SAFE": "무사",
       "NEED_SUPPORT": "지원 필요",
       "OTHER": "기타"
+    },
+    "respond": {
+      "title": "내 응답",
+      "prompt": "현재 상황을 선택해 응답하세요",
+      "status_required": "상태를 선택하세요",
+      "message": "메시지(선택, 200자 이내)",
+      "submit": "응답하기",
+      "submitted": "응답을 보냈습니다",
+      "failed": "응답을 보내지 못했습니다",
+      "closed": "접수가 종료되었습니다. 응답하지 않으셨습니다",
+      "not_target": "이 안전 확인의 대상이 아닙니다"
+    },
+    "error": {
+      "closed": "이미 종료된 안전 확인입니다",
+      "already_responded": "이미 응답했습니다",
+      "remind_too_frequent": "이전 리마인더를 보낸 지 얼마 되지 않아 아직 보낼 수 없습니다"
     }
   }
 }

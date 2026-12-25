@@ -7,6 +7,7 @@
     "active": "Abierta",
     "closed": "Finalizada",
     "list_rate": "Tasa de respuesta: {rate} %",
+    "responded": "Respondido",
     "empty": "No hay verificaciones de seguridad",
     "select": "Selecciona una verificación de seguridad",
     "trigger": {
@@ -20,7 +21,8 @@
       "details_placeholder": "Describe la situación (opcional)",
       "drill_mode": "Modo simulacro (se añade «[Simulacro]»)",
       "submit": "Iniciar",
-      "submit_drill": "[Simulacro] Iniciar"
+      "submit_drill": "[Simulacro] Iniciar",
+      "title_required": "Introduce un título"
     },
     "results": {
       "load_failed": "No se pudieron cargar los resultados",
@@ -34,12 +36,29 @@
       "unresponded": "Sin respuesta",
       "responses": "Respuestas",
       "unresponded_count": "Sin respuesta ({count})",
-      "end_confirm": "¿Finalizar esta verificación de seguridad?"
+      "end_confirm": "¿Finalizar esta verificación de seguridad?",
+      "empty": "Todavía no hay respuestas"
     },
     "response": {
       "SAFE": "A salvo",
       "NEED_SUPPORT": "Necesita ayuda",
       "OTHER": "Otro"
+    },
+    "respond": {
+      "title": "Tu respuesta",
+      "prompt": "Selecciona tu situación actual y responde",
+      "status_required": "Selecciona tu estado",
+      "message": "Mensaje (opcional, máximo 200 caracteres)",
+      "submit": "Enviar respuesta",
+      "submitted": "Tu respuesta se ha enviado",
+      "failed": "No se pudo enviar tu respuesta",
+      "closed": "Esta verificación ha finalizado. No respondiste",
+      "not_target": "No estás incluido en esta verificación de seguridad"
+    },
+    "error": {
+      "closed": "Esta verificación de seguridad ya ha finalizado",
+      "already_responded": "Ya has respondido",
+      "remind_too_frequent": "Se envió un recordatorio hace poco. Inténtalo más tarde"
     }
   }
 }

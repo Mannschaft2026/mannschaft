@@ -7,6 +7,7 @@
     "active": "Open",
     "closed": "Ended",
     "list_rate": "Response rate: {rate}%",
+    "responded": "Responded",
     "empty": "No safety checks yet",
     "select": "Select a safety check",
     "trigger": {
@@ -20,7 +21,8 @@
       "details_placeholder": "Describe the situation (optional)",
       "drill_mode": "Drill mode (adds \"[Drill]\")",
       "submit": "Start",
-      "submit_drill": "[Drill] Start"
+      "submit_drill": "[Drill] Start",
+      "title_required": "Enter a title"
     },
     "results": {
       "load_failed": "Failed to load the results",
@@ -34,12 +36,29 @@
       "unresponded": "No response",
       "responses": "Responses",
       "unresponded_count": "No response ({count})",
-      "end_confirm": "End this safety check?"
+      "end_confirm": "End this safety check?",
+      "empty": "No responses yet"
     },
     "response": {
       "SAFE": "Safe",
       "NEED_SUPPORT": "Needs help",
       "OTHER": "Other"
+    },
+    "respond": {
+      "title": "Your response",
+      "prompt": "Select your current situation and respond",
+      "status_required": "Select your status",
+      "message": "Message (optional, up to 200 characters)",
+      "submit": "Send response",
+      "submitted": "Your response was sent",
+      "failed": "Failed to send your response",
+      "closed": "This safety check has ended. You did not respond",
+      "not_target": "You are not included in this safety check"
+    },
+    "error": {
+      "closed": "This safety check has already ended",
+      "already_responded": "You have already responded",
+      "remind_too_frequent": "A reminder was sent recently. Please try again later"
     }
   }
 }

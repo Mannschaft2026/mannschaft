@@ -16,7 +16,8 @@ import QueueAdminPanel from '~/components/queue/QueueAdminPanel.vue'
 import QueueStatusBoard from '~/components/queue/QueueStatusBoard.vue'
 import QueueTicketForm from '~/components/queue/QueueTicketForm.vue'
 import SafetyCheckTrigger from '~/components/safety/SafetyCheckTrigger.vue'
-import SafetyResultsDashboard from '~/components/safety/SafetyResultsDashboard.vue'
+import SafetyCheckDetail from '~/components/safety/SafetyCheckDetail.vue'
+import SafetyResponseForm from '~/components/safety/SafetyResponseForm.vue'
 
 /**
  * CMP-260905-2214: 安否確認・順番待ち・ダイレクトメールの画面と部品を、本番の辞書（6言語）で描画して検証する。
@@ -25,17 +26,19 @@ import SafetyResultsDashboard from '~/components/safety/SafetyResultsDashboard.v
 const api = vi.hoisted(() => new Proxy({} as Record<string, Mock<(...args: unknown[]) => unknown>>, {
   get: (target, name: string) => (target[name] ??= vi.fn()),
 }))
+const role = ref('ADMIN')
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 const pick = vi.hoisted(() => (names: string[]) => Object.fromEntries(names.map(n => [n, (...a: unknown[]) => api[n]!(...a)])))
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path: '/' }))
 mockNuxtImport('useNotification', () => () => notify)
+mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn(), captureQuiet: vi.fn() }))
 mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => false), isAdminOrDeputy: computed(() => true), loadPermissions: async () => ({ ok: true }) }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => false), isAdminOrDeputy: computed(() => role.value === 'ADMIN'), roleName: role, roleResolved: ref(true), loadPermissions: async () => ({ ok: true }) }))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (v: string) => v }))
-mockNuxtImport('useScopeNumericId', () => () => ({ resolveTeamNumericId: async () => 1, resolveOrgNumericId: async () => 1 }))
+mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async () => 1 }))
 mockNuxtImport('useOrganizationApi', () => () => ({ getOrganization: vi.fn() }))
-mockNuxtImport('useSafetyCheckApi', () => () => pick(['listSafetyChecks', 'triggerSafetyCheck', 'getSafetyCheckResults', 'closeSafetyCheck', 'sendReminder']))
+mockNuxtImport('useSafetyCheckApi', () => () => pick(['listSafetyChecks', 'triggerSafetyCheck', 'getSafetyCheck', 'getSafetyCheckResults', 'getUnresponded', 'closeSafetyCheck', 'sendReminder', 'respondToSafetyCheck']))
 mockNuxtImport('useQueueApi', () => () => pick(['getCounters', 'getCategories', 'getQueueStatus', 'callNextTicket', 'ticketAction', 'createCounterTicket']))
 mockNuxtImport('useDirectMailApi', () => () => pick(['getMails']))
 
@@ -62,7 +65,7 @@ const passthrough = (name: string) => defineComponent({
     'onClick': attrs.onClick,
   }, [slots.default?.(), slots.footer?.()]),
 })
-const NAMES = ['PageHeader', 'Button', 'Tag', 'Avatar', 'Dialog', 'InputText', 'Textarea', 'Select', 'ToggleSwitch', 'Skeleton', 'Tabs', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'SectionCard', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound', 'NotificationCreditQuotaPanel', 'SafetyResultsDashboard', 'SafetyCheckTrigger', 'QueueStatusBoard', 'QueueAdminPanel', 'QueueTicketForm']
+const NAMES = ['PageHeader', 'Button', 'Tag', 'Avatar', 'Dialog', 'InputText', 'Textarea', 'Select', 'ToggleSwitch', 'Skeleton', 'Tabs', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'SectionCard', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound', 'NotificationCreditQuotaPanel', 'SafetyCheckDetail', 'SafetyResponseForm', 'SafetyCheckTrigger', 'QueueStatusBoard', 'QueueAdminPanel', 'QueueTicketForm']
 
 async function render(component: Parameters<typeof mount>[0], locale: Locale, props: Record<string, unknown> = {}) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages: messages as never })
@@ -85,21 +88,27 @@ const click = async (w: Wrapper, selector: string) => {
   await w.findAll(selector).at(-1)!.trigger('click')
   await flushPromises()
 }
-const last = (kind: 'success' | 'error') => notify[kind].mock.lastCall?.[0]
+/** 利用者が読む文言（見出しと詳細に分かれた通知では詳細）。 */
+const last = (kind: 'success' | 'error') => notify[kind].mock.lastCall?.at(-1)
 
-const check = (id: number, status: string, isDrill: boolean) => ({ id, title: `C${id}`, status, isDrill, responseStats: { responseRate: 41.6 }, createdAt: 'd', closedAt: null })
-const results = (status = 'ACTIVE') => ({
-  safetyCheck: { ...check(1, status, true), responseStats: { total: 9, responded: 6, safe: 1, needSupport: 2, other: 3, responseRate: 66.6 } },
-  responses: ['SAFE', 'NEED_SUPPORT', 'OTHER'].map((s, id) => ({ id, userId: id, displayName: 'N', avatarUrl: null, status: s, message: null })),
-  unrespondedMembers: [7, 8].map(userId => ({ userId, displayName: 'M', avatarUrl: null })), followups: [],
-})
+// 応答は BE の実際の形（SafetyCheckResponse / SafetyCheckResultsResponse / UnrespondedUserResponse）
+const check = (id: number, status: string, isDrill: boolean, over: Record<string, unknown> = {}) => ({ id, scopeType: 'TEAM', scopeId: 1, title: `C${id}`, status, isDrill, totalTargetCount: 12, respondedCount: 5, myResponse: null, createdAt: 'd', ...over })
+const results = {
+  safetyCheckId: 1, totalTargetCount: 9, respondedCount: 6, safeCount: 1, needSupportCount: 2, otherCount: 3, unrespondedCount: 2,
+  responses: ['SAFE', 'NEED_SUPPORT', 'OTHER'].map((s, id) => ({ id, safetyCheckId: 1, userId: id, displayName: 'N', avatarUrl: null, status: s, respondedAt: 'd' })),
+}
+const unresponded = [7, 8].map(userId => ({ userId, displayName: 'M', avatarUrl: null }))
 const MAIL = ['DRAFT', 'SCHEDULED', 'SENDING', 'SENT', 'FAILED', 'CANCELLED']
 
 beforeEach(() => {
   vi.resetAllMocks()
   vi.stubGlobal('confirm', vi.fn(() => true))
   api.listSafetyChecks!.mockResolvedValue({ data: [check(1, 'ACTIVE', true), check(2, 'CLOSED', false)] })
-  api.getSafetyCheckResults!.mockResolvedValue({ data: results() })
+  api.getSafetyCheck!.mockResolvedValue({ data: check(1, 'ACTIVE', true) })
+  api.getSafetyCheckResults!.mockResolvedValue({ data: results })
+  api.getUnresponded!.mockResolvedValue({ data: unresponded })
+  api.triggerSafetyCheck!.mockResolvedValue({ data: check(1, 'ACTIVE', true) })
+  role.value = 'ADMIN'
   api.getCounters!.mockResolvedValue({ data: [{ id: 1, name: 'K', categoryId: 1, isActive: true, currentTicket: 'A1' }, { id: 2, name: 'L', categoryId: 1, isActive: true, currentTicket: null }] })
   api.getCategories!.mockResolvedValue({ data: [{ id: 1, name: 'G', prefix: 'A' }] })
   api.callNextTicket!.mockResolvedValue({ data: { ticketNumber: 'A2' } })
@@ -119,9 +128,13 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
     expect(attr(wrapper, 'title')).toEqual([sc('title')])
     expect(attr(wrapper, 'label')).toEqual([sc('start')])
     expect(tags(wrapper)).toEqual([sc('active'), sc('closed')])
-    expect(wrapper.findAll('p').map(p => squash(p.text()))).toEqual([`${sc('drill')} C1`, 'C2'])
+    expect(wrapper.findAll('[data-testid="safety-check-title"]').map(p => squash(p.text()))).toEqual([`${sc('drill')} C1`, 'C2'])
     expect(wrapper.text().split(sc('list_rate', { rate: 42 }))).toHaveLength(3)
     expect(attr(wrapper, 'message')).toEqual([sc('select')])
+    role.value = 'MEMBER'
+    api.listSafetyChecks!.mockResolvedValue({ data: [check(1, 'ACTIVE', false, { respondedCount: null }), check(2, 'ACTIVE', false, { respondedCount: null, myResponse: { status: 'SAFE' } })] })
+    expect(tags((await render(page, locale)).wrapper)).toEqual([sc('active'), sc('results.unresponded'), sc('active'), sc('responded')])
+    role.value = 'ADMIN'
     api.listSafetyChecks!.mockResolvedValue({ data: [] })
     expect(attr((await render(page, locale)).wrapper, 'message')).toEqual([sc('empty'), sc('select')])
     api.listSafetyChecks!.mockRejectedValue(new Error('x'))
@@ -131,11 +144,13 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
 
   it('安否確認の発動', async () => {
     const tr = (key: string) => sc(`trigger.${key}`)
-    const { wrapper } = await render(SafetyCheckTrigger, locale, { visible: true, scopeType: 'TEAM', scopeId: 's' })
+    const { wrapper } = await render(SafetyCheckTrigger, locale, { visible: true, scopeType: 'TEAM', scopeId: 1 })
     expect(attr(wrapper, 'header')).toEqual([sc('start')])
     expect(wrapper.find('p').text()).toBe(tr('warning'))
     expect(fields(wrapper)).toEqual([[`${tr('name')} *`, tr('name_placeholder')], [tr('details'), tr('details_placeholder')], [tr('drill_mode'), null]])
     expect(attr(wrapper, 'label')).toEqual([cancel, tr('submit')])
+    await click(wrapper, '[data-stub="Button"]')
+    expect(wrapper.find('[role="alert"]').text()).toBe(tr('title_required'))
     const fill = async (drill: boolean) => {
       wrapper.findComponent({ name: 'InputText' }).vm.$emit('update:modelValue', 'X')
       wrapper.findComponent({ name: 'ToggleSwitch' }).vm.$emit('update:modelValue', drill)
@@ -156,8 +171,9 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
 
   it('安否確認の結果', async () => {
     const r = (key: string, values?: Record<string, string | number>) => sc(`results.${key}`, values)
+    const detailProps = { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: true, canRespond: true }
     const states = ['SAFE', 'NEED_SUPPORT', 'OTHER'].map(s => sc(`response.${s}`))
-    const { wrapper } = await render(SafetyResultsDashboard, locale, { checkId: 1 })
+    const { wrapper } = await render(SafetyCheckDetail, locale, detailProps)
     expect(squash(wrapper.find('h2').text())).toBe(`${sc('drill')} C1`)
     expect(attr(wrapper, 'label').slice(0, 2)).toEqual([r('remind'), r('end')])
     // 数字と見出しの組で見て、隣の欄との取り違えを検出する
@@ -173,13 +189,53 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
     await click(wrapper, '[data-icon="pi pi-times"]')
     expect(globalThis.confirm).toHaveBeenLastCalledWith(r('end_confirm'))
     expect(last('error')).toBe(r('end_failed'))
-    api.getSafetyCheckResults!.mockResolvedValue({ data: results('CLOSED') })
+    api.getSafetyCheck!.mockResolvedValue({ data: check(1, 'CLOSED', true) })
     await click(wrapper, '[data-icon="pi pi-times"]')
     expect(last('success')).toBe(r('ended'))
     expect(tags(wrapper)[0]).toBe(sc('closed'))
     api.getSafetyCheckResults!.mockRejectedValue(new Error('x'))
-    await render(SafetyResultsDashboard, locale, { checkId: 1 })
+    await render(SafetyCheckDetail, locale, detailProps)
     expect(last('error')).toBe(r('load_failed'))
+    api.getSafetyCheckResults!.mockResolvedValue({ data: { ...results, responses: [] } })
+    expect((await render(SafetyCheckDetail, locale, detailProps)).wrapper.text()).toContain(r('empty'))
+    // 理由の分かる失敗は、BE の日本語文言ではなく利用中の言語で出す
+    api.getSafetyCheck!.mockResolvedValue({ data: check(1, 'ACTIVE', true) })
+    const again = (await render(SafetyCheckDetail, locale, detailProps)).wrapper
+    for (const [code, key] of [['SAFETY_002', 'closed'], ['SAFETY_011', 'remind_too_frequent']] as const) {
+      api.sendReminder!.mockRejectedValue({ statusCode: 409, data: { error: { code, message: 'BE の日本語' } } })
+      await click(again, '[data-icon="pi pi-bell"]')
+      expect(last('error')).toBe(sc(`error.${key}`))
+    }
+  })
+
+  it('安否確認の回答', async () => {
+    const re = (key: string) => sc(`respond.${key}`)
+    const states = ['SAFE', 'NEED_SUPPORT', 'OTHER'].map(s => sc(`response.${s}`))
+    const { wrapper } = await render(SafetyResponseForm, locale, { check: check(1, 'ACTIVE', false), canRespond: true })
+    expect(wrapper.find('h3').text()).toBe(re('title'))
+    expect(wrapper.find('legend').text()).toBe(re('prompt'))
+    expect(wrapper.findAll('label').map(l => l.text())).toEqual([...states, re('message')])
+    expect(attr(wrapper, 'label')).toEqual([re('submit')])
+    await wrapper.find('form').trigger('submit')
+    expect(wrapper.find('[role="alert"]').text()).toBe(re('status_required'))
+    await wrapper.find('input[value="SAFE"]').setValue()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(last('success')).toBe(re('submitted'))
+    api.respondToSafetyCheck!.mockRejectedValue(new Error('x'))
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(last('error')).toBe(re('failed'))
+    api.respondToSafetyCheck!.mockRejectedValue({ statusCode: 409, data: { error: { code: 'SAFETY_003', message: 'BE の日本語' } } })
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(last('error')).toBe(sc('error.already_responded'))
+    await wrapper.setProps({ check: check(1, 'CLOSED', false) } as never)
+    expect(wrapper.find('p').text()).toBe(re('closed'))
+    await wrapper.setProps({ canRespond: false } as never)
+    expect(wrapper.find('p').text()).toBe(re('not_target'))
+    await wrapper.setProps({ check: check(1, 'CLOSED', false, { myResponse: { status: 'NEED_SUPPORT', message: null, respondedAt: 'd' } }) } as never)
+    expect(tags(wrapper)).toEqual([states[1]])
   })
 
   it.each([['チーム', TeamQueue], ['組織', OrgQueue]] as const)('%sの順番待ち', async (_, page) => {

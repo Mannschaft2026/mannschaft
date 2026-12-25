@@ -7,6 +7,7 @@
     "active": "受付中",
     "closed": "終了",
     "list_rate": "回答率: {rate}%",
+    "responded": "回答済み",
     "empty": "安否確認の履歴はありません",
     "select": "安否確認を選択してください",
     "trigger": {
@@ -20,7 +21,8 @@
       "details_placeholder": "状況の説明（任意）",
       "drill_mode": "訓練モード（【訓練】が付与されます）",
       "submit": "発動する",
-      "submit_drill": "【訓練】発動する"
+      "submit_drill": "【訓練】発動する",
+      "title_required": "タイトルを入力してください"
     },
     "results": {
       "load_failed": "結果の取得に失敗しました",
@@ -34,12 +36,29 @@
       "unresponded": "未回答",
       "responses": "回答一覧",
       "unresponded_count": "未回答（{count}名）",
-      "end_confirm": "安否確認を終了しますか？"
+      "end_confirm": "安否確認を終了しますか？",
+      "empty": "まだ回答はありません"
     },
     "response": {
       "SAFE": "無事",
       "NEED_SUPPORT": "支援必要",
       "OTHER": "その他"
+    },
+    "respond": {
+      "title": "あなたの回答",
+      "prompt": "今の状況を選んで回答してください",
+      "status_required": "安否の状態を選択してください",
+      "message": "メッセージ（任意・200字まで）",
+      "submit": "回答する",
+      "submitted": "回答を送信しました",
+      "failed": "回答の送信に失敗しました",
+      "closed": "受付は終了しました。あなたは回答していません",
+      "not_target": "あなたはこの安否確認の対象ではありません"
+    },
+    "error": {
+      "closed": "この安否確認はすでに終了しています",
+      "already_responded": "すでに回答済みです",
+      "remind_too_frequent": "前回のリマインダーから時間が経っていないため、まだ送信できません"
     }
   }
 }
