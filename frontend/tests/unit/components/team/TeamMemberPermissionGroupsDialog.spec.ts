@@ -134,6 +134,8 @@ describe('TeamMemberPermissionGroupsDialog', () => {
     const submit = w.find('[data-testid="pg-assign-submit"]')
     await submit.trigger('click')
     await submit.trigger('click')
+    // 送る直前の照合（非同期）の後に 1 回だけ送る。
+    await flushPromises()
     expect(assignPermissionGroups).toHaveBeenCalledTimes(1)
     resolve()
     await flushPromises()

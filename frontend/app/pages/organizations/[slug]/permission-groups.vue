@@ -24,7 +24,7 @@ definePageMeta({
 const route = useRoute()
 const orgSlug = computed(() => String(route.params.slug))
 
-const { roleName, org, canGrantAdminOnlyPermissions, canViewPermissionGroups } = useOrgShellContext()
+const { permissionsLoading, roleName, org, canGrantAdminOnlyPermissions, canViewPermissionGroups } = useOrgShellContext()
 const { t } = useI18n()
 const api = useOrganizationApi()
 const rawApi = useApi()
@@ -90,6 +90,6 @@ watch(
     <Message v-if="loadFailed" severity="error">{{ t('teamAffiliations.permission_groups.load_error') }} <Button :label="t('loadErrorState.retry')" @click="load" /></Message>
     <LoadingBounce v-else-if="loading" />
     <OrgPermissionGroupList v-else :groups="groups" :editable="editable" :busy="flight.busy" @edit="openEdit" />
-    <TeamPermissionGroupFormDialog v-if="editable" v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="editable" :groups-view="view" :groups-loading="loading" :groups-reloading="reloading" :generation="generation" :reload-since="reloadSince" @saved="load" @reload="load" />
+    <TeamPermissionGroupFormDialog v-if="editable" v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="editable" :groups-view="view" :groups-loading="loading" :groups-reloading="!!(reloading || permissionsLoading)" :generation="generation" :reload-since="reloadSince" @saved="load" @reload="load" />
   </div>
 </template>

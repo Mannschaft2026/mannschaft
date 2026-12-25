@@ -78,6 +78,8 @@ export function createPermissionGroupServer() {
     assignments: {} as Record<number, number[]>,
     /** 次のメンバー一覧 GET の応答を、この Promise が解決するまで保留する（内容は要求時点）。 */
     holdMembers: null as null | Promise<void>,
+    /** メンバーのロール（userId → ロール。無ければ MEMBER）。 */
+    roles: {} as Record<number, string>,
     /** メンバー一覧 GET の失敗。 */
     failMembers: false,
     /** 削除の要求を保存内容と割当に反映する（既定は反映しない）。 */
@@ -106,6 +108,7 @@ export function createPermissionGroupServer() {
       server.assignments = {}
       server.holdMembers = null
       server.failMembers = false
+      server.roles = {}
       server.applyDeletes = false
       server.memberTotalPages = 1
     },
@@ -179,7 +182,7 @@ export function createPermissionGroupServer() {
         server.gets.members++
         if (server.failMembers) throw apiError(500, 'COMMON_999')
         const data = Object.entries(server.assignments).map(([userId, ids]) => ({
-          userId: Number(userId), displayName: `利用者${userId}`, roleName: 'MEMBER', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, permissionGroups: ids.map(id => ({ id, name: String(id) })),
+          userId: Number(userId), displayName: `利用者${userId}`, roleName: server.roles[Number(userId)] ?? 'MEMBER', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, permissionGroups: ids.map(id => ({ id, name: String(id) })),
         }))
         if (server.holdMembers) {
           const hold = server.holdMembers

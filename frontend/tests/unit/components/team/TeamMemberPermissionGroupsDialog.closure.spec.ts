@@ -79,7 +79,8 @@ describe('TeamMemberPermissionGroupsDialog の表示版と制限（S11b）', () 
       await submit(w).trigger('click')
       await settle()
       expect(server.writes).toHaveLength(0)
-      expect(server.gets.groups).toBe(2)
+      // 開いたとき・送る直前の照合・拒否後の取り直し。
+      expect(server.gets.groups).toBe(3)
       expect(boundary.warn).toHaveBeenCalledTimes(1)
       expect(input(w, 3).checked).toBe(false)
       expect(input(w, 1).checked).toBe(true)
@@ -90,7 +91,8 @@ describe('TeamMemberPermissionGroupsDialog の表示版と制限（S11b）', () 
     const w = await mountDialog()
     await w.find('[data-testid="pg-check-3"]').setValue(true)
     server.rejectOnce = [409, 'FEATURE_GATE_002']
-    server.failGroups = true
+    // 送る直前の照合は成功させ、拒否後の取り直しを失敗させる。
+    server.failGroupsAfterWrite = true
     await submit(w).trigger('click')
     await settle()
     expect(w.find('[data-testid="pg-load-error"]').exists()).toBe(true)

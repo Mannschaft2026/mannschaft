@@ -385,6 +385,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
    * ロックのある対象の値を使う操作（作成・編集・複製・削除・割当）が、使う前に通す唯一の入口。書き込みの完了を待って
    * 最新の値を取り、取れたらロックを解除する。呼んだ時点のロックは、待つ間に書き込んだ画面が後始末して消えても引き継ぎ、
    * 「ロックが無い」を「親の値が最新」とはみなさない。取れない（null）・失敗はロックを残し、次の操作が取り直す。
+   * 失効した取得は、成否にかかわらず共有ロックを書き換えない（解除済みのロックを作り直さない）。
    * `source` は親が持つ書き込み前の値。`fetcher` は呼び出し側が固定した文脈だけを読み、`mark` より後の内容を返す。
    * `isSuperseded`（対象の切替・閉じた）なら undefined を返し、取りに行かず、取った値も反映しない。
    */
@@ -395,30 +396,34 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     isSuperseded: () => boolean,
   ): Promise<T | null | undefined> {
     let held = locks.get(key)
-    let resolved = false
-    try {
-      for (;;) {
-        await written(key)
-        const lock = locks.get(key)
-        held = lock ?? held
-        if (isSuperseded()) return undefined
-        const value = await fetcher(held?.mark ?? 0)
-        if (isSuperseded()) return undefined
-        // 取得の間に次の書き込みが始まった（または別の取り直しが解除した）なら、取り直す。
-        if (locks.get(key) !== lock) continue
-        if (value !== null) {
-          resolved = true
-          unlock(key)
-          if (source) latestValues.set(source, value)
-        }
-        return value
-      }
+    /** 有効な取得の失敗。待つ間に消えたロックを残し直す。 */
+    const keep = () => {
+      if (!held || locks.has(key)) return
+      held.stale = true
+      locks.set(key, held)
     }
-    finally {
-      if (!resolved && held && !locks.has(key)) {
-        held.stale = true
-        locks.set(key, held)
+    for (;;) {
+      await written(key)
+      const lock = locks.get(key)
+      held = lock ?? held
+      if (isSuperseded()) return undefined
+      let value: T | null
+      try {
+        value = await fetcher(held?.mark ?? 0)
       }
+      catch (error) {
+        if (!isSuperseded()) keep()
+        throw error
+      }
+      if (isSuperseded()) return undefined
+      // 取得の間に次の書き込みが始まった（または別の取り直しが解除した）なら、取り直す。
+      if (locks.get(key) !== lock) continue
+      if (value === null) keep()
+      else {
+        unlock(key)
+        if (source) latestValues.set(source, value)
+      }
+      return value
     }
   }
 

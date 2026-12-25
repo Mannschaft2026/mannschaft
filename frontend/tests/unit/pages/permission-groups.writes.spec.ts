@@ -1762,6 +1762,30 @@ describe('表示中の情報を取り直している間は送らない', () => {
   })
 })
 
+describe('失効した取り直し', () => {
+  it('待つ間に閉じたダイアログは、解除されたロックを作り直さない', async () => {
+    server.view = 'OPEN'
+    const source = await mountPage(TeamPermissionGroupsPage)
+    await source.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    const release = holdNextWrite()
+    await source.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    source.unmount()
+    const form = await mountSuspended(TeamPermissionGroupFormDialog, {
+      props: {
+        visible: true, teamSlug: 'team-1', teamId: 77, canGrantAdminOnly: true, reloadSince: async () => 'applied' as const,
+        group: { id: 3, name: '予定', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] },
+      },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    await form.setProps({ visible: false })
+    await release()
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: 0 })
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

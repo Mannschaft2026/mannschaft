@@ -674,6 +674,7 @@ provideOrgShellContext({
   isAdmin,
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
+  permissionsLoading: computed(() => roleLoading.value),
   canViewPermissionGroups,
   isAdminOrDeputy,
   canManageScope,

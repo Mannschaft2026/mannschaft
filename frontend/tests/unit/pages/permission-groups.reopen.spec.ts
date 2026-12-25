@@ -8,7 +8,7 @@
  * | 操作済み     | 変わった   | 入力は残して保存を止め、読み込み直しを促す |
  * | どちらでも   | 同じ       | 何もしない                               |
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
@@ -23,6 +23,8 @@ import { primeStubs } from '../components/organization/member-teams/stubs'
 import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
 
 const server = createPermissionGroupServer()
+/** シェルが権限を取り直している間。 */
+const permissionsLoading = ref(false)
 const boundary = vi.hoisted(() => ({ api: vi.fn(), flags: vi.fn() }))
 
 mockNuxtImport('useApi', () => () => boundary.api)
@@ -42,6 +44,7 @@ vi.mock('~/composables/useTeamShellContext', () => ({
     canViewPermissionGroups: computed(() => true),
     canManagePermissionGroups: computed(() => true),
     canGrantAdminOnlyPermissions: computed(() => true),
+    permissionsLoading: computed(() => permissionsLoading.value),
   }),
 }))
 vi.mock('~/composables/useOrgShellContext', () => ({
@@ -54,6 +57,7 @@ vi.mock('~/composables/useOrgShellContext', () => ({
     canViewPermissionGroups: computed(() => true),
     adminLens: computed(() => true),
     canGrantAdminOnlyPermissions: computed(() => true),
+    permissionsLoading: computed(() => permissionsLoading.value),
   }),
 }))
 
@@ -70,6 +74,7 @@ async function settle() {
 beforeEach(() => {
   server.reset()
   resetViewWriteLocks()
+  permissionsLoading.value = false
   server.view = 'OPEN'
   server.assignments = { 42: [] }
   boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
@@ -353,6 +358,81 @@ describe.each([
     expect(has(w, state)).toBe(false)
     // 一覧の取得失敗の再試行は、親の一覧の割当（空のまま）を使う。
     expect(checked(w, 1)).toBe(label !== '一覧の取得失敗')
+  })
+
+  /** 放すまで、次のメンバー一覧 GET を保留する。 */
+  function holdMembers() {
+    let release!: () => void
+    server.holdMembers = new Promise<void>((resolve) => { release = resolve })
+    return async () => {
+      release()
+      await settle()
+    }
+  }
+  const table = (w: Page) => w.findComponent(MemberTable).vm as unknown as { refresh: () => Promise<void> }
+  const submitDisabled = (w: Page) => (submit(w).element as HTMLButtonElement).disabled
+
+  it('親が対象の行を取り直している間は保存できない', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    const release = holdMembers()
+    void table(w).refresh()
+    await settle()
+    expect(submitDisabled(w)).toBe(true)
+    await save(w)
+    expect(server.writes).toHaveLength(0)
+    await release()
+    expect(submitDisabled(w)).toBe(false)
+  })
+
+  it('シェルが権限を取り直している間は保存できない', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    permissionsLoading.value = true
+    await settle()
+    expect(submitDisabled(w)).toBe(true)
+    permissionsLoading.value = false
+    await settle()
+    expect(submitDisabled(w)).toBe(false)
+  })
+
+  it('照合の途中で親が取り直しを始めたら送らない', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    const releaseVerify = holdMembers()
+    await save(w)
+    const releaseTable = holdMembers()
+    void table(w).refresh()
+    await settle()
+    await releaseVerify()
+    await releaseTable()
+    expect(server.writes).toHaveLength(0)
+  })
+
+  it('照合でロールが変わっていたら送らず、親の行を取り直して新しいロールで選び直させる', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    server.roles = { 42: 'DEPUTY_ADMIN' }
+    const before = server.gets.members
+    await save(w)
+    expect(server.writes).toHaveLength(0)
+    expect(server.gets.members - before).toBe(2)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(true)
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-role-mismatch-3"]').exists()).toBe(true)
+  })
+
+  it('照合で選んだグループの対象ロールが変わっていたら送らない', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    server.stored[2]!.targetRole = 'DEPUTY_ADMIN'
+    await save(w)
+    expect(server.writes).toHaveLength(0)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(true)
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-role-mismatch-3"]').exists()).toBe(true)
   })
 
   it('照合が一致すれば送る', async () => {

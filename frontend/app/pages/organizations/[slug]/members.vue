@@ -15,13 +15,13 @@ const route = useRoute()
 const router = useRouter()
 const orgSlug = computed(() => String(route.params.slug))
 
-const { org, isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
+const { permissionsLoading, org, isAdmin, isAdminOrDeputy, displayName, refresh, adminLens, canGrantAdminOnlyPermissions } = useOrgShellContext()
 type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null, listPage?: { page: number, size: number } }
 /** このページの単一進行（割当ダイアログの保存中は、ほかの割当を始めさせない）。 */
 const permissionGroupFlight = providePageFlight()
 /** クリックした行。開いている間の対象は、この ID で一覧の今の行を引く。 */
 const clickedTarget = ref<PermissionGroupTarget | null>(null)
-const memberTable = ref<{ refresh: () => Promise<void> , permissionGroupTargetOf: (userId: number) => PermissionGroupTarget | null } | null>(null)
+const memberTable = ref<{ readonly loading: boolean, refresh: () => Promise<void> , permissionGroupTargetOf: (userId: number) => PermissionGroupTarget | null } | null>(null)
 const permissionGroupTarget = computed(() => {
   const clicked = clickedTarget.value
   if (!clicked) return null
@@ -75,7 +75,7 @@ async function onOfferResolved() {
       :can-manage-assigned-members="canGrantAdminOnlyPermissions"
       :permission-groups-busy="permissionGroupFlight.busy" @assign-permission-groups="openPermissionGroups"
     />
-    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :scope-id="org?.numericId ?? null" :member="permissionGroupTarget" :target-missing="permissionGroupTargetMissing" :can-grant-admin-only="canGrantAdminOnlyPermissions" @reload-target="memberTable?.refresh()" @assigned="memberTable?.refresh()" />
+    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :scope-id="org?.numericId ?? null" :member="permissionGroupTarget" :target-missing="permissionGroupTargetMissing" :source-reloading="!!(memberTable?.loading || permissionsLoading)" :can-grant-admin-only="canGrantAdminOnlyPermissions" @reload-target="memberTable?.refresh()" @assigned="memberTable?.refresh()" />
     <!-- オーナー委譲の打診は ADMIN 本人のみ。権限変更は相手の承諾時に行う。 -->
     <TransferOwnershipPanel
       v-if="isAdmin"

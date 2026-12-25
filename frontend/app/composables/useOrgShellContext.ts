@@ -53,6 +53,8 @@ export interface OrgShellContext {
   /** 対象組織の ADMIN 割当があるか。組織 ADMIN 専用の操作の出し分け用。 */
   isScopeAdmin: ComputedRef<boolean>
   canGrantAdminOnlyPermissions: ComputedRef<boolean>
+  /** 権限（`/me/permissions`）を取り直している間。表示中の権限に基づく書き込みは送らない。 */
+  permissionsLoading: ComputedRef<boolean>
   /**
    * 権限グループの画面（一覧）を出してよいか（CMP-261211-1354。チーム画面と同じ基準）。組織の ADMIN・DEPUTY_ADMIN 割当があり
    * 管理レンズ ON。副管理者は閲覧だけ（操作は canGrantAdminOnlyPermissions）。SYSTEM_ADMIN 単独は一覧 API が 403 なので出さない。

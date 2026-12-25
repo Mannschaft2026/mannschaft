@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -40,6 +40,8 @@ const props = defineProps<{
     listPage?: { page: number, size: number }
   } | null
   /** 開いている対象の行が、親の一覧から消えた（`member` は null）。操作させず、読み込み直しだけを出す。 */
+  /** 親が、このダイアログに渡している情報（対象の行・操作権限）を取り直している。 */
+  sourceReloading?: boolean
   targetMissing?: boolean
   /** 権限グループを割り当てられる操作者か（スコープの ADMIN 本人。副管理者・SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
@@ -107,6 +109,8 @@ interface MemberContext {
   readonly scopeType: 'team' | 'organization'
   readonly teamSlug: string
   readonly userId: number
+  /** 選べるグループを決める、開始時のロール。 */
+  readonly roleName: string
   readonly listPage: { readonly page: number, readonly size: number }
   /** 親が渡した割当（無い・分からないときは null）。 */
   readonly source: { id: number, name: string }[] | null
@@ -122,6 +126,7 @@ function currentContext(member: NonNullable<typeof props.member>, current: ViewS
     scopeType,
     teamSlug: props.teamSlug,
     userId: member.userId,
+    roleName: member.roleName,
     // 指定が無ければ一覧の最初のページ（MemberTable の初期の件数）。
     listPage: Object.freeze({ ...(member.listPage ?? { page: 0, size: 20 }) }),
     source: member.permissionGroups ?? null,
@@ -139,10 +144,13 @@ const assigned = ref<{ id: number, name: string }[] | null>(null)
  * （BE はページごとに所属を全件走査するので、全ページは順に取らない）。そのページに居ない・返らないときは null
  * （置き換え保存をさせない。親の一覧が更新されれば、開き直しで新しいページを取る）。
  */
-async function fetchAssigned({ scopeType, teamSlug, userId, listPage }: MemberContext): Promise<{ id: number, name: string }[] | null> {
+async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberContext) {
   const scopeApi = scopeType === 'organization' ? orgApi : teamApi
   const res = await scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size })
-  return res.data.find(m => m.userId === userId)?.permissionGroups ?? null
+  return res.data.find(m => m.userId === userId) ?? null
+}
+async function fetchAssigned(context: MemberContext): Promise<{ id: number, name: string }[] | null> {
+  return (await fetchMemberRow(context))?.permissionGroups ?? null
 }
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
@@ -160,9 +168,9 @@ function load(): Promise<ReloadResult> {
   return latest
 }
 
-/** 親の一覧の更新と比べる、割当の中身。分からないときは null。 */
-const assignedKey = (groupsOfMember: { id: number }[] | null | undefined) =>
-  groupsOfMember ? groupsOfMember.map(g => g.id).sort((a, b) => a - b).join(',') : null
+/** 親の一覧の更新・送る直前の照合と比べる、選択の前提（ロールと割当の中身。割当が分からなければ `?`）。 */
+const baselineOf = (roleName: string, groupsOfMember: { id: number }[] | null | undefined) =>
+  `${roleName}:${groupsOfMember ? groupsOfMember.map(g => g.id).sort((a, b) => a - b).join(',') : '?'}`
 /** いま基準にしている割当の中身（読み込み中は、開いたときに親が渡した値）。 */
 let baselineKey: string | null = null
 /** 操作した後で親の割当が変わった（保存を止める）。 */
@@ -192,7 +200,7 @@ async function fetchGroups(): Promise<ReloadResult> {
   }
   try {
     const context = currentContext(props.member!, viewScope)
-    baselineKey = assignedKey(context.source && writes.latestOf(context.source))
+    baselineKey = baselineOf(context.roleName, context.source && writes.latestOf(context.source))
     let fresh: { id: number, name: string }[] | null | undefined
     // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
     if (writes.isLocked(context.lockKey)) {
@@ -219,7 +227,7 @@ async function fetchGroups(): Promise<ReloadResult> {
     const existing = new Set(res.data.map(g => g.id))
     assigned.value = fresh !== undefined ? fresh : (context.source && writes.latestOf(context.source))
     loaded = context
-    baselineKey = assignedKey(assigned.value)
+    baselineKey = baselineOf(context.roleName, assigned.value)
     const initial = new Set((assigned.value ?? []).map(g => g.id))
     unknownIds.value = [...initial].some(id => !existing.has(id))
     current.value = initial
@@ -246,7 +254,7 @@ const listStale = ref(false)
 /** 進行中の一覧の取り直し（`refreshGroupList`）の数。 */
 const refreshing = ref(0)
 /** 表示中の一覧・対象を取り直している。 */
-const reloading = () => loading.value || refreshing.value > 0
+const reloading = () => loading.value || refreshing.value > 0 || !!props.sourceReloading
 
 /**
  * 開いている間に同じスコープの書き込み（作成・複製・削除・更新）が終わったら、グループの一覧だけを取り直す。
@@ -291,7 +299,7 @@ async function applyGroupList(mark: number) {
     selected.value = keep(selected.value)
     current.value = keep(current.value)
     assigned.value = assigned.value?.filter(g => existing.has(g.id)) ?? null
-    baselineKey = assignedKey(assigned.value)
+    baselineKey = baselineOf(context.roleName, assigned.value)
     removedNames.value = [...removedNames.value, ...gone]
   }
   catch (error) {
@@ -327,7 +335,7 @@ function reloadBoth() {
 function reconcileMember() {
   if (!visible.value || !props.member) return
   const source = props.member.permissionGroups
-  if (assignedKey(source && writes.latestOf(source)) === baselineKey) return
+  if (baselineOf(props.member.roleName, source && writes.latestOf(source)) === baselineKey) return
   if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
   else void load()
 }
@@ -398,14 +406,32 @@ async function save() {
   const groupIds = [...selected.value].sort((a, b) => a - b)
   const savedView = view.value
   const started = baselineKey
+  const shown = groups.value
+  /** 照合でロールの変化が分かった（送らずに、親の対象行も取り直す）。 */
+  let roleChanged = false
   await whileSaving(() => writes.run({
     target: context.lockKey,
     hold: 'refetch',
     sendable: assignmentSendable,
-    // 全置換なので、編集を始めた割当のままであることを送る直前に確かめる（読めなければ送らない）。
+    // 全置換なので、選択の前提（ロール・割当・選んだグループの属性）が編集を始めたままであることを送る直前に確かめる
+    // （読めなければ送らない）。
     verify: async () => {
-      const latest = await fetchAssigned(context)
-      if (latest === null || assignedKey(latest) !== started) throw new StaleBaselineError()
+      const [row, list] = await Promise.all([
+        fetchMemberRow(context),
+        scopeApi.getPermissionGroupsWithView(context.teamSlug),
+      ])
+      if (list.view !== savedView) throw new ViewMismatchError()
+      roleChanged = !!row && row.roleName !== context.roleName
+      const latestGroups = list.data.data as TeamPermissionGroup[]
+      const unchanged = (id: number) => {
+        const before = shown.find(g => g.id === id)
+        const now = latestGroups.find(g => g.id === id)
+        return !!before && !!now && before.targetRole === now.targetRole
+          && before.restrictedByExtendedScope === now.restrictedByExtendedScope
+      }
+      if (!row?.permissionGroups || baselineOf(row.roleName, row.permissionGroups) !== started || !groupIds.every(unchanged)) {
+        throw new StaleBaselineError()
+      }
     },
     write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
     onSuccess: (current) => {
@@ -416,6 +442,7 @@ async function save() {
     onFailure: (current, error) => {
       // 失敗は残して示す（付与・剥奪できたように見せない）。閉じた後は、今の選択ではなく通知で知らせる。
       const stale = error instanceof StaleBaselineError
+      if (roleChanged) emit('reloadTarget')
       if (!current) {
         notifyError(t(stale ? 'teamAffiliations.member_menu.assigned_changed' : 'teamAffiliations.member_menu.save_error'))
         return
@@ -557,7 +584,7 @@ async function save() {
         v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="refreshing > 0 || saving || flight.busy || !changed || outdated || listStale || mismatchedSelected.length > 0"
+        :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || mismatchedSelected.length > 0"
         data-testid="pg-assign-submit"
         @click="save"
       />

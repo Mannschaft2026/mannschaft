@@ -26,7 +26,7 @@ const { t } = useI18n()
 const route = useRoute()
 const teamSlug = computed(() => String(route.params.slug))
 
-const { canViewPermissionGroups, canManagePermissionGroups, canGrantAdminOnlyPermissions, team } = useTeamShellContext()
+const { permissionsLoading, canViewPermissionGroups, canManagePermissionGroups, canGrantAdminOnlyPermissions, team } = useTeamShellContext()
 
 /** 画面の外枠が示す操作可否。一覧の取り直しでは更新されないので、下の `grant` と両方で判定する。 */
 const shellEditable = computed(() => canManagePermissionGroups.value && canGrantAdminOnlyPermissions.value)
@@ -156,7 +156,7 @@ watch([canViewPermissionGroups, teamSlug], () => {
       :can-grant-admin-only="editable"
       :groups-view="view"
       :groups-loading="loading"
-      :groups-reloading="reloading"
+      :groups-reloading="!!(reloading || permissionsLoading)"
       :generation="generation"
       :reload-since="reloadSince"
       @saved="load"

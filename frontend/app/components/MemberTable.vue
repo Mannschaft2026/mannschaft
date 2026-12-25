@@ -367,7 +367,7 @@ function permissionGroupTargetOf(userId: number) {
   return { userId, displayName: member.displayName, roleName: member.roleName, permissionGroups: member.permissionGroups, listPage: loadedPage.value }
 }
 
-defineExpose({ refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
+defineExpose({ loading, refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
 </script>
 
 <template>
