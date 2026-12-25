@@ -149,7 +149,7 @@ async function createScope(kind: Scope['kind']): Promise<Scope> {
     expect((await admin.post(circulationPath + '/' + circulationId + '/activate')).status()).toBe(
       200,
     )
-    const surveyPath = API + '/api/v1/' + kind + '/' + numericId + '/surveys'
+    const surveyPath = API + '/api/v1' + scope.path + '/surveys'
     const survey = await admin.post(surveyPath, {
       data: {
         title: name + '-アンケート',

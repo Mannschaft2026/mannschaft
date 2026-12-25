@@ -66,11 +66,11 @@ async function fetchFcTokyoOrg(
 async function createAndPublishOrgSurvey(
   request: APIRequestContext,
   adminToken: string,
-  orgId: number,
+  orgSlug: string,
   includeSupporters: boolean,
 ): Promise<{ surveyId: number; title: string }> {
   const title = `【実機E2E Wave2 ORG】fan-out回帰 includeSupporters=${includeSupporters} ${Date.now()}`
-  const create = await request.post(`${BACKEND_URL}/api/v1/organizations/${orgId}/surveys`, {
+  const create = await request.post(`${BACKEND_URL}/api/v1/organizations/${orgSlug}/surveys`, {
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
     data: {
       title,
@@ -93,7 +93,7 @@ async function createAndPublishOrgSurvey(
   expect(surveyId, 'surveyId').toBeTruthy()
 
   const pub = await request.post(
-    `${BACKEND_URL}/api/v1/organizations/${orgId}/surveys/${surveyId}/publish`,
+    `${BACKEND_URL}/api/v1/organizations/${orgSlug}/surveys/${surveyId}/publish`,
     { headers: { Authorization: `Bearer ${adminToken}` } },
   )
   expect(pub.ok(), 'アンケート公開').toBeTruthy()
@@ -160,7 +160,7 @@ async function countSurveyNotifications(
 
 test.describe('WAVE2-ORG-FANOUT: 通知fan-out Wave-2 ORGスコープ実機回帰', () => {
   let adminToken: string
-  let orgId: number
+  let orgSlug: string
   let surveyAllTrue: number
   let surveyAllTrueTitle: string
   let surveyAllFalse: number
@@ -171,24 +171,24 @@ test.describe('WAVE2-ORG-FANOUT: 通知fan-out Wave-2 ORGスコープ実機回�
     test.skip(!at, 'admin ログイン不可のためスキップ')
     adminToken = at!
     const org = await fetchFcTokyoOrg(request, adminToken)
-    orgId = org.id
+    orgSlug = org.slug
 
     // AC-1/2/4/5 用: includeSupporters=true のORG×ALL公開
-    const surveyTrue = await createAndPublishOrgSurvey(request, adminToken, orgId, true)
+    const surveyTrue = await createAndPublishOrgSurvey(request, adminToken, orgSlug, true)
     surveyAllTrue = surveyTrue.surveyId
     surveyAllTrueTitle = surveyTrue.title
     // AC-3(b) 用: includeSupporters=false のORG×ALL公開（別サーベイ）
-    const surveyFalse = await createAndPublishOrgSurvey(request, adminToken, orgId, false)
+    const surveyFalse = await createAndPublishOrgSurvey(request, adminToken, orgSlug, false)
     surveyAllFalse = surveyFalse.surveyId
   })
 
   test.afterAll(async ({ request }) => {
     for (const surveyId of [surveyAllTrue, surveyAllFalse]) {
-      if (!surveyId || !adminToken || !orgId) continue
+      if (!surveyId || !adminToken || !orgSlug) continue
       // NOTE: afterAllの後片付け失敗はテスト自体の合否に影響させたくないためcatchするが、
       // 握りつぶさず必ず警告ログを出す（放置されたテストデータの検知手段として残す）。
       await request
-        .delete(`${BACKEND_URL}/api/v1/organizations/${orgId}/surveys/${surveyId}`, {
+        .delete(`${BACKEND_URL}/api/v1/organizations/${orgSlug}/surveys/${surveyId}`, {
           headers: { Authorization: `Bearer ${adminToken}` },
         })
         .catch((err) => {

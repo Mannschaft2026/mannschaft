@@ -750,8 +750,8 @@ test.describe('フローC: 二段公開（hard E2E）', () => {
       })
       await expect(page.getByTestId('survey-item-status-' + surveyId)).toHaveText(/下書き|DRAFT/)
 
-      await assertPublishBoundary(page, '/api/v1/teams/' + team.id + '/surveys/' + surveyId + '/publish', async () => {
-        const response = await page.request.get(API_BASE + '/api/v1/teams/' + team.id + '/surveys/' + surveyId)
+      await assertPublishBoundary(page, '/api/v1/teams/' + team.slug + '/surveys/' + surveyId + '/publish', async () => {
+        const response = await page.request.get(API_BASE + '/api/v1/teams/' + team.slug + '/surveys/' + surveyId)
         expect(response.status()).toBe(200)
         expect(((await response.json()) as { data: { status: string } }).data.status).toBe('DRAFT')
       })
@@ -776,7 +776,7 @@ test.describe('フローC: 二段公開（hard E2E）', () => {
       ])
       expect(questionAdded.status(), 'アンケート設問追加').toBe(201)
       expect(published.status(), 'アンケート UI公開').toBe(200)
-      const readback = await page.request.get(API_BASE + '/api/v1/teams/' + team.id + '/surveys/' + surveyId)
+      const readback = await page.request.get(API_BASE + '/api/v1/teams/' + team.slug + '/surveys/' + surveyId)
       expect(readback.status()).toBe(200)
       const persisted = (await readback.json()) as {
         data: { status: string; questions: Array<{ content: { questionText: string } }> }
@@ -787,7 +787,7 @@ test.describe('フローC: 二段公開（hard E2E）', () => {
     } finally {
       if (surveyId !== null) {
         const cleanup = await page.request.delete(
-          API_BASE + '/api/v1/teams/' + team.id + '/surveys/' + surveyId,
+          API_BASE + '/api/v1/teams/' + team.slug + '/surveys/' + surveyId,
         )
         expect(cleanup.status(), 'アンケート cleanup').toBe(204)
       }
