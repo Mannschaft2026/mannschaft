@@ -33,8 +33,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
 
@@ -110,7 +118,7 @@ class SystemAdminTemplateServiceTest {
             // Given
             CreateTemplateRequest request = new CreateTemplateRequest(
                     "新テンプレート", "new-template", "説明文", "general", null);
-            given(teamTemplateRepository.save(any(TeamTemplateEntity.class)))
+            given(teamTemplateRepository.saveAndFlush(any(TeamTemplateEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
             given(templateModuleRepository.findByTemplateId(any())).willReturn(List.of());
 
@@ -123,7 +131,7 @@ class SystemAdminTemplateServiceTest {
             assertThat(data.getSlug()).isEqualTo("new-template");
             assertThat(data.getIsActive()).isTrue();
             assertThat(data.getModules()).isEmpty();
-            verify(teamTemplateRepository).save(any(TeamTemplateEntity.class));
+            verify(teamTemplateRepository).saveAndFlush(any(TeamTemplateEntity.class));
         }
 
         @Test
@@ -132,7 +140,7 @@ class SystemAdminTemplateServiceTest {
             // Given
             CreateTemplateRequest request = new CreateTemplateRequest(
                     "新テンプレート", "new-template", "説明文", "sports", List.of(MODULE_ID));
-            given(teamTemplateRepository.save(any(TeamTemplateEntity.class)))
+            given(teamTemplateRepository.saveAndFlush(any(TeamTemplateEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
             given(templateModuleRepository.save(any(TemplateModuleEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
@@ -143,8 +151,9 @@ class SystemAdminTemplateServiceTest {
                     .build();
             given(templateModuleRepository.findByTemplateId(any())).willReturn(List.of(tm));
 
-            ModuleDefinitionEntity module = createModule();
-            given(moduleDefinitionRepository.findById(MODULE_ID)).willReturn(Optional.of(module));
+            ModuleDefinitionEntity module = spy(createModule());
+            given(module.getId()).willReturn(MODULE_ID);
+            given(moduleDefinitionRepository.findAllById(any())).willReturn(List.of(module));
 
             // When
             ApiResponse<TemplateResponse> response = systemAdminTemplateService.createTemplate(request, USER_ID);
@@ -155,6 +164,113 @@ class SystemAdminTemplateServiceTest {
             assertThat(data.getModules()).hasSize(1);
             assertThat(data.getModules().get(0).getName()).isEqualTo("予約管理");
             verify(templateModuleRepository).save(any(TemplateModuleEntity.class));
+        }
+    }
+
+    // ========================================
+    // listTemplates / slug 重複 / モジュール検証
+    // ========================================
+
+    @Nested
+    @DisplayName("一覧と入力の検証（CMP-261224-1648）")
+    class ListAndValidation {
+
+        @Test
+        @DisplayName("一覧_0件_空配列を返し紐付けを問い合わせない")
+        void 一覧_0件() {
+            given(teamTemplateRepository.findAll(any(Sort.class))).willReturn(List.of());
+
+            assertThat(systemAdminTemplateService.listTemplates().getData()).isEmpty();
+            verifyNoInteractions(templateModuleRepository, moduleDefinitionRepository);
+        }
+
+        @Test
+        @DisplayName("一覧_紐付けとモジュール定義は1回ずつまとめて読む")
+        void 一覧_まとめ読み() {
+            TeamTemplateEntity first = createTemplate().toBuilder().id(1L).build();
+            TeamTemplateEntity second = createTemplate().toBuilder().id(2L).isActive(false).build();
+            ModuleDefinitionEntity module = createModule().toBuilder().id(MODULE_ID).build();
+            given(teamTemplateRepository.findAll(any(Sort.class))).willReturn(List.of(first, second));
+            given(templateModuleRepository.findByTemplateIdIn(List.of(1L, 2L))).willReturn(List.of(
+                    TemplateModuleEntity.builder().templateId(1L).moduleId(MODULE_ID).build(),
+                    TemplateModuleEntity.builder().templateId(2L).moduleId(MODULE_ID).build()));
+            given(moduleDefinitionRepository.findAllById(List.of(MODULE_ID))).willReturn(List.of(module));
+
+            List<TemplateResponse> data = systemAdminTemplateService.listTemplates().getData();
+
+            assertThat(data).extracting(TemplateResponse::getId).containsExactly(1L, 2L);
+            assertThat(data).allSatisfy(t -> assertThat(t.getModules()).hasSize(1));
+            verify(templateModuleRepository, never()).findByTemplateId(any());
+            verify(moduleDefinitionRepository, never()).findById(any());
+        }
+
+        @Test
+        @DisplayName("作成_slugが使用済み_TMPL007で保存しない")
+        void 作成_slug重複() {
+            given(teamTemplateRepository.countBySlugIncludingDeleted("dup")).willReturn(1L);
+
+            assertThatThrownBy(() -> systemAdminTemplateService.createTemplate(
+                    new CreateTemplateRequest("x", "dup", null, null, null), USER_ID))
+                    .satisfies(ex -> assertErrorCode(ex, "TMPL_007"));
+            verify(teamTemplateRepository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        @DisplayName("作成_同時作成でslugの一意制約違反_TMPL007に変換する")
+        void 作成_同時作成() {
+            given(teamTemplateRepository.saveAndFlush(any())).willThrow(new DataIntegrityViolationException("x",
+                    new RuntimeException("Duplicate entry 'dup' for key 'team_templates.uq_team_templates_slug'")));
+
+            assertThatThrownBy(() -> systemAdminTemplateService.createTemplate(
+                    new CreateTemplateRequest("x", "dup", null, null, null), USER_ID))
+                    .satisfies(ex -> assertErrorCode(ex, "TMPL_007"));
+        }
+
+        @Test
+        @DisplayName("作成_slug以外の制約違反は握り替えない")
+        void 作成_別の制約違反() {
+            DataIntegrityViolationException other = new DataIntegrityViolationException("other constraint");
+            given(teamTemplateRepository.saveAndFlush(any())).willThrow(other);
+
+            assertThatThrownBy(() -> systemAdminTemplateService.createTemplate(
+                    new CreateTemplateRequest("x", "ok", null, null, null), USER_ID))
+                    .isSameAs(other);
+        }
+
+        @Test
+        @DisplayName("作成_存在しないモジュールID_TMPL002で何も保存しない")
+        void 作成_不明なモジュール() {
+            given(moduleDefinitionRepository.findAllById(any())).willReturn(List.of());
+
+            assertThatThrownBy(() -> systemAdminTemplateService.createTemplate(
+                    new CreateTemplateRequest("x", "ok", null, null, List.of(99L)), USER_ID))
+                    .satisfies(ex -> assertErrorCode(ex, "TMPL_002"));
+            verify(teamTemplateRepository, never()).saveAndFlush(any());
+            verifyNoInteractions(templateModuleRepository);
+        }
+
+        @Test
+        @DisplayName("更新_モジュール再設定は削除をflushしてから追加し、重複IDは1件にする")
+        void 更新_削除を先に反映() {
+            TeamTemplateEntity template = createTemplate();
+            ModuleDefinitionEntity module = createModule().toBuilder().id(MODULE_ID).build();
+            given(teamTemplateRepository.findById(TEMPLATE_ID)).willReturn(Optional.of(template));
+            given(moduleDefinitionRepository.findAllById(any())).willReturn(List.of(module));
+            given(templateModuleRepository.findByTemplateId(TEMPLATE_ID)).willReturn(List.of());
+
+            systemAdminTemplateService.updateTemplate(TEMPLATE_ID,
+                    new UpdateTemplateRequest(null, null, null, null, null, List.of(MODULE_ID, MODULE_ID)));
+
+            InOrder order = inOrder(templateModuleRepository);
+            order.verify(templateModuleRepository).deleteAll(any());
+            order.verify(templateModuleRepository).flush();
+            order.verify(templateModuleRepository).save(any(TemplateModuleEntity.class));
+            verify(templateModuleRepository, times(1)).save(any(TemplateModuleEntity.class));
+        }
+
+        private void assertErrorCode(Throwable ex, String code) {
+            assertThat(ex).isInstanceOf(BusinessException.class);
+            assertThat(((BusinessException) ex).getErrorCode().getCode()).isEqualTo(code);
         }
     }
 
@@ -188,8 +304,9 @@ class SystemAdminTemplateServiceTest {
             given(templateModuleRepository.save(any(TemplateModuleEntity.class)))
                     .willAnswer(invocation -> invocation.getArgument(0));
 
-            ModuleDefinitionEntity module = createModule();
-            given(moduleDefinitionRepository.findById(MODULE_ID)).willReturn(Optional.of(module));
+            ModuleDefinitionEntity module = spy(createModule());
+            given(module.getId()).willReturn(MODULE_ID);
+            given(moduleDefinitionRepository.findAllById(any())).willReturn(List.of(module));
 
             // When
             ApiResponse<TemplateResponse> response = systemAdminTemplateService.updateTemplate(TEMPLATE_ID, request);
