@@ -3148,6 +3148,7 @@
     }
   },
   "member": {
+    "loadFailed": "멤버 목록을 불러오지 못했습니다",
     "columns": {
       "name": "멤버",
       "role": "역할",

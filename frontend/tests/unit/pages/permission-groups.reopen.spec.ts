@@ -350,6 +350,47 @@ describe.each([
     expect(checked(w, 1)).toBe(true)
   })
 
+  const refreshList = async (w: Page) => {
+    await (w.findComponent(MemberTable).vm as unknown as { refresh: () => Promise<void> }).refresh()
+    await settle()
+  }
+
+  it('親の一覧の取り直しが通信エラーでも消失と案内せず、再試行で選択を残して復旧する', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    server.failMembers = true
+    await refreshList(w)
+    expect(w.find('[data-testid="pg-target-missing"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pg-source-error"]').exists()).toBe(true)
+    expect(submit(w).exists()).toBe(false)
+    // 一覧は「0 件」と区別して、失敗と再試行を出す。
+    expect(w.find('[data-testid="member-list-load-error"]').exists()).toBe(true)
+    expect(w.text()).not.toContain(w.vm.$t('member.empty'))
+    // 失敗のままの再試行でも同じ。
+    await w.find('[data-testid="pg-source-retry"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-source-error"]').exists()).toBe(true)
+    server.failMembers = false
+    await w.find('[data-testid="pg-source-retry"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-source-error"]').exists()).toBe(false)
+    expect(w.find('[data-testid="member-list-load-error"]').exists()).toBe(false)
+    expect(checked(w, 3)).toBe(true)
+    await save(w)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [3] })
+  })
+
+  it('一覧の表示側の再試行でも、ダイアログは選択を残して復旧する', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    server.failMembers = true
+    await refreshList(w)
+    server.failMembers = false
+    await w.find('[data-testid="member-list-retry"]').trigger('click')
+    await settle()
+    expect(checked(w, 3)).toBe(true)
+  })
+
   /** 親の一覧は古いまま、固定ページから対象の行が居なくなった状態にして、割当を読み込み直す。 */
   async function loseRow() {
     const w = await openDialog()

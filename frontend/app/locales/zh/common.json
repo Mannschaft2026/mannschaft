@@ -3148,6 +3148,7 @@
     }
   },
   "member": {
+    "loadFailed": "无法获取成员列表",
     "columns": {
       "name": "成员",
       "role": "角色",

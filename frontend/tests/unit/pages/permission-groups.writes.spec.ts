@@ -3091,6 +3091,23 @@ describe('照合の前提が分からない間は判定せず、未保存の入�
     expect(submitted()).toEqual([3])
   })
 
+  it.each([
+    ['選び直した', [1], [1]],
+    ['全部外した', [], []],
+  ])('照合の後に選択を%sら、読み込み直しても最新の選択が残る', async (_, after, expected) => {
+    const w = await selected()
+    server.assignments = {}
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="pg-check-3"]').setValue(false)
+    for (const id of after) await w.find(`[data-testid="pg-check-${id}"]`).setValue(true)
+    server.assignments = { 42: [] }
+    // 分からないうちの読み込み直しを挟んでも、最新の選択を持つ。
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    for (const id of [1, 3]) expect(box(w, `pg-check-${id}`).checked).toBe((expected as number[]).includes(id))
+  })
+
   // チーム・組織の一覧は権限の欠けを表示できない（型で必須）。欠けが型で許される管理画面と、共通のダイアログで確かめる。
   describe('管理の編集ダイアログ', () => {
     const name = '[data-testid="pf-name"], [data-testid="admin-pg-name"]'

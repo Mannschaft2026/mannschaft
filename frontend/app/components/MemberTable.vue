@@ -2,6 +2,7 @@
 import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
+import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { classifyLoadError, isAssignedMemberAdminOnlyError } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -129,6 +130,10 @@ function restoreProfileFocus() { profileFocus?.focus({ preventScroll: true }) }
 
 const totalRecords = ref(0)
 const loading = ref(false)
+/** 直近の一覧取得が失敗した（空の一覧とは区別する）。 */
+const loadFailed = ref(false)
+/** `members` がどのスコープの行か。 */
+let listScope = ''
 const removingMemberId = ref<number | null>(null)
 const page = ref(0)
 const rows = ref(20)
@@ -194,7 +199,9 @@ async function fetchMembers() {
   memberController?.abort()
   memberController = new AbortController()
   loading.value = true
+  loadFailed.value = false
   const requested = { page: page.value, size: rows.value }
+  const scopeKey = `${props.scopeType}:${props.scopeId}`
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     const response = await api<PagedMembers>(
@@ -203,13 +210,20 @@ async function fetchMembers() {
     )
     if (sequence !== memberRequestSequence) return
     members.value = response.data
+    listScope = scopeKey
     loadedPage.value = requested
     totalRecords.value = response.meta.total
     await loadReturnStayPlans()
   }
-  catch {
+  catch (error) {
     if (sequence !== memberRequestSequence || memberController?.signal.aborted) return
-    members.value = []
+    console.error('[MemberTable] failed to load members', error)
+    loadFailed.value = true
+    // 同じスコープの通信エラーは前の一覧を保つ。権限が無くなった・別のスコープに切り替えた場合は出し続けない。
+    if (classifyLoadError(error) === 'forbidden' || listScope !== scopeKey) {
+      members.value = []
+      totalRecords.value = 0
+    }
   }
   finally {
     if (sequence === memberRequestSequence) loading.value = false
@@ -367,7 +381,7 @@ function permissionGroupTargetOf(userId: number) {
   return { userId, displayName: member.displayName, roleName: member.roleName, permissionGroups: member.permissionGroups, listPage: loadedPage.value }
 }
 
-defineExpose({ loading, refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
+defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
 </script>
 
 <template>
@@ -378,6 +392,14 @@ defineExpose({ loading, refresh: loadMembers, changeRole: onChangeRole, permissi
     class="mb-2"
     data-testid="member-assigned-admin-only-notice"
   >{{ t('teamAffiliations.member_menu.assigned_admin_only') }}</Message>
+  <TeamDialogLoadError
+    v-if="loadFailed"
+    class="mb-2"
+    :message="t('member.loadFailed')"
+    testid="member-list-load-error"
+    retry-testid="member-list-retry"
+    @retry="loadMembers"
+  />
   <DataTable
     :value="members"
     :loading="loading"
@@ -517,7 +539,7 @@ defineExpose({ loading, refresh: loadMembers, changeRole: onChangeRole, permissi
       </template>
     </Column>
     <template #empty>
-      <div class="p-4 text-center text-surface-500">
+      <div v-if="!loadFailed" class="p-4 text-center text-surface-500">
         {{ $t('member.empty') }}
       </div>
     </template>

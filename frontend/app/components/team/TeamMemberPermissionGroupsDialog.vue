@@ -47,6 +47,8 @@ const props = defineProps<{
   /** 親が、このダイアログに渡している情報（対象の行・操作権限）を取り直している。 */
   sourceReloading?: boolean
   targetMissing?: boolean
+  /** 親の一覧の取り直しに失敗した（対象の行が消えたかは分からない）。操作させず、再試行を出す。 */
+  sourceFailed?: boolean
   /** 権限グループを割り当てられる操作者か（スコープの ADMIN 本人。副管理者・SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
 }>()
@@ -280,6 +282,10 @@ interface Intent {
   readonly unconfirmed: number[]
 }
 let carried: Intent | null = null
+/** 画面の選択が、分かっている割当を基準にしている（このとき退避分の正は画面の選択）。 */
+let screenSelection = false
+/** 送る直前の照合で割当が分からなかった。 */
+let unverified = false
 /** 書き込みの結末がこの取り直しを知らせ済み（外した分があっても重ねて知らせない。画面内の表示は出る）。 */
 let quiet = false
 function releaseCarried(_reason: 'reconciled' | 'discarded-by-user' | 'write-outcome') {
@@ -287,7 +293,8 @@ function releaseCarried(_reason: 'reconciled' | 'discarded-by-user' | 'write-out
 }
 function captureIntent(): Intent | null {
   // 別の場所の変更を表示済み（`outdated`）なら、読み込み直しは利用者が入力を捨てる操作になる。
-  if (baselineKey === null || outdated.value || !(changed.value || unconfirmed.value.size > 0)) return null
+  // 照合で割当が分からなかっただけ（`unverified`）の場合は、捨てる操作ではない。
+  if (baselineKey === null || (outdated.value && !unverified) || !(changed.value || unconfirmed.value.size > 0)) return null
   return { basis: baselineKey, add: added.value, remove: removed.value, unconfirmed: [...unconfirmed.value] }
 }
 /** 利用者が入力を捨てた（閉じた・別の相手を開いた）。 */
@@ -300,6 +307,8 @@ function forgetInput() {
   unconfirmed.value = new Set()
   outdated.value = false
   baselineKey = null
+  screenSelection = false
+  unverified = false
 }
 /** 照合の結果。前提が 1 つでも分からなければ `unknown`（不一致とは扱わない）。 */
 type Match = 'match' | 'mismatch' | 'unknown'
@@ -353,8 +362,15 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[], basi
 function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadResult> {
   // 書き込みの結末が確定した後の取り直しは、結末が理由を知らせて選択を初期化する。それ以外（送る前・応答待ちを含む）は
   // 呼び出し元によらず、未保存の選択を持ち越す（失敗・重なりで戻していない分があればそれを優先する）。
-  if (saving.value && writes.outcomeSettled()) releaseCarried('write-outcome')
-  else carried ??= captureIntent()
+  if (saving.value && writes.outcomeSettled()) {
+    releaseCarried('write-outcome')
+  }
+  else if (screenSelection) {
+    // 画面の選択を唯一の正とする（利用者が戻した選択は、古い退避で復活させない）。
+    const latestIntent = captureIntent()
+    if (latestIntent) carried = latestIntent
+    else releaseCarried('discarded-by-user')
+  }
   quiet = saving.value && writes.notifiedReload()
   startedTick = nextLoadTick()
   latest = fetchGroups(parentNotified, withRow)
@@ -377,6 +393,8 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
   saveFailed.value = false
   selected.value = new Set()
   current.value = new Set()
+  screenSelection = false
+  unverified = false
   unknownIds.value = false
   unconfirmed.value = new Set()
   outdated.value = false
@@ -441,6 +459,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
         if (initial.has(group.id)) recordConsent(group, { byUser: false })
       }
     }
+    screenSelection = initial !== null && !unknownIds.value
     if (carried) restoreIntent(carried, fetchedGroups, initial !== null)
     invalidateChanged(fetchedGroups)
   }
@@ -617,6 +636,7 @@ const droppedUnassignable = computed(() => [...unconfirmed.value].filter(id => !
  */
 const body = computed(() => {
   if (props.targetMissing) return 'target-missing'
+  if (props.sourceFailed) return 'source-failed'
   if (loading.value) return 'loading'
   if (loadFailed.value) return 'load-failed'
   if (!currentKnown.value) return 'current-unknown'
@@ -657,7 +677,7 @@ function toggle(groupId: number, checked: boolean) {
 function assignmentSendable(): string | null {
   const { member } = props
   const currentScope = scope()
-  if (!visible.value || !props.canGrantAdminOnly || props.targetMissing || !member || currentScope === null) return null
+  if (!visible.value || !props.canGrantAdminOnly || props.targetMissing || props.sourceFailed || !member || currentScope === null) return null
   return `${viewTargetKeys.memberAssignment(currentScope, member.userId)}:${props.teamSlug}:${target.value!.roleName}`
 }
 
@@ -709,7 +729,7 @@ async function save() {
         return !!now && permissionGroupFingerprint(now) === seen
       }
       // 対象の行・割当が取れなければ一致も不一致も判定できない。送らずに読み込み直しを案内し、選択は判定できるまで持つ。
-      if (!row?.permissionGroups) carried ??= captureIntent()
+      if (!row?.permissionGroups) unverified = true
       if (!row?.permissionGroups || baselineOf(row.roleName, row.permissionGroups) !== started || !consented.every(unchanged)) {
         throw new StaleBaselineError()
       }
@@ -762,6 +782,14 @@ async function save() {
       <div v-else-if="body === 'loading'" class="flex justify-center py-4">
         <ProgressSpinner style="width: 2rem; height: 2rem" />
       </div>
+
+      <TeamDialogLoadError
+        v-else-if="body === 'source-failed'"
+        :message="t('member.loadFailed')"
+        testid="pg-source-error"
+        retry-testid="pg-source-retry"
+        @retry="emit('reloadTarget')"
+      />
 
       <TeamDialogLoadError
         v-else-if="body === 'load-failed'"

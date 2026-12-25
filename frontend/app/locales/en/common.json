@@ -3148,6 +3148,7 @@
     }
   },
   "member": {
+    "loadFailed": "Could not load the member list",
     "columns": {
       "name": "Member",
       "role": "Role",
