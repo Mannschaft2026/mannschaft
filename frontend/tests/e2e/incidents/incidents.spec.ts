@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
 import type {
   IncidentResponse,
@@ -80,6 +81,10 @@ async function mockIncidentApis(page: Page): Promise<void> {
   // キャッチオール
   await page.route('**/api/v1/**', (route) => route.fulfill(json({ data: [] })))
 
+  await mockExtendedScopeOpen(page)
+  await page.route('**/api/v1/feature-flags', (route) =>
+    route.fulfill(json({ data: [{ flagKey: 'FEATURE_MODERATION_INCIDENT_ENABLED', enabled: true }] })),
+  )
   await mockTeam(page)
 
   // インシデント一覧（クエリ付き）・報告
@@ -117,17 +122,13 @@ test.describe('INCIDENT-001〜006: F07.6 インシデント管理', () => {
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem(
-        'accessToken',
-        'eyJhbGciOiJIUzM4NCJ9.e2UyZV90ZXN0X3VzZXJ9.placeholder_for_e2e',
-      )
-      localStorage.setItem('refreshToken', 'e2e-refresh-token-placeholder')
-      localStorage.setItem(
         'currentUser',
         JSON.stringify({
           id: 1,
           email: 'e2e-user@example.com',
           displayName: 'e2e_user',
           profileImageUrl: null,
+          timezone: 'Asia/Tokyo',
         }),
       )
     })
