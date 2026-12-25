@@ -202,7 +202,7 @@ public class MaintenanceScheduleService {
         try {
             return MaintenanceMode.valueOf(mode);
         } catch (IllegalArgumentException e) {
-            throw new BusinessException(AdminErrorCode.INVALID_MAINTENANCE_STATUS);
+            throw new BusinessException(AdminErrorCode.INVALID_MAINTENANCE_MODE);
         }
     }
 

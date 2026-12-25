@@ -1,0 +1,101 @@
+{
+  "workflow": {
+    "common": {
+      "back_to_list": "Back to requests",
+      "status_draft": "Draft",
+      "status_submitted": "Submitted",
+      "status_approved": "Approved",
+      "status_rejected": "Rejected",
+      "status_withdrawn": "Withdrawn",
+      "status_pending": "Pending",
+      "status_completed": "Completed",
+      "decision_approved": "Approved",
+      "decision_rejected": "Rejected",
+      "decision_none": "No response",
+      "approve": "Approve",
+      "reject": "Reject",
+      "request_fallback": "Request #{id}",
+      "comment": "Comment",
+      "title": "Title",
+      "new_request": "New request",
+      "delete_failed": "Failed to delete"
+    },
+    "list": {
+      "heading": "Workflow requests",
+      "manage_templates": "Manage templates",
+      "all": "All",
+      "step": "Step",
+      "requested_at": "Requested",
+      "created_at": "Created",
+      "empty": "No requests"
+    },
+    "form": {
+      "template_required": "Select a template",
+      "created": "Request created",
+      "template": "Template",
+      "template_placeholder": "Select a template",
+      "title_placeholder": "Request title (optional)",
+      "values": "Input values (JSON)",
+      "values_placeholder": "Field values (JSON format, optional)"
+    },
+    "detail": {
+      "approval_flow": "Approval flow",
+      "no_steps": "No approval steps",
+      "approver": "Approver #{id}:",
+      "quoted_comment": "“{comment}”",
+      "load_failed": "Failed to load the request",
+      "submit_confirm": "Submit this request?",
+      "submitted": "Request submitted",
+      "submit_failed": "Failed to submit",
+      "withdraw_confirm": "Withdraw this request?",
+      "withdrawn": "Request withdrawn",
+      "withdraw_failed": "Failed to withdraw",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "process_failed": "The operation failed",
+      "comment_added": "Comment added",
+      "comment_add_failed": "Failed to add the comment",
+      "comment_deleted": "Comment deleted",
+      "submit": "Submit",
+      "withdraw": "Withdraw",
+      "requested_at": "Requested: {date}",
+      "values": "Input"
+    },
+    "comment": {
+      "delete_confirm": "Delete this comment?",
+      "placeholder": "Enter a comment...",
+      "heading": "Comments ({count})",
+      "user": "User #{id}",
+      "send": "Post comment"
+    },
+    "decision": {
+      "approve_confirm": "Approve this request?",
+      "reject_confirm": "Reject this request?",
+      "seal": "Electronic seal",
+      "seal_placeholder": "Select a seal",
+      "comment_placeholder": "Comment (optional)"
+    },
+    "template": {
+      "delete_confirm": "Delete this template?",
+      "deleted": "Template deleted",
+      "deactivated": "Template deactivated",
+      "activated": "Template activated",
+      "operation_failed": "The operation failed",
+      "created": "Template created",
+      "create_failed": "Failed to create",
+      "updated": "Template updated",
+      "update_failed": "Failed to update",
+      "heading": "Workflow templates",
+      "create_title": "Create template",
+      "edit_title": "Edit template",
+      "name": "Template name",
+      "description": "Description",
+      "description_placeholder": "Description (optional)",
+      "active": "Active",
+      "inactive": "Inactive",
+      "seal": "Seal",
+      "seal_required": "Require a seal",
+      "empty": "No templates"
+    }
+  }
+}

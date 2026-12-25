@@ -23,8 +23,10 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -189,7 +191,7 @@ class MaintenanceScheduleServiceTest {
             service.createSchedule(req, USER_ID);
 
             // Then
-            verify(repository).save(any(MaintenanceScheduleEntity.class));
+            verify(repository).save(argThat(e -> e.getMode() == MaintenanceMode.MAINTENANCE));
         }
 
         @Test
@@ -209,17 +211,18 @@ class MaintenanceScheduleServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: 無効なモード文字列でADMIN_004例外")
+        @DisplayName("異常系: 無効なモード文字列でADMIN_009例外（保存しない）")
         void 作成_無効モード_例外() {
             // Given
             CreateMaintenanceScheduleRequest req = new CreateMaintenanceScheduleRequest(
-                    "メンテナンス", "説明", "INVALID_MODE", STARTS_AT, ENDS_AT);
+                    "メンテナンス", "説明", "PARTIAL", STARTS_AT, ENDS_AT);
 
             // When / Then
             assertThatThrownBy(() -> service.createSchedule(req, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ADMIN_004"));
+                            .isEqualTo("ADMIN_009"));
+            verify(repository, never()).save(any());
         }
     }
 
@@ -267,6 +270,42 @@ class MaintenanceScheduleServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ADMIN_004"));
+        }
+
+        @Test
+        @DisplayName("異常系: 無効なモード文字列でADMIN_009例外（保存せず、既存のモードも変えない）")
+        void 更新_無効モード_例外() {
+            // Given
+            UpdateMaintenanceScheduleRequest req = new UpdateMaintenanceScheduleRequest(
+                    "タイトル", "メッセージ", "FULL", STARTS_AT, ENDS_AT);
+            MaintenanceScheduleEntity entity = createScheduledEntity();
+            given(repository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
+
+            // When / Then
+            assertThatThrownBy(() -> service.updateSchedule(SCHEDULE_ID, req))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("ADMIN_009"));
+            assertThat(entity.getMode()).isEqualTo(MaintenanceMode.MAINTENANCE);
+            verify(repository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("正常系: modeがnullの場合は既存のモードを保つ")
+        void 更新_modeNull_現状維持() {
+            // Given
+            UpdateMaintenanceScheduleRequest req = new UpdateMaintenanceScheduleRequest(
+                    "タイトル", "メッセージ", null, STARTS_AT, ENDS_AT);
+            MaintenanceScheduleEntity entity = createScheduledEntity();
+            entity.update("旧", "旧", MaintenanceMode.READ_ONLY, STARTS_AT, ENDS_AT);
+            given(repository.findById(SCHEDULE_ID)).willReturn(Optional.of(entity));
+            given(repository.save(entity)).willReturn(entity);
+
+            // When
+            service.updateSchedule(SCHEDULE_ID, req);
+
+            // Then
+            assertThat(entity.getMode()).isEqualTo(MaintenanceMode.READ_ONLY);
         }
 
         @Test

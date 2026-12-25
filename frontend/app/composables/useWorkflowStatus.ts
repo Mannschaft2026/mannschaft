@@ -1,6 +1,7 @@
 import dayjs from 'dayjs'
 
 export function useWorkflowStatus() {
+  const { t } = useI18n()
   const { userTimezone } = useDatetime()
   function statusSeverity(status: string) {
     switch (status) {
@@ -22,19 +23,19 @@ export function useWorkflowStatus() {
   function statusLabel(status: string) {
     switch (status) {
       case 'DRAFT':
-        return '下書き'
+        return t('workflow.common.status_draft')
       case 'SUBMITTED':
-        return '申請中'
+        return t('workflow.common.status_submitted')
       case 'APPROVED':
-        return '承認済'
+        return t('workflow.common.status_approved')
       case 'REJECTED':
-        return '却下'
+        return t('workflow.common.status_rejected')
       case 'WITHDRAWN':
-        return '取下げ'
+        return t('workflow.common.status_withdrawn')
       case 'PENDING':
-        return '保留中'
+        return t('workflow.common.status_pending')
       case 'COMPLETED':
-        return '完了'
+        return t('workflow.common.status_completed')
       default:
         return status
     }
@@ -43,11 +44,11 @@ export function useWorkflowStatus() {
   function decisionLabel(decision: string | null) {
     switch (decision) {
       case 'APPROVED':
-        return '承認'
+        return t('workflow.common.decision_approved')
       case 'REJECTED':
-        return '却下'
+        return t('workflow.common.decision_rejected')
       default:
-        return '未対応'
+        return t('workflow.common.decision_none')
     }
   }
 
