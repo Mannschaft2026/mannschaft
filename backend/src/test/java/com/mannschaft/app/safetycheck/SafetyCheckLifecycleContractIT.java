@@ -2,8 +2,10 @@ package com.mannschaft.app.safetycheck;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.hibernate.SessionFactory;
@@ -273,6 +275,76 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
         assertThat(memberHistory.path(0).path("myResponse").path("status").asText()).isEqualTo("SAFE");
     }
 
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
+    @DisplayName("AC-7: 発動後・終了後に加入した人は未回答者に出ない（同じ秒の加入は落とさない）。受付中なら回答はできる")
+    void 発動後の加入者は未回答者に出ない(ScopeType scopeType) throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+        long id = create(f, false).path("id").asLong();
+        joinAt(f, f.outsiderId(), "TIMESTAMPADD(SECOND, 1, c.created_at)", id);
+        // 在籍 B は発動と同じ秒のうちに（発動時刻より後のマイクロ秒で）記録されている
+        updateJoinedAt(f, f.memberBId(),
+                "TIMESTAMPADD(MICROSECOND, 999999 - MICROSECOND(c.created_at), c.created_at)", id);
+
+        assertUnresponded(f, id, f.adminId(), f.memberAId(), f.memberBId(), f.supporterId());
+
+        respond(f.outsiderId(), id, "SAFE", null, 201);
+        assertThat(results(f, id).path("respondedCount").asLong()).isEqualTo(1);
+        assertUnresponded(f, id, f.adminId(), f.memberAId(), f.memberBId(), f.supporterId());
+
+        call(f.adminId(), post(BASE + "/{id}/close", id), 200);
+        joinAt(f, f.leftMemberId(), "TIMESTAMPADD(MINUTE, 1, c.closed_at)", id);
+        assertUnresponded(f, id, f.adminId(), f.memberAId(), f.memberBId(), f.supporterId());
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
+    @DisplayName("AC-7: 発動時に在籍していた人は、いったん退会して再加入しても未回答者に残る。退会したままなら出ない")
+    void 再加入した人は未回答者に残る(ScopeType scopeType) throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+        long id = create(f, false).path("id").asLong();
+        for (Long userId : List.of(f.memberAId(), f.memberBId())) {
+            executeOnMembership(f, userId, "SET m.left_at = TIMESTAMPADD(MINUTE, 1, c.created_at)", id);
+        }
+        joinAt(f, f.memberAId(), "TIMESTAMPADD(MINUTE, 2, c.created_at)", id);
+
+        assertUnresponded(f, id, f.adminId(), f.memberAId(), f.supporterId());
+    }
+
+    @Test
+    @DisplayName("非公開チーム（MEMBERS_AND_ABOVE）の対象者は正式メンバー以上だけ（SUPPORTER を分母にも未回答者にも含めない）")
+    void 非公開チームの対象者は正式メンバー以上() throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, ScopeType.TEAM);
+        em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", f.scopeId()).executeUpdate();
+
+        JsonNode created = create(f, false);
+
+        assertThat(created.path("totalTargetCount").asInt()).isEqualTo(3);
+        assertUnresponded(f, created.path("id").asLong(), f.adminId(), f.memberAId(), f.memberBId());
+    }
+
+    @Test
+    @DisplayName("手動リマインドは直前から5分以内だと 409 SAFETY_011、ちょうど5分で送れる。設定間隔が長ければそちらに従う")
+    void リマインドの連打は拒否する() throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, ScopeType.TEAM);
+        long id = create(f, false).path("id").asLong();
+        call(f.adminId(), post(BASE + "/{id}/remind", id), 204);
+
+        assertCode(call(f.adminId(), post(BASE + "/{id}/remind", id), 409), "SAFETY_011");
+        rewindLastReminder(id, 4);
+        assertCode(call(f.adminId(), post(BASE + "/{id}/remind", id), 409), "SAFETY_011");
+        rewindLastReminder(id, 1);
+        call(f.adminId(), post(BASE + "/{id}/remind", id), 204);
+
+        em.createNativeQuery("UPDATE safety_checks SET reminder_interval_minutes = 30 WHERE id = :id")
+                .setParameter("id", id).executeUpdate();
+        rewindLastReminder(id, 29);
+        assertCode(call(f.adminId(), post(BASE + "/{id}/remind", id), 409), "SAFETY_011");
+        rewindLastReminder(id, 1);
+        call(f.adminId(), post(BASE + "/{id}/remind", id), 204);
+    }
+
     @Test
     @DisplayName("AC-16: 回答メッセージは 200 字まで成功、201 字は 400")
     void メッセージの上限() throws Exception {
@@ -299,6 +371,37 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
 
         assertThat(countListStatements(f, f.adminId(), 6)).isEqualTo(adminWithOne);
         assertThat(countListStatements(f, f.memberAId(), 6)).isEqualTo(memberWithOne);
+    }
+
+    // ── 時刻を動かす操作（安否確認の列と同じ基準で動かし、Java の時計を混ぜない） ──
+
+    private void joinAt(SafetyCheckTestFixtures f, Long userId, String timeSql, long checkId) {
+        em.createNativeQuery("DELETE FROM memberships WHERE user_id = :uid AND scope_type = :st "
+                        + "AND scope_id = :sid AND left_at IS NOT NULL AND :uid = " + f.leftMemberId())
+                .setParameter("uid", userId).setParameter("st", f.scopeType().name())
+                .setParameter("sid", f.scopeId()).executeUpdate();
+        MembershipTestHelper.insertMembership(em, userId, f.scopeType(), f.scopeId(), RoleKind.MEMBER);
+        updateJoinedAt(f, userId, timeSql, checkId);
+    }
+
+    private void updateJoinedAt(SafetyCheckTestFixtures f, Long userId, String timeSql, long checkId) {
+        assertThat(executeOnMembership(f, userId, "SET m.joined_at = " + timeSql, checkId)).isEqualTo(1);
+    }
+
+    /** 在籍中の行だけを更新する。 */
+    private int executeOnMembership(SafetyCheckTestFixtures f, Long userId, String setSql, long checkId) {
+        em.flush();
+        return em.createNativeQuery("UPDATE memberships m JOIN safety_checks c ON c.id = :cid " + setSql
+                        + " WHERE m.user_id = :uid AND m.scope_type = :st AND m.scope_id = :sid AND m.left_at IS NULL")
+                .setParameter("cid", checkId).setParameter("uid", userId)
+                .setParameter("st", f.scopeType().name()).setParameter("sid", f.scopeId()).executeUpdate();
+    }
+
+    private void rewindLastReminder(long id, int minutes) {
+        em.flush();
+        em.createNativeQuery("UPDATE safety_checks SET last_reminder_at = "
+                        + "TIMESTAMPADD(MINUTE, :minutes, last_reminder_at) WHERE id = :id")
+                .setParameter("minutes", -minutes).setParameter("id", id).executeUpdate();
     }
 
     // ── 操作 ─────────────────────────────────────────────────────────────
@@ -406,6 +509,12 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
     private static void assertNoMyResponse(JsonNode check) {
         assertThat(check.has("myResponse")).as("myResponse の項目がある: %s", check).isTrue();
         assertThat(check.path("myResponse").isNull()).isTrue();
+    }
+
+    /** 未回答者一覧の顔ぶれと、結果の未回答件数がそろって expected になる。 */
+    private void assertUnresponded(SafetyCheckTestFixtures f, long id, Long... expected) throws Exception {
+        assertThat(userIds(unresponded(f, id))).containsExactly(sorted(expected));
+        assertThat(results(f, id).path("unrespondedCount").asInt()).isEqualTo(expected.length);
     }
 
     private static void assertCode(JsonNode body, String code) {
