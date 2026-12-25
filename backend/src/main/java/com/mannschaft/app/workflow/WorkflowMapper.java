@@ -44,6 +44,7 @@ public interface WorkflowMapper {
 
     @Mapping(target = "status", expression = "java(entity.getStatus().name())")
     @Mapping(target = "steps", ignore = true)
+    @Mapping(target = "isSealRequired", ignore = true)
     WorkflowRequestResponse toRequestResponse(WorkflowRequestEntity entity);
 
     @Mapping(target = "status", expression = "java(entity.getStatus().name())")
@@ -52,6 +53,7 @@ public interface WorkflowMapper {
 
     List<RequestStepResponse> toRequestStepResponseList(List<WorkflowRequestStepEntity> entities);
 
+    @Mapping(target = "approverDisplayName", ignore = true)
     @Mapping(target = "decision", expression = "java(entity.getDecision().name())")
     ApproverResponse toApproverResponse(WorkflowRequestApproverEntity entity);
 
@@ -96,7 +98,8 @@ public interface WorkflowMapper {
      */
     default WorkflowRequestResponse toRequestDetailResponse(
             WorkflowRequestEntity entity,
-            List<RequestStepResponse> stepResponses) {
+            List<RequestStepResponse> stepResponses,
+            boolean sealRequired) {
         return new WorkflowRequestResponse(
                 entity.getId(),
                 entity.getTemplateId(),
@@ -113,6 +116,7 @@ public interface WorkflowMapper {
                 entity.getSourceId(),
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
-                stepResponses);
+                stepResponses,
+                sealRequired);
     }
 }

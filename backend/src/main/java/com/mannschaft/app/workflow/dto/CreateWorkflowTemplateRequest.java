@@ -34,9 +34,10 @@ public class CreateWorkflowTemplateRequest {
 
     private final Integer sortOrder;
 
-    @Valid
-    private final List<TemplateStepRequest> steps;
+    /** 承認ステップ。1〜3 件が必須。 */
+    @NotNull
+    @Size(min = 1, max = 3)
+    private final List<@NotNull @Valid TemplateStepRequest> steps;
 
-    @Valid
-    private final List<TemplateFieldRequest> fields;
+    private final List<@NotNull @Valid TemplateFieldRequest> fields;
 }
