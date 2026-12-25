@@ -28,8 +28,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>{@code AccessGuard#isScopeAdmin}（Java からの呼び出し。SpEL は {@code ReservationManagePermissionDeclarationTest} が見る）</li>
  * </ul>
  *
- * <p>呼び方の腕（{@code PATCH /reservation-settings} の {@code @accessGuard.isScopeAdmin}。Q1）は SpEL なので本テストの対象外。
- * 許可表は空。凍結ストアは使わない（違反は 0 件が正）。検出力は合成クラスの陽性・陰性対照で示す。</p>
+ * <p>呼び方の腕（{@code PATCH /reservation-settings}。Q1）だけは、権限を問わず在籍中の ADMIN / DEPUTY_ADMIN を通す仕様なので、
+ * 門の {@code canEditResourceName} から {@code AccessControlService#isAdminOrAbove} を呼ぶ 1 組だけを {@link #ALLOWED_CALLS} に
+ * 呼び出しの組で載せる（クラスごとの免除にはしない。検分指摘 2 で SpEL の {@code @accessGuard.isScopeAdmin} から門へ移し、
+ * 在籍の判定を足した）。この 1 組が実在することも検査し、取り残しを防ぐ。クラス単位の許可表は空。凍結ストアは使わない
+ * （違反は 0 件が正）。検出力は合成クラスの陽性・陰性対照で示す。</p>
  */
 @DisplayName("CMP-261225-0240 予約の MANAGE_RESERVATIONS 置換漏れ防止")
 @Tag(ArchUnitTestTag.ARCHUNIT)
@@ -53,11 +56,26 @@ class ReservationManageGateReplacementArchTest {
     /** 禁止呼び出しの許可表（呼び出し元クラス FQN → 理由）。現在は空。残す呼び出しは理由を必ず書く。 */
     static final java.util.Map<String, String> ALLOWED_CALLERS = java.util.Map.of();
 
+    /**
+     * 禁止呼び出しのうち、呼び出しの組（「呼び出し元 FQN#メソッド -> 所有者 FQN#メソッド」）で許すもの → 理由。
+     * 呼び方の腕（Q1）は MANAGE_RESERVATIONS を問わず DEPUTY_ADMIN を通す仕様（在籍は同じ門で別に要求する）。
+     */
+    static final java.util.Map<String, String> ALLOWED_CALLS = java.util.Map.of(
+            RESERVATION_GATE + "#canEditResourceName -> " + ACCESS_CONTROL + "#isAdminOrAbove",
+            "PATCH /reservation-settings の呼び方の腕（Q1: 権限のない DEPUTY_ADMIN も呼び方だけは変えられる。在籍は filterActiveMemberKindMembers で要求）");
+
     @Test
     @DisplayName("reservation パッケージは DEPUTY_ADMIN を一律に通す判定を呼ばない（許可表を除く）")
     void reservationDoesNotCallBlanketAdminGates() {
-        assertThat(violations(ProductionClasses.get(), RESERVATION_PACKAGE_PREFIX, ALLOWED_CALLERS.keySet()))
-                .isEmpty();
+        assertThat(violations(ProductionClasses.get(), RESERVATION_PACKAGE_PREFIX, ALLOWED_CALLERS.keySet()).stream()
+                .filter(v -> !ALLOWED_CALLS.containsKey(v))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("呼び出しの組の許可表は実在する呼び出しだけを載せる（取り残しなし）")
+    void allowedCallsAreStillPresent() {
+        assertThat(violations(ProductionClasses.get(), RESERVATION_PACKAGE_PREFIX, Set.of()))
+                .containsAll(ALLOWED_CALLS.keySet());
     }
 
     @Test
@@ -65,7 +83,8 @@ class ReservationManageGateReplacementArchTest {
     void gateExistsAndIsClean() {
         assertThat(ProductionClasses.get().contain(RESERVATION_GATE)).isTrue();
         assertThat(violations(ProductionClasses.get(), RESERVATION_PACKAGE_PREFIX, Set.of()).stream()
-                .filter(v -> v.startsWith(RESERVATION_GATE + "#"))).isEmpty();
+                .filter(v -> v.startsWith(RESERVATION_GATE + "#"))
+                .filter(v -> !ALLOWED_CALLS.containsKey(v))).isEmpty();
     }
 
     /** 1-B の置き換え先: 呼び出し元クラス FQN → そこから呼ぶべき「所有者 FQN#メソッド名」。 */

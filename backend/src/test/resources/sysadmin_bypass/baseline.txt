@@ -176,7 +176,6 @@ com/mannschaft/app/recruitment/service/RecruitmentNoShowWaiverFacade.java	isSyst
 com/mannschaft/app/recruitment/visibility/RecruitmentNoShowWaiverRepeatAlertVisibilityResolver.java	isSystemAdmin( @ isEligibleViewer	1
 com/mannschaft/app/repairplan/controller/RepairPlanQuoteKanbanController.java	isSystemAdmin( @ checkReadAccess	1
 com/mannschaft/app/repairplan/service/RepairPlanQuoteKanbanService.java	isSystemAdmin( @ resolveIsAdmin	1
-com/mannschaft/app/reservation/service/ReservationDetailFacade.java	isSystemAdmin( @ denyDetailView	1
 com/mannschaft/app/reservation/service/ReservationViewAccessGuard.java	isBeyondTeamContentCapUnlessSystemAdmin( @ assertCanView	1
 com/mannschaft/app/role/authorization/RolePriority.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/role/repository/FriendRequestSourceTeamRepository.java	'SYSTEM_ADMIN'(SQL/SpEL) @ -	2
