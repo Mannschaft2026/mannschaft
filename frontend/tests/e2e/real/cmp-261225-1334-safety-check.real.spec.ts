@@ -822,7 +822,8 @@ for (const type of SCOPES) {
           await admin.page.getByTestId('safety-trigger-submit').click()
           await expect(admin.page.getByTestId('safety-trigger-title-error')).toHaveText(t('trigger.title_required'))
           const dialog = admin.page.getByRole('dialog')
-          await expect.poll(() => dialog.evaluate((el) => el.getAnimations().length)).toBe(0)
+          // 押した直後の波紋（ripple）はボタンの内側の幅を一時的に広げるので、中の部品の動きも終わってから測る
+          await expect.poll(() => dialog.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
           await expectReadable(dialog, lang, `${where} 発動`)
           await expectNoClipping(dialog, `${where} 発動`)
           const box = (await dialog.boundingBox())!
