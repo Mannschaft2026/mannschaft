@@ -303,6 +303,28 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
         });
     }
 
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SystemOperationMode.class, names = {"NORMAL", "MAINTENANCE"})
+    @DisplayName("AC-20・27: Valkey・状態の表・予定の表がどれも読めない間も、公開 API は 200 で直前のモードと空の予告を返す")
+    void AC27_何も読めなくても公開APIは直前のモードを返す(SystemOperationMode last) throws Exception {
+        MaintenanceModeStateHolder holder = context.getBean(MaintenanceModeStateHolder.class);
+        mode.schedule(MaintenanceMode.READ_ONLY, MaintenanceStatus.SCHEDULED, Duration.ofHours(2), Duration.ofHours(3));
+        mode.enter(last);
+        assertPublicStatus(last, 1, "障害前");
+
+        whileStateIsUnreadable(() -> {
+            jdbc.execute("RENAME TABLE maintenance_schedules TO maintenance_schedules_hidden");
+            try {
+                holder.expire();
+                assertPublicStatus(last, 0, "障害中");
+            } finally {
+                jdbc.execute("RENAME TABLE maintenance_schedules_hidden TO maintenance_schedules");
+            }
+        });
+
+        assertPublicStatus(last, 1, "復旧後");
+    }
+
     // ===== AC-21 性能 =====
 
     @Test
@@ -374,6 +396,15 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
     }
 
     // ===== 補助 =====
+
+    private void assertPublicStatus(SystemOperationMode expected, int notices, String when) throws Exception {
+        MvcResult result = get(STATUS_API, null);
+        assertThat(statusOf(result)).as("%s の公開 API", when).isEqualTo(200);
+        JsonNode data = json(result).path("data");
+        assertThat(data.path("mode").asText()).as("%s のモード", when).isEqualTo(expected.name());
+        assertThat(data.path("upcoming").isArray()).as("%s の予告は配列", when).isTrue();
+        assertThat(data.path("upcoming")).as("%s の予告", when).hasSize(notices);
+    }
 
     private MvcResult put(String body) throws Exception {
         return send(HttpMethod.PUT, MODE_API, operatorToken, body);

@@ -47,6 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
 
     private static final String ORIGIN = "http://localhost:3000";
+    private static final String ME = "/api/v1/users/me";
 
     @Autowired private LineBotConfigRepository lineBotConfigs;
     @Autowired private IncomingWebhookTokenRepository incomingTokens;
@@ -216,6 +217,48 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
         mode.enter(SystemOperationMode.MAINTENANCE);
 
         assertBlocked(get(MY_TODOS, operatorToken), SystemOperationMode.MAINTENANCE, "運営者の GET /todos/my");
+    }
+
+    // ===== AC-6 画面の復旧に要る本人情報 =====
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SystemOperationMode.class, names = {"READ_ONLY", "MAINTENANCE"})
+    @DisplayName("AC-6: 両モードで GET /users/me は本人の分だけを返し、未認証は 401。更新と退会は 503")
+    void AC6_本人情報は読めて変えられない(SystemOperationMode target) throws Exception {
+        enterAndProve(target);
+
+        MvcResult mine = get(ME, memberToken);
+        assertThat(statusOf(mine)).as("一般利用者").isEqualTo(200);
+        assertThat(json(mine).path("data").path("id").asLong()).as("本人の分").isEqualTo(memberId);
+        assertThat(json(mine).path("data").path("systemRole").asText()).isNotEqualTo("SYSTEM_ADMIN");
+        assertThat(statusOf(get(ME, null))).as("未認証").isEqualTo(401);
+
+        assertBlocked(send(HttpMethod.PUT, ME, memberToken, "{}"), target, "PUT /users/me");
+        assertBlocked(send(HttpMethod.DELETE, ME, memberToken, "{}"), target, "DELETE /users/me");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"/api/v1/users/me/oauth", "/api/v1/users/me/", "/api/v1/users/mex", "/api/v1/users",
+            "/api/v1/users/me/login-history"})
+    @DisplayName("AC-9: 全面停止中、GET /users/me の配下と似たパスは 503")
+    void AC9_本人情報に似たパスは例外にならない(String path) throws Exception {
+        enterAndProve(SystemOperationMode.MAINTENANCE);
+
+        assertBlocked(get(path, memberToken), SystemOperationMode.MAINTENANCE, "GET " + path);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"/api/v1/users/%6De", "/api/v1/users/me%2Foauth", "/api/v1/users/me/%2e%2e/me/oauth",
+            "/api/v1/users/me/../me/oauth", "/api/v1/users/me;/oauth", "//api/v1/users/me", "/api/v1/users//me"})
+    @DisplayName("AC-9: 全面停止中、細工した /users/me のパスは業務へ届かない")
+    void AC9_細工した本人情報のパスは届かない(String rawPath) throws Exception {
+        enterAndProve(SystemOperationMode.MAINTENANCE);
+
+        MvcResult result = mockMvc.perform(request(HttpMethod.GET, URI.create("http://localhost" + rawPath))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + memberToken)).andReturn();
+
+        assertThat(statusOf(result)).as("業務へ届いていない: %s", rawPath).isIn(400, 503);
+        assertThat(result.getHandler()).as("ハンドラに到達していない").isNull();
     }
 
     // ===== AC-7 ヘルスチェックと CORS =====
