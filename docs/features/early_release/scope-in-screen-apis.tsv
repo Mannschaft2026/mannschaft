@@ -933,6 +933,7 @@ GET	/api/v1/system-admin/modules/{id}	in	template	SystemAdminModuleController		1
 PATCH	/api/v1/system-admin/modules/{id}/active	in	template	SystemAdminModuleController		11
 PATCH	/api/v1/system-admin/modules/{id}/level-availability	in	template	SystemAdminModuleController		11
 PATCH	/api/v1/system-admin/modules/{id}/paid-plan	in	template	SystemAdminModuleController		11
+GET	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		11
 POST	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		11
 DELETE	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		11
 PATCH	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		11
