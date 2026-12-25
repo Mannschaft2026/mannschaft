@@ -2730,18 +2730,19 @@
     }
   },
   "team": {
-    "mapEmbedUrlLabel": "店舗地図（Google Maps 埋め込み URL）",
+    "mapEmbedUrlLabel": "地図（Google Maps 埋め込み URL）",
     "mapEmbedUrlPlaceholder": "https://www.google.com/maps/embed?...",
     "mapEmbedUrlWarning": "⚠️ この URL は未ログインユーザーにも公開されます",
     "mapEmbedUrlHelp": "Google Maps で「共有 > 地図を埋め込む > HTML をコピー」して src= の URL を貼り付けてください",
     "mapEmbedUrlInvalidFormat": "Google Maps 埋め込み URL（https://www.google.com/maps/embed?...）の形式である必要があります",
-    "mapEmbedUrlSaved": "店舗地図 URL を保存しました",
+    "mapEmbedUrlSaved": "地図 URL を保存しました",
     "timezone": {
-      "label": "予約タイムゾーン",
-      "help": "予約枠の開始・終了時刻を解釈する IANA タイムゾーンです。",
+      "label": "チームのタイムゾーン",
+      "help": "活動記録の集計など、チームの時刻の解釈に使う IANA タイムゾーンです。",
       "placeholder": "例: Asia/Tokyo",
       "invalid": "有効な IANA タイムゾーンを入力してください",
-      "saved": "予約タイムゾーンを保存しました"
+      "saved": "タイムゾーンを保存しました",
+      "helpReservation": "予約枠の開始・終了時刻の解釈にも使います。"
     },
     "regionCode": {
       "label": "所在地（都道府県・市区町村）",
@@ -2923,13 +2924,17 @@
     "badge": {
       "level_unavailable": "このレベルでは利用できません",
       "paid_plan": "有料プラン",
-      "limit_reached": "上限（{limit}）に達しています"
+      "limit_reached": "上限（{limit}）に達しています",
+      "paid_plan_closed": "利用できません"
     },
     "error": {
       "paid_required": "この機能は有料プランが必要です",
       "limit_reached": "無料プランで有効化できる機能の上限（10個）に達しています",
       "level_unavailable": "このレベルではこの機能を利用できません",
-      "generic": "機能の切替に失敗しました"
+      "generic": "機能の切替に失敗しました",
+      "paid_required_closed": "この機能は現在利用できません",
+      "limit_reached_closed": "有効化できる機能の上限（10個）に達しています",
+      "feature_closed": "この機能は現在提供していません"
     }
   },
   "module_settings_guide": {
@@ -4045,5 +4050,8 @@
       "approveAlreadyMember": "申請者は既にこのスコープに参加しているため承認できません。",
       "autoApproveRestricted": "限定公開では常に承認が必要です"
     }
+  },
+  "extended_scope": {
+    "reloaded": "提供中の機能が変わったため、画面を読み直しました。内容を確認して、もう一度操作してください。"
   }
 }

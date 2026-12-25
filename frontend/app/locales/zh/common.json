@@ -2730,18 +2730,19 @@
     }
   },
   "team": {
-    "mapEmbedUrlLabel": "店铺地图（Google Maps 嵌入 URL）",
+    "mapEmbedUrlLabel": "地图（Google Maps 嵌入 URL）",
     "mapEmbedUrlPlaceholder": "https://www.google.com/maps/embed?...",
     "mapEmbedUrlWarning": "⚠️ 此 URL 未登录用户也可查看",
     "mapEmbedUrlHelp": "在 Google Maps 中「分享 > 嵌入地图 > 复制 HTML」，然后粘贴 src= 的 URL",
     "mapEmbedUrlInvalidFormat": "必须为 Google Maps 嵌入 URL（https://www.google.com/maps/embed?...）格式",
-    "mapEmbedUrlSaved": "店铺地图 URL 已保存",
+    "mapEmbedUrlSaved": "地图 URL 已保存",
     "timezone": {
-      "label": "预约时区",
-      "help": "用于解释预约开始和结束时间的 IANA 时区。",
+      "label": "团队时区",
+      "help": "用于解释团队时间（如活动记录统计）的 IANA 时区。",
       "placeholder": "例如：Asia/Tokyo",
       "invalid": "请输入有效的 IANA 时区",
-      "saved": "预约时区已保存"
+      "saved": "时区已保存",
+      "helpReservation": "也用于解释预约时段的开始和结束时间。"
     },
     "regionCode": {
       "label": "所在地（都道府县・市区町村）",
@@ -2923,13 +2924,17 @@
     "badge": {
       "level_unavailable": "此级别不可用",
       "paid_plan": "付费方案",
-      "limit_reached": "已达上限（{limit}）"
+      "limit_reached": "已达上限（{limit}）",
+      "paid_plan_closed": "无法使用"
     },
     "error": {
       "paid_required": "此功能需要付费方案",
       "limit_reached": "已达到免费方案可启用功能的上限（10 个）",
       "level_unavailable": "此级别无法使用该功能",
-      "generic": "切换功能失败"
+      "generic": "切换功能失败",
+      "paid_required_closed": "该功能目前无法使用",
+      "limit_reached_closed": "可启用的功能数量已达上限（10个）",
+      "feature_closed": "该功能目前未提供"
     }
   },
   "module_settings_guide": {
@@ -4045,5 +4050,8 @@
       "approveAlreadyMember": "申请人已加入该范围，无法批准。",
       "autoApproveRestricted": "限定公开时始终需要批准"
     }
+  },
+  "extended_scope": {
+    "reloaded": "可用功能已发生变化，页面已重新加载。请确认内容后重新操作。"
   }
 }
