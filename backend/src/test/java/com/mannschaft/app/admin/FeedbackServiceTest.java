@@ -145,7 +145,7 @@ class FeedbackServiceTest {
             FeedbackSubmissionEntity entity = createOpenFeedback();
             Page<FeedbackSubmissionEntity> page = new PageImpl<>(List.of(entity));
 
-            given(feedbackRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+            given(feedbackRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
                     eq("TEAM"), eq(10L), eq(FeedbackStatus.OPEN), eq(pageable))).willReturn(page);
             given(voteRepository.countByFeedbackIds(any())).willReturn(List.of());
 
@@ -163,7 +163,7 @@ class FeedbackServiceTest {
             Pageable pageable = PageRequest.of(0, 10);
             Page<FeedbackSubmissionEntity> page = new PageImpl<>(List.of(createOpenFeedback()));
 
-            given(feedbackRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+            given(feedbackRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
                     "TEAM", 10L, pageable)).willReturn(page);
             given(voteRepository.countByFeedbackIds(any())).willReturn(List.of());
 
@@ -181,7 +181,7 @@ class FeedbackServiceTest {
             Pageable pageable = PageRequest.of(0, 10);
             Page<FeedbackSubmissionEntity> page = new PageImpl<>(List.of(createOpenFeedback()));
 
-            given(feedbackRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+            given(feedbackRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
                     "TEAM", 10L, pageable)).willReturn(page);
             given(voteRepository.countByFeedbackIds(any())).willReturn(List.of());
 
