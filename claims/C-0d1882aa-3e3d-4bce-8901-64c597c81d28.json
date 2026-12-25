@@ -1,0 +1,25 @@
+{
+  "id": "C-0d1882aa-3e3d-4bce-8901-64c597c81d28",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/components/event/AttendanceModeSelector.vue",
+    "frontend/app/components/event/EventActionButtons.vue",
+    "frontend/app/components/event/EventCheckinTable.vue",
+    "frontend/app/components/event/EventDetail.vue",
+    "frontend/app/components/event/EventForm.vue",
+    "frontend/app/components/event/EventList.vue",
+    "frontend/app/components/event/EventRegistrationTable.vue",
+    "frontend/app/components/event/EventTimetableTable.vue",
+    "frontend/app/components/event/RsvpWidget.vue",
+    "frontend/app/components/event/dismissal/DismissalStatusBadge.vue",
+    "frontend/app/components/event/rollCall/RollCallEntryRow.vue",
+    "frontend/app/pages/organizations/[slug]/events/index.vue",
+    "frontend/app/pages/organizations/[slug]/events/[eventId].vue",
+    "frontend/app/pages/teams/[slug]/events/index.vue",
+    "frontend/app/pages/teams/[slug]/events/[eventId]/index.vue"
+  ],
+  "summary": "イベントの一覧・詳細・作成の画面と部品の6言語化",
+  "claimedAt": "2026-12-25T20:22:18.380Z",
+  "reviewAt": "2026-12-26T20:22:18.380Z"
+}
