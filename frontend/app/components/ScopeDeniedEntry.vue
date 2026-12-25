@@ -9,6 +9,7 @@ import SupporterEntryCard from '~/components/supporter/SupporterEntryCard.vue'
 import SupporterPendingCancelCard from '~/components/supporter/SupporterPendingCancelCard.vue'
 import { TEAM_ACCESS_GATE_RELOAD } from '~/composables/useTeamAccessGate'
 import { useSupporterEntry, type SupporterEntryScopeType } from '~/composables/useSupporterEntry'
+import { isFocusLost } from '~/utils/focusHandover'
 
 const props = defineProps<{
   scopeType: SupporterEntryScopeType
@@ -58,22 +59,20 @@ async function onApproved() {
   await reloading
   await nextTick()
   // 判定し直すと表示は作り直されるので、新しい表示へ移す
-  if (!unmounted && generation() === reloaded) focusCurrentView()
+  if (!unmounted && generation() === reloaded && isFocusLost()) focusCurrentView()
 }
 
 /**
- * 申請・取消で押したボタンが消えたら、新しい状態を表す要素へフォーカスを移す（BODY に落ちないように）。
- * ボタンが残る失敗と、応答待ちの間の閉鎖・slug 切替で失効した操作では動かさない。
+ * 申請・取消の完了後にフォーカスが失われていたら（送信中の disabled・ボタンの消滅）、今の状態を表す要素へ移す。
+ * 利用者がほかの有効な要素に置いていれば動かさない。閉鎖・slug 切替で失効した操作でも動かさない。
  */
 async function keepFocus<T>(operation: () => Promise<T>): Promise<T> {
   const started = generation()
-  const pressed = document.activeElement
   const stale = () => unmounted || generation() !== started
   const result = await operation()
   if (stale()) return result
   await nextTick()
-  if (stale() || (pressed !== document.body && pressed?.isConnected)) return result
-  focusCurrentView()
+  if (!stale() && isFocusLost()) focusCurrentView()
   return result
 }
 

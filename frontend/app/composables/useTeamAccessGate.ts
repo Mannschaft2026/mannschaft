@@ -2,6 +2,7 @@ import type { InjectionKey, MaybeRefOrGetter } from 'vue'
 import type { TeamResponse } from '~/types/team'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
+import { focusPageHeadingWhenReady } from '~/utils/focusHandover'
 
 /** ゲートの状態。ok 以外のとき、呼び出し側は本文の API を呼んではならない。 */
 export type TeamAccessGateState = 'loading' | 'ok' | 'notFound' | 'error'
@@ -81,10 +82,29 @@ export function useTeamAccessGate(slug: MaybeRefOrGetter<string>) {
     watch(state, (s) => { if (s === 'ok') void fn() }, { immediate: true })
   }
 
-  if (getCurrentInstance()) provide(TEAM_ACCESS_GATE_RELOAD, load)
+  let stopFocusHandover: (() => void) | undefined
+  /**
+   * 承認をきっかけにした取り直し。ゲートの読み込み表示で入口部品が取り外されるので、
+   * ok になって描いた後にページ本文の見出しへフォーカスを引き継ぐ（最初の表示・再試行では移さない）。
+   */
+  async function reloadAfterApproval(): Promise<void> {
+    const loading = load()
+    const mySeq = seq
+    await loading
+    if (mySeq !== seq || state.value !== 'ok') return
+    await nextTick()
+    if (mySeq !== seq) return
+    stopFocusHandover?.()
+    stopFocusHandover = focusPageHeadingWhenReady()
+  }
+
+  if (getCurrentInstance()) provide(TEAM_ACCESS_GATE_RELOAD, reloadAfterApproval)
 
   watch(() => toValue(slug), () => { void load() })
-  onBeforeUnmount(() => { ++seq })
+  onBeforeUnmount(() => {
+    ++seq
+    stopFocusHandover?.()
+  })
   void load()
 
   return { team, state, error, load, onOk }

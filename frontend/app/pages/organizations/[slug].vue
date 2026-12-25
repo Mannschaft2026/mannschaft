@@ -27,6 +27,7 @@ import { ORG_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/us
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { canViewPermissionGroups as resolveCanViewPermissionGroups } from '~/utils/teamAffiliationAccess'
 import { useDetailReloadLock } from '~/utils/detailReloadLock'
+import { isFocusLost } from '~/utils/focusHandover'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -443,12 +444,20 @@ async function reevaluateChildAfterApproval() {
   await navigateTo({ path: route.path, query: route.query, hash: route.hash, force: true }, { replace: true })
 }
 
-/** サポーターの承認後: 拒否で読み込みを打ち切ったシェルを最初からやり直す（CMP-261010-1128 AC-1128-33）。 */
-function reloadShellAfterApproval() {
+const shellHeader = ref<{ focusHeading: () => void } | null>(null)
+
+/**
+ * サポーターの承認後: 拒否で読み込みを打ち切ったシェルを最初からやり直す（CMP-261010-1128 AC-1128-33）。
+ * 入口部品は取り外されるので、描いた後にヘッダの見出しへフォーカスを引き継ぐ（利用者が移した先は奪わない）。
+ */
+async function reloadShellAfterApproval() {
+  const slug = orgSlug.value
   detailDenied.value = false
   orgLoaded.value = false
   org.value = null
-  void loadShellData()
+  await loadShellData()
+  await nextTick()
+  if (orgSlug.value === slug && isFocusLost()) shellHeader.value?.focusHeading?.()
 }
 
 // 破棄されたインスタンスの解決待ち応答を失効させる。
@@ -763,6 +772,7 @@ provideOrgShellContext({
       >
         <template #header>
           <OrgPageHeader
+            ref="shellHeader"
             :org="org"
             :org-id="orgSlug"
             :role-name="roleName"
