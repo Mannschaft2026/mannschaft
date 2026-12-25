@@ -13954,7 +13954,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** テンプレート管理一覧 */
+        get: operations["listSystemAdminTemplates"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_7"];
@@ -124247,6 +124248,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePresetResponse"];
+                };
+            };
+        };
+    };
+    listSystemAdminTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListTemplateResponse"];
                 };
             };
         };
