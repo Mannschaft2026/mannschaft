@@ -229,11 +229,11 @@ function close() {
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ $t('forms.editor.target_count') }}</label>
-          <InputNumber v-model="targetCount" class="w-full" :min="1" />
+          <InputNumber v-model="targetCount" fluid class="w-full" :min="1" />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ $t('forms.editor.max_per_user') }}</label>
-          <InputNumber v-model="maxSubmissionsPerUser" class="w-full" :min="1" />
+          <InputNumber v-model="maxSubmissionsPerUser" fluid class="w-full" :min="1" />
         </div>
       </div>
 
