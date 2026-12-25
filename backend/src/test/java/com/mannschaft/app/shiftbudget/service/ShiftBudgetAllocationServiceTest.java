@@ -404,10 +404,13 @@ class ShiftBudgetAllocationServiceTest {
         void 一覧_正常() {
             givenBudgetViewAllowed();
             given(allocationRepository
-                    .findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc(eq(ORG_ID), any()))
+                    .findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDescIdDesc(eq(ORG_ID), any()))
                     .willReturn(List.of(sampleEntity()));
+            given(allocationRepository.countByOrganizationIdAndDeletedAtIsNull(ORG_ID)).willReturn(45L);
 
             var res = service.listAllocations(ORG_ID, 0, 20);
+
+            assertThat(res.total()).isEqualTo(45L);
 
             assertThat(res.items()).hasSize(1);
             assertThat(res.page()).isZero();
