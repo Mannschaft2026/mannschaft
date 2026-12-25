@@ -135,10 +135,12 @@ describe.each([
     await settle()
     await closeForm(w)
     await openCreate(w)
+    // 単一進行により開始できない。
     expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
     arrange(outcome)
     const before = server.gets.groups
     await release()
+    await openCreate(w)
     expect(server.gets.groups - before).toBe(1)
     expect(sent()).toHaveLength(1)
     await fill(w)
@@ -183,7 +185,8 @@ describe.each([
     void run(vm)
     await settle()
     expect(disabled(w, sameButton)).toBe(true)
-    expect(disabled(w, otherButton)).toBe(false)
+    // 単一進行により、別の対象も開始できない。
+    expect(disabled(w, otherButton)).toBe(true)
     void run(vm)
     await settle()
     expect(sent()).toHaveLength(1)
@@ -218,7 +221,7 @@ describe('管理の画面 W6×W8: 同じグループの更新と削除', () => {
     expect(disabled(w, 'permission-group-delete-3')).toBe(false)
   })
 
-  it('削除の応答を待つ間に開いた編集は、応答まで保存できない', async () => {
+  it('削除の応答を待つ間は、編集を単一進行により開始できない', async () => {
     const w = await mountPage(AdminPermissionGroupsPage)
     const vm = w.vm as unknown as AdminVm
     const release = holdNextWrite()
@@ -229,6 +232,8 @@ describe('管理の画面 W6×W8: 同じグループの更新と削除', () => {
     expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
     server.rejectOnce = [500, 'COMMON_999']
     await release()
+    vm.openEdit({ id: 3 })
+    await settle()
     expect(disabled(w, 'pf-submit')).toBe(false)
     expect(sent()).toHaveLength(1)
   })
@@ -243,7 +248,7 @@ describe('管理の画面 W11 割当: 同じグループ・ユーザーの二重
     return vm
   }
 
-  it.each(OUTCOMES)('%s: 応答までは閉じて指定し直しても送れず、完了後は送れる', async (outcome) => {
+  it.each(OUTCOMES)('%s: 応答までは単一進行により指定し直せず、完了後は送れる', async (outcome) => {
     const w = await mountPage(AdminPermissionGroupsPage)
     const vm = await start(w, 42)
     const release = holdNextWrite()
@@ -252,24 +257,16 @@ describe('管理の画面 W11 割当: 同じグループ・ユーザーの二重
     vm.showAssignDialog = false
     await settle()
     await start(w, 42)
-    expect(assignDisabled(w)).toBe(true)
+    expect(vm.showAssignDialog).toBe(false)
     void vm.assignToUser()
     await settle()
     expect(sent()).toHaveLength(1)
-    // 別のユーザーは止めない。
-    vm.assignUserId = 43
-    await settle()
-    expect(assignDisabled(w)).toBe(false)
-    vm.assignUserId = 42
     arrange(outcome)
     const before = server.gets.groups
     await release()
-    // 入力中は一覧を取り直さない。
-    expect(server.gets.groups - before).toBe(0)
-    expect(assignDisabled(w)).toBe(false)
-    vm.showAssignDialog = false
-    await settle()
     expect(server.gets.groups - before).toBe(outcome === 'success' ? 1 : 0)
+    await start(w, 42)
+    expect(assignDisabled(w)).toBe(false)
   })
 
   it('成功したら一覧を 1 回取り直す（割り当て人数）', async () => {
@@ -698,15 +695,18 @@ describe('管理の画面: グループの更新中の割当・複製', () => {
     expect(w.text()).toContain('改名後')
   })
 
-  it('応答待ちに開いた割当ダイアログは、完了後に最新のグループに揃えてから操作できる', async () => {
+  it('応答待ちは割当ダイアログを単一進行により開けず、開き直すと最新のグループになる', async () => {
     const w = await mountAdmin()
     const release = await saveAndClose(w)
     await openAssign(w)
-    expect(assignDisabled(w)).toBe(true)
+    expect((w.vm as unknown as AdminVm).showAssignDialog).toBe(false)
     await (w.vm as unknown as AdminVm).assignToUser()
     expect(sent()).toHaveLength(1)
     await release()
-    expect((w.vm as unknown as AdminVm).showAssignDialog).toBe(true)
+    await w.find('[data-testid="permission-group-assign-3"]').trigger('click')
+    await settle()
+    ;(w.vm as unknown as AdminVm).assignUserId = 42
+    await settle()
     expect((w.vm as unknown as { selectedGroup: { name: string } }).selectedGroup.name).toBe('改名後')
     expect(assignDisabled(w)).toBe(false)
     // 見出し（対象のグループ名）も最新になる。
@@ -714,14 +714,14 @@ describe('管理の画面: グループの更新中の割当・複製', () => {
     expect(headers.some(header => header.includes('改名後'))).toBe(true)
   })
 
-  it('ほかの入力中で一覧の取り直しを保留している間は、割当・複製を開始できない', async () => {
+  it('応答待ちは作成も単一進行により開始できず、完了後は割当・複製を開始できる', async () => {
     const w = await mountAdmin()
     const release = await saveAndClose(w)
+    expect(disabled(w, 'permission-group-create')).toBe(true)
     await w.find('[data-testid="permission-group-create"]').trigger('click')
     await settle()
+    expect(openDialogs(w)).toBe(0)
     await release()
-    for (const op of ['assign', 'duplicate'] as const) expect(rowDisabled(w, op), op).toBe(true)
-    await closeForm(w)
     for (const op of ['assign', 'duplicate'] as const) expect(rowDisabled(w, op), op).toBe(false)
   })
 
@@ -885,6 +885,133 @@ describe('管理の画面: 照合の不一致で閉じた後の複製', () => {
     server.failGroups = true
     await duplicate(w)
     expect(duplicates()).toHaveLength(0)
+  })
+})
+
+/** 利用者の操作（× ボタン・Esc・外側クリック）でダイアログを閉じようとする。 */
+async function tryClose(w: Page) {
+  for (const dialog of w.findAllComponents(primeStubs.Dialog)) {
+    if (dialog.props('visible')) dialog.vm.$emit('update:visible', false)
+  }
+  await settle()
+}
+const openDialogs = (w: Page) => w.findAll('[data-testid="stub-dialog"]').length
+
+describe('単一進行: 管理の画面', () => {
+  const START = ['permission-group-create', 'permission-group-edit-3', 'permission-group-duplicate-3', 'permission-group-assign-3', 'permission-group-delete-3']
+  const allDisabled = (w: Page, expected: boolean) => {
+    for (const testid of START) expect(disabled(w, testid), testid).toBe(expected)
+  }
+  async function mountAdmin() {
+    server.view = 'OPEN'
+    return mountPage(AdminPermissionGroupsPage)
+  }
+
+  it('保存中は閉じられず、ほかの書き込みを始められない', async () => {
+    const w = await mountAdmin()
+    const vm = w.vm as unknown as AdminVm
+    vm.openEdit({ id: 3 })
+    await settle()
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(disabled(w, 'pf-cancel')).toBe(true)
+    await tryClose(w)
+    expect(openDialogs(w)).toBe(1)
+    allDisabled(w, true)
+    vm.openAssign({ id: 1 })
+    await vm.duplicateGroup({ id: 3 })
+    await vm.deleteGroup({ id: 1, name: '混在' })
+    await settle()
+    expect(vm.showAssignDialog).toBe(false)
+    expect(sent()).toHaveLength(1)
+    await release()
+    await tryClose(w)
+    expect(openDialogs(w)).toBe(0)
+    allDisabled(w, false)
+  })
+
+  it('割当の保存中は閉じられない', async () => {
+    const w = await mountAdmin()
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    await settle()
+    vm.assignUserId = 42
+    await settle()
+    const release = holdNextWrite()
+    void vm.assignToUser()
+    await settle()
+    expect(disabled(w, 'admin-pg-assign-cancel')).toBe(true)
+    await tryClose(w)
+    expect(vm.showAssignDialog).toBe(true)
+    allDisabled(w, true)
+    await release()
+    expect(vm.showAssignDialog).toBe(false)
+    allDisabled(w, false)
+  })
+
+  /** 照合の不一致で閉じた状態（未解消のロックが残り、複製の前に取り直す）。 */
+  async function staleClose(w: Page, id: number) {
+    ;(w.vm as unknown as AdminVm).openEdit({ id })
+    await settle()
+    server.stored[id - 1]!.name = '別の場所で改名'
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    boundary.error.mockReset()
+  }
+
+  it('複製の前の取り直し中は、ほかのグループの作成・編集を始められない', async () => {
+    const w = await mountAdmin()
+    const vm = w.vm as unknown as AdminVm
+    await staleClose(w, 3)
+    let releaseList!: () => void
+    server.holdGroups = new Promise<void>((resolve) => { releaseList = resolve })
+    await w.find('[data-testid="permission-group-duplicate-3"]').trigger('click')
+    await settle()
+    for (const testid of ['permission-group-create', 'permission-group-edit-1']) expect(disabled(w, testid), testid).toBe(true)
+    vm.openEdit({ id: 1 })
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    expect(openDialogs(w)).toBe(0)
+    releaseList()
+    await settle()
+  })
+
+  it('複製の前の取り直しで制限対象になっていれば、送らずに理由を出す', async () => {
+    const w = await mountAdmin()
+    await staleClose(w, 1)
+    server.view = 'CLOSED'
+    const before = sent().length
+    await w.find('[data-testid="permission-group-duplicate-1"]').trigger('click')
+    await settle()
+    expect(sent()).toHaveLength(before)
+    expect(boundary.error).toHaveBeenCalledTimes(1)
+    expect(boundary.error).toHaveBeenCalledWith(useNuxtApp().$i18n.t('teamAffiliations.group_form.extended_scope_restricted'))
+    expect(w.find('[data-testid="group-restricted-1"]').exists()).toBe(true)
+  })
+})
+
+describe.each([
+  ['チーム', TeamPermissionGroupsPage],
+  ['組織', OrgPermissionGroupsPage],
+] as const)('単一進行: %sの権限グループ画面', (_, page) => {
+  it('保存中は閉じられず、ほかの作成・編集を始められない', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage(page)
+    await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(disabled(w, 'pf-cancel')).toBe(true)
+    await tryClose(w)
+    expect(openDialogs(w)).toBe(1)
+    for (const testid of ['permission-group-create', 'group-edit-1']) expect(disabled(w, testid), testid).toBe(true)
+    await release()
+    await tryClose(w)
+    expect(openDialogs(w)).toBe(0)
+    for (const testid of ['permission-group-create', 'group-edit-1']) expect(disabled(w, testid), testid).toBe(false)
   })
 })
 

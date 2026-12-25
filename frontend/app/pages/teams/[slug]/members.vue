@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { providePageFlight } from '~/composables/useViewWriteOperations'
 /**
  * チーム詳細「メンバー」タブ（永続シェル配下の子ルート）。
  * ヘッダ・タブは親 `pages/teams/[slug].vue`（ScopePageShell）が常駐描画する。
@@ -25,6 +26,8 @@ const { team, isAdminOrDeputy, displayName, refresh, isAdmin, canManagePermissio
 
 /** 権限グループ割当ダイアログ（F01.2.1 8-D。チーム ADMIN・管理レンズ ON のときだけ入口を出す）。 */
 type PermissionGroupTarget = { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null, listPage?: { page: number, size: number } }
+/** このページの単一進行（割当ダイアログの保存中は、ほかの割当を始めさせない）。 */
+const permissionGroupFlight = providePageFlight()
 /** クリックした行。開いている間の対象は、この ID で一覧の今の行を引く。 */
 const clickedTarget = ref<PermissionGroupTarget | null>(null)
 const memberTable = ref<{ refresh: () => Promise<void> , permissionGroupTargetOf: (userId: number) => PermissionGroupTarget | null } | null>(null)
@@ -38,6 +41,7 @@ const permissionGroupTargetMissing = computed(() => !!clickedTarget.value && !pe
 const showPermissionGroups = ref(false)
 
 function openPermissionGroups(member: PermissionGroupTarget) {
+  if (permissionGroupFlight.busy) return
   clickedTarget.value = member
   showPermissionGroups.value = true
 }
@@ -87,7 +91,7 @@ async function onOfferResolved() {
         :can-remove="isAdminOrDeputy"
         :can-assign-permission-groups="canManagePermissionGroups"
         :can-manage-assigned-members="canGrantAdminOnlyPermissions"
-        @assign-permission-groups="openPermissionGroups"
+        :permission-groups-busy="permissionGroupFlight.busy" @assign-permission-groups="openPermissionGroups"
       />
       <TeamMemberPermissionGroupsDialog
         v-if="canManagePermissionGroups"

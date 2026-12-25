@@ -12,6 +12,8 @@ const props = defineProps<{
   canRemove: boolean
   /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
+  /** 権限グループの書き込みが進行中（割当を始めさせない）。 */
+  permissionGroupsBusy?: boolean
   /**
    * 権限グループの割当を持つメンバーの除名・ロール変更ができる操作者か（スコープの ADMIN 本人。BE の checkScopeAdminOnly と同じ
    * canGrantAdminOnlyPermissions）。false のとき、割当（permissionGroups）が分かっている行は操作を出さず理由を出す
@@ -495,6 +497,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole, permissionGroupTa
             :aria-label="t('teamAffiliations.member_menu.permission_groups_aria', { name: data.displayName })"
             :title="t('teamAffiliations.member_menu.permission_groups')"
             :data-testid="`member-permission-groups-${data.userId}`"
+            :disabled="permissionGroupsBusy"
             @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups, listPage: loadedPage })"
           />
           <Button

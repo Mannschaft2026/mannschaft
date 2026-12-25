@@ -362,7 +362,7 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     await flushPromises()
   }
 
-  it('Codex4回目2: 保存の応答待ちにスコープを切り替えたら、切替前の応答で切替先の作成フォームを閉じず一覧も取り直さない', async () => {
+  it('Codex4回目2: 保存の応答待ちにスコープを切り替えたら、切替先は単一進行により作成を開始できず、切替前の応答で一覧を取り直さない', async () => {
     canGrant = true
     let resolveSave: (v: unknown) => void = () => {}
     const w = await mountPage()
@@ -373,24 +373,21 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click()
     await flushPromises()
     await switchToOrg()
+    // 切替先でも、単一進行により作成を開始できない。
     await w.get('[data-testid="permission-group-create"]').trigger('click')
     await flushPromises()
     await flushPromises()
-    const name = document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')!
-    name.value = '切替先の入力'
-    name.dispatchEvent(new Event('input'))
-    await flushPromises()
+    expect(document.querySelector('[data-testid="admin-pg-name"]')).toBeNull()
     const listsBefore = listCalls()
     resolveSave({ data: GROUP })
     await flushPromises()
     await flushPromises()
-    expect(document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')?.value, '切替先のフォームが開いたまま').toBe('切替先の入力')
     expect(listCalls(), '切替前の応答で一覧を取り直さない').toBe(listsBefore)
     expect(notificationMock.success).not.toHaveBeenCalled()
     w.unmount()
   })
 
-  it('Codex4回目2: 割当の応答待ちにスコープを切り替えたら、切替前の応答で切替先の割当ダイアログを閉じない', async () => {
+  it('Codex4回目2: 割当の応答待ちにスコープを切り替えたら、切替先は単一進行により割当を開始できない', async () => {
     canGrant = true
     let resolveAssign: (v: unknown) => void = () => {}
     const w = await mountPage()
@@ -405,13 +402,13 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     assignButton()!.click()
     await flushPromises()
     await switchToOrg()
+    // 切替先でも、単一進行により割当を開始できない。
     await w.get('[data-testid="permission-group-assign-5"]').trigger('click')
     await flushPromises()
-    expect(document.querySelector('#admin-pg-assign-user'), '前提: 切替先の割当ダイアログが開いている').not.toBeNull()
+    expect(document.querySelector('#admin-pg-assign-user')).toBeNull()
     resolveAssign({})
     await flushPromises()
     await flushPromises()
-    expect(document.querySelector('#admin-pg-assign-user'), '切替先の割当ダイアログが開いたまま').not.toBeNull()
     expect(notificationMock.success).not.toHaveBeenCalled()
     w.unmount()
   })

@@ -25,7 +25,9 @@
  * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
  *   先に取り直していれば、同じ GET を重ねない。
  */
+import { inject, provide, type InjectionKey } from 'vue'
 import { extendedScopeRejection, useExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { isClientRuntime } from '~/utils/isClientRuntime'
 
 /** 取得と書き込みの前後を比べる通し番号。 */
 let loadTick = 0
@@ -73,12 +75,52 @@ export class ViewMismatchError extends Error {
 }
 
 /**
- * 利用者が今いるスコープ（URL のチーム・組織、管理画面の選択、どちらでもないページ）。定義は plugins/view-scope の 1 か所。
+ * 利用者が今いるスコープ（URL のチーム・組織、管理画面の選択、どちらでもないページ）。定義は plugins/view-scope.client の 1 か所。
  * `run` は開始時と完了時の値が違えば、結果を移った先に出さない。
  */
 let pageScope: () => string = () => ''
 export function setPageScopeResolver(resolver: () => string): void {
   pageScope = resolver
+}
+
+/**
+ * ページ単位の単一進行。ページの中でどれか 1 つの書き込み（照合・取り直しを含む）が進行中の間は、ほかの書き込みを
+ * 始めさせない（開始ボタンを無効にし、保存中のダイアログは閉じさせない）。同一対象のロック・照合・文脈の固定は、
+ * 画面をまたぐ場合の安全網として別に持つ。
+ */
+export interface PageFlight {
+  readonly busy: boolean
+  /** 進行を始める。ほかが進行中なら null。返した関数で終える。 */
+  start: () => (() => void) | null
+}
+const PAGE_FLIGHT: InjectionKey<PageFlight> = Symbol('page-flight')
+
+function createPageFlight(): PageFlight {
+  const running = ref(false)
+  return {
+    get busy() {
+      return running.value
+    },
+    start() {
+      if (running.value) return null
+      running.value = true
+      return () => {
+        running.value = false
+      }
+    },
+  }
+}
+
+/** ページが呼ぶ。配下のダイアログは同じ進行を使う。 */
+export function providePageFlight(): PageFlight {
+  const flight = createPageFlight()
+  provide(PAGE_FLIGHT, flight)
+  return flight
+}
+
+/** 配下の部品が呼ぶ。ページが無ければ（単体で使う場合）自分だけの進行になる。 */
+export function usePageFlight(): PageFlight {
+  return inject(PAGE_FLIGHT, createPageFlight, true)
 }
 
 interface WriteLock {
@@ -139,6 +181,8 @@ const subscribers = new Set<ScopeWriteSubscriber>()
 
 /** 同じスコープの一覧として、書き込みの完了を受け取る。`written` の `mark` より後に始まった取得が最新。 */
 export function subscribeScopeWrites(scopes: () => string[], written: (mark: number) => void): void {
+  // SSR では破棄が走らないので、モジュールで持つ状態へ登録しない。
+  if (!isClientRuntime()) return
   let disposed = false
   const subscriber: ScopeWriteSubscriber = {
     scopes,
@@ -161,6 +205,7 @@ function notifyScopeWritten(scopes: string[], mark: number): void {
 
 /** 入力を持つダイアログを「入力中」として登録する（作成編集・割当など、すべての入力ダイアログで呼ぶ）。 */
 export function useInputRegistration(isOpen: () => boolean): void {
+  if (!isClientRuntime()) return
   const id = Symbol('input')
   function set(open: boolean): void {
     if (open) openInputs.add(id)
@@ -184,6 +229,8 @@ export function resetViewWriteLocks(): void {
 export interface ViewWriteOptions {
   /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。取得できたら true。 */
   reloadSince: (mark: number) => Promise<boolean>
+  /** このページの単一進行。`providePageFlight` を呼んだページ自身は渡す（配下の部品は省略する）。 */
+  flight?: PageFlight
   /**
    * 今の画面のスコープ（分からなければ null）。一覧の取り直しは今のスコープを読むので、別のスコープの対象は
    * 取り直さず、ロックも解除しない。
@@ -223,6 +270,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   const { warn } = useNotification()
   const { t } = useI18n()
   const reloadOnSuccess = options.reloadOnSuccess !== false
+  const flight = options.flight ?? usePageFlight()
 
   let session = 0
   let disposed = false
@@ -348,7 +396,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     return {
       isCurrent,
       /** `notify` は親への成功の通知。親がそこで取り直しを始めれば、重ねて取り直さない。 */
-      succeeded(notify: () => void): void {
+      succeeded(notify: () => void): Promise<unknown> | undefined {
+        let refreshing: Promise<unknown> | undefined
         const current = isCurrent()
         mark = loadTick
         notify()
@@ -360,10 +409,11 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
             unsettledKeys.delete(key)
           }
           const apply = () => refresh().finally(settled)
-          if (current) void apply()
+          if (current) refreshing = apply()
           else applyWhenIdle(apply, settled)
         }
         notifyScopeWritten(listScopes, mark)
+        return refreshing
       },
       /**
        * 失敗が開閉に由来すれば、公開フラグを取り直す。操作が今も有効なら知らせて取り直し true を返す。
@@ -391,10 +441,21 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   /** 書き込みの唯一の入口。同じ対象の応答を待っている間は送らない。 */
   async function run(request: ViewWriteRequest): Promise<void> {
-    if (isWriting(request.target)) {
+    // サーバーでは利用者の操作が無いので、ロックを持たない。
+    const done = !isClientRuntime() || isWriting(request.target) ? null : flight.start()
+    if (!done) {
       request.onFinish?.()
       return
     }
+    try {
+      await perform(request)
+    }
+    finally {
+      done()
+    }
+  }
+
+  async function perform(request: ViewWriteRequest): Promise<void> {
     const operation = begin(request.target, request.hold)
     const startedPage = pageScope()
     const startedView = currentScope()
@@ -412,10 +473,12 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       return
     }
     const current = operation.isCurrent()
-    operation.succeeded(() => {
+    const refreshing = operation.succeeded(() => {
       if (sameScope()) request.onSuccess(current)
     })
     if (operation.isCurrent()) request.onFinish?.()
+    // 取り直しが終わるまでを 1 つの進行とする。
+    await refreshing
   }
 
   onScopeDispose(() => {
@@ -424,4 +487,16 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   })
 
   return { run, invalidate, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest, latestOf }
+}
+
+/** テストで、モジュール共有の状態に溜まっている件数を確かめる。 */
+export function viewWriteRegistrySizes() {
+  return {
+    subscribers: subscribers.size,
+    inputs: openInputs.size,
+    idleTasks: idleTasks.length,
+    locks: locks.size,
+    writing: writingKeys.size,
+    unsettled: unsettledKeys.size,
+  }
 }

@@ -72,6 +72,7 @@ async function mountPage(page: typeof TeamPermissionGroupsPage) {
 }
 type Page = Awaited<ReturnType<typeof mountPage>>
 const form = (w: Page) => w.findComponent(TeamPermissionGroupFormDialog)
+/** 親（権限の喪失・対象の切替）による強制の終了。利用者の操作では保存中は閉じられない。 */
 async function closeForm(w: Page) {
   form(w).vm.$emit('update:visible', false)
   await settle()
@@ -85,6 +86,16 @@ const submitDisabled = (w: Page) => (w.find('[data-testid="pf-submit"]').element
 async function submit(w: Page) {
   await w.find('[data-testid="pf-submit"]').trigger('click')
   await settle()
+}
+
+const formShown = (w: Page) => w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').exists()
+/** 単一進行で次の操作を始められなかった行の、応答の後の一覧 GET と失敗の通知の回数。 */
+const BLOCKED: Record<Outcome, { gets: number, errors: number }> = {
+  success: { gets: 1, errors: 0 },
+  failure: { gets: 0, errors: 1 },
+  rejected: { gets: 0, errors: 1 },
+  flagsFailed: { gets: 0, errors: 1 },
+  closureChanged: { gets: 1, errors: 1 },
 }
 
 /** 保存中の利用者の操作。 */
@@ -159,15 +170,31 @@ describe.each([
     await settle()
   }
 
-  it.each(TABLE)('$interrupt × $outcome', async (row) => {
+  it.each(TABLE.filter(row => row.interrupt === 'switch'))('$interrupt × $outcome: 単一進行により開始できない', async (row) => {
     const w = await mountPage(page)
     await open(w, 3)
     const release = holdNextWrite()
     await submit(w)
-    if (row.interrupt !== 'none') await closeForm(w)
-    if (row.interrupt === 'switch') {
-      await open(w, 1)
-      await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('入力中')
+    await closeForm(w)
+    await open(w, 1)
+    expect(formShown(w)).toBe(false)
+    const before = server.gets.groups
+    arrange(row.outcome)
+    await release()
+    expect(server.gets.groups - before).toBe(BLOCKED[row.outcome].gets)
+    expect(boundary.error).toHaveBeenCalledTimes(BLOCKED[row.outcome].errors)
+    expect(formShown(w)).toBe(false)
+  })
+
+  it.each(TABLE.filter(row => row.interrupt !== 'switch'))('$interrupt × $outcome', async (row) => {
+    const w = await mountPage(page)
+    await open(w, 3)
+    const release = holdNextWrite()
+    await submit(w)
+    if (row.interrupt !== 'none') {
+      // 利用者は閉じられない（ここは親による強制の終了）。
+      expect((w.find('[data-testid="pf-cancel"]').element as HTMLButtonElement).disabled).toBe(true)
+      await closeForm(w)
     }
     const before = server.gets.groups
     arrange(row.outcome)
@@ -177,39 +204,33 @@ describe.each([
     expect(boundary.warn).toHaveBeenCalledTimes(row.warns)
     expect(boundary.error).toHaveBeenCalledTimes(row.errors)
     if (row.interrupt === 'cancel') expect(w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').exists()).toBe(false)
-    if (row.interrupt === 'switch') {
-      expect(nameValue(w)).toBe(row.keepsInput ? '入力中' : '混在')
-      expect(w.find('[data-testid="pf-error"]').exists()).toBe(false)
-      expect(w.find('[data-testid="pf-saved"]').exists()).toBe(false)
-      expect(submitDisabled(w)).toBe(false)
-    }
   })
 
-  it('切り替えた先を閉じたら、遅れて成功した保存の分を一覧に反映する', async () => {
+  it('切り替えた先は単一進行により開始できず、遅れて成功した保存の分は一覧に反映する', async () => {
     const w = await mountPage(page)
     await open(w, 3)
     const release = holdNextWrite()
     await submit(w)
     await closeForm(w)
     await open(w, 1)
-    await release()
+    expect(formShown(w)).toBe(false)
     const before = server.gets.groups
-    await closeForm(w)
+    await release()
     expect(server.gets.groups - before).toBe(1)
   })
 
-  it('切り替えた先の保存中は、先の応答で保存中の表示が解けない', async () => {
+  it('切り替えた先の保存は単一進行により開始できず、先の応答の後に始められる', async () => {
     const w = await mountPage(page)
     await open(w, 3)
-    const releaseFirst = holdNextWrite()
+    const release = holdNextWrite()
     await submit(w)
     await closeForm(w)
     await open(w, 1)
-    const releaseSecond = holdNextWrite()
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    await release()
+    await open(w, 1)
     await submit(w)
-    await releaseFirst()
-    expect(submitDisabled(w)).toBe(true)
-    await releaseSecond()
+    expect(server.writes).toHaveLength(2)
     expect(w.find('[data-testid="pf-saved"]').exists()).toBe(true)
   })
 
@@ -258,14 +279,15 @@ describe.each([
     await submit(w)
     await closeForm(w)
     await open(w, 3)
-    // 先の保存が終わって取り直すまでは、保存できない。
-    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
-    expect(w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').exists()).toBe(false)
+    // 単一進行により、先の保存が終わって取り直すまで開き直せない。
+    expect(formShown(w)).toBe(false)
 
     const before = server.gets.groups
     if (outcome !== 'success') arrange(outcome)
     server.failGroups = refresh === 'fail'
     await release()
+    // 成功は応答で取り直す。拒否・失敗は次に開いたときに取り直す。
+    if (refresh === 'ok' || outcome !== 'success') await open(w, 3)
     expect(server.gets.groups - before).toBe(1)
 
     if (refresh === 'fail') {
@@ -283,15 +305,17 @@ describe.each([
     expect(server.writes.at(-1)!.body).toMatchObject({ name: '改名', permissionIds: outcome === 'success' ? [2, 4] : [2] })
   })
 
-  it('保存中でも、別のグループは編集して保存できる', async () => {
+  it('保存中は、別のグループの編集を単一進行により開始できない', async () => {
     const w = await mountPage(page)
     await open(w, 3)
     const release = holdNextWrite()
     await submit(w)
     await closeForm(w)
     await open(w, 1)
-    expect(submitDisabled(w)).toBe(false)
+    expect(formShown(w)).toBe(false)
     await release()
+    await open(w, 1)
+    expect(submitDisabled(w)).toBe(false)
   })
 })
 
@@ -609,12 +633,12 @@ describe('管理の画面: 保存待ち中のスコープ切替と、他のダ�
       const release = holdNextWrite()
       await submit(w)
       await switchScope(8)
+      // 切替先でも、単一進行により開始できない。
       await edit(vm, 1)
-      await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('入力中')
+      expect(formShown(w)).toBe(false)
       const before = server.gets.groups
       if (outcome !== 'success') arrange(outcome)
       await release()
-      await closeForm(w)
       // 旧スコープの応答で、切替先の一覧は取り直さない。
       expect(server.gets.groups - before).toBe(0)
       await switchScope(7)
@@ -628,7 +652,7 @@ describe('管理の画面: 保存待ち中のスコープ切替と、他のダ�
     })
 
   it.each(['編集の保存', '複製', '削除'] as const)(
-    '他ダイアログ入力中の遅延成功（%s）: 割当の入力を保ち、閉じた後に 1 回だけ取り直す', async (operation) => {
+    '%s の応答待ちは、割当を単一進行により開始できず、応答の後に始められる', async (operation) => {
       vi.stubGlobal('confirm', () => true)
       const { w, vm } = await mountAdmin()
       const release = holdNextWrite()
@@ -641,16 +665,14 @@ describe('管理の画面: 保存待ち中のスコープ切替と、他のダ�
       else void vm.deleteGroup({ id: 3, name: '予定' })
       await settle()
       vm.openAssign({ id: 1 })
-      vm.assignUserId = 43
       await settle()
+      expect(vm.showAssignDialog).toBe(false)
       const before = server.gets.groups
       await release()
-      expect(server.gets.groups - before).toBe(0)
-      expect(vm.showAssignDialog).toBe(true)
-      expect(vm.assignUserId).toBe(43)
-      vm.showAssignDialog = false
-      await settle()
       expect(server.gets.groups - before).toBe(1)
+      vm.openAssign({ id: 1 })
+      await settle()
+      expect(vm.showAssignDialog).toBe(true)
     })
 })
 
@@ -826,7 +848,7 @@ interface AdminVm {
 }
 
 describe('管理の画面: 割当と複製の応答が遅れて届く', () => {
-  it.each(TABLE.filter(row => row.interrupt !== 'none'))('割当: $interrupt × $outcome', async (row) => {
+  it.each(TABLE.filter(row => row.interrupt === 'switch'))('割当: $interrupt × $outcome: 単一進行により開始できない', async (row) => {
     const w = await mountPage(AdminPermissionGroupsPage)
     const vm = w.vm as unknown as AdminVm
     vm.openAssign({ id: 3 })
@@ -836,11 +858,27 @@ describe('管理の画面: 割当と複製の応答が遅れて届く', () => {
     await settle()
     vm.showAssignDialog = false
     await settle()
-    if (row.interrupt === 'switch') {
-      vm.openAssign({ id: 1 })
-      vm.assignUserId = 43
-      await settle()
-    }
+    vm.openAssign({ id: 1 })
+    await settle()
+    expect(vm.showAssignDialog).toBe(false)
+    const before = server.gets.groups
+    arrange(row.outcome)
+    await release()
+    expect(server.gets.groups - before).toBe(row.outcome === 'success' || row.outcome === 'closureChanged' ? 1 : 0)
+    expect(boundary.error).toHaveBeenCalledTimes(1 - Number(row.outcome === 'success'))
+    expect(boundary.api.mock.calls.filter(call => ((call[1] as { method?: string } | undefined)?.method ?? 'GET') !== 'GET')).toHaveLength(1)
+  })
+
+  it.each(TABLE.filter(row => row.interrupt === 'cancel'))('割当: $interrupt × $outcome', async (row) => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    const release = holdNextWrite()
+    void vm.assignToUser()
+    await settle()
+    vm.showAssignDialog = false
+    await settle()
     const before = server.gets.groups
     arrange(row.outcome)
     await release()
@@ -851,29 +889,27 @@ describe('管理の画面: 割当と複製の応答が遅れて届く', () => {
     expect(boundary.warn).not.toHaveBeenCalled()
     expect(boundary.error).toHaveBeenCalledTimes(row.errors)
     expect(vm.saving).toBe(false)
-    if (row.interrupt === 'switch' && row.outcome !== 'closureChanged') {
-      expect(vm.showAssignDialog).toBe(true)
-      expect(vm.assignUserId).toBe(43)
-    }
   })
 
   it.each([
-    ['success', 0, 0],
-    ['rejected', 0, 1],
-  ] as const)('複製の後に編集を開いたら、%s の応答で入力を消さない', async (outcome, gets, errors) => {
+    ['success', 1, 0],
+    ['rejected', 1, 1],
+  ] as const)('複製の応答待ちは編集を単一進行により開始できない（%s）', async (outcome, gets, warns) => {
     const w = await mountPage(AdminPermissionGroupsPage)
     const vm = w.vm as unknown as AdminVm
     const release = holdNextWrite()
     void vm.duplicateGroup({ id: 3 })
+    await settle()
     vm.openEdit({ id: 1 })
     await settle()
-    await w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('入力中')
+    expect(formShown(w)).toBe(false)
     const before = server.gets.groups
     arrange(outcome)
     await release()
     expect(server.gets.groups - before).toBe(gets)
-    expect(boundary.error).toHaveBeenCalledTimes(errors)
-    expect(nameValue(w)).toBe('入力中')
+    // 入力を開いていないので、拒否は「開閉が変わった」の案内になる。
+    expect(boundary.warn).toHaveBeenCalledTimes(warns)
+    expect(boundary.error).not.toHaveBeenCalled()
   })
 
   it.each([

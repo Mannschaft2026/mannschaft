@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, type ViewScope, type ViewTargetKey } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, type ViewScope, type ViewTargetKey } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -82,7 +82,9 @@ let requestSeq = 0
 /** 最後に始めた取得の通し番号と、その完了。 */
 let startedTick = 0
 let latest: Promise<void> = Promise.resolve()
+const flight = usePageFlight()
 const writes = useViewWriteOperations({
+  flight,
   reloadSince: async (mark) => {
     if (startedTick <= mark) void load()
     await latest
@@ -138,6 +140,13 @@ async function fetchAssigned({ scopeType, teamSlug, userId, listPage }: MemberCo
   const res = await scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size })
   return res.data.find(m => m.userId === userId)?.permissionGroups ?? null
 }
+/** 保存中は閉じさせない（× ボタン・Esc・外側クリック）。 */
+const dialogVisible = computed({
+  get: () => visible.value,
+  set: (open: boolean) => {
+    if (open || !saving.value) visible.value = open
+  },
+})
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
 
@@ -348,8 +357,11 @@ async function save() {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    v-model:visible="dialogVisible"
     modal
+    :closable="!saving"
+    :close-on-escape="!saving"
+    :dismissable-mask="false"
     :header="t('teamAffiliations.member_menu.title', { name: member?.displayName ?? '' })"
     class="w-full max-w-lg"
   >
@@ -451,12 +463,12 @@ async function save() {
       </template>
     </div>
     <template #footer>
-      <Button :label="t('button.cancel')" text @click="visible = false" />
+      <Button :label="t('button.cancel')" text :disabled="saving" data-testid="pg-assign-cancel" @click="visible = false" />
       <Button
         v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="saving || !changed || outdated || mismatchedSelected.length > 0"
+        :disabled="saving || flight.busy || !changed || outdated || mismatchedSelected.length > 0"
         data-testid="pg-assign-submit"
         @click="save"
       />

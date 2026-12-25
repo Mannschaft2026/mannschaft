@@ -4,7 +4,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
-import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, type ViewScope } from '~/composables/useViewWriteOperations'
+import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, type ViewScope } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -106,7 +106,9 @@ const roleOptions = computed(() => [
 ])
 
 let requestSeq = 0
+const flight = usePageFlight()
 const writes = useViewWriteOperations({
+  flight,
   reloadSince: async (mark) => {
     if (props.reloadSince) return props.reloadSince(mark)
     emit('reload')
@@ -114,6 +116,13 @@ const writes = useViewWriteOperations({
   },
   scope: () => scope(),
   listScopes: () => groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug),
+})
+/** 保存中は閉じさせない（× ボタン・Esc・外側クリック）。親が閉じる場合（対象や権限が無くなった等）は別。 */
+const dialogVisible = computed({
+  get: () => visible.value,
+  set: (open: boolean) => {
+    if (open || !saving.value) visible.value = open
+  },
 })
 useInputRegistration(() => visible.value)
 function scope(): ViewScope | null {
@@ -386,8 +395,11 @@ function submitByClick(event?: Event) {
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    v-model:visible="dialogVisible"
     modal
+    :closable="!saving"
+    :close-on-escape="!saving"
+    :dismissable-mask="false"
     :header="group ? t('teamAffiliations.group_form.edit_title') : t('teamAffiliations.group_form.create_title')"
     class="w-full max-w-lg"
   >
@@ -533,12 +545,12 @@ function submitByClick(event?: Event) {
 
       <!-- 保存ボタンは form の中に置く（Enter でも保存でき、送信ボタンとフォームが対応する） -->
       <div class="mt-4 flex justify-end gap-2">
-        <Button :label="savedOk ? t('button.close') : t('button.cancel')" text @click="visible = false" />
+        <Button :label="savedOk ? t('button.close') : t('button.cancel')" text :disabled="saving" data-testid="pf-cancel" @click="visible = false" />
         <Button
           v-if="!savedOk && !loading && !groupsLoading && !loadFailed && !lockedByAdminOnly"
           :label="t('teamAffiliations.group_form.save')"
           :loading="saving"
-          :disabled="saving || outdated || !valid"
+          :disabled="saving || flight.busy || outdated || !valid"
           data-testid="pf-submit"
           type="submit"
           @click="submitByClick"

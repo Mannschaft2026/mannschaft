@@ -15,7 +15,7 @@
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { fetchGroupsWithGrant, usePermissionGroupList, type ScopeGrant } from '~/composables/usePermissionGroupList'
-import { groupListScopes } from '~/composables/useViewWriteOperations'
+import { groupListScopes, providePageFlight } from '~/composables/useViewWriteOperations'
 
 definePageMeta({
   middleware: 'auth',
@@ -44,18 +44,20 @@ const grant = computed(() => extra.value?.slug === teamSlug.value ? extra.value.
 /** 作成・編集を出してよいか（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者・副管理者は読み取り専用）。 */
 const editable = computed(() => shellEditable.value && grant.value === 'editable')
 
+/** このページの単一進行（書き込むのは作成・編集ダイアログ）。 */
+const flight = providePageFlight()
 const showForm = ref(false)
 const editingId = ref<number | null>(null)
 const editingGroup = computed(() => groups.value.find(g => g.id === editingId.value) ?? null)
 
 function openCreate() {
-  if (!editable.value) return
+  if (!editable.value || flight.busy) return
   editingId.value = null
   showForm.value = true
 }
 
 function openEdit(group: { id: number }) {
-  if (!editable.value) return
+  if (!editable.value || flight.busy) return
   editingId.value = group.id
   showForm.value = true
 }
@@ -122,6 +124,7 @@ watch([canViewPermissionGroups, teamSlug], () => {
           :label="t('teamAffiliations.permission_groups.create')"
           icon="pi pi-plus"
           size="small"
+          :disabled="flight.busy"
           data-testid="permission-group-create"
           @click="openCreate"
         />
@@ -142,7 +145,7 @@ watch([canViewPermissionGroups, teamSlug], () => {
           @click="load"
         />
       </div>
-      <OrgPermissionGroupList v-else :groups="groups" :editable="editable" @edit="openEdit" />
+      <OrgPermissionGroupList v-else :groups="groups" :editable="editable" :busy="flight.busy" @edit="openEdit" />
     </SectionCard>
     <TeamPermissionGroupFormDialog
       v-if="editable"

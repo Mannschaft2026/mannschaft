@@ -8,6 +8,7 @@ import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 import {
   groupListScopes,
+  providePageFlight,
   useInputRegistration,
   useViewWriteOperations,
   viewTargetKeys,
@@ -164,12 +165,12 @@ function closeForm() {
   editingId.value = null
 }
 function openCreate() {
-  if (!editable.value) return
+  if (!editable.value || flight.busy) return
   editingId.value = null
   showForm.value = true
 }
 function openEdit(group: { id: number }) {
-  if (!editable.value) return
+  if (!editable.value || flight.busy) return
   editingId.value = group.id
   if (editingGroup.value) showForm.value = true
 }
@@ -187,6 +188,13 @@ const showAssignDialog = ref(false)
 const selectedGroup = ref<AdminPermissionGroup | null>(null)
 const assignUserId = ref<number | null>(null)
 const saving = ref(false)
+/** 割当の保存中は閉じさせない（× ボタン・Esc・外側クリック）。 */
+const assignDialogVisible = computed({
+  get: () => showAssignDialog.value,
+  set: (open: boolean) => {
+    if (open || !saving.value) showAssignDialog.value = open
+  },
+})
 
 /** 保存の成功。閉じた・スコープを切り替えた後は、ダイアログが知らせないので呼ばれない。 */
 function onSaved() {
@@ -195,7 +203,7 @@ function onSaved() {
 }
 
 function openAssign(group: AdminPermissionGroup) {
-  if (!editable.value) return
+  if (!editable.value || flight.busy) return
   selectedGroup.value = group
   assignUserId.value = null
   showAssignDialog.value = true
@@ -212,7 +220,10 @@ watch(loading, (now) => {
   closingForReload = false
 })
 
+/** このページの単一進行。進行中は、ほかの書き込みの開始を止める。 */
+const flight = providePageFlight()
 const writes = useViewWriteOperations({
+  flight,
   reloadSince,
   scope: () => currentScope(),
   listScopes,
@@ -244,8 +255,10 @@ const assignGroupPending = computed(() =>
  */
 async function syncAssignGroup(groupId: number) {
   const superseded = () => !showAssignDialog.value || selectedGroup.value?.id !== groupId
+  // 取り直しで入力中の別の作業が消えないよう、待つ間はほかの書き込みを始めさせない。
+  const done = flight.start()
   const latest = await writes.fetchLatest(keyOf.group(groupId), null,
-    async () => await refresh() ? groups.value : null, superseded)
+    async () => await refresh() ? groups.value : null, superseded).finally(() => done?.())
   if (latest === undefined) return
   const found = latest?.find(group => group.id === groupId)
   if (found) {
@@ -289,6 +302,11 @@ async function resolveGroup(group: AdminPermissionGroup): Promise<boolean> {
       return false
     }
     const found = latest.find(item => item.id === group.id)
+    // 取り直して閉鎖中の割当禁止になっていれば送らない（BE は拒否する）。
+    if (found?.restrictedByExtendedScope) {
+      showError(t('teamAffiliations.group_form.extended_scope_restricted'))
+      return false
+    }
     if (found && contentOf(found) === seen) return true
     showError(t('teamAffiliations.group_form.changed_elsewhere'))
     return false
@@ -299,9 +317,15 @@ async function resolveGroup(group: AdminPermissionGroup): Promise<boolean> {
 }
 
 async function duplicateGroup(group: AdminPermissionGroup) {
-  if (!editable.value || groupBusy(group.id)) return
+  if (!editable.value || flight.busy || groupBusy(group.id)) return
   // 失敗の後などで未解消のロックがあれば、画面の内容が古いかもしれない。取り直して確かめてから複製する。
-  if (writes.isLocked(keyOf.group(group.id)) && !await resolveGroup(group)) return
+  if (writes.isLocked(keyOf.group(group.id))) {
+    // 取り直しも進行に含める（待つ間に作成・編集を始めると、取り直しで入力が消える）。
+    const done = flight.start()
+    if (!done) return
+    const resolved = await resolveGroup(group).finally(done)
+    if (!resolved) return
+  }
   const formView = view.value
   await writes.run({
     target: keyOf.duplicate(group.id),
@@ -313,7 +337,7 @@ async function duplicateGroup(group: AdminPermissionGroup) {
 }
 
 async function deleteGroup(group: AdminPermissionGroup) {
-  if (!editable.value) return
+  if (!editable.value || flight.busy) return
   if (!confirm(t('adminConsole.permissionGroups.deleteConfirm', { name: group.name }))) return
   await writes.run({
     target: keyOf.group(group.id),
@@ -379,7 +403,7 @@ whenAdminGuardReady(ready, () => {
         v-if="editable && !loadFailed"
         :label="t('adminConsole.permissionGroups.create')"
         icon="pi pi-plus"
-        :disabled="!hasValidScope || loading"
+        :disabled="!hasValidScope || loading || flight.busy"
         data-testid="permission-group-create"
         @click="openCreate()"
       />
@@ -465,10 +489,10 @@ whenAdminGuardReady(ready, () => {
         <Column v-if="editable" :header="t('adminConsole.permissionGroups.colActions')" style="width: 260px">
           <template #body="{ data }">
             <div class="flex flex-wrap gap-1">
-              <Button :label="t('adminConsole.permissionGroups.edit')" size="small" class="shrink-0 whitespace-nowrap" severity="info" text :data-testid="`permission-group-edit-${data.id}`" @click="openEdit(data)" />
-              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :loading="groupBusy(data.id)" :disabled="data.restrictedByExtendedScope || groupBusy(data.id) || writes.isWriting(keyOf.duplicate(data.id))" :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
-              <Button :label="t('adminConsole.permissionGroups.assign')" size="small" class="shrink-0 whitespace-nowrap" severity="success" text :loading="groupBusy(data.id)" :disabled="data.restrictedByExtendedScope || groupBusy(data.id)" :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
-              <Button :label="t('adminConsole.permissionGroups.delete')" size="small" class="shrink-0 whitespace-nowrap" severity="danger" text :disabled="writes.isWriting(keyOf.group(data.id))" :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
+              <Button :label="t('adminConsole.permissionGroups.edit')" size="small" class="shrink-0 whitespace-nowrap" severity="info" text :disabled="flight.busy" :data-testid="`permission-group-edit-${data.id}`" @click="openEdit(data)" />
+              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :loading="groupBusy(data.id)" :disabled="flight.busy || data.restrictedByExtendedScope || groupBusy(data.id) || writes.isWriting(keyOf.duplicate(data.id))" :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
+              <Button :label="t('adminConsole.permissionGroups.assign')" size="small" class="shrink-0 whitespace-nowrap" severity="success" text :loading="groupBusy(data.id)" :disabled="flight.busy || data.restrictedByExtendedScope || groupBusy(data.id)" :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
+              <Button :label="t('adminConsole.permissionGroups.delete')" size="small" class="shrink-0 whitespace-nowrap" severity="danger" text :disabled="flight.busy || writes.isWriting(keyOf.group(data.id))" :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
             </div>
           </template>
         </Column>
@@ -499,7 +523,10 @@ whenAdminGuardReady(ready, () => {
     <!-- ユーザー割り当てダイアログ（スコープの ADMIN 本人だけ） -->
     <Dialog
       v-if="editable"
-      v-model:visible="showAssignDialog"
+      v-model:visible="assignDialogVisible"
+      :closable="!saving"
+      :close-on-escape="!saving"
+      :dismissable-mask="false"
       :header="t('adminConsole.permissionGroups.assignTitle', { name: selectedGroup?.name ?? '' })"
       :style="{ width: '400px' }"
       modal
@@ -513,8 +540,8 @@ whenAdminGuardReady(ready, () => {
           {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
         </Message>
         <div class="flex justify-end gap-2">
-          <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text @click="showAssignDialog = false" />
-          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || assignWriting || assignGroupPending || assignRestricted" @click="assignToUser" />
+          <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text :disabled="saving" data-testid="admin-pg-assign-cancel" @click="showAssignDialog = false" />
+          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || assignWriting || assignGroupPending || assignRestricted || flight.busy" @click="assignToUser" />
         </div>
       </div>
     </Dialog>

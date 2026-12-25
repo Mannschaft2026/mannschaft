@@ -108,6 +108,26 @@ describe.each([
     await settle()
   }
 
+  it('単一進行: 保存中は閉じられず、ほかのメンバーの割当を開けない', async () => {
+    server.assignments = { 42: [], 43: [] }
+    const w = await mountPage()
+    await open(w)
+    await checkbox(w, 3).setValue(true)
+    let release!: () => void
+    server.holdWrite = new Promise<void>((resolve) => { release = resolve })
+    await save(w)
+    const disabled = (testid: string) => (w.find(`[data-testid="${testid}"]`).element as HTMLButtonElement).disabled
+    expect(disabled('pg-assign-cancel')).toBe(true)
+    w.findAllComponents(primeStubs.Dialog).find(d => d.props('visible'))!.vm.$emit('update:visible', false)
+    await settle()
+    expect(submit(w).exists()).toBe(true)
+    expect(disabled('member-permission-groups-43')).toBe(true)
+    release()
+    await settle()
+    expect(submit(w).exists()).toBe(false)
+    expect(disabled('member-permission-groups-43')).toBe(false)
+  })
+
   it('一覧を取り直した後に同じメンバーを開き直すと、新しい割当を含めて保存する', async () => {
     const w = await mountPage()
     await open(w)
