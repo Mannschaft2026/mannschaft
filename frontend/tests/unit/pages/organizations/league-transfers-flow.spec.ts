@@ -310,3 +310,161 @@ describe('通知の文言の辞書', () => {
     expect(new Set(values).size).toBe(keys.length)
   })
 })
+
+describe('二重送信の防止', () => {
+  type Transfer = typeof pending
+  type Handlers = {
+    doPromote: () => Promise<void>
+    doRelegate: () => Promise<void>
+    doApprove: () => Promise<void>
+    doDecline: (t: Transfer) => Promise<void>
+    doCancel: (t: Transfer) => Promise<void>
+  }
+  const handlers = (w: Wrapper) => w.vm as unknown as Handlers
+
+  /** API の応答を保留し、後から成功・失敗させる。 */
+  function hold(fn: typeof api.promote) {
+    let resolve: () => void = () => {}
+    let reject: () => void = () => {}
+    fn.mockImplementationOnce(() => new Promise((res, rej) => {
+      resolve = () => res({ data: [] })
+      reject = () => rej(new Error('x'))
+    }))
+    return { resolve: () => resolve(), reject: () => reject() }
+  }
+
+  const dialogActions = [
+    ['promote', 'doPromote', 'pi-arrow-up', 0],
+    ['relegate', 'doRelegate', 'pi-arrow-down', 2],
+    ['approve', 'doApprove', 'pi-check', null],
+  ] as const
+
+  /** 確認ダイアログを開いて入力を済ませ、実行ボタンを返す。 */
+  async function openConfirm(w: Wrapper, icon: string, box: number | null) {
+    if (box === null) {
+      await openApproveDialog(w)
+      await chooseApproveTournament(w, 1)
+      await chooseDivision(w, 100)
+    } else {
+      await selectTournament(w, 1)
+      await boxes(w)[box]!.trigger('change')
+      await buttons(w, icon)[0]!.trigger('click')
+    }
+    return buttons(w, icon).at(-1)!
+  }
+
+  it.each(dialogActions)('%s: 応答待ちの間は続けて呼んでも API も通知も1回', async (action, handler, icon, box) => {
+    const w = await mountPage()
+    const button = await openConfirm(w, icon, box)
+    const response = hold(api[action])
+
+    // 同じ tick の2連続クリック（再描画前なので :loading はまだ効かない）
+    const first = button.trigger('click')
+    const second = button.trigger('click')
+    await Promise.all([first, second])
+    void handlers(w)[handler]()
+    await flushPromises()
+    expect(api[action]).toHaveBeenCalledTimes(1)
+
+    response.resolve()
+    await flushPromises()
+    expect(notify.success).toHaveBeenCalledTimes(1)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it.each(dialogActions)('%s: 成功してダイアログを閉じた後に呼んでも再送しない', async (action, handler, icon, box) => {
+    const w = await mountPage()
+    await (await openConfirm(w, icon, box)).trigger('click')
+    await flushPromises()
+    // 送り出しは再取得で選択が消えるので、選び直してもダイアログ無しでは送らないことを見る
+    if (box !== null) await boxes(w)[box]!.trigger('change')
+    await handlers(w)[handler]()
+    await flushPromises()
+
+    expect(api[action]).toHaveBeenCalledTimes(1)
+    expect(notify.success).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(dialogActions)('%s: 失敗した後はもう一度送れる', async (action, _handler, icon, box) => {
+    const w = await mountPage()
+    const button = await openConfirm(w, icon, box)
+    api[action].mockRejectedValueOnce(new Error('x'))
+    await button.trigger('click')
+    await flushPromises()
+    await buttons(w, icon).at(-1)!.trigger('click')
+    await flushPromises()
+
+    expect(api[action]).toHaveBeenCalledTimes(2)
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    expect(notify.success).toHaveBeenCalledTimes(1)
+  })
+
+  const other: Transfer = { ...pending, id: 'tr-2', teamId: 31 }
+
+  /** 受信箱タブを開き、行ごとの却下ボタンを返す。 */
+  async function openInbound() {
+    api.getInboundTransfers.mockResolvedValue({ data: [pending, other] })
+    const w = await mountPage()
+    await w.findAll('button')[1]!.trigger('click')
+    return { w, declineButtons: buttons(w, 'pi-times') }
+  }
+
+  it('decline: 応答待ちの間は続けて呼んでも API も通知も1回で、ボタンは押せない', async () => {
+    const { w, declineButtons } = await openInbound()
+    const button = declineButtons[0]!
+    const response = hold(api.decline)
+
+    const first = button.trigger('click')
+    const second = button.trigger('click')
+    await Promise.all([first, second])
+    void handlers(w).doDecline(pending)
+    await flushPromises()
+    expect(api.decline).toHaveBeenCalledTimes(1)
+    expect(button.attributes('disabled')).toBeDefined()
+
+    response.resolve()
+    await flushPromises()
+    expect(notify.success).toHaveBeenCalledTimes(1)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('decline: 失敗した後はもう一度送れる', async () => {
+    const { w, declineButtons } = await openInbound()
+    api.decline.mockRejectedValueOnce(new Error('x'))
+    await declineButtons[0]!.trigger('click')
+    await flushPromises()
+    await buttons(w, 'pi-times')[0]!.trigger('click')
+    await flushPromises()
+
+    expect(api.decline).toHaveBeenCalledTimes(2)
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    expect(notify.success).toHaveBeenCalledTimes(1)
+  })
+
+  it('decline: 別の移籍は処理中でも却下できる', async () => {
+    const { declineButtons } = await openInbound()
+    hold(api.decline)
+    await declineButtons[0]!.trigger('click')
+    expect(declineButtons[1]!.attributes('disabled')).toBeUndefined()
+    await declineButtons[1]!.trigger('click')
+    await flushPromises()
+
+    expect(api.decline.mock.calls).toEqual([['tr-1'], ['tr-2']])
+  })
+
+  // 取消ボタンは現状の一覧では表示される行が無いため、処理を直接呼ぶ
+  it('cancel: 移籍ごとに、応答待ちの間は再送せず、失敗後は送り直せる', async () => {
+    const w = await mountPage()
+    const response = hold(api.cancel)
+    void handlers(w).doCancel(pending)
+    void handlers(w).doCancel(pending)
+    void handlers(w).doCancel(other)
+    await flushPromises()
+    expect(api.cancel.mock.calls).toEqual([['tr-1'], ['tr-2']])
+
+    response.reject()
+    await flushPromises()
+    await handlers(w).doCancel(pending)
+    expect(api.cancel).toHaveBeenCalledTimes(3)
+  })
+})
