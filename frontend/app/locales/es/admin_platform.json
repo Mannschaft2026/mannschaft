@@ -23,8 +23,16 @@
       "complete": "Completar",
       "dialog_edit_title": "Editar mantenimiento programado",
       "dialog_create_title": "Crear mantenimiento programado",
-      "mode_partial": "Interrupción parcial",
-      "mode_full": "Interrupción total"
+      "mode_read_only": "Solo lectura",
+      "mode_maintenance": "Interrupción total",
+      "status_scheduled": "Programado",
+      "status_active": "En curso",
+      "status_completed": "Completado",
+      "status_cancelled": "Cancelado",
+      "delete_confirm": "¿Eliminar «{title}»? Esta acción no se puede deshacer.",
+      "error_required": "Rellene el campo «{field}»",
+      "error_period": "El fin debe ser posterior al inicio",
+      "error_nonexistent_time": "Esta fecha y hora no existe debido al cambio de horario de verano. Elija otra hora."
     },
     "modules": {
       "load_failed": "No se pudieron cargar los módulos",

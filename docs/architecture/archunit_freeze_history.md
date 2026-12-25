@@ -1117,6 +1117,17 @@ CMP-261008-1704（FOLLOWERS_ONLY の記事が誰にも見えない）PR-A。マ�
 
 書き込みは自ドメインの `user_permission_groups` だけ。到達先の集合は `PermissionGroupSingleAssignmentAuditedTxTest` が完全一致で固定し、全件置換の入口を免除していないことも確かめる。D-1・D-3・D-5・UUID・`stored.rules` と凍結ストアは変更していない。監査済み例外の追加は、到達先を 3 Repository に限ることを条件にオーナー裁可済み（2026-12-22）。
 
+## 2026-12-22 CMP-261010-1128 サポーター承認の署名の付け替え（マスター裁可済み（2026-12-23））
+
+CMP-261010-1128 PR-1（限定公開へのサポーター申請）。承認・一括承認が、Controller が取引の外で取ったスコープ絞りの申請者の投影（`ApplicantProjection`）を受け取るよう引数を 1 つ足した（陣立て書 §2.3。運営アカウントの判定に使った申請者と承認する申請者を同じにする）。到達する Repository は従来と同じ（`membershipService.join` 経由の `auth.repository.UserRepository`・`membership.repository.MembershipRepository`）で、D-3T の 4 行の署名だけを付け替えた。件数は変えず、新しい依存先・入口は 0、refreeze はしない。
+
+| ストア | 入口 | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `SupporterService.approve(Long, String, Long)` | auth・membership の各 Repository（2） | 署名末尾に `ApplicantProjection` を追加 |
+| D-3T（296295dd） | `SupporterService.bulkApprove(BulkApproveRequest, String, Long)` | 同上（2） | 同上 |
+
+申請者の在籍の判定（一括でも 1 本）は membership の公開窓口 `MembershipService#findActiveRoleKinds`（値は `membership.dto.MembershipUserRoleKind` の record）で読み、Repository の射影 IF を supporter の取引から触らない。承認の共通手順（private）は membership に触れない手順 1〜4 だけに切り出し、入会は公開の 2 メソッドに置いた（クラス宣言の `@Transactional` で private メソッドも入口に数えられるため、共通手順が新しい入口の行を生まないようにした）。D-1・D-3・D-5・D-1 API 境界・UUID・`stored.rules` は変更していない。付け替えはマスター裁可済み（2026-12-23）。
+
 ## 2026-12-23 陣 A4-7 T1 モジュール上限の直列化とテンプレート適用の資格判定の監査済み例外 4 件（マスター裁可済み（2026-12-23））
 
 モジュールの有効件数の上限（無料プラン 10）は「件数の数え → 保存」で守るので一意制約では守れず、管理者 2 人が同時に切替・適用すると 11 件目が入る。これを防ぐため、切替とテンプレート適用は、親のチーム行（組織行）を各ドメインの公開 port `team/service/TeamRowLockPort`・`organization/service/OrganizationRowLockPort` の `lockForModuleChange`（中身は既存の `findByIdForUpdate`）でロックしてから数えて保存する。port は REQUIRED で呼び出し側の取引に参加する（ドメインをまたぐ MANDATORY は D-3P-1 が禁じるので使わない）。テンプレート適用は、有料の候補があるとき `EntitlementQueryService#isEntitled` で資格を読み、無ければ `TMPL_004` で全体を拒否する。

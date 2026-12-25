@@ -61,6 +61,7 @@ async function onOfferResolved() {
       :can-change-role="isAdminOrDeputy"
       :can-remove="isAdminOrDeputy"
       :can-assign-permission-groups="isAdmin && adminLens"
+      :can-manage-assigned-members="canGrantAdminOnlyPermissions"
       @assign-permission-groups="openPermissionGroups"
     />
     <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :member="permissionGroupTarget" :can-grant-admin-only="canGrantAdminOnlyPermissions" @assigned="memberTable?.refresh()" />

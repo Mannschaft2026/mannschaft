@@ -23,8 +23,16 @@
       "complete": "完成",
       "dialog_edit_title": "编辑维护计划",
       "dialog_create_title": "创建维护计划",
-      "mode_partial": "部分停机",
-      "mode_full": "全面停机"
+      "mode_read_only": "只读",
+      "mode_maintenance": "全面停机",
+      "status_scheduled": "已计划",
+      "status_active": "进行中",
+      "status_completed": "已完成",
+      "status_cancelled": "已取消",
+      "delete_confirm": "确定要删除“{title}”吗？此操作无法撤销。",
+      "error_required": "请填写{field}",
+      "error_period": "结束时间必须晚于开始时间",
+      "error_nonexistent_time": "由于夏令时切换，该日期时间不存在。请指定其他时间。"
     },
     "modules": {
       "load_failed": "获取模块列表失败",

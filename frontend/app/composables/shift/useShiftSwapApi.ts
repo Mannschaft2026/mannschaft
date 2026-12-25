@@ -1,3 +1,4 @@
+import type { components } from '~/types/generated'
 import type {
   CreateSwapRequestRequest,
   ResolveSwapRequestRequest,
@@ -21,6 +22,14 @@ export interface CreateSwapRequestOptions {
 
 export function useShiftSwapApi() {
   const api = useApi()
+
+  /** ログイン本人が提出した交代申請の保存履歴を取得する。 */
+  async function listMySwapRequests(): Promise<components['schemas']['SwapRequestResponse'][]> {
+    const res = await api<{ data: components['schemas']['SwapRequestResponse'][] }>(
+      '/api/v1/shifts/my/swap-requests',
+    )
+    return res.data
+  }
 
   /**
    * 指定チームの交代リクエスト一覧を取得する（当該チームの管理者のみ）。
@@ -98,6 +107,7 @@ export function useShiftSwapApi() {
   }
 
   return {
+    listMySwapRequests,
     listSwapRequests,
     createSwapRequest,
     deleteSwapRequest,

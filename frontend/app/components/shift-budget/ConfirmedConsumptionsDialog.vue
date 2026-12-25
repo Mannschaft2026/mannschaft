@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { parseApiError } from '~/utils/apiError'
+import { ALLOCATION_AMOUNT_KEYS } from '~/utils/shiftBudgetCorrection'
 import type {
   AllocationResponse,
   ConfirmedConsumptionItem,
@@ -23,6 +24,8 @@ const visible = defineModel<boolean>('visible', { required: true })
 
 const emit = defineEmits<{
   released: []
+  /** 開いた時点で取り直した割当詳細。 */
+  refreshed: [allocation: AllocationResponse]
 }>()
 
 const { t } = useI18n()
@@ -31,6 +34,8 @@ const api = useShiftBudgetApi()
 const { formatDateTime } = useDatetime()
 
 const detail = ref<ConfirmedConsumptionListResponse | null>(null)
+/** 明細と同じ時点の割当詳細。訂正累計・訂正後の額は、一覧表示時点の props ではなくこちらを出す。 */
+const latest = ref<AllocationResponse | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 const reason = ref('')
@@ -53,15 +58,21 @@ async function load() {
   const organizationId = props.organizationId
   const allocation = props.allocation
   detail.value = null
+  latest.value = null
   loadError.value = ''
   releaseError.value = ''
   reason.value = ''
   if (!organizationId || !allocation) return
   loading.value = true
   try {
-    const res = await api.listConfirmedConsumptions(organizationId, allocation.id)
+    const [res, current] = await Promise.all([
+      api.listConfirmedConsumptions(organizationId, allocation.id),
+      api.getAllocation(organizationId, allocation.id),
+    ])
     if (request !== loadRequest) return
     detail.value = res
+    latest.value = current
+    emit('refreshed', current)
   }
   catch (error) {
     if (request !== loadRequest) return
@@ -97,10 +108,27 @@ async function release() {
 }
 
 watch(
-  () => [visible.value, props.allocation?.id] as const,
-  ([isVisible]) => {
-    if (isVisible) load()
-    else ++loadRequest
+  [
+    () => visible.value,
+    () => props.allocation?.id,
+    () => ALLOCATION_AMOUNT_KEYS.map(key => props.allocation?.[key]).join(),
+  ],
+  ([isVisible, id], [wasVisible, previousId]) => {
+    if (!isVisible) {
+      ++loadRequest
+      return
+    }
+    if (!wasVisible || id !== previousId) {
+      load()
+      return
+    }
+    // 開いたまま親の一覧の金額が変わった。取得中か表示と違えば取り直す（入力した解除理由は残す）。
+    // 一覧の値が変わったときだけ動くので、一覧と詳細が食い違ったままでも繰り返さない
+    const current = latest.value
+    if (!loading.value && (!current || ALLOCATION_AMOUNT_KEYS.every(key => current[key] === props.allocation?.[key]))) return
+    const typed = reason.value
+    load()
+    reason.value = typed
   },
   { immediate: true },
 )
@@ -122,18 +150,27 @@ watch(
     </Message>
 
     <div v-else-if="detail" class="flex flex-col gap-4" data-testid="confirmed-consumptions-body">
-      <dl class="grid grid-cols-3 gap-3 text-sm">
+      <dl class="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
         <div>
-          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.count') }}</dt>
+          <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.confirmedConsumption.count') }}</dt>
           <dd class="font-medium" data-testid="confirmed-consumptions-count">{{ detail.confirmed_count }}</dd>
         </div>
         <div>
-          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.confirmedAmount') }}</dt>
-          <dd class="font-medium">{{ formatAmount(detail.confirmed_amount) }} {{ allocation?.currency }}</dd>
+          <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.confirmedConsumption.postedAmount') }}</dt>
+          <dd class="font-medium">{{ formatAmount(detail.posted_amount) }} {{ allocation?.currency }}</dd>
+        </div>
+        <!-- 締めた時点の額（元明細の合計）・締め後の累計・訂正後の額は、それぞれ API の値をそのまま出す -->
+        <div>
+          <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.confirmedConsumption.closedAmount') }}</dt>
+          <dd class="font-medium" data-testid="confirmed-consumptions-closed-amount">{{ formatAmount(detail.confirmed_amount) }} {{ allocation?.currency }}</dd>
         </div>
         <div>
-          <dt class="text-surface-500">{{ t('shiftBudget.confirmedConsumption.postedAmount') }}</dt>
-          <dd class="font-medium">{{ formatAmount(detail.posted_amount) }} {{ allocation?.currency }}</dd>
+          <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.confirmedConsumption.correctionTotal') }}</dt>
+          <dd class="font-medium" data-testid="confirmed-consumptions-correction-total">{{ formatAmount(latest?.correction_delta_total) }} {{ allocation?.currency }}</dd>
+        </div>
+        <div>
+          <dt class="text-surface-500 dark:text-surface-400">{{ t('shiftBudget.confirmedConsumption.correctedAmount') }}</dt>
+          <dd class="font-medium" data-testid="confirmed-consumptions-corrected-amount">{{ formatAmount(latest?.confirmed_amount) }} {{ allocation?.currency }}</dd>
         </div>
       </dl>
 

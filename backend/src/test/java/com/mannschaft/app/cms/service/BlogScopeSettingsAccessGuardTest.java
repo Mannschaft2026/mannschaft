@@ -49,9 +49,9 @@ class BlogScopeSettingsAccessGuardTest {
     private BlogScopeSettingsAccessGuard guard;
 
     @Test
-    @DisplayName("チームの ADMIN / MANAGE_CONTENT の DEPUTY（hasAdminOrPermissionInScope が真）は通す")
+    @DisplayName("チームの ADMIN / MANAGE_CONTENT の DEPUTY（hasAdminOrDelegatedPermissionInScope が真）は通す")
     void チームの管理者は通す() {
-        given(accessControlService.hasAdminOrPermissionInScope(USER, SCOPE, "TEAM", "MANAGE_CONTENT")).willReturn(true);
+        given(accessControlService.hasAdminOrDelegatedPermissionInScope(USER, SCOPE, "TEAM", "MANAGE_CONTENT")).willReturn(true);
 
         assertThatCode(() -> guard.requireScopeManager(true, SCOPE, USER)).doesNotThrowAnyException();
         verify(teamService).assertActiveTeamExists(SCOPE);
@@ -61,7 +61,7 @@ class BlogScopeSettingsAccessGuardTest {
     @Test
     @DisplayName("組織の管理者は ORGANIZATION で判定して通す")
     void 組織の管理者は通す() {
-        given(accessControlService.hasAdminOrPermissionInScope(USER, SCOPE, "ORGANIZATION", "MANAGE_CONTENT"))
+        given(accessControlService.hasAdminOrDelegatedPermissionInScope(USER, SCOPE, "ORGANIZATION", "MANAGE_CONTENT"))
                 .willReturn(true);
 
         assertThatCode(() -> guard.requireScopeManager(false, SCOPE, USER)).doesNotThrowAnyException();
@@ -71,7 +71,7 @@ class BlogScopeSettingsAccessGuardTest {
     @Test
     @DisplayName("管理者でない所属者は 403 COMMON_002")
     void 所属者は403() {
-        given(accessControlService.hasAdminOrPermissionInScope(USER, SCOPE, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+        given(accessControlService.hasAdminOrDelegatedPermissionInScope(USER, SCOPE, "TEAM", "MANAGE_CONTENT")).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(USER, SCOPE, "TEAM")).willReturn(true);
 
         assertThatThrownBy(() -> guard.requireScopeManager(true, SCOPE, USER))
@@ -82,7 +82,7 @@ class BlogScopeSettingsAccessGuardTest {
     @Test
     @DisplayName("部外者はチームなら 404 CMS_024、組織なら 404 CMS_025")
     void 部外者は404() {
-        given(accessControlService.hasAdminOrPermissionInScope(any(), any(), anyString(), anyString())).willReturn(false);
+        given(accessControlService.hasAdminOrDelegatedPermissionInScope(any(), any(), anyString(), anyString())).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(any(), any(), anyString())).willReturn(false);
 
         assertThatThrownBy(() -> guard.requireScopeManager(true, SCOPE, USER))
@@ -106,6 +106,6 @@ class BlogScopeSettingsAccessGuardTest {
         assertThatThrownBy(() -> guard.requireScopeManager(false, SCOPE, USER))
                 .isInstanceOfSatisfying(BusinessException.class,
                         e -> org.assertj.core.api.Assertions.assertThat(e.getErrorCode()).isEqualTo(CmsErrorCode.ORG_NOT_FOUND));
-        verify(accessControlService, never()).hasAdminOrPermissionInScope(any(), any(), anyString(), anyString());
+        verify(accessControlService, never()).hasAdminOrDelegatedPermissionInScope(any(), any(), anyString(), anyString());
     }
 }

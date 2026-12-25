@@ -1,5 +1,12 @@
 <script setup lang="ts">
-import type { ModuleCatalog, ModuleCatalogItem } from '~/composables/useAdminDashboardApi'
+import type { ModuleCatalogItem } from '~/composables/useAdminDashboardApi'
+import {
+  closureStateOfView,
+  extendedScopeRejection,
+  useExtendedScopeView,
+  type ExtendedScopeView,
+} from '~/composables/useExtendedScopeView'
+import type { ClosureState } from '~/constants/featureGates'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -10,6 +17,9 @@ const { t } = useI18n()
 const { moduleName, moduleDescription } = useModuleCatalogI18n()
 const adminApi = useAdminDashboardApi()
 const notification = useNotification()
+const flagStore = useFeatureFlagStore()
+const extendedScopeOpen = useExtendedScopeOpen()
+const { refreshClosure, syncClosure } = useExtendedScopeView()
 
 const modules = ref<ModuleCatalogItem[]>([])
 const planLimit = ref(0)
@@ -18,22 +28,66 @@ const hasPaidPlan = ref(false)
 const loading = ref(false)
 const togglingIds = ref<number[]>([])
 const showGuide = ref(false)
+/** 表示中のカタログの表示版。 */
+const view = ref<ExtendedScopeView | null>(null)
+let catalogRequestId = 0
+/** 取得中の要求を始めたときの開閉。取得していなければ null。 */
+let pendingStartedState: ClosureState | null = null
+/** 直近の取得に失敗したか。失敗したら古いカタログは出さず、再試行させる。 */
+const loadFailed = ref(false)
+/** 閉鎖中の文言にするか。BE が返した表示版に従い、無ければ公開フラグ（未取得・失敗は閉鎖側）。 */
+const scopeClosed = computed(() =>
+  view.value === null ? !extendedScopeOpen.value : view.value === 'CLOSED',
+)
 
-async function fetchCatalog() {
+async function fetchCatalog(reconcile = true) {
+  const requestId = ++catalogRequestId
+  const startedState = flagStore.closureState
+  pendingStartedState = startedState
+  loadFailed.value = false
   loading.value = true
   try {
-    const data: ModuleCatalog = await adminApi.getModuleCatalog(props.scopeType, props.scopeId)
+    const res = await adminApi.getModuleCatalogWithView(props.scopeType, props.scopeId)
+    if (requestId !== catalogRequestId) return
+    // 公開フラグと食い違う応答は表示しない。取得中に開閉が変わっていれば取り直し、
+    // そうでなければ公開フラグを取り直してから 1 回だけ取り直す（2 回目も食い違えば BE の応答に従う）。
+    if (isViewMismatched(res.view) && (reconcile || startedState !== flagStore.closureState)) {
+      await refreshClosure()
+      await nextTick()
+      if (requestId === catalogRequestId) await fetchCatalog(false)
+      return
+    }
+    const data = res.data
+    view.value = res.view
     modules.value = data.modules ?? []
     planLimit.value = data.planLimit ?? 0
     enabledCount.value = data.enabledCount ?? 0
     hasPaidPlan.value = data.hasPaidPlan ?? false
+    // 公開フラグが未取得なら取り直す（食い違えば watcher がカタログを取り直す）。
+    if (reconcile) void syncClosure(res.view)
   }
   catch {
+    if (requestId !== catalogRequestId) return
+    // 開閉が変わった後の古い一覧を残さない（閉鎖対象の再表示・再操作を防ぐ）。
+    modules.value = []
+    view.value = null
+    planLimit.value = 0
+    enabledCount.value = 0
+    hasPaidPlan.value = false
+    loadFailed.value = true
     notification.error(t('module_settings.fetch_error'))
   }
   finally {
-    loading.value = false
+    if (requestId === catalogRequestId) {
+      loading.value = false
+      pendingStartedState = null
+    }
   }
+}
+
+function isViewMismatched(value: ExtendedScopeView | null): boolean {
+  const state = flagStore.closureState
+  return value !== null && state !== 'unknown' && closureStateOfView(value) !== state
 }
 
 /**
@@ -62,7 +116,9 @@ function badgeLabel(item: ModuleCatalogItem): string | null {
     case 'level':
       return t('module_settings.badge.level_unavailable')
     case 'paid':
-      return t('module_settings.badge.paid_plan')
+      return scopeClosed.value
+        ? t('module_settings.badge.paid_plan_closed')
+        : t('module_settings.badge.paid_plan')
     case 'limit':
       return t('module_settings.badge.limit_reached', { limit: planLimit.value })
     default:
@@ -74,10 +130,16 @@ function badgeLabel(item: ModuleCatalogItem): string | null {
 function resolveToggleErrorMessage(err: unknown): string {
   const code = (err as { data?: { error?: { code?: string } } })?.data?.error?.code
   switch (code) {
+    case 'FEATURE_GATE_001':
+      return t('module_settings.error.feature_closed')
     case 'TMPL_004':
-      return t('module_settings.error.paid_required')
+      return scopeClosed.value
+        ? t('module_settings.error.paid_required_closed')
+        : t('module_settings.error.paid_required')
     case 'TMPL_003':
-      return t('module_settings.error.limit_reached')
+      return scopeClosed.value
+        ? t('module_settings.error.limit_reached_closed')
+        : t('module_settings.error.limit_reached')
     case 'TMPL_005':
       return t('module_settings.error.level_unavailable')
     default:
@@ -101,13 +163,34 @@ async function toggle(item: ModuleCatalogItem, enabled: boolean) {
   }
   catch (err) {
     notification.error(resolveToggleErrorMessage(err))
+    // 閉鎖中の拒否は、公開フラグと一覧を取り直して非表示に揃える。
+    if (extendedScopeRejection(err)) {
+      const requestsBefore = catalogRequestId
+      await refreshClosure()
+      await nextTick()
+      // 開閉の変化を見た watcher が取り直しを始めていれば、重ねて取らない。
+      if (catalogRequestId === requestsBefore) await fetchCatalog()
+    }
   }
   finally {
     togglingIds.value = togglingIds.value.filter((tid) => tid !== id)
   }
 }
 
-onMounted(fetchCatalog)
+// 画面の他の操作で開閉の変化が分かったら、このカタログも取り直す。
+watch(
+  () => flagStore.closureState,
+  (state) => {
+    if (state === 'unknown') return
+    // 取得中に開閉が変わった（未取得からの確定を含む）ら、その応答は捨てて取り直す。
+    const changedWhilePending = pendingStartedState !== null && pendingStartedState !== state
+    if (changedWhilePending || (pendingStartedState === null && isViewMismatched(view.value))) {
+      void fetchCatalog()
+    }
+  },
+)
+
+onMounted(() => fetchCatalog())
 </script>
 
 <template>
@@ -130,7 +213,7 @@ onMounted(fetchCatalog)
           rounded
           size="small"
           :loading="loading"
-          @click="fetchCatalog"
+          @click="fetchCatalog()"
         />
       </div>
     </div>
@@ -138,6 +221,12 @@ onMounted(fetchCatalog)
     <div v-if="loading" class="flex justify-center py-10">
       <LoadingBounce />
     </div>
+
+    <DashboardErrorState
+      v-else-if="loadFailed"
+      :message="t('module_settings.fetch_error')"
+      @retry="fetchCatalog()"
+    />
 
     <div
       v-else-if="modules.length === 0"

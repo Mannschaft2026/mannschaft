@@ -1,3 +1,4 @@
+import { fetchWithView, type Viewed } from '~/composables/useExtendedScopeView'
 import type { components } from '~/types/generated'
 
 /** チーム／組織の機能カタログ（生成型）。team/org で item の trialExpiresAt 有無が異なる。 */
@@ -12,6 +13,16 @@ export type ModuleCatalogItem =
 
 /** 管理者ダッシュボードの集計（生成型）。openReports は通報機能の閉鎖中は項目ごと無い。 */
 export type AdminDashboardSummary = components['schemas']['AdminDashboardResponse']
+
+type ModuleListEntry = { moduleId: number; moduleName: string; moduleSlug: string; isEnabled: boolean }
+
+function toModuleListItems(modules: ModuleListEntry[]) {
+  return modules.map((m) => ({
+    moduleId: String(m.moduleId),
+    name: m.moduleName,
+    enabled: m.isEnabled,
+  }))
+}
 
 export function useAdminDashboardApi() {
   const api = useApi()
@@ -33,14 +44,20 @@ export function useAdminDashboardApi() {
   }
 
   async function listModules(scopeType: 'team' | 'organization', scopeId: string) {
-    const res = await api<{
-      data: { moduleId: number; moduleName: string; moduleSlug: string; isEnabled: boolean }[]
-    }>(`${scopeBase(scopeType, scopeId)}/modules`)
-    return res.data.map((m) => ({
-      moduleId: String(m.moduleId),
-      name: m.moduleName,
-      enabled: m.isEnabled,
-    }))
+    const res = await api<{ data: ModuleListEntry[] }>(`${scopeBase(scopeType, scopeId)}/modules`)
+    return toModuleListItems(res.data)
+  }
+
+  /** {@link listModules} の版付き。表示版は BE が範囲外を隠した時点の開閉。 */
+  async function listModulesWithView(
+    scopeType: 'team' | 'organization',
+    scopeId: string,
+  ): Promise<Viewed<ReturnType<typeof toModuleListItems>>> {
+    const res = await fetchWithView<{ data: ModuleListEntry[] }>(
+      api,
+      `${scopeBase(scopeType, scopeId)}/modules`,
+    )
+    return { data: toModuleListItems(res.data.data), view: res.view }
   }
 
   /**
@@ -58,6 +75,18 @@ export function useAdminDashboardApi() {
     return res.data
   }
 
+  /** {@link getModuleCatalog} の版付き。 */
+  async function getModuleCatalogWithView(
+    scopeType: 'team' | 'organization',
+    scopeId: string,
+  ): Promise<Viewed<ModuleCatalog>> {
+    const res = await fetchWithView<{ data: ModuleCatalog }>(
+      api,
+      `${scopeBase(scopeType, scopeId)}/modules/catalog`,
+    )
+    return { data: res.data.data, view: res.view }
+  }
+
   async function toggleModule(
     scopeType: 'team' | 'organization',
     scopeId: string,
@@ -71,5 +100,13 @@ export function useAdminDashboardApi() {
     })
   }
 
-  return { getDashboard, getSystemDashboard, listModules, getModuleCatalog, toggleModule }
+  return {
+    getDashboard,
+    getSystemDashboard,
+    listModules,
+    listModulesWithView,
+    getModuleCatalog,
+    getModuleCatalogWithView,
+    toggleModule,
+  }
 }

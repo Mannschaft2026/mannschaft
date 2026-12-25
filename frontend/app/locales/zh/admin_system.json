@@ -1,0 +1,96 @@
+{
+  "admin_system": {
+    "analytics": {
+      "title": "业务分析",
+      "description": "查看收入、用户和模块的统计数据",
+      "reload": "重新加载",
+      "this_month": "本月",
+      "last_month": "上月",
+      "last_3_months": "过去3个月",
+      "this_year": "今年",
+      "load_failed": "获取分析数据失败",
+      "net_revenue": "净收入（日元）",
+      "new_users": "新增用户",
+      "churned_users": "流失用户",
+      "mrr": "月收入（MRR）",
+      "month_over_month": "较上月 {rate}%",
+      "active_users": "活跃用户",
+      "paying_users_count": "付费用户：{count}人",
+      "churn_rate_latest": "流失率（最近）",
+      "user_churn_rate": "用户流失率",
+      "converted_users": "付费转化用户数",
+      "conversion_rate": "转化率：{rate}",
+      "revenue_trend": "收入趋势",
+      "user_changes": "用户增减",
+      "no_data": "暂无数据",
+      "module_ranking": "模块收入排行",
+      "module_name": "模块名称",
+      "active_teams": "使用团队数",
+      "revenue": "收入（日元）",
+      "revenue_share": "收入占比",
+      "growth_rate": "增长率",
+      "churn_rate": "流失率"
+    },
+    "beta_restriction": {
+      "load_failed": "获取设置失败",
+      "save_failed": "保存设置失败",
+      "restriction": "限制"
+    },
+    "email_outbox": {
+      "var_key": "键",
+      "var_value": "值",
+      "range": "第 {from}–{to} 条，共 {total} 条"
+    },
+    "feedbacks": {
+      "untitled": "（无标题）"
+    },
+    "incident_banners": {
+      "reload": "重新加载",
+      "period": "{from} – {to}"
+    },
+    "nav_features": {
+      "title": "导航功能管理",
+      "add_item": "添加项目",
+      "dialog_create": "添加导航项目",
+      "dialog_edit": "编辑：{key}",
+      "key": "键名",
+      "key_with_pattern": "键名（{pattern}）",
+      "label_key": "i18n 键名",
+      "icon": "图标",
+      "path": "路径",
+      "order": "顺序",
+      "sort_order": "显示顺序",
+      "fixed": "固定",
+      "paid": "付费",
+      "paid_required": "需付费",
+      "enabled": "已启用",
+      "mobile_visible": "在移动端显示",
+      "example": "例如：{value}",
+      "add": "添加",
+      "load_failed": "获取失败",
+      "enabled_done": "已启用",
+      "disabled_done": "已停用",
+      "updated": "已更新",
+      "update_failed": "更新失败",
+      "added": "已添加",
+      "add_failed": "添加失败",
+      "delete_confirm": "要删除“{key}”吗？",
+      "deleted": "已删除",
+      "delete_failed": "删除失败"
+    },
+    "village_categories": {
+      "reload": "重新加载",
+      "load_failed": "村庄类别管理 – 获取失败",
+      "name_required": "类别名称为必填项",
+      "name_too_long": "请输入不超过{max}个字符",
+      "added": "已添加类别",
+      "updated": "已编辑类别",
+      "save_failed": "保存失败",
+      "deleted": "已删除",
+      "delete_failed": "删除失败",
+      "level_n": "第{level}层",
+      "level": "层级",
+      "empty": "尚未登记类别"
+    }
+  }
+}

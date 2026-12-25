@@ -74,20 +74,68 @@ function slotLabel(swap: SwapRequestResponse): string {
 }
 
 /**
- * 承諾ボタンを出す条件。
+ * 承諾ボタンを出す条件（BE の承諾資格に揃える。CMP-261223-1753）。
  *
- * BE（`ShiftSwapService#acceptSwapRequest`）の認可は「当該チームのメンバー（SUPPORTER 不可）で
- * PENDING かつ申請者本人でないこと」であり、`accepterId` は<b>承諾した瞬間に初めて確定する</b>。
- * かつて `accepterId === 自分` を条件にしていたため、承諾前は常に null で誰にも押せなかった。
- * 一覧は BE 側で「自分に関係する依頼」だけに絞られて返るため、ここでは BE の認可条件に揃える。
+ * BE（`ShiftSwapFacade#acceptSwapRequest`）は「当該チームのメンバー（SUPPORTER 不可）で、PENDING かつ申請者本人でなく、
+ * 全体募集（OPEN_CALL）か、相手を指名した依頼（SPECIFIC）なら指名に自分が含まれる」ときだけ承諾を受け付ける
+ * （指名外は管理者でも拒否される）。`accepterId` は承諾した瞬間に初めて確定するので条件に使わない。
+ * 募集モードは BE が正規化して返す（isOpenCall だけが立つ旧行も OPEN_CALL）。募集モードが分からない行と、
+ * ログインユーザーが未確定のときはボタンを出さない（押しても通らないボタンを見せない）。
  */
 function canAccept(swap: SwapRequestResponse): boolean {
-  return swap.status === 'PENDING' && swap.requesterId !== currentUserId.value
+  const me = currentUserId.value
+  if (me == null || swap.status !== 'PENDING' || swap.requesterId === me) return false
+  return isAddressedTo(swap, me)
 }
 
-/** 承認・却下は管理者かつ ACCEPTED のみ（BE は ACCEPTED 以外を受け付けない）。 */
+/**
+ * 依頼がそのユーザーに宛てられているか（全体募集なら誰にでも、指名なら宛先に含まれる人だけ）。
+ * 承諾の資格（canAccept）と承認の可否（canApprove）で共用する。募集モードが分からない行は宛てられていない扱い。
+ */
+function isAddressedTo(swap: SwapRequestResponse, userId: number): boolean {
+  if (swap.recipientMode === 'OPEN_CALL') return true
+  if (swap.recipientMode === 'SPECIFIC') return swap.targetUserIds?.includes(userId) === true
+  return false
+}
+
+/**
+ * カードに出す宛先の文言。指名の依頼が全体募集と区別でき、指名された本人が自分宛てだと分かるようにする。
+ * 指名された人の名前は応答に無いので出さない。募集モードが分からない行には何も出さない。
+ */
+function recipientLabel(swap: SwapRequestResponse): string | null {
+  if (swap.recipientMode === 'OPEN_CALL') return t('shift.swap.list.recipientOpenCall')
+  if (swap.recipientMode !== 'SPECIFIC') return null
+  const me = currentUserId.value
+  return me != null && isAddressedTo(swap, me)
+    ? t('shift.swap.list.recipientMe')
+    : t('shift.swap.list.recipientSpecific')
+}
+
+/** 承認・却下は管理者かつ ACCEPTED のみ（BE は ACCEPTED 以外を受け付けない）。却下ボタンはこの条件で出す。 */
 function canResolve(swap: SwapRequestResponse): boolean {
   return props.canManage === true && swap.status === 'ACCEPTED'
+}
+
+/**
+ * 承認ボタンを出す条件（CMP-261223-1753）。BE（`ShiftSwapService#resolveSwapRequest`）は承認のときにも指名を確かめ、
+ * 指名外の人が受諾した SPECIFIC の依頼（修正前に承諾されて残った依頼）の APPROVE を 403 COMMON_002 で拒む。
+ * 押しても必ず通らない承認ボタンは出さない（却下はできる）。受諾者が未確定の行にも出さない。
+ */
+function canApprove(swap: SwapRequestResponse): boolean {
+  return canResolve(swap) && swap.accepterId != null && isAddressedTo(swap, swap.accepterId)
+}
+
+/**
+ * 承認ボタンが無い理由を出す条件。指名外の人が受諾した依頼に限る
+ * （受諾者未確定・募集モード不明の行に「指名されていない人が引き受けた」と出すと事実と違うため）。
+ */
+function isAcceptedByUndesignated(swap: SwapRequestResponse): boolean {
+  return (
+    canResolve(swap) &&
+    swap.recipientMode === 'SPECIFIC' &&
+    swap.accepterId != null &&
+    !isAddressedTo(swap, swap.accepterId)
+  )
 }
 
 /** 申請者本人は PENDING の自分の依頼を取り下げられる。 */
@@ -182,69 +230,87 @@ onMounted(load)
         v-for="swap in swaps"
         :key="swap.id"
         :data-testid="`swap-row-${swap.id}`"
-        class="flex items-center gap-3 rounded-lg border border-surface-300 p-3 dark:border-surface-600"
+        class="flex flex-col gap-2 rounded-lg border border-surface-300 p-3 md:flex-row md:items-center md:gap-3 dark:border-surface-600"
       >
-        <div class="min-w-0 flex-1">
+        <!-- md 未満は本文を全幅にし、ステータスとボタンを下へ回す（横並びだと本文列が潰れる） -->
+        <div class="min-w-0 md:flex-1">
           <p class="text-sm">
             <span class="font-medium">{{ requesterLabel(swap) }}</span>
             <span class="text-surface-500"> → </span>
             <span class="font-medium">{{ accepterLabel(swap) }}</span>
           </p>
           <p class="text-xs text-surface-500">{{ slotLabel(swap) }}</p>
+          <Tag
+            v-if="recipientLabel(swap)"
+            :data-testid="`swap-recipient-${swap.id}`"
+            :value="recipientLabel(swap) ?? undefined"
+            severity="secondary"
+            class="max-w-full"
+          />
           <p v-if="swap.reason" class="text-xs text-surface-400">
             {{ t('shift.swap.list.reason', { reason: swap.reason }) }}
           </p>
+          <p
+            v-if="isAcceptedByUndesignated(swap)"
+            :data-testid="`swap-approve-blocked-${swap.id}`"
+            class="text-xs text-red-600 dark:text-red-400"
+          >
+            {{ t('shift.swap.list.approveBlockedNotDesignated') }}
+          </p>
         </div>
-        <Tag
-          :value="statusLabel(swap.status)"
-          :severity="statusConfig[swap.status]?.severity ?? 'secondary'"
-          rounded
-        />
-        <div class="flex gap-1">
-          <Button
-            v-if="canAccept(swap)"
-            :data-testid="`swap-accept-${swap.id}`"
-            :label="t('shift.swap.accept')"
-            icon="pi pi-check"
-            severity="success"
-            text
+        <div class="flex flex-wrap items-center gap-2 md:shrink-0 md:flex-nowrap md:gap-3">
+          <Tag
+            :value="statusLabel(swap.status)"
+            :severity="statusConfig[swap.status]?.severity ?? 'secondary'"
             rounded
-            size="small"
-            @click="accept(swap.id)"
+            class="whitespace-nowrap"
           />
-          <Button
-            v-if="canResolve(swap)"
-            :data-testid="`swap-approve-${swap.id}`"
-            :label="t('shift.swap.approve')"
-            icon="pi pi-verified"
-            severity="success"
-            text
-            rounded
-            size="small"
-            @click="approve(swap.id)"
-          />
-          <Button
-            v-if="canResolve(swap)"
-            :data-testid="`swap-reject-${swap.id}`"
-            :label="t('shift.swap.reject')"
-            icon="pi pi-times"
-            severity="danger"
-            text
-            rounded
-            size="small"
-            @click="reject(swap.id)"
-          />
-          <Button
-            v-if="canCancel(swap)"
-            :data-testid="`swap-cancel-${swap.id}`"
-            :label="t('shift.swap.list.cancel')"
-            icon="pi pi-undo"
-            severity="secondary"
-            text
-            rounded
-            size="small"
-            @click="cancel(swap.id)"
-          />
+          <div class="ms-auto flex flex-wrap gap-1">
+            <Button
+              v-if="canAccept(swap)"
+              :data-testid="`swap-accept-${swap.id}`"
+              :label="t('shift.swap.accept')"
+              icon="pi pi-check"
+              severity="success"
+              text
+              rounded
+              size="small"
+              @click="accept(swap.id)"
+            />
+            <Button
+              v-if="canApprove(swap)"
+              :data-testid="`swap-approve-${swap.id}`"
+              :label="t('shift.swap.approve')"
+              icon="pi pi-verified"
+              severity="success"
+              text
+              rounded
+              size="small"
+              @click="approve(swap.id)"
+            />
+            <Button
+              v-if="canResolve(swap)"
+              :data-testid="`swap-reject-${swap.id}`"
+              :label="t('shift.swap.reject')"
+              icon="pi pi-times"
+              severity="danger"
+              text
+              rounded
+              size="small"
+              @click="reject(swap.id)"
+            />
+            <Button
+              v-if="canCancel(swap)"
+              :data-testid="`swap-cancel-${swap.id}`"
+              :label="t('shift.swap.list.cancel')"
+              icon="pi pi-undo"
+              severity="secondary"
+              text
+              rounded
+              size="small"
+              @click="cancel(swap.id)"
+            />
+          </div>
         </div>
       </div>
     </div>
