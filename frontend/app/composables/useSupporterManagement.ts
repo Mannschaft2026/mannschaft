@@ -1,3 +1,5 @@
+import { getApiErrorCode } from '~/utils/loadError'
+
 export interface SupporterItem {
   userId: number
   fullName: string
@@ -20,6 +22,12 @@ export const BULK_APPROVE_MAX = 100
 
 /** 申請一覧の 1 ページの件数（BE の既定と同じ）。 */
 const APPLICATIONS_PAGE_SIZE = 50
+
+/** 承認の失敗のうち、理由をパネルに出すもの（CMP-261010-1128 AC-1128-35）。 */
+const APPROVE_ERROR_KEYS: Record<string, string> = {
+  TEAM_004: 'scope_settings.applications.approveBlocked',
+  MEMBERSHIP_ACTIVE_EXISTS: 'scope_settings.applications.approveAlreadyMember',
+}
 
 export function useSupporterManagement(
   scopeType: Ref<'team' | 'organization'>,
@@ -57,6 +65,15 @@ export function useSupporterManagement(
   const selectedApplicationIds = ref<number[]>([])
   const bulkApproving = ref(false)
   const processingIds = ref<number[]>([])
+  /** 直近の承認が失敗した理由の文言キー。次の承認の成功で消す。 */
+  const approveErrorKey = ref<string | null>(null)
+
+  /** 理由を出せる失敗はパネルに出し、それ以外は従来どおり共通のエラー処理へ回す。 */
+  function handleApproveError(error: unknown, context: string) {
+    const key = APPROVE_ERROR_KEYS[getApiErrorCode(error) ?? '']
+    if (key) approveErrorKey.value = key
+    else handleApiError(error, context)
+  }
 
   const pendingApplications = computed(() => applications.value.filter((a) => a.status === 'PENDING'))
   // 再取得に失敗している間は追加ページを取らない（処理で前ページへ繰り上がった申請を飛ばさない）。読み込み済み範囲の再取得が成功すれば再開する
@@ -231,11 +248,12 @@ export function useSupporterManagement(
       } else {
         await orgApi.approveSupporterApplication(scopeId.value, applicationId)
       }
+      approveErrorKey.value = null
       removeProcessed([applicationId])
       notification.success('申請を承認しました')
       await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
-      handleApiError(error, 'サポーター承認')
+      handleApproveError(error, 'サポーター承認')
       await refreshAfterFailure()
     } finally {
       processingIds.value = processingIds.value.filter((id) => id !== applicationId)
@@ -274,11 +292,12 @@ export function useSupporterManagement(
       } else {
         await orgApi.bulkApproveSupporterApplications(scopeId.value, ids)
       }
+      approveErrorKey.value = null
       removeProcessed(ids)
       notification.success(`${ids.length}件の申請を一括承認しました`)
       await Promise.all([fetchApplications(loadedApplicationPage.value), fetchSupporters()])
     } catch (error) {
-      handleApiError(error, 'サポーター一括承認')
+      handleApproveError(error, 'サポーター一括承認')
       await refreshAfterFailure()
     } finally {
       bulkApproving.value = false
@@ -325,6 +344,7 @@ export function useSupporterManagement(
     loadMoreApplications,
     selectedApplicationIds,
     bulkApproving,
+    approveErrorKey,
     processingIds,
     pendingApplications,
     saveAutoApprove,
