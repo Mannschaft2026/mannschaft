@@ -2,6 +2,7 @@
   "incident": {
     "page": {
       "title": "事件管理",
+      "team_load_failed": "获取团队信息失败。",
       "org_load_failed": "获取组织信息失败。",
       "retry": "重试",
       "status_open": "未处理",
