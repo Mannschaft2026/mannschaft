@@ -2744,6 +2744,8 @@ public class GlobalExceptionHandler {
             Map.entry("ADMIN_007", HttpStatus.FORBIDDEN),        // 管理者変身はシステム管理者のみ
             Map.entry("ADMIN_010", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_READ_ONLY（閲覧のみのメンテナンス中）
             Map.entry("ADMIN_011", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_UNDER_MAINTENANCE（全面停止中）
+            Map.entry("ADMIN_012", HttpStatus.CONFLICT),        // MAINTENANCE_PERIOD_OVERLAP（予定の期間の重なり）
+            Map.entry("ADMIN_013", HttpStatus.CONFLICT),        // MAINTENANCE_ALREADY_IN_EFFECT（実施中・即時切替中の開始）
             Map.entry("PROXY_INPUT_005", HttpStatus.UNAUTHORIZED),
             Map.entry("PROXY_INPUT_006", HttpStatus.FORBIDDEN),
             Map.entry("PROXY_INPUT_007", HttpStatus.FORBIDDEN),

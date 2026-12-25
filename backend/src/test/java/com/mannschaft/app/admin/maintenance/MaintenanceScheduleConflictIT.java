@@ -1,10 +1,12 @@
 package com.mannschaft.app.admin.maintenance;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.mannschaft.app.admin.MaintenanceMode;
 import com.mannschaft.app.admin.MaintenanceStatus;
 import com.mannschaft.app.admin.SystemOperationMode;
 import com.mannschaft.app.admin.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -17,6 +19,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -158,7 +161,42 @@ class MaintenanceScheduleConflictIT extends AbstractMaintenanceTransitionIT {
         assertThat(scheduledAuditActors()).containsExactly(operatorId);
     }
 
+    @Test
+    @DisplayName("AC-22: 登録の監査は予定の ID・モード・開始・終了（UTC）だけを持ち、題名を残さない")
+    void AC22_登録の監査の中身() throws Exception {
+        MvcResult created = create(START, END);
+        assertThat(statusOf(created)).isEqualTo(201);
+
+        assertThat(scheduledAuditActors()).hasSize(1);
+        String metadata = jdbc.queryForObject(
+                "SELECT metadata FROM audit_logs WHERE event_type = 'MAINTENANCE_SCHEDULED' ORDER BY id DESC LIMIT 1",
+                String.class);
+        assertThat(objectMapper.readValue(metadata, new TypeReference<Map<String, Object>>() { }))
+                .containsOnlyKeys("scheduleId", "mode", "startsAt", "endsAt")
+                .containsEntry("mode", "READ_ONLY")
+                .containsEntry("startsAt", START.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant().toString())
+                .containsEntry("endsAt", END.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant().toString())
+                .hasEntrySatisfying("scheduleId", id -> assertThat(((Number) id).longValue())
+                        .isEqualTo(jdbc.queryForObject("SELECT id FROM maintenance_schedules", Long.class)));
+    }
+
+    @Test
+    @DisplayName("裁定1: 期間の重なりは ADMIN_012、実施中の「開始」は ADMIN_013 で見分けられる")
+    void 裁定1_理由をコードで見分けられる() throws Exception {
+        MaintenanceScheduleEntity active = planned(MaintenanceMode.READ_ONLY, START, END);
+        MaintenanceScheduleEntity another = planned(MaintenanceMode.MAINTENANCE, END, END.plusHours(1));
+        assertThat(statusOf(activate(active))).isEqualTo(200);
+
+        assertThat(errorCode(create(START, END))).isEqualTo("ADMIN_012");
+        assertThat(errorCode(update(another, START, END))).isEqualTo("ADMIN_012");
+        assertThat(errorCode(activate(another))).isEqualTo("ADMIN_013");
+    }
+
     // ===== 補助 =====
+
+    private String errorCode(MvcResult result) throws Exception {
+        return json(result).path("error").path("code").asText();
+    }
 
     private MvcResult create(LocalDateTime startsAt, LocalDateTime endsAt) throws Exception {
         return post(SCHEDULES_API, operatorToken, body(startsAt, endsAt));

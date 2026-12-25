@@ -56755,6 +56755,18 @@ export interface components {
             startsAt: string;
             title?: string;
         };
+        CommonErrorDetail: {
+            code?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ErrorResponse: {
+            error?: components["schemas"]["CommonErrorDetail"];
+        };
+        FieldError: {
+            field?: string;
+            message?: string;
+        };
         ApiResponseMaintenanceScheduleResponse: {
             data?: components["schemas"]["MaintenanceScheduleResponse"];
         };
@@ -62506,10 +62518,6 @@ export interface components {
             /** @description エラーメッセージ */
             message?: string;
         };
-        FieldError: {
-            field?: string;
-            message?: string;
-        };
         DeclineOrgInviteRequest: {
             block?: boolean;
         };
@@ -63606,14 +63614,6 @@ export interface components {
             /** @example 14:30:00 */
             startTime: string;
             title?: string;
-        };
-        CommonErrorDetail: {
-            code?: string;
-            fieldErrors?: components["schemas"]["FieldError"][];
-            message?: string;
-        };
-        ErrorResponse: {
-            error?: components["schemas"]["CommonErrorDetail"];
         };
         ApiResponseReservationSlotResponse: {
             data?: components["schemas"]["ReservationSlotResponse"];
@@ -98928,6 +98928,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
                 };
             };
+            /** @description 予定（SCHEDULED）でない（ADMIN_004）、または期間がほかの予定と重なる（ADMIN_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteSchedule: {
@@ -124977,6 +124986,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
                 };
             };
+            /** @description 期間がほかの予定と重なる（ADMIN_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     activateSchedule: {
@@ -124997,6 +125015,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
+                };
+            };
+            /** @description 予定（SCHEDULED）でない（ADMIN_004）、または別の予定の実施中・即時切替中（ADMIN_013） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
