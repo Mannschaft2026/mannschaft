@@ -209,7 +209,7 @@ class SharedFolderQueryServiceTest {
         }
 
         @Test
-        @DisplayName("ガードが 403（COMMON_002）で拒否したときも同じくそのまま伝える")
+        @DisplayName("ガードが 403（COMMON_002。最低可視ロール未満の所属者）で拒否したときも同じくそのまま伝える")
         void ガード拒否_403伝播() {
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(teamFolder()));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
@@ -566,7 +566,9 @@ class SharedFolderQueryServiceTest {
 
             service.authorizeLinkManageByFileId(FILE_ID, USER_ID);
 
-            verify(folderAccessGuard).authorizeDelete(folder, USER_ID);
+            // 判定は削除と同じ（見られない者への応答をファイル不在と同一にする 3 引数版。CMP-261222-1959）。
+            // 3 引数版は同一パッケージ内専用のため、引数の検証は service パッケージの SharedFolderManageConcealmentTest で行う。
+            verify(folderAccessGuard, never()).authorizeView(any(), anyLong());
         }
 
         @Test
@@ -747,7 +749,7 @@ class SharedFolderQueryServiceTest {
         }
 
         @Test
-        @DisplayName("AC-FD-4: ガードが 403（COMMON_002）で拒否→ 何も削除しない")
+        @DisplayName("AC-FD-4: ガードが 403（COMMON_002。中身を見られる一般メンバー）で拒否→ 何も削除しない")
         void ACFD4_拒否403_無副作用() {
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(teamFolder()));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))

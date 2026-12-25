@@ -66,6 +66,16 @@ class SharedFileLinkServiceAdditionalTest {
     @Mock
     private MembersOnlyTeamQuery membersOnlyTeamQuery;
 
+    /** CMP-261222-1959: リンク削除はリンクのファイル・フォルダを解決して管理認可を当てる。 */
+    @Mock
+    private com.mannschaft.app.filesharing.repository.SharedFileRepository fileRepository;
+
+    @Mock
+    private com.mannschaft.app.filesharing.repository.SharedFolderRepository folderRepository;
+
+    @Mock
+    private com.mannschaft.app.filesharing.service.SharedFolderAccessGuard folderAccessGuard;
+
     @InjectMocks
     private SharedFileLinkService service;
 
@@ -174,10 +184,56 @@ class SharedFileLinkServiceAdditionalTest {
             SharedFileLinkEntity entity = SharedFileLinkEntity.builder()
                     .fileId(FILE_ID).tokenHash(HASHER.hash("tok123")).accessCount(0).createdBy(USER_ID).build();
             given(linkRepository.findById(LINK_ID)).willReturn(Optional.of(entity));
+            given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(teamFile()));
+            given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(teamFolder()));
 
             service.deleteLink(LINK_ID);
 
             verify(linkRepository).delete(entity);
+        }
+
+        @Test
+        @DisplayName("CMP-261222-1959: リンクのファイルが無い（論理削除済み）ときは不在リンクと同一の LINK_NOT_FOUND で、リンク行を消さない")
+        void リンク削除_ファイル不在_LINK_NOT_FOUND() {
+            SharedFileLinkEntity entity = SharedFileLinkEntity.builder()
+                    .fileId(FILE_ID).tokenHash(HASHER.hash("tok123")).accessCount(0).createdBy(USER_ID).build();
+            given(linkRepository.findById(LINK_ID)).willReturn(Optional.of(entity));
+            given(fileRepository.findById(FILE_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.deleteLink(LINK_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.LINK_NOT_FOUND));
+            verify(linkRepository, org.mockito.Mockito.never()).delete(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261222-1959: リンクのファイルのフォルダが無いときも LINK_NOT_FOUND で、リンク行を消さない")
+        void リンク削除_フォルダ不在_LINK_NOT_FOUND() {
+            SharedFileLinkEntity entity = SharedFileLinkEntity.builder()
+                    .fileId(FILE_ID).tokenHash(HASHER.hash("tok123")).accessCount(0).createdBy(USER_ID).build();
+            given(linkRepository.findById(LINK_ID)).willReturn(Optional.of(entity));
+            given(fileRepository.findById(FILE_ID)).willReturn(Optional.of(teamFile()));
+            given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.deleteLink(LINK_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.LINK_NOT_FOUND));
+            verify(linkRepository, org.mockito.Mockito.never()).delete(any());
+        }
+
+        private static final Long FOLDER_ID = 300L;
+
+        private com.mannschaft.app.filesharing.entity.SharedFileEntity teamFile() {
+            return com.mannschaft.app.filesharing.entity.SharedFileEntity.builder()
+                    .id(FILE_ID).folderId(FOLDER_ID).name("doc.pdf").fileKey("k").fileSize(10L)
+                    .contentType("application/pdf").createdBy(USER_ID).currentVersion(1).build();
+        }
+
+        private com.mannschaft.app.filesharing.entity.SharedFolderEntity teamFolder() {
+            return com.mannschaft.app.filesharing.entity.SharedFolderEntity.builder()
+                    .id(FOLDER_ID).scopeType(FileScopeType.TEAM).teamId(5L).name("チーム").createdBy(USER_ID).build();
         }
 
         @Test
