@@ -56,6 +56,10 @@ const approveDivisionId = ref<number | null>(null)
 const approveDivisions = ref<TournamentDivision[]>([])
 const approveSaving = ref(false)
 
+// 却下・取消の処理中の移籍 id（別の移籍は並行して操作できる）
+const decliningIds = ref(new Set<string>())
+const cancellingIds = ref(new Set<string>())
+
 // アクティブタブ
 const activeTab = ref<'dispatch' | 'inbound'>('dispatch')
 
@@ -145,6 +149,8 @@ function openPromoteDialog() {
 }
 
 async function doPromote() {
+  // :loading は再描画後にしか効かず、閉じるアニメーション中もボタンは押せるためここで弾く
+  if (promoteSaving.value || !showPromoteDialog.value) return
   if (!selectedTournamentId.value || selectedPromotionIds.value.length === 0) return
   promoteSaving.value = true
   try {
@@ -171,6 +177,7 @@ function openRelegateDialog() {
 }
 
 async function doRelegate() {
+  if (relegationSaving.value || !showRelegateDialog.value) return
   if (!selectedTournamentId.value || selectedRelegationIds.value.length === 0) return
   relegationSaving.value = true
   try {
@@ -216,6 +223,7 @@ async function onApproveTournamentChange() {
 }
 
 async function doApprove() {
+  if (approveSaving.value || !showApproveDialog.value) return
   if (!approveTarget.value?.id || !approveTournamentId.value || !approveDivisionId.value) return
   approveSaving.value = true
   try {
@@ -236,25 +244,33 @@ async function doApprove() {
 
 // --- 却下 ---
 async function doDecline(transfer: LeagueTransferResponse) {
-  if (!transfer.id) return
+  const id = transfer.id
+  if (!id || decliningIds.value.has(id)) return
+  decliningIds.value.add(id)
   try {
-    await leagueTransfer.decline(transfer.id)
+    await leagueTransfer.decline(id)
     notification.success(t('tournament.transfer.decline_success'))
     await loadInbound()
   } catch {
     notification.error(t('tournament.transfer.decline_error'))
+  } finally {
+    decliningIds.value.delete(id)
   }
 }
 
 // --- 取消 ---
 async function doCancel(transfer: LeagueTransferResponse) {
-  if (!transfer.id) return
+  const id = transfer.id
+  if (!id || cancellingIds.value.has(id)) return
+  cancellingIds.value.add(id)
   try {
-    await leagueTransfer.cancel(transfer.id)
+    await leagueTransfer.cancel(id)
     notification.success(t('tournament.transfer.cancel_success'))
     await loadInbound()
   } catch {
     notification.error(t('tournament.transfer.cancel_error'))
+  } finally {
+    cancellingIds.value.delete(id)
   }
 }
 
@@ -513,6 +529,8 @@ watch(selectedTournamentId, loadCandidates)
                   severity="danger"
                   outlined
                   size="small"
+                  :loading="decliningIds.has(tr.id ?? '')"
+                  :disabled="decliningIds.has(tr.id ?? '')"
                   @click="doDecline(tr)"
                 />
               </div>
@@ -548,6 +566,8 @@ watch(selectedTournamentId, loadCandidates)
               outlined
               size="small"
               class="ml-auto"
+              :loading="cancellingIds.has(tr.id ?? '')"
+              :disabled="cancellingIds.has(tr.id ?? '')"
               @click="doCancel(tr)"
             />
           </div>
