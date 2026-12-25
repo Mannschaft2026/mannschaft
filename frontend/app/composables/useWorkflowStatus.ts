@@ -1,44 +1,35 @@
 import dayjs from 'dayjs'
 
+/** 申請の状態（DRAFT〜WITHDRAWN）とステップの状態（WAITING〜SKIPPED）の文言と色。BE の値が正。 */
+const STATUS_STYLES = {
+  DRAFT: { key: 'workflow.common.status_draft', severity: 'secondary' },
+  PENDING: { key: 'workflow.common.status_pending', severity: 'info' },
+  IN_PROGRESS: { key: 'workflow.common.status_in_progress', severity: 'info' },
+  APPROVED: { key: 'workflow.common.status_approved', severity: 'success' },
+  REJECTED: { key: 'workflow.common.status_rejected', severity: 'danger' },
+  CANCELLED: { key: 'workflow.common.status_cancelled', severity: 'secondary' },
+  WITHDRAWN: { key: 'workflow.common.status_withdrawn', severity: 'warn' },
+  WAITING: { key: 'workflow.common.status_waiting', severity: 'secondary' },
+  SKIPPED: { key: 'workflow.common.status_skipped', severity: 'secondary' },
+} as const
+
+type WorkflowStatusValue = keyof typeof STATUS_STYLES
+
+/** 申請一覧の絞り込みに出す状態（ステップ専用の WAITING・SKIPPED は含めない）。 */
+export const WORKFLOW_REQUEST_STATUSES = [
+  'DRAFT', 'PENDING', 'IN_PROGRESS', 'APPROVED', 'REJECTED', 'CANCELLED', 'WITHDRAWN',
+] as const
+
 export function useWorkflowStatus() {
   const { t } = useI18n()
   const { userTimezone } = useDatetime()
   function statusSeverity(status: string) {
-    switch (status) {
-      case 'DRAFT':
-        return 'secondary'
-      case 'SUBMITTED':
-        return 'info'
-      case 'APPROVED':
-        return 'success'
-      case 'REJECTED':
-        return 'danger'
-      case 'WITHDRAWN':
-        return 'warn'
-      default:
-        return 'info'
-    }
+    return STATUS_STYLES[status as WorkflowStatusValue]?.severity ?? 'info'
   }
 
   function statusLabel(status: string) {
-    switch (status) {
-      case 'DRAFT':
-        return t('workflow.common.status_draft')
-      case 'SUBMITTED':
-        return t('workflow.common.status_submitted')
-      case 'APPROVED':
-        return t('workflow.common.status_approved')
-      case 'REJECTED':
-        return t('workflow.common.status_rejected')
-      case 'WITHDRAWN':
-        return t('workflow.common.status_withdrawn')
-      case 'PENDING':
-        return t('workflow.common.status_pending')
-      case 'COMPLETED':
-        return t('workflow.common.status_completed')
-      default:
-        return status
-    }
+    const style = STATUS_STYLES[status as WorkflowStatusValue]
+    return style ? t(style.key) : status
   }
 
   function decisionLabel(decision: string | null) {

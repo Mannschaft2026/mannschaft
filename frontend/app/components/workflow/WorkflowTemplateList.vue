@@ -10,6 +10,7 @@ const props = defineProps<{
 const { t } = useI18n()
 const workflowApi = useWorkflowApi()
 const notification = useNotification()
+const { handleApiError } = useErrorHandler()
 const { formatDate } = useDatetime()
 
 const templates = ref<WorkflowTemplateResponse[]>([])
@@ -18,20 +19,14 @@ const loading = ref(true)
 const page = ref(0)
 const rows = ref(20)
 
-// 作成ダイアログ
-const showCreateDialog = ref(false)
+// 作成・編集は同じダイアログ（editTemplate が null なら作成）
+const showDialog = ref(false)
 const editTemplate = ref<WorkflowTemplateResponse | null>(null)
-const showEditDialog = ref(false)
-const submitting = ref(false)
-
-const form = ref({
-  name: '',
-  description: '',
-  isSealRequired: false,
-})
+const loadError = ref<unknown>(null)
 
 async function loadTemplates() {
   loading.value = true
+  loadError.value = null
   try {
     const res = await workflowApi.listTemplates(props.scopeType, props.scopeId, {
       page: page.value,
@@ -39,8 +34,9 @@ async function loadTemplates() {
     })
     templates.value = res.data
     totalRecords.value = res.meta.total
-  } catch {
-    templates.value = []
+  } catch (error) {
+    loadError.value = error
+    handleApiError(error, 'ワークフローテンプレート一覧の取得')
   } finally {
     loading.value = false
   }
@@ -52,8 +48,8 @@ async function onDelete(templateId: number) {
     await workflowApi.deleteTemplate(props.scopeType, props.scopeId, templateId)
     notification.success(t('workflow.template.deleted'))
     await loadTemplates()
-  } catch {
-    notification.error(t('workflow.common.delete_failed'))
+  } catch (error) {
+    handleApiError(error, 'ワークフローテンプレートの削除', t('workflow.common.delete_failed'))
   }
 }
 
@@ -67,63 +63,19 @@ async function onToggleActive(template: WorkflowTemplateResponse) {
       notification.success(t('workflow.template.activated'))
     }
     await loadTemplates()
-  } catch {
-    notification.error(t('workflow.template.operation_failed'))
+  } catch (error) {
+    handleApiError(error, 'ワークフローテンプレートの有効・無効', t('workflow.template.operation_failed'))
   }
 }
 
 function openEdit(template: WorkflowTemplateResponse) {
   editTemplate.value = template
-  form.value = {
-    name: template.name,
-    description: template.description ?? '',
-    isSealRequired: template.isSealRequired,
-  }
-  showEditDialog.value = true
+  showDialog.value = true
 }
 
 function openCreate() {
-  form.value = { name: '', description: '', isSealRequired: false }
-  showCreateDialog.value = true
-}
-
-async function submitCreate() {
-  if (!form.value.name.trim()) return
-  submitting.value = true
-  try {
-    await workflowApi.createTemplate(props.scopeType, props.scopeId, {
-      name: form.value.name.trim(),
-      description: form.value.description.trim() || undefined,
-      isSealRequired: form.value.isSealRequired,
-    })
-    notification.success(t('workflow.template.created'))
-    showCreateDialog.value = false
-    await loadTemplates()
-  } catch {
-    notification.error(t('workflow.template.create_failed'))
-  } finally {
-    submitting.value = false
-  }
-}
-
-async function submitEdit() {
-  if (!editTemplate.value || !form.value.name.trim()) return
-  submitting.value = true
-  try {
-    await workflowApi.updateTemplate(props.scopeType, props.scopeId, editTemplate.value.id, {
-      name: form.value.name.trim(),
-      description: form.value.description.trim() || undefined,
-      isSealRequired: form.value.isSealRequired,
-      version: editTemplate.value.version,
-    })
-    notification.success(t('workflow.template.updated'))
-    showEditDialog.value = false
-    await loadTemplates()
-  } catch {
-    notification.error(t('workflow.template.update_failed'))
-  } finally {
-    submitting.value = false
-  }
+  editTemplate.value = null
+  showDialog.value = true
 }
 
 function onPage(event: { page: number; rows: number }) {
@@ -143,12 +95,14 @@ defineExpose({ refresh: loadTemplates })
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-lg font-bold">{{ $t('workflow.template.heading') }}</h2>
       <Button v-if="canEdit" :label="$t('workflow.template.create_title')" icon="pi pi-plus" @click="openCreate" />
     </div>
 
+    <DashboardErrorState v-if="loadError" :error="loadError" show-retry @retry="loadTemplates" />
     <DataTable
+      v-else
       :value="templates"
       :loading="loading"
       lazy
@@ -191,13 +145,14 @@ defineExpose({ refresh: loadTemplates })
       <Column v-if="canEdit" :header="$t('label.actions')" style="width: 160px">
         <template #body="{ data }">
           <div class="flex gap-1">
-            <Button icon="pi pi-pencil" text rounded size="small" @click="openEdit(data)" />
+            <Button icon="pi pi-pencil" text rounded size="small" :aria-label="$t('workflow.template.edit_action')" @click="openEdit(data)" />
             <Button
               :icon="data.isActive ? 'pi pi-pause' : 'pi pi-play'"
               text
               rounded
               size="small"
               :severity="data.isActive ? 'warn' : 'success'"
+              :aria-label="$t(data.isActive ? 'workflow.template.deactivate_action' : 'workflow.template.activate_action')"
               @click="onToggleActive(data)"
             />
             <Button
@@ -206,6 +161,7 @@ defineExpose({ refresh: loadTemplates })
               rounded
               size="small"
               severity="danger"
+              :aria-label="$t('workflow.template.delete_action')"
               @click="onDelete(data.id)"
             />
           </div>
@@ -216,62 +172,13 @@ defineExpose({ refresh: loadTemplates })
       </template>
     </DataTable>
 
-    <!-- 作成ダイアログ -->
-    <Dialog
-      v-model:visible="showCreateDialog"
-      :header="$t('workflow.template.create_title')"
-      :style="{ width: '500px' }"
-      modal
-    >
-      <div class="flex flex-col gap-4">
-        <div>
-          <label class="mb-1 block text-sm font-medium"
-            >{{ $t('workflow.template.name') }} <span class="text-red-500">*</span></label
-          >
-          <InputText v-model="form.name" class="w-full" :placeholder="$t('workflow.template.name')" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('workflow.template.description') }}</label>
-          <Textarea v-model="form.description" rows="3" class="w-full" :placeholder="$t('workflow.template.description_placeholder')" />
-        </div>
-        <div class="flex items-center gap-2">
-          <Checkbox v-model="form.isSealRequired" :binary="true" input-id="sealReq" />
-          <label for="sealReq" class="text-sm">{{ $t('workflow.template.seal_required') }}</label>
-        </div>
-      </div>
-      <template #footer>
-        <Button :label="$t('button.cancel')" text @click="showCreateDialog = false" />
-        <Button :label="$t('button.create')" icon="pi pi-check" :loading="submitting" @click="submitCreate" />
-      </template>
-    </Dialog>
-
-    <!-- 編集ダイアログ -->
-    <Dialog
-      v-model:visible="showEditDialog"
-      :header="$t('workflow.template.edit_title')"
-      :style="{ width: '500px' }"
-      modal
-    >
-      <div class="flex flex-col gap-4">
-        <div>
-          <label class="mb-1 block text-sm font-medium"
-            >{{ $t('workflow.template.name') }} <span class="text-red-500">*</span></label
-          >
-          <InputText v-model="form.name" class="w-full" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('workflow.template.description') }}</label>
-          <Textarea v-model="form.description" rows="3" class="w-full" />
-        </div>
-        <div class="flex items-center gap-2">
-          <Checkbox v-model="form.isSealRequired" :binary="true" input-id="sealReqEdit" />
-          <label for="sealReqEdit" class="text-sm">{{ $t('workflow.template.seal_required') }}</label>
-        </div>
-      </div>
-      <template #footer>
-        <Button :label="$t('button.cancel')" text @click="showEditDialog = false" />
-        <Button :label="$t('button.update')" icon="pi pi-check" :loading="submitting" @click="submitEdit" />
-      </template>
-    </Dialog>
+    <WorkflowTemplateDialog
+      v-if="canEdit"
+      v-model:visible="showDialog"
+      :scope-type="scopeType"
+      :scope-id="scopeId"
+      :template="editTemplate"
+      @saved="loadTemplates"
+    />
   </div>
 </template>

@@ -21,6 +21,11 @@ const templates = ref<WorkflowTemplateResponse[]>([])
 const submitting = ref(false)
 const fieldErrors = ref<Record<string, string>>({})
 const loadingTemplates = ref(false)
+const templateError = ref<unknown>(null)
+const templateId = useId()
+const titleId = useId()
+const valuesId = useId()
+const TITLE_MAX = 200
 
 const form = ref({
   templateId: null as number | null,
@@ -40,21 +45,27 @@ watch(
 
 async function loadTemplates() {
   loadingTemplates.value = true
+  templateError.value = null
   try {
     const res = await workflowApi.listTemplates(props.scopeType, props.scopeId, { size: 100 })
     templates.value = res.data.filter((t) => t.isActive)
-  } catch {
+  } catch (error) {
     templates.value = []
+    templateError.value = error
+    handleApiError(error, 'ワークフローテンプレート一覧の取得')
   } finally {
     loadingTemplates.value = false
   }
 }
 
 async function submit() {
-  if (!form.value.templateId) {
-    fieldErrors.value = { templateId: t('workflow.form.template_required') }
-    return
-  }
+  const errors: Record<string, string> = {}
+  const title = form.value.title.trim()
+  if (!form.value.templateId) errors.templateId = t('workflow.form.template_required')
+  if (!title) errors.title = t('workflow.form.title_required')
+  else if (title.length > TITLE_MAX) errors.title = t('workflow.form.title_too_long')
+  fieldErrors.value = errors
+  if (!form.value.templateId || Object.keys(errors).length > 0) return
 
   submitting.value = true
   fieldErrors.value = {}
@@ -62,7 +73,7 @@ async function submit() {
   try {
     await workflowApi.createRequest(props.scopeType, props.scopeId, {
       templateId: form.value.templateId,
-      title: form.value.title.trim() || undefined,
+      title,
       fieldValues: form.value.fieldValues.trim() || undefined,
     })
     notification.success(t('workflow.form.created'))
@@ -70,7 +81,8 @@ async function submit() {
     close()
   } catch (error) {
     fieldErrors.value = getFieldErrors(error)
-    if (Object.keys(fieldErrors.value).length === 0) {
+    // 欄に出せないエラーは、共通のエラー処理で BE のメッセージを出す
+    if (!fieldErrors.value.templateId && !fieldErrors.value.title) {
       handleApiError(error, 'ワークフロー申請作成')
     }
   } finally {
@@ -93,17 +105,18 @@ function close() {
   <Dialog
     :visible="visible"
     :header="$t('workflow.common.new_request')"
-    :style="{ width: '500px' }"
+    :style="{ width: 'min(500px, 95vw)' }"
     modal
     @update:visible="close"
   >
     <div class="flex flex-col gap-4">
       <div>
-        <label class="mb-1 block text-sm font-medium"
+        <label :for="templateId" class="mb-1 block text-sm font-medium"
           >{{ $t('workflow.form.template') }} <span class="text-red-500">*</span></label
         >
         <Select
           v-model="form.templateId"
+          :label-id="templateId"
           :options="templates"
           option-label="name"
           option-value="id"
@@ -115,16 +128,28 @@ function close() {
         <small v-if="fieldErrors.templateId" class="text-red-500">{{
           fieldErrors.templateId
         }}</small>
+        <DashboardErrorState v-if="templateError" :error="templateError" show-retry @retry="loadTemplates" />
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">{{ $t('workflow.common.title') }}</label>
-        <InputText v-model="form.title" class="w-full" :placeholder="$t('workflow.form.title_placeholder')" />
+        <label :for="titleId" class="mb-1 block text-sm font-medium"
+          >{{ $t('workflow.common.title') }} <span class="text-red-500">*</span></label
+        >
+        <InputText
+          :id="titleId"
+          v-model="form.title"
+          class="w-full"
+          :maxlength="TITLE_MAX"
+          :invalid="!!fieldErrors.title"
+          :placeholder="$t('workflow.form.title_placeholder')"
+        />
+        <small v-if="fieldErrors.title" class="text-red-500">{{ fieldErrors.title }}</small>
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">{{ $t('workflow.form.values') }}</label>
+        <label :for="valuesId" class="mb-1 block text-sm font-medium">{{ $t('workflow.form.values') }}</label>
         <Textarea
+          :id="valuesId"
           v-model="form.fieldValues"
           rows="5"
           class="w-full"

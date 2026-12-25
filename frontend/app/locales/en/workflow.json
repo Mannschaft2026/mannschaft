@@ -3,12 +3,14 @@
     "common": {
       "back_to_list": "Back to requests",
       "status_draft": "Draft",
-      "status_submitted": "Submitted",
+      "status_pending": "Submitted",
+      "status_in_progress": "In review",
       "status_approved": "Approved",
       "status_rejected": "Rejected",
+      "status_cancelled": "Cancelled",
       "status_withdrawn": "Withdrawn",
-      "status_pending": "Pending",
-      "status_completed": "Completed",
+      "status_waiting": "Waiting",
+      "status_skipped": "Skipped",
       "decision_approved": "Approved",
       "decision_rejected": "Rejected",
       "decision_none": "No response",
@@ -27,16 +29,19 @@
       "step": "Step",
       "requested_at": "Requested",
       "created_at": "Created",
-      "empty": "No requests"
+      "empty": "No requests",
+      "view": "View request"
     },
     "form": {
       "template_required": "Select a template",
       "created": "Request created",
       "template": "Template",
       "template_placeholder": "Select a template",
-      "title_placeholder": "Request title (optional)",
+      "title_placeholder": "Request title",
       "values": "Input values (JSON)",
-      "values_placeholder": "Field values (JSON format, optional)"
+      "values_placeholder": "Field values (JSON format, optional)",
+      "title_required": "Enter a title",
+      "title_too_long": "The title must be 200 characters or fewer"
     },
     "detail": {
       "approval_flow": "Approval flow",
@@ -59,21 +64,25 @@
       "submit": "Submit",
       "withdraw": "Withdraw",
       "requested_at": "Requested: {date}",
-      "values": "Input"
+      "values": "Input",
+      "approver_named": "{name}:"
     },
     "comment": {
       "delete_confirm": "Delete this comment?",
       "placeholder": "Enter a comment...",
       "heading": "Comments ({count})",
       "user": "User #{id}",
-      "send": "Post comment"
+      "send": "Post comment",
+      "delete": "Delete comment"
     },
     "decision": {
       "approve_confirm": "Approve this request?",
       "reject_confirm": "Reject this request?",
       "seal": "Electronic seal",
       "seal_placeholder": "Select a seal",
-      "comment_placeholder": "Comment (optional)"
+      "comment_placeholder": "Comment (optional)",
+      "no_seal": "You have no seal to stamp with. Create a seal first.",
+      "create_seal": "Create a seal"
     },
     "template": {
       "delete_confirm": "Delete this template?",
@@ -95,7 +104,35 @@
       "inactive": "Inactive",
       "seal": "Seal",
       "seal_required": "Require a seal",
-      "empty": "No templates"
+      "empty": "No templates",
+      "edit_action": "Edit template",
+      "delete_action": "Delete template",
+      "activate_action": "Activate template",
+      "deactivate_action": "Deactivate template",
+      "name_required": "Enter a template name"
+    },
+    "step": {
+      "heading": "Approval steps",
+      "add": "Add step",
+      "max": "Up to 3",
+      "number": "Step {number}",
+      "name": "Name",
+      "approvers": "Approvers",
+      "approvers_placeholder": "Search members by name",
+      "condition": "Completion rule",
+      "all": "Everyone must approve",
+      "any": "Any one person approves",
+      "move_up": "Move up",
+      "move_down": "Move down",
+      "remove": "Remove step",
+      "name_required": "Enter a step name",
+      "approvers_required": "Select approvers",
+      "condition_required": "Choose a completion rule",
+      "count_error": "Set 1 to 3 approval steps",
+      "role_based": "This step assigns approvers by role. Select the approvers again",
+      "absent_option": "User #{id} (no longer a member)",
+      "absent_warning": "Some approvers are no longer members. Remove them and select again",
+      "members_load_failed": "Could not load members"
     }
   }
 }

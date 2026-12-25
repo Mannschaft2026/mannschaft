@@ -4,11 +4,13 @@ import type { WorkflowCommentResponse } from '~/types/workflow'
 defineProps<{
   comments: WorkflowCommentResponse[]
   submitting: boolean
+  loadError?: unknown
 }>()
 
 const emit = defineEmits<{
   add: [body: string]
   delete: [commentId: number]
+  retry: []
 }>()
 
 const { t } = useI18n()
@@ -30,8 +32,11 @@ function onDelete(commentId: number) {
 
 <template>
   <Card>
-    <template #title>{{ $t('workflow.comment.heading', { count: comments.length }) }}</template>
+    <template #title>{{
+      loadError ? $t('workflow.common.comment') : $t('workflow.comment.heading', { count: comments.length })
+    }}</template>
     <template #content>
+      <DashboardErrorState v-if="loadError" :error="loadError" show-retry @retry="emit('retry')" />
       <div class="space-y-3">
         <div v-for="comment in comments" :key="comment.id" class="rounded-lg border p-3">
           <div class="flex items-center justify-between">
@@ -46,6 +51,7 @@ function onDelete(commentId: number) {
                 rounded
                 size="small"
                 severity="danger"
+                :aria-label="$t('workflow.comment.delete')"
                 @click="onDelete(comment.id)"
               />
             </div>

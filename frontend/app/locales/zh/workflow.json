@@ -3,12 +3,14 @@
     "common": {
       "back_to_list": "返回申请列表",
       "status_draft": "草稿",
-      "status_submitted": "申请中",
+      "status_pending": "已提交",
+      "status_in_progress": "审批中",
       "status_approved": "已批准",
       "status_rejected": "已驳回",
+      "status_cancelled": "已取消",
       "status_withdrawn": "已撤回",
-      "status_pending": "待处理",
-      "status_completed": "已完成",
+      "status_waiting": "等待中",
+      "status_skipped": "已跳过",
       "decision_approved": "批准",
       "decision_rejected": "驳回",
       "decision_none": "未处理",
@@ -27,16 +29,19 @@
       "step": "步骤",
       "requested_at": "申请日期",
       "created_at": "创建日期",
-      "empty": "暂无申请"
+      "empty": "暂无申请",
+      "view": "查看申请"
     },
     "form": {
       "template_required": "请选择模板",
       "created": "申请已创建",
       "template": "模板",
       "template_placeholder": "选择模板",
-      "title_placeholder": "申请标题（可选）",
+      "title_placeholder": "申请标题",
       "values": "输入值（JSON）",
-      "values_placeholder": "字段值（JSON 格式，可选）"
+      "values_placeholder": "字段值（JSON 格式，可选）",
+      "title_required": "请输入标题",
+      "title_too_long": "标题不能超过200个字符"
     },
     "detail": {
       "approval_flow": "审批流程",
@@ -59,21 +64,25 @@
       "submit": "提交",
       "withdraw": "撤回",
       "requested_at": "申请日期：{date}",
-      "values": "输入内容"
+      "values": "输入内容",
+      "approver_named": "{name}:"
     },
     "comment": {
       "delete_confirm": "确定要删除此评论吗？",
       "placeholder": "输入评论...",
       "heading": "评论 ({count})",
       "user": "用户 #{id}",
-      "send": "发表评论"
+      "send": "发表评论",
+      "delete": "删除评论"
     },
     "decision": {
       "approve_confirm": "确定要批准此申请吗？",
       "reject_confirm": "确定要驳回此申请吗？",
       "seal": "电子印章",
       "seal_placeholder": "选择印章",
-      "comment_placeholder": "评论（可选）"
+      "comment_placeholder": "评论（可选）",
+      "no_seal": "没有可用于盖章的印章。请先创建印章。",
+      "create_seal": "前往创建印章"
     },
     "template": {
       "delete_confirm": "确定要删除此模板吗？",
@@ -95,7 +104,35 @@
       "inactive": "停用",
       "seal": "盖章",
       "seal_required": "必须盖章",
-      "empty": "暂无模板"
+      "empty": "暂无模板",
+      "edit_action": "编辑模板",
+      "delete_action": "删除模板",
+      "activate_action": "启用模板",
+      "deactivate_action": "停用模板",
+      "name_required": "请输入模板名称"
+    },
+    "step": {
+      "heading": "审批步骤",
+      "add": "添加步骤",
+      "max": "最多3个",
+      "number": "步骤 {number}",
+      "name": "名称",
+      "approvers": "审批人",
+      "approvers_placeholder": "按姓名搜索并选择成员",
+      "condition": "完成条件",
+      "all": "全员批准",
+      "any": "任意一人批准",
+      "move_up": "上移",
+      "move_down": "下移",
+      "remove": "删除步骤",
+      "name_required": "请输入步骤名称",
+      "approvers_required": "请选择审批人",
+      "condition_required": "请选择完成条件",
+      "count_error": "审批步骤需为1至3个",
+      "role_based": "此步骤按角色指定审批人。请重新选择审批人",
+      "absent_option": "用户 #{id}（已不在成员中）",
+      "absent_warning": "部分审批人已不在成员中。请移除后重新选择",
+      "members_load_failed": "无法获取成员"
     }
   }
 }
