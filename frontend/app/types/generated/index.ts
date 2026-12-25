@@ -74055,7 +74055,7 @@ export interface components {
             data?: components["schemas"]["TransactionResponse"];
         };
         TransactionResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             /** Format: int64 */
             categoryId?: number;
@@ -80103,7 +80103,13 @@ export interface components {
             templateName?: string;
             /** Format: int32 */
             totalSteps?: number;
-            user?: components["schemas"]["UserSummary"];
+            user?: components["schemas"]["OnboardingUserSummary"];
+        };
+        OnboardingUserSummary: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
         };
         PagedResponseOnboardingProgressResponse: {
             data?: components["schemas"]["OnboardingProgressResponse"][];
@@ -83488,8 +83494,50 @@ export interface components {
         ApiResponseListBatchJobLogResponse: {
             data?: components["schemas"]["BatchJobLogResponse"][];
         };
-        PagedResponseAppealResponse: {
-            data?: components["schemas"]["AppealResponse"][];
+        AdminAppealResponse: {
+            /**
+             * Format: int64
+             * @description 対象の対応（措置）ID
+             */
+            actionId: number;
+            /** @description 申立て理由。未送信（INVITED）のときは null */
+            appealReason: string | null;
+            /**
+             * Format: date-time
+             * @description 作成日時
+             */
+            createdAt: string;
+            /** @description 申請者の表示名。退会・削除済みで解決できないときは null */
+            displayName: string | null;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description 対象の通報ID
+             */
+            reportId: number;
+            /** @description 判定メモ。無いときは null */
+            reviewNote: string | null;
+            /**
+             * Format: date-time
+             * @description 判定日時。未判定のときは null
+             */
+            reviewedAt: string | null;
+            /**
+             * Format: int64
+             * @description 判定者のユーザーID。未判定のときは null
+             */
+            reviewedBy: number | null;
+            /** @enum {string} */
+            status: "INVITED" | "PENDING" | "ACCEPTED" | "REJECTED";
+            /**
+             * Format: int64
+             * @description 申請者のユーザーID
+             */
+            userId: number;
+        };
+        PagedResponseAdminAppealResponse: {
+            data?: components["schemas"]["AdminAppealResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
         PagedResponseAnnouncementResponse: {
@@ -86752,6 +86800,8 @@ export interface components {
             data?: components["schemas"]["OnboardingProgressDetailResponse"];
         };
         OnboardingProgressDetailResponse: {
+            /** Format: date-time */
+            completedAt?: string;
             /** Format: int32 */
             completedSteps?: number;
             completionRate?: number;
@@ -86774,6 +86824,7 @@ export interface components {
             welcomeMessage?: string;
         };
         StepProgressResponse: {
+            canComplete?: boolean;
             /** Format: date-time */
             completedAt?: string;
             /** @enum {string} */
@@ -86782,6 +86833,7 @@ export interface components {
             deadlineAt?: string;
             description?: string;
             isCompleted?: boolean;
+            isLocked?: boolean;
             /** Format: int64 */
             referenceId?: number;
             referenceUrl?: string;
@@ -86791,8 +86843,8 @@ export interface components {
             stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
             title?: string;
         };
-        ApiResponseListOnboardingProgressResponse: {
-            data?: components["schemas"]["OnboardingProgressResponse"][];
+        ApiResponseListOnboardingProgressDetailResponse: {
+            data?: components["schemas"]["OnboardingProgressDetailResponse"][];
         };
         ApiResponseListPresetCatalogResponse: {
             data?: components["schemas"]["PresetCatalogResponse"][];
@@ -86807,8 +86859,19 @@ export interface components {
             id?: number;
             isOrderEnforced?: boolean;
             name?: string;
-            stepsJson?: string;
+            steps?: components["schemas"]["PresetStepResponse"][];
             welcomeMessage?: string;
+        };
+        PresetStepResponse: {
+            /** Format: int32 */
+            deadlineOffsetDays?: number;
+            description?: string;
+            referenceUrl?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+            /** @enum {string} */
+            stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
+            title?: string;
         };
         PagedResponseNotificationResponse: {
             data?: components["schemas"]["NotificationResponse"][];
@@ -89719,7 +89782,7 @@ export interface components {
             data?: components["schemas"]["TransactionDetailResponse"];
         };
         TransactionDetailResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             approvedBy?: components["schemas"]["UserSummary"];
             attachments?: components["schemas"]["AttachmentResponse"][];
@@ -170740,6 +170803,7 @@ export interface operations {
     getAppeals: {
         parameters: {
             query?: {
+                status?: "INVITED" | "PENDING" | "ACCEPTED" | "REJECTED";
                 page?: number;
                 size?: number;
             };
@@ -170755,7 +170819,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseAppealResponse"];
+                    "*/*": components["schemas"]["PagedResponseAdminAppealResponse"];
                 };
             };
         };
@@ -177999,7 +178063,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressResponse"];
+                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressDetailResponse"];
                 };
             };
         };

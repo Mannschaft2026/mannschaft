@@ -135119,6 +135119,20 @@
         "operationId": "getAppeals",
         "parameters": [
           {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "INVITED",
+                "PENDING",
+                "ACCEPTED",
+                "REJECTED"
+              ]
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -135145,7 +135159,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResponseAppealResponse"
+                  "$ref": "#/components/schemas/PagedResponseAdminAppealResponse"
                 }
               }
             }
@@ -148687,7 +148701,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListOnboardingProgressResponse"
+                  "$ref": "#/components/schemas/ApiResponseListOnboardingProgressDetailResponse"
                 }
               }
             }
@@ -181211,11 +181225,13 @@
         "properties": {
           "deadlineOffsetDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 1000,
             "minLength": 0
           },
           "referenceId": {
@@ -181224,7 +181240,7 @@
           },
           "referenceUrl": {
             "type": "string",
-            "maxLength": 2048,
+            "maxLength": 500,
             "minLength": 0
           },
           "sortOrder": {
@@ -181243,7 +181259,7 @@
           },
           "title": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           }
         },
@@ -181257,11 +181273,13 @@
         "properties": {
           "deadlineDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 500,
             "minLength": 0
           },
           "isAdminNotifiedOnComplete": {
@@ -181275,12 +181293,14 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           },
           "reminderDaysBefore": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "steps": {
             "type": "array",
@@ -181290,7 +181310,7 @@
           },
           "welcomeMessage": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 1000,
             "minLength": 0
           }
         }
@@ -198477,11 +198497,13 @@
         "properties": {
           "deadlineDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 500,
             "minLength": 0
           },
           "isAdminNotifiedOnComplete": {
@@ -198495,7 +198517,7 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           },
           "presetId": {
@@ -198504,7 +198526,9 @@
           },
           "reminderDaysBefore": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "steps": {
             "type": "array",
@@ -198514,7 +198538,7 @@
           },
           "welcomeMessage": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 1000,
             "minLength": 0
           }
         }
@@ -224136,7 +224160,10 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "approvalStatus": {
             "type": "string"
@@ -240895,7 +240922,22 @@
             "format": "int32"
           },
           "user": {
-            "$ref": "#/components/schemas/UserSummary"
+            "$ref": "#/components/schemas/OnboardingUserSummary"
+          }
+        }
+      },
+      "OnboardingUserSummary": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -249792,13 +249834,101 @@
           }
         }
       },
-      "PagedResponseAppealResponse": {
+      "AdminAppealResponse": {
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "対象の対応（措置）ID"
+          },
+          "appealReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "申立て理由。未送信（INVITED）のときは null"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "作成日時"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "申請者の表示名。退会・削除済みで解決できないときは null"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reportId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "対象の通報ID"
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "判定メモ。無いときは null"
+          },
+          "reviewedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "判定日時。未判定のときは null"
+          },
+          "reviewedBy": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "判定者のユーザーID。未判定のときは null"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "INVITED",
+              "PENDING",
+              "ACCEPTED",
+              "REJECTED"
+            ]
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "申請者のユーザーID"
+          }
+        },
+        "required": [
+          "actionId",
+          "appealReason",
+          "createdAt",
+          "displayName",
+          "id",
+          "reportId",
+          "reviewNote",
+          "reviewedAt",
+          "reviewedBy",
+          "status",
+          "userId"
+        ]
+      },
+      "PagedResponseAdminAppealResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AppealResponse"
+              "$ref": "#/components/schemas/AdminAppealResponse"
             }
           },
           "meta": {
@@ -258460,6 +258590,10 @@
       "OnboardingProgressDetailResponse": {
         "type": "object",
         "properties": {
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "completedSteps": {
             "type": "integer",
             "format": "int32"
@@ -258518,6 +258652,9 @@
       "StepProgressResponse": {
         "type": "object",
         "properties": {
+          "canComplete": {
+            "type": "boolean"
+          },
           "completedAt": {
             "type": "string",
             "format": "date-time"
@@ -258540,6 +258677,9 @@
             "type": "string"
           },
           "isCompleted": {
+            "type": "boolean"
+          },
+          "isLocked": {
             "type": "boolean"
           },
           "referenceId": {
@@ -258568,13 +258708,13 @@
           }
         }
       },
-      "ApiResponseListOnboardingProgressResponse": {
+      "ApiResponseListOnboardingProgressDetailResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/OnboardingProgressResponse"
+              "$ref": "#/components/schemas/OnboardingProgressDetailResponse"
             }
           }
         }
@@ -258621,10 +258761,45 @@
           "name": {
             "type": "string"
           },
-          "stepsJson": {
-            "type": "string"
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetStepResponse"
+            }
           },
           "welcomeMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "PresetStepResponse": {
+        "type": "object",
+        "properties": {
+          "deadlineOffsetDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": {
+            "type": "string"
+          },
+          "referenceUrl": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stepType": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "URL",
+              "FORM",
+              "KNOWLEDGE_BASE",
+              "PROFILE_COMPLETION"
+            ]
+          },
+          "title": {
             "type": "string"
           }
         }
@@ -266090,7 +266265,10 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "approvalStatus": {
             "type": "string"

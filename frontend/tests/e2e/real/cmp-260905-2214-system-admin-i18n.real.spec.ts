@@ -7,6 +7,11 @@
  *   - ナビゲーション機能と村カテゴリを画面で追加・編集・切替・削除し、通知と確認文が訳で出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
+ *   - 管理メニューから分析・ナビゲーション機能・村カテゴリへ進める。分析のグラフが期間を変えても描かれる
+ *
+ * 前提: 先行リリースの閉鎖が開いていて（FEATURE_EXTENDED_SCOPE_ENABLED）、FEATURE_TRANSLATION_SEARCH_ENABLED が ON。
+ * 閉鎖中・フラグ OFF の出し分けは単体テスト（SystemAdminQuickLinks.spec.ts）で確かめる。
+ *
  * 失敗の通知（分析は API ごとに失敗を受けるため、画面全体の失敗の通知は出ない）・分析の集計値・フィードバックの「タイトルなし」（投稿時にタイトルが必須で、実データでは作れない）は
  * 単体テスト（system-admin-i18n.spec.ts）で確かめる。
  * メール送信キューの行はパスワード再設定の依頼で作る。画面からも API からも消せないため残る。
@@ -61,9 +66,19 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       data: { email: 'e2e-user@test.mannschaft.local' },
     })
     expect(reset.ok()).toBe(true)
-    const banner = await page.request.post(`${API}/incident-banners`, { data: { message: 'i18n', level: 'INFO' } })
-    expect(banner.ok()).toBe(true)
-    created.add(`${API}/incident-banners/${((await banner.json()) as { data: { id: string } }).data.id}`)
+    // 下書きで期間なしのものと、列の幅を取る「公開中・期間あり・長い対象ページ・切れ目の無い長い URL 入り」のもの
+    const bannerUrls: string[] = []
+    for (const extra of [
+      {},
+      { message: 'i18n https://status.example.com/incidents/2026-12-25-payment-provider-outage-investigation', pagePattern: '/organizations/*/recruitment-listings/**', startsAt: '2020-01-01T00:00:00Z', endsAt: '2099-12-31T00:00:00Z' },
+    ]) {
+      const banner = await page.request.post(`${API}/incident-banners`, { data: { message: 'i18n', level: 'WARNING', ...extra } })
+      expect(banner.ok()).toBe(true)
+      const url = `${API}/incident-banners/${((await banner.json()) as { data: { id: string } }).data.id}`
+      created.add(url)
+      bannerUrls.push(url)
+    }
+    expect((await page.request.post(`${bannerUrls[1]}/publish`)).ok()).toBe(true)
 
     for (const lang of LANGS) {
       await switchLanguage(page, current, lang)
@@ -100,6 +115,9 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await expect(
         page.getByText(o.range!.replace('{total}', String(totalElements)).replace('{from}', '1').replace('{to}', String(content.length)), { exact: true }),
       ).toBeVisible()
+      await expect(page.locator('main button:has(.pi-chevron-left)')).toHaveText(o.previous!)
+      await expect(page.locator('main button:has(.pi-chevron-left)')).toHaveAccessibleName(o.previous!)
+      await expect(page.locator('main button:has(.pi-chevron-right)')).toHaveAccessibleName(o.next!)
       await expectTranslated(page, 'main', lang)
       await shot(page, info, `outbox-${lang}`)
       await open(page, `/system-admin/email-outbox/${content[0]!.id}`, lang)
@@ -120,6 +138,20 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await expectTranslated(page, 'main', lang)
       await tooltip(page, i.reload!)
       await shot(page, info, `banners-${lang}`)
+      // 右端の操作列まで、横に送らなくても見える
+      await expect(page.locator('main tbody .pi-eye-slash').first()).toBeVisible()
+      const table = page.locator('main .p-datatable-table-container').first()
+      expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth), `${lang}: 表のはみ出し`).toBeLessThanOrEqual(0)
+      // 横スクロールになる幅では、対象ページの列が潰れて1文字ずつ折れることがない
+      const desktop = page.viewportSize()!
+      await page.setViewportSize({ width: 1024, height: desktop.height })
+      expect(await page.locator('main tbody code').first().evaluate((el) => el.clientWidth), `${lang}: 1024px の対象ページ`).toBeGreaterThanOrEqual(100)
+      await shot(page, info, `banners-1024-${lang}`)
+      await page.setViewportSize(desktop)
+      await page.locator('main tbody tr').first().getByRole('button', { name: b.edit!, exact: true }).click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.getByRole('dialog').getByRole('button', { name: ib.cancel_btn!, exact: true }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
 
       // ナビゲーション機能: 追加 → 無効 → 有効 → 編集 → 削除
       const n = m.nav_features!
@@ -169,6 +201,7 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await tooltip(page, v.reload!)
       await page.getByRole('button', { name: cm.addCategory!, exact: true }).click()
       const dialog = page.getByRole('dialog', { name: cm.addCategory! })
+      await expect(dialog.locator('.p-select-label')).toHaveText(cm.parentNone!)
       await dialog.locator('input').first().fill('  ')
       await expect(dialog.getByText(v.name_required!, { exact: true })).toBeVisible()
       await expectTranslated(page, dialog, lang)
@@ -181,7 +214,9 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await toast(page, v.added!)
       const cat = page.locator('main tbody tr', { hasText: key })
       await cat.getByRole('button', { name: b.edit!, exact: true }).click()
-      await page.getByRole('dialog', { name: cm.editCategory! }).locator('.p-dialog-footer button').last().click()
+      const editCategory = page.getByRole('dialog', { name: cm.editCategory! })
+      await expect(editCategory.locator('.p-select-label')).toHaveText(cm.parentNone!)
+      await editCategory.locator('.p-dialog-footer button').last().click()
       await toast(page, v.updated!)
       await shot(page, info, `categories-${lang}`)
       acceptConfirm(page, cm.deleteConfirm!)
@@ -196,6 +231,78 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
     for (const url of created) if (!(await page.request.delete(url)).ok()) left.push(url)
     await switchLanguage(page, current, 'ja')
     expect.soft(left, '作成したデータの削除').toEqual([])
+  }
+})
+
+test('SYSTEM_ADMIN: 管理メニューから分析・ナビゲーション機能・村カテゴリへ6言語で進める', async ({ page }, info) => {
+  await loginAsOperator(page)
+  let current: Lang = 'ja'
+  try {
+    for (const lang of LANGS) {
+      await switchLanguage(page, current, lang)
+      current = lang
+      const m = messages(lang, 'admin_system')
+      const targets: Array<[string, string]> = [
+        ['/system-admin/analytics', m.analytics!.title!],
+        ['/system-admin/nav-features', m.nav_features!.title!],
+        ['/system-admin/village-categories', messages(lang, 'village').categoryManagement!.title!],
+      ]
+      for (const [path, title] of targets) {
+        await open(page, '/system-admin', lang)
+        const link = page.locator(`main a[href="${path}"]`)
+        await expect(link).toHaveText(title, { timeout: 60_000 })
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 900 })
+          // 1語が長い言語でも、メニューのどのカードも文字がはみ出さない
+          const overflowing = await page.locator('main a:has(> span)').evaluateAll((nodes) =>
+            nodes.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent!.trim()))
+          expect.soft(overflowing, `${lang} ${width}px`).toEqual([])
+          if (path.endsWith('nav-features')) {
+            await link.scrollIntoViewIfNeeded()
+            await shot(page, info, `menu-${width}-${lang}`)
+          }
+        }
+        await link.click()
+        await expect(page).toHaveURL(new RegExp(`${path}$`), { timeout: 60_000 })
+        await heading(page, title)
+      }
+    }
+  } finally {
+    await switchLanguage(page, current, 'ja')
+  }
+})
+
+test('SYSTEM_ADMIN: 分析の2つのグラフが描かれ、期間を変えても描き直される', async ({ page }, info) => {
+  await loginAsOperator(page)
+  // 集計はバッチが作り、画面や API からは作れない。今月と先月の集計が無い環境では確かめられない
+  const today = new Date()
+  const day = (monthOffset: number, date: number) =>
+    new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + monthOffset, date)).toISOString().slice(0, 10)
+  for (const kind of ['revenue', 'users']) {
+    for (const [from, to] of [[day(0, 1), day(1, 0)], [day(-1, 1), day(0, 0)]]) {
+      const res = await page.request.get(`${API}/analytics/${kind}/trend?from=${from}&to=${to}`)
+      expect(res.ok()).toBe(true)
+      const { data } = (await res.json()) as { data: { points: unknown[] } }
+      test.skip(data.points.length === 0, `analytics_daily_${kind} の ${from}〜${to} が空`)
+    }
+  }
+  await open(page, '/system-admin/analytics', 'ja')
+  /** 何か描かれている（全画素が透明ではない）canvas の数。 */
+  const drawn = () =>
+    page.locator('main canvas').evaluateAll(
+      (nodes) => (nodes as HTMLCanvasElement[]).filter((c) =>
+        c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v) => v !== 0)).length,
+    )
+  await expect.poll(drawn, { timeout: 60_000 }).toBe(2)
+  await shot(page, info, 'charts-this-month')
+  const a = messages('ja', 'admin_system').analytics!
+  for (const period of ['last_month', 'last_3_months', 'this_year']) {
+    await page.locator('main .p-select').click()
+    const reloaded = page.waitForResponse((r) => r.url().includes('/analytics/users/trend'))
+    await page.getByRole('option', { name: a[period]!, exact: true }).click()
+    expect((await reloaded).status(), period).toBe(200)
+    await expect.poll(drawn, { timeout: 60_000 }).toBe(2)
+    await shot(page, info, `charts-${period}`)
   }
 })
 

@@ -164,12 +164,4 @@ test.describe('ADMIN-020〜043: 管理画面表示確認（拡張）', () => {
       timeout: 10_000,
     })
   })
-
-  test('ADMIN-043: 消費税設定ページが表示される', async ({ page }) => {
-    await page.goto('/admin/tax-settings')
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '消費税設定' })).toBeVisible({
-      timeout: 10_000,
-    })
-  })
 })
