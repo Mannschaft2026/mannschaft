@@ -90,6 +90,7 @@ const OTHER: Account = { label: '他テナントのメンバー', email: 'e2e-du
 /** 閉鎖中に範囲内の画面から呼ばない API（A4-2 T3・T5・T6）。 */
 const CLOSED_APIS: { name: string; re: RegExp }[] = [
   { name: 'follow/status', re: /^\/api\/v1\/(teams|organizations)\/[^/]+\/follow\/status$/ },
+  { name: 'supporter-entry', re: /^\/api\/v1\/(teams|organizations)\/[^/]+\/supporter-entry$/ },
   { name: 'supporters', re: /^\/api\/v1\/(teams|organizations)\/[^/]+\/supporters$/ },
   { name: 'onboarding/progresses/me', re: /^\/api\/v1\/onboarding\/progresses\/me$/ },
   { name: '公開 events', re: /^\/api\/v1\/public\/(teams|organizations)\/[^/]+\/events$/ },

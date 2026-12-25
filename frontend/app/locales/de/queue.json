@@ -1,0 +1,38 @@
+{
+  "queue": {
+    "title": "Warteschlange",
+    "take_ticket": "Nummer ziehen",
+    "tab_status": "Wartestand",
+    "counter_control": "Schalter bedienen",
+    "admin": {
+      "called": "{ticket} wurde aufgerufen",
+      "call_failed": "Aufruf fehlgeschlagen",
+      "cancelled": "{ticket} wurde storniert",
+      "cancel_failed": "Stornieren fehlgeschlagen",
+      "serving": "In Bearbeitung: {ticket}",
+      "idle": "Frei",
+      "call_next": "Nächste Nummer aufrufen",
+      "empty": "Es sind noch keine Schalter eingerichtet"
+    },
+    "board": {
+      "total_waiting": "Wartende",
+      "average_wait": "Durchschnittliche Wartezeit",
+      "minutes": "{count} Min.",
+      "about_minutes": "Etwa {count} Min.",
+      "waiting": "Wartend: {count}",
+      "open": "Geöffnet",
+      "stopped": "Geschlossen",
+      "now_serving": "Aktuell in Bearbeitung"
+    },
+    "form": {
+      "title": "Anmeldung",
+      "issued": "Wartenummer: {ticket}",
+      "failed": "Nummer konnte nicht gezogen werden",
+      "category": "Kategorie",
+      "select": "Auswählen",
+      "counter": "Schalter (optional)",
+      "auto": "Automatisch zuweisen",
+      "phone": "Telefonnummer (für Nichtmitglieder)"
+    }
+  }
+}
