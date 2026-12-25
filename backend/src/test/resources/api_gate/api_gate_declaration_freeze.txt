@@ -697,7 +697,7 @@ HTTP|com.mannschaft.app.template.controller.ModuleController|2|2
 HTTP|com.mannschaft.app.template.controller.OrganizationFeatureDisplayPolicyController|0|2
 HTTP|com.mannschaft.app.template.controller.OrganizationModuleController|3|3
 HTTP|com.mannschaft.app.template.controller.SystemAdminModuleController|5|5
-HTTP|com.mannschaft.app.template.controller.SystemAdminTemplateController|3|3
+HTTP|com.mannschaft.app.template.controller.SystemAdminTemplateController|4|4
 HTTP|com.mannschaft.app.template.controller.TeamFeatureDisplayPolicyController|0|2
 HTTP|com.mannschaft.app.template.controller.TeamModuleController|4|4
 HTTP|com.mannschaft.app.template.controller.TemplateController|3|3
