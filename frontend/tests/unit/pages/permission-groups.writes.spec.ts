@@ -1167,6 +1167,136 @@ describe('取り直し・照合の途中で画面が破棄されたら中止す�
   })
 })
 
+describe('ロックが残る対象の削除は照合が通るまで API を呼ばない', () => {
+  const confirm = vi.fn(() => true)
+  const deletes = () => sent().filter(write => write.startsWith('DELETE'))
+  beforeEach(() => {
+    confirm.mockClear()
+    vi.stubGlobal('confirm', confirm)
+  })
+
+  /** 編集の保存前の照合で別の場所の変更を見つけ、読み込み直さずに閉じた状態。 */
+  async function staleAndClose(id: number) {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    ;(w.vm as unknown as AdminVm).openEdit({ id })
+    await settle()
+    server.stored[id - 1]!.name = '別の場所で改名'
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    boundary.error.mockReset()
+    return w
+  }
+  async function remove(w: Page, id: number) {
+    await w.find(`[data-testid="permission-group-delete-${id}"]`).trigger('click')
+    await settle()
+  }
+
+  it('内容が変わっていれば、削除の確認を出さずに中止し、見直した後の操作で削除する', async () => {
+    const w = await staleAndClose(3)
+    const before = server.gets.groups
+    await remove(w, 3)
+    expect(server.gets.groups - before).toBe(1)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(deletes()).toHaveLength(0)
+    expect(boundary.error).toHaveBeenCalledWith(useNuxtApp().$i18n.t('teamAffiliations.group_form.changed_elsewhere'))
+    expect(w.text()).toContain('別の場所で改名')
+    await remove(w, 3)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('別の場所で改名'))
+    expect(deletes()).toHaveLength(1)
+  })
+
+  it('取り直しが終わるまで確認を出さず、内容が同じなら確認して削除する', async () => {
+    const w = await staleAndClose(3)
+    server.stored[2]!.name = '予定'
+    let release!: () => void
+    server.holdGroups = new Promise<void>((resolve) => { release = resolve })
+    await remove(w, 3)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(deletes()).toHaveLength(0)
+    release()
+    await settle()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(deletes()).toHaveLength(1)
+  })
+
+  it('閉鎖中の割当禁止のグループも、内容が同じなら削除できる', async () => {
+    const w = await staleAndClose(1)
+    server.stored[0]!.name = '混在'
+    server.view = 'CLOSED'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+    await remove(w, 1)
+    expect(deletes()).toHaveLength(1)
+  })
+
+  it.each(['取り直しの失敗', '取り直しの途中で画面を離れる'] as const)('%s は削除しない', async (kind) => {
+    const w = await staleAndClose(3)
+    server.stored[2]!.name = '予定'
+    let release = () => {}
+    if (kind === '取り直しの失敗') server.failGroups = true
+    else server.holdGroups = new Promise<void>((resolve) => { release = resolve })
+    await remove(w, 3)
+    if (kind !== '取り直しの失敗') w.unmount()
+    release()
+    await settle()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(deletes()).toHaveLength(0)
+  })
+
+  it.each([
+    ['チーム', TeamPermissionGroupsPage],
+    ['組織', OrgPermissionGroupsPage],
+  ] as const)('%s: 照合の不一致で残った対象は、取り直せるまで更新を送れない', async (_, page) => {
+    server.view = 'OPEN'
+    const w = await mountPage(page)
+    await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    server.stored[2]!.name = '別の場所で改名'
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    server.failGroups = true
+    await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    expect(sent()).toHaveLength(0)
+  })
+
+  it('メンバー割当: 照合の不一致で残った対象は、取り直せるまで置き換えを送れない', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    server.assignments = { 42: [1] }
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    await w.setProps({ visible: false })
+    server.failMembers = true
+    await w.setProps({ visible: true })
+    await settle()
+    expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
+    expect(sent()).toHaveLength(0)
+  })
+
+  it('グループの削除・割当の解除を呼ぶ画面は、管理の権限グループ画面だけ', () => {
+    const root = resolve(process.cwd(), 'app')
+    function vueFiles(dir: string): string[] {
+      return readdirSync(dir).flatMap((name) => {
+        const path = join(dir, name)
+        if (statSync(path).isDirectory()) return vueFiles(path)
+        return name.endsWith('.vue') ? [path] : []
+      })
+    }
+    const callers = vueFiles(root)
+      .filter(file => /\b(deletePermissionGroup|unassignPermissionGroup)\(/.test(readFileSync(file, 'utf8')))
+      .map(file => file.slice(root.length + 1))
+    expect(callers).toEqual(['pages/admin/permission-groups.vue'])
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

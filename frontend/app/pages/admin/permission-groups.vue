@@ -286,7 +286,10 @@ const contentOf = ({ name, targetRole, permissions }: AdminPermissionGroup) =>
   JSON.stringify([name, targetRole, [...(permissions ?? [])].sort()])
 
 /** 一覧を取り直してロックを解消する。見ていた内容のままなら true。違えば知らせて、見直してもらう。 */
-async function resolveGroup(group: AdminPermissionGroup): Promise<boolean> {
+async function resolveGroup(
+  group: AdminPermissionGroup,
+  rejectionOf?: (latest: AdminPermissionGroup) => string | null,
+): Promise<boolean> {
   const scope = scopeKey()
   const seen = contentOf(group)
   resolving.add(group.id)
@@ -300,9 +303,9 @@ async function resolveGroup(group: AdminPermissionGroup): Promise<boolean> {
       return false
     }
     const found = latest.find(item => item.id === group.id)
-    // 取り直して閉鎖中の割当禁止になっていれば送らない（BE は拒否する）。
-    if (found?.restrictedByExtendedScope) {
-      showError(t('teamAffiliations.group_form.extended_scope_restricted'))
+    const rejection = found && rejectionOf?.(found)
+    if (rejection) {
+      showError(rejection)
       return false
     }
     if (found && contentOf(found) === seen) return true
@@ -314,16 +317,34 @@ async function resolveGroup(group: AdminPermissionGroup): Promise<boolean> {
   }
 }
 
-async function duplicateGroup(group: AdminPermissionGroup) {
-  if (!editable.value || flight.busy || groupBusy(group.id)) return
-  // 失敗の後などで未解消のロックがあれば、画面の内容が古いかもしれない。取り直して確かめてから複製する。
+/**
+ * 一覧の行の内容を使う操作（複製・削除）の入口。失敗や照合の不一致の後で未解消のロックがあれば、画面の内容が古いかも
+ * しれないので、取り直して同じ内容のときだけ `operate` へ進む。
+ */
+async function withResolvedGroup(
+  group: AdminPermissionGroup,
+  operate: () => Promise<void>,
+  rejectionOf?: (latest: AdminPermissionGroup) => string | null,
+) {
+  if (!editable.value || flight.busy) return
   if (writes.isLocked(keyOf.group(group.id))) {
     // 取り直しも進行に含める（待つ間に作成・編集を始めると、取り直しで入力が消える）。
     const done = flight.start()
     if (!done) return
-    const resolved = await resolveGroup(group).finally(done)
+    const resolved = await resolveGroup(group, rejectionOf).finally(done)
     if (!resolved) return
   }
+  await operate()
+}
+
+async function duplicateGroup(group: AdminPermissionGroup) {
+  if (groupBusy(group.id)) return
+  // 閉鎖中の割当禁止のグループは複製できない（BE は拒否する）。削除はできる。
+  await withResolvedGroup(group, () => duplicate(group),
+    latest => latest.restrictedByExtendedScope ? t('teamAffiliations.group_form.extended_scope_restricted') : null)
+}
+
+async function duplicate(group: AdminPermissionGroup) {
   const formView = view.value
   await writes.run({
     target: keyOf.duplicate(group.id),
@@ -335,7 +356,10 @@ async function duplicateGroup(group: AdminPermissionGroup) {
 }
 
 async function deleteGroup(group: AdminPermissionGroup) {
-  if (!editable.value || flight.busy) return
+  await withResolvedGroup(group, () => confirmAndDelete(group))
+}
+
+async function confirmAndDelete(group: AdminPermissionGroup) {
   if (!confirm(t('adminConsole.permissionGroups.deleteConfirm', { name: group.name }))) return
   await writes.run({
     target: keyOf.group(group.id),
