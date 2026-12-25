@@ -38,9 +38,12 @@ export function useTeamAccessGate(slug: MaybeRefOrGetter<string>) {
   const state = ref<TeamAccessGateState>('loading')
   const error = shallowRef<unknown>(null)
   let seq = 0
-
+  let stopFocusHandover: (() => void) | undefined
 
   async function load(): Promise<void> {
+    // 前の承認で始めた見出し待ちは、判定し直したら無効（次の世代の見出しへ移さない）
+    stopFocusHandover?.()
+    stopFocusHandover = undefined
     const mySeq = ++seq
     const requestedSlug = toValue(slug)
     const isCurrent = () => mySeq === seq && toValue(slug) === requestedSlug
@@ -82,7 +85,6 @@ export function useTeamAccessGate(slug: MaybeRefOrGetter<string>) {
     watch(state, (s) => { if (s === 'ok') void fn() }, { immediate: true })
   }
 
-  let stopFocusHandover: (() => void) | undefined
   /**
    * 承認をきっかけにした取り直し。ゲートの読み込み表示で入口部品が取り外されるので、
    * ok になって描いた後にページ本文の見出しへフォーカスを引き継ぐ（最初の表示・再試行では移さない）。
@@ -94,7 +96,6 @@ export function useTeamAccessGate(slug: MaybeRefOrGetter<string>) {
     if (mySeq !== seq || state.value !== 'ok') return
     await nextTick()
     if (mySeq !== seq) return
-    stopFocusHandover?.()
     stopFocusHandover = focusPageHeadingWhenReady()
   }
 
