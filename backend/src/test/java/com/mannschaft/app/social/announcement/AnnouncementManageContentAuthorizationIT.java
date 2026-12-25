@@ -62,9 +62,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 付与された権限だけ）と同源で、門は {@code ScopeContentAccessGate#hasScopeAdminOrEffectivePermission}。</p>
  *
  * <p><b>本番相当の seed（裁定 D4）</b>: 試験 DB は flyway 無効（ddl-auto=create）で権限カタログが空のため、
- * 本番 V70.017 の既定行（ADMIN×MANAGE_CONTENT・DEPUTY_ADMIN×MANAGE_CONTENT、どちらも is_default=1）を自分で入れる。
- * DEPUTY_ADMIN の既定行があっても権限グループの無い DEPUTY は管理できないこと（is_default を数える判定で絞ると、
- * 本番では全 DEPUTY が通ってしまう）を、この seed の上で確かめる。自分で足した行だけを後始末で戻す。
+ * 本番の既定行（ADMIN×MANAGE_CONTENT が is_default=1。DEPUTY_ADMIN の行は V309.20261224133512 で削除され、無い）を
+ * 自分で入れる。権限グループの無い DEPUTY は管理できないことを、この seed の上で確かめる。自分で足した行だけを後始末で戻す。
  * 本番 seed そのものの前提は {@code AnnouncementManageContentPermissionFlywayIT} が固定する。</p>
  *
  * <p>エラー順: 解除・ピンは 404 ANNOUNCE_001（不在・越境・不可視）→ 403 ANNOUNCE_002（権限不足）→ 409 ANNOUNCE_004（ピン上限）。
@@ -158,9 +157,8 @@ class AnnouncementManageContentAuthorizationIT extends AbstractMySqlIntegrationT
         rolesBefore = Set.copyOf(tx(() -> jdbc.queryForList("SELECT name FROM roles", String.class)));
         permissionsBefore = Set.copyOf(tx(() -> jdbc.queryForList("SELECT name FROM permissions", String.class)));
         tx(() -> {
-            // 本番 V70.017 相当の既定権限（裁定 D4）
+            // 本番相当の既定権限（裁定 D4）。DEPUTY_ADMIN の既定行は本番に無い（V309.20261224133512）
             seedDefaultRolePermission("ADMIN", MANAGE_CONTENT);
-            seedDefaultRolePermission("DEPUTY_ADMIN", MANAGE_CONTENT);
 
             teamAId = insertTeam("チームA", "PUBLIC");
             teamBId = insertTeam("チームB", "PUBLIC");
@@ -857,7 +855,7 @@ class AnnouncementManageContentAuthorizationIT extends AbstractMySqlIntegrationT
     }
 
     /**
-     * 本番 seed（V70.017）と同じ「ロールの既定権限」行を入れる（is_default=1）。自分で足した行・変えた行を記録し、後始末で戻す。
+     * 本番 seed と同じ「ロールの既定権限」行を入れる（is_default=1）。自分で足した行・変えた行を記録し、後始末で戻す。
      * test スキーマには本番の UNIQUE (role_id, permission_id) が無いので、無いときだけ入れる。
      */
     private void seedDefaultRolePermission(String roleName, String permissionName) {

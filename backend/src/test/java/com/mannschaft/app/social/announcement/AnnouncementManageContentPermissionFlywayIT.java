@@ -25,8 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@link AbstractFlywaySchemaIntegrationTest} を継承する（properties・{@code @MockitoBean} を足さない）。</p>
  *
  * <ol>
- *   <li>権限カタログに {@code MANAGE_CONTENT} があり、ADMIN と DEPUTY_ADMIN の両方に既定（is_default=1）で付いている
- *       （V70.017）。DEPUTY_ADMIN の既定行がある以上、is_default を数える判定で絞ると全 DEPUTY が通ってしまう。</li>
+ *   <li>権限カタログに {@code MANAGE_CONTENT} があり、ADMIN には既定（is_default=1）で付き、DEPUTY_ADMIN の既定行は無い
+ *       （V70.017 が入れた DEPUTY_ADMIN の行は V309.20261224133512 が削除した）。DEPUTY_ADMIN は権限グループでだけ持つ。</li>
  *   <li>その seed の上で、お知らせの管理資格の門 {@link ScopeContentAccessGate#hasScopeAdminOrEffectivePermission} は
  *       ADMIN と「DEPUTY_ADMIN 向けの MANAGE_CONTENT グループを持つ DEPUTY」だけを通し、権限グループの無い DEPUTY・
  *       対象ロール不一致（MEMBER 向け）のグループだけの DEPUTY を通さない（F01.2「未割当 DEPUTY は実効 0」）。チーム・組織とも。</li>
@@ -53,8 +53,8 @@ class AnnouncementManageContentPermissionFlywayIT extends AbstractFlywaySchemaIn
     private EntityManager em;
 
     @Test
-    @DisplayName("permissions に MANAGE_CONTENT があり、ADMIN と DEPUTY_ADMIN の両方に is_default=1 で付いている（試験の seed の前提）")
-    void manageContentIsSeededAsDefaultForAdminAndDeputy() {
+    @DisplayName("MANAGE_CONTENT の既定行は ADMIN に is_default=1 であり、DEPUTY_ADMIN には無い（試験の seed の前提）")
+    void manageContentIsSeededAsDefaultForAdminButNotDeputy() {
         @SuppressWarnings("unchecked")
         List<Object> permissionRows = em.createNativeQuery("SELECT id FROM permissions WHERE name = :name")
                 .setParameter("name", MANAGE_CONTENT).getResultList();
@@ -72,10 +72,10 @@ class AnnouncementManageContentPermissionFlywayIT extends AbstractFlywaySchemaIn
             defaults.put((String) row[0], toBool(row[1]));
         }
         assertThat(defaults)
-                .as("ADMIN×MANAGE_CONTENT と DEPUTY_ADMIN×MANAGE_CONTENT が is_default=1 で seed されていること（V70.017）。"
-                        + "AnnouncementManageContentAuthorizationIT はこの 2 行を本番相当として手で入れる")
+                .as("ADMIN×MANAGE_CONTENT は is_default=1、DEPUTY_ADMIN×MANAGE_CONTENT の行は無いこと（V309.20261224133512）。"
+                        + "AnnouncementManageContentAuthorizationIT は ADMIN の行だけを本番相当として手で入れる")
                 .containsEntry("ADMIN", true)
-                .containsEntry("DEPUTY_ADMIN", true);
+                .doesNotContainKey("DEPUTY_ADMIN");
     }
 
     @Test
@@ -116,7 +116,7 @@ class AnnouncementManageContentPermissionFlywayIT extends AbstractFlywaySchemaIn
                     .as("%s DEPUTY_ADMIN 向け MANAGE_CONTENT グループの DEPUTY", scopeType).isTrue();
             assertThat(scopeContentAccessGate.hasScopeAdminOrEffectivePermission(
                     DEPUTY_NO_GROUP_USER_ID, scopeId, scopeType, MANAGE_CONTENT))
-                    .as("%s 権限グループの無い DEPUTY（既定行 is_default=1 があっても実効 0）", scopeType).isFalse();
+                    .as("%s 権限グループの無い DEPUTY（実効 0）", scopeType).isFalse();
             assertThat(scopeContentAccessGate.hasScopeAdminOrEffectivePermission(
                     DEPUTY_MEMBER_GROUP_USER_ID, scopeId, scopeType, MANAGE_CONTENT))
                     .as("%s MEMBER 向けグループだけの DEPUTY（対象ロール不一致）", scopeType).isFalse();
