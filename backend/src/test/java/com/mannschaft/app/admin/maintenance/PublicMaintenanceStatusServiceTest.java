@@ -51,6 +51,7 @@ class PublicMaintenanceStatusServiceTest {
 
         PublicMaintenanceStatusResponse status = service.getStatus();
 
-        assertThat(status).isEqualTo(new PublicMaintenanceStatusResponse("READ_ONLY", endsAt, List.of()));
+        assertThat(status).usingRecursiveComparison().isEqualTo(
+                new PublicMaintenanceStatusResponse("READ_ONLY", endsAt, List.of()));
     }
 }

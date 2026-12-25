@@ -68,6 +68,8 @@ class PublicApiRateLimitFilterTest {
 
     private static final String TARGET_PATH = "/api/v1/organizations/100/teams/search";
 
+    private static final String MAINTENANCE_STATUS_PATH = "/api/v1/public/maintenance-status";
+
     private static final long RESET_EPOCH = 1_750_000_020L;
     private static final long RETRY_AFTER = 20L;
 
@@ -1115,6 +1117,57 @@ class PublicApiRateLimitFilterTest {
     @DisplayName("(是正) アクティブ障害情報 GET /active-incidents はレート対象（MISC_LOW zone）")
     void gap_activeIncidents_isRateLimited() throws Exception {
         assertRateLimited("/api/v1/active-incidents", "198.51.100.233", "public-api:MISC_LOW", 30);
+    }
+
+    @Test
+    @DisplayName("F10.1 公開のメンテナンス状態は未ログイン 30 回まで通り、31 回目で 429（標準ヘッダーと本文付き）")
+    void maintenanceStatus_30PerMinute_then429() throws Exception {
+        assertMisc30PerMinute(MAINTENANCE_STATUS_PATH, "198.51.100.236");
+
+        MockHttpServletResponse rejected = getMaintenanceStatus("198.51.100.236");
+        assertThat(rejected.getStatus()).isEqualTo(429);
+        assertThat(rejected.getHeader("Retry-After")).isEqualTo(String.valueOf(RETRY_AFTER));
+        assertThat(rejected.getHeader("X-RateLimit-Limit")).isEqualTo("30");
+        assertThat(rejected.getHeader("X-RateLimit-Remaining")).isEqualTo("0");
+        assertThat(rejected.getContentAsString()).isNotBlank();
+        assertThat(getMaintenanceStatus("198.51.100.237").getStatus()).as("別の IP は影響を受けない").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("F10.1 公開のメンテナンス状態は、他の zone（公開ページ API）を使い切っても通る")
+    void maintenanceStatus_isIndependentFromPublicApiZone() throws Exception {
+        String ip = "198.51.100.238";
+        for (int i = 0; i < 61; i++) {
+            MockHttpServletRequest request = buildRequest("/api/v1/public/teams/1", "GET");
+            request.setRemoteAddr(ip);
+            filter.doFilter(request, new MockHttpServletResponse(), mock(FilterChain.class));
+        }
+
+        assertThat(getMaintenanceStatus(ip).getStatus()).isEqualTo(200);
+        verify(rateLimiter, times(1)).tryConsume(
+                eq("public-api:MISC_LOW"), eq("ip:" + ip), eq(30), eq(Duration.ofMinutes(1)));
+    }
+
+    @Test
+    @DisplayName("F10.1 同じ IP を共有する職場でも、ログイン済みなら利用者ごとに数え、互いに詰まらない")
+    void maintenanceStatus_authenticated_isCountedPerUser() throws Exception {
+        String ip = "198.51.100.239";
+        for (int user = 1; user <= 100; user++) {
+            setAuthenticated(String.valueOf(user));
+            // 60秒ごとの読み取りを、1人が2タブで行う。
+            assertThat(getMaintenanceStatus(ip).getStatus()).isEqualTo(200);
+            assertThat(getMaintenanceStatus(ip).getStatus()).isEqualTo(200);
+        }
+        verify(rateLimiter, times(2)).tryConsume(
+                eq("public-api:MISC_LOW"), eq("u:100"), eq(120), eq(Duration.ofMinutes(1)));
+    }
+
+    private MockHttpServletResponse getMaintenanceStatus(String ip) throws Exception {
+        MockHttpServletRequest request = buildRequest(MAINTENANCE_STATUS_PATH, "GET");
+        request.setRemoteAddr(ip);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, mock(FilterChain.class));
+        return response;
     }
 
     @Test
