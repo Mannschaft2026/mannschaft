@@ -24,7 +24,7 @@
       "dialog_edit_title": "Wartungstermin bearbeiten",
       "dialog_create_title": "Wartungstermin erstellen",
       "mode_read_only": "Nur Lesezugriff",
-      "mode_maintenance": "Vollständige Abschaltung",
+      "mode_maintenance": "Vollständige Wartung",
       "status_scheduled": "Geplant",
       "status_active": "Läuft",
       "status_completed": "Abgeschlossen",
