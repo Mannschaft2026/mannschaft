@@ -5,6 +5,7 @@ import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composabl
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
 import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
@@ -213,9 +214,15 @@ watch(
   { immediate: true },
 )
 
+const dismiss = useDialogDismissal()
 // 親が一覧を取り直したら、カタログも取り直して選択を初期化する（保存済みの成功表示は残す）。
 watch(() => props.generation, () => {
-  if (visible.value && !savedOk.value) void init()
+  if (!visible.value || savedOk.value) return
+  // 見ていた内容が変わって入力を捨てるときは理由を知らせる。別の場所の変更を表示済み、または保存の途中
+  // (その書き込みの結末が理由を知らせる)なら重ねない。
+  dismiss('refreshed', !!props.group && baseline !== null && !outdated.value && !saving.value
+    && permissionGroupFingerprint(props.group) !== baseline)
+  void init()
 })
 
 onBeforeUnmount(() => {

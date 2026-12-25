@@ -4,6 +4,7 @@ import { providePageFlight } from '~/composables/useViewWriteOperations'
  * 組織詳細「メンバー」タブ（永続シェル配下の子ルート）。
  * ヘッダ・タブは親 `pages/organizations/[slug].vue`（ScopePageShell）が常駐描画する。
  */
+import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { useOrgShellContext } from '~/composables/useOrgShellContext'
 
 definePageMeta({
@@ -30,6 +31,11 @@ const permissionGroupTarget = computed(() => {
 })
 const permissionGroupTargetMissing = computed(() => !!clickedTarget.value && !permissionGroupTarget.value)
 const showPermissionGroups = ref(false)
+const dismiss = useDialogDismissal()
+// 操作できなくなるとダイアログは外れるので、黙って消さずに理由を知らせる。
+watch(() => isAdmin.value && adminLens.value, (now) => {
+  if (!now) dismiss('forbidden', showPermissionGroups.value, () => { showPermissionGroups.value = false })
+})
 function openPermissionGroups(member: PermissionGroupTarget) { if (permissionGroupFlight.busy) return; clickedTarget.value = member; showPermissionGroups.value = true }
 watch(orgSlug, () => { showPermissionGroups.value = false; clickedTarget.value = null }, { flush: 'sync' })
 

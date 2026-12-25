@@ -19,7 +19,7 @@ import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
  *   Codex指摘3 権限を 1 件も選んでいない（カタログに無い ID だけの選択を含む）ときは保存できない（BE の @NotEmpty で 400 になるため）
  */
 const apiMock = vi.fn()
-const notificationMock = { success: vi.fn(), error: vi.fn() }
+const notificationMock = { success: vi.fn(), error: vi.fn(), warn: vi.fn() }
 const scopeStoreStub = reactive({ current: { type: 'team', id: '12', name: 'Team 12' } })
 let canGrant = false
 /** /me/permissions の応答を差し替える（undefined なら canGrant に従う正常応答）。 */

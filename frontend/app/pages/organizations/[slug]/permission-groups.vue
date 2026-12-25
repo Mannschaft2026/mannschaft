@@ -9,6 +9,7 @@
  * （pages/teams/[slug]/permission-groups.vue）と同じく canGrantAdminOnlyPermissions で出し分け、SYSTEM_ADMIN 兼任者には
  * 一覧を読み取り専用で出して理由を注記する。
  */
+import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { groupListScopes, providePageFlight } from '~/composables/useViewWriteOperations'
 import { useOrgShellContext } from '~/composables/useOrgShellContext'
 import { fetchGroupsWithGrant, usePermissionGroupList, type ScopeGrant } from '~/composables/usePermissionGroupList'
@@ -64,15 +65,21 @@ function openEdit(group: { id: number }) {
   editingId.value = group.id
   if (editingGroup.value) showForm.value = true
 }
-// 操作できなくなったら、開いているダイアログと入力を捨てる。
+const dismiss = useDialogDismissal()
+// 操作できなくなったら、開いているダイアログと入力を捨てる(取得の失敗は画面の表示が理由になる)。
 watch(editable, (now) => {
-  if (!now) closeForm()
+  if (now) return
+  if (loadFailed.value) closeForm()
+  else dismiss('forbidden', showForm.value, closeForm)
 })
 // 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
 watch([loadFailed, generation], () => {
-  if (loadFailed.value || (editingId.value !== null && !editingGroup.value)) closeForm()
+  if (loadFailed.value) closeForm()
+  else if (editingId.value !== null && !editingGroup.value) dismiss('gone', showForm.value, closeForm)
 })
-watch([orgSlug, canViewPermissionGroups], () => { closeForm(); void load() }, { immediate: true, flush: 'sync' })
+// 別の組織への移動は利用者の操作なので、知らせずに閉じる(閲覧できなくなった場合は下で知らせる)。
+watch(orgSlug, () => closeForm(), { flush: 'sync' })
+watch([orgSlug, canViewPermissionGroups], () => { dismiss('forbidden', showForm.value, closeForm); void load() }, { immediate: true, flush: 'sync' })
 
 watch(
   [roleName, canViewPermissionGroups],
@@ -93,7 +100,7 @@ watch(
     </div>
     <Message v-else-if="!canGrantAdminOnlyPermissions || grant === 'readonly'" severity="info" data-testid="permission-groups-admin-only-notice">{{ t('teamAffiliations.permission_groups.org_admin_only_notice') }}</Message>
     <Button v-if="editable" :label="t('teamAffiliations.permission_groups.create')" :disabled="flight.busy" data-testid="permission-group-create" @click="openCreate" />
-    <Message v-if="loadFailed" severity="error">{{ t('teamAffiliations.permission_groups.load_error') }} <Button :label="t('loadErrorState.retry')" @click="load" /></Message>
+    <Message v-if="loadFailed" severity="error" data-testid="permission-groups-load-error">{{ t('teamAffiliations.permission_groups.load_error') }} <Button :label="t('loadErrorState.retry')" @click="load" /></Message>
     <LoadingBounce v-else-if="loading" />
     <OrgPermissionGroupList v-else :groups="groups" :editable="editable" :busy="flight.busy" @edit="openEdit" />
     <TeamPermissionGroupFormDialog v-if="editable" v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="editable" :groups-view="view" :groups-loading="loading" :groups-reloading="!!(reloading || permissionsLoading)" :generation="generation" :reload-since="reloadSince" @saved="load" @reload="load" />

@@ -148,6 +148,10 @@
       "member_group_notice": "Wenn Sie eine Gruppe für Mitglieder zuweisen, gelten für dieses Mitglied statt der Standardberechtigungen für Mitglieder nur die Berechtigungen der zugewiesenen Gruppen. Werden auch die Standardberechtigungen (z. B. Verwaltung von Terminen, Dateien und Beiträgen) benötigt, nehmen Sie sie in diese Gruppe auf.",
       "staff_deputy_notice": "Stellvertretende Admins können auch ohne diese Berechtigung als zuständige Person zugewiesen werden.",
       "staff_org_notice": "Die Berechtigung für zuständige Personen gilt nur in Berechtigungsgruppen des Teams.",
+      "closed_deleted": "Geschlossen, weil die Berechtigungsgruppe gelöscht wurde",
+      "refreshed_changed": "Diese Berechtigungsgruppe wurde an anderer Stelle geändert. Ihre Eingaben wurden verworfen und der neueste Stand wird angezeigt",
+      "closed_reloaded": "Geschlossen, weil die Liste der Berechtigungsgruppen neu geladen wurde. Bitte versuchen Sie es erneut",
+      "closed_not_editable": "Geschlossen, weil nicht mehr bestätigt werden konnte, dass Sie diese Aktion ausführen dürfen",
       "changed_elsewhere": "Diese Berechtigungsgruppe wurde an anderer Stelle geändert. Bitte neu laden und erneut versuchen.",
       "reload": "Neu laden"
     },

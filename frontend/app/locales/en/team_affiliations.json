@@ -148,6 +148,10 @@
       "member_group_notice": "When you assign a member-role group, that member gets only the permissions of the assigned groups instead of the default member permissions. If they also need the default permissions (such as managing schedules, files and posts), include them in this group.",
       "staff_deputy_notice": "Deputy admins can be assigned as staff even without this permission.",
       "staff_org_notice": "The staff assignment permission only takes effect in team permission groups.",
+      "closed_deleted": "Closed because the permission group was deleted",
+      "refreshed_changed": "This permission group was changed elsewhere, so your input was discarded and the latest content is shown",
+      "closed_reloaded": "Closed because the permission group list was reloaded. Try again",
+      "closed_not_editable": "Closed because we could no longer confirm that you can perform this action",
       "changed_elsewhere": "This permission group was changed elsewhere. Reload it and try again.",
       "reload": "Reload"
     },

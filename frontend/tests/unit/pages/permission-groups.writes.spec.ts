@@ -2326,6 +2326,116 @@ describe('復旧の導線がある状態は、ほかの表示に隠されない'
   })
 })
 
+describe('開いているダイアログの対象が取り直しで消えた・変わったら、黙って閉じずに理由を知らせる', () => {
+  const message = (key: string) => useNuxtApp().$i18n.t(`teamAffiliations.group_form.${key}`)
+  /** 公開フラグの変更で一覧を取り直す。 */
+  async function relist() {
+    server.view = server.view === 'OPEN' ? 'CLOSED' : 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+  }
+  async function openEdit3(page: typeof TeamPermissionGroupsPage) {
+    server.view = 'OPEN'
+    const w = await mountPage(page)
+    if (page === AdminPermissionGroupsPage) (w.vm as unknown as AdminVm).openEdit({ id: 3 })
+    else await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    boundary.error.mockReset()
+    boundary.warn.mockReset()
+    return w
+  }
+  const formOpen = (w: Page) => w.find('[data-testid="pf-submit"]').exists()
+
+  describe.each([
+    ['チーム', TeamPermissionGroupsPage],
+    ['組織', OrgPermissionGroupsPage],
+    ['管理', AdminPermissionGroupsPage],
+  ] as const)('%sの編集ダイアログ', (_, page) => {
+    it('対象が削除されたら、削除を知らせて閉じる', async () => {
+      const w = await openEdit3(page)
+      server.stored = server.stored.filter(g => g.id !== 3)
+      await relist()
+      expect(formOpen(w)).toBe(false)
+      expect(boundary.error.mock.calls).toEqual([[message('closed_deleted')]])
+    })
+
+    it('対象が変わったら、入力を破棄した理由を知らせて最新の内容を出す', async () => {
+      const w = await openEdit3(page)
+      server.stored[2]!.name = '別の場所で改名'
+      await relist()
+      expect(formOpen(w)).toBe(true)
+      expect(boundary.warn).toHaveBeenCalledWith(message('refreshed_changed'))
+    })
+
+    it('操作できなくなったら、理由を知らせて閉じる', async () => {
+      const w = await openEdit3(page)
+      server.canGrant = false
+      await relist()
+      expect(formOpen(w)).toBe(false)
+      expect(boundary.warn.mock.calls).toEqual([[message('closed_not_editable')]])
+    })
+
+    it('一覧の取得失敗は、削除や権限の通知にしない', async () => {
+      const w = await openEdit3(page)
+      server.failGroups = true
+      await relist()
+      expect(formOpen(w)).toBe(false)
+      expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
+      expect(boundary.error).not.toHaveBeenCalled()
+      expect(boundary.warn).not.toHaveBeenCalled()
+    })
+  })
+
+  async function openAssign3() {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    await settle()
+    boundary.error.mockReset()
+    boundary.warn.mockReset()
+    return { w, vm }
+  }
+
+  it('管理の割当ダイアログ: 一覧の取り直しで閉じるときは理由を知らせる', async () => {
+    const { vm } = await openAssign3()
+    await relist()
+    expect(vm.showAssignDialog).toBe(false)
+    expect(boundary.warn.mock.calls).toEqual([[message('closed_reloaded')]])
+  })
+
+  it('管理の割当ダイアログ: 照合の不一致では、理由を 1 回だけ知らせる', async () => {
+    const { w, vm } = await openAssign3()
+    server.stored[2]!.name = '別の場所で改名'
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    expect(vm.showAssignDialog).toBe(false)
+    expect(boundary.error.mock.calls).toEqual([[message('changed_elsewhere')]])
+    expect(boundary.warn).not.toHaveBeenCalled()
+  })
+
+  it('管理の割当ダイアログ: 開いた後の確認で対象が消えていたら、削除を知らせて閉じる', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openEdit({ id: 3 })
+    await settle()
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    server.rejectOnce = [500, 'COMMON_999']
+    await release()
+    server.stored = server.stored.filter(g => g.id !== 3)
+    boundary.error.mockReset()
+    vm.openAssign({ id: 3 })
+    await settle()
+    expect(vm.showAssignDialog).toBe(false)
+    expect(boundary.error.mock.calls).toEqual([[message('closed_deleted')]])
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

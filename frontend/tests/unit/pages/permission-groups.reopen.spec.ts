@@ -25,11 +25,15 @@ import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
 const server = createPermissionGroupServer()
 /** シェルが権限を取り直している間。 */
 const permissionsLoading = ref(false)
+/** シェルの権限グループの操作可否。 */
+const canManage = ref(true)
+/** 通知(警告)。 */
+const warned = vi.hoisted(() => vi.fn())
 const boundary = vi.hoisted(() => ({ api: vi.fn(), flags: vi.fn() }))
 
 mockNuxtImport('useApi', () => () => boundary.api)
 mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: boundary.flags, getPublicFlags: vi.fn() }))
-mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: warned, info: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {}, path: '/teams/team-1/members' }))
 vi.mock('~/composables/useMemberProfileApi', () => ({
   useMemberProfileApi: () => ({ listPages: vi.fn().mockResolvedValue({ data: [], meta: { totalPages: 0 } }) }),
@@ -42,7 +46,7 @@ vi.mock('~/composables/useTeamShellContext', () => ({
     displayName: computed(() => 'チームA'),
     refresh: vi.fn(),
     canViewPermissionGroups: computed(() => true),
-    canManagePermissionGroups: computed(() => true),
+    canManagePermissionGroups: computed(() => canManage.value),
     canGrantAdminOnlyPermissions: computed(() => true),
     permissionsLoading: computed(() => permissionsLoading.value),
   }),
@@ -50,7 +54,7 @@ vi.mock('~/composables/useTeamShellContext', () => ({
 vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
     org: computed(() => ({ numericId: 88 })),
-    isAdmin: computed(() => true),
+    isAdmin: computed(() => canManage.value),
     isAdminOrDeputy: computed(() => true),
     displayName: computed(() => '組織A'),
     refresh: vi.fn(),
@@ -75,6 +79,8 @@ beforeEach(() => {
   server.reset()
   resetViewWriteLocks()
   permissionsLoading.value = false
+  canManage.value = true
+  warned.mockReset()
   server.view = 'OPEN'
   server.assignments = { 42: [] }
   boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
@@ -146,6 +152,15 @@ describe.each([
     // ロックを解く取得と、表の取り直し。
     expect(server.gets.members - before).toBe(2)
     expect(dialog(w).emitted('reloadTarget')).toHaveLength(1)
+  })
+
+  it('開いている間に操作できなくなったら、理由を知らせて閉じる', async () => {
+    const w = await mountPage()
+    await open(w)
+    canManage.value = false
+    await settle()
+    expect(dialog(w).exists()).toBe(false)
+    expect(warned.mock.calls).toEqual([[useNuxtApp().$i18n.t('teamAffiliations.group_form.closed_not_editable')]])
   })
 
   it('単一進行: 保存中は閉じられず、ほかのメンバーの割当を開けない', async () => {

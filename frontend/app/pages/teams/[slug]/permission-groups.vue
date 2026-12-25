@@ -12,6 +12,7 @@
  * 作成・編集（と割当）はチーム ADMIN 本人だけ（CMP-261211-1354。BE は権限名を問わず checkScopeAdminOnly）。
  * 副管理者・SYSTEM_ADMIN 兼任者には一覧を読み取り専用で出し、理由を注記する。
  */
+import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { fetchGroupsWithGrant, usePermissionGroupList, type ScopeGrant } from '~/composables/usePermissionGroupList'
@@ -73,19 +74,25 @@ function closeForm() {
   editingId.value = null
 }
 
-// 操作できなくなったら、開いているダイアログと入力を捨てる。
+const dismiss = useDialogDismissal()
+// 操作できなくなったら、開いているダイアログと入力を捨てる(取得の失敗は画面の表示が理由になる)。
 watch(editable, (now) => {
-  if (!now) closeForm()
+  if (now) return
+  if (loadFailed.value) closeForm()
+  else dismiss('forbidden', showForm.value, closeForm)
 })
 
 // 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
 watch([loadFailed, generation], () => {
-  if (loadFailed.value || (editingId.value !== null && !editingGroup.value)) closeForm()
+  if (loadFailed.value) closeForm()
+  else if (editingId.value !== null && !editingGroup.value) dismiss('gone', showForm.value, closeForm)
 })
 
 onMounted(() => void load())
+// 別のチームへの移動は利用者の操作なので、知らせずに閉じる(下の操作可否の監視より先に閉じる)。
+watch(teamSlug, () => closeForm(), { flush: 'sync' })
 watch([canViewPermissionGroups, teamSlug], () => {
-  closeForm()
+  dismiss('forbidden', showForm.value, closeForm)
   void load()
 })
 </script>

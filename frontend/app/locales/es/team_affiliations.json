@@ -148,6 +148,10 @@
       "member_group_notice": "Al asignar un grupo para miembros, ese miembro solo tendrá los permisos de los grupos asignados en lugar de los permisos predeterminados de miembro. Si también necesita los permisos predeterminados (como gestionar calendarios, archivos y publicaciones), inclúyalos en este grupo.",
       "staff_deputy_notice": "Los administradores adjuntos pueden asignarse como personal a cargo aunque no tengan este permiso.",
       "staff_org_notice": "El permiso de personal a cargo solo es válido en los grupos de permisos del equipo.",
+      "closed_deleted": "Se cerró porque el grupo de permisos se eliminó",
+      "refreshed_changed": "Este grupo de permisos se modificó en otro lugar, por lo que se descartó lo introducido y se muestra el contenido más reciente",
+      "closed_reloaded": "Se cerró porque se volvió a cargar la lista de grupos de permisos. Inténtalo de nuevo",
+      "closed_not_editable": "Se cerró porque ya no se pudo confirmar que puedas realizar esta acción",
       "changed_elsewhere": "Este grupo de permisos se ha modificado en otro lugar. Vuelva a cargarlo e inténtelo de nuevo.",
       "reload": "Volver a cargar"
     },

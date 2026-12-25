@@ -11,6 +11,7 @@ import { providePageFlight } from '~/composables/useViewWriteOperations'
  *  描画してネスト子（match-analytics 等）へ委譲する。ちょうど `/members` のときだけ
  *  メンバー一覧を表示する。
  */
+import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
 
 definePageMeta({
@@ -39,6 +40,11 @@ const permissionGroupTarget = computed(() => {
 })
 const permissionGroupTargetMissing = computed(() => !!clickedTarget.value && !permissionGroupTarget.value)
 const showPermissionGroups = ref(false)
+const dismiss = useDialogDismissal()
+// 操作できなくなるとダイアログは外れるので、黙って消さずに理由を知らせる。
+watch(canManagePermissionGroups, (now) => {
+  if (!now) dismiss('forbidden', showPermissionGroups.value, () => { showPermissionGroups.value = false })
+})
 
 function openPermissionGroups(member: PermissionGroupTarget) {
   if (permissionGroupFlight.busy) return

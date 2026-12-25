@@ -5,6 +5,7 @@ import {
   type AdminPermissionGroupBody,
 } from '~/composables/useAdminPermissionGroupApi'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 import { ViewMismatchError, StaleBaselineError,
   groupListScopes,
@@ -183,9 +184,11 @@ function submitForm(groupId: number | null, body: AdminPermissionGroupBody, form
     ? groupApi.createPermissionGroup(apiScope.value, body, formView)
     : groupApi.updatePermissionGroup(groupId, body, formView)
 }
+const dismiss = useDialogDismissal()
 // 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
 watch([loadFailed, generation], () => {
-  if (loadFailed.value || (editingId.value !== null && !editingGroup.value)) closeForm()
+  if (loadFailed.value) closeForm()
+  else if (editingId.value !== null && !editingGroup.value) dismiss('gone', showForm.value, closeForm)
 })
 
 const showAssignDialog = ref(false)
@@ -209,14 +212,20 @@ function openAssign(group: AdminPermissionGroup) {
   showAssignDialog.value = true
 }
 
+function closeAssign() {
+  showAssignDialog.value = false
+  selectedGroup.value = null
+  assignUserId.value = null
+}
+
 /** 一覧を取り直すときは、割当の対象と入力を捨てる（古い内容を保存させない）。 */
 let closingForReload = false
 watch(loading, (now) => {
   if (!now) return
   closingForReload = true
-  showAssignDialog.value = false
-  selectedGroup.value = null
-  assignUserId.value = null
+  // 保存の途中の取り直しは、その書き込みの結末(成功・失敗・開閉が変わった)が理由を知らせる。
+  if (saving.value) closeAssign()
+  else dismiss('reloaded', showAssignDialog.value, closeAssign)
   closingForReload = false
 })
 
@@ -274,13 +283,16 @@ async function syncAssignGroup(groupId: number) {
     // 割当禁止になった場合は、差し替えて理由を出す(送れない)。
     if (found.restrictedByExtendedScope) selectedGroup.value = found
     else if (permissionGroupFingerprint(found) !== permissionGroupFingerprint(seen)) {
-      showError(t('teamAffiliations.group_form.changed_elsewhere'))
-      showAssignDialog.value = false
+      dismiss('changed', showAssignDialog.value, closeAssign)
     }
     return
   }
-  if (latest === null) showError(t('adminConsole.permissionGroups.loadError'))
-  showAssignDialog.value = false
+  if (latest !== null) {
+    dismiss('gone', showAssignDialog.value, closeAssign)
+    return
+  }
+  showError(t('adminConsole.permissionGroups.loadError'))
+  closeAssign()
 }
 /** 一覧の行の操作の送信可能条件（操作権限・対象の行がある。`allowed` は行の追加の条件）。 */
 function rowSendable(groupId: number, allowed: (group: AdminPermissionGroup) => boolean = () => true): string | null {
@@ -321,6 +333,8 @@ function onRowFailure(error: unknown, message: string) {
     return
   }
   showError(t('teamAffiliations.group_form.changed_elsewhere'))
+  // 理由は今知らせたので、下の取り直しで割当ダイアログをもう一度知らせて閉じない。
+  closeAssign()
   void load()
 }
 
@@ -441,20 +455,23 @@ async function assignToUser() {
   }))
 }
 
-// 操作できなくなったら、開いているダイアログと入力を捨てる。
+// 操作できなくなったら、開いているダイアログと入力を捨てる(取得の失敗は画面の表示が理由になる)。
 watch(editable, (now) => {
   if (now) return
+  if (!loadFailed.value) {
+    dismiss('forbidden', showForm.value, closeForm)
+    dismiss('forbidden', showAssignDialog.value, closeAssign)
+  }
   closeForm()
-  showAssignDialog.value = false
-  selectedGroup.value = null
-  assignUserId.value = null
+  closeAssign()
 })
 
+// スコープの切替は利用者の操作なので、知らせずに閉じる(操作可否や取り直しの監視より先に閉じる)。
 watch([apiScopeType, apiScopeId], () => {
   closeForm()
-  showAssignDialog.value = false
-  selectedGroup.value = null
-  assignUserId.value = null
+  closeAssign()
+}, { flush: 'sync' })
+watch([apiScopeType, apiScopeId], () => {
   void load()
 })
 whenAdminGuardReady(ready, () => {
