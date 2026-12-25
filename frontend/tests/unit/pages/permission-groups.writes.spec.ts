@@ -818,6 +818,76 @@ describe.each([
   })
 })
 
+describe('保存の開始時と完了時のスコープが違えば通知しない', () => {
+  it.each([
+    ['/admin/__from', '/organizations/other/__to', 0],
+    ['/admin/__from', '/__plain', 0],
+    ['/teams/from-a/__from', '/__plain', 0],
+    ['/admin/__from', '/admin/__to', 1],
+    ['/teams/from-a/__from', '/teams/from-a/__from', 1],
+  ] as const)('%s で保存中に %s へ移って失敗: エラー通知 %i 回', async (from, to, errors) => {
+    const router = useRouter()
+    const empty = { render: () => null }
+    for (const path of ['/admin/__from', '/admin/__to', '/organizations/:slug/__to', '/teams/:slug/__from', '/__plain']) {
+      router.addRoute({ path, component: empty })
+    }
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountMember(42, [])
+    await router.push(from)
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const release = holdNextWrite()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    w.unmount()
+    await router.push(to)
+    expect(router.currentRoute.value.path).toBe(to)
+    arrange('failure')
+    await release()
+    expect(sent()).toHaveLength(1)
+    expect(boundary.error).toHaveBeenCalledTimes(errors)
+  })
+})
+
+describe('管理の画面: 照合の不一致で閉じた後の複製', () => {
+  const duplicates = () => sent().filter(write => write.includes('duplicate'))
+  async function staleAndClose() {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openEdit({ id: 3 })
+    await settle()
+    server.stored[2]!.permissions = ['MANAGE_POSTS']
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pf-changed"]').exists()).toBe(true)
+    await closeForm(w)
+    return w
+  }
+  async function duplicate(w: Page) {
+    await w.find('[data-testid="permission-group-duplicate-3"]').trigger('click')
+    await settle()
+  }
+
+  it('画面の内容が古ければ複製せずに取り直し、見直した後の操作で複製する', async () => {
+    const w = await staleAndClose()
+    const before = server.gets.groups
+    await duplicate(w)
+    expect(duplicates()).toHaveLength(0)
+    expect(server.gets.groups - before).toBe(1)
+    expect(boundary.error).toHaveBeenCalledTimes(1)
+    await duplicate(w)
+    expect(duplicates()).toHaveLength(1)
+  })
+
+  it('取り直しに失敗したら複製しない', async () => {
+    const w = await staleAndClose()
+    server.failGroups = true
+    await duplicate(w)
+    expect(duplicates()).toHaveLength(0)
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

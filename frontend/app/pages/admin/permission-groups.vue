@@ -8,7 +8,6 @@ import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 import {
   groupListScopes,
-  noteViewScope,
   useInputRegistration,
   useViewWriteOperations,
   viewTargetKeys,
@@ -223,8 +222,6 @@ function currentScope(): ViewScope | null {
   if (apiScopeType.value === null || apiScopeId.value === null) return null
   return { type: apiScopeType.value === 'TEAM' ? 'team' : 'organization', id: apiScopeId.value }
 }
-// 個人スコープへ切り替えた場合も、切り替えとして数える。
-watch(() => `${scopeStore.current.type}:${scopeStore.current.id}`, scope => noteViewScope('view', scope), { immediate: true, flush: 'sync' })
 /** 表示中のスコープのキー。操作ボタンは hasValidScope のときだけ出る。 */
 const keyOf = {
   group: (groupId: number) => viewTargetKeys.group(currentScope()!, groupId),
@@ -234,8 +231,10 @@ const keyOf = {
 /** 同じメンバーの割当を書き換える応答を待っているか（どの画面からでも）。 */
 const assignWriting = computed(() =>
   !!currentScope() && !!assignUserId.value && writes.isWriting(keyOf.member(assignUserId.value)))
+/** 複製の前の取り直し中のグループ（二重の複製を防ぐ）。 */
+const resolving = reactive(new Set<number>())
 /** グループ本体の書き込み中・取り直し待ちは、そのグループの割当・複製を始めさせない。 */
-const groupBusy = (groupId: number) => writes.isBusy(keyOf.group(groupId))
+const groupBusy = (groupId: number) => writes.isBusy(keyOf.group(groupId)) || resolving.has(groupId)
 /** 割当ダイアログの対象の内容が、まだ最新と確かめられていない。 */
 const assignGroupPending = computed(() =>
   !!currentScope() && !!selectedGroup.value && writes.isLocked(keyOf.group(selectedGroup.value.id)))
@@ -272,8 +271,37 @@ watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiSc
   writes.invalidate()
 }, { flush: 'sync' })
 
+/** 保存対象の内容（見ていたものと同じかの比較用）。 */
+const contentOf = ({ name, targetRole, permissions }: AdminPermissionGroup) =>
+  JSON.stringify([name, targetRole, [...(permissions ?? [])].sort()])
+
+/** 一覧を取り直してロックを解消する。見ていた内容のままなら true。違えば知らせて、見直してもらう。 */
+async function resolveGroup(group: AdminPermissionGroup): Promise<boolean> {
+  const scope = scopeKey()
+  const seen = contentOf(group)
+  resolving.add(group.id)
+  try {
+    const latest = await writes.fetchLatest(keyOf.group(group.id), null,
+      async () => await refresh() ? groups.value : null, () => scope !== scopeKey() || !editable.value)
+    if (latest === undefined) return false
+    if (latest === null) {
+      showError(t('adminConsole.permissionGroups.loadError'))
+      return false
+    }
+    const found = latest.find(item => item.id === group.id)
+    if (found && contentOf(found) === seen) return true
+    showError(t('teamAffiliations.group_form.changed_elsewhere'))
+    return false
+  }
+  finally {
+    resolving.delete(group.id)
+  }
+}
+
 async function duplicateGroup(group: AdminPermissionGroup) {
   if (!editable.value || groupBusy(group.id)) return
+  // 失敗の後などで未解消のロックがあれば、画面の内容が古いかもしれない。取り直して確かめてから複製する。
+  if (writes.isLocked(keyOf.group(group.id)) && !await resolveGroup(group)) return
   const formView = view.value
   await writes.run({
     target: keyOf.duplicate(group.id),

@@ -73,20 +73,12 @@ export class ViewMismatchError extends Error {
 }
 
 /**
- * 画面が今見ているスコープと、切り替わった回数。知らせる元は呼び名が違うので別々に比べる
- * （`route`: URL のスコープ、`store`: スコープ切替の選択。どちらも plugins/view-scope が全画面で監視する。
- * `view`: 画面が持つ数値 ID のスコープ）。
+ * 利用者が今いるスコープ（URL のチーム・組織、管理画面の選択、どちらでもないページ）。定義は plugins/view-scope の 1 か所。
+ * `run` は開始時と完了時の値が違えば、結果を移った先に出さない。
  */
-type ScopeSource = 'route' | 'store' | 'view'
-const activeScopes = new Map<ScopeSource, string>()
-let scopeGeneration = 0
-
-/** 画面が見ているスコープを知らせる。`run` は切り替わりをまたいだ結果を切替先に出さない。 */
-export function noteViewScope(source: ScopeSource, scope: string): void {
-  const previous = activeScopes.get(source)
-  if (previous === scope) return
-  if (previous !== undefined) scopeGeneration++
-  activeScopes.set(source, scope)
+let pageScope: () => string = () => ''
+export function setPageScopeResolver(resolver: () => string): void {
+  pageScope = resolver
 }
 
 interface WriteLock {
@@ -187,7 +179,6 @@ export function resetViewWriteLocks(): void {
   openInputs.clear()
   idleTasks.length = 0
   subscribers.clear()
-  activeScopes.clear()
 }
 
 export interface ViewWriteOptions {
@@ -252,10 +243,6 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const scope = options.scope()
     return scope === null ? null : viewScopeKey(scope)
   }
-  watch(currentScope, (scope) => {
-    if (scope !== null) noteViewScope('view', scope)
-  }, { immediate: true, flush: 'sync' })
-
   const inCurrentScope = (key: string): boolean => {
     const scope = currentScope()
     return scope !== null && key.startsWith(`${scope}:`)
@@ -409,9 +396,13 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       return
     }
     const operation = begin(request.target, request.hold)
-    const generation = scopeGeneration
+    const startedPage = pageScope()
+    const startedView = currentScope()
     /** スコープを切り替えた後の結果は、切替先の通知・入力に出さない。 */
-    const sameScope = () => generation === scopeGeneration
+    const sameScope = () => {
+      const view = currentScope()
+      return startedPage === pageScope() && (view === null || view === startedView)
+    }
     try {
       await request.write()
     }
