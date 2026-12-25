@@ -1,0 +1,11 @@
+{
+  "id": "C-d170c556-ec17-468b-8826-467a1fe1600f",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/tests/unit/components/incident/incident-i18n.spec.ts"
+  ],
+  "summary": "チームのインシデント画面の取得失敗の文言の単体テストを足す",
+  "claimedAt": "2026-12-25T09:57:43.518Z",
+  "reviewAt": "2026-12-26T09:57:43.518Z"
+}
