@@ -94,6 +94,8 @@ const roleOverride = {
   permissions: [] as string[],
   /** 権限の取得に失敗したか（CMP-261225-0240 AC-10: 失敗は権限なしとして表示する）。 */
   roleLoadFailed: false,
+  /** /me/permissions の canManageReservations（BE の門と同じ値。旧 BE は返さない＝undefined）。 */
+  canManageReservations: undefined as boolean | undefined,
 }
 
 mockNuxtImport('useRoleAccess', () => () => ({
@@ -105,6 +107,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
   permissions: ref([...roleOverride.permissions]),
   roleResolved: ref(true),
   roleLoadFailed: ref(roleOverride.roleLoadFailed),
+  canManageReservationsFromApi: ref(roleOverride.canManageReservations ?? null),
   loading: ref(false),
   loadPermissions: vi.fn().mockResolvedValue(
     roleOverride.roleLoadFailed ? { ok: false, error: new Error('load failed') } : { ok: true },
@@ -156,6 +159,7 @@ beforeEach(() => {
   roleOverride.roleName = 'MEMBER'
   roleOverride.permissions = []
   roleOverride.roleLoadFailed = false
+  roleOverride.canManageReservations = undefined
 })
 
 describe('TeamReservationsPanel.vue 予約直後の再読込結線', () => {
@@ -582,6 +586,33 @@ describe('TeamReservationsPanel.vue 予約直後の再読込結線', () => {
     await flushPromises()
     expect(manage.findComponent({ name: 'Tabs' }).props('value')).toBe(2)
     expect(manage.findAll('[role="tab"]')[2]!.attributes('aria-selected')).toBe('true')
+  })
+
+  it('AC-10（CMP-261225-0240）: 管理者レンズのメンバー表示（managementView=false）では、権限のない DEPUTY_ADMIN にも予約対象タブを出さない', async () => {
+    asDeputy([])
+    const wrapper = await mountSuspended(TeamReservationsPanel, {
+      props: { teamId: 'team-slug', managementView: false },
+    })
+    await flushPromises()
+
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['Book', 'My Reservations'])
+    expect(wrapper.findComponent(ReservationResourceNameSettings).exists()).toBe(false)
+    expect(wrapper.find('[data-testid="reservation-deputy-hint"]').exists()).toBe(false)
+  })
+
+  it('AC-10（CMP-261225-0240 Q3）: BE の門の値 canManageReservations=false なら ADMIN でも管理タブを出さない', async () => {
+    roleOverride.isAdmin = true
+    roleOverride.isAdminOrDeputy = true
+    roleOverride.roleName = 'ADMIN'
+    roleOverride.canManageReservations = false
+    const wrapper = await mountSuspended(TeamReservationsPanel, {
+      props: { teamId: 'team-slug' },
+    })
+    await flushPromises()
+
+    expect(wrapper.findAll('[role="tab"]').map(tab => tab.text())).toEqual(['Book', 'My Reservations'])
+    expect(wrapper.findComponent(ReservationList).props('mode')).toBe('mine')
+    expect(wrapper.findComponent(LineManager).exists()).toBe(false)
   })
 
   it('AC-10（CMP-261225-0240）: 権限の取得に失敗したら、権限なしとして管理タブを出さない', async () => {

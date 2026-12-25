@@ -10,6 +10,10 @@
  *   <li><b>呼び方</b>（resourceNameType / resourceNameCustom）だけは、権限のない DEPUTY_ADMIN も変えられる。</li>
  * </ul>
  *
+ * <p>BE は在籍（チームに MEMBER 種別で在籍する有効な人か）も条件にするが、ロールと権限だけでは在籍を判定できない。
+ * そのため /me/permissions が門と同じ値 {@code canManageReservations} を返したときはそれを優先し、
+ * 返さない旧 BE のときだけロールと権限の式で代用する（先例: useRoleAccess#canCreateVoteSession）。</p>
+ *
  * <p>ここで行うのは「BE が必ず弾く操作を画面に出さない」ことだけで、認可の代替ではない（BE のガードは外さない）。
  * 権限の取得に失敗したときは権限なしに倒れる（見せて 403 で弾かれるより安全側）が、失敗は呼び出し元へ返す。</p>
  */
@@ -28,6 +32,8 @@ export interface ReservationPermissionInput {
   permissions: readonly string[]
   /** 直近の権限取得が失敗したか。 */
   roleLoadFailed: boolean
+  /** /me/permissions の canManageReservations（BE の門と同じ値）。旧 BE・未取得は null / 省略。 */
+  canManageReservationsFromApi?: boolean | null
 }
 
 export interface ReservationPermissionResult {
@@ -44,8 +50,10 @@ export function resolveReservationPermission(input: ReservationPermissionInput):
   const isDeputy = input.roleName === 'DEPUTY_ADMIN'
   // BE は MEMBER に MANAGE_RESERVATIONS が付いていても 403 にする。権限グループ経由の付与は
   // DEPUTY_ADMIN のときだけ有効なので、ロールを見ずに permissions だけで判定しない。
-  const canManageReservation = input.isScopeAdmin
-    || (isDeputy && input.permissions.includes(MANAGE_RESERVATIONS_PERMISSION))
+  // BE の門の値（在籍を含む）があれば優先する。在籍を失ってロールだけ残った ADMIN は false になる（Q3）。
+  const canManageReservation = typeof input.canManageReservationsFromApi === 'boolean'
+    ? input.canManageReservationsFromApi
+    : input.isScopeAdmin || (isDeputy && input.permissions.includes(MANAGE_RESERVATIONS_PERMISSION))
   return {
     canManageReservation,
     isDeputyWithoutManage: !canManageReservation && isDeputy,
@@ -67,6 +75,7 @@ export function useReservationPermission(teamId: MaybeRefOrGetter<string | null 
     isScopeAdmin: access.isScopeAdmin.value,
     permissions: access.permissions.value,
     roleLoadFailed: access.roleLoadFailed.value,
+    canManageReservationsFromApi: access.canManageReservationsFromApi.value,
   }))
 
   return {

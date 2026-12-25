@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 予約メニュー管理（機能E・F03.4.1 §10）ADMIN限定
+ * 予約メニュー管理（機能E・F03.4.1 §10）ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ
  *
  * - 所要時間（30分単位・30〜480分）を持つメニューマスタの CRUD。
  * - 提供可否: lineIds 空配列 = 全ての予約対象で提供（入力摩擦ゼロ既定）。

@@ -421,7 +421,7 @@ onMounted(async () => {
             <!-- ②予約対象（呼称設定＋LineManager。呼称設定は F03.4.5 §5.1: セクション先頭に配置） -->
             <section v-show="selectedManagementSection === 'lines'">
                 <div class="mb-4">
-                  <!-- 呼称設定は ADMIN・DEPUTY_ADMIN とも編集可（マスター裁可 2026-07-11・設計§2）。ライン管理は ADMIN のみ -->
+                  <!-- 呼称設定は DEPUTY_ADMIN なら MANAGE_RESERVATIONS が無くても編集可（CMP-261225-0240 Q1）。ライン管理は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ -->
                   <ReservationResourceNameSettings
                     :team-id="props.teamId"
                     :disabled="!isManagementView"
@@ -459,7 +459,7 @@ onMounted(async () => {
             </section>
           </div>
 
-          <!-- 詳細設定（ADMIN限定・既定 collapsed）-->
+          <!-- 詳細設定（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ・既定 collapsed）-->
           <div v-show="selectedManagementSection === 'advanced'" class="mt-6">
             <Accordion v-model:value="advancedSettingsValue">
               <AccordionPanel value="advanced">

@@ -56,6 +56,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
   // useReservationPermission（CMP-261225-0240）の判定材料: チーム ADMIN として取得済み。
   isScopeAdmin: ref(true),
   roleLoadFailed: ref(false),
+  canManageReservationsFromApi: ref<boolean | null>(null),
   isAdminOrDeputy: computed(() => true),
   isMember: computed(() => true),
 }))

@@ -9,9 +9,10 @@
  *
  * 予約一覧タブ（activeTab=1）のみ canManageReservation で内容を出し分ける
  * （Panel がこの条件で ReservationList の team/mine を切り替えるため、それに合わせる。CMP-261225-0240）。
- * 予約対象の管理タブ（activeTab=2）・緊急休業タブ（activeTab=3）は Panel 側で
- * 既にタブそのものが管理できない人に見えない（予約対象タブは権限のない副管理者に呼び方の設定だけ見せる）ため、
- * ガイド側での追加の出し分けは不要。
+ * 予約対象の管理タブ（activeTab=2）も canManageReservation で出し分ける。Panel はこのタブを、管理できる人には
+ * 全カードで、MANAGE_RESERVATIONS を持たない副管理者には呼び方の設定だけで見せるため、管理できない人には
+ * 呼び方の設定のカード（権限の付け方の案内つき）だけを返す。managementSection 指定でも同じ。
+ * 緊急休業タブ（activeTab=3）は Panel が管理できる人にしか出さないため、ガイド側での出し分けは不要。
  *
  * 連番オブジェクト（steps）は tm で取得し配列化して描画する（既存 resolveList 方式踏襲）。
  */
@@ -92,6 +93,14 @@ const lineManageCards: GuideCard[] = [
   { key: 'exception', icon: 'pi pi-info-circle', colorClass: COLOR.red, titleKey: 'reservation.team_guide.line_manage.exception_title', stepsKey: 'reservation.team_guide.line_manage.exception_steps' },
 ]
 
+/**
+ * タブ2「予約対象の管理」を MANAGE_RESERVATIONS の無い副管理者が開いたとき: 呼び方の設定だけ（CMP-261225-0240）。
+ * 他の管理操作を案内しても BE が 403 で弾くため、変えられることと権限の付け方だけを示す。
+ */
+const resourceNameOnlyCards: GuideCard[] = [
+  { key: 'resource_name_only', icon: 'pi pi-tag', colorClass: COLOR.blue, titleKey: 'reservation.team_guide.line_manage.resource_name_only_title', stepsKey: 'reservation.team_guide.line_manage.resource_name_only_steps' },
+]
+
 /** タブ3「緊急休業」: 送信すると誰に何が届くか→確認状況の見方。 */
 const emergencyClosureCards: GuideCard[] = [
   { key: 'send', icon: 'pi pi-send', colorClass: COLOR.red, titleKey: 'reservation.team_guide.emergency_closure.send_title', stepsKey: 'reservation.team_guide.emergency_closure.send_steps' },
@@ -99,6 +108,9 @@ const emergencyClosureCards: GuideCard[] = [
 ]
 
 const cards = computed<GuideCard[]>(() => {
+  if (props.activeTab === 2 && !props.canManageReservation) {
+    return resourceNameOnlyCards
+  }
   if (props.activeTab === 2 && props.managementSection) {
     const guideKeyByManagementSection: Record<string, string> = {
       business_hours: 'setup0',

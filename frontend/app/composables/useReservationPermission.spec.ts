@@ -79,6 +79,71 @@ describe('resolveReservationPermission（真理値表）', () => {
     })
   })
 
+  it('SYSTEM_ADMIN 単独は MANAGE_RESERVATIONS を持っていても管理できない（特別扱いしない）', () => {
+    expect(resolveReservationPermission({
+      ...base,
+      roleName: 'SYSTEM_ADMIN',
+      permissions: ['MANAGE_RESERVATIONS'],
+    })).toEqual({
+      canManageReservation: false,
+      isDeputyWithoutManage: false,
+    })
+  })
+
+  it('isScopeAdmin=true なら roleName が ADMIN 以外（SYSTEM_ADMIN 兼任など）でも管理できる', () => {
+    expect(resolveReservationPermission({ ...base, roleName: 'SYSTEM_ADMIN', isScopeAdmin: true })).toEqual({
+      canManageReservation: true,
+      isDeputyWithoutManage: false,
+    })
+  })
+
+  it('BE の門の値 canManageReservations=false なら ADMIN でも管理できない（在籍を失ってロールだけ残った ADMIN。Q3）', () => {
+    expect(resolveReservationPermission({
+      ...base,
+      roleName: 'ADMIN',
+      isScopeAdmin: true,
+      permissions: ['MANAGE_RESERVATIONS'],
+      canManageReservationsFromApi: false,
+    })).toEqual({
+      canManageReservation: false,
+      isDeputyWithoutManage: false,
+    })
+  })
+
+  it('BE の門の値 canManageReservations=true をロールと権限の式より優先する', () => {
+    expect(resolveReservationPermission({
+      ...base,
+      roleName: 'DEPUTY_ADMIN',
+      permissions: [],
+      canManageReservationsFromApi: true,
+    })).toEqual({
+      canManageReservation: true,
+      isDeputyWithoutManage: false,
+    })
+  })
+
+  it('BE の門の値 canManageReservations=false の DEPUTY_ADMIN は、権限が見えていても呼び方の設定だけの対象', () => {
+    expect(resolveReservationPermission({
+      ...base,
+      roleName: 'DEPUTY_ADMIN',
+      permissions: ['MANAGE_RESERVATIONS'],
+      canManageReservationsFromApi: false,
+    })).toEqual({
+      canManageReservation: false,
+      isDeputyWithoutManage: true,
+    })
+  })
+
+  it('取得失敗は、BE の門の値が true で残っていても管理できない', () => {
+    expect(resolveReservationPermission({
+      ...base,
+      roleName: 'ADMIN',
+      isScopeAdmin: true,
+      roleLoadFailed: true,
+      canManageReservationsFromApi: true,
+    }).canManageReservation).toBe(false)
+  })
+
   it('ロール未取得（roleName=null）は管理できない', () => {
     expect(resolveReservationPermission({ ...base, roleName: null }).canManageReservation).toBe(false)
   })
@@ -92,6 +157,7 @@ const access = {
   roleLoadFailed: ref(false),
   isMember: ref(false),
   loading: ref(false),
+  canManageReservationsFromApi: ref<boolean | null>(null),
 }
 let loadResult: { ok: true } | { ok: false; error: unknown } = { ok: true }
 
@@ -109,6 +175,7 @@ describe('useReservationPermission', () => {
     access.permissions.value = []
     access.roleResolved.value = false
     access.roleLoadFailed.value = false
+    access.canManageReservationsFromApi.value = null
     loadResult = { ok: true }
   })
 
@@ -130,6 +197,16 @@ describe('useReservationPermission', () => {
     access.roleResolved.value = true
     expect(result.canManageReservation.value).toBe(true)
     expect(result.isDeputyWithoutManage.value).toBe(false)
+  })
+
+  it('/me/permissions の canManageReservations=false は、ADMIN の材料より優先して false にする', () => {
+    const result = setup()
+    access.roleName.value = 'ADMIN'
+    access.isScopeAdmin.value = true
+    access.roleResolved.value = true
+    expect(result.canManageReservation.value).toBe(true)
+    access.canManageReservationsFromApi.value = false
+    expect(result.canManageReservation.value).toBe(false)
   })
 
   it('権限の取得に失敗したら canManageReservation は false で、失敗を呼び出し元へ返す', async () => {

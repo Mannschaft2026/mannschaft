@@ -136,7 +136,7 @@ defineExpose({ refresh, items: lines })
     <div v-if="loading"><Skeleton v-for="i in 3" :key="i" height="3rem" class="mb-2" /></div>
     <div v-else-if="lines.length > 0" class="space-y-2">
       <div v-for="(line, index) in lines" :key="line.id" class="flex items-center gap-3 rounded-lg border border-surface-300 p-3 dark:border-surface-600">
-        <!-- 並び順編集（F03.4.5 §5.4）: ADMIN限定の上下移動ボタン -->
+        <!-- 並び順編集（F03.4.5 §5.4）: ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけの上下移動ボタン -->
         <div v-if="canManageReservation" class="flex flex-col">
           <Button
             icon="pi pi-chevron-up"

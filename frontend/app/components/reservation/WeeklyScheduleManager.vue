@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 週間スケジュール管理（旧 SlotTemplateManager・F03.4.5 §3.2/§4.5）ADMIN限定
+ * 週間スケジュール管理（旧 SlotTemplateManager・F03.4.5 §3.2/§4.5）ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ
  *
  * 【F03.4.5 W2-1 第一隊 改訂点（営業スケジュール中心モデル・マスターの実使用フィードバック起点）】
  * - テンプレ保存＝**即自動生成**（§3.1）。保存レスポンスは `SlotTemplateSaveResponse`
@@ -790,7 +790,7 @@ defineExpose({
       </span>
     </p>
 
-    <!-- 週グリッド（ドラッグ範囲選択で枠を作成・ADMIN限定）。フォーム導線は下のダイアログに残置。 -->
+    <!-- 週グリッド（ドラッグ範囲選択で枠を作成・ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ）。フォーム導線は下のダイアログに残置。 -->
     <WeeklySlotDragGrid
       v-if="canManageReservation && !loading && !recurringLoading"
       class="mb-4"

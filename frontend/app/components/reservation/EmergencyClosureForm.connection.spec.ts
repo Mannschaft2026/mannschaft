@@ -46,6 +46,7 @@ mockNuxtImport('useRoleAccess', () => () => ({
   isScopeAdmin: ref(true),
   permissions: ref<string[]>([]),
   roleLoadFailed: ref(false),
+  canManageReservationsFromApi: ref<boolean | null>(null),
   roleResolved: ref(true),
   isMember: ref(true),
   loadPermissions: vi.fn(),

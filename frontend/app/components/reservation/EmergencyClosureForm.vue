@@ -13,7 +13,7 @@ const notification = useNotification()
 const { getFieldErrors } = useErrorHandler()
 const { userTimezone, formatCalendarDay, formatCalendarDayRange, formatTimeRange } = useDatetime()
 // 多重防御（defense-in-depth）: 親タブの v-if に加え、一括送信ボタンを本コンポーネントでも
-// ロールで制御する（緊急休業は副管理者=DEPUTY_ADMIN まで許可）。BE が本防御線。
+// ロールと権限で制御する（緊急休業は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ。CMP-261225-0240）。BE が本防御線。
 // 一括送信は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ（CMP-261225-0240）。
 const { canManageReservation, loadPermissions } = useReservationPermission(computed(() => props.teamId))
 

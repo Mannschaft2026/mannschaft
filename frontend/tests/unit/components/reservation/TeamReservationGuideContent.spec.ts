@@ -54,4 +54,26 @@ describe('TeamReservationGuideContent.vue タブ別ガイド', () => {
     // DEFAULT フォールバック文言が漏れて残っていないこと（差し込み漏れの検出）
     expect(wrapper.text()).not.toContain('Create Bookable Item')
   })
+
+  it('AC-4（CMP-261225-0240）: 予約を管理できない人の activeTab=2 は、呼び方の設定のカードだけを描画する', async () => {
+    const wrapper = await mountSuspended(TeamReservationGuideContent, {
+      props: { canManageReservation: false, activeTab: 2 },
+    })
+
+    expect(wrapper.text()).toContain('Change what bookable items are called')
+    expect(wrapper.text()).toContain('Manage reservations')
+    // 管理できない操作（営業時間・予約対象の作成・週間スケジュール）の手順は出さない
+    expect(wrapper.text()).not.toContain('1. Set business hours')
+    expect(wrapper.text()).not.toContain('Create Bookable Item')
+    expect(wrapper.text()).not.toContain('Create a weekly schedule')
+  })
+
+  it('AC-4（CMP-261225-0240）: 予約を管理できない人は managementSection 指定でも呼び方の設定のカードだけ', async () => {
+    const wrapper = await mountSuspended(TeamReservationGuideContent, {
+      props: { canManageReservation: false, activeTab: 2, managementSection: 'lines' },
+    })
+
+    expect(wrapper.text()).toContain('Change what bookable items are called')
+    expect(wrapper.text()).not.toContain('Create Bookable Item')
+  })
 })

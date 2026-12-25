@@ -5,7 +5,7 @@
  * SlotMatrixPicker / SlotGridPicker の満席（BOOKED）セルクリックから開く。
  * - 未登録: 「キャンセル待ちに登録」ボタン → POST
  * - 登録済み（親が渡す registeredSlotIds に slotId が含まれる）: 「キャンセル待ちを取消」ボタン → DELETE
- * - ADMIN: 開いたタイミングで枠別件数（ADMIN専用API）を取得して表示する（グリッド全セル分の
+ * - ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN: 開いたタイミングで枠別件数（予約を管理できる人専用の API）を取得して表示する（グリッド全セル分の
  *   N+1呼び出しを避けるため、ダイアログを開いたときのみ1回だけ呼ぶ）
  *
  * 文言の禁止事項（設計確定・裏目付済み）: 「優先的に確保」「自動で予約されます」等の独占確保／自動繰り上げの
@@ -51,7 +51,7 @@ function fmt(time: string): string {
   return time.length >= 5 ? time.slice(0, 5) : time
 }
 
-/** ダイアログを開いたときのみ1回呼ぶ（ADMIN専用API・グリッド全セル分のN+1回避）。 */
+/** ダイアログを開いたときのみ1回呼ぶ（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN 専用の API・グリッド全セル分のN+1回避）。 */
 async function loadAdminCount() {
   if (!props.canManageReservation || !props.context) return
   adminCountLoading.value = true
