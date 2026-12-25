@@ -40915,7 +40915,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** シフト予算消化サマリの人別・勤務日別の内訳を取得 */
+        /** シフト予算消化サマリを取得（人別の内訳は予算管理者のみ） */
         get: operations["getConsumptionSummary"];
         put?: never;
         post?: never;
@@ -84346,7 +84346,7 @@ export interface components {
             allocated_amount?: number;
             /** Format: int64 */
             allocation_id?: number;
-            /** @description 人別および勤務日・通貨別の消化。記録時給別の内訳は予算管理権限を持つ場合に返す。 */
+            /** @description 人別・勤務日別・記録時給別の消化。予算管理権限を持たない閲覧者には空配列を返し、flags に BY_USER_HIDDEN を入れる。 */
             by_user?: components["schemas"]["UserConsumptionDto"][];
             confirmed_amount?: number;
             consumed_amount?: number;

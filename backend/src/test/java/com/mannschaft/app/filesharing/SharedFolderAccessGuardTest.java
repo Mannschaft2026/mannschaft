@@ -213,11 +213,12 @@ class SharedFolderAccessGuardTest {
         }
 
         @Test
-        @DisplayName("AC-FD-4: 非所属チームフォルダは 403（checkAdminOrAbove が COMMON_002）")
+        @DisplayName("AC-FD-4: 非所属チームフォルダは 403（管理者判定が偽なら COMMON_002）")
         void ACFD4_非所属チーム_403() {
             SharedFolderEntity folder = teamFolder();
-            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            // CMP-261224-2206: 管理者判定は親チーム上限つきの区分 (b)（isScopeAdminOrAboveWithoutExemption）。偽なら
+            // checkAdminOrAbove の拒否と同一の 403 COMMON_002
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.authorizeDelete(folder, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -228,10 +229,9 @@ class SharedFolderAccessGuardTest {
         @Test
         @DisplayName("AC-FD-4b: 所属していても一般 MEMBER は TEAM フォルダを削除できず 403（管理者限定）")
         void ACFD4b_一般MEMBER_403() {
-            // 一般メンバーは isMember=true でも isAdminOrAbove=false → checkAdminOrAbove が COMMON_002。
+            // 一般メンバーは isMember=true でも管理者判定が偽 → COMMON_002。
             SharedFolderEntity folder = teamFolder();
-            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.authorizeDelete(folder, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -240,24 +240,26 @@ class SharedFolderAccessGuardTest {
         }
 
         @Test
-        @DisplayName("AC-FD-8: TEAM の ADMIN は checkAdminOrAbove を通過して削除可（checkMembership は使わない）")
+        @DisplayName("AC-FD-8: TEAM の ADMIN は管理者判定を通過して削除可（checkMembership は使わない）")
         void ACFD8_ADMIN_削除可() {
-            // ADMIN は checkAdminOrAbove が素通り（void・doNothing）→ 認可が通る。
+            // ADMIN は管理者判定（区分 (b)・親チーム上限つき。CMP-261224-2206）が真 → 認可が通る。
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             assertThatCode(() -> guard.authorizeDelete(teamFolder(), USER_ID)).doesNotThrowAnyException();
 
-            // 削除権限の関門は checkAdminOrAbove（メンバーシップ判定では弱すぎる）。
-            verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            // 削除権限の関門は管理者判定（メンバーシップ判定では弱すぎる）。
+            verify(scopeContentAccessGate).isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM");
             verify(scopeContentAccessGate, never()).checkScopeContentAccess(anyLong(), anyLong(), any());
         }
 
         @Test
-        @DisplayName("AC-FD-8: ORGANIZATION の DEPUTY_ADMIN(副長) も checkAdminOrAbove を通過して削除可")
+        @DisplayName("AC-FD-8: ORGANIZATION の DEPUTY_ADMIN(副長) も管理者判定を通過して削除可")
         void ACFD8_DEPUTY_ADMIN_削除可() {
-            // checkAdminOrAbove は内部 ADMIN_ROLES={ADMIN,DEPUTY_ADMIN} で副長も許可する。
-            // 副長許可は「checkAdminOrAbove が例外を投げない」ことで表現される（void・doNothing）。
+            // 管理者判定は isAdminOrAbove（内部 ADMIN_ROLES={ADMIN,DEPUTY_ADMIN}）に委ねるので副長も許可する。
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, ORG_ID, "ORGANIZATION"))
+                    .willReturn(true);
             assertThatCode(() -> guard.authorizeDelete(orgFolder(), USER_ID)).doesNotThrowAnyException();
 
-            verify(accessControlService).checkAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(scopeContentAccessGate).isScopeAdminOrAboveWithoutExemption(USER_ID, ORG_ID, "ORGANIZATION");
             verify(scopeContentAccessGate, never()).checkScopeContentAccess(anyLong(), anyLong(), any());
         }
 
