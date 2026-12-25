@@ -97,7 +97,7 @@ class SafetyResponseServiceAuthzTest {
                 20L, "SAFE", "無事です（偽装）");
         BulkRespondRequest req = new BulkRespondRequest(List.of(item));
 
-        given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+        given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
         willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                 .given(accessControlService).checkAdminOrAbove(OPERATOR_USER_ID, SCOPE_ID, "TEAM");
 
@@ -122,7 +122,7 @@ class SafetyResponseServiceAuthzTest {
                 20L, "SAFE", "無事です");
         BulkRespondRequest req = new BulkRespondRequest(List.of(item));
 
-        given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+        given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
         given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID)).willReturn(List.of(20L));
         given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 20L))
                 .willReturn(Optional.empty());

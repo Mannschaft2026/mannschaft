@@ -4,6 +4,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 import java.util.UUID;
@@ -70,6 +71,26 @@ record SafetyCheckTestFixtures(
     /** 実際に回答できる人＝分母・未回答者・通知先の共通の集合。 */
     List<Long> expectedTargets() {
         return List.of(adminId, memberAId, memberBId, supporterId);
+    }
+
+    /** コミットして使ったテストの後始末。このスコープの行と、自分が作った利用者だけを消す。 */
+    void deleteCommitted(JdbcTemplate jdbc) {
+        String scope = scopeType.name();
+        String ofScope = "JOIN safety_checks c ON %s = c.id WHERE c.scope_type = ? AND c.scope_id = ?";
+        jdbc.update("DELETE n FROM notifications n " + ofScope.formatted("n.source_id")
+                + " AND n.source_type = 'SAFETY_CHECK'", scope, scopeId);
+        jdbc.update("DELETE r FROM safety_responses r " + ofScope.formatted("r.safety_check_id"), scope, scopeId);
+        jdbc.update("DELETE FROM org_wide_safety_checks WHERE organization_id = ? AND ? = 'ORGANIZATION'",
+                scopeId, scope);
+        jdbc.update("DELETE FROM safety_checks WHERE scope_type = ? AND scope_id = ?", scope, scopeId);
+        jdbc.update("DELETE FROM memberships WHERE scope_type = ? AND scope_id = ?", scope, scopeId);
+        boolean team = scopeType == ScopeType.TEAM;
+        jdbc.update("DELETE FROM user_roles WHERE " + (team ? "team_id" : "organization_id") + " = ?", scopeId);
+        jdbc.update("DELETE FROM " + (team ? "teams" : "organizations") + " WHERE id = ?", scopeId);
+        for (Long userId : List.of(adminId, memberAId, memberBId, supporterId, guestId, roleOnlyId, leftMemberId,
+                outsiderId)) {
+            jdbc.update("DELETE FROM users WHERE id = ?", userId);
+        }
     }
 
     /** 画面のリンク先（実在するページ）。 */

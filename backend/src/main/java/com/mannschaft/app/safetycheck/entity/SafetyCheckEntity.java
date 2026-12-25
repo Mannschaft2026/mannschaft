@@ -27,6 +27,9 @@ import java.time.LocalDateTime;
 @SuperBuilder(toBuilder = true)
 public class SafetyCheckEntity extends BaseEntity {
 
+    /** 手動リマインドの最短間隔（分）。 */
+    private static final int MIN_REMINDER_INTERVAL_MINUTES = 5;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private SafetyCheckScopeType scopeType;
@@ -83,6 +86,22 @@ public class SafetyCheckEntity extends BaseEntity {
         this.status = SafetyCheckStatus.CLOSED;
         this.closedAt = LocalDateTime.now();
         this.closedBy = userId;
+    }
+
+    /**
+     * 直前のリマインドから間が空いておらず、まだ送れないか。
+     *
+     * <p>最短間隔は {@value #MIN_REMINDER_INTERVAL_MINUTES} 分。{@code reminderIntervalMinutes} の方が長ければそちらに従う。
+     * ちょうど最短間隔が過ぎた時刻からは送れる。</p>
+     */
+    public boolean isReminderTooSoon(LocalDateTime now) {
+        if (lastReminderAt == null) {
+            return false;
+        }
+        int interval = reminderIntervalMinutes == null
+                ? MIN_REMINDER_INTERVAL_MINUTES
+                : Math.max(MIN_REMINDER_INTERVAL_MINUTES, reminderIntervalMinutes);
+        return now.isBefore(lastReminderAt.plusMinutes(interval));
     }
 
     /**

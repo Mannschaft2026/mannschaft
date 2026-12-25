@@ -6,6 +6,7 @@ import com.mannschaft.app.safetycheck.SafetyCheckScopeType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -49,12 +50,22 @@ public class SafetyCheckAudienceResolver {
         return members.stream().filter(userId -> !guests.contains(userId)).sorted().toList();
     }
 
-    /** 現在の対象者のうち、まだ回答していない人（昇順）。 */
-    public List<Long> resolveUnrespondedUserIds(SafetyCheckScopeType scopeType, Long scopeId,
+    /**
+     * 発動時点で在籍していた、今も対象者で、まだ回答していない人（昇順）。発動後・終了後に加入した人は含めない
+     * （発動時に確定した分母に入っておらず、発動の通知も受けていない）。
+     *
+     * @param activatedAt 発動時刻（安否確認の {@code createdAt}）
+     */
+    public List<Long> resolveUnrespondedUserIds(SafetyCheckScopeType scopeType, Long scopeId, LocalDateTime activatedAt,
                                                 Collection<Long> respondedUserIds) {
+        List<Long> targets = resolveTargetUserIds(scopeType, scopeId);
+        if (targets.isEmpty()) {
+            return targets;
+        }
+        Set<Long> membersAtActivation = roleService.listScopeMemberIdsAt(scopeType.name(), scopeId, activatedAt);
         Set<Long> responded = new HashSet<>(respondedUserIds);
-        return resolveTargetUserIds(scopeType, scopeId).stream()
-                .filter(userId -> !responded.contains(userId)).toList();
+        return targets.stream()
+                .filter(userId -> membersAtActivation.contains(userId) && !responded.contains(userId)).toList();
     }
 
     /** そのスコープで明示の GUEST ロールを持つか（在籍の有無は見ない）。 */

@@ -95,6 +95,7 @@ class SafetyCheckScopeContentCapTest {
         SafetyCheckEntity check = SafetyCheckEntity.builder().scopeType(SafetyCheckScopeType.TEAM).scopeId(TEAM_ID)
                 .title("地震").status(SafetyCheckStatus.ACTIVE).totalTargetCount(3).createdBy(REGULAR_ADMIN).build();
         given(checkRepository.findById(CHECK_ID)).willReturn(Optional.of(check));
+        given(checkRepository.findByIdForShare(CHECK_ID)).willReturn(Optional.of(check));
     }
 
     private static void assertCode(Throwable t, com.mannschaft.app.common.ErrorCode expected) {

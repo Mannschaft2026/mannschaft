@@ -49,6 +49,9 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
     /** 余分な通知が後から増えないことを見る時間。 */
     private static final Duration SETTLE = Duration.ofSeconds(1);
 
+    private static final String FAIL_TRIGGER = "trg_cmp1334_fail_notification";
+    private static final String FAIL_PROBE = "cmp1334_fail_probe";
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -71,26 +74,9 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
 
     @AfterEach
     void tearDown() {
-        if (fixtures == null) {
-            return;
-        }
-        String scope = fixtures.scopeType().name();
-        Long scopeId = fixtures.scopeId();
-        jdbcTemplate.update("DELETE n FROM notifications n JOIN safety_checks c ON n.source_id = c.id "
-                + "WHERE n.source_type = 'SAFETY_CHECK' AND c.scope_type = ? AND c.scope_id = ?", scope, scopeId);
-        jdbcTemplate.update("DELETE r FROM safety_responses r JOIN safety_checks c ON r.safety_check_id = c.id "
-                + "WHERE c.scope_type = ? AND c.scope_id = ?", scope, scopeId);
-        jdbcTemplate.update("DELETE FROM org_wide_safety_checks WHERE organization_id = ? AND ? = 'ORGANIZATION'",
-                scopeId, scope);
-        jdbcTemplate.update("DELETE FROM safety_checks WHERE scope_type = ? AND scope_id = ?", scope, scopeId);
-        jdbcTemplate.update("DELETE FROM memberships WHERE scope_type = ? AND scope_id = ?", scope, scopeId);
-        boolean team = fixtures.scopeType() == ScopeType.TEAM;
-        jdbcTemplate.update("DELETE FROM user_roles WHERE " + (team ? "team_id" : "organization_id") + " = ?", scopeId);
-        jdbcTemplate.update("DELETE FROM " + (team ? "teams" : "organizations") + " WHERE id = ?", scopeId);
-        for (Long userId : List.of(fixtures.adminId(), fixtures.memberAId(), fixtures.memberBId(),
-                fixtures.supporterId(), fixtures.guestId(), fixtures.roleOnlyId(), fixtures.leftMemberId(),
-                fixtures.outsiderId())) {
-            jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
+        dropFailTrigger();
+        if (fixtures != null) {
+            fixtures.deleteCommitted(jdbcTemplate);
         }
     }
 
@@ -164,6 +150,27 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("AC-14: 通知の配送が DB で失敗しても、確定した発動は残る。配送が直ればリマインドは届く")
+    void 通知が失敗しても発動は残る() throws Exception {
+        setUpFixtures(ScopeType.TEAM);
+        failNotificationInserts();
+
+        Long id = trigger(false);
+
+        // 配送が実際に試みられて失敗したことを確かめてから、発動の行を見る
+        await().atMost(TIMEOUT).until(() -> jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM " + FAIL_PROBE, Integer.class) > 0);
+        await().during(SETTLE).atMost(TIMEOUT).until(() -> notifications(id, "SAFETY_CHECK").isEmpty());
+        assertThat(jdbcTemplate.queryForMap("SELECT status, total_target_count FROM safety_checks WHERE id = ?", id))
+                .containsEntry("status", "ACTIVE")
+                .containsEntry("total_target_count", fixtures.expectedTargets().size());
+
+        dropFailTrigger();
+        remind(id);
+        awaitRecipients(id, "SAFETY_CHECK_REMINDER", fixtures.expectedTargets());
+    }
+
+    @Test
     @DisplayName("居住実態の一斉安否確認も同じ発動を通り、組織の対象者全員に通知が届く")
     void 一斉安否確認でも通知が届く() {
         setUpFixtures(ScopeType.ORGANIZATION);
@@ -175,6 +182,22 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
         awaitRecipients(id, "SAFETY_CHECK", fixtures.expectedTargets());
         assertThat(notifications(id, "SAFETY_CHECK"))
                 .allSatisfy(row -> assertThat(row.get("action_url")).isEqualTo(fixtures.expectedActionUrl(id)));
+    }
+
+    /**
+     * このテストのスコープ宛ての通知 INSERT だけを DB で失敗させる。試行の跡は、巻き戻らない表（MyISAM）に残す。
+     */
+    private void failNotificationInserts() {
+        jdbcTemplate.execute("CREATE TABLE " + FAIL_PROBE + " (scope_id BIGINT) ENGINE=MyISAM");
+        jdbcTemplate.execute("CREATE TRIGGER " + FAIL_TRIGGER + " BEFORE INSERT ON notifications FOR EACH ROW "
+                + "IF NEW.source_type = 'SAFETY_CHECK' AND NEW.scope_id = " + fixtures.scopeId() + " THEN "
+                + "INSERT INTO " + FAIL_PROBE + " VALUES (NEW.scope_id); "
+                + "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-261225-1334 injected failure'; END IF");
+    }
+
+    private void dropFailTrigger() {
+        jdbcTemplate.execute("DROP TRIGGER IF EXISTS " + FAIL_TRIGGER);
+        jdbcTemplate.execute("DROP TABLE IF EXISTS " + FAIL_PROBE);
     }
 
     // ── 操作 ─────────────────────────────────────────────────────────────
