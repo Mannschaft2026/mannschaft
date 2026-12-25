@@ -68,6 +68,12 @@ mockNuxtImport('useRoleAccess', () => () => ({
   isAdminOrDeputy: computed(() => false),
   isMember: computed(() => false),
   roleName: computed(() => null),
+  // useReservationPermission（CMP-261225-0240）の判定材料: 部外者として取得済み。
+  isScopeAdmin: computed(() => false),
+  permissions: computed(() => []),
+  roleLoadFailed: computed(() => false),
+  canManageReservationsFromApi: computed(() => null),
+  roleResolved: computed(() => true),
   can: () => false,
   loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
 }))

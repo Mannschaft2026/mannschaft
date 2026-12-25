@@ -2168,7 +2168,22 @@
     },
     "moreActions": "Más acciones",
     "openNavigation": "Abrir navegación",
-    "anonymousAuthor": "Anónimo"
+    "anonymousAuthor": "Anónimo",
+    "supporterEntry": {
+      "title": "Se buscan simpatizantes",
+      "description": "Hazte simpatizante para ver esta página. Un administrador debe aprobar la solicitud.",
+      "apply": "Solicitar ser simpatizante",
+      "statusPending": "Pendiente de aprobación",
+      "cancel": "Cancelar solicitud",
+      "refresh": "Actualizar estado",
+      "pendingCancelMessage": "Tu solicitud de simpatizante para esta página está pendiente de aprobación.",
+      "alreadyApplied": "Ya presentaste una solicitud y no puedes volver a hacerlo.",
+      "rateLimited": "Vuelve a intentarlo más tarde.",
+      "applyFailed": "No se pudo enviar la solicitud de simpatizante.",
+      "cancelFailed": "No se pudo cancelar la solicitud.",
+      "loadFailed": "No se pudo cargar.",
+      "retry": "Reintentar"
+    }
   },
   "teamHub": {
     "pageTitle": "Mis equipos",
@@ -2718,18 +2733,19 @@
     }
   },
   "team": {
-    "mapEmbedUrlLabel": "Mapa de tienda (URL de inserción de Google Maps)",
+    "mapEmbedUrlLabel": "Mapa (URL de inserción de Google Maps)",
     "mapEmbedUrlPlaceholder": "https://www.google.com/maps/embed?...",
     "mapEmbedUrlWarning": "⚠️ Esta URL es visible para usuarios no autenticados",
     "mapEmbedUrlHelp": "En Google Maps, haz clic en \"Compartir > Insertar mapa > Copiar HTML\" y pega la URL de src= aquí",
     "mapEmbedUrlInvalidFormat": "Debe ser una URL de inserción de Google Maps (https://www.google.com/maps/embed?...)",
-    "mapEmbedUrlSaved": "URL del mapa de la tienda guardada",
+    "mapEmbedUrlSaved": "URL del mapa guardada",
     "timezone": {
-      "label": "Zona horaria de reservas",
-      "help": "Zona horaria IANA para interpretar las horas de inicio y fin.",
+      "label": "Zona horaria del equipo",
+      "help": "Zona horaria IANA que se usa para interpretar las horas del equipo, como en los resúmenes de actividad.",
       "placeholder": "p. ej., Asia/Tokyo",
       "invalid": "Introduce una zona horaria IANA válida",
-      "saved": "Zona horaria guardada"
+      "saved": "Zona horaria guardada",
+      "helpReservation": "También se usa para interpretar las horas de inicio y fin de las reservas."
     },
     "regionCode": {
       "label": "Ubicación (prefectura / municipio)",
@@ -2911,13 +2927,17 @@
     "badge": {
       "level_unavailable": "No disponible en este nivel",
       "paid_plan": "Plan de pago",
-      "limit_reached": "Se alcanzó el límite ({limit})"
+      "limit_reached": "Se alcanzó el límite ({limit})",
+      "paid_plan_closed": "No disponible"
     },
     "error": {
       "paid_required": "Esta función requiere un plan de pago",
       "limit_reached": "Has alcanzado el límite (10) de funciones que se pueden activar en el plan gratuito",
       "level_unavailable": "Esta función no está disponible en este nivel",
-      "generic": "No se pudo cambiar el estado de la función"
+      "generic": "No se pudo cambiar el estado de la función",
+      "paid_required_closed": "Esta función no está disponible actualmente",
+      "limit_reached_closed": "Ha alcanzado el límite (10) de funciones que se pueden activar",
+      "feature_closed": "Esta función no se ofrece actualmente"
     }
   },
   "module_settings_guide": {
@@ -4013,7 +4033,9 @@
       "disableConfirm": {
         "title": "Dejar de aceptar simpatizantes",
         "body": "Se detendrán los nuevos registros de simpatizantes. Los simpatizantes actuales y las solicitudes pendientes se conservan."
-      }
+      },
+      "restrictedEntryNoticeTeam": "Si aceptas simpatizantes, quienes no pueden ver el equipo también verán su nombre y cómo solicitarlo. Cada solicitud requiere aprobación.",
+      "restrictedEntryNoticeOrg": "Si aceptas simpatizantes, quienes no pueden ver la organización también verán su nombre y cómo solicitarlo. Cada solicitud requiere aprobación."
     },
     "conflictReload": "Alguien más lo actualizó antes. Cargando el estado más reciente.",
     "savedButReloadFailed": "Guardado, pero no se pudo actualizar la pantalla.",
@@ -4026,7 +4048,13 @@
     "applications": {
       "loadMore": "Mostrar más",
       "bulkLimit": "La aprobación masiva admite como máximo {max} a la vez (seleccionar todo toma las primeras {max}).",
-      "loadFailed": "No se pudo cargar la lista de solicitudes. La lista mostrada puede estar desactualizada."
+      "loadFailed": "No se pudo cargar la lista de solicitudes. La lista mostrada puede estar desactualizada.",
+      "approveBlocked": "No se puede aprobar porque este usuario está bloqueado.",
+      "approveAlreadyMember": "No se puede aprobar porque el solicitante ya participa.",
+      "autoApproveRestricted": "En las páginas restringidas siempre se requiere aprobación."
     }
+  },
+  "extended_scope": {
+    "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo."
   }
 }

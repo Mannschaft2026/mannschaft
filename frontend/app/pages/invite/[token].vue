@@ -65,6 +65,14 @@ async function fetchPreview() {
   }
 }
 
+/** 参加後の着地先。プレビューが対象の slug を返すときはそのページ（CMP-261010-1128 AC-1128-37）。 */
+function landingPath() {
+  const slug = preview.value?.targetSlug
+  if (!slug) return '/dashboard'
+  const base = scopeType.value === 'TEAM' ? 'teams' : 'organizations'
+  return `/${base}/${encodeURIComponent(slug)}`
+}
+
 async function joinWithToken() {
   if (joining.value || !authStore.isAuthenticated || !preview.value?.valid || !scopeType.value)
     return
@@ -75,7 +83,7 @@ async function joinWithToken() {
       body: selectedFolderId.value != null ? { folderId: selectedFolderId.value } : {},
     })
     notification.success(t('auth.invite.joined', { type: typeLabel.value }))
-    await navigateTo('/dashboard')
+    await navigateTo(landingPath())
   } catch (err: unknown) {
     handleApiError(err, t('auth.invite.join_context'))
   } finally {

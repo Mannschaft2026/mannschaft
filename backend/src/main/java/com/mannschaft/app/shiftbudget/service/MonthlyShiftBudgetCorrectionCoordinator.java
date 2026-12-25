@@ -154,12 +154,12 @@ public class MonthlyShiftBudgetCorrectionCoordinator {
         }
         ShiftBudgetCorrectionView view = outcome.correction();
         if (!outcome.replayed()) {
+            // 監査ログには金額を持たせない（金額は correction_id から訂正履歴でたどる。CMP-261224-1312）
             auditLogService.record(SOURCE_AUDIT, command.actorUserId(), null, facts.teamId(), organizationId,
                     null, null, null,
                     String.format("{\"allocation_id\":%d,\"target_month\":\"%s\",\"correction_id\":\"%s\","
-                                    + "\"kind\":\"%s\",\"revision\":%d,\"posted_delta\":%s}",
-                            command.allocationId(), command.targetMonth(), view.id(), view.kind(), view.revision(),
-                            view.postedDelta().toPlainString()));
+                                    + "\"kind\":\"%s\",\"revision\":%d}",
+                            command.allocationId(), command.targetMonth(), view.id(), view.kind(), view.revision()));
             reevaluateThresholds(command.allocationId(), organizationId);
         }
         return view;

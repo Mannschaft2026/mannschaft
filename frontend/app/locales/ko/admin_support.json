@@ -30,6 +30,7 @@
     },
     "appeals": {
       "all": "전체",
+      "invited": "신청 대기",
       "pending": "미처리",
       "accepted": "승인됨",
       "rejected": "기각됨",
@@ -40,7 +41,7 @@
       "title": "이의 신청 관리",
       "empty": "이의 신청이 없습니다",
       "column_target": "신고 대상",
-      "violation_ref": "위반 #{id}",
+      "report_ref": "신고 #{id}",
       "column_applicant": "신청자",
       "column_reason": "사유",
       "column_created_at": "생성일",
@@ -57,7 +58,7 @@
     },
     "feedbacks": {
       "all": "전체",
-      "status_new": "신규",
+      "status_open": "미처리",
       "status_in_progress": "처리 중",
       "status_responded": "답변됨",
       "status_closed": "종료됨",

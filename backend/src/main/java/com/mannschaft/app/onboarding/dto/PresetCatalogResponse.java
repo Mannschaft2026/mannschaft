@@ -2,6 +2,8 @@ package com.mannschaft.app.onboarding.dto;
 
 import com.mannschaft.app.onboarding.OnboardingPresetCategory;
 
+import java.util.List;
+
 /**
  * システムプリセットカタログレスポンス（ADMIN用）。
  */
@@ -13,5 +15,5 @@ public record PresetCatalogResponse(
         String welcomeMessage,
         Boolean isOrderEnforced,
         Integer deadlineDays,
-        String stepsJson
+        List<PresetStepResponse> steps
 ) {}

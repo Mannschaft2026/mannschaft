@@ -43,7 +43,7 @@ PATCH	/api/v1/admin/permission-groups/{id}/assign/{userId}	in	admin	AdminPermiss
 POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGroupController		1
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
-GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		3
+GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		22
 GET	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
 POST	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
 DELETE	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		11
@@ -563,7 +563,7 @@ POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		1
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		7
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		35
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		58
 PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		3
@@ -576,7 +576,7 @@ GET	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationContr
 POST	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/invite-tokens/{tokenId}	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
-GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		72
+GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		74
 GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
 DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
@@ -831,7 +831,7 @@ POST	/api/v1/teams/{id}/friend-folders/{folderId}/members	in	social	FriendFolder
 DELETE	/api/v1/teams/{id}/friend-folders/{folderId}/members/{teamFriendId}	in	social	FriendFolderController		1
 GET	/api/v1/teams/{id}/friend-forward-exports	in	social	FriendContentForwardController		1
 GET	/api/v1/teams/{id}/friends	in	social	TeamFriendsController		4
-POST	/api/v1/teams/{id}/friends/follow	in	social	TeamFriendsController		3
+POST	/api/v1/teams/{id}/friends/follow	in	social	TeamFriendsController		4
 POST	/api/v1/teams/{id}/friends/follow-operations	in	social	TeamFriendsController		3
 DELETE	/api/v1/teams/{id}/friends/follow/{targetTeamId}	in	social	TeamFriendsController		3
 PATCH	/api/v1/teams/{id}/friends/{teamFriendId}/visibility	in	social	TeamFriendsController		1
@@ -874,7 +874,7 @@ POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		4
 GET	/api/v1/teams/slug-available	in	team	TeamController		7
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		15
-GET	/api/v1/teams/{slug}	in	team	TeamController		54
+GET	/api/v1/teams/{slug}	in	team	TeamController		55
 PATCH	/api/v1/teams/{slug}	in	team	TeamController		16
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
@@ -886,7 +886,7 @@ GET	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		70
+GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		72
 GET	/api/v1/teams/{slug}/members	in	team	TeamController		26
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
 DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7
@@ -898,7 +898,7 @@ PUT	/api/v1/teams/{slug}/officers/reorder	in	team	TeamExtendedProfileController	
 DELETE	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 PATCH	/api/v1/teams/{slug}/officers/{officerId}	in	team	TeamExtendedProfileController		1
 GET	/api/v1/teams/{slug}/organizations	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		4
+GET	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		5
 POST	/api/v1/teams/{slug}/permission-groups	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/permission-groups/{groupId}	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/profile	in	team	TeamExtendedProfileController		2

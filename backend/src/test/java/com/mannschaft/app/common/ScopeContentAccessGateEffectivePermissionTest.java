@@ -81,4 +81,35 @@ class ScopeContentAccessGateEffectivePermissionTest {
         assertThat(gate().hasScopeAdminOrEffectivePermission(USER, null, "TEAM", PERMISSION)).isFalse();
         verify(accessControlService, never()).isAdmin(any(), any(), any());
     }
+
+    @Test
+    @DisplayName("CMP-261224-1312: 有効権限の照会は ADMIN であることを権限の代わりにしない")
+    void 有効権限の照会はADMINを代わりにしない() {
+        when(membersOnlyTeamQuery.findMembersOnlyTeamIds(anyCollection())).thenReturn(Set.of());
+        when(accessControlService.isMember(USER, TEAM, "TEAM")).thenReturn(true);
+        when(accessControlService.isAdmin(USER, TEAM, "TEAM")).thenReturn(true);
+        when(accessControlService.isAdminOrAbove(USER, TEAM, "TEAM")).thenReturn(true);
+        when(accessControlService.hasPermission(USER, TEAM, "TEAM", PERMISSION)).thenReturn(false);
+
+        assertThat(gate().hasScopeEffectivePermission(USER, TEAM, "TEAM", PERMISSION)).isFalse();
+    }
+
+    @Test
+    @DisplayName("CMP-261224-1312: 有効権限の照会は在籍と有効権限の両方があれば真")
+    void 有効権限の照会は在籍と権限で真() {
+        when(membersOnlyTeamQuery.findMembersOnlyTeamIds(anyCollection())).thenReturn(Set.of());
+        when(accessControlService.isMember(USER, TEAM, "TEAM")).thenReturn(true);
+        when(accessControlService.hasPermission(USER, TEAM, "TEAM", PERMISSION)).thenReturn(true);
+
+        assertThat(gate().hasScopeEffectivePermission(USER, TEAM, "TEAM", PERMISSION)).isTrue();
+    }
+
+    @Test
+    @DisplayName("CMP-261224-1312: 有効権限の照会は在籍が無ければ権限があっても偽")
+    void 有効権限の照会は在籍が無ければ偽() {
+        when(accessControlService.isMember(USER, TEAM, "TEAM")).thenReturn(false);
+        when(accessControlService.hasPermission(USER, TEAM, "TEAM", PERMISSION)).thenReturn(true);
+
+        assertThat(gate().hasScopeEffectivePermission(USER, TEAM, "TEAM", PERMISSION)).isFalse();
+    }
 }

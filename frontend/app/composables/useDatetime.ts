@@ -219,6 +219,19 @@ export function useDatetime() {
   }
 
   /**
+   * BE が返すオフセット付き ISO-8601 文字列を、`<input type="datetime-local">` に入れる
+   * ユーザーTZの壁時計（`YYYY-MM-DDTHH:mm`）にする。null・不正な値は ''。
+   *
+   * {@link buildOffsetDateTimeFromLocalInput} の逆向き。ただし秒と、夏時間終了で重複する時刻のどちら側かは
+   * 落ちるため、利用者が直していない日時は、これを逆変換せず元の値をそのまま送り返すこと。
+   *
+   * @example toLocalInputValue('2026-12-24T10:00:00+09:00') // ユーザーTZ=America/New_York → "2026-12-23T20:00"
+   */
+  function toLocalInputValue(iso: string | null | undefined): string {
+    return safeParse(iso)?.tz(userTimezone.value).format('YYYY-MM-DDTHH:mm') ?? ''
+  }
+
+  /**
    * 壁時計成分（timeZone のローカル時刻として解釈したい年月日時分秒）から UTCオフセット（分）を求める。
    *
    * DST 境界に対応するため、境界を跨ぐ可能性のある複数のオフセット候補を集め、それぞれ「そのオフセット
@@ -314,6 +327,7 @@ export function useDatetime() {
     fromNow,
     buildOffsetDateTimeStr,
     buildOffsetDateTimeFromLocalInput,
+    toLocalInputValue,
     buildDayStartStr,
     buildDayEndStr,
   }
