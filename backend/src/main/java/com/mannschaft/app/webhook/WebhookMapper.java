@@ -56,6 +56,8 @@ public interface WebhookMapper {
     @Mapping(target = "isActive", source = "active")
     @Mapping(target = "expiresAt",
             expression = "java(entity.getExpiresAt() != null ? entity.getExpiresAt().toLocalDate() : null)")
+    @Mapping(target = "lastUsedAt",
+            expression = "java(com.mannschaft.app.webhook.util.WebhookInstants.toInstant(entity.getLastUsedAt()))")
     ApiKeyResponse toApiKeyResponse(ApiKeyEntity entity);
 
     /**

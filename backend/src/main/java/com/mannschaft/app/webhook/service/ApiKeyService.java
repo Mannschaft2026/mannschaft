@@ -7,6 +7,7 @@ import com.mannschaft.app.webhook.ApiKeyScopePermission;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.ApiKeyEntity;
 import com.mannschaft.app.webhook.repository.ApiKeyRepository;
+import com.mannschaft.app.webhook.util.WebhookInstants;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -70,7 +72,7 @@ public class ApiKeyService {
             String description,
             ApiKeyScopePermission scopePermission,
             boolean isActive,
-            LocalDateTime lastUsedAt,
+            Instant lastUsedAt,
             LocalDate expiresAt,
             LocalDateTime createdAt
     ) {}
@@ -87,7 +89,7 @@ public class ApiKeyService {
             String description,
             ApiKeyScopePermission scopePermission,
             boolean isActive,
-            LocalDateTime lastUsedAt,
+            Instant lastUsedAt,
             LocalDate expiresAt,
             LocalDateTime createdAt,
             String rawKey
@@ -282,7 +284,7 @@ public class ApiKeyService {
                 description,
                 e.getScopePermission(),
                 e.isActive(),
-                e.getLastUsedAt(),
+                WebhookInstants.toInstant(e.getLastUsedAt()),
                 expiresAt,
                 e.getCreatedAt()
         );
@@ -302,7 +304,7 @@ public class ApiKeyService {
                 description,
                 e.getScopePermission(),
                 e.isActive(),
-                e.getLastUsedAt(),
+                WebhookInstants.toInstant(e.getLastUsedAt()),
                 expiresAt,
                 e.getCreatedAt(),
                 rawKey

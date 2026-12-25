@@ -6,6 +6,7 @@ import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.webhook.service.ApiKeyService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -82,7 +83,7 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        insertRole("ADMIN", "管理者", 2);
+        RoleSeedSupport.ensureCanonical(em, "ADMIN");
         Long adminId = insertUser("webhook-contract-admin@example.com");
         teamId = insertTeam("WebhookContract チーム");
         insertUserRole(adminId, roleId("ADMIN"), teamId);
@@ -292,7 +293,7 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
             assertThat(e.path("failureCount").asInt()).isEqualTo(isDelivered ? 3 : 0);
             assertThat(e.has("lastDeliveredAt")).isTrue();
             if (isDelivered) {
-                assertThat(e.path("lastDeliveredAt").asText()).startsWith("2026-01-03T10:20:30");
+                assertThat(e.path("lastDeliveredAt").asText()).isEqualTo("2026-01-03T10:20:30Z");
                 assertThat(e.path("eventTypes")).extracting(JsonNode::asText)
                         .containsExactlyInAnyOrder("INCIDENT_CREATED", "MEMBER_JOINED");
             } else {
@@ -308,7 +309,7 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
         JsonNode updated = data(updateEndpoint(delivered, Map.of("name", "改名"))
                 .andExpect(status().isOk()));
         for (JsonNode e : List.of(single, updated)) {
-            assertThat(e.path("lastDeliveredAt").asText()).startsWith("2026-01-03T10:20:30");
+            assertThat(e.path("lastDeliveredAt").asText()).isEqualTo("2026-01-03T10:20:30Z");
             assertThat(e.path("failureCount").asInt()).isEqualTo(3);
         }
     }
@@ -472,23 +473,6 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
     private void setAuthentication(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
-    }
-
-    private void insertRole(String name, String displayName, int priority) {
-        boolean exists = ((Number) em.createNativeQuery(
-                        "SELECT COUNT(*) FROM roles WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue() > 0;
-        if (exists) {
-            return;
-        }
-        em.createNativeQuery(
-                        "INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                                + "VALUES (:name, :dn, :priority, 0, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("dn", displayName)
-                .setParameter("priority", priority)
-                .executeUpdate();
     }
 
     private Long roleId(String name) {

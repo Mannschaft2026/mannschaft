@@ -11,6 +11,7 @@ import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository.Endpoi
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
 import com.mannschaft.app.webhook.util.SsrfGuard;
+import com.mannschaft.app.webhook.util.WebhookInstants;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.UnknownHostException;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.Collection;
@@ -93,7 +95,7 @@ public class WebhookEndpointService {
             String description,
             int timeoutMs,
             List<String> eventTypes,
-            LocalDateTime lastDeliveredAt,
+            Instant lastDeliveredAt,
             int failureCount,
             LocalDateTime createdAt
     ) {}
@@ -355,9 +357,9 @@ public class WebhookEndpointService {
         Map<Long, List<String>> eventTypes = subscriptionRepository.findByEndpointIdIn(ids).stream()
                 .collect(Collectors.groupingBy(WebhookEventSubscriptionEntity::getEndpointId,
                         Collectors.mapping(WebhookEventSubscriptionEntity::getEventType, Collectors.toList())));
-        Map<Long, LocalDateTime> lastDeliveredAt = deliveryLogRepository.findLastDeliveredAtByEndpointIds(ids).stream()
+        Map<Long, Instant> lastDeliveredAt = deliveryLogRepository.findLastDeliveredAtByEndpointIds(ids).stream()
                 .collect(Collectors.toMap(EndpointLastDelivery::getEndpointId,
-                        EndpointLastDelivery::getLastDeliveredAt));
+                        l -> WebhookInstants.toInstant(l.getLastDeliveredAt())));
         return entities.stream()
                 .map(e -> toResponse(e, eventTypes.getOrDefault(e.getId(), List.of()),
                         lastDeliveredAt.get(e.getId())))
@@ -368,7 +370,7 @@ public class WebhookEndpointService {
      * エンティティをレスポンスDTOに変換する（signingSecretなし）。
      */
     private WebhookEndpointResponse toResponse(
-            WebhookEndpointEntity e, List<String> eventTypes, LocalDateTime lastDeliveredAt) {
+            WebhookEndpointEntity e, List<String> eventTypes, Instant lastDeliveredAt) {
         return new WebhookEndpointResponse(
                 e.getId(),
                 e.getScopeType(),
