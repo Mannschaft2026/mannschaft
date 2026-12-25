@@ -208,6 +208,24 @@ class ChatNanashiSenderContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
+        @DisplayName("AC2/P3-1(5回目): リアクション追加の 201 応答で、名無しの対象の本人の userId は null（在籍者の userId は残る）")
+        void AC2_リアクション追加の応答のuserId() throws Exception {
+            Long m = message(channelId, memberId, "リアクションされる発言");
+            flushClear();
+
+            JsonNode anonymous = objectMapper.readTree(raw(post("/api/v1/chat/messages/" + m + "/reactions")
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"👍\"}"), roleOnlyAdminId, 201))
+                    .path("data");
+            assertThat(anonymous.path("emoji").asText()).isEqualTo("👍");
+            assertThat(absent(anonymous.path("userId"))).as("名無しの対象の本人の userId は載らない: %s", anonymous).isTrue();
+
+            JsonNode named = objectMapper.readTree(raw(post("/api/v1/chat/messages/" + m + "/reactions")
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"🎉\"}"), adminId, 201))
+                    .path("data");
+            assertThat(named.path("userId").asLong()).as("在籍者の userId は残る: %s", named).isEqualTo(adminId);
+        }
+
+        @Test
         @DisplayName("AC6: 名無しの本人には isMine=canEdit=canDelete=true、管理者は他人の名無し発言を canDelete=true")
         void AC6_フラグ() throws Exception {
             Long own = message(channelId, roleOnlyAdminId, "名無しの本人の発言");

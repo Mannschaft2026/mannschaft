@@ -21,6 +21,9 @@ import java.util.List;
  * <p><b>名無し</b>（AC14）: チーム・組織のチャンネルでは、スコープに在籍していない人のリアクションの userId を null にして配る
  * （{@link ChatMessagePresenter#reactionsForBroadcast}）。在籍判定が読む他ドメインをチャットのトランザクションに巻き込まないため、
  * 本クラスに {@code @Transactional} を付けないこと。</p>
+ *
+ * <p><b>追加 API の応答</b>（Codex 検分5回目 P3-1）: リアクション追加の 201 応答も、再配信と同じ規則で名無しの人の userId を
+ * null にする（{@link #forResponse}）。名無しの対象の本人が追加しても、応答に生の userId が載らない。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -50,5 +53,23 @@ public class ChatReactionBroadcaster {
         List<ReactionResponse> reactions = presenter.reactionsForBroadcast(
                 channel, chatMapper.toReactionResponseList(reactionRepository.findByMessageId(messageId)));
         publisher.publishReactionUpdated(channel.getId(), messageId, reactions);
+    }
+
+    /**
+     * リアクション追加 API の応答を、再配信と同じ規則（{@link ChatMessagePresenter#reactionsForBroadcast}）で仕上げる。
+     * 確定の後（トランザクションの外）に Controller から呼ぶ。メッセージ・チャンネルが既に無ければ名無しかどうかを
+     * 判定できないので、userId を載せない。
+     *
+     * @param raw 保存したリアクション（userId は生の ID）
+     * @return 名無しの人の userId を null にした応答
+     */
+    public ReactionResponse forResponse(ReactionResponse raw) {
+        ChatChannelEntity channel = messageRepository.findById(raw.getMessageId())
+                .flatMap(message -> channelRepository.findById(message.getChannelId()))
+                .orElse(null);
+        if (channel == null) {
+            return new ReactionResponse(raw.getId(), raw.getMessageId(), null, raw.getEmoji(), raw.getCreatedAt());
+        }
+        return presenter.reactionsForBroadcast(channel, List.of(raw)).get(0);
     }
 }

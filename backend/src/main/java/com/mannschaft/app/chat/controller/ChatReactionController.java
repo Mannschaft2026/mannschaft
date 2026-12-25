@@ -45,7 +45,8 @@ public class ChatReactionController {
             @Valid @RequestBody AddReactionRequest request) {
         ReactionResponse response = reactionService.addReaction(messageId, request, SecurityUtils.getCurrentUserId());
         reactionBroadcaster.broadcast(messageId);
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
+        // 応答も再配信と同じ規則で名無しの人の userId を null にする（名無しさん第1弾 CMP-261222-2300、Codex 検分5回目 P3-1）
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(reactionBroadcaster.forResponse(response)));
     }
 
     /**

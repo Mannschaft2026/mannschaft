@@ -95,6 +95,7 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private CommitSaboteurConfig.CommitSaboteur saboteur;
     @Autowired private CommitFailureInjector commitFailure;
     @Autowired private RacePauser racePauser;
+    @Autowired private ClaimFailureInjector claimFailure;
     @Autowired @Qualifier("brokerChannel") private SubscribableChannel brokerChannel;
     @Autowired private PlatformTransactionManager txManager;
     @PersistenceContext private EntityManager em;
@@ -160,6 +161,7 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         saboteur.disarm();
         commitFailure.disarm();
         racePauser.disarm();
+        claimFailure.disarm();
         SecurityContextHolder.clearContext();
         for (Long c : channelIds) {
             jdbc.update("DELETE FROM chat_message_reactions WHERE message_id IN "
@@ -475,6 +477,55 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
 
         assertThat(scheduledBatch.processScheduledMessages()).as("次回は確定済みを拾わない").isZero();
         assertThat(of("MESSAGE_CREATED")).as("配信の試行は最初の 1 回だけ").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("AC16/AC22/P2-1（検分5回目）: 確定の途中で後の候補が失敗しても、先に確定した予約は一度だけ配り、失敗した予約は未確定のまま次回に確定・配信する")
+    void AC16_確定の途中失敗でも確定済みは配り失敗分は次回に配る() throws Exception {
+        Long first = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+        Long second = insertScheduled(ownerId, LocalDateTime.now().minusMinutes(1));
+        claimFailure.failClaimOf(second);
+
+        assertThatThrownBy(() -> scheduledBatch.processScheduledMessages())
+                .as("確定の失敗は集計の後に表へ出す").isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("確定=1件").hasMessageContaining("配信失敗=0件")
+                .hasMessageContaining("確定失敗=1件");
+        assertThat(claimFailure.tripped()).as("後の候補の確定で失敗を注入した").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL", first))
+                .as("先に確定した予約は送信済み").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NULL", second))
+                .as("確定に失敗した予約は未確定のまま").isEqualTo(1);
+        assertThat(of("MESSAGE_CREATED")).as("先に確定した予約は配られる")
+                .extracting(d -> d.data().path("id").asLong()).containsExactly(first);
+        List<java.util.Map<String, Object>> logs = batchLogs();
+        assertThat(logs).hasSize(1);
+        assertThat(logs.get(0).get("status")).as("確定の失敗はバッチ管理に失敗として記録").isEqualTo("FAILED");
+
+        assertThat(scheduledBatch.processScheduledMessages()).as("次回は未確定の予約だけを確定する").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL", second))
+                .as("失敗した予約は次回に確定").isEqualTo(1);
+        assertThat(of("MESSAGE_CREATED")).as("どちらも一度だけ配る（先に確定した分を二重に配らない）")
+                .extracting(d -> d.data().path("id").asLong()).containsExactly(first, second);
+    }
+
+    @Test
+    @DisplayName("AC16/P2-1（検分5回目）: 確定後の読み直しが失敗しても例外で集計を失わず、確定件数・配信失敗件数に数え、送信済みは残り二重配信しない")
+    void AC16_確定後の読み直し失敗は配信失敗に数える() throws Exception {
+        Long first = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+        Long second = insertScheduled(ownerId, LocalDateTime.now().minusMinutes(1));
+        claimFailure.failNextReload();
+
+        assertThatThrownBy(() -> scheduledBatch.processScheduledMessages())
+                .as("読み直せない分は配信失敗として集計の後に表へ出す").isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("確定=2件").hasMessageContaining("配信失敗=2件")
+                .hasMessageContaining("確定失敗=0件");
+        assertThat(claimFailure.tripped()).as("読み直しで失敗を注入した").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id IN (?, ?) AND scheduled_sent_at IS NOT NULL",
+                first, second)).as("確定は取り消さない").isEqualTo(2);
+        assertThat(of("MESSAGE_CREATED")).as("読み直せなかった分は配らない").isEmpty();
+
+        assertThat(scheduledBatch.processScheduledMessages()).as("次回は確定済みを拾わない").isZero();
+        assertThat(of("MESSAGE_CREATED")).as("二重配信しない").isEmpty();
     }
 
     @Test
@@ -1006,8 +1057,62 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    /**
+     * 予約確定の途中失敗の注入（AC16/AC22、Codex 検分5回目 P2-1）。指定の予約の確定 UPDATE（ロック待ちの時間切れを模す）、
+     * または確定後の読み直し（{@code findAllById}）で一度だけ例外を投げる。
+     */
+    @Aspect
+    static class ClaimFailureInjector {
+        private volatile Long failClaimId;
+        private final AtomicBoolean failReload = new AtomicBoolean(false);
+        private final AtomicInteger tripped = new AtomicInteger();
+
+        void failClaimOf(Long messageId) {
+            tripped.set(0);
+            failClaimId = messageId;
+        }
+
+        void failNextReload() {
+            tripped.set(0);
+            failReload.set(true);
+        }
+
+        int tripped() {
+            return tripped.get();
+        }
+
+        void disarm() {
+            failClaimId = null;
+            failReload.set(false);
+        }
+
+        @org.aspectj.lang.annotation.Before("execution(* com.mannschaft.app.chat.repository.ChatMessageRepository"
+                + ".markScheduledSentIfDue(..)) && args(id, ..)")
+        public void beforeClaim(Long id) {
+            if (id != null && id.equals(failClaimId)) {
+                failClaimId = null;
+                tripped.incrementAndGet();
+                throw new org.springframework.dao.CannotAcquireLockException("確定のロック待ち時間切れの注入: messageId=" + id);
+            }
+        }
+
+        @org.aspectj.lang.annotation.Before("execution(* org.springframework.data.repository.CrudRepository+.findAllById(..)) "
+                + "&& this(com.mannschaft.app.chat.repository.ChatMessageRepository)")
+        public void beforeReload() {
+            if (failReload.compareAndSet(true, false)) {
+                tripped.incrementAndGet();
+                throw new org.springframework.dao.DataAccessResourceFailureException("確定後の読み直しの失敗の注入");
+            }
+        }
+    }
+
     @TestConfiguration
     static class CommitFailureConfig {
+        @Bean
+        ClaimFailureInjector claimFailureInjector() {
+            return new ClaimFailureInjector();
+        }
+
         @Bean
         CommitFailureInjector commitFailureInjector() {
             return new CommitFailureInjector();

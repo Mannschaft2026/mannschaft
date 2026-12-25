@@ -204,27 +204,55 @@ function scrollToBottom() {
   }
 }
 
+/**
+ * 自分のリアクションの追加・取り消し（CMP-261222-2300 Codex 検分5回目 P2-2）。
+ *
+ * BE は REST の応答より前に REACTION_UPDATED を配信するので、API の応答を待つ間に行が配信で新しいオブジェクトへ
+ * 置き換わることがある。操作を始めたときの行を応答の後に書き換えると、表示中の行に本人の状態が載らない。
+ * そこで応答の後に現在の行を ID で引き直して当てる（applyOwnReaction）。
+ */
 async function onReaction(messageId: number, emoji: string) {
-  const msg = messages.value.find((m) => m.id === messageId)
-  if (!msg) return
+  const before = messages.value.find((m) => m.id === messageId)
+  if (!before) return
+  const removing = before.myReactions.includes(emoji)
   try {
-    if (msg.myReactions.includes(emoji)) {
-      await removeReaction(messageId, emoji)
-      msg.myReactions = msg.myReactions.filter((e) => e !== emoji)
-      msg.reactionSummary[emoji] = (msg.reactionSummary[emoji] || 1) - 1
-      if (msg.reactionSummary[emoji] <= 0) {
-        msg.reactionSummary = Object.fromEntries(
-          Object.entries(msg.reactionSummary).filter(([k]) => k !== emoji),
-        )
-      }
-    } else {
-      await addReaction(messageId, emoji)
-      msg.myReactions.push(emoji)
-      msg.reactionSummary[emoji] = (msg.reactionSummary[emoji] || 0) + 1
-    }
+    if (removing) await removeReaction(messageId, emoji)
+    else await addReaction(messageId, emoji)
   } catch {
     showError(t('chat.message.reactionFailed'))
+    return
   }
+  applyOwnReaction(messageId, emoji, removing, before)
+}
+
+/**
+ * 成功した自分のリアクション操作を、表示中の行（ID で引き直した現在の行）に当てる。
+ *
+ * - 本人の状態（myReactions）: 操作の結果をそのまま当てる。名無しの対象の本人は配信の userId が null なので、
+ *   配信からは見分けられない（mergeMyReactions は手元の状態を保つだけ）。
+ * - 件数（reactionSummary・reactionCount）: 正はサーバーの状態とする。配信（REACTION_UPDATED）・単件取得は件数を
+ *   絶対値で置き換え、そのたびに行を新しいオブジェクトにする。操作を始めてから行が置き換わっていれば、サーバーの
+ *   状態が既に届いている（この操作を含むかどうかに関わらず、この操作の配信は絶対値で届く）ので、件数には手を
+ *   付けない。置き換わっていなければ、この操作の配信はまだ届いていないので手元で 1 件だけ加減し、後から届く配信の
+ *   絶対値で置き換わる。どちらの順序でも、サーバーが数えた件数に手元の加減を重ねることはない。
+ */
+function applyOwnReaction(messageId: number, emoji: string, removed: boolean, before: ChatMessageResponse) {
+  const idx = messages.value.findIndex((m) => m.id === messageId)
+  if (idx === -1) return
+  const current = messages.value[idx]!
+  const myReactions = removed
+    ? current.myReactions.filter((e) => e !== emoji)
+    : mergeMyReactions(current.myReactions, [emoji])
+  let { reactionSummary, reactionCount } = current
+  if (current === before) {
+    const delta = removed ? -1 : 1
+    const next = (reactionSummary[emoji] ?? 0) + delta
+    reactionSummary = next > 0
+      ? { ...reactionSummary, [emoji]: next }
+      : Object.fromEntries(Object.entries(reactionSummary).filter(([k]) => k !== emoji))
+    reactionCount = Math.max(0, reactionCount + delta)
+  }
+  messages.value[idx] = { ...current, myReactions, reactionSummary, reactionCount }
 }
 
 async function onPin(messageId: number) {

@@ -299,6 +299,79 @@ describe('チャットの受信', () => {
     expect(api.addReaction).not.toHaveBeenCalled()
   })
 
+  describe('P2-2（5回目）: 本人のリアクション操作中に配信が先着しても、表示中の行の本人状態と件数が正しい', () => {
+    const own = { id: 1, messageId: 60, userId: null, emoji: '👍', createdAt: '' }
+    const withOwnReaction = () => mapBeMessage(makeBeMessage(60, {
+      engagement: { replyCount: 0, reactionCount: 1, isPinned: false, attachments: [], reactions: [own] },
+      myReactions: ['👍'],
+    }), 42)
+    function deferred() {
+      let resolve!: (v: undefined) => void
+      const promise = new Promise<undefined>((r) => { resolve = r })
+      return { promise, resolve }
+    }
+    async function click() {
+      wrapper!.findComponent(ChatMessageList).vm.$emit('reaction', 60, '👍')
+      await flushPromises()
+    }
+
+    it('追加: 配信が先着 → REST 応答', async () => {
+      await mountPanel([mapBeMessage(makeBeMessage(60), 42)])
+      const rest = deferred()
+      api.addReaction.mockReturnValue(rest.promise)
+      await click()
+      await emit('REACTION_UPDATED', { messageId: 60, reactions: [own] })
+      rest.resolve(undefined)
+      await flushPromises()
+      expect(rows()[0]).toMatchObject({ myReactions: ['👍'], reactionSummary: { '👍': 1 }, reactionCount: 1 })
+    })
+
+    it('追加: REST 応答 → 配信', async () => {
+      await mountPanel([mapBeMessage(makeBeMessage(60), 42)])
+      await click()
+      expect(rows()[0]).toMatchObject({ myReactions: ['👍'], reactionSummary: { '👍': 1 }, reactionCount: 1 })
+      await emit('REACTION_UPDATED', { messageId: 60, reactions: [own] })
+      expect(rows()[0]).toMatchObject({ myReactions: ['👍'], reactionSummary: { '👍': 1 }, reactionCount: 1 })
+    })
+
+    it('取り消し: 配信が先着 → REST 応答', async () => {
+      await mountPanel([withOwnReaction()])
+      const rest = deferred()
+      api.removeReaction.mockReturnValue(rest.promise)
+      await click()
+      expect(api.removeReaction).toHaveBeenCalledWith(60, '👍')
+      await emit('REACTION_UPDATED', { messageId: 60, reactions: [] })
+      rest.resolve(undefined)
+      await flushPromises()
+      expect(rows()[0]).toMatchObject({ myReactions: [], reactionSummary: {}, reactionCount: 0 })
+      // 次のクリックは追加になる（取り消し済みの本人状態が残っていない）
+      await click()
+      expect(api.addReaction).toHaveBeenCalledWith(60, '👍')
+    })
+
+    it('取り消し: REST 応答 → 配信', async () => {
+      await mountPanel([withOwnReaction()])
+      await click()
+      expect(rows()[0]).toMatchObject({ myReactions: [], reactionSummary: {}, reactionCount: 0 })
+      await emit('REACTION_UPDATED', { messageId: 60, reactions: [] })
+      expect(rows()[0]).toMatchObject({ myReactions: [], reactionSummary: {}, reactionCount: 0 })
+    })
+
+    it('追加: 第三者の配信（この操作を含まない）が先着しても、二重に数えず後の配信の件数になる', async () => {
+      await mountPanel([mapBeMessage(makeBeMessage(60), 42)])
+      const rest = deferred()
+      api.addReaction.mockReturnValue(rest.promise)
+      await click()
+      const other = { id: 2, messageId: 60, userId: 7, emoji: '👍', createdAt: '' }
+      await emit('REACTION_UPDATED', { messageId: 60, reactions: [other] })
+      rest.resolve(undefined)
+      await flushPromises()
+      expect(rows()[0]!.myReactions).toEqual(['👍'])
+      await emit('REACTION_UPDATED', { messageId: 60, reactions: [other, own] })
+      expect(rows()[0]).toMatchObject({ myReactions: ['👍'], reactionSummary: { '👍': 2 }, reactionCount: 2 })
+    })
+  })
+
   it('別チャンネルの通知は取り直さない', async () => {
     await mountPanel()
     await emit('MESSAGE_CREATED', { id: 11, channelId: 999 })

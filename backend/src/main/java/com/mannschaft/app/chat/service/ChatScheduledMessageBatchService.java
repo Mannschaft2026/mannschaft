@@ -30,8 +30,10 @@ import java.util.Map;
  *       済ませた同一内容を配る。</li>
  *   <li>配信が失敗しても送信済みの印は取り消さず、再配信もしない（次回のバッチは拾わない）。失敗はメッセージ ID つきで
  *       記録し、「配信失敗件数」として確定件数とは別に数える。利用者は次の一覧取得で受け取る。</li>
- *   <li>配信失敗が 1 件でもあれば、集計の後に例外を送出してバッチ管理（{@code BatchExecutionAspect}）に失敗として記録させる。
- *       失敗が無ければ確定件数を返し、処理件数として記録させる。</li>
+ *   <li>確定の途中で一部の候補の UPDATE が失敗しても、先に確定した分は配る（失敗した候補は未確定のまま次回のバッチで
+ *       再試行される）。確定後の読み直しに失敗した分は配れないので配信失敗件数に数える（Codex 検分5回目 P2-1）。</li>
+ *   <li>配信失敗または確定失敗が 1 件でもあれば、集計の後に例外を送出してバッチ管理（{@code BatchExecutionAspect}）に失敗として
+ *       記録させる。失敗が無ければ確定件数を返し、処理件数として記録させる。</li>
  * </ol>
  *
  * <p>本メソッドに {@code @Transactional} を付けないこと（配信と在籍判定をトランザクションの外に置くため）。</p>
@@ -58,19 +60,32 @@ public class ChatScheduledMessageBatchService {
     // 戻り値は参照型（ShedLock はプリミティブ戻り値のメソッドをロックできない）。BatchExecutionAspect が処理件数に採る。
     public Integer processScheduledMessages() {
         DispatchResult result = dispatchDue(LocalDateTime.now());
-        if (result.deliveryFailed() > 0) {
+        if (result.deliveryFailed() > 0 || result.claimFailed() > 0) {
             // 配れなかった件があるのに正常終了に化けると、運用が気付けない（Codex 検分2回目 P2-1）。集計の後に送出し、
             // BatchExecutionAspect に失敗として記録させる。送信済みの確定は dispatchDue の中でコミット済みなので取り消されず、
             // 次回のバッチも拾わない（N8: 二重配信しない）。
             throw new IllegalStateException("[ChatScheduledMessageBatch] 配信できなかった予約メッセージがある: 確定="
                     + result.confirmed() + "件, 配信失敗=" + result.deliveryFailed()
-                    + "件（送信済みの記録は維持し、再配信しない。利用者は次の一覧取得で受け取る）");
+                    + "件, 確定失敗=" + result.claimFailed()
+                    + "件（送信済みの記録は維持し、再配信しない。利用者は次の一覧取得で受け取る。確定に失敗した予約は未確定のまま"
+                    + "次回のバッチで再試行する）");
         }
         return result.confirmed();
     }
 
-    /** 1 回のバッチの集計（確定件数と、そのうち配信できなかった件数）。 */
-    public record DispatchResult(int confirmed, int deliveryFailed) {
+    /**
+     * 1 回のバッチの集計。
+     *
+     * @param confirmed      確定件数（送信済みの印をコミットした件数）
+     * @param deliveryFailed そのうち配信できなかった件数（読み直し・組み立て・送出の失敗）
+     * @param claimFailed    確定の UPDATE が失敗した件数（未確定のまま、次回のバッチで再試行される）
+     */
+    public record DispatchResult(int confirmed, int deliveryFailed, int claimFailed) {
+
+        /** 確定の失敗が無い集計。 */
+        public DispatchResult(int confirmed, int deliveryFailed) {
+            this(confirmed, deliveryFailed, 0);
+        }
     }
 
     /**
@@ -78,15 +93,25 @@ public class ChatScheduledMessageBatchService {
      *
      * <p>送信済みの確定（コミット）の後は、チャンネルの取得・配信用の組み立て（名無し判定）・送出のどこで失敗しても
      * 確定は取り消さず（N8）、配れなかった件数を「配信失敗件数」として数えて集計のログを残す（AC16）。組み立てに失敗した
-     * ときは本名を流さず、確定した全件を配信失敗として数える。</p>
+     * ときは本名を流さず、確定した全件を配信失敗として数える。確定の途中の失敗・確定後の読み直しの失敗も例外で抜けず、
+     * 確定できた分は配り、件数に反映する（Codex 検分5回目 P2-1）。</p>
      *
      * @param now 確定の日時
-     * @return 確定件数と配信失敗件数
+     * @return 確定件数・配信失敗件数・確定失敗件数
      */
     public DispatchResult dispatchDue(LocalDateTime now) {
-        List<MessageResponse> confirmed = claimService.claimDue(now);
+        ChatScheduledMessageClaimService.ClaimResult claim = claimService.claimDue(now);
+        List<MessageResponse> confirmed = claim.messages();
+        int deliveryFailed = claim.unreadable() + deliverAll(confirmed);
+        log.info("[ChatScheduledMessageBatch] 完了: 確定={}件, 配信失敗={}件, 確定失敗={}件",
+                claim.claimed(), deliveryFailed, claim.claimFailed());
+        return new DispatchResult(claim.claimed(), deliveryFailed, claim.claimFailed());
+    }
+
+    /** 読み直せた確定済みの件を配り、配れなかった件数を返す。 */
+    private int deliverAll(List<MessageResponse> confirmed) {
         if (confirmed.isEmpty()) {
-            return new DispatchResult(0, 0);
+            return 0;
         }
         List<Long> messageIds = confirmed.stream().map(MessageResponse::getId).toList();
         int deliveryFailed;
@@ -108,8 +133,7 @@ public class ChatScheduledMessageBatchService {
             log.error("[ChatScheduledMessageBatch] 配信前の組み立てに失敗したため配信しない: 確定={}件, 配信失敗={}件, "
                     + "messageIds={}", confirmed.size(), deliveryFailed, messageIds, e);
         }
-        log.info("[ChatScheduledMessageBatch] 完了: 確定={}件, 配信失敗={}件", confirmed.size(), deliveryFailed);
-        return new DispatchResult(confirmed.size(), deliveryFailed);
+        return deliveryFailed;
     }
 
     /** 1 件を送出する。送出の例外も配信失敗として数える（残りの件の配信は続ける）。 */
