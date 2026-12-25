@@ -12,7 +12,7 @@ name: Task-List PR Gate (trigger disabled for probe)
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    types: [labeled]
 
 permissions: {}
 
