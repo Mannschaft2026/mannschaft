@@ -33,12 +33,12 @@ const emit = defineEmits<{
 <template>
   <div>
     <div v-if="editable" class="mb-4 flex justify-end">
-      <Button label="メンバー追加" icon="pi pi-plus" size="small" @click="emit('create')" />
+      <Button data-testid="member-profile-create" :label="$t('memberProfile.members.add')" icon="pi pi-plus" size="small" @click="emit('create')" />
     </div>
 
     <div v-if="profiles.length === 0" class="py-12 text-center text-surface-500">
       <i class="pi pi-users mb-2 text-4xl" />
-      <p>メンバーが登録されていません</p>
+      <p>{{ $t('memberProfile.members.empty') }}</p>
     </div>
 
     <div v-else class="grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2">

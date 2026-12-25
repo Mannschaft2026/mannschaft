@@ -1,0 +1,82 @@
+{
+  "onboarding": {
+    "title": "オンボーディング",
+    "manage_title": "オンボーディング管理",
+    "load_failed": "データの取得に失敗しました",
+    "tab_templates": "テンプレート",
+    "tab_progress": "メンバー進捗",
+    "status_label": "ステータス",
+    "template": {
+      "create": "テンプレート作成",
+      "edit": "テンプレート編集",
+      "empty": "テンプレートがありません",
+      "name": "テンプレート名",
+      "step_count": "ステップ数",
+      "actions": "操作",
+      "status": {
+        "DRAFT": "下書き",
+        "ACTIVE": "有効",
+        "ARCHIVED": "アーカイブ"
+      },
+      "created": "テンプレートを作成しました",
+      "updated": "テンプレートを更新しました",
+      "save_failed": "テンプレートの保存に失敗しました",
+      "activated": "テンプレートを有効化しました",
+      "activate_failed": "有効化に失敗しました",
+      "archived": "テンプレートをアーカイブしました",
+      "archive_failed": "アーカイブに失敗しました"
+    },
+    "progress": {
+      "all": "すべて",
+      "status": {
+        "IN_PROGRESS": "進行中",
+        "COMPLETED": "完了",
+        "SKIPPED": "スキップ"
+      },
+      "remind": "未完了者にリマインダー",
+      "reminded": "リマインダーを送信しました",
+      "remind_failed": "リマインダーの送信に失敗しました",
+      "empty": "オンボーディング中のメンバーはいません",
+      "member": "メンバー",
+      "rate": "進捗",
+      "deadline": "期限",
+      "started_on": "開始日"
+    },
+    "checklist": {
+      "steps_done": "{done} / {total} ステップ完了",
+      "deadline": "期限: {date}",
+      "open_link": "リンクを開く",
+      "complete": "完了にする"
+    },
+    "mine": {
+      "load_failed": "オンボーディング情報の取得に失敗しました",
+      "step_completed": "ステップを完了しました",
+      "step_failed": "ステップの完了に失敗しました",
+      "empty": "現在オンボーディングはありません",
+      "active_heading": "進行中",
+      "done_heading": "完了済み"
+    },
+    "builder": {
+      "from_preset": "プリセットから作成",
+      "name_placeholder": "新メンバー向けオンボーディング",
+      "description": "説明",
+      "deadline_days": "完了期限（日数）",
+      "reminder_days": "リマインダー（期限N日前）",
+      "not_set": "未設定",
+      "enforce_order": "ステップの順序を強制する",
+      "notify_admin": "全ステップ完了時にADMINに通知",
+      "post_timeline": "完了時にタイムラインに自動投稿",
+      "steps": "ステップ（{count}）",
+      "add_step": "ステップ追加",
+      "step_title": "ステップのタイトル",
+      "steps_empty": "ステップを追加してください"
+    },
+    "step_type": {
+      "MANUAL": "手動チェック",
+      "URL": "URL確認",
+      "FORM": "フォーム提出",
+      "KNOWLEDGE_BASE": "ナレッジベース",
+      "PROFILE_COMPLETION": "プロフィール完了"
+    }
+  }
+}

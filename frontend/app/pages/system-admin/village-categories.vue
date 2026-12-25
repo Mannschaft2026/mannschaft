@@ -84,7 +84,7 @@ async function load() {
     rawCategories.value = await categoryApi.fetchAdminCategories()
   } catch (err) {
     console.error('village-categories.vue: load failed', err)
-    notification.error(t('village.categoryManagement.title') + ' — 取得に失敗しました')
+    notification.error(t('admin_system.village_categories.load_failed'))
     rawCategories.value = []
     loadFailed.value = true
   } finally {
@@ -112,8 +112,8 @@ const CATEGORY_NAME_MAX = 64
 
 const nameError = computed<string | null>(() => {
   const v = formName.value.trim()
-  if (!v) return t('village.categoryManagement.nameLabel') + 'は必須です'
-  if (v.length > CATEGORY_NAME_MAX) return `${CATEGORY_NAME_MAX}文字以内で入力してください`
+  if (!v) return t('admin_system.village_categories.name_required')
+  if (v.length > CATEGORY_NAME_MAX) return t('admin_system.village_categories.name_too_long', { max: CATEGORY_NAME_MAX })
   return null
 })
 
@@ -154,17 +154,17 @@ async function save() {
 
     if (dialogMode.value === 'create') {
       await categoryApi.createCategory(req)
-      notification.success(t('village.categoryManagement.addCategory') + 'しました')
+      notification.success(t('admin_system.village_categories.added'))
     } else if (editingId.value) {
       await categoryApi.updateCategory(editingId.value, req)
-      notification.success(t('village.categoryManagement.editCategory') + 'しました')
+      notification.success(t('admin_system.village_categories.updated'))
     }
 
     closeDialog()
     await load()
   } catch (err) {
     console.error('village-categories.vue: save failed', err)
-    notification.error('保存に失敗しました')
+    notification.error(t('admin_system.village_categories.save_failed'))
   } finally {
     saving.value = false
   }
@@ -181,11 +181,11 @@ async function deleteCategory(cat: FlatCategory) {
   deletingId.value = cat.id
   try {
     await categoryApi.deleteCategory(cat.id)
-    notification.success('削除しました')
+    notification.success(t('admin_system.village_categories.deleted'))
     await load()
   } catch (err) {
     console.error('village-categories.vue: delete failed', err)
-    notification.error('削除に失敗しました')
+    notification.error(t('admin_system.village_categories.delete_failed'))
   } finally {
     deletingId.value = null
   }
@@ -206,7 +206,7 @@ function levelLabel(level: number): string {
     case 2:
       return t('village.categoryManagement.level3')
     default:
-      return String(level + 1) + '階層'
+      return t('admin_system.village_categories.level_n', { level: level + 1 })
   }
 }
 
@@ -248,7 +248,7 @@ function levelSeverity(level: number): 'success' | 'info' | 'secondary' {
         </div>
         <div class="flex items-center gap-2">
           <Button
-            v-tooltip.left="'再読み込み'"
+            v-tooltip.left="$t('admin_system.village_categories.reload')"
             icon="pi pi-refresh"
             text
             rounded
@@ -288,7 +288,7 @@ function levelSeverity(level: number): 'success' | 'info' | 'secondary' {
             class="flex flex-col items-center justify-center gap-3 py-12 text-surface-400"
           >
             <i class="pi pi-inbox text-4xl" aria-hidden="true" />
-            <p class="text-sm">カテゴリはまだ登録されていません</p>
+            <p class="text-sm">{{ $t('admin_system.village_categories.empty') }}</p>
           </div>
         </template>
 
@@ -310,7 +310,7 @@ function levelSeverity(level: number): 'success' | 'info' | 'secondary' {
 
         <!-- 階層 -->
         <Column
-          :header="'階層'"
+          :header="$t('admin_system.village_categories.level')"
           style="width: 8rem"
         >
           <template #body="{ data: row }: { data: FlatCategory }">
@@ -326,18 +326,18 @@ function levelSeverity(level: number): 'success' | 'info' | 'secondary' {
         />
 
         <!-- 操作 -->
-        <Column :header="'操作'" style="width: 12rem">
+        <Column :header="$t('label.actions')" style="width: 12rem">
           <template #body="{ data: row }: { data: FlatCategory }">
             <div class="flex items-center gap-1">
               <Button
-                :label="'編集'"
+                :label="$t('button.edit')"
                 icon="pi pi-pencil"
                 size="small"
                 severity="secondary"
                 @click="openEdit(row)"
               />
               <Button
-                :label="'削除'"
+                :label="$t('button.delete')"
                 icon="pi pi-trash"
                 size="small"
                 severity="danger"
