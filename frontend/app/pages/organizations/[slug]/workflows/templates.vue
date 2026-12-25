@@ -23,7 +23,7 @@ onMounted(async () => {
   <PageLoading v-if="loading" />
   <div v-else>
     <div class="mb-4">
-      <BackButton :to="`/organizations/${orgSlug}/workflows`" label="申請一覧に戻る" />
+      <BackButton :to="`/organizations/${orgSlug}/workflows`" :label="$t('workflow.common.back_to_list')" />
     </div>
 
     <WorkflowTemplateList scope-type="organization" :scope-id="orgSlug" :can-edit="isAdminOrDeputy" />
