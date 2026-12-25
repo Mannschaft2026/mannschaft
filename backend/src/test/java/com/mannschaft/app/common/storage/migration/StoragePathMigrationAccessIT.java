@@ -61,6 +61,7 @@ import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.timetable.notes.entity.TimetableSlotUserNoteAttachmentEntity;
 import com.mannschaft.app.timetable.notes.repository.TimetableSlotUserNoteAttachmentRepository;
+import com.mannschaft.app.timetable.notes.service.TimetableSlotUserNoteAttachmentService;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -183,6 +184,8 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
     private ScheduleMediaUploadRepository mediaRepository;
     @Autowired
     private ScheduleMediaQueryService mediaQueryService;
+    @Autowired
+    private TimetableSlotUserNoteAttachmentService noteAttachmentService;
     @Autowired
     private TimetableSlotUserNoteAttachmentRepository noteAttachmentRepository;
     @Autowired
@@ -950,6 +953,28 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
         });
     }
 
+    @Test
+    @DisplayName("AC-18 時間割メモの削除が添付を読んだ後に移行がコミットしても、論理削除は旧キーを書き戻さない")
+    void AC18_旧キーを読んだメモ添付の削除はキーを戻さない() {
+        Item note = seed(Feature.NOTES);
+        // 削除は本人の容量の契約を減算する
+        subscribe("PERSONAL", owner);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+            assertThat(noteAttachmentRepository.findById((Long) note.id()).orElseThrow().getR2ObjectKey())
+                    .isEqualTo(note.oldKey());
+            inAnotherThread(() -> migrated(note));
+            noteAttachmentService.delete((Long) note.id(), owner);
+        });
+
+        assertSoftly(s -> {
+            s.assertThat(committedValue("SELECT deleted_at IS NOT NULL FROM " + Feature.NOTES.table + " WHERE id = ?",
+                    note.id())).as("論理削除済み").isEqualTo("1");
+            s.assertThat(keyOf(note)).as("本体のキー").isEqualTo(note.newKey());
+            s.assertThat(errorCount(note)).as("エラーの件数").isZero();
+        });
+    }
+
     private UUID aclIdByKey(String key) {
         return aclRepository.findByFileKey(key).orElseThrow().getId();
     }
@@ -1049,12 +1074,17 @@ class StoragePathMigrationAccessIT extends AbstractMySqlIntegrationTest {
 
     /** 版の追加・削除の計上先になる、チームの容量の契約。 */
     private void subscribe() {
-        Long planId = planRepository.save(StoragePlanEntity.builder().name("1301 試練").scopeLevel("TEAM")
+        subscribe("TEAM", teamId);
+    }
+
+    /** 容量の契約を1件作る。 */
+    private void subscribe(String scopeType, Long scopeId) {
+        Long planId = planRepository.save(StoragePlanEntity.builder().name("1301 試練").scopeLevel(scopeType)
                 .includedBytes(1_000_000L).priceMonthly(BigDecimal.ZERO).isDefault(false).sortOrder((short) 99)
                 .build()).getId();
         cleanups.add(() -> jdbc.update("DELETE FROM storage_plans WHERE id = ?", planId));
-        Long subscriptionId = subscriptionRepository.save(StorageSubscriptionEntity.builder().scopeType("TEAM")
-                .scopeId(teamId).planId(planId).usedBytes(10 * FILE_SIZE).fileCount(10).build()).getId();
+        Long subscriptionId = subscriptionRepository.save(StorageSubscriptionEntity.builder().scopeType(scopeType)
+                .scopeId(scopeId).planId(planId).usedBytes(10 * FILE_SIZE).fileCount(10).build()).getId();
         cleanups.add(() -> {
             jdbc.update("DELETE FROM storage_usage_logs WHERE subscription_id = ?", subscriptionId);
             jdbc.update("DELETE FROM storage_subscriptions WHERE id = ?", subscriptionId);
