@@ -1,0 +1,495 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261010-1128",
+  "scope": "app",
+  "implementation": {
+    "pr": 6374,
+    "sha": "c1702dfe402b5810130bd732c8d8856d8873be1c",
+    "note": "本戦役は 3 本の PR で実装した。PR-1 #6195（BE、head 7e70a40e、merge 31d9a4c6）、PR-2 #6313（FE、head 79815ff6、merge e77bf356）、修正 PR #6374（実機・アリシゼーションで見つかった本戦役起因の欠陥 3 件の修正）。証拠の実装 PR は最後の修正 PR #6374 とする"
+  },
+  "implementationLineage": {
+    "prs": [
+      {
+        "pr": 6195,
+        "role": "PR-1 BE",
+        "head": "7e70a40e677996ed5ee2f9e03a6eb5f550b7e948",
+        "mergeCommit": "31d9a4c660dca3d385d2b361f931d01d7dd4eec5"
+      },
+      {
+        "pr": 6313,
+        "role": "PR-2 FE",
+        "head": "79815ff6a7b3ac2cedfb1c1721557a72a103d4a3",
+        "mergeCommit": "e77bf3568be06f35367d95f4f897feefb59816da"
+      },
+      {
+        "pr": 6374,
+        "role": "修正（HEAD のレート制限・409 の後の取り直し・フォーカス）",
+        "head": "c1702dfe402b5810130bd732c8d8856d8873be1c"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1128-01〜04,12〜14,13b",
+      "description": "BE: 限定公開 3 種 × 受け入れ ON で部外者・他組織の ADMIN・在籍の無い GUEST の申請は 201 PENDING（自動承認の設定に関係なく強制の手動承認）、在籍者は 409 SUPPORTER_002。ADMIN・DEPUTY_ADMIN の承認（個別・一括）で SUPPORTER 在籍ができ詳細が 403 → 200、却下では 403 のまま。承認待ちの間は中身が部外者と同一の拒否。取消・解除（受け入れ OFF 後も取消できる）、正規所属と PENDING の併存、重複申請は 409 SUPPORTER_001",
+      "tests": [
+        {
+          "name": "RestrictedScopeSupporterApplicationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/RestrictedScopeSupporterApplicationIT.java"
+        },
+        {
+          "name": "RestrictedScopeSupporterInviteIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/RestrictedScopeSupporterInviteIT.java"
+        },
+        {
+          "name": "SupporterSelfRegistrationDecisionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationDecisionIT.java"
+        },
+        {
+          "name": "SupporterServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/service/SupporterServiceTest.java"
+        },
+        {
+          "name": "実機E2E（AC-45・50）",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-05",
+      "description": "BE: 既存試験の変更は陣立て書の表の範囲に限る（期待値の変更は仕様変更の 4 ファイルと承認の投影に関わる 3 ケース、ほかはモック・呼び出しの形の修正）",
+      "tests": [
+        {
+          "name": "SupporterSelfRegistrationGuardIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationGuardIT.java"
+        },
+        {
+          "name": "SupporterSelfRegistrationRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationRaceIT.java"
+        },
+        {
+          "name": "OrganizationSupporterScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationSupporterScopeContractIT.java"
+        },
+        {
+          "name": "MembersOnlyTeamSupporterEntryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/MembersOnlyTeamSupporterEntryIT.java"
+        },
+        {
+          "name": "TeamControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/controller/TeamControllerTest.java"
+        },
+        {
+          "name": "OrganizationControllerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationControllerTest.java"
+        },
+        {
+          "name": "TeamControllerPlatformAccountWiringTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/controller/TeamControllerPlatformAccountWiringTest.java"
+        },
+        {
+          "name": "OrganizationControllerPlatformAccountWiringTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/organization/OrganizationControllerPlatformAccountWiringTest.java"
+        },
+        {
+          "name": "PR #6195 本文の変更範囲表",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6195"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-06〜11",
+      "description": "BE: 拒否の外部応答は 403 VISIBILITY_001 で TEAM_073 を出さない。入口 API は限定公開 3 種・PUBLIC × ON で 200（キーは scopeType・name・followStatus だけ）、不在・削除・アーカイブ・メンバー限定・OFF・プロビジョニング前・ブロック済みの 9 通りは不在と同一の 404。未認証 401 → 上限超過 429 → 閉鎖中 403 FEATURE_GATE_001 → 404／200 の優先順位。レート制限は入口 GET（修正 PR #6374 で HEAD も）と申請 POST を同じ枠で 30 回／時。SYSTEM_ADMIN 単独は部外者と同一で、申請・SUPPORTER 招待の承諾は 403 MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN",
+      "tests": [
+        {
+          "name": "SupporterEntryApiIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterEntryApiIT.java"
+        },
+        {
+          "name": "SupporterEntryRateLimitIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterEntryRateLimitIT.java"
+        },
+        {
+          "name": "SupporterEntryRateLimitMethodCmp1128IT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterEntryRateLimitMethodCmp1128IT.java"
+        },
+        {
+          "name": "SupporterSelfRegistrationDecisionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationDecisionIT.java"
+        },
+        {
+          "name": "RestrictedScopeSupporterApplicationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/RestrictedScopeSupporterApplicationIT.java"
+        },
+        {
+          "name": "RestrictedScopeSupporterInviteIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/RestrictedScopeSupporterInviteIT.java"
+        },
+        {
+          "name": "実機E2E（AC-48・49・51、修正の再確認）",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-15〜19e",
+      "description": "BE（実 MySQL の競合）: メンバー限定化・受け入れ OFF・公開範囲の両方向・削除・アーカイブ・ブロックと自己登録の両順序、ブロック・招待承諾・却下・取消・メンバー限定化と承認の順序、承認の取引でロック前に申請の実体を読まないこと、投影の後に作られた申請の 404。500・デッドロック・矛盾した行なし",
+      "tests": [
+        {
+          "name": "RestrictedScopeSupporterRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/RestrictedScopeSupporterRaceIT.java"
+        },
+        {
+          "name": "SupporterApprovalRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterApprovalRaceIT.java"
+        },
+        {
+          "name": "SupporterApprovalProjectionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterApprovalProjectionIT.java"
+        },
+        {
+          "name": "SupporterSelfRegistrationInviteRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterSelfRegistrationInviteRaceIT.java"
+        },
+        {
+          "name": "MembersOnlyTransitionRaceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/MembersOnlyTransitionRaceIT.java"
+        },
+        {
+          "name": "MembersOnlyTeamSupporterInvariantIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/MembersOnlyTeamSupporterInvariantIT.java"
+        },
+        {
+          "name": "アリシゼーション（並行・競合）",
+          "evidence": "docs/evidence/CMP-261010-1128-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-20,26〜28b",
+      "description": "BE: 招待プレビューの targetSlug（無効の招待は null）。限定公開 3 種での SUPPORTER 招待の発行・承諾（受け入れ OFF でも）、メンバー限定化で既存招待 404・新規 403 TEAM_073、ブロック済みの承諾 403 TEAM_004。招待と申請の交差（D1）と、一括承認の重複 ID・0／1／100／101 件の境界",
+      "tests": [
+        {
+          "name": "RestrictedScopeSupporterInviteIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/RestrictedScopeSupporterInviteIT.java"
+        },
+        {
+          "name": "SupporterBulkApproveBoundaryIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterBulkApproveBoundaryIT.java"
+        },
+        {
+          "name": "実機E2E（AC-46・50）",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-21,21b",
+      "description": "BE: 経路台帳・番人（閉鎖台帳・API ゲートの凍結台帳と総数・G3・認可シグナル・自己スコープ・プロビジョニング・範囲内画面 API 一覧・自己登録の関所・運営アカウント判定）がすべて緑で、凍結一覧に違反の行を足さない",
+      "tests": [
+        {
+          "name": "SupporterEntryLedgerGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterEntryLedgerGuardTest.java"
+        },
+        {
+          "name": "ApiGateDeclarationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ApiGateDeclarationGuardTest.java"
+        },
+        {
+          "name": "MembersOnlyTeamEntryChokePointTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MembersOnlyTeamEntryChokePointTest.java"
+        },
+        {
+          "name": "Backend — CI（PR Check）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6195"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-22〜25",
+      "description": "BE: 申請前からのブロックは限定公開で入口 404・申請 403 VISIBILITY_001、PUBLIC で 403 TEAM_004。PENDING の後のブロックは個別・一括の承認が 403 TEAM_004 で全体が巻き戻り、却下はできる。メンバー限定のチームに残った PENDING の却下は TEAM_073 を出さない",
+      "tests": [
+        {
+          "name": "SupporterBlockIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterBlockIT.java"
+        },
+        {
+          "name": "実機E2E（AC-47）",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-29",
+      "description": "BE: 自己登録（限定公開と PUBLIC）・承認・一括承認の SQL 本数を試験で固定する（件数に比例するのは既存の join のループだけ）",
+      "tests": [
+        {
+          "name": "RestrictedScopeSupporterApplicationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supporter/RestrictedScopeSupporterApplicationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-30〜34",
+      "description": "FE: シェル・親の childNotFound・子自身の拒否の 3 経路で入口 API が 200 なら入口カード、閲覧できる人の本文だけの拒否では呼ばない。閉鎖中は入口・状態を呼ばない。申請・取消・状態、409・429 の文言（修正 PR #6374 で 409 の後に入口と状態を取り直す）、承認後の閲覧と解除、OFF 後の本人の取消カード、存在秘匿の画面上の等価性",
+      "tests": [
+        {
+          "name": "ScopeDeniedEntry",
+          "evidence": "frontend/app/components/ScopeDeniedEntry.spec.ts"
+        },
+        {
+          "name": "ScopeDeniedEntry.cmp1128-alicization",
+          "evidence": "frontend/app/components/ScopeDeniedEntry.cmp1128-alicization.spec.ts"
+        },
+        {
+          "name": "SupporterEntryCard",
+          "evidence": "frontend/app/components/supporter/SupporterEntryCard.spec.ts"
+        },
+        {
+          "name": "useSupporterEntry.closure",
+          "evidence": "frontend/app/composables/useSupporterEntry.closure.spec.ts"
+        },
+        {
+          "name": "useSupporterEntry.cmp1128-conflict",
+          "evidence": "frontend/app/composables/useSupporterEntry.cmp1128-conflict.spec.ts"
+        },
+        {
+          "name": "teams/[slug].cmp1128-entry",
+          "evidence": "frontend/app/pages/teams/[slug].cmp1128-entry.spec.ts"
+        },
+        {
+          "name": "teamAccessGateEntry.cmp1128",
+          "evidence": "frontend/tests/unit/pages/teamAccessGateEntry.cmp1128.spec.ts"
+        },
+        {
+          "name": "route-deny-superseded",
+          "evidence": "frontend/tests/unit/middleware/route-deny-superseded.spec.ts"
+        },
+        {
+          "name": "実機E2E（AC-45・49・50、修正の再確認）",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-32（読み上げとフォーカス）",
+      "description": "FE（修正 PR #6374）: 状態の要素を role=\"status\" で常に描き、ScopeDeniedEntry を aria-live=\"polite\" で包む。申請・取消の後にフォーカスが失われたときだけ状態の要素か見出しへ移し、承認で詳細が見えたら親がヘッダの h1 へ引き継ぐ（初回の描画では動かさない）",
+      "tests": [
+        {
+          "name": "SupporterEntryCard.cmp1128-a11y",
+          "evidence": "frontend/app/components/supporter/SupporterEntryCard.cmp1128-a11y.spec.ts"
+        },
+        {
+          "name": "focusHandover.cmp1128",
+          "evidence": "frontend/app/utils/focusHandover.cmp1128.spec.ts"
+        },
+        {
+          "name": "scopeHeaderFocus.cmp1128",
+          "evidence": "frontend/app/components/scopeHeaderFocus.cmp1128.spec.ts"
+        },
+        {
+          "name": "teams/[slug].cmp1128-focus",
+          "evidence": "frontend/app/pages/teams/[slug].cmp1128-focus.spec.ts"
+        },
+        {
+          "name": "実機E2E（修正の再確認・キーボードのみ 7 経路）",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-35〜38",
+      "description": "FE: 管理パネルの 403 TEAM_004・409 MEMBERSHIP_ACTIVE_EXISTS の理由表示と取り直し、自動承認スイッチの注記。受け入れスイッチの注意書き。招待の着地（targetSlug、null なら /dashboard）。発行 UI の SUPPORTER の選択肢（閉鎖中・メンバー限定では出さない）",
+      "tests": [
+        {
+          "name": "SupporterManagementPanel.cmp1128",
+          "evidence": "frontend/app/components/SupporterManagementPanel.cmp1128.spec.ts"
+        },
+        {
+          "name": "OrgInfoTab.cmp1128",
+          "evidence": "frontend/app/components/organization/OrgInfoTab.cmp1128.spec.ts"
+        },
+        {
+          "name": "TeamDetailInfo.cmp1128",
+          "evidence": "frontend/app/components/team/TeamDetailInfo.cmp1128.spec.ts"
+        },
+        {
+          "name": "invite/[token].cmp1128",
+          "evidence": "frontend/app/pages/invite/[token].cmp1128.spec.ts"
+        },
+        {
+          "name": "InviteTokenList.cmp1128",
+          "evidence": "frontend/app/components/InviteTokenList.cmp1128.spec.ts"
+        },
+        {
+          "name": "実機E2E（AC-45・46・47）",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-39,40",
+      "description": "FE: 追加キーが 6 言語すべてにその言語の訳で入る。既存の全画面試験（teamAccessGateAll・F2a〜F2c）の期待値を ScopeDeniedEntry の描画と本文 API の無呼び出しに置き換えた",
+      "tests": [
+        {
+          "name": "cmp1128-locale-completeness",
+          "evidence": "frontend/tests/unit/i18n/cmp1128-locale-completeness.spec.ts"
+        },
+        {
+          "name": "teamAccessGateAll",
+          "evidence": "frontend/tests/unit/pages/teamAccessGateAll.spec.ts"
+        },
+        {
+          "name": "teamAccessGateF2a",
+          "evidence": "frontend/tests/unit/pages/teamAccessGateF2a.spec.ts"
+        },
+        {
+          "name": "teamAccessShellAll",
+          "evidence": "frontend/tests/unit/pages/teamAccessShellAll.spec.ts"
+        },
+        {
+          "name": "実機E2E（AC-51 の 6 言語・幅）",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-41〜43",
+      "description": "文書・型: F01.2・F00.5・F00・F10.1.1・docs/security/06 §4.3（修正 PR #6374 で HEAD も数える旨を追記）・early_release（閉鎖台帳・範囲内画面 API 一覧）・README・OpenAPI と生成型を実装に合わせて更新した",
+      "tests": [
+        {
+          "name": "F01.2 03_business_logic",
+          "evidence": "docs/features/F01.2_org_team_member_role/03_business_logic.md"
+        },
+        {
+          "name": "F01.2 02_api_design",
+          "evidence": "docs/features/F01.2_org_team_member_role/02_api_design.md"
+        },
+        {
+          "name": "docs/security/06",
+          "evidence": "docs/security/06_business_logic_and_abuse_prevention.md"
+        },
+        {
+          "name": "閉鎖台帳",
+          "evidence": "docs/features/early_release/scope-in-method-closures.txt"
+        },
+        {
+          "name": "OpenAPI Drift Check・型定義自動生成チェック（CI）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6195"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-44",
+      "description": "台帳: 着手（PR #6169）と完了の申告、範囲外事項の別行の起票（CLI の申告で）",
+      "tests": [
+        {
+          "name": "着手の申告",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6169"
+        },
+        {
+          "name": "アリシゼーション（範囲外事項と起票した行）",
+          "evidence": "docs/evidence/CMP-261010-1128-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-45〜51",
+      "description": "実機: 申請経路・招待経路の通し、ブロック、拒否の横断、存在秘匿の横断、状態遷移、6 言語 × 360px・1280px、閉鎖中に入口・状態を呼ばないこと（閉鎖導線 spec 51 件）、開放後の復元、レート制限を、モックなしの画面と API で確認した。修正 PR #6374 の HEAD レート制限・409 の後の取り直し・フォーカスも実機で再確認した",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261010-1128-real.md"
+        },
+        {
+          "name": "cmp-261201-2347-closed-links.real",
+          "evidence": "frontend/tests/e2e/real/cmp-261201-2347-closed-links.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-1128-52",
+      "description": "アリシゼーション: 住民の 4 課題（招待も URL も無しにサポーターになる道・自分の申請の取消・管理者の気付き・ブロックした人が入れないか）と攻め口。本戦役起因の欠陥 3 件は修正 PR #6374 で修正し、ほかは別行に起票した",
+      "tests": [
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261010-1128-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51767882941,
+      "note": "PR #6374 head c1702df: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 51767882587,
+      "note": "PR #6374 head c1702df: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 51767882452,
+      "note": "PR #6374 head c1702df: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 51767882505,
+      "note": "PR #6374 head c1702df: PR 軽量検査 success"
+    },
+    {
+      "runId": 51767882618,
+      "note": "PR #6374 head c1702df: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 51767882521,
+      "note": "PR #6374 head c1702df: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 51767882488,
+      "note": "PR #6374 head c1702df: Lighthouse CI success"
+    },
+    {
+      "runId": 51767882441,
+      "note": "PR #6374 head c1702df: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6374"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261010-1128-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261010-1128-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "修正前は、限定公開（SUPPORTERS_AND_ABOVE 等・PRIVATE）のチーム・組織で supporterEnabled でも、閲覧できない人の POST …/follow が 403 VISIBILITY_001 になり、サポーターになる経路がなかった（閲覧にはサポーター資格が要り、資格には閲覧が要る循環）",
+      "test": "RestrictedScopeSupporterApplicationIT / SupporterSelfRegistrationGuardIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6195",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/supporter/RestrictedScopeSupporterApplicationIT.java"
+    },
+    {
+      "description": "修正前は、入口 API を HEAD で呼ぶとレート制限に数えられず、上限到達後も資格の有無で 200／404 を返し続けた（アリシゼーションで発見）",
+      "test": "SupporterEntryRateLimitMethodCmp1128IT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6374",
+      "greenEvidence": "backend/src/test/java/com/mannschaft/app/supporter/SupporterEntryRateLimitMethodCmp1128IT.java"
+    },
+    {
+      "description": "修正前は、別タブで申請済みのまま古い入口カードで申請すると 409 の文言だけが出てカードが申請前のまま残った（アリシゼーションで発見）",
+      "test": "useSupporterEntry.cmp1128-conflict",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6374",
+      "greenEvidence": "frontend/app/composables/useSupporterEntry.cmp1128-conflict.spec.ts"
+    },
+    {
+      "description": "修正前は、入口カード・取消カードの操作後にフォーカスが BODY に落ち、状態の変化が読み上げられなかった（アリシゼーションで発見）",
+      "test": "SupporterEntryCard.cmp1128-a11y / focusHandover.cmp1128",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6374",
+      "greenEvidence": "frontend/app/components/supporter/SupporterEntryCard.cmp1128-a11y.spec.ts"
+    }
+  ]
+}
