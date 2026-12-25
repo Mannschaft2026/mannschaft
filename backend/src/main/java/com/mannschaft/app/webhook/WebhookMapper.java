@@ -1,5 +1,6 @@
 package com.mannschaft.app.webhook;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.webhook.entity.ApiKeyEntity;
 import com.mannschaft.app.webhook.entity.IncomingWebhookTokenEntity;
 import com.mannschaft.app.webhook.entity.WebhookDeliveryLogEntity;
@@ -20,7 +21,7 @@ import java.time.LocalDate;
  * ignore指定しており、Service層での別途取得が必要。
  * </p>
  */
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", imports = UserZoneLocalDateTimeParser.class)
 public interface WebhookMapper {
 
     /**
@@ -47,12 +48,14 @@ public interface WebhookMapper {
     /**
      * ApiKeyEntity を ApiKeyResponse に変換する。
      * description はエンティティに保持されていないため null になる。
-     * expiresAt は LocalDateTime から LocalDate に変換する。
+     * expiresAt は LocalDateTime から LocalDate に、lastUsedAt はオフセット付きの瞬間に変換する。
      */
     @Mapping(target = "description", ignore = true)
     @Mapping(target = "isActive", source = "active")
     @Mapping(target = "expiresAt",
             expression = "java(entity.getExpiresAt() != null ? entity.getExpiresAt().toLocalDate() : null)")
+    @Mapping(target = "lastUsedAt", expression = "java(entity.getLastUsedAt() != null"
+            + " ? entity.getLastUsedAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime() : null)")
     ApiKeyResponse toApiKeyResponse(ApiKeyEntity entity);
 
     /**

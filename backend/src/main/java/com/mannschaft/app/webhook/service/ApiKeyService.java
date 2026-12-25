@@ -3,6 +3,7 @@ package com.mannschaft.app.webhook.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.webhook.ApiKeyScopePermission;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.ApiKeyEntity;
@@ -15,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -69,7 +71,7 @@ public class ApiKeyService {
             String description,
             List<String> permissions,
             LocalDate expiresAt,
-            LocalDateTime lastUsedAt,
+            OffsetDateTime lastUsedAt,
             boolean isActive,
             LocalDateTime createdAt
     ) {}
@@ -279,10 +281,16 @@ public class ApiKeyService {
                 description,
                 e.getPermissions(),
                 expiresAt,
-                e.getLastUsedAt(),
+                toOffsetDateTime(e.getLastUsedAt()),
                 e.isActive(),
                 e.getCreatedAt()
         );
+    }
+
+    /** エンティティの日時（サーバ既定ゾーンの壁時計）を、オフセット付きの瞬間にする。 */
+    private static OffsetDateTime toOffsetDateTime(LocalDateTime wallClock) {
+        return wallClock == null ? null
+                : wallClock.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime();
     }
 
     /**

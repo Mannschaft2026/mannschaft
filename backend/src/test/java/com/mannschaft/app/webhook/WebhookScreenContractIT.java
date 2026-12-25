@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.webhook.service.ApiKeyService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -28,6 +29,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
@@ -69,8 +71,7 @@ class WebhookScreenContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        em.createNativeQuery("INSERT IGNORE INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                + "VALUES ('ADMIN', '管理者', 2, 0, NOW(), NOW())").executeUpdate();
+        RoleSeedSupport.ensureCanonical(em, "ADMIN");
         Long roleId = id("SELECT id FROM roles WHERE name = 'ADMIN'");
         var email = MembershipTestHelper.userEmailColumns(em, ADMIN_EMAIL);
         em.createNativeQuery("INSERT INTO users ("
@@ -118,7 +119,7 @@ class WebhookScreenContractIT extends AbstractMySqlIntegrationTest {
 
         apiKeyService.verifyApiKey(rawKey);
         reread();
-        listApiKeys().andExpect(jsonPath("$.data[0].lastUsedAt").isNotEmpty());
+        listApiKeys().andExpect(jsonPath("$.data[0].lastUsedAt", endsWith("+09:00")));
 
         em.createNativeQuery("UPDATE api_keys SET is_active = 0 WHERE scope_id = :tid")
                 .setParameter("tid", teamId).executeUpdate();
