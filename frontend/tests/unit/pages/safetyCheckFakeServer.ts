@@ -11,7 +11,8 @@ import type { SafetyCheck, SafetyCheckResults, SafetyResponder, SafetyUnresponde
  *  - 値の無い項目は省略せず null。日時は閲覧者の時間帯のオフセット付き（LocalDateTimeTimezoneSerializer）
  *  - 退会して氏名を消した回答者の displayName は空文字
  *  - 未回答者は「発動時点の在籍者」のうち未回答の人。発動後の加入者（targets に居ない回答者）は含めない
- *  - 前回のリマインドから5分以内の再送は 409 SAFETY_011。他スコープの一覧は 403、GUEST の回答は 404
+ *  - 前回のリマインドから5分以内の再送は 409 SAFETY_011。他スコープの一覧は 403
+ *  - GUEST（在籍行が残っていても）は一覧 403 SAFETY_010・詳細と回答 404 SAFETY_001
  *  - 一般メンバーの results / unresponded / remind / close / 発動は 403
  */
 export type FakeStatus = 'SAFE' | 'NEED_SUPPORT' | 'OTHER'
@@ -41,7 +42,7 @@ export class FakeApiError extends Error {
   constructor(public statusCode: number, code: string) {
     super(`HTTP ${statusCode} ${code}`)
     this.name = 'FetchError'
-    this.data = { error: { code, message: code } }
+    this.data = { error: { code, message: `BE の日本語の文言（${code}）` } }
   }
 
   data: { error: { code: string, message: string } }
@@ -49,9 +50,11 @@ export class FakeApiError extends Error {
 
 export function createSafetyCheckServer() {
   const state = {
-    role: 'ADMIN' as 'ADMIN' | 'DEPUTY_ADMIN' | 'MEMBER' | 'GUEST',
+    role: 'ADMIN' as 'ADMIN' | 'DEPUTY_ADMIN' | 'MEMBER' | 'SUPPORTER' | 'GUEST',
     checks: [] as FakeCheck[],
     calls: [] as FakeCall[],
+    /** 明示の GUEST ロールを持つか。在籍行も残っていれば role（権限 API の表示上のロール）は MEMBER になる。 */
+    guest: false,
     /** 応答の前に割り込む。例外を投げれば失敗、Promise を返せば遅延になる。 */
     before: undefined as undefined | ((call: FakeCall) => void | Promise<void>),
   }
@@ -131,7 +134,7 @@ export function createSafetyCheckServer() {
     }
     if (path === '/api/v1/safety-checks') {
       if (!/^\d+$/.test(query.get('scopeId') ?? '')) throw new FakeApiError(400, 'COMMON_001')
-      if (query.get('scopeId') !== String(NUMERIC_SCOPE_ID)) throw new FakeApiError(403, 'SAFETY_010')
+      if (query.get('scopeId') !== String(NUMERIC_SCOPE_ID) || state.guest) throw new FakeApiError(403, 'SAFETY_010')
       const data = state.checks.filter(c => c.scopeType === query.get('scopeType')).map(toResponse)
       return { data, meta: { page: 0, size: 20, total: data.length, totalPages: 1 } }
     }
@@ -139,6 +142,7 @@ export function createSafetyCheckServer() {
     const matched = path.match(/^\/api\/v1\/safety-checks\/(\d+)(?:\/(\w+))?$/)
     if (!matched) throw new Error(`想定外の API: ${method} ${path}`)
     const check = find(Number(matched[1]))
+    if (state.guest && [undefined, 'respond'].includes(matched[2])) throw new FakeApiError(404, 'SAFETY_001')
     switch (matched[2]) {
       case undefined: return { data: toResponse(check) }
       case 'results': requireAdmin(); return { data: toResults(check) }
@@ -159,7 +163,6 @@ export function createSafetyCheckServer() {
         check.status = 'CLOSED'
         return { data: toResponse(check) }
       case 'respond': {
-        if (state.role === 'GUEST') throw new FakeApiError(404, 'SAFETY_001')
         if (check.status === 'CLOSED') throw new FakeApiError(409, 'SAFETY_002')
         if (check.answers.some(a => a.userId === ME)) throw new FakeApiError(409, 'SAFETY_003')
         if (!['SAFE', 'NEED_SUPPORT', 'OTHER'].includes(String(body.status))) throw new FakeApiError(400, 'SAFETY_004')

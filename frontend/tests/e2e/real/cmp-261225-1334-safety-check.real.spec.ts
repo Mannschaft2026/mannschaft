@@ -690,8 +690,8 @@ for (const type of SCOPES) {
       expectProblems(session)
     }
 
-    // 在籍の無い GUEST・他チームの利用者・運営: 記録も操作も出ない
-    for (const [name, actor] of [['guest', world.guest], ['outsider', world.outsider], ['operator', world.operator]] as const) {
+    // GUEST（在籍行の有無を問わない）・他チームの利用者・運営: 記録も操作も出ない
+    for (const [name, actor] of [['guest', world.guest], ['enrolled-guest', world.enrolledGuest], ['outsider', world.outsider], ['operator', world.operator]] as const) {
       const session = await signIn(browser, actor)
       await openPage(session.page, checkUrl(scope, id))
       const refused = session.page.getByTestId('scope-not-found')
@@ -712,22 +712,6 @@ for (const type of SCOPES) {
     await anonymous.page.waitForURL(/\/login/)
     await expect(anonymous.page.getByText(title)).toHaveCount(0)
     expect(anonymous.calls).toEqual([])
-  })
-}
-
-for (const type of SCOPES) {
-  test(`${label(type)}: 在籍行の残る GUEST には、回答欄ではなく対象外の案内を出す`, async ({ browser }) => {
-    // 既知の不具合: /me/permissions は在籍行の MEMBER を GUEST より優先して返すため、画面が対象外と判定できず
-    // 回答欄を出し、送信すると 404「安否確認が見つかりません」になる。直ったらこの行を外す。
-    test.fail()
-    const scope = scopeOf(type)
-    const id = await seedCheck(world.admin, scope, `Guest-${type}-${RUN}`)
-    const session = await signIn(browser, world.enrolledGuest)
-    await openCheck(session.page, scope, id)
-    await expectNoManagement(session)
-    await shot(session.page, `${type}-15-role-enrolled-guest`)
-    await expect(session.page.getByTestId('safety-respond-not-target')).toHaveText(ja('respond.not_target'))
-    await expect(session.page.getByTestId('safety-respond-submit')).toHaveCount(0)
   })
 }
 

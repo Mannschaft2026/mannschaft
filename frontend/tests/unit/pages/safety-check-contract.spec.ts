@@ -14,13 +14,14 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   notify: { success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() },
   navigate: vi.fn(),
+  captureQuiet: vi.fn(),
   route: undefined as unknown as { path: string, params: { slug: string }, query: Record<string, string> },
 }))
 mockNuxtImport('useApi', () => () => mocks.api)
 mockNuxtImport('useRoute', () => () => mocks.route)
 mockNuxtImport('navigateTo', () => mocks.navigate)
 mockNuxtImport('useNotification', () => () => mocks.notify)
-mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn(), captureQuiet: vi.fn() }))
+mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn(), captureQuiet: mocks.captureQuiet }))
 mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
 
 let server: ReturnType<typeof createSafetyCheckServer>
@@ -82,6 +83,8 @@ const check = (scopeType: string, over: Partial<FakeCheck> = {}): FakeCheck => (
 })
 
 describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, scopeType) => {
+  const listErrorId = scopeType === 'TEAM' ? 'safety-team-list-error-state' : 'safety-org-list-error-state'
+
   describe('発動', () => {
     it.each([['本番', false], ['訓練', true]] as const)('AC-1〜3: %sを数値の scopeId で発動し、一覧に出る', async (_label, drill) => {
       await open(page)
@@ -365,12 +368,88 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       expect(must<HTMLTextAreaElement>('safety-respond-message').value).toBe('無事です')
     })
 
-    it('GUEST は対象外なので、回答フォームを出さず案内を出す', async () => {
-      server.state.role = 'GUEST'
+    it.each([['GUEST', 'GUEST'], ['在籍行の残る GUEST', 'MEMBER']] as const)('%s には記録も回答欄も出さず、拒否の表示と通知1枚だけにする', async (_label, role) => {
+      server.state.role = role
+      server.state.guest = true
       server.state.checks = [check(scopeType)]
       await open(page, { check: '5' })
+      expect(q(listErrorId)).not.toBeNull()
+      expect(q('safety-check-detail')).toBeNull()
       expect(q('safety-respond-submit')).toBeNull()
-      expect(q('safety-respond-not-target')).not.toBeNull()
+      expect(document.body.textContent).not.toContain('地震の確認')
+      expect(mocks.notify.error).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('失敗の知らせ方', () => {
+    const fail = (match: RegExp, error: () => Error) => {
+      const previous = server.state.before
+      server.state.before = (c) => {
+        if (match.test(c.path)) throw error()
+        return previous?.(c)
+      }
+    }
+    const LIST = /safety-checks$/
+    const DETAIL = /safety-checks\/5$/
+
+    it('英語の利用者には、存在しない安否確認を英語で知らせ、エラー報告も送る', async () => {
+      await useNuxtApp().$i18n.setLocale('en')
+      await open(page, { check: '999999' })
+      expect(mocks.notify.error.mock.calls).toEqual([['Error', 'This safety check was not found']])
+      expect(mocks.captureQuiet).toHaveBeenCalledTimes(1)
+      expect(mocks.captureQuiet.mock.lastCall![0]).toMatchObject({ statusCode: 404 })
+    })
+
+    it.each([
+      ['SAFETY_010', 403, 'You do not have access to this safety check'],
+      ['COMMON_001', 400, 'There are errors in the input'],
+      ['COMMON_002', 403, 'You do not have permission to perform this action'],
+      ['SAFETY_004', 400, 'Select your status again'],
+      ['UNKNOWN_123', 400, 'Failed to load safety checks'],
+    ])('BE の %s は英語で出す', async (code, status, expected) => {
+      await useNuxtApp().$i18n.setLocale('en')
+      fail(LIST, () => new FakeApiError(status, code))
+      await open(page)
+      expect(mocks.notify.error.mock.calls).toEqual([['Error', expected]])
+      expect(mocks.captureQuiet).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([['5xx（共通の通知が別に出る）', 500, 'COMMON_999'], ['課金の案内（専用の画面が別に出る）', 402, 'ENTITLEMENT_003']] as const)('%sでは、通知を重ねず報告だけ送る', async (_label, status, code) => {
+      fail(LIST, () => new FakeApiError(status, code))
+      await open(page)
+      expect(q(listErrorId)).not.toBeNull()
+      expect(mocks.notify.error).not.toHaveBeenCalled()
+      expect(mocks.captureQuiet).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([['一覧', LIST], ['詳細', DETAIL]] as const)('権限なしで一覧と詳細がどちらも失敗したら、%sが後から届いても通知は1枚', async (_label, late) => {
+      server.state.role = 'MEMBER'
+      server.state.guest = true
+      server.state.checks = [check(scopeType)]
+      let release = () => {}
+      server.state.before = (c) => {
+        if (late.test(c.path)) return new Promise<void>((resolve) => { release = resolve })
+      }
+      await open(page, { check: '5' })
+      release()
+      await flush()
+      expect(q(listErrorId)).not.toBeNull()
+      expect(q('safety-check-detail-error')).not.toBeNull()
+      expect(mocks.notify.error).toHaveBeenCalledTimes(1)
+      expect(mocks.captureQuiet).toHaveBeenCalledTimes(2)
+    })
+
+    it('通信断で両方が失敗しても通知は1枚、原因の違う失敗はそれぞれ知らせる', async () => {
+      server.state.checks = [check(scopeType)]
+      fail(/safety-checks/, () => new TypeError('Failed to fetch'))
+      await open(page, { check: '5' })
+      expect(mocks.notify.error).toHaveBeenCalledTimes(1)
+      wrapper!.unmount()
+      mocks.notify.error.mockClear()
+      server.state.before = undefined
+      fail(LIST, () => new TypeError('Failed to fetch'))
+      await open(page, { check: '999999' })
+      expect(mocks.notify.error).toHaveBeenCalledTimes(2)
     })
   })
 
@@ -485,10 +564,9 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       if (c.path.endsWith('/me/permissions')) throw new FakeApiError(400, 'X')
     }
     await open(page)
-    const errorId = scopeType === 'TEAM' ? 'safety-team-list-error-state' : 'safety-org-list-error-state'
-    expect(q(errorId)).not.toBeNull()
+    expect(q(listErrorId)).not.toBeNull()
     server.state.before = undefined
-    await press(`${errorId}-retry`)
+    await press(`${listErrorId}-retry`)
     expect(rows()).toHaveLength(1)
     expect(q('safety-check-start')).not.toBeNull()
   })
