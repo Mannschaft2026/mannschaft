@@ -387,12 +387,12 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
             em.flush();
             Long incidentId = insertIncident(teamAId, memberAId, "REPORTED");
 
-            setAuthentication(adminAId);
-            mockMvc.perform(post("/api/v1/incidents/{id}/assign", incidentId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(
-                                    Map.of("assigneeId", unrelatedMemberId, "assigneeType", "EXTERNAL"))))
-                    .andExpect(status().isOk());
+            // API は EXTERNAL の割当を受け付けない（CMP-261225-1443）ので、既存データを想定して直接作る
+            em.createNativeQuery("INSERT INTO incident_assignments (incident_id, assignee_type, user_id, created_at) "
+                            + "VALUES (:incidentId, 'EXTERNAL', :userId, NOW())")
+                    .setParameter("incidentId", incidentId)
+                    .setParameter("userId", unrelatedMemberId)
+                    .executeUpdate();
 
             setAuthentication(unrelatedMemberId);
             mockMvc.perform(get("/api/v1/incidents/{id}", incidentId))
