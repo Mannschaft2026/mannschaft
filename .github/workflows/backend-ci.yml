@@ -763,8 +763,10 @@ jobs:
   #      （host の bootJar と同じ JAR を置いた状態を再現し、2度目の Gradle コンパイルを避ける）
   #   3) イメージ内の JAR に lombok.config が効いていることを検査する（@Qualifier がコンストラクタ引数へ
   #      写っていること。欠けてもビルドは通り、同一型の Bean を @Primary で取り違えたまま起動するため）
-  #   4) デプロイ用イメージを MySQL・Valkey と起動し、Flyway 適用後に /actuator/health が UP になることを確かめる
-  #      （ビルドが通るだけでは「起動できるイメージ」の証明にならないため。CMP-261223-1443 の実機検証）
+  #   4) デプロイ用イメージを MySQL・Valkey と ci プロファイルで起動し、Flyway 適用後に /actuator/health が UP に
+  #      なることを確かめる（ビルドが通るだけでは「起動できるイメージ」の証明にならないため。CMP-261223-1443 の実機検証）。
+  #      イメージ既定の prod プロファイルでの起動は検証しない（application-prod.yml は SQS 等の AWS 資源を前提にし、
+  #      本番環境が未構築のため。CMP-260826-2129）。prod 専用の設定・Bean の起動失敗はこのジョブでは検出できない
   # shard（26〜46 分）と並列に走るため、PR の壁時計は延びない。
   # ---------------------------------------------------------------------------
   docker-image:
@@ -817,9 +819,10 @@ jobs:
           push: false
           load: true
           tags: mannschaft-backend:ci-verify
-          # 依存取得層（./gradlew dependencies）は build ファイル・build-logic が変わらなければ再利用できる。
-          cache-from: type=gha,scope=backend-image
-          cache-to: type=gha,mode=max,scope=backend-image
+          # BuildKit の GHA キャッシュは使わない。この workflow は main への push で動かないため、PR・merge queue の
+          # ref ごとに builder ステージ全層（Gradle 依存層を含む大容量）を書き出しても他の ref からはほぼ再利用されず、
+          # リポジトリのキャッシュ枠を圧迫して shard の Gradle キャッシュを追い出す。キャッシュ無しの初回でも実測 約8分
+          # （shard と並列のため PR の壁時計は延びない）。
 
       - name: イメージから JAR を取り出す（Dockerfile.deploy の前提を再現）
         run: |
@@ -855,8 +858,10 @@ jobs:
             exit 1
           fi
 
-      # 出荷するイメージ（Dockerfile.deploy）を実際に起動する。ci プロファイルは e2e-real-smoke.yml の
-      # jar 起動と同じ（DB・Valkey は services、JWT 等は CI 専用の固定値）。コンテナからは host network で接続する。
+      # 出荷するイメージ（Dockerfile.deploy）を実際に起動する。ただしプロファイルはイメージ既定の prod ではなく
+      # ci で上書きする（e2e-real-smoke.yml の jar 起動と同じ。DB・Valkey は services、JWT 等は CI 専用の固定値）。
+      # 確かめるのはイメージの中身（JAR・JRE・起動コマンド）が動くことで、prod プロファイルの設定は対象外。
+      # コンテナからは host network で接続する。
       - name: MySQL を trigger/function 作成可能にする
         run: |
           mysql -h 127.0.0.1 -P 3306 -u root -proot_password -e \

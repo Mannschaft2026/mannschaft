@@ -23,8 +23,16 @@
       "complete": "完了",
       "dialog_edit_title": "メンテナンス予定編集",
       "dialog_create_title": "メンテナンス予定作成",
-      "mode_partial": "部分停止",
-      "mode_full": "全面停止"
+      "mode_read_only": "読み取り専用",
+      "mode_maintenance": "全面停止",
+      "status_scheduled": "予定",
+      "status_active": "実施中",
+      "status_completed": "完了",
+      "status_cancelled": "キャンセル",
+      "delete_confirm": "「{title}」を削除しますか？この操作は取り消せません。",
+      "error_required": "{field}を入力してください",
+      "error_period": "終了日時は開始日時より後にしてください",
+      "error_nonexistent_time": "この日時は夏時間の切り替えにより存在しません。別の時刻を指定してください"
     },
     "modules": {
       "load_failed": "モジュール一覧の取得に失敗しました",
