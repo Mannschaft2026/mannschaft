@@ -9,6 +9,7 @@ const props = defineProps<{
 
 const formApi = useFormApi()
 const notification = useNotification()
+const { t } = useI18n()
 const { formatDate } = useDatetime()
 
 const templates = ref<FormTemplateResponse[]>([])
@@ -19,12 +20,10 @@ const rows = ref(20)
 
 const statusFilter = ref('')
 
-const statusOptions = [
-  { label: '全て', value: '' },
-  { label: '下書き', value: 'DRAFT' },
-  { label: '公開中', value: 'PUBLISHED' },
-  { label: '終了', value: 'CLOSED' },
-]
+const statusOptions = computed(() => [
+  { label: t('forms.template.all'), value: '' },
+  ...STATUSES.map(value => ({ label: statusLabel(value), value })),
+])
 
 function statusSeverity(status: string) {
   switch (status) {
@@ -39,17 +38,10 @@ function statusSeverity(status: string) {
   }
 }
 
+const STATUSES = ['DRAFT', 'PUBLISHED', 'CLOSED']
+/** 辞書に無い状態はコードのまま出す。 */
 function statusLabel(status: string) {
-  switch (status) {
-    case 'DRAFT':
-      return '下書き'
-    case 'PUBLISHED':
-      return '公開中'
-    case 'CLOSED':
-      return '終了'
-    default:
-      return status
-  }
+  return STATUSES.includes(status) ? t(`forms.template_status.${status}`) : status
 }
 
 async function loadTemplates() {
@@ -72,31 +64,31 @@ async function loadTemplates() {
 async function onPublish(templateId: number) {
   try {
     await formApi.publishTemplate(props.scopeType, props.scopeId, templateId)
-    notification.success('フォームを公開しました')
+    notification.success(t('forms.template.published'))
     await loadTemplates()
   } catch {
-    notification.error('公開に失敗しました')
+    notification.error(t('forms.template.publish_failed'))
   }
 }
 
 async function onClose(templateId: number) {
   try {
     await formApi.closeTemplate(props.scopeType, props.scopeId, templateId)
-    notification.success('フォームを終了しました')
+    notification.success(t('forms.template.closed'))
     await loadTemplates()
   } catch {
-    notification.error('終了に失敗しました')
+    notification.error(t('forms.template.close_failed'))
   }
 }
 
 async function onDelete(templateId: number) {
-  if (!confirm('このテンプレートを削除しますか？')) return
+  if (!confirm(t('forms.template.delete_confirm'))) return
   try {
     await formApi.deleteTemplate(props.scopeType, props.scopeId, templateId)
-    notification.success('テンプレートを削除しました')
+    notification.success(t('forms.template.deleted'))
     await loadTemplates()
   } catch {
-    notification.error('削除に失敗しました')
+    notification.error(t('forms.delete_failed'))
   }
 }
 
@@ -126,7 +118,7 @@ defineExpose({ refresh: loadTemplates })
     <!-- フィルター -->
     <div class="mb-4 flex flex-wrap items-end gap-3">
       <div class="w-40">
-        <label class="mb-1 block text-xs font-medium">ステータス</label>
+        <label class="mb-1 block text-xs font-medium">{{ $t('forms.column.status') }}</label>
         <Select
           v-model="statusFilter"
           :options="statusOptions"
@@ -149,38 +141,38 @@ defineExpose({ refresh: loadTemplates })
       row-hover
       @page="onPage"
     >
-      <Column header="フォーム名" style="min-width: 200px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.name')" style="min-width: 200px">
         <template #body="{ data }">
           {{ data.content?.name || '—' }}
         </template>
       </Column>
-      <Column header="説明" style="min-width: 200px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.description')" style="min-width: 200px">
         <template #body="{ data }">
           {{ data.content?.description || '—' }}
         </template>
       </Column>
-      <Column header="ステータス" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.status')" style="width: 120px">
         <template #body="{ data }">
-          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+          <Tag class="whitespace-nowrap" :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column header="提出数" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.submissions')" style="width: 120px">
         <template #body="{ data }">
           {{ data.stats?.submissionCount
           }}<span v-if="data.stats?.targetCount" class="text-surface-400"> / {{ data.stats?.targetCount }}</span>
         </template>
       </Column>
-      <Column header="期限" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.deadline')" style="width: 120px">
         <template #body="{ data }">
           {{ formatDateOrDash(data.timeline?.deadline ?? null) }}
         </template>
       </Column>
-      <Column header="作成日" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.created')" style="width: 120px">
         <template #body="{ data }">
           {{ formatDateOrDash(data.createdAt) }}
         </template>
       </Column>
-      <Column v-if="canEdit" header="操作" style="width: 160px">
+      <Column v-if="canEdit" header-class="whitespace-nowrap" :header="$t('forms.column.actions')" style="width: 160px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button
@@ -190,7 +182,7 @@ defineExpose({ refresh: loadTemplates })
               rounded
               size="small"
               severity="success"
-              title="公開"
+              :title="$t('forms.template.publish')"
               @click="onPublish(data.id)"
             />
             <Button
@@ -200,7 +192,7 @@ defineExpose({ refresh: loadTemplates })
               rounded
               size="small"
               severity="warn"
-              title="終了"
+              :title="$t('forms.template.close')"
               @click="onClose(data.id)"
             />
             <Button
@@ -215,7 +207,7 @@ defineExpose({ refresh: loadTemplates })
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState icon="pi pi-file-edit" message="フォームテンプレートはありません" />
+        <DashboardEmptyState icon="pi pi-file-edit" :message="$t('forms.template.empty')" />
       </template>
     </DataTable>
   </div>

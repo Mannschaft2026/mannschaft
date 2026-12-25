@@ -1,0 +1,101 @@
+{
+  "workflow": {
+    "common": {
+      "back_to_list": "申請一覧に戻る",
+      "status_draft": "下書き",
+      "status_submitted": "申請中",
+      "status_approved": "承認済",
+      "status_rejected": "却下",
+      "status_withdrawn": "取下げ",
+      "status_pending": "保留中",
+      "status_completed": "完了",
+      "decision_approved": "承認",
+      "decision_rejected": "却下",
+      "decision_none": "未対応",
+      "approve": "承認",
+      "reject": "却下",
+      "request_fallback": "申請 #{id}",
+      "comment": "コメント",
+      "title": "タイトル",
+      "new_request": "新規申請",
+      "delete_failed": "削除に失敗しました"
+    },
+    "list": {
+      "heading": "ワークフロー申請",
+      "manage_templates": "テンプレート管理",
+      "all": "全て",
+      "step": "ステップ",
+      "requested_at": "申請日",
+      "created_at": "作成日",
+      "empty": "申請はありません"
+    },
+    "form": {
+      "template_required": "テンプレートを選択してください",
+      "created": "申請を作成しました",
+      "template": "テンプレート",
+      "template_placeholder": "テンプレートを選択",
+      "title_placeholder": "申請タイトル（任意）",
+      "values": "入力値（JSON）",
+      "values_placeholder": "フィールド値（JSON形式、任意）"
+    },
+    "detail": {
+      "approval_flow": "承認フロー",
+      "no_steps": "承認ステップはありません",
+      "approver": "承認者 #{id}:",
+      "quoted_comment": "「{comment}」",
+      "load_failed": "申請情報の取得に失敗しました",
+      "submit_confirm": "この申請を提出しますか？",
+      "submitted": "申請を提出しました",
+      "submit_failed": "提出に失敗しました",
+      "withdraw_confirm": "この申請を取り下げますか？",
+      "withdrawn": "申請を取り下げました",
+      "withdraw_failed": "取下げに失敗しました",
+      "approved": "承認しました",
+      "rejected": "却下しました",
+      "process_failed": "処理に失敗しました",
+      "comment_added": "コメントを追加しました",
+      "comment_add_failed": "コメント追加に失敗しました",
+      "comment_deleted": "コメントを削除しました",
+      "submit": "提出",
+      "withdraw": "取下げ",
+      "requested_at": "申請日: {date}",
+      "values": "入力内容"
+    },
+    "comment": {
+      "delete_confirm": "このコメントを削除しますか？",
+      "placeholder": "コメントを入力...",
+      "heading": "コメント ({count})",
+      "user": "ユーザー #{id}",
+      "send": "送信"
+    },
+    "decision": {
+      "approve_confirm": "この申請を承認しますか？",
+      "reject_confirm": "この申請を却下しますか？",
+      "seal": "電子印鑑",
+      "seal_placeholder": "印鑑を選択",
+      "comment_placeholder": "コメント（任意）"
+    },
+    "template": {
+      "delete_confirm": "このテンプレートを削除しますか？",
+      "deleted": "テンプレートを削除しました",
+      "deactivated": "テンプレートを無効化しました",
+      "activated": "テンプレートを有効化しました",
+      "operation_failed": "操作に失敗しました",
+      "created": "テンプレートを作成しました",
+      "create_failed": "作成に失敗しました",
+      "updated": "テンプレートを更新しました",
+      "update_failed": "更新に失敗しました",
+      "heading": "ワークフローテンプレート",
+      "create_title": "テンプレート作成",
+      "edit_title": "テンプレート編集",
+      "name": "テンプレート名",
+      "description": "説明",
+      "description_placeholder": "説明（任意）",
+      "active": "有効",
+      "inactive": "無効",
+      "seal": "押印",
+      "seal_required": "押印を必須にする",
+      "empty": "テンプレートはありません"
+    }
+  }
+}

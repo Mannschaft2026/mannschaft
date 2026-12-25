@@ -1,13 +1,15 @@
+export type FeedbackStatus = 'OPEN' | 'IN_PROGRESS' | 'RESPONDED' | 'CLOSED'
+
 export interface FeedbackResponse {
   id: number
   scopeType: string
-  scopeId: string
+  scopeId: number | null
   category: string
   title: string
   body: string
   isAnonymous: boolean
   submittedBy: number
-  status: string
+  status: FeedbackStatus
   adminResponse: string | null
   respondedBy: number | null
   respondedAt: string | null
