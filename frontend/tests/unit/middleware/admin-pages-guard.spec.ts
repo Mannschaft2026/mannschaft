@@ -161,7 +161,8 @@ describe('admin 配下ページのガード網羅（番人）', () => {
   it('ready ゲートのページは、ガードの ready を受け取り、本文を v-if で隠し、判定前に API を呼ばない', () => {
     const bad = READY_GATED_PAGES.filter((p) => {
       const src = readFileSync(join(ROOT, p), 'utf8')
-      const receives = /const \{ ready \} = use(AdminScopeGuard|AdminAnyScopeGuard|ShiftBudgetViewGuard)\(/.test(src)
+      // ready の分割代入（取得失敗の表示に使う loadError・retry を併せて受け取る形を含む。CMP-261225-0902）。
+      const receives = /const \{ (?:[\w: ]+, )*ready(?:, [\w: ]+)* \} = use(AdminScopeGuard|AdminAnyScopeGuard|ShiftBudgetViewGuard)\(/.test(src)
       const hides = /v-if="ready"|v-if="!ready"|v-else-if/.test(src) && /\bready\b/.test(src.split('<template>')[1] ?? '')
       // onMounted の素の読み込み（判定と並走する）が残っていないこと。
       const racing = /onMounted\(\s*(load|loadData|\(\) => load\(\))\s*\)/.test(src)
