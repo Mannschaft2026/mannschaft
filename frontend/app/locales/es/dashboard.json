@@ -87,6 +87,7 @@
     "personal": {
       "find_team_title": "Encontrar un nuevo equipo u organización",
       "find_team_description": "Busca equipos u organizaciones a los que quieras unirte y solicita ser seguidor.\nSe necesita un enlace de invitación para unirse como miembro.",
+      "find_team_description_closed": "Busca equipos u organizaciones a los que quieras unirte.\nSe necesita un enlace de invitación para unirse como miembro.",
       "find_team_button": "Buscar equipos",
       "find_org_button": "Buscar organizaciones",
       "create_team_title": "Crear un nuevo equipo u organización",
