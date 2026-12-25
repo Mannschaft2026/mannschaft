@@ -2,12 +2,16 @@ export type OnboardingTemplateStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED'
 export type OnboardingProgressStatus = 'IN_PROGRESS' | 'COMPLETED' | 'SKIPPED'
 export type OnboardingStepType = 'MANUAL' | 'URL' | 'FORM' | 'KNOWLEDGE_BASE' | 'PROFILE_COMPLETION'
 export type OnboardingCompletionType = 'MANUAL' | 'AUTO_FORM' | 'AUTO_KB_VIEW' | 'AUTO_PROFILE' | 'ADMIN_OVERRIDE'
+export type OnboardingScopeType = 'TEAM' | 'ORGANIZATION'
 export type OnboardingPresetCategory = 'SPORTS' | 'RESIDENTIAL' | 'BUSINESS' | 'MEDICAL' | 'EDUCATION' | 'OTHER'
 
 export interface OnboardingTemplate {
   id: number
+  scopeType: OnboardingScopeType
+  scopeId: number
   name: string
   description: string | null
+  welcomeMessage: string | null
   status: OnboardingTemplateStatus
   deadlineDays: number | null
   reminderDaysBefore: number | null
@@ -15,8 +19,8 @@ export interface OnboardingTemplate {
   isAdminNotifiedOnComplete: boolean
   isTimelinePostedOnComplete: boolean
   steps: OnboardingTemplateStep[]
+  version: number
   createdAt: string
-  updatedAt: string
 }
 
 export interface OnboardingTemplateStep {
@@ -30,29 +34,53 @@ export interface OnboardingTemplateStep {
   sortOrder: number
 }
 
-export interface OnboardingProgress {
+/** 管理者の進捗一覧の 1 件（BE: OnboardingProgressResponse）。 */
+export interface OnboardingProgressSummary {
   id: number
-  templateId: number
-  templateName: string
-  userId: number
-  userName: string
+  /** displayName は退会等で解決できない利用者だと null */
+  user: { id: number, displayName: string | null, avatarUrl: string | null }
+  templateName: string | null
   status: OnboardingProgressStatus
   totalSteps: number
   completedSteps: number
+  completionRate: number
   deadlineAt: string | null
   startedAt: string
   completedAt: string | null
-  stepCompletions: OnboardingStepCompletion[]
 }
 
-export interface OnboardingStepCompletion {
-  stepId: number
-  stepTitle: string
-  stepType: OnboardingStepType
-  description: string | null
-  referenceUrl: string | null
-  completionType: OnboardingCompletionType | null
+/** 進捗の詳細（BE: OnboardingProgressDetailResponse）。自分の一覧もこの形。 */
+export interface OnboardingProgressDetail {
+  id: number
+  scopeType: OnboardingScopeType
+  scopeId: number
+  scopeName: string
+  /** テンプレートが削除済みなら null（このとき steps は空） */
+  templateName: string | null
+  welcomeMessage: string | null
+  status: OnboardingProgressStatus
+  totalSteps: number
+  completedSteps: number
+  completionRate: number
+  deadlineAt: string | null
+  startedAt: string
   completedAt: string | null
+  steps: OnboardingStepProgress[]
+}
+
+export interface OnboardingStepProgress {
+  stepId: number
+  title: string
+  description: string | null
+  stepType: OnboardingStepType
+  referenceId: number | null
+  referenceUrl: string | null
+  isCompleted: boolean
+  completedAt: string | null
+  completionType: OnboardingCompletionType | null
+  deadlineAt: string | null
+  canComplete: boolean
+  isLocked: boolean
 }
 
 export interface OnboardingPreset {
@@ -60,8 +88,10 @@ export interface OnboardingPreset {
   name: string
   description: string | null
   category: OnboardingPresetCategory
-  stepsJson: OnboardingPresetStep[]
-  isActive: boolean
+  welcomeMessage: string | null
+  isOrderEnforced: boolean
+  deadlineDays: number | null
+  steps: OnboardingPresetStep[]
 }
 
 export interface OnboardingPresetStep {
@@ -69,25 +99,33 @@ export interface OnboardingPresetStep {
   description: string | null
   stepType: OnboardingStepType
   referenceUrl: string | null
+  deadlineOffsetDays: number | null
+  sortOrder: number
 }
 
-export interface CreateTemplateRequest {
+/** テンプレート更新（全置換。未設定の項目は null で送る）。 */
+export interface UpdateTemplateRequest {
   name: string
-  description?: string
-  deadlineDays?: number
-  reminderDaysBefore?: number
+  description: string | null
+  welcomeMessage: string | null
   isOrderEnforced: boolean
+  deadlineDays: number | null
+  reminderDaysBefore: number | null
   isAdminNotifiedOnComplete: boolean
   isTimelinePostedOnComplete: boolean
-  presetId?: number
   steps: CreateStepRequest[]
+}
+
+export interface CreateTemplateRequest extends UpdateTemplateRequest {
+  presetId?: number
 }
 
 export interface CreateStepRequest {
   title: string
-  description?: string
+  description: string | null
   stepType: OnboardingStepType
-  referenceId?: number
-  referenceUrl?: string
-  deadlineOffsetDays?: number
+  referenceId: number | null
+  referenceUrl: string | null
+  deadlineOffsetDays: number | null
+  sortOrder: number
 }

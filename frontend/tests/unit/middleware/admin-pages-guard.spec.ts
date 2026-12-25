@@ -34,7 +34,6 @@ const SYSTEM_ADMIN_PAGES = [
   'reports.vue',
   'seasonal-wallpapers.vue',
   'storage-plans.vue',
-  'tax-settings.vue',
   'templates.vue',
   'users.vue',
   'villages/creation-requests.vue',
