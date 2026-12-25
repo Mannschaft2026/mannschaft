@@ -8,6 +8,7 @@ import com.mannschaft.app.safetycheck.entity.SafetyCheckEntity;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseFollowupRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
+import com.mannschaft.app.safetycheck.service.SafetyCheckAudienceResolver;
 import com.mannschaft.app.safetycheck.service.SafetyResponseService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,10 @@ class SafetyResponseServiceAuthzTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    /** 代理一括回答で登録してよい対象者。 */
+    @Mock
+    private SafetyCheckAudienceResolver audienceResolver;
 
     @InjectMocks
     private SafetyResponseService safetyResponseService;
@@ -118,6 +123,7 @@ class SafetyResponseServiceAuthzTest {
         BulkRespondRequest req = new BulkRespondRequest(List.of(item));
 
         given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+        given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID)).willReturn(List.of(20L));
         given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 20L))
                 .willReturn(Optional.empty());
 

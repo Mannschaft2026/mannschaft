@@ -10,6 +10,7 @@ import com.mannschaft.app.safetycheck.dto.SafetyCheckResultsResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyPresetResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyResponseResponse;
 import com.mannschaft.app.safetycheck.dto.UnrespondedUserResponse;
+import com.mannschaft.app.safetycheck.service.SafetyCheckProfileAssembler;
 import com.mannschaft.app.safetycheck.service.SafetyCheckReadGate;
 import com.mannschaft.app.safetycheck.service.SafetyCheckService;
 import com.mannschaft.app.safetycheck.service.SafetyPresetService;
@@ -44,10 +45,11 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 public class SafetyCheckController {
 
     private final SafetyCheckService safetyCheckService;
-    /** 非公開チームの親チーム上限（Service の凍結済み署名を変えず、門の判定を Controller 層に置く）。 */
+    /** 非公開チームの親チーム上限と GUEST の除外（トランザクションの外で判定する）。 */
     private final SafetyCheckReadGate readGate;
     private final SafetyResponseService responseService;
     private final SafetyPresetService presetService;
+    private final SafetyCheckProfileAssembler profileAssembler;
 
 
     /**
@@ -120,6 +122,7 @@ public class SafetyCheckController {
     public ResponseEntity<ApiResponse<SafetyResponseResponse>> respond(
             @PathVariable Long safetyCheckId,
             @Valid @RequestBody RespondRequest request) {
+        readGate.requireNotGuest(SecurityUtils.getCurrentUserId(), safetyCheckId);
         SafetyResponseResponse response = responseService.respond(
                 safetyCheckId, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
@@ -150,7 +153,7 @@ public class SafetyCheckController {
         readGate.requireWithinContentCap(SecurityUtils.getCurrentUserId(), safetyCheckId);
         SafetyCheckResultsResponse response = safetyCheckService.getResults(
                 safetyCheckId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(profileAssembler.withRespondentProfiles(response)));
     }
 
     /**

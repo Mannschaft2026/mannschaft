@@ -23,6 +23,8 @@ public interface SafetyCheckMapper {
 
     @Mapping(target = "scopeType", expression = "java(entity.getScopeType().name())")
     @Mapping(target = "status", expression = "java(entity.getStatus().name())")
+    @Mapping(target = "respondedCount", ignore = true)
+    @Mapping(target = "myResponse", ignore = true)
     SafetyCheckResponse toSafetyCheckResponse(SafetyCheckEntity entity);
 
     List<SafetyCheckResponse> toSafetyCheckResponseList(List<SafetyCheckEntity> entities);
