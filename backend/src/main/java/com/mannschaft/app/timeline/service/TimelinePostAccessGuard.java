@@ -10,6 +10,11 @@ import com.mannschaft.app.timeline.repository.TimelinePostRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
 /**
  * タイムライン投稿の管理操作（編集・削除・ピン留め）の認可ゲート（CMP-261216-0924。マスター裁定 D2・D3・D5）。
  *
@@ -132,6 +137,65 @@ public class TimelinePostAccessGuard {
         if (!isAuthor(userId, post)) {
             throw new BusinessException(TimelineErrorCode.NOT_POST_OWNER);
         }
+    }
+
+    /**
+     * 閲覧者から見た投稿ごとの操作可否（名無しさん第1弾 CMP-261222-2300。一覧の行に載せる {@code isMine / canEdit / canDelete}）。
+     *
+     * @param authorId  生の投稿者 ID（匿名化の前の値。null 可）
+     * @param scopeType 投稿自身のスコープ種別（DB の値。リクエストの値を使わない）
+     * @param scopeId   投稿自身のスコープ ID
+     * @param status    投稿の状態（null 可）
+     */
+    public record ManagementTarget(Long authorId, PostScopeType scopeType, Long scopeId, PostStatus status) {
+    }
+
+    /** 1 行分の操作可否。 */
+    public record ManagementFlags(boolean mine, boolean canEdit, boolean canDelete) {
+
+        /** 何もできない行（システム投稿・閲覧者不明）。 */
+        public static final ManagementFlags NONE = new ManagementFlags(false, false, false);
+    }
+
+    /**
+     * 行ごとの操作可否を、判定順 3（{@link #checkCanEdit} / {@link #checkCanDelete}）と同じ規則でまとめて求める。
+     *
+     * <p>在籍・管理者の判定はスコープ単位で 1 回だけ引き、同じスコープの行で使い回す（行ごとに照会しない）。
+     * 本人の行だけ在籍を、本人以外の行だけ管理者資格を引く（要らない照会を撃たない）。努力由来の投稿の操作禁止は
+     * 由来を知る呼び出し側（{@code TimelineEffortReadGuard}）が重ねる。</p>
+     *
+     * @param viewerId 閲覧者（null なら全行 {@link ManagementFlags#NONE}）
+     * @param targets  判定する行（順序を保って返す）
+     * @return 行ごとの操作可否（{@code targets} と同じ順・同じ件数）
+     */
+    public List<ManagementFlags> managementFlags(Long viewerId, List<ManagementTarget> targets) {
+        List<ManagementFlags> result = new ArrayList<>(targets.size());
+        Map<String, Boolean> memberCache = new HashMap<>();
+        Map<String, Boolean> managerCache = new HashMap<>();
+        for (ManagementTarget t : targets) {
+            if (viewerId == null || t == null || t.scopeType() == null) {
+                result.add(ManagementFlags.NONE);
+                continue;
+            }
+            boolean scoped = isTeamOrOrganizationScope(t.scopeType()) && t.scopeId() != null;
+            String key = t.scopeType().name() + ":" + t.scopeId();
+            boolean mine = viewerId.equals(t.authorId());
+            boolean canEdit = false;
+            boolean canDelete;
+            if (mine) {
+                canEdit = t.status() != PostStatus.HIDDEN
+                        && (!scoped || memberCache.computeIfAbsent(key, k -> scopeContentAccessGate
+                                .isMemberForWrite(viewerId, t.scopeId(), t.scopeType().name())));
+                canDelete = true;
+            } else {
+                canDelete = scoped && managerCache.computeIfAbsent(key, k -> scopeContentAccessGate
+                        .isMemberForWrite(viewerId, t.scopeId(), t.scopeType().name())
+                        && scopeContentAccessGate.hasScopeAdminOrPermission(
+                                viewerId, t.scopeId(), t.scopeType().name(), MANAGE_POSTS));
+            }
+            result.add(new ManagementFlags(mine, canEdit, canDelete));
+        }
+        return result;
     }
 
     private boolean isAuthor(Long userId, TimelinePostEntity post) {

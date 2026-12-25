@@ -51,6 +51,11 @@ public class TimelinePostController {
      * 可視性は配下配信・村の在籍を引くため、書き込みトランザクションの外（ここ）で判定する。資格（403）は Service が判定する。
      */
     private final TimelinePostAccessGuard postAccessGuard;
+    /**
+     * 名無しさん第1弾（CMP-261222-2300）: 投稿者の在籍で名無しを決め、行ごとの操作可否を載せる。
+     * 他ドメインの Repository を読むため、Service のトランザクションの外（ここ）で通す。
+     */
+    private final com.mannschaft.app.timeline.service.TimelinePostAuthorDecorator authorDecorator;
 
 
     /**
@@ -69,7 +74,8 @@ public class TimelinePostController {
         PostResponse response = ranchNative.create(request, resolvedScopeId, SecurityUtils.getCurrentUserId(),
                 servletRequest.getAttribute("originalAdminId") != null)
                 .orElseGet(() -> postService.createPost(request, resolvedScopeId, SecurityUtils.getCurrentUserId()));
-        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.of(authorDecorator.decorate(response, SecurityUtils.getCurrentUserId())));
     }
 
     /**
@@ -81,7 +87,8 @@ public class TimelinePostController {
     public ResponseEntity<ApiResponse<PostDetailResponse>> getPost(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         // F06.4.1: 努力由来の投稿は F00 を通るときだけ SharedRecord を載せて返す（通らなければ存在しない投稿と同じ 404）。
-        PostDetailResponse response = effortReadGuard.visibleDetail(postService.getPostDetail(id, userId), userId);
+        PostDetailResponse response = effortReadGuard.visibleDetail(
+                authorDecorator.decorate(postService.getPostDetail(id, userId), userId), userId);
         if (response == null) {
             throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.timeline.TimelineErrorCode.POST_NOT_FOUND);
         }
@@ -100,7 +107,7 @@ public class TimelinePostController {
         Long userId = SecurityUtils.getCurrentUserId();
         // 到達判定で取得した投稿をそのまま渡す（Service で取り直さない。取得は 1 回）
         ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.EDIT);
-        PostResponse response = postService.updatePost(post, request, userId);
+        PostResponse response = authorDecorator.decorate(postService.updatePost(post, request, userId), userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -142,7 +149,9 @@ public class TimelinePostController {
         }
         int pageSize = limit > 0 ? limit : 20;
         com.mannschaft.app.timeline.service.TimelineVisiblePage page = effortReadGuard.fillVisiblePage(
-                cursor, pageSize, (position, count) -> postService.getReplies(id, position, count, userId), userId);
+                cursor, pageSize,
+                (position, count) -> authorDecorator.decorate(postService.getReplies(id, position, count, userId), userId),
+                userId);
         return ResponseEntity.ok(TimelineFeedResponse.ofVisiblePage(List.of(), page, pageSize));
     }
 
@@ -157,7 +166,7 @@ public class TimelinePostController {
             @RequestParam boolean pinned) {
         Long userId = SecurityUtils.getCurrentUserId();
         ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.PIN);
-        PostResponse response = postService.togglePin(post, pinned, userId);
+        PostResponse response = authorDecorator.decorate(postService.togglePin(post, pinned, userId), userId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

@@ -50,6 +50,8 @@ class TimelinePostControllerTest {
     @Mock private com.mannschaft.app.timeline.service.TimelineEffortReadGuard effortReadGuard;
     /** CMP-261216-0924 の管理操作の到達判定（本テストの対象外）。 */
     @Mock private com.mannschaft.app.timeline.service.TimelinePostAccessGuard postAccessGuard;
+    /** 名無しさん第1弾（CMP-261222-2300）の投稿者の組立て（本テストの対象外。入力をそのまま通す）。 */
+    @Mock private com.mannschaft.app.timeline.service.TimelinePostAuthorDecorator authorDecorator;
     private final org.springframework.mock.web.MockHttpServletRequest servletRequest = new org.springframework.mock.web.MockHttpServletRequest();
     private TimelinePostController controller;
     private MockedStatic<SecurityUtils> securityUtils;
@@ -60,7 +62,18 @@ class TimelinePostControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new TimelinePostController(postService, ranchNative, servletRequest, scopeIdResolver, effortReadGuard, postAccessGuard);
+        controller = new TimelinePostController(postService, ranchNative, servletRequest, scopeIdResolver, effortReadGuard, postAccessGuard,
+                authorDecorator);
+        // 名無しさん第1弾の投稿者の組立て（本テストの対象外。入力をそのまま通す）
+        Mockito.lenient().when(authorDecorator.decorate(
+                        Mockito.<java.util.List<com.mannschaft.app.timeline.dto.PostResponse>>any(), Mockito.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.lenient().when(authorDecorator.decorate(
+                        Mockito.<com.mannschaft.app.timeline.dto.PostResponse>any(), Mockito.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.lenient().when(authorDecorator.decorate(
+                        Mockito.<com.mannschaft.app.timeline.dto.PostDetailResponse>any(), Mockito.any()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
         Mockito.lenient().when(effortReadGuard.isVisible(Mockito.any(), Mockito.any())).thenReturn(true);
         Mockito.lenient().when(effortReadGuard.visibleDetail(Mockito.any(), Mockito.any()))
                 .thenAnswer(invocation -> invocation.getArgument(0));

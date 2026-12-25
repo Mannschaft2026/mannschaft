@@ -53,6 +53,9 @@ class TimelineMitayoContractIT extends AbstractMySqlIntegrationTest {
         MembershipTestHelper.insertActiveUser(em, OUTSIDER);
         memberships.save(MembershipEntity.builder().userId(VIEWER).scopeType(ScopeType.TEAM)
                 .scopeId(TEAM).roleKind(RoleKind.MEMBER).joinedAt(LocalDateTime.now()).build());
+        // 名無しさん第1弾（CMP-261222-2300）: 投稿者がチームに在籍しないと名無しの行になり、ユーザー別一覧から外れる
+        memberships.save(MembershipEntity.builder().userId(AUTHOR).scopeType(ScopeType.TEAM)
+                .scopeId(TEAM).roleKind(RoleKind.MEMBER).joinedAt(LocalDateTime.now()).build());
     }
 
     @Test

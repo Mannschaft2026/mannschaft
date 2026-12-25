@@ -1,5 +1,6 @@
 package com.mannschaft.app.timeline.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.mannschaft.app.effortrecord.dto.EffortSharedRecord;
 import com.mannschaft.app.timeline.TimelinePostSourceType;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -24,6 +25,22 @@ public class PostDetailResponse {
     private final List<AttachmentResponse> attachments;
     private final PollResponse poll;
     private final PostAuditDto audit;
+
+    /**
+     * 閲覧者自身の投稿か（名無しさん第1弾 CMP-261222-2300。サーバー判定）。名無しの行は {@code author.userId} を
+     * 返さないため、FE は ID を比べずにこの値で本人判定する。
+     */
+    @JsonProperty("isMine")
+    @Schema(description = "閲覧者自身の投稿か（サーバー判定）", requiredMode = Schema.RequiredMode.REQUIRED)
+    private final boolean mine;
+
+    /** 閲覧者が本文を編集できるか（サーバー判定）。 */
+    @Schema(description = "閲覧者が編集できるか（サーバー判定）", requiredMode = Schema.RequiredMode.REQUIRED)
+    private final boolean canEdit;
+
+    /** 閲覧者が削除できるか（サーバー判定）。 */
+    @Schema(description = "閲覧者が削除できるか（サーバー判定）", requiredMode = Schema.RequiredMode.REQUIRED)
+    private final boolean canDelete;
 
     /**
      * リプライのプレビュー（会話の古い順＝{@code createdAt} 昇順・先頭最大 5 件）。

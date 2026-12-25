@@ -1,6 +1,12 @@
 package com.mannschaft.app.timeline.service;
 
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.authorship.AuthorDirectory;
+import com.mannschaft.app.common.authorship.AuthorRef;
+import com.mannschaft.app.common.authorship.AuthorScope;
+import com.mannschaft.app.common.authorship.AuthorView;
+import com.mannschaft.app.common.authorship.NameStyle;
+import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
 import com.mannschaft.app.organization.service.OrganizationQueryService;
 import com.mannschaft.app.search.SearchContributor;
 import com.mannschaft.app.search.SearchCriteria;
@@ -61,6 +67,8 @@ public class TimelinePostSearchContributor implements SearchContributor {
     private final TimelineDeliveryScopeResolver deliveryScopeResolver;
     private final OrganizationQueryService organizationQueryService;
     private final NameResolverService nameResolverService;
+    /** 名無しさん第1弾（CMP-261222-2300）: TEAM / ORGANIZATION の投稿者を在籍で名無しにする正準の入口。 */
+    private final ScopedAuthorResolver scopedAuthorResolver;
 
     @Override
     public SearchType type() {
@@ -87,11 +95,17 @@ public class TimelinePostSearchContributor implements SearchContributor {
             return List.of();
         }
         Set<Long> authorIds = new HashSet<>();
+        Set<AuthorRef> scopedAuthors = new HashSet<>();
         Set<Long> teamIds = new HashSet<>();
         Set<Long> orgIds = new HashSet<>();
         for (ScoredPost s : scored) {
             if (postedAsUser(s) && s.userId() != null) {
-                authorIds.add(s.userId());
+                AuthorScope scope = authorScope(s);
+                if (scope == null) {
+                    authorIds.add(s.userId());
+                } else {
+                    scopedAuthors.add(new AuthorRef(scope, s.userId()));
+                }
             }
             if (SearchViewer.TEAM.equals(s.scopeType())) {
                 teamIds.add(s.scopeId());
@@ -99,6 +113,8 @@ public class TimelinePostSearchContributor implements SearchContributor {
                 orgIds.add(s.scopeId());
             }
         }
+        // TEAM / ORGANIZATION の投稿者は在籍で名無しを決める（第1弾の外〔PUBLIC・PERSONAL〕は今と同じ）
+        AuthorDirectory directory = scopedAuthorResolver.resolve(scopedAuthors, NameStyle.DISPLAY_NAME);
         Map<Long, String> displayNames = nameResolverService.resolveUserDisplayNames(authorIds);
         Map<Long, String> avatarUrls = nameResolverService.resolveUserAvatarUrls(authorIds);
         Map<Long, String> teamNames = nameResolverService.resolveTeamNames(teamIds);
@@ -107,9 +123,18 @@ public class TimelinePostSearchContributor implements SearchContributor {
         List<SearchHit> hits = new ArrayList<>(scored.size());
         for (ScoredPost s : scored) {
             // 返却列はすべて可視性を判定した同じ SQL の行の値（ID で読み直さない。PR-6 検分 P1 の横展開）
-            SearchHit.Author author = postedAsUser(s) && s.userId() != null && authorIds.contains(s.userId())
-                    ? new SearchHit.Author(s.userId(), displayNames.get(s.userId()), avatarUrls.get(s.userId()))
-                    : null;
+            SearchHit.Author author = null;
+            if (postedAsUser(s) && s.userId() != null) {
+                AuthorScope scope = authorScope(s);
+                if (scope != null) {
+                    AuthorView view = directory.get(scope, s.userId());
+                    // 名無しの行は id・名前・アバターとも null（文言は FE が持つ）
+                    author = view.anonymous() ? new SearchHit.Author(null, null, null)
+                            : new SearchHit.Author(view.userId(), view.displayName(), view.avatarUrl());
+                } else if (authorIds.contains(s.userId())) {
+                    author = new SearchHit.Author(s.userId(), displayNames.get(s.userId()), avatarUrls.get(s.userId()));
+                }
+            }
             hits.add(new SearchHit(SearchType.POST, s.id(), null,
                     SearchTextHighlighter.snippet(s.content(), criteria.terms()), Map.of(), s.relevance(),
                     author, scopeRef(s, teamNames, orgNames),
@@ -147,10 +172,34 @@ public class TimelinePostSearchContributor implements SearchContributor {
                 farOrgIds = reach.farOrgIds().stream().filter(active::contains).toList();
             }
         }
+        // 名無しさん第1弾（AC23）: 投稿者で絞るときは、投稿者が在籍する TEAM / ORGANIZATION の投稿だけを残す
+        List<Long> authorTeamIds = List.of();
+        List<Long> authorOrgIds = List.of();
+        if (criteria.authorId() != null) {
+            Set<AuthorRef> refs = new HashSet<>();
+            teamIds.forEach(id -> refs.add(new AuthorRef(AuthorScope.team(id), criteria.authorId())));
+            for (List<Long> ids : List.of(orgIds, nearOrgIds, farOrgIds)) {
+                ids.forEach(id -> refs.add(new AuthorRef(AuthorScope.organization(id), criteria.authorId())));
+            }
+            AuthorDirectory directory = scopedAuthorResolver.resolve(refs, NameStyle.DISPLAY_NAME);
+            List<Long> activeTeams = new ArrayList<>();
+            Set<Long> activeOrgs = new HashSet<>();
+            for (AuthorRef ref : refs) {
+                if (!directory.get(ref).anonymous()) {
+                    if (ref.scope().equals(AuthorScope.team(ref.scope().id()))) {
+                        activeTeams.add(ref.scope().id());
+                    } else {
+                        activeOrgs.add(ref.scope().id());
+                    }
+                }
+            }
+            authorTeamIds = activeTeams;
+            authorOrgIds = new ArrayList<>(activeOrgs);
+        }
         // 日付境界は閲覧者 TZ で作る（リクエストスレッドで解決済みの値。本メソッドは別スレッドで動く）
         ZoneId zone = criteria.viewerZone();
         return new Condition(booleanQuery, viewer.userId(), safe(teamIds), safe(orgIds), safe(nearOrgIds),
-                safe(farOrgIds), scopeRestricted, criteria.authorId(),
+                safe(farOrgIds), scopeRestricted, criteria.authorId(), safe(authorTeamIds), safe(authorOrgIds),
                 startOf(criteria.dateFrom(), zone),
                 criteria.dateTo() == null ? null : startOf(criteria.dateTo().plusDays(1), zone));
     }
@@ -177,6 +226,20 @@ public class TimelinePostSearchContributor implements SearchContributor {
         int abs = Math.abs(totalMinutes);
         return new DateBound(start.toLocalDateTime().format(BOUND_FORMAT),
                 String.format("%s%02d:%02d", sign, abs / 60, abs % 60));
+    }
+
+    /** 第1弾の場（TEAM / ORGANIZATION）の投稿なら判定のスコープ、それ以外は null。 */
+    private static AuthorScope authorScope(ScoredPost s) {
+        if (s.scopeId() == null) {
+            return null;
+        }
+        if (PostScopeType.TEAM.name().equals(s.scopeType())) {
+            return AuthorScope.team(s.scopeId());
+        }
+        if (PostScopeType.ORGANIZATION.name().equals(s.scopeType())) {
+            return AuthorScope.organization(s.scopeId());
+        }
+        return null;
     }
 
     /** チーム／組織名義の投稿は個人の投稿として扱わない（投稿者個人を推定させない）。 */
