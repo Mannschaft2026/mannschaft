@@ -58,15 +58,15 @@ onMounted(async () => {
 
 <template>
   <div>
-    <PageHeader title="インシデント管理" />
+    <PageHeader :title="$t('incident.page.title')" />
 
     <div v-if="scopeLoading" class="flex justify-center py-12">
       <LoadingBounce />
     </div>
 
     <div v-else-if="scopeLoadFailed" class="py-12 text-center text-surface-500">
-      <p class="mb-4">組織情報の取得に失敗しました。</p>
-      <Button label="再試行" @click="resolveScopeId" />
+      <p class="mb-4">{{ $t('incident.page.org_load_failed') }}</p>
+      <Button :label="$t('incident.page.retry')" @click="resolveScopeId" />
     </div>
 
     <template v-else-if="scopeId">

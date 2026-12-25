@@ -1,4 +1,5 @@
 import { isScopeNotFound } from '~/utils/loadError'
+import { navigationSupersededChecker } from '~/utils/navigationGeneration'
 
 /**
  * 確認通知の管理画面を、BE と同じ ADMIN / SEND_NOTIFICATION 境界で保護する。
@@ -10,6 +11,7 @@ import { isScopeNotFound } from '~/utils/loadError'
  *  - 権限なし（canManageConfirmable でない＝ADMIN でも SEND_NOTIFICATION 保有者でもない）→ 拒否
  *  - 取得失敗（5xx・通信断）→ 従来どおり 503 のフルページエラー（権限なしに誤倒さない）
  *  - 許可 → 同じパスの以前の拒否を解除
+ *  - 応答待ちの間に別の遷移が始まった → 何もしない（失効した判定で共有の拒否状態を書き換えない・503 を出さない）
  */
 export default defineNuxtRouteMiddleware(async (to) => {
   if (import.meta.server) return
@@ -20,7 +22,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const scopeType = to.path.startsWith('/organizations/') ? 'organization' : 'team'
   const access = useRoleAccess(scopeType, slug)
   const { setRouteDenied } = useScopeNotFound()
+  const superseded = navigationSupersededChecker(useNuxtApp(), to)
   const result = await access.loadPermissions()
+  if (superseded()) return
 
   if (!result.ok) {
     if (isScopeNotFound(result.error)) {
