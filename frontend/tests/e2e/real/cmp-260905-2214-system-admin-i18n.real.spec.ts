@@ -7,6 +7,11 @@
  *   - ナビゲーション機能と村カテゴリを画面で追加・編集・切替・削除し、通知と確認文が訳で出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
+ *   - 管理メニューから分析・ナビゲーション機能・村カテゴリへ進める。分析のグラフが期間を変えても描かれる
+ *
+ * 前提: 先行リリースの閉鎖が開いていて（FEATURE_EXTENDED_SCOPE_ENABLED）、FEATURE_TRANSLATION_SEARCH_ENABLED が ON。
+ * 閉鎖中・フラグ OFF の出し分けは単体テスト（SystemAdminQuickLinks.spec.ts）で確かめる。
+ *
  * 失敗の通知（分析は API ごとに失敗を受けるため、画面全体の失敗の通知は出ない）・分析の集計値・フィードバックの「タイトルなし」（投稿時にタイトルが必須で、実データでは作れない）は
  * 単体テスト（system-admin-i18n.spec.ts）で確かめる。
  * メール送信キューの行はパスワード再設定の依頼で作る。画面からも API からも消せないため残る。
@@ -61,11 +66,11 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       data: { email: 'e2e-user@test.mannschaft.local' },
     })
     expect(reset.ok()).toBe(true)
-    // 下書きで期間なしのものと、列の幅を取る「公開中・期間あり・長い対象ページ」のもの
+    // 下書きで期間なしのものと、列の幅を取る「公開中・期間あり・長い対象ページ・切れ目の無い長い URL 入り」のもの
     const bannerUrls: string[] = []
     for (const extra of [
       {},
-      { pagePattern: '/organizations/*/recruitment-listings/**', startsAt: '2020-01-01T00:00:00Z', endsAt: '2099-12-31T00:00:00Z' },
+      { message: 'i18n https://status.example.com/incidents/2026-12-25-payment-provider-outage-investigation', pagePattern: '/organizations/*/recruitment-listings/**', startsAt: '2020-01-01T00:00:00Z', endsAt: '2099-12-31T00:00:00Z' },
     ]) {
       const banner = await page.request.post(`${API}/incident-banners`, { data: { message: 'i18n', level: 'WARNING', ...extra } })
       expect(banner.ok()).toBe(true)

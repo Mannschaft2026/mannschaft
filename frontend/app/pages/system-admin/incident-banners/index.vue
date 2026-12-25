@@ -416,7 +416,8 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         <!-- メッセージ（原文） -->
         <Column :header="t('incident_banner.table.message')" style="min-width: 10rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
-            <span class="line-clamp-2 text-sm text-surface-700 dark:text-surface-200">
+            <!-- 告知文の長い URL で列が広がり、操作列が押し出されないようにする -->
+            <span class="line-clamp-2 [overflow-wrap:anywhere] text-sm text-surface-700 dark:text-surface-200">
               {{ getBannerMessage(row) }}
             </span>
           </template>
