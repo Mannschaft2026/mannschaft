@@ -23,8 +23,6 @@ public interface ServiceRecordRepository extends JpaRepository<ServiceRecordEnti
 
     Page<ServiceRecordEntity> findByTeamIdOrderByServiceDateDesc(Long teamId, Pageable pageable);
 
-    Page<ServiceRecordEntity> findByTeamIdAndMemberUserId(Long teamId, Long memberUserId, Pageable pageable);
-
     @Query("SELECT r FROM ServiceRecordEntity r WHERE r.memberUserId = :userId " +
             "AND r.status = 'CONFIRMED' " +
             "AND r.teamId IN :teamIds " +
