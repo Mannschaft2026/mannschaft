@@ -261,6 +261,8 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
         assertThat(metadata.fieldNames()).toIterable()
                 .as("解除額はキーも値も監査ログに残さない")
                 .containsExactlyInAnyOrder("allocation_id", "released_count", "consumption_ids", "reason");
+        assertThat(metadata.path("allocation_id").isIntegralNumber()).as("allocation_id は数値").isTrue();
+        assertThat(metadata.path("released_count").isIntegralNumber()).as("released_count は数値").isTrue();
         assertThat(metadata.path("allocation_id").asLong()).isEqualTo(allocationId);
         assertThat(metadata.path("released_count").asInt()).isEqualTo(2);
         assertThat(metadata.path("reason").asText()).isEqualTo("月次締め失敗の後始末");

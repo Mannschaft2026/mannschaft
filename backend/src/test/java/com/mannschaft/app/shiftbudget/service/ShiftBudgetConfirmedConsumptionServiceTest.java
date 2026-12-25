@@ -92,6 +92,8 @@ class ShiftBudgetConfirmedConsumptionServiceTest {
         JsonNode json = new ObjectMapper().readTree(metadata.getValue());
         assertThat(json.fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("allocation_id", "released_count", "consumption_ids", "reason");
+        assertThat(json.path("allocation_id").isIntegralNumber()).as("allocation_id は数値").isTrue();
+        assertThat(json.path("released_count").isIntegralNumber()).as("released_count は数値").isTrue();
         assertThat(json.path("allocation_id").asLong()).isEqualTo(20L);
         assertThat(json.path("released_count").asInt()).isEqualTo(2);
         assertThat(json.path("consumption_ids").toString()).isEqualTo("[101,102]");
