@@ -323,6 +323,23 @@ const isScopeAdmin = computed(
 
 **記録時点の状態と範囲**: 2026-11-15 時点は方針の記録のみだった（2026-12-11 の運用管理専用の決定も main では方針の記録のみ）。2026-11-27 の戦役 Z-A PR3 で共通の素通し点 1〜3（`ScopeConcealingAccessGate`・`AccessGuard`・`DefaultAccessControlService.resolveEffectiveRole`）の SYSTEM_ADMIN 短絡を撤去した（PLATFORM は誰にとっても無権限。運営権限はロール階層に載せず `checkSystemAdmin` で判定する）。あわせて、運営（SYSTEM_ADMIN）によるテナントの FAQ 設定・公開設定・サポーター名の開示設定（`/api/v1/admin/{teams,organizations}/{id}/faqs`・`public-settings`・`supporter-name-disclosure`）は近道撤去により 403 となり、運営画面からの導線を廃止した（マスター決定。サポーターの名前開示も運営からは触れない）。2026-11-27 の戦役 Z-A PR4 で共通点 4〜7（`UserScopeRoleSnapshot` の6判定・可視性 Resolver・publicview の閲覧者判定と有料記事ゲート・dashboard `RoleResolver`）の短絡と、Repository への isSystemAdmin 引数（活動記録・求人・大会の一覧）を撤去した。運営アカウントは、テナントの DRAFT・ARCHIVED・CANCELLED・メンバー限定の内容を見られず、有料記事も課金結果に従う（本文の確認は Z-B の代理閲覧で行う）。**ARCHIVED の閲覧者はマスター決定（2026-11-27）どおり、著者本人（PERSONAL か、そのスコープに今も所属）またはスコープの DEPUTY_ADMIN 以上だけ**で、スコープを抜けた著者は自分の記事も見られない（拒否は不在と同じ応答）。一覧の SQL（大会・求人の CANCELLED/ARCHIVED）も同じ規則に揃えた。2026-11-27 の戦役 Z-A PR5 で**ロール表示は実ロールのみ**にした（`MeController` の `/me/teams`・`/me/organizations` は `SYSTEM_ADMIN` を返さない。組織一覧（`/me/organizations`）では停止中の利用者は MEMBER に落ちる。`/me/teams` の snapshot は利用者の状態を見ないので、停止中でも実ロールのまま＝従来どおり。FE は `RoleName` 型・`useRoleAccess`・ストアの管理者判定・`BaseSidebar`・`AdminSettingsHub` などから SYSTEM_ADMIN 前提を削除し、サイドバーのメンバー判定は実ロールの列挙で行う＝未知の値はメンバー扱いにしない）。運営コンソール（`/system-admin`）の導線・`useAuthStore`・`useAppNavGroups` の拒否型は残す。2026-12-01 の戦役 Z-C 第1陣（CMP-261127-1709）で、**データに届く個別サービスの直書き素通し**を除去した（ファイル共有のダウンロード禁止・最低可視ロール、組織の紹介ページ・メンバーのサブタブ公開設定、大会連絡スペース（投稿・公開設定・一覧）、予定（作成・編集・削除・出欠の管理と閲覧）、シフト自動割当の run、物件工事パッケージの可視性・金額・編集可否、募集の存在の開示（下書き・書込・テンプレート）、到達しない `ViewerRole.SYSTEM_ADMIN`・`ViewerStatus.SYSTEM_ADMIN` の列挙値、ブログ編集画面の管理者レビューパネル）。運営アカウントは所属が無いので、これらは部外者と同じ応答（不在 404、または各ドメインの既存の拒否）になる。運営によるテナントの公開設定の書換は廃止した（チーム・組織の管理者が行う）。番人 SysAdminBypassGuardTest・G2 の基準線はその分だけ引き下げた。**維持したもの**: `TeamController.restoreTeam` の `checkSystemAdmin`（削除済みチームの復元は運営業務）。CMP-260902-0059 の「復元後の孤児の予定」は、マスター決定により**チームの管理者が掃除する**。運営が既存の予定 API で掃除する経路は近道の除去で止まった。残る直書きの除去（データに届かない参照・拒否型の整理・公開コメントの運営削除など）は Z-C の後続の陣と Z-A PR6 で扱う。
 
+### 3.6.1 除名・降格・ブロックの可否（規則 B。CMP-261225-1332・2026-12-25 マスター裁定）
+
+副管理者（DEPUTY_ADMIN）は、管理者（ADMIN）と、自分以外の副管理者を、**除名も降格もできない**。チーム・組織とも同じで、判定は `RoleService#requireActorMayRevokePrivilegedTarget` の 1 か所（除名 `removeMember`・ロール変更 `changeRole`・既存ロールの上書き付与 `assignRole` の 3 経路。チーム・組織の PATCH／DELETE と旧管理画面の `PATCH /api/v1/admin/dashboard/users/{userId}/role` はすべてここを通る）。拒否は 403 `ROLE_022`（「管理者・副管理者の除名・降格は、管理者だけが行えます」）。副管理者はメンバー一覧で対象とそのロールを見られるので、存在を隠す 404 にはしない。是正前は除名が対象のロールを見ておらず、ADMIN が 2 人いると副管理者がもう 1 人の ADMIN を除名でき（204）、1 人のときは 409 `ROLE_004` で止まって ADMIN の人数が漏れていた。
+
+| 操作者 ＼ 対象 | ADMIN（別人） | DEPUTY_ADMIN（別人） | 一般（MEMBER・GUEST・SUPPORTER） | 自分自身 |
+|---|---|---|---|---|
+| ADMIN | 除名: 可（最後の管理者は 409 `ROLE_004`）／降格: 可（同）／ブロック: 不可（403 `ROLE_005`。今回は変えない） | 除名・降格・ブロック: 可 | 除名・降格・ブロック: 可 | 降格・除名: 可（最後の管理者は 409 `ROLE_004`）／自主退会: 可（同） |
+| DEPUTY_ADMIN | 除名・降格: 不可（403 `ROLE_022`）／ブロック: 不可（403 `ROLE_005`） | 除名・降格: 不可（403 `ROLE_022`）／ブロック: 不可（403 `ROLE_005`） | 除名・降格・ブロック: 可（MEMBER→DEPUTY_ADMIN の昇格も可。別の戦役 CMP-261212-1112 で扱う） | 降格・除名・自主退会: 可（退会と同じ扱い） |
+| MEMBER・部外者・他テナントの ADMIN・所属の無い SYSTEM_ADMIN | 403 `COMMON_002` | 403 `COMMON_002` | 403 `COMMON_002` | 自主退会だけ可 |
+
+- **判定の順**（除名・ロール変更）: 操作者の認可（部外者・他テナントは 403 `COMMON_002`）→ 変更先のロールの存在（404 `ROLE_001`）→ ADMIN への昇格の拒否（403 `COMMON_002`。対象を守る判定とは別の責務で、規則 B より先）→ 対象の在籍（除名は user_roles 行が無ければ 404 `ROLE_001`）→ **割当を持つ対象は 403 `ROLE_021` を優先**（CMP-261211-1354。ADMIN の対象でも同じ）→ **規則 B（403 `ROLE_022`）** → 公開範囲の関所（TEAM の GUEST・SUPPORTER への変更は 403 `TEAM_073`）・閉鎖（403 `FEATURE_GATE_001`）→ 最後の管理者（409 `ROLE_004`）。規則 B は最後の管理者の判定より前に置き、副管理者に ADMIN の人数を漏らさない。
+- **自分自身**: 自分の降格・管理操作による自分の除名・自主退会（`DELETE /{teams|organizations}/{slug}/me`）は規則 B の対象外（退会と同じ扱い）。自分の ADMIN への昇格は従来どおり 403 `COMMON_002`。割当を持つ副管理者の自分の降格は従来どおり 403 `ROLE_021`（割当は ADMIN だけが外せる）。
+- **assignRole**: 既存のロール行が ADMIN・別の DEPUTY_ADMIN なら上書きは 403 `ROLE_022`。新しく付ける場合・在籍だけ（user_roles 行なし）の場合は対象外。
+- **SYSTEM_ADMIN**: 見分ける分岐を新しく足さない（`sysadmin_bypass/baseline.txt` は増やさない）。兼任は user_roles のスコープのロールで扱い、兼任の ADMIN は ADMIN として、兼任の DEPUTY_ADMIN は DEPUTY_ADMIN として判定する（割当を持つ対象への操作が兼任時に `COMMON_002` になる既存の契約は変えない）。
+- **変えないこと**: ADMIN 同士の扱い（除名はできるがブロックはできない）、DEPUTY_ADMIN による MEMBER→DEPUTY_ADMIN の昇格（CMP-261212-1112）、管理者の移管（打診・承諾・退会時の強制委譲）。
+- 固定するテスト: `DeputyCannotRemovePeersContractIT`（チーム・組織 × 管理者 1 人／2 人 × 除名・降格・上書き・旧管理画面・公開範囲・自分自身・兼任）・`PermissionGroupAdminOnlyMutationContractIT`・`RoleAdminGrantAuthzContractIT`・`RoleServiceTest`。
+
 ### 3.7 テナント管理画面 4 系統（フィードバック・ダッシュボード・権限グループ・MEMBER 既定権限）の最低ロール（CMP-261121-2126）
 
 `/api/v1/admin/**` のうちテナント（チーム・組織）単位で動く 4 系統の最低ロールを次のとおり定める。強制は Controller／Service 内の `AccessControlService`（`checkAdminOrAbove`・`checkScopeAdminOnly`）で行う（`@PreAuthorize` ではなく明示呼出。認可番人 `AuthzControllerGuardArchTest` の白名簿・`@AuthorizedInService` の対象）。
@@ -645,6 +662,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-25 | §3.6.1 を新設（CMP-261225-1332、マスター裁定「規則 B」）。副管理者は ADMIN と自分以外の副管理者を除名・降格できない（403 `ROLE_022`）。チーム・組織共通で `RoleService` の 1 か所で判定し、従来の ADMIN の降格の拒否（`COMMON_002`）も `ROLE_022` にそろえた。誰が誰を除名・降格・ブロックできるかの表と判定の順を記載。 |
 | 2026-12-23 | 担当スタッフの権限（`SERVE_AS_STAFF`）の付与者を、権限グループの規則（CMP-261211-1354。含む権限にかかわらず ADMIN だけ）に揃えた（マスター裁定。裁定 A「DEPUTY_ADMIN も割り当てられる」を置き換え）。 |
 | 2026-12-16 | 古い兼任前提の記述を整理（docs のみ）。§3.3.1（`AccessGuard` の `isScopeAdmin` 等の「SYSTEM_ADMIN もしくは」・委譲先の `isSystemAdmin` OR）、§3.5（BE の SYSTEM_ADMIN 通過・`roleName` が SYSTEM_ADMIN になる兼任者・シフトの兼任者）、§3.6 冒頭（兼任者の業務利用）を、旧設計の記録として注記し現行実装（Z-A PR3 で短絡撤去済み）の事実に合わせた。実装が今もそうである事実の記述は残した。 |
 | 2026-12-16 | §3.6 に「SYSTEM_ADMIN は運営専用で通常のチーム・組織に所属しない」の規約と帰結（兼任の組み合わせを設計・テストしない、運営のテナント操作は専用運用権限、E2E は通常アカウントを使う）を明文化（マスター裁可）。 |

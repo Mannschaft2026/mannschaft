@@ -1550,6 +1550,19 @@ officers と同じ仕様・エラーハンドリング（数値上限のみ 20 �
 
 権限グループの作成・更新・複製・削除・割当（外す操作も）は、含む権限にかかわらず `canGrantAdminOnlyPermissions=true` の操作者（スコープの ADMIN 本人）だけができる（CMP-261211-1354）。権限グループの割当を 1 件でも持つメンバーのロール変更（降格・昇格）・除名・ブロックも同じ操作者だけができる（2026-12-15 マスター裁定。割当の権限の中身は問わない）。それ以外の操作者が試みたときは 403 `ROLE_021`（割当起因の拒否。所属の無い SYSTEM_ADMIN は手前の権限確認で部外者と同じ `COMMON_002`。ロール変更・除名で兼任時は `COMMON_002`、ブロックは `ROLE_021` に一本化。他の権限不足の `COMMON_002` と区別し、FE は `ROLE_021` のときだけ理由を出す）。割当の有無は、管理者向けのメンバー一覧の `permissionGroups` で分かる。旧 `containsAdminOnlyPermission`（権限グループ一覧）・`adminOnlyGrantable`（権限カタログ）は撤去した。
 
+#### メンバーの除名・ロール変更の拒否（CMP-261225-1332・規則 B）
+
+`DELETE /api/v1/{teams|organizations}/{slug}/members/{userId}`・`PATCH /api/v1/{teams|organizations}/{slug}/members/{userId}/role`・`PATCH /api/v1/admin/dashboard/users/{userId}/role` で、DEPUTY_ADMIN が ADMIN または自分以外の DEPUTY_ADMIN を除名・降格しようとすると 403 `ROLE_022`（ADMIN の人数に依らない。最後の管理者の 409 `ROLE_004` より先に返す）。自分自身の降格・除名は対象外。可否の表と判定の順の正本は [`docs/security/03_role_authority_model.md` §3.6.1](../../security/03_role_authority_model.md)。
+
+| HTTP | コード | 意味 |
+|---|---|---|
+| 403 | `COMMON_002` | 操作者がスコープの ADMIN・DEPUTY_ADMIN でない（MEMBER・部外者・他テナント・所属の無い SYSTEM_ADMIN）。ADMIN への昇格を ADMIN 以外が試みた |
+| 403 | `ROLE_021` | 対象が権限グループの割当を持ち、操作者が ADMIN 本人でない（`ROLE_022` より優先） |
+| 403 | `ROLE_022` | DEPUTY_ADMIN が ADMIN・自分以外の DEPUTY_ADMIN を除名・降格しようとした（新設） |
+| 403 | `TEAM_073` | 非公開チームで GUEST・SUPPORTER へ変えようとした（`ROLE_022` より後） |
+| 404 | `ROLE_001` | 対象がスコープに所属していない（除名は user_roles 行が無い場合も）・変更先のロールが存在しない |
+| 409 | `ROLE_004` | 最後の管理者の除名・降格 |
+
 ---
 
 ## CMP-261124-0159: チームの非公開化（→ MEMBERS_AND_ABOVE）とサポーターの入口（2026-11-25 マスター裁定 MC-261125-0010）

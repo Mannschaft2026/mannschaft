@@ -189,19 +189,53 @@ public class RoleService {
     }
 
     /**
-     * ADMIN への昇格、および ADMIN ロールを別ロールへ変える操作は、当該スコープの ADMIN だけに限定する。
-     * DEPUTY_ADMIN は 403（COMMON_002）。{@link #requireActorAdmin} を通過した後の追加ゲートとして
-     * 各 public 入口（assignRole / changeRole）から呼ぶ。
+     * ADMIN への昇格は、当該スコープの ADMIN だけに限定する。DEPUTY_ADMIN は 403（COMMON_002）。
+     * {@link #requireActorAdmin} を通過した後の追加ゲートとして各 public 入口（assignRole / changeRole）から呼ぶ。
+     * ADMIN・別の DEPUTY_ADMIN を降格・除名する操作は、対象を守る別の判定
+     * {@link #requireActorMayRevokePrivilegedTarget}（ROLE_022。CMP-261225-1332）で止める。
      */
     private void requireActorIsScopeAdmin(Long scopeId, String scopeType, Long actorUserId) {
-        boolean isAdmin = findUserRole(actorUserId, scopeId, scopeType)
+        if (!isScopeAdmin(scopeId, scopeType, actorUserId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /** 当該スコープの {@code user_roles} が ADMIN か（SYSTEM_ADMIN を見分けない。{@link #requireActorIsScopeAdmin} と同じ意味）。 */
+    private boolean isScopeAdmin(Long scopeId, String scopeType, Long userId) {
+        return findUserRole(userId, scopeId, scopeType)
                 .flatMap(ur -> roleRepository.findById(ur.getRoleId()))
                 .map(RoleEntity::getName)
                 .filter("ADMIN"::equals)
                 .isPresent();
-        if (!isAdmin) {
-            throw new BusinessException(CommonErrorCode.COMMON_002);
+    }
+
+    /**
+     * 規則 B（CMP-261225-1332・マスター裁定 2026-12-25）: ADMIN と、自分以外の DEPUTY_ADMIN の除名・降格（ロール変更・
+     * 既存ロールの上書き付与）は、当該スコープの ADMIN だけ。DEPUTY_ADMIN は 403 {@code ROLE_022}。チーム・組織共通。
+     *
+     * <p>対象を守る判定であり、ADMIN への昇格を止める判定（{@link #requireActorIsScopeAdmin}・COMMON_002）とは別の責務。
+     * 自分自身の降格・除名は退会と同じ扱いで対象外（最後の管理者の判定は呼び出し元で従来どおり行う）。
+     * 対象が割当を持つなら、従来どおり割当起因の {@code ROLE_021} を優先する（CMP-261211-1354 の契約）。
+     * 呼び出し元は、操作者の認可（{@link #requireActorAdmin}・部外者は COMMON_002）の後、最後の管理者の判定（ROLE_004）と
+     * 副作用の前に呼ぶ（ADMIN の人数を漏らさない）。SYSTEM_ADMIN を見分ける分岐は置かない（兼任者は user_roles のロールで扱う）。</p>
+     *
+     * @param targetRole 対象の当該スコープの user_roles 行（無ければ対象外。在籍だけのメンバーは ADMIN・DEPUTY_ADMIN ではない）
+     */
+    private void requireActorMayRevokePrivilegedTarget(Long scopeId, String scopeType, Long targetUserId,
+                                                       Optional<UserRoleEntity> targetRole, Long actorUserId) {
+        if (targetRole.isEmpty() || targetUserId.equals(actorUserId)) {
+            return;
         }
+        boolean privilegedTarget = roleRepository.findById(targetRole.get().getRoleId())
+                .map(RoleEntity::getName)
+                .filter(ADMIN_ROLE_NAMES::contains)
+                .isPresent();
+        if (!privilegedTarget || isScopeAdmin(scopeId, scopeType, actorUserId)) {
+            return;
+        }
+        // 割当を持つ対象は ROLE_021 を優先する（FE が割当起因の理由を出せるように。判定は読み取りだけ）
+        requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, actorUserId);
+        throw new BusinessException(RoleErrorCode.ROLE_022);
     }
 
     /**
@@ -258,9 +292,9 @@ public class RoleService {
         // 既存ロールの読み取りはロックを取らず、チーム行のロックはロール行（管理者行）のロックより前に取る。
         Optional<UserRoleEntity> existingRole = findUserRole(targetUserId, scopeId, scopeType);
         boolean existingAdmin = existingRole.map(this::isAdminRole).orElse(false);
-        if (existingAdmin) {
-            requireActorIsScopeAdmin(scopeId, scopeType, grantedBy);
-        }
+        // 規則 B（CMP-261225-1332）: ADMIN・別の DEPUTY_ADMIN の既存ロールの上書きは ADMIN だけ（DEPUTY_ADMIN は ROLE_022）。
+        // 新しく付ける場合・在籍だけ（user_roles 行なし）の場合は対象外。
+        requireActorMayRevokePrivilegedTarget(scopeId, scopeType, targetUserId, existingRole, grantedBy);
         // 上書き付与はロール変更と同じ（CMP-261211-1354）: 割当を持つ対象のロールを変えるのはスコープの ADMIN だけ。
         // user_roles 行の有無で分けない: 在籍だけ（memberships のみ）のメンバーも実効ロールで割当を受けられ、末尾の
         // removeMismatched が付与後のロールに合わない割当を外すため（Codex 3 回目 1）。
@@ -396,9 +430,9 @@ public class RoleService {
                 currentOpt = userRoleRepository.findByUserIdAndTeamIdForUpdate(targetUserId, scopeId);
             }
         }
-        if (currentOpt.isPresent() && isAdminRole(currentOpt.get())) {
-            requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
-        }
+        // 規則 B（CMP-261225-1332）: ADMIN・別の DEPUTY_ADMIN の降格は ADMIN だけ（DEPUTY_ADMIN は ROLE_022。従来の ADMIN の
+        // 降格の拒否 COMMON_002 もここへそろえた）。公開範囲の関所（TEAM_073）・閉鎖（FEATURE_GATE_001）より先に判定する。
+        requireActorMayRevokePrivilegedTarget(scopeId, scopeType, targetUserId, currentOpt, changedBy);
         // 公開範囲の関所の対象（TEAM の SUPPORTER / GUEST への変更）と閉鎖の対象（SUPPORTER への変更。チーム・組織）に限り、
         // 関所・閉鎖より先に剥奪権限を判定する（操作権限のない利用者へ TEAM_073 で公開範囲を、FEATURE_GATE_001 で閉鎖の状態を
         // 示さない。従来どおり COMMON_002）。それ以外のロール変更は、従来どおり対象の生存確認（ROLE_001）の後に判定する（下記）。
@@ -426,9 +460,13 @@ public class RoleService {
         UserRoleEntity current = currentOpt.orElse(null);
 
         boolean currentAdmin = current != null && isAdminRole(current);
+        // 最新のロール行（TEAM はチーム行の取得後に読み直しうる）で規則 B を確かめ直す。最後の管理者の判定より前。
+        requireActorMayRevokePrivilegedTarget(scopeId, scopeType, targetUserId, currentOpt, changedBy);
         if (currentAdmin || requestedAdmin) {
-            // ADMIN の降格は当該スコープの ADMIN のみ（DEPUTY_ADMIN は 403）。
-            requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
+            if (requestedAdmin) {
+                // ADMIN への昇格は当該スコープの ADMIN のみ（DEPUTY_ADMIN は 403 COMMON_002。冒頭の判定の再確認）。
+                requireActorIsScopeAdmin(scopeId, scopeType, changedBy);
+            }
             List<Long> lockedAdminUserIds =
                     adminRoleMutationLockService.lockScopeAdminRowsAfterUsersLocked(scopeId, scopeType);
             if (currentAdmin) {
@@ -536,6 +574,10 @@ public class RoleService {
         // （ロール変更・ブロックと同じ条件。DEPUTY_ADMIN が ADMIN の委譲を除名で剥がせないように）。
         // 割当の無いメンバーの除名は従来どおり ADMIN/DEPUTY_ADMIN。副作用（delete / 割当除去）より前に判定する。
         requireActorScopeAdminIfTargetHasAssignments(scopeId, scopeType, targetUserId, operatorUserId);
+
+        // 規則 B（CMP-261225-1332）: ADMIN・別の DEPUTY_ADMIN の除名は ADMIN だけ（DEPUTY_ADMIN は ROLE_022）。
+        // 最後の管理者の判定（ROLE_004）より前に置き、ADMIN の人数を漏らさない。自分自身の除名は退会と同じく対象外。
+        requireActorMayRevokePrivilegedTarget(scopeId, scopeType, targetUserId, Optional.of(current), operatorUserId);
 
         // 最後のADMIN保護
         checkLastAdmin(scopeId, scopeType, current);
