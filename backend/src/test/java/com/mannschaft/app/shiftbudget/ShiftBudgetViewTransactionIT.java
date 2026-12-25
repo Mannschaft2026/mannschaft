@@ -17,6 +17,7 @@ import com.mannschaft.app.shiftbudget.service.ShiftBudgetAllocationReadFacade;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryFacade;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.BoundSqlCapture;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -38,7 +39,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -150,6 +154,43 @@ class ShiftBudgetViewTransactionIT extends AbstractMySqlIntegrationTest {
         // 期間の開始日の降順、同じ開始日は id の降順
         assertThat(seen).isSortedAccordingTo(Comparator.comparing(AllocationResponse::periodStart)
                 .thenComparing(AllocationResponse::id).reversed());
+    }
+
+    @Test
+    void 割当の一覧と件数は同じ読み取り専用トランザクションで読む() {
+        List<String> statements;
+        // ドライバが実際に送った文を順に捕捉する（認可・取得は実 Bean の proxy 越し。テストのコンテキスト構成は変えない）
+        try (BoundSqlCapture.Window window = BoundSqlCapture.open()) {
+            allocationFacade.list(org, 0, 10);
+            statements = window.statements().stream()
+                    .map(sql -> sql.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ").trim()).toList();
+        }
+
+        // 一覧は訂正番号の照合のため読み直すことがあるので、読み取りのたびに確かめる
+        List<Integer> lists = indexes(statements, sql -> sql.startsWith("select")
+                && sql.contains("from shift_budget_allocations") && sql.contains("order by"));
+        List<Integer> counts = indexes(statements, sql -> sql.startsWith("select count(")
+                && sql.contains("from shift_budget_allocations"));
+        assertThat(lists).as("一覧の問い合わせ: %s", statements).isNotEmpty();
+        assertThat(counts).as("件数の問い合わせは一覧と同じ回数").hasSameSizeAs(lists);
+        for (int i = 0; i < lists.size(); i++) {
+            int first = Math.min(lists.get(i), counts.get(i));
+            assertThat(statements.subList(first, Math.max(lists.get(i), counts.get(i))))
+                    .as("一覧と件数の間でトランザクションが切れていない")
+                    .noneMatch(sql -> sql.startsWith("commit") || sql.startsWith("rollback")
+                            || sql.startsWith("set autocommit"));
+            List<String> before = statements.subList(0, first);
+            assertThat(before.stream().filter(sql -> sql.startsWith("set autocommit")).reduce((x, y) -> y))
+                    .as("明示のトランザクション内で読む").hasValue("set autocommit=0");
+            assertThat(before.stream().filter(sql -> sql.startsWith("set session transaction read"))
+                    .reduce((x, y) -> y))
+                    .as("読み取り専用で読む").hasValue("set session transaction read only");
+        }
+    }
+
+    private static List<Integer> indexes(List<String> statements, Predicate<String> predicate) {
+        return IntStream.range(0, statements.size())
+                .filter(i -> predicate.test(statements.get(i))).boxed().toList();
     }
 
     @Test
