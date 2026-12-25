@@ -21,7 +21,6 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -54,7 +53,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>拒否のときにロール・在籍・割当は変わらない</li>
  * </ul>
  */
-@AutoConfigureMockMvc
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261225-1332 副管理者は管理者・別の副管理者を除名・降格できない（規則 B・ROLE_022）")
