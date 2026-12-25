@@ -47,7 +47,7 @@ class ReservationAuthorizationDeclarationTest {
     private static final String ADMIN_GATE = "@reservationManageAccessGate.canManage(authentication, #teamId)";
 
     /** 予約設定の更新（呼び方の腕）の SpEL（ADMIN + DEPUTY_ADMIN。呼び方以外は本体で予約管理の門。Q1）。 */
-    private static final String NAMING_GATE = "@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')";
+    private static final String NAMING_GATE = "@reservationManageAccessGate.canEditResourceName(authentication, #teamId)";
 
     /** 指定メソッドに予約管理ゲートが宣言されていることを検証する。 */
     private static void assertGated(Class<?> controller, String method, Class<?>... params) {
@@ -227,7 +227,7 @@ class ReservationAuthorizationDeclarationTest {
         }
 
         @Test
-        @DisplayName("予約設定更新は呼び方の腕として isScopeAdmin（呼び方以外は本体で予約管理の門・CMP-261225-0240 Q1）")
+        @DisplayName("予約設定更新は呼び方の腕として在籍中の ADMIN / DEPUTY_ADMIN（呼び方以外は本体で予約管理の門・CMP-261225-0240 Q1）")
         void 設定更新は呼び方の腕() {
             PreAuthorize pa = annotationOf(ReservationBusinessHourController.class, "updateReservationSetting",
                     Long.class, UpdateReservationSettingRequest.class);

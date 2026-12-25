@@ -78,6 +78,25 @@ public class ReservationManageAccessGate {
     }
 
     /**
+     * {@code PATCH /reservation-settings} の呼び方の腕（Q1）の {@code @PreAuthorize} 用。在籍中の ADMIN / DEPUTY_ADMIN だけを許可する
+     * （DEPUTY_ADMIN は MANAGE_RESERVATIONS を問わない）。在籍の判定は {@link #canManage(Long, Long)} と同じ
+     * {@link ScopeContentAccessGate#filterActiveMemberKindMembers}（Q3: 在籍を失ってロールだけ残った人は管理者として扱わない。
+     * CMP-261225-0240 検分指摘 2）。SYSTEM_ADMIN を特別扱いしない。未認証・数値でない名前は拒否する。
+     *
+     * @param authentication 現在の認証情報
+     * @param teamId         チーム ID（パス変数）
+     * @return 呼び方を変えられるなら true
+     */
+    public boolean canEditResourceName(Authentication authentication, Long teamId) {
+        Long userId = resolveUserId(authentication);
+        if (userId == null || teamId == null) {
+            return false;
+        }
+        return accessControlService.isAdminOrAbove(userId, teamId, TEAM)
+                && scopeContentAccessGate.filterActiveMemberKindMembers(teamId, List.of(userId)).contains(userId);
+    }
+
+    /**
      * 予約管理の認可。許可されなければ 403 {@code COMMON_002}。
      *
      * @param userId 利用者 ID

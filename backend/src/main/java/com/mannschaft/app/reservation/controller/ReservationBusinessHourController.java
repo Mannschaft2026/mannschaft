@@ -263,7 +263,9 @@ public class ReservationBusinessHourController {
      *
      * <p><b>認可（CMP-261225-0240・マスター裁定 2026-12-25 Q1）</b>: 呼び方（{@code resourceNameType} /
      * {@code resourceNameCustom}）だけは、MANAGE_RESERVATIONS を持たない副管理者でも変えられるまま残す（呼び方の腕。
-     * {@code @PreAuthorize} は ADMIN + DEPUTY_ADMIN の {@code isScopeAdmin}）。呼び方以外の項目が 1 つでも入っていれば、
+     * {@code @PreAuthorize} は在籍中の ADMIN / DEPUTY_ADMIN だけを通す
+     * {@link ReservationManageAccessGate#canEditResourceName}。在籍の判定は予約管理の門と同じで、ロールだけ残った人・
+     * 退会した人・SYSTEM_ADMIN は通さない。Q3・検分指摘 2）。呼び方以外の項目が 1 つでも入っていれば、
      * 何かを書き込む前に {@link ReservationManageAccessGate#requireManage}（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の
      * DEPUTY_ADMIN）を通す。拒否は 403 {@code COMMON_002} で、呼び方も含めて何も変えない。</p>
      *
@@ -286,7 +288,7 @@ public class ReservationBusinessHourController {
     @PatchMapping
     @Operation(summary = "予約設定（チームポリシー）の更新（管理者・副管理者限定）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canEditResourceName(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationSettingsResponse>> updateReservationSetting(
             @PathVariable Long teamId,
             @Valid @RequestBody UpdateReservationSettingRequest request) {

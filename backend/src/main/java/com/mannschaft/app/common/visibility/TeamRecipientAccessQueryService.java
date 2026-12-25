@@ -75,11 +75,20 @@ public class TeamRecipientAccessQueryService implements TeamRecipientAccessQuery
                     + " AND m.user_id IN (:ids)"
                     + " AND u.deleted_at IS NULL AND u.status = 'ACTIVE'";
 
-    /** 在籍条件の集計（アーカイブされていない行が 1 つ以上・SUPPORTER 行が 0）。2 つの判定で共有する。 */
-    private static final String ACTIVE_MEMBER_KIND_HAVING =
-            " GROUP BY m.user_id"
-                    + " HAVING SUM(CASE WHEN m.archived_at IS NULL THEN 1 ELSE 0 END) > 0"
+    /** 在籍条件の集計の条件部（アーカイブされていない行が 1 つ以上・SUPPORTER 行が 0）。集計の向きに依らず共有する。 */
+    private static final String ACTIVE_MEMBER_KIND_HAVING_CONDITIONS =
+            " HAVING SUM(CASE WHEN m.archived_at IS NULL THEN 1 ELSE 0 END) > 0"
                     + " AND SUM(CASE WHEN m.role_kind = 'SUPPORTER' THEN 1 ELSE 0 END) = 0";
+
+    /** 在籍条件の集計（利用者ごと）。2 つの判定で共有する。 */
+    private static final String ACTIVE_MEMBER_KIND_HAVING = " GROUP BY m.user_id" + ACTIVE_MEMBER_KIND_HAVING_CONDITIONS;
+
+    /** {@link #ACTIVE_MEMBERSHIP_FROM_WHERE} の向きを変えたもの（利用者 1 人 × チーム群）。在籍・利用者の条件は同じ。 */
+    private static final String ACTIVE_TEAMS_OF_USER_FROM_WHERE =
+            " FROM memberships m JOIN users u ON u.id = m.user_id"
+                    + " WHERE m.scope_type = 'TEAM' AND m.scope_id IN (:teamIds) AND m.left_at IS NULL"
+                    + " AND m.user_id = :userId"
+                    + " AND u.deleted_at IS NULL AND u.status = 'ACTIVE'";
 
     @Override
     public Set<Long> findActiveTeamStaff(Long teamId, Collection<Long> userIds) {
@@ -121,6 +130,22 @@ public class TeamRecipientAccessQueryService implements TeamRecipientAccessQuery
                         "SELECT m.user_id" + ACTIVE_MEMBERSHIP_FROM_WHERE + ACTIVE_MEMBER_KIND_HAVING)
                 .setParameter("teamId", teamId)
                 .setParameter("ids", ids)
+                .getResultList();
+        return toIdSet(rows);
+    }
+
+    @Override
+    public Set<Long> findActiveMemberKindTeams(Long userId, Collection<Long> teamIds) {
+        List<Long> ids = normalize(userId, teamIds);
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        // findActiveMemberKindMembers と同じ在籍条件（同じ定数）を、利用者 1 人 × チーム群の向きで引く（CMP-261225-0240）
+        List<?> rows = entityManager.createNativeQuery(
+                        "SELECT m.scope_id" + ACTIVE_TEAMS_OF_USER_FROM_WHERE
+                                + " GROUP BY m.scope_id" + ACTIVE_MEMBER_KIND_HAVING_CONDITIONS)
+                .setParameter("userId", userId)
+                .setParameter("teamIds", ids)
                 .getResultList();
         return toIdSet(rows);
     }

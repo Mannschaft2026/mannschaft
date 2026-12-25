@@ -60,6 +60,7 @@ class AdminFacadeExtendedScopeClosureTest {
         @Mock private ReservationAdminQueryService reservationAdminQueryService;
         @Mock private ShiftRequestAdminQueryService shiftRequestAdminQueryService;
         @Mock private ShiftManageAccessGate shiftManageAccessGate;
+        @Mock private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
         @Mock private MatchingAdminQueryService matchingAdminQueryService;
         @Mock private PaymentAdminQueryService paymentAdminQueryService;
         @Mock private PendingInviteAdminQueryService pendingInviteAdminQueryService;
@@ -85,7 +86,8 @@ class AdminFacadeExtendedScopeClosureTest {
                     .containsExactly("INVITE_REISSUE");
             assertThat(res.totalPending()).isEqualTo(2);
             verifyNoInteractions(reservationAdminQueryService, shiftRequestAdminQueryService,
-                    shiftManageAccessGate, matchingAdminQueryService, paymentAdminQueryService);
+                    shiftManageAccessGate, reservationManageAccessGate, matchingAdminQueryService,
+                    paymentAdminQueryService);
         }
 
         @Test

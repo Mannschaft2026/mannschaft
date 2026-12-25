@@ -77,9 +77,14 @@ class AdminActionRequiredFacadeTest {
     @InjectMocks
     private AdminActionRequiredFacade facade;
 
+    /** CMP-261225-0240: 予約の欄を出すかの判定（既定は「管理できる」。できない扱いは専用ケースで検証）。 */
+    @Mock
+    private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
+
     @org.junit.jupiter.api.BeforeEach
     void shiftViewAllowed() {
         lenient().when(shiftManageAccessGate.canView(any(), any())).thenReturn(true);
+        lenient().when(reservationManageAccessGate.canManage(any(Long.class), any(Long.class))).thenReturn(true);
     }
 
     private static final Long USER_ID = 1L;
@@ -148,6 +153,24 @@ class AdminActionRequiredFacadeTest {
                     .doesNotContain("SHIFT_REQUEST");
             assertThat(res.totalPending()).isEqualTo(3);
             verifyNoInteractions(shiftRequestAdminQueryService);
+        }
+
+        @Test
+        @DisplayName("CMP-261225-0240: 予約を管理できない人（権限のない DEPUTY・ロールだけ残った ADMIN）には RESERVATION の欄も件数も出さず、集計もしない（他は出る）")
+        void team_reservationHiddenWithoutManagePermission() {
+            given(reservationManageAccessGate.canManage(USER_ID, TEAM_ID)).willReturn(false);
+            given(shiftRequestAdminQueryService.pendingForTeam(eq(TEAM_ID), eq(TEAM_SLUG), anyInt())).willReturn(agg(3, 3));
+            given(matchingAdminQueryService.pendingReceivedForTeam(eq(TEAM_ID), eq(TEAM_SLUG), anyInt())).willReturn(agg(1, 1));
+
+            AdminActionRequiredResponse res =
+                    facade.getAdminActionRequired(USER_ID, "TEAM", TEAM_ID, TEAM_SLUG, 3);
+
+            assertThat(res.domains()).extracting(AdminActionRequiredResponse.DomainSection::domain)
+                    .containsExactlyInAnyOrder("SHIFT_REQUEST", "MATCHING")
+                    .doesNotContain("RESERVATION");
+            assertThat(res.totalPending()).isEqualTo(4);
+            verify(reservationManageAccessGate).canManage(USER_ID, TEAM_ID);
+            verifyNoInteractions(reservationAdminQueryService);
         }
 
         @Test

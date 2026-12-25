@@ -22,8 +22,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>マスター裁定 2026-12-25: 予約管理ができる副管理者は、予約の管理権限 {@code MANAGE_RESERVATIONS} を持つ人だけに絞る。
  * 管理 API の {@code @PreAuthorize} は正規 SpEL {@value #MANAGE_GATE}（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の
- * DEPUTY_ADMIN。{@code ReservationManageAccessGate}）に揃える。DEPUTY_ADMIN を一律に通す
- * {@code @accessGuard.isScopeAdmin} は、呼び方の項目だけを変えられる {@code PATCH /reservation-settings}（Q1）にだけ残す。
+ * DEPUTY_ADMIN。{@code ReservationManageAccessGate}）に揃える。DEPUTY_ADMIN を（権限を問わず）通す腕は、呼び方の項目だけを
+ * 変えられる {@code PATCH /reservation-settings}（Q1）にだけ残す（{@value #RESOURCE_NAME_ARM}。在籍を要求する。検分指摘 2）。
  * 呼び方以外の項目が 1 つでも入っていれば、本体で {@code ReservationManageAccessGate#requireManage} を通す。</p>
  *
  * <p>実際の強制（2xx/403/404 と DB の不変）は {@code ReservationManagePermissionContractIT}（実 HTTP・実 MySQL）が見る。
@@ -36,7 +36,8 @@ class ReservationManagePermissionDeclarationTest {
     static final String MANAGE_GATE = "@reservationManageAccessGate.canManage(authentication, #teamId)";
 
     /** 呼び方の腕（PATCH /reservation-settings だけ。Q1）。 */
-    static final String RESOURCE_NAME_ARM = "@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')";
+    /** 呼び方の腕（在籍中の ADMIN / DEPUTY_ADMIN。在籍の判定は予約管理の門と同じ。CMP-261225-0240 検分指摘 2）。 */
+    static final String RESOURCE_NAME_ARM = "@reservationManageAccessGate.canEditResourceName(authentication, #teamId)";
 
     private static final String CONTROLLER_PACKAGE = "com.mannschaft.app.reservation.controller";
 
@@ -146,13 +147,14 @@ class ReservationManagePermissionDeclarationTest {
     }
 
     @Test
-    @DisplayName("PATCH /reservation-settings だけが呼び方の腕（isScopeAdmin）を持つ（Q1）")
+    @DisplayName("PATCH /reservation-settings だけが呼び方の腕（在籍中の ADMIN / DEPUTY_ADMIN の canEditResourceName）を持つ（Q1）")
     void onlySettingsPatchKeepsResourceNameArm() {
         Map<String, String> decl = declarations();
         assertThat(decl.get(SETTINGS_PATCH)).isEqualTo(RESOURCE_NAME_ARM);
         Set<String> scopeAdmin = new TreeSet<>();
         decl.forEach((ep, spel) -> {
-            if (spel.contains("isScopeAdmin") || spel.contains("isAdminOrAbove")) {
+            if (spel.contains("isScopeAdmin") || spel.contains("isAdminOrAbove")
+                    || spel.contains("canEditResourceName")) {
                 scopeAdmin.add(ep);
             }
         });

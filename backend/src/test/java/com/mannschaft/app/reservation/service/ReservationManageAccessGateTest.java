@@ -170,6 +170,35 @@ class ReservationManageAccessGateTest {
         verify(accessControlService, never()).isSystemAdmin(anyLong());
     }
 
+    @ParameterizedTest(name = "ADMIN か DEPUTY_ADMIN={0} × 在籍中のMEMBER種別={1} → {2}")
+    @CsvSource({
+            "true,  true,  true",
+            "true,  false, false",
+            "false, true,  false",
+            "false, false, false"
+    })
+    @DisplayName("canEditResourceName（呼び方の腕・Q1）は ADMIN / DEPUTY_ADMIN と在籍の AND（MANAGE_RESERVATIONS は問わない。検分指摘 2）")
+    void canEditResourceName_truthTable(boolean adminOrDeputy, boolean activeMember, boolean expected) {
+        lenient().when(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).thenReturn(adminOrDeputy);
+        lenient().when(scopeContentAccessGate.filterActiveMemberKindMembers(TEAM_ID, List.of(USER_ID)))
+                .thenReturn(activeMember ? Set.of(USER_ID) : Set.of());
+        Authentication auth = new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
+
+        assertThat(gate.canEditResourceName(auth, TEAM_ID)).isEqualTo(expected);
+        verify(accessControlService, never()).hasAdminOrPermissionInScope(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("canEditResourceName は未認証・数値でない名前・チーム ID が null を照会せず拒否")
+    void canEditResourceName_invalidInputsAreDenied() {
+        assertThat(gate.canEditResourceName(null, TEAM_ID)).isFalse();
+        assertThat(gate.canEditResourceName(
+                new UsernamePasswordAuthenticationToken("anonymous", null, List.of()), TEAM_ID)).isFalse();
+        assertThat(gate.canEditResourceName(
+                new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()), null)).isFalse();
+        verifyNoInteractions(accessControlService, scopeContentAccessGate);
+    }
+
     @Test
     @DisplayName("SpEL の Bean 名は reservationManageAccessGate で、クラスにもメソッドにも @Transactional を付けない")
     void beanNameAndNoTransaction() {

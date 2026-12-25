@@ -1,6 +1,5 @@
 package com.mannschaft.app.reservation.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
@@ -40,17 +39,13 @@ class ReservationDetailFacadeTest {
     private ReservationService reservationService;
 
     @Mock
-    private AccessControlService accessControlService;
-
-    @Mock
     private ScopeContentAccessGate scopeContentAccessGate;
 
     @Mock
     private ReservationManageAccessGate reservationManageAccessGate;
 
     private ReservationDetailFacade facade() {
-        return new ReservationDetailFacade(reservationService, accessControlService, scopeContentAccessGate,
-                reservationManageAccessGate);
+        return new ReservationDetailFacade(reservationService, scopeContentAccessGate, reservationManageAccessGate);
     }
 
     private <T> T asUser(Long userId, java.util.function.Supplier<T> body) {
@@ -79,12 +74,10 @@ class ReservationDetailFacadeTest {
         ReservationResponse result = asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID));
 
         assertThat(result).isSameAs(response);
-        verify(accessControlService, never()).isMember(Mockito.anyLong(), Mockito.anyLong(), Mockito.anyString());
-        verify(accessControlService, never()).isSystemAdmin(Mockito.anyLong());
     }
 
     @Test
-    @DisplayName("本人は許可（拒否経路の isMember / isSystemAdmin を引かない）")
+    @DisplayName("本人は許可（拒否経路の在籍判定を引かない）")
     void 本人は許可() {
         ReservationResponse response = ReservationResponse.builder().id(RESERVATION_ID).build();
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
@@ -93,12 +86,12 @@ class ReservationDetailFacadeTest {
         ReservationResponse result = asUser(OWNER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID));
 
         assertThat(result).isSameAs(response);
-        verify(accessControlService, never()).isMember(Mockito.anyLong(), Mockito.anyLong(), Mockito.anyString());
-        verify(accessControlService, never()).isSystemAdmin(Mockito.anyLong());
+        verify(scopeContentAccessGate, never()).canAccessScopeContent(Mockito.anyLong(), Mockito.anyLong(),
+                Mockito.anyString());
     }
 
     @Test
-    @DisplayName("同チームの一般メンバー（他人の予約）・メンバーの SYSTEM_ADMIN は 403 RESERVATION_021、本体は呼ばない")
+    @DisplayName("同チームの一般メンバー（他人の予約）・在籍する SYSTEM_ADMIN は 403 RESERVATION_021、本体は呼ばない")
     void 同チームの閲覧不可は403() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
         given(reservationManageAccessGate.canManage(OTHER_ID, TEAM_ID)).willReturn(false);
@@ -110,15 +103,16 @@ class ReservationDetailFacadeTest {
     }
 
     @Test
-    @DisplayName("非メンバーの SYSTEM_ADMIN は 403 RESERVATION_021（是正前から拒否・新規に許可も 404 化もしない）")
-    void 非メンバーのSYSTEM_ADMINは403() {
+    @DisplayName("非メンバーの SYSTEM_ADMIN は部外者と同じ 404 RESERVATION_003（SYSTEM_ADMIN を特別扱いしない。CMP-261225-0240 検分指摘 7）")
+    void 非メンバーのSYSTEM_ADMINは部外者と同じ404() {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
         given(reservationManageAccessGate.canManage(OTHER_ID, TEAM_ID)).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(accessControlService.isSystemAdmin(OTHER_ID)).willReturn(true);
+        // SYSTEM_ADMIN であることは判定に使わない（部外者と同じ経路）
 
         assertThatThrownBy(() -> asUser(OTHER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
-                .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_PERMISSION_DENIED));
+                .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));
+        verify(reservationService, never()).getReservation(TEAM_ID, RESERVATION_ID);
     }
 
     @Test
@@ -127,7 +121,6 @@ class ReservationDetailFacadeTest {
         given(reservationService.resolveOwnerUserId(TEAM_ID, RESERVATION_ID)).willReturn(OWNER_ID);
         given(reservationManageAccessGate.canManage(OTHER_ID, TEAM_ID)).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(OTHER_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(accessControlService.isSystemAdmin(OTHER_ID)).willReturn(false);
 
         assertThatThrownBy(() -> asUser(OTHER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
                 .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));
@@ -142,7 +135,7 @@ class ReservationDetailFacadeTest {
 
         assertThatThrownBy(() -> asUser(OTHER_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
                 .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));
-        Mockito.verifyNoInteractions(accessControlService, scopeContentAccessGate, reservationManageAccessGate);
+        Mockito.verifyNoInteractions(scopeContentAccessGate, reservationManageAccessGate);
     }
 
     @Test
@@ -188,7 +181,6 @@ class ReservationDetailFacadeTest {
         // 予約管理の門は在籍を要するので、在籍を失ったロール残存者は偽になる（CMP-261225-0240 Q3）
         given(reservationManageAccessGate.canManage(ADMIN_ID, TEAM_ID)).willReturn(false);
         given(scopeContentAccessGate.canAccessScopeContent(ADMIN_ID, TEAM_ID, "TEAM")).willReturn(false);
-        given(accessControlService.isSystemAdmin(ADMIN_ID)).willReturn(false);
 
         assertThatThrownBy(() -> asUser(ADMIN_ID, () -> facade().getReservation(TEAM_ID, RESERVATION_ID)))
                 .satisfies(t -> assertError(t, ReservationErrorCode.RESERVATION_NOT_FOUND));

@@ -736,7 +736,8 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
         }
 
         @ParameterizedTest(name = "{0}")
-        @EnumSource(value = Actor.class, names = {"MEMBER", "OTHER_TEAM_ADMIN", "SYSTEM_ADMIN"})
+        @EnumSource(value = Actor.class, names = {"MEMBER", "OTHER_TEAM_ADMIN", "SYSTEM_ADMIN", "ROLE_ONLY_ADMIN",
+                "LEFT_DEPUTY_WITH_PERMISSION"})
         @DisplayName("呼び方の項目だけでも、副管理者でない人は従来どおり 403")
         void resourceNameOnlyIsDeniedForNonAdmins(Actor actor) throws Exception {
             String before = settingsRow();
@@ -926,6 +927,51 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
                 }
             }
         }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = Actor.class, names = {"ADMIN", "DEPUTY_WITH_PERMISSION", "DEPUTY_WITHOUT_PERMISSION",
+                "ROLE_ONLY_ADMIN"})
+        @DisplayName("業務アラートの予約の件数（承認待ち）は canManage が真の人のチームだけ数える（ロールだけ残った ADMIN・権限のない DEPUTY は 0）")
+        void businessAlertReservationCounts(Actor actor) throws Exception {
+            enableReservationModule();
+            MvcResult r = perform(actor, get("/api/v1/admin/business-alerts/summary"));
+
+            assertThat(r.getResponse().getStatus()).as(body(r)).isEqualTo(200);
+            JsonNode teamAlert = null;
+            for (JsonNode t : json(r).path("data").path("data").path("teams")) {
+                if (t.path("teamId").asLong() == team) {
+                    teamAlert = t;
+                }
+            }
+            if (!actor.canManage && teamAlert == null) {
+                return; // チームの行ごと出ない（上限の外）なら、予約の件数も出ていない
+            }
+            assertThat(teamAlert).as("チームの行がある: " + body(r)).isNotNull();
+            int pendingApproval = teamAlert.path("alerts").path("pendingApproval").asInt();
+            if (actor.canManage) {
+                assertThat(pendingApproval).as(body(r)).isPositive();
+            } else {
+                assertThat(pendingApproval).as("予約の件数を数えない: " + body(r)).isZero();
+                assertThat(teamAlert.path("alerts").path("newReservations").asInt()).as(body(r)).isZero();
+            }
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = Actor.class, names = {"ADMIN", "DEPUTY_WITH_PERMISSION", "DEPUTY_WITHOUT_PERMISSION",
+                "ROLE_ONLY_ADMIN"})
+        @DisplayName("チームの承認待ち集約の予約の欄（RESERVATION）は canManage が偽の人には欄ごと出さない（シフトの欄と同じ扱い）")
+        void adminActionRequiredReservationSection(Actor actor) throws Exception {
+            MvcResult r = perform(actor, get("/api/v1/dashboard/team/" + teamSlug + "/admin-action-required"));
+
+            assertThat(r.getResponse().getStatus()).as(body(r)).isEqualTo(200);
+            List<String> domains = new java.util.ArrayList<>();
+            json(r).path("data").path("domains").forEach(d -> domains.add(d.path("domain").asText()));
+            if (actor.canManage) {
+                assertThat(domains).as(body(r)).contains("RESERVATION");
+            } else {
+                assertThat(domains).as("予約の欄を見せない: " + body(r)).doesNotContain("RESERVATION");
+            }
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -1033,6 +1079,24 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
         reservation(teamId, first, lineId, userId, status, groupId, true);
         reservation(teamId, second, lineId, userId, status, groupId, false);
         return groupId;
+    }
+
+    /** 予約モジュールをチームで有効にする（業務アラートは予約モジュールが有効なチームだけ予約を数える）。 */
+    private void enableReservationModule() {
+        long exists = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM module_definitions WHERE slug = 'reservation'")
+                .getSingleResult()).longValue();
+        if (exists == 0) {
+            em.createNativeQuery("INSERT INTO module_definitions (name, slug, module_type, module_number, "
+                            + "requires_paid_plan, trial_days, is_active, created_at, updated_at) "
+                            + "VALUES ('reservation', 'reservation', 'OPTIONAL', 999, 0, 14, 1, NOW(), NOW())")
+                    .executeUpdate();
+        }
+        em.createNativeQuery("INSERT INTO team_enabled_modules (team_id, module_id, is_enabled, is_grandfathered, "
+                        + "trial_used, created_at, updated_at) "
+                        + "SELECT :tid, md.id, 1, 0, 0, NOW(), NOW() FROM module_definitions md "
+                        + "WHERE md.slug = 'reservation'")
+                .setParameter("tid", team).executeUpdate();
+        em.flush();
     }
 
     private void makePublic() {

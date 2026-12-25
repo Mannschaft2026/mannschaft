@@ -1151,3 +1151,14 @@ CMP-261225-0240 PR-2（予約管理を `MANAGE_RESERVATIONS` を持つ副管理�
 | D-5（427c445d） | `ReservationAdminNotificationEventListener` | `role.repository.UserRoleRepository`（4） | 削除（宛先の選定を共通の門へ寄せた） |
 
 D-3T は 6 行削除・2 行追加（差し引き −4）、D-5 は 4 行削除。新しい依存先・入口は 0、refreeze はしない。D-1・D-3・D-1 API 境界・UUID・`stored.rules` は変更していない。`cancelGroup` の付け替え 2 行は従来から凍結されていた到達（監査ログ・チーム）のキー改名で、新規の違反ではない。付け替えはマスター裁可待ち。
+
+### 追記（PR #6399 検分指摘 3: 業務アラートの予約の件数の対象を在籍で絞る）
+
+`AdminBusinessAlertService` に、予約管理の門と同じ在籍条件でチーム群を絞るため `common.ScopeContentAccessGate`（越境読み取り専用の認可境界）を注入した。コンストラクタの引数が 1 つ増えたので、従来から凍結されていた同クラスのコンストラクタ由来の行が、署名の文字列だけ変わった。
+
+| ストア | クラス | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-5（427c445d） | `AdminBusinessAlertService.<init>` | `chat.ChatChannelRepository`・`reservation.ReservationRepository`・`role.UserRoleRepository`・`team.TeamRepository`（4） | 署名に `ScopeContentAccessGate` を足した付け替え。依存先は従来と同じ |
+| D-3（f14374b1） | 同上 | 同上（4） | 同上 |
+
+D-5・D-3 とも 4 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。D-3T は変わらない（門は D-3T の認可境界で、展開はそこで止まる）。付け替えはマスター裁可待ち。

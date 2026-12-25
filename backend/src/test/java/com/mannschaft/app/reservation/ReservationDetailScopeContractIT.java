@@ -45,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * 予約の本人（在籍不問）                   | 200                        | 200
  * 同チームの他の会員                       | 403 RESERVATION_021        | 403 RESERVATION_021（変えない）
  * 越境（所属チームの非メンバー）           | 403 RESERVATION_021        | 404 RESERVATION_003（不在と完全同一）
- * SYSTEM_ADMIN（非メンバー・非本人）       | 403 RESERVATION_021        | 403 RESERVATION_021（新規許可しない。マスター裁可 2026-09-30）
+ * SYSTEM_ADMIN（非メンバー・非本人）       | 403 RESERVATION_021        | 404 RESERVATION_003（部外者と同一。CLAUDE.md・03 §3.6。CMP-261225-0240 検分指摘 7）
  * 不在・論理削除済み                       | 404 RESERVATION_003        | 404 RESERVATION_003
  * </pre>
  */
@@ -187,12 +187,17 @@ class ReservationDetailScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("SYSTEM_ADMIN（非メンバー・非本人）は是正前どおり403 RESERVATION_021（新規許可も404化もしない）")
-    void SYSTEM_ADMINは従来どおり403() throws Exception {
+    @DisplayName("SYSTEM_ADMIN（非メンバー・非本人）は部外者と同じ応答（実在 ID でも不在と同じ 404 RESERVATION_003。CLAUDE.md・03 §3.6。CMP-261225-0240 検分指摘 7）")
+    void SYSTEM_ADMINは部外者と同じ応答() throws Exception {
         setAuth(systemAdminId);
-        expectError(detail(teamAId, reservationId), 403, "RESERVATION_021");
-        expectError(detail(teamAId, MISSING_ID), 404, "RESERVATION_003");
-        expectError(detail(teamAId, deletedReservationId), 404, "RESERVATION_003");
+        assertSameAsMissing(detail(teamAId, reservationId), detail(teamAId, MISSING_ID));
+        assertSameAsMissing(detail(teamAId, reservationId), detail(teamAId, deletedReservationId));
+
+        // 部外者の応答と一致する
+        ErrorView systemAdminView = perform(detail(teamAId, reservationId));
+        setAuth(outsiderId);
+        assertThat(systemAdminView).as("SYSTEM_ADMIN の応答が部外者の応答と一致すること")
+                .isEqualTo(perform(detail(teamAId, reservationId)));
     }
 
     @Test
