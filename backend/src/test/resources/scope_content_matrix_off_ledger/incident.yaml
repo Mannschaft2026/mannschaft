@@ -1,4 +1,4 @@
-# CMP-261124-0159 PR-W2 incident（インシデント一覧・詳細・コメント・カテゴリ一覧・メンテナンススケジュール一覧）。
+# CMP-261124-0159 PR-W2 incident（インシデント一覧・詳細・コメント・ステータス変更履歴・カテゴリ一覧・メンテナンススケジュール一覧）。
 # 権限あり=既存の認可どおり。権限なし=部外者と同一応答。インシデントの報告者は MEMBER（他人の報告は MEMBER に見えない既存契約）。
 # メンテナンススケジュール一覧は管理者専用（MEMBER は既存の追加認可どおり 403）。
 package: incident
@@ -29,6 +29,22 @@ routes:
   - id: W2-incident-4
     method: GET
     path: /api/v1/incidents/categories?scopeType=TEAM&scopeId={teamId}
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: ALLOW
+  # includeInactive=true（無効カテゴリを含む取得）は管理者専用（MEMBER は追加認可どおり 403）。
+  - id: W2-incident-6
+    method: GET
+    path: /api/v1/incidents/categories?scopeType=TEAM&scopeId={teamId}&includeInactive=true
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403
+  - id: W2-incident-7
+    method: GET
+    path: /api/v1/incidents/{incidentId}/status-histories
+    params: { incidentId: "@incident" }
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
