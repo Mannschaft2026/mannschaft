@@ -115,6 +115,8 @@ const categories = computed<SidebarCategory[]>(() => [
       // 既存URLと checkAdminOrAbove に合わせた権限は後方互換のため維持する。
       { labelKey: 'teamSidebar.item.confirmableNotifications', icon: 'pi pi-verified', path: 'settings/confirmable-notifications', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
       { labelKey: 'teamSidebar.item.safety_check', icon: 'pi pi-shield', path: 'safety', moduleSlug: 'safety_check', requiredRole: 'MEMBER' },
+      // CMP-261224-1538: 組織サイドバー（orgSidebar.onboarding）と同じ条件の管理画面への入口。
+      { labelKey: 'teamSidebar.item.onboarding', icon: 'pi pi-flag', path: 'onboarding', moduleSlug: null, requiredRole: 'ADMIN' },
     ],
   },
   {

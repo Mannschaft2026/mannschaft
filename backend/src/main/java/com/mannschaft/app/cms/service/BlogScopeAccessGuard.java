@@ -118,7 +118,7 @@ public class BlogScopeAccessGuard {
      * 持つ DEPUTY_ADMIN）か（CMP-261202-1047、CMP-261207-0832 で書込の門に揃えた）。
      *
      * <p>書込の門（{@code BlogPostViewAccessGuard#canWrite}）と同じ
-     * {@link AccessControlService#hasAdminOrPermissionInScope}（{@code MANAGE_CONTENT}）で判定する。
+     * {@link AccessControlService#hasAdminOrDelegatedPermissionInScope}（{@code MANAGE_CONTENT}）で判定する。
      * {@code MANAGE_CONTENT} を持たない DEPUTY_ADMIN と SYSTEM_ADMIN だけを持つ人は false（一覧に非公開の記事を出さない）。
      * {@code BlogPostService} の取引の中でロールを引くと、取引が role ドメインの Repository へ越境する（D-3T）ため、
      * 取引の外の本部品で判定して結果の真偽だけを渡す。</p>
@@ -131,7 +131,7 @@ public class BlogScopeAccessGuard {
         if (viewerUserId == null || scopeId == null) {
             return false;
         }
-        return accessControlService.hasAdminOrPermissionInScope(viewerUserId, scopeId, team ? "TEAM" : "ORGANIZATION",
+        return accessControlService.hasAdminOrDelegatedPermissionInScope(viewerUserId, scopeId, team ? "TEAM" : "ORGANIZATION",
                 BlogPostViewAccessGuard.MANAGE_CONTENT);
     }
 

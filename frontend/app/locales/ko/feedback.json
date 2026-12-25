@@ -29,7 +29,6 @@
     "submitter": "제출자",
     "votes": "찬성 수",
     "status": {
-      "NEW": "신규",
       "OPEN": "미처리",
       "IN_PROGRESS": "처리 중",
       "RESPONDED": "답변됨",

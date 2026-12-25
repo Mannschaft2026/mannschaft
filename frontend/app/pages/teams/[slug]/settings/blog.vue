@@ -15,7 +15,7 @@ const { state: gateState, error: gateError, load: reloadGate } = useTeamAccessGa
 
 <template>
   <div class="container mx-auto max-w-2xl p-4">
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
