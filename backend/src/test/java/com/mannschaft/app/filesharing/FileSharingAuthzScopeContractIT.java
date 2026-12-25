@@ -89,7 +89,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * </ul>
  *
  * <p>スコープ別の存在秘匿ポリシー: PERSONAL は所有者以外に 404（{@code FILE_SHARING_001} /
- * {@code FILE_SHARING_002}）、ファイル ID 起点の閲覧は TEAM / ORGANIZATION の非メンバーも不在と同一の 404（{@code FILE_SHARING_002}）、所属者の権限不足は 403（{@code COMMON_002}）。</p>
+ * {@code FILE_SHARING_002}）、ファイル ID 起点の閲覧は TEAM / ORGANIZATION の非メンバーも不在と同一の 404（{@code FILE_SHARING_002}）、
+ * フォルダ ID 起点の閲覧（一覧・詳細）と公開リンク削除も非メンバー・未認証主体には不在と同一の 404（{@code FILE_SHARING_001} /
+ * {@code FILE_SHARING_007}。CMP-261222-1959）、所属者の権限不足は 403（{@code COMMON_002}）。</p>
  *
  * <p>金型: {@code TodoPersonalScopeContractIT}（{@code @AutoConfigureMockMvc(addFilters=false)} ＋
  * 実 MySQL ＋ 手動 SecurityContext ＋ {@code @EnabledIf isDockerAvailable}）。
@@ -388,11 +390,14 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     class DeleteLink {
 
         @Test
-        @DisplayName("FileLinkController#deleteLink: 未認証はチームファイルの公開リンクを削除できない（403・リンクは残る）")
+        @DisplayName("FileLinkController#deleteLink: 未認証（認証主体 null）はチームファイルの公開リンクを削除できない"
+                + "（不在リンクと同一の 404 FILE_SHARING_007・リンクは残る。CMP-261222-1959 AC-17b）")
         void 未認証は削除できない() throws Exception {
             SecurityContextHolder.clearContext();
             mockMvc.perform(delete("/api/v1/files/{fileId}/links/{linkId}", teamOpenFileId, teamLinkId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_007"))
+                    .andExpect(jsonPath("$.error.message").value("共有リンクが見つかりません"));
 
             assertThat(linkRepository.findById(teamLinkId)).isPresent();
         }
@@ -667,11 +672,13 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("SharedFileController#listFiles: 非メンバーのチームフォルダは403")
-        void 非メンバーのチームフォルダは403() throws Exception {
+        @DisplayName("SharedFileController#listFiles: 非メンバーのチームフォルダは不在と同一の404 FILE_SHARING_001（CMP-261222-1959）")
+        void 非メンバーのチームフォルダは404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(get("/api/v1/files").param("folderId", String.valueOf(teamFolderId)))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_001"))
+                    .andExpect(jsonPath("$.error.message").value("フォルダが見つかりません"));
         }
 
         @Test
@@ -779,11 +786,13 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("SharedFolderController#getFolderDetail: 非メンバーのチームフォルダは403")
-        void 非メンバーのチームフォルダは403() throws Exception {
+        @DisplayName("SharedFolderController#getFolderDetail: 非メンバーのチームフォルダは不在と同一の404 FILE_SHARING_001（CMP-261222-1959）")
+        void 非メンバーのチームフォルダは404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(get("/api/v1/files/folders/{folderId}", teamFolderId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_001"))
+                    .andExpect(jsonPath("$.error.message").value("フォルダが見つかりません"));
         }
 
         @Test
