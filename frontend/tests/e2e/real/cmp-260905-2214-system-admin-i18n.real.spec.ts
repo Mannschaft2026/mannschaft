@@ -137,6 +137,12 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await expect(page.locator('main tbody .pi-eye-slash').first()).toBeVisible()
       const table = page.locator('main .p-datatable-table-container').first()
       expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth), `${lang}: 表のはみ出し`).toBeLessThanOrEqual(0)
+      // 横スクロールになる幅では、対象ページの列が潰れて1文字ずつ折れることがない
+      const desktop = page.viewportSize()!
+      await page.setViewportSize({ width: 1024, height: desktop.height })
+      expect(await page.locator('main tbody code').first().evaluate((el) => el.clientWidth), `${lang}: 1024px の対象ページ`).toBeGreaterThanOrEqual(100)
+      await shot(page, info, `banners-1024-${lang}`)
+      await page.setViewportSize(desktop)
       await page.locator('main tbody tr').first().getByRole('button', { name: b.edit!, exact: true }).click()
       await expect(page.getByRole('dialog')).toBeVisible()
       await page.getByRole('dialog').getByRole('button', { name: ib.cancel_btn!, exact: true }).click()
@@ -220,6 +226,44 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
     for (const url of created) if (!(await page.request.delete(url)).ok()) left.push(url)
     await switchLanguage(page, current, 'ja')
     expect.soft(left, '作成したデータの削除').toEqual([])
+  }
+})
+
+test('SYSTEM_ADMIN: 管理メニューから分析・ナビゲーション機能・村カテゴリへ6言語で進める', async ({ page }, info) => {
+  await loginAsOperator(page)
+  let current: Lang = 'ja'
+  try {
+    for (const lang of LANGS) {
+      await switchLanguage(page, current, lang)
+      current = lang
+      const m = messages(lang, 'admin_system')
+      const targets: Array<[string, string]> = [
+        ['/system-admin/analytics', m.analytics!.title!],
+        ['/system-admin/nav-features', m.nav_features!.title!],
+        ['/system-admin/village-categories', messages(lang, 'village').categoryManagement!.title!],
+      ]
+      for (const [path, title] of targets) {
+        await open(page, '/system-admin', lang)
+        const link = page.locator(`main a[href="${path}"]`)
+        await expect(link).toHaveText(title, { timeout: 60_000 })
+        for (const width of [390, 1280]) {
+          await page.setViewportSize({ width, height: 900 })
+          // 1語が長い言語でも、メニューのどのカードも文字がはみ出さない
+          const overflowing = await page.locator('main a:has(> span)').evaluateAll((nodes) =>
+            nodes.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent!.trim()))
+          expect.soft(overflowing, `${lang} ${width}px`).toEqual([])
+          if (path.endsWith('nav-features')) {
+            await link.scrollIntoViewIfNeeded()
+            await shot(page, info, `menu-${width}-${lang}`)
+          }
+        }
+        await link.click()
+        await expect(page).toHaveURL(new RegExp(`${path}$`), { timeout: 60_000 })
+        await heading(page, title)
+      }
+    }
+  } finally {
+    await switchLanguage(page, current, 'ja')
   }
 })
 

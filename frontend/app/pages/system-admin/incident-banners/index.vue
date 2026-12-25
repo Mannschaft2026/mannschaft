@@ -425,7 +425,8 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         <!-- 対象ページ -->
         <Column :header="t('incident_banner.table.page_pattern')" style="width: 12rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
-            <code class="break-all rounded bg-surface-100 px-1 py-0.5 text-xs dark:bg-surface-700">
+            <!-- 表が横スクロールになる幅（xl 未満）では、列が1文字幅まで潰れないようにする -->
+            <code class="break-all max-xl:inline-block max-xl:min-w-32 rounded bg-surface-100 px-1 py-0.5 text-xs dark:bg-surface-700">
               {{ row.pagePattern ?? '*' }}
             </code>
           </template>
@@ -437,6 +438,7 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
             <Tag
               :value="row.published ? t('incident_banner.status.published') : t('incident_banner.status.draft')"
               :severity="row.published ? 'success' : 'secondary'"
+              class="max-xl:whitespace-nowrap"
             />
           </template>
         </Column>
