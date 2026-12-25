@@ -149,7 +149,7 @@ abstract class AbstractMaintenanceTransitionIT extends AbstractMaintenanceModeIT
     }
 
     /** コミット後に投入済みの監査の書き込みが、すべて終わるまで待つ。 */
-    private void drainAudits() {
+    protected void drainAudits() {
         await("event-pool が空になる").pollInterval(Duration.ofMillis(20)).during(Duration.ofMillis(200)).atMost(LIMIT)
                 .until(() -> eventPool.getActiveCount() == 0
                         && eventPool.getThreadPoolExecutor().getQueue().isEmpty());

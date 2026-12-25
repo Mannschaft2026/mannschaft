@@ -10,6 +10,9 @@ import com.mannschaft.app.admin.dto.UpdateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.admin.service.MaintenanceModeSwitchService;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
+import com.mannschaft.app.support.test.MembershipTestHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpMethod;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.config.TaskSchedulerRouter;
@@ -30,6 +34,8 @@ import org.springframework.scheduling.support.CronExpression;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Method;
 import java.time.Duration;
@@ -42,6 +48,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 /**
  * CMP-261224-2207 試練: 予定の自動開始・自動終了と、設計書に無かった状態遷移（AC-14〜17・22）。
@@ -52,6 +60,8 @@ class MaintenanceModeTransitionIT extends AbstractMaintenanceTransitionIT {
 
     @Autowired private MaintenanceScheduleService scheduleService;
     @Autowired private MaintenanceModeSwitchService switchService;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @PersistenceContext private EntityManager em;
 
     // ===== AC-14 境界 =====
 
@@ -288,6 +298,37 @@ class MaintenanceModeTransitionIT extends AbstractMaintenanceTransitionIT {
         runBatchAt(START.plusMinutes(1));
         assertState(schedule, "ACTIVE", "MAINTENANCE", "次の分");
         assertThat(automaticSwitchAudits()).containsExactly("NORMAL→MAINTENANCE");
+    }
+
+    @Test
+    @DisplayName("裁定11: 同じ予定が失敗し続けても、失敗の履歴と運営者への通知は、失敗し始めた回の1件だけ")
+    void 裁定11_失敗し始めた回だけ通知する() {
+        planned(MaintenanceMode.MAINTENANCE, START, END);
+        long lastLogId = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM batch_job_logs", Long.class);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status ->
+                MembershipTestHelper.insertUserRole(em, operatorId, "SYSTEM_ADMIN", null, null));
+        try {
+            whileStatusIsRejected("ACTIVE", () -> {
+                assertThatThrownBy(() -> runBatchAt(START)).as("失敗し始めた回").hasCauseInstanceOf(DataAccessException.class);
+                runBatchAt(START.plusMinutes(1));
+                runBatchAt(START.plusMinutes(2));
+            });
+
+            await("失敗の通知").atMost(Duration.ofSeconds(30)).until(() -> failureNotifications() > 0);
+            drainAudits();
+            assertThat(failureNotifications()).as("運営者への通知").isEqualTo(1);
+            assertThat(jdbc.queryForList("SELECT status FROM batch_job_logs WHERE id > ? AND job_name = "
+                    + "'maintenance-mode-transition' ORDER BY id", String.class, lastLogId))
+                    .as("バッチの履歴").containsExactly("FAILED", "SUCCESS", "SUCCESS");
+        } finally {
+            jdbc.update("DELETE FROM notifications WHERE user_id = ?", operatorId);
+            jdbc.update("DELETE FROM user_roles WHERE user_id = ?", operatorId);
+        }
+    }
+
+    private long failureNotifications() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND notification_type = "
+                + "'BATCH_FAILED'", Long.class, operatorId);
     }
 
     @Test
