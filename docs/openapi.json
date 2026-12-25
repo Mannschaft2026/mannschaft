@@ -58150,7 +58150,7 @@
           "システム管理 - テンプレート"
         ],
         "summary": "テンプレート管理一覧",
-        "operationId": "listTemplates_6",
+        "operationId": "listSystemAdminTemplates",
         "responses": {
           "200": {
             "description": "取得成功",
@@ -58250,7 +58250,7 @@
           "壁紙管理（SYSTEM_ADMIN）"
         ],
         "summary": "壁紙画像のアップロードURL発行",
-        "operationId": "generateUploadUrl_5",
+        "operationId": "generateSystemAdminWallpaperUploadUrl",
         "requestBody": {
           "content": {
             "application/json": {
@@ -58419,7 +58419,7 @@
           "安否確認管理者"
         ],
         "summary": "テンプレート一覧（管理者用）",
-        "operationId": "listTemplates_7",
+        "operationId": "listTemplates_6",
         "responses": {
           "200": {
             "description": "取得成功",
@@ -63784,7 +63784,7 @@
         ],
         "summary": "スケジュールメディアアップロード URL 発行",
         "description": "IMAGE → Presigned PUT URL 発行。VIDEO → Multipart Upload 開始。",
-        "operationId": "generateUploadUrl_6",
+        "operationId": "generateUploadUrl_5",
         "parameters": [
           {
             "name": "scheduleId",
@@ -64263,7 +64263,7 @@
           "安否確認テンプレート管理"
         ],
         "summary": "テンプレート一覧",
-        "operationId": "listTemplates_8",
+        "operationId": "listTemplates_7",
         "parameters": [
           {
             "name": "scopeType",
@@ -73351,7 +73351,7 @@
           "大会テンプレート管理"
         ],
         "summary": "テンプレート一覧",
-        "operationId": "listTemplates_9",
+        "operationId": "listTemplates_8",
         "parameters": [
           {
             "name": "orgId",
@@ -76328,7 +76328,7 @@
           "プロフィールメディア"
         ],
         "summary": "組織プロフィールメディアアップロードURL発行",
-        "operationId": "generateUploadUrl_7",
+        "operationId": "generateUploadUrl_6",
         "parameters": [
           {
             "name": "orgId",
@@ -79229,7 +79229,7 @@
           "組織DMテンプレート"
         ],
         "summary": "組織DMテンプレート一覧",
-        "operationId": "listTemplates_10",
+        "operationId": "listTemplates_9",
         "parameters": [
           {
             "name": "orgId",
@@ -90276,7 +90276,7 @@
           "チャットファイル"
         ],
         "summary": "アップロードURL発行",
-        "operationId": "generateUploadUrl_8",
+        "operationId": "generateUploadUrl_7",
         "requestBody": {
           "content": {
             "application/json": {
@@ -92614,7 +92614,7 @@
         ],
         "summary": "メディアアップロード URL 発行",
         "description": "IMAGE → Presigned PUT URL 発行。VIDEO → Multipart Upload 開始。",
-        "operationId": "generateUploadUrl_9",
+        "operationId": "generateUploadUrl_8",
         "requestBody": {
           "content": {
             "application/json": {
@@ -95880,7 +95880,7 @@
           "活動テンプレート"
         ],
         "summary": "テンプレート一覧",
-        "operationId": "listTemplates_11",
+        "operationId": "listTemplates_10",
         "parameters": [
           {
             "name": "scope_type",
@@ -141923,7 +141923,7 @@
           "パフォーマンス個人"
         ],
         "summary": "指標テンプレート一覧",
-        "operationId": "listTemplates_12",
+        "operationId": "listTemplates_11",
         "parameters": [
           {
             "name": "sportCategory",

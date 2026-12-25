@@ -52,7 +52,7 @@ public class SystemAdminTemplateController {
      * テンプレート一覧を取得する（無効を含む）。
      */
     @GetMapping
-    @Operation(summary = "テンプレート管理一覧")
+    @Operation(operationId = "listSystemAdminTemplates", summary = "テンプレート管理一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<TemplateResponse>>> listTemplates() {
         return ResponseEntity.ok(systemAdminTemplateService.listTemplates());
