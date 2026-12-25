@@ -8,6 +8,7 @@ import { resolve } from 'node:path'
 import OrganizationShell from '../organizations/[slug].vue'
 import TeamShell from './[slug].vue'
 import TeamSignagePage from './[slug]/signage.vue'
+import orgRoleGuard from '~/middleware/org-role-guard'
 
 /**
  * CMP-261010-1128 修正の検分（Codex 第2回）低-1（FE 試練）: 承認の後に親が入口部品を取り外す経路のフォーカスの引き継ぎ。
@@ -134,16 +135,28 @@ const Header = defineComponent({
 const Shell = defineComponent({
   setup: (_, { slots }) => () => h('section', { 'data-testid': 'shell-tabs' }, [slots.header?.(), slots.default?.()]),
 })
-const ChildPage = { template: '<div data-testid="child-page" />' }
+/** 子ページの代役: 実物の子ページ（budget など）と同じく本文の主な見出し h1 を持つ。 */
+const ChildPage = { template: '<div data-testid="child-page"><h1 data-testid="child-heading">child.title</h1></div>' }
+/** signage の本文の h1 を描くか（false の間は本文の読み込み中＝h1 が遅れて描かれる）。 */
+const signageHeadingReady = ref(true)
 /** signage の本文の代役: 本文の主な見出し（実物は SignageManager の PageHeader の h1）。 */
 const SignageBody = defineComponent({
   setup(_, { expose }) {
     const heading = ref<HTMLElement | null>(null)
     expose({ focusHeading: () => heading.value?.focus() })
-    return (): VNode => h('div', { 'data-testid': 'signage-body' }, [h('h1', { ref: heading, tabindex: '-1', 'data-testid': 'page-heading' }, 'signage.title')])
+    return (): VNode => h('div', { 'data-testid': 'signage-body' }, signageHeadingReady.value
+      ? [h('h1', { ref: heading, tabindex: '-1', 'data-testid': 'page-heading' }, 'signage.title')]
+      : [h('div', { 'data-testid': 'signage-loading' })])
   },
 })
-const NotFoundStub = { template: '<div data-testid="scope-not-found"><h2 tabindex="-1">not found</h2></div>' }
+/** 「見つかりません」の代役: 実物（ScopeNotFound.vue）と同じく h2 を持ち、focusHeading() を公開する。 */
+const NotFoundStub = defineComponent({
+  setup(_, { expose }) {
+    const heading = ref<HTMLElement | null>(null)
+    expose({ focusHeading: () => heading.value?.focus() })
+    return (): VNode => h('div', { 'data-testid': 'scope-not-found' }, [h('h2', { ref: heading, tabindex: '-1' }, 'not found')])
+  },
+})
 const ButtonStub = {
   props: ['label', 'disabled', 'loading'],
   emits: ['click'],
@@ -228,6 +241,7 @@ beforeEach(() => {
   mocks.navigate.mockReset()
   mocks.fiscalYears.mockReset().mockResolvedValue({ data: [] })
   routes = new Map()
+  signageHeadingReady.value = true
   ;(document.activeElement as HTMLElement | null)?.blur?.()
   mocks.getDetail.mockImplementation(async (slug: string) => ({
     data: { slug, id: slug, numericId: 1, basicInfo: { name: `成功:${slug}` } },
@@ -404,5 +418,164 @@ describe('検分2 低-1: 引き継ぐ先の実物の見出しがフォーカス�
     const h1 = source.match(/<h1\b[^>]*>/)
     expect(h1, 'h1 がある').not.toBeNull()
     expect(h1?.[0]).toMatch(/tabindex="-1"/)
+  })
+})
+
+// ───────── 検分（Codex 第3回）低-1・低-2・低-3 ─────────
+
+/** 描画と MutationObserver の通知を流す。 */
+async function settleMutations() {
+  await settle()
+  await new Promise<void>(r => queueMicrotask(r))
+  await settle()
+}
+
+/** signage で、承認（「状態を更新」で APPROVED）→ ゲート ok まで進め、本文の h1 がまだ無い（読み込み中の）状態にする。 */
+async function approveSignageWithLateHeading() {
+  setRoute('teams', 'secret', 'signage')
+  mocks.getDetail.mockRejectedValueOnce(denied(403))
+  on('GET', `${apiBase('teams', 'secret')}/supporter-entry`, async () => ({
+    data: { scopeType: 'TEAM', name: 'Hidden Name', followStatus: 'PENDING' },
+  }))
+  on('GET', `${apiBase('teams', 'secret')}/follow/status`, async () => ({ data: { status: 'APPROVED' } }))
+  signageHeadingReady.value = false
+  const w = mountPage('signage')
+  await settle()
+  await press(w, 'supporter-entry-refresh')
+  await settleMutations()
+  expect(mocks.getDetail, '前提: ゲートが詳細を取り直した').toHaveBeenCalledTimes(2)
+  expect(w.find(q('signage-loading')).exists(), '前提: ゲートは ok、本文の h1 はまだ無い').toBe(true)
+  expect(w.find(q('supporter-entry-card')).exists()).toBe(false)
+  expect(document.activeElement, '前提: 見出しの待機中（フォーカスは失われたまま）').toBe(document.body)
+  return w
+}
+
+describe('検分3 低-3: ゲートの承認後、本文の h1 が遅れて描かれるときの待機と後始末（signage）', () => {
+  it('回帰の固定: ゲートを通ったときに h1 が無く、後から描かれたら、描かれた後に本文の h1 へ移る', async () => {
+    const w = await approveSignageWithLateHeading()
+    signageHeadingReady.value = true
+    await settleMutations()
+    const heading = w.find(q('page-heading'))
+    expect(heading.exists()).toBe(true)
+    expect(document.activeElement).toBe(heading.element)
+  })
+
+  it('回帰の固定: 待機中に利用者が別の要素へ移したら、後から h1 が描かれても移らない', async () => {
+    const w = await approveSignageWithLateHeading()
+    const elsewhere = focusOutside()
+    signageHeadingReady.value = true
+    await settleMutations()
+    expect(w.find(q('page-heading')).exists()).toBe(true)
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('回帰の固定: 待機中にアンマウントされたら（ページ遷移）、遷移先の h1 へ移らない', async () => {
+    const w = await approveSignageWithLateHeading()
+    w.unmount()
+    wrapper = undefined
+    const next = document.createElement('h1')
+    next.textContent = 'next page'
+    document.body.appendChild(next)
+    await settleMutations()
+    expect(document.activeElement).not.toBe(next)
+    next.remove()
+  })
+})
+
+describe('検分3 低-2: ゲートのインスタンスを保ったまま、見出しの待機中に slug が変わったら古い待機でフォーカスを移さない', () => {
+  it('待機中に slug を変えて load() が走り、新しい判定先の h1 が描かれても、フォーカスは移らない', async () => {
+    const w = await approveSignageWithLateHeading()
+
+    setRoute('teams', 'other', 'signage')
+    await settleMutations()
+    expect(mocks.getDetail, '前提: 新しい slug でゲートが判定し直した').toHaveBeenLastCalledWith('other')
+    expect(w.find(q('signage-loading')).exists(), '前提: 新しい判定先も ok、h1 はまだ無い').toBe(true)
+
+    signageHeadingReady.value = true
+    await settleMutations()
+    const heading = w.find(q('page-heading'))
+    expect(heading.exists(), '前提: 新しい判定先の h1 が描かれた').toBe(true)
+    expect(document.activeElement, '古い承認の待機は slug の切替で失効している').not.toBe(heading.element)
+    expect(document.activeElement).toBe(document.body)
+  })
+})
+
+describe('検分3 低-1: 組織の非シェル（reevaluateChildAfterApproval）で承認後に子ページが出たら、子ページの h1 へ引き継ぐ', () => {
+  /** 本物のミドルウェアを現在のルートで走らせる（Nuxt のルーターが遷移のたびに行うこと）。ENT-H1 と同じ。 */
+  const runGuard = () => (orgRoleGuard as unknown as (to: unknown, from: unknown) => Promise<unknown>)(mocks.route.current, mocks.route.current)
+
+  async function approveFromDeniedRoute(tail: string, beforeGuard?: () => Promise<void>) {
+    setRoute('organizations', 'secret', tail)
+    mocks.navigate.mockImplementation(async (to: { force?: boolean }) => {
+      if (!to?.force) return
+      if (beforeGuard) await beforeGuard()
+      await runGuard()
+    })
+    let approved = false
+    on('GET', apiBase('organizations', 'secret'), async () => {
+      if (!approved) throw denied(403)
+      return { data: { id: 'secret' } }
+    })
+    on('GET', `${apiBase('organizations', 'secret')}/supporter-entry`, async () => ({
+      data: { scopeType: 'ORGANIZATION', name: 'Hidden Org', followStatus: 'PENDING' },
+    }))
+    on('GET', `${apiBase('organizations', 'secret')}/follow/status`, async () => ({ data: { status: 'APPROVED' } }))
+
+    await runGuard()
+    const w = mountPage('organizations')
+    await settle()
+    expect(w.find(q('supporter-entry-card')).exists(), '前提: 入口カード').toBe(true)
+    expect(w.find(q('child-page')).exists()).toBe(false)
+    approved = true
+    return w
+  }
+
+  for (const tail of ['budget', 'analytics']) {
+    it(`/${tail}: 判定し直して閲覧資格があり子ページが出たら、フォーカスは子ページの h1（DOM に残る）`, async () => {
+      const w = await approveFromDeniedRoute(tail)
+      mocks.orgAdmin.value = true
+
+      await press(w, 'supporter-entry-refresh')
+      await settleMutations()
+
+      expect(mocks.navigate, '前提: 同じルートへ強制遷移して判定し直した').toHaveBeenCalledWith(
+        expect.objectContaining({ path: `/organizations/secret/${tail}`, force: true }),
+        { replace: true },
+      )
+      expect(w.find(q('supporter-entry-card')).exists(), '前提: 入口部品は取り外された').toBe(false)
+      const heading = w.find(q('child-heading'))
+      expect(heading.exists(), '前提: 子ページが出た').toBe(true)
+      expect(document.activeElement).not.toBe(document.body)
+      expect(document.activeElement).toBe(heading.element)
+      expect(heading.element.isConnected).toBe(true)
+    })
+
+    it(`回帰の固定: /${tail}: 承認されても閲覧資格が無く拒否が続くなら、verifyDetail の側が「見つかりません」の h2 へ移す`, async () => {
+      const w = await approveFromDeniedRoute(tail)
+
+      await press(w, 'supporter-entry-refresh')
+      await settleMutations()
+
+      expect(w.find(q('child-page')).exists()).toBe(false)
+      const notFound = w.find(q('scope-not-found'))
+      expect(notFound.exists(), '前提: 見つかりませんに収束した').toBe(true)
+      expect(document.activeElement).toBe(notFound.find('h2').element)
+    })
+  }
+
+  it('回帰の固定: 判定し直しの遷移の保留中に利用者が別の要素へ移したら、子ページが出ても動かさない', async () => {
+    let release!: () => void
+    const hold = () => new Promise<void>((r) => { release = r })
+    const w = await approveFromDeniedRoute('budget', hold)
+    mocks.orgAdmin.value = true
+
+    await press(w, 'supporter-entry-refresh')
+    await settle()
+    const elsewhere = focusOutside()
+    release()
+    await settleMutations()
+
+    expect(w.find(q('child-heading')).exists(), '前提: 子ページが出た').toBe(true)
+    expect(document.activeElement).toBe(elsewhere)
   })
 })
