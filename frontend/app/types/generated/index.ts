@@ -48598,6 +48598,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chat/channels/{channelId}/messages/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * メッセージ単件取得
+         * @description 一覧と同じ組立てで 1 件返す。閲覧権限が無ければ一覧と同じ拒否。別チャンネルのメッセージ・不在・送信前の予約（作成者本人以外）は 404（CHAT_002）。
+         */
+        get: operations["getMessage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chat/channels/{channelId}/messages/search": {
         parameters: {
             query?: never;
@@ -52528,11 +52548,12 @@ export interface components {
             data?: components["schemas"]["BulletinThreadResponse"];
         };
         AuthorDto: {
+            anonymous?: boolean;
             avatarUrl?: string;
             displayName?: string;
             /**
              * Format: int64
-             * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
+             * @description 投稿者のユーザー ID。名無しの行（退会者・そのスコープに在籍しない人）は null
              */
             id: number | null;
         };
@@ -52541,6 +52562,8 @@ export interface components {
             archiveFolderId?: string;
             author?: components["schemas"]["AuthorDto"];
             body?: string;
+            canDelete?: boolean;
+            canEdit?: boolean;
             categoryColor?: string;
             /** Format: int64 */
             categoryId?: number;
@@ -52551,6 +52574,7 @@ export interface components {
             id?: number;
             isArchived?: boolean;
             isLocked?: boolean;
+            isMine?: boolean;
             isPinned?: boolean;
             isRead?: boolean;
             /** Format: date-time */
@@ -52582,6 +52606,7 @@ export interface components {
             data?: components["schemas"]["ReplyResponse"];
         };
         ReplyAuthorResponse: {
+            anonymous?: boolean;
             avatarUrl?: string | null;
             displayName?: string;
             /** Format: int64 */
@@ -52592,6 +52617,8 @@ export interface components {
             /** Format: int64 */
             authorId?: number;
             body?: string;
+            canDelete?: boolean;
+            canEdit?: boolean;
             children?: components["schemas"]["ReplyResponse"][];
             /** Format: date-time */
             createdAt?: string;
@@ -52600,6 +52627,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             isEdited?: boolean;
+            isMine?: boolean;
             /** Format: int64 */
             parentId?: number;
             /** Format: int32 */
@@ -62185,11 +62213,17 @@ export interface components {
             attachments?: components["schemas"]["TimelineAttachmentResponse"][];
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
+            /** @description 閲覧者が削除できるか（サーバー判定） */
+            canDelete: boolean;
+            /** @description 閲覧者が編集できるか（サーバー判定） */
+            canEdit: boolean;
             content?: components["schemas"]["PostContentDto"];
             /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
             effortShare?: components["schemas"]["EffortSharedRecord"];
             /** Format: int64 */
             id?: number;
+            /** @description 閲覧者自身の投稿か（サーバー判定） */
+            isMine: boolean;
             /** @description 閲覧者がみたよ済みか */
             mitayo: boolean;
             /**
@@ -62234,10 +62268,12 @@ export interface components {
             repostCount?: number;
         };
         PostUserDto: {
-            avatarUrl?: string;
-            displayName?: string;
+            /** @description 名無しさん（スコープに在籍しない投稿者）か */
+            anonymous: boolean;
+            avatarUrl?: string | null;
+            displayName?: string | null;
             /** Format: int64 */
-            id?: number;
+            id?: number | null;
         };
         TimelineAttachmentResponse: {
             attachmentType?: string;
@@ -69193,14 +69229,20 @@ export interface components {
             data?: components["schemas"]["ScheduleCommentResponse"];
         };
         CommentAuthorResponse: {
-            /** @description アバター画像URL。未設定のユーザーは null */
+            /** @description 名無し（予定のチーム・組織に在籍していない投稿者）なら true */
+            anonymous?: boolean;
+            /** @description アバター画像URL。未設定のユーザーと名無しは null */
             avatarUrl?: string;
+            /** @description 投稿者の表示名。名無しは null */
             displayName?: string;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 投稿者のユーザーID。名無しは null
+             */
             userId?: number;
         };
         ScheduleCommentResponse: {
-            /** @description 投稿者。削除済み・退会/匿名化済みユーザーは null */
+            /** @description 投稿者。削除済み（isDeleted=true）と投稿者IDを持たない行は null。名無しは author.anonymous=true */
             author?: components["schemas"]["CommentAuthorResponse"];
             /** @description 本文。削除済み（isDeleted=true）は null（本文を送らない・§5.3） */
             body?: string;
@@ -73702,6 +73744,8 @@ export interface components {
         };
         ChatMessageResponse: {
             audit?: components["schemas"]["MessageAuditDto"];
+            canDelete?: boolean;
+            canEdit?: boolean;
             /** Format: int64 */
             channelId?: number;
             content?: components["schemas"]["MessageContentDto"];
@@ -73709,6 +73753,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             inviteData?: components["schemas"]["ChatInviteCardData"];
+            isMine?: boolean;
             messageType?: string;
             sender?: components["schemas"]["SenderDto"];
             /** Format: int64 */
@@ -73749,6 +73794,7 @@ export interface components {
             suggestBoardMigration?: boolean;
         };
         SenderDto: {
+            anonymous?: boolean;
             avatarUrl?: string;
             displayName?: string;
             /** Format: int64 */
@@ -74015,6 +74061,8 @@ export interface components {
             data?: components["schemas"]["BulletinAttachmentResponse"];
         };
         BulletinAttachmentResponse: {
+            anonymous?: boolean;
+            canDelete?: boolean;
             contentType?: string;
             /** Format: date-time */
             createdAt?: string;
@@ -74025,6 +74073,7 @@ export interface components {
             fileSize?: number;
             /** Format: int64 */
             id?: number;
+            isMine?: boolean;
             originalFilename?: string;
             /** Format: int64 */
             targetId?: number;
@@ -77664,11 +77713,13 @@ export interface components {
             data?: components["schemas"]["RespondentResponse"][];
         };
         RespondentResponse: {
+            anonymous?: boolean;
             avatarUrl?: string;
             fullName?: string;
             hasResponded?: boolean;
             /** Format: date-time */
             respondedAt?: string;
+            rowKey?: string;
             /** Format: int64 */
             userId?: number;
         };
@@ -78893,11 +78944,17 @@ export interface components {
             attachments?: components["schemas"]["TimelineAttachmentResponse"][];
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
+            /** @description 閲覧者が削除できるか（サーバー判定） */
+            canDelete: boolean;
+            /** @description 閲覧者が編集できるか（サーバー判定） */
+            canEdit: boolean;
             content?: components["schemas"]["PostContentDto"];
             /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
             effortShare?: components["schemas"]["EffortSharedRecord"];
             /** Format: int64 */
             id?: number;
+            /** @description 閲覧者自身の投稿か（サーバー判定） */
+            isMine: boolean;
             poll?: components["schemas"]["PollResponse"];
             recentReplies?: components["schemas"]["PostResponse"][];
             scope?: components["schemas"]["PostScopeDto"];
@@ -182861,6 +182918,29 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["CursorPagedResponseActiveThreadItemResponse"];
+                };
+            };
+        };
+    };
+    getMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channelId: number;
+                messageId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseChatMessageResponse"];
                 };
             };
         };
