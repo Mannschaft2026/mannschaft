@@ -2821,6 +2821,89 @@ describe('未保存の入力・選択は、利用者の操作以外で黙って�
   })
 })
 
+describe('自動で戻した入力は、画面の操作で保存できる状態になる（対象ロールと権限の整合）', () => {
+  const message = (key: string) => useNuxtApp().$i18n.t(`teamAffiliations.group_form.${key}`)
+  const el = (w: Page, id: string) => w.find(`[data-testid="${id}"]`).element as HTMLInputElement & HTMLSelectElement
+  async function flagsUnknown() {
+    server.failFlags = true
+    await expect(useFeatureFlagStore().refreshClosureState()).rejects.toThrow()
+    await settle()
+  }
+  async function flags(view: 'OPEN' | 'CLOSED') {
+    server.failFlags = false
+    server.view = view
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+  }
+  const warned = (key: string) => boundary.warn.mock.calls.filter(c => c[0] === message(key))
+
+  describe.each([
+    ['チーム', TeamPermissionGroupsPage],
+    ['組織', OrgPermissionGroupsPage],
+    ['管理', AdminPermissionGroupsPage],
+  ] as const)('%sの編集ダイアログ', (_, page) => {
+    /** 課金権限を持つ副管理者向けグループを開放中に開き、対象ロールをメンバーへ変える。 */
+    async function openBilling() {
+      server.view = 'OPEN'
+      server.extraCatalog = [{ id: 8, name: 'MANAGE_TEAM_BILLING', displayName: '課金', scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN'] }]
+      server.stored = [...server.stored, { id: 9, name: '課金係', targetRole: 'DEPUTY_ADMIN', permissions: ['MANAGE_SCHEDULES', 'MANAGE_TEAM_BILLING'] }]
+      const w = await mountPage(page)
+      if (page === AdminPermissionGroupsPage) (w.vm as unknown as AdminVm).openEdit({ id: 9 })
+      else await w.find('[data-testid="group-edit-9"]').trigger('click')
+      await settle()
+      await w.find('[data-testid="pf-target-role"]').setValue('MEMBER')
+      await settle()
+      expect(el(w, 'pf-perm-8').checked).toBe(false)
+      boundary.warn.mockReset()
+      boundary.error.mockReset()
+      return w
+    }
+    function expectSaveable(w: Page) {
+      expect(el(w, 'pf-target-role').value).toBe('DEPUTY_ADMIN')
+      expect(el(w, 'pf-perm-8').checked).toBe(true)
+      expect(w.find('[data-testid="pf-role-conflict"]').exists()).toBe(false)
+      expect(el(w, 'pf-submit').disabled).toBe(false)
+    }
+
+    it('開閉が分からなくなったら、対象ロールも一緒に戻して知らせる', async () => {
+      const w = await openBilling()
+      await flagsUnknown()
+      expectSaveable(w)
+      expect(warned('role_reverted')).toHaveLength(1)
+    })
+
+    it('閉鎖へ変わっても、保存できる整合した状態になる', async () => {
+      const w = await openBilling()
+      await flags('CLOSED')
+      expectSaveable(w)
+    })
+
+    it('開放を確認できたら、利用者の入力に戻す', async () => {
+      const w = await openBilling()
+      await flagsUnknown()
+      await flags('OPEN')
+      expect(el(w, 'pf-target-role').value).toBe('MEMBER')
+      expect(el(w, 'pf-perm-8').checked).toBe(false)
+      expect(el(w, 'pf-perm-2').checked).toBe(true)
+      expect(el(w, 'pf-target-role').disabled).toBe(false)
+      expect(warned('input_restored')).toHaveLength(1)
+    })
+
+    it('開放を確認できた後は、対象ロールを変えて保存できる', async () => {
+      const w = await openBilling()
+      await flagsUnknown()
+      await flags('OPEN')
+      await w.find('[data-testid="pf-target-role"]').setValue('DEPUTY_ADMIN')
+      await w.find('[data-testid="pf-perm-4"]').setValue(true)
+      await w.find('[data-testid="pf-target-role"]').setValue('MEMBER')
+      await settle()
+      await w.find('[data-testid="pf-submit"]').trigger('click')
+      await settle()
+      expect(server.writes.at(-1)!.body).toEqual({ name: '課金係', targetRole: 'MEMBER', permissionIds: [2, 4] })
+    })
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

@@ -105,6 +105,13 @@ let entered = false
 const savedOk = ref(false)
 /** 保存の結末が確定する前に親が取り直した。保存が解けてから反映する。 */
 let deferred = false
+/** 開放を確認できない間に自動で直す前の、利用者の入力。`applied` は直した後の値（利用者が変えていなければ戻せる）。 */
+interface Suspended {
+  readonly role: string
+  readonly ids: ReadonlySet<number>
+  applied: { role: string, ids: ReadonlySet<number> }
+}
+let suspended: Suspended | null = null
 
 const roleOptions = computed(() => [
   { value: 'DEPUTY_ADMIN', label: t('teamAffiliations.group_form.target_role_deputy') },
@@ -154,6 +161,7 @@ async function init(keep = false, quiet = false) {
     catalog.value = []
     catalogView.value = null
     selected.value = new Set()
+    suspended = null
     outdated.value = false
     baseline = null
     entered = false
@@ -201,7 +209,7 @@ async function init(keep = false, quiet = false) {
     catalogView.value = view
     catalog.value = items
     if (keep) {
-      reconcileSelection(quiet)
+      adjustInput(quiet)
     }
     else {
       // 既存グループの権限は名前で返るので、カタログの ID に写像する。
@@ -236,27 +244,6 @@ watch(
 )
 
 const dismiss = useDialogDismissal()
-/**
- * 取り直したカタログに合わせて選択を直す。選べなくなったものだけを外し、外せなくなった保持分は戻して、知らせる。
- */
-function reconcileSelection(quiet: boolean) {
-  const held = new Set(props.group?.permissions ?? [])
-  const choosable = new Map(visibleCatalog.value.map(item => [item.id, item]))
-  const next = new Set([...selected.value].filter((id) => {
-    const item = catalog.value.find(i => i.id === id)
-    if (!item) return false
-    if (held.has(item.name)) return true
-    const shown = choosable.get(id)
-    return !!shown && roleAllows(shown)
-  }))
-  for (const item of catalog.value) {
-    if (held.has(item.name) && retainedNames.value.has(item.name)) next.add(item.id)
-  }
-  const changedSelection = next.size !== selected.value.size || [...next].some(id => !selected.value.has(id))
-  selected.value = next
-  dismiss('pruned', changedSelection && !quiet)
-}
-
 /**
  * 親が一覧を取り直したら、カタログも取り直す（保存済みの成功表示は残す）。対象の内容が変わっていなければ入力と選択は
  * 残す。初期化するのは、書き込みの結末が確定した後（結末が理由を知らせる）・別の場所の変更を表示済みのとき・内容が
@@ -395,6 +382,60 @@ const FILE_PERMISSION_NAMES = ['MANAGE_FILES']
 const visibleCatalog = computed(() => catalog.value.filter(item =>
   (extendedScopeConfirmedOpen.value || !isOutOfScopeName(item.name) || retainedNames.value.has(item.name))
   && !(props.hideFileOptions && FILE_PERMISSION_NAMES.includes(item.name))))
+
+const sameIds = (a: ReadonlySet<number>, b: ReadonlySet<number>) => a.size === b.size && [...a].every(id => b.has(id))
+
+/**
+ * 利用者の操作でない入力の自動調整（保持権限の復元・選べなくなった項目の除外・閉鎖や unknown への切替）はここだけで行う。
+ * 不変条件: 調整した後の入力は、画面の操作で保存できる状態に到達できる。保持する権限があるグループは対象ロールを
+ * 変えられないので、保持権限を戻すときは対象ロールも編集前の値へ戻す（戻さないと、外せない権限とロールが食い違って
+ * 行き止まりになる）。開放を確認できないことは一時的なことがあるので、直す前の入力を覚え、開放を確認できて利用者が
+ * 変えていなければ戻す。
+ */
+function adjustInput(quiet: boolean) {
+  if (loadFailed.value || catalog.value.length === 0) return
+  const before = { role: targetRole.value, ids: selected.value }
+  if (suspended && !(suspended.applied.role === before.role && sameIds(suspended.applied.ids, before.ids))) suspended = null
+  let restored = false
+  let role = before.role
+  let ids: ReadonlySet<number> = before.ids
+  if (suspended && extendedScopeConfirmedOpen.value) {
+    ({ role, ids } = suspended)
+    suspended = null
+    restored = true
+  }
+  const roleFixed = retainedNames.value.size > 0 || restrictedByExtendedScope.value
+  if (props.group && roleFixed) role = props.group.targetRole ?? 'MEMBER'
+  targetRole.value = role
+  const held = new Set(props.group?.permissions ?? [])
+  const choosable = new Map(visibleCatalog.value.map(item => [item.id, item]))
+  const next = new Set([...ids].filter((id) => {
+    const item = catalog.value.find(i => i.id === id)
+    if (!item) return false
+    if (held.has(item.name)) return true
+    const shown = choosable.get(id)
+    return !!shown && roleAllows(shown)
+  }))
+  for (const item of catalog.value) {
+    if (held.has(item.name) && retainedNames.value.has(item.name)) next.add(item.id)
+  }
+  selected.value = next
+  const roleChanged = role !== before.role
+  if (!roleChanged && sameIds(next, before.ids)) return
+  if (!extendedScopeConfirmedOpen.value) {
+    const applied = { role, ids: next }
+    if (suspended) suspended.applied = applied
+    else suspended = { ...before, applied }
+  }
+  dismiss(restored ? 'inputRestored' : roleChanged ? 'roleReverted' : 'pruned', !quiet)
+}
+
+// 取り直し・保存を伴わずに開閉の確認状態だけが変わった場合も、同じ調整を通す。
+watch([extendedScopeConfirmedOpen, loading, saving, () => !!props.groupsLoading, () => !!props.groupsReloading], () => {
+  if (!visible.value || !entered || savedOk.value || loading.value || saving.value || outdated.value
+    || props.groupsLoading || props.groupsReloading) return
+  adjustInput(false)
+})
 
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 

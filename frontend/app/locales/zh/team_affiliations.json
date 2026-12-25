@@ -153,6 +153,8 @@
       "closed_reloaded": "权限组列表已重新获取，已关闭。请重新操作",
       "closed_not_editable": "无法再确认您是否可以执行此操作，已关闭",
       "pruned_selection": "由于内容已变更，已从您的输入中移除无法再选择的项目。请确认",
+      "role_reverted": "由于存在无法移除的权限，已将对象角色和权限选择恢复原状。请确认",
+      "input_restored": "已确认功能开放，已恢复您正在编辑的内容",
       "changed_elsewhere": "此权限组已在其他位置更改。请重新加载后再试。",
       "reload": "重新加载"
     },

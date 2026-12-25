@@ -153,6 +153,8 @@
       "closed_reloaded": "Closed because the permission group list was reloaded. Try again",
       "closed_not_editable": "Closed because we could no longer confirm that you can perform this action",
       "pruned_selection": "Some of your selections were removed because the available content changed. Please check them",
+      "role_reverted": "The target role and permission selection were reverted because some permissions cannot be removed right now. Please check them",
+      "input_restored": "Your changes were restored now that the feature is confirmed to be available",
       "changed_elsewhere": "This permission group was changed elsewhere. Reload it and try again.",
       "reload": "Reload"
     },

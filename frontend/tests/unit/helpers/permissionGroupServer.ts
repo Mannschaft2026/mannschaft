@@ -61,6 +61,8 @@ export function createPermissionGroupServer() {
     /** GET の失敗（取り直しの失敗の再現）。 */
     failGroups: false,
     failCatalog: false,
+    /** 対象ロールが限られる権限など、試練ごとに足すカタログの項目。 */
+    extraCatalog: [] as typeof ALL_CATALOG,
     /** 書き込みが届いた後の一覧 GET を失敗させる（送る直前の照合は成功させる）。 */
     failGroupsAfterWrite: false,
     /** `/me/permissions` が返す操作可否。 */
@@ -100,6 +102,7 @@ export function createPermissionGroupServer() {
       server.rejectOnce = null
       server.failGroups = false
       server.failCatalog = false
+      server.extraCatalog = []
       server.failGroupsAfterWrite = false
       server.failFlags = false
       server.canGrant = true
@@ -179,7 +182,7 @@ export function createPermissionGroupServer() {
         if (server.failCatalog) throw apiError(500, 'COMMON_999')
         const view = server.catalogView ?? server.view
         const hidden = server.namesHidden && view === 'CLOSED'
-        return respond(view, options, { data: ALL_CATALOG.filter(c => !hidden || c.name !== OUT_OF_SCOPE) })
+        return respond(view, options, { data: [...ALL_CATALOG, ...server.extraCatalog].filter(c => !hidden || c.name !== OUT_OF_SCOPE) })
       }
       if (/\/members(\/all)?(\?|$)/.test(url)) {
         server.gets.members++

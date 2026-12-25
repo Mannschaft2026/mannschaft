@@ -153,6 +153,8 @@
       "closed_reloaded": "Se cerró porque se volvió a cargar la lista de grupos de permisos. Inténtalo de nuevo",
       "closed_not_editable": "Se cerró porque ya no se pudo confirmar que puedas realizar esta acción",
       "pruned_selection": "Se quitaron algunas de tus selecciones porque el contenido disponible cambió. Revísalas",
+      "role_reverted": "Se restablecieron el rol de destino y la selección de permisos porque algunos permisos no se pueden quitar ahora. Revísalos",
+      "input_restored": "Se restauraron tus cambios al confirmarse que la función está disponible",
       "changed_elsewhere": "Este grupo de permisos se ha modificado en otro lugar. Vuelva a cargarlo e inténtelo de nuevo.",
       "reload": "Volver a cargar"
     },
