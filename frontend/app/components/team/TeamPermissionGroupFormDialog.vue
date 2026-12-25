@@ -4,7 +4,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
-import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, type ViewScope } from '~/composables/useViewWriteOperations'
+import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -92,7 +92,6 @@ const loadFailed = ref(false)
 const name = ref('')
 const targetRole = ref<string>('MEMBER')
 const selected = ref<Set<number>>(new Set())
-const saving = ref(false)
 const saveFailed = ref(false)
 /** 別の場所で変わっていて送らなかった（読み直すまで保存させない）。 */
 const outdated = ref(false)
@@ -107,6 +106,7 @@ const roleOptions = computed(() => [
 
 let requestSeq = 0
 const flight = usePageFlight()
+const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
 const writes = useViewWriteOperations({
   flight,
   reloadSince: async (mark) => {
@@ -116,13 +116,6 @@ const writes = useViewWriteOperations({
   },
   scope: () => scope(),
   listScopes: () => groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug),
-})
-/** 保存中は閉じさせない（× ボタン・Esc・外側クリック）。親が閉じる場合（対象や権限が無くなった等）は別。 */
-const dialogVisible = computed({
-  get: () => visible.value,
-  set: (open: boolean) => {
-    if (open || !saving.value) visible.value = open
-  },
 })
 useInputRegistration(() => visible.value)
 function scope(): ViewScope | null {
@@ -210,7 +203,6 @@ watch(
   [visible, () => props.group?.id, () => props.teamSlug, () => props.scopeType, () => props.teamId],
   () => {
     viewRetried = false
-    saving.value = false
     writes.invalidate()
     if (visible.value) void init()
     else requestSeq++
@@ -334,8 +326,7 @@ const valid = computed(() => name.value.trim().length > 0 && selected.value.size
 
 async function save() {
   const target = lockKey()
-  if (target === null || props.groupsLoading || loading.value || loadFailed.value || saving.value || outdated.value || !valid.value || lockedByAdminOnly.value) return
-  saving.value = true
+  if (target === null || props.groupsLoading || loading.value || loadFailed.value || saving.value || flight.busy || outdated.value || !valid.value || lockedByAdminOnly.value) return
   saveFailed.value = false
   // 送り先と内容は開始時の値で固定する。
   const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
@@ -357,7 +348,7 @@ async function save() {
     const found = latest.data.data.find(group => group.id === id)
     if (!found || snapshotOf(found) !== started) throw new StaleBaselineError()
   }
-  await writes.run({
+  await whileSaving(() => writes.run({
     target,
     hold: 'refetch',
     write: async () => {
@@ -380,10 +371,7 @@ async function save() {
       else if (stale) outdated.value = true
       else saveFailed.value = true
     },
-    onFinish: () => {
-      saving.value = false
-    },
-  })
+  }))
 }
 
 /** 保存ボタンは form の送信ボタンでもあるので、押したときは既定の送信を止めて 1 回だけ保存する（Enter はフォームの submit）。 */
@@ -437,7 +425,7 @@ function submitByClick(event?: Event) {
               v-model="name"
               class="w-full"
               maxlength="100"
-              :disabled="lockedByAdminOnly"
+              :disabled="lockedByAdminOnly || inputsLocked"
               :data-testid="nameTestid ?? 'pf-name'"
             />
           </label>
@@ -450,7 +438,7 @@ function submitByClick(event?: Event) {
               option-label="label"
               option-value="value"
               class="w-full"
-              :disabled="lockedByAdminOnly || roleLockedByRetained || restrictedByExtendedScope"
+              :disabled="inputsLocked || lockedByAdminOnly || roleLockedByRetained || restrictedByExtendedScope"
               data-testid="pf-target-role"
             />
             <span class="block text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</span>
@@ -474,7 +462,7 @@ function submitByClick(event?: Event) {
               <Checkbox
                 binary
                 :model-value="selected.has(item.id)"
-                :disabled="isItemDisabled(item)"
+                :disabled="inputsLocked || isItemDisabled(item)"
                 :data-testid="`pf-perm-${item.id}`"
                 @update:model-value="(v: boolean) => toggle(item.id, v)"
               />

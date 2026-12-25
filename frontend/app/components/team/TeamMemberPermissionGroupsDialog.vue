@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
-import { nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, type ViewScope, type ViewTargetKey } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -75,7 +75,6 @@ const selected = ref<Set<number>>(new Set())
 const current = ref<Set<number>>(new Set())
 const currentKnown = computed(() => Array.isArray(assigned.value) && !unknownIds.value)
 const unknownIds = ref(false)
-const saving = ref(false)
 const saveFailed = ref(false)
 
 let requestSeq = 0
@@ -83,6 +82,7 @@ let requestSeq = 0
 let startedTick = 0
 let latest: Promise<void> = Promise.resolve()
 const flight = usePageFlight()
+const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
 const writes = useViewWriteOperations({
   flight,
   reloadSince: async (mark) => {
@@ -140,13 +140,6 @@ async function fetchAssigned({ scopeType, teamSlug, userId, listPage }: MemberCo
   const res = await scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size })
   return res.data.find(m => m.userId === userId)?.permissionGroups ?? null
 }
-/** 保存中は閉じさせない（× ボタン・Esc・外側クリック）。 */
-const dialogVisible = computed({
-  get: () => visible.value,
-  set: (open: boolean) => {
-    if (open || !saving.value) visible.value = open
-  },
-})
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
 
@@ -233,7 +226,6 @@ async function fetchGroups() {
 watch(
   [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType, () => props.scopeId],
   () => {
-    saving.value = false
     writes.invalidate()
     if (visible.value && props.member) void load()
     else requestSeq++
@@ -304,7 +296,7 @@ function toggle(groupId: number, checked: boolean) {
 }
 
 async function save() {
-  if (!props.member || loading.value || loadFailed.value || saving.value || !currentKnown.value || !changed.value || outdated.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  if (!props.member || loading.value || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   const context = loaded
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
@@ -312,13 +304,12 @@ async function save() {
     void load()
     return
   }
-  saving.value = true
   saveFailed.value = false
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
   const groupIds = [...selected.value].sort((a, b) => a - b)
   const savedView = view.value
   const started = baselineKey
-  await writes.run({
+  await whileSaving(() => writes.run({
     target: context.lockKey,
     hold: 'refetch',
     write: async () => {
@@ -348,10 +339,7 @@ async function save() {
       saving.value = false
       reconcileMember()
     },
-    onFinish: () => {
-      saving.value = false
-    },
-  })
+  }))
 }
 </script>
 
@@ -403,7 +391,7 @@ async function save() {
             <Checkbox
               binary
               :model-value="selected.has(group.id)"
-              :disabled="isDisabled(group)"
+              :disabled="inputsLocked || isDisabled(group)"
               :data-testid="`pg-check-${group.id}`"
               @update:model-value="(v: boolean) => toggle(group.id, v)"
             />

@@ -10,6 +10,7 @@ import {
   groupListScopes,
   providePageFlight,
   useInputRegistration,
+  useSavingDialog,
   useViewWriteOperations,
   viewTargetKeys,
   type ViewScope,
@@ -187,14 +188,6 @@ watch([loadFailed, generation], () => {
 const showAssignDialog = ref(false)
 const selectedGroup = ref<AdminPermissionGroup | null>(null)
 const assignUserId = ref<number | null>(null)
-const saving = ref(false)
-/** 割当の保存中は閉じさせない（× ボタン・Esc・外側クリック）。 */
-const assignDialogVisible = computed({
-  get: () => showAssignDialog.value,
-  set: (open: boolean) => {
-    if (open || !saving.value) showAssignDialog.value = open
-  },
-})
 
 /** 保存の成功。閉じた・スコープを切り替えた後は、ダイアログが知らせないので呼ばれない。 */
 function onSaved() {
@@ -222,6 +215,8 @@ watch(loading, (now) => {
 
 /** このページの単一進行。進行中は、ほかの書き込みの開始を止める。 */
 const flight = providePageFlight()
+/** 割当ダイアログの保存状態。 */
+const { saving, inputsLocked, dialogVisible: assignDialogVisible, whileSaving } = useSavingDialog(flight, showAssignDialog)
 const writes = useViewWriteOperations({
   flight,
   reloadSince,
@@ -280,7 +275,6 @@ useInputRegistration(() => showAssignDialog.value)
 // 取り直しのために割当を閉じるのは利用者の操作ではないので、数えない（拒否を知らせられるようにする）。
 watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiScopeType, apiScopeId], () => {
   if (closingForReload) return
-  saving.value = false
   writes.invalidate()
 }, { flush: 'sync' })
 
@@ -349,13 +343,12 @@ async function deleteGroup(group: AdminPermissionGroup) {
 }
 
 async function assignToUser() {
-  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value) return
+  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value || flight.busy) return
   const groupId = selectedGroup.value.id
   const userId = assignUserId.value
   const scope = apiScope.value
   const formView = view.value
-  saving.value = true
-  await writes.run({
+  await whileSaving(() => writes.run({
     target: keyOf.member(userId),
     hold: 'foreign',
     write: () => groupApi.assignPermissionGroup(scope, groupId, userId, formView),
@@ -364,10 +357,7 @@ async function assignToUser() {
       if (current) showAssignDialog.value = false
     },
     onFailure: () => showError(t('adminConsole.permissionGroups.assignError')),
-    onFinish: () => {
-      saving.value = false
-    },
-  })
+  }))
 }
 
 // 操作できなくなったら、開いているダイアログと入力を捨てる。
@@ -534,7 +524,7 @@ whenAdminGuardReady(ready, () => {
       <div class="flex flex-col gap-4">
         <div>
           <label for="admin-pg-assign-user" class="mb-1 block text-sm font-medium">{{ t('adminConsole.permissionGroups.userId') }}</label>
-          <InputNumber v-model="assignUserId" input-id="admin-pg-assign-user" class="w-full" />
+          <InputNumber v-model="assignUserId" input-id="admin-pg-assign-user" class="w-full" :disabled="inputsLocked" />
         </div>
         <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">
           {{ t('teamAffiliations.group_form.extended_scope_restricted') }}

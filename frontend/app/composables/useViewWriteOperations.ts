@@ -25,7 +25,7 @@
  * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
  *   先に取り直していれば、同じ GET を重ねない。
  */
-import { inject, provide, type InjectionKey } from 'vue'
+import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
 import { extendedScopeRejection, useExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { isClientRuntime } from '~/utils/isClientRuntime'
 
@@ -121,6 +121,36 @@ export function providePageFlight(): PageFlight {
 /** 配下の部品が呼ぶ。ページが無ければ（単体で使う場合）自分だけの進行になる。 */
 export function usePageFlight(): PageFlight {
   return inject(PAGE_FLIGHT, createPageFlight, true)
+}
+
+/**
+ * 書き込みを持つダイアログの保存状態。保存中は入力欄を無効にし、利用者の操作（× ボタン・Esc・外側クリック）で閉じさせない。
+ * 保存状態を解くのは書き込みの完了（成功・拒否・失敗）だけで、入力や監視対象の変化では解かない。
+ * 親が `open` を直接閉じる場合（対象や権限が無くなった等）は別。
+ */
+export function useSavingDialog(flight: PageFlight, open: Ref<boolean>) {
+  const saving = ref(false)
+  return {
+    saving,
+    /** 入力欄を無効にする間（このページの書き込みの進行中を含む）。 */
+    inputsLocked: computed(() => saving.value || flight.busy),
+    dialogVisible: computed({
+      get: () => open.value,
+      set: (value: boolean) => {
+        if (value || !saving.value) open.value = value
+      },
+    }),
+    /** 保存を進行として扱う。画面の操作でなくなった書き込みも、完了すれば解ける。 */
+    async whileSaving(write: () => Promise<void>): Promise<void> {
+      saving.value = true
+      try {
+        await write()
+      }
+      finally {
+        saving.value = false
+      }
+    },
+  }
 }
 
 interface WriteLock {

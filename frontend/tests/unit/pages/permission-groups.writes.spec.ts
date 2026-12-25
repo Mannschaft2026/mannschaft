@@ -91,6 +91,7 @@ beforeEach(() => {
 })
 
 interface AdminVm {
+  saving: boolean
   showAssignDialog: boolean
   assignUserId: number | null
   openAssign: (g: { id: number }) => void
@@ -1012,6 +1013,90 @@ describe.each([
     await tryClose(w)
     expect(openDialogs(w)).toBe(0)
     for (const testid of ['permission-group-create', 'group-edit-1']) expect(disabled(w, testid), testid).toBe(false)
+  })
+})
+
+/** 開いているフォームの入力欄（名前・対象ロール・権限）。 */
+const formInputs = (w: Page) => w.findComponent(TeamPermissionGroupFormDialog).findAll('input, select')
+const locked = (inputs: ReturnType<typeof formInputs>) => inputs.map(input => (input.element as HTMLInputElement).disabled)
+
+describe.each([
+  ['チーム', TeamPermissionGroupsPage],
+  ['組織', OrgPermissionGroupsPage],
+  ['管理', AdminPermissionGroupsPage],
+] as const)('%sの画面: 保存中の入力欄', (label, page) => {
+  async function save() {
+    server.view = 'OPEN'
+    const w = await mountPage(page)
+    if (label === '管理') (w.vm as unknown as AdminVm).openEdit({ id: 3 })
+    else await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    expect(locked(formInputs(w))).toContain(false)
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    return { w, release }
+  }
+
+  it('保存中は、どの入力欄も変更できない', async () => {
+    const { w, release } = await save()
+    expect(formInputs(w).length).toBeGreaterThan(2)
+    expect(locked(formInputs(w))).not.toContain(false)
+    await release()
+  })
+
+  it('保存中に監視対象が変わっても、完了までは保存状態が解除されない', async () => {
+    const { w, release } = await save()
+    // 利用者は変えられないが、監視が走っても閉じられるようにはしない。
+    const form = w.findComponent(TeamPermissionGroupFormDialog)
+    const props = form.props() as { group: { id: number } | null }
+    Object.assign(form.vm.$.props, { group: { ...props.group, id: 1 } })
+    await settle()
+    expect(disabled(w, 'pf-cancel')).toBe(true)
+    await tryClose(w)
+    expect(openDialogs(w)).toBe(1)
+    expect(locked(formInputs(w))).not.toContain(false)
+    await release()
+    expect(disabled(w, 'pf-cancel')).toBe(false)
+    expect(locked(formInputs(w))).toContain(false)
+  })
+})
+
+describe('管理の画面: 割当の保存中の入力欄', () => {
+  const userInput = (w: Page) => w.find('#admin-pg-assign-user').element as HTMLInputElement
+  async function save() {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    await settle()
+    vm.assignUserId = 42
+    await settle()
+    expect(userInput(w).disabled).toBe(false)
+    const release = holdNextWrite()
+    void vm.assignToUser()
+    await settle()
+    return { w, vm, release }
+  }
+
+  it('保存中は、ユーザー ID を変更できない', async () => {
+    const { w, release } = await save()
+    expect(userInput(w).disabled).toBe(true)
+    await release()
+  })
+
+  it('保存中にユーザー ID が変わっても、完了までは閉じられない', async () => {
+    const { w, vm, release } = await save()
+    vm.assignUserId = 43
+    await settle()
+    expect(vm.saving).toBe(true)
+    expect(disabled(w, 'admin-pg-assign-cancel')).toBe(true)
+    await tryClose(w)
+    expect(vm.showAssignDialog).toBe(true)
+    await release()
+    expect(vm.saving).toBe(false)
+    expect(disabled(w, 'admin-pg-assign-cancel')).toBe(false)
+    expect(userInput(w).disabled).toBe(false)
   })
 })
 

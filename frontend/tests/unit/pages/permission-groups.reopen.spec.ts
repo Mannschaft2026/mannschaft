@@ -128,6 +128,26 @@ describe.each([
     expect(disabled('member-permission-groups-43')).toBe(false)
   })
 
+  it('保存中は割当の入力欄を変更できず、監視対象が変わっても完了までは閉じられない', async () => {
+    const w = await mountPage()
+    await open(w)
+    await checkbox(w, 3).setValue(true)
+    let release!: () => void
+    server.holdWrite = new Promise<void>((resolve) => { release = resolve })
+    await save(w)
+    const inputs = () => dialog(w).findAll('input').map(input => (input.element as HTMLInputElement).disabled)
+    const cancel = () => w.find('[data-testid="pg-assign-cancel"]').element as HTMLButtonElement
+    expect(inputs().length).toBeGreaterThan(1)
+    expect(inputs()).not.toContain(false)
+    // 利用者は変えられないが、監視が走っても閉じられるようにはしない。
+    Object.assign(dialog(w).vm.$.props, { scopeId: 999 })
+    await settle()
+    expect(cancel().disabled).toBe(true)
+    release()
+    await settle()
+    expect(cancel().disabled).toBe(false)
+  })
+
   it('一覧を取り直した後に同じメンバーを開き直すと、新しい割当を含めて保存する', async () => {
     const w = await mountPage()
     await open(w)
