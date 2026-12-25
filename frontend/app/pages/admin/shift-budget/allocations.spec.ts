@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, h, ref } from 'vue'
+import { defineComponent, h, inject, provide, reactive, ref, toRef, type Ref } from 'vue'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import AllocationsPage from './allocations.vue'
 
@@ -15,13 +15,16 @@ const api = vi.hoisted(() => ({
   deleteAllocation: vi.fn(),
 }))
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+/** 組織の切替を再現するために、ストアは書き換えられる形で持つ。 */
+const scope = vi.hoisted(() => ({ store: null as null | { current: { type: string, id: string } } }))
 
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
-  useShiftBudgetAdminAccess: () => ({ canManageBudget: ref(true), ensureLoaded: vi.fn() }),
+  useShiftBudgetAdminAccess: () => ({ canManageBudget: ref(true), canViewBudget: ref(true), ensureLoaded: vi.fn() }),
 }))
 mockNuxtImport('useRoute', () => () => ({ query: {} }))
-mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: '10' } }))
+scope.store = reactive({ current: { type: 'organization', id: '10' } })
+mockNuxtImport('useScopeStore', () => () => scope.store)
 mockNuxtImport('useNotification', () => () => notify)
 // 入口ガードは別の番人（admin-pages-guard.spec.ts / useShiftBudgetViewGuard.spec.ts）で検査する。ここでは通した状態にする。
 vi.mock('~/composables/shift/useShiftBudgetViewGuard', async () => {
@@ -98,5 +101,152 @@ describe('予算割当ページ 保存失敗時のエラー表示', () => {
     await wrapper.find('[data-test="modal"]').trigger('click')
     await flushPromises()
     expect(notify.error).toHaveBeenCalledWith('shiftBudget.allocation.createError')
+  })
+})
+
+/** 行と操作列を実際に描く DataTable / Column の代役。ページ送りの属性とイベントも見る。 */
+const DataTableStub = defineComponent({
+  name: 'DataTable',
+  props: { value: { type: Array, default: () => [] }, paginator: Boolean, first: Number, rows: Number, totalRecords: Number },
+  emits: ['page'],
+  setup(p, { slots }) {
+    provide('rows', toRef(p, 'value'))
+    return () => h('div', { 'data-test': 'table' }, slots.default?.())
+  },
+})
+
+const ColumnStub = defineComponent({
+  name: 'Column',
+  setup(_, { slots }) {
+    const rows = inject<Ref<unknown[]>>('rows')!
+    return () => h('div', rows.value.map(data => h('div', slots.body?.({ data }))))
+  },
+})
+
+const ButtonStub = defineComponent({
+  name: 'Button',
+  props: { label: String },
+  emits: ['click'],
+  setup(p, { emit, attrs }) {
+    return () => h('button', {
+      'data-testid': attrs['data-testid'],
+      'aria-label': attrs['aria-label'],
+      onClick: () => emit('click'),
+    }, p.label)
+  },
+})
+
+const DialogStub = defineComponent({
+  name: 'Dialog',
+  props: { visible: Boolean },
+  setup(p, { slots }) {
+    return () => (p.visible ? h('div', { 'data-test': 'dialog' }, [slots.default?.(), slots.footer?.()]) : null)
+  },
+})
+
+function mountPaged() {
+  return mount(AllocationsPage, {
+    global: {
+      stubs: {
+        AllocationFormModal: Modal,
+        PageHeader: true,
+        PageLoading: true,
+        Message: true,
+        DataTable: DataTableStub,
+        Column: ColumnStub,
+        Dialog: DialogStub,
+        Button: ButtonStub,
+        ConsumptionRateBadge: true,
+        ConfirmedConsumptionsDialog: true,
+      },
+    },
+  })
+}
+
+/** id が 1..count の割当を持つサーバの代役（ページ単位で返し、total は全件数）。 */
+function serveAllocations(count: number) {
+  const ids = Array.from({ length: count }, (_, i) => i + 1)
+  api.listAllocations.mockImplementation(async (_org: number, page: number, size: number) => ({
+    items: ids.slice(page * size, (page + 1) * size).map(id => ({ id, currency: 'JPY' })),
+    total: ids.length,
+  }))
+  api.deleteAllocation.mockImplementation(async (_org: number, id: number) => {
+    ids.splice(ids.indexOf(id), 1)
+  })
+}
+
+async function goToPage(wrapper: ReturnType<typeof mountPaged>, page: number) {
+  wrapper.findComponent(DataTableStub).vm.$emit('page', { page, rows: 20 })
+  await flushPromises()
+}
+
+async function deleteFirstRow(wrapper: ReturnType<typeof mountPaged>) {
+  await wrapper.find('[data-test="table"] [aria-label="shiftBudget.allocation.delete"]').trigger('click')
+  await wrapper.findAll('[data-test="dialog"] button')
+    .find(b => b.text() === 'shiftBudget.allocation.delete')!
+    .trigger('click')
+  await flushPromises()
+}
+
+describe('予算割当ページ ページ送り（CMP-261225-1730）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    scope.store!.current = { type: 'organization', id: '10' }
+  })
+
+  it('total が 1ページ分を超えるとページ送りが出て、2ページ目の行の操作が使える', async () => {
+    serveAllocations(21)
+    const wrapper = mountPaged()
+    await flushPromises()
+    const table = () => wrapper.findComponent(DataTableStub)
+    expect(table().props('paginator')).toBe(true)
+    expect(table().props('totalRecords')).toBe(21)
+
+    await goToPage(wrapper, 1)
+
+    expect(api.listAllocations).toHaveBeenLastCalledWith(10, 1, 20)
+    expect(table().props('first')).toBe(20)
+    expect(wrapper.find('[data-testid="close-corrections-open-21"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="uncounted-shifts-open-21"]').exists()).toBe(true)
+    await wrapper.find('[data-test="table"] [aria-label="shiftBudget.allocation.edit"]').trigger('click')
+    expect(wrapper.findComponent(Modal).props('allocation')).toMatchObject({ id: 21 })
+  })
+
+  it('最後のページの最後の1件を削除したら、前のページへ戻る', async () => {
+    serveAllocations(21)
+    const wrapper = mountPaged()
+    await flushPromises()
+    await goToPage(wrapper, 1)
+
+    await deleteFirstRow(wrapper)
+
+    expect(api.deleteAllocation).toHaveBeenCalledWith(10, 21)
+    expect(api.listAllocations).toHaveBeenLastCalledWith(10, 0, 20)
+    expect(wrapper.find('[data-testid="close-corrections-open-1"]').exists()).toBe(true)
+  })
+
+  it('ほかの人の削除でページが何ページ分も消えていたら、残っている最後のページを出す', async () => {
+    serveAllocations(65)
+    const wrapper = mountPaged()
+    await flushPromises()
+    serveAllocations(25)
+
+    await goToPage(wrapper, 3)
+
+    expect(api.listAllocations).toHaveBeenLastCalledWith(10, 1, 20)
+    expect(wrapper.find('[data-testid="close-corrections-open-25"]').exists()).toBe(true)
+  })
+
+  it('組織を切り替えたら、新しい組織は先頭ページから読む', async () => {
+    serveAllocations(45)
+    const wrapper = mountPaged()
+    await flushPromises()
+    await goToPage(wrapper, 2)
+
+    scope.store!.current = { type: 'organization', id: '11' }
+    await flushPromises()
+
+    expect(api.listAllocations).toHaveBeenLastCalledWith(11, 0, 20)
+    expect(wrapper.findComponent(DataTableStub).props('first')).toBe(0)
   })
 })
