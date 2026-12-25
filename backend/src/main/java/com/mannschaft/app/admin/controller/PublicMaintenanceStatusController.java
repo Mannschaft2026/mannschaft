@@ -34,7 +34,7 @@ public class PublicMaintenanceStatusController {
     @AlwaysReachable(category = AlwaysReachableCategory.GATE_CONTROL_PLANE,
             reason = "メンテナンス中の画面が状態を知り、案内の表示と復旧を行うため")
     @GetMapping
-    @Operation(summary = "メンテナンスの状態と予告の取得")
+    @Operation(operationId = "getPublicMaintenanceStatus", summary = "メンテナンスの状態と予告の取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<PublicMaintenanceStatusResponse>> getStatus() {
         return ResponseEntity.ok().cacheControl(CacheControl.noCache()).body(ApiResponse.of(statusService.getStatus()));

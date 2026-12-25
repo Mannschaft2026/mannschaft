@@ -95,7 +95,7 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final int TOURNAMENT_AGGREGATE_AUTHENTICATED_RATE_PER_MINUTE = 80;
     /** 大会の重い集計エンドポイントの未認証上限（DB 負荷対策のため PUBLIC_API より厳しい）。 */
     private static final int TOURNAMENT_AGGREGATE_ANONYMOUS_RATE_PER_MINUTE = 20;
-    /** 低リスク静的・準静的系（contact-invite / stats / postal-code / active-incidents / region master）の認証済み上限。 */
+    /** 低リスク静的・準静的系（contact-invite / stats / postal-code / active-incidents / maintenance-status / region master）の認証済み上限。 */
     private static final int MISC_LOW_AUTHENTICATED_RATE_PER_MINUTE = 120;
     /** 低リスク静的・準静的系の未認証上限。 */
     private static final int MISC_LOW_ANONYMOUS_RATE_PER_MINUTE = 30;
@@ -265,6 +265,10 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern ACTIVE_INCIDENTS_PATH =
             Pattern.compile("^/api/v1/active-incidents$");
 
+    /** F10.1: 公開のメンテナンス状態と予告。画面が60秒ごとに読む。 */
+    private static final Pattern MAINTENANCE_STATUS_PATH =
+            Pattern.compile("^/api/v1/public/maintenance-status$");
+
     /** 公開検索で使用する都道府県・市区町村の読み取り専用マスタ。 */
     private static final Pattern REGION_MASTER_PATH =
             Pattern.compile("^/api/v1/master/prefectures(/[^/]+/cities)?$");
@@ -310,7 +314,7 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
         /** 公開大会 重い集計系（順位表・マトリクス・ランキング・組み合わせ表・埋め込み版）。 */
         TOURNAMENT_AGGREGATE(TOURNAMENT_AGGREGATE_AUTHENTICATED_RATE_PER_MINUTE,
                 TOURNAMENT_AGGREGATE_ANONYMOUS_RATE_PER_MINUTE),
-        /** 低リスク静的・準静的系（contact-invite / stats / postal-code / active-incidents）。 */
+        /** 低リスク静的・準静的系（contact-invite / stats / postal-code / active-incidents / maintenance-status / region master）。 */
         MISC_LOW(MISC_LOW_AUTHENTICATED_RATE_PER_MINUTE, MISC_LOW_ANONYMOUS_RATE_PER_MINUTE),
         /** 署名検証済み POST Webhook 系。 */
         WEBHOOK(WEBHOOK_RATE_PER_MINUTE, WEBHOOK_RATE_PER_MINUTE);
@@ -429,6 +433,7 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
                 || PUBLIC_STATS_PATH.matcher(path).matches()
                 || POSTAL_CODE_POLICIES_PATH.matcher(path).matches()
                 || ACTIVE_INCIDENTS_PATH.matcher(path).matches()
+                || MAINTENANCE_STATUS_PATH.matcher(path).matches()
                 || REGION_MASTER_PATH.matcher(path).matches()) {
             return Target.MISC_LOW;
         }
