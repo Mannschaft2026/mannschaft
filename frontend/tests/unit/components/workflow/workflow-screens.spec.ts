@@ -6,6 +6,7 @@ import WorkflowRequestDetail from '~/components/workflow/WorkflowRequestDetail.v
 import WorkflowRequestForm from '~/components/workflow/WorkflowRequestForm.vue'
 import WorkflowRequestList from '~/components/workflow/WorkflowRequestList.vue'
 import WorkflowTemplateList from '~/components/workflow/WorkflowTemplateList.vue'
+import OrganizationWorkflowsPage from '~/pages/organizations/[slug]/workflows/index.vue'
 
 /** ワークフロー画面の受け入れ条件 F-2〜F-10（CMP-261226-0021）。 */
 const { api, notice, getSeals, getTeamMembers, getOrgMembers, role, handleApiError } = vi.hoisted(() => {
@@ -350,6 +351,19 @@ describe('F-8 押印', () => {
     expect(wrapper!.find('a[href="/settings/seals"]').exists()).toBe(false)
     await click('再試行')
     expect(getSeals).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('F-10 テンプレート管理は管理者だけ', () => {
+  it.each([[false], [true]])('申請一覧のページの導線（管理者=%s）', async (admin) => {
+    role.admin = admin
+    await mount(OrganizationWorkflowsPage)
+    expect(buttons('テンプレート管理')).toHaveLength(admin ? 1 : 0)
+  })
+  it('編集できない人のテンプレート一覧には作成・編集を出さない', async () => {
+    await mount(WorkflowTemplateList, { canEdit: false })
+    expect(buttons('テンプレート作成')).toHaveLength(0)
+    expect(buttons('テンプレートを編集')).toHaveLength(0)
   })
 })
 
