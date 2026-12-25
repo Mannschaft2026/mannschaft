@@ -235,6 +235,38 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       expect(rows()[0]!.textContent).toContain('終了')
     })
 
+    it('退会した回答者・未回答者は、空欄ではなく退会済みと分かる名前と頭文字で出す', async () => {
+      server.state.checks = [check(scopeType, { targets: [77, 88], answers: [{ userId: 77, status: 'SAFE', message: null }] })]
+      await open(page, { check: '5' })
+      for (const id of ['safety-result-responses', 'safety-result-unresponded-users']) {
+        expect(text(id)).toContain('退会済みユーザー')
+        expect(must(id).querySelector('.p-avatar')!.textContent).toBe('退')
+      }
+    })
+
+    it('発動後の加入者が回答しても、未回答者の数と一覧は発動時点の在籍者だけで数える', async () => {
+      server.state.checks = [check(scopeType, { targets: [1, 2], answers: [{ userId: 2, status: 'SAFE', message: null }, { userId: 5, status: 'SAFE', message: null }] })]
+      await open(page, { check: '5' })
+      expect(text('safety-result-unresponded')).toBe('1未回答')
+      expect(text('safety-result-unresponded-users')).toContain('自分 太郎')
+      expect(text('safety-result-unresponded-users')).not.toContain('後から 加入')
+      expect(text('safety-result-responses')).toContain('後から 加入')
+      expect(text('safety-result-rate')).toBe('100%回答率')
+    })
+
+    it('5分以内にもう一度リマインダーを送ると、理由を出して最新の内容に取り直す', async () => {
+      server.state.checks = [check(scopeType)]
+      await open(page, { check: '5' })
+      await press('safety-check-remind')
+      mocks.notify.success.mockClear()
+      server.state.checks[0]!.answers.push({ userId: 4, status: 'SAFE', message: '遅れました' })
+      await press('safety-check-remind')
+      expect(lastError()).toBe('前回のリマインダーから時間が経っていないため、まだ送信できません')
+      expect(mocks.notify.success).not.toHaveBeenCalled()
+      expect(text('safety-result-responses')).toContain('遅れました')
+      expect(rows()[0]!.textContent).toContain('回答率: 75%')
+    })
+
     it.each([['詳細', /\/5$/], ['結果', /\/results$/], ['未回答者', /\/unresponded$/]] as const)('%sの取得に失敗したらエラー表示にし、再試行で戻る', async (_label, target) => {
       server.state.checks = [check(scopeType)]
       server.state.before = (c) => {
@@ -339,6 +371,111 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       await open(page, { check: '5' })
       expect(q('safety-respond-submit')).toBeNull()
       expect(q('safety-respond-not-target')).not.toBeNull()
+    })
+  })
+
+  describe('送信中に選択を替える', () => {
+    /** POST を止めておき、呼ぶと再開する。 */
+    function holdPost() {
+      let release = () => {}
+      server.state.before = (c) => {
+        if (c.method === 'POST') return new Promise<void>((resolve) => { release = resolve })
+      }
+      return async () => {
+        server.state.before = undefined
+        release()
+        await flush()
+      }
+    }
+    const select = async (id: number) => press(`safety-check-item-${id}`)
+    const two = () => [check(scopeType), check(scopeType, { id: 6, title: '台風の確認' })]
+    const listCalls = () => calls('GET', /safety-checks$/).length
+    const expectOtherRowUntouched = () => {
+      expect(text('safety-check-detail')).toContain('台風の確認')
+      expect(text('safety-check-status')).toBe('受付中')
+      expect(must<HTMLButtonElement>('safety-respond-submit').disabled).toBe(false)
+    }
+
+    it.each([['別の行を選ぶ', true], ['選択を外す', false]] as const)('回答中に%sと、送信元の札が更新され、成功を知らせる', async (_label, other) => {
+      server.state.role = 'MEMBER'
+      server.state.checks = two()
+      await open(page, { check: '5' })
+      const resume = holdPost()
+      must<HTMLInputElement>('safety-respond-SAFE').click()
+      await press('safety-respond-submit')
+      if (other) await select(6)
+      else {
+        mocks.route.query = {}
+        await flush()
+      }
+      if (other) expectOtherRowUntouched()
+      await resume()
+      expect(mocks.notify.success).toHaveBeenLastCalledWith('回答を送信しました')
+      expect(rows().map(r => /回答済み|未回答/.exec(r.textContent!)![0])).toEqual(['回答済み', '未回答'])
+      if (other) expectOtherRowUntouched()
+      else expect(q('safety-check-detail')).toBeNull()
+    })
+
+    it.each([['別の行を選ぶ', true], ['選択を外す', false]] as const)('終了中に%sと、送信元の札が終了に替わり、成功を知らせる', async (_label, other) => {
+      server.state.checks = two()
+      await open(page, { check: '5' })
+      const resume = holdPost()
+      await press('safety-check-close')
+      if (other) {
+        await select(6)
+        expectOtherRowUntouched()
+        expect(must<HTMLButtonElement>('safety-check-close').disabled).toBe(false)
+        expect(must<HTMLButtonElement>('safety-check-remind').disabled).toBe(false)
+      } else {
+        mocks.route.query = {}
+        await flush()
+      }
+      await resume()
+      expect(mocks.notify.success).toHaveBeenLastCalledWith('安否確認を終了しました')
+      expect(rows().map(r => /受付中|終了/.exec(r.textContent!)![0])).toEqual(['終了', '受付中'])
+      if (other) expectOtherRowUntouched()
+    })
+
+    it('リマインド中に別の行を選んでも、一覧を取り直し、別の行の詳細は取り直さない', async () => {
+      server.state.checks = two()
+      await open(page, { check: '5' })
+      const resume = holdPost()
+      await press('safety-check-remind')
+      await select(6)
+      expect(must<HTMLButtonElement>('safety-check-remind').disabled).toBe(false)
+      const before = [listCalls(), calls('GET', /\/6$/).length]
+      await resume()
+      expect(mocks.notify.success).toHaveBeenLastCalledWith('リマインダーを送信しました')
+      expect([listCalls(), calls('GET', /\/6$/).length]).toEqual([before[0]! + 1, before[1]])
+      expectOtherRowUntouched()
+    })
+
+    it.each([['回答', 'safety-respond-submit'], ['リマインド', 'safety-check-remind'], ['終了', 'safety-check-close']] as const)('%s中に別の行を選び、先に終了されていたら、理由を出して一覧を取り直す', async (_label, button) => {
+      server.state.checks = two()
+      await open(page, { check: '5' })
+      const resume = holdPost()
+      must<HTMLInputElement>('safety-respond-SAFE').click()
+      await press(button)
+      await select(6)
+      server.state.checks[0]!.status = 'CLOSED'
+      await resume()
+      expect(lastError()).toBe('この安否確認はすでに終了しています')
+      expect(rows().map(r => /受付中|終了/.exec(r.textContent!)![0])).toEqual(['終了', '受付中'])
+      expectOtherRowUntouched()
+    })
+
+    it('元の行に戻っても送信中のままで、二重に送れず、完了すると自分の回答が出る', async () => {
+      server.state.checks = two()
+      await open(page, { check: '5' })
+      const resume = holdPost()
+      must<HTMLInputElement>('safety-respond-SAFE').click()
+      await press('safety-respond-submit')
+      await select(6)
+      await select(5)
+      expect(must<HTMLButtonElement>('safety-respond-submit').disabled).toBe(true)
+      expect(calls('POST', /respond$/)).toHaveLength(1)
+      await resume()
+      expect(text('safety-my-response')).toContain('無事')
     })
   })
 
