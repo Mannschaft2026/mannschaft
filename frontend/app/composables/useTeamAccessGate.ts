@@ -1,10 +1,16 @@
-import type { MaybeRefOrGetter } from 'vue'
+import type { InjectionKey, MaybeRefOrGetter } from 'vue'
 import type { TeamResponse } from '~/types/team'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
 
 /** ゲートの状態。ok 以外のとき、呼び出し側は本文の API を呼んではならない。 */
 export type TeamAccessGateState = 'loading' | 'ok' | 'notFound' | 'error'
+
+/**
+ * このゲートを通したページ配下の部品（入口判定の ScopeDeniedEntry）が、承認後にゲートを取り直すための口
+ * （CMP-261010-1128 AC-1128-33）。
+ */
+export const TEAM_ACCESS_GATE_RELOAD: InjectionKey<() => Promise<void>> = Symbol('teamAccessGateReload')
 
 /**
  * チーム配下の個別ページ（親シェル対象外の系統 2）が最初に通す、チーム詳細の可否判定
@@ -74,6 +80,8 @@ export function useTeamAccessGate(slug: MaybeRefOrGetter<string>) {
   function onOk(fn: () => unknown): void {
     watch(state, (s) => { if (s === 'ok') void fn() }, { immediate: true })
   }
+
+  if (getCurrentInstance()) provide(TEAM_ACCESS_GATE_RELOAD, load)
 
   watch(() => toValue(slug), () => { void load() })
   onBeforeUnmount(() => { ++seq })
