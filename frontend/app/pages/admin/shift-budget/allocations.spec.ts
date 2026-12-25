@@ -250,3 +250,70 @@ describe('予算割当ページ ページ送り（CMP-261225-1730）', () => {
     expect(wrapper.findComponent(DataTableStub).props('first')).toBe(0)
   })
 })
+
+type ListResponse = { items: { id: number, currency: string }[], total: number }
+
+/** 一覧の応答を1件ずつ保留し、テストが返す順を決められるようにする。 */
+function holdResponses() {
+  const pending: { org: number, page: number, resolve: (res: ListResponse) => void }[] = []
+  api.listAllocations.mockImplementation((org: number, page: number) =>
+    new Promise<ListResponse>(resolve => pending.push({ org, page, resolve })))
+  return pending
+}
+
+function rowsFrom(firstId: number, count: number, total: number): ListResponse {
+  return { items: Array.from({ length: count }, (_, i) => ({ id: firstId + i, currency: 'JPY' })), total }
+}
+
+type PagingVm = { onPage: (event: { page: number, rows: number }) => void }
+
+describe('予算割当ページ 一覧の応答の追い越し（CMP-261225-1730）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    scope.store!.current = { type: 'organization', id: '10' }
+  })
+
+  it('組織の切替後に、前の組織の範囲外ページの空応答が遅れて返っても、新しい組織の1ページ目のまま', async () => {
+    const pending = holdResponses()
+    const wrapper = mountPaged()
+    await flushPromises()
+    pending[0]!.resolve(rowsFrom(1001, 20, 45))
+    await flushPromises()
+    await goToPage(wrapper, 2)
+
+    scope.store!.current = { type: 'organization', id: '11' }
+    await flushPromises()
+    pending[2]!.resolve(rowsFrom(2001, 20, 30))
+    await flushPromises()
+    pending[1]!.resolve({ items: [], total: 20 })
+    await flushPromises()
+
+    expect(pending.map(p => [p.org, p.page])).toEqual([[10, 0], [10, 2], [11, 0]])
+    const table = wrapper.findComponent(DataTableStub)
+    expect(table.props('first')).toBe(0)
+    expect(table.props('totalRecords')).toBe(30)
+    expect(wrapper.find('[data-testid="close-corrections-open-2001"]').exists()).toBe(true)
+  })
+
+  it('続けてページを移ったとき、遅れて返った古いページの応答で表示が巻き戻らない', async () => {
+    const pending = holdResponses()
+    const wrapper = mountPaged()
+    await flushPromises()
+    pending[0]!.resolve(rowsFrom(1, 20, 65))
+    await flushPromises()
+    await goToPage(wrapper, 1)
+    // 読み込み中は表が出ないので、続けての移動はページの操作を直接呼ぶ
+    ;(wrapper.vm as unknown as PagingVm).onPage({ page: 2, rows: 20 })
+    await flushPromises()
+
+    pending[2]!.resolve(rowsFrom(41, 20, 65))
+    await flushPromises()
+    pending[1]!.resolve(rowsFrom(21, 20, 65))
+    await flushPromises()
+
+    expect(pending.map(p => p.page)).toEqual([0, 1, 2])
+    expect(wrapper.findComponent(DataTableStub).props('first')).toBe(40)
+    expect(wrapper.find('[data-testid="close-corrections-open-41"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="close-corrections-open-21"]').exists()).toBe(false)
+  })
+})
