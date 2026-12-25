@@ -94,6 +94,13 @@ class SurveyResultServiceTest {
     @InjectMocks
     private SurveyResultService surveyResultService;
 
+    private com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator authorDecorator;
+
+    /** Controller と同じ順（素材の取得 → 回答者名の解決）で回答者一覧を得る。 */
+    private List<RespondentResponse> respondents(Long surveyId, Long userId) {
+        return authorDecorator.respondents(surveyResultService.getRespondents(surveyId, userId));
+    }
+
     /**
      * 母集団解決（{@link com.mannschaft.app.survey.service.SurveyUniverseResolver}）は
      * <b>本物</b>を注入する。ここをモックにすると「どの母集団を数えるか」という本質が
@@ -125,7 +132,7 @@ class SurveyResultServiceTest {
     /** 回答者名の解決（名無しさん・CMP-261222-2300）は実クラスを差し込み、最下層だけをスタブする。 */
     @org.junit.jupiter.api.BeforeEach
     void 回答者名の解決を実クラスで注入する() {
-        org.springframework.test.util.ReflectionTestUtils.setField(surveyResultService, "authorResolver",
+        authorDecorator = new com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator(
                 new com.mannschaft.app.common.authorship.ScopedAuthorResolver(
                         userRepository, membershipRepository, organizationMembershipService, mediaUrlResolver));
         // 引かれた users は全員チームに在籍している（名無しの分岐は SurveyNanashiRespondentContractIT が固定する）
@@ -410,7 +417,7 @@ class SurveyResultServiceTest {
             setupAdminScenario(survey);
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then
             assertAdminResult(result);
@@ -433,7 +440,7 @@ class SurveyResultServiceTest {
             setupAdminScenario(survey);
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then
             assertAdminResult(result);
@@ -456,7 +463,7 @@ class SurveyResultServiceTest {
             setupAdminScenario(survey);
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then
             assertAdminResult(result);
@@ -639,7 +646,7 @@ class SurveyResultServiceTest {
             given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(respondedUser, unrespondedUser));
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, MEMBER_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, MEMBER_USER_ID);
 
             // Then: 未回答者（MEMBER_USER_ID）のみ返却、respondedAt は null
             assertThat(result).hasSize(1);
@@ -711,7 +718,7 @@ class SurveyResultServiceTest {
                     .willReturn(List.of(u1, u2, u3, u4, u5));
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then: 母集団 5 名全て返却。回答済み 2 名（10, 30）の respondedAt は非 null
             assertThat(result).hasSize(5);
@@ -751,7 +758,7 @@ class SurveyResultServiceTest {
             given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(u1, u2));
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then: 母集団 2 名（targets ベース）。userRoleRepository は呼ばれない
             assertThat(result).hasSize(2);

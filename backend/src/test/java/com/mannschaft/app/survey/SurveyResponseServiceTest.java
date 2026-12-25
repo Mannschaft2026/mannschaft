@@ -104,13 +104,15 @@ class SurveyResponseServiceTest {
     @InjectMocks
     private SurveyResponseService surveyResponseService;
 
+    private com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator authorDecorator;
+
     private static final Long SURVEY_ID = 100L;
     private static final Long USER_ID = 10L;
 
     /** 回答者名の解決（名無しさん・CMP-261222-2300）は実クラスを差し込み、最下層だけをスタブする。 */
     @org.junit.jupiter.api.BeforeEach
     void 回答者名の解決を実クラスで注入する() {
-        org.springframework.test.util.ReflectionTestUtils.setField(surveyResponseService, "authorResolver",
+        authorDecorator = new com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator(
                 new com.mannschaft.app.common.authorship.ScopedAuthorResolver(
                         userRepository, membershipRepository, organizationMembershipService, mediaUrlResolver));
         // 引かれた users は全員チームに在籍している（名無しの分岐は SurveyNanashiRespondentContractIT が固定する）
@@ -744,8 +746,8 @@ class SurveyResponseServiceTest {
             given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(user));
 
             // When
-            UserResponseDetailResponse result =
-                    surveyResponseService.getResponseByUser(SURVEY_ID, targetUser, USER_ID);
+            UserResponseDetailResponse result = authorDecorator.responseByUser(
+                    surveyResponseService.getResponseByUser(SURVEY_ID, targetUser, USER_ID));
 
             // Then
             assertThat(result.surveyId()).isEqualTo(SURVEY_ID);

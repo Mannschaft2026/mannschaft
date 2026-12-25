@@ -5,6 +5,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.survey.dto.SubmitResponseRequest;
 import com.mannschaft.app.survey.dto.SurveyResponseEntry;
 import com.mannschaft.app.survey.dto.UserResponseDetailResponse;
+import com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator;
 import com.mannschaft.app.survey.service.SurveyResponseService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,7 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class SurveyResponseController {
 
     private final SurveyResponseService responseService;
-
+    private final SurveyRespondentAuthorDecorator authorDecorator;
 
     /**
      * アンケートに回答を送信する。
@@ -61,8 +62,9 @@ public class SurveyResponseController {
     public ResponseEntity<ApiResponse<UserResponseDetailResponse>> getResponseByUser(
             @PathVariable Long surveyId,
             @PathVariable Long userId) {
-        UserResponseDetailResponse response = responseService.getResponseByUser(
-                surveyId, userId, SecurityUtils.getCurrentUserId());
+        // 素材の取得（TX 内）→ 回答者名の解決（TX 外）
+        UserResponseDetailResponse response = authorDecorator.responseByUser(
+                responseService.getResponseByUser(surveyId, userId, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
