@@ -49,6 +49,7 @@
     "detail": {
       "status_changed": "Status geändert",
       "status_change_failed": "Der Status konnte nicht geändert werden",
+      "status_conflict": "Der Status konnte nicht geändert werden. Möglicherweise hat jemand anderes ihn zuvor geändert. Bitte prüfen Sie den aktuellen Stand",
       "assigned": "Zuständige Person zugewiesen",
       "assign_failed": "Die zuständige Person konnte nicht zugewiesen werden",
       "deleted": "Vorfall gelöscht",
@@ -87,7 +88,7 @@
       "name": "Name",
       "name_placeholder": "Name der Kategorie",
       "description_placeholder": "Beschreibung der Kategorie",
-      "icon": "Symbol (PrimeIcon)",
+      "icon": "Symbol (Emoji oder PrimeIcon-Name)",
       "color": "Farbe",
       "color_invalid": "Farbe im Format #RRGGBB eingeben",
       "sla_hours": "SLA (Stunden)",

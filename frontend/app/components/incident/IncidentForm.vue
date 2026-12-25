@@ -42,16 +42,22 @@ async function loadCategories() {
   } catch { /* silent */ }
 }
 
+/** フォームを初期化するたびに進め、それより前に出した読込の応答を捨てる。 */
+let loadSequence = 0
+
 async function loadExisting() {
   if (!props.editId) return
+  const sequence = loadSequence
   try {
     const res = await getIncident(props.editId)
+    if (sequence !== loadSequence) return
     title.value = res.data.title
     description.value = res.data.description || ''
     categoryId.value = res.data.categoryId ?? undefined
     priority.value = res.data.priority
     loaded.value = true
   } catch {
+    if (sequence !== loadSequence) return
     showError(t('incident.page.load_failed'))
   }
 }
@@ -90,6 +96,7 @@ async function onSubmit() {
 }
 
 function resetForm() {
+  loadSequence++
   title.value = ''
   description.value = ''
   categoryId.value = undefined

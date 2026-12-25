@@ -65,6 +65,11 @@ function getPriorityLabel(priority: string): string {
   return labels[priority] || priority
 }
 
+function errorStatus(error: unknown): number | undefined {
+  const e = error as { statusCode?: number; status?: number; response?: { status?: number } }
+  return e.statusCode ?? e.status ?? e.response?.status
+}
+
 async function loadIncident() {
   loading.value = true
   loadError.value = null
@@ -73,18 +78,16 @@ async function loadIncident() {
   histories.value = []
   historyLoadFailed.value = false
   try {
-    const [incRes, comRes, hisRes] = await Promise.all([
+    // 履歴だけの失敗は loadHistories が履歴欄に閉じ込める
+    const [incRes, comRes] = await Promise.all([
       getIncident(props.incidentId),
       getComments(props.incidentId),
-      getStatusHistories(props.incidentId),
+      loadHistories(),
     ])
     incident.value = incRes.data
     comments.value = comRes.data
-    histories.value = hisRes.data
   } catch (error) {
-    const status = (error as { statusCode?: number; status?: number; response?: { status?: number } }).statusCode
-      ?? (error as { status?: number }).status
-      ?? (error as { response?: { status?: number } }).response?.status
+    const status = errorStatus(error)
     loadError.value = status === 403 || status === 404 ? 'forbidden' : 'unexpected'
     showError(t('incident.page.load_failed'))
   } finally {
@@ -121,6 +124,14 @@ function openStatusDialog() {
   showStatusDialog.value = true
 }
 
+/** 取り直しで選択中の遷移が選べなくなったら選び直し、何も選べなければ閉じる。 */
+function syncSelectedStatus() {
+  const allowed = incident.value?.allowedTransitions ?? []
+  const first = allowed[0]
+  if (!first) showStatusDialog.value = false
+  else if (!allowed.includes(selectedStatus.value)) selectedStatus.value = first
+}
+
 async function onChangeStatus() {
   if (submitting.value || !canSubmitStatus.value) return
   submitting.value = true
@@ -134,8 +145,13 @@ async function onChangeStatus() {
     showSuccess(t('incident.detail.status_changed'))
     emit('updated')
     await loadHistories()
-  } catch {
-    showError(t('incident.detail.status_change_failed'))
+  } catch (error) {
+    showError(errorStatus(error) === 409
+      ? t('incident.detail.status_conflict')
+      : t('incident.detail.status_change_failed'))
+    // 他の人の変更などで画面が古い可能性があるので、本体と履歴を取り直す
+    await Promise.all([refresh(), loadHistories()])
+    syncSelectedStatus()
   } finally {
     submitting.value = false
   }

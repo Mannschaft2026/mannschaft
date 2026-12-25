@@ -5,8 +5,11 @@
  *   - 管理者が報告 → 編集（説明を空にする）→ 受付 → 対応中 → 解決 →（報告者本人として）再オープン（理由必須）
  *     → 対応中 → 解決 → 確認済み → クローズ
  *   - 管理者でも報告者でもないメンバーは、URL を直打ちしても詳細を見られない
+ *   - 管理者がカテゴリを無効にして、再び有効にできる（報告フォームには有効なものだけが出る）
+ *   - 管理者でない報告者は、チームの詳細で編集でき、解決済みの件は「確認済み」「再オープン」だけを選べる
  *
- * 一般メンバーには「報告」ボタンが無いため、報告者は管理者自身にする。
+ * 一般メンバーには「報告」ボタンが無いため、画面から通す流れの報告者は管理者自身にし、
+ * 管理者でない報告者の件は API で起票する。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/incident-lifecycle.real.spec.ts -c playwright-real.config.ts --project chromium-real
@@ -20,7 +23,7 @@ test.setTimeout(600_000)
 
 const MEMBER = 'e2e-user@test.mannschaft.local'
 const m = messages('ja', 'incident')
-const [common, list, form, detail] = [m.page!, m.list!, m.form!, m.detail!]
+const [common, list, form, detail, category] = [m.page!, m.list!, m.form!, m.detail!, m.category!]
 const b = button('ja')
 
 const toast = (page: Page, text: string) =>
@@ -45,20 +48,21 @@ async function changeStatus(page: Page, to: string, comment?: string) {
   if (comment) await expect(page.getByTestId('incident-status-history')).toContainText(comment)
 }
 
-/** ログイン中の利用者が ADMIN を務めるチーム・組織の slug。 */
-async function adminSlug(page: Page, kind: 'teams' | 'organizations'): Promise<string> {
+type Scope = { id: number; slug: string; role: string }
+/** ログイン中の利用者が ADMIN を務めるチーム・組織。 */
+async function adminScope(page: Page, kind: 'teams' | 'organizations'): Promise<Scope> {
   const res = await page.request.get(`${BE}/api/v1/me/${kind}`)
   expect(res.ok()).toBe(true)
-  const scopes = ((await res.json()) as { data: { slug: string; role: string }[] }).data
+  const scopes = ((await res.json()) as { data: Scope[] }).data
   const scope = scopes.find((s) => s.role === 'ADMIN')
   expect(scope, `ADMIN を務める ${kind}`).toBeDefined()
-  return scope!.slug
+  return scope!
 }
 
 for (const kind of ['organizations', 'teams'] as const) {
   test(`${kind}: 報告から編集・再オープンを経てクローズできる`, async ({ page, browser }) => {
     await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
-    const path = `/${kind}/${await adminSlug(page, kind)}/incidents`
+    const path = `/${kind}/${(await adminScope(page, kind)).slug}/incidents`
     const dialog = page.getByRole('dialog')
     const title = `lifecycle ${kind} ${Date.now()}`
     let incidentId: string | null = null
@@ -135,3 +139,122 @@ for (const kind of ['organizations', 'teams'] as const) {
     }
   })
 }
+
+for (const kind of ['organizations', 'teams'] as const) {
+  test(`${kind}: カテゴリを無効にして、再び有効にできる`, async ({ page }) => {
+    await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+    const scope = await adminScope(page, kind)
+    const dialog = page.getByRole('dialog')
+    const name = `lifecycle category ${kind} ${Date.now()}`
+    const card = dialog.locator('div.rounded-lg.border').filter({ hasText: name })
+    const openManager = async () => {
+      await named(page, common.category_manage!).click()
+      await expect(dialog).toContainText(common.category_manage!)
+    }
+    const closeDialog = async () => {
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+    }
+    const toggleActive = async () => {
+      await card.locator('button:has(.pi-pencil)').click()
+      await dialog.locator('.p-toggleswitch').click()
+      await dialog.getByRole('button', { name: b.update!, exact: true }).click()
+      await toast(page, category.updated!)
+    }
+    const expectSelectable = async (count: number) => {
+      // 選択肢の取得が終わってから数える
+      await Promise.all([
+        page.waitForResponse((r) => r.url().includes('/api/v1/incidents/categories?') && r.ok()),
+        named(page, list.report!).click(),
+      ])
+      await dialog.locator('.p-select').first().click()
+      await expect(page.locator('.p-select-overlay')).toBeVisible()
+      await expect(page.getByRole('option', { name, exact: true })).toHaveCount(count)
+      await dialog.getByText(form.report_title!, { exact: true }).click()
+      await dialog.getByRole('button', { name: b.cancel!, exact: true }).click()
+      await expect(dialog).toHaveCount(0)
+    }
+    try {
+      await open(page, `/${kind}/${scope.slug}/incidents`, 'ja')
+      await openManager()
+      await dialog.getByRole('button', { name: category.create_new!, exact: true }).click()
+      await dialog.getByPlaceholder(category.name_placeholder!, { exact: true }).fill(name)
+      await dialog.getByRole('button', { name: b.create!, exact: true }).click()
+      await toast(page, category.created!)
+
+      await toggleActive()
+      await expect(card.getByText(category.inactive!, { exact: true })).toBeVisible()
+      await closeDialog()
+      await expectSelectable(0)
+
+      await openManager()
+      await expect(card.getByText(category.inactive!, { exact: true })).toBeVisible()
+      await toggleActive()
+      await expect(card).toBeVisible()
+      await expect(card.getByText(category.inactive!, { exact: true })).toHaveCount(0)
+      await closeDialog()
+      await expectSelectable(1)
+    } finally {
+      const scopeType = kind === 'teams' ? 'TEAM' : 'ORGANIZATION'
+      const res = await page.request.get(
+        `${BE}/api/v1/incidents/categories?scopeType=${scopeType}&scopeId=${scope.id}&includeInactive=true`,
+      )
+      expect(res.ok(), '後始末: カテゴリの取得').toBe(true)
+      for (const created of ((await res.json()) as { data: { id: number; name: string }[] }).data) {
+        if (created.name !== name) continue
+        const removed = await page.request.delete(`${BE}/api/v1/incidents/categories/${created.id}`)
+        expect(removed.ok(), `後始末: category ${created.id}`).toBe(true)
+      }
+    }
+  })
+}
+
+test('管理者でない報告者は、チームの詳細で編集でき、解決済みは確認済みか再オープンだけを選べる', async ({ page, browser }) => {
+  await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+  const team = await adminScope(page, 'teams')
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+  const reporter = await context.newPage()
+  const title = `lifecycle reporter ${Date.now()}`
+  let incidentId: number | null = null
+  try {
+    await loginViaApi(reporter, { email: MEMBER, password: PASSWORD }, { apiBaseUrl: BE })
+    const created = await reporter.request.post(`${BE}/api/v1/incidents`, {
+      data: { scopeType: 'TEAM', scopeId: team.id, title, priority: 'MEDIUM' },
+    })
+    expect(created.status(), '一般メンバーの起票').toBe(201)
+    incidentId = ((await created.json()) as { data: { id: number } }).data.id
+    for (const status of ['ACKNOWLEDGED', 'IN_PROGRESS', 'RESOLVED']) {
+      const res = await page.request.patch(`${BE}/api/v1/incidents/${incidentId}/status`, { data: { status } })
+      expect(res.ok(), status).toBe(true)
+    }
+
+    await open(reporter, `/teams/${team.slug}/incidents?incidentId=${incidentId}`, 'ja')
+    await expect(reporter.getByTestId('incident-status')).toHaveText(common.status_resolved!)
+    await expect(named(reporter, detail.assign!)).toHaveCount(0)
+    await expect(named(reporter, b.delete!)).toHaveCount(0)
+
+    const dialog = reporter.getByRole('dialog')
+    const edited = `${title} edited`
+    await named(reporter, b.edit!).click()
+    const titleInput = dialog.getByPlaceholder(form.title_placeholder!, { exact: true })
+    await expect(titleInput).toHaveValue(title)
+    await titleInput.fill(edited)
+    await dialog.getByRole('button', { name: b.update!, exact: true }).click()
+    await toast(reporter, form.updated!)
+    await expect(reporter.getByRole('heading', { name: edited, exact: true })).toBeVisible()
+
+    await named(reporter, detail.change_status!).click()
+    await dialog.locator('.p-select').click()
+    await expect(reporter.getByRole('option')).toHaveText([common.status_confirmed!, common.status_reopened!])
+    await reporter.getByRole('option', { name: common.status_confirmed!, exact: true }).click()
+    await dialog.getByRole('button', { name: detail.change!, exact: true }).click()
+    await toast(reporter, detail.status_changed!)
+    await expect(reporter.getByTestId('incident-status')).toHaveText(common.status_confirmed!)
+  } finally {
+    await context.close()
+    if (incidentId) {
+      const res = await page.request.delete(`${BE}/api/v1/incidents/${incidentId}`)
+      expect(res.ok(), `後始末: incident ${incidentId}`).toBe(true)
+    }
+  }
+})

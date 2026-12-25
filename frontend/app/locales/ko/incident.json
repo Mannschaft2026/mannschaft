@@ -49,6 +49,7 @@
     "detail": {
       "status_changed": "상태를 변경했습니다",
       "status_change_failed": "상태를 변경하지 못했습니다",
+      "status_conflict": "상태를 변경하지 못했습니다. 다른 사용자가 먼저 변경했을 수 있습니다. 최신 상태를 확인하세요",
       "assigned": "담당자를 배정했습니다",
       "assign_failed": "담당자를 배정하지 못했습니다",
       "deleted": "인시던트를 삭제했습니다",
@@ -87,7 +88,7 @@
       "name": "이름",
       "name_placeholder": "카테고리 이름",
       "description_placeholder": "카테고리 설명",
-      "icon": "아이콘 (PrimeIcon)",
+      "icon": "아이콘(이모지 또는 PrimeIcon 이름)",
       "color": "색상",
       "color_invalid": "색상은 #RRGGBB 형식으로 입력하세요",
       "sla_hours": "SLA(시간)",

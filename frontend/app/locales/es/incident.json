@@ -49,6 +49,7 @@
     "detail": {
       "status_changed": "Estado cambiado",
       "status_change_failed": "No se pudo cambiar el estado",
+      "status_conflict": "No se pudo cambiar el estado. Es posible que otra persona lo haya cambiado antes. Compruebe el estado más reciente",
       "assigned": "Responsable asignado",
       "assign_failed": "No se pudo asignar el responsable",
       "deleted": "Incidente eliminado",
@@ -87,7 +88,7 @@
       "name": "Nombre",
       "name_placeholder": "Nombre de la categoría",
       "description_placeholder": "Descripción de la categoría",
-      "icon": "Icono (PrimeIcon)",
+      "icon": "Icono (emoji o nombre de PrimeIcon)",
       "color": "Color",
       "color_invalid": "Introduzca el color en formato #RRGGBB",
       "sla_hours": "SLA (horas)",

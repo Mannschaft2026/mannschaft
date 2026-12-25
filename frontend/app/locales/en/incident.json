@@ -49,6 +49,7 @@
     "detail": {
       "status_changed": "Status changed",
       "status_change_failed": "Failed to change the status",
+      "status_conflict": "Could not change the status. Someone else may have changed it first. Please check the latest state",
       "assigned": "Assignee set",
       "assign_failed": "Failed to set the assignee",
       "deleted": "Incident deleted",
@@ -87,7 +88,7 @@
       "name": "Name",
       "name_placeholder": "Category name",
       "description_placeholder": "Category description",
-      "icon": "Icon (PrimeIcon)",
+      "icon": "Icon (emoji or PrimeIcon name)",
       "color": "Color",
       "color_invalid": "Enter the color in #RRGGBB format",
       "sla_hours": "SLA (hours)",
