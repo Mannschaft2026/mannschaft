@@ -120,8 +120,10 @@ public interface ChatMapper {
      * @param entity      メッセージエンティティ
      * @param attachments 添付ファイル一覧
      * @param reactions   リアクション一覧
-     * @param sender      送信者の表示情報（表示名・アバター）。null 可
-     * @return 送信者情報まで付与した MessageResponse
+     * @param sender      送信者の表示情報（表示名・アバター）。null 可（null なら senderId は送信者の生の ID のまま。
+     *                    表示に出す前に {@code ChatMessagePresenter} が送信者を解決する）
+     * @return 送信者情報まで付与した MessageResponse。sender を渡したときの senderId は sender の id に揃える
+     *         （名無しさん第1弾 CMP-261222-2300: 名無しの送信者は senderId も null）
      */
     default MessageResponse toMessageResponseWithDetails(
             ChatMessageEntity entity,
@@ -131,6 +133,7 @@ public interface ChatMapper {
         MessageResponse base = toMessageResponse(entity);
         if (base == null) return null;
         return base.toBuilder()
+                .senderId(sender != null ? sender.id() : base.getSenderId())
                 .sender(sender)
                 .engagement(new MessageResponse.MessageEngagementDto(
                         base.getEngagement().replyCount(),
