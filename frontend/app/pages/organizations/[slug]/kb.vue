@@ -45,7 +45,7 @@ onMounted(() => loadPermissions())
 
 <template>
   <div>
-    <PageHeader title="ナレッジベース" />
+    <PageHeader :title="$t('kb.common.title')" />
 
     <div v-if="selectedPageId" class="mx-auto max-w-3xl">
       <KbPageDetail
