@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-2218",
+  "scope": "app",
+  "implementation": {
+    "pr": 6290,
+    "sha": "110304f63f1d10ecdcf1afc725ffeb06cf3a2420"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "予算管理者でない閲覧者の消化内訳は by_user が空で flags に BY_USER_HIDDEN を返す",
+      "tests": [
+        {
+          "name": "ShiftBudgetSummaryControllerTest#viewerOnly_内訳を隠す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/controller/ShiftBudgetSummaryControllerTest.java"
+        },
+        {
+          "name": "ShiftBudgetSummaryServiceTest#viewerのみ_内訳を計算しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetSummaryServiceTest.java"
+        },
+        {
+          "name": "ShiftBudgetViewTransactionIT#閲覧専用会員の消化サマリが人別明細を隠して正常コミットする",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        },
+        {
+          "name": "ShiftBudgetSummaryRateBreakdownIT#閲覧者には人別内訳を返さず合計と警告は管理者と同じく返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetSummaryRateBreakdownIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "予算管理者には従来どおり実データを返し、集計の後に権限が失効した場合は返さない",
+      "tests": [
+        {
+          "name": "ShiftBudgetSummaryControllerTest#admin_200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/controller/ShiftBudgetSummaryControllerTest.java"
+        },
+        {
+          "name": "ShiftBudgetSummaryControllerTest#viewer_afterAdminAggregation",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/controller/ShiftBudgetSummaryControllerTest.java"
+        },
+        {
+          "name": "ShiftBudgetSummaryFacadeTest#集計後にADMINだけ失効したら再確認は閲覧者と判定する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetSummaryFacadeTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "画面は閲覧者に合計と権限の案内だけを出し、予算管理者には内訳を出す",
+      "tests": [
+        {
+          "name": "dashboard.spec 予算閲覧担当には合計と権限の案内だけを出し、人別・勤務日別を出さない",
+          "evidence": "frontend/app/pages/admin/shift-budget/dashboard.spec.ts"
+        },
+        {
+          "name": "dashboard.spec 予算管理者は2名の人別・勤務日別内訳を確認できる",
+          "evidence": "frontend/app/pages/admin/shift-budget/dashboard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "締め後訂正の履歴の行ごとの増減額と対応する仕訳の番号は予算管理者にだけ返し、画面も閲覧者には出さない",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionAuthorizationIT#試練54_履歴の個人の時給は予算管理者だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAuthorizationIT.java"
+        },
+        {
+          "name": "close-corrections.spec UI-1: BUDGET_VIEW のみは行ごとの増減額の欄を出さず、月全体の増減の合計と権限の案内を出す",
+          "evidence": "frontend/app/pages/admin/shift-budget/close-corrections.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51688203998
+    },
+    {
+      "runId": 51688204021
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6290"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-2218/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-2218/exploratory.md"
+    }
+  },
+  "regressions": []
+}
