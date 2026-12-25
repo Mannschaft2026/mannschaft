@@ -2165,7 +2165,22 @@
       "confirmLeave": "Es gibt ungespeicherte Änderungen. Wenn Sie diese Seite verlassen, gehen Ihre Eingaben verloren. Fortfahren?"
     },
     "moreActions": "Weitere Aktionen",
-    "openNavigation": "Navigation öffnen"
+    "openNavigation": "Navigation öffnen",
+    "supporterEntry": {
+      "title": "Unterstützer gesucht",
+      "description": "Werde Unterstützer, um diese Seite zu sehen. Ein Administrator muss den Antrag genehmigen.",
+      "apply": "Als Unterstützer bewerben",
+      "statusPending": "Wartet auf Genehmigung",
+      "cancel": "Antrag zurückziehen",
+      "refresh": "Status aktualisieren",
+      "pendingCancelMessage": "Dein Unterstützer-Antrag für diese Seite wartet auf Genehmigung.",
+      "alreadyApplied": "Du hast bereits einen Antrag gestellt und kannst keinen neuen stellen.",
+      "rateLimited": "Bitte versuche es später erneut.",
+      "applyFailed": "Der Unterstützer-Antrag konnte nicht gesendet werden.",
+      "cancelFailed": "Der Antrag konnte nicht zurückgezogen werden.",
+      "loadFailed": "Laden fehlgeschlagen.",
+      "retry": "Erneut laden"
+    }
   },
   "teamHub": {
     "pageTitle": "Meine Teams",
@@ -2715,18 +2730,19 @@
     }
   },
   "team": {
-    "mapEmbedUrlLabel": "Standortkarte (Google Maps Einbettungs-URL)",
+    "mapEmbedUrlLabel": "Karte (Google-Maps-Einbettungs-URL)",
     "mapEmbedUrlPlaceholder": "https://www.google.com/maps/embed?...",
     "mapEmbedUrlWarning": "⚠️ Diese URL ist auch für nicht angemeldete Benutzer sichtbar",
     "mapEmbedUrlHelp": "In Google Maps auf \"Teilen > Karte einbetten > HTML kopieren\" klicken und die src= URL einfügen",
     "mapEmbedUrlInvalidFormat": "Muss eine Google Maps Einbettungs-URL sein (https://www.google.com/maps/embed?...)",
-    "mapEmbedUrlSaved": "Standortkarten-URL gespeichert",
+    "mapEmbedUrlSaved": "Karten-URL gespeichert",
     "timezone": {
-      "label": "Zeitzone für Reservierungen",
-      "help": "IANA-Zeitzone für die Start- und Endzeiten von Reservierungen.",
+      "label": "Zeitzone des Teams",
+      "help": "IANA-Zeitzone zur Interpretation der Teamzeiten, z. B. bei Auswertungen der Aktivitätseinträge.",
       "placeholder": "z. B. Asia/Tokyo",
       "invalid": "Geben Sie eine gültige IANA-Zeitzone ein",
-      "saved": "Zeitzone gespeichert"
+      "saved": "Zeitzone gespeichert",
+      "helpReservation": "Sie dient auch zur Interpretation der Start- und Endzeiten von Reservierungen."
     },
     "regionCode": {
       "label": "Standort (Präfektur / Stadt)",
@@ -2908,13 +2924,17 @@
     "badge": {
       "level_unavailable": "Auf dieser Ebene nicht verfügbar",
       "paid_plan": "Kostenpflichtiger Tarif",
-      "limit_reached": "Limit ({limit}) erreicht"
+      "limit_reached": "Limit ({limit}) erreicht",
+      "paid_plan_closed": "Nicht verfügbar"
     },
     "error": {
       "paid_required": "Diese Funktion erfordert einen kostenpflichtigen Tarif",
       "limit_reached": "Du hast das Limit (10) der im kostenlosen Tarif aktivierbaren Funktionen erreicht",
       "level_unavailable": "Diese Funktion ist auf dieser Ebene nicht verfügbar",
-      "generic": "Die Funktion konnte nicht umgeschaltet werden"
+      "generic": "Die Funktion konnte nicht umgeschaltet werden",
+      "paid_required_closed": "Diese Funktion ist derzeit nicht verfügbar",
+      "limit_reached_closed": "Die Höchstzahl (10) aktivierbarer Funktionen ist erreicht",
+      "feature_closed": "Diese Funktion wird derzeit nicht angeboten"
     }
   },
   "module_settings_guide": {
@@ -4010,7 +4030,9 @@
       "disableConfirm": {
         "title": "Aufnahme von Unterstützern beenden",
         "body": "Neue Unterstützer-Registrierungen werden gestoppt. Aktuelle Unterstützer und offene Anträge bleiben erhalten."
-      }
+      },
+      "restrictedEntryNoticeTeam": "Wenn Unterstützer angenommen werden, sehen auch Personen ohne Zugriff den Teamnamen und die Möglichkeit zur Bewerbung. Jeder Antrag muss genehmigt werden.",
+      "restrictedEntryNoticeOrg": "Wenn Unterstützer angenommen werden, sehen auch Personen ohne Zugriff den Organisationsnamen und die Möglichkeit zur Bewerbung. Jeder Antrag muss genehmigt werden."
     },
     "conflictReload": "Jemand anderes hat zuerst aktualisiert. Der neueste Stand wird geladen.",
     "savedButReloadFailed": "Gespeichert, aber die Anzeige konnte nicht aktualisiert werden.",
@@ -4023,7 +4045,13 @@
     "applications": {
       "loadMore": "Mehr anzeigen",
       "bulkLimit": "Die Sammelfreigabe ist auf {max} gleichzeitig begrenzt (Alle auswählen wählt die ersten {max}).",
-      "loadFailed": "Die Antragsliste konnte nicht geladen werden. Die angezeigte Liste ist möglicherweise veraltet."
+      "loadFailed": "Die Antragsliste konnte nicht geladen werden. Die angezeigte Liste ist möglicherweise veraltet.",
+      "approveBlocked": "Genehmigung nicht möglich, weil diese Person blockiert ist.",
+      "approveAlreadyMember": "Genehmigung nicht möglich, weil die Person bereits dabei ist.",
+      "autoApproveRestricted": "Bei eingeschränkter Sichtbarkeit ist immer eine Genehmigung erforderlich."
     }
+  },
+  "extended_scope": {
+    "reloaded": "Die verfügbaren Funktionen haben sich geändert, daher wurde die Ansicht neu geladen. Bitte prüfen Sie den Inhalt und versuchen Sie es erneut."
   }
 }

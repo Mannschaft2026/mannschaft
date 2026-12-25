@@ -27,7 +27,9 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: task-list-pr-gate-${{ github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha || github.ref }}
+  # group は head SHA 単位。PR 番号にすると、受付の完了順が逆転した古い head の起動が新しい head の検査を取り消す（PR #6190）。
+  # PR 番号は混ぜない（pull_requests は同じ head でも空になりうる）。同じ head の再評価（本文の編集）は後の起動が前を取り消し、最新の本文で判定する。
+  group: task-list-pr-gate-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -440,7 +442,7 @@ jobs:
             }
 
       # 結果を PR の head の "Task-List PR Gate" へ報告する。検査中の例外（PR の特定・checkout の失敗を含む）も握りつぶさず failure として報告する。
-      # 取り消し（同じ PR の新しい起動に置き換えられた等）は cancelled で閉じる（in_progress のまま残すと、完了証拠の検査がマージ時点で実行中と判定する）。
+      # 取り消し（同じ head の新しい起動に置き換えられた等）は cancelled で閉じる（in_progress のまま残すと、完了証拠の検査がマージ時点で実行中と判定する）。
       - name: Report check run
         if: always() && github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'
         uses: actions/github-script@v9

@@ -41,6 +41,8 @@
 
 加えて、本番の seed では **DEPUTY_ADMIN に `is_default=1` が付いている権限が 2 つある**（`MANAGE_CONTENT` B276 baseline:30831、`SEND_NOTIFICATION` :30846）。B 型（`hasAdminOrPermissionInScope`）の DEPUTY 経路は `role_permissions.is_default=1` も見る（`role/repository/UserRoleRepository.java:897-941`）ので、**権限グループを持たない DEPUTY_ADMIN でも、本番の seed を入れた DB では確認通知 30 行・ブログ 12 行（ほか B 型の `MANAGE_CONTENT` 行）が通る**。一方 A 型（`RoleService#resolveEffectivePermissions`）の DEPUTY は**権限グループだけ**を見る（`RoleService.java:943-945`）ので、同じ `MANAGE_CONTENT` でも掲示板（A 型）は権限グループが無いと通らない。主体隊はこの非対称を期待値に入れること（§2.1）。
 
+> **CMP-261224-1218（2026-12-24）以後**: `MANAGE_CONTENT` の DEPUTY_ADMIN 既定付与は V309 で取り除き、`MANAGE_CONTENT` を見る判定は `hasAdminOrDelegatedPermissionInScope`（権限グループの委任だけ）に変えた。上の段落と下の表の「ブログの B 型は権限グループ無しの DEPUTY でも通る」は当時の状態で、現在は拒否する（試験資源 `delegated_contracts.tsv` は `DENY`）。`SEND_NOTIFICATION` の既定付与は変えていない。
+
 ### 1.3 「権限以外の許可経路」の主なもの
 
 | 経路 | 行 | 根拠 |

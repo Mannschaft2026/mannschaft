@@ -1,0 +1,45 @@
+{
+  "safetyCheck": {
+    "title": "Safety check",
+    "load_failed": "Failed to load safety checks",
+    "start": "Start safety check",
+    "drill": "[Drill]",
+    "active": "Open",
+    "closed": "Ended",
+    "list_rate": "Response rate: {rate}%",
+    "empty": "No safety checks yet",
+    "select": "Select a safety check",
+    "trigger": {
+      "started": "Safety check started",
+      "started_drill": "[Drill] Safety check started",
+      "failed": "Failed to start the safety check",
+      "warning": "This sends a notification to all members",
+      "name": "Title",
+      "name_placeholder": "e.g. Safety check after an earthquake",
+      "details": "Details",
+      "details_placeholder": "Describe the situation (optional)",
+      "drill_mode": "Drill mode (adds \"[Drill]\")",
+      "submit": "Start",
+      "submit_drill": "[Drill] Start"
+    },
+    "results": {
+      "load_failed": "Failed to load the results",
+      "ended": "Safety check ended",
+      "end_failed": "Failed to end the safety check",
+      "reminded": "Reminder sent",
+      "remind_failed": "Failed to send",
+      "remind": "Send reminder",
+      "end": "End safety check",
+      "rate": "Response rate",
+      "unresponded": "No response",
+      "responses": "Responses",
+      "unresponded_count": "No response ({count})",
+      "end_confirm": "End this safety check?"
+    },
+    "response": {
+      "SAFE": "Safe",
+      "NEED_SUPPORT": "Needs help",
+      "OTHER": "Other"
+    }
+  }
+}
