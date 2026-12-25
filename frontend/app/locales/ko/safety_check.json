@@ -1,0 +1,45 @@
+{
+  "safetyCheck": {
+    "title": "안전 확인",
+    "load_failed": "안전 확인을 불러오지 못했습니다",
+    "start": "안전 확인 발동",
+    "drill": "[훈련]",
+    "active": "접수 중",
+    "closed": "종료",
+    "list_rate": "응답률: {rate}%",
+    "empty": "안전 확인 기록이 없습니다",
+    "select": "안전 확인을 선택하세요",
+    "trigger": {
+      "started": "안전 확인을 발동했습니다",
+      "started_drill": "[훈련] 안전 확인을 발동했습니다",
+      "failed": "안전 확인을 발동하지 못했습니다",
+      "warning": "이 작업을 하면 모든 멤버에게 알림이 전송됩니다",
+      "name": "제목",
+      "name_placeholder": "예: 지진 발생에 따른 안전 확인",
+      "details": "상세 설명",
+      "details_placeholder": "상황 설명(선택)",
+      "drill_mode": "훈련 모드(\"[훈련]\"이 붙습니다)",
+      "submit": "발동",
+      "submit_drill": "[훈련] 발동"
+    },
+    "results": {
+      "load_failed": "결과를 불러오지 못했습니다",
+      "ended": "안전 확인을 종료했습니다",
+      "end_failed": "종료하지 못했습니다",
+      "reminded": "리마인더를 보냈습니다",
+      "remind_failed": "보내지 못했습니다",
+      "remind": "리마인더 보내기",
+      "end": "종료하기",
+      "rate": "응답률",
+      "unresponded": "미응답",
+      "responses": "응답 목록",
+      "unresponded_count": "미응답({count}명)",
+      "end_confirm": "이 안전 확인을 종료할까요?"
+    },
+    "response": {
+      "SAFE": "무사",
+      "NEED_SUPPORT": "지원 필요",
+      "OTHER": "기타"
+    }
+  }
+}

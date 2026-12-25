@@ -11,6 +11,7 @@ const emit = defineEmits<{
 
 const queueApi = useQueueApi()
 const notification = useNotification()
+const { t } = useI18n()
 
 interface Category {
   id: number
@@ -58,11 +59,11 @@ async function submit() {
       position: number
       estimatedWaitMinutes: number
     }
-    notification.success(`受付番号: ${ticket.ticketNumber}`)
+    notification.success(t('queue.form.issued', { ticket: ticket.ticketNumber }))
     emit('issued', ticket)
     close()
   } catch {
-    notification.error('受付に失敗しました')
+    notification.error(t('queue.form.failed'))
   } finally {
     submitting.value = false
   }
@@ -84,7 +85,7 @@ watch(
 <template>
   <Dialog
     :visible="visible"
-    header="受付"
+    :header="$t('queue.form.title')"
     :style="{ width: '400px' }"
     modal
     @update:visible="close"
@@ -92,7 +93,7 @@ watch(
     <div class="flex flex-col gap-4">
       <div>
         <label class="mb-1 block text-sm font-medium"
-          >カテゴリ <span class="text-red-500">*</span></label
+          >{{ $t('queue.form.category') }} <span class="text-red-500">*</span></label
         >
         <Select
           v-model="form.categoryId"
@@ -100,29 +101,29 @@ watch(
           option-label="name"
           option-value="id"
           class="w-full"
-          placeholder="選択"
+          :placeholder="$t('queue.form.select')"
         />
       </div>
       <div v-if="filteredCounters.length > 0">
-        <label class="mb-1 block text-sm font-medium">窓口（任意）</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('queue.form.counter') }}</label>
         <Select
           v-model="form.counterId"
           :options="filteredCounters"
           option-label="name"
           option-value="id"
           class="w-full"
-          placeholder="自動割当"
+          :placeholder="$t('queue.form.auto')"
         />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium">電話番号（非会員用）</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('queue.form.phone') }}</label>
         <InputText v-model="form.phoneNumber" class="w-full" placeholder="090-xxxx-xxxx" />
       </div>
     </div>
     <template #footer>
-      <Button label="キャンセル" text @click="close" />
+      <Button :label="$t('button.cancel')" text @click="close" />
       <Button
-        label="受付する"
+        :label="$t('queue.take_ticket')"
         icon="pi pi-ticket"
         :loading="submitting"
         :disabled="!form.categoryId"

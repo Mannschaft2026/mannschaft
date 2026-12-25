@@ -406,7 +406,8 @@ async function issueAndAcceptSupporterInvite() {
   const sup = actor('supporter').page
   await open(sup, new URL(url).pathname)
   await sup.getByTestId('invite-join-button').click()
-  await expect(sup).toHaveURL(/\/dashboard/)
+  // 参加後は招待先のチームへ着地する（CMP-261010-1128 AC-1128-37）
+  await expect(sup).toHaveURL(new RegExp('/teams/' + SLUG.pub + '(\\?|$)'))
   // 加入直後はチームの中身が見える（非公開化の前の正の対照）
   await open(sup, '/teams/' + SLUG.pub)
   await expect(sup.getByTestId('scope-not-found')).toHaveCount(0)

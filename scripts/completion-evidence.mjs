@@ -327,7 +327,7 @@ export function summarizeImplementationChecks({ checkRuns, statuses, mergedAt, w
   //  1. 同じ head SHA・同じ名前・同じ app で、マージ前に完了した最新の1件が success（別 app の同名 check は選ばない）。
   //  2. 同じ名前・同じ app で、その cancelled の直後に開始した起動（取り消しの原因になった後続の起動。マージ後でもよい）が success で完了している。
   //     後続の起動のうち最も早いものだけを見る（後で同じ head SHA から開かれた別PRの success で代えさせない）。
-  // Task-List PR Gate は concurrency（cancel-in-progress。グループは PR 番号、取れなければ head SHA）で、同じ PR の新しい起動が実行中の起動を取り消す
+  // Task-List PR Gate は concurrency（cancel-in-progress。グループは head SHA 単位）で、同じ head の新しい起動が実行中の起動を取り消す
   // （現行は受付 workflow が pull_request の edited・synchronize などを受け、その完了で検査が起動する）。
   // 取り消された起動は結果を出しておらず、失敗の証拠ではない。後続の起動も success なので、取り消しで隠れた失敗も無い（実例: #3838）。
   // failure・timed_out や他の check の cancelled は対象にしない（根拠は docs/development/completion-evidence.md）。
