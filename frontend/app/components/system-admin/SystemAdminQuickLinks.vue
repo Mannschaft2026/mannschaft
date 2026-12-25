@@ -258,6 +258,28 @@ const quickLinks: QuickLink[] = [
     color: 'text-blue-500',
     bg: 'bg-blue-50 dark:bg-blue-900/20',
   },
+  // CMP-261225-0929: URL 直打ちでしか開けなかった3画面。分析と村カテゴリは先行リリースの閉鎖中は隠れる
+  {
+    label: t('admin_system.analytics.title'),
+    icon: 'pi pi-chart-line',
+    to: '/system-admin/analytics',
+    color: 'text-cyan-500',
+    bg: 'bg-cyan-50 dark:bg-cyan-900/20',
+  },
+  {
+    label: t('admin_system.nav_features.title'),
+    icon: 'pi pi-compass',
+    to: '/system-admin/nav-features',
+    color: 'text-purple-500',
+    bg: 'bg-purple-50 dark:bg-purple-900/20',
+  },
+  {
+    label: t('village.categoryManagement.title'),
+    icon: 'pi pi-sitemap',
+    to: '/system-admin/village-categories',
+    color: 'text-green-500',
+    bg: 'bg-green-50 dark:bg-green-900/20',
+  },
 ]
 
 // 先行リリースの範囲外（広告・牧場・課金・村など）の導線は、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）
@@ -282,7 +304,7 @@ const visibleQuickLinks = computed(() => filterAvailable(quickLinks, (link) => l
         <div class="flex h-10 w-10 items-center justify-center rounded-lg" :class="link.bg">
           <i :class="[link.icon, link.color, 'text-lg']" />
         </div>
-        <span class="text-xs font-medium text-surface-600 dark:text-surface-300">{{
+        <span class="w-full hyphens-auto break-words text-xs font-medium text-surface-600 dark:text-surface-300">{{
           link.label
         }}</span>
       </NuxtLink>
