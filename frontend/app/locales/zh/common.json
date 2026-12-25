@@ -2165,7 +2165,22 @@
       "confirmLeave": "您有未保存的更改。离开此页面将丢失已输入的内容。要继续吗？"
     },
     "moreActions": "更多操作",
-    "openNavigation": "打开导航"
+    "openNavigation": "打开导航",
+    "supporterEntry": {
+      "title": "正在招募支持者",
+      "description": "成为支持者后即可查看此页面。申请需经管理员批准。",
+      "apply": "申请成为支持者",
+      "statusPending": "等待批准中",
+      "cancel": "撤销申请",
+      "refresh": "刷新状态",
+      "pendingCancelMessage": "您对此页面的支持者申请正在等待批准。",
+      "alreadyApplied": "您已申请过，无法再次申请",
+      "rateLimited": "请稍后再试",
+      "applyFailed": "无法提交支持者申请",
+      "cancelFailed": "无法撤销申请",
+      "loadFailed": "无法加载",
+      "retry": "重新加载"
+    }
   },
   "teamHub": {
     "pageTitle": "我的团队",
@@ -4015,7 +4030,9 @@
       "disableConfirm": {
         "title": "停止接收支持者",
         "body": "将停止新的支持者登记。现有支持者和待审批申请会保留。"
-      }
+      },
+      "restrictedEntryNoticeTeam": "开启接收后，无法查看此页面的人也会看到团队名称和申请入口。申请需经批准",
+      "restrictedEntryNoticeOrg": "开启接收后，无法查看此页面的人也会看到组织名称和申请入口。申请需经批准"
     },
     "conflictReload": "其他人已先更新。正在获取最新状态。",
     "savedButReloadFailed": "已保存，但未能刷新显示。",
@@ -4028,7 +4045,10 @@
     "applications": {
       "loadMore": "显示更多",
       "bulkLimit": "批量批准一次最多 {max} 件（全选仅选取前 {max} 件）。",
-      "loadFailed": "无法获取申请列表。当前显示的内容可能已过期。"
+      "loadFailed": "无法获取申请列表。当前显示的内容可能已过期。",
+      "approveBlocked": "该用户已被拉黑，无法批准。",
+      "approveAlreadyMember": "申请人已加入该范围，无法批准。",
+      "autoApproveRestricted": "限定公开时始终需要批准"
     }
   },
   "campaigns": {
