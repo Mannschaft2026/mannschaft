@@ -162,7 +162,8 @@ L1 は**サマリ＋要対応バッジ＋専用ページへの導線のみ**の�
 | `ADMIN_*_BUDGET` | `BUDGET_VIEW` パーミッション（権限グループ経由・実在 V11.034・scope=ORGANIZATION）|
 | `ADMIN_ORG_POINTCARDS` | `POINT_CARD_STAMP_ISSUE` パーミッション（既存）|
 | `ADMIN_TEAM_ALERT` の新規予約数（`new_reservations`）だけ | `MANAGE_RESERVATIONS`（予約管理の門 `ReservationManageAccessGate#canManage`。ADMIN と権限グループで `MANAGE_RESERVATIONS` を持つ在籍中の DEPUTY_ADMIN。CMP-261225-0240 Q4）。満たさない管理者には数えず `null`（項目ごと外す。0 埋めにしない）。未読問い合わせは従来どおり |
-| `ADMIN_TEAM_RESERVATIONS` の承認待ち件数（`pending_count`）と本日の予約数（`today_count`） | 同上の `MANAGE_RESERVATIONS`（`ReservationManageAccessGate#canManage`。CMP-261225-0240）。ADMIN / DEPUTY_ADMIN でない人は従来どおり 403。予約を管理できない管理者には 403 にせず、両方の件数を `null` にして項目ごと外す（集計もしない。ウィジェットの枠は保つ） |
+| `ADMIN_TEAM_RESERVATIONS` の承認待ち件数（`pending_count`）と本日の予約数（`today_count`） | 同上の `MANAGE_RESERVATIONS`（`ReservationManageAccessGate#canManage`。CMP-261225-0240）。ADMIN / DEPUTY_ADMIN でない人は従来どおり 403。予約を管理できない管理者には 403 にせず、両方の件数を `null` にして項目ごと外す（集計もしない。ウィジェットの枠は保つ。OpenAPI では両項目を省略可と明記）。FE は省略を 0 と表示せず、件数の行を出さずに「予約の件数を見る権限がありません」（`adminConsole.lens.reservations.noPermission`）を出す |
+| `ADMIN_TEAM_APPROVALS`（承認待ち集約）の予約の欄（`RESERVATION`） | 同上の `MANAGE_RESERVATIONS`（CMP-261225-0240）。予約を管理できない管理者には欄ごと出さない（[03](./03_admin_action_required_api.md) §3.2） |
 
 判定:
 - **組織スコープ**: `accessControlService.checkAdminOrHasPermission(userId, orgId, "ORGANIZATION", "BUDGET_VIEW")`（ADMIN は無条件、DEPUTY は権限保有時のみ）。`BUDGET_VIEW` は scope=ORGANIZATION で実在（R5）。

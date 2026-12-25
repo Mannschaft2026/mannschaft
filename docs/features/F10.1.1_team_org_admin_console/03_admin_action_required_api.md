@@ -103,6 +103,7 @@
 - **team スコープ**の `domains[]` = `RESERVATION` / `SHIFT_REQUEST` / `MATCHING` の3ドメイン（招待権限者には `INVITE_REISSUE` を加えた4ドメイン）。
 - **organization スコープ**の `domains[]` = `PAYMENT` の1ドメイン（招待権限者には `INVITE_REISSUE` を加えた2ドメイン）。
 - `INVITE_REISSUE` は**閲覧者の権限で集合が変わる唯一のドメイン**（CMP-261107-1833 PR3）。`INVITE_MEMBERS` を持たない DEPUTY_ADMIN には欄も件数も出さず、集計も行わない。
+- `RESERVATION` も閲覧者で出し分ける（CMP-261225-0240）。予約を管理できる人（`ReservationManageAccessGate#canManage`: ADMIN と `MANAGE_RESERVATIONS` を持つ在籍中の DEPUTY_ADMIN）にだけ含め、できない人（権限のない DEPUTY_ADMIN・在籍のないロールだけの ADMIN）には欄も件数も出さず、集計も行わない。個人の承認待ち集約（`PersonalAdminActionRequiredService`）はスコープごとに本 Facade を呼ぶので同じ扱いになる。
 - スコープに対して無効なドメインは `domains[]` に**含めない**（`enabled:false` で空枠を出すこともしない）。FE はレスポンスの `domains` 配列をそのまま描画すればよく、固定順の空枠を仮定しない。
 
 ### 3.3 フィールド定義
