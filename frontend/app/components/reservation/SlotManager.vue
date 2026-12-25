@@ -16,7 +16,8 @@ const reservationApi = useReservationApi()
 const notification = useNotification()
 // 多重防御（defense-in-depth）: 親タブの v-if に加え、破壊的操作ボタンを本コンポーネントでも
 // ロールで制御する。BE が本防御線だが、別画面から再利用された際の誤表示を防ぐ。
-const { isAdmin, loadPermissions } = useRoleAccess('team', computed(() => props.teamId))
+// 管理操作は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ（CMP-261225-0240）。
+const { canManageReservation, loadPermissions } = useReservationPermission(computed(() => props.teamId))
 
 const slots = ref<ReservationSlotResponse[]>([])
 const loading = ref(true)
@@ -103,7 +104,7 @@ onMounted(async () => {
           class="w-40"
         />
         <Button
-          v-if="isAdmin"
+          v-if="canManageReservation"
           :label="t('reservation.slot_manager.button.add_slot')"
           icon="pi pi-plus"
           size="small"
@@ -148,7 +149,7 @@ onMounted(async () => {
             : slot.status?.slotStatus === 'FULL' ? 'warn' : 'success'"
         />
         <Button
-          v-if="isAdmin"
+          v-if="canManageReservation"
           icon="pi pi-pencil"
           text
           rounded
@@ -157,7 +158,7 @@ onMounted(async () => {
           @click="openEdit(slot)"
         />
         <Button
-          v-if="isAdmin"
+          v-if="canManageReservation"
           :icon="slot.status?.slotStatus === 'CLOSED' ? 'pi pi-play' : 'pi pi-pause'"
           text
           rounded

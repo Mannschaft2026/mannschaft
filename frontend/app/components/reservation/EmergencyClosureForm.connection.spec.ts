@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
+import { ref } from 'vue'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import EmergencyClosureForm from './EmergencyClosureForm.vue'
 import EmergencyClosureHistory from './emergency-closure/EmergencyClosureHistory.vue'
@@ -39,7 +40,17 @@ mockNuxtImport('useEmergencyClosureApi', () => () => ({
   listClosures: async () => ({ data: [{ id: 10, teamId: 1, sentCount: 1 }] }),
   getConfirmations: h.snapshots,
 }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: true, loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({
+  // useReservationPermission（CMP-261225-0240）の判定材料: チーム ADMIN として取得済み。
+  roleName: ref('ADMIN'),
+  isScopeAdmin: ref(true),
+  permissions: ref<string[]>([]),
+  roleLoadFailed: ref(false),
+  canManageReservationsFromApi: ref<boolean | null>(null),
+  roleResolved: ref(true),
+  isMember: ref(true),
+  loadPermissions: vi.fn(),
+}))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }))
 mockNuxtImport('useAuthStore', () => () => ({ accessToken: null, isAuthenticated: false, loadFromStorage: vi.fn() }))
 
