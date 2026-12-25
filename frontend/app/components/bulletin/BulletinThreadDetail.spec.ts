@@ -21,7 +21,7 @@ vi.mock('~/composables/useRelativeTime', () => ({ useRelativeTime: () => ({ rela
 vi.mock('~/composables/useUndoToast', () => ({ useUndoToast: () => ({ showUndoToast: vi.fn() }) }))
 vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => ({ currentUser: { id: 1 } }) }))
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: mocks.confirmRequire }) }))
-vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'bulletin.unknownAuthor' ? '投稿者不明' : key }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key === 'common.anonymousAuthor' ? '名無しさん' : key }) }))
 
 function thread(displayName: string | null = null, body = '<p>消えてはならない本文</p>'): BulletinThreadResponse {
   return {
@@ -55,7 +55,7 @@ beforeEach(() => {
   vi.stubGlobal('useUndoToast', () => ({ showUndoToast: vi.fn() }))
   vi.stubGlobal('useAuthStore', () => ({ currentUser: { id: 1 } }))
   vi.stubGlobal('useConfirm', () => ({ require: mocks.confirmRequire }))
-  vi.stubGlobal('useI18n', () => ({ t: (key: string) => key === 'bulletin.unknownAuthor' ? '投稿者不明' : key }))
+  vi.stubGlobal('useI18n', () => ({ t: (key: string) => key === 'common.anonymousAuthor' ? '名無しさん' : key }))
   mocks.getThread.mockResolvedValue({ data: thread() })
   mocks.getReplies.mockResolvedValue({ data: [] })
   mocks.listThreadAttachments.mockResolvedValue([])
@@ -84,8 +84,9 @@ describe('掲示板詳細の投稿者表示', () => {
     expect(view.find('h2').exists()).toBe(true)
     expect(view.find('h2').text()).toBe('アンケートの題名')
     expect(view.find('.article-body').text()).toBe('消えてはならない本文')
-    expect(view.text()).toContain('投稿者不明')
-    expect(view.findComponent(Avatar).props('label')).toBe('投')
+    expect(view.text()).toContain('名無しさん')
+    expect(view.findComponent(Avatar).exists()).toBe(false)
+    expect(view.find('[role="img"]').exists()).toBe(true)
     expect(errors).toEqual([])
   })
 
@@ -101,7 +102,7 @@ describe('掲示板詳細の投稿者表示', () => {
   })
 
   it.each([
-    ['', '投稿者不明', '投'],
+    ['', '名無しさん', null],
     ['山', '山', '山'],
     ['山田太郎', '山田太郎', '山'],
   ])('AC3: 表示名「%s」を「%s」・頭文字「%s」で描画する', async (name, expected, initial) => {
@@ -110,14 +111,15 @@ describe('掲示板詳細の投稿者表示', () => {
     await flushPromises()
 
     expect(view.text()).toContain(expected)
-    expect(view.findComponent(Avatar).props('label')).toBe(initial)
+    if (initial === null) expect(view.findComponent(Avatar).exists()).toBe(false)
+    else expect(view.findComponent(Avatar).props('label')).toBe(initial)
     expect(errors).toEqual([])
   })
 
   it('AC4: threadId切替でnull投稿者から通常投稿者へ再取得・表示する', async () => {
     const { view, errors } = renderDetail()
     await flushPromises()
-    expect(view.text()).toContain('投稿者不明')
+    expect(view.text()).toContain('名無しさん')
     mocks.getThread.mockResolvedValue({ data: { ...thread('佐藤花子'), id: 164, title: '次の題名' } })
 
     await view.setProps({ threadId: 164 })
@@ -126,7 +128,7 @@ describe('掲示板詳細の投稿者表示', () => {
     expect(mocks.getThread).toHaveBeenLastCalledWith(164)
     expect(view.find('h2').text()).toBe('次の題名')
     expect(view.text()).toContain('佐藤花子')
-    expect(view.text()).not.toContain('投稿者不明')
+    expect(view.text()).not.toContain('名無しさん')
     expect(view.findComponent(Avatar).props('label')).toBe('佐')
     expect(errors).toEqual([])
   })
@@ -160,7 +162,7 @@ describe.each(threadListCases)('掲示板%sの投稿者表示', (_name, componen
     await flushPromises()
 
     expect(view.find('h3').text()).toBe('アンケートの題名')
-    expect(view.text()).toContain(name || '投稿者不明')
+    expect(view.text()).toContain(name || '名無しさん')
   })
 })
 
@@ -283,6 +285,8 @@ describe('返信可否（canReply）とロック表示', () => {
 describe('添付の削除ボタンは本人性と管理権限を分けて判定する（CMP-261216-0922 AC-24）', () => {
   const files = [1, 2].map(createdBy => ({
     id: createdBy, targetType: 'THREAD', targetId: 163, originalFilename: `file-${createdBy}`, fileSize: 1, createdBy,
+    // 本人（1）の添付はサーバー判定が削除可を返す（CMP-261222-2300。FE は ID を比べない）
+    canDelete: createdBy === 1,
   }))
   async function deleteButtons(props: { canManage: boolean, canDeleteOthersAttachments?: boolean }, scopeType: string) {
     mocks.getThread.mockResolvedValue({ data: { ...thread(), scopeType } })
@@ -315,7 +319,8 @@ describe('添付の削除ボタンは本人性と管理権限を分けて判定�
  * スレッドの管理ボタンの出し分け（CMP-261216-0922）。BE（BulletinThreadService#deleteThread）は、
  * 本人のスレッド削除を権限なしで許し、他人のスレッド削除・ピン・ロックは requireManageContent（ADMIN か
  * MANAGE_CONTENT を明示付与された DEPUTY）で判定する。canManage はその資格を親画面が渡す。
- * VILLAGE・TOURNAMENT・PERSONAL は従来どおり canManage だけで出す。
+ * VILLAGE・TOURNAMENT・PERSONAL も、サーバーが canDelete（本人かどうか）を返せば本人に削除を出し、
+ * モデレーターは canManage で出す。canDelete が無いときは canManage だけで出す（CMP-261222-2300）。
  */
 describe('掲示板詳細の管理ボタンの出し分け', () => {
   const labels = (view: ReturnType<typeof mount>) => view.findAll('button').map(button => button.text())
@@ -326,9 +331,9 @@ describe('掲示板詳細の管理ボタンの出し分け', () => {
     { who: '他人（管理の資格なし: MEMBER・付与なし DEPUTY）', scopeType: 'TEAM', authorId: 2, canManage: false, del: false, pinLock: false },
     { who: '他人（管理の資格あり: ADMIN・付与あり DEPUTY）', scopeType: 'TEAM', authorId: 2, canManage: true, del: true, pinLock: true },
     { who: '本人（管理の資格あり）', scopeType: 'ORGANIZATION', authorId: 1, canManage: true, del: true, pinLock: true },
-    { who: '村の本人（管理の資格なし・従来どおり出さない）', scopeType: 'VILLAGE', authorId: 1, canManage: false, del: false, pinLock: false },
+    { who: '村の本人（管理の資格なし・サーバーが canDelete を返す）', scopeType: 'VILLAGE', authorId: 1, canManage: false, del: true, pinLock: false },
   ] as const)('$scopeType の $who → 削除 $del・ピン/ロック $pinLock', async ({ scopeType, authorId, canManage, del, pinLock }) => {
-    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: authorId, displayName: '投稿者', avatarUrl: null } } })
+    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: authorId, displayName: '投稿者', avatarUrl: null }, canDelete: authorId === 1 } })
     const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage }, global: { stubs } })
     await flushPromises()
     expect(labels(view).includes('削除')).toBe(del)
@@ -342,7 +347,7 @@ describe('掲示板詳細のスレッド削除の確認', () => {
   it.each(['TEAM', 'ORGANIZATION'] as const)('%s: キャンセルでは削除を送らず、承認で送る', async (scopeType) => {
     const confirmRequire = mocks.confirmRequire
     mocks.deleteThread.mockResolvedValue({})
-    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: 1, displayName: '投稿者', avatarUrl: null } } })
+    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: 1, displayName: '投稿者', avatarUrl: null }, canDelete: true } })
     const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage: false }, global: { stubs } })
     await flushPromises()
     const deleteButton = () => view.findAll('button').find(button => button.text() === '削除')!

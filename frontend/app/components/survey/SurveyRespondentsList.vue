@@ -195,12 +195,6 @@ const remindBlockedReason = computed<string | null>(() => {
   return null
 })
 
-function getInitial(name: string): string {
-  const trimmed = name.trim()
-  if (trimmed.length === 0) return '?'
-  return trimmed.charAt(0).toUpperCase()
-}
-
 onMounted(() => {
   scheduleCooldownRefresh()
   loadRespondents()
@@ -315,29 +309,18 @@ defineExpose({ refresh: reload })
     <ul v-else-if="visibleList.length > 0" class="flex flex-col gap-1">
       <li
         v-for="item in visibleList"
-        :key="item.userId"
+        :key="item.rowKey ?? item.userId ?? undefined"
         class="flex items-center gap-3 rounded-lg border border-surface-200 bg-surface-0 px-3 py-2 dark:border-surface-700 dark:bg-surface-800"
-        :data-testid="`respondent-item-${item.userId}`"
+        :data-testid="`respondent-item-${item.userId ?? item.rowKey}`"
       >
-        <!-- アバター -->
-        <Avatar
-          v-if="item.avatarUrl"
-          :image="item.avatarUrl"
-          shape="circle"
-          size="normal"
+        <AuthorIdentity
+          :anonymous="item.anonymous"
+          :name="item.fullName"
+          :avatar-url="item.avatarUrl"
+          avatar-class="bg-primary-100 text-primary-700"
+          name-class="text-sm text-surface-800"
+          class="flex-1"
         />
-        <Avatar
-          v-else
-          :label="getInitial(item.fullName)"
-          shape="circle"
-          size="normal"
-          class="bg-primary-100 text-primary-700"
-        />
-
-        <!-- 名前 -->
-        <span class="flex-1 truncate text-sm text-surface-800">
-          {{ item.fullName }}
-        </span>
 
         <!-- 回答済み: 相対時刻 / 未回答: バッジ -->
         <span

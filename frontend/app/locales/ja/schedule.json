@@ -220,7 +220,6 @@
       "delete": "削除",
       "deleteConfirm": "このコメントを削除しますか？",
       "deleted": "このコメントは削除されました",
-      "deletedAuthor": "退会したユーザー",
       "closed": "この予定のコメントは締め切られています",
       "cancelled": "中止になった予定にはコメントできません",
       "updateSuccess": "コメントを更新しました",

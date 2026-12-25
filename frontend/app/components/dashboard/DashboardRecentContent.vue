@@ -195,7 +195,7 @@ onMounted(() => {
               </span>
             </div>
             <div class="flex items-center gap-3 text-xs text-surface-400">
-              <span>{{ thread.author.displayName }}</span>
+              <AuthorIdentity :anonymous="thread.author.anonymous || !thread.author.displayName" :name="thread.author.displayName" :show-avatar="false" name-class="" />
               <span>{{ relativeTime(thread.createdAt) }}</span>
               <span v-if="thread.replyCount > 0">
                 <i class="pi pi-comment" /> {{ thread.replyCount }}

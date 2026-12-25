@@ -123,6 +123,17 @@ export function useChatMessages() {
     return mapBeMessageList(raw, currentUserId.value)
   }
 
+  /**
+   * メッセージを 1 件取得する（CMP-261222-2300）。WebSocket の新規・更新の通知を受けたときに、
+   * 閲覧者ごとの判定（isMine / canEdit / canDelete・名無し）を得るために使う。
+   */
+  async function getMessage(channelId: number, messageId: number): Promise<{ data: ChatMessageResponse }> {
+    const raw = await api<{ data: BeMessageResponse }>(
+      `/api/v1/chat/channels/${channelId}/messages/${messageId}`,
+    )
+    return { data: mapBeMessage(raw.data, currentUserId.value) }
+  }
+
   // === Bookmark ===
   async function bookmarkMessage(messageId: number) {
     return api('/api/v1/chat/bookmarks', { method: 'POST', body: { messageId } })
@@ -201,6 +212,7 @@ export function useChatMessages() {
   }
 
   return {
+    getMessage,
     getMessages,
     sendMessage,
     editMessage,

@@ -203,6 +203,8 @@
     "message": {
       "deleted": "This message was deleted",
       "unknownSender": "Unknown",
+      "loadFailed": "Could not load this message",
+      "reload": "Reload",
       "edited": "(edited)",
       "loadOlder": "Load earlier messages",
       "empty": "No messages yet",
@@ -2165,7 +2167,8 @@
     "unsavedChanges": {
       "title": "Unsaved changes",
       "confirmLeave": "You have unsaved changes. If you leave this page, your input will be lost. Continue?"
-    }
+    },
+    "anonymousAuthor": "Anonymous"
   },
   "teamHub": {
     "pageTitle": "My Teams",

@@ -459,9 +459,11 @@ async function _catchupMessages(channelId: number, lastMessageId: number): Promi
     )
     if (_stompClient !== client || !session.current(snapshot)) return
     for (const msg of res.data) {
-      useEventBus<{ type: string; data: unknown }>('chat:ws:event').emit({
+      // REST で取った行は閲覧者ごとの判定が済んでいるので、受け手は単件で取り直さない。
+      useEventBus<{ type: string; data: unknown; fromRest?: boolean }>('chat:ws:event').emit({
         type: 'MESSAGE_CREATED',
         data: msg,
+        fromRest: true,
       })
     }
   } catch {

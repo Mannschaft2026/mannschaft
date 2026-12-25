@@ -206,6 +206,7 @@
       "fromTimeline": "在活动记录中查看",
       "notFound": "找不到这条分享",
       "sharedBy": "{name}分享了努力记录",
+      "sharedByAnonymous": "{name}分享了努力记录",
       "continueHint": "尚未找到可显示的记录。继续加载可能会找到。"
     },
     "moderate": {

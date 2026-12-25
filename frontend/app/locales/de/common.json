@@ -203,6 +203,8 @@
     "message": {
       "deleted": "Diese Nachricht wurde gelöscht",
       "unknownSender": "Unbekannt",
+      "loadFailed": "Die Nachricht konnte nicht geladen werden",
+      "reload": "Neu laden",
       "edited": "(bearbeitet)",
       "loadOlder": "Ältere Nachrichten laden",
       "empty": "Noch keine Nachrichten",
@@ -2165,7 +2167,8 @@
       "confirmLeave": "Es gibt ungespeicherte Änderungen. Wenn Sie diese Seite verlassen, gehen Ihre Eingaben verloren. Fortfahren?"
     },
     "moreActions": "Weitere Aktionen",
-    "openNavigation": "Navigation öffnen"
+    "openNavigation": "Navigation öffnen",
+    "anonymousAuthor": "Anonym"
   },
   "teamHub": {
     "pageTitle": "Meine Teams",

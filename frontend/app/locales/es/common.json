@@ -203,6 +203,8 @@
     "message": {
       "deleted": "Este mensaje fue eliminado",
       "unknownSender": "Desconocido",
+      "loadFailed": "No se pudo cargar el mensaje",
+      "reload": "Recargar",
       "edited": "(editado)",
       "loadOlder": "Cargar mensajes anteriores",
       "empty": "Todavía no hay mensajes",
@@ -2165,7 +2167,8 @@
       "confirmLeave": "Tienes cambios sin guardar. Si sales de esta página, se perderá lo que has introducido. ¿Continuar?"
     },
     "moreActions": "Más acciones",
-    "openNavigation": "Abrir navegación"
+    "openNavigation": "Abrir navegación",
+    "anonymousAuthor": "Anónimo"
   },
   "teamHub": {
     "pageTitle": "Mis equipos",

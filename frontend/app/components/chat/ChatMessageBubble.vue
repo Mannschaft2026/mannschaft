@@ -9,8 +9,6 @@ const props = defineProps<{
   message: ChatMessageResponse
   canPin?: boolean
   canDelete?: boolean
-  /** 投稿者本人かどうか（コンテキストメニュー出し分け用） */
-  isMine?: boolean
   /** 承諾/辞退 API 実行中の招待トークン（招待カードのボタンローディング表示用・F04.12） */
   pendingInviteToken?: number | null
 }>()
@@ -27,6 +25,8 @@ const emit = defineEmits<{
   inviteJoin: [messageId: number, tokenId: number]
   /** 招待カードの辞退（F04.12） */
   inviteDecline: [messageId: number, tokenId: number]
+  /** 取り直しに失敗した行の再読込（CMP-261222-2300） */
+  reload: [messageId: number]
 }>()
 
 /** この招待カードが承諾/辞退 API 実行中か（F04.12）。 */
@@ -73,8 +73,16 @@ function openContextMenu(x: number, y: number) {
   showContextMenu.value = true
 }
 
+const authStore = useAuthStore()
+
+/** ログイン中ユーザー本人の投稿か（サーバーが印を返さない面の従来判定に使う） */
+function isOwnBySender(): boolean {
+  const me = authStore.user?.id
+  return me != null && props.message.sender?.id === me
+}
+
 /** この投稿を削除できるか（本人、または管理者として他人の投稿を削除できる場合） */
-const canDeleteThis = computed(() => Boolean(props.isMine || props.canDelete))
+const canDeleteThis = computed(() => Boolean(ownershipFlag(props.message.canDelete, isOwnBySender) || props.canDelete))
 
 /** コンテキストメニュー項目（権限に応じて出し分け） */
 const contextMenuItems = computed<ChatContextMenuItem[]>(() => {
@@ -93,9 +101,9 @@ const contextMenuItems = computed<ChatContextMenuItem[]>(() => {
     })
   }
 
-  // 24h 以内かつ本人のみ編集可
+  // 本人（サーバーが印を返す面では canEdit）、かつ 24h 以内
   const isEditable =
-    props.isMine && Date.now() - new Date(props.message.createdAt).getTime() < 24 * 60 * 60 * 1000
+    ownershipFlag(props.message.canEdit, isOwnBySender) && Date.now() - new Date(props.message.createdAt).getTime() < 24 * 60 * 60 * 1000
   if (isEditable) {
     items.push({ key: 'edit', label: t('chat.contextMenu.edit'), icon: 'pi pi-pencil' })
   }
@@ -196,26 +204,34 @@ const indentStyle = computed(() => {
       {{ $t('chat.message.deleted') }}
     </div>
 
+    <!-- 取り直しに失敗した行（再読込の案内） -->
+    <div
+      v-else-if="message.loadFailed"
+      class="flex flex-wrap items-center gap-2 py-1 text-sm text-surface-500"
+      data-testid="chat-message-load-failed"
+    >
+      <span>{{ $t('chat.message.loadFailed') }}</span>
+      <Button :label="$t('chat.message.reload')" icon="pi pi-refresh" text size="small" @click="emit('reload', message.id)" />
+    </div>
+
     <!-- 招待カード（F04.12） -->
     <div v-else-if="message.messageType === 'INVITE_CARD' && message.inviteData" class="flex gap-3">
-      <Avatar
-        :label="message.sender?.displayName?.charAt(0) || '?'"
-        shape="circle"
-        size="normal"
-        class="mt-0.5 shrink-0"
-      />
-      <div class="min-w-0 flex-1">
-        <div class="flex items-baseline gap-2">
-          <span class="text-sm font-semibold">{{ message.sender?.displayName || $t('chat.message.unknownSender') }}</span>
+      <AuthorIdentity
+        :anonymous="message.sender?.anonymous"
+        :name="message.sender?.displayName || $t('chat.message.unknownSender')"
+        class="flex-1"
+        align-start
+      >
+        <template #suffix>
           <span class="text-xs text-surface-400">{{ relativeTime(message.createdAt) }}</span>
-        </div>
+        </template>
         <ChatInviteCard
           :invite="message.inviteData"
           :submitting="isInvitePending"
           @join="(tokenId: number) => emit('inviteJoin', message.id, tokenId)"
           @decline="(tokenId: number) => emit('inviteDecline', message.id, tokenId)"
         />
-      </div>
+      </AuthorIdentity>
     </div>
 
     <!-- 通常メッセージ -->
@@ -226,72 +242,72 @@ const indentStyle = computed(() => {
         :message-id="message.id"
       />
 
-      <div class="flex gap-3">
-        <Avatar
-          :label="message.sender?.displayName?.charAt(0) || '?'"
-          shape="circle"
-          size="normal"
-          class="mt-0.5 shrink-0"
-        />
-        <div class="min-w-0 flex-1">
-          <div class="flex items-baseline gap-2">
-            <span class="text-sm font-semibold">{{ message.sender?.displayName || $t('chat.message.unknownSender') }}</span>
-            <span class="text-xs text-surface-400">{{ relativeTime(message.createdAt) }}</span>
-            <span v-if="message.isEdited" class="text-xs text-surface-300">{{ $t('chat.message.edited') }}</span>
-            <i v-if="message.isPinned" class="pi pi-thumbtack text-xs text-amber-500" />
-          </div>
+      <AuthorIdentity
+        :anonymous="message.sender?.anonymous"
+        :name="message.sender?.displayName || $t('chat.message.unknownSender')"
+        align-start
+      >
+        <template #suffix>
+          <span class="text-xs text-surface-400">{{ relativeTime(message.createdAt) }}</span>
+          <span v-if="message.isEdited" class="text-xs text-surface-300">{{ $t('chat.message.edited') }}</span>
+          <i v-if="message.isPinned" class="pi pi-thumbtack text-xs text-amber-500" />
+        </template>
 
-          <!-- 転送元 -->
-          <div v-if="message.forwardedFrom" class="mb-1 rounded border-l-2 border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800 px-2 py-1 text-xs text-surface-500 dark:text-surface-400">
-            <span class="font-medium">{{ message.forwardedFrom.sender?.displayName }}</span>
-            <span v-if="message.forwardedFrom.channelName"> in #{{ message.forwardedFrom.channelName }}</span>
-            <p class="mt-0.5">{{ message.forwardedFrom.body }}</p>
-          </div>
+        <!-- 転送元 -->
+        <div v-if="message.forwardedFrom" class="mb-1 rounded border-l-2 border-surface-300 dark:border-surface-600 bg-surface-50 dark:bg-surface-800 px-2 py-1 text-xs text-surface-500 dark:text-surface-400">
+          <AuthorIdentity
+            :anonymous="message.forwardedFrom.sender?.anonymous"
+            :name="message.forwardedFrom.sender?.displayName"
+            :show-avatar="false"
+            name-class="font-medium"
+          />
+          <span v-if="message.forwardedFrom.channelName"> in #{{ message.forwardedFrom.channelName }}</span>
+          <p class="mt-0.5">{{ message.forwardedFrom.body }}</p>
+        </div>
 
-          <!-- 本文 -->
-          <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ message.body }}</p>
+        <!-- 本文 -->
+        <p class="whitespace-pre-wrap text-sm leading-relaxed">{{ message.body }}</p>
 
-          <!-- 添付ファイル -->
-          <div v-if="message.attachments.length > 0" class="mt-1 flex flex-wrap gap-2">
-            <a
-              v-for="att in message.attachments"
-              :key="att.id"
-              :href="att.url"
-              target="_blank"
-              rel="noopener"
-              class="inline-flex items-center gap-1 rounded border border-surface-300 dark:border-surface-600 px-2 py-1 text-xs text-primary hover:bg-surface-50 dark:hover:bg-surface-800"
-            >
-              <i class="pi pi-file" />
-              {{ att.fileName }}
-            </a>
-          </div>
-
-          <!-- リアクション -->
-          <div v-if="Object.keys(message.reactionSummary).length > 0" class="mt-1 flex flex-wrap gap-1">
-            <button
-              v-for="(count, emoji) in message.reactionSummary"
-              :key="emoji"
-              class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
-              :class="message.myReactions.includes(String(emoji))
-                ? 'border-primary bg-primary/10 text-primary'
-                : 'border-surface-200 dark:border-surface-700'"
-              @click="toggleReaction(String(emoji))"
-            >
-              {{ emoji }} {{ count }}
-            </button>
-          </div>
-
-          <!-- スレッド返信 -->
-          <button
-            v-if="message.replyCount > 0 && !message.parentId"
-            class="mt-1 text-xs font-medium text-primary hover:underline"
-            data-testid="thread-reply-btn"
-            @click="emit('reply', message.id)"
+        <!-- 添付ファイル -->
+        <div v-if="message.attachments.length > 0" class="mt-1 flex flex-wrap gap-2">
+          <a
+            v-for="att in message.attachments"
+            :key="att.id"
+            :href="att.url"
+            target="_blank"
+            rel="noopener"
+            class="inline-flex items-center gap-1 rounded border border-surface-300 dark:border-surface-600 px-2 py-1 text-xs text-primary hover:bg-surface-50 dark:hover:bg-surface-800"
           >
-            {{ $t('chat.thread.replyCount', { count: message.replyCount }) }}
+            <i class="pi pi-file" />
+            {{ att.fileName }}
+          </a>
+        </div>
+
+        <!-- リアクション -->
+        <div v-if="Object.keys(message.reactionSummary).length > 0" class="mt-1 flex flex-wrap gap-1">
+          <button
+            v-for="(count, emoji) in message.reactionSummary"
+            :key="emoji"
+            class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs"
+            :class="message.myReactions.includes(String(emoji))
+              ? 'border-primary bg-primary/10 text-primary'
+              : 'border-surface-200 dark:border-surface-700'"
+            @click="toggleReaction(String(emoji))"
+          >
+            {{ emoji }} {{ count }}
           </button>
         </div>
-      </div>
+
+        <!-- スレッド返信 -->
+        <button
+          v-if="message.replyCount > 0 && !message.parentId"
+          class="mt-1 text-xs font-medium text-primary hover:underline"
+          data-testid="thread-reply-btn"
+          @click="emit('reply', message.id)"
+        >
+          {{ $t('chat.thread.replyCount', { count: message.replyCount }) }}
+        </button>
+      </AuthorIdentity>
 
       <!-- ホバーアクション（PC: 右端クイックアクション） -->
       <div

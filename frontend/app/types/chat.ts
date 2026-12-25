@@ -25,9 +25,11 @@ export type ChatChannelType =
 export type ChatMemberRole = 'OWNER' | 'ADMIN' | 'MEMBER'
 
 export interface ChatUser {
-  id: number
+  /** 名無しの送信者（`anonymous: true`）は null */
+  id: number | null
   displayName: string
   avatarUrl?: string | null
+  anonymous?: boolean
 }
 
 /** チャンネルの所属・種別情報（BE ChannelIdentityDto） */
@@ -181,6 +183,12 @@ export interface ChatInviteData {
 }
 
 export interface ChatMessageResponse {
+  /** 閲覧者ごとのサーバー判定（CMP-261222-2300） */
+  isMine?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
+  /** 単件の取り直しに失敗した行（再読込の案内を出す） */
+  loadFailed?: boolean
   id: number
   channelId: number
   sender: ChatUser | null

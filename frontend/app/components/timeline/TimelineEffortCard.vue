@@ -26,6 +26,8 @@ const teamSlug = computed<string | null>(() => {
 const share = computed(() => props.post.effortShare ?? null)
 
 /** 退会済みの共有は effortShare.author が匿名表現（退会者）になっているので、投稿者名もそちらを優先する。 */
+/** 外側の投稿が名無しなら、共有内容の作者も名無し（CMP-261222-2300）。 */
+const isAnonymousAuthor = computed(() => !!props.post.user?.anonymous)
 const authorName = computed(() => share.value?.author?.displayName ?? props.post.user?.displayName ?? '')
 
 const fields = computed(() => (share.value?.fields ?? []).filter((f) => !!f.fieldKey))
@@ -38,7 +40,7 @@ const fields = computed(() => (share.value?.fields ?? []).filter((f) => !!f.fiel
   >
     <div class="flex items-center gap-2 text-sm font-medium text-surface-700 dark:text-surface-100">
       <i class="pi pi-chart-line text-primary" aria-hidden="true" />
-      <span>{{ t('effort.teamHistory.sharedBy', { name: authorName }) }}</span>
+      <span>{{ isAnonymousAuthor ? t('effort.teamHistory.sharedByAnonymous', { name: t('common.anonymousAuthor') }) : t('effort.teamHistory.sharedBy', { name: authorName }) }}</span>
     </div>
     <div v-if="share?.templateName || share?.recordedOn" class="mt-1 text-xs text-surface-500 dark:text-surface-300" data-testid="timeline-effort-meta">
       <span v-if="share?.templateName">{{ share.templateName }}</span>

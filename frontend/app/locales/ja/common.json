@@ -203,6 +203,8 @@
     "message": {
       "deleted": "このメッセージは削除されました",
       "unknownSender": "不明",
+      "loadFailed": "メッセージを読み込めませんでした",
+      "reload": "再読込",
       "edited": "(編集済み)",
       "loadOlder": "過去のメッセージを読み込む",
       "empty": "まだメッセージがありません",
@@ -2165,7 +2167,8 @@
     "unsavedChanges": {
       "title": "未保存の変更",
       "confirmLeave": "保存されていない変更があります。このページを離れると入力内容は失われます。よろしいですか？"
-    }
+    },
+    "anonymousAuthor": "名無しさん"
   },
   "teamHub": {
     "pageTitle": "マイチーム",

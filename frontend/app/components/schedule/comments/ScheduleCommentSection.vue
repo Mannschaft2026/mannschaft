@@ -343,7 +343,7 @@ onBeforeUnmount(() => {
           <ScheduleCommentForm
             :schedule-id="scheduleId"
             :parent-id="c.id"
-            :reply-to-name="c.author?.displayName ?? t('schedule.comment.deletedAuthor')"
+            :reply-to-name="!c.author || c.author.anonymous ? t('common.anonymousAuthor') : c.author.displayName"
             :submitting="submitting"
             autofocus
             @submit="submitReply"

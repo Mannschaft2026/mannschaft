@@ -203,6 +203,8 @@
     "message": {
       "deleted": "此消息已被删除",
       "unknownSender": "未知",
+      "loadFailed": "无法加载该消息",
+      "reload": "重新加载",
       "edited": "（已编辑）",
       "loadOlder": "加载更早的消息",
       "empty": "还没有消息",
@@ -2165,7 +2167,8 @@
       "confirmLeave": "您有未保存的更改。离开此页面将丢失已输入的内容。要继续吗？"
     },
     "moreActions": "更多操作",
-    "openNavigation": "打开导航"
+    "openNavigation": "打开导航",
+    "anonymousAuthor": "无名氏"
   },
   "teamHub": {
     "pageTitle": "我的团队",

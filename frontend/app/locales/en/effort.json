@@ -206,6 +206,7 @@
       "fromTimeline": "View in activity history",
       "notFound": "This shared record was not found",
       "sharedBy": "{name} shared an effort record",
+      "sharedByAnonymous": "{name} shared an effort record",
       "continueHint": "No records found yet. Loading more may find some."
     },
     "moderate": {

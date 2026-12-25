@@ -7,7 +7,7 @@ import type { ChatContextMenuItem } from '~/components/chat/ChatContextMenu.vue'
 /**
  * CMP-261105-1507 欠陥2: 自分の投稿を編集・削除できない導線欠落の回帰テスト。
  *
- * - 本人（isMine）には「⋯」メニューに編集・削除、ホバーにゴミ箱が出る
+ * - 本人（サーバー判定 canEdit / canDelete。CMP-261222-2300）には「⋯」メニューに編集・削除、ホバーにゴミ箱が出る
  * - 本人でも管理者でもない利用者には編集・削除が出ない
  * - 管理者（canDelete）には他人の投稿の削除だけが出る（編集は出ない）
  * - メニューの「編集」選択で edit イベントが発火する（従来は選んでも何も起きなかった）
@@ -46,6 +46,9 @@ function makeMessage(overrides: Partial<ChatMessageResponse> = {}): ChatMessageR
   }
 }
 
+const OWN = { isMine: true, canEdit: true, canDelete: true }
+const NOT_OWN = { isMine: false, canEdit: false, canDelete: false }
+
 async function menuKeys(props: Record<string, unknown>): Promise<string[]> {
   const wrapper = await mountSuspended(ChatMessageBubble, { props: { message: makeMessage(), ...props } })
   const menu = wrapper.findComponent({ name: 'ChatContextMenu' })
@@ -54,26 +57,26 @@ async function menuKeys(props: Record<string, unknown>): Promise<string[]> {
 
 describe('ChatMessageBubble.vue（本人・管理者の操作出し分け）', () => {
   it('本人には編集と削除がメニューに出る', async () => {
-    const keys = await menuKeys({ isMine: true })
+    const keys = await menuKeys({ message: makeMessage(OWN) })
     expect(keys).toContain('edit')
     expect(keys).toContain('delete')
   })
 
   it('本人でも管理者でもない利用者には編集も削除も出ない', async () => {
-    const keys = await menuKeys({ isMine: false, canDelete: false })
+    const keys = await menuKeys({ message: makeMessage(NOT_OWN), canDelete: false })
     expect(keys).not.toContain('edit')
     expect(keys).not.toContain('delete')
   })
 
   it('管理者には他人の投稿の削除だけが出る（編集は出ない）', async () => {
-    const keys = await menuKeys({ isMine: false, canDelete: true })
+    const keys = await menuKeys({ message: makeMessage(NOT_OWN), canDelete: true })
     expect(keys).toContain('delete')
     expect(keys).not.toContain('edit')
   })
 
   it('本人にはホバーのゴミ箱が出る（管理者フラグに依存しない）', async () => {
     const wrapper = await mountSuspended(ChatMessageBubble, {
-      props: { message: makeMessage(), isMine: true, canDelete: false },
+      props: { message: makeMessage(OWN), canDelete: false },
     })
     await wrapper.trigger('mouseenter')
     expect(wrapper.find('[data-testid="chat-message-delete"]').exists()).toBe(true)
@@ -81,7 +84,7 @@ describe('ChatMessageBubble.vue（本人・管理者の操作出し分け）', (
 
   it('本人でも管理者でもなければホバーのゴミ箱は出ない', async () => {
     const wrapper = await mountSuspended(ChatMessageBubble, {
-      props: { message: makeMessage(), isMine: false, canDelete: false },
+      props: { message: makeMessage(NOT_OWN), canDelete: false },
     })
     await wrapper.trigger('mouseenter')
     expect(wrapper.find('[data-testid="chat-message-delete"]').exists()).toBe(false)
@@ -89,7 +92,7 @@ describe('ChatMessageBubble.vue（本人・管理者の操作出し分け）', (
 
   it('メニューの「編集」選択で edit イベントが発火する', async () => {
     const wrapper = await mountSuspended(ChatMessageBubble, {
-      props: { message: makeMessage(), isMine: true },
+      props: { message: makeMessage(OWN) },
     })
     const menu = wrapper.findComponent({ name: 'ChatContextMenu' })
     menu.vm.$emit('select', 'edit')

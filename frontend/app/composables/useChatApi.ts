@@ -41,6 +41,7 @@ export function useChatApi() {
     inviteToZimmer: channels.inviteToZimmer,
     updateChannelSettings: channels.updateChannelSettings,
     // === Messages ===
+    getMessage: messages.getMessage,
     getMessages: messages.getMessages,
     sendMessage: messages.sendMessage,
     editMessage: messages.editMessage,
