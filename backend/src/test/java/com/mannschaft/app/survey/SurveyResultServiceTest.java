@@ -88,8 +88,18 @@ class SurveyResultServiceTest {
     @Mock
     private MediaUrlResolver mediaUrlResolver;
 
+    @Mock
+    private com.mannschaft.app.membership.repository.MembershipRepository membershipRepository;
+
     @InjectMocks
     private SurveyResultService surveyResultService;
+
+    private com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator authorDecorator;
+
+    /** Controller と同じ順（素材の取得 → 回答者名の解決）で回答者一覧を得る。 */
+    private List<RespondentResponse> respondents(Long surveyId, Long userId) {
+        return authorDecorator.respondents(surveyResultService.getRespondents(surveyId, userId));
+    }
 
     /**
      * 母集団解決（{@link com.mannschaft.app.survey.service.SurveyUniverseResolver}）は
@@ -117,6 +127,47 @@ class SurveyResultServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(
                 surveyResultService, "resultAccessGuard",
                 new com.mannschaft.app.survey.service.SurveyResultAccessGuard(contentVisibilityChecker, scopeContentAccessGate));
+    }
+
+    /** 回答者名の解決（名無しさん・CMP-261222-2300）は実クラスを差し込み、最下層だけをスタブする。 */
+    @org.junit.jupiter.api.BeforeEach
+    void 回答者名の解決を実クラスで注入する() {
+        authorDecorator = new com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator(
+                new com.mannschaft.app.common.authorship.ScopedAuthorResolver(
+                        userRepository, membershipRepository, organizationMembershipService, mediaUrlResolver));
+        // 引かれた users は全員チームに在籍している（名無しの分岐は SurveyNanashiRespondentContractIT が固定する）
+        org.mockito.Mockito.lenient()
+                .when(membershipRepository.findActiveScopeUserPairs(
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> {
+                    com.mannschaft.app.membership.domain.ScopeType type = invocation.getArgument(0);
+                    java.util.Collection<Long> scopeIds = invocation.getArgument(1);
+                    java.util.Collection<Long> userIds = invocation.getArgument(2);
+                    return scopeIds.stream()
+                            .flatMap(scopeId -> userIds.stream().map(userId -> activePair(type, scopeId, userId)))
+                            .toList();
+                });
+    }
+
+    private static com.mannschaft.app.membership.repository.MembershipRepository.ActiveScopeUserPair activePair(
+            com.mannschaft.app.membership.domain.ScopeType type, Long scopeId, Long userId) {
+        return new com.mannschaft.app.membership.repository.MembershipRepository.ActiveScopeUserPair() {
+            @Override
+            public com.mannschaft.app.membership.domain.ScopeType getScopeType() {
+                return type;
+            }
+
+            @Override
+            public Long getScopeId() {
+                return scopeId;
+            }
+
+            @Override
+            public Long getUserId() {
+                return userId;
+            }
+        };
     }
 
     private static final Long SURVEY_ID = 100L;
@@ -333,7 +384,7 @@ class SurveyResultServiceTest {
                     .willReturn(true);
             given(userRoleRepository.findUserIdsByScope("TEAM", 1L)).willReturn(List.of(10L, 20L));
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID)).willReturn(List.of(response1));
-            given(userRepository.findAllById(anyList())).willReturn(List.of(user1, user2));
+            given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(user1, user2));
         }
 
         /**
@@ -366,7 +417,7 @@ class SurveyResultServiceTest {
             setupAdminScenario(survey);
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then
             assertAdminResult(result);
@@ -389,7 +440,7 @@ class SurveyResultServiceTest {
             setupAdminScenario(survey);
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then
             assertAdminResult(result);
@@ -412,7 +463,7 @@ class SurveyResultServiceTest {
             setupAdminScenario(survey);
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then
             assertAdminResult(result);
@@ -592,10 +643,10 @@ class SurveyResultServiceTest {
             given(resultViewerRepository.existsBySurveyIdAndUserId(SURVEY_ID, MEMBER_USER_ID)).willReturn(false);
             given(userRoleRepository.findUserIdsByScope("TEAM", 1L)).willReturn(List.of(10L, MEMBER_USER_ID));
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID)).willReturn(List.of(response1));
-            given(userRepository.findAllById(anyList())).willReturn(List.of(respondedUser, unrespondedUser));
+            given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(respondedUser, unrespondedUser));
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, MEMBER_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, MEMBER_USER_ID);
 
             // Then: 未回答者（MEMBER_USER_ID）のみ返却、respondedAt は null
             assertThat(result).hasSize(1);
@@ -663,11 +714,11 @@ class SurveyResultServiceTest {
                     .willReturn(List.of(10L, 20L, 30L, 40L, 50L));
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
                     .willReturn(List.of(r1, r2));
-            given(userRepository.findAllById(anyList()))
+            given(userRepository.findAllById(org.mockito.ArgumentMatchers.any()))
                     .willReturn(List.of(u1, u2, u3, u4, u5));
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then: 母集団 5 名全て返却。回答済み 2 名（10, 30）の respondedAt は非 null
             assertThat(result).hasSize(5);
@@ -704,10 +755,10 @@ class SurveyResultServiceTest {
             given(targetRepository.findBySurveyId(SURVEY_ID)).willReturn(List.of(t1, t2));
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
                     .willReturn(List.of(r1));
-            given(userRepository.findAllById(anyList())).willReturn(List.of(u1, u2));
+            given(userRepository.findAllById(org.mockito.ArgumentMatchers.any())).willReturn(List.of(u1, u2));
 
             // When
-            List<RespondentResponse> result = surveyResultService.getRespondents(SURVEY_ID, ADMIN_USER_ID);
+            List<RespondentResponse> result = respondents(SURVEY_ID, ADMIN_USER_ID);
 
             // Then: 母集団 2 名（targets ベース）。userRoleRepository は呼ばれない
             assertThat(result).hasSize(2);
