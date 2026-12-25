@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -34,6 +35,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -171,6 +173,38 @@ class ChatNanashiSenderContractIT extends AbstractMySqlIntegrationTest {
             }
             assertThat(anonymous).as("脱退者のリアクションの userId は null").isEqualTo(1);
             assertThat(namedSeen).isTrue();
+        }
+
+        @Test
+        @DisplayName("AC14/P2-2(4回目): 名無しの対象の本人は、自分のリアクションを myReactions で見分けて 追加→再取得→取り消し できる")
+        void AC14_名無しの本人は自分のリアクションを取り消せる() throws Exception {
+            Long m = message(channelId, memberId, "リアクションされる発言");
+            flushClear();
+
+            raw(post("/api/v1/chat/messages/" + m + "/reactions").contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"emoji\":\"👍\"}"), roleOnlyAdminId, 201);
+            reaction(m, adminId);
+            flushClear();
+
+            JsonNode self = find(messages(roleOnlyAdminId), m);
+            JsonNode reactions = self.path("engagement").path("reactions");
+            assertThat(reactions.size()).isEqualTo(2);
+            assertThat(reactions.findValues("userId")).as("名無しの本人の userId は載らない（第三者と同じ見え方）")
+                    .noneMatch(v -> v.asLong() == roleOnlyAdminId);
+            assertThat(self.path("myReactions").isArray()).as("REST は閲覧者本人のリアクションを返す: %s", self).isTrue();
+            assertThat(texts(self.path("myReactions"))).as("自分の 👍 だけ（同じ絵文字の管理者のリアクションは数に入れず、絵文字で返す）")
+                    .containsExactly("👍");
+            String single = raw(get("/api/v1/chat/channels/" + channelId + "/messages/" + m), roleOnlyAdminId, 200);
+            assertThat(texts(objectMapper.readTree(single).path("data").path("myReactions")))
+                    .as("単件取得も閲覧者本人の分を返す").containsExactly("👍");
+            assertThat(texts(find(messages(memberId), m).path("myReactions")))
+                    .as("リアクションしていない閲覧者の myReactions は空").isEmpty();
+
+            raw(delete("/api/v1/chat/messages/" + m + "/reactions").param("emoji", "👍"), roleOnlyAdminId, 204);
+            flushClear();
+            JsonNode after = find(messages(roleOnlyAdminId), m);
+            assertThat(texts(after.path("myReactions"))).as("取り消した後は空").isEmpty();
+            assertThat(after.path("engagement").path("reactions").size()).as("管理者のリアクションは残る").isEqualTo(1);
         }
 
         @Test
@@ -379,6 +413,12 @@ class ChatNanashiSenderContractIT extends AbstractMySqlIntegrationTest {
         assertThat(sender.path("anonymous").asBoolean()).isFalse();
         assertThat(sender.path("id").asLong()).isEqualTo(userId);
         assertThat(sender.path("displayName").asText()).isEqualTo(name(userId));
+    }
+
+    private static List<String> texts(JsonNode array) {
+        List<String> result = new java.util.ArrayList<>();
+        array.forEach(node -> result.add(node.asText()));
+        return result;
     }
 
     private static boolean absent(JsonNode node) {

@@ -77,6 +77,11 @@ export interface BeMessageResponse {
   isMine?: boolean
   canEdit?: boolean
   canDelete?: boolean
+  /**
+   * 閲覧者本人のリアクションの絵文字（REST のみ。CMP-261222-2300 Codex 検分4回目 P2-2）。
+   * 名無しの対象の本人はリアクションの userId が null で届くため、本人の分はこの値で見分ける。
+   */
+  myReactions?: string[]
   /** メッセージ種別（F04.12）。無い場合は TEXT 扱い（後方互換） */
   messageType?: string | null
   /** 招待カードペイロード（F04.12）。INVITE_CARD 以外では null/undefined */
@@ -181,6 +186,20 @@ export function aggregateReactions(
   return { reactionSummary, myReactions }
 }
 
+/**
+ * WebSocket の REACTION_UPDATED を受けたときの、自分のリアクション（CMP-261222-2300 Codex 検分4回目 P2-2）。
+ *
+ * 共通配信には閲覧者固有の情報が載らず、名無しの対象の本人のリアクションは userId が null で届く。配信から
+ * 自分の分を引き直すと消えてしまうので、手元の状態（REST の myReactions と自分の操作の結果）を保ち、配信で
+ * 自分の userId が見えた分だけ足す。手元の状態は次の単件取得・一覧取得（REST）で正しい値に置き換わる。
+ *
+ * @param kept        手元の自分のリアクション
+ * @param visibleMine 配信のうち userId が自分と一致したリアクションの絵文字
+ */
+export function mergeMyReactions(kept: string[], visibleMine: string[]): string[] {
+  return [...new Set([...kept, ...visibleMine])]
+}
+
 // ============================================================================
 // 招待カード変換ヘルパー（F04.12）
 // ============================================================================
@@ -227,7 +246,8 @@ function mapInviteData(raw: BeInviteData): ChatInviteData {
  * - thread.* / content.* / engagement.* / audit.* → フラット展開
  * - sender = raw.sender（並行 BE PR）。無ければ senderId からフォールバック合成
  *   （displayName は senderDisplayName か空文字、avatarUrl は null）
- * - reactionSummary / myReactions = reactions[] を {@link aggregateReactions} で集計
+ * - reactionSummary = reactions[] を {@link aggregateReactions} で集計
+ * - myReactions = REST の myReactions（閲覧者本人の分）。無ければ reactions[] の userId の一致で抽出
  * - attachments = contentType → mimeType 変換・url は既定 ''（presigned は別取得）
  * - isBookmarked / isDeleted / forwardedFrom = BE 未提供のため既定値で合成
  *
@@ -239,7 +259,11 @@ export function mapBeMessage(
   currentUserId?: number,
 ): ChatMessageResponse {
   const reactions = raw.engagement?.reactions ?? []
-  const { reactionSummary, myReactions } = aggregateReactions(reactions, currentUserId)
+  const aggregate = aggregateReactions(reactions, currentUserId)
+  const reactionSummary = aggregate.reactionSummary
+  // REST は閲覧者本人の分を myReactions で返す（名無しの対象の本人も見分けられる）。無い応答（配信・他の経路）は
+  // userId の一致で引く。
+  const myReactions = raw.myReactions ? [...raw.myReactions] : aggregate.myReactions
 
   const attachments: ChatMessageAttachment[] = (raw.engagement?.attachments ?? []).map(
     (att) => ({

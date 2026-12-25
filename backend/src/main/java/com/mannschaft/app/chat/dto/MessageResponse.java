@@ -64,6 +64,17 @@ public class MessageResponse {
     private Boolean canDelete;
 
     /**
+     * 閲覧者本人が付けたリアクションの絵文字（重複なし・付けた順。名無しさん第1弾 CMP-261222-2300 Codex 検分4回目 P2-2）。
+     *
+     * <p>チーム・組織のチャンネルでは、在籍していない人のリアクションの {@code userId} を null にする。閲覧者本人が
+     * 名無しの対象でも自分のリアクションを見分けて取り消せるよう、生の userId と閲覧者の比較で決めた本人の分をここに載せる。
+     * REST の応答にだけ載せ、WebSocket の配信には載せない（配信は全員同一内容。AC15）。未設定（配信）のときは JSON に
+     * 出さない。</p>
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<String> myReactions;
+
+    /**
      * 送信者の表示情報。
      *
      * <p>チーム・組織のチャンネル（{@code TEAM_*} / {@code ORG_*}）では、送信者がそのスコープに在籍していなければ

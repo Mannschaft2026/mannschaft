@@ -40,7 +40,8 @@ import java.util.Set;
  *       {@link ScopedAuthorResolver} で決め、在籍していなければ名無し（senderId・sender の id / 名前 / アバターは null、
  *       {@code sender.anonymous=true}）。リアクションの userId も同じ判定で名無しの人の分を null にする。
  *       それ以外の種別（DM・GROUP_DM・村・イベント・大会）は第1弾の外なので従来どおり（AC21）。</li>
- *   <li><b>閲覧者別の印</b>（REST のみ）: {@code isMine / canEdit / canDelete}。判定は生の送信者 ID と閲覧者の比較、
+ *   <li><b>閲覧者別の印</b>（REST のみ）: {@code isMine / canEdit / canDelete / myReactions}（myReactions は閲覧者本人の
+ *       リアクションの絵文字。生の userId で決めるので、閲覧者が名無しの対象でも自分の分が分かる）。判定は生の送信者 ID と閲覧者の比較、
  *       削除はモデレーション権限（{@link ChatChannelAccessGuard#canModerateMessages} を Facade が求めて渡す）。
  *       WebSocket の配信（{@link #forBroadcast}）には載せない（配信は全員同一内容。AC15）。</li>
  *   <li><b>招待カードの inviteData</b>（REST のみ。宛先本人かが閲覧者で変わる）。</li>
@@ -82,7 +83,7 @@ public class ChatMessagePresenter {
         Map<Long, InviteCardData> inviteData = resolveInviteData(raw, viewer.userId());
         List<MessageResponse> result = new ArrayList<>(raw.size());
         for (MessageResponse message : raw) {
-            result.add(withFlags(senders.apply(message), message.getSenderId(), viewer, inviteData));
+            result.add(withFlags(senders.apply(message), message, viewer, inviteData));
         }
         return result;
     }
@@ -286,13 +287,14 @@ public class ChatMessagePresenter {
         return result;
     }
 
-    private static MessageResponse withFlags(MessageResponse presented, Long rawSenderId, Viewer viewer,
+    private static MessageResponse withFlags(MessageResponse presented, MessageResponse raw, Viewer viewer,
                                              Map<Long, InviteCardData> inviteData) {
-        boolean mine = viewer.userId() != null && viewer.userId().equals(rawSenderId);
+        boolean mine = viewer.userId() != null && viewer.userId().equals(raw.getSenderId());
         MessageResponse.MessageResponseBuilder builder = presented.toBuilder()
                 .isMine(mine)
                 .canEdit(mine)
-                .canDelete(mine || viewer.canModerate());
+                .canDelete(mine || viewer.canModerate())
+                .myReactions(myReactionsOf(raw, viewer.userId()));
         InviteCardData data = inviteData.get(presented.getId());
         if (data != null) {
             builder.inviteData(new MessageResponse.InviteCardDto(
@@ -300,6 +302,21 @@ public class ChatMessagePresenter {
                     data.scopeName(), data.status(), data.isTarget(), data.expiresAt()));
         }
         return builder.build();
+    }
+
+    /**
+     * 閲覧者本人のリアクションの絵文字（生の userId と閲覧者を比べる。名無し化の前の値で決めるので、閲覧者が名無しの
+     * 対象でも自分の分が分かる。Codex 検分4回目 P2-2）。
+     */
+    private static List<String> myReactionsOf(MessageResponse raw, Long viewerUserId) {
+        if (viewerUserId == null) {
+            return List.of();
+        }
+        return reactionsOf(raw).stream()
+                .filter(r -> viewerUserId.equals(r.getUserId()))
+                .map(ReactionResponse::getEmoji)
+                .distinct()
+                .toList();
     }
 
     private static List<ReactionResponse> reactionsOf(MessageResponse message) {

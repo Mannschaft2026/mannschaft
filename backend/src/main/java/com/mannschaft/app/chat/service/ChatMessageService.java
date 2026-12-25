@@ -233,8 +233,10 @@ public class ChatMessageService {
         ChatMessageEntity saved = messageRepository.save(message);
         // 予約日時が到来済み（または過去）の予約はこの送信で配信する。送信済みの印を付け、予約配信バッチが二重に配らない
         // ようにする（名無しさん第1弾 CMP-261222-2300 AC22。未来の予約は配信せず、バッチが確定させたときに一度だけ配る）。
-        if (saved.getScheduledAt() != null && !isPendingSchedule(saved.getScheduledAt(), saved.getCreatedAt())) {
-            saved.markScheduledSent(saved.getCreatedAt());
+        // 送信済みの印はエンティティの保存では書かない列なので、条件付き UPDATE で確定させ、応答用にメモリへも写す。
+        if (saved.getScheduledAt() != null && !isPendingSchedule(saved.getScheduledAt(), saved.getCreatedAt())
+                && messageRepository.markScheduledSentIfDue(saved.getId(), saved.getCreatedAt()) == 1) {
+            saved.reflectScheduledSent(saved.getCreatedAt());
         }
 
         // 親メッセージの返信数をインクリメント + active_thread_count 管理

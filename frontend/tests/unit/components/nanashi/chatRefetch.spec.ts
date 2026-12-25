@@ -12,10 +12,14 @@ import { makeBeMessage, anonymousBeMessage } from './fixtures'
 /**
  * CMP-261222-2300 AC15 / N10 / AC16 / AC20: 新規・更新の通知は単件取得で取り直す。削除・リアクションは取り直さない。
  */
-const api = vi.hoisted(() => ({ getMessage: vi.fn(), getMessages: vi.fn() }))
+const api = vi.hoisted(() => ({
+  getMessage: vi.fn(), getMessages: vi.fn(), addReaction: vi.fn(), removeReaction: vi.fn(),
+}))
 mockNuxtImport('useChatApi', () => () => ({
   getMessages: api.getMessages,
   getMessage: api.getMessage,
+  addReaction: api.addReaction,
+  removeReaction: api.removeReaction,
   sendTyping: vi.fn(),
   getActiveThreads: vi.fn().mockResolvedValue({ data: [], meta: { nextCursor: null, hasMore: false } }),
   subscribeChannel: vi.fn(),
@@ -64,6 +68,10 @@ async function emit(type: string, data: unknown) {
 beforeEach(() => {
   api.getMessage.mockReset()
   api.getMessages.mockReset()
+  api.addReaction.mockReset()
+  api.addReaction.mockResolvedValue(undefined)
+  api.removeReaction.mockReset()
+  api.removeReaction.mockResolvedValue(undefined)
   readSync.markChannelRead.mockReset()
   readSync.markChannelRead.mockResolvedValue(undefined)
 })
@@ -247,6 +255,48 @@ describe('チャットの受信', () => {
     expect(rows().map(m => m.id)).toEqual([20, 21])
     expect(wrapper.findComponent(ChatMessageList).props('hasMore')).toBe(false)
     expect(readSync.markChannelRead.mock.calls.length).toBe(readsBefore)
+  })
+
+  it('P2-2（4回目）: 名無しの対象の本人は、リアクションの追加→配信→再取得→取り消しができる', async () => {
+    await mountPanel([mapBeMessage(makeBeMessage(40), 42)])
+    const list = () => wrapper!.findComponent(ChatMessageList)
+    list().vm.$emit('reaction', 40, '👍')
+    await flushPromises()
+    expect(api.addReaction).toHaveBeenCalledWith(40, '👍')
+    // 自分のリアクションの配信（名無しなので userId は null）
+    await emit('REACTION_UPDATED', { messageId: 40, reactions: [{ id: 1, messageId: 40, userId: null, emoji: '👍', createdAt: '' }] })
+    expect(rows()[0]!.myReactions).toEqual(['👍'])
+    // 再取得（REST は閲覧者本人の分を myReactions で返す）
+    api.getMessage.mockResolvedValue({ data: mapBeMessage(makeBeMessage(40, {
+      engagement: { replyCount: 0, reactionCount: 1, isPinned: false, attachments: [],
+        reactions: [{ id: 1, messageId: 40, userId: null, emoji: '👍', createdAt: '' }] },
+      myReactions: ['👍'],
+    }), 42) })
+    await emit('MESSAGE_UPDATED', { id: 40, channelId: 77 })
+    expect(rows()[0]!.myReactions).toEqual(['👍'])
+    // 取り消し（追加 API は呼ばない）
+    list().vm.$emit('reaction', 40, '👍')
+    await flushPromises()
+    expect(api.removeReaction).toHaveBeenCalledWith(40, '👍')
+    expect(api.addReaction).toHaveBeenCalledTimes(1)
+    expect(rows()[0]!.myReactions).toEqual([])
+  })
+
+  it('P2-2（4回目）: 第三者のリアクションの再配信の後も、名無しの対象の本人は自分のリアクションを取り消せる', async () => {
+    await mountPanel([mapBeMessage(makeBeMessage(41, {
+      engagement: { replyCount: 0, reactionCount: 1, isPinned: false, attachments: [],
+        reactions: [{ id: 1, messageId: 41, userId: null, emoji: '👍', createdAt: '' }] },
+      myReactions: ['👍'],
+    }), 42)])
+    await emit('REACTION_UPDATED', { messageId: 41, reactions: [
+      { id: 1, messageId: 41, userId: null, emoji: '👍', createdAt: '' },
+      { id: 2, messageId: 41, userId: 7, emoji: '🎉', createdAt: '' },
+    ] })
+    expect(rows()[0]).toMatchObject({ reactionSummary: { '👍': 1, '🎉': 1 }, reactionCount: 2, myReactions: ['👍'] })
+    wrapper!.findComponent(ChatMessageList).vm.$emit('reaction', 41, '👍')
+    await flushPromises()
+    expect(api.removeReaction).toHaveBeenCalledWith(41, '👍')
+    expect(api.addReaction).not.toHaveBeenCalled()
   })
 
   it('別チャンネルの通知は取り直さない', async () => {

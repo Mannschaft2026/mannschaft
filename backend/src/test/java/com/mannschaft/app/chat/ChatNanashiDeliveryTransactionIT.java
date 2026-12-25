@@ -567,6 +567,123 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         assertThat(of("MESSAGE_DELETED").get(0).data().path("id").asLong()).isEqualTo(messageId);
     }
 
+    // ─────────────────────────────────────────────────────────────────────
+    // Codex 検分4回目 P1-1: 編集・削除以外の経路の古いエンティティの保存が、確定済みの印を書き戻さない
+    // ─────────────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("AC22/P1-1(4回目): ピン留めが未送信を読んだ後に確定がコミットしても、ピン留めの保存で未送信に戻らず二重配信しない")
+    void AC22_ピン留めの保存は確定を書き戻さない() throws Exception {
+        Long messageId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+
+        raceClaimAgainst(messageId, post("/api/v1/chat/messages/" + messageId + "/pin").param("pinned", "true"),
+                memberId, -1);
+
+        assertClaimKeptAndDeliveredOnce(messageId);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND is_pinned = 1", messageId))
+                .as("ピン留め自体は保存される").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("AC22/P1-1(4回目): リアクションの追加と確定が競合しても、確定済みの印は残り二重配信しない")
+    void AC22_リアクション追加の保存は確定を書き戻さない() throws Exception {
+        Long messageId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+
+        raceClaimAgainst(messageId, post("/api/v1/chat/messages/" + messageId + "/reactions")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"👍\"}"), memberId, -1);
+
+        assertClaimKeptAndDeliveredOnce(messageId);
+        assertThat(count("SELECT COUNT(*) FROM chat_message_reactions WHERE message_id = ?", messageId))
+                .as("リアクション自体は保存される").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("AC22/P1-1(4回目): リアクションの削除が未送信を読んだ後に確定がコミットしても、削除の保存で未送信に戻らない")
+    void AC22_リアクション削除の保存は確定を書き戻さない() throws Exception {
+        Long messageId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+        jdbc.update("INSERT INTO chat_message_reactions (message_id, user_id, emoji, created_at) VALUES (?, ?, '👍', NOW())",
+                messageId, memberId);
+        jdbc.update("UPDATE chat_messages SET reaction_count = 1 WHERE id = ?", messageId);
+
+        raceClaimAgainst(messageId, delete("/api/v1/chat/messages/" + messageId + "/reactions").param("emoji", "👍"),
+                memberId, 204);
+
+        assertClaimKeptAndDeliveredOnce(messageId);
+        assertThat(count("SELECT COUNT(*) FROM chat_message_reactions WHERE message_id = ?", messageId))
+                .as("リアクションの削除自体は保存される").isZero();
+    }
+
+    @Test
+    @DisplayName("AC22/P1-1(4回目): 予約の親への返信の送信（親の返信数の増加）と確定が競合しても、親の確定済みの印は残る")
+    void AC22_返信の送信で親の確定を書き戻さない() throws Exception {
+        Long parentId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+
+        raceClaimAgainst(parentId, post("/api/v1/chat/channels/" + channelId + "/messages")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"body\":\"返信\",\"parentId\":" + parentId + "}"), memberId, 201);
+
+        assertClaimKeptAndDeliveredOnce(parentId);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND reply_count = 1", parentId))
+                .as("親の返信数の増加自体は保存される").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("AC22/P1-1(4回目): 予約の親への返信の削除（親の返信数の減少）と確定が競合しても、親の確定済みの印は残る")
+    void AC22_返信の削除で親の確定を書き戻さない() throws Exception {
+        Long parentId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+        Long replyId = insertReply(memberId, parentId, null);
+
+        // 削除は返信の行をロックし、親を通常の読み取りで取って保存する。親の保存の直前で止める
+        raceClaimAgainst(parentId, delete("/api/v1/chat/messages/" + replyId), memberId, 204);
+
+        assertClaimKeptAndDeliveredOnce(parentId);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND reply_count = 0", parentId))
+                .as("親の返信数の減少自体は保存される").isEqualTo(1);
+    }
+
+    // ─────────────────────────────────────────────────────────────────────
+    // Codex 検分4回目 P2-1: 予約の親子の確定と返信の削除で循環待ちにならない
+    // ─────────────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("AC22/P2-1(4回目): 親子とも期限到来の予約で、返信の削除（子→親）と確定が競合してもデッドロックせず、整合が保たれる")
+    void AC22_返信の削除と親子の確定はデッドロックしない() throws Exception {
+        LocalDateTime due = LocalDateTime.now().minusMinutes(1);
+        Long parentId = insertScheduled(memberId, due);
+        Long replyId = insertReply(memberId, parentId, due);
+        assertThat(parentId).as("親の ID は子より小さい（ID 昇順の確定は親から）").isLessThan(replyId);
+        LocalDateTime now = LocalDateTime.now();
+
+        // 返信の削除が子の行ロックを取り、子の保存の直前で止める（この後で親を更新する）
+        racePauser.arm(RacePauser.Point.BEFORE_MESSAGE_SAVE, replyId);
+        CompletableFuture<String> remove = CompletableFuture.supplyAsync(() -> unchecked(() -> perform(
+                delete("/api/v1/chat/messages/" + replyId), memberId, 204)));
+        racePauser.awaitReached();
+        // その間に確定を走らせる（全件を 1 トランザクションで ID 昇順にロックすると、親を持ったまま子を待つ）
+        CompletableFuture<ChatScheduledMessageBatchService.DispatchResult> batch =
+                CompletableFuture.supplyAsync(() -> scheduledBatch.dispatchDue(now));
+        waitQuietly(batch);
+        racePauser.release();
+
+        assertThat(remove.get(60, TimeUnit.SECONDS)).as("返信の削除はデッドロックで巻き戻らない").isNotNull();
+        ChatScheduledMessageBatchService.DispatchResult result = batch.get(60, TimeUnit.SECONDS);
+        assertThat(result.deliveryFailed()).as("確定はデッドロックで巻き戻らない").isZero();
+        scheduledBatch.dispatchDue(LocalDateTime.now());
+
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL",
+                parentId)).as("親は確定済み").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND reply_count = 0", parentId))
+                .as("親の返信数は削除で減る").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND deleted_at IS NOT NULL", replyId))
+                .as("返信は削除済み").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL",
+                replyId)).as("削除のコミットを待った確定は、削除済みの返信を確定しない").isZero();
+        List<Delivery> created = of("MESSAGE_CREATED");
+        assertThat(created).as("配るのは親だけ・一度だけ").hasSize(1);
+        assertThat(created.get(0).data().path("id").asLong()).isEqualTo(parentId);
+        assertThat(of("MESSAGE_DELETED")).as("送信前の予約の返信の削除は通知しない").isEmpty();
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
@@ -669,6 +786,45 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
             em.persist(entity);
             return entity.getId();
         });
+    }
+
+    /** 予約日時が到来した予約の発言について、指定の操作が対象を保存する直前で止め、その間に確定を走らせる。 */
+    private void raceClaimAgainst(Long messageId, MockHttpServletRequestBuilder request, Long actor, int status)
+            throws Exception {
+        LocalDateTime now = LocalDateTime.now();
+        racePauser.arm(RacePauser.Point.BEFORE_MESSAGE_SAVE, messageId);
+        CompletableFuture<String> operation = CompletableFuture.supplyAsync(() -> unchecked(() ->
+                perform(request, actor, status)));
+        racePauser.awaitReached();
+        // 操作は対象を通常の読み取りで読んだだけなので、確定は（外部キーの共有ロックを持つ経路でなければ）ここで
+        // コミットまで進む。操作がロックを持つなら、そのコミットを待つ
+        CompletableFuture<ChatScheduledMessageBatchService.DispatchResult> batch =
+                CompletableFuture.supplyAsync(() -> scheduledBatch.dispatchDue(now));
+        waitQuietly(batch);
+        racePauser.release();
+        operation.get(60, TimeUnit.SECONDS);
+        batch.get(60, TimeUnit.SECONDS);
+    }
+
+    /** 確定済みの印が残り、次回のバッチが拾わず、配信が一度だけであること。 */
+    private void assertClaimKeptAndDeliveredOnce(Long messageId) {
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL",
+                messageId)).as("確定済みの印は、確定の前に読んだ古いエンティティの保存で未送信に戻らない").isEqualTo(1);
+        scheduledBatch.dispatchDue(LocalDateTime.now());
+        assertThat(of("MESSAGE_CREATED").stream().filter(d -> d.data().path("id").asLong() == messageId).count())
+                .as("予約の発言は一度だけ配る（次回のバッチで二重配信しない）").isEqualTo(1);
+    }
+
+    /** 返信を 1 件入れ、親の返信数を 1 にする（scheduledAt が null なら通常の返信）。 */
+    private Long insertReply(Long sender, Long parentId, LocalDateTime scheduledAt) {
+        Long id = inTx(() -> {
+            ChatMessageEntity entity = ChatMessageEntity.builder().channelId(channelId).senderId(sender)
+                    .parentId(parentId).rootId(parentId).depth(1).body("予約への返信").scheduledAt(scheduledAt).build();
+            em.persist(entity);
+            return entity.getId();
+        });
+        jdbc.update("UPDATE chat_messages SET reply_count = 1 WHERE id = ?", parentId);
+        return id;
     }
 
     private String name(Long userId) {

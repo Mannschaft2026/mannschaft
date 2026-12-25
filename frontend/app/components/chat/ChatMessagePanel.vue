@@ -4,6 +4,7 @@ import type { ChatChannelResponse, ChatMessageResponse } from '~/types/chat'
 import {
   mapBeMessage,
   aggregateReactions,
+  mergeMyReactions,
   type BeMessageResponse,
   type BeReaction,
 } from '~/composables/chat/chatMessageMapper'
@@ -401,7 +402,20 @@ const arrivalOrder = new Map<number, number>()
 let arrivalSequence = 0
 /** 単件取得の最中のメッセージ */
 const inFlight = new Set<number>()
-type ReactionPatch = Pick<ChatMessageResponse, 'reactionSummary' | 'myReactions' | 'reactionCount'>
+type ReactionPatch = Pick<ChatMessageResponse, 'reactionSummary' | 'reactionCount'> & {
+  /** 配信のうち userId が自分と一致した分。自分のリアクションは手元の状態に足すだけにする（mergeMyReactions） */
+  visibleMine: string[]
+}
+
+/** リアクション更新を行に当てる。自分のリアクションは手元の状態を保つ（名無しの対象の本人は配信で見分けられない）。 */
+function applyReactionPatch(message: ChatMessageResponse, patch: ReactionPatch): ChatMessageResponse {
+  return {
+    ...message,
+    reactionSummary: patch.reactionSummary,
+    reactionCount: patch.reactionCount,
+    myReactions: mergeMyReactions(message.myReactions, patch.visibleMine),
+  }
+}
 /**
  * 単件取得の最中に届いたリアクション更新（取得結果より新しい）。messageId ごとに最後の1件だけ持ち、
  * 取得結果を出すときに上から当てる（後から返った取得結果で新しいリアクションを古い値に戻さない。
@@ -419,7 +433,7 @@ function nextFetchToken(messageId: number): number {
 function upsertMessage(fetched: ChatMessageResponse) {
   const patch = fetched.loadFailed ? undefined : reactionPatches.get(fetched.id)
   reactionPatches.delete(fetched.id)
-  const message = patch ? { ...fetched, ...patch } : fetched
+  const message = patch ? applyReactionPatch(fetched, patch) : fetched
   const isCreate = pendingCreates.delete(message.id)
   const idx = messages.value.findIndex((m) => m.id === message.id)
   if (idx !== -1) {
@@ -524,16 +538,16 @@ const offWsEvent = wsEventBus.on((event) => {
   } else if (event.type === 'REACTION_UPDATED') {
     // BE は { messageId, reactions[] }（生）を送るため、ここで集計形へ変換する
     const reaction = event.data as { messageId: number; reactions: BeReaction[] }
-    const { reactionSummary, myReactions } = aggregateReactions(
+    const { reactionSummary, myReactions: visibleMine } = aggregateReactions(
       reaction.reactions ?? [],
       currentUserId,
     )
-    const patch: ReactionPatch = { reactionSummary, myReactions, reactionCount: (reaction.reactions ?? []).length }
+    const patch: ReactionPatch = { reactionSummary, visibleMine, reactionCount: (reaction.reactions ?? []).length }
     // 取得中なら、取得結果を出すときにこの値を当てる（取得結果の古いリアクションで上書きさせない）
     if (inFlight.has(reaction.messageId)) reactionPatches.set(reaction.messageId, patch)
     const idx = messages.value.findIndex((m) => m.id === reaction.messageId)
     if (idx !== -1) {
-      messages.value[idx] = { ...messages.value[idx]!, ...patch }
+      messages.value[idx] = applyReactionPatch(messages.value[idx]!, patch)
     }
   } else if (event.type === 'TYPING') {
     const typing = event.data as { userId: number; displayName: string }

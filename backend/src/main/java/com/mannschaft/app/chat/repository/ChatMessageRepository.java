@@ -7,8 +7,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -123,14 +125,14 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessageEntity, 
     long countBySenderId(Long senderId);
 
     /**
-     * 予約送信バッチ対象メッセージの ID を取得する（行ロックなし。確定は {@link #lockPendingScheduledMessages} で行う）。
+     * 予約送信バッチ対象メッセージの ID を取得する（行ロックなし。確定は {@link #markScheduledSentIfDue} で 1 件ずつ行う）。
      * <p>
      * 条件: scheduled_at &lt;= now かつ scheduled_sent_at IS NULL かつ deleted_at IS NULL
      * （deleted_at は Entity の {@code @SQLRestriction} が付ける）。
      * </p>
      * <p>
-     * エンティティでなく ID だけを返す。エンティティを先に読むと、同じ永続化コンテキストで後から行ロック付きで
-     * 読み直しても古い状態のまま返り、その古い本文を保存で書き戻してしまうため（名無しさん第1弾 CMP-261222-2300 AC22）。
+     * エンティティでなく ID だけを返す。確定は ID ごとの条件付き UPDATE で行い、配信の本文は確定のコミットの後に
+     * 読み直す（確定を待っていた編集の後の本文で配る。名無しさん第1弾 CMP-261222-2300 AC22）。
      * </p>
      *
      * @param now バッチ実行時刻
@@ -141,30 +143,34 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessageEntity, 
     List<Long> findPendingScheduledMessageIds(@Param("now") LocalDateTime now);
 
     /**
-     * 予約送信バッチの確定対象を行ロック（SELECT ... FOR UPDATE）付きで読み直す。
+     * 予約送信の「送信済み」を、条件付きの UPDATE で 1 行だけ確定させる（名無しさん第1弾 CMP-261222-2300 AC16・AC22・N8）。
      * <p>
-     * 予約メッセージの編集・削除（{@link #findByIdForUpdate}）と同じ行を排他し、確定が編集・削除に割り込まないようにする
-     * （名無しさん第1弾 CMP-261222-2300 AC16・AC22）。ロックを取った後の最新の状態で、未送信・未削除・予約日時到来を
-     * 判定し直す（待っている間に削除・確定されたものは返さない）。主キーで引くので、範囲外の行やすき間はロックしない。
-     * ロックの順序をそろえるため ID の昇順で取る。
+     * 送信済みの印（{@code scheduled_sent_at}）はエンティティの保存では書かない列（{@code updatable = false}）なので、
+     * 確定はこのメソッドだけが行う。条件（未送信・未削除・予約日時が {@code sentAt} 以前）は UPDATE の時点の最新の
+     * 状態（InnoDB のロック付き読み取り）で判定されるため、確定の直前に削除・確定されたものは更新件数 0 になる。
+     * 行ロックは主キーで引くこの 1 行だけを持ち、呼び出し側にトランザクションが無ければこの UPDATE だけで
+     * 即コミットする（予約配信バッチは 1 件ずつ呼ぶ。複数行のロックを同時に持たないので、返信の削除〔子→親の順に
+     * 行ロック〕などと循環待ちにならない）。編集・削除（{@link #findByIdForUpdate}）とは同じ行のロックで排他する。
      * </p>
+     * <p>{@code @SQLRestriction} は一括 UPDATE に付かないので、未削除の条件を明示する。</p>
      *
-     * @param ids {@link #findPendingScheduledMessageIds} が返した ID
-     * @param now バッチ実行時刻
-     * @return ロックした未配信の予約送信メッセージ
+     * @param id     メッセージ ID
+     * @param sentAt 確定の日時（送信済みの印。予約日時がこれ以前のものだけを確定させる）
+     * @return 確定させた件数（0 または 1）
      */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT m FROM ChatMessageEntity m WHERE m.id IN :ids AND m.scheduledAt <= :now "
-            + "AND m.scheduledSentAt IS NULL ORDER BY m.id")
-    List<ChatMessageEntity> lockPendingScheduledMessages(@Param("ids") Collection<Long> ids,
-                                                         @Param("now") LocalDateTime now);
+    @Modifying
+    @Transactional
+    @Query("UPDATE ChatMessageEntity m SET m.scheduledSentAt = :sentAt WHERE m.id = :id "
+            + "AND m.scheduledAt <= :sentAt AND m.scheduledSentAt IS NULL AND m.deletedAt IS NULL")
+    int markScheduledSentIfDue(@Param("id") Long id, @Param("sentAt") LocalDateTime sentAt);
 
     /**
      * メッセージを行ロック（SELECT ... FOR UPDATE）付きで取得する（編集・削除のトランザクション用）。
      * <p>
-     * 予約送信の確定（{@link #lockPendingScheduledMessages}）と同じ行を排他する。編集・削除はロックを取った後の
-     * 最新の送信済みの印（{@code scheduled_sent_at}）を読むので、保存で確定済みの印を未送信へ書き戻さず、
-     * 通知の要否もこの状態で決まる（名無しさん第1弾 CMP-261222-2300 AC22）。削除済みは返さない。
+     * 予約送信の確定（{@link #markScheduledSentIfDue}）と同じ行を排他する。編集・削除はロックを取った後の
+     * 最新の送信済みの印（{@code scheduled_sent_at}）を読むので、通知の要否はこの状態で決まる
+     * （名無しさん第1弾 CMP-261222-2300 AC22）。送信済みの印はエンティティの保存では書かない列なので、保存が確定を
+     * 書き戻すこともない。削除済みは返さない。
      * </p>
      *
      * @param id メッセージID
