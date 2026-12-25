@@ -13,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,11 +21,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.mannschaft.app.common.SecurityUtils;
+import java.util.List;
 
 /**
  * SYSTEM_ADMIN向けテンプレート管理コントローラー。テンプレートのCRUDを提供する。
  *
- * <p><b>認可根拠（{@link AuthorizedByPathConfig} クラス付与・凍結ストア該当 3 EP）</b>:
+ * <p><b>認可根拠（{@link AuthorizedByPathConfig} クラス付与・凍結ストア該当 4 EP）</b>:
  * 本 Controller の全 Mapping エンドポイントは、{@code SecurityConfig} のパス単位認可により
  * SYSTEM_ADMIN ロール保持者のみへ宣言的に予約されている。</p>
  *
@@ -45,6 +47,16 @@ public class SystemAdminTemplateController {
 
     private final SystemAdminTemplateService systemAdminTemplateService;
 
+
+    /**
+     * テンプレート一覧を取得する（無効を含む）。
+     */
+    @GetMapping
+    @Operation(operationId = "listSystemAdminTemplates", summary = "テンプレート管理一覧")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
+    public ResponseEntity<ApiResponse<List<TemplateResponse>>> listTemplates() {
+        return ResponseEntity.ok(systemAdminTemplateService.listTemplates());
+    }
 
     /**
      * テンプレートを作成する。
