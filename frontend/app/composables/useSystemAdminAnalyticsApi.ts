@@ -1,5 +1,13 @@
 const BASE = '/api/v1/system-admin/analytics'
 
+/** 推移の集計単位。BE の期間の上限は、DAILY が90日、WEEKLY が364日、MONTHLY が36ヶ月（超えると 400）。 */
+export type AnalyticsGranularity = 'DAILY' | 'WEEKLY' | 'MONTHLY'
+export interface AnalyticsTrendParams {
+  from?: string
+  to?: string
+  granularity?: AnalyticsGranularity
+}
+
 export function useSystemAdminAnalyticsApi() {
   const api = useApi()
 
@@ -7,10 +15,11 @@ export function useSystemAdminAnalyticsApi() {
     return api<{ data: Record<string, unknown> }>(`${BASE}/revenue/summary`)
   }
 
-  async function getRevenueTrend(params?: { from?: string; to?: string }) {
+  async function getRevenueTrend(params?: AnalyticsTrendParams) {
     const query = new URLSearchParams()
     if (params?.from) query.set('from', params.from)
     if (params?.to) query.set('to', params.to)
+    if (params?.granularity) query.set('granularity', params.granularity)
     const qs = query.toString()
     return api<{ data: Record<string, unknown> }>(`${BASE}/revenue/trend${qs ? `?${qs}` : ''}`)
   }
@@ -19,10 +28,11 @@ export function useSystemAdminAnalyticsApi() {
     return api<{ data: Record<string, unknown> }>(`${BASE}/revenue/by-source`)
   }
 
-  async function getUsersTrend(params?: { from?: string; to?: string }) {
+  async function getUsersTrend(params?: AnalyticsTrendParams) {
     const query = new URLSearchParams()
     if (params?.from) query.set('from', params.from)
     if (params?.to) query.set('to', params.to)
+    if (params?.granularity) query.set('granularity', params.granularity)
     const qs = query.toString()
     return api<{ data: Record<string, unknown> }>(`${BASE}/users/trend${qs ? `?${qs}` : ''}`)
   }
