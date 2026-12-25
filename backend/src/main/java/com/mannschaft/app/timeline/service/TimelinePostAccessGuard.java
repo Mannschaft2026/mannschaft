@@ -1,6 +1,7 @@
 package com.mannschaft.app.timeline.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.timeline.PostScopeType;
 import com.mannschaft.app.timeline.PostStatus;
@@ -11,9 +12,11 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * タイムライン投稿の管理操作（編集・削除・ピン留め）の認可ゲート（CMP-261216-0924。マスター裁定 D2・D3・D5）。
@@ -69,6 +72,8 @@ public class TimelinePostAccessGuard {
     private final TimelinePostRepository postRepository;
     private final TimelinePostVisibilityAccessGuard postVisibilityGuard;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 一覧の操作可否で、閲覧者の在籍をスコープ数に依らず 1 回で引く（名無しさん第1弾 CMP-261222-2300 AC8）。 */
+    private final MembershipScopeQueryService membershipScopeQueryService;
 
     /**
      * 判定順 1・2: 投稿が存在し、呼び出し者から管理操作の対象として到達できることを検証する。
@@ -160,8 +165,10 @@ public class TimelinePostAccessGuard {
     /**
      * 行ごとの操作可否を、判定順 3（{@link #checkCanEdit} / {@link #checkCanDelete}）と同じ規則でまとめて求める。
      *
-     * <p>在籍・管理者の判定はスコープ単位で 1 回だけ引き、同じスコープの行で使い回す（行ごとに照会しない）。
-     * 本人の行だけ在籍を、本人以外の行だけ管理者資格を引く（要らない照会を撃たない）。努力由来の投稿の操作禁止は
+     * <p>在籍・管理者の判定は種別ごとに一覧の全スコープをまとめて引く（行ごと・スコープごとに照会しない。AC8）。
+     * 管理者資格は本人以外の行があるスコープだけを候補にする（要らない照会を撃たない）。管理者資格の一括判定
+     * {@link ScopeContentAccessGate#filterScopeAdminOrPermissionScopeIds} は、管理系ロールを持つ候補スコープだけ
+     * permission を個別に確かめる（ロールの無いスコープの照会は増えない）。努力由来の投稿の操作禁止は
      * 由来を知る呼び出し側（{@code TimelineEffortReadGuard}）が重ねる。</p>
      *
      * @param viewerId 閲覧者（null なら全行 {@link ManagementFlags#NONE}）
@@ -169,29 +176,50 @@ public class TimelinePostAccessGuard {
      * @return 行ごとの操作可否（{@code targets} と同じ順・同じ件数）
      */
     public List<ManagementFlags> managementFlags(Long viewerId, List<ManagementTarget> targets) {
+        // 在籍・管理者の判定は種別ごとに一覧の全スコープをまとめて 1 回で引く（スコープ数に比例して照会しない。AC8）
+        Map<PostScopeType, Set<Long>> scopeIds = new EnumMap<>(PostScopeType.class);
+        Map<PostScopeType, Set<Long>> othersScopeIds = new EnumMap<>(PostScopeType.class);
+        if (viewerId != null) {
+            for (ManagementTarget t : targets) {
+                if (t == null || !isTeamOrOrganizationScope(t.scopeType()) || t.scopeId() == null) {
+                    continue;
+                }
+                scopeIds.computeIfAbsent(t.scopeType(), k -> new LinkedHashSet<>()).add(t.scopeId());
+                if (!viewerId.equals(t.authorId())) {
+                    othersScopeIds.computeIfAbsent(t.scopeType(), k -> new LinkedHashSet<>()).add(t.scopeId());
+                }
+            }
+        }
+        // 在籍（memberships.left_at IS NULL。単件の isMemberForWrite と同じ判定源）は、種別ごとに閲覧者の在籍を 1 回で引く
+        Map<PostScopeType, Set<Long>> memberScopes = new EnumMap<>(PostScopeType.class);
+        scopeIds.keySet().forEach(type -> memberScopes.put(type, Set.copyOf(type == PostScopeType.TEAM
+                ? membershipScopeQueryService.findCurrentMembershipTeamIds(viewerId)
+                : membershipScopeQueryService.findCurrentMembershipOrganizationIds(viewerId))));
+        Map<PostScopeType, Set<Long>> managerScopes = new EnumMap<>(PostScopeType.class);
+        othersScopeIds.forEach((type, ids) -> {
+            // 在籍を外れて user_roles だけが残った元管理者は管理者扱いしない（在籍するスコープだけを候補にする）
+            List<Long> candidates = ids.stream().filter(memberScopes.getOrDefault(type, Set.of())::contains).toList();
+            managerScopes.put(type, candidates.isEmpty() ? Set.of()
+                    : scopeContentAccessGate.filterScopeAdminOrPermissionScopeIds(
+                            viewerId, type.name(), candidates, MANAGE_POSTS));
+        });
+
         List<ManagementFlags> result = new ArrayList<>(targets.size());
-        Map<String, Boolean> memberCache = new HashMap<>();
-        Map<String, Boolean> managerCache = new HashMap<>();
         for (ManagementTarget t : targets) {
             if (viewerId == null || t == null || t.scopeType() == null) {
                 result.add(ManagementFlags.NONE);
                 continue;
             }
             boolean scoped = isTeamOrOrganizationScope(t.scopeType()) && t.scopeId() != null;
-            String key = t.scopeType().name() + ":" + t.scopeId();
             boolean mine = viewerId.equals(t.authorId());
             boolean canEdit = false;
             boolean canDelete;
             if (mine) {
                 canEdit = t.status() != PostStatus.HIDDEN
-                        && (!scoped || memberCache.computeIfAbsent(key, k -> scopeContentAccessGate
-                                .isMemberForWrite(viewerId, t.scopeId(), t.scopeType().name())));
+                        && (!scoped || memberScopes.getOrDefault(t.scopeType(), Set.of()).contains(t.scopeId()));
                 canDelete = true;
             } else {
-                canDelete = scoped && managerCache.computeIfAbsent(key, k -> scopeContentAccessGate
-                        .isMemberForWrite(viewerId, t.scopeId(), t.scopeType().name())
-                        && scopeContentAccessGate.hasScopeAdminOrPermission(
-                                viewerId, t.scopeId(), t.scopeType().name(), MANAGE_POSTS));
+                canDelete = scoped && managerScopes.getOrDefault(t.scopeType(), Set.of()).contains(t.scopeId());
             }
             result.add(new ManagementFlags(mine, canEdit, canDelete));
         }

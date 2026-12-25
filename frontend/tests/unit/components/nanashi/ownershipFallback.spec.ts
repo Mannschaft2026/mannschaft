@@ -138,9 +138,12 @@ describe('チャット', () => {
     expect(await menuKeys(OTHER, {})).toEqual([])
   })
 
-  it('管理者は他人の発言を削除できる', async () => {
+  it('印が無い面（DM・村ロビー等）では、管理者フラグで他人の発言を削除できる', async () => {
     expect(await menuKeys(OTHER, {}, true)).toEqual(['delete'])
-    expect(await menuKeys(OTHER, { canEdit: false, canDelete: false }, true)).toEqual(['delete'])
+  })
+
+  it('サーバーが行の canDelete=false を明示したら、親の管理者フラグで上書きしない（印を正とする）', async () => {
+    expect(await menuKeys(OTHER, { canEdit: false, canDelete: false }, true)).toEqual([])
   })
 
   it('印があれば ID より印を正とする', async () => {

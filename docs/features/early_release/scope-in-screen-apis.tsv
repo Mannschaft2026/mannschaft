@@ -243,6 +243,7 @@ POST	/api/v1/chat/channels/{channelId}/membership-invite	in	chat	ChatMembershipI
 GET	/api/v1/chat/channels/{channelId}/messages	in	chat	ChatMessageController		7
 POST	/api/v1/chat/channels/{channelId}/messages	in	chat	ChatMessageController		7
 GET	/api/v1/chat/channels/{channelId}/messages/search	in	chat	ChatMessageController		7
+GET	/api/v1/chat/channels/{channelId}/messages/{messageId}	in	chat	ChatMessageController		7
 POST	/api/v1/chat/channels/{channelId}/read	in	chat	ChatReadController		7
 PATCH	/api/v1/chat/channels/{channelId}/settings	in	chat	ChatChannelController		7
 GET	/api/v1/chat/channels/{channelId}/threads	in	chat	ChatChannelController		7

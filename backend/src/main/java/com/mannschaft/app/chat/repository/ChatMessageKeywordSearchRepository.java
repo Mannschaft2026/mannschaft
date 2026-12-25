@@ -50,11 +50,15 @@ public class ChatMessageKeywordSearchRepository {
      * @param teamIds      母集団の所属チーム ID（空ならダミー値）
      * @param orgIds       母集団の所属組織 ID（空ならダミー値）
      * @param authorId     送信者（{@code sender_id}。null なら絞らない）
+     * @param authorTeamIds {@code authorId} 指定時、送信者が在籍するチーム ID（空ならダミー値。名無しさん第1弾
+     *                     CMP-261222-2300: 在籍しないチームのチャンネルの行は名無しの行なので、旧 userId から辿らせない）
+     * @param authorOrgIds  {@code authorId} 指定時、送信者が在籍する組織 ID（同上。配下チーム経由の在籍を含む）
      * @param from         期間開始（null なら絞らない）
      * @param toExclusive  期間終了の翌日開始（null なら絞らない）
      */
     public record Condition(String booleanQuery, Long viewerUserId, List<Long> teamIds, List<Long> orgIds,
-                            Long authorId, DateBound from, DateBound toExclusive) {
+                            Long authorId, List<Long> authorTeamIds, List<Long> authorOrgIds,
+                            DateBound from, DateBound toExclusive) {
     }
 
     /**
@@ -149,8 +153,14 @@ public class ChatMessageKeywordSearchRepository {
         params.put("orgIds", c.orgIds());
         params.put("viewerUserId", c.viewerUserId());
         if (c.authorId() != null) {
-            sb.append(" AND m.sender_id = :authorId");
+            sb.append(" AND m.sender_id = :authorId")
+                    // 名無しさん第1弾（AC23）: 送信者がチャンネルのスコープに在籍する行だけ
+                    .append(" AND ((c.channel_type IN ('TEAM_PUBLIC', 'TEAM_PRIVATE') AND c.team_id IN (:authorTeamIds))")
+                    .append(" OR (c.channel_type IN ('ORG_PUBLIC', 'ORG_PRIVATE')")
+                    .append(" AND c.organization_id IN (:authorOrgIds)))");
             params.put("authorId", c.authorId());
+            params.put("authorTeamIds", c.authorTeamIds());
+            params.put("authorOrgIds", c.authorOrgIds());
         }
         if (c.from() != null) {
             sb.append(" AND m.created_at >= CONVERT_TZ(CAST(:fromLocal AS DATETIME), :fromOffset, '+00:00')");

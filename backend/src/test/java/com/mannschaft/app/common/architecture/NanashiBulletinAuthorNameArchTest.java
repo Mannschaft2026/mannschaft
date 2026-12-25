@@ -2,6 +2,7 @@ package com.mannschaft.app.common.architecture;
 
 import com.mannschaft.app.bulletin.service.BulletinThreadService;
 import com.mannschaft.app.bulletin.service.BulletinReplyResponseEnricher;
+import com.mannschaft.app.bulletin.service.BulletinThreadSearchContributor;
 import com.mannschaft.app.common.NameResolverService;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -32,7 +33,8 @@ class NanashiBulletinAuthorNameArchTest {
     @DisplayName("AC9: BulletinThreadService・BulletinReplyResponseEnricher から NameResolverService の本名解決を呼ばない")
     void AC9_本名解決を直接呼ばない() {
         JavaClasses production = ProductionClasses.get();
-        List<String> violations = List.of(BulletinThreadService.class, BulletinReplyResponseEnricher.class).stream()
+        List<String> violations = List.of(BulletinThreadService.class, BulletinReplyResponseEnricher.class,
+                BulletinThreadSearchContributor.class).stream()
                 .flatMap(target -> production.stream()
                         .filter(c -> c.getName().equals(target.getName())
                                 || c.getName().startsWith(target.getName() + "$")))
@@ -51,7 +53,8 @@ class NanashiBulletinAuthorNameArchTest {
     @DisplayName("AC9 番人の自己検査: 対象クラスが本番の取り込みに含まれている（空振りで緑にならない）")
     void AC9_対象クラスが取り込まれている() {
         JavaClasses production = ProductionClasses.get();
-        for (Class<?> target : List.<Class<?>>of(BulletinThreadService.class, BulletinReplyResponseEnricher.class)) {
+        for (Class<?> target : List.<Class<?>>of(BulletinThreadService.class, BulletinReplyResponseEnricher.class,
+                BulletinThreadSearchContributor.class)) {
             JavaClass clazz = production.get(target);
             assertThat(clazz).isNotNull();
         }

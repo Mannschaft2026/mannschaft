@@ -16,7 +16,7 @@ import com.mannschaft.app.membership.authorship.AuthorView;
 import com.mannschaft.app.membership.authorship.NameStyle;
 import com.mannschaft.app.membership.authorship.ScopedAuthorResolver;
 import com.mannschaft.app.role.dto.InviteCardData;
-import com.mannschaft.app.role.service.MembershipInviteService;
+import com.mannschaft.app.role.service.InviteCardDataResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -62,7 +62,8 @@ public class ChatMessagePresenter {
     /** 第1弾の外（DM 等）の送信者名。従来どおりスコープを見ずに引く（AC21）。 */
     private final NameResolverService nameResolver;
     private final ChatMessageRepository messageRepository;
-    private final MembershipInviteService membershipInviteService;
+    /** 招待カードの inviteData（一覧のカードをまとめて解決する。件数に比例して照会しない）。 */
+    private final InviteCardDataResolver inviteCardDataResolver;
 
     /** 閲覧者。 */
     public record Viewer(Long userId, boolean canModerate) {
@@ -264,16 +265,24 @@ public class ChatMessagePresenter {
         if (cardIds.isEmpty()) {
             return Map.of();
         }
-        Map<Long, InviteCardData> result = new HashMap<>();
+        // カード→トークンは 1 回、トークン→描画データも一覧まとめて 1 回で解決する（ループ内で照会しない。AC8）
+        Map<Long, Long> tokenByCard = new HashMap<>();
         for (ChatMessageEntity card : messageRepository.findAllById(cardIds)) {
-            if (card.getInviteTokenId() == null) {
-                continue;
-            }
-            InviteCardData data = membershipInviteService.resolveInviteCardData(card.getInviteTokenId(), viewerUserId);
-            if (data != null) {
-                result.put(card.getId(), data);
+            if (card.getInviteTokenId() != null) {
+                tokenByCard.put(card.getId(), card.getInviteTokenId());
             }
         }
+        if (tokenByCard.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, InviteCardData> byToken = inviteCardDataResolver.resolve(tokenByCard.values(), viewerUserId);
+        Map<Long, InviteCardData> result = new HashMap<>();
+        tokenByCard.forEach((cardId, tokenId) -> {
+            InviteCardData data = byToken.get(tokenId);
+            if (data != null) {
+                result.put(cardId, data);
+            }
+        });
         return result;
     }
 

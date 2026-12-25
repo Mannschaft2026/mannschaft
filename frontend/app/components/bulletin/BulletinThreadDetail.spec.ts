@@ -331,14 +331,44 @@ describe('掲示板詳細の管理ボタンの出し分け', () => {
     { who: '他人（管理の資格なし: MEMBER・付与なし DEPUTY）', scopeType: 'TEAM', authorId: 2, canManage: false, del: false, pinLock: false },
     { who: '他人（管理の資格あり: ADMIN・付与あり DEPUTY）', scopeType: 'TEAM', authorId: 2, canManage: true, del: true, pinLock: true },
     { who: '本人（管理の資格あり）', scopeType: 'ORGANIZATION', authorId: 1, canManage: true, del: true, pinLock: true },
-    { who: '村の本人（管理の資格なし・サーバーが canDelete を返す）', scopeType: 'VILLAGE', authorId: 1, canManage: false, del: true, pinLock: false },
+    // 村の本人削除は BE BulletinThreadService#deleteThreadGlobal が許す（本人なら村のモデレーター権限は要らない）。
+    // その BE の挙動に合わせ、サーバーが canDelete=true を返した村の本人に削除を出す。
+    { who: '村の本人（管理の資格なし・サーバーが canDelete を返す。BE deleteThreadGlobal が本人削除を許す）', scopeType: 'VILLAGE', authorId: 1, canManage: false, del: true, pinLock: false },
+    { who: '村の他人（モデレーター・サーバーの canDelete は本人かどうかだけ）', scopeType: 'VILLAGE', authorId: 2, canManage: true, del: true, pinLock: true },
   ] as const)('$scopeType の $who → 削除 $del・ピン/ロック $pinLock', async ({ scopeType, authorId, canManage, del, pinLock }) => {
-    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: authorId, displayName: '投稿者', avatarUrl: null }, canDelete: authorId === 1 } })
+    // サーバーの canDelete の再現: TEAM・ORG は本人か管理の資格、村等は本人かどうかだけ（BulletinViewerResponseEnricher）
+    const scoped = scopeType === 'TEAM' || scopeType === 'ORGANIZATION'
+    const canDelete = authorId === 1 || (scoped && canManage)
+    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: authorId, displayName: '投稿者', avatarUrl: null }, canDelete } })
     const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage }, global: { stubs } })
     await flushPromises()
     expect(labels(view).includes('削除')).toBe(del)
     expect(labels(view).includes('ピン留め')).toBe(pinLock)
     expect(labels(view).includes('ロック')).toBe(pinLock)
+  })
+})
+
+/**
+ * サーバーが canDelete=false を明示したら、管理の資格（canManage）があっても削除を出さない（CMP-261222-2300 P2-1）。
+ * 例: 安否確認スレッドは管理者にも canDelete=false が返る（BE BulletinThreadService が手動削除を拒否する）。
+ * 印が無い（undefined）ときだけ従来の canManage・本人判定に戻す。
+ */
+describe('掲示板詳細: サーバーの canDelete=false を管理の資格で上書きしない', () => {
+  const labels = (view: ReturnType<typeof mount>) => view.findAll('button').map(button => button.text())
+
+  it.each(['TEAM', 'ORGANIZATION'])('%s: canManage が真でも canDelete=false なら削除を出さない（ピン/ロックは出す）', async (scopeType) => {
+    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: 2, displayName: '投稿者', avatarUrl: null }, canDelete: false } })
+    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage: true }, global: { stubs } })
+    await flushPromises()
+    expect(labels(view).includes('削除')).toBe(false)
+    expect(labels(view).includes('ピン留め')).toBe(true)
+  })
+
+  it.each(['TEAM', 'ORGANIZATION'])('%s: canDelete が無ければ従来どおり canManage で削除を出す', async (scopeType) => {
+    mocks.getThread.mockResolvedValue({ data: { ...thread('投稿者'), scopeType, author: { id: 2, displayName: '投稿者', avatarUrl: null } } })
+    const view = mount(BulletinThreadDetail, { props: { threadId: 163, canManage: true }, global: { stubs } })
+    await flushPromises()
+    expect(labels(view).includes('削除')).toBe(true)
   })
 })
 

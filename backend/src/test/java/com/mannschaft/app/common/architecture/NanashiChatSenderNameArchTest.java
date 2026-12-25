@@ -2,6 +2,7 @@ package com.mannschaft.app.common.architecture;
 
 import com.mannschaft.app.chat.service.ChatMessageService;
 import com.mannschaft.app.chat.service.ChatScheduledMessageBatchService;
+import com.mannschaft.app.chat.service.ChatMessageSearchContributor;
 import com.mannschaft.app.common.NameResolverService;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -32,7 +33,8 @@ class NanashiChatSenderNameArchTest {
     @DisplayName("AC9: ChatMessageService・ChatScheduledMessageBatchService から NameResolverService の本名解決を呼ばない")
     void AC9_本名解決を直接呼ばない() {
         JavaClasses production = ProductionClasses.get();
-        List<String> violations = List.of(ChatMessageService.class, ChatScheduledMessageBatchService.class).stream()
+        List<String> violations = List.of(ChatMessageService.class, ChatScheduledMessageBatchService.class,
+                ChatMessageSearchContributor.class).stream()
                 .flatMap(target -> production.stream()
                         .filter(c -> c.getName().equals(target.getName())
                                 || c.getName().startsWith(target.getName() + "$")))
@@ -51,7 +53,8 @@ class NanashiChatSenderNameArchTest {
     @DisplayName("AC9 番人の自己検査: 対象クラスが本番の取り込みに含まれている（空振りで緑にならない）")
     void AC9_対象クラスが取り込まれている() {
         JavaClasses production = ProductionClasses.get();
-        for (Class<?> target : List.<Class<?>>of(ChatMessageService.class, ChatScheduledMessageBatchService.class)) {
+        for (Class<?> target : List.<Class<?>>of(ChatMessageService.class, ChatScheduledMessageBatchService.class,
+                ChatMessageSearchContributor.class)) {
             JavaClass clazz = production.get(target);
             assertThat(clazz).isNotNull();
         }

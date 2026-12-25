@@ -119,7 +119,7 @@ public class TimelinePostAuthorDecorator {
             } else {
                 AuthorView view = directory.get(scope, authorId);
                 if (view.anonymous()) {
-                    builder.author(new PostResponse.PostAuthorDto(null, null, author.postedAsType(), null))
+                    builder.author(new PostResponse.PostAuthorDto(null, null, null, null))
                             .user(PostResponse.PostUserDto.ANONYMOUS);
                 } else {
                     builder.user(new PostResponse.PostUserDto(view.userId(), view.displayName(), view.avatarUrl()));

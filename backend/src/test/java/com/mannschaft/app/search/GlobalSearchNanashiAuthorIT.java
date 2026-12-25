@@ -1,6 +1,13 @@
 package com.mannschaft.app.search;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mannschaft.app.bulletin.ScopeType;
+import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
+import com.mannschaft.app.chat.ChannelMemberRole;
+import com.mannschaft.app.chat.ChannelType;
+import com.mannschaft.app.chat.entity.ChatChannelEntity;
+import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
+import com.mannschaft.app.chat.entity.ChatMessageEntity;
 import com.mannschaft.app.timeline.PostScopeType;
 import com.mannschaft.app.timeline.PostStatus;
 import com.mannschaft.app.timeline.PostedAsType;
@@ -26,8 +33,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>正本: {@code .claude/campaigns/2026-12-24-nanashi-gungi.md} 改訂4。全体検索 {@code GET /api/v1/search} の
  * {@code authorId} 絞り込みに旧 userId を渡しても、名無しになる行（投稿のスコープに在籍しない作成者の行）は返らない。
- * 結果の {@code author} は名無しの行で id・名前とも null。ここでは POST（タイムライン）種別で固定する
- * （THREAD・MESSAGE も同じ規則。各リポジトリの authorId 条件は同じ形）。</p>
+ * 結果の {@code author} は名無しの行で id・名前とも null。POST（タイムライン）・THREAD（掲示板スレッド）・
+ * MESSAGE（チーム・組織チャンネルのメッセージ）の 3 種別で固定する（各リポジトリの authorId 条件は同じ形）。</p>
  *
  * <p>FULLTEXT はコミット済みの行だけを拾うため、基底 {@link AbstractGlobalSearchIT} の作法どおり fixture を commit する。</p>
  */
@@ -41,6 +48,8 @@ class GlobalSearchNanashiAuthorIT extends AbstractGlobalSearchIT {
     @Autowired private JdbcTemplate jdbc;
 
     private final List<Long> createdPostIds = new ArrayList<>();
+    private final List<Long> createdThreadIds = new ArrayList<>();
+    private final List<Long> createdChannelIds = new ArrayList<>();
 
     @BeforeEach
     void prepare() {
@@ -51,6 +60,8 @@ class GlobalSearchNanashiAuthorIT extends AbstractGlobalSearchIT {
             jdbc.execute("ALTER TABLE timeline_posts ADD FULLTEXT INDEX ft_timeline_posts_content (content) "
                     + "WITH PARSER ngram");
         }
+        ensureFulltext("bulletin_threads", "ft_bulletin_threads_title_body", "(title, body)");
+        ensureFulltext("chat_messages", "ft_msg_body", "(body)");
         StringBuilder sb = new StringBuilder("zn");
         for (int i = 0; i < 8; i++) {
             sb.append(CONSONANTS.charAt(ThreadLocalRandom.current().nextInt(CONSONANTS.length())));
@@ -65,9 +76,23 @@ class GlobalSearchNanashiAuthorIT extends AbstractGlobalSearchIT {
                 em.createNativeQuery("DELETE FROM timeline_posts WHERE id = :id").setParameter("id", id)
                         .executeUpdate();
             }
+            for (Long id : createdThreadIds) {
+                em.createNativeQuery("DELETE FROM bulletin_threads WHERE id = :id").setParameter("id", id)
+                        .executeUpdate();
+            }
+            for (Long channelId : createdChannelIds) {
+                for (String sql : List.of(
+                        "DELETE FROM chat_messages WHERE channel_id = :id",
+                        "DELETE FROM chat_channel_members WHERE channel_id = :id",
+                        "DELETE FROM chat_channels WHERE id = :id")) {
+                    em.createNativeQuery(sql).setParameter("id", channelId).executeUpdate();
+                }
+            }
             return null;
         });
         createdPostIds.clear();
+        createdThreadIds.clear();
+        createdChannelIds.clear();
     }
 
     @Test
@@ -117,13 +142,126 @@ class GlobalSearchNanashiAuthorIT extends AbstractGlobalSearchIT {
         assertThat(hit(body, stayPost).path("author").path("id").asLong()).isEqualTo(stayer);
     }
 
+    @Test
+    @DisplayName("AC23(THREAD): 旧 userId の作成者絞り込みで名無しのスレッドは返らず、結果の作成者は id・名前・アバターとも null")
+    void AC23_THREAD_名無しの作成者() throws Exception {
+        Long team = publicTeam("名無し検索スレ-" + kw);
+        Long viewer = viewer("nanashi-thread-viewer");
+        teamMember(viewer, team);
+        String leaverName = "名無し検索スレの脱退者" + kw;
+        Long leaver = user(leaverName);
+        teamMember(leaver, team);
+        Long stayer = user("名無し検索スレの在籍者" + kw);
+        teamMember(stayer, team);
+        Long leftThread = thread(team, leaver, kw + " 脱退者のスレ");
+        Long stayThread = thread(team, stayer, kw + " 在籍者のスレ");
+        leave(leaver, team);
+
+        JsonNode byLeaver = search(viewer, Map.of("q", kw, "type", "THREAD", "authorId", leaver.toString()));
+        assertThat(resultIds(byLeaver, "THREAD")).as("旧 userId から名無しの行へ辿れない").doesNotContain(leftThread);
+        assertThat(typeCount(byLeaver, "THREAD")).as("件数にも数えない").isZero();
+        JsonNode byStayer = search(viewer, Map.of("q", kw, "type", "THREAD", "authorId", stayer.toString()));
+        assertThat(resultIds(byStayer, "THREAD")).as("在籍者の絞り込みは今どおり").containsExactly(stayThread);
+
+        JsonNode body = search(viewer, kw, "THREAD");
+        assertAnonymous(hit(body, "THREAD", leftThread));
+        assertThat(body.toString()).doesNotContain(leaverName);
+        assertThat(hit(body, "THREAD", stayThread).path("author").path("id").asLong()).isEqualTo(stayer);
+    }
+
+    @Test
+    @DisplayName("AC23(MESSAGE): 旧 userId の送信者絞り込みで名無しのメッセージは返らず、結果の送信者は id・名前・アバターとも null")
+    void AC23_MESSAGE_名無しの送信者() throws Exception {
+        Long team = publicTeam("名無し検索チャ-" + kw);
+        Long viewer = viewer("nanashi-message-viewer");
+        teamMember(viewer, team);
+        String leaverName = "名無し検索チャの脱退者" + kw;
+        Long leaver = user(leaverName);
+        teamMember(leaver, team);
+        Long stayer = user("名無し検索チャの在籍者" + kw);
+        teamMember(stayer, team);
+        Long channel = teamChannel(team, viewer, leaver, stayer);
+        Long leftMessage = message(channel, leaver, kw + " 脱退者の発言");
+        Long stayMessage = message(channel, stayer, kw + " 在籍者の発言");
+        leave(leaver, team);
+
+        JsonNode byLeaver = search(viewer, Map.of("q", kw, "type", "MESSAGE", "authorId", leaver.toString()));
+        assertThat(resultIds(byLeaver, "MESSAGE")).as("旧 userId から名無しの行へ辿れない")
+                .doesNotContain(leftMessage);
+        assertThat(typeCount(byLeaver, "MESSAGE")).as("件数にも数えない").isZero();
+        JsonNode byStayer = search(viewer, Map.of("q", kw, "type", "MESSAGE", "authorId", stayer.toString()));
+        assertThat(resultIds(byStayer, "MESSAGE")).as("在籍者の絞り込みは今どおり").containsExactly(stayMessage);
+
+        JsonNode body = search(viewer, kw, "MESSAGE");
+        assertAnonymous(hit(body, "MESSAGE", leftMessage));
+        assertThat(body.toString()).doesNotContain(leaverName);
+        assertThat(hit(body, "MESSAGE", stayMessage).path("author").path("id").asLong()).isEqualTo(stayer);
+    }
+
+    private static void assertAnonymous(JsonNode hit) {
+        assertThat(hit.path("author").path("id").isNull()).as("名無しの行の author.id は null: %s", hit).isTrue();
+        assertThat(hit.path("author").path("displayName").isNull()).isTrue();
+        assertThat(hit.path("author").path("avatarUrl").isNull()).isTrue();
+    }
+
     private JsonNode hit(JsonNode body, Long id) {
+        return hit(body, "POST", id);
+    }
+
+    private JsonNode hit(JsonNode body, String type, Long id) {
         for (JsonNode r : body.path("data").path("results")) {
-            if ("POST".equals(r.path("type").asText()) && r.path("id").asLong() == id) {
+            if (type.equals(r.path("type").asText()) && r.path("id").asLong() == id) {
                 return r;
             }
         }
-        throw new AssertionError("POST id=" + id + " が結果に無い（応答: " + body + "）");
+        throw new AssertionError(type + " id=" + id + " が結果に無い（応答: " + body + "）");
+    }
+
+    private Long thread(Long teamId, Long authorId, String title) {
+        Long id = inTx(() -> {
+            BulletinThreadEntity thread = BulletinThreadEntity.builder().scopeType(ScopeType.TEAM).scopeId(teamId)
+                    .authorId(authorId).title(title).body(title).build();
+            em.persist(thread);
+            em.flush();
+            return thread.getId();
+        });
+        createdThreadIds.add(id);
+        return id;
+    }
+
+    private Long teamChannel(Long teamId, Long... members) {
+        Long id = inTx(() -> {
+            ChatChannelEntity channel = ChatChannelEntity.builder().channelType(ChannelType.TEAM_PUBLIC)
+                    .teamId(teamId).name("ch-" + kw).isPrivate(false).createdBy(members[0]).build();
+            em.persist(channel);
+            em.flush();
+            for (int i = 0; i < members.length; i++) {
+                em.persist(ChatChannelMemberEntity.builder().channelId(channel.getId()).userId(members[i])
+                        .role(i == 0 ? ChannelMemberRole.OWNER : ChannelMemberRole.MEMBER).build());
+            }
+            return channel.getId();
+        });
+        createdChannelIds.add(id);
+        return id;
+    }
+
+    private Long message(Long channelId, Long senderId, String body) {
+        return inTx(() -> {
+            ChatMessageEntity message = ChatMessageEntity.builder().channelId(channelId).senderId(senderId)
+                    .body(body).build();
+            em.persist(message);
+            em.flush();
+            return message.getId();
+        });
+    }
+
+    private void ensureFulltext(String table, String index, String columns) {
+        Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.STATISTICS "
+                + "WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?", Integer.class, table, index);
+        if (count == null || count == 0) {
+            jdbc.execute("ALTER TABLE " + table + " ADD FULLTEXT INDEX " + index + " " + columns
+                    + " WITH PARSER ngram");
+        }
     }
 
     private Long post(Long teamId, Long userId, String content) {

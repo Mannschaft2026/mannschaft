@@ -8,7 +8,7 @@ import com.mannschaft.app.chat.repository.ChatMessageRepository;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.membership.authorship.AuthorDirectory;
 import com.mannschaft.app.membership.authorship.ScopedAuthorResolver;
-import com.mannschaft.app.role.service.MembershipInviteService;
+import com.mannschaft.app.role.service.InviteCardDataResolver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,7 +44,7 @@ class ChatMessagePresenterTest {
     @Mock private ScopedAuthorResolver scopedAuthorResolver;
     @Mock private NameResolverService nameResolver;
     @Mock private ChatMessageRepository messageRepository;
-    @Mock private MembershipInviteService membershipInviteService;
+    @Mock private InviteCardDataResolver inviteCardDataResolver;
 
     @InjectMocks private ChatMessagePresenter presenter;
 

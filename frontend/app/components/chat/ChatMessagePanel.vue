@@ -383,6 +383,16 @@ const pendingCreates = new Set<number>()
 /** 新規の通知を受けた順。取得の完了順ではなく、この順で並べる。 */
 const arrivalOrder = new Map<number, number>()
 let arrivalSequence = 0
+/** 単件取得の最中のメッセージ */
+const inFlight = new Set<number>()
+type ReactionPatch = Pick<ChatMessageResponse, 'reactionSummary' | 'myReactions' | 'reactionCount'>
+/**
+ * 単件取得の最中に届いたリアクション更新（取得結果より新しい）。messageId ごとに最後の1件だけ持ち、
+ * 取得結果を出すときに上から当てる（後から返った取得結果で新しいリアクションを古い値に戻さない。
+ * 新規メッセージの取得中に届いたリアクションも捨てない）。新しい取得を始めたら、その取得が
+ * それまでのリアクションを含むので捨てる。
+ */
+const reactionPatches = new Map<number, ReactionPatch>()
 
 function nextFetchToken(messageId: number): number {
   const token = (fetchTokens.get(messageId) ?? 0) + 1
@@ -390,7 +400,10 @@ function nextFetchToken(messageId: number): number {
   return token
 }
 
-function upsertMessage(message: ChatMessageResponse) {
+function upsertMessage(fetched: ChatMessageResponse) {
+  const patch = fetched.loadFailed ? undefined : reactionPatches.get(fetched.id)
+  reactionPatches.delete(fetched.id)
+  const message = patch ? { ...fetched, ...patch } : fetched
   const isCreate = pendingCreates.delete(message.id)
   const idx = messages.value.findIndex((m) => m.id === message.id)
   if (idx !== -1) {
@@ -408,6 +421,8 @@ function upsertMessage(message: ChatMessageResponse) {
 function markDeleted(messageId: number) {
   nextFetchToken(messageId)
   pendingCreates.delete(messageId)
+  inFlight.delete(messageId)
+  reactionPatches.delete(messageId)
   const idx = messages.value.findIndex((m) => m.id === messageId)
   if (idx === -1) return
   messages.value[idx] = {
@@ -446,15 +461,22 @@ async function refetchMessage(messageId: number) {
   const channelId = props.channel.id
   const token = nextFetchToken(messageId)
   const stale = () => fetchTokens.get(messageId) !== token || props.channel.id !== channelId
+  // この取得はここまでのリアクションを含むので、それより前に届いた保留分は当てない
+  reactionPatches.delete(messageId)
+  inFlight.add(messageId)
   try {
     const res = await getMessage(channelId, messageId)
-    if (!stale()) upsertMessage(res.data)
+    if (stale()) return
+    inFlight.delete(messageId)
+    upsertMessage(res.data)
   } catch (error) {
     if (stale()) return
+    inFlight.delete(messageId)
     const status = (error as { statusCode?: number }).statusCode
     if (status === 404) markDeleted(messageId)
     // 403 などの拒否は内容を出さない。ネットワーク断・5xx は再読込の案内を出す。
     else if (status === undefined || status >= 500) upsertMessage(failedMessage(messageId))
+    else reactionPatches.delete(messageId)
   }
 }
 
@@ -484,18 +506,16 @@ const offWsEvent = wsEventBus.on((event) => {
   } else if (event.type === 'REACTION_UPDATED') {
     // BE は { messageId, reactions[] }（生）を送るため、ここで集計形へ変換する
     const reaction = event.data as { messageId: number; reactions: BeReaction[] }
+    const { reactionSummary, myReactions } = aggregateReactions(
+      reaction.reactions ?? [],
+      currentUserId,
+    )
+    const patch: ReactionPatch = { reactionSummary, myReactions, reactionCount: (reaction.reactions ?? []).length }
+    // 取得中なら、取得結果を出すときにこの値を当てる（取得結果の古いリアクションで上書きさせない）
+    if (inFlight.has(reaction.messageId)) reactionPatches.set(reaction.messageId, patch)
     const idx = messages.value.findIndex((m) => m.id === reaction.messageId)
     if (idx !== -1) {
-      const { reactionSummary, myReactions } = aggregateReactions(
-        reaction.reactions ?? [],
-        currentUserId,
-      )
-      messages.value[idx] = {
-        ...messages.value[idx]!,
-        reactionSummary,
-        myReactions,
-        reactionCount: (reaction.reactions ?? []).length,
-      }
+      messages.value[idx] = { ...messages.value[idx]!, ...patch }
     }
   } else if (event.type === 'TYPING') {
     const typing = event.data as { userId: number; displayName: string }
@@ -518,6 +538,8 @@ watch(
     fetchTokens.clear()
     pendingCreates.clear()
     arrivalOrder.clear()
+    inFlight.clear()
+    reactionPatches.clear()
     closeThread()
     loadMessages()
     // アクティブスレッド数をリセット

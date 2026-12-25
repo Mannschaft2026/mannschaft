@@ -41,6 +41,9 @@ public class BulletinThreadKeywordSearchRepository {
      * @param teamIds      母集団の所属チーム ID（空ならダミー値）
      * @param orgIds       母集団の所属組織 ID（空ならダミー値）
      * @param authorId     投稿者（null なら絞らない）
+     * @param authorTeamIds {@code authorId} 指定時、投稿者が在籍するチーム ID（空ならダミー値。名無しさん第1弾
+     *                     CMP-261222-2300: 在籍しないチームのスレッドは名無しの行なので、旧 userId から辿らせない）
+     * @param authorOrgIds  {@code authorId} 指定時、投稿者が在籍する組織 ID（同上。配下チーム経由の在籍を含む）
      * @param from         期間開始（null なら絞らない）
      * @param toExclusive  期間終了の翌日開始（null なら絞らない）
      * @param viewerId     閲覧者（未認証は {@code BulletinSurveyDraftGate#viewerParam} の値）。親アンケートが
@@ -49,7 +52,7 @@ public class BulletinThreadKeywordSearchRepository {
      * @param manageOrgIds  閲覧者が管理権限を持つ組織 ID（空なら番兵）
      */
     public record Condition(String booleanQuery, List<Long> teamIds, List<Long> orgIds, Long authorId,
-                            DateBound from, DateBound toExclusive, Long viewerId,
+                            List<Long> authorTeamIds, List<Long> authorOrgIds, DateBound from, DateBound toExclusive, Long viewerId,
                             List<Long> manageTeamIds, List<Long> manageOrgIds) {
     }
 
@@ -141,8 +144,13 @@ public class BulletinThreadKeywordSearchRepository {
         params.put("teamIds", c.teamIds());
         params.put("orgIds", c.orgIds());
         if (c.authorId() != null) {
-            sb.append(" AND t.author_id = :authorId");
+            sb.append(" AND t.author_id = :authorId")
+                    // 名無しさん第1弾（AC23）: 投稿者がそのスコープに在籍するスレッドだけ
+                    .append(" AND ((t.scope_type = 'TEAM' AND t.scope_id IN (:authorTeamIds))")
+                    .append(" OR (t.scope_type = 'ORGANIZATION' AND t.scope_id IN (:authorOrgIds)))");
             params.put("authorId", c.authorId());
+            params.put("authorTeamIds", c.authorTeamIds());
+            params.put("authorOrgIds", c.authorOrgIds());
         }
         if (c.from() != null) {
             sb.append(" AND t.created_at >= CONVERT_TZ(CAST(:fromLocal AS DATETIME), :fromOffset, '+00:00')");

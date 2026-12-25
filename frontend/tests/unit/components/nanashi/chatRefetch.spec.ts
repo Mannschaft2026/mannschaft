@@ -126,6 +126,48 @@ describe('チャットの受信', () => {
     expect(rows()).toHaveLength(0)
   })
 
+  it('P2-5: 更新の取得中に届いたリアクションを、後から返った取得結果の古い値で上書きしない', async () => {
+    await mountPanel([mapBeMessage(makeBeMessage(12), 42)])
+    let resolve: (v: { data: ChatMessageResponse }) => void = () => {}
+    api.getMessage.mockReturnValue(new Promise((r) => { resolve = r }))
+    await emit('MESSAGE_UPDATED', { id: 12, channelId: 77 })
+    await emit('REACTION_UPDATED', { messageId: 12, reactions: [{ emoji: '👍', userId: 42 }, { emoji: '👍', userId: 7 }] })
+    // 取得結果はリアクション前の状態（0 件）
+    resolve({ data: mapBeMessage(makeBeMessage(12), 42) })
+    await flushPromises()
+    expect(rows()[0]).toMatchObject({ id: 12, reactionCount: 2, reactionSummary: { '👍': 2 }, myReactions: ['👍'] })
+  })
+
+  it('P2-5: 新規の取得中に届いたリアクションを捨てず、取得結果を出すときに当てる', async () => {
+    await mountPanel()
+    let resolve: (v: { data: ChatMessageResponse }) => void = () => {}
+    api.getMessage.mockReturnValue(new Promise((r) => { resolve = r }))
+    await emit('MESSAGE_CREATED', { id: 13, channelId: 77 })
+    await emit('REACTION_UPDATED', { messageId: 13, reactions: [{ emoji: '🎉', userId: 7 }] })
+    resolve({ data: mapBeMessage(makeBeMessage(13), 42) })
+    await flushPromises()
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toMatchObject({ id: 13, reactionCount: 1, reactionSummary: { '🎉': 1 }, myReactions: [] })
+  })
+
+  it('P2-5: リアクションの後に始めた取得の結果は、保留分で上書きしない（新しい取得が正）', async () => {
+    await mountPanel([mapBeMessage(makeBeMessage(14), 42)])
+    let first: (v: { data: ChatMessageResponse }) => void = () => {}
+    let second: (v: { data: ChatMessageResponse }) => void = () => {}
+    api.getMessage
+      .mockReturnValueOnce(new Promise((r) => { first = r }))
+      .mockReturnValueOnce(new Promise((r) => { second = r }))
+    await emit('MESSAGE_UPDATED', { id: 14, channelId: 77 })
+    await emit('REACTION_UPDATED', { messageId: 14, reactions: [{ emoji: '👍', userId: 7 }] })
+    await emit('MESSAGE_UPDATED', { id: 14, channelId: 77 })
+    // 2 回目の取得はリアクションの取り消し後の状態（0 件）を返す
+    second({ data: mapBeMessage(makeBeMessage(14), 42) })
+    await flushPromises()
+    first({ data: mapBeMessage(makeBeMessage(14), 42) })
+    await flushPromises()
+    expect(rows()[0]).toMatchObject({ id: 14, reactionCount: 0 })
+  })
+
   it('別チャンネルの通知は取り直さない', async () => {
     await mountPanel()
     await emit('MESSAGE_CREATED', { id: 11, channelId: 999 })

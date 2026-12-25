@@ -81,8 +81,16 @@ function isOwnBySender(): boolean {
   return me != null && props.message.sender?.id === me
 }
 
-/** この投稿を削除できるか（本人、または管理者として他人の投稿を削除できる場合） */
-const canDeleteThis = computed(() => Boolean(ownershipFlag(props.message.canDelete, isOwnBySender) || props.canDelete))
+/**
+ * この投稿を削除できるか（CMP-261222-2300）。
+ * サーバーが行の canDelete を返す面（チーム・組織チャンネル）は、本人・モデレーション権限を織り込んだその印を正とし、
+ * 親の canDelete（管理者フラグ）で上書きしない。印が無い面（DM・村ロビー等）は従来どおり本人か管理者フラグで決める。
+ */
+const canDeleteThis = computed(() => {
+  const flag = props.message.canDelete
+  if (flag !== undefined && flag !== null) return flag
+  return isOwnBySender() || Boolean(props.canDelete)
+})
 
 /** コンテキストメニュー項目（権限に応じて出し分け） */
 const contextMenuItems = computed<ChatContextMenuItem[]>(() => {

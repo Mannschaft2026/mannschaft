@@ -293,11 +293,15 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
     void AC16_配信失敗でも送信済みは取り消さず再配信しない() throws Exception {
         Long messageId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
         failNextDelivery.set(true);
-        scheduledBatch.processScheduledMessages();
+        ChatScheduledMessageBatchService.DispatchResult first = scheduledBatch.dispatchDue(LocalDateTime.now());
+        assertThat(first.confirmed()).as("確定件数").isGreaterThanOrEqualTo(1);
+        assertThat(first.deliveryFailed()).as("送出の失敗は配信失敗件数に数える（確定件数とは別）").isEqualTo(1);
 
         assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL",
                 messageId)).as("配信が失敗しても DB の送信済みの記録（scheduled_sent_at）は残る").isEqualTo(1);
-        scheduledBatch.processScheduledMessages();
+        ChatScheduledMessageBatchService.DispatchResult second = scheduledBatch.dispatchDue(LocalDateTime.now());
+        assertThat(second).as("次回バッチは確定済みを拾わない").isEqualTo(
+                new ChatScheduledMessageBatchService.DispatchResult(0, 0));
         assertThat(of("MESSAGE_CREATED")).as("配信の試行は最初の 1 回だけ（次回バッチで二重配信しない）").hasSize(1);
     }
 

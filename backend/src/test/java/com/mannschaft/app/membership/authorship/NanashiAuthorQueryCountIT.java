@@ -10,6 +10,7 @@ import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.entity.ChatMessageEntity;
 import com.mannschaft.app.membership.domain.RoleKind;
+import com.mannschaft.app.role.entity.InviteTokenEntity;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.schedule.EventType;
 import com.mannschaft.app.schedule.MinViewRole;
@@ -148,6 +149,23 @@ class NanashiAuthorQueryCountIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("AC8: 多数のチーム（50）から各 1 件が並ぶ個人集約フィード（/my）は、2 チームのときと SQL 本数が同じ（スコープ数に依らない）")
+    void AC8_タイムライン多数スコープ() throws Exception {
+        // 操作可否（isMine / canEdit / canDelete）の在籍・管理者の判定をスコープごとに引けば、50 チーム側だけ増えて落ちる。
+        // 各チームの 1 件目は閲覧者本人の投稿（在籍の判定）、残りは他人の投稿（管理者資格の判定）にする。
+        assertConstant(n -> {
+            Long viewer = user();
+            viewerId = viewer;
+            for (int i = 0; i < n; i++) {
+                Long team = team();
+                MembershipTestHelper.insertMembership(em, viewer, ScopeType.TEAM, team, RoleKind.MEMBER);
+                timelinePost(PostScopeType.TEAM, team, i == 0 ? viewer : author(ScopeType.TEAM, team, i));
+            }
+            return "/api/v1/timeline/my?limit=50";
+        }, "data.posts", 2);
+    }
+
+    @Test
     @DisplayName("AC8: 掲示板のスレッド一覧は 1 件と 50 件で SQL 本数が同じ")
     void AC8_掲示板() throws Exception {
         assertConstant(n -> {
@@ -194,6 +212,37 @@ class NanashiAuthorQueryCountIT extends AbstractMySqlIntegrationTest {
     @DisplayName("AC8: チャット（ORG_PUBLIC）のメッセージ一覧は 1 件と 50 件で SQL 本数が同じ")
     void AC8_チャットORG() throws Exception {
         assertConstant(n -> chatChannel(ChannelType.ORG_PUBLIC, n), "data");
+    }
+
+    @Test
+    @DisplayName("AC8: 招待カードが並ぶチャットのメッセージ一覧は、カード 1 件と 50 件で SQL 本数が同じ（トークン・在籍をまとめて引く）")
+    void AC8_チャット招待カード() throws Exception {
+        assertConstant(n -> {
+            Long team = team();
+            viewerIn(ScopeType.TEAM, team);
+            ChatChannelEntity channel = ChatChannelEntity.builder().channelType(ChannelType.TEAM_PUBLIC).teamId(team)
+                    .name("件数試験").isPrivate(false).createdBy(viewerId).build();
+            em.persist(channel);
+            em.persist(ChatChannelMemberEntity.builder().channelId(channel.getId()).userId(viewerId)
+                    .role(ChannelMemberRole.OWNER).build());
+            Long roleId = ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = 'MEMBER'")
+                    .getSingleResult()).longValue();
+            for (int i = 0; i < n; i++) {
+                Long target = user();
+                if (i % 2 == 1) {
+                    // 半数は承諾済み（JOINED）、残りは承諾待ち（PENDING）
+                    MembershipTestHelper.insertMembership(em, target, ScopeType.TEAM, team, RoleKind.MEMBER);
+                }
+                InviteTokenEntity token = InviteTokenEntity.builder()
+                        .tokenHash((UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", ""))
+                        .teamId(team).roleId(roleId).expiresAt(LocalDateTime.now().plusDays(7)).usedCount(0)
+                        .createdBy(viewerId).targetUserId(target).build();
+                em.persist(token);
+                em.persist(ChatMessageEntity.builder().channelId(channel.getId()).senderId(viewerId)
+                        .messageType("INVITE_CARD").inviteTokenId(token.getId()).body("招待" + i).build());
+            }
+            return "/api/v1/chat/channels/" + channel.getId() + "/messages?limit=50";
+        }, "data");
     }
 
     @Test

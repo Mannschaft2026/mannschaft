@@ -32,7 +32,6 @@ import com.mannschaft.app.common.storage.acl.StorageAclDownloadRequest;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.role.repository.UserRoleRepository;
-import com.mannschaft.app.role.service.MembershipInviteService;
 import com.mannschaft.app.tournament.service.TournamentContactAccessService;
 import com.mannschaft.app.village.entity.enums.VillageSubjectType;
 import com.mannschaft.app.village.service.PostingIdentityService;
@@ -85,12 +84,6 @@ public class ChatMessageService {
     private final ChatChannelAccessGuard channelAccessGuard;
     private final ChatChannelMemberRepository memberRepository;
     private final ChatChannelRepository channelRepository;
-    /**
-     * 未使用（名無しさん第1弾 CMP-261222-2300 で WebSocket の配信をコミットの後の {@link ChatMessageFacade} へ移した）。
-     * コンストラクタの引数並びが凍結ストア（D-3 / D-5）の照合キーに含まれるため残している（下の 2 件と同じ扱い）。
-     */
-    @SuppressWarnings("unused")
-    private final ChatMessagePublisher chatMessagePublisher;
     /** F17.1 Phase 3: VILLAGE_LOBBY での postedAs 検証用。 */
     private final PostingIdentityService postingIdentityService;
     /** F10.7: 問い合わせ通知イベント発行用。 */
@@ -111,12 +104,6 @@ public class ChatMessageService {
      */
     @SuppressWarnings("unused")
     private final TournamentContactAccessService tournamentContactAccessService;
-    /**
-     * 未使用（名無しさん第1弾 CMP-261222-2300 で招待カードの inviteData の解決を、トランザクションの外の
-     * {@link ChatMessagePresenter} へ移した）。コンストラクタの引数並びが凍結ストア（D-3 / D-5）の照合キーに含まれるため残している。
-     */
-    @SuppressWarnings("unused")
-    private final MembershipInviteService membershipInviteService;
     /**
      * 未使用（CMP-261105-1507 で認可を {@link ChatMessageFacade} へ移した）。ただしコンストラクタの引数並びが凍結ストア
      * （D-3 / D-5）の照合キーに含まれており、ここで外すと既存の越境依存が新規違反として再計上されるため残している。

@@ -75,6 +75,22 @@ class TimelinePostAuthorDecoratorTest {
     }
 
     @Test
+    @DisplayName("名無しの行は postedAsType（USER か SOCIAL_PROFILE か）も null（個人の投稿の仕方から人を推定させない）")
+    void 名無しの行はpostedAsTypeも返さない() {
+        given(scopedAuthorResolver.resolve(anyCollection(), eq(NameStyle.DISPLAY_NAME)))
+                .willReturn(AuthorDirectory.empty());
+        flagsNone(2);
+
+        List<PostResponse> result = decorator.decorate(List.of(
+                post(1L, "TEAM", 10L, AUTHOR, "USER", null),
+                post(2L, "ORGANIZATION", 20L, AUTHOR, "SOCIAL_PROFILE", null)), VIEWER);
+
+        assertThat(result).extracting(r -> r.getAuthor().postedAsType()).containsExactly(null, null);
+        assertThat(result).extracting(PostResponse::getUser)
+                .containsExactly(PostResponse.PostUserDto.ANONYMOUS, PostResponse.PostUserDto.ANONYMOUS);
+    }
+
+    @Test
     @DisplayName("代理投稿（postedAs=TEAM）は団体 ID を残し、個人の識別子と user を返さない（判定にも回さない）")
     void 代理投稿は個人を出さない() {
         given(scopedAuthorResolver.resolve(anyCollection(), eq(NameStyle.DISPLAY_NAME)))

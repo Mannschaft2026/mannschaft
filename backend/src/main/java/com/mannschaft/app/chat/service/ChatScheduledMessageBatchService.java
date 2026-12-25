@@ -54,31 +54,59 @@ public class ChatScheduledMessageBatchService {
     // 。
     @SchedulerLock(name = "chatScheduledMessageDispatch", lockAtLeastFor = "PT10S", lockAtMostFor = "PT5M")
     public void processScheduledMessages() {
-        List<MessageResponse> confirmed = claimService.claimDue(LocalDateTime.now());
+        dispatchDue(LocalDateTime.now());
+    }
+
+    /** 1 回のバッチの集計（確定件数と、そのうち配信できなかった件数）。 */
+    public record DispatchResult(int confirmed, int deliveryFailed) {
+    }
+
+    /**
+     * 予約時刻を過ぎた予約メッセージを確定させて配る（{@link #processScheduledMessages} の本体）。
+     *
+     * <p>送信済みの確定（コミット）の後は、チャンネルの取得・配信用の組み立て（名無し判定）・送出のどこで失敗しても
+     * 確定は取り消さず（N8）、配れなかった件数を「配信失敗件数」として数えて集計のログを残す（AC16）。組み立てに失敗した
+     * ときは本名を流さず、確定した全件を配信失敗として数える。</p>
+     *
+     * @param now 確定の日時
+     * @return 確定件数と配信失敗件数
+     */
+    public DispatchResult dispatchDue(LocalDateTime now) {
+        List<MessageResponse> confirmed = claimService.claimDue(now);
         if (confirmed.isEmpty()) {
-            return;
+            return new DispatchResult(0, 0);
         }
-
-        // N+1 回避: チャンネルは 1 クエリ、送信者の判定は全件まとめて 1 回
-        Map<Long, ChatChannelEntity> channels = new HashMap<>();
-        channelRepository.findAllById(confirmed.stream().map(MessageResponse::getChannelId).distinct().toList())
-                .forEach(channel -> channels.put(channel.getId(), channel));
-        List<MessageResponse> payloads;
+        List<Long> messageIds = confirmed.stream().map(MessageResponse::getId).toList();
+        int deliveryFailed;
         try {
-            payloads = presenter.forBroadcast(channels, confirmed);
-        } catch (RuntimeException e) {
-            // 判定に失敗したら本名を流さず配信しない（AC16）。送信済みの確定は取り消さない（N8）。
-            log.error("[ChatScheduledMessageBatch] 送信者の判定に失敗したため配信しない: 確定={}件, messageIds={}",
-                    confirmed.size(), confirmed.stream().map(MessageResponse::getId).toList(), e);
-            throw e;
-        }
-
-        int deliveryFailed = 0;
-        for (MessageResponse payload : payloads) {
-            if (!publisher.publishCreated(payload.getChannelId(), payload)) {
-                deliveryFailed++;
+            // N+1 回避: チャンネルは 1 クエリ、送信者の判定は全件まとめて 1 回
+            Map<Long, ChatChannelEntity> channels = new HashMap<>();
+            channelRepository.findAllById(confirmed.stream().map(MessageResponse::getChannelId).distinct().toList())
+                    .forEach(channel -> channels.put(channel.getId(), channel));
+            List<MessageResponse> payloads = presenter.forBroadcast(channels, confirmed);
+            deliveryFailed = confirmed.size() - payloads.size();
+            for (MessageResponse payload : payloads) {
+                if (!publishCreated(payload)) {
+                    deliveryFailed++;
+                }
             }
+        } catch (RuntimeException e) {
+            // チャンネルの取得・名無し判定の失敗: 本名を流さず配信しない（AC16）。送信済みの確定は取り消さない（N8）。
+            deliveryFailed = confirmed.size();
+            log.error("[ChatScheduledMessageBatch] 配信前の組み立てに失敗したため配信しない: 確定={}件, 配信失敗={}件, "
+                    + "messageIds={}", confirmed.size(), deliveryFailed, messageIds, e);
         }
         log.info("[ChatScheduledMessageBatch] 完了: 確定={}件, 配信失敗={}件", confirmed.size(), deliveryFailed);
+        return new DispatchResult(confirmed.size(), deliveryFailed);
+    }
+
+    /** 1 件を送出する。送出の例外も配信失敗として数える（残りの件の配信は続ける）。 */
+    private boolean publishCreated(MessageResponse payload) {
+        try {
+            return publisher.publishCreated(payload.getChannelId(), payload);
+        } catch (RuntimeException e) {
+            log.error("[ChatScheduledMessageBatch] 配信に失敗: messageId={}", payload.getId(), e);
+            return false;
+        }
     }
 }

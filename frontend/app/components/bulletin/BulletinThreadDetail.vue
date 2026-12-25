@@ -59,15 +59,20 @@ const deletingId = ref<number | null>(null)
 const currentUserId = computed(() => authStore.currentUser?.id ?? null)
 
 /**
- * スレッドの削除。他人のスレッドは管理の資格（canManage）がある者だけ。本人はサーバーの canDelete で出す。
- * canDelete が無いときは従来判定（TEAM・ORG は本人、村・大会・個人は canManage だけ）。
+ * スレッドの削除（CMP-261222-2300）。
+ * - TEAM・ORG: サーバーの canDelete は本人・管理の資格・安否確認スレッド（手動削除不可）をすべて織り込んだ値
+ *   （BulletinViewerResponseEnricher）なので、印があればそれだけで決める。canManage が真でも false なら出さない。
+ * - 村・大会・個人: サーバーの canDelete は本人かどうかだけ（BulletinThreadService#deleteThreadGlobal が村・大会の
+ *   本人削除を許す）。モデレーターは canManage で出す。
+ * - 印が無いときは従来判定（canManage、または TEAM・ORG の本人）。
  */
 const canDeleteThread = computed(() => {
+  const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
+  const flag = thread.value?.canDelete
+  if (scoped && flag !== undefined && flag !== null) return flag
   if (props.canManage) return true
-  return ownershipFlag(thread.value?.canDelete, () => {
-    const scoped = thread.value?.scopeType === 'TEAM' || thread.value?.scopeType === 'ORGANIZATION'
-    return scoped && currentUserId.value !== null && thread.value?.author?.id === currentUserId.value
-  })
+  return ownershipFlag(flag, () =>
+    scoped && currentUserId.value !== null && thread.value?.author?.id === currentUserId.value)
 })
 
 /** 本人はいつでも自分の添付を削除できる。他人の添付は管理の資格がある者だけ。 */

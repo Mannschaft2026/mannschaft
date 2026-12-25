@@ -77,6 +77,8 @@ public class MembershipInviteService {
     private final ChatMembershipInviteCardService cardService;
     private final AuditLogService auditLogService;
     private final InviteScopeStateService scopeStates;
+    /** 招待カードの描画データの解決（一覧のまとめ取りと単件で共通。CMP-261222-2300）。 */
+    private final InviteCardDataResolver inviteCardDataResolver;
     private final InviteIssuerPolicy inviteIssuerPolicy;
     private final ExtendedScopeGate extendedScopeGate;
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
@@ -238,52 +240,8 @@ public class MembershipInviteService {
         if (tokenId == null) {
             return null;
         }
-        InviteTokenEntity token = inviteTokenRepository.findById(tokenId).orElse(null);
-        if (token == null) {
-            // トークンは revoke でも物理削除されない（revoked_at を立てるのみ）。
-            // 到達し得ない想定だが、万一欠落していれば inviteData 無しで返す（500 を出さない）。
-            log.warn("招待カードのトークンが見つかりません: tokenId={}", tokenId);
-            return null;
-        }
-
-        boolean isTeam = token.getTeamId() != null;
-        String scopeType = isTeam ? "TEAM" : "ORGANIZATION";
-        Long scopeId = isTeam ? token.getTeamId() : token.getOrganizationId();
-        String scopeName = resolveScopeName(scopeType, scopeId);
-
-        boolean isTarget = viewerUserId != null && viewerUserId.equals(token.getTargetUserId());
-        String status = deriveCardStatus(token, scopeType, scopeId);
-
-        // 平文トークンはどこにも出さない（DB にはハッシュしか無い）。宛先本人は tokenId で承諾・辞退する。
-        return new InviteCardData(
-                token.getId(),
-                scopeType, scopeId, scopeName,
-                status, isTarget, toApiTimestamp(token.getExpiresAt()));
-    }
-
-    /**
-     * 招待カードの表示状態を導出する（設計書 §5 状態遷移表）。
-     *
-     * <p>宛先が既にスコープメンバーなら承諾済み＝JOINED。以降は失効理由の優先度で判定する。</p>
-     */
-    private String deriveCardStatus(InviteTokenEntity token, String scopeType, Long scopeId) {
-        Long targetUserId = token.getTargetUserId();
-        if (targetUserId != null && accessControlService.isMember(targetUserId, scopeId, scopeType)) {
-            return "JOINED";
-        }
-        if (token.getRevokedAt() != null
-                || !scopeStates.isCurrent(scopeType, scopeId, token.getScopeClosureGeneration())) {
-            return "REVOKED";
-        }
-        LocalDateTime expiresAt = token.getExpiresAt();
-        // M-1: 既存 isValid() は expiresAt.isBefore(now) で判定するため、ちょうど（==）は有効（PENDING）。
-        LocalDateTime currentWallClock = utcNow()
-                .atZoneSameInstant(UserZoneLocalDateTimeParser.SERVER_ZONE)
-                .toLocalDateTime();
-        if (expiresAt != null && expiresAt.isBefore(currentWallClock)) {
-            return "EXPIRED";
-        }
-        return "PENDING";
+        // 判定は一覧のまとめ取りと同じ部品に委ねる（CMP-261222-2300。単件と一覧で状態の導出を分けない）
+        return inviteCardDataResolver.resolve(List.of(tokenId), viewerUserId).get(tokenId);
     }
 
     /**
