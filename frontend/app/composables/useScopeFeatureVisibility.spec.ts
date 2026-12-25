@@ -5,6 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useScopeFeatureVisibility } from './useScopeFeatureVisibility'
 import type { FeatureDisplayRole } from '~/types/feature-display'
+import { createPinia, setActivePinia } from 'pinia'
 
 const { api } = vi.hoisted(() => ({ api: vi.fn() }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
@@ -48,6 +49,8 @@ const response = (memberVisible: boolean, supporterVisible: boolean) => ({
 
 describe('useScopeFeatureVisibility', () => {
   beforeEach(() => {
+    // 表示版の追従で公開フラグのストアを読むため、pinia を用意する（CMP-261217-2355）
+    setActivePinia(createPinia())
     shared.value = {}
     auth.user.id = 'viewer-a'
     api.mockReset()

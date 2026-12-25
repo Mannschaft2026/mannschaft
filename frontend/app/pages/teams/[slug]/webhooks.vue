@@ -19,14 +19,14 @@ const activeTab = ref(0)
     <template v-else>
       <div>
         <div class="mb-4 flex items-center gap-3">
-          <PageHeader title="Webhook / 外部API管理" />
+          <PageHeader :title="$t('webhook.common.title')" />
         </div>
 
         <Tabs v-model:value="activeTab">
           <TabList>
-            <Tab :value="0">送信Webhook</Tab>
-            <Tab :value="1">受信Webhook</Tab>
-            <Tab :value="2">APIキー</Tab>
+            <Tab :value="0">{{ $t('webhook.common.tab_outgoing') }}</Tab>
+            <Tab :value="1">{{ $t('webhook.common.tab_incoming') }}</Tab>
+            <Tab :value="2">{{ $t('webhook.common.tab_api_keys') }}</Tab>
           </TabList>
 
           <TabPanels>

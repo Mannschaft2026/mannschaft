@@ -66,7 +66,7 @@ class MemberProfileDeleteAuthorizationTest {
     @Test
     @DisplayName("対象チームのMANAGE_CONTENT委任済みDEPUTY_ADMINは削除できる")
     void 委任済み副管理者は削除できる() {
-        given(access.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(true);
+        given(access.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(true);
 
         service.deleteProfile(ACTOR_ID, PROFILE_ID);
 
