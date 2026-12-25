@@ -114,7 +114,8 @@
       "reservations": {
         "pending": "Pending approval",
         "today": "Today's reservations",
-        "fetchFailed": "Could not load reservation summary"
+        "fetchFailed": "Could not load reservation summary",
+        "noPermission": "You do not have permission to view reservation counts"
       },
       "budget": {
         "allocation": "Allocated",

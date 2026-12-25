@@ -2,6 +2,7 @@ package com.mannschaft.app.dashboard.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 
 /**
@@ -22,9 +23,13 @@ import lombok.Builder;
 public record AdminReservationSummaryResponse(
 
         /** 承認待ち件数（status=PENDING）。P1 承認待ち集約の予約ドメインと同じ断面。 */
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "承認待ち件数（status=PENDING）。予約を管理できない人には省略する（CMP-261225-0240）")
         @JsonProperty("pending_count") @JsonInclude(JsonInclude.Include.NON_NULL) Long pendingCount,
 
         /** 本日の予約数（本日 JST に予約された CONFIRMED/PENDING の有効予約・キャンセル除く）。 */
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED,
+                description = "本日の予約数（本日 JST に予約された CONFIRMED/PENDING）。予約を管理できない人には省略する（CMP-261225-0240）")
         @JsonProperty("today_count") @JsonInclude(JsonInclude.Include.NON_NULL) Long todayCount
 ) {
 }

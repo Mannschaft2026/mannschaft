@@ -89007,9 +89007,15 @@ export interface components {
             placeName?: string;
         };
         AdminReservationSummaryResponse: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 承認待ち件数（status=PENDING）。予約を管理できない人には省略する（CMP-261225-0240）
+             */
             pending_count?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 本日の予約数（本日 JST に予約された CONFIRMED/PENDING）。予約を管理できない人には省略する（CMP-261225-0240）
+             */
             today_count?: number;
         };
         ApiResponseAdminReservationSummaryResponse: {

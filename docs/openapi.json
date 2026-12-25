@@ -264174,11 +264174,13 @@
         "properties": {
           "pending_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "承認待ち件数（status\u003dPENDING）。予約を管理できない人には省略する（CMP-261225-0240）"
           },
           "today_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "本日の予約数（本日 JST に予約された CONFIRMED/PENDING）。予約を管理できない人には省略する（CMP-261225-0240）"
           }
         }
       },
