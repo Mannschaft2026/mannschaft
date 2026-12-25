@@ -29,14 +29,14 @@ const activeTab = ref(0)
   <div>
     <div class="mb-4 flex items-center gap-3">
       <Button icon="pi pi-arrow-left" text rounded @click="router.back()" />
-      <h1 class="text-2xl font-bold">Webhook / 外部API管理</h1>
+      <h1 class="text-2xl font-bold">{{ $t('webhook.common.title') }}</h1>
     </div>
 
     <Tabs v-if="scopeId" v-model:value="activeTab">
       <TabList>
-        <Tab :value="0">送信Webhook</Tab>
-        <Tab :value="1">受信Webhook</Tab>
-        <Tab :value="2">APIキー</Tab>
+        <Tab :value="0">{{ $t('webhook.common.tab_outgoing') }}</Tab>
+        <Tab :value="1">{{ $t('webhook.common.tab_incoming') }}</Tab>
+        <Tab :value="2">{{ $t('webhook.common.tab_api_keys') }}</Tab>
       </TabList>
 
       <TabPanels>
