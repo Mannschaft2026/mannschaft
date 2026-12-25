@@ -108,6 +108,7 @@ POST	/api/v1/chat/channels/{channelId}/membership-invite	DELEGATED	channelId	チ
 GET	/api/v1/chat/channels/{channelId}/messages	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
 POST	/api/v1/chat/channels/{channelId}/messages	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
 GET	/api/v1/chat/channels/{channelId}/messages/search	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
+GET	/api/v1/chat/channels/{channelId}/messages/{messageId}	SCOPE_MEMBER	channelId,messageId	チャット メッセージ	要	秘匿済み
 POST	/api/v1/chat/channels/{channelId}/read	SELF	channelId	チャット チャンネル	要	秘匿済み
 PATCH	/api/v1/chat/channels/{channelId}/settings	SELF	channelId	チャット チャンネル	要	秘匿済み
 GET	/api/v1/chat/channels/{channelId}/threads	SCOPE_MEMBER	channelId	チャット チャンネル	要	秘匿済み
