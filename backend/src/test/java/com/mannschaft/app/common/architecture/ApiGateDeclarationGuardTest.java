@@ -44,7 +44,7 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3868);   // 3868 = 3867 + CMP-261225-1443 インシデントの担当者候補 GET /incidents/{id}/assignee-candidates 1本
+                .isEqualTo(3868);   // 3868 = 3867 + CMP-261225-2346 インシデントの担当者候補 GET /incidents/{id}/assignee-candidates 1本
                                     //   （IncidentController はクラス単位の閉鎖キーで宣言済み。0|8 → 0|9）。
                                     // 3867 = 3865 + CMP-261010-1128 サポーター申請の入口 GET 2本
                                     //   （TeamController・OrganizationController の getSupporterEntry。メソッド単位の閉鎖キー

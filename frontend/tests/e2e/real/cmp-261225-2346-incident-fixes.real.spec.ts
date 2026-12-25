@@ -1,5 +1,5 @@
 /**
- * インシデント（F07.6）の既存不備の修正 — 実機 E2E（CMP-261225-1443）
+ * インシデント（F07.6）の既存不備の修正 — 実機 E2E（CMP-261225-2346）
  *
  * API モックなし。実 BE・実 FE・実 MySQL・実ブラウザで次を確かめる。対象の操作は画面から行う。
  *   - チームの一般メンバーが画面から報告でき、「報告済み」と表示され、「報告済み」の絞り込みで出る。カテゴリ管理は出ない
@@ -12,7 +12,7 @@
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> \
  *   E2E_MYSQL_USER=... E2E_MYSQL_PASSWORD=... npx playwright test \
- *   tests/e2e/real/cmp-261225-1443-incident-fixes.real.spec.ts -c playwright-real.config.ts --project chromium-real
+ *   tests/e2e/real/cmp-261225-2346-incident-fixes.real.spec.ts -c playwright-real.config.ts --project chromium-real
  */
 import {
   expect,
@@ -43,7 +43,7 @@ const MEMBER = 'e2e-user@test.mannschaft.local'
 const OUTSIDER = 'e2e-outsider@test.mannschaft.local'
 const SUPPORTER = 'e2e-supporter@test.mannschaft.local'
 const SYSTEM_ADMIN = 'e2e-operator@test.mannschaft.local'
-const RUN_TAG = `CMP1443_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+const RUN_TAG = `CMP2346_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 const LIST_FAILED = 'インシデント一覧を表示できませんでした'
 const NOT_VISIBLE = '見つからないか閲覧権限がありません'
 
@@ -53,7 +53,7 @@ type Target = { type: 'TEAM' | 'ORGANIZATION'; base: string; scope: Scope }
 
 function mysql(statement: string): void {
   if (!MYSQL_USER || !MYSQL_PASSWORD) {
-    throw new Error('CMP-261225-1443 real E2Eには E2E_MYSQL_USER/E2E_MYSQL_PASSWORD が必要です')
+    throw new Error('CMP-261225-2346 real E2Eには E2E_MYSQL_USER/E2E_MYSQL_PASSWORD が必要です')
   }
   const jdbcJar = process.env.E2E_MYSQL_JDBC_JAR
   if (jdbcJar) {
@@ -166,7 +166,7 @@ async function operateDetail(page: Page, title: string, assigneeName: string): P
   await expect(page.getByRole('button').filter({ hasText: title })).toHaveCount(0)
 }
 
-test('CMP-261225-1443: 報告・担当者の割当・削除の確認と、ロール横断の秘匿', async ({ browser }) => {
+test('CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロール横断の秘匿', async ({ browser }) => {
   const api = await pwRequest.newContext()
   let insertedSupporter: { userId: number; teamId: number } | null = null
   let testFailure: unknown
@@ -316,5 +316,5 @@ test('CMP-261225-1443: 報告・担当者の割当・削除の確認と、ロー
     await api.dispose()
   }
   if (testFailure) throw testFailure
-  if (cleanupErrors.length > 0) throw new Error(`CMP-261225-1443 fixture cleanup failed\n${cleanupErrors.join('\n')}`)
+  if (cleanupErrors.length > 0) throw new Error(`CMP-261225-2346 fixture cleanup failed\n${cleanupErrors.join('\n')}`)
 })

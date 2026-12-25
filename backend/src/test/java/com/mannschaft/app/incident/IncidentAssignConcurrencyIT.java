@@ -38,13 +38,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
- * CMP-261225-1443: 同じ担当者の同時割当が 1 行にしかならないこと（実 MySQL・実コミット）。
+ * CMP-261225-2346: 同じ担当者の同時割当が 1 行にしかならないこと（実 MySQL・実コミット）。
  *
  * <p>複数のトランザクションを本当に並行させるため、テスト全体の自動 rollback は使わず、作った行だけを後始末する。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("incident 担当者の同時割当（CMP-261225-1443）")
+@DisplayName("incident 担当者の同時割当（CMP-261225-2346）")
 class IncidentAssignConcurrencyIT extends AbstractMySqlIntegrationTest {
 
     private static final long SCOPE_ID = 912_251_443L;

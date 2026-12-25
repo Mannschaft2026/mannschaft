@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * インシデントの担当者の表示（応答の {@code assignees} と担当者候補）の組み立て（CMP-261225-1443）。
+ * インシデントの担当者の表示（応答の {@code assignees} と担当者候補）の組み立て（CMP-261225-2346）。
  *
  * <p>{@code @Transactional} を持たない「tx の外のファサード」（前例 {@code ChartStaffCandidateFacade}）。表示名の解決が
  * auth ドメインの Repository へ届くため、{@link IncidentService} の tx の中に置くと D-3T の新規違反になる。</p>

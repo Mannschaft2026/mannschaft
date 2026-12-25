@@ -60,7 +60,7 @@ public interface TeamRecipientAccessQuery {
     Set<Long> findActiveMemberKindMembers(Long teamId, Collection<Long> userIds);
 
     /**
-     * スコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>の利用者 ID を昇順で返す（CMP-261225-1443。インシデントの
+     * スコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>の利用者 ID を昇順で返す（CMP-261225-2346。インシデントの
      * 担当者の検証と候補一覧が共有する）。native クエリ 1 本。
      *
      * <p>条件: 在籍中（{@code left_at IS NULL}。{@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption} と同じく

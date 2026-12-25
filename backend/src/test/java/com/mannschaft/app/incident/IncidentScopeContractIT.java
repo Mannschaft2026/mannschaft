@@ -387,7 +387,7 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
             em.flush();
             Long incidentId = insertIncident(teamAId, memberAId, "REPORTED");
 
-            // API は EXTERNAL の割当を受け付けない（CMP-261225-1443）ので、既存データを想定して直接作る
+            // API は EXTERNAL の割当を受け付けない（CMP-261225-2346）ので、既存データを想定して直接作る
             em.createNativeQuery("INSERT INTO incident_assignments (incident_id, assignee_type, user_id, created_at) "
                             + "VALUES (:incidentId, 'EXTERNAL', :userId, NOW())")
                     .setParameter("incidentId", incidentId)

@@ -10,7 +10,7 @@ import IncidentList from '~/components/incident/IncidentList.vue'
 import OrganizationIncidentsPage from '~/pages/organizations/[slug]/incidents.vue'
 import TeamIncidentsPage from '~/pages/teams/[slug]/incidents.vue'
 
-/** インシデントの既存不備の修正（CMP-261225-1443）。実 BE を通す確認は実機 spec で行う。 */
+/** インシデントの既存不備の修正（CMP-261225-2346）。実 BE を通す確認は実機 spec で行う。 */
 const { api, notice, confirmAction, role } = vi.hoisted(() => {
   const names = [
     'listIncidents', 'getIncident', 'reportIncident', 'updateIncident', 'deleteIncident', 'changeStatus',

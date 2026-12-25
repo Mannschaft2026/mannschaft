@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 /**
- * CMP-261225-1443: インシデント（F07.6）の入力検証・担当者・カテゴリの API 契約（試練）。
+ * CMP-261225-2346: インシデント（F07.6）の入力検証・担当者・カテゴリの API 契約（試練）。
  *
  * <p>実 MySQL + MockMvc。DB・認可・自分の Bean はモックしない。認可そのものの契約は
  * {@link IncidentScopeContractIT}、同時割当は {@link IncidentAssignConcurrencyIT} が担保する。</p>
@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("incident 入力検証・担当者・カテゴリの API 契約（CMP-261225-1443）")
+@DisplayName("incident 入力検証・担当者・カテゴリの API 契約（CMP-261225-2346）")
 class IncidentInputContractIT extends AbstractMySqlIntegrationTest {
 
     private static final long MISSING_ID = 999_999L;

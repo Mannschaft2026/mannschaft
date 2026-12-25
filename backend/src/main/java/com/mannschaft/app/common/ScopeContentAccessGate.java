@@ -650,7 +650,7 @@ public class ScopeContentAccessGate {
     }
 
     /**
-     * 利用者がスコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>か（CMP-261225-1443。インシデントの担当者の検証用）。
+     * 利用者がスコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>か（CMP-261225-2346。インシデントの担当者の検証用）。
      *
      * <p>{@link #canAccessScopeContentWithoutExemption} が真で、SUPPORTER の在籍が無く、本人が未削除かつ ACTIVE の人。
      * 条件は {@link TeamRecipientAccessQuery#findActiveRegularMemberIds} の 1 か所にあり、候補一覧
