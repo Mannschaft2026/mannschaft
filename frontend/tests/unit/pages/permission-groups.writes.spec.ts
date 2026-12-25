@@ -270,13 +270,14 @@ describe('管理の画面 W11 割当: 同じグループ・ユーザーの二重
     expect(assignDisabled(w)).toBe(false)
   })
 
-  it('成功したら一覧を 1 回取り直す（割り当て人数）', async () => {
+  it('送る直前に照合し、成功したら一覧を 1 回取り直す（割り当て人数）', async () => {
     const w = await mountPage(AdminPermissionGroupsPage)
     const vm = await start(w, 42)
     const before = server.gets.groups
     await vm.assignToUser()
     await settle()
-    expect(server.gets.groups - before).toBe(1)
+    // 送る直前の照合と、成功後の取り直し。
+    expect(server.gets.groups - before).toBe(2)
   })
 })
 
@@ -1783,6 +1784,41 @@ describe('失効した取り直し', () => {
     await form.setProps({ visible: false })
     await release()
     expect(viewWriteRegistrySizes()).toMatchObject({ locks: 0 })
+  })
+})
+
+describe('管理の画面: 画面で見た内容が変わっていたら送らない', () => {
+  async function open() {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    return { w, vm: w.vm as unknown as AdminVm }
+  }
+  const addPermission = () => {
+    server.stored[2]!.permissions = [...server.stored[2]!.permissions, 'MANAGE_ORG_AFFILIATION']
+  }
+
+  it('割当追加', async () => {
+    const { w, vm } = await open()
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    await settle()
+    addPermission()
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    expect(sent()).toEqual([])
+    expect(boundary.error).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['複製', 'permission-group-duplicate-3'],
+    ['削除', 'permission-group-delete-3'],
+  ])('%s', async (_, testid) => {
+    const { w } = await open()
+    addPermission()
+    await w.find(`[data-testid="${testid}"]`).trigger('click')
+    await settle()
+    expect(sent()).toEqual([])
+    expect(boundary.error).toHaveBeenCalledTimes(1)
   })
 })
 

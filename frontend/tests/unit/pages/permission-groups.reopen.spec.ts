@@ -435,6 +435,36 @@ describe.each([
     expect(w.find('[data-testid="pg-role-mismatch-3"]').exists()).toBe(true)
   })
 
+  it.each([
+    ['付ける', [], 2],
+    ['外す', [2], 2],
+  ] as const)('照合: %sグループに権限が足されていたら送らず、再確認を求める', async (_, assigned, stored) => {
+    server.assignments = { 42: [...assigned] }
+    const w = await openDialog()
+    await check(w, 3)
+    if (assigned.length > 0) await w.find(`[data-testid="pg-check-${assigned[0]}"]`).setValue(false)
+    else await check(w, 1)
+    const target = server.stored[assigned.length > 0 ? stored - 1 : 0]!
+    target.permissions = [...target.permissions, 'MANAGE_ORG_AFFILIATION']
+    await save(w)
+    expect(server.writes).toHaveLength(0)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(true)
+  })
+
+  it('照合中に親の割当が変わって操作が失効したら、保存が解けた時点で親の値を反映する', async () => {
+    const w = await openDialog()
+    await check(w, 3)
+    const releaseVerify = holdMembers()
+    await save(w)
+    server.assignments = { 42: [1] }
+    await table(w).refresh()
+    await settle()
+    await releaseVerify()
+    expect(server.writes).toHaveLength(0)
+    expect(w.find('[data-testid="pg-assigned-changed"]').exists()).toBe(true)
+    expect(submitDisabled(w)).toBe(true)
+  })
+
   it('照合が一致すれば送る', async () => {
     const w = await openDialog()
     await check(w, 3)

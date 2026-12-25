@@ -160,7 +160,9 @@ describe('pages/admin permission-groups — 複製・割り当てのパラメー
     await settle()
     apiMock.mockClear()
     await (wrapper.vm as unknown as PageVm).duplicateGroup({ id: 3 })
-    expect(apiMock.mock.calls[0]).toEqual(['/api/v1/admin/permission-groups/3/duplicate', { method: 'POST' }])
+    // 1 件目は送る直前の照合（一覧の取り直し）。
+    expect(String(apiMock.mock.calls[0]![0])).toBe('/api/v1/admin/permission-groups')
+    expect(apiMock.mock.calls[1]).toEqual(['/api/v1/admin/permission-groups/3/duplicate', { method: 'POST' }])
   })
 
   it('AAP-PG-005: 割り当ては PATCH /{id}/assign/{userId} に scopeType・scopeId を付ける', async () => {
@@ -173,7 +175,9 @@ describe('pages/admin permission-groups — 複製・割り当てのパラメー
     vm.openAssign({ id: 3 })
     vm.assignUserId = 55
     await vm.assignToUser()
-    const call = apiMock.mock.calls[0]!
+    // 1 件目は送る直前の照合（一覧の取り直し）。
+    expect(String(apiMock.mock.calls[0]![0])).toBe('/api/v1/admin/permission-groups')
+    const call = apiMock.mock.calls[1]!
     expect(call[0]).toBe('/api/v1/admin/permission-groups/3/assign/55')
     expect(call[1]).toMatchObject({ method: 'PATCH', query: { scopeType: 'ORGANIZATION', scopeId: 9 } })
   })

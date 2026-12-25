@@ -6,6 +6,7 @@ import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
 import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
+import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
 /**
@@ -29,8 +30,6 @@ import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedSco
  */
 /** 照合で比べる、グループの保存対象の値。 */
 type GroupSnapshot = { id: number, name: string, targetRole?: string, permissions?: string[] }
-const snapshotOf = ({ name, targetRole, permissions }: GroupSnapshot) =>
-  JSON.stringify([name, targetRole ?? null, [...(permissions ?? [])].sort()])
 
 const props = defineProps<{
   teamSlug: string
@@ -97,7 +96,7 @@ const selected = ref<Set<number>>(new Set())
 const saveFailed = ref(false)
 /** 別の場所で変わっていて送らなかった（読み直すまで保存させない）。 */
 const outdated = ref(false)
-/** 編集を始めた時点の値（`snapshotOf`）。 */
+/** 編集を始めた時点の値（`permissionGroupFingerprint`）。 */
 let baseline: string | null = null
 const savedOk = ref(false)
 
@@ -161,7 +160,7 @@ async function init() {
     }
   }
   name.value = props.group?.name ?? ''
-  baseline = props.group ? snapshotOf(props.group) : null
+  baseline = props.group ? permissionGroupFingerprint(props.group) : null
   targetRole.value = props.group?.targetRole ?? 'MEMBER'
   if (props.teamId === null) {
     loadFailed.value = true
@@ -349,7 +348,7 @@ async function save() {
     // 表示版が違えば内容を比べられない。送るまでに開閉が戻ると BE の照合を通ってしまうので、ここで止める。
     if (latest.view !== view) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === id)
-    if (!found || snapshotOf(found) !== started) throw new StaleBaselineError()
+    if (!found || permissionGroupFingerprint(found) !== started) throw new StaleBaselineError()
   }
   await whileSaving(() => writes.run({
     target,

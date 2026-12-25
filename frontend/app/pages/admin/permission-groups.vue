@@ -6,7 +6,7 @@ import {
 } from '~/composables/useAdminPermissionGroupApi'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
-import {
+import { ViewMismatchError, StaleBaselineError,
   groupListScopes,
   providePageFlight,
   useInputRegistration,
@@ -16,6 +16,7 @@ import {
   viewTargetKeys,
   type ViewScope,
 } from '~/composables/useViewWriteOperations'
+import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /**
@@ -197,9 +198,13 @@ function onSaved() {
   void load()
 }
 
+/** 今の一覧に表示している行（見た内容の基準）。 */
+const shownRow = (group: AdminPermissionGroup) => groups.value.find(row => row.id === group.id) ?? group
+
 function openAssign(group: AdminPermissionGroup) {
   if (!editable.value || flight.busy) return
-  selectedGroup.value = group
+  // 画面の行の内容を、見た内容として持つ。
+  selectedGroup.value = shownRow(group)
   assignUserId.value = null
   showAssignDialog.value = true
 }
@@ -291,9 +296,26 @@ watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiSc
   writes.invalidate()
 }, { flush: 'sync' })
 
-/** 保存対象の内容（見ていたものと同じかの比較用）。 */
-const contentOf = ({ name, targetRole, permissions }: AdminPermissionGroup) =>
-  JSON.stringify([name, targetRole, [...(permissions ?? [])].sort()])
+/** 送る直前に、行・ダイアログで見た内容のままであることを確かめる（違えば送らない。読めなくても送らない）。 */
+function verifyShown(shown: AdminPermissionGroup, shownView: ExtendedScopeView | null) {
+  const seen = permissionGroupFingerprint(shown)
+  const scope = apiScope.value
+  return async () => {
+    const latest = await groupApi.getPermissionGroupsWithView(scope)
+    if (latest.view !== shownView) throw new ViewMismatchError()
+    const found = latest.data.data.find(group => group.id === shown.id)
+    if (!found || permissionGroupFingerprint(found) !== seen) throw new StaleBaselineError()
+  }
+}
+/** 見た内容と違って送らなかったことを知らせて、一覧を取り直す。それ以外の失敗は `message`。 */
+function onRowFailure(error: unknown, message: string) {
+  if (!(error instanceof StaleBaselineError)) {
+    showError(message)
+    return
+  }
+  showError(t('teamAffiliations.group_form.changed_elsewhere'))
+  void load()
+}
 
 /** 一覧を取り直してロックを解消する。見ていた内容のままなら true。違えば知らせて、見直してもらう。 */
 async function resolveGroup(
@@ -301,7 +323,7 @@ async function resolveGroup(
   rejectionOf?: (latest: AdminPermissionGroup) => string | null,
 ): Promise<boolean> {
   const scope = scopeKey()
-  const seen = contentOf(group)
+  const seen = permissionGroupFingerprint(group)
   resolving.add(group.id)
   try {
     let result: ReloadResult = 'discarded'
@@ -318,7 +340,7 @@ async function resolveGroup(
       showError(rejection)
       return false
     }
-    if (found && contentOf(found) === seen) return true
+    if (found && permissionGroupFingerprint(found) === seen) return true
     showError(t('teamAffiliations.group_form.changed_elsewhere'))
     return false
   }
@@ -360,9 +382,10 @@ async function duplicate(group: AdminPermissionGroup) {
     target: keyOf.duplicate(group.id),
     hold: 'write',
     sendable: () => rowSendable(group.id, unrestricted),
+    verify: verifyShown(shownRow(group), formView),
     write: () => groupApi.duplicatePermissionGroup(group.id, formView),
     onSuccess: () => success(t('adminConsole.permissionGroups.duplicated')),
-    onFailure: () => showError(t('adminConsole.permissionGroups.duplicateError')),
+    onFailure: (_, error) => onRowFailure(error, t('adminConsole.permissionGroups.duplicateError')),
   })
 }
 
@@ -371,14 +394,17 @@ async function deleteGroup(group: AdminPermissionGroup) {
 }
 
 async function confirmAndDelete(group: AdminPermissionGroup) {
+  const shownView = view.value
+  const shown = shownRow(group)
   if (!confirm(t('adminConsole.permissionGroups.deleteConfirm', { name: group.name }))) return
   await writes.run({
     target: keyOf.group(group.id),
     hold: 'refetch',
     sendable: () => rowSendable(group.id),
+    verify: verifyShown(shown, shownView),
     write: () => groupApi.deletePermissionGroup(group.id),
     onSuccess: () => success(t('adminConsole.permissionGroups.deleted')),
-    onFailure: () => showError(t('adminConsole.permissionGroups.deleteError')),
+    onFailure: (_, error) => onRowFailure(error, t('adminConsole.permissionGroups.deleteError')),
   })
 }
 
@@ -388,6 +414,7 @@ async function assignToUser() {
   const userId = assignUserId.value
   const scope = apiScope.value
   const formView = view.value
+  const shown = selectedGroup.value
   await whileSaving(() => writes.run({
     target: keyOf.member(userId),
     hold: 'foreign',
@@ -397,12 +424,13 @@ async function assignToUser() {
         ? `${row}:${userId}`
         : null
     },
+    verify: verifyShown(shown, formView),
     write: () => groupApi.assignPermissionGroup(scope, groupId, userId, formView),
     onSuccess: (current) => {
       success(t('adminConsole.permissionGroups.assigned'))
       if (current) showAssignDialog.value = false
     },
-    onFailure: () => showError(t('adminConsole.permissionGroups.assignError')),
+    onFailure: (_, error) => onRowFailure(error, t('adminConsole.permissionGroups.assignError')),
   }))
 }
 

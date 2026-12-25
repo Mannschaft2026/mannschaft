@@ -5,6 +5,7 @@ import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -340,8 +341,9 @@ function reconcileMember() {
   else void load()
 }
 
-// 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中の分は失敗後に照合する。
-watch(() => props.member, (member, previous) => {
+// 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中に届いた分は、
+// 操作の結末（成功・失敗・失効）にかかわらず、保存が解けた時点で照合する。
+watch([() => props.member, saving], ([member], [previous]) => {
   if (member && member.userId === previous?.userId && !saving.value) reconcileMember()
 })
 
@@ -406,7 +408,8 @@ async function save() {
   const groupIds = [...selected.value].sort((a, b) => a - b)
   const savedView = view.value
   const started = baselineKey
-  const shown = groups.value
+  // 付ける・外すグループの、画面で見た内容。
+  const shown = groups.value.filter(g => selected.value.has(g.id) || current.value.has(g.id))
   /** 照合でロールの変化が分かった（送らずに、親の対象行も取り直す）。 */
   let roleChanged = false
   await whileSaving(() => writes.run({
@@ -423,13 +426,11 @@ async function save() {
       if (list.view !== savedView) throw new ViewMismatchError()
       roleChanged = !!row && row.roleName !== context.roleName
       const latestGroups = list.data.data as TeamPermissionGroup[]
-      const unchanged = (id: number) => {
-        const before = shown.find(g => g.id === id)
-        const now = latestGroups.find(g => g.id === id)
-        return !!before && !!now && before.targetRole === now.targetRole
-          && before.restrictedByExtendedScope === now.restrictedByExtendedScope
+      const unchanged = (before: TeamPermissionGroup) => {
+        const now = latestGroups.find(g => g.id === before.id)
+        return !!now && permissionGroupFingerprint(now) === permissionGroupFingerprint(before)
       }
-      if (!row?.permissionGroups || baselineOf(row.roleName, row.permissionGroups) !== started || !groupIds.every(unchanged)) {
+      if (!row?.permissionGroups || baselineOf(row.roleName, row.permissionGroups) !== started || !shown.every(unchanged)) {
         throw new StaleBaselineError()
       }
     },
@@ -452,9 +453,6 @@ async function save() {
         return
       }
       saveFailed.value = true
-      // 保存中に親の割当が変わっていれば、古い選択のまま送り直させない。
-      saving.value = false
-      reconcileMember()
     },
   }))
 }
