@@ -113,6 +113,41 @@ describe.each([
     await settle()
   }
 
+  it('ロックを解く取得が表の行と違っても、表の取り直しは 1 回', async () => {
+    const w = await mountPage()
+    // 表を出した後に、同じメンバーの割当を別の場所で保存する(表は古いまま、ロックは残る)。
+    const other = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+      props: {
+        visible: true, canGrantAdminOnly: true, teamSlug: 'team-1',
+        ...(page === TeamMembersPage ? { scopeType: 'team' as const, scopeId: 77 } : { scopeType: 'organization' as const, scopeId: 88 }),
+        member: { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] },
+      },
+      global: { stubs },
+    })
+    await settle()
+    await other.find('[data-testid="pg-check-3"]').setValue(true)
+    await other.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    other.unmount()
+    const before = server.gets.members
+    // ロックを解く取得より後の GET(表の取り直し)は、応答を遅らせる。
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let reads = 0
+    boundary.api.mockImplementation(async (url: string, o) => {
+      const response = server.api(url, o)
+      if (/\/members\?/.test(url) && (o?.method ?? 'GET') === 'GET' && ++reads >= 2) await gate
+      return response
+    })
+    await open(w)
+    release()
+    await settle()
+    expect(checked(w, 3)).toBe(true)
+    // ロックを解く取得と、表の取り直し。
+    expect(server.gets.members - before).toBe(2)
+    expect(dialog(w).emitted('reloadTarget')).toHaveLength(1)
+  })
+
   it('単一進行: 保存中は閉じられず、ほかのメンバーの割当を開けない', async () => {
     server.assignments = { 42: [], 43: [] }
     const w = await mountPage()

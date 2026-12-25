@@ -70,7 +70,6 @@ const { fetchConsistent, disagrees } = useConsistentViewFetch()
 const teamApi = useTeamMembers()
 const orgApi = useOrganizationApi()
 
-const groups = ref<TeamPermissionGroup[]>([])
 const loading = ref(false)
 const loadFailed = ref(false)
 const selected = ref<Set<number>>(new Set())
@@ -127,10 +126,10 @@ function currentContext(member: NonNullable<typeof props.member>, current: ViewS
     scopeType,
     teamSlug: props.teamSlug,
     userId: member.userId,
-    roleName: targetOf(member).roleName,
+    roleName: target.value!.roleName,
     // 指定が無ければ一覧の最初のページ（MemberTable の初期の件数）。
     listPage: Object.freeze({ ...(member.listPage ?? { page: 0, size: 20 }) }),
-    source: targetOf(member).permissionGroups ?? null,
+    source: target.value!.permissionGroups ?? null,
     lockKey: viewTargetKeys.memberAssignment(current, member.userId),
     viewScope: current,
   })
@@ -141,28 +140,52 @@ interface TargetRow {
   readonly permissionGroups?: { id: number, name: string }[] | null
 }
 /**
- * 取り直した対象の行。取り直した値を親の値より正とし、親の値が取り直し時点のまま（古い）の間だけ使う。
- * 親の値が変われば捨てて、親の値を使う。
+ * 最後に成功した取得。一覧・割当・対象の行はここからだけ組み立て、取り直した値を別に持ち続けない。
+ * 取得元(スコープと相手)が変われば全体を捨て、対象の行は親が行を渡し直したら(取得世代が変わったら)使わない。
  */
-const refetched = shallowRef<{ userId: number, parentKey: string, row: TargetRow } | null>(null)
+interface Loaded {
+  /** 取得した文脈。保存はこれで行う。 */
+  readonly context: MemberContext
+  readonly view: ExtendedScopeView | null
+  readonly groups: TeamPermissionGroup[]
+  /** このダイアログで基準にする割当(親が渡した値か、取り直した行の値)。 */
+  readonly assigned: { id: number, name: string }[] | null
+  /** 対象の行を取り直した結果と、取り直した時点の親の取得世代。 */
+  readonly read: { readonly target: Exclude<TargetRead, { kind: 'unread' }>, readonly parentGeneration: number } | null
+}
+const snapshot = shallowRef<Loaded | null>(null)
+/** 親が対象の行を渡し直した回数(消えた・戻った・取り直した)。 */
+const generation = ref(0)
+watch(() => props.member, () => { generation.value++ }, { flush: 'sync' })
+const sourceKeyOf = (type: string, id: number | null, teamSlug: string, userId: number) => `${type}:${id}:${teamSlug}:${userId}`
+const contextKey = (c: MemberContext) => sourceKeyOf(c.viewScope.type, c.viewScope.id, c.teamSlug, c.userId)
+watch(
+  () => sourceKeyOf(props.scopeType ?? 'team', props.scopeId, props.teamSlug, props.member?.userId ?? 0),
+  () => { snapshot.value = null },
+  { flush: 'sync' },
+)
+/** 対象の行の取り直し結果。親がその後に行を渡し直していれば無い。 */
+const currentRead = computed(() => {
+  const read = snapshot.value?.read
+  return read && read.parentGeneration === generation.value ? read : null
+})
+/** 表示中の一覧。読み込み中・失敗の間は無い。 */
+const listed = computed(() => loading.value || loadFailed.value ? null : snapshot.value)
+const groups = computed(() => listed.value?.groups ?? [])
+const assigned = computed(() => listed.value?.assigned ?? null)
+/** 表示中の一覧の表示版。保存に添える。 */
+const view = computed(() => listed.value?.view ?? null)
+/** 表示と判定に使う対象(ロール・割当)。取り直した行は、親が次の行を渡すまで親の値より正とする。 */
+const target = computed<TargetRow | null>(() => {
+  const read = currentRead.value?.target
+  return read?.kind === 'present' ? read.row : props.member
+})
 const keyOfRow = (row: TargetRow) => baselineOf(row.roleName, row.permissionGroups)
-function targetOf(member: NonNullable<typeof props.member>): TargetRow {
-  const latest = refetched.value
-  return latest && latest.userId === member.userId && latest.parentKey === keyOfRow(member) ? latest.row : member
-}
-/** 表示と判定に使う対象（ロール・割当）。 */
-const target = computed(() => props.member ? targetOf(props.member) : null)
-/** 取り直した行を正にする。親の値と違えば、親の対象行も取り直す。 */
-function adopt(userId: number, row: TargetRow) {
+/** 取り直した行が親の値と違えば、親にも対象行を取り直させる(取得 1 回につき 1 回だけ呼ぶ)。 */
+function notifyIfParentStale(row: TargetRow, userId: number, alreadyNotified = false) {
   const member = props.member
-  if (!member || member.userId !== userId) return
-  refetched.value = { userId, parentKey: keyOfRow(member), row }
-  if (keyOfRow(row) !== keyOfRow(member)) emit('reloadTarget')
+  if (!alreadyNotified && member?.userId === userId && keyOfRow(row) !== keyOfRow(member)) emit('reloadTarget')
 }
-/** 表示中の一覧・割当を取った文脈。保存はこれで行う。 */
-let loaded: MemberContext | null = null
-/** このダイアログで基準にする割当（通常は親が渡した値。保存した後は取り直した最新）。 */
-const assigned = ref<{ id: number, name: string }[] | null>(null)
 
 /**
  * メンバーの現在の割当を取り直す。割当だけを取る API は無いので、親の一覧で載っていたページを 1 回だけ取る
@@ -194,9 +217,9 @@ interface Snapshot {
 /**
  * 表示に要るものをすべて取る。表示版は一覧のもので、整合（後の要求が無い・表示版と現在の開閉）は呼び出し側の
  * `fetchConsistent` が取り終えた後に 1 回だけ確かめ、合わなければ全体を取り直す（回数は上限つき）。
- * `locked` は、ロックの解除で取り直し済みの行。
+ * `needsRow` は、対象の行も取り直すとき(ロックの解除・前に行が無かった)。
  */
-async function readSnapshot(context: MemberContext, locked: TargetRead): Promise<Viewed<Snapshot>> {
+async function readSnapshot(context: MemberContext, needsRow: boolean): Promise<Viewed<Snapshot>> {
   // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
   await pendingScopeWrites(listScopes())
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
@@ -205,12 +228,9 @@ async function readSnapshot(context: MemberContext, locked: TargetRead): Promise
   const groups = list.data.data
   // ロールの不一致で選べないグループがあるなら、親の行が古くないかを確かめる（古いままだと選び直せない）。
   const mismatched = groups.some(g => g.targetRole !== context.roleName)
-  const target = locked.kind === 'unread' && mismatched ? await readTarget(context) : locked
+  const target: TargetRead = needsRow || mismatched ? await readTarget(context) : { kind: 'unread' }
   return { view: list.view, data: { groups, target } }
 }
-/** 表示中の一覧の表示版。保存に添える。 */
-const view = ref<ExtendedScopeView | null>(null)
-
 /** グループ一覧の GET を最後に始めた通し番号。書き込みの完了より後なら、その結果で足りる。 */
 let listTick = 0
 function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
@@ -218,9 +238,10 @@ function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
   return api.getPermissionGroupsWithView(teamSlug)
 }
 
-function load(): Promise<ReloadResult> {
+/** `parentNotified` は、この読み込み直しを親にもう知らせたとき(同じ読み込みで二重に知らせない)。 */
+function load({ parentNotified = false } = {}): Promise<ReloadResult> {
   startedTick = nextLoadTick()
-  latest = fetchGroups()
+  latest = fetchGroups(parentNotified)
   return latest
 }
 
@@ -232,7 +253,7 @@ let baselineKey: string | null = null
 /** 操作した後で親の割当が変わった（保存を止める）。 */
 const outdated = ref(false)
 
-async function fetchGroups(): Promise<ReloadResult> {
+async function fetchGroups(parentNotified: boolean): Promise<ReloadResult> {
   const seq = ++requestSeq
   loading.value = true
   loadFailed.value = false
@@ -240,10 +261,6 @@ async function fetchGroups(): Promise<ReloadResult> {
   selected.value = new Set()
   current.value = new Set()
   unknownIds.value = false
-  view.value = null
-  groups.value = []
-  assigned.value = null
-  loaded = null
   outdated.value = false
   removedNames.value = []
   listStale.value = false
@@ -257,35 +274,44 @@ async function fetchGroups(): Promise<ReloadResult> {
   try {
     let context = currentContext(props.member!, viewScope)
     baselineKey = baselineOf(context.roleName, context.source)
-    let locked: TargetRead = { kind: 'unread' }
-    // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
+    const superseded = () => seq !== requestSeq
+    const needsRow = writes.isLocked(context.lockKey) || currentRead.value?.target.kind === 'absent'
+    const result: { value: Viewed<Snapshot> | null } = { value: null }
+    const fetchAll = async () => {
+      result.value = await fetchConsistent(() => readSnapshot(context, needsRow), superseded)
+      return result.value
+    }
     if (writes.isLocked(context.lockKey)) {
-      const value = await writes.fetchLatest<Extract<TargetRead, { kind: 'present' }>>(context.lockKey, async () => {
-        const read = await readTarget(context)
-        return read.kind === 'present' ? read : null
-      }, () => seq !== requestSeq)
-      if (value === undefined) return 'discarded'
-      locked = value ?? { kind: 'absent' }
-      // 後の一覧の取得に失敗しても、解除したロックの分の最新の行は失わない。
-      if (value) adopt(context.userId, value.row)
+      // この相手の保存がまだ終わっていなければ終わりを待つ。対象の行まで含めて全部取れたときだけロックを解く。
+      const released = await writes.fetchLatest(context.lockKey, async () => {
+        const fetched = await fetchAll()
+        return fetched?.data.target.kind === 'present' ? fetched : null
+      }, superseded)
+      if (released === undefined) return 'discarded'
     }
-    const snapshot = await fetchConsistent(() => readSnapshot(context, locked), () => seq !== requestSeq)
-    if (!snapshot) return 'discarded'
-    const { groups: fetchedGroups, target: read } = snapshot.data
-    if (read.kind === 'present') {
-      adopt(context.userId, read.row)
-      context = Object.freeze({ ...context, roleName: read.row.roleName })
+    else {
+      await fetchAll()
     }
-    view.value = snapshot.view
-    groups.value = fetchedGroups
+    const fetched = result.value
+    if (!fetched) return 'discarded'
+    const { groups: fetchedGroups, target: read } = fetched.data
+    if (read.kind === 'present') context = Object.freeze({ ...context, roleName: read.row.roleName })
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
     const existing = new Set(fetchedGroups.map(g => g.id))
-    assigned.value = read.kind === 'unread'
+    const basis = read.kind === 'unread'
       ? context.source
       : read.kind === 'present' ? read.row.permissionGroups ?? null : null
-    loaded = context
-    baselineKey = baselineOf(context.roleName, assigned.value)
-    const initial = new Set((assigned.value ?? []).map(g => g.id))
+    snapshot.value = {
+      context,
+      view: fetched.view,
+      groups: fetchedGroups,
+      assigned: basis,
+      // 今回取らなければ、前に取った行を(親が渡し直していない間は)引き継ぐ。
+      read: read.kind === 'unread' ? currentRead.value : { target: read, parentGeneration: generation.value },
+    }
+    if (read.kind === 'present') notifyIfParentStale(read.row, context.userId, parentNotified)
+    baselineKey = baselineOf(context.roleName, basis)
+    const initial = new Set((basis ?? []).map(g => g.id))
     unknownIds.value = [...initial].some(id => !existing.has(id))
     current.value = initial
     selected.value = new Set(initial)
@@ -294,7 +320,6 @@ async function fetchGroups(): Promise<ReloadResult> {
     if (seq !== requestSeq) return 'discarded'
     console.error('[permission-groups] 権限グループの取得に失敗しました', error)
     // 取得失敗は「グループなし」に見せず、エラー表示にして保存させない。
-    groups.value = []
     loadFailed.value = true
   }
   if (seq !== requestSeq) return 'discarded'
@@ -334,7 +359,7 @@ async function applyGroupList(mark: number) {
   if (listTick > mark) return
   const tick = ++listSeq
   const seq = requestSeq
-  const context = loaded
+  const context = listed.value?.context
   const superseded = () => seq !== requestSeq || tick !== listSeq
   if (!context || superseded()) return
   // 現在の割当に一覧に無いグループがあった場合は、守る入力が無いので最初から読み直す。
@@ -350,13 +375,14 @@ async function applyGroupList(mark: number) {
     listStale.value = false
     const existing = new Set(response.data.data.map(g => g.id))
     const gone = [...selected.value].filter(id => !existing.has(id)).map(groupName)
-    view.value = response.view
-    groups.value = response.data.data
     const keep = (ids: Set<number>) => new Set([...ids].filter(id => existing.has(id)))
     selected.value = keep(selected.value)
     current.value = keep(current.value)
-    assigned.value = assigned.value?.filter(g => existing.has(g.id)) ?? null
-    baselineKey = baselineOf(context.roleName, assigned.value)
+    const previous = snapshot.value
+    if (!previous) return
+    const kept = previous.assigned?.filter(g => existing.has(g.id)) ?? null
+    snapshot.value = { ...previous, view: response.view, groups: response.data.data, assigned: kept }
+    baselineKey = baselineOf(context.roleName, kept)
     removedNames.value = [...removedNames.value, ...gone]
   }
   catch (error) {
@@ -385,13 +411,13 @@ watch(
  */
 function reloadBoth() {
   emit('reloadTarget')
-  void load()
+  void load({ parentNotified: true })
 }
 
 /** 親が渡す割当が基準と違えば、未操作なら初期化し直し、操作済みなら保存を止める。 */
 function reconcileMember() {
   if (!visible.value || !props.member) return
-  if (keyOfRow(targetOf(props.member)) === baselineKey) return
+  if (keyOfRow(target.value!) === baselineKey) return
   if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
   else void load()
 }
@@ -399,8 +425,6 @@ function reconcileMember() {
 // 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中に届いた分は、
 // 操作の結末（成功・失敗・失効）にかかわらず、保存が解けた時点で照合する。
 watch([() => props.member, saving], ([member], [previous]) => {
-  // 親の値が一度でも変われば、後で同じ値に戻っても取り直した行は使わない。
-  if (member && refetched.value && keyOfRow(member) !== refetched.value.parentKey) refetched.value = null
   if (member && member.userId === previous?.userId && !saving.value) reconcileMember()
 })
 
@@ -448,12 +472,21 @@ function assignmentSendable(): string | null {
   const { member } = props
   const currentScope = scope()
   if (!visible.value || !props.canGrantAdminOnly || props.targetMissing || !member || currentScope === null) return null
-  return `${viewTargetKeys.memberAssignment(currentScope, member.userId)}:${props.teamSlug}:${targetOf(member).roleName}`
+  return `${viewTargetKeys.memberAssignment(currentScope, member.userId)}:${props.teamSlug}:${target.value!.roleName}`
+}
+
+/** 送る直前の照合で取った行を、その取得の元の一覧へ反映する。 */
+function adoptVerifiedRow(context: MemberContext, row: TargetRow) {
+  const value = snapshot.value
+  if (value && contextKey(value.context) === contextKey(context)) {
+    snapshot.value = { ...value, read: { target: { kind: 'present', row }, parentGeneration: generation.value } }
+  }
+  notifyIfParentStale(row, context.userId)
 }
 
 async function save() {
   if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
-  const context = loaded
+  const context = listed.value?.context
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
   if (writes.rewrittenElsewhere(context.lockKey)) {
@@ -500,7 +533,7 @@ async function save() {
     onFailure: (current, error) => {
       // 失敗は残して示す（付与・剥奪できたように見せない）。閉じた後は、今の選択ではなく通知で知らせる。
       const stale = error instanceof StaleBaselineError
-      if (roleChanged) adopt(context.userId, roleChanged)
+      if (roleChanged) adoptVerifiedRow(context, roleChanged)
       if (!current) {
         notifyError(t(stale ? 'teamAffiliations.member_menu.assigned_changed' : 'teamAffiliations.member_menu.save_error'))
         return
@@ -543,7 +576,7 @@ async function save() {
         <Message severity="error" data-testid="pg-load-error">
           {{ t('teamAffiliations.member_menu.load_error') }}
         </Message>
-        <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-retry" @click="load" />
+        <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-retry" @click="load()" />
       </div>
 
       <p v-else-if="groups.length === 0" class="text-surface-500" data-testid="pg-empty">
@@ -625,7 +658,7 @@ async function save() {
           <Message severity="warn" data-testid="pg-assigned-changed">
             {{ t('teamAffiliations.member_menu.assigned_changed') }}
           </Message>
-          <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load" />
+          <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load()" />
         </div>
 
         <Message v-if="saveFailed" severity="error" data-testid="pg-assign-error">

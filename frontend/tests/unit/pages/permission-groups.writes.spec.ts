@@ -1906,6 +1906,77 @@ describe('割当ダイアログの読み込み: 取り終えた全体を確か�
   })
 })
 
+describe('割当ダイアログの読み込み: 取り直した行は、その取得の元になった親の行にだけ使う', () => {
+  /** 追加で取った行は割当あり、親の行は割当なし。 */
+  async function openWithExtraRead() {
+    server.stored[2]!.targetRole = 'DEPUTY_ADMIN'
+    server.assignments = { 42: [1] }
+    const w = await mountMember(42, [])
+    expect((w.find('[data-testid="pg-check-1"]').element as HTMLInputElement).checked).toBe(true)
+    // その後で割当は空に戻り、追加の取得も要らなくなる。
+    server.assignments = { 42: [] }
+    server.stored[2]!.targetRole = 'MEMBER'
+    return w
+  }
+  const checkedOne = (w: Awaited<ReturnType<typeof mountMember>>) =>
+    (w.find('[data-testid="pg-check-1"]').element as HTMLInputElement).checked
+
+  it('親の行が消えてから取り直されたら、前の取得結果を戻さない', async () => {
+    const w = await openWithExtraRead()
+    await w.setProps({ member: null, targetMissing: true })
+    await settle()
+    await w.setProps({ member: memberOf(42, []), targetMissing: false })
+    await settle()
+    expect(checkedOne(w)).toBe(false)
+  })
+
+  it('スコープが変わったら、前の取得結果を使わない', async () => {
+    const w = await openWithExtraRead()
+    await w.setProps({ scopeId: 8, member: memberOf(42, []) })
+    await settle()
+    expect(checkedOne(w)).toBe(false)
+  })
+
+  it('開いたまま親が取り直した行を渡したら、前の取得結果より親を使う', async () => {
+    const w = await openWithExtraRead()
+    await w.setProps({ member: memberOf(42, []) })
+    await settle()
+    expect(checkedOne(w)).toBe(false)
+  })
+
+  it('ロックを解く取得が親と違っても、親へ知らせるのは 1 回', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const first = await mountMember(42, [])
+    await first.find('[data-testid="pg-check-3"]').setValue(true)
+    await first.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    first.unmount()
+    const w = await mountMember(42, [])
+    expect((w.find('[data-testid="pg-check-3"]').element as HTMLInputElement).checked).toBe(true)
+    expect(w.emitted('reloadTarget')).toHaveLength(1)
+  })
+
+  it('ロックを解く取得の後で一覧に失敗したら、ロックを残して再試行で行を取り直す', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const first = await mountMember(42, [])
+    await first.find('[data-testid="pg-check-3"]').setValue(true)
+    await first.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    first.unmount()
+    server.failGroups = true
+    const w = await mountMember(42, [])
+    expect(w.find('[data-testid="pg-load-error"]').exists()).toBe(true)
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: 1 })
+    server.failGroups = false
+    await w.find('[data-testid="pg-retry"]').trigger('click')
+    await settle()
+    expect((w.find('[data-testid="pg-check-3"]').element as HTMLInputElement).checked).toBe(true)
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: 0 })
+  })
+})
+
 describe('送信前の照合で開閉の違いが分かった場合の取り直し', () => {
   it('公開フラグの取り直しで始まった一覧の取り直しを共有し、重ねて GET しない', async () => {
     const page = await mountPage(TeamPermissionGroupsPage)
