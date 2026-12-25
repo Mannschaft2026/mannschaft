@@ -136,7 +136,7 @@ onMounted(() => {
     />
     <div v-if="!readonly" class="flex justify-end">
       <Button
-        label="クリア"
+        :label="$t('forms.signature_clear')"
         icon="pi pi-trash"
         size="small"
         severity="secondary"
