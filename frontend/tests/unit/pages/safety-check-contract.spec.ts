@@ -208,6 +208,31 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       expect(q('safety-check-detail-error')).not.toBeNull()
     })
 
+    it('擬似サーバーは、入っていないスコープの ID に実際の API と同じ失敗を返す', async () => {
+      server.state.checks = [check(scopeType, { scopeId: NUMERIC_SCOPE_ID + 1, foreign: true })]
+      const failure = (path: string, method = 'GET') => server.api(`/api/v1/safety-checks/5${path}`, { method, body: { status: 'SAFE' } })
+        .then(() => 'ok', (e: FakeApiError) => `${e.statusCode} ${e.data.error.code}`)
+      expect(await failure('')).toBe('404 SAFETY_001')
+      expect(await failure('/respond', 'POST')).toBe('404 SAFETY_001')
+      expect(await failure('/results')).toBe('403 COMMON_002')
+      expect(await failure('/unresponded')).toBe('403 COMMON_002')
+    })
+
+    it('他のスコープの ID では、詳細の 404 が遅れて届いても「見つからない」と案内し、結果は取りに行かない', async () => {
+      server.state.checks = [check(scopeType, { scopeId: NUMERIC_SCOPE_ID + 1, foreign: true })]
+      let release = () => {}
+      server.state.before = (c) => {
+        if (/\/5$/.test(c.path)) return new Promise<void>((resolve) => { release = resolve })
+      }
+      await open(page, { check: '5' })
+      release()
+      await flush()
+      expect(q('safety-check-detail')).toBeNull()
+      expect(text('safety-check-detail-error')).toContain('お探しの情報を表示できませんでした')
+      expect(mocks.notify.error.mock.calls).toEqual([['エラーが発生しました', '安否確認が見つかりません']])
+      expect(calls('GET', /\/(results|unresponded)$/)).toHaveLength(0)
+    })
+
     it('リマインダーを送れる', async () => {
       server.state.checks = [check(scopeType)]
       await open(page, { check: '5' })

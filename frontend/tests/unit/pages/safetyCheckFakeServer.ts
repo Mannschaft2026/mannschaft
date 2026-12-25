@@ -13,6 +13,7 @@ import type { SafetyCheck, SafetyCheckResults, SafetyResponder, SafetyUnresponde
  *  - 未回答者は「発動時点の在籍者」のうち未回答の人。発動後の加入者（targets に居ない回答者）は含めない
  *  - 前回のリマインドから5分以内の再送は 409 SAFETY_011。他スコープの一覧は 403
  *  - GUEST（在籍行が残っていても）は一覧 403 SAFETY_010・詳細と回答 404 SAFETY_001
+ *  - 閲覧者が入っていないスコープの安否確認は、詳細と回答が 404 SAFETY_001、results / unresponded / remind / close は 403 COMMON_002
  *  - 一般メンバーの results / unresponded / remind / close / 発動は 403
  */
 export type FakeStatus = 'SAFE' | 'NEED_SUPPORT' | 'OTHER'
@@ -30,6 +31,8 @@ export interface FakeCheck {
   answers: FakeAnswer[]
   /** 直前（5分以内）にリマインドを送ったか。 */
   recentlyReminded?: boolean
+  /** 閲覧者が入っていないスコープ（他チームなど）の安否確認か。 */
+  foreign?: boolean
 }
 export interface FakeCall { method: string, path: string, body?: Record<string, unknown> }
 
@@ -142,7 +145,8 @@ export function createSafetyCheckServer() {
     const matched = path.match(/^\/api\/v1\/safety-checks\/(\d+)(?:\/(\w+))?$/)
     if (!matched) throw new Error(`想定外の API: ${method} ${path}`)
     const check = find(Number(matched[1]))
-    if (state.guest && [undefined, 'respond'].includes(matched[2])) throw new FakeApiError(404, 'SAFETY_001')
+    if ((state.guest || check.foreign) && [undefined, 'respond'].includes(matched[2])) throw new FakeApiError(404, 'SAFETY_001')
+    if (check.foreign) throw new FakeApiError(403, 'COMMON_002')
     switch (matched[2]) {
       case undefined: return { data: toResponse(check) }
       case 'results': requireAdmin(); return { data: toResults(check) }
