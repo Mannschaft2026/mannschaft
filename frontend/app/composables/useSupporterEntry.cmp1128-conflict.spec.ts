@@ -35,6 +35,7 @@ vi.mock('~/composables/useRouteAvailability', async () => {
   return { useExtendedScopeOpen: () => computed(() => mocks.gateOpen.value) }
 })
 vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => mocks.auth }))
+vi.mock('~/composables/useErrorReport', () => ({ useErrorReport: () => ({ captureQuiet: mocks.captureQuiet }) }))
 vi.stubGlobal('useApi', () => mocks.api)
 vi.stubGlobal('useAuthStore', () => mocks.auth)
 vi.stubGlobal('useExtendedScopeOpen', () => computed(() => mocks.gateOpen.value))
