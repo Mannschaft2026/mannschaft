@@ -20,7 +20,6 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
-import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.tournament.ContactSpaceScopeType;
 import com.mannschaft.app.tournament.service.TournamentContactAccessService;
 import com.mannschaft.app.village.VillageErrorCode;
@@ -76,17 +75,12 @@ public class BulletinThreadService {
     private final TournamentContactAccessService tournamentContactAccessService;
 
     // --- enrichment 用依存（一覧/詳細の投稿者名・アバター・カテゴリ・既読・リアクションをバッチ解決）---
-    /** 投稿者表示名・アバター URL のバッチ解決（匿名/退会フォールバックは本サービス内で補完。auth 直参照を避け common 経由）。 */
-    private final NameResolverService nameResolverService;
     /** カテゴリ名/色の一括取得（findAllById）。 */
     private final BulletinCategoryRepository categoryRepository;
     /** 既読スレッド ID 集合のバッチ取得。 */
     private final BulletinReadStatusRepository readStatusRepository;
     /** リアクション集計（reactionSummary / myReactions）のバッチ取得。 */
     private final BulletinReactionRepository reactionRepository;
-
-    /** 投稿者解決に失敗した（退会/不明）場合の表示名フォールバック。 */
-    private static final String UNKNOWN_USER_DISPLAY_NAME = "不明なユーザー";
 
     /**
      * スコープのスレッド一覧をページング取得する。
@@ -917,9 +911,7 @@ public class BulletinThreadService {
      * {@code toBuilder()} で inline 注入する。スレッド件数に比例した個別クエリは発行しない。</p>
      *
      * <ul>
-     *   <li>displayName: {@link NameResolverService#resolveUserDisplayNames(java.util.Collection)}
-     *       （未解決 ID は「不明なユーザー」フォールバック）</li>
-     *   <li>avatarUrl: {@link NameResolverService#resolveUserAvatarUrls(java.util.Collection)} → Map(userId → avatarUrl)</li>
+     *   <li>投稿者: ここでは解決しない（取引の外の {@link BulletinViewerResponseEnricher}）</li>
      *   <li>categoryName/color: {@link BulletinCategoryRepository#findAllById(Iterable)} → Map</li>
      *   <li>isRead: {@link BulletinReadStatusRepository#findReadThreadIds(java.util.Collection, Long)} の Set 含有判定</li>
      *   <li>reactionSummary/myReactions: {@code countByTargetIdsGroupedByEmoji} /
@@ -936,10 +928,6 @@ public class BulletinThreadService {
         }
 
         // --- ID 集合を抽出 ---
-        Set<Long> authorIds = entities.stream()
-                .map(BulletinThreadEntity::getAuthorId)
-                .filter(java.util.Objects::nonNull)
-                .collect(Collectors.toCollection(HashSet::new));
         Set<Long> categoryIds = entities.stream()
                 .map(BulletinThreadEntity::getCategoryId)
                 .filter(java.util.Objects::nonNull)
@@ -948,12 +936,6 @@ public class BulletinThreadService {
                 .map(BulletinThreadEntity::getId)
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.toCollection(HashSet::new));
-
-        // --- 投稿者名（1 クエリ）---
-        Map<Long, String> displayNames = nameResolverService.resolveUserDisplayNames(authorIds);
-
-        // --- 投稿者アバター（1 クエリ・common 解決サービス経由でドメイン境界を維持）---
-        Map<Long, String> avatarUrls = nameResolverService.resolveUserAvatarUrls(authorIds);
 
         // --- カテゴリ名/色（1 クエリ）---
         Map<Long, BulletinCategoryEntity> categories = new HashMap<>();
@@ -1001,19 +983,16 @@ public class BulletinThreadService {
             Long categoryId = entity.getCategoryId();
             Long threadId = entity.getId();
 
-            ThreadResponse.AuthorDto author;
-            if (authorId != null) {
-                String displayName = displayNames.getOrDefault(authorId, UNKNOWN_USER_DISPLAY_NAME);
-                author = new ThreadResponse.AuthorDto(authorId, displayName, avatarUrls.get(authorId));
-            } else {
-                // システム生成スレッド等（authorId=null）: 投稿者なし
-                author = new ThreadResponse.AuthorDto(null, null, null);
-            }
+            // 投稿者表示と閲覧者別の可否は、取引の外で BulletinViewerResponseEnricher が組み立てる。
+            // ここでは ID を出さない名無しにしておく（組み立てを通し忘れても本名・ID が出ない）。
+            // authorId=null（システム生成スレッド等）は投稿者なしのまま。
+            ThreadResponse.AuthorDto author = new ThreadResponse.AuthorDto(null, null, null, authorId != null);
 
             BulletinCategoryEntity category = categoryId != null ? categories.get(categoryId) : null;
 
             result.add(base.toBuilder()
                     .author(author)
+                    .rawAuthorId(authorId)
                     .categoryName(category != null ? category.getName() : null)
                     .categoryColor(category != null ? category.getColor() : null)
                     .isRead(threadId != null && readThreadIds.contains(threadId))

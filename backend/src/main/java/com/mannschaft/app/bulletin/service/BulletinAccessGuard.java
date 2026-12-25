@@ -183,15 +183,22 @@ public class BulletinAccessGuard {
             // VILLAGE / PERSONAL はロール基盤外。当該スコープ側に委ねる（ここではブロックしない）。
             return;
         }
-        // ADMIN は無条件許可
-        if (accessControlService.isAdmin(userId, scopeId, scopeType.name())) {
-            return;
+        if (!canManageContent(userId, scopeType, scopeId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        // DEPUTY_ADMIN 等が MANAGE_CONTENT 権限を持つ場合のみ許可
-        if (roleService.hasPermission(userId, scopeId, scopeType.name(), MANAGE_CONTENT)) {
-            return;
+    }
+
+    /**
+     * {@link #requireManageContent} と同じ判定を真偽値で返す（行ごとの削除可否の組立て用）。
+     * TEAM / ORGANIZATION 以外は false。
+     */
+    public boolean canManageContent(Long userId, ScopeType scopeType, Long scopeId) {
+        if (!isRoleManagedScope(scopeType)) {
+            return false;
         }
-        throw new BusinessException(CommonErrorCode.COMMON_002);
+        // ADMIN は無条件許可。DEPUTY_ADMIN 等は MANAGE_CONTENT 権限を持つ場合のみ
+        return accessControlService.isAdmin(userId, scopeId, scopeType.name())
+                || roleService.hasPermission(userId, scopeId, scopeType.name(), MANAGE_CONTENT);
     }
 
     /**
@@ -208,11 +215,16 @@ public class BulletinAccessGuard {
      * @throws BusinessException 権限なし（COMMON_002）
      */
     public void requireAdminOrContentDeputy(Long userId, ScopeType scopeType, Long scopeId) {
-        if (!isRoleManagedScope(scopeType)
-                || !scopeContentAccessGate.hasScopeAdminOrEffectivePermission(
-                        userId, scopeId, scopeType.name(), MANAGE_CONTENT)) {
+        if (!isAdminOrContentDeputy(userId, scopeType, scopeId)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+    }
+
+    /** {@link #requireAdminOrContentDeputy} と同じ判定を真偽値で返す（添付の削除可否の組立て用）。 */
+    public boolean isAdminOrContentDeputy(Long userId, ScopeType scopeType, Long scopeId) {
+        return isRoleManagedScope(scopeType)
+                && scopeContentAccessGate.hasScopeAdminOrEffectivePermission(
+                        userId, scopeId, scopeType.name(), MANAGE_CONTENT);
     }
 
     /**

@@ -63,6 +63,9 @@ class BulletinReplyAuthorContractIT extends AbstractMySqlIntegrationTest {
         teamId = team.getId();
         MembershipTestHelper.insertMembership(em, authorId,
                 com.mannschaft.app.membership.domain.ScopeType.TEAM, teamId, RoleKind.MEMBER);
+        // 名前が出るのは掲示板のチームに在籍する投稿者だけ（CMP-261222-2300）
+        MembershipTestHelper.insertMembership(em, childAuthorId,
+                com.mannschaft.app.membership.domain.ScopeType.TEAM, teamId, RoleKind.MEMBER);
         BulletinThreadEntity thread = BulletinThreadEntity.builder().scopeType(ScopeType.TEAM)
                 .scopeId(teamId).authorId(authorId).title("表示契約").body("本文\n二行目").build();
         em.persist(thread);
@@ -111,15 +114,21 @@ class BulletinReplyAuthorContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void 不明と匿名投稿者にも表示可能なauthorを返す() throws Exception {
+    void 不明な投稿者は名無しになり投稿者なしは空のまま返す() throws Exception {
         saveReply(null, 999999991L, "不明返信");
         saveReply(null, null, "匿名返信");
         em.flush();
         JsonNode replies = data(get(listUrl(true)));
         assertThat(replies.size()).isEqualTo(3);
-        assertAuthor(replies.get(1), 999999991L, "不明なユーザー");
-        assertThat(replies.get(2).path("author").path("displayName").asText()).isEqualTo("不明なユーザー");
-        assertThat(replies.get(2).path("author").path("id").isNull()).isTrue();
+        assertNoAuthor(replies.get(1), true);
+        assertNoAuthor(replies.get(2), false);
+    }
+
+    private void assertNoAuthor(JsonNode reply, boolean anonymous) {
+        assertThat(reply.path("authorId").isNull()).isTrue();
+        assertThat(reply.path("author").path("id").isNull()).isTrue();
+        assertThat(reply.path("author").path("displayName").isNull()).isTrue();
+        assertThat(reply.path("author").path("anonymous").asBoolean()).isEqualTo(anonymous);
     }
 
     @Test

@@ -111,11 +111,16 @@ public interface BulletinMapper {
     List<ReadStatusResponse> toReadStatusResponseList(List<BulletinReadStatusEntity> entities);
 
     @Mapping(target = "targetType", expression = "java(entity.getTargetType().name())")
+    // 名無し・閲覧者別の可否は Service が組み立てる
+    @Mapping(target = "anonymous", ignore = true)
+    @Mapping(target = "isMine", ignore = true)
+    @Mapping(target = "canDelete", ignore = true)
     AttachmentResponse toAttachmentResponse(BulletinAttachmentEntity entity);
 
     List<AttachmentResponse> toAttachmentResponseList(List<BulletinAttachmentEntity> entities);
 
     @Mapping(target = "targetType", expression = "java(entity.getTargetType().name())")
+    @Mapping(target = "anonymous", ignore = true)
     ReactionResponse toReactionResponse(BulletinReactionEntity entity);
 
     List<ReactionResponse> toReactionResponseList(List<BulletinReactionEntity> entities);

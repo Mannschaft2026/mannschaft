@@ -1,5 +1,6 @@
 package com.mannschaft.app.bulletin.controller;
 
+import com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher;
 import com.mannschaft.app.bulletin.dto.AttachmentDownloadUrlResponse;
 import com.mannschaft.app.bulletin.dto.AttachmentPresignRequest;
 import com.mannschaft.app.bulletin.dto.AttachmentPresignResponse;
@@ -46,6 +47,7 @@ public class BulletinAttachmentController {
 
     private final BulletinAttachmentService bulletinAttachmentService;
     private final BulletinReadFacade readFacade;
+    private final BulletinViewerResponseEnricher viewerEnricher;
     /** 大会/ディビジョン連絡スペースの存在秘匿つき認可（取引外・D-3T 回避。CMP-261116-0726）。 */
     private final BulletinTournamentScopeAccessGuard tournamentScopeAccessGuard;
 
@@ -73,7 +75,8 @@ public class BulletinAttachmentController {
             @Valid @RequestBody CreateAttachmentRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkAttachmentUpload(request.targetType(), request.targetId(), currentUserId);
-        AttachmentResponse response = bulletinAttachmentService.confirmAttachment(request, currentUserId);
+        AttachmentResponse response = viewerEnricher.attachment(
+                bulletinAttachmentService.confirmAttachment(request, currentUserId), currentUserId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 

@@ -128,7 +128,8 @@ public class AnnouncementPreviewSourceService {
             return body;
         }
         return body.toBuilder()
-                .author(new ThreadResponse.AuthorDto(null, author.displayName(), author.avatarUrl()))
+                .author(new ThreadResponse.AuthorDto(
+                        null, author.displayName(), author.avatarUrl(), author.anonymous()))
                 .build();
     }
 

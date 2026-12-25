@@ -18,7 +18,6 @@ import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
 import com.mannschaft.app.bulletin.service.BulletinThreadService;
 import com.mannschaft.app.bulletin.service.BulletinReadFacade;
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.PagedResponse;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -206,6 +205,14 @@ class BulletinControllerTest {
 
         @Mock
         private BulletinScopeIdResolver scopeIdResolver;
+
+        @org.mockito.Spy
+        private com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher viewerEnricher =
+                new com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher(
+                        org.mockito.Mockito.mock(com.mannschaft.app.bulletin.repository.BulletinThreadRepository.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.bulletin.repository.BulletinReplyRepository.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.bulletin.service.BulletinAuthorViews.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.bulletin.service.BulletinAccessGuard.class));
 
         @InjectMocks
         private BulletinThreadController threadController;
@@ -471,7 +478,9 @@ class BulletinControllerTest {
 
         @Spy
         private BulletinReplyResponseEnricher responseEnricher = new BulletinReplyResponseEnricher(
-                org.mockito.Mockito.mock(NameResolverService.class));
+                org.mockito.Mockito.mock(com.mannschaft.app.bulletin.repository.BulletinThreadRepository.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.bulletin.service.BulletinAuthorViews.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.bulletin.service.BulletinAccessGuard.class));
 
         @Mock
         private BulletinScopeIdResolver scopeIdResolver;
