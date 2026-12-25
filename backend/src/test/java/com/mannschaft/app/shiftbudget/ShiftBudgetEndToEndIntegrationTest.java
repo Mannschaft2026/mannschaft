@@ -71,7 +71,7 @@ import static org.mockito.Mockito.verify;
  *   <li>summary 再取得 → status=WARN + by_user に 2 ユーザー含む</li>
  *   <li>80% 閾値 alert を 1 件追加</li>
  *   <li>summary 再取得 → alerts に当該 alert を含む</li>
- *   <li>BUDGET_VIEW のみのユーザー視点 → by_user に人別・勤務日別の時間と金額</li>
+ *   <li>BUDGET_VIEW のみのユーザー視点 → by_user=[] + flags=BY_USER_HIDDEN</li>
  *   <li>月次締め → PLANNED→CONFIRMED + budget_transactions に 1 件 INSERT</li>
  * </ol>
  */
@@ -293,6 +293,7 @@ class ShiftBudgetEndToEndIntegrationTest {
         assertThat(afterConsume.byUser().get(0).userId()).isEqualTo(5L);
         assertThat(afterConsume.byUser().get(0).amount()).isEqualByComparingTo("80000");
         assertThat(afterConsume.byUser().get(1).userId()).isEqualTo(6L);
+        assertThat(afterConsume.byUser()).allSatisfy(row -> assertThat(row.workDateBreakdown()).hasSize(1));
 
         // === ステージ 3: 80% 閾値 alert 発火を模擬 ===
         addAlert(80, new BigDecimal("245000"));
@@ -301,14 +302,11 @@ class ShiftBudgetEndToEndIntegrationTest {
         assertThat(afterAlert.alerts()).hasSize(1);
         assertThat(afterAlert.alerts().get(0).thresholdPercent()).isEqualTo(80);
 
-        // === ステージ 4: BUDGET_VIEW のみのユーザーで勤務日別の内訳を確認 ===
+        // === ステージ 4: BUDGET_VIEW のみのユーザーには内訳を返さないことを確認 ===
         loginAsViewerOnly();
         ConsumptionSummaryResponse asViewer = summaryService.getConsumptionSummary(ORG_ID, ALLOCATION_ID);
-        assertThat(asViewer.byUser()).hasSize(2).allSatisfy(row -> {
-            assertThat(row.workDateBreakdown()).hasSize(1);
-            assertThat(row.rateBreakdown()).isEmpty();
-        });
-        assertThat(asViewer.flags()).isEmpty();
+        assertThat(asViewer.byUser()).isEmpty();
+        assertThat(asViewer.flags()).containsExactly("BY_USER_HIDDEN");
         assertThat(asViewer.alerts()).hasSize(1);  // alerts は権限によらず実データ
         assertThat(asViewer.consumedAmount()).isEqualByComparingTo("245000");  // 金額は viewer も見える
 
@@ -350,7 +348,7 @@ class ShiftBudgetEndToEndIntegrationTest {
         assertThat(asAdmin.alerts()).hasSize(2);
 
         assertThat(asViewer.byUser()).isEmpty();
-        assertThat(asViewer.flags()).isEmpty();
+        assertThat(asViewer.flags()).containsExactly("BY_USER_HIDDEN");
         assertThat(asAdmin.flags()).isEmpty();
     }
 

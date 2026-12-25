@@ -7,6 +7,7 @@ import { createI18n } from 'vue-i18n'
 import MemberPermissionSetupDialog from './MemberPermissionSetupDialog.vue'
 import common from '~/locales/ja/common.json'
 import guide from '~/locales/ja/scope_guide.json'
+import { createPinia, setActivePinia } from 'pinia'
 
 const boundary = vi.hoisted(() => ({ api: vi.fn(), error: vi.fn() }))
 mockNuxtImport('useApi', () => () => boundary.api)
@@ -45,6 +46,8 @@ function render(props: Partial<ScopeProps> = {}) {
   return { wrapper, later: i18n.global.t('scopeGuide.setup.later') }
 }
 beforeEach(() => {
+  // 表示版の追従で公開フラグのストアを読むため、pinia を用意する（CMP-261217-2355）
+  setActivePinia(createPinia())
   sessionStorage.clear()
   boundary.api.mockReset().mockResolvedValue(initial)
   boundary.error.mockReset()
@@ -129,7 +132,11 @@ describe('初期設定のあとで操作とsession境界（AC3/4/5）', () => {
     await flushPromises()
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(boundary.api).toHaveBeenCalledTimes(2)
-    expect(boundary.api).toHaveBeenLastCalledWith('/api/v1/admin/member-permissions', { query: { scopeType: 'TEAM', scopeId: 13 } })
+    expect(boundary.api).toHaveBeenLastCalledWith('/api/v1/admin/member-permissions', {
+      query: { scopeType: 'TEAM', scopeId: 13 },
+      // 表示版ヘッダを受け取る（CMP-261217-2355）
+      onResponse: expect.any(Function),
+    })
     wrapper.unmount()
   })
 })
