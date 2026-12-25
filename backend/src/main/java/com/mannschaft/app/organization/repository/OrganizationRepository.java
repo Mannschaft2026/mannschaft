@@ -592,4 +592,51 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
      */
     @Query("SELECT o.id FROM OrganizationEntity o WHERE o.archivedAt IS NULL ORDER BY o.id ASC")
     Page<Long> findActiveOrgIdsForBeta(Pageable pageable);
+
+    /**
+     * 複数の組織（根）について、配信母集団の<b>スコープ集合</b>（根を含む全子孫組織 ＋ それらの配下 ACTIVE チーム）を
+     * <b>1 クエリ</b>で返す（名無しさん第1弾 CMP-261222-2300 / マスター裁定 R5）。
+     *
+     * <p>展開規約は {@code UserRoleRepository#findDistributionUserIdsForOrganizationRecursive} の
+     * org_tree（{@code deleted_at IS NULL} の子孫組織を {@code :maxDepth} まで）と配下チーム
+     * （{@code team_org_memberships.status = 'ACTIVE'}）の定義を 1 対 1 で共有する。異なるのは、
+     * 母集団の「人」ではなく「スコープ」を根ごとに返す点だけである。人の在籍（memberships）は、
+     * 呼び出し側が返ったスコープ集合へまとめて 1 本で確かめる（行ごとに引かない）。</p>
+     *
+     * <p>呼び出し側は {@code rootOrgIds} が空のときは本メソッドを呼ばないこと（空 IN () 回避・SQL 0 回）。</p>
+     *
+     * @param rootOrgIds 根となる組織 ID 集合（空集合で呼ばないこと）
+     * @param maxDepth   再帰展開の最大深さ（サイクル防止上限・通常 32）
+     * @return 根組織 ID × スコープ種別（ORGANIZATION / TEAM）× スコープ ID
+     */
+    @Query(value =
+            "WITH RECURSIVE org_tree (root_id, id, depth) AS ( " +
+            "    SELECT o.id, o.id, 0 FROM organizations o " +
+            "      WHERE o.id IN (:rootOrgIds) AND o.deleted_at IS NULL " +
+            "  UNION ALL " +
+            "    SELECT p.root_id, c.id, p.depth + 1 FROM organizations c " +
+            "      JOIN org_tree p ON c.parent_organization_id = p.id " +
+            "      WHERE c.deleted_at IS NULL AND p.depth < :maxDepth " +
+            ") " +
+            "SELECT t.root_id AS rootOrgId, 'ORGANIZATION' AS scopeType, t.id AS scopeId FROM org_tree t " +
+            "UNION " +
+            "SELECT t2.root_id AS rootOrgId, 'TEAM' AS scopeType, tom.team_id AS scopeId FROM org_tree t2 " +
+            "  JOIN team_org_memberships tom ON tom.organization_id = t2.id AND tom.status = 'ACTIVE'",
+            nativeQuery = true)
+    List<OrgDistributionScopeRow> findOrgDistributionScopesByRoots(
+            @Param("rootOrgIds") Collection<Long> rootOrgIds,
+            @Param("maxDepth") int maxDepth);
+
+    /** {@link #findOrgDistributionScopesByRoots} の射影（根組織 × スコープ）。 */
+    interface OrgDistributionScopeRow {
+
+        /** 配下ツリーの根となる組織の ID。 */
+        Long getRootOrgId();
+
+        /** スコープ種別（{@code ORGANIZATION} / {@code TEAM}）。 */
+        String getScopeType();
+
+        /** スコープ ID（組織 ID またはチーム ID）。 */
+        Long getScopeId();
+    }
 }
