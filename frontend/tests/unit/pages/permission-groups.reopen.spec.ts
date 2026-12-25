@@ -465,6 +465,42 @@ describe.each([
     expect(submitDisabled(w)).toBe(true)
   })
 
+  it('親の行のロールが古く選択肢が全部無効になる場合は、行を取り直して最新のロールで選べる', async () => {
+    for (const group of server.stored) group.targetRole = 'DEPUTY_ADMIN'
+    const w = await mountSuspended(page, { global: { stubs } })
+    await settle()
+    // 一覧を出した後に、別の画面でロールが変わる。
+    server.roles = { 42: 'DEPUTY_ADMIN' }
+    const before = server.gets.members
+    await w.find('[data-testid="member-permission-groups-42"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-role-mismatch-3"]').exists()).toBe(false)
+    // 照合用の取り直しと、親の対象行の更新。
+    expect(server.gets.members - before).toBe(2)
+    await check(w, 3)
+    await save(w)
+    expect(server.writes.at(-1)!.body).toEqual({ groupIds: [3] })
+  })
+
+  it('取り直した行のロールが違えば、親が古い行を渡し続けても最新のロールで表示と判定をする', async () => {
+    const stale = { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] }
+    const w = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+      props: { visible: true, teamSlug: 'team-1', scopeId: 7, canGrantAdminOnly: true, member: stale },
+      global: { stubs },
+    })
+    await settle()
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    server.roles = { 42: 'DEPUTY_ADMIN' }
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(0)
+    expect(w.emitted('reloadTarget')).toHaveLength(1)
+    expect(w.find('[data-testid="pg-role-mismatch-3"]').exists()).toBe(true)
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-role-mismatch-3"]').exists()).toBe(true)
+  })
+
   it('照合が一致すれば送る', async () => {
     const w = await openDialog()
     await check(w, 3)

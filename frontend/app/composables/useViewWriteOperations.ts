@@ -172,6 +172,8 @@ interface WriteLock {
   stale: boolean
   /** 値を持たない画面からの書き換え（`foreign`）があり、まだ取り直していない。 */
   foreign: boolean
+  /** 送信を始めずに中止した（待っていた取り直しは、このロックを残し直さない）。 */
+  aborted?: boolean
   /** この書き込みが内容を変える一覧のスコープ（`groupListScopes`）。 */
   lists: string[]
 }
@@ -184,12 +186,6 @@ function unlock(key: string): void {
   locks.delete(key)
   unsettledKeys.delete(key)
 }
-/**
- * 書き込みで古くなった親の値（参照）→ 取り直した最新の値。ロックを解除した後も、親の一覧がまだ更新されず
- * 同じ古い値を渡してきたら、最新の値を使う。
- */
-let latestValues = new WeakMap<object, unknown>()
-
 /** 同じスコープの一覧を変える書き込み（作成・複製など）が進行中なら、その完了を返す。無ければ null。 */
 export function pendingScopeWrites(scopes: string[]): Promise<unknown> | null {
   const pending = [...locks]
@@ -279,7 +275,6 @@ export function resetViewWriteLocks(): void {
   locks.clear()
   writingKeys.clear()
   unsettledKeys.clear()
-  latestValues = new WeakMap()
   openInputs.clear()
   idleTasks.length = 0
   subscribers.clear()
@@ -386,19 +381,18 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
    * 最新の値を取り、取れたらロックを解除する。呼んだ時点のロックは、待つ間に書き込んだ画面が後始末して消えても引き継ぎ、
    * 「ロックが無い」を「親の値が最新」とはみなさない。取れない（null）・失敗はロックを残し、次の操作が取り直す。
    * 失効した取得は、成否にかかわらず共有ロックを書き換えない（解除済みのロックを作り直さない）。
-   * `source` は親が持つ書き込み前の値。`fetcher` は呼び出し側が固定した文脈だけを読み、`mark` より後の内容を返す。
+   * `fetcher` は呼び出し側が固定した文脈だけを読み、`mark` より後の内容を返す。
    * `isSuperseded`（対象の切替・閉じた）なら undefined を返し、取りに行かず、取った値も反映しない。
    */
   async function fetchLatest<T extends object>(
     key: string,
-    source: object | null,
     fetcher: (mark: number) => Promise<T | null>,
     isSuperseded: () => boolean,
   ): Promise<T | null | undefined> {
     let held = locks.get(key)
     /** 有効な取得の失敗。待つ間に消えたロックを残し直す。 */
     const keep = () => {
-      if (!held || locks.has(key)) return
+      if (!held || held.aborted || locks.has(key)) return
       held.stale = true
       locks.set(key, held)
     }
@@ -419,16 +413,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       // 取得の間に次の書き込みが始まった（または別の取り直しが解除した）なら、取り直す。
       if (locks.get(key) !== lock) continue
       if (value === null) keep()
-      else {
-        unlock(key)
-        if (source) latestValues.set(source, value)
-      }
+      else unlock(key)
       return value
     }
   }
-
-  /** 親の値が書き込み前の古いものなら、取り直した最新の値を返す。 */
-  const latestOf = <T extends object>(source: T): T => (latestValues.get(source) as T | undefined) ?? source
 
   /**
    * `fetchLatest` を、画面の一覧の取り直し（`reloadSince`）で通す。反映できなければ false。画面の破棄・別のスコープへの
@@ -437,7 +425,6 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   async function settle(key: string, isSuperseded: () => boolean = () => false): Promise<boolean> {
     const done = await fetchLatest<ReloadResult[]>(
       key,
-      null,
       async mark => await options.reloadSince(mark) === 'applied' ? [] : null,
       () => isSuperseded() || disposed || !inCurrentScope(key),
     )
@@ -449,6 +436,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const isCurrent = () => started === session
     const scope = currentScope()
     const listScopes = options.listScopes?.() ?? []
+    /** 送信を始めずに中止したときに戻す、前の書き込みが残したロック。 */
+    const previous = locks.get(key)
 
     let release = () => {}
     const lock: WriteLock = {
@@ -483,6 +472,26 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       return options.reloadSince(mark)
     }
 
+    /**
+     * 送信前の中止。何も書き換えていないので、ロックと印を開始前の状態に戻すだけにする。ただし照合で対象の値そのものが
+     * 違うと分かった場合（`outdated`）は、画面の値が古いという事実を残し、取り直すまで次の操作に使わせない。
+     */
+    function abort(outdated: boolean): void {
+      writingKeys.delete(key)
+      if (outdated) {
+        lock.mark = loadTick
+        lock.stale = true
+        lock.release()
+        return
+      }
+      lock.aborted = true
+      if (locks.get(key) === lock) {
+        if (previous) locks.set(key, previous)
+        else unlock(key)
+      }
+      lock.release()
+    }
+
     return {
       isCurrent,
       /** `notify` は親への成功の通知。親がそこで取り直しを始めれば、重ねて取り直さない。 */
@@ -506,14 +515,28 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         return refreshing
       },
       /**
-       * 失敗が開閉に由来すれば、公開フラグを取り直す。操作が今も有効なら知らせて取り直し true を返す。
+       * 送信前の中止（照合の失敗・不一致、前提の変化、画面の破棄）。開閉に由来すれば公開フラグと一覧を取り直し、
+       * 操作が今も有効なら知らせて true を返す。
+       */
+      async notSent(error: unknown): Promise<boolean> {
+        abort(hold === 'refetch' && error instanceof StaleBaselineError)
+        if (!extendedScopeRejection(error)) return false
+        await refreshClosure()
+        await nextTick()
+        if (!isCurrent()) return false
+        warn(t('extended_scope.reloaded'))
+        if (currentScope() === scope) await options.reloadSince(loadTick)
+        return true
+      },
+      /**
+       * 送った後の失敗（拒否・結果不明）。失敗が開閉に由来すれば、公開フラグを取り直す。操作が今も有効なら知らせて取り直し true を返す。
        * 古い操作・開閉に由来しない失敗は false（呼び出し側が失敗を示す）。
        */
       async failed(error: unknown): Promise<boolean> {
         mark = loadTick
         if (!extendedScopeRejection(error)) {
           // 今の操作は入力を残して再試行する。閉じた後・照合の不一致は、次の読み込みで最新を取り直す。
-          finish(!isCurrent() || error instanceof StaleBaselineError)
+          finish(!isCurrent())
           // 画面が無ければ取り直す者がいないので、同じ一覧を表示している画面へ知らせる（結果は分からない）。
           if (disposed) notifyScopeWritten(listScopes, mark)
           return false
@@ -564,16 +587,19 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const stop = watch(request.sendable, (value) => {
       if (value !== sending) invalidate()
     }, { flush: 'sync' })
+    /** 送信を始めたか。結末は「未送信・成功・失敗または不明」で、ロックと印を書き換えるのは送信した場合だけ。 */
+    let sent = false
     try {
       if (request.verify) await request.verify().finally(stop)
       stop()
       // 送る直前の唯一の判定。照合の間に画面の破棄・`invalidate`・前提の変化があれば送らない
       // （送らなかったことは失敗として知らせる）。
       if (disposed || !operation.isCurrent() || request.sendable() !== sending) throw new AbandonedWriteError()
+      sent = true
       await request.write()
     }
     catch (error) {
-      if (!await operation.failed(error) && sameScope()) request.onFailure(operation.isCurrent(), error)
+      if (!await (sent ? operation.failed(error) : operation.notSent(error)) && sameScope()) request.onFailure(operation.isCurrent(), error)
       if (operation.isCurrent()) request.onFinish?.()
       return
     }
@@ -591,7 +617,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     session++
   })
 
-  return { run, invalidate, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest, latestOf }
+  return { run, invalidate, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
 }
 
 /** テストで、モジュール共有の状態に溜まっている件数を確かめる。 */

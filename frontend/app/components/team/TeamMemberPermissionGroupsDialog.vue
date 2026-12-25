@@ -127,13 +127,37 @@ function currentContext(member: NonNullable<typeof props.member>, current: ViewS
     scopeType,
     teamSlug: props.teamSlug,
     userId: member.userId,
-    roleName: member.roleName,
+    roleName: targetOf(member).roleName,
     // 指定が無ければ一覧の最初のページ（MemberTable の初期の件数）。
     listPage: Object.freeze({ ...(member.listPage ?? { page: 0, size: 20 }) }),
-    source: member.permissionGroups ?? null,
+    source: targetOf(member).permissionGroups ?? null,
     lockKey: viewTargetKeys.memberAssignment(current, member.userId),
     viewScope: current,
   })
+}
+/** 対象の属性のうち、選択肢と判定を決めるもの。 */
+interface TargetRow {
+  readonly roleName: string
+  readonly permissionGroups?: { id: number, name: string }[] | null
+}
+/**
+ * 取り直した対象の行。取り直した値を親の値より正とし、親の値が取り直し時点のまま（古い）の間だけ使う。
+ * 親の値が変われば捨てて、親の値を使う。
+ */
+const refetched = shallowRef<{ userId: number, parentKey: string, row: TargetRow } | null>(null)
+const keyOfRow = (row: TargetRow) => baselineOf(row.roleName, row.permissionGroups)
+function targetOf(member: NonNullable<typeof props.member>): TargetRow {
+  const latest = refetched.value
+  return latest && latest.userId === member.userId && latest.parentKey === keyOfRow(member) ? latest.row : member
+}
+/** 表示と判定に使う対象（ロール・割当）。 */
+const target = computed(() => props.member ? targetOf(props.member) : null)
+/** 取り直した行を正にする。親の値と違えば、親の対象行も取り直す。 */
+function adopt(userId: number, row: TargetRow) {
+  const member = props.member
+  if (!member || member.userId !== userId) return
+  refetched.value = { userId, parentKey: keyOfRow(member), row }
+  if (keyOfRow(row) !== keyOfRow(member)) emit('reloadTarget')
 }
 /** 表示中の一覧・割当を取った文脈。保存はこれで行う。 */
 let loaded: MemberContext | null = null
@@ -150,8 +174,10 @@ async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberC
   const res = await scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size })
   return res.data.find(m => m.userId === userId) ?? null
 }
-async function fetchAssigned(context: MemberContext): Promise<{ id: number, name: string }[] | null> {
-  return (await fetchMemberRow(context))?.permissionGroups ?? null
+/** 割当まで分かる行。行が無い・割当が返らないときは null。 */
+async function fetchAssignedRow(context: MemberContext) {
+  const row = await fetchMemberRow(context)
+  return row?.permissionGroups ? row : null
 }
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
@@ -200,14 +226,17 @@ async function fetchGroups(): Promise<ReloadResult> {
     return 'failed'
   }
   try {
-    const context = currentContext(props.member!, viewScope)
-    baselineKey = baselineOf(context.roleName, context.source && writes.latestOf(context.source))
-    let fresh: { id: number, name: string }[] | null | undefined
+    let context = currentContext(props.member!, viewScope)
+    baselineKey = baselineOf(context.roleName, context.source)
+    /** この初期化で取り直した行（取り直していなければ undefined）。 */
+    let fetched: TargetRow | null | undefined
     // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
     if (writes.isLocked(context.lockKey)) {
-      fresh = await writes.fetchLatest(
-        context.lockKey, context.source, () => fetchAssigned(context), () => seq !== requestSeq)
+      fetched = await writes.fetchLatest<TargetRow>(
+        context.lockKey, () => fetchAssignedRow(context), () => seq !== requestSeq)
       if (seq !== requestSeq) return 'discarded'
+      // 後の一覧の取得に失敗しても、解除したロックの分の最新の行は失わない。
+      if (fetched) adopt(context.userId, fetched)
     }
     const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
     const fetchGroupList = () => fetchConsistent<{ data: TeamPermissionGroup[] }>(
@@ -222,11 +251,20 @@ async function fetchGroups(): Promise<ReloadResult> {
     const response = await fetchGroupList()
     if (!response) return 'discarded'
     const res = response.data
+    // ロールの不一致で選べないグループがあるなら、親の行が古くないかを確かめる（古いままだと選び直せない）。
+    if (fetched === undefined && res.data.some(g => g.targetRole !== context.roleName)) {
+      fetched = await fetchAssignedRow(context) ?? undefined
+      if (seq !== requestSeq) return 'discarded'
+      if (fetched) adopt(context.userId, fetched)
+    }
+    if (fetched) {
+      context = Object.freeze({ ...context, roleName: fetched.roleName })
+    }
     view.value = response.view
     groups.value = res.data
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
     const existing = new Set(res.data.map(g => g.id))
-    assigned.value = fresh !== undefined ? fresh : (context.source && writes.latestOf(context.source))
+    assigned.value = fetched !== undefined ? fetched?.permissionGroups ?? null : context.source
     loaded = context
     baselineKey = baselineOf(context.roleName, assigned.value)
     const initial = new Set((assigned.value ?? []).map(g => g.id))
@@ -335,8 +373,7 @@ function reloadBoth() {
 /** 親が渡す割当が基準と違えば、未操作なら初期化し直し、操作済みなら保存を止める。 */
 function reconcileMember() {
   if (!visible.value || !props.member) return
-  const source = props.member.permissionGroups
-  if (baselineOf(props.member.roleName, source && writes.latestOf(source)) === baselineKey) return
+  if (keyOfRow(targetOf(props.member)) === baselineKey) return
   if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
   else void load()
 }
@@ -344,6 +381,8 @@ function reconcileMember() {
 // 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中に届いた分は、
 // 操作の結末（成功・失敗・失効）にかかわらず、保存が解けた時点で照合する。
 watch([() => props.member, saving], ([member], [previous]) => {
+  // 親の値が一度でも変われば、後で同じ値に戻っても取り直した行は使わない。
+  if (member && refetched.value && keyOfRow(member) !== refetched.value.parentKey) refetched.value = null
   if (member && member.userId === previous?.userId && !saving.value) reconcileMember()
 })
 
@@ -365,7 +404,7 @@ const lockedByAssignedAdminOnly = computed(() => !props.canGrantAdminOnly)
  * 不一致を 404 にして保存全体を失敗させるため、選べなくする。
  */
 const isRoleMismatch = (g: TeamPermissionGroup) =>
-  props.member !== null && g.targetRole !== props.member.roleName
+  target.value !== null && g.targetRole !== target.value.roleName
 /** 不一致のまま選択に残っているグループ（保存すると BE が 404 で保存全体を失敗させる）。 */
 const mismatchedSelected = computed(() => groups.value.filter(g => selected.value.has(g.id) && isRoleMismatch(g)))
 /**
@@ -391,7 +430,7 @@ function assignmentSendable(): string | null {
   const { member } = props
   const currentScope = scope()
   if (!visible.value || !props.canGrantAdminOnly || props.targetMissing || !member || currentScope === null) return null
-  return `${viewTargetKeys.memberAssignment(currentScope, member.userId)}:${props.teamSlug}:${member.roleName}`
+  return `${viewTargetKeys.memberAssignment(currentScope, member.userId)}:${props.teamSlug}:${targetOf(member).roleName}`
 }
 
 async function save() {
@@ -410,8 +449,8 @@ async function save() {
   const started = baselineKey
   // 付ける・外すグループの、画面で見た内容。
   const shown = groups.value.filter(g => selected.value.has(g.id) || current.value.has(g.id))
-  /** 照合でロールの変化が分かった（送らずに、親の対象行も取り直す）。 */
-  let roleChanged = false
+  /** 照合で取り直した行のロールが違った（送らずに、その行を正にする）。 */
+  let roleChanged: TargetRow | null = null
   await whileSaving(() => writes.run({
     target: context.lockKey,
     hold: 'refetch',
@@ -424,7 +463,7 @@ async function save() {
         scopeApi.getPermissionGroupsWithView(context.teamSlug),
       ])
       if (list.view !== savedView) throw new ViewMismatchError()
-      roleChanged = !!row && row.roleName !== context.roleName
+      roleChanged = row && row.roleName !== context.roleName ? row : null
       const latestGroups = list.data.data as TeamPermissionGroup[]
       const unchanged = (before: TeamPermissionGroup) => {
         const now = latestGroups.find(g => g.id === before.id)
@@ -443,7 +482,7 @@ async function save() {
     onFailure: (current, error) => {
       // 失敗は残して示す（付与・剥奪できたように見せない）。閉じた後は、今の選択ではなく通知で知らせる。
       const stale = error instanceof StaleBaselineError
-      if (roleChanged) emit('reloadTarget')
+      if (roleChanged) adopt(context.userId, roleChanged)
       if (!current) {
         notifyError(t(stale ? 'teamAffiliations.member_menu.assigned_changed' : 'teamAffiliations.member_menu.save_error'))
         return
@@ -517,7 +556,7 @@ async function save() {
                 v-if="isRoleMismatch(group)"
                 class="ml-2 text-xs text-amber-600"
                 :data-testid="`pg-role-mismatch-${group.id}`"
-              >{{ t('teamAffiliations.member_menu.role_mismatch', { role: roleLabel(member?.roleName) }) }}</span>
+              >{{ t('teamAffiliations.member_menu.role_mismatch', { role: roleLabel(target?.roleName) }) }}</span>
               <span
                 v-if="group.restrictedByExtendedScope"
                 class="block text-xs text-amber-600"

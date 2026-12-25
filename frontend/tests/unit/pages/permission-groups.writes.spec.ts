@@ -1822,6 +1822,55 @@ describe('管理の画面: 画面で見た内容が変わっていたら送ら�
   })
 })
 
+describe('送信を始める前の中止は、ロックを残さない', () => {
+  async function startAdd(before: () => void) {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    await settle()
+    before()
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    return w
+  }
+
+  it('割当追加の照合の取得に失敗した', async () => {
+    await startAdd(() => { server.failGroups = true })
+    expect(sent()).toEqual([])
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: 0, writing: 0 })
+  })
+
+  it('割当追加の照合中に画面を離れた', async () => {
+    let release!: () => void
+    const w = await startAdd(() => { server.holdGroups = new Promise<void>((resolve) => { release = resolve }) })
+    w.unmount()
+    release()
+    await settle()
+    expect(sent()).toEqual([])
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: 0, writing: 0 })
+  })
+
+  it('開いているメンバー割当は、中止された追加の後も入力を保って保存できる', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const member = await mountMember(42, [])
+    await member.find('[data-testid="pg-check-1"]').setValue(true)
+    await startAdd(() => { server.failGroups = true })
+    server.failGroups = false
+    await member.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect(sent()).toEqual(['PUT /api/v1/teams/team-1/members/42/permission-groups'])
+  })
+
+  it('送った後の失敗は、値を持つ画面が取り直すまでロックを残す', async () => {
+    await startAdd(() => { server.rejectOnce = [500, 'COMMON_999'] })
+    expect(sent()).toHaveLength(1)
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: 1, writing: 0 })
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

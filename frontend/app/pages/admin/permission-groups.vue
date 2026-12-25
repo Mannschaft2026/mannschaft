@@ -263,7 +263,7 @@ async function syncAssignGroup(groupId: number) {
   // 取り直しで入力中の別の作業が消えないよう、待つ間はほかの書き込みを始めさせない。
   const done = flight.start()
   let result: ReloadResult = 'discarded'
-  const latest = await writes.fetchLatest(keyOf.group(groupId), null,
+  const latest = await writes.fetchLatest(keyOf.group(groupId),
     async () => (result = await refresh()) === 'applied' ? groups.value : null, superseded).finally(() => done?.())
   // 反映できなかった取り直し（画面の破棄など）の後は、何もしない。
   if (latest === undefined || result === 'discarded') return
@@ -327,7 +327,7 @@ async function resolveGroup(
   resolving.add(group.id)
   try {
     let result: ReloadResult = 'discarded'
-    const latest = await writes.fetchLatest(keyOf.group(group.id), null,
+    const latest = await writes.fetchLatest(keyOf.group(group.id),
       async () => (result = await refresh()) === 'applied' ? groups.value : null, () => scope !== scopeKey() || !editable.value)
     if (latest === undefined || result === 'discarded') return false
     if (latest === null) {
