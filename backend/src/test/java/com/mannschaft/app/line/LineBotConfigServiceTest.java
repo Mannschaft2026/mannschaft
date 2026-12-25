@@ -285,14 +285,15 @@ class LineBotConfigServiceTest {
         void 削除_正常_論理削除() {
             // Given
             LineBotConfigEntity entity = createConfigEntity();
+            assertThat(entity.getDeletedAt()).isNull();
             given(lineBotConfigRepository.findByScopeTypeAndScopeId(SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
 
             // When
             service.delete(SCOPE_TYPE, SCOPE_ID, USER_ID);
 
-            // Then — softDeleteが呼ばれたことを間接確認
-            assertThat(entity).isNotNull();
+            // Then
+            assertThat(entity.getDeletedAt()).isNotNull();
         }
     }
 

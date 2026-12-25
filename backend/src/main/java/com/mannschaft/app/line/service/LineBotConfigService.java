@@ -109,11 +109,14 @@ public class LineBotConfigService {
      * <p>秘密情報（channelSecret・channelAccessToken）は省略・空欄なら、
      * botUserId は省略（null）なら、保存済みの値を保つ。Webhook URL は更新では変わらない。</p>
      *
+     * <p>応答に保存済みの Webhook URL を含むため、取得と同じく親チーム上限を重ねる。</p>
+     *
      * @param actorUserId 操作者ユーザーID（認可検証用）
      */
     @Transactional
     public LineBotConfigResponse update(ScopeType scopeType, Long scopeId, Long actorUserId,
                                          UpdateLineBotConfigRequest request) {
+        rejectBeyondTeamContentCap(actorUserId, scopeId, scopeType);
         accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
         LineBotConfigEntity entity = findByScope(scopeType, scopeId);
         entity.update(
@@ -186,7 +189,7 @@ public class LineBotConfigService {
     }
 
     /**
-     * 管理者専用の読み取りにも親チーム上限（CMP-261124-0159 PR-W7）を重ねる。
+     * 管理者専用の読み取りと、保存済みの値を応答に返す更新にも親チーム上限（CMP-261124-0159 PR-W7）を重ねる。
      * 在籍を失い user_roles だけに ADMIN が残った者を、非公開チームの設定・ログへ通さない（拒否は従来と同じ 403 COMMON_002）。
      */
     private void rejectBeyondTeamContentCap(Long actorUserId, Long scopeId, ScopeType scopeType) {
