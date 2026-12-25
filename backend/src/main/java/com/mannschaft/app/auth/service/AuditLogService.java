@@ -1,6 +1,7 @@
 package com.mannschaft.app.auth.service;
 
 import com.mannschaft.app.auth.AuditEventCategory;
+import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.dto.AuditLogResponse;
 import com.mannschaft.app.auth.entity.AuditLogEntity;
 import com.mannschaft.app.auth.repository.AuditLogRepository;
@@ -10,9 +11,13 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 監査ログサービス（ファサード）。
@@ -28,6 +33,14 @@ public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
     private final AuditLogQueryService auditLogQueryService;
+
+    /** 確実配信で扱う確定済みの支払監査。書込み失敗は再配信のため呼出元へ伝播させる。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordPaymentRequestPaidOnce(UUID advanceId, Long payerUserId, Long organizationId,
+            String metadata, Instant paidAt) {
+        auditLogRepository.insertFromPublication(advanceId.toString(), AuditEventType.PAYMENT_REQUEST_PAID.name(),
+                payerUserId, organizationId, metadata, paidAt.getEpochSecond());
+    }
 
     // ─────────────────────────────────────────────
     // 書き込み（非同期・fire-and-forget）

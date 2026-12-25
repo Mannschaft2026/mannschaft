@@ -1,7 +1,6 @@
 package com.mannschaft.app.payment;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.BillingUserQueryService;
 import com.mannschaft.app.payment.PaymentItemType;
 import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.connect.ScopeKind;
@@ -26,10 +25,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -57,7 +55,7 @@ class MembershipSubscriptionServiceListTest {
     @Mock private StripeCustomerRepository stripeCustomerRepository;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private MemberPaymentService memberPaymentService;
-    @Mock private UserRepository userRepository;
+    @Mock private BillingUserQueryService billingUsers;
 
     @InjectMocks
     private MembershipSubscriptionService service;
@@ -103,9 +101,7 @@ class MembershipSubscriptionServiceListTest {
         PaymentItemEntity item = makePaymentItem();
         given(paymentItemRepository.findAllById(anyCollection())).willReturn(List.of(item));
 
-        // UserEntity は protected コンストラクタのため直接インスタンス化不可。
-        // 空リストを返してフォールバック（空文字列）を検証する。
-        given(userRepository.findByIdIn(any())).willReturn(Collections.emptyList());
+        given(billingUsers.resolveBeneficiaryDisplayNames(java.util.Set.of(BENEFICIARY))).willReturn(Map.of(BENEFICIARY, "受益者"));
 
         List<MembershipSubscriptionListItemResponse> result = service.findForPayerWithNames(PAYER);
 
@@ -113,6 +109,7 @@ class MembershipSubscriptionServiceListTest {
         MembershipSubscriptionListItemResponse item0 = result.get(0);
         assertThat(item0.getPayerUserId()).isEqualTo(PAYER);
         assertThat(item0.getBeneficiaryUserId()).isEqualTo(BENEFICIARY);
+        assertThat(item0.getBeneficiaryDisplayName()).isEqualTo("受益者");
         // nextBillingDate はスキップなしなので current_period_end。
         assertThat(item0.getNextBillingDate()).isEqualTo(PERIOD_END);
         assertThat(item0.getValidUntil()).isEqualTo(PERIOD_END);
@@ -128,7 +125,7 @@ class MembershipSubscriptionServiceListTest {
         given(membershipSubscriptionRepository.findByPayerUserIdAndDeletedAtIsNullOrderByCreatedAtDesc(PAYER))
                 .willReturn(List.of(sub));
         given(paymentItemRepository.findAllById(anyCollection())).willReturn(Collections.emptyList());
-        given(userRepository.findByIdIn(any())).willReturn(Collections.emptyList());
+        given(billingUsers.resolveBeneficiaryDisplayNames(any())).willReturn(Map.of());
 
         List<MembershipSubscriptionListItemResponse> result = service.findForPayerWithNames(PAYER);
 
@@ -155,7 +152,7 @@ class MembershipSubscriptionServiceListTest {
         given(membershipSubscriptionRepository.findByScopeKindAndScopeIdAndDeletedAtIsNullOrderByCreatedAtDesc(
                 ScopeKind.TEAM, 50L)).willReturn(List.of(sub));
         given(paymentItemRepository.findAllById(anyCollection())).willReturn(Collections.emptyList());
-        given(userRepository.findByIdIn(any())).willReturn(Collections.emptyList());
+        given(billingUsers.resolveBeneficiaryDisplayNames(any())).willReturn(Map.of());
 
         List<MembershipSubscriptionListItemResponse> result = service.findForTeamWithNames(50L, null);
         assertThat(result).hasSize(1);
@@ -169,7 +166,7 @@ class MembershipSubscriptionServiceListTest {
                 ScopeKind.TEAM, 50L, Collections.singletonList(MembershipSubscriptionStatus.ACTIVE)))
                 .willReturn(List.of(sub));
         given(paymentItemRepository.findAllById(anyCollection())).willReturn(Collections.emptyList());
-        given(userRepository.findByIdIn(any())).willReturn(Collections.emptyList());
+        given(billingUsers.resolveBeneficiaryDisplayNames(any())).willReturn(Map.of());
 
         List<MembershipSubscriptionListItemResponse> result =
                 service.findForTeamWithNames(50L, MembershipSubscriptionStatus.ACTIVE);
@@ -177,44 +174,4 @@ class MembershipSubscriptionServiceListTest {
         assertThat(result.get(0).getStatus()).isEqualTo("ACTIVE");
     }
 
-    // ============================================================
-    // 残債2: resolveEmailForStripeCustomer（Stripe Customer email 実メール化）
-    // ============================================================
-
-    @Test
-    @DisplayName("残債2: resolveEmailForStripeCustomer はアクティブユーザーの実メールを返す")
-    void resolveEmailForStripeCustomer_activeUser_returnsEmail() {
-        UserEntity user = UserEntity.builder()
-                .email("real-user@example.co.jp")
-                .build();
-        given(userRepository.findById(PAYER)).willReturn(Optional.of(user));
-
-        Optional<String> email = service.resolveEmailForStripeCustomer(PAYER);
-
-        assertThat(email).contains("real-user@example.co.jp");
-    }
-
-    @Test
-    @DisplayName("残債2: resolveEmailForStripeCustomer は退会済み（deletedAt 非 null）ユーザーには空を返す")
-    void resolveEmailForStripeCustomer_withdrawnUser_returnsEmpty() {
-        UserEntity user = UserEntity.builder()
-                .email("withdrawn-xxx@deleted.mannschaft.internal")
-                .deletedAt(LocalDateTime.now().minusDays(1))
-                .build();
-        given(userRepository.findById(PAYER)).willReturn(Optional.of(user));
-
-        Optional<String> email = service.resolveEmailForStripeCustomer(PAYER);
-
-        assertThat(email).isEmpty();
-    }
-
-    @Test
-    @DisplayName("残債2: resolveEmailForStripeCustomer は対象ユーザー不在なら空を返す")
-    void resolveEmailForStripeCustomer_notFound_returnsEmpty() {
-        given(userRepository.findById(PAYER)).willReturn(Optional.empty());
-
-        Optional<String> email = service.resolveEmailForStripeCustomer(PAYER);
-
-        assertThat(email).isEmpty();
-    }
 }

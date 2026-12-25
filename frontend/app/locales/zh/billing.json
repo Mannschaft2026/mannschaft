@@ -112,6 +112,49 @@
       "close": "关闭"
     },
     "manage": {
+      "handover": {
+        "registerCard": "登记用于此账单的卡片",
+        "saveCard": "保存卡片",
+        "finalizeCard": "查看登记结果",
+        "registrationFailed": "无法登记卡片。",
+        "firstCharge": "首次扣款日期",
+        "retry": "重新授权首次扣款",
+        "retryBy": "重新授权截止于 {date}",
+        "phase": {
+          "SCHEDULED": "已安排首次扣款。",
+          "COLLECTING": "正在确认首次扣款结果。",
+          "REAPPROVAL_REQUIRED": "首次扣款需要重新授权。",
+          "PAID": "已确认首次付款。",
+          "EXPIRED": "首次扣款的重新授权期限已过。"
+        },
+        "title": "账单负责人交接",
+        "action": "接手账单",
+        "accepted": "账单交接已受理。",
+        "paymentMethodRequired": "请添加付款方式后重试。",
+        "failed": "无法完成账单交接。"
+      },
+      "contractPaymentMethod": {
+        "registerNote": "登记卡片后，请选择该卡片并验证身份，才能将其用于此合同。",
+        "open": "查看或更改合同付款卡",
+        "contract": "合同 {product}（编号 {id}）",
+        "current": "此合同的付款卡：{card}",
+        "maskedCard": "{brand} •••• {last4}",
+        "newCard": "要用于此合同的已保存卡",
+        "selectCard": "请选择卡片",
+        "confirm": "继续验证身份",
+        "confirmNote": "此操作不会立即扣款。所选卡片将用于此合同今后的账单。",
+        "noCard": "没有可用于此合同的已保存卡。",
+        "alreadyApplied": "可用的已保存卡已用于此合同。",
+        "unavailable": "现在无法更改此合同的付款卡。",
+        "success": "已将所选卡片用于此合同。",
+        "pendingResult": "无法确认付款卡更改的结果。",
+        "retry": "再次查询同一请求",
+        "refresh": "刷新合同信息",
+        "forbidden": "只有此合同的付款负责人才能更改付款卡。",
+        "changed": "合同或卡片状态已更改，请刷新信息后重试。",
+        "failed": "无法核实此合同的付款卡信息。"
+      },
+      "portal": {"title": "管理账单信息", "description": "在 Stripe 中管理已保存的付款方式、账单信息和发票历史。", "action": "打开账单信息", "failed": "无法打开账单信息。"},
       "title": "计费与套餐管理",
       "personalTitle": "计费与套餐管理",
       "teamTitle": "团队计费与套餐管理",
@@ -137,6 +180,7 @@
       "cancelReservationTitle": "要预约解约吗？",
       "cancelReservationBody": "可使用至 {endDate}。自 {nextBillingDate} 起不再收费。",
       "resumeCancelCta": "撤销预约解约",
+      "resumePaymentNotice": "此操作不会立即扣款。下次账单将使用当时设置的默认支付方式。",
       "resumeSuccess": "已撤销预约解约，您可继续使用",
       "sourceBadge": {
         "plan": "套餐",
@@ -170,7 +214,9 @@
         "expiresAtNotice": "如果在 {date} 之前未完成付款，此变更将自动取消",
         "expiresAtUnknownNotice": "正在确认付款期限。若未完成付款，此变更稍后将被自动取消",
         "confirmCta": "确认此变更",
+        "checkPaymentStatus": "查看付款状态",
         "resumePaymentActionCta": "继续付款",
+        "openStripeInvoiceCta": "打开 Stripe 发票（新标签页）",
         "cancelCta": "取消"
       },
       "help": {

@@ -115,12 +115,22 @@ export function usePaymentApi() {
     itemId: number,
     beneficiaryUserId: number,
     idempotencyKey: string,
+    approvalId?: string,
   ) {
     return api<{ data: ConnectCheckoutResponse }>(`/api/v1/payment-items/${itemId}/checkout`, {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
-      body: { beneficiaryUserId },
+      body: { beneficiaryUserId, approvalId },
     })
+  }
+
+  async function prepareCheckoutApproval(itemId: number, beneficiaryUserId: number) {
+    return api<{ data: { transactionId: string; itemId: number; itemName: string; beneficiaryUserId: number;
+      beneficiaryName: string; recipient: string; faceAmount: number; payerFee: number; amount: number; currency: string } }>(
+      `/api/v1/payment-items/${itemId}/checkout/approvals/prepare`, { method: 'POST', body: { beneficiaryUserId } })
+  }
+  async function checkoutApprovalStep<T>(itemId: number, step: string, body: Record<string, unknown>) {
+    return api<{ data: T }>(`/api/v1/payment-items/${itemId}/checkout/approvals/${step}`, { method: 'POST', body })
   }
 
   async function getConnectCheckoutStatus(itemId: number, memberPaymentId: number) {
@@ -184,10 +194,11 @@ export function usePaymentApi() {
     scopeId: string,
     itemId: number,
     paymentId: number,
+    transactionId: string,
   ) {
-    return api<{ data: MemberPaymentResponse }>(
+    return api<{ data: { attemptId: string, status: string } }>(
       `${base(scopeType, scopeId)}/payment-items/${itemId}/payments/${paymentId}/refund`,
-      { method: 'POST' },
+      { method: 'POST', body: { transactionId } },
     )
   }
 
@@ -270,6 +281,8 @@ export function usePaymentApi() {
     getPaymentSummary,
     createCheckoutSession,
     createConnectCheckout,
+    prepareCheckoutApproval,
+    checkoutApprovalStep,
     getConnectCheckoutStatus,
     getPaymentItemById,
     getMyPayments,

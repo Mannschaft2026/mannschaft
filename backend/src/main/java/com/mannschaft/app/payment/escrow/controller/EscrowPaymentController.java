@@ -30,11 +30,11 @@ import java.util.UUID;
  * F22.1 謝礼決済 第二陣: 札主の決済確認 / エスクロー状態照会コントローラー（設計書 02 §1 行#8 / 03 §1）。
  *
  * <p>認証必須（{@code anyRequest().authenticated()} がカバー）。認可（支払者本人 or 受取側 scope ADMIN）と IDOR
- * （無関係者は 404 秘匿）、PCI 出し分け（{@code clientSecret} は支払者本人のみ）はサービス層
+ * （無関係者は 404 秘匿）はサービス層
  * {@link ConnectChargeService} で担保する（{@link EscrowRefundController} と同方針）。</p>
  *
  * <p><b>二重与信回避（GET で副作用を起こさない）:</b> 成立リスナが成立時に escrow＋PaymentIntent を事前起票するため、
- * 本 GET は<b>新規 authorize を呼ばず</b>既存 escrow を引き当てて {@code clientSecret}（PI から retrieve）を返す。
+ * 本 GET は<b>新規 authorize を呼ばず</b>既存 escrow の状態と金額だけを返す。
  * リスナ未起票（@Async 遅延）の競合では 404（準備中）を返し、FE はリトライで起票完了を待つ。</p>
  *
  * <p>エンドポイント数: 3（決済確認 GET / 汎用照会 GET / 受取側一覧 GET）。</p>
@@ -42,7 +42,7 @@ import java.util.UUID;
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/payment/escrow")
-@Tag(name = "謝礼決済 確認/照会", description = "F22.1 札主の決済確認（clientSecret）・エスクロー状態照会")
+@Tag(name = "謝礼決済 確認/照会", description = "F22.1 札主の決済確認・エスクロー状態照会")
 @RequiredArgsConstructor
 public class EscrowPaymentController {
 
@@ -52,8 +52,8 @@ public class EscrowPaymentController {
     /**
      * 札主の決済確認ビューを取得する（謝礼・設計書 02 §1 行#8）。
      *
-     * <p>札主（支払者本人）が、該当応募の謝礼エスクローの {@code clientSecret}＋手数料内訳＋状態を取得する。
-     * {@code clientSecret} は支払者本人 × {@code PENDING_CONFIRMATION} 時のみ非 null。受取側 ADMIN は状態/金額のみ、
+     * <p>札主（支払者本人）が、該当応募の謝礼エスクローの手数料内訳と状態を取得する。
+     * {@code clientSecret} は常に null。受取側 ADMIN は状態/金額のみ、
      * 無関係者は 404 秘匿。</p>
      *
      * <p><b>認可の所在</b>: {@code EscrowQueryService}
@@ -68,7 +68,7 @@ public class EscrowPaymentController {
      */
     @AuthorizedInService
     @GetMapping("/recruitment/{listingId}/{participantId}/payment-intent")
-    @Operation(summary = "札主の決済確認（謝礼エスクローの clientSecret＋手数料内訳・支払者本人のみ clientSecret）")
+    @Operation(summary = "札主の決済確認（謝礼エスクロー状態・手数料内訳）")
     public ResponseEntity<ApiResponse<RecruitmentPaymentResponse>> getRecruitmentPaymentIntent(
             @PathVariable Long listingId,
             @PathVariable Long participantId) {
@@ -81,7 +81,7 @@ public class EscrowPaymentController {
     /**
      * エスクロー取引の状態を照会する（汎用・設計書 02 §1 行#8 / §8）。
      *
-     * <p>認可で出し分け: 支払者本人→{@code clientSecret} 含む（PENDING_CONFIRMATION 時）、受取側 ADMIN→状態/金額のみ、
+     * <p>認可で出し分け: 支払者本人・受取側 ADMIN とも状態/金額のみ、
      * 無関係者→404 秘匿。</p>
      *
      * <p><b>認可の所在</b>: {@code EscrowQueryService}
@@ -94,7 +94,7 @@ public class EscrowPaymentController {
      */
     @AuthorizedInService
     @GetMapping("/{id}")
-    @Operation(summary = "エスクロー状態照会（支払者本人=clientSecret 含む / 受取側 ADMIN=状態・金額のみ）")
+    @Operation(summary = "エスクロー状態照会（支払者本人 / 受取側 ADMIN の状態・金額）")
     public ResponseEntity<ApiResponse<RecruitmentPaymentResponse>> getEscrow(@PathVariable UUID id) {
         Long actorUserId = SecurityUtils.getCurrentUserId();
         EscrowQueryService.PaymentView view = escrowQueryService.getEscrowView(id, actorUserId);
@@ -138,7 +138,7 @@ public class EscrowPaymentController {
         return new ReceivedEscrowResponse(
                 r.escrowId(), r.sourceKind(), r.sourceId(), r.sourceParticipantId(),
                 r.captureMode(), r.status(), r.faceAmount(), r.chargeAmount(),
-                r.applicationFeeAmount(), r.refundedAmount(), r.createdAt());
+                r.applicationFeeAmount(), r.refundedAmount(), r.currency(), r.createdAt());
     }
 
     private RecruitmentPaymentResponse toResponse(EscrowQueryService.PaymentView view) {
@@ -148,6 +148,8 @@ public class EscrowPaymentController {
                 view.status(),
                 view.faceAmount(),
                 view.chargeAmount(),
-                view.applicationFeeAmount());
+                view.applicationFeeAmount(),
+                view.currency(),
+                view.confirmationRequired());
     }
 }

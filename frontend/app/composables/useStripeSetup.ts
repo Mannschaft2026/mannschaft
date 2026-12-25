@@ -1,3 +1,4 @@
+import { useStripeOperationNotice } from './useStripeOperationNotice'
 import { loadStripe } from '@stripe/stripe-js'
 import type {
   Stripe,
@@ -64,6 +65,7 @@ export type StripePaymentActionResult =
 export function useStripeSetup() {
   const config = useRuntimeConfig()
   const { t } = useI18n()
+  const { run: runStripeOperation } = useStripeOperationNotice()
 
   // loadStripe の遅延シングルトン。複数回マウントしても Stripe.js は 1 度だけロードする。
   let stripePromise: Promise<Stripe | null> | null = null
@@ -126,11 +128,11 @@ export function useStripeSetup() {
     returnUrl: string
   }): Promise<StripeSetupResult> {
     const { stripe, elements, returnUrl } = params
-    const result = await stripe.confirmSetup({
+    const result = await runStripeOperation(() => stripe.confirmSetup({
       elements,
       confirmParams: { return_url: returnUrl },
       redirect: 'if_required',
-    })
+    }))
 
     if (result.error) {
       return {
@@ -195,11 +197,11 @@ export function useStripeSetup() {
     returnUrl: string
   }): Promise<StripePaymentResult> {
     const { stripe, elements, returnUrl } = params
-    const result = await stripe.confirmPayment({
+    const result = await runStripeOperation(() => stripe.confirmPayment({
       elements,
       confirmParams: { return_url: returnUrl },
       redirect: 'if_required',
-    })
+    }))
 
     if (result.error) {
       return {
@@ -235,7 +237,7 @@ export function useStripeSetup() {
     returnUrl: string
   }): Promise<StripePaymentActionResult> {
     const stripe = await getStripe()
-    const result = await stripe.handleNextAction({ clientSecret: params.clientSecret })
+    const result = await runStripeOperation(() => stripe.handleNextAction({ clientSecret: params.clientSecret }))
 
     if (result.error) {
       return {

@@ -134,6 +134,11 @@ public interface BillingPaymentGateway {
             UUID newContractId, UUID oldContractId, UUID handoverRequestId,
             Instant trialEnd, String successUrl, String cancelUrl);
 
+    CheckoutSessionInfo createApprovedHandoverSubscriptionCheckout(
+            String stripeCustomerId, int priceJpy, String displayName,
+            UUID newContractId, UUID oldContractId, UUID handoverRequestId,
+            Instant trialEnd, String successUrl, String cancelUrl);
+
     /**
      * 承諾確定と同時に旧サブスクを期末解約予約する（{@code cancel_at_period_end=true}・設計書 §2.3 R3-P1-3）。
      *
@@ -159,6 +164,10 @@ public interface BillingPaymentGateway {
      * @param handoverRequestId 冪等キーの単位（{@code billing-handover-revert-cancel-*}）
      */
     void revertCancelAtPeriodEndForHandover(String subscriptionRef, UUID handoverRequestId);
+
+    boolean hasAppliedHandoverRevert(String subscriptionRef, String customerRef, UUID approvalId, Instant periodEnd);
+
+    void revertApprovedHandoverCancel(String subscriptionRef, UUID handoverRequestId, UUID approvalId);
 
     /**
      * 引継の<b>新</b> trial サブスクを即時解約する（設計書 §3.4・§3.6・AC-30/AC-32）。
@@ -197,6 +206,8 @@ public interface BillingPaymentGateway {
      * @return 既存サブスクの ID（無ければ空）
      */
     java.util.Optional<String> findHandoverSubscriptionRef(Long newPayerUserId, UUID handoverRequestId);
+
+    java.util.Optional<String> findHandoverSubscriptionForCustomer(String stripeCustomerId, UUID handoverRequestId);
 
     /**
      * 新 payer が有効な支払い手段（既定 PaymentMethod）を持つかを判定する（設計書 §3.6・AC-16/AC-19）。
@@ -330,4 +341,25 @@ public interface BillingPaymentGateway {
             return pendingSetupIntentId != null && !pendingSetupIntentId.isBlank();
         }
     }
+    default java.util.Optional<com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingResumeEvidence>
+            readResumeEvidence(String subscriptionRef, String customerRef, UUID operationId) {
+        return java.util.Optional.empty();
+    }
+
+    /** 解約撤回後の次回請求と実効支払手段。内容が不明な場合は例外で停止する。 */
+    com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote previewCancelResume(
+            String subscriptionRef, String customerRef);
+
+    default com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote previewDedicatedCancelResume(
+            String subscriptionRef, String customerRef) {
+        throw new UnsupportedOperationException("専用契約のカードを固定した復帰見積に対応していません");
+    }
+
+    java.util.Optional<com.mannschaft.app.payment.stripe.StripePaymentProvider.BillingContractCards>
+            readContractCards(String subscriptionRef, String customerRef);
+
+    void updateContractCard(String subscriptionRef, String customerRef, String cardRef, String expectedCurrentCard,
+                            String expectedGeneration, String approvedMarker);
+
+
 }

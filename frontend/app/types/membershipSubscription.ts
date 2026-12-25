@@ -124,7 +124,7 @@ export interface PaymentMethodResponse {
 
 /** 支払い方法 confirm リクエスト。 */
 export interface PaymentMethodConfirmRequest {
-  paymentMethodId: string
+  setupIntentId: string
 }
 
 /** 継続課金 加入（subscribe）リクエスト。 */
@@ -132,4 +132,20 @@ export interface SubscribeRequest {
   beneficiaryUserId: number
   billingAnchorDay?: number
   idempotencyKey?: string
+  /** サーバーが金額・受益者・継続条件の本人確認に発行したID。 */
+  transactionId?: string
+}
+
+/** 再認証画面に表示する、Stripeへ送る情報に束縛した継続課金の見積。 */
+export interface MembershipApprovalPreview {
+  transactionId: string
+  itemName: string
+  payeeName?: string | null
+  beneficiaryName?: string | null
+  itemId: number
+  beneficiaryUserId: number
+  amount: number
+  currency: string
+  interval: SubscriptionBillingInterval
+  nextChargeAt: string
 }

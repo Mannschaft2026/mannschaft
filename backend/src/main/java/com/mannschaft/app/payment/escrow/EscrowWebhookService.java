@@ -1,18 +1,27 @@
 package com.mannschaft.app.payment.escrow;
 
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.WebhookIdempotencyService;
 import com.mannschaft.app.payment.WebhookProcessStatus;
+import com.mannschaft.app.payment.connect.ConnectAccountEntity;
+import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.escrow.event.EscrowCapturedEvent;
 import com.mannschaft.app.payment.service.PaymentRequestPaymentWebhookService;
+import com.mannschaft.app.payment.service.MembershipApprovalAttemptStore;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
 /**
  * F22.1 統一決済 P2-b: 与信系 platform Webhook の受信サービス（設計書 02 §4.2）。
@@ -57,8 +66,11 @@ public class EscrowWebhookService {
     private final EscrowTransactionRepository escrowTransactionRepository;
     private final LedgerEntryRepository ledgerEntryRepository;
     private final RefundRepository refundRepository;
+    private final EscrowRefundAttemptRepository refundAttempts;
+    private final ConnectAccountRepository connectAccounts;
     private final ApplicationEventPublisher eventPublisher;
     private final PaymentRequestPaymentWebhookService paymentRequestPaymentWebhookService;
+    private final MembershipApprovalAttemptStore membershipApprovalAttempts;
 
     /**
      * 与信系 platform Webhook を処理する。署名検証 → {@code event_id} 冪等ゲート → ハンドラの順。
@@ -73,6 +85,7 @@ public class EscrowWebhookService {
         boolean shouldProcess =
                 idempotencyService.tryBegin(event.eventId(), event.type(), event.livemode());
         if (!shouldProcess) {
+            recoverPreviouslyCapturedMembership(event);
             return;
         }
 
@@ -97,20 +110,21 @@ public class EscrowWebhookService {
      * （{@code StripeWebhookService}）が会費側へフォールバックできるようにする。escrow が存在する場合のみ
      * {@code event_id} 冪等ゲートを消費する（会費側 charge.refunded のゲートと競合させない）。</p>
      *
-     * <p><b>二重処理防止（根治・02 §6.1）:</b> escrow 行を {@code PESSIMISTIC_WRITE} でロックして
-     * read-then-write を直列化する（refund API の同期処理／再送 webhook との競合防止・P2-c-1 と同様）。</p>
+     * <p>返金APIと同じエスクロー行をロックし、待機中に確定した返金行を READ COMMITTED で読む。
+     * Chargeに個別Refundが含まれない場合は、保存されたRefund参照と元取引をStripeで照合する。</p>
      *
      * @param payload   生リクエストボディ
      * @param sigHeader {@code Stripe-Signature} ヘッダー
      * @return escrow として処理した場合 {@code true}、対象 escrow が無く会費側へ委譲すべき場合 {@code false}
      */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean handleChargeRefunded(String payload, String sigHeader) {
         StripePaymentProvider.EscrowWebhookEventInfo event =
                 stripePaymentProvider.constructEscrowEvent(payload, sigHeader);
 
         // 対象 escrow が無ければ会費側へフォールバック（冪等ゲートは消費しない）。
         if (event.paymentIntentId() == null
-                || escrowTransactionRepository.findByStripePaymentIntentId(event.paymentIntentId()).isEmpty()) {
+                || !escrowTransactionRepository.existsByStripePaymentIntentId(event.paymentIntentId())) {
             log.info("charge.refunded だが対象 escrow なし。会費側へフォールバック: piId={}", event.paymentIntentId());
             return false;
         }
@@ -144,12 +158,26 @@ public class EscrowWebhookService {
             return WebhookProcessStatus.IGNORED;
         }
 
-        RefundEntity refund = event.refundId() == null ? null
-                : refundRepository.findByStripeRefundId(event.refundId()).orElse(null);
+        if (event.refundId() == null) {
+            return reconcileRecordedRefunds(escrow);
+        }
+
+        RefundEntity refund = refundRepository.findByStripeRefundId(event.refundId()).orElse(null);
         if (refund == null) {
             // refund 行が未登録（refund API 経由でない外部返金等）。症状を隠さず情報ログを残し IGNORED。
             log.info("charge.refunded だが対応する refunds 行が未登録: refundId={}, piId={}",
                     event.refundId(), event.paymentIntentId());
+            return WebhookProcessStatus.IGNORED;
+        }
+        if (!escrow.getId().equals(refund.getEscrowTransactionId())) {
+            log.info("charge.refunded の返金とエスクローが一致しません refundId={}, escrowId={}",
+                    event.refundId(), escrow.getId());
+            return WebhookProcessStatus.IGNORED;
+        }
+        if (refund.getEscrowRefundAttemptId() != null
+                && (!event.refundId().equals(refund.getStripeRefundId())
+                    || !event.hasSucceededRefundSnapshot() || refund.getStatus() == RefundStatus.FAILED)) {
+            log.info("個別のエスクロー返金の成功を確認できません refundId={}", event.refundId());
             return WebhookProcessStatus.IGNORED;
         }
         if (refund.getStatus() == RefundStatus.SUCCEEDED) {
@@ -157,6 +185,75 @@ public class EscrowWebhookService {
             return WebhookProcessStatus.PROCESSED;
         }
 
+        recordRefundSucceeded(escrow, refund);
+        return WebhookProcessStatus.PROCESSED;
+    }
+
+    /** 個別Refundがない署名イベントで、同じエスクローの保存済み返金を照会する。 */
+    private WebhookProcessStatus reconcileRecordedRefunds(EscrowTransactionEntity escrow) {
+        boolean processed = false;
+        for (var refund : refundRepository.findByEscrowTransactionId(escrow.getId())) {
+            if (refund.getStatus() != RefundStatus.PENDING || refund.getEscrowRefundAttemptId() == null) continue;
+
+            var attempt = refundAttempts.findByIdForUpdate(refund.getEscrowRefundAttemptId()).orElse(null);
+            if (attempt == null || attempt.getFeeBearer() == null
+                    || !escrow.getId().equals(attempt.getEscrowId())
+                    || !escrow.getStripePaymentIntentId().equals(attempt.getStripePaymentIntentId())
+                    || !Objects.equals(refund.getRefundedByUserId(), attempt.getActorUserId())
+                    || !Objects.equals(refund.getAmount(), attempt.getSettlementAmount())
+                    || !escrow.getCurrency().equalsIgnoreCase(attempt.getCurrency())
+                    || !escrow.getCurrency().equalsIgnoreCase(refund.getCurrency())) continue;
+
+            var destination = connectAccounts.findById(escrow.getPayeeConnectAccountId())
+                    .map(ConnectAccountEntity::getStripeAccountId).orElse(null);
+            if (destination == null || destination.isBlank()) continue;
+
+            try {
+                boolean succeeded = switch (attempt.getFeeBearer()) {
+                    case PAYER -> EscrowRefundWithdrawalEvidenceService.readSucceeded(
+                            stripePaymentProvider, attempt, refund.getStripeRefundId()).isPresent();
+                    case PAYEE -> hasSucceededPayeeRefund(attempt, refund.getStripeRefundId());
+                };
+                if (succeeded && destination.equals(
+                        stripePaymentProvider.retrieveTransferDestination(attempt.getStripeTransferId()))) {
+                    recordRefundSucceeded(escrow, refund);
+                    processed = true;
+                }
+            } catch (BusinessException e) {
+                if (e.getErrorCode() != PaymentErrorCode.STRIPE_API_ERROR) throw e;
+                throw new StripeWebhookRetryableException("個別エスクロー返金のStripe照会を再試行します", e);
+            }
+        }
+        return processed ? WebhookProcessStatus.PROCESSED : WebhookProcessStatus.IGNORED;
+    }
+
+    /** 受取者負担の個別返金と元送金の紐付きを確認する。手数料や未記帳試行の確認には使わない。 */
+    private boolean hasSucceededPayeeRefund(EscrowRefundAttempt attempt, String refundId) {
+        if (refundId == null || refundId.isBlank() || attempt.getApprovalId() == null
+                || attempt.getStatus() != EscrowRefundAttempt.Status.COMPLETED || !"REFUND".equals(attempt.getOperation())
+                || attempt.getDispatchStartedAt() == null || attempt.getActorUserId() == null
+                || attempt.getRefundSequence() == null || attempt.getStripeRefundAmount() == null
+                || attempt.getStripeRefundAmount() <= 0 || attempt.getStripeChargeId() == null
+                || attempt.getStripeChargeId().isBlank() || attempt.getStripeTransferId() == null
+                || attempt.getStripeTransferId().isBlank()) return false;
+
+        var refund = stripePaymentProvider.retrieveEscrowRefund(refundId);
+        if (refund == null || !refundId.equals(refund.refundId()) || !"succeeded".equals(refund.status())
+                || !attempt.getStripePaymentIntentId().equals(refund.paymentIntentId())
+                || !attempt.getStripeChargeId().equals(refund.chargeId())
+                || !attempt.getCurrency().equalsIgnoreCase(refund.currency())
+                || attempt.getStripeRefundAmount() != refund.amountMinor()
+                || !EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt).equals(refund.metadata())
+                || refund.transferReversalId() == null || refund.transferReversalId().isBlank()) return false;
+
+        var reversal = stripePaymentProvider.retrieveEscrowReversal(attempt.getStripeTransferId(), refund.transferReversalId());
+        return reversal != null && refund.transferReversalId().equals(reversal.reversalId())
+                && refundId.equals(reversal.sourceRefundId()) && attempt.getStripeTransferId().equals(reversal.transferId())
+                && attempt.getCurrency().equalsIgnoreCase(reversal.currency());
+    }
+
+    /** エスクロー行をロックし、個別成功を確認した呼出元が既存の結果を反映する。 */
+    void recordRefundSucceeded(EscrowTransactionEntity escrow, RefundEntity refund) {
         refund.setStatus(RefundStatus.SUCCEEDED);
         refundRepository.save(refund);
 
@@ -173,9 +270,8 @@ public class EscrowWebhookService {
             escrow.setStatus(newStatus);
             escrowTransactionRepository.save(escrow);
         }
-        log.info("charge.refunded 確定: escrowId={}, refundId={}, status={}, 累計={}/{}（transferベース）",
-                escrow.getId(), event.refundId(), newStatus, totalRefunded, transferAmount);
-        return WebhookProcessStatus.PROCESSED;
+        log.info("エスクロー返金確定: escrowId={}, refundId={}, status={}, 累計={}/{}（transferベース）",
+                escrow.getId(), refund.getStripeRefundId(), newStatus, totalRefunded, transferAmount);
     }
 
     private WebhookProcessStatus dispatch(StripePaymentProvider.EscrowWebhookEventInfo event) {
@@ -190,7 +286,7 @@ public class EscrowWebhookService {
             case "payment_intent.payment_failed" -> event.metadata().containsKey("paymentAttemptId")
                     ? applyPaymentRequestFailure(event.paymentIntentId())
                     : applyCanceled(event.paymentIntentId(), event.type());
-            case "payment_intent.succeeded" -> applySucceeded(event.paymentIntentId());
+            case "payment_intent.succeeded" -> applySucceeded(event);
             default -> {
                 log.info("未対応の Escrow Webhook イベント: type={}", event.type());
                 yield WebhookProcessStatus.IGNORED;
@@ -294,26 +390,24 @@ public class EscrowWebhookService {
      * （manual の amount_capturable 段を経ず）直接 {@code payment_intent.succeeded} を発火するため、本ハンドラの
      * 既存 AUTHORIZED 経路がそのまま CAPTURED 化＋記帳する（追加分岐は不要）。</p>
      *
-     * <p><b>会費の PAID 反映（F08.9 P1 Wave4・02 §1.1 / §4.2）:</b> CAPTURED へ遷移したとき
-     * {@link EscrowCapturedEvent} を発火する。本イベントは {@code member_payments} を知らない escrow ドメインと
-     * 会費ドメイン（{@link MembershipPaymentCaptureListener}）の境界を保つための結節点であり、リスナが
-     * {@code sourceKind=MEMBERSHIP} のみ拾って {@code member_payments} を PENDING→PAID にする。発火は CAPTURED へ
-     * <b>新規に遷移した場合のみ</b>（既に CAPTURED の冪等 no-op パスでは発火しない＝二重 PAID 反映を避ける。
-     * リスナ側も冪等だが、発火自体を遷移時に限定して無駄な配送を抑える）。{@code AFTER_COMMIT} 配送は
-     * リスナ側の {@code TransactionalEventListener(AFTER_COMMIT)} が担保する（CAPTURED 確定が durable に
-     * なってから PAID 反映が走る）。</p>
+     * <p>会費では売上確定・仕訳と会費の反映を同じトランザクションで確定する。
+     * {@link EscrowCapturedEvent} は決済ドメイン内の連携に使い、会費投影はリスナーで実行する。</p>
      */
-    private WebhookProcessStatus applySucceeded(String paymentIntentId) {
-        // 二重記帳防止（根治・02 §5.3）: capture（同期フック）と本 webhook の read-then-write を行ロックで
-        // 直列化する。ロック取得後に status を再判定（CAPTURED なら no-op）するため、ロック付きで取得する。
+    private WebhookProcessStatus applySucceeded(StripePaymentProvider.EscrowWebhookEventInfo event) {
+        String paymentIntentId = event.paymentIntentId();
+        // 同期 capture と webhook を直列化してから状態と署名済み決済内容を照合する。
         EscrowTransactionEntity escrow = findEscrowForUpdateOrNull(paymentIntentId);
         if (escrow == null) {
+            requireAttachedInitialMembershipIfAuthorized(event);
+            return WebhookProcessStatus.IGNORED;
+        }
+        boolean membership = escrow.getSourceKind() == EscrowSourceKind.MEMBERSHIP;
+        if (membership && !matchesMembershipCapture(escrow, event)) {
+            log.warn("会費売上を確定できません。署名済み決済内容とエスクローの明細が不一致です: escrowId={}", escrow.getId());
             return WebhookProcessStatus.IGNORED;
         }
         if (escrow.getStatus() == EscrowStatus.CAPTURED) {
-            // 既に capture 済み（同期フック先着）。ledger 二重記帳を避け no-op（冪等）。
-            log.info("payment_intent.succeeded だが既に CAPTURED 済み（冪等 no-op）: escrowId={}, piId={}",
-                    escrow.getId(), paymentIntentId);
+            if (membership) publishCaptured(escrow);
             return WebhookProcessStatus.PROCESSED;
         }
         if (escrow.getStatus() == EscrowStatus.AUTHORIZED || escrow.getStatus() == EscrowStatus.HELD) {
@@ -334,16 +428,62 @@ public class EscrowWebhookService {
             log.info("payment_intent.succeeded → capture 確定 CAPTURED: escrowId={}, piId={}, capture={}, transfer={}, fee={}",
                     escrow.getId(), paymentIntentId, captureAmount, transferOut, feeAmount);
 
-            // 会費の PAID 反映トリガ（F08.9 P1 Wave4・02 §1.1）: CAPTURED へ新規遷移した場合のみイベント発火。
-            // escrow は member_payments を知らないため、payment(F08.9)側の MembershipPaymentCaptureListener が
-            // sourceKind=MEMBERSHIP のみ拾って PENDING→PAID にする（ドメイン境界を維持・逆依存を作らない）。
-            // 配送は AFTER_COMMIT（リスナ側）— CAPTURED 確定が durable になってから PAID 反映が走る。
-            eventPublisher.publishEvent(new EscrowCapturedEvent(escrow.getId(), escrow.getSourceKind()));
+            publishCaptured(escrow);
         } else {
             log.info("payment_intent.succeeded だが対象 escrow は capture 不能状態のため無視: escrowId={}, status={}",
                     escrow.getId(), escrow.getStatus());
         }
         return WebhookProcessStatus.PROCESSED;
+    }
+
+    /** 旧コールバックで確定したエスクローだけを照合し、会費投影を収束させる。 */
+    private void recoverPreviouslyCapturedMembership(StripePaymentProvider.EscrowWebhookEventInfo event) {
+        if (!"payment_intent.succeeded".equals(event.type()) || !"succeeded".equals(event.paymentIntentStatus())
+                || event.paymentIntentReceivedMinor() == null || event.paymentIntentCurrency() == null) {
+            return;
+        }
+        var escrow = findEscrowForUpdateOrNull(event.paymentIntentId());
+        if (escrow != null && escrow.getSourceKind() == EscrowSourceKind.MEMBERSHIP
+                && escrow.getStatus() == EscrowStatus.CAPTURED && escrow.getCapturedAt() != null
+                && matchesMembershipCapture(escrow, event)) {
+            publishCaptured(escrow);
+        }
+    }
+
+    private boolean matchesMembershipCapture(EscrowTransactionEntity escrow,
+            StripePaymentProvider.EscrowWebhookEventInfo event) {
+        return "succeeded".equals(event.paymentIntentStatus())
+                && Objects.equals(escrow.getStripePaymentIntentId(), event.paymentIntentId())
+                && Objects.equals(escrow.getAmount(), event.paymentIntentReceivedMinor())
+                && escrow.getCurrency() != null && escrow.getCurrency().equalsIgnoreCase(event.paymentIntentCurrency())
+                && escrow.getPayerStripeCustomerId() != null && !escrow.getPayerStripeCustomerId().isBlank()
+                && escrow.getPayerStripeCustomerId().equals(event.paymentIntentCustomer());
+    }
+
+    private void requireAttachedInitialMembershipIfAuthorized(StripePaymentProvider.EscrowWebhookEventInfo event) {
+        String key = event.requestIdempotencyKey();
+        if (!"succeeded".equals(event.paymentIntentStatus()) || event.paymentIntentId() == null
+                || event.paymentIntentId().isBlank() || event.paymentIntentReceivedMinor() == null
+                || event.paymentIntentReceivedMinor() <= 0 || !"JPY".equalsIgnoreCase(event.paymentIntentCurrency())
+                || event.paymentIntentCustomer() == null || event.paymentIntentCustomer().isBlank()
+                || event.paymentIntentDestination() == null || event.paymentIntentDestination().isBlank()
+                || key == null || !key.startsWith(MembershipApprovalAttemptStore.INITIAL_STRIPE_KEY_PREFIX)) return;
+
+        String suffix = key.substring(MembershipApprovalAttemptStore.INITIAL_STRIPE_KEY_PREFIX.length());
+        UUID id;
+        try {
+            id = UUID.fromString(suffix);
+        } catch (IllegalArgumentException invalid) {
+            return;
+        }
+        if (id.toString().equals(suffix) && membershipApprovalAttempts.matchesStartedInitialCapture(id,
+                event.paymentIntentCustomer(), event.paymentIntentReceivedMinor(), event.paymentIntentDestination())) {
+            throw new StripeWebhookRetryableException("承認済みの初回会費とエスクローの連結を待っています");
+        }
+    }
+
+    private void publishCaptured(EscrowTransactionEntity escrow) {
+        eventPublisher.publishEvent(new EscrowCapturedEvent(escrow.getId(), escrow.getSourceKind()));
     }
 
     private EscrowTransactionEntity findEscrowOrNull(String paymentIntentId) {

@@ -1,6 +1,8 @@
 package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.mail.outbox.EmailOutboxRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
@@ -25,6 +27,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -32,9 +36,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -90,6 +91,10 @@ class TeamPaymentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private StripePaymentProvider stripePaymentProvider;
+
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private EmailOutboxRepository outbox;
+    @Autowired private EncryptionService encryption;
 
     @PersistenceContext
     private EntityManager em;
@@ -153,10 +158,6 @@ class TeamPaymentScopeContractIT extends AbstractMySqlIntegrationTest {
                 .stripePaymentIntentId("pi_tmpayauthz_test")
                 .paidAt(LocalDateTime.now())
                 .build()).getId();
-
-        // Stripe 実返金は叩かず、決定的スタブ値を返す（境界の外は本テストの検証対象外）。
-        given(stripePaymentProvider.createRefund(anyString(), anyLong(), anyLong()))
-                .willReturn("re_tmpayauthz_test");
 
         em.flush();
         em.clear();
@@ -351,18 +352,11 @@ class TeamPaymentScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINは200・Stripe実返金APIが呼ばれDBがREFUNDEDになる")
-        void 正当ADMINは200() throws Exception {
-            setAuth(adminTeamAId);
-            mockMvc.perform(post("/api/v1/teams/{id}/payment-items/{itemId}/payments/{pid}/refund",
-                            teamAId, itemTeamAId, stripePaymentId))
-                    .andExpect(status().isOk());
-
-            org.mockito.Mockito.verify(stripePaymentProvider)
-                    .createRefund("pi_tmpayauthz_test", stripePaymentId, adminTeamAId);
-            MemberPaymentEntity refunded = memberPaymentRepository.findById(stripePaymentId).orElseThrow();
-            org.assertj.core.api.Assertions.assertThat(refunded.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
-            org.assertj.core.api.Assertions.assertThat(refunded.getStripeRefundId()).isEqualTo("re_tmpayauthz_test");
+        @DisplayName("チームADMINはメールで本人承認すると200・Stripe返金が確定する")
+        void 承認済みADMINは返金できる() throws Exception {
+            new PaymentScopeContractIT.RefundFixture(mockMvc, objectMapper, new TransactionTemplate(transactionManager), em,
+                    paymentItemRepository, memberPaymentRepository, outbox, encryption, stripePaymentProvider,
+                    redisTemplate).assertApprovedRefund(ScopeType.TEAM);
         }
     }
 

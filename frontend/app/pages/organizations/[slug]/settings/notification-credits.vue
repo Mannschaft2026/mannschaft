@@ -257,6 +257,7 @@ function formatNumber(n: number): string {
   <div class="space-y-8 p-6">
     <PageHeader :title="$t('notificationCredit.title')" />
     <PurchaseReauthDialog
+      stripe-notice
       :open="!!prepared && !checkoutStarted" :organization="orgName" :item="selectedPackage?.name ?? ''"
       :payment-method="selectedPaymentMethod"
       :amount="`¥${formatNumber(prepared?.amount ?? 0)}`" :passkey-available="passkeyAvailable" :email-available="true"

@@ -8,6 +8,8 @@ package com.mannschaft.app.tournament.fee.dto;
  */
 public record TournamentFeeCheckoutRequest(
         /** 冪等性キー（省略可・Stripe へ橋渡し）。 */
-        String idempotencyKey
+        String idempotencyKey,
+        java.util.UUID approvalId
 ) {
+    public TournamentFeeCheckoutRequest(String idempotencyKey) { this(idempotencyKey, null); }
 }

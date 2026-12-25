@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -32,6 +33,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -111,6 +113,10 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
     @Autowired private com.mannschaft.app.payment.service.MembershipPayerWithdrawalTxService payerWithdrawalTxService;
     @Autowired private TransactionTemplate transactionTemplate;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private com.mannschaft.app.payment.connect.ConnectAccountRepository accountRepositoryForTest;
+    private final List<UUID> createdAccounts = new ArrayList<>();
+    @Autowired private com.mannschaft.app.payment.service.MembershipApprovalAttemptStore approvalAttempts;
+    @Autowired private com.mannschaft.app.payment.service.PaymentItemAccessFacade paymentItemAccessFacade;
     @PersistenceContext private EntityManager em;
 
     private final List<UUID> createdContracts = new ArrayList<>();
@@ -167,6 +173,7 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
                     notDeleted.add(id);
                 }
             }
+            for (UUID id : createdAccounts) accountRepositoryForTest.deleteById(id);
             for (Long id : createdItems) {
                 em.createNativeQuery("DELETE FROM payment_items WHERE id = :id").setParameter("id", id)
                         .executeUpdate();
@@ -187,6 +194,104 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
         });
         // 片付けの成否はトランザクションの外で確かめる（中で落とすと片付け全体が巻き戻る）。
         assertThat(notDeleted).as("後片付けで消せなかった契約").isEmpty();
+    }
+
+    @Test
+    @DisplayName("再開の結果が不明でも解約を受領し、Stripe/Webhook 後の再開照合で解約を上書きしない")
+    void 再開結果不明でも解約を優先する() throws Exception {
+        String stripeId = "sub_cancel_priority_" + System.nanoTime();
+        UUID subId = newContract(child, parent, stripeId);
+        var sub = find(subId);
+        UUID attemptId = UUID.randomUUID();
+        UUID approvalId = UUID.randomUUID();
+        var attempt = new com.mannschaft.app.payment.service.MembershipApprovalAttemptStore.Attempt(
+                attemptId, approvalId, "RESUME", itemId, child, parent, "a".repeat(64),
+                "snapshot", "RESERVED", null, null);
+        approvalAttempts.reserve(attempt);
+        approvalAttempts.advance(attemptId, "RESERVED", "CONSUMING", null, null);
+        approvalAttempts.advance(attemptId, "CONSUMING", "AUTHORIZED", null, null);
+        approvalAttempts.advance(attemptId, "AUTHORIZED", "STARTED", null, null);
+        var expected = new com.mannschaft.app.payment.service.MembershipSubscriptionService.ResumeTerms(
+                subId, itemId, child, parent, ScopeKind.TEAM, teamId, sub.getPayeeConnectAccountId(),
+                "original", null, null);
+        try {
+            createFailTrigger(stripeId);
+            MockHttpServletResponse failed = cancel(parent, subId);
+            assertThat(failed.getStatus()).as(failed.getContentAsString()).isEqualTo(500);
+            assertThat(find(subId).getUserCancelIntentId()).isNotNull();
+            verify(stripePaymentProvider).cancelSubscriptionAtPeriodEnd(eq(stripeId), anyString());
+            assertThatThrownBy(() -> paymentItemAccessFacade.resumeApproved(subId, parent, expected, "resume-priority-test"))
+                    .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+            dropFailTrigger();
+            deliver("customer.subscription.updated", stripeId);
+            assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
+            assertThatThrownBy(() -> paymentItemAccessFacade.resumeApproved(subId, parent, expected, "resume-priority-test"))
+                    .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+            verify(stripePaymentProvider, never()).resumeSubscriptionCollection(anyString(), anyString());
+            assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
+        } finally {
+            dropFailTrigger();
+            jdbcTemplate.update("DELETE FROM membership_approval_attempts WHERE id = UUID_TO_BIN(?)", attemptId.toString());
+        }
+    }
+
+    @Test
+    @DisplayName("Stripeの再開応答待ち中も解約を確定でき、遅い再開応答は解約を上書きしない")
+    void 再開の外部応答待ちに解約が先に確定する() throws Exception {
+        String stripeId = "sub_cancel_during_resume_" + System.nanoTime();
+        var accountRepository = accountRepositoryForTest;
+        var accountId = transactionTemplate.execute(tx -> accountRepository.saveAndFlush(
+                com.mannschaft.app.payment.connect.ConnectAccountEntity.builder()
+                        .scopeKind(ScopeKind.TEAM).scopeId(teamId).stripeAccountId("acct_cancel_" + System.nanoTime())
+                        .onboardingStatus(com.mannschaft.app.payment.connect.OnboardingStatus.READY)
+                        .chargesEnabled(true).payoutsEnabled(true).build()).getId());
+        createdAccounts.add(accountId);
+        var account = accountRepository.findById(accountId).orElseThrow();
+        var skipUntil = LocalDate.of(2040, 2, 1);
+        UUID subId = transactionTemplate.execute(tx -> {
+            var sub = MembershipSubscriptionEntity.builder().paymentItemId(itemId).beneficiaryUserId(child).payerUserId(parent)
+                    .scopeKind(ScopeKind.TEAM).scopeId(teamId).payeeConnectAccountId(accountId)
+                    .stripeCustomerId("cus_cancel_priority").billingInterval(BillingInterval.MONTHLY)
+                    .status(MembershipSubscriptionStatus.ACTIVE).feePolicyKey("DEFAULT").faceAmount(3000).currency("JPY")
+                    .stripeSubscriptionId(stripeId).currentPeriodStart(LocalDate.of(2026, 12, 1))
+                    .currentPeriodEnd(LocalDate.of(2026, 12, 31)).cancelAtPeriodEnd(false).skipUntil(skipUntil).build();
+            sub.linkRecurringPrices("price_cancel_priority", null);
+            return membershipSubscriptionRepository.saveAndFlush(sub).getId();
+        });
+        createdContracts.add(subId);
+        String name = transactionTemplate.execute(tx -> (String) em.createNativeQuery(
+                "SELECT name FROM payment_items WHERE id = :id").setParameter("id", itemId).getSingleResult());
+        long resumesAt = skipUntil.atStartOfDay(UserZoneLocalDateTimeParser.SERVER_ZONE).toEpochSecond();
+        var stripe = new StripePaymentProvider.MembershipResumeSnapshot(stripeId, "cus_cancel_priority", "active", false,
+                "pm_cancel_priority", account.getStripeAccountId(), "void", resumesAt, 2200000000L, 3000L, "JPY",
+                List.of(new StripePaymentProvider.MembershipRecurringItem("si_cancel_priority", "price_cancel_priority", 1, 3000, "JPY", "month", 1)));
+        var expected = new com.mannschaft.app.payment.service.MembershipSubscriptionService.ResumeTerms(
+                subId, itemId, child, parent, ScopeKind.TEAM, teamId, accountId, name, skipUntil, stripe);
+        when(stripePaymentProvider.retrieveMembershipResumeSnapshot(stripeId)).thenReturn(stripe);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(inv -> {
+            entered.countDown();
+            if (!release.await(30, TimeUnit.SECONDS)) throw new IllegalStateException("resume timeout");
+            return null;
+        }).when(stripePaymentProvider).resumeSubscriptionCollection(eq(stripeId), anyString());
+        CompletableFuture<?> resuming = CompletableFuture.runAsync(() -> paymentItemAccessFacade.resumeApproved(
+                subId, parent, expected, "resume-priority-inflight"));
+        try {
+            assertThat(entered.await(30, TimeUnit.SECONDS)).isTrue();
+            CompletableFuture<?> cancelling = CompletableFuture.runAsync(() -> membershipUserCancelService.cancel(subId, parent));
+            cancelling.get(5, TimeUnit.SECONDS);
+            deliver("customer.subscription.updated", stripeId);
+            assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
+            release.countDown();
+            assertThatThrownBy(() -> resuming.get(30, TimeUnit.SECONDS))
+                    .hasCauseInstanceOf(com.mannschaft.app.common.BusinessException.class);
+            assertThat(find(subId).getCancelAtPeriodEnd()).isTrue();
+            assertThat(find(subId).getSkipUntil()).isEqualTo(skipUntil);
+        } finally {
+            release.countDown();
+            try { resuming.get(30, TimeUnit.SECONDS); } catch (Exception ignored) { }
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -673,8 +778,12 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
             membershipSubscriptionRepository.saveAndFlush(other);
         });
 
+        Mockito.when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(),
+                org.mockito.ArgumentMatchers.argThat(keys -> keys.size() == 1
+                        && keys.getFirst().startsWith("mannschaft:payment-approval-rate:"))))
+                .thenReturn(1L);
         for (UUID target : List.of(sub, noSkip)) {
-            MockHttpServletResponse resumed = operate(parent, target, "resume");
+            MockHttpServletResponse resumed = operate(parent, target, "resume/approvals/prepare");
             assertThat(resumed.getStatus()).as(resumed.getContentAsString()).isEqualTo(409);
             assertThat(objectMapper.readTree(resumed.getContentAsString()).at("/error/code").asText())
                     .as("スキップ未適用（022）より解約処理中を先に返す").isEqualTo(CANCEL_IN_PROGRESS);
@@ -727,9 +836,14 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
 
     /** 今月スキップ（{@code skip}）・再開（{@code resume}）を操作者として呼ぶ。 */
     private MockHttpServletResponse operate(Long actor, UUID subscriptionId, String operation) throws Exception {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(actor.toString(), null, List.of()));
-        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/" + operation, subscriptionId))
+        var authentication = new UsernamePasswordAuthenticationToken(actor.toString(), null, List.of());
+        String session = "cancel-intent-contract-" + actor;
+        // フィルタを外した契約試験で、署名済みJWT検証後のリクエスト属性とprincipalのjtiを揃える。
+        authentication.setDetails(Map.of("jti", session));
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+        return mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/" + operation, subscriptionId)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE,
+                                new VerifiedAccessToken(actor, session, Instant.now().plusSeconds(120).getEpochSecond())))
                 .andReturn().getResponse();
     }
 

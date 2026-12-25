@@ -322,6 +322,10 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 
 **D8 プロセス停止窓の回収**（正本に記載が無かった事項）: D1 は既存の「期末 deleted による自己修復」を外すため、次の3つの停止窓を回収する仕組みを持つ。(a) tx1 commit 後〜Stripe 呼出前、(b) Stripe 成功後〜tx2 開始前、(c) tx2 失敗後〜検疫記録前。手段は「Stripe の subscription metadata に `operationId` を保存する」＋「stale な `CREATED`/`CALLING_STRIPE` を定期走査して Stripe と再照合する」である。metadata が保存されなければ回収は原理的に成立しないため、Stripe 呼出は metadata を書く形で行う。走査は stale 判定のしきい値（経過時間）を持ち、進行中の正常な operation を横取りしない。回収は status 一致を条件とする条件付き UPDATE の更新件数だけを「自分が勝った」根拠とし、二重に pointer を解放しない。`customer.subscription.updated` は回収の入口として受け取る（プラン変更の `APPLIED` 判定は後続 PR の担当）。**回収経路自身は operation を作らない**（D2 と同じ扱い）。
 
+**承認済み解約撤回の照合（CMP-261215-0852）**: 撤回時に即時請求は発生しない。確認画面には現時点の次回請求額・内税・日付・既定手段を示し、送信直前に現在の契約・権限・見積りとの一致を再確認する。決済手段は契約に固定せず、請求時点でStripeが実際に使う既定手段を適用する。
+
+撤回の応答が不明なときは既存の操作とポインタを検疫に保持する。同じ現役の操作者・署名済みセッションが、同じ承認情報と冪等キーで要求を再送した場合、Stripe の subscription を読み、同じ customer・subscription・operation id と撤回済みフラグ、現在の期末を確認する。確証が揃った場合だけ、元の契約と権利を更新して同じキーへ成功応答を保存する。回収時にStripeへ変更を再送しない。未適用か不明かを区別できない応答や照合不一致では、別の操作を作らずポインタを保持する。運用照合には元の操作IDとStripeの要求・購読履歴を用い、Stripeに届かなかったことを確認できるまで検疫を解放しない。
+
 **引継との排他（正本に記載が無かった事項）**: 解約・撤回は `billing_payer_handover_requests.old_contract_id = {contractId}` かつ status が非終端なら 409 とする。判定は**旧契約基準**で行う —— `PENDING_HANDOVER` は引継の**新**契約の状態であり、利用者が操作するのは**旧**契約なので、契約の状態だけを見ると素通りする。
 
 **`step` 列の値集合（正本に記載が無かった事項）**: `billing_contract_operations.step VARCHAR(32) NOT NULL` は、operation の進行位置を kind ごとの遷移列として持つ。予約直後の初期値は `RECEIVED` であり、NOT NULL を満たす。status の遷移は `CREATED → CALLING_STRIPE`、`CALLING_STRIPE → {APPLIED | FAILED | RECONCILIATION_REQUIRED | CANCELLED}`、`RECONCILIATION_REQUIRED → {APPLIED | FAILED | CANCELLED}`（reconcile による確定）、`CREATED → CANCELLED`（Stripe を呼ぶ前に停止窓の回収で取り消される場合）の各辺だけを許し、逆行・飛び越しを拒否する。
@@ -341,6 +345,8 @@ cancel/resume/downgrade-to-cancelは `billing_contract_operations` とactive poi
 **E3' payment-action cookie は既存 cookie と別名**: `GET /me/billing/contracts/{id}/payment-action` が発行する cookie は **`billing_payment_action_state`** とし、CHECKOUT_SUCCESS/CHECKOUT_CANCEL/PORTAL_RETURN が使う既存 `billing_return_state` とは異なる名前にする（§7 で反映済み）。`Path=/billing/payment-action/return` に限定し、有効期限は `min(pending_update.expires_at, now+15分)` とする。**正本の従来の記述（`billing_return_state` を PAYMENT_ACTION_RETURN にも流用する版）はこの設計判断により置き換えた**（下記「書き換えた既存記述」参照）。
 
 **E5' payment-action は actor 不一致も404**: `GET /me/billing/contracts/{id}/payment-action` の `BillingAccessGuard` は、他 scope の contract id を404にする既存規約（D6 と同型）に加えて、**同一 scope 内であっても actor が当該 change の作成者でない場合を404に畳む**。判定は `billing_contract_changes.created_by` と要求 actor の一致とする（同一 scope の別 DEPUTY_ADMIN が他人の 3DS confirm を横取りできないようにするため。403 ではなく 404 とし、対象 change の存在オラクルを残さない）。
+
+**引継ぎ後の有料プラン変更での差額再試行**: 現在の請求担当者がMannschaftで金額を確認・再認証した変更に紐づく未払い差額請求書は、カードが拒否された場合にStripe上で別カードによる支払いを再試行できる。正規の payment-action API は現在の権限と承認済みの請求内容を照合したうえで、同じ請求書の `hosted_invoice` 支払いページを返す。支払いページのURLは永続化せず、再試行でも差額請求書を再作成しない。引継ぎ時の初回請求と契約の既定カード変更は、それぞれの本人確認に従う。[再認証の承認方針](../../payment_reauthentication_rollout.md)
 
 **E6' `pending_if_incomplete` の意味論を一点に集約**: Stripe の `pending_if_incomplete` は、**支払いが即座に成功すれば upgrade をそのまま即時適用し、`pending_update` が返るのは支払いが失敗（3DS 要求含む）した場合だけ**である。同期的に成功した場合と 3DS で `requires_action` になった場合のどちらでも `invoice.paid` イベントは必ず後続で飛ぶため、**upgrade の権利発行（APPLIED 確定）を判定する唯一の確定点を `invoice.paid` 一点に一本化する**。同期成功時に別経路で先行 APPLIED 化する分岐は設けない。
 
@@ -436,6 +442,11 @@ TEAM/ORG の operator-owned subscription は Customer を付替えず、通常 C
 | `GET /me/billing/contracts/{id}/payment-action` | contract UUIDv7 | `{changeId:UUID,status:'REQUIRES_ACTION',paymentAction:{type:'CONFIRM_PAYMENT',clientSecret:string,expiresAt:datetime}}` + HttpOnly `PAYMENT_ACTION_RETURN` cookie | 200/403/404/409/502 |
 | `POST /me/billing/contracts/{id}/cancel` | header key; `{version:int64}` | `{scheduledAt,endAt,status:'SCHEDULED'}` | 200/403/404/409/502 |
 | `DELETE /me/billing/contracts/{id}/cancel` | header key + `version` query int64 | `{endAt,status:'ACTIVE'}` | 200/403/404/409/502 |
+| `GET /me/billing/contracts/{id}/payment-method` | 契約UUID | 対象契約・変更可否・現在のカード・保存カード候補（ブランド／末尾4桁）・専用顧客での登録可否 | 200/403/404/502 |
+| `POST /me/billing/contracts/{id}/payment-method/setup-intents` | `{registrationId}` | Stripe のカード登録に必要な `{setupIntentId,clientSecret,status}` | 200/403/404/409/502 |
+| `POST /me/billing/contracts/{id}/payment-method/setup-intents/confirm` | `{registrationId,setupIntentId}` | 当該契約に追加されたカード候補の `{id,brand,last4}` | 200/403/404/409/502 |
+| `POST /me/billing/contracts/{id}/payment-method/approvals/prepare` | `{cardId}` | `{transactionId,approvalContext,preview}` | 200/403/404/409/502 |
+| `POST /me/billing/contracts/{id}/payment-method` | `{cardId,transactionId,approvalContext}` | 変更後の対象契約・カード表示 | 200/403/404/409/502 |
 | `POST /me/billing/portal-sessions` | header key; `{scopeKind,scopeId}` | `{url:https URL,issuedAt:datetime}` | 201/403/409/502 |
 | `POST /me/billing/migrations` | header key; `{contractId:UUID,version:int64}` | `{migrationId:UUID,status}` | 202/403/404/409/502 |
 | `GET /me/billing/migrations/{id}` | UUIDv7 | `{id,status,effectiveAt,paymentMethodRequired,canRetry,version}` | 200/403/404 |

@@ -175,7 +175,9 @@ export type BillingChangePreviewRequestBody = components['schemas']['BillingChan
 export type BillingChangePreviewResponse = components['schemas']['BillingChangePreviewResponse']
 
 /** `POST …/changes` のリクエスト（AC-25: previewId 必須）。 */
-export type BillingPlanChangeExecuteRequest = components['schemas']['BillingPlanChangeRequest']
+export type BillingPlanChangeExecuteRequest = components['schemas']['BillingPlanChangeRequest'] & {
+  transactionId?: string
+}
 
 /**
  * `POST …/changes` のレスポンス（AC-25: clientSecret は返らない）。
@@ -251,6 +253,22 @@ export function useBillingApi() {
   // 契約作成（Idempotency-Key 必須）
   // ============================================================
 
+  async function createCheckoutQuote(scopeKind: BillingScopeKind, scopeId: number, planKey: string) {
+    return api<{ data: components['schemas']['BillingQuoteResponse'] }>('/api/v1/me/billing/quotes', {
+      method: 'POST',
+      body: { scopeKind, scopeId, productKind: 'PLAN', productKey: planKey },
+      headers: idempotencyHeaders(),
+    })
+  }
+
+  async function createApprovedCheckout(quoteId: string, approvalId: string) {
+    return api<{ data: components['schemas']['CheckoutSessionResponse'] }>('/api/v1/me/billing/checkout-sessions', {
+      method: 'POST',
+      body: { quoteId, approvalId },
+      headers: idempotencyHeaders(approvalId),
+    })
+  }
+
   async function createMyContract(body: BillingCreateContractRequest) {
     return api<{ data: BillingContractResponse }>('/api/v1/me/billing/contracts', {
       method: 'POST',
@@ -315,12 +333,12 @@ export function useBillingApi() {
    * @param contractId 対象契約
    * @param version    契約の CAS 期待値（不一致は 409）
    */
-  async function resumeContractCancellation(contractId: string, version: number) {
-    const body: BillingCancelRequest = { version }
+  async function resumeContractCancellation(contractId: string, version: number, transactionId: string, approvalContext: string, idempotencyKey: string) {
+    const body = { version, transactionId, approvalContext }
     return api<{ data: BillingContractCancelResponse }>(`/api/v1/me/billing/contracts/${contractId}/cancel`, {
       method: 'DELETE',
       body,
-      headers: idempotencyHeaders(),
+      headers: idempotencyHeaders(idempotencyKey),
     })
   }
 
@@ -379,7 +397,7 @@ export function useBillingApi() {
     return api<{ data: BillingContractChangeResponse }>(`/api/v1/me/billing/contracts/${contractId}/changes`, {
       method: 'POST',
       body,
-      headers: idempotencyHeaders(),
+      headers: idempotencyHeaders(body.transactionId),
     })
   }
 
@@ -398,9 +416,17 @@ export function useBillingApi() {
    * 枠内でのみ使うこと（AC-135）。返る clientSecret は保存せず、その場で
    * `useStripeSetup.confirmPaymentAction` へ渡して捨てる。</p>
    */
-  async function getPlanChangePaymentAction(contractId: string, changeId: string) {
+  async function getPlanChangePaymentAction(contractId: string, changeId: string, approvalId?: string) {
     return api<{ data: BillingPaymentActionResponse }>(
       `/api/v1/me/billing/contracts/${contractId}/changes/${changeId}/payment-action`,
+      approvalId ? { headers: { 'X-Payment-Approval': approvalId } } : undefined,
+    )
+  }
+
+  async function recoverPlanChangePaymentAction(contractId: string, changeId: string) {
+    return api<{ data: 'ACTION_REQUIRED' | 'PAID' | 'AWAITING_WEBHOOK' | 'UNRESOLVED' }>(
+      `/api/v1/me/billing/contracts/${contractId}/changes/${changeId}/payment-action/recovery`,
+      { method: 'POST' },
     )
   }
 
@@ -581,6 +607,8 @@ export function useBillingApi() {
     createTeamContract,
     createOrgContract,
     createContract,
+    createCheckoutQuote,
+    createApprovedCheckout,
     cancelContractReservation,
     resumeContractCancellation,
     changeMyPlan,
@@ -590,6 +618,7 @@ export function useBillingApi() {
     createPlanChangePreview,
     executePlanChange,
     getPlanChangePaymentAction,
+    recoverPlanChangePaymentAction,
     cancelPendingPlanChange,
     listPlansAdmin,
     getPlanAdmin,

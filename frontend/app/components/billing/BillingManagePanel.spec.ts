@@ -244,3 +244,67 @@ describe('BillingManagePanel — プラン一覧への導線', () => {
     expect(link.classes()).toEqual(expect.arrayContaining(['inline-flex', 'min-h-11', 'min-w-11']))
   })
 })
+
+describe('BillingManagePanel — Portal 本人確認', () => {
+  it('管理者のみ Portal を開く操作を表示し、サーバーの数値 scope で確認を準備する', async () => {
+    mockApi.mockResolvedValueOnce(entitlementsResponse(activePlanFixture()))
+    mockApi.mockResolvedValueOnce({ data: { scopeKind: 'USER', scopeId: 1, customerId: 'customer', transactionId: 'approval' } })
+    const wrapper = await mountSuspended(BillingManagePanel, { props: { scopeKind: 'USER', scopeId: '', canManage: true } })
+    await flushPromises()
+    await wrapper.get('[data-testid="billing-open-portal"]').trigger('click')
+    await flushPromises()
+    expect(mockApi).toHaveBeenCalledWith('/api/v1/me/billing/portal-sessions/approvals/prepare', {
+      method: 'POST', body: { scopeKind: 'USER', scopeId: 1 },
+    })
+    expect(wrapper.text()).toContain('billing.manage.portal.description')
+    expect(wrapper.text()).not.toContain('payment.purchaseReauth.amount')
+    wrapper.unmount()
+  })
+
+  it('管理権限がなければ Portal 操作を表示しない', async () => {
+    mockApi.mockResolvedValueOnce(entitlementsResponse(activePlanFixture()))
+    const wrapper = await mountSuspended(BillingManagePanel, { props: { scopeKind: 'USER', scopeId: '', canManage: false } })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="billing-open-portal"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+
+describe('BillingManagePanel — 契約ごとのカード変更', () => {
+  it('選んだ有料契約の支払い方法だけを取得する', async () => {
+    const plan = activePlanFixture()
+    const addon = activePlanFixture({
+      contractId: '00000000-0000-7000-8000-000000000002',
+      planKey: null,
+      featureKey: 'ads.hide',
+    })
+    mockApi.mockResolvedValueOnce({
+      data: { scopeKind: 'TEAM', scopeId: 42, activePlan: plan, activeAddons: [addon], entitledFeatures: [] },
+    }).mockResolvedValueOnce({
+      data: {
+        contractId: addon.contractId,
+        scopeKind: 'TEAM',
+        scopeId: 42,
+        productName: 'Ad-free',
+        status: 'UNAVAILABLE',
+        availableCards: [],
+      },
+    })
+    const wrapper = await mountSuspended(BillingManagePanel, {
+      props: { scopeKind: 'TEAM', scopeId: 'test-team', canManage: true },
+      global: { stubs: { BillingPriceReconcileTodo: true } },
+    })
+    await flushPromises()
+
+    const buttons = wrapper.findAll('[data-testid="billing-contract-card-open"]')
+    expect(buttons).toHaveLength(2)
+    expect(mockApi).toHaveBeenCalledTimes(1)
+
+    await buttons[1]!.trigger('click')
+    await flushPromises()
+
+    expect(mockApi).toHaveBeenCalledTimes(2)
+    expect(mockApi).toHaveBeenLastCalledWith(`/api/v1/me/billing/contracts/${addon.contractId}/payment-method`)
+  })
+})

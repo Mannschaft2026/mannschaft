@@ -12,6 +12,8 @@ import java.util.UUID;
 /** PR4 試練が固定する application service の境界。実装は出陣で行う。 */
 interface BillingCheckoutAccessGuard {
     void check(long actorId, EntitlementScopeKind scopeKind, long scopeId);
+
+    void checkWithPermissionLock(long actorId, EntitlementScopeKind scopeKind, long scopeId);
 }
 
 interface BillingQuoteCalculator {
@@ -38,7 +40,11 @@ interface BillingCheckoutPriceRepository {
 interface BillingCheckoutContractRepository {
     UUID reservePendingContract(BillingQuoteSnapshot quote, long actorId);
 
+    UUID reservePendingContractWithResolvedOrganization(BillingQuoteSnapshot quote, long actorId, Long organizationId);
+
     void attachStripeSession(UUID contractId, String stripeSessionId);
+
+    void lockPendingScheduleContract(UUID contractId, String sessionId, UUID billingCustomerId, String stripeCustomer);
 
     /**
      * 予約済み PENDING 契約を解放してスロットを空ける（Stripe 作成失敗時の補償）。

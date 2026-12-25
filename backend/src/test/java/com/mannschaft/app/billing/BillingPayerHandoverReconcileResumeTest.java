@@ -10,6 +10,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -59,6 +62,7 @@ class BillingPayerHandoverReconcileResumeTest {
     @Mock private BillingOperationAuthorizer billingOperationAuthorizer;
     @Mock private BillingPaymentGateway billingPaymentGateway;
     @Mock private BillingPayerHandoverTxService handoverTxService;
+    @Mock private BillingPayerHandoverActorOperations actorOperations;
     @Mock private RoleService roleService;
     @Mock private com.mannschaft.app.auth.service.WithdrawalStateQueryService withdrawalStateQueryService;
 
@@ -69,7 +73,7 @@ class BillingPayerHandoverReconcileResumeTest {
     void setUp() {
         service = new BillingPayerHandoverService(
                 handoverRequestRepository, billingContractRepository, billingOperationAuthorizer,
-                billingPaymentGateway, handoverTxService,
+                billingPaymentGateway, handoverTxService, actorOperations,
                 new BillingPayerHandoverCandidateResolver(roleService),
                 withdrawalStateQueryService, FIXED_CLOCK);
         ReflectionTestUtils.setField(service, "appBaseUrl", "http://localhost:3000");
@@ -281,65 +285,177 @@ class BillingPayerHandoverReconcileResumeTest {
     @Test
     @DisplayName("AC-37: RESUME→SWITCHING は状態を SWITCHING に戻すだけで Stripe を触らない")
     void resume_toSwitching_localOnly() {
-        given(handoverTxService.loadResumeContext(
+        given(actorOperations.loadResumeContext(
                 EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR))
                 .willReturn(new ResumeContext(handoverId, OLD_SUB, NEW_SUB));
 
         service.resumeManualIntervention(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR,
                 ResumeTarget.SWITCHING, false);
 
-        verify(handoverTxService).resumeToSwitching(handoverId);
+        verify(actorOperations).resumeToSwitching(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR);
         verify(billingPaymentGateway, never()).revertCancelAtPeriodEndForHandover(anyString(), any());
         verify(handoverTxService, never()).markFailedPendingCleanup(any(), any(), anyBoolean(), anyBoolean());
     }
 
     @Test
-    @DisplayName("AC-37/AC-32: RESUME→FAILED（差し戻しあり）は旧サブスクを継続へ戻し old_cancel_scheduled_at を NULL クリアする")
-    void resume_toFailed_withRevert() {
-        given(handoverTxService.loadResumeContext(
-                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR))
+    void changedCardWaitsForTheNextApprovalGenerationBeforeSending() {
+        UUID oldApprovalId = UUID.randomUUID();
+        UUID newApprovalId = UUID.randomUUID();
+        var due = NOW.plusSeconds(86_400);
+        var contractId = UUID.randomUUID();
+        var context = new BillingPayerHandoverTxService.RevertContext(contractId, 1L, OLD_SUB, "cus", NOW, null);
+        var newContext = new BillingPayerHandoverTxService.RevertContext(
+                contractId, 1L, OLD_SUB, "cus", NOW, oldApprovalId);
+        var oldQuote = quote("pm_old", 3800L);
+        var newQuote = quote("pm_new", 4100L);
+        var actor = new com.mannschaft.app.auth.service.PaymentApprovalActor(OPERATOR, "session");
+        var oldApproval = new BillingHandoverRevertApproval(oldApprovalId, actor, context, oldQuote, due);
+        var newApproval = new BillingHandoverRevertApproval(newApprovalId, actor, newContext, newQuote, due);
+        given(actorOperations.reserveApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, oldApproval))
                 .willReturn(new ResumeContext(handoverId, OLD_SUB, NEW_SUB));
-        given(handoverTxService.markFailedPendingCleanup(any(), any(), anyBoolean(), anyBoolean())).willReturn(true);
+        given(actorOperations.reserveApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, newApproval))
+                .willReturn(new ResumeContext(handoverId, OLD_SUB, NEW_SUB));
+        var oldIntent = new BillingPayerHandoverTxService.RevertIntent(oldApprovalId, OLD_SUB, "cus",
+                quoteHash(oldQuote, due), false, false, due);
+        var newIntent = new BillingPayerHandoverTxService.RevertIntent(newApprovalId, OLD_SUB, "cus",
+                quoteHash(newQuote, due), false, false, due);
+        var pausedIntent = new BillingPayerHandoverTxService.RevertIntent(oldApprovalId, OLD_SUB, "cus",
+                quoteHash(oldQuote, due), false, true, due);
+        given(handoverTxService.loadRevertIntent(handoverId)).willReturn(
+                java.util.Optional.of(oldIntent), java.util.Optional.of(pausedIntent), java.util.Optional.of(newIntent));
+        given(billingPaymentGateway.previewCancelResume(OLD_SUB, "cus")).willReturn(newQuote);
+        given(billingPaymentGateway.retrieveSubscription(OLD_SUB))
+                .willReturn(new SubscriptionSnapshot(OLD_SUB, "active", true, NOW, due, null));
+        given(actorOperations.advanceUnsentReversion(handoverId, oldApprovalId, true)).willReturn(true);
+        given(actorOperations.advanceUnsentReversion(handoverId, newApprovalId, false)).willReturn(true);
+        given(billingPaymentGateway.hasAppliedHandoverRevert(OLD_SUB, "cus", newApprovalId, due)).willReturn(true);
+        given(handoverTxService.finalizeApprovedReversion(handoverId, newApprovalId)).willReturn(true);
 
-        service.resumeManualIntervention(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR,
-                ResumeTarget.FAILED, true);
+        assertThatThrownBy(() -> service.resumeWithApprovedReversion(
+                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, oldApproval))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode())
+                                .isEqualTo(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED));
+        verify(billingPaymentGateway, never()).revertApprovedHandoverCancel(anyString(), any(), any());
+        verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
 
-        verify(billingPaymentGateway).cancelHandoverNewSubscription(NEW_SUB, handoverId);
-        verify(billingPaymentGateway).revertCancelAtPeriodEndForHandover(OLD_SUB, handoverId);
-        // ★運用者の判断（差し戻す・再要求しない）がその場で永続化されること（5巡目 P1-2）。
-        //   夜次の再試行はこの値を読むため、ここで刻まれないと既定に上書きされる。
-        verify(handoverTxService).markFailedPendingCleanup(
-                handoverId, java.util.List.of(PayerHandoverStatus.MANUAL_INTERVENTION), true, false);
+        service.resumeWithApprovedReversion(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, newApproval);
+        verify(billingPaymentGateway).revertApprovedHandoverCancel(OLD_SUB, handoverId, newApprovalId);
+        verify(handoverTxService).finalizeApprovedReversion(handoverId, newApprovalId);
+        verify(handoverTxService, never()).finalizeApprovedReversion(handoverId, oldApprovalId);
+        verify(handoverTxService, never()).finalizeFailure(any(), anyBoolean());
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(booleans = true)
+    void nightCleanupUsesStrictPositiveEvidenceWhenPriorDispatchIsPossible(Boolean dispatched) {
+        UUID approvalId = UUID.randomUUID();
+        var due = NOW.plusSeconds(86_400);
+        given(handoverTxService.loadFailureCleanupTarget(handoverId)).willReturn(
+                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, OLD_SUB, NEW_SUB,
+                        true, false, approvalId));
+        given(handoverTxService.loadRevertIntent(handoverId)).willReturn(java.util.Optional.of(
+                new BillingPayerHandoverTxService.RevertIntent(approvalId, OLD_SUB, "cus", "quote-hash",
+                        dispatched, false, due)));
+        given(billingPaymentGateway.hasAppliedHandoverRevert(OLD_SUB, "cus", approvalId, due)).willReturn(false, true);
+        given(handoverTxService.finalizeApprovedReversion(handoverId, approvalId)).willReturn(true);
+
+        assertThat(service.retryFailureCleanup(handoverId)).isFalse();
+        verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
+        assertThat(service.retryFailureCleanup(handoverId)).isTrue();
+        verify(billingPaymentGateway, never()).previewCancelResume(anyString(), anyString());
+        verify(billingPaymentGateway, never()).revertApprovedHandoverCancel(anyString(), any(), any());
+        verify(billingPaymentGateway, never()).revertCancelAtPeriodEndForHandover(anyString(), any());
+        verify(handoverTxService).finalizeApprovedReversion(handoverId, approvalId);
+    }
+
+    @Test
+    void staleCleanupGenerationDoesNotTouchStripeOrCloseTheReplacement() {
+        UUID oldApprovalId = UUID.randomUUID();
+        UUID newApprovalId = UUID.randomUUID();
+        given(handoverTxService.loadFailureCleanupTarget(handoverId)).willReturn(
+                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, OLD_SUB, NEW_SUB,
+                        true, false, oldApprovalId));
+        given(handoverTxService.loadRevertIntent(handoverId)).willReturn(java.util.Optional.of(
+                new BillingPayerHandoverTxService.RevertIntent(newApprovalId, OLD_SUB, "cus", "quote-hash",
+                        false, false, NOW.plusSeconds(86_400))));
+
+        assertThat(service.retryFailureCleanup(handoverId)).isFalse();
+        org.mockito.Mockito.verifyNoInteractions(billingPaymentGateway);
+        verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
+    }
+
+    @Test
+    void nightCleanupDoesNotSendWhenCurrentPermissionBlocksTheUnsentGeneration() {
+        UUID approvalId = UUID.randomUUID();
+        Instant due = NOW.plusSeconds(86_400);
+        var currentQuote = quote("pm", 3800L);
+        given(handoverTxService.loadFailureCleanupTarget(handoverId)).willReturn(
+                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, OLD_SUB, NEW_SUB,
+                        true, false, approvalId));
+        given(handoverTxService.loadRevertIntent(handoverId)).willReturn(java.util.Optional.of(
+                new BillingPayerHandoverTxService.RevertIntent(approvalId, OLD_SUB, "cus",
+                        quoteHash(currentQuote, due), false, false, due)));
+        given(billingPaymentGateway.retrieveSubscription(OLD_SUB))
+                .willReturn(new SubscriptionSnapshot(OLD_SUB, "active", true, NOW, due, null));
+        given(billingPaymentGateway.previewCancelResume(OLD_SUB, "cus")).willReturn(currentQuote);
+        given(actorOperations.advanceUnsentReversion(handoverId, approvalId, false)).willReturn(false);
+
+        assertThat(service.retryFailureCleanup(handoverId)).isFalse();
+        verify(actorOperations).advanceUnsentReversion(handoverId, approvalId, false);
+        verify(billingPaymentGateway, never()).revertApprovedHandoverCancel(anyString(), any(), any());
+        verify(handoverTxService, never()).finalizeApprovedReversion(any(), any());
+    }
+
+    @Test
+    void automaticCleanupReturnsItsFinalizationResultToTheBatch() {
+        given(handoverTxService.loadFailureCleanupTarget(handoverId)).willReturn(
+                new BillingPayerHandoverTxService.FailureCleanupTarget(handoverId, OLD_SUB, NEW_SUB,
+                        true, true, null));
+        given(handoverTxService.finalizeFailure(handoverId, true)).willReturn(false, true);
+
+        assertThat(service.retryFailureCleanup(handoverId)).isFalse();
+        assertThat(service.retryFailureCleanup(handoverId)).isTrue();
+    }
+
+    private com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote quote(String method, long amount) {
+        return new com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote(
+                OLD_SUB, "cus", method, "visa", "4242", "jpy", amount, amount, 0L, 1L, 2L, java.util.List.of());
+    }
+
+    private String quoteHash(com.mannschaft.app.payment.stripe.StripePaymentProvider.CancelResumeQuote quote, Instant due) {
+        return new com.mannschaft.app.common.token.SecretTokenVault().hash(
+                BillingHandoverRevertApproval.quoteContents(quote, due));
     }
 
     @Test
     @DisplayName("AC-37: RESUME→FAILED（差し戻しなし）は運用者の判断どおり旧サブスクの予約に触れない")
     void resume_toFailed_withoutRevert() {
-        given(handoverTxService.loadResumeContext(
+        given(actorOperations.loadResumeContext(
                 EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR))
                 .willReturn(new ResumeContext(handoverId, OLD_SUB, NEW_SUB));
-        given(handoverTxService.markFailedPendingCleanup(any(), any(), anyBoolean(), anyBoolean())).willReturn(true);
+        given(actorOperations.reserveManualFailure(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR)).willReturn(true);
 
         service.resumeManualIntervention(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR,
                 ResumeTarget.FAILED, false);
 
         verify(billingPaymentGateway, never()).revertCancelAtPeriodEndForHandover(anyString(), any());
         // ★「差し戻さない」という判断も永続化する（5巡目 P1-2）。
-        verify(handoverTxService).markFailedPendingCleanup(
-                handoverId, java.util.List.of(PayerHandoverStatus.MANUAL_INTERVENTION), false, false);
+        verify(actorOperations).reserveManualFailure(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR);
     }
 
     @Test
     @DisplayName("P1-1: RESUME→FAILED も CAS 先行——CAS に負けたら Stripe に触れない")
     void resume_toFailed_casLost_doesNotTouchStripe() {
-        given(handoverTxService.loadResumeContext(
+        given(actorOperations.loadResumeContext(
                 EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR))
                 .willReturn(new ResumeContext(handoverId, OLD_SUB, NEW_SUB));
         // 別 worker が先に状態を進めた＝CAS は拒否する。
-        given(handoverTxService.markFailedPendingCleanup(any(), any(), anyBoolean(), anyBoolean())).willReturn(false);
+        given(actorOperations.reserveManualFailure(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR)).willReturn(false);
 
         service.resumeManualIntervention(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR,
-                ResumeTarget.FAILED, true);
+                ResumeTarget.FAILED, false);
 
         verify(billingPaymentGateway, never()).cancelHandoverNewSubscription(anyString(), any());
         verify(billingPaymentGateway, never()).revertCancelAtPeriodEndForHandover(anyString(), any());
@@ -349,15 +465,15 @@ class BillingPayerHandoverReconcileResumeTest {
     @Test
     @DisplayName("P1-2: 後始末が落ちたら完了を記録しない（FAILED のまま old_cancel_scheduled_at を残し夜次で回収）")
     void resume_toFailed_cleanupFails_doesNotFinish() {
-        given(handoverTxService.loadResumeContext(
+        given(actorOperations.loadResumeContext(
                 EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR))
                 .willReturn(new ResumeContext(handoverId, OLD_SUB, NEW_SUB));
-        given(handoverTxService.markFailedPendingCleanup(any(), any(), anyBoolean(), anyBoolean())).willReturn(true);
+        given(actorOperations.reserveManualFailure(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR)).willReturn(true);
         willThrow(stripeTransient())
                 .given(billingPaymentGateway).cancelHandoverNewSubscription(NEW_SUB, handoverId);
 
         assertThatThrownBy(() -> service.resumeManualIntervention(
-                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR, ResumeTarget.FAILED, true))
+                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR, ResumeTarget.FAILED, false))
                 .isInstanceOf(BusinessException.class);
 
         verify(handoverTxService, never()).finalizeFailure(any(), org.mockito.ArgumentMatchers.anyBoolean());
@@ -366,7 +482,7 @@ class BillingPayerHandoverReconcileResumeTest {
     @Test
     @DisplayName("AC-37: MANUAL_INTERVENTION 以外からの RESUME は拒否される（Tx 層の検証が伝播する）")
     void resume_rejectedWhenNotManualIntervention() {
-        given(handoverTxService.loadResumeContext(
+        given(actorOperations.loadResumeContext(
                 EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR))
                 .willThrow(new BusinessException(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE));
 
@@ -374,6 +490,6 @@ class BillingPayerHandoverReconcileResumeTest {
                 EntitlementScopeKind.TEAM, TEAM_ID, handoverId, OPERATOR, ResumeTarget.SWITCHING, false))
                 .isInstanceOf(BusinessException.class);
 
-        verify(handoverTxService, never()).resumeToSwitching(any());
+        verify(actorOperations, never()).resumeToSwitching(any(), any(), any(), any());
     }
 }

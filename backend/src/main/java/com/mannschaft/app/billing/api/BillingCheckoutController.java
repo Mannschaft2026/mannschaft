@@ -3,11 +3,13 @@ package com.mannschaft.app.billing.api;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.api.dto.BillingQuoteResponse;
 import com.mannschaft.app.billing.api.dto.CreateBillingCheckoutSessionRequest;
 import com.mannschaft.app.billing.api.dto.CreateBillingQuoteRequest;
 import com.mannschaft.app.common.ApiResponse;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
@@ -41,24 +43,8 @@ import java.util.function.Supplier;
  * SpEL のパス引数では守れず、必ずサービス層で actor と突き合わせる必要がある
  * （checkout は quote の所有者一致も併せて検証し、他人の quote は失効と同じ 409 に畳む）。</p>
  *
- * <p><b>冪等性（BC-23）</b>: どちらも {@code Idempotency-Key} ヘッダ必須（欠落時は Spring が
- * {@code MissingRequestHeaderException} → 400）。ヘッダを受け取るだけでは二重実行は塞げないため、
- * 両入口とも {@link BillingDurableIdempotencyService} の {@code begin}/{@code complete} を必ず通す。
- * begin の 3 分岐は HTTP 応答へ次のとおり写す。</p>
- * <ul>
- *   <li>REPLAY — 保存済みの status と body をそのまま返す（サービスへは到達しない）。
- *       保存済み本文が無い（＝先行要求が FAILED で確定した）場合は 021/409 とし、
- *       利用者には新しいキーでの再送を求める（失敗の再現ではなく再実行の抑止が目的）。</li>
- *   <li>PROCESSING — {@link BillingIdempotencyProcessingException} で 409 ＋ {@code Retry-After}。</li>
- *   <li>ACQUIRED — 本処理を実行し、成功時に status と body を耐久化（complete）する。
- *       失敗時は FAILED へ確定させてから元の例外をそのまま送出する（症状を隠さない）。</li>
- * </ul>
- * <p>Stripe 側の二重 Session 作成は、これに加えて application service が渡す
- * Stripe idempotency key で塞ぐ（二段構え）。</p>
- *
- * <p><b>トランザクション</b>: 本 controller は {@code @Transactional} を持たない。冪等レコードの
- * 予約（PROCESSING）→ commit → 外部 Stripe → CAS 確定、という設計順序を成立させるため、
- * 境界は各ポート実装（アダプタ）側の短いトランザクションに置いている。</p>
+ * <p>見積り発行の応答は冪等キーで耐久化される。Checkout の実行では本人確認の状態を照合する。
+ * 現行のStripe起票方式は見積りの請求条件を保証できないため、確認後も旧方式への送信とURLの再取得を停止する。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -69,14 +55,15 @@ public class BillingCheckoutController {
 
     /** 冪等レコードの request path（{@code uk_bai_actor_request} の一部）。 */
     static final String QUOTE_PATH = "/api/v1/me/billing/quotes";
-    static final String CHECKOUT_PATH = BillingCheckoutApplicationService.IDEMPOTENCY_PATH;
     private static final String METHOD = "POST";
     private static final String DATA_FIELD = "data";
 
     private final BillingQuoteService quoteService;
-    private final BillingCheckoutApplicationService checkoutApplicationService;
+    private final BillingCheckoutApprovalService checkoutApprovals;
     private final BillingDurableIdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private BillingCheckoutApprovedFlow approvedFlow;
 
     /**
      * 見積り（quote）を発行する。有効期間は 10 分で、Checkout 直前に再照合される。
@@ -98,7 +85,7 @@ public class BillingCheckoutController {
     }
 
     /**
-     * quote を消費して Stripe Checkout Session を作成する。
+     * 承認済みの取引を照合する。Stripe の請求条件を検証できる方式の公開まで、支払いの開始を保留する。
      *
      * @param request        消費する quote
      * @param idempotencyKey 冪等キー（必須・Stripe への再送も同一キーに束縛する）
@@ -107,15 +94,21 @@ public class BillingCheckoutController {
     @PostMapping("/me/billing/checkout-sessions")
     @PreAuthorize("isAuthenticated()")
     @Operation(summary = "Checkout Session 作成",
-            description = "quote の所有者・scope・価格・月境界を再検証してから Stripe Checkout を作成する。Idempotency-Key 必須。")
+            description = "同じ見積りとログインセッションの本人確認が必要。Stripeで請求条件を照合できるまで起票を保留する。Idempotency-Key 必須。")
     public ResponseEntity<ApiResponse<BillingCheckoutApplicationService.CheckoutSessionResponse>>
             createCheckoutSession(
                     @Valid @RequestBody CreateBillingCheckoutSessionRequest request,
-                    @RequestHeader("Idempotency-Key") String idempotencyKey) {
-        Long actorId = SecurityUtils.getCurrentUserId();
-        return idempotent(actorId, CHECKOUT_PATH, idempotencyKey, request,
-                BillingCheckoutApplicationService.CheckoutSessionResponse.class,
-                () -> checkoutApplicationService.create(actorId, request, idempotencyKey));
+                    @RequestHeader("Idempotency-Key") String idempotencyKey,
+                    HttpServletRequest httpRequest) {
+        var actor = PaymentApprovalActor.require(httpRequest);
+        if (!checkoutApprovals.approvedCheckoutTestEnabled() || approvedFlow == null) {
+            checkoutApprovals.requireConfirmed(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId());
+            throw new BusinessException(EntitlementErrorCode.CHECKOUT_SESSION_FAILED);
+        }
+        // 新規は税率固定 binding を consume、既存試行は所有者・session・approval を耐久正本で照合する。
+        // 消費済みの承認へ requireVerified を重ねると同一試行の再送を阻害する。
+        var result = approvedFlow.create(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId(), idempotencyKey);
+        return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
     }
 
     /**

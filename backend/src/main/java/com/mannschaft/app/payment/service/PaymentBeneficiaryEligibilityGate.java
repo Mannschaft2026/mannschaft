@@ -3,8 +3,8 @@ package com.mannschaft.app.payment.service;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.family.service.CareLinkService;
-import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +28,7 @@ import java.util.Set;
  *       TEAM は応援者も所属していれば可、ORGANIZATION は配下チームの応援者を除外する。</li>
  *   <li><b>設定 ON（既定）</b>: 全スコープで純 SUPPORTER を除外する。TEAM は {@code hasRoleOrAbove(.., "TEAM", "MEMBER")}。
  *       ORGANIZATION は {@code hasRoleOrAbove(.., "ORGANIZATION", "MEMBER")} または
- *       {@link OrganizationMembershipService#isInOrgDistributionAudience}（配下チームの MEMBER を許容）。</li>
+ *       共通の所属照会による配下チームの MEMBER を許容する。</li>
  *   <li>退会済み・inactive は上記の判定が {@code left_at IS NULL} 等で除外する。</li>
  *   <li>スコープ（team / org）が未設定の不整合データは判定不能のため<b>非適格</b>（fail-closed・症状を隠さない）。</li>
  * </ul>
@@ -52,11 +52,18 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class PaymentBeneficiaryEligibilityGate {
 
-    private final AccessControlService accessControlService;
+    private final PaymentBeneficiaryBatchEligibility batchEligibility;
+    private final ScopeContentAccessGate scopeAccess;
     private final PaymentBeneficiarySettingService paymentBeneficiarySettingService;
-    private final OrganizationMembershipService organizationMembershipService;
     private final ParentalConsentService parentalConsentService;
     private final CareLinkService careLinkService;
+
+    public record EligibilitySubject(Long userId, Long teamId, Long organizationId) { }
+
+    /** 全件を要求ごとに再評価し、未判定は false として返す。 */
+    public java.util.Map<EligibilitySubject, Boolean> isBeneficiaryEligibleBatch(java.util.List<EligibilitySubject> subjects) {
+        return batchEligibility.evaluate(subjects);
+    }
 
     /**
      * 受益者が項目スコープの適格者（所属する受益者）かを返す。
@@ -92,17 +99,7 @@ public class PaymentBeneficiaryEligibilityGate {
             return false;
         }
 
-        if (!memberOnly) {
-            // 設定 OFF: 従来挙動（応援者も受益者可。TEAM は SUPPORTER 許容・ORG は配下 SUPPORTER 除外）。
-            return accessControlService.isMemberOrDescendant(beneficiaryUserId, scopeId, scopeType, false);
-        }
-
-        // 設定 ON（既定・会員のみ）: 全スコープで純 SUPPORTER を除外し、組織配下 MEMBER は許容する。
-        if ("ORGANIZATION".equals(scopeType)) {
-            return accessControlService.hasRoleOrAbove(beneficiaryUserId, scopeId, "ORGANIZATION", "MEMBER")
-                    || organizationMembershipService.isInOrgDistributionAudience(scopeId, beneficiaryUserId, false);
-        }
-        return accessControlService.hasRoleOrAbove(beneficiaryUserId, scopeId, "TEAM", "MEMBER");
+        return scopeAccess.isBeneficiaryMemberForWrite(beneficiaryUserId, scopeId, scopeType, memberOnly);
     }
 
     /**

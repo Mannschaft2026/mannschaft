@@ -1,6 +1,6 @@
 package com.mannschaft.app.payment.service;
 
-import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.payment.event.PaymentRequestPaidAuditEvent;
 import com.mannschaft.app.payment.PaymentRequestPaymentAttemptStatus;
 import com.mannschaft.app.payment.PaymentRequestStatus;
 import com.mannschaft.app.payment.entity.PaymentRequestEntity;
@@ -12,7 +12,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.Map;
 import java.util.UUID;
@@ -21,6 +24,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentRequestPaymentWebhookServiceTest {
@@ -32,7 +36,7 @@ class PaymentRequestPaymentWebhookServiceTest {
     @Mock
     private TeamPaymentAdvanceService teamPaymentAdvanceService;
     @Mock
-    private AuditLogService auditLogService;
+    private ApplicationEventPublisher events;
     @Mock
     private PaymentRequestPaymentAttemptEntity attempt;
     @Mock
@@ -69,6 +73,8 @@ class PaymentRequestPaymentWebhookServiceTest {
         UUID attemptId = UUID.randomUUID();
         UUID requestId = UUID.randomUUID();
         UUID escrowId = UUID.randomUUID();
+        UUID advanceId = UUID.randomUUID();
+        LocalDateTime paidAt = LocalDateTime.parse("2026-12-22T00:25:00.123");
         given(attemptRepository.findByStripePaymentIntentIdForUpdate("pi_123")).willReturn(Optional.of(attempt));
         given(attempt.getStatus()).willReturn(PaymentRequestPaymentAttemptStatus.REQUIRES_ACTION);
         given(attempt.getPaymentRequestId()).willReturn(requestId);
@@ -76,6 +82,9 @@ class PaymentRequestPaymentWebhookServiceTest {
         given(attempt.getEscrowTransactionId()).willReturn(escrowId);
         given(paymentRequestRepository.findByIdAndDeletedAtIsNullForUpdate(requestId)).willReturn(Optional.of(request));
         given(request.getCurrentPaymentAttemptId()).willReturn(attemptId);
+        given(request.getStatus()).willReturn(PaymentRequestStatus.PROCESSING);
+        given(request.getPaidAt()).willReturn(paidAt);
+        given(advance.getId()).willReturn(advanceId);
         given(request.getOrganizationId()).willReturn(1L);
         given(request.getPayerScopeId()).willReturn(2L);
         given(request.getFaceAmount()).willReturn(3000);
@@ -89,6 +98,8 @@ class PaymentRequestPaymentWebhookServiceTest {
         verify(attempt).succeed();
         verify(request).markAsPaid(escrowId);
         verify(teamPaymentAdvanceService).createAdvance(1L, 2L, 3L, escrowId, requestId, 3000, "JPY");
+        verify(events).publishEvent(new PaymentRequestPaidAuditEvent(3L, 1L, advanceId, escrowId, requestId,
+                Instant.parse("2026-12-21T15:25:00Z")));
     }
 
     @Test
@@ -107,6 +118,25 @@ class PaymentRequestPaymentWebhookServiceTest {
                 org.mockito.ArgumentMatchers.any(),
                 org.mockito.ArgumentMatchers.anyInt(),
                 org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void 別の成功試行からも支払済み請求の監査を再発行しない() {
+        UUID attemptId = UUID.randomUUID();
+        UUID requestId = UUID.randomUUID();
+        given(attemptRepository.findByStripePaymentIntentIdForUpdate("pi_other")).willReturn(Optional.of(attempt));
+        given(attempt.getStatus()).willReturn(PaymentRequestPaymentAttemptStatus.REQUIRES_ACTION);
+        given(attempt.getPaymentRequestId()).willReturn(requestId);
+        given(attempt.getId()).willReturn(attemptId);
+        given(paymentRequestRepository.findByIdAndDeletedAtIsNullForUpdate(requestId)).willReturn(Optional.of(request));
+        given(request.getCurrentPaymentAttemptId()).willReturn(attemptId);
+        given(request.getStatus()).willReturn(PaymentRequestStatus.PAID);
+
+        service().succeed("pi_other");
+
+        verify(attempt).succeed();
+        verify(request, never()).markAsPaid(any());
+        verifyNoInteractions(teamPaymentAdvanceService, events);
     }
 
     @Test
@@ -173,6 +203,6 @@ class PaymentRequestPaymentWebhookServiceTest {
                 attemptRepository,
                 paymentRequestRepository,
                 teamPaymentAdvanceService,
-                auditLogService);
+                events);
     }
 }

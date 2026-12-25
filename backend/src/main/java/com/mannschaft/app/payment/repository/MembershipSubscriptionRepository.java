@@ -5,6 +5,7 @@ import com.mannschaft.app.payment.MembershipSubscriptionStatus;
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -91,6 +92,20 @@ public interface MembershipSubscriptionRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM MembershipSubscriptionEntity s WHERE s.id = :id AND s.deletedAt IS NULL")
     Optional<MembershipSubscriptionEntity> findByIdForUpdate(@Param("id") UUID id);
+
+    /** 解約受付が先行した場合は再開による状態変更をしない。 */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE MembershipSubscriptionEntity s SET s.skipUntil = NULL "
+            + "WHERE s.id = :id AND s.deletedAt IS NULL AND s.status = com.mannschaft.app.payment.MembershipSubscriptionStatus.ACTIVE "
+            + "AND s.cancelAtPeriodEnd = false AND s.userCancelIntentId IS NULL "
+            + "AND s.eligibilityCancelIntentId IS NULL AND s.skipUntil = :expectedSkip")
+    int clearSkipIfResumeAllowed(@Param("id") UUID id, @Param("expectedSkip") java.time.LocalDate expectedSkip);
+
+    /** ロック後に評価する未完了の集金再開意図。 */
+    @Query(value = "SELECT COUNT(*) FROM membership_approval_attempts WHERE operation = 'RESUME' "
+            + "AND item_id = :itemId AND beneficiary_id = :beneficiaryId "
+            + "AND stage IN ('RESERVED','CONSUMING','AUTHORIZED','STARTED','UNCERTAIN')", nativeQuery = true)
+    long countOpenResumes(@Param("itemId") Long itemId, @Param("beneficiaryId") Long beneficiaryId);
 
     /**
      * 払い手視点の継続課金一覧（指定状態・idx_ms_payer で引く）。

@@ -2,6 +2,14 @@ package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.payment.dto.MemberRefundExecutionRequest;
+import com.mannschaft.app.payment.dto.MemberRefundExecutionResponse;
+import com.mannschaft.app.payment.service.MemberRefundApprovalService;
+import com.mannschaft.app.payment.service.MemberRefundExecutionService;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.BulkPaymentRequest;
@@ -60,6 +68,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 public class OrganizationPaymentController {
 
     private final MemberPaymentService memberPaymentService;
+    private final MemberRefundExecutionService memberRefundExecutionService;
     private final PaymentItemService paymentItemService;
     private final AccessControlService accessControlService;
 
@@ -171,16 +180,22 @@ public class OrganizationPaymentController {
             reason = "既存決済の実返金義務をGate状態にかかわらず履行するため")
     @PostMapping("/payments/{paymentId}/refund")
     @Operation(summary = "組織支払い全額返金")
-    public ResponseEntity<ApiResponse<MemberPaymentResponse>> refundPayment(
+    public ResponseEntity<ApiResponse<MemberRefundExecutionResponse>> refundPayment(
             @PathVariable Long id,
             @PathVariable Long itemId,
-            @PathVariable Long paymentId) {
+            @PathVariable Long paymentId,
+            @RequestBody(required = false) MemberRefundExecutionRequest request,
+            HttpServletRequest httpRequest) {
         Long userId = SecurityUtils.getCurrentUserId();
         // 最重要案件: Stripe 実返金。ORG ADMIN 以上のみ＋itemId の組織帰属検証（BOLA 是正）を通す。
         accessControlService.checkAdminOrAbove(userId, id, "ORGANIZATION");
         paymentItemService.findByIdAndOrganizationIdOrThrow(itemId, id);
-        MemberPaymentResponse response = memberPaymentService.refundPayment(
-                itemId, paymentId, userId);
-        return ResponseEntity.ok(ApiResponse.of(response));
+        if (request == null || request.transactionId() == null) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        var actor = PaymentApprovalActor.require(httpRequest);
+        var result = memberRefundExecutionService.execute(MemberRefundApprovalService.Scope.ORGANIZATION,
+                id, itemId, paymentId, request.transactionId(), actor);
+        return ResponseEntity.ok(ApiResponse.of(new MemberRefundExecutionResponse(result.attemptId(), result.status().name())));
     }
 }

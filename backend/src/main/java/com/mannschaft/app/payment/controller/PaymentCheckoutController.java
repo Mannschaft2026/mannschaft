@@ -1,6 +1,15 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalRateLimit;
+import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteRequest;
+import com.mannschaft.app.payment.service.MemberPaymentApprovalService;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.constraints.NotNull;
+import java.util.UUID;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.payment.dto.ConnectCheckoutResponse;
 import com.mannschaft.app.payment.dto.ConnectCheckoutStatusResponse;
@@ -59,6 +68,64 @@ public class PaymentCheckoutController {
 
     private final MemberPaymentService memberPaymentService;
     private final PaymentItemAccessFacade paymentItemAccessFacade;
+    private final MemberPaymentApprovalService approvalService;
+    private final PaymentApprovalRateLimit approvalRateLimit;
+
+    public record ApprovalRequest(@NotNull Long beneficiaryUserId, UUID transactionId,
+                                  WebAuthnReauthenticateCompleteRequest assertion, String code) { }
+
+    private PaymentApprovalActor limitedActor(HttpServletRequest request) {
+        var actor = PaymentApprovalActor.require(request);
+        approvalRateLimit.check(request, actor);
+        return actor;
+    }
+
+    @AuthorizedInService
+    @PostMapping("/checkout/approvals/prepare")
+    @Operation(operationId = "prepareMemberFeeApproval")
+    public ResponseEntity<?> prepareApproval(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
+                                              HttpServletRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(approvalService.prepare(itemId, body.beneficiaryUserId(), limitedActor(request))));
+    }
+
+    @AuthorizedInService
+    @PostMapping("/checkout/approvals/passkey/begin")
+    @Operation(operationId = "beginMemberFeeApprovalPasskey")
+    public ResponseEntity<?> beginApproval(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
+                                            HttpServletRequest request) {
+        return ResponseEntity.ok(approvalService.begin(itemId, body.beneficiaryUserId(), limitedActor(request), body.transactionId()));
+    }
+
+    @AuthorizedInService
+    @PostMapping("/checkout/approvals/passkey/complete")
+    @Operation(operationId = "completeMemberFeeApprovalPasskey")
+    public ResponseEntity<?> completeApproval(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
+                                               HttpServletRequest request) {
+        var actor = limitedActor(request);
+        if (body.assertion() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        approvalService.complete(itemId, body.beneficiaryUserId(), actor, body.transactionId(), body.assertion());
+        return ResponseEntity.ok(ApiResponse.of("success"));
+    }
+
+    @AuthorizedInService
+    @PostMapping("/checkout/approvals/email/send")
+    @Operation(operationId = "sendMemberFeeApprovalEmailCode")
+    public ResponseEntity<?> sendApprovalEmail(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
+                                                HttpServletRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(approvalService.sendEmail(itemId, body.beneficiaryUserId(),
+                limitedActor(request), body.transactionId())));
+    }
+
+    @AuthorizedInService
+    @PostMapping("/checkout/approvals/email/verify")
+    @Operation(operationId = "verifyMemberFeeApprovalEmailCode")
+    public ResponseEntity<?> verifyApprovalEmail(@PathVariable Long itemId, @Valid @RequestBody ApprovalRequest body,
+                                                  HttpServletRequest request) {
+        var actor = limitedActor(request);
+        if (body.code() == null || body.code().isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        approvalService.verifyEmail(itemId, body.beneficiaryUserId(), actor, body.transactionId(), body.code());
+        return ResponseEntity.ok(ApiResponse.of("success"));
+    }
 
     /**
      * 支払い項目を ID で取得する（Issue #2657: TERM 型の有効期間表示等・加入ページ用）。
@@ -110,16 +177,20 @@ public class PaymentCheckoutController {
     public ResponseEntity<ApiResponse<ConnectCheckoutResponse>> createConnectCheckout(
             @PathVariable Long itemId,
             @RequestHeader("Idempotency-Key") @jakarta.validation.constraints.NotBlank String idempotencyKeyHeader,
-            @Valid @RequestBody MembershipCheckoutRequest request) {
+            @Valid @RequestBody MembershipCheckoutRequest request, HttpServletRequest servletRequest) {
 
-        Long payerUserId = SecurityUtils.getCurrentUserId();
         String idempotencyKey = idempotencyKeyHeader.trim();
         if (idempotencyKey.isEmpty() || idempotencyKey.length() > 255) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idempotency-Key は空白にできません");
         }
 
-        ConnectCheckoutResponse response = paymentItemAccessFacade.createConnectCheckout(
-                itemId, request.getBeneficiaryUserId(), payerUserId, idempotencyKey);
+        var actor = PaymentApprovalActor.require(servletRequest);
+        if (request.getApprovalId() == null) {
+            paymentItemAccessFacade.requirePurchasable(itemId, request.getBeneficiaryUserId(), actor.userId());
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        ConnectCheckoutResponse response = approvalService.checkout(itemId, request.getBeneficiaryUserId(),
+                actor, request.getApprovalId(), idempotencyKey);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

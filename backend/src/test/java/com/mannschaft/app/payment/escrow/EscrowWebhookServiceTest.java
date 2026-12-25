@@ -5,6 +5,7 @@ import com.mannschaft.app.payment.WebhookProcessStatus;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.escrow.event.EscrowCapturedEvent;
 import com.mannschaft.app.payment.service.PaymentRequestPaymentWebhookService;
+import com.mannschaft.app.payment.service.MembershipApprovalAttemptStore;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.DisplayName;
@@ -27,6 +28,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * F22.1 統一決済 P2-b: {@link EscrowWebhookService}（与信系 platform Webhook）単体テスト。
@@ -44,6 +46,7 @@ class EscrowWebhookServiceTest {
     @Mock private LedgerEntryRepository ledgerEntryRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private PaymentRequestPaymentWebhookService paymentRequestPaymentWebhookService;
+    @Mock private MembershipApprovalAttemptStore membershipApprovalAttempts;
 
     @InjectMocks private EscrowWebhookService service;
 
@@ -65,6 +68,29 @@ class EscrowWebhookServiceTest {
                 .build();
         e.setId(ESCROW_ID);
         return e;
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void 相関する承認済み初回会費だけがエスクロー連結前の再送対象になる(boolean authorized) {
+        UUID attemptId = UUID.randomUUID();
+        var event = new StripePaymentProvider.EscrowWebhookEventInfo("evt_early", "payment_intent.succeeded", false,
+                "pi_early", "succeeded", null, null, null, Map.of(), false,
+                1025L, "jpy", "cus_same", "acct_same", "membership-initial-" + attemptId);
+        given(stripePaymentProvider.constructEscrowEvent(any(), any())).willReturn(event);
+        given(idempotencyService.tryBegin("evt_early", "payment_intent.succeeded", false)).willReturn(true);
+        given(escrowTransactionRepository.findByStripePaymentIntentIdForUpdate("pi_early")).willReturn(Optional.empty());
+        given(membershipApprovalAttempts.matchesStartedInitialCapture(attemptId, "cus_same", 1025L, "acct_same"))
+                .willReturn(authorized);
+        if (authorized) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class);
+            verify(idempotencyService).markFailed("evt_early");
+        } else {
+            service.handleWebhook("payload", "sig");
+            verify(idempotencyService).markProcessed("evt_early", WebhookProcessStatus.IGNORED);
+        }
+        verifyNoInteractions(ledgerEntryRepository, eventPublisher);
     }
 
     @Test

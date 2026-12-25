@@ -1,7 +1,11 @@
 package com.mannschaft.app.payment.service;
 
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.UserOperationErrorCode;
+import com.mannschaft.app.auth.service.UserOperationGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
+import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.PaymentMapper;
 import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
@@ -21,7 +25,12 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionBudget.THREE;
 
 /**
  * 会費項目の購入・取得の入口（CMP-261202-0850 — 会費加入・単発決済の受益者スコープ所属チェック漏れ・P1）。
@@ -73,6 +82,7 @@ public class PaymentItemAccessFacade {
     private final MembershipSubscriptionService membershipSubscriptionService;
     private final PayableDuesService payableDuesService;
     private final PaymentMapper paymentMapper;
+    private final UserOperationGuard activeUsers;
 
     /**
      * 支払い項目を ID で取得する（加入ページの表示用・Issue #2657）。
@@ -117,6 +127,20 @@ public class PaymentItemAccessFacade {
         return memberPaymentService.createConnectCheckout(itemId, beneficiaryUserId, payerUserId, idempotencyKey);
     }
 
+    /** 継続加入の確認画面と実行で同じ購入権原を再評価する。 */
+    public void requireSubscriptionPurchase(Long itemId, Long payerUserId, Long beneficiaryUserId) {
+        requirePurchasable(itemId, beneficiaryUserId, payerUserId);
+    }
+
+    public ConnectCheckoutResponse createApprovedConnectCheckout(Long itemId, Long beneficiaryUserId,
+            Long payerUserId, String idempotencyKey,
+            com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot snapshot) {
+        requirePurchasable(itemId, beneficiaryUserId, payerUserId);
+        var relationship = paymentAuthorizationService.authorizePayment(payerUserId, beneficiaryUserId, itemId, false);
+        return memberPaymentService.createApprovedConnectCheckout(itemId, beneficiaryUserId, payerUserId,
+                idempotencyKey, snapshot, relationship);
+    }
+
     /**
      * 継続課金に加入する（払い手の権原 → 受益者適格 → 加入）。
      *
@@ -127,6 +151,16 @@ public class PaymentItemAccessFacade {
         requirePurchasable(itemId, beneficiaryUserId, payerUserId);
         return MembershipSubscriptionResponse.from(membershipSubscriptionService.subscribe(
                 itemId, payerUserId, beneficiaryUserId, billingAnchorDay, idempotencyKey));
+    }
+
+    /** 検証済みの加入意図を現役ユーザーの保護下で確定する。 */
+    MembershipSubscriptionResponse subscribeApproved(MembershipInitialQuoteService.Quote quote, UUID attemptId) {
+        if (quote.payerId() == null || quote.beneficiaryId() == null) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        // auth、加入決済、初回 escrow の独立 INSERT で最大三接続。
+        return withActiveParticipants(List.of(quote.payerId(), quote.beneficiaryId()), () ->
+                MembershipSubscriptionResponse.from(membershipSubscriptionService.subscribeApproved(quote, attemptId)));
     }
 
     /**
@@ -148,7 +182,7 @@ public class PaymentItemAccessFacade {
      *
      * @see MembershipSubscriptionService#resume
      */
-    public MembershipSubscriptionResponse resume(java.util.UUID subscriptionId, Long actorUserId) {
+    public MembershipSubscriptionService.OwnedSubscriptionView requireResumeAllowed(java.util.UUID subscriptionId, Long actorUserId) {
         MembershipSubscriptionService.OwnedSubscriptionView subscription =
                 membershipSubscriptionService.findOwnedOrThrow(subscriptionId, actorUserId);
         PaymentItemEntity item = paymentItemService.findByIdOrThrow(subscription.paymentItemId());
@@ -160,8 +194,51 @@ public class PaymentItemAccessFacade {
         if (subscription.cancelAtPeriodEnd()) {
             throw MembershipSubscriptionService.endingAtPeriodEnd(subscription.currentPeriodEnd());
         }
+        return subscription;
+    }
+
+    public MembershipSubscriptionService.ResumeTerms readResumeTerms(java.util.UUID subscriptionId, Long actorUserId) {
+        requireResumeAllowed(subscriptionId, actorUserId);
+        return membershipSubscriptionService.readResumeTerms(subscriptionId, actorUserId);
+    }
+
+    public MembershipSubscriptionResponse resumeReplay(java.util.UUID subscriptionId, Long actorUserId) {
+        requireResumeAllowed(subscriptionId, actorUserId);
+        return MembershipSubscriptionResponse.from(membershipSubscriptionService.findResumeReplay(subscriptionId, actorUserId));
+    }
+
+    public MembershipSubscriptionResponse resumeApproved(java.util.UUID subscriptionId, Long actorUserId,
+            MembershipSubscriptionService.ResumeTerms expected, String idempotencyKey) {
+        var subscription = requireResumeAllowed(subscriptionId, actorUserId);
+        if (actorUserId == null || expected.payerId() == null || expected.beneficiaryId() == null) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        if (!Objects.equals(subscription.payerUserId(), expected.payerId())
+                || !Objects.equals(subscription.beneficiaryUserId(), expected.beneficiaryId())) {
+            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
+        }
+        // auth、項目の排他、短い契約トランザクションで最大三接続。
+        return withActiveParticipants(List.of(actorUserId, subscription.payerUserId(), subscription.beneficiaryUserId()),
+                () -> MembershipSubscriptionResponse.from(membershipSubscriptionService.resumeApproved(
+                        subscriptionId, actorUserId, expected, idempotencyKey)));
+    }
+
+    private <T> T withActiveParticipants(List<Long> userIds, Supplier<T> operation) {
+        try {
+            return activeUsers.withActiveUsers(userIds, THREE, operation);
+        } catch (BusinessException e) {
+            if (e.getErrorCode() == UserOperationErrorCode.NOT_ALLOWED) {
+                throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+            }
+            throw e;
+        }
+    }
+
+    public MembershipSubscriptionResponse resume(java.util.UUID subscriptionId, Long actorUserId) {
+        requireResumeAllowed(subscriptionId, actorUserId);
         return MembershipSubscriptionResponse.from(membershipSubscriptionService.resume(subscriptionId, actorUserId));
     }
+
 
     /**
      * 複数の会費をまとめて決済起票する（結果はリクエストの項目順）。
@@ -237,7 +314,7 @@ public class PaymentItemAccessFacade {
      * 権原は項目を参照しないため、403 は項目の存否に依存しない。委譲先のサービスも権原検証を再実行する
      * （二重防御・権原はキャッシュしない）。
      */
-    private void requirePurchasable(Long itemId, Long beneficiaryUserId, Long payerUserId) {
+    public void requirePurchasable(Long itemId, Long beneficiaryUserId, Long payerUserId) {
         paymentAuthorizationService.authorizePayment(payerUserId, beneficiaryUserId, itemId, false);
         PaymentItemEntity item = paymentItemService.findByIdOrThrow(itemId);
         eligibilityGate.requireBeneficiaryEligible(beneficiaryUserId, item.getTeamId(), item.getOrganizationId());

@@ -68,8 +68,10 @@ class MemberPaymentServiceTest {
     void wireEligibilityGate() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentBeneficiaryEligibilityGate",
                 new com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate(
-                        accessControlService, paymentBeneficiarySettingService, organizationMembershipService,
-                        null, null));
+                        org.mockito.Mockito.mock(com.mannschaft.app.payment.service.PaymentBeneficiaryBatchEligibility.class),
+                        new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, null, null,
+                                organizationMembershipService, null, null),
+                        paymentBeneficiarySettingService, null, null));
     }
 
     private static final Long PAYMENT_ITEM_ID = 1L;
@@ -912,7 +914,7 @@ class MemberPaymentServiceTest {
                     .escrowTransactionId(ESCROW_ID)
                     .build();
 
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID))
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID))
                     .willReturn(Optional.of(pendingPayment));
             given(paymentItemService.findByIdOrThrow(PAYMENT_ITEM_ID)).willReturn(paymentItem);
 
@@ -948,7 +950,7 @@ class MemberPaymentServiceTest {
                     .escrowTransactionId(ESCROW_ID)
                     .build();
 
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID))
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID))
                     .willReturn(Optional.of(pendingPayment));
             given(paymentItemService.findByIdOrThrow(PAYMENT_ITEM_ID)).willReturn(paymentItem);
 

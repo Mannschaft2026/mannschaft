@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
+import { provideStripeOperationNotice } from '~/composables/useStripeOperationNotice'
+
+const { pending: stripePending, delayed: stripeDelayed } = provideStripeOperationNotice()
 // html[lang] をアクティブなロケールに追従させる。
 // locale が変わるたびにリアクティブに更新されるため、
 // リロード後・言語切替後ともに document.documentElement.lang が正しい値になる（AC-12 対応）。
@@ -14,6 +18,14 @@ useHead(() => ({
     <NuxtPage />
   </NuxtLayout>
   <NavigationLoading />
+  <div
+    class="pointer-events-none fixed inset-x-3 bottom-3 z-[1101] mx-auto max-w-xl"
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+  >
+    <StripeOperationNotice v-if="stripePending" :phase="stripeDelayed ? 'delayed' : 'pending'" />
+  </div>
   <Toast :pt="appToastPt">
     <template #message="{ message }">
       <AppToastMessage :message="message" />

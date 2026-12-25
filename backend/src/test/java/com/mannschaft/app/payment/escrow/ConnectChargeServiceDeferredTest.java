@@ -67,7 +67,7 @@ class ConnectChargeServiceDeferredTest {
 
     private ConnectChargeService service() {
         org.mockito.Mockito.lenient().when(feePolicyResolver.resolve(any(), any())).thenReturn(FeePolicy.defaultPolicy());
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new com.mannschaft.app.payment.connect.PayeeScopeResolver(), feePolicyResolver,

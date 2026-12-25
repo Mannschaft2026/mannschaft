@@ -103,7 +103,14 @@ public final class StripeBillingObjectView {
             /** 現在の items の先頭要素が指す price（単一 item 前提。プラン変更対象の判別に使う）。 */
             String currentItemPriceRef,
             /** live な {@code pending_update.expires_at}（無ければ null＝適用済みか失効後）。 */
-            Long pendingUpdateExpiresAtEpochSec) {
+            Long pendingUpdateExpiresAtEpochSec,
+            /** 単一の全 item を取得できる場合に、承認済み契約の数量を照合する。 */
+            Long currentItemQuantity) {
+        public SubscriptionView(String id, String customerRef, String billingOperationId, Long currentPeriodEndEpochSec,
+                                String currentItemPriceRef, Long pendingUpdateExpiresAtEpochSec) {
+            this(id, customerRef, billingOperationId, currentPeriodEndEpochSec, currentItemPriceRef,
+                    pendingUpdateExpiresAtEpochSec, null);
+        }
     }
 
     /** Stripe Charge（{@code charge.refunded}）。 */

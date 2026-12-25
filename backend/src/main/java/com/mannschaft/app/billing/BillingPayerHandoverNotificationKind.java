@@ -25,6 +25,9 @@ public enum BillingPayerHandoverNotificationKind {
      */
     ADDITIONAL_AUTH_REQUIRED,
 
+    /** 初回支払の不成立が確定した。宛先は承諾した新担当のみ。 */
+    FIRST_PAYMENT_DECLINED,
+
     /**
      * 引継が {@code MANUAL_INTERVENTION} へ倒れ、運用者・管理者の手動対応が必要になった
      * （設計書 §3.6.2「アラート先」・AC-35/AC-36・PR-4）。

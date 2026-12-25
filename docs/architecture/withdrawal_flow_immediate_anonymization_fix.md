@@ -183,7 +183,7 @@ public void withdrawUser(Long userId) {
 | UserAnonymizedEvent | `com.mannschaft.app.actionmemo.event.ActionMemoAnonymizationEventListener` | actionmemo | `action_memos` を物理削除 |
 | AccountPurgedEvent | `com.mannschaft.app.actionmemo.event.ActionMemoAnonymizationEventListener` | actionmemo | `action_memo_tags`、`user_action_memo_settings`を物理削除し、所有TXのcommit後に完了記録 |
 | UserAnonymizedEvent | `com.mannschaft.app.auth.event.AuthAnonymizationEventListener` | auth | `oauth_accounts` と `two_factor_auth` を物理削除 |
-| AccountPurgedEvent | `com.mannschaft.app.billing.BillingPurgeEventListener` | billing | ユーザー課金契約を取消し、Stripe subscription を即時解約 |
+| AccountPurgedEvent | `com.mannschaft.app.billing.BillingPurgeEventListener` | billing | 未送信の引継承認を再承認待ちへ移し、承認者参照を消去する。ユーザー課金契約を取消し、Stripe subscription を即時解約 |
 | AccountPurgedEvent | `com.mannschaft.app.billing.beta.BetaPerkPurgeEventListener` | billing | USERスコープのベータ特典と由来 entitlement を取消 |
 | AccountPurgedEvent | `com.mannschaft.app.chart.event.ChartPurgeEventListener` | chart | `chart_records.customer_user_id` を匿名化 |
 | AccountPurgedEvent | `com.mannschaft.app.errorreport.event.ErrorReportPurgeEventListener` | errorreport | `error_report_occurrences` のユーザー参照を匿名化 |
@@ -192,7 +192,7 @@ public void withdrawUser(Long userId) {
 | UserAnonymizedEvent | `com.mannschaft.app.membership.event.ScopeMemberCalendarSettingAnonymizationEventListener` | membership | スコープメンバーのカレンダー設定を物理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.notification.event.NotificationAnonymizationEventListener` | notification | push・通知設定・通知本体・`notifications_archive` を物理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.notification.credit.event.SavedCardMembershipListener` | notification | 退会者の未完了のカード登録を取り消し、本人に紐づくカードと本人が登録中のカードを失効して Stripe での取り外しを予約する。退会処理の取引に参加し、単独で発行された場合は新しい取引で処理する。継続確認済みの法人カードと確認・失効の監査記録は保持 |
-| AccountPurgedEvent | `com.mannschaft.app.payment.event.PaymentPurgeEventListener` | payment | `member_payments.user_id` をセンチネル化し、`stripe_customers` を物理削除 |
+| AccountPurgedEvent | `com.mannschaft.app.payment.event.PaymentPurgeEventListener` | payment | `member_payments.user_id` をセンチネル化し、`stripe_customers` を物理削除。会費返金の終了済み試行と再承認の一時参照を消去し、成立した元操作者の会計参照を保持する。未確定試行の照合が必要な場合は処理を再試行対象に残す。会費・大会費の承認を匿名化し、まとめ承認とカード仮登録を消去する。決済正本と送信済み試行の照合を維持し、全処理の確定後に完了を記録する |
 | UserAnonymizedEvent | `com.mannschaft.app.pointcard.event.PointCardAnonymizationEventListener` | pointcard | `user_point_cards` を物理削除 |
 | UserAnonymizedEvent | `com.mannschaft.app.receipt.listener.ReceiptRecipientDefaultsAnonymizationListener` | receipt | 次回入力値と手動発行の再送照合記録を物理削除 |
 | AccountPurgedEvent | `com.mannschaft.app.receipt.listener.ReceiptRecipientDefaultsAnonymizationListener` | receipt | 次回入力値と手動発行の再送照合記録を再度物理削除 |

@@ -1,11 +1,15 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { PaymentRequestResponse, PaymentRequestStatus } from '~/types/paymentRequest'
+import { parseApiError } from '~/utils/apiError'
+import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
 
 definePageMeta({ middleware: 'auth', layout: 'default' })
 
 const POLL_INTERVAL_MS = 1000
 const MAX_POLL_ATTEMPTS = 20
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const route = useRoute()
 const { t, locale } = useI18n()
 const paymentRequestApi = usePaymentRequestApi()
@@ -21,6 +25,59 @@ const { data: request, teamId, loading, isAdminOrDeputy, state, loadError, load,
   requestId,
 )
 const startingPayment = ref(false)
+const prepared = ref<Awaited<ReturnType<typeof paymentRequestApi.prepareApproval>>['data'] | null>(null)
+const approvalOpen = ref(false)
+const passkeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
+function approvalStorageKey() { return `mannschaft:payment-request-approval:${teamId.value}:${requestId.value}` }
+function currentApprovalId() { return prepared.value?.transactionId ?? (import.meta.client ? sessionStorage.getItem(approvalStorageKey()) : null) }
+async function beginApproval() {
+  if (!teamId.value || (!canPay.value && !canResume.value) || startingPayment.value || approvalOpen.value) return
+  const generation = paymentGeneration
+  startingPayment.value = true
+  try {
+    const result = await paymentRequestApi.prepareApproval(teamId.value, requestId.value)
+    if (generation !== paymentGeneration || unmounted) return
+    prepared.value = result.data
+    approvalOpen.value = true
+  } catch (error: unknown) { handleApiError(error, 'payment-request.team.pay') }
+  finally { if (generation === paymentGeneration) startingPayment.value = false }
+}
+async function authenticatePasskey() {
+  if (!teamId.value || !prepared.value) return false
+  const generation = paymentGeneration
+  const team = teamId.value, id = requestId.value, tx = prepared.value.transactionId
+  const begin = (await paymentRequestApi.approvalPasskeyBegin(team, id, tx)).data
+  const credential = await navigator.credentials.get({ publicKey: {
+    challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
+    userVerification: 'required', allowCredentials: begin.allowCredentials.map(value => ({ type: 'public-key' as const, id: b64urlToBuf(value) })),
+  } }) as PublicKeyCredential | null
+  if (!credential || generation !== paymentGeneration) return false
+  const assertion = credential.response as AuthenticatorAssertionResponse
+  await paymentRequestApi.approvalPasskeyComplete(team, id, tx, {
+    credentialId: bufToB64url(credential.rawId), authenticatorData: bufToB64url(assertion.authenticatorData),
+    clientDataJson: bufToB64url(assertion.clientDataJSON), signature: bufToB64url(assertion.signature),
+    signCount: new DataView(assertion.authenticatorData).getUint32(33, false),
+  })
+  return generation === paymentGeneration
+}
+async function sendEmailCode() {
+  if (!teamId.value || !prepared.value) throw new Error('approval missing')
+  await paymentRequestApi.approvalEmailSend(teamId.value, requestId.value, prepared.value.transactionId)
+}
+async function authenticateEmail(code: string) {
+  if (!teamId.value || !prepared.value) return false
+  const generation = paymentGeneration
+  await paymentRequestApi.approvalEmailVerify(teamId.value, requestId.value, prepared.value.transactionId, code)
+  return generation === paymentGeneration
+}
+async function approved() {
+  if (!prepared.value || !teamId.value) return
+  if (import.meta.client) sessionStorage.setItem(approvalStorageKey(), prepared.value.transactionId)
+  paymentRequestApi.clearPaymentRequestIdempotencyKey(teamId.value, requestId.value)
+  approvalOpen.value = false
+  if (canResume.value) await resumePayment()
+  else await startPayment()
+}
 const polling = ref(false)
 const clientSecret = ref<string | null>(null)
 const paymentDialogVisible = ref(false)
@@ -30,6 +87,7 @@ let paymentGeneration = 0
 
 const returnUrl = computed(() => import.meta.client ? window.location.href : '')
 const canPay = computed(() => isAdminOrDeputy.value && ['SENT', 'VIEWED', 'OVERDUE'].includes(request.value?.status ?? ''))
+const canResume = computed(() => isAdminOrDeputy.value && request.value?.status === 'PROCESSING')
 
 function amountLabel(): string {
   return new Intl.NumberFormat(locale.value, {
@@ -101,7 +159,9 @@ async function startPayment(): Promise<void> {
   const isCurrent = () => generation === paymentGeneration && !unmounted && slug === teamSlug.value && detailId === requestId.value && id === teamId.value
   startingPayment.value = true
   try {
-    const response = await paymentRequestApi.payPaymentRequest(id, detailId)
+    const approvalId = currentApprovalId()
+    if (!approvalId) throw new Error('approval missing')
+    const response = await runStripeOperation(() => paymentRequestApi.payPaymentRequest(id, detailId, approvalId))
     if (!isCurrent()) return
     if (!response.data.clientSecret) throw new Error('payment request client secret is missing')
     clientSecret.value = response.data.clientSecret
@@ -121,26 +181,42 @@ async function startPayment(): Promise<void> {
 }
 
 async function resumePayment(): Promise<void> {
-  if (!teamId.value || request.value?.status !== 'PROCESSING' || startingPayment.value) return
-  if (!isAdminOrDeputy.value) return
+  if (!teamId.value || !canResume.value || startingPayment.value) return
+  const approvalId = currentApprovalId()
+  if (!approvalId) {
+    await beginApproval()
+    return
+  }
   const slug = teamSlug.value
   const detailId = requestId.value
   const id = teamId.value
   const generation = paymentGeneration
   const isCurrent = () => generation === paymentGeneration && !unmounted && slug === teamSlug.value && detailId === requestId.value && id === teamId.value
+  let needsApproval = false
   startingPayment.value = true
   try {
-    const response = await paymentRequestApi.payPaymentRequest(id, detailId)
+    const response = await runStripeOperation(() => paymentRequestApi.payPaymentRequest(id, detailId, approvalId))
     if (!isCurrent()) return
-    if (!response.data.clientSecret) throw new Error('payment request client secret is missing')
+    if (!response.data.clientSecret) {
+      if ((await fetchDetail())?.status === 'PAID') return
+      throw new Error('payment request client secret is missing')
+    }
     clientSecret.value = response.data.clientSecret
     paymentDialogVisible.value = true
   } catch (error: unknown) {
     if (!isCurrent()) return
-    fail(error)
+    if (parseApiError(error).code === 'PAYMENT_APPROVAL_001') {
+      prepared.value = null
+      if (import.meta.client) sessionStorage.removeItem(approvalStorageKey())
+      paymentRequestApi.clearPaymentRequestIdempotencyKey(id, detailId)
+      needsApproval = true
+    } else {
+      handleApiError(error, 'payment-request.team.pay')
+    }
   } finally {
     if (isCurrent()) startingPayment.value = false
   }
+  if (needsApproval && isCurrent()) await beginApproval()
 }
 
 function onPaymentDialogVisible(visible: boolean): void {
@@ -183,6 +259,8 @@ watch(() => [teamSlug.value, requestId.value], () => {
   paymentGeneration += 1
   stopPolling()
   paymentDialogVisible.value = false
+  approvalOpen.value = false
+  prepared.value = null
   clientSecret.value = null
   startingPayment.value = false
 }, { flush: 'sync' })
@@ -246,11 +324,25 @@ onUnmounted(() => {
             :loading="startingPayment"
             :disabled="startingPayment"
             data-testid="payment-request-pay"
-            @click="canPay ? startPayment() : resumePayment()"
+            @click="canPay ? beginApproval() : resumePayment()"
           />
         </div>
       </div>
     </SectionCard>
+    <PurchaseReauthDialog
+      stripe-notice
+      :open="approvalOpen"
+      :organization="prepared?.payeeName ?? ''"
+      :item="prepared?.title ?? ''"
+      :amount="prepared ? new Intl.NumberFormat(locale, { style: 'currency', currency: prepared.currency }).format(prepared.amount) : ''"
+      :passkey-available="passkeyAvailable"
+      :email-available="true"
+      :authenticate-passkey="authenticatePasskey"
+      :send-email-code="sendEmailCode"
+      :authenticate-email="authenticateEmail"
+      @cancel="approvalOpen = false; prepared = null"
+      @authenticated="approved"
+    />
     <PaymentRequestPaymentDialog
       v-if="isAdminOrDeputy"
       :visible="paymentDialogVisible"

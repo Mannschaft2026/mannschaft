@@ -19,6 +19,8 @@ import java.util.UUID;
  * 支払い記録リポジトリ。
  */
 public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEntity, Long> {
+    boolean existsByUserIdAndPaymentItemIdAndStatus(Long userId, Long paymentItemId, PaymentStatus status);
+
 
     /**
      * 支払い項目ごとの支払い記録をページング取得する。
@@ -87,6 +89,12 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
     long countValidPaidPaymentsByTeamRepresentative(@Param("teamId") Long teamId,
                                                      @Param("paymentItemId") Long paymentItemId);
 
+    /** チーム大会の旧Checkoutを含め、現代表の未完了試行を重ねて起票しない。 */
+    @Query(value = "SELECT COUNT(*) FROM member_payments mp JOIN user_roles ur ON ur.user_id = mp.user_id "
+            + "JOIN roles r ON r.id = ur.role_id WHERE ur.team_id = :teamId AND mp.payment_item_id = :itemId "
+            + "AND mp.status = 'PENDING' AND r.name IN ('ADMIN', 'DEPUTY_ADMIN')", nativeQuery = true)
+    long countPendingByTeamRepresentative(@Param("teamId") Long teamId, @Param("itemId") Long itemId);
+
     /**
      * 受益者×項目の有効な PAID レコードを 1 件取得する（F08.9 P2 後見まとめ払いの paidBy 解決用）。
      *
@@ -102,6 +110,11 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
             "ORDER BY mp.paid_at DESC, mp.created_at DESC", nativeQuery = true)
     List<MemberPaymentEntity> findValidPaidPayments(@Param("userId") Long userId,
                                                     @Param("paymentItemId") Long paymentItemId);
+
+    /** Checkout Webhook と同じ支払いの状態変更を直列化する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM MemberPaymentEntity p WHERE p.id = :id")
+    Optional<MemberPaymentEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * Stripe Checkout Session ID で支払い記録を取得する（ロック付き）。
@@ -192,6 +205,27 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<MemberPaymentEntity> findByIdAndPaymentItemId(Long id, Long paymentItemId);
 
+    /** 返金の見積りのために支払い記録を非ロックで読む。 */
+    Optional<MemberPaymentEntity> findOneByIdAndPaymentItemId(Long id, Long paymentItemId);
+
+    /** ロック順を決める前に Entity を永続化コンテキストに読み込まない。 */
+    @Query("""
+            SELECT p.escrowTransactionId AS escrowId, p.stripePaymentIntentId AS paymentIntentId
+            FROM MemberPaymentEntity p WHERE p.id = :id AND p.paymentItemId = :itemId
+            """)
+    Optional<RefundLockTarget> findRefundLockTarget(@Param("id") Long id, @Param("itemId") Long itemId);
+
+    interface RefundLockTarget {
+        UUID getEscrowId();
+        String getPaymentIntentId();
+    }
+
+    /** 返金予約と他の返金・状態変更を直列化する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM MemberPaymentEntity p WHERE p.id = :id AND p.paymentItemId = :itemId")
+    Optional<MemberPaymentEntity> findForRefundUpdate(@Param("id") Long id, @Param("itemId") Long itemId);
+
+
     // === F08.9 P1 Wave2: 払い手分離・money rail 連結クエリ（V74.001 追加列対応）===
 
     /**
@@ -202,6 +236,11 @@ public interface MemberPaymentRepository extends JpaRepository<MemberPaymentEnti
      * ペイウォール判定は引き続き {@link #existsValidPaidPayment(Long, Long)} を使うこと。</p>
      */
     Optional<MemberPaymentEntity> findByEscrowTransactionId(UUID escrowTransactionId);
+
+    /** 売上確定はエスクローを先にロックし、取消・返金に対して会費の状態を再確認する。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM MemberPaymentEntity p WHERE p.escrowTransactionId = :escrowId")
+    Optional<MemberPaymentEntity> findByEscrowTransactionIdForUpdate(@Param("escrowId") UUID escrowTransactionId);
 
     /**
      * payer_user_id で支払い記録一覧を取得する（払い手視点の履歴表示用）。

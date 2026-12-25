@@ -1,8 +1,11 @@
 package com.mannschaft.app.payment.escrow;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.common.transaction.NonTransactionalEntryGuard;
 import com.mannschaft.app.payment.FeeBreakdown;
 import com.mannschaft.app.payment.FeePolicy;
 import com.mannschaft.app.payment.FeePolicyResolver;
@@ -122,34 +125,8 @@ public class ConnectChargeService {
     private final FeePolicyResolver feePolicyResolver;
     private final FeeRecoveryBalanceRepository feeRecoveryBalanceRepository;
     private final PaymentRequestEscrowPersistenceService paymentRequestEscrowPersistenceService;
-
-    /** Compatibility constructor for existing charge-service unit tests. */
-    public ConnectChargeService(
-            EscrowTransactionRepository escrowTransactionRepository,
-            ConnectAccountRepository connectAccountRepository,
-            PaymentFeeCalculator paymentFeeCalculator,
-            StripePaymentProvider stripePaymentProvider,
-            AccessControlService accessControlService,
-            LedgerEntryRepository ledgerEntryRepository,
-            RefundRepository refundRepository,
-            PayeeScopeResolver payeeScopeResolver,
-            FeePolicyResolver feePolicyResolver,
-            FeeRecoveryBalanceRepository feeRecoveryBalanceRepository) {
-        this(
-                escrowTransactionRepository,
-                connectAccountRepository,
-                paymentFeeCalculator,
-                stripePaymentProvider,
-                accessControlService,
-                ledgerEntryRepository,
-                refundRepository,
-                payeeScopeResolver,
-                feePolicyResolver,
-                feeRecoveryBalanceRepository,
-                new PaymentRequestEscrowPersistenceService(
-                        escrowTransactionRepository,
-                        new PaymentRequestEscrowInsertService(escrowTransactionRepository)));
-    }
+    private final ScopeContentAccessGate refundAccessGate;
+    private final EscrowRefundAccounting refundAccounting;
 
     /**
      * 謝礼の与信を開始する（設計書 02 §5.1）。
@@ -359,7 +336,16 @@ public class ConnectChargeService {
         return chargeInternal(cmd);
     }
 
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public MembershipChargeResult chargePaymentRequest(MembershipChargeCommand cmd, Runnable beforeStripe) {
+        return chargeInternal(cmd, Objects.requireNonNull(beforeStripe));
+    }
+
     private MembershipChargeResult chargeInternal(MembershipChargeCommand cmd) {
+        return chargeInternal(cmd, () -> { });
+    }
+
+    private MembershipChargeResult chargeInternal(MembershipChargeCommand cmd, Runnable beforeStripe) {
         if (cmd.faceAmount() <= 0L) {
             throw new IllegalArgumentException("faceAmount must be positive (会費・円整数): " + cmd.faceAmount());
         }
@@ -408,18 +394,34 @@ public class ConnectChargeService {
             throw new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY);
         }
 
+        ApprovedChargeSnapshot approved = cmd.approvedSnapshot();
+        if (approved != null && (approved.chargeAmount() != fee.chargeAmount()
+                || !Objects.equals(approved.currency(), currency)
+                || !Objects.equals(approved.payeeConnectAccountId(), payee.getId())
+                || !Objects.equals(approved.stripeAccountId(), payee.getStripeAccountId())
+                || !Objects.equals(approved.paymentMethodId(), cmd.paymentMethodId())
+                || approved.confirmImmediately() != cmd.confirmImmediately()
+                || approved.applicationFeeAmount() != fee.applicationFeeAmount()
+                || !Objects.equals(approved.feePolicy(), policy))) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+
         // §6.3 第四陣 A（次回入金相殺）: 当該 payee の未回収残高を本 charge の application_fee に上乗せして実回収する。
         // 隔離: escrow 列は self の totalFee のまま据え置き、PI の application_fee_amount にのみ recovery を上乗せする
         // （payee 送金から回収）。記帳・残高減算は self-balancing な RECOVERY 別バッチ。chk_et_fee 不可侵。
         long selfFee = fee.applicationFeeAmount();
         long recovery = computeRecoveryUplift(payee.getId(), currency, fee.chargeAmount(), selfFee);
         long piApplicationFee = selfFee + recovery;
+        if (approved != null && approved.recoveryAmount() != recovery) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
 
         // AUTOMATIC（即時 capture）の Destination PaymentIntent を作成（idempotencyKey を Stripe へ橋渡し）。
         // R2-1: confirmImmediately=true（P5 継続課金の初回会費・払い手不在）なら、保存済み既定 PM で
         // server-side off-session 即時確定する（succeeded webhook が CAPTURED 化＋記帳）。false（P1/P7）は従来どおり
         // 未 confirm の PI を作成し FE の on-session confirm に委ねる（後方互換・無破壊）。
         StripePaymentProvider.PaymentIntentInfo pi;
+        beforeStripe.run();
         if (cmd.confirmImmediately()) {
             if (cmd.paymentMethodId() == null || cmd.paymentMethodId().isBlank()) {
                 // 即時確定要求なのに PM が無いのは呼び出し側の契約違反（症状を隠さず拒否）。
@@ -489,6 +491,16 @@ public class ConnectChargeService {
 
     /** 同じ冪等キーを異なる課金内容へ流用させない。UNIQUE 競合回収後にも同じ検証を行う。 */
     private void assertSameMembershipRequest(EscrowTransactionEntity existing, MembershipChargeCommand cmd) {
+        ApprovedChargeSnapshot approved = cmd.approvedSnapshot();
+        if (approved != null && (!Objects.equals(approved.paymentMethodId(), cmd.paymentMethodId())
+                || approved.confirmImmediately() != cmd.confirmImmediately()
+                || !Objects.equals(existing.getAmount(), approved.chargeAmount())
+                || !Objects.equals(existing.getCurrency(), approved.currency())
+                || !Objects.equals(existing.getPayeeConnectAccountId(), approved.payeeConnectAccountId())
+                || !Objects.equals(existing.getApplicationFeeAmount(), approved.applicationFeeAmount())
+                || !Objects.equals(existing.getFeePolicyKey(), approved.feePolicy().policyKey()))) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
         if (existing.getSourceKind() != EscrowSourceKind.MEMBERSHIP
                 || existing.getCaptureMode() != EscrowCaptureMode.AUTOMATIC
                 || !Objects.equals(existing.getSourceId(), cmd.sourceId())
@@ -743,17 +755,181 @@ public class ConnectChargeService {
      * @param reasonDetail 補足（PII 非含意・任意・自社台帳のみ保持）
      * @param actorUserId  操作者ユーザー ID（受取側 scope の ADMIN 認可・監査）
      */
+    /**
+     * 返金承認のため、既存返金方式が送る額・フラグを副作用なく確定する。
+     * 実行時は行ロックの下で同じ内容を再計算し、変化した場合は承認を使わない。
+     */
+    @Transactional(propagation = Propagation.NEVER)
+    public RefundQuote previewRefund(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
+        return verifyRefundTransfer(previewRefundWithoutTransfer(escrowId, amountMinor, feeBearer, actorUserId), null);
+    }
+
+    /** 承認済み見積との照合に用いる DB 読取。Stripe には接続しない。 */
+    @Transactional(propagation = Propagation.NEVER)
+    public RefundQuote previewRefundWithoutTransfer(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
+        NonTransactionalEntryGuard.assertNoActiveTransaction();
+        var escrow = escrowTransactionRepository.findById(escrowId)
+                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
+        var payee = authorizePayeeAdmin(escrow, actorUserId);
+        return quoteRefund(escrow, payee, amountMinor, feeBearer);
+    }
+
+    /** 承認済み試行の実行直前に同じエスクロー行をロックして再評価する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RefundQuote previewRefundForUpdate(UUID escrowId, Long amountMinor, FeeBearer feeBearer, Long actorUserId) {
+        var escrow = escrowTransactionRepository.findByIdForUpdate(escrowId)
+                .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
+        var payee = authorizePayeeAdmin(escrow, actorUserId);
+        return quoteRefund(escrow, payee, amountMinor, feeBearer);
+    }
+
+    private RefundQuote quoteRefund(EscrowTransactionEntity escrow, ConnectAccountEntity payee, Long amountMinor, FeeBearer feeBearer) {
+        FeeBearer bearer = feeBearer == null ? FeeBearer.PAYER : feeBearer;
+        if (escrow.getStatus() == EscrowStatus.REFUNDED || escrow.getStatus() == EscrowStatus.CANCELLED) {
+            return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
+                    escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
+                    null, null, null, false, false, false, "NO_OP", escrow.getPayerScopeKind(),
+                    escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
+                    escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
+                    payee.getStripeAccountId(), null, null);
+        }
+        if (escrow.getStatus() == EscrowStatus.DEFERRED || escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
+                || escrow.getStatus() == EscrowStatus.AUTHORIZED || escrow.getStatus() == EscrowStatus.HELD) {
+            return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
+                    escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
+                    null, null, null, false, false, false, "CANCEL_AUTHORIZATION", escrow.getPayerScopeKind(),
+                    escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
+                    escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
+                    payee.getStripeAccountId(), null, null);
+        }
+        if (escrow.getStripePaymentIntentId() == null) {
+            throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
+        }
+        long transferAmount = escrow.getAmount() - escrow.getApplicationFeeAmount();
+        var existingRefunds = refundRepository.findByEscrowTransactionId(escrow.getId());
+        long residual = transferAmount - EscrowRefundAccounting.sumRefundedTransferAmount(existingRefunds);
+        if (residual <= 0L) throw new BusinessException(ConnectPaymentErrorCode.ALREADY_REFUNDED);
+        long requested = amountMinor == null ? residual : amountMinor;
+        if (requested <= 0L || requested > residual) throw new BusinessException(ConnectPaymentErrorCode.REFUND_AMOUNT_EXCEEDS);
+        long stripeAmount = bearer == FeeBearer.PAYEE ? grossRefundForPayee(escrow, requested, residual) : requested;
+        return new RefundQuote(escrow.getId(), escrow.getStatus(), escrow.getCurrency(),
+                escrow.getStripePaymentIntentId(), escrow.getPayeeConnectAccountId(), bearer,
+                requested, stripeAmount, residual, bearer == FeeBearer.PAYER,
+                bearer == FeeBearer.PAYEE, bearer == FeeBearer.PAYEE, "REFUND", escrow.getPayerScopeKind(),
+                escrow.getPayerScopeId(), escrow.getSourceKind(), escrow.getSourceId(), escrow.getSourceParticipantId(),
+                escrow.getAmount(), escrow.getApplicationFeeAmount(), payee.getScopeKind(), payee.getScopeId(),
+                payee.getStripeAccountId(), existingRefunds.size() + 1, null);
+    }
+
+    /** nullable 金額は未課金の与信取消・終端 no-op を示し、架空の0円返金と区別する。 */
+    public record RefundQuote(UUID escrowId, EscrowStatus status, String currency, String paymentIntentId,
+                              UUID payeeAccountId, FeeBearer feeBearer, Long settlementAmount,
+                              Long stripeRefundAmount, Long residualBefore, boolean explicitTransferReversal,
+                              boolean reverseTransfer, boolean refundApplicationFee, String operation,
+                              ScopeKind payerScopeKind, Long payerScopeId, EscrowSourceKind sourceKind,
+                              Long sourceId, Long sourceParticipantId, Long chargeAmount, Long applicationFeeAmount,
+                              ScopeKind payeeScopeKind, Long payeeScopeId, String payeeStripeAccountId,
+                              Integer refundSequence, String transferId) {
+        public RefundQuote withTransferId(String value) {
+            return new RefundQuote(escrowId, status, currency, paymentIntentId, payeeAccountId, feeBearer,
+                    settlementAmount, stripeRefundAmount, residualBefore, explicitTransferReversal, reverseTransfer,
+                    refundApplicationFee, operation, payerScopeKind, payerScopeId, sourceKind, sourceId,
+                    sourceParticipantId, chargeAmount, applicationFeeAmount, payeeScopeKind, payeeScopeId,
+                    payeeStripeAccountId, refundSequence, value);
+        }
+    }
+
+    /** 明示的な見積準備か承認消費後のみ呼ぶ。PI 由来 Transfer の実 destination を照合する。 */
+    public RefundQuote verifyRefundTransfer(RefundQuote quote, String expectedTransferId) {
+        if (!"REFUND".equals(quote.operation())) return quote;
+        String transferId = stripePaymentProvider.resolveTransferIdFromPaymentIntent(quote.paymentIntentId());
+        if (transferId == null || transferId.isBlank()
+                || (expectedTransferId != null && !expectedTransferId.equals(transferId))) {
+            throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
+        }
+        String destination = stripePaymentProvider.retrieveTransferDestination(transferId);
+        if (!Objects.equals(quote.payeeStripeAccountId(), destination)) {
+            throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
+        }
+        return quote.withTransferId(transferId);
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RefundResult refund(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
                                String reason, String reasonDetail, Long actorUserId) {
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId, null, null, null, false);
+    }
+
+    /** 承認予約・試行更新と同じ transaction に既存の返金処理を参加させる。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RefundResult refundInApprovedTransaction(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
+                                                     String reason, String reasonDetail, Long actorUserId,
+                                                     RefundQuote approvedQuote, UUID approvedAttemptId) {
+        if (approvedQuote == null || approvedAttemptId == null
+                || ("REFUND".equals(approvedQuote.operation()) && approvedQuote.feeBearer() == FeeBearer.PAYER)) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId,
+                approvedQuote, approvedAttemptId, null, false);
+    }
+
+    /** Stripe で確認済みの同一 Refund を記帳し、外部書込みは再実行しない。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public RefundResult recoverApprovedRefund(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
+            String reason, String reasonDetail, Long actorUserId, RefundQuote approvedQuote,
+            UUID approvedAttemptId, StripePaymentProvider.ConnectRefundInfo existing) {
+        if (approvedQuote == null || approvedAttemptId == null || existing == null || existing.refundId() == null
+                || existing.refundId().isBlank() || !"succeeded".equals(existing.status())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        return refundInternal(escrowId, amountMinor, feeBearer, reason, reasonDetail, actorUserId,
+                approvedQuote, approvedAttemptId, existing, false);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    String reverseApprovedPayerTransfer(EscrowRefundAttempt attempt, RefundQuote quote) {
+        if (attempt.getPayerDispatchStage() != EscrowRefundAttempt.PayerDispatchStage.REVERSAL_DISPATCHED
+                || quote.feeBearer() != FeeBearer.PAYER || !"REFUND".equals(quote.operation())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        stripePaymentProvider.reverseTransfer(quote.transferId(), quote.settlementAmount(),
+                "reversal-" + quote.escrowId() + "-" + quote.refundSequence(),
+                EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt));
+        return EscrowRefundRecoveryService.verifyPayerReversal(stripePaymentProvider, attempt).reversalId();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    RefundResult sendApprovedPayerRefund(EscrowRefundAttempt attempt, RefundQuote quote, Long actorUserId) {
+        if (attempt.getPayerDispatchStage() != EscrowRefundAttempt.PayerDispatchStage.REFUND_DISPATCHED
+                || attempt.getStripeTransferReversalId() == null || attempt.getStatus() != EscrowRefundAttempt.Status.RESERVED
+                || !attempt.getActorUserId().equals(actorUserId) || quote.feeBearer() != FeeBearer.PAYER
+                || !"REFUND".equals(quote.operation())) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        EscrowRefundRecoveryService.verifyPayerReversal(stripePaymentProvider, attempt);
+        return refundInternal(attempt.getEscrowId(), attempt.getRequestedAmount(), attempt.getFeeBearer(), attempt.getReason(),
+                attempt.getReasonDetail(), actorUserId, quote, attempt.getId(), null, true);
+    }
+
+    private RefundResult refundInternal(UUID escrowId, Long amountMinor, FeeBearer feeBearer,
+                                        String reason, String reasonDetail, Long actorUserId, RefundQuote approvedQuote,
+                                        UUID approvedAttemptId, StripePaymentProvider.ConnectRefundInfo recoveredRefund,
+                                        boolean payerReversalVerified) {
         EscrowTransactionEntity escrow = escrowTransactionRepository.findByIdForUpdate(escrowId)
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
 
         // 認可/IDOR: 受取側 scope（payee の TEAM/ORG）の ADMIN のみ。無関係 scope は 404 秘匿（03 §3/§4）。
-        authorizePayeeAdmin(escrow, actorUserId);
+        var payee = authorizePayeeAdmin(escrow, actorUserId);
+
+        // 承認時と実行時で同じ計算を使う。エスクロー行ロック下で残額を再評価する。
+        RefundQuote quote = quoteRefund(escrow, payee, amountMinor, feeBearer);
+        if (approvedQuote != null && !approvedQuote.withTransferId(null).equals(quote)) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        if (approvedQuote != null) quote = verifyRefundTransfer(quote, approvedQuote.transferId());
 
         // 冪等: 既に終端状態（全額返金/取消済み）なら no-op（Stripe を呼ばない・二重返金しない）。
-        if (escrow.getStatus() == EscrowStatus.REFUNDED || escrow.getStatus() == EscrowStatus.CANCELLED) {
+        if ("NO_OP".equals(quote.operation())) {
             log.info("返金/取消は既に終端状態（冪等・no-op）: escrowId={}, status={}", escrowId, escrow.getStatus());
             return new RefundResult(escrowId, escrow.getStatus(), 0L, 0L);
         }
@@ -761,46 +937,26 @@ public class ConnectChargeService {
         // capture 前（DEFERRED/PENDING_CONFIRMATION/AUTHORIZED/HELD）は返金でなく与信取消（支払者に課金なし・02 §6.1）。
         // PENDING_CONFIRMATION（札主未 confirm）も真の与信が立つ前のため、課金は起きておらず取消で足りる。
         // DEFERRED（7日超 fallback・成立時に与信せず PI 未作成）も課金前のため取消で足りる（PI 未作成なら Stripe 呼ばず）。
-        if (escrow.getStatus() == EscrowStatus.DEFERRED
-                || escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
-                || escrow.getStatus() == EscrowStatus.AUTHORIZED
-                || escrow.getStatus() == EscrowStatus.HELD) {
+        if ("CANCEL_AUTHORIZATION".equals(quote.operation())) {
             cancelAuthorizationForRefund(escrow);
             return new RefundResult(escrowId, EscrowStatus.CANCELLED, 0L, 0L);
         }
 
         // reason は refunds.reason が NOT NULL のため既定値で補完（Stripe へも正規化して渡す）。
-        String effectiveReason = (reason != null && !reason.isBlank()) ? reason : "requested_by_customer";
+        String effectiveReason = EscrowRefundAccounting.effectiveReason(reason);
 
-        // ここから capture 後（CAPTURED / PARTIALLY_REFUNDED）の返金。
-        if (escrow.getStripePaymentIntentId() == null) {
-            // capture 後で PI が無いのは整合性異常。症状を隠さず 409 で拒否する。
-            log.warn("CAPTURED だが PaymentIntent 未設定（異常）。返金不能: escrowId={}", escrowId);
-            throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
-        }
-
-        // 支払者負担モデル: 返金の上限は「受取側が実際に受け取った正味＝transferAmount（amount − application_fee）」。
-        // 支払者上乗せ 2.5% と Stripe 決済手数料は戻らない。残額管理も transferAmount ベースで行う（02 §6.1）。
+        // Stripe に送る額と残額は、プレビューにも使う同じ正本から得る。
         long transferAmount = escrow.getAmount() - escrow.getApplicationFeeAmount();
-        long alreadyRefunded = sumRefundedTransferAmount(escrowId);
-        long residualBefore = transferAmount - alreadyRefunded;
-        if (residualBefore <= 0L) {
-            // 受取側送金全額が既に巻き戻し済み（理論上 status REFUNDED で弾かれるが二重防御）。
-            throw new BusinessException(ConnectPaymentErrorCode.ALREADY_REFUNDED);
-        }
-
-        // refundAmount R = 支払者へ戻す額 = 受取側から巻き戻す額（Mannschaft±0・受取側が被る額=支払者戻り）。
-        long refundAmount = (amountMinor != null) ? amountMinor : residualBefore;
-        if (refundAmount <= 0L || refundAmount > residualBefore) {
-            log.warn("返金額が不正/残額超過: escrowId={}, request={}, residual={}（transferベース）",
-                    escrowId, refundAmount, residualBefore);
-            throw new BusinessException(ConnectPaymentErrorCode.REFUND_AMOUNT_EXCEEDS);
-        }
-
-        FeeBearer effectiveBearer = (feeBearer != null) ? feeBearer : FeeBearer.PAYER;
+        long residualBefore = quote.residualBefore();
+        long refundAmount = quote.settlementAmount();
+        FeeBearer effectiveBearer = quote.feeBearer();
         // 冪等キーは部分返金の連番（両モード共通）。
-        int seq = refundRepository.findByEscrowTransactionId(escrowId).size() + 1;
+        int seq = quote.refundSequence();
 
+        java.util.Map<String, String> attemptMetadata = approvedAttemptId == null ? java.util.Map.of()
+                : java.util.Map.of("mannschaftEscrowRefundAttempt", approvedAttemptId.toString(),
+                        "mannschaftEscrowId", escrowId.toString(), "mannschaftRefundActor", actorUserId.toString(),
+                        "mannschaftFeeBearer", effectiveBearer.name(), "mannschaftRefundSequence", Integer.toString(seq));
         StripePaymentProvider.ConnectRefundInfo refundInfo;
         List<LedgerEntryEntity> entries;
         // ModeB（受取側負担）でこの返金が支払者へ戻したグロス額（§6.3 第二陣 C1: 実 Stripe 手数料の比例計上に用いる）。
@@ -810,40 +966,42 @@ public class ConnectChargeService {
             // ── モードA＝支払者負担（decouple 方式・比例 reverse の取りこぼし回避・02 §6.1）──
             // (1) 受取側送金から R を明示的に巻き戻す（先に実行。失敗時は支払者返金へ進まず Mannschaft の持ち出しも防ぐ）。
             //     送金 ID は PaymentIntent → latest_charge → charge.transfer で解決する（capture 時に作られた tr_xxx）。
-            String transferId = stripePaymentProvider.resolveTransferIdFromPaymentIntent(escrow.getStripePaymentIntentId());
-            if (transferId == null) {
-                // capture 済みなのに送金が解決できないのは整合性異常。症状を隠さず 409 で拒否する。
-                log.warn("CAPTURED だが Transfer 未解決（異常）。返金不能: escrowId={}, piId={}",
-                        escrowId, escrow.getStripePaymentIntentId());
+            String transferId = approvedQuote == null
+                    ? stripePaymentProvider.resolveTransferIdFromPaymentIntent(escrow.getStripePaymentIntentId())
+                    : quote.transferId();
+            if (transferId == null || transferId.isBlank()) {
                 throw new BusinessException(ConnectPaymentErrorCode.INVALID_ESCROW_STATE);
             }
-            stripePaymentProvider.reverseTransfer(transferId, refundAmount, "reversal-" + escrowId + "-" + seq);
+            if (recoveredRefund == null && !payerReversalVerified) {
+                stripePaymentProvider.reverseTransfer(transferId, refundAmount, "reversal-" + escrowId + "-" + seq);
+            }
 
             // (2) 支払者へ R を返金（reverse_transfer=false: 比例 reverse を使わず明示巻き戻しで Mannschaft±0 を担保。
             //     refund_application_fee=false: 1.4% keep）。
-            refundInfo = stripePaymentProvider.createConnectRefund(
-                    escrow.getStripePaymentIntentId(), refundAmount, effectiveReason, false, false,
-                    "refund-" + escrowId + "-" + seq);
+            refundInfo = recoveredRefund != null ? recoveredRefund : approvedAttemptId == null
+                    ? stripePaymentProvider.createConnectRefund(escrow.getStripePaymentIntentId(), refundAmount, effectiveReason,
+                            false, false, "refund-" + escrowId + "-" + seq)
+                    : stripePaymentProvider.createConnectRefund(escrow.getStripePaymentIntentId(), refundAmount, effectiveReason,
+                            false, false, "refund-" + escrowId + "-" + seq, attemptMetadata);
 
             // ledger(REFUND) 監査追記: 受取側 Connect 残高から戻る（D PAYEE）＝支払者へ返金（C PAYER）。借貸一致（01 §3.3）。
-            entries = LedgerEntryBuilder.forTransaction(escrowId, escrow.getCurrency())
-                    .debit(LedgerEntryType.REFUND, LedgerAccount.PAYEE, refundAmount, refundInfo.refundId())
-                    .credit(LedgerEntryType.REFUND, LedgerAccount.PAYER, refundAmount, refundInfo.refundId())
-                    .build();
+            entries = EscrowRefundAccounting.payerEntries(escrow, refundAmount, refundInfo.refundId());
             log.info("返金受付（モードA=支払者負担）: escrowId={}, refundId={}, transferId={}, R={}（transferベース）",
                     escrowId, refundInfo.refundId(), transferId, refundAmount);
         } else {
             // ── モードB＝受取側負担（支払者満額返金＋application_fee 返金・02 §6.1）──
             // 支払者へ戻すグロス額: 全額（R==残額全部）なら chargeAmount、部分なら R を支払者上乗せ込みにグロスアップ。
-            long grossRefund = grossRefundForPayee(escrow, refundAmount, residualBefore);
+            long grossRefund = quote.stripeRefundAmount();
             modeBGrossRefund = grossRefund;
             // Refund.create(amount=grossRefund, reverse_transfer=true, refund_application_fee=true)。
             // reverse_transfer=true: 送金を（比例）巻き戻し受取側から回収。refund_application_fee=true: 1.4% を放棄し中立化。
             // ⚠️ Stripe 仕様: 元取引の決済手数料は返金されず標準フローでは Mannschaft 負担。明示 TransferReversal は呼ばない
             //     （reverse_transfer=true が送金巻き戻しを担う・二重巻き戻し防止）。手数料の受取側転嫁はリコンシリ/運用に委ねる。
-            refundInfo = stripePaymentProvider.createConnectRefund(
-                    escrow.getStripePaymentIntentId(), grossRefund, effectiveReason, true, true,
-                    "refund-" + escrowId + "-" + seq);
+            refundInfo = recoveredRefund != null ? recoveredRefund : approvedAttemptId == null
+                    ? stripePaymentProvider.createConnectRefund(escrow.getStripePaymentIntentId(), grossRefund, effectiveReason,
+                            true, true, "refund-" + escrowId + "-" + seq)
+                    : stripePaymentProvider.createConnectRefund(escrow.getStripePaymentIntentId(), grossRefund, effectiveReason,
+                            true, true, "refund-" + escrowId + "-" + seq, attemptMetadata);
 
             // ledger(REFUND) 監査追記: 支払者へ grossRefund（D PAYER）。原資は受取側送金巻き戻し R（C PAYEE）＋
             // Mannschaft が放棄/一時負担する margin（C PLATFORM_FEE = grossRefund − R）。借貸一致（01 §3.3）。
@@ -863,22 +1021,16 @@ public class ConnectChargeService {
         // refunds に PENDING で記録（charge.refunded webhook で SUCCEEDED 確定）。amount=精算額 R（transferベース・両モード共通）。
         RefundEntity refundEntity = RefundEntity.builder()
                 .escrowTransactionId(escrowId)
+                .escrowRefundAttemptId(approvedAttemptId)
                 .stripeRefundId(refundInfo.refundId())
                 .amount(refundAmount)
                 .currency(escrow.getCurrency())
                 .reason(effectiveReason)
                 .reasonDetail(reasonDetail)
                 .refundedByUserId(actorUserId)
-                .status(RefundStatus.PENDING)
+                .status(recoveredRefund != null ? RefundStatus.SUCCEEDED : RefundStatus.PENDING)
                 .build();
-        refundRepository.save(refundEntity);
-
-        // 累計（R ベース）が transferAmount に達したら REFUNDED、それ未満なら PARTIALLY_REFUNDED（両モード共通）。
-        long newTotal = alreadyRefunded + refundAmount;
-        escrow.setStatus(newTotal >= transferAmount ? EscrowStatus.REFUNDED : EscrowStatus.PARTIALLY_REFUNDED);
-        escrowTransactionRepository.save(escrow);
-
-        ledgerEntryRepository.saveAll(entries);
+        var result = refundAccounting.record(escrow, refundEntity, entries, residualBefore);
 
         // §6.3 検分🔴根治: 自己返金（A で回収を上乗せした charge を ModeB 返金）時の回収金消失を防ぐ正準対策は
         //   ① recovery_kind による峻別（sumAppliedRecoveryNetOnEscrow が A 経路 A_EXECUTION−A_RECAPITALIZE のみを集計し
@@ -903,8 +1055,9 @@ public class ConnectChargeService {
         }
 
         log.info("返金を受付 status={}: escrowId={}, refundId={}, feeBearer={}, R={}（transferベース）, 累計={}/{}",
-                escrow.getStatus(), escrowId, refundInfo.refundId(), effectiveBearer, refundAmount, newTotal, transferAmount);
-        return new RefundResult(escrowId, escrow.getStatus(), refundAmount, transferAmount - newTotal);
+                escrow.getStatus(), escrowId, refundInfo.refundId(), effectiveBearer, refundAmount,
+                transferAmount - result.residualAmount(), transferAmount);
+        return result;
     }
 
     // ==========================================================================
@@ -1614,10 +1767,7 @@ public class ConnectChargeService {
 
     /** 既返金累計（支払者へ戻した額＝transferAmount ベース）を集計する。FAILED は除外する（不成立は残額を消費しない）。 */
     private long sumRefundedTransferAmount(UUID escrowId) {
-        return refundRepository.findByEscrowTransactionId(escrowId).stream()
-                .filter(r -> r.getStatus() != RefundStatus.FAILED)
-                .mapToLong(RefundEntity::getAmount)
-                .sum();
+        return EscrowRefundAccounting.sumRefundedTransferAmount(refundRepository.findByEscrowTransactionId(escrowId));
     }
 
     /**
@@ -1632,7 +1782,7 @@ public class ConnectChargeService {
      * 呼ぶメソッドは違うが判定結果は「当該 scope の ADMIN、または {@link #PERMISSION_MANAGE_PAYMENT} を
      * 個別付与された DEPUTY_ADMIN」で一致する。理由と根拠は {@link #PERMISSION_MANAGE_PAYMENT} の javadoc を参照。</p>
      */
-    private void authorizePayeeAdmin(EscrowTransactionEntity escrow, Long actorUserId) {
+    private ConnectAccountEntity authorizePayeeAdmin(EscrowTransactionEntity escrow, Long actorUserId) {
         ConnectAccountEntity payee = connectAccountRepository.findById(escrow.getPayeeConnectAccountId())
                 .orElseThrow(() -> new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND));
 
@@ -1643,9 +1793,9 @@ public class ConnectChargeService {
         }
         try {
             switch (payeeKind) {
-                case TEAM -> accessControlService.checkPermission(actorUserId, payee.getScopeId(),
+                case TEAM -> refundAccessGate.checkPermissionForWrite(actorUserId, payee.getScopeId(),
                         payeeScopeResolver.toAccessControlScopeType(payeeKind), PERMISSION_MANAGE_PAYMENT);
-                case ORG -> accessControlService.checkAdminOrHasPermission(actorUserId, payee.getScopeId(),
+                case ORG -> refundAccessGate.checkAdminOrHasPermissionForWrite(actorUserId, payee.getScopeId(),
                         payeeScopeResolver.toAccessControlScopeType(payeeKind), PERMISSION_MANAGE_PAYMENT);
                 default -> throw new BusinessException(ConnectPaymentErrorCode.PAYMENT_RESOURCE_NOT_FOUND);
             }
@@ -1656,6 +1806,7 @@ public class ConnectChargeService {
             }
             throw new BusinessException(ConnectPaymentErrorCode.PAYMENT_FORBIDDEN, e);
         }
+        return payee;
     }
 
     /**

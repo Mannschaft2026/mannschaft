@@ -68,7 +68,7 @@ class ConnectChargeServiceChargeTest {
         // R1: 会費は MEMBERSHIP の DEFAULT（率5%＋固定0）を解決し、額面10,000→appFee500 の後方互換を保つ。
         // 早期 throw 経路（口座未READY/不在・非正額面・冪等）では resolve 未到達のため lenient で許容する。
         org.mockito.Mockito.lenient().when(feePolicyResolver.resolve(any(), any())).thenReturn(FeePolicy.defaultPolicy());
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new com.mannschaft.app.payment.connect.PayeeScopeResolver(), feePolicyResolver,
@@ -95,6 +95,22 @@ class ConnectChargeServiceChargeTest {
         // faceAmount=10,000 / payee=PAYEE_ACCOUNT_ID / payer=cus_payer・userId=999 / 会費項目=777 / org=55。
         return new MembershipChargeCommand(
                 10_000L, PAYEE_ACCOUNT_ID, "cus_payer", 999L, 777L, 55L, "idem-membership-777");
+    }
+
+    @Test
+    @DisplayName("承認した請求額と送信額が異なる場合は Stripe に起票しない")
+    void charge_rejectsChangedApprovedAmount() {
+        ConnectChargeService svc = service();
+        given(escrowTransactionRepository.findByStripeIdempotencyKey("idem-membership-777"))
+                .willReturn(Optional.empty());
+        given(connectAccountRepository.findById(PAYEE_ACCOUNT_ID)).willReturn(Optional.of(payeeAccount(true)));
+        var approved = new ApprovedChargeSnapshot(10_249L, "JPY", PAYEE_ACCOUNT_ID, "acct_payee",
+                null, false, 500L, FeePolicy.defaultPolicy(), 0L);
+        var cmd = new MembershipChargeCommand(10_000L, PAYEE_ACCOUNT_ID, "cus_payer", 999L, 777L, 55L,
+                "idem-membership-777", null, null, false, null, java.util.Map.of(), approved);
+        assertThatThrownBy(() -> svc.charge(cmd)).isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+        verify(stripePaymentProvider, never()).createDestinationPaymentIntent(
+                anyLong(), anyString(), anyString(), anyLong(), anyString(), any(), anyString());
     }
 
     @Test

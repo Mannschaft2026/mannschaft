@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 31
+- テーブル数: 32
 - ビュー数: 0
 
 ## ER 図
@@ -148,6 +148,16 @@ erDiagram
         binary requirement_id FK
         bigint team_id "ID参照"
     }
+    tournament_team_fee_approval_attempts {
+        binary id PK
+        char approval_id UK
+        varchar active_obligation UK
+        bigint payer_user_id "ID参照"
+        bigint team_id "ID参照"
+        bigint payment_item_id "ID参照"
+        bigint member_payment_id UK "ID参照"
+        varchar stripe_session_id UK
+    }
     tournament_template_stat_defs {
         bigint id PK
         bigint template_id FK
@@ -174,6 +184,7 @@ erDiagram
         bigint created_by "ID参照"
     }
     form_templates
+    member_payments
     organizations
     payment_items
     schedules
@@ -238,6 +249,10 @@ erDiagram
     users ||..o{ tournament_submission_requirement : "ID参照(FKなし) created_by"
     teams ||..o{ tournament_submission_requirement_target : "ID参照(FKなし) team_id"
     tournament_submission_requirement ||--o{ tournament_submission_requirement_target : "requirement_id"
+    member_payments ||..o| tournament_team_fee_approval_attempts : "ID参照(FKなし) member_payment_id"
+    payment_items ||..o{ tournament_team_fee_approval_attempts : "ID参照(FKなし) payment_item_id"
+    teams ||..o{ tournament_team_fee_approval_attempts : "ID参照(FKなし) team_id"
+    users ||..o{ tournament_team_fee_approval_attempts : "ID参照(FKなし) payer_user_id"
     tournament_templates ||--o{ tournament_template_stat_defs : "template_id"
     tournament_templates ||--o{ tournament_template_tiebreakers : "template_id"
     organizations ||..o{ tournament_templates : "ID参照(FKなし) organization_id"
@@ -283,6 +298,9 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `tournament_fee` | `division_id` | 参照先テーブルを特定できない |
 | `tournament_match_rosters` | `uniform_set_id` | 参照先テーブルを特定できない |
 | `tournament_submission_requirement` | `division_id` | 参照先テーブルを特定できない |
+| `tournament_team_fee_approval_attempts` | `approval_id` | 参照先テーブルを特定できない |
+| `tournament_team_fee_approval_attempts` | `stripe_customer_id` | 型が参照先 stripe_customers.id と不一致（varchar ≠ bigint） |
+| `tournament_team_fee_approval_attempts` | `stripe_session_id` | 参照先テーブルを特定できない |
 
 ## テーブル定義
 
@@ -682,6 +700,26 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `requirement_id` | `binary(16)` | NO | （なし） | 親 tournament_submission_requirement.id（同一ドメイン） |
 | `team_id` | `bigint unsigned` | NO | （なし） | 対象チーム（teams.id・FK なし／原則1） |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+
+### `tournament_team_fee_approval_attempts`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `approval_id` | `char(36)` | NO | （なし） |  |
+| `active_obligation` | `varchar(80)` | YES | NULL |  |
+| `payer_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `team_id` | `bigint unsigned` | NO | （なし） |  |
+| `payment_item_id` | `bigint unsigned` | NO | （なし） |  |
+| `session_hash` | `varchar(128)` | NO | （なし） |  |
+| `client_key_hash` | `varchar(128)` | NO | （なし） |  |
+| `binding_json` | `text` | NO | （なし） |  |
+| `member_payment_id` | `bigint unsigned` | NO | （なし） |  |
+| `stripe_customer_id` | `varchar(100)` | YES | NULL |  |
+| `stripe_session_id` | `varchar(100)` | YES | NULL |  |
+| `attempt_state` | `varchar(16)` | NO | `RESERVED` |  |
+| `sending_started_at` | `datetime(6)` | YES | NULL |  |
+| `created_at` | `datetime(6)` | NO | `utc_timestamp(6)` （式） |  |
 
 ### `tournament_template_stat_defs`
 

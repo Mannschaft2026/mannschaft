@@ -1,11 +1,13 @@
 package com.mannschaft.app.payment.stripe;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.stripe.exception.InvalidRequestException;
 import com.stripe.exception.SignatureVerificationException;
@@ -18,6 +20,7 @@ import com.stripe.model.Customer;
 import com.stripe.model.Event;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.Invoice;
+import com.stripe.model.InvoiceLineItem;
 import com.stripe.model.PaymentIntent;
 import com.stripe.model.Price;
 import com.stripe.model.Product;
@@ -39,6 +42,7 @@ import com.stripe.param.PaymentIntentCaptureParams;
 import com.stripe.param.PaymentIntentCreateParams;
 import com.stripe.param.PaymentIntentRetrieveParams;
 import com.stripe.param.PaymentMethodAttachParams;
+import com.stripe.param.PaymentMethodListParams;
 import com.stripe.param.PriceCreateParams;
 import com.stripe.param.PriceSearchParams;
 import com.stripe.param.PriceUpdateParams;
@@ -46,12 +50,15 @@ import com.stripe.param.ProductCreateParams;
 import com.stripe.param.ProductUpdateParams;
 import com.stripe.model.PriceSearchResult;
 import com.stripe.param.RefundCreateParams;
+import com.stripe.param.RefundListParams;
 import com.stripe.param.SetupIntentCreateParams;
 import com.stripe.param.InvoiceCreatePreviewParams;
 import com.stripe.param.InvoiceRetrieveParams;
+import com.stripe.param.InvoiceLineItemCollectionListParams;
 import com.stripe.param.InvoiceUpdateParams;
 import com.stripe.param.SubscriptionCreateParams;
 import com.stripe.param.SubscriptionListParams;
+import com.stripe.param.SubscriptionRetrieveParams;
 import com.stripe.param.SubscriptionUpdateParams;
 import com.stripe.param.TransferReversalCollectionCreateParams;
 import com.stripe.param.checkout.SessionCreateParams;
@@ -60,11 +67,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.net.URI;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Stripe 決済プロバイダー実装。Stripe Java SDK を使用した本番実装。
@@ -72,6 +82,9 @@ import java.util.Map;
 @Slf4j
 @Service
 public class StripePaymentProviderImpl implements StripePaymentProvider {
+
+    private static final String CONTRACT_CARD_GENERATION = "mannschaftContractCardGeneration";
+    private static final String FIRST_CONTRACT_CARD_GENERATION = "initial";
 
     @Value("${mannschaft.stripe.webhook-secret:}")
     private String webhookSecret;
@@ -93,12 +106,23 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
 
     @Override
     public String createProduct(String name, Long paymentItemId) {
+        return createProductInternal(name, paymentItemId, null);
+    }
+
+    @Override
+    public String createProduct(String name, Long paymentItemId, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) throw new IllegalArgumentException("idempotencyKey is required");
+        return createProductInternal(name, paymentItemId, idempotencyKey);
+    }
+
+    private String createProductInternal(String name, Long paymentItemId, String idempotencyKey) {
         try {
             ProductCreateParams params = ProductCreateParams.builder()
                     .setName(name)
                     .putMetadata("paymentItemId", paymentItemId.toString())
                     .build();
-            Product product = Product.create(params);
+            Product product = idempotencyKey == null ? Product.create(params)
+                    : Product.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
             log.info("Stripe Product 作成: id={}, name={}, paymentItemId={}", product.getId(), name, paymentItemId);
             return product.getId();
         } catch (StripeException e) {
@@ -134,6 +158,18 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     @Override
     public String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
                                        com.mannschaft.app.payment.BillingInterval billingInterval) {
+        return createRecurringPriceInternal(stripeProductId, amount, currency, billingInterval, null);
+    }
+
+    @Override
+    public String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
+                                       com.mannschaft.app.payment.BillingInterval billingInterval, String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) throw new IllegalArgumentException("idempotencyKey is required");
+        return createRecurringPriceInternal(stripeProductId, amount, currency, billingInterval, idempotencyKey);
+    }
+
+    private String createRecurringPriceInternal(String stripeProductId, BigDecimal amount, String currency,
+                                                com.mannschaft.app.payment.BillingInterval billingInterval, String idempotencyKey) {
         try {
             long unitAmount = isZeroDecimalCurrency(currency)
                     ? amount.longValue()
@@ -152,7 +188,8 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                             .setInterval(interval)
                             .build())
                     .build();
-            Price price = Price.create(params);
+            Price price = idempotencyKey == null ? Price.create(params)
+                    : Price.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
             log.info("Stripe 継続課金 Price 作成: id={}, productId={}, amount={}, currency={}, interval={}",
                     price.getId(), stripeProductId, amount, currency, billingInterval);
             return price.getId();
@@ -436,6 +473,49 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public String retrieveTeamTournamentPlatformAccountId() {
+        try { return com.stripe.model.Account.retrieve().getId(); }
+        catch (StripeException e) {
+            log.error("大会チーム費のプラットフォーム口座取得失敗", e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    @Override
+    public CheckoutSessionInfo createTeamTournamentCheckoutSession(String stripePriceId, String stripeCustomerId,
+            Long memberPaymentId, String successUrl, String cancelUrl, String idempotencyKey) {
+        try {
+            var params = SessionCreateParams.builder().setMode(SessionCreateParams.Mode.PAYMENT)
+                    .setCustomer(stripeCustomerId).setSuccessUrl(successUrl).setCancelUrl(cancelUrl)
+                    .addLineItem(SessionCreateParams.LineItem.builder().setPrice(stripePriceId).setQuantity(1L).build())
+                    .setClientReferenceId(idempotencyKey)
+                    .putMetadata("memberPaymentId", memberPaymentId.toString())
+                    .putMetadata("tournamentTeamFee", "1").build();
+            var session = Session.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+            return new CheckoutSessionInfo(session.getId(), session.getUrl(), LocalDateTime.ofInstant(
+                    Instant.ofEpochSecond(session.getExpiresAt()), UserZoneLocalDateTimeParser.SERVER_ZONE));
+        } catch (StripeException e) {
+            log.error("大会チーム費 Checkout 作成失敗: paymentId={}", memberPaymentId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    @Override
+    public TeamTournamentCheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId) {
+        try {
+            var session = Session.retrieve(sessionId);
+            String paymentIntentStatus = session.getPaymentIntent() == null ? null
+                    : com.stripe.model.PaymentIntent.retrieve(session.getPaymentIntent()).getStatus();
+            return new TeamTournamentCheckoutSessionInfo(session.getId(), session.getUrl(),
+                    Instant.ofEpochSecond(session.getExpiresAt()),
+                    session.getStatus(), session.getPaymentStatus(), paymentIntentStatus);
+        } catch (StripeException e) {
+            log.error("大会チーム費 Checkout 取得失敗: sessionId={}", sessionId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    @Override
     public CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy,
                                                                        String stripeCustomerId,
                                                                        Long notificationCreditPurchaseId,
@@ -558,7 +638,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         String eventType = event.getType();
         boolean livemode = Boolean.TRUE.equals(event.getLivemode());
         EventDataObjectDeserializer deserializer = event.getDataObjectDeserializer();
-        StripeObject stripeObject = resolveStripeObject(deserializer);
+        StripeObject stripeObject = resolvePlatformWebhookObject(eventType, deserializer);
 
         String sessionId = null;
         String billingContractId = null;
@@ -624,6 +704,98 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public RefundableCharge retrieveRefundableCharge(String stripePaymentIntentId) {
+        if (stripePaymentIntentId == null || stripePaymentIntentId.isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        try {
+            PaymentIntent intent = PaymentIntent.retrieve(stripePaymentIntentId);
+            if (!"succeeded".equals(intent.getStatus()) || intent.getLatestCharge() == null
+                    || intent.getLatestCharge().isBlank()) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            Charge charge = Charge.retrieve(intent.getLatestCharge());
+            Long captured = charge.getAmountCaptured();
+            Long refunded = charge.getAmountRefunded();
+            String currency = charge.getCurrency();
+            if (!stripePaymentIntentId.equals(charge.getPaymentIntent()) || !Boolean.TRUE.equals(charge.getPaid())
+                    || charge.getId() == null || charge.getId().isBlank() || captured == null || captured <= 0
+                    || refunded == null || refunded < 0 || refunded > captured
+                    || currency == null || currency.isBlank() || !currency.equalsIgnoreCase(intent.getCurrency())) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            return new RefundableCharge(stripePaymentIntentId, charge.getId(), captured, refunded, currency, charge.getTransfer());
+        } catch (StripeException e) {
+            log.error("Stripe 返金可能額の照会に失敗しました: paymentIntentId={}", stripePaymentIntentId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public ExplicitRefund createExplicitRefund(String stripePaymentIntentId, long amountMinor, Long memberPaymentId,
+                                               Long refundedBy, String idempotencyKey) {
+        if (stripePaymentIntentId == null || stripePaymentIntentId.isBlank() || amountMinor <= 0 || memberPaymentId == null
+                || refundedBy == null || idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new IllegalArgumentException("返金対象・正の金額・試行キーが必要です");
+        }
+        try {
+            RefundCreateParams params = RefundCreateParams.builder().setPaymentIntent(stripePaymentIntentId)
+                    .setAmount(amountMinor).putMetadata("memberPaymentId", memberPaymentId.toString())
+                    .putMetadata("refundedBy", refundedBy.toString())
+                    .putMetadata("mannschaftRefundAttemptKey", idempotencyKey).build();
+            RequestOptions options = RequestOptions.builder().setIdempotencyKey(idempotencyKey).build();
+            Refund refund = Refund.create(params, options);
+            return new ExplicitRefund(refund.getId(), refund.getStatus());
+        } catch (StripeException e) {
+            log.error("Stripe 返金作成失敗: paymentIntentId={}, memberPaymentId={}", stripePaymentIntentId, memberPaymentId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public Optional<ExplicitRefundDetails> findExplicitRefund(String paymentIntentId, String attemptKey) {
+        if (paymentIntentId == null || paymentIntentId.isBlank() || attemptKey == null || attemptKey.isBlank()) {
+            throw new IllegalArgumentException("元決済と試行キーが必要です");
+        }
+        try {
+            var params = RefundListParams.builder().setPaymentIntent(paymentIntentId).setLimit(100L).build();
+            var matches = new java.util.ArrayList<ExplicitRefundDetails>();
+            int scanned = 0;
+            for (Refund refund : Refund.list(params).autoPagingIterable()) {
+                if (++scanned > 5000) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                if (refund.getMetadata() != null && attemptKey.equals(refund.getMetadata().get("mannschaftRefundAttemptKey"))) {
+                    matches.add(toExplicitRefundDetails(refund));
+                }
+            }
+            if (matches.size() > 1) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return matches.stream().findFirst();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public ExplicitRefundDetails retrieveExplicitRefund(String refundId) {
+        if (refundId == null || refundId.isBlank()) throw new IllegalArgumentException("返金IDが必要です");
+        try {
+            return toExplicitRefundDetails(Refund.retrieve(refundId));
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    private ExplicitRefundDetails toExplicitRefundDetails(Refund refund) {
+        if (refund.getId() == null || refund.getStatus() == null || refund.getPaymentIntent() == null
+                || refund.getCharge() == null || refund.getAmount() == null || refund.getCurrency() == null
+                || refund.getMetadata() == null || refund.getMetadata().get("mannschaftRefundAttemptKey") == null) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        return new ExplicitRefundDetails(refund.getId(), refund.getStatus(), refund.getPaymentIntent(), refund.getCharge(),
+                refund.getAmount(), refund.getCurrency(), refund.getMetadata().get("mannschaftRefundAttemptKey"),
+                refund.getMetadata().get("memberPaymentId"), refund.getMetadata().get("refundedBy"));
+    }
+
+    @Override
     public SessionStatusInfo retrieveSessionStatus(String stripeCheckoutSessionId) {
         try {
             Session session = Session.retrieve(stripeCheckoutSessionId);
@@ -658,7 +830,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         log.info("Stripe Webhook イベント受信: type={}", eventType);
 
         EventDataObjectDeserializer deserializer = event.getDataObjectDeserializer();
-        StripeObject stripeObject = resolveStripeObject(deserializer);
+        StripeObject stripeObject = resolvePlatformWebhookObject(eventType, deserializer);
 
         String sessionId = null;
         String paymentIntentId = null;
@@ -680,7 +852,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             if (metadata != null) {
                 memberPaymentId = metadata.get("memberPaymentId");
                 notificationCreditPurchaseId = notificationCreditPurchaseId(metadata);
-                if (notificationCreditPurchaseId != null) {
+                if (notificationCreditPurchaseId != null || "1".equals(metadata.get("tournamentTeamFee"))) {
                     paymentDetails = new WebhookPaymentDetails(session.getCustomer(), session.getCurrency(),
                             session.getAmountTotal(), session.getPaymentStatus(), session.getMode(),
                             session.getClientReferenceId());
@@ -707,6 +879,11 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     log.warn("Charge 取得失敗（receipt_url 省略）: chargeId={}", pi.getLatestCharge());
                 }
             }
+        } else if (stripeObject instanceof Charge charge && "charge.refunded".equals(eventType)) {
+            // charge.refunded は Refund ではなく Charge が正本。累計と実キャプチャ額で全額か判定する。
+            paymentIntentId = charge.getPaymentIntent();
+            refundAmount = charge.getAmountRefunded() == null ? null : BigDecimal.valueOf(charge.getAmountRefunded());
+            paymentIntentAmount = charge.getAmountCaptured() == null ? null : BigDecimal.valueOf(charge.getAmountCaptured());
         } else if (stripeObject instanceof Refund refundObj) {
             refundId = refundObj.getId();
             paymentIntentId = refundObj.getPaymentIntent();
@@ -1078,6 +1255,119 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public ConnectRefundInfo createConnectRefund(String paymentIntentId, long amountMinor, String reason,
+            boolean reverseTransfer, boolean refundApplicationFee, String idempotencyKey, Map<String, String> metadata) {
+        try {
+            RefundCreateParams.Builder builder = RefundCreateParams.builder().setPaymentIntent(paymentIntentId)
+                    .setAmount(amountMinor).setReverseTransfer(reverseTransfer).setRefundApplicationFee(refundApplicationFee)
+                    .putAllMetadata(metadata);
+            RefundCreateParams.Reason mapped = toRefundReason(reason);
+            if (mapped != null) builder.setReason(mapped);
+            Refund refund = Refund.create(builder.build(), RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+            return new ConnectRefundInfo(refund.getId(), refund.getStatus());
+        } catch (StripeException e) {
+            throw new BusinessException(ConnectPaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public Optional<EscrowRefundDetails> findEscrowRefund(String paymentIntentId, String attemptId) {
+        if (paymentIntentId == null || paymentIntentId.isBlank() || attemptId == null || attemptId.isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        try {
+            var params = RefundListParams.builder().setPaymentIntent(paymentIntentId).setLimit(100L).build();
+            var matches = new java.util.ArrayList<EscrowRefundDetails>();
+            int scanned = 0;
+            for (Refund refund : Refund.list(params).autoPagingIterable()) {
+                if (++scanned > 5000) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                var metadata = refund.getMetadata();
+                if (metadata == null || !attemptId.equals(metadata.get("mannschaftEscrowRefundAttempt"))) continue;
+                matches.add(toEscrowRefundDetails(refund));
+            }
+            if (matches.size() > 1) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return matches.stream().findFirst();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public EscrowRefundDetails retrieveEscrowRefund(String refundId) {
+        if (refundId == null || refundId.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        try {
+            return toEscrowRefundDetails(Refund.retrieve(refundId));
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    private EscrowRefundDetails toEscrowRefundDetails(Refund refund) {
+        if (refund.getId() == null || refund.getStatus() == null || refund.getPaymentIntent() == null
+                || refund.getCharge() == null || refund.getAmount() == null || refund.getCurrency() == null) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        var metadata = refund.getMetadata() == null ? Map.<String, String>of() : Map.copyOf(refund.getMetadata());
+        return new EscrowRefundDetails(refund.getId(), refund.getStatus(), refund.getPaymentIntent(),
+                refund.getCharge(), refund.getAmount(), refund.getCurrency(), refund.getTransferReversal(), metadata);
+    }
+
+    @Override
+    public Optional<EscrowReversalDetails> findEscrowReversal(String transferId, String attemptId) {
+        if (transferId == null || transferId.isBlank() || attemptId == null || attemptId.isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        try {
+            Transfer transfer = Transfer.retrieve(transferId);
+            var params = com.stripe.param.TransferReversalCollectionListParams.builder().setLimit(100L).build();
+            var matches = new java.util.ArrayList<EscrowReversalDetails>();
+            int scanned = 0;
+            for (var reversal : transfer.getReversals().list(params).autoPagingIterable()) {
+                if (++scanned > 5000) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                var metadata = reversal.getMetadata();
+                if (metadata == null || !attemptId.equals(metadata.get("mannschaftEscrowRefundAttempt"))) continue;
+                if (reversal.getId() == null || reversal.getTransfer() == null || reversal.getAmount() == null || reversal.getCurrency() == null) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                matches.add(new EscrowReversalDetails(reversal.getId(), reversal.getTransfer(), reversal.getAmount(),
+                        reversal.getCurrency(), Map.copyOf(metadata)));
+            }
+            if (matches.size() > 1) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return matches.stream().findFirst();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public EscrowReversalDetails retrieveEscrowReversal(String transferId, String reversalId) {
+        if (transferId == null || transferId.isBlank() || reversalId == null || reversalId.isBlank()) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        try {
+            var reversal = Transfer.retrieve(transferId).getReversals().retrieve(reversalId);
+            if (reversal.getId() == null || reversal.getTransfer() == null || reversal.getAmount() == null || reversal.getCurrency() == null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            var metadata = reversal.getMetadata() == null ? Map.<String, String>of() : Map.copyOf(reversal.getMetadata());
+            return new EscrowReversalDetails(reversal.getId(), reversal.getTransfer(), reversal.getAmount(),
+                    reversal.getCurrency(), metadata, reversal.getSourceRefund());
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public String retrieveTransferDestination(String transferId) {
+        if (transferId == null || transferId.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        try {
+            return Transfer.retrieve(transferId).getDestination();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public String resolveTransferIdFromPaymentIntent(String paymentIntentId) {
         try {
             PaymentIntent intent = PaymentIntent.retrieve(paymentIntentId);
@@ -1149,6 +1439,17 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             log.info("Stripe Transfer 巻き戻し（reversal）: transferId={}, amount={}", transferId, amountMinor);
         } catch (StripeException e) {
             log.error("Stripe Transfer 巻き戻し失敗: transferId={}, amount={}", transferId, amountMinor, e);
+            throw new BusinessException(ConnectPaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public void reverseTransfer(String transferId, long amountMinor, String idempotencyKey, Map<String, String> metadata) {
+        try {
+            Transfer transfer = Transfer.retrieve(transferId);
+            var params = TransferReversalCollectionCreateParams.builder().setAmount(amountMinor).putAllMetadata(metadata).build();
+            transfer.getReversals().create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+        } catch (StripeException e) {
             throw new BusinessException(ConnectPaymentErrorCode.STRIPE_API_ERROR, e);
         }
     }
@@ -1282,6 +1583,57 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         } catch (StripeException e) {
             log.error("Stripe SetupIntent 作成失敗: customer={}", customerId, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+    }
+
+    @Override
+    public String createApprovedMembershipCustomer(String email, Long userId, String idempotencyKey) {
+        try {
+            CustomerCreateParams params = CustomerCreateParams.builder()
+                    .setEmail(email)
+                    .putMetadata("userId", userId.toString())
+                    .build();
+            return Customer.create(params, RequestOptions.builder().setIdempotencyKey(idempotencyKey).build()).getId();
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public SetupIntentInfo createApprovedMembershipSetupIntent(String customerId, String idempotencyKey) {
+        try {
+            SetupIntent intent = SetupIntent.create(SetupIntentCreateParams.builder()
+                            .setCustomer(customerId)
+                            .setUsage(SetupIntentCreateParams.Usage.OFF_SESSION)
+                            .build(),
+                    RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+            return new SetupIntentInfo(intent.getId(), intent.getClientSecret(), intent.getStatus());
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public CompletedSetupIntent inspectMembershipSetupIntent(String setupIntentId) {
+        try {
+            SetupIntent intent = SetupIntent.retrieve(setupIntentId);
+            return new CompletedSetupIntent(intent.getCustomer(), intent.getPaymentMethod(), intent.getStatus());
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public void setApprovedMembershipDefault(String customerId, String paymentMethodId, String idempotencyKey) {
+        try {
+            Customer customer = Customer.retrieve(customerId);
+            customer.update(CustomerUpdateParams.builder()
+                            .setInvoiceSettings(CustomerUpdateParams.InvoiceSettings.builder()
+                                    .setDefaultPaymentMethod(paymentMethodId).build())
+                            .build(),
+                    RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
     }
 
@@ -1545,17 +1897,28 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         boolean livemode = Boolean.TRUE.equals(event.getLivemode());
 
         EventDataObjectDeserializer deserializer = event.getDataObjectDeserializer();
-        StripeObject stripeObject = resolveStripeObject(deserializer);
+        Optional<StripeObject> signedObject = deserializer.getObject();
+        StripeObject stripeObject = signedObject.orElseGet(() -> resolveFromRawJson(deserializer.getRawJson()));
 
         String paymentIntentId = null;
         String paymentIntentStatus = null;
         String refundId = null;
+        boolean hasSucceededRefundSnapshot = false;
         Long refundedAmountMinor = null;
         Long chargeAmountMinor = null;
+        Long paymentIntentReceivedMinor = null;
+        String paymentIntentCurrency = null;
+        String paymentIntentCustomer = null;
+        String paymentIntentDestination = null;
+        String requestIdempotencyKey = event.getRequest() == null ? null : event.getRequest().getIdempotencyKey();
         Map<String, String> metadata = Map.of();
         if (stripeObject instanceof PaymentIntent pi) {
             paymentIntentId = pi.getId();
             paymentIntentStatus = pi.getStatus();
+            paymentIntentReceivedMinor = pi.getAmountReceived();
+            paymentIntentCurrency = pi.getCurrency();
+            paymentIntentCustomer = pi.getCustomer();
+            paymentIntentDestination = pi.getTransferData() == null ? null : pi.getTransferData().getDestination();
             if (pi.getMetadata() != null) {
                 metadata = Map.copyOf(pi.getMetadata());
             }
@@ -1567,14 +1930,59 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             if (charge.getRefunds() != null && charge.getRefunds().getData() != null
                     && !charge.getRefunds().getData().isEmpty()) {
                 List<Refund> refunds = charge.getRefunds().getData();
-                refundId = refunds.get(refunds.size() - 1).getId();
+                Refund refund = refunds.get(refunds.size() - 1);
+                refundId = refund.getId();
+                // 署名済みオブジェクトの個別返金だけを成功の根拠にする。
+                hasSucceededRefundSnapshot = signedObject.isPresent() && "charge.refunded".equals(eventType)
+                        && matchesSucceededRefundSnapshot(charge, refundId, refund.getStatus(),
+                                refund.getCharge(), refund.getPaymentIntent());
+            }
+            if (signedObject.isEmpty() && "charge.refunded".equals(eventType)) {
+                String signedRefundId = succeededRefundIdFromSignedCharge(deserializer.getRawJson(), charge);
+                if (signedRefundId != null && (refundId == null || signedRefundId.equals(refundId))) {
+                    refundId = signedRefundId;
+                    hasSucceededRefundSnapshot = true;
+                }
             }
         }
 
         log.info("Stripe Escrow Webhook 受信: id={}, type={}, piStatus={}, refundId={}",
                 event.getId(), eventType, paymentIntentStatus, refundId);
         return new EscrowWebhookEventInfo(event.getId(), eventType, livemode, paymentIntentId, paymentIntentStatus,
-                refundId, refundedAmountMinor, chargeAmountMinor, metadata);
+                refundId, refundedAmountMinor, chargeAmountMinor, metadata, hasSucceededRefundSnapshot,
+                paymentIntentReceivedMinor, paymentIntentCurrency, paymentIntentCustomer,
+                paymentIntentDestination, requestIdempotencyKey);
+    }
+
+    /** 署名検証済みのバージョン違いの Charge では、明示された状態と参照だけを照合する。 */
+    private String succeededRefundIdFromSignedCharge(String signedRawCharge, Charge charge) {
+        if (signedRawCharge == null || signedRawCharge.isBlank() || charge.getId() == null
+                || charge.getPaymentIntent() == null) return null;
+        JsonNode snapshot;
+        try {
+            snapshot = webhookObjectMapper.readTree(signedRawCharge);
+        } catch (JsonProcessingException e) {
+            log.info("個別返金の署名済みスナップショットを解析できません chargeId={}", charge.getId());
+            return null;
+        }
+        if (snapshot == null || !"charge".equals(snapshot.path("object").textValue())
+                || !charge.getId().equals(snapshot.path("id").textValue())
+                || !charge.getPaymentIntent().equals(snapshot.path("payment_intent").textValue())) return null;
+        JsonNode refunds = snapshot.path("refunds").path("data");
+        if (!refunds.isArray() || refunds.isEmpty()) return null;
+        JsonNode refund = refunds.get(refunds.size() - 1);
+        String refundId = refund.path("id").textValue();
+        return "refund".equals(refund.path("object").textValue())
+                && matchesSucceededRefundSnapshot(charge, refundId, refund.path("status").textValue(),
+                        refund.path("charge").textValue(), refund.path("payment_intent").textValue()) ? refundId : null;
+    }
+
+    private boolean matchesSucceededRefundSnapshot(Charge charge, String refundId, String status,
+                                                     String refundChargeId, String refundPaymentIntentId) {
+        return refundId != null && !refundId.isBlank() && "succeeded".equals(status)
+                && charge.getId() != null && !charge.getId().isBlank() && charge.getId().equals(refundChargeId)
+                && charge.getPaymentIntent() != null && !charge.getPaymentIntent().isBlank()
+                && charge.getPaymentIntent().equals(refundPaymentIntentId);
     }
 
     // ========================================
@@ -1606,6 +2014,47 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         }
         // バージョン不一致（basil 等）: raw JSON から id/object を抽出し retrieve で再取得する。
         return resolveFromRawJson(deserializer.getRawJson());
+    }
+
+    /** 署名確認後の専用 Checkout 照会だけを再送可能な失敗として扱う。 */
+    private StripeObject resolvePlatformWebhookObject(String eventType, EventDataObjectDeserializer deserializer) {
+        try {
+            return resolveStripeObject(deserializer);
+        } catch (BusinessException error) {
+            if (isApprovedCheckoutEvent(eventType, deserializer.getRawJson())) {
+                throw new StripeWebhookRetryableException("承認済み Checkout の Stripe 正本を取得できません", error);
+            }
+            throw error;
+        }
+    }
+
+    private boolean isApprovedCheckoutEvent(String eventType, String rawObject) {
+        if (eventType == null || rawObject == null) {
+            return false;
+        }
+        try {
+            JsonNode object = webhookObjectMapper.readTree(rawObject);
+            String type = object.path("object").asText();
+            if (("checkout.session.completed".equals(eventType) && "checkout.session".equals(type))
+                    || ("customer.subscription.created".equals(eventType) && "subscription".equals(type))) {
+                return hasCheckoutAttemptMarker(object);
+            }
+            if (!eventType.startsWith("invoice.") || !"invoice".equals(type)) {
+                return false;
+            }
+            String billingReason = object.path("billing_reason").asText();
+            return hasCheckoutAttemptMarker(object)
+                    || ("invoice.paid".equals(eventType)
+                        && ("subscription_create".equals(billingReason) || "subscription_cycle".equals(billingReason))
+                        && (hasCheckoutAttemptMarker(object.path("subscription_details"))
+                            || hasCheckoutAttemptMarker(object.path("parent").path("subscription_details"))));
+        } catch (JsonProcessingException error) {
+            return false;
+        }
+    }
+
+    private boolean hasCheckoutAttemptMarker(JsonNode object) {
+        return object.path("metadata").has("billingCheckoutAttemptId");
     }
 
     /**
@@ -1790,6 +2239,89 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
+    public MembershipResumeSnapshot retrieveMembershipResumeSnapshot(String subscriptionId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            if (subscription.getCustomer() == null || subscription.getItems() == null
+                    || Boolean.TRUE.equals(subscription.getItems().getHasMore())
+                    || subscription.getItems().getData() == null || subscription.getItems().getData().isEmpty()
+                    || subscription.getCurrentPeriodEnd() == null || subscription.getTransferData() == null
+                    || subscription.getTransferData().getDestination() == null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            // 明細以外の価格変更条件はこの見積りでは表現できないため、現段階では再開を閉じる。
+            if (subscription.getSchedule() != null || subscription.getPendingUpdate() != null
+                    || subscription.getPendingSetupIntent() != null || subscription.getPendingInvoiceItemInterval() != null
+                    || subscription.getDiscount() != null
+                    || (subscription.getDiscounts() != null && !subscription.getDiscounts().isEmpty())
+                    || (subscription.getDefaultTaxRates() != null && !subscription.getDefaultTaxRates().isEmpty())
+                    || (subscription.getAutomaticTax() != null && Boolean.TRUE.equals(subscription.getAutomaticTax().getEnabled()))) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            String paymentMethod = subscription.getDefaultPaymentMethod();
+            if (paymentMethod == null || paymentMethod.isBlank()) {
+                // Subscription の legacy default_source が Customer 既定より優先されるため、
+                // PM として特定できない場合は見積もらず閉じる。
+                if (subscription.getDefaultSource() != null && !subscription.getDefaultSource().isBlank()) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                Customer customer = Customer.retrieve(subscription.getCustomer());
+                if (customer.getInvoiceSettings() != null) paymentMethod = customer.getInvoiceSettings().getDefaultPaymentMethod();
+            }
+            if (paymentMethod == null || paymentMethod.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            java.util.List<MembershipRecurringItem> items = new java.util.ArrayList<>();
+            for (var item : subscription.getItems().getData()) {
+                Price price = item.getPrice();
+                if (item.getId() == null || price == null || price.getId() == null || price.getUnitAmount() == null || price.getCurrency() == null
+                        || price.getRecurring() == null || price.getRecurring().getInterval() == null
+                        || price.getRecurring().getIntervalCount() == null || item.getQuantity() == null
+                        || item.getQuantity() <= 0 || !"per_unit".equals(price.getBillingScheme())
+                        || !"licensed".equals(price.getRecurring().getUsageType())) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                items.add(new MembershipRecurringItem(item.getId(), price.getId(), item.getQuantity(), price.getUnitAmount(),
+                        price.getCurrency(), price.getRecurring().getInterval(), price.getRecurring().getIntervalCount()));
+            }
+            items.sort(java.util.Comparator.comparing(MembershipRecurringItem::itemId));
+            Invoice invoice = Invoice.createPreview(InvoiceCreatePreviewParams.builder().setSubscription(subscriptionId).build());
+            if (invoice.getAmountDue() == null || invoice.getAmountDue() < 0 || invoice.getCurrency() == null
+                    || invoice.getLines() == null || Boolean.TRUE.equals(invoice.getLines().getHasMore())
+                    || invoice.getLines().getData() == null || invoice.getLines().getData().size() != items.size()
+                    || invoice.getDiscount() != null
+                    || (invoice.getDiscounts() != null && !invoice.getDiscounts().isEmpty())
+                    || (invoice.getTotalTaxAmounts() != null && !invoice.getTotalTaxAmounts().isEmpty())
+                    || (invoice.getAutomaticTax() != null && Boolean.TRUE.equals(invoice.getAutomaticTax().getEnabled()))) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            long total = 0;
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (var line : invoice.getLines().getData()) {
+                var matched = items.stream().filter(i -> i.itemId().equals(line.getSubscriptionItem())).findFirst()
+                        .orElseThrow(() -> new BusinessException(PaymentErrorCode.STRIPE_API_ERROR));
+                long expected = Math.multiplyExact(matched.unitAmount(), matched.quantity());
+                if (!seen.add(matched.itemId()) || !matched.currency().equalsIgnoreCase(invoice.getCurrency())
+                        || line.getAmount() == null || line.getAmount() != expected
+                        || Boolean.TRUE.equals(line.getProration())
+                        || (line.getDiscountAmounts() != null && !line.getDiscountAmounts().isEmpty())
+                        || (line.getTaxAmounts() != null && !line.getTaxAmounts().isEmpty())
+                        || (line.getTaxRates() != null && !line.getTaxRates().isEmpty())) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                total = Math.addExact(total, expected);
+            }
+            if (total != invoice.getAmountDue()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            var pause = subscription.getPauseCollection();
+            return new MembershipResumeSnapshot(subscription.getId(), subscription.getCustomer(), subscription.getStatus(),
+                    Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd()), paymentMethod,
+                    subscription.getTransferData().getDestination(), pause == null ? null : pause.getBehavior(),
+                    pause == null ? null : pause.getResumesAt(), subscription.getCurrentPeriodEnd(),
+                    invoice.getAmountDue(), invoice.getCurrency(), items);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
     public List<SubscriptionDetail> listSubscriptionsByCustomer(String stripeCustomerId) {
         try {
             SubscriptionListParams params = SubscriptionListParams.builder()
@@ -1868,6 +2400,7 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
 
     /** 追加認証の種別（PaymentIntent 由来であることを示す）。 */
     private static final String PAYMENT_ACTION_TYPE_PAYMENT_INTENT = "payment_intent";
+    private static final String PAYMENT_ACTION_TYPE_HOSTED_INVOICE = "hosted_invoice";
 
     /**
      * 追加認証の余地がある PaymentIntent のステータス。
@@ -1910,16 +2443,31 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     .build();
 
             Invoice preview = Invoice.createPreview(params);
+            // 次回は即時按分を含めないNEXTで見積もる。長期 recurring と異なる場合は
+            // 一時クーポン・追加請求等があるため、将来請求額を断定せず停止する。
+            var nextDetails = InvoiceCreatePreviewParams.SubscriptionDetails.builder().addItem(item.build())
+                    .setProrationBehavior(InvoiceCreatePreviewParams.SubscriptionDetails.ProrationBehavior.NONE).build();
+            Invoice nextInvoice = Invoice.createPreview(InvoiceCreatePreviewParams.builder()
+                    .setSubscription(subscriptionId).setSubscriptionDetails(nextDetails)
+                    .setPreviewMode(InvoiceCreatePreviewParams.PreviewMode.NEXT)
+                    .addExpand("total_tax_amounts.tax_rate").build());
+            var recurringDetails = InvoiceCreatePreviewParams.SubscriptionDetails.builder().addItem(item.build()).build();
+            Invoice recurringInvoice = Invoice.createPreview(InvoiceCreatePreviewParams.builder()
+                    .setSubscription(subscriptionId).setSubscriptionDetails(recurringDetails)
+                    .setPreviewMode(InvoiceCreatePreviewParams.PreviewMode.RECURRING)
+                    .addExpand("total_tax_amounts.tax_rate").build());
+            FutureInvoicePreview next = futureInvoice(nextInvoice);
+            FutureInvoicePreview recurring = futureInvoice(recurringInvoice);
+            if (!next.equals(recurring)) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
             InvoicePreviewInfo info = new InvoicePreviewInfo(
                     preview.getCurrency(),
-                    preview.getAmountDue() != null ? preview.getAmountDue() : preview.getTotal(),
-                    preview.getTotalExcludingTax() != null
-                            ? preview.getTotalExcludingTax() : preview.getSubtotalExcludingTax(),
+                    preview.getAmountDue(),
+                    preview.getTotalExcludingTax(),
                     previewTaxAmount(preview),
                     previewTaxDisplayName(preview),
                     previewTaxPercentage(preview),
                     preview.getPeriodStart(),
-                    preview.getPeriodEnd());
+                    preview.getPeriodEnd(), previewLines(preview), next);
             log.info("PR6b-1: プラン変更の見積り取得: subscriptionId={}, targetPrice={}, amountDue={}, currency={}",
                     subscriptionId, targetPriceRef, info.amountDue(), info.currency());
             return info;
@@ -1928,6 +2476,45 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     subscriptionId, targetPriceRef, e);
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
+    }
+
+    private FutureInvoicePreview futureInvoice(Invoice invoice) {
+        Long tax = previewTaxAmount(invoice);
+        if (invoice.getCurrency() == null || invoice.getAmountDue() == null
+                || invoice.getTotalExcludingTax() == null || tax == null) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        return new FutureInvoicePreview(invoice.getCurrency(), invoice.getAmountDue(), invoice.getTotalExcludingTax(), tax,
+                invoice.getPeriodStart(), invoice.getPeriodEnd(), previewLines(invoice));
+    }
+
+    /** 見積明細を比較可能な形で保持し、途中ページの欠落を拒否する。 */
+    private java.util.List<InvoicePreviewLine> previewLines(Invoice preview) {
+        if (preview.getLines() == null || preview.getLines().getData() == null
+                || Boolean.TRUE.equals(preview.getLines().getHasMore())) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        return preview.getLines().getData().stream().map(this::toPreviewLine)
+                .sorted(java.util.Comparator.comparing(InvoicePreviewLine::toString)).toList();
+    }
+
+    private InvoicePreviewLine toPreviewLine(InvoiceLineItem line) {
+        return new InvoicePreviewLine(
+                line.getCurrency(), line.getAmount(), line.getAmountExcludingTax(), line.getQuantity(),
+                line.getPeriod() == null ? null : line.getPeriod().getStart(),
+                line.getPeriod() == null ? null : line.getPeriod().getEnd(),
+                line.getProration(), line.getType(), line.getPrice() == null ? null : line.getPrice().getId(), line.getDescription());
+    }
+
+    private List<InvoicePreviewLine> completePlanChangeLines(Invoice invoice) throws StripeException {
+        var initial = invoice.getLines();
+        if (initial == null || !Boolean.TRUE.equals(initial.getHasMore())) return previewLines(invoice);
+        var all = new ArrayList<InvoicePreviewLine>();
+        var params = InvoiceLineItemCollectionListParams.builder().setLimit(100L).build();
+        for (var line : initial.list(params).autoPagingIterable()) {
+            all.add(toPreviewLine(line));
+        }
+        return all.stream().sorted(java.util.Comparator.comparing(InvoicePreviewLine::toString)).toList();
     }
 
     @Override
@@ -2020,26 +2607,107 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                         targetInvoiceId, intent.getStatus());
                 return java.util.Optional.empty();
             }
-            String clientSecret = intent.getClientSecret();
-            if (clientSecret == null || clientSecret.isBlank()) {
-                log.warn("PR6b-1: PaymentIntent に client_secret が無い: invoiceId={}, status={}",
-                        targetInvoiceId, intent.getStatus());
-                return java.util.Optional.empty();
+            Subscription.PendingUpdate pendingUpdate = subscription.getPendingUpdate();
+            Long expiresAt = pendingUpdate == null ? null : pendingUpdate.getExpiresAt();
+            String actionType = PAYMENT_ACTION_TYPE_PAYMENT_INTENT;
+            String clientSecret = null;
+            String hostedInvoiceUrl = null;
+            if ("requires_payment_method".equals(intent.getStatus())) {
+                hostedInvoiceUrl = hostedPlanChangeInvoiceUrl(subscription, invoice, intent, targetInvoiceId, expiresAt);
+                if (hostedInvoiceUrl == null) return java.util.Optional.empty();
+                actionType = PAYMENT_ACTION_TYPE_HOSTED_INVOICE;
+            } else {
+                clientSecret = intent.getClientSecret();
+                if (clientSecret == null || clientSecret.isBlank()) {
+                    log.warn("PR6b-1: PaymentIntent に client_secret が無い: invoiceId={}, status={}",
+                            targetInvoiceId, intent.getStatus());
+                    return java.util.Optional.empty();
+                }
             }
 
-            Subscription.PendingUpdate pendingUpdate = subscription.getPendingUpdate();
             // clientSecret は決してログに出さない（AC-58・PCI）。status と期限だけ記録する。
-            log.info("PR6b-1: 追加認証情報を都度取得（clientSecret 非ログ）: subscriptionId={}, invoiceId={}, "
+            log.info("PR6b-1: 支払い再開情報を都度取得: subscriptionId={}, invoiceId={}, "
                             + "status={}, expiresAt={}",
-                    subscriptionId, targetInvoiceId, intent.getStatus(),
-                    pendingUpdate == null ? null : pendingUpdate.getExpiresAt());
+                    subscriptionId, targetInvoiceId, intent.getStatus(), expiresAt);
+            var subscriptionDetails = invoice.getSubscriptionDetails();
+            var invoiceMetadata = subscriptionDetails == null ? null : subscriptionDetails.getMetadata();
             return java.util.Optional.of(new SubscriptionPaymentActionInfo(
-                    PAYMENT_ACTION_TYPE_PAYMENT_INTENT,
-                    clientSecret,
-                    pendingUpdate == null ? null : pendingUpdate.getExpiresAt()));
+                    actionType, clientSecret, expiresAt, intent.getAmount(), intent.getCurrency(),
+                    invoice.getAmountDue(), invoice.getCurrency(), invoice.getCustomer(), invoice.getSubscription(), invoice.getId(),
+                    invoiceMetadata == null ? null : invoiceMetadata.get("billingOperationId"), previewLines(invoice), hostedInvoiceUrl));
         } catch (StripeException e) {
             log.error("PR6b-1: 追加認証情報の取得失敗: subscriptionId={}, invoiceId={}",
                     subscriptionId, invoiceId, e);
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    private String hostedPlanChangeInvoiceUrl(Subscription subscription, Invoice invoice, PaymentIntent intent,
+                                               String targetInvoiceId, Long expiresAt) {
+        String customer = subscription.getCustomer();
+        Long amountDue = invoice.getAmountDue();
+        String currency = invoice.getCurrency();
+        if (expiresAt == null || expiresAt <= Instant.now().getEpochSecond()
+                || !targetInvoiceId.equals(subscription.getLatestInvoice()) || !targetInvoiceId.equals(invoice.getId())
+                || !"open".equals(invoice.getStatus()) || !"subscription_update".equals(invoice.getBillingReason())
+                || subscription.getId() == null || !subscription.getId().equals(invoice.getSubscription())
+                || customer == null || !customer.equals(invoice.getCustomer()) || !customer.equals(intent.getCustomer())
+                || amountDue == null || amountDue <= 0 || !amountDue.equals(invoice.getAmountRemaining())
+                || !amountDue.equals(intent.getAmount()) || currency == null || !currency.equals(intent.getCurrency())) {
+            return null;
+        }
+        String rawUrl = invoice.getHostedInvoiceUrl();
+        if (rawUrl == null) return null;
+        try {
+            URI url = URI.create(rawUrl);
+            return "https".equals(url.getScheme()) && "invoice.stripe.com".equals(url.getHost())
+                    && url.getUserInfo() == null && url.getPort() == -1 && url.getFragment() == null
+                    && url.getRawPath().startsWith("/i/") ? rawUrl : null;
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    @Override
+    public java.util.Optional<PendingPlanOutcome> inspectPendingPlanChange(String subscriptionId) {
+        return inspectPlanChange(subscriptionId, null);
+    }
+
+    @Override
+    public java.util.Optional<PendingPlanOutcome> inspectPlanChangeInvoice(String subscriptionId, String invoiceId) {
+        if (invoiceId == null || invoiceId.isBlank()) return java.util.Optional.empty();
+        return inspectPlanChange(subscriptionId, invoiceId);
+    }
+
+    private java.util.Optional<PendingPlanOutcome> inspectPlanChange(String subscriptionId, String explicitInvoiceId) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            String invoiceId = explicitInvoiceId == null ? subscription.getLatestInvoice() : explicitInvoiceId;
+            if (invoiceId == null) return java.util.Optional.empty();
+            var pending = invoiceId.equals(subscription.getLatestInvoice()) ? subscription.getPendingUpdate() : null;
+            var items = pending != null ? pending.getSubscriptionItems()
+                    : subscription.getItems() == null ? null : subscription.getItems().getData();
+            if (items == null || items.size() != 1 || (pending != null && pending.getExpiresAt() == null)) {
+                return java.util.Optional.empty();
+            }
+            Invoice invoice = Invoice.retrieve(invoiceId,
+                    InvoiceRetrieveParams.builder().addExpand("payment_intent").build(), null);
+            if (!invoiceId.equals(invoice.getId()) || !subscriptionId.equals(invoice.getSubscription())) {
+                return java.util.Optional.empty();
+            }
+            var item = items.get(0);
+            var details = invoice.getSubscriptionDetails();
+            var metadata = details == null ? null : details.getMetadata();
+            var intent = invoice.getPaymentIntentObject();
+            if (item.getPrice() == null || metadata == null) return java.util.Optional.empty();
+            return java.util.Optional.of(new PendingPlanOutcome(subscription.getId(), subscription.getCustomer(),
+                    invoice.getId(), invoice.getCustomer(), invoice.getSubscription(), metadata.get("billingOperationId"),
+                    invoice.getStatus(), invoice.getBillingReason(), intent == null ? null : intent.getStatus(), invoice.getAmountDue(),
+                    invoice.getCurrency(), pending == null ? null : pending.getExpiresAt(), item.getPrice().getId(), item.getQuantity(),
+                    explicitInvoiceId == null ? previewLines(invoice) : completePlanChangeLines(invoice),
+                    pending != null, intent == null ? null : intent.getAmount(),
+                    intent == null ? null : intent.getCurrency(), invoice.getAmountPaid()));
+        } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
         }
     }
@@ -2151,12 +2819,13 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
         if (preview.getTax() != null) {
             return preview.getTax();
         }
-        if (preview.getTotalTaxAmounts() == null || preview.getTotalTaxAmounts().isEmpty()) {
+        if (preview.getTotalTaxAmounts() == null) {
             return null;
         }
         long sum = 0L;
         for (Invoice.TotalTaxAmount amount : preview.getTotalTaxAmounts()) {
-            sum += amount.getAmount() == null ? 0L : amount.getAmount();
+            if (amount.getAmount() == null) return null;
+            sum += amount.getAmount();
         }
         return sum;
     }
@@ -2316,4 +2985,196 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             default -> false;
         };
     }
+    @Override
+    public java.util.Optional<BillingContractCards> readBillingContractCards(String subscriptionId, String customerId) {
+        try {
+            var options = billingContractCardOptions(null);
+            var subscription = retrieveBillableContract(subscriptionId, customerId, options);
+            if (subscription == null) {
+                return java.util.Optional.empty();
+            }
+            var saved = new java.util.ArrayList<BillingContractCard>();
+            var params = PaymentMethodListParams.builder().setCustomer(customerId)
+                    .setType(PaymentMethodListParams.Type.CARD).setLimit(100L).build();
+            for (var method : PaymentMethod.list(params, options).autoPagingIterable()) {
+                if (isOwnedBillingCard(method, customerId)) {
+                    saved.add(new BillingContractCard(method.getId(), method.getCard().getBrand(),
+                            method.getCard().getLast4()));
+                }
+            }
+            // Customer の既定手段へはフォールバックせず、この Subscription が実際に固定した手段を確認する。
+            return saved.stream().filter(card -> card.reference().equals(subscription.getDefaultPaymentMethod()))
+                    .findFirst().map(current -> new BillingContractCards(current, java.util.List.copyOf(saved),
+                            billingContractCardGeneration(subscription)));
+        } catch (StripeException e) {
+            throw contractCardApiError("read", e);
+        }
+    }
+
+    @Override
+    public void updateBillingContractCard(String subscriptionId, String customerId, String cardId,
+                                          String expectedCurrentCard, String expectedGeneration, String approvedMarker) {
+        try {
+            var readOptions = billingContractCardOptions(null);
+            var subscription = retrieveBillableContract(subscriptionId, customerId, readOptions);
+            if (subscription == null || !expectedCurrentCard.equals(subscription.getDefaultPaymentMethod())
+                    || !expectedGeneration.equals(billingContractCardGeneration(subscription))
+                    || !isOwnedBillingCard(PaymentMethod.retrieve(cardId, readOptions), customerId)) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            // 同一世代の二つの変更は同じキーに集約する。通信断で順序が逆転しても一方しか適用されない。
+            var writeOptions = billingContractCardOptions("billing-contract-card-" + subscriptionId + "-"
+                    + expectedGeneration);
+            var updated = subscription.update(SubscriptionUpdateParams.builder()
+                    .setDefaultPaymentMethod(cardId)
+                    .setProrationBehavior(SubscriptionUpdateParams.ProrationBehavior.NONE)
+                    .putMetadata(CONTRACT_CARD_GENERATION, approvedMarker)
+                    .build(), writeOptions);
+            if (!subscriptionId.equals(updated.getId()) || !customerId.equals(updated.getCustomer())
+                    || !cardId.equals(updated.getDefaultPaymentMethod())
+                    || !approvedMarker.equals(billingContractCardGeneration(updated))) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+        } catch (StripeException e) {
+            throw contractCardApiError("update", e);
+        }
+    }
+
+    private Subscription retrieveBillableContract(String subscriptionId, String customerId, RequestOptions options)
+            throws StripeException {
+        var subscription = Subscription.retrieve(subscriptionId,
+                SubscriptionRetrieveParams.builder().addExpand("latest_invoice").build(), options);
+        if (!subscriptionId.equals(subscription.getId()) || !customerId.equals(subscription.getCustomer())
+                || !"active".equals(subscription.getStatus())
+                || !"charge_automatically".equals(subscription.getCollectionMethod())
+                || Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                || subscription.getPendingSetupIntent() != null || subscription.getPendingUpdate() != null
+                || subscription.getSchedule() != null || subscription.getDefaultPaymentMethod() == null) {
+            return null;
+        }
+        var invoice = subscription.getLatestInvoiceObject();
+        // 引継ぎ試用の0円請求書や支払いがまだ確定していない請求書ではカード変更を始めない。
+        if (invoice == null || !"paid".equals(invoice.getStatus()) || invoice.getAmountPaid() == null
+                || invoice.getAmountPaid() <= 0 || !customerId.equals(invoice.getCustomer())
+                || !subscriptionId.equals(invoice.getSubscription())) {
+            return null;
+        }
+        return subscription;
+    }
+
+    private boolean isOwnedBillingCard(PaymentMethod method, String customerId) {
+        var card = method.getCard();
+        return customerId.equals(method.getCustomer()) && "card".equals(method.getType()) && method.getId() != null
+                && card != null && card.getBrand() != null && card.getLast4() != null;
+    }
+
+    private String billingContractCardGeneration(Subscription subscription) {
+        var metadata = subscription.getMetadata();
+        String generation = metadata == null ? null : metadata.get(CONTRACT_CARD_GENERATION);
+        return generation == null ? FIRST_CONTRACT_CARD_GENERATION : generation;
+    }
+
+    private RequestOptions billingContractCardOptions(String idempotencyKey) {
+        var options = RequestOptions.builder().setConnectTimeout(5_000).setReadTimeout(5_000).setMaxNetworkRetries(0);
+        if (idempotencyKey != null) {
+            options.setIdempotencyKey(idempotencyKey);
+        }
+        return options.build();
+    }
+
+    private BusinessException contractCardApiError(String operation, StripeException error) {
+        log.warn("Stripe contract card API failed: operation={}, status={}", operation, error.getStatusCode());
+        return new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+    }
+
+    @Override
+    public CancelResumeQuote previewCancelResume(String subscriptionId, String customerId) {
+        return previewCancelResume(subscriptionId, customerId, false);
+    }
+
+    @Override
+    public CancelResumeQuote previewDedicatedCancelResume(String subscriptionId, String customerId) {
+        return previewCancelResume(subscriptionId, customerId, true);
+    }
+
+    private CancelResumeQuote previewCancelResume(String subscriptionId, String customerId, boolean dedicated) {
+        try {
+            Subscription subscription = Subscription.retrieve(subscriptionId);
+            if (!subscriptionId.equals(subscription.getId()) || !customerId.equals(subscription.getCustomer())
+                    || !Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())
+                    || !("active".equals(subscription.getStatus()) || "past_due".equals(subscription.getStatus()))
+                    || subscription.getSchedule() != null || subscription.getPendingUpdate() != null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            String methodId = subscription.getDefaultPaymentMethod();
+            if (methodId == null) {
+                if (dedicated || subscription.getDefaultSource() != null) {
+                    throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+                }
+                Customer customer = Customer.retrieve(customerId);
+                if (customer.getInvoiceSettings() != null) {
+                    methodId = customer.getInvoiceSettings().getDefaultPaymentMethod();
+                }
+            }
+            if (methodId == null || methodId.isBlank()) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            PaymentMethod method = PaymentMethod.retrieve(methodId);
+            if (!customerId.equals(method.getCustomer()) || method.getCard() == null
+                    || method.getCard().getBrand() == null || method.getCard().getLast4() == null) {
+                throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            }
+            var details = InvoiceCreatePreviewParams.SubscriptionDetails.builder().setCancelAtPeriodEnd(false).build();
+            Invoice next = Invoice.createPreview(InvoiceCreatePreviewParams.builder().setSubscription(subscriptionId)
+                    .setSubscriptionDetails(details).setPreviewMode(InvoiceCreatePreviewParams.PreviewMode.NEXT).build());
+            Invoice recurring = Invoice.createPreview(InvoiceCreatePreviewParams.builder().setSubscription(subscriptionId)
+                    .setSubscriptionDetails(details).setPreviewMode(InvoiceCreatePreviewParams.PreviewMode.RECURRING).build());
+            CancelResumeQuote a = cancelResumeQuote(subscriptionId, customerId, methodId, method, next);
+            CancelResumeQuote b = cancelResumeQuote(subscriptionId, customerId, methodId, method, recurring);
+            if (!a.equals(b)) throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+            return a;
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    private CancelResumeQuote cancelResumeQuote(String subscriptionId, String customerId, String methodId,
+                                                 PaymentMethod method, Invoice invoice) {
+        Long tax = previewTaxAmount(invoice);
+        if (invoice.getCurrency() == null || invoice.getAmountDue() == null || invoice.getTotalExcludingTax() == null
+                || tax == null || invoice.getPeriodStart() == null || invoice.getPeriodEnd() == null
+                || invoice.getLines() == null || invoice.getLines().getData() == null || invoice.getLines().getData().isEmpty()
+                || !Boolean.FALSE.equals(invoice.getLines().getHasMore())) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
+        }
+        var lines = invoice.getLines().getData().stream().map(line -> new CancelResumeLine(
+                line.getCurrency(), line.getAmount(), line.getAmountExcludingTax(), line.getQuantity(),
+                line.getPeriod() == null ? null : line.getPeriod().getStart(),
+                line.getPeriod() == null ? null : line.getPeriod().getEnd(), line.getProration(),
+                line.getPrice() == null ? null : line.getPrice().getId(), line.getDescription()))
+                .sorted(java.util.Comparator.comparing(CancelResumeLine::toString)).toList();
+        return new CancelResumeQuote(subscriptionId, customerId, methodId, method.getCard().getBrand(),
+                method.getCard().getLast4(), invoice.getCurrency(), invoice.getAmountDue(),
+                invoice.getTotalExcludingTax(), tax, invoice.getPeriodStart(), invoice.getPeriodEnd(), lines);
+    }
+
+    @Override
+    public java.util.Optional<BillingResumeEvidence> readBillingResumeEvidence(
+            String subscriptionId, String customerId, java.util.UUID operationId) {
+        try {
+            return new BillingResumeEvidenceReader(Subscription::retrieve).read(subscriptionId, customerId, operationId);
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
+    @Override
+    public java.util.Optional<BillingResumeEvidence> readApprovedHandoverRevertEvidence(
+            String subscriptionId, String customerId, java.util.UUID approvalId) {
+        try {
+            return new BillingResumeEvidenceReader(Subscription::retrieve)
+                    .read(subscriptionId, customerId, approvalId, "billingHandoverRevertApprovalId");
+        } catch (StripeException e) {
+            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
+        }
+    }
+
 }

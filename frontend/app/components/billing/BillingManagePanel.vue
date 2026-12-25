@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 /**
  * F20.1 U-3/U-4/U-5: 課金管理パネル（個人・チーム・組織で共通利用する本体コンポーネント）。
  *
@@ -19,8 +20,13 @@ import type {
 } from '~/composables/useBillingApi'
 import BillingPriceReconcileTodo from '~/components/billing/BillingPriceReconcileTodo.vue'
 import BillingCancelReservationDialog from '~/components/billing/BillingCancelReservationDialog.vue'
+import BillingContractPaymentMethod from '~/components/billing/BillingContractPaymentMethod.vue'
+import BillingPayerHandoverAcceptance from '~/components/billing/BillingPayerHandoverAcceptance.vue'
 import BillingPlanChangeDialog from '~/components/billing/BillingPlanChangeDialog.vue'
 import { isScopeNotFound } from '~/utils/loadError'
+import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
+import { parseApiError } from '~/utils/apiError'
+import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
 
 /**
  * BE の {@code BillingActiveContract} 投影は {@code version}（05_billing_center.md:344 の
@@ -33,6 +39,7 @@ import { isScopeNotFound } from '~/utils/loadError'
  */
 type BillingActiveContractWithVersion = BillingActiveContract
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const props = defineProps<{
   scopeKind: BillingScopeKind
   /** USER スコープは API 呼び出しに使わないため空文字で可。 */
@@ -41,7 +48,12 @@ const props = defineProps<{
   canManage: boolean
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const route = useRoute()
+const handoverRequestId = computed(() => {
+  const value = route.query.payerHandoverRequestId
+  return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : null
+})
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 const billingApi = useBillingApi()
@@ -57,6 +69,81 @@ const loadFailure = shallowRef<{ error: unknown } | null>(null)
 const activePlan = ref<BillingActiveContract | null>(null)
 const activeAddons = ref<BillingActiveContract[]>([])
 const entitledFeatures = ref<BillingEntitledFeature[]>([])
+const portalScopeId = ref<number | null>(null)
+const portalApi = useBillingPortal()
+const portalPrepared = ref<{ scopeKind: BillingScopeKind, scopeId: number, transactionId: string } | null>(null)
+const portalBusy = ref(false)
+let portalGeneration = 0
+let portalKey = ''
+const portalPasskeyAvailable = computed(() => import.meta.client === true && !!window.PublicKeyCredential && !!navigator.credentials)
+function cancelPortal() {
+  portalGeneration++
+  portalPrepared.value = null
+  portalKey = ''
+}
+watch(() => [props.scopeKind, props.scopeId, props.canManage], cancelPortal)
+onBeforeUnmount(cancelPortal)
+async function preparePortal() {
+  if (portalBusy.value || !props.canManage || portalScopeId.value == null) return
+  const generation = ++portalGeneration
+  portalBusy.value = true
+  try {
+    const scope = { scopeKind: props.scopeKind, scopeId: portalScopeId.value }
+    const result = (await portalApi.prepare(scope)).data
+    if (generation !== portalGeneration) return
+    if (result.scopeKind !== scope.scopeKind || result.scopeId !== scope.scopeId || !result.transactionId || !result.customerId) throw new Error('invalid_portal_scope')
+    portalPrepared.value = { ...scope, transactionId: result.transactionId }
+    portalKey = crypto.randomUUID()
+  } catch (error) {
+    if (generation === portalGeneration) handleApiError(error, 'billing.manage.portal.failed')
+  } finally { portalBusy.value = false }
+}
+function portalTransaction() {
+  if (!portalPrepared.value) throw new Error('portal_not_prepared')
+  return portalPrepared.value
+}
+async function portalPasskey() {
+  const generation = portalGeneration
+  const transaction = portalTransaction()
+  const begin = (await portalApi.begin(transaction)).data
+  if (generation !== portalGeneration) return false
+  const credential = await navigator.credentials.get({ publicKey: {
+    challenge: b64urlToBuf(begin.challenge), rpId: begin.rpId, timeout: begin.timeout,
+    userVerification: 'required',
+    allowCredentials: begin.allowCredentials.map(id => ({ type: 'public-key' as const, id: b64urlToBuf(id) })),
+  } }) as PublicKeyCredential | null
+  if (!credential || generation !== portalGeneration) return false
+  const assertion = credential.response as AuthenticatorAssertionResponse
+  await portalApi.complete(transaction, { credentialId: bufToB64url(credential.rawId),
+    authenticatorData: bufToB64url(assertion.authenticatorData), clientDataJson: bufToB64url(assertion.clientDataJSON),
+    signature: bufToB64url(assertion.signature), signCount: new DataView(assertion.authenticatorData).getUint32(33, false) })
+  return generation === portalGeneration
+}
+async function portalEmailSend() { await portalApi.send(portalTransaction()) }
+async function portalEmailVerify(code: string) {
+  const generation = portalGeneration
+  await portalApi.verify(portalTransaction(), code)
+  return generation === portalGeneration
+}
+async function openPortal() {
+  const prepared = portalPrepared.value
+  const key = portalKey
+  if (portalBusy.value || !prepared || !key) return
+  const generation = portalGeneration
+  portalBusy.value = true
+  try {
+    const result = await runStripeOperation(() => portalApi.open(prepared, key))
+    if (generation !== portalGeneration) return
+    const url = new URL(result.data.url)
+    if (url.protocol !== 'https:' || url.hostname !== 'billing.stripe.com') throw new Error('invalid_portal_url')
+    window.location.assign(url.href)
+  } catch (error) {
+    if (generation === portalGeneration) {
+      handleApiError(error, 'billing.manage.portal.failed')
+      cancelPortal()
+    }
+  } finally { portalBusy.value = false }
+}
 
 const plansLinkTo = computed(() => {
   if (props.scopeKind === 'TEAM') return { path: '/billing/plans', query: { scope: 'team', slug: props.scopeId } }
@@ -75,6 +162,8 @@ async function load(): Promise<boolean> {
   loadFailure.value = null
   try {
     const res = await billingApi.getEntitlements(props.scopeKind, props.scopeId)
+    portalScopeId.value = res.data.scopeKind === props.scopeKind && Number.isSafeInteger(res.data.scopeId) && (res.data.scopeId ?? 0) > 0
+      ? res.data.scopeId! : null
     activePlan.value = res.data.activePlan ?? null
     if (acceptedCancellationChangeId.value && activePlan.value?.pendingChangeCancellation?.changeId === acceptedCancellationChangeId.value) {
       acceptedCancellationChangeId.value = null
@@ -106,6 +195,41 @@ function sourceBadgeLabel(sourceKind: string | undefined): string {
 const reservationTarget = ref<BillingActiveContractWithVersion | null>(null)
 const reservationVisible = ref(false)
 
+type ResumeLine = { description: string | null, amount: number, currency: string, periodStart: number | null, periodEnd: number | null }
+type ResumeQuote = { currency: string, amountDue: number, amountExcludingTax: number, taxAmount: number,
+  cardBrand: string, cardLast4: string, periodStart: number, periodEnd: number, lines: ResumeLine[] }
+type ResumeAttempt = { contractId: string, version: number, idempotencyKey: string,
+  transactionId: string, approvalContext: string, quote: ResumeQuote }
+const resumePrepared = ref<ResumeAttempt | null>(null)
+const resumeAuthorized = ref<ResumeAttempt | null>(null)
+const resumeDraft = ref<{ contractId: string, version: number, idempotencyKey: string } | null>(null)
+let resumeGeneration = 0
+let resumeBusy = false
+const resumeFlow = usePaymentApprovalChallenges(
+  () => `/api/v1/me/billing/contracts/${resumeDraft.value?.contractId}/cancel/approvals`,
+  () => ({ version: resumeDraft.value?.version, idempotencyKey: resumeDraft.value?.idempotencyKey }),
+  'transactionId',
+)
+function clearResumeApproval() {
+  resumeGeneration++
+  resumePrepared.value = null
+  resumeAuthorized.value = null
+  resumeDraft.value = null
+}
+watch(() => [props.scopeKind, props.scopeId, props.canManage], clearResumeApproval)
+onBeforeUnmount(clearResumeApproval)
+function resumeMoney(amount: number, currency: string) {
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency: currency.toUpperCase() }).format(amount)
+}
+function validResumeQuote(q: ResumeQuote | undefined): q is ResumeQuote {
+  return !!q && typeof q.currency === 'string' && q.currency.toUpperCase() === 'JPY'
+    && [q.amountDue, q.amountExcludingTax, q.taxAmount, q.periodStart, q.periodEnd].every(Number.isSafeInteger)
+    && q.amountDue >= 0 && q.periodStart > 0 && q.periodEnd > q.periodStart
+    && typeof q.cardBrand === 'string' && /^[0-9]{4}$/.test(q.cardLast4)
+    && Array.isArray(q.lines) && q.lines.length > 0
+    && q.lines.every(line => Number.isSafeInteger(line.amount) && line.currency?.toUpperCase() === 'JPY')
+}
+
 /** 通常は BE から返るが、安全網として欠落時は undefined を保つ（コンポーネント冒頭のコメント参照）。 */
 const reservationVersion = computed<number | undefined>(() => {
   const v = reservationTarget.value?.version
@@ -120,11 +244,13 @@ const reservationCancelInfo = computed<{ scheduledAt: string; endAt: string } | 
 })
 
 function openCancel(contract: BillingActiveContract) {
+  clearResumeApproval()
   reservationTarget.value = contract
   reservationVisible.value = true
 }
 
 function closeCancelReservationDialog() {
+  clearResumeApproval()
   reservationVisible.value = false
 }
 
@@ -144,11 +270,14 @@ async function refreshCancelReservationTarget() {
 async function confirmCancelReservation() {
   const target = reservationTarget.value
   if (!target?.contractId) return
-  if (reservationVersion.value === undefined) {
+  const version = reservationVersion.value
+  if (version === undefined) {
     // 症状を隠さない: version を決め打ちで送らず、明示的に失敗させて誠実にエラー表示する。
     throw new Error('billing contract version is unavailable from BillingActiveContract projection')
   }
-  const res = await billingApi.cancelContractReservation(target.contractId, reservationVersion.value)
+  const contractId = target.contractId
+  const cancel = () => billingApi.cancelContractReservation(contractId, version)
+  const res = await ((target.priceJpySnapshot ?? 0) > 0 ? runStripeOperation(cancel) : cancel())
   if (res.data.status === 'SCHEDULED' && res.data.endAt) {
     notification.success(t('billing.manage.cancelSuccessPaid', { date: formatDate(res.data.endAt) }))
   }
@@ -163,8 +292,56 @@ async function confirmResumeReservation() {
   if (reservationVersion.value === undefined) {
     throw new Error('billing contract version is unavailable from BillingActiveContract projection')
   }
-  await billingApi.resumeContractCancellation(target.contractId, reservationVersion.value)
-  notification.success(t('billing.manage.resumeSuccess'))
+  if (!target.currentPeriodEnd || Number.isNaN(Date.parse(target.currentPeriodEnd))) {
+    throw new Error('billing contract period end is unavailable')
+  }
+  if (resumeAuthorized.value?.contractId === target.contractId) {
+    await executeResumeReservation(resumeAuthorized.value)
+    return
+  }
+  const generation = ++resumeGeneration
+  const draft = { contractId: target.contractId, version: reservationVersion.value, idempotencyKey: crypto.randomUUID() }
+  resumeDraft.value = draft
+  try {
+    const { data } = await resumeFlow.prepare<{ transactionId: string, version: number, approvalContext: string, quote: ResumeQuote }>()
+    if (generation !== resumeGeneration || !reservationVisible.value || reservationTarget.value?.contractId !== draft.contractId) return
+    if (!data.transactionId || data.version !== draft.version || !data.approvalContext || !validResumeQuote(data.quote)) {
+      throw new Error('invalid resume approval quote')
+    }
+    resumePrepared.value = { ...draft, transactionId: data.transactionId, approvalContext: data.approvalContext, quote: data.quote }
+  } catch (error) {
+    if (generation === resumeGeneration) resumeDraft.value = null
+    throw error
+  }
+}
+
+async function executeResumeReservation(attempt: ResumeAttempt) {
+  if (resumeBusy) return
+  resumeBusy = true
+  const generation = resumeGeneration
+  try {
+    await runStripeOperation(() => billingApi.resumeContractCancellation(attempt.contractId, attempt.version,
+      attempt.transactionId, attempt.approvalContext, attempt.idempotencyKey))
+    if (generation !== resumeGeneration || reservationTarget.value?.contractId !== attempt.contractId) return
+    clearResumeApproval()
+    notification.success(t('billing.manage.resumeSuccess'))
+    await refreshCancelReservationTarget()
+  } catch (error) {
+    if (generation !== resumeGeneration) return
+    if (parseApiError(error).code === 'PAYMENT_APPROVAL_001') clearResumeApproval()
+    throw error
+  } finally {
+    resumeBusy = false
+  }
+}
+
+async function confirmResumeApproval() {
+  const attempt = resumePrepared.value
+  if (!attempt || attempt.contractId !== reservationTarget.value?.contractId || !reservationVisible.value) return
+  resumePrepared.value = null
+  resumeAuthorized.value = attempt
+  try { await executeResumeReservation(attempt) }
+  catch (error) { handleApiError(error, 'billing.manage.cancelError') }
 }
 
 // === プラン変更（Billing Center PR6b-1: 上位プラン変更・3DS。AC-125〜135） ===
@@ -189,6 +366,7 @@ interface PlanChangePreviewView {
   previewId: string
   kind: string
   amountDueNow: number
+  currency: string
   taxSnapshot: { amountInclTax: number; amountExclTax: number; taxAmount: number; taxRate: number }
   effectiveAt: string
   expiresAt: string
@@ -199,11 +377,99 @@ const planChangeDialogOpen = ref(false)
 const planChangePlans = ref<{ planKey: string; displayNameKey?: string }[]>([])
 const planChangeTargetPlanKey = ref('')
 const planChangePreview = ref<PlanChangePreviewView | null>(null)
+interface PlanChangeApprovalLine {
+  amount: number
+  currency: string
+  description?: string | null
+  periodStart?: number | null
+  periodEnd?: number | null
+}
+
+interface PlanChangeApprovalTerms {
+  transactionId: string
+  contractId: string
+  fromPlan: string
+  toPlan: string
+  amount: number
+  currency: string
+  nextAmount: number
+  nextAt: string
+  expiresAt: string
+  lines: PlanChangeApprovalLine[]
+  nextLines: PlanChangeApprovalLine[]
+}
+
+interface PlanChangeApprovalQuote extends PlanChangeApprovalTerms {
+  previewId: string
+}
+
+interface PlanChangeResumeQuote extends PlanChangeApprovalTerms {
+  changeId: string
+}
+
+const planChangeApproval = ref<PlanChangeApprovalQuote | null>(null)
+const planChangeAuthorized = ref<PlanChangeApprovalQuote | null>(null)
+const planChangeResume = ref<PlanChangeResumeQuote | null>(null)
+const displayedPlanChangeApproval = computed(() => planChangeApproval.value ?? planChangeResume.value)
+const planChangeApprovalBreakdown = computed(() => {
+  const quote = displayedPlanChangeApproval.value
+  if (!quote) return []
+  return [
+    { key: 'current', label: t('billing.manage.planChange.amountDueNow'), lines: quote.lines },
+    { key: 'next', label: t('payment.membership.subscription.nextBilling'), lines: quote.nextLines },
+  ]
+})
+const planChangeApprovalFlow = usePaymentApprovalChallenges(
+  () => `/api/v1/me/billing/contracts/${planChangeTarget.value?.contractId}/changes/approvals`,
+  () => ({ previewId: planChangePreview.value?.previewId }),
+  'transactionId',
+)
+const planChangeResumeFlow = usePaymentApprovalChallenges(
+  () => `/api/v1/me/billing/contracts/${planChangeTarget.value?.contractId}/changes/${pendingPaymentChangeId()}/payment-action/approvals`,
+  () => ({}),
+  'transactionId',
+)
+const displayedPlanChangeFlow = computed(() => planChangeResume.value ? planChangeResumeFlow : planChangeApprovalFlow)
+
+function resetPlanChangeApproval() {
+  planChangeApproval.value = null
+  planChangeAuthorized.value = null
+  planChangeResume.value = null
+}
+
+function dismissPlanChangeApproval() {
+  planChangeApproval.value = null
+  planChangeResume.value = null
+}
+
+function validPlanChangeTerms(data: PlanChangeApprovalTerms) {
+  return !!data.transactionId && Number.isSafeInteger(data.amount) && data.amount >= 0
+    && Number.isSafeInteger(data.nextAmount) && data.nextAmount >= 0 && data.currency === 'JPY'
+    && typeof data.fromPlan === 'string' && !!data.fromPlan.trim()
+    && typeof data.toPlan === 'string' && !!data.toPlan.trim()
+    && Number.isFinite(Date.parse(data.nextAt)) && Number.isFinite(Date.parse(data.expiresAt))
+    && Array.isArray(data.lines) && Array.isArray(data.nextLines)
+    && [...data.lines, ...data.nextLines].every(line => Number.isSafeInteger(line?.amount)
+      && typeof line.currency === 'string' && line.currency.toUpperCase() === data.currency)
+}
+
+function planChangeTermsMatchPreview(terms: PlanChangeApprovalTerms, preview: PlanChangePreviewView) {
+  return terms.amount === preview.amountDueNow && terms.currency === preview.currency
+}
+
+function planChangeAmount(amount: number, currency: string) {
+  return new Intl.NumberFormat(locale.value, { style: 'currency', currency }).format(amount)
+}
+
 const planChangePreviewError = ref<string | null>(null)
 const planChangeError = ref<string | null>(null)
 const planChangeSubmitting = ref(false)
+const planChangePaymentActionRunning = ref(false)
 const planChangeRefetching = ref(false)
 const planChangeId = ref<string | null>(null)
+const planChangeHostedInvoice = ref<{ contractId: string, changeId: string, url: string, expiresAt: number } | null>(null)
+let planChangeHostedInvoiceTimer: ReturnType<typeof setTimeout> | undefined
+let planChangeDialogGeneration = 0
 /** 実行直後の `status`（次の再取得までは BE 投影の pendingChange より新しい）。 */
 const planChangeLatest = ref<BillingPendingChange | null>(null)
 
@@ -211,6 +477,14 @@ const planChangeLatest = ref<BillingPendingChange | null>(null)
 const planChangePending = computed<BillingPendingChange | null>(() =>
   planChangeLatest.value ?? planChangeTarget.value?.pendingChange ?? null,
 )
+const planChangeHostedInvoiceUrl = computed(() => {
+  const invoice = planChangeHostedInvoice.value
+  const pending = planChangePending.value
+  return invoice && planChangeDialogOpen.value && planChangeTarget.value?.contractId === invoice.contractId
+    && pending?.changeId === invoice.changeId && pending.paymentActionRequired
+    && (pending.status === 'PENDING_PAYMENT' || pending.status === 'REQUIRES_ACTION')
+    ? invoice.url : null
+})
 
 /** 契約カードに出す「支払い待ち」表示の判定（AC-104: 押す前から見える）。 */
 const activePlanPendingChange = computed<BillingPendingChange | null>(() => {
@@ -249,18 +523,22 @@ async function pollCancellation() {
 
 async function cancelPendingChange() {
   const plan = activePlan.value
+  const contractId = plan?.contractId
+  const version = plan?.version
   const change = plan?.pendingChange
-  if (cancellationSubmitting.value || !canCancelPendingChange.value || !plan?.contractId
-    || typeof plan.version !== 'number' || !change?.changeId || !change.toPlanKey) return
-  if (!window.confirm(t('billing.manage.pendingCancellation.confirm', { plan: change.toPlanKey }))) return
+  if (cancellationSubmitting.value || !canCancelPendingChange.value || !contractId
+    || typeof version !== 'number' || !change?.changeId || !change.toPlanKey) return
+  const confirmation = t('billing.manage.pendingCancellation.confirm', { plan: change.toPlanKey })
+  if (!window.confirm([confirmation, t('payment.stripeOperation.before')].join('\n\n'))) return
   cancellationSubmitting.value = true
   const changeId = change.changeId
-  const version = plan.version
+  if (planChangeHostedInvoice.value?.changeId === changeId) clearPlanChangeHostedInvoice()
   if (cancellationKey.value?.changeId !== changeId || cancellationKey.value.version !== version) {
     cancellationKey.value = { changeId, version, key: crypto.randomUUID() }
   }
   try {
-    await billingApi.cancelPendingPlanChange(plan.contractId, changeId, version, cancellationKey.value.key)
+    const key = cancellationKey.value.key
+    await runStripeOperation(() => billingApi.cancelPendingPlanChange(contractId, changeId, version, key))
     acceptedCancellationChangeId.value = changeId
     cancellationKey.value = null
     if (await load() && cancellationStatus.value === 'PROCESSING') await pollCancellation()
@@ -283,7 +561,16 @@ const planChangeVersion = computed<number | undefined>(() => {
   return typeof v === 'number' ? v : undefined
 })
 
+function clearPlanChangeHostedInvoice() {
+  clearTimeout(planChangeHostedInvoiceTimer)
+  planChangeHostedInvoiceTimer = undefined
+  planChangeHostedInvoice.value = null
+}
+
 function openPlanChange(contract: BillingActiveContract) {
+  planChangeDialogGeneration++
+  clearPlanChangeHostedInvoice()
+  resetPlanChangeApproval()
   planChangeTarget.value = contract
   planChangeTargetPlanKey.value = ''
   planChangePreview.value = null
@@ -296,8 +583,14 @@ function openPlanChange(contract: BillingActiveContract) {
 }
 
 function closePlanChangeDialog() {
+  planChangeDialogGeneration++
   planChangeDialogOpen.value = false
+  clearPlanChangeHostedInvoice()
+  resetPlanChangeApproval()
 }
+
+watch(() => [props.scopeKind, props.scopeId, props.canManage], closePlanChangeDialog, { flush: 'sync' })
+onBeforeUnmount(closePlanChangeDialog)
 
 /**
  * 変更先候補を組み立てる。ダイアログを開いた時だけ叩く。
@@ -332,6 +625,7 @@ async function loadPlanChangeCandidates() {
 
 /** 変更先が選ばれたら事前見積りを取り直す（AC-126: 確定前に必ず金額を見せるため）。 */
 async function onPlanChangeTargetSelected(planKey: string) {
+  resetPlanChangeApproval()
   planChangeTargetPlanKey.value = planKey
   planChangePreview.value = null
   planChangePreviewError.value = null
@@ -340,7 +634,8 @@ async function onPlanChangeTargetSelected(planKey: string) {
 
   const contractId = planChangeTarget.value?.contractId
   if (!contractId) return
-  if (planChangeVersion.value === undefined) {
+  const version = planChangeVersion.value
+  if (version === undefined) {
     planChangePreviewError.value = t('billing.manage.planChange.versionUnavailable')
     return
   }
@@ -349,7 +644,7 @@ async function onPlanChangeTargetSelected(planKey: string) {
     const res = await billingApi.createPlanChangePreview(contractId, {
       toProductKind: 'PLAN',
       toProductKey: planKey,
-      version: planChangeVersion.value,
+      version,
     })
     const { previewId, kind, amountDueNow: money, effectiveAt, expiresAt } = res.data
     // 生成型では全フィールドが optional。確定前に金額・期限を必ず見せる仕様（AC-126/127）上、
@@ -357,6 +652,7 @@ async function onPlanChangeTargetSelected(planKey: string) {
     if (
       !previewId || !kind || !effectiveAt || !expiresAt
       || money?.amountIncludingTax == null || money?.amountExcludingTax == null || money?.taxAmount == null
+      || typeof money.currency !== 'string' || money.currency.toUpperCase() !== 'JPY'
     ) {
       planChangePreviewError.value = t('billing.manage.planChange.previewFailed')
       handleApiError(
@@ -370,6 +666,7 @@ async function onPlanChangeTargetSelected(planKey: string) {
       kind,
       // 税込を主表示にする（AC-127）。税率は BE のベーシスポイントを率へ直すだけで金額計算はしない。
       amountDueNow: money.amountIncludingTax,
+      currency: money.currency.toUpperCase(),
       taxSnapshot: {
         amountInclTax: money.amountIncludingTax,
         amountExclTax: money.amountExcludingTax,
@@ -388,12 +685,64 @@ async function onPlanChangeTargetSelected(planKey: string) {
   }
 }
 
-/** 確定（AC-25〜31）。ここが no-op だった欠陥の本体。 */
-async function confirmPlanChange() {
+/** 表示済みの見積りから、支払いを確定する本人確認を準備する。 */
+async function preparePlanChangeApproval() {
   const contractId = planChangeTarget.value?.contractId
   const preview = planChangePreview.value
-  if (!contractId || !preview) return
-  if (planChangeVersion.value === undefined) {
+  if (!contractId || !preview || !planChangeDialogOpen.value
+    || planChangeSubmitting.value || planChangeApproval.value) return
+  if (planChangeAuthorized.value?.previewId === preview.previewId) {
+    await executeApprovedPlanChange(planChangeAuthorized.value)
+    return
+  }
+
+  planChangeSubmitting.value = true
+  try {
+    const { data } = await planChangeApprovalFlow.prepare<PlanChangeApprovalQuote>()
+    if (!planChangeDialogOpen.value || contractId !== planChangeTarget.value?.contractId
+      || preview.previewId !== planChangePreview.value?.previewId) return
+    if (data.contractId !== contractId || data.previewId !== preview.previewId || !validPlanChangeTerms(data)
+      || data.fromPlan !== planChangeTarget.value?.planKey || data.toPlan !== planChangeTargetPlanKey.value
+      || !planChangeTermsMatchPreview(data, preview)) {
+      planChangePreviewError.value = t('billing.manage.planChange.previewFailed')
+      return
+    }
+    planChangePreviewError.value = null
+    planChangeApproval.value = data
+  }
+  catch (err) {
+    handleApiError(err, 'billing.manage.planChange.preview')
+  }
+  finally {
+    planChangeSubmitting.value = false
+  }
+}
+
+async function confirmPlanChangeApproval() {
+  const resume = planChangeResume.value
+  if (resume) {
+    planChangeResume.value = null
+    if (resume.contractId === planChangeTarget.value?.contractId && resume.changeId === pendingPaymentChangeId()) {
+      await runPaymentAction(resume.transactionId)
+    }
+    return
+  }
+  const selection = planChangeApproval.value
+  if (!selection) return
+  planChangeApproval.value = null
+  planChangeAuthorized.value = selection
+  await executeApprovedPlanChange(selection)
+}
+
+/** 承認と同じ見積りについて、再送にも同じ試行のキーを使う。 */
+async function executeApprovedPlanChange(approval: PlanChangeApprovalQuote) {
+  const contractId = planChangeTarget.value?.contractId
+  const preview = planChangePreview.value
+  if (!contractId || !preview || approval.contractId !== contractId || approval.previewId !== preview.previewId
+    || !planChangeTermsMatchPreview(approval, preview)) return
+  const generation = planChangeDialogGeneration
+  const version = planChangeVersion.value
+  if (version === undefined) {
     planChangePreviewError.value = t('billing.manage.planChange.versionUnavailable')
     return
   }
@@ -401,10 +750,12 @@ async function confirmPlanChange() {
   planChangeSubmitting.value = true
   planChangeError.value = null
   try {
-    const res = await billingApi.executePlanChange(contractId, {
+    const res = await runStripeOperation(() => billingApi.executePlanChange(contractId, {
       previewId: preview.previewId,
-      version: planChangeVersion.value,
-    })
+      version,
+      transactionId: approval.transactionId,
+    }))
+    if (generation !== planChangeDialogGeneration) return
     const { changeId, status, effectiveAt } = res.data
     // 生成型では changeId/status/effectiveAt がすべて optional。欠けたまま「受理できた」と
     // 偽装せず、明示的に失敗として扱う（対処療法禁止・根治治療の原則）。
@@ -417,12 +768,14 @@ async function confirmPlanChange() {
       await refreshPlanChangeTarget()
       return
     }
+    planChangeAuthorized.value = null
     planChangeId.value = changeId
     planChangeLatest.value = {
       changeId,
       status,
       effectiveAt,
       paymentActionRequired: status === 'REQUIRES_ACTION',
+      toPlanKey: approval.toPlan,
       // 実行応答は期限を返さない（`POST …/changes` は changeId/status/effectiveAt のみ・AC-25）。
       // 分からないものを埋めず未設定のままにし、期限の誤表示を作らない
       // （生成型は `string | undefined` のため null ではなく undefined を保つ）。
@@ -431,6 +784,8 @@ async function confirmPlanChange() {
     await afterPlanChangeAccepted(status)
   }
   catch (err) {
+    if (generation !== planChangeDialogGeneration) return
+    if (parseApiError(err).code === 'PAYMENT_APPROVAL_001') planChangeAuthorized.value = null
     // 症状を隠さない: 失敗は明示し（AC-129）、再取得の完了まで確定ボタンを解除しない（AC-130）。
     planChangeError.value = 'PLAN_CHANGE_FAILED'
     handleApiError(err, 'billing.manage.planChange.execute')
@@ -461,23 +816,97 @@ async function afterPlanChangeAccepted(status: NonNullable<BillingContractChange
   await pollPlanChangeStatus()
 }
 
-/**
- * 3DS の追加認証（AC-48〜54/AC-73）。
- *
- * clientSecret はこのローカル変数の中だけで生き、`handleNextAction` へ渡した後は捨てる。
- * ログ・URL・browser storage・DOM へ一切書かない（AC-55〜59）。
- */
-async function runPaymentAction() {
+function pendingPaymentChangeId() {
+  return planChangeId.value ?? planChangePending.value?.changeId ?? null
+}
+
+async function recoverPlanChangePayment() {
+  const contractId = planChangeTarget.value?.contractId
+  const changeId = pendingPaymentChangeId()
+  if (!contractId || !changeId || planChangeSubmitting.value || planChangePaymentActionRunning.value) return
+  const generation = planChangeDialogGeneration
+  planChangeSubmitting.value = true
+  try {
+    const { data } = await billingApi.recoverPlanChangePaymentAction(contractId, changeId)
+    if (generation !== planChangeDialogGeneration || !planChangeDialogOpen.value || planChangeTarget.value?.contractId !== contractId
+      || pendingPaymentChangeId() !== changeId) return
+    await refreshPlanChangeTarget()
+    const pending = planChangePending.value
+    if (data === 'ACTION_REQUIRED' && generation === planChangeDialogGeneration && pending?.changeId === changeId
+      && planChangeTarget.value?.contractId === contractId && planChangeDialogOpen.value
+      && (pending.status === 'PENDING_PAYMENT' || pending.status === 'REQUIRES_ACTION')) {
+      planChangeLatest.value = { ...pending, status: 'REQUIRES_ACTION', paymentActionRequired: true }
+    }
+  } catch (error) {
+    handleApiError(error, 'billing.manage.planChange.paymentAction')
+  } finally {
+    planChangeSubmitting.value = false
+  }
+}
+
+async function resumePlanChangePayment() {
+  if (planChangeSubmitting.value || planChangeRefetching.value || planChangeResume.value
+    || !planChangePending.value?.paymentActionRequired) return
+  await runPaymentAction()
+}
+
+async function checkPlanChangeInvoiceStatus() {
+  if (!planChangeHostedInvoiceUrl.value || planChangeRefetching.value) return
+  await refreshPlanChangeTarget()
+}
+
+function openPlanChangeHostedInvoice(event: MouseEvent) {
+  const invoice = planChangeHostedInvoice.value
+  if (!planChangeHostedInvoiceUrl.value || !invoice || Date.now() >= invoice.expiresAt) {
+    event.preventDefault()
+    clearPlanChangeHostedInvoice()
+  }
+}
+
+/** clientSecret は Stripe SDK に渡す一時変数としてだけ扱う（AC-55〜59）。 */
+async function runPaymentAction(approvalId?: string) {
   const contractId = planChangeTarget.value?.contractId
   // AC-71: ページ再読込・別端末では `planChangeId`（このセッションで実行した時だけ入る ref）が
   // null なので、BE 投影の `pendingChange.changeId` から再開する。ここを ref だけに頼ると
   // 「支払いを再開する」が無言で何もしない no-op になる（Codex 再検分 P1）。
-  const changeId = planChangeId.value ?? planChangePending.value?.changeId ?? null
-  if (!contractId || !changeId) return
+  const changeId = pendingPaymentChangeId()
+  if (!contractId || !changeId || planChangePaymentActionRunning.value) return
+  const generation = planChangeDialogGeneration
+  const isCurrent = () => generation === planChangeDialogGeneration
+    && planChangeDialogOpen.value && planChangeTarget.value?.contractId === contractId
+    && planChangePending.value?.changeId === changeId && pendingPaymentChangeId() === changeId
+    && !cancellationSubmitting.value && acceptedCancellationChangeId.value !== changeId
+  if (!isCurrent()) return
 
+  planChangePaymentActionRunning.value = true
+  clearPlanChangeHostedInvoice()
   try {
-    const res = await billingApi.getPlanChangePaymentAction(contractId, changeId)
-    const clientSecret = res.data.paymentAction?.clientSecret
+    const res = await billingApi.getPlanChangePaymentAction(contractId, changeId, approvalId)
+    if (!isCurrent()) return
+    const paymentAction = res.data.paymentAction
+    if (paymentAction?.type === 'hosted_invoice') {
+      if (!paymentAction.hostedInvoiceUrl) throw new Error('billing plan change hosted invoice URL missing')
+      let invoice: URL
+      try {
+        invoice = new URL(paymentAction.hostedInvoiceUrl)
+      }
+      catch {
+        throw new Error('billing plan change hosted invoice URL invalid')
+      }
+      if (invoice.protocol !== 'https:' || invoice.hostname !== 'invoice.stripe.com'
+        || invoice.port || invoice.username || invoice.password || !invoice.pathname.startsWith('/i/')
+        || invoice.pathname.length <= '/i/'.length) {
+        throw new Error('billing plan change hosted invoice URL invalid')
+      }
+      const expiresAt = Date.parse(paymentAction.expiresAt ?? '')
+      const remaining = expiresAt - Date.now()
+      if (!Number.isFinite(remaining) || remaining <= 0) throw new Error('billing plan change hosted invoice has expired')
+      planChangeError.value = null
+      planChangeHostedInvoice.value = { contractId, changeId, url: invoice.href, expiresAt }
+      planChangeHostedInvoiceTimer = setTimeout(clearPlanChangeHostedInvoice, Math.min(remaining, 2_147_483_647))
+      return
+    }
+    const clientSecret = paymentAction?.clientSecret
     if (!clientSecret) {
       // 生成型では paymentAction/clientSecret とも optional。欠けたまま Stripe SDK へ渡さず、
       // 明示的に失敗として扱う（symptom を隠さない）。
@@ -494,6 +923,7 @@ async function runPaymentAction() {
       // リダイレクト型 3DS の戻り先（BE の `GET /billing/payment-action/return`・E3'）。
       returnUrl: `${window.location.origin}/billing/payment-action/return`,
     })
+    if (!isCurrent()) return
     if (result.status === 'error') {
       planChangeError.value = 'PLAN_CHANGE_FAILED'
       notification.error(result.message)
@@ -504,9 +934,34 @@ async function runPaymentAction() {
     await pollPlanChangeStatus()
   }
   catch (err) {
+    if (!isCurrent()) return
+    if (parseApiError(err).code === 'PAYMENT_APPROVAL_001') {
+      try {
+        const { data } = await planChangeResumeFlow.prepare<PlanChangeResumeQuote>()
+        if (!isCurrent()) return
+        const targetPlan = planChangePending.value?.toPlanKey
+        const preview = planChangeId.value === changeId ? planChangePreview.value : null
+        if (data.contractId !== contractId || data.changeId !== changeId || !validPlanChangeTerms(data)
+          || data.fromPlan !== planChangeTarget.value?.planKey || (targetPlan && data.toPlan !== targetPlan)
+          || (preview && !planChangeTermsMatchPreview(data, preview))) {
+          throw new Error('billing plan change resume response did not match the pending change')
+        }
+        planChangeResume.value = data
+        return
+      }
+      catch (resumeError) {
+        if (!isCurrent()) return
+        handleApiError(resumeError, 'billing.manage.planChange.paymentAction')
+        await refreshPlanChangeTarget()
+        return
+      }
+    }
     planChangeError.value = 'PLAN_CHANGE_FAILED'
     handleApiError(err, 'billing.manage.planChange.paymentAction')
     await refreshPlanChangeTarget()
+  }
+  finally {
+    planChangePaymentActionRunning.value = false
   }
 }
 
@@ -537,9 +992,11 @@ async function pollPlanChangeStatus() {
  * **再取得に成功したかを返す**（修繕2巡目 P2-3。失敗を成功と取り違えないため）。
  */
 async function refreshPlanChangeTarget(): Promise<boolean> {
+  const generation = planChangeDialogGeneration
   planChangeRefetching.value = true
   try {
     const ok = await load()
+    if (generation !== planChangeDialogGeneration) return false
     // 失敗した再取得の結果（＝古いままの投影）で暫定状態を上書きしない。
     if (!ok) return false
     const id = planChangeTarget.value?.contractId
@@ -551,6 +1008,7 @@ async function refreshPlanChangeTarget(): Promise<boolean> {
     planChangeTarget.value = updated
     // 再取得できた時点で BE 投影が真であり、自前の暫定 status は捨てる。
     planChangeLatest.value = null
+    if (!planChangeHostedInvoiceUrl.value) clearPlanChangeHostedInvoice()
     if (!updated) planChangeDialogOpen.value = false
     return true
   }
@@ -645,6 +1103,14 @@ defineExpose({ load })
               @click="openCancel(activePlan)"
             />
           </div>
+          <BillingContractPaymentMethod
+            v-if="canManage && scopeKind !== 'USER' && portalScopeId && activePlan.contractId && (activePlan.priceJpySnapshot ?? 0) > 0"
+            :key="activePlan.contractId"
+            :contract-id="activePlan.contractId"
+            :scope-kind="scopeKind"
+            :scope-id="portalScopeId"
+            class="basis-full"
+          />
         </div>
         <p v-else class="text-sm text-surface-500">
           {{ t('billing.manage.noContract') }}
@@ -663,7 +1129,7 @@ defineExpose({ load })
           {{ t('billing.manage.noAddons') }}
         </p>
         <ul v-else class="divide-y divide-surface-200 dark:divide-surface-700">
-          <li v-for="addon in activeAddons" :key="addon.contractId" class="flex items-center justify-between gap-3 py-2.5">
+          <li v-for="addon in activeAddons" :key="addon.contractId" class="flex flex-wrap items-center justify-between gap-3 py-2.5">
             <div class="flex items-center gap-2">
               <span class="text-sm font-medium">{{ addon.featureKey }}</span>
               <Tag :value="sourceBadgeLabel('ADDON')" severity="secondary" />
@@ -675,6 +1141,13 @@ defineExpose({ load })
               outlined
               size="small"
               @click="openCancel(addon)"
+            />
+            <BillingContractPaymentMethod
+              v-if="canManage && scopeKind !== 'USER' && portalScopeId && addon.contractId && (addon.priceJpySnapshot ?? 0) > 0"
+              :contract-id="addon.contractId"
+              :scope-kind="scopeKind"
+              :scope-id="portalScopeId"
+              class="basis-full"
             />
           </li>
         </ul>
@@ -701,12 +1174,55 @@ defineExpose({ load })
         </p>
       </SectionCard>
 
+      <BillingPayerHandoverAcceptance
+        v-if="canManage && scopeKind !== 'USER' && portalScopeId && handoverRequestId"
+        :scope-kind="scopeKind" :scope-id="portalScopeId" :request-id="handoverRequestId"
+      />
+      <SectionCard v-if="canManage && portalScopeId" :title="t('billing.manage.portal.title')">
+        <p class="text-sm">{{ t('billing.manage.portal.description') }}</p>
+        <Button :label="t('billing.manage.portal.action')" :disabled="portalBusy" data-testid="billing-open-portal" @click="preparePortal" />
+      </SectionCard>
+
       <div class="text-right">
         <NuxtLink :to="plansLinkTo" class="inline-flex min-h-11 min-w-11 items-center gap-1 text-sm text-primary hover:underline">
           {{ t('billing.manage.viewPlansCta') }} <i class="pi pi-arrow-right text-xs" />
         </NuxtLink>
       </div>
     </template>
+
+    <PurchaseReauthDialog
+      stripe-notice
+      :open="portalPrepared !== null" :organization="`${scopeKind}: ${portalScopeId}`"
+      :item="t('billing.manage.portal.description')" :passkey-available="portalPasskeyAvailable" :email-available="true"
+      :authenticate-passkey="portalPasskey" :send-email-code="portalEmailSend" :authenticate-email="portalEmailVerify"
+      @cancel="cancelPortal" @authenticated="openPortal"
+    />
+
+    <PurchaseReauthDialog
+      stripe-notice
+      v-if="resumePrepared"
+      :open="true"
+      :organization="`${scopeKind}: ${scopeId}`"
+      :item="reservationTarget?.planKey || reservationTarget?.featureKey || resumePrepared.contractId"
+      :amount="resumeMoney(resumePrepared.quote.amountDue, resumePrepared.quote.currency)"
+      :payment-method="`${resumePrepared.quote.cardBrand} •••• ${resumePrepared.quote.cardLast4}`"
+      :passkey-available="resumeFlow.passkeyAvailable.value" :email-available="true"
+      :authenticate-passkey="() => resumeFlow.passkey(resumePrepared!.transactionId)"
+      :send-email-code="() => resumeFlow.sendEmail(resumePrepared!.transactionId)"
+      :authenticate-email="code => resumeFlow.verifyEmail(resumePrepared!.transactionId, code)"
+      @cancel="clearResumeApproval" @authenticated="confirmResumeApproval"
+    >
+      <p>{{ t('billing.manage.resumePaymentNotice') }}</p>
+      <p>{{ t('payment.membership.subscription.nextBilling') }}: {{ formatDate(reservationTarget?.currentPeriodEnd) }}</p>
+      <p>{{ t('billing.manage.planChange.amountExclTax') }}: {{ resumeMoney(resumePrepared.quote.amountExcludingTax, resumePrepared.quote.currency) }}</p>
+      <p>{{ t('billing.manage.planChange.taxAmount') }}: {{ resumeMoney(resumePrepared.quote.taxAmount, resumePrepared.quote.currency) }}</p>
+      <ul>
+        <li v-for="(line, index) in resumePrepared.quote.lines" :key="index">
+          {{ line.description || (reservationTarget?.planKey ?? '') }}: {{ resumeMoney(line.amount, line.currency) }}
+          <span v-if="line.periodStart && line.periodEnd">{{ formatDate(new Date(line.periodStart * 1000).toISOString()) }} – {{ formatDate(new Date(line.periodEnd * 1000).toISOString()) }}</span>
+        </li>
+      </ul>
+    </PurchaseReauthDialog>
 
     <!-- 解約確認・撤回ダイアログ（Billing Center PR6a・一画面一確認。AC-58/59/62/63/64） -->
     <BillingCancelReservationDialog
@@ -718,6 +1234,7 @@ defineExpose({ load })
       :current-period-end="reservationTarget.currentPeriodEnd ?? ''"
       :cancel="reservationCancelInfo"
       :can-cancel="reservationTarget.canCancel ?? false"
+      :stripe-notice="(reservationTarget.priceJpySnapshot ?? 0) > 0"
       :can-resume="reservationTarget.canResume ?? false"
       :on-confirm="confirmCancelReservation"
       :on-resume="confirmResumeReservation"
@@ -725,6 +1242,40 @@ defineExpose({ load })
       @cancel="closeCancelReservationDialog"
       @update:open="closeCancelReservationDialog"
     />
+
+    <PurchaseReauthDialog
+      stripe-notice
+      v-if="displayedPlanChangeApproval"
+      :open="true"
+      :item="t('billing.manage.contractPaymentMethod.contract', { product: displayedPlanChangeApproval.fromPlan, id: displayedPlanChangeApproval.contractId })"
+      :amount="planChangeAmount(displayedPlanChangeApproval.amount, displayedPlanChangeApproval.currency)"
+      :passkey-available="displayedPlanChangeFlow.passkeyAvailable.value"
+      :email-available="true"
+      :authenticate-passkey="() => displayedPlanChangeFlow.passkey(displayedPlanChangeApproval!.transactionId)"
+      :send-email-code="() => displayedPlanChangeFlow.sendEmail(displayedPlanChangeApproval!.transactionId)"
+      :authenticate-email="(code) => displayedPlanChangeFlow.verifyEmail(displayedPlanChangeApproval!.transactionId, code)"
+      @cancel="dismissPlanChangeApproval"
+      @authenticated="confirmPlanChangeApproval"
+    >
+      <p>{{ t('billing.manage.planChange.targetPlanLabel') }} {{ displayedPlanChangeApproval.toPlan }}</p>
+      <section v-for="group in planChangeApprovalBreakdown" :key="group.key" class="mt-3 text-sm">
+        <h3 class="font-medium">{{ group.label }}</h3>
+        <p v-if="group.key === 'next'">
+          {{ formatDate(displayedPlanChangeApproval.nextAt) }} · {{ planChangeAmount(displayedPlanChangeApproval.nextAmount, displayedPlanChangeApproval.currency) }}
+        </p>
+        <ul v-if="group.lines.length" class="grid gap-2">
+          <li v-for="(line, index) in group.lines" :key="index">
+            <div class="flex justify-between gap-4">
+              <span>{{ line.description || displayedPlanChangeApproval.toPlan }}</span>
+              <span>{{ planChangeAmount(line.amount, line.currency) }}</span>
+            </div>
+            <div v-if="line.periodStart && line.periodEnd" class="text-surface-500">
+              {{ formatDate(new Date(line.periodStart * 1000).toISOString()) }} – {{ formatDate(new Date(line.periodEnd * 1000).toISOString()) }}
+            </div>
+          </li>
+        </ul>
+      </section>
+    </PurchaseReauthDialog>
 
     <!-- プラン変更確認ダイアログ（Billing Center PR6b-1・AC-125〜132） -->
     <BillingPlanChangeDialog
@@ -737,10 +1288,14 @@ defineExpose({ load })
       :pending-change="planChangePending"
       :preview-error="planChangePreviewError"
       :change-error="planChangeError"
-      :submitting="planChangeSubmitting"
+      :submitting="planChangeSubmitting || planChangePaymentActionRunning"
       :refetching="planChangeRefetching"
-      :on-confirm="confirmPlanChange"
-      :on-resume-payment-action="runPaymentAction"
+      :on-confirm="preparePlanChangeApproval"
+      :on-resume-payment-action="resumePlanChangePayment"
+      :on-recover-payment-action="recoverPlanChangePayment"
+      :hosted-invoice-url="planChangeHostedInvoiceUrl"
+      :on-open-hosted-invoice="openPlanChangeHostedInvoice"
+      :on-check-hosted-invoice-status="checkPlanChangeInvoiceStatus"
       @update:target-plan-key="onPlanChangeTargetSelected"
       @cancel="closePlanChangeDialog"
       @update:open="closePlanChangeDialog"

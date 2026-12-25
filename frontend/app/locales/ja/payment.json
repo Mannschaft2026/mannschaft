@@ -1,5 +1,19 @@
 {
   "payment": {
+    "refundApproval": {
+      "recoveryButton": "返金状況を確認",
+      "recoveryTitle": "返金状況の確認",
+      "recoveryRecipient": "{item} — {recipient} の既存の返金を確認",
+      "succeeded": "返金が確定しました。",
+      "button": "返金",
+      "title": "返金内容の確認",
+      "recipient": "{item} — {recipient} の元の支払手段へ返金",
+      "amount": "{amount} {currency}（最小通貨単位）",
+      "fee": "返金時の Stripe 手数料は従来どおりプラットフォームが負担します。",
+      "pending": "返金を受け付けました。確定を待っています。",
+      "error": "返金を開始できませんでした。",
+      "retry": "再試行"
+    },
     "paywall": {
       "locked": "このコンテンツは会費のお支払いが必要です",
       "unlock": "お支払いして閲覧する",
@@ -300,6 +314,17 @@
     },
     "ticket": {
       "create_success": "商品を追加しました"
+    },
+      "escrowRefundRecovery": {
+        "check": "中断した返金を確認",
+        "continue": "受取側からの資金の巻き戻しは完了しています。本人確認後、下記の金額を元の支払い方法へ返金します。",
+        "reconcile": "Stripeへの返金は送信済みです。本人確認後、Stripeの結果を照合して記録します。",
+        "unavailable": "続行できる返金を確認できませんでした。新しい返金を作成する前に、一覧で処理状況をご確認ください。"
+      },
+    "stripeOperation": {
+      "before": "この操作を確定するとStripeへ送信します。結果が表示されるまで、この画面を閉じたり更新したりしないでください。",
+      "pending": "Stripeで処理中です。結果が表示されるまで、画面を閉じたり更新したりしないでください。",
+      "delayed": "Stripeの処理に時間がかかっています。結果が表示されない場合は、同じ操作をやり直す前に取引の状況を確認してください。"
     },
     "purchaseReauth": {
       "paymentMethod": "支払い方法",

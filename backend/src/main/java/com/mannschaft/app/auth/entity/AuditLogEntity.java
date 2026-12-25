@@ -8,19 +8,22 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.experimental.SuperBuilder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.UUID;
 
 /**
  * 監査ログエンティティ。ユーザー操作の監査証跡を記録する（イミュータブル）。
  */
 @PersonalData(category = "audit_logs")
 @Entity
-@Table(name = "audit_logs")
+@Table(name = "audit_logs", uniqueConstraints = @UniqueConstraint(
+        name = "uq_audit_logs_source_event_created", columnNames = {"source_event_id", "created_at"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)
@@ -60,6 +63,10 @@ public class AuditLogEntity {
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    /** 確実配信から記録した監査の再配信を識別する。既存の通常監査はNULL。 */
+    @Column(name = "source_event_id", columnDefinition = "BINARY(16)", updatable = false)
+    private UUID sourceEventId;
 
     @PrePersist
     protected void onCreate() {

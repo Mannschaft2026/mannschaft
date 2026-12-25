@@ -1,6 +1,9 @@
 package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
+import com.mannschaft.app.mail.outbox.EmailOutboxRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
@@ -10,6 +13,8 @@ import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.PaymentApprovalValkeyFixture;
+import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,20 +30,30 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -80,6 +95,10 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private StripePaymentProvider stripePaymentProvider;
+
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private EmailOutboxRepository outbox;
+    @Autowired private EncryptionService encryption;
 
     @PersistenceContext
     private EntityManager em;
@@ -151,10 +170,6 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
                 .stripePaymentIntentId("pi_payauthz_test")
                 .paidAt(LocalDateTime.now())
                 .build()).getId();
-
-        // Stripe 実返金は叩かず、決定的スタブ値を返す（境界の外は本テストの検証対象外）。
-        given(stripePaymentProvider.createRefund(anyString(), anyLong(), anyLong()))
-                .willReturn("re_payauthz_test");
 
         em.flush();
         em.clear();
@@ -554,18 +569,123 @@ class PaymentScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINは200・Stripe実返金APIが呼ばれDBがREFUNDEDになる")
-        void 正当ADMINは200() throws Exception {
-            setAuth(adminOrgAId);
-            mockMvc.perform(post("/api/v1/organizations/{id}/payment-items/{itemId}/payments/{pid}/refund",
-                            orgAId, itemOrgAId, stripePaymentId))
+        @DisplayName("組織ADMINはメールで本人承認すると200・Stripe返金が確定する")
+        void 承認済みADMINは返金できる() throws Exception {
+            new RefundFixture(mockMvc, objectMapper, new TransactionTemplate(transactionManager), em,
+                    paymentItemRepository, memberPaymentRepository, outbox, encryption, stripePaymentProvider,
+                    redisTemplate).assertApprovedRefund(ScopeType.ORGANIZATION);
+        }
+    }
+
+    /** 組織とチームの認可試験が同じ承認・Stripe返金の契約を確認する。 */
+    record RefundFixture(MockMvc mvc, ObjectMapper mapper, TransactionTemplate transactions, EntityManager em,
+                         PaymentItemRepository items, MemberPaymentRepository payments, EmailOutboxRepository outbox,
+                         EncryptionService encryption, StripePaymentProvider stripe, StringRedisTemplate redis) {
+        private record RefundTarget(ScopeContentFixture fixture, String path, Long actor, Long item, Long payment) { }
+
+        void assertApprovedRefund(ScopeType scope) throws Exception {
+            // 返金予約と送信は独立TXなので、認可マトリクス用のrollback前提データを破棄し、専用fixtureをcommitする。
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+            String intent = "pi_scope_refund_" + UUID.randomUUID();
+            try (var valkey = PaymentApprovalValkeyFixture.start()) {
+                valkey.installOn(redis);
+                RefundTarget target = seedRefund(scope, intent);
+                try {
+                    assertApprovedRefund(target, intent);
+                } finally {
+                    SecurityContextHolder.clearContext();
+                    cleanRefund(target);
+                }
+            }
+        }
+
+        private RefundTarget seedRefund(ScopeType scope, String intent) {
+            return transactions.execute(tx -> {
+                var fixture = ScopeContentFixture.create(em);
+                boolean team = scope == ScopeType.TEAM;
+                Long actor = fixture.user(team ? ScopeContentFixture.Actor.ADMIN : ScopeContentFixture.Actor.PARENT_ORG_ADMIN);
+                em.createNativeQuery("UPDATE users SET email_verified_at = NOW(6) WHERE id = :id")
+                        .setParameter("id", actor).executeUpdate();
+                var item = PaymentItemEntity.builder().name("返金対象の年会費").type(PaymentItemType.ANNUAL_FEE)
+                        .amount(new BigDecimal("3000.00")).currency("JPY");
+                Long scopeId = team ? fixture.teamId : fixture.parentOrgId;
+                if (team) item.teamId(scopeId);
+                else item.organizationId(scopeId);
+                Long itemId = items.saveAndFlush(item.build()).getId();
+                Long paymentId = payments.saveAndFlush(MemberPaymentEntity.builder().userId(actor).paymentItemId(itemId)
+                        .amountPaid(new BigDecimal("3000.00")).currency("JPY").paymentMethod(PaymentMethod.STRIPE)
+                        .status(PaymentStatus.PAID).stripePaymentIntentId(intent).paidAt(LocalDateTime.now()).build()).getId();
+                String path = "/api/v1/" + (team ? "teams" : "organizations") + "/" + scopeId
+                        + "/payment-items/" + itemId + "/payments/" + paymentId + "/refund";
+                return new RefundTarget(fixture, path, actor, itemId, paymentId);
+            });
+        }
+
+        private void assertApprovedRefund(RefundTarget target, String intent) throws Exception {
+            String jti = UUID.randomUUID().toString();
+            var authentication = new UsernamePasswordAuthenticationToken(target.actor().toString(), null, List.of());
+            authentication.setDetails(Map.of("jti", jti));
+            SecurityContextHolder.getContext().setAuthentication(authentication);
+            var verified = new VerifiedAccessToken(target.actor(), jti, Long.MAX_VALUE);
+
+            send(target.path(), verified, Map.of()).andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+            verifyNoInteractions(stripe);
+
+            String charge = "ch_scope_refund_test";
+            String refund = "re_scope_refund_test";
+            var confirmed = new AtomicReference<StripePaymentProvider.ExplicitRefundDetails>();
+            given(stripe.retrieveRefundableCharge(intent)).willReturn(
+                    new StripePaymentProvider.RefundableCharge(intent, charge, 3000, 0, "jpy", null));
+            given(stripe.createExplicitRefund(eq(intent), eq(3000L), eq(target.payment()), eq(target.actor()), anyString()))
+                    .willAnswer(call -> {
+                        confirmed.set(new StripePaymentProvider.ExplicitRefundDetails(refund, "succeeded", intent,
+                                charge, 3000, "jpy", call.getArgument(4), target.payment().toString(), target.actor().toString()));
+                        return new StripePaymentProvider.ExplicitRefund(refund, "succeeded");
+                    });
+            given(stripe.retrieveExplicitRefund(refund)).willAnswer(call -> confirmed.get());
+
+            String root = target.path() + "/approvals";
+            var prepared = send(root + "/prepare", verified, Map.of()).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.amountMinor").value(3000)).andReturn().getResponse();
+            String approval = mapper.readTree(prepared.getContentAsString()).path("data").path("transactionId").asText();
+            assertThat(approval).isNotBlank();
+            send(root + "/email/send", verified, Map.of("transactionId", approval)).andExpect(status().isOk());
+            var otp = outbox.findAll().stream().filter(row -> target.actor().equals(row.getUserId()))
+                    .filter(row -> "MFA_EMAIL_OTP".equals(row.getTemplateKind())).findFirst().orElseThrow();
+            String code = mapper.readTree(encryption.decryptBytes(otp.getPayloadJson())).path("code").asText();
+            send(root + "/email/verify", verified, Map.of("transactionId", approval, "code", code))
                     .andExpect(status().isOk());
 
-            org.mockito.Mockito.verify(stripePaymentProvider)
-                    .createRefund("pi_payauthz_test", stripePaymentId, adminOrgAId);
-            MemberPaymentEntity refunded = memberPaymentRepository.findById(stripePaymentId).orElseThrow();
-            org.assertj.core.api.Assertions.assertThat(refunded.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
-            org.assertj.core.api.Assertions.assertThat(refunded.getStripeRefundId()).isEqualTo("re_payauthz_test");
+            var response = send(target.path(), verified, Map.of("transactionId", approval)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.status").value("SUCCEEDED")).andReturn().getResponse();
+            String attempt = mapper.readTree(response.getContentAsString()).path("data").path("attemptId").asText();
+            assertThat(attempt).isNotBlank();
+            verify(stripe).createExplicitRefund(intent, 3000L, target.payment(), target.actor(), "member-refund-" + attempt);
+            var payment = payments.findById(target.payment()).orElseThrow();
+            assertThat(payment.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+            assertThat(payment.getStripeRefundId()).isEqualTo(refund);
+        }
+
+        private org.springframework.test.web.servlet.ResultActions send(String path, VerifiedAccessToken token,
+                                                                        Map<String, String> body) throws Exception {
+            return mvc.perform(post(path).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, token)
+                    .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(body)));
+        }
+
+        private void cleanRefund(RefundTarget target) {
+            transactions.executeWithoutResult(tx -> {
+                em.createNativeQuery("DELETE FROM member_refund_attempts WHERE member_payment_id = :id")
+                        .setParameter("id", target.payment()).executeUpdate();
+                em.createNativeQuery("DELETE FROM email_outbox WHERE user_id = :id")
+                        .setParameter("id", target.actor()).executeUpdate();
+                payments.deleteById(target.payment());
+                payments.flush();
+                items.deleteById(target.item());
+                items.flush();
+                target.fixture().delete(em);
+            });
         }
     }
 

@@ -1,5 +1,7 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -306,6 +308,45 @@ public class BillingContractOperationRecoveryService {
                 .orElse(false);
     }
 
+    /** 署名検証済みの subscription.updated は、元の承認済み撤回の検疫だけを照合できる。 */
+    boolean recoverQuarantinedResumeFromWebhook(String subscriptionRef, String operationRef,
+            String customerRef, Long periodEnd) {
+        if (subscriptionRef == null || operationRef == null || customerRef == null || customerRef.isBlank()
+                || periodEnd == null || periodEnd <= 0) {
+            return false;
+        }
+        UUID operationId;
+        try {
+            operationId = UUID.fromString(operationRef);
+        } catch (IllegalArgumentException invalidId) {
+            return false;
+        }
+        try {
+            var operation = operationRepository.findByIdAndDeletedAtIsNull(operationId).orElse(null);
+            if (operation == null || operation.getKind() != BillingOperationKind.RESUME
+                    || operation.getStatus() != BillingOperationStatus.RECONCILIATION_REQUIRED
+                    || operation.getActorKind() != BillingOperationActorKind.USER
+                    || !BillingResumeRecoveryMatch.hasReservedApproval(operation.getCreatedBy(), operation.getRequestHash())
+                    || !subscriptionRef.equals(operation.getStripeSubscriptionRef())
+                    || pointerRepository.findById(operation.getContractId())
+                        .filter(pointer -> operationId.equals(pointer.getOperationId())).isEmpty()) {
+                return false;
+            }
+            cancelService.recoverQuarantinedResumeFromWebhook(operation, customerRef, periodEnd);
+            return true;
+        } catch (RuntimeException e) {
+            if (e instanceof BusinessException business
+                    && (business.getErrorCode() == EntitlementErrorCode.CHANGE_CONFLICT
+                        || business.getErrorCode() == EntitlementErrorCode.CONTRACT_NOT_CANCELLABLE
+                        || business.getErrorCode() == EntitlementErrorCode.CONTRACT_NOT_FOUND)) {
+                return false;
+            }
+            // Controller が再送可能として扱う型へ変換し、StripeやDBの一時障害で検疫を置き去りにしない。
+            throw new StripeWebhookRetryableException(
+                    "撤回の検疫回収を再送に委ねます: operationId=" + operationId, e);
+        }
+    }
+
     /**
      * operation が stale（回収対象）か（AC-81）。
      *
@@ -495,6 +536,11 @@ public class BillingContractOperationRecoveryService {
                         .orElse(null);
         if (change == null || trace.snapshot() == null) {
             // 対応する change 行が読めない／Stripe 実物が無い。材料が無いので待つ（凍結させない）。
+            return Optional.empty();
+        }
+        // 呼び出し応答を失った窓では、更新要求が遅れて Stripe に到着することもある。
+        // この operation の証跡と対象スナップショットを確認できなければ、未変更を失敗と断定しない。
+        if (!trace.traceMatches() || change.getPendingUpdateTargetSnapshot() == null) {
             return Optional.empty();
         }
         if (isPendingUpdateAlive(change, trace)) {

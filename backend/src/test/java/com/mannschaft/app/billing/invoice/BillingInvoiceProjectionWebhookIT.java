@@ -1,16 +1,27 @@
 package com.mannschaft.app.billing.invoice;
 
+import com.mannschaft.app.billing.BillingContractEntity;
+import com.mannschaft.app.billing.ContractStatus;
+import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.api.BillingInvoiceEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceLineEntity;
 import com.mannschaft.app.payment.WebhookProcessStatus;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.BDDMockito.given;
 
 /**
@@ -22,6 +33,8 @@ import static org.mockito.BDDMockito.given;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("F20.1 PR5: invoice 投影 webhook IT（AC-1〜14）")
 class BillingInvoiceProjectionWebhookIT extends AbstractBillingInvoiceWebhookIT {
+    @Autowired private BillingInvoiceProjectionService projection;
+    @Autowired private TransactionTemplate transactionTemplate;
 
     /** 税抜の基本検体: 単価1,000円×数量10・税率10%・割引500円 → 税抜9,500 / 税額950 / 税込10,450。 */
     private String standardInvoice(String invoiceRef, String status) {
@@ -60,6 +73,92 @@ class BillingInvoiceProjectionWebhookIT extends AbstractBillingInvoiceWebhookIT 
         BillingInvoiceEntity invoice = requireInvoice("in_ac2");
         assertThat(invoice.getStatus()).isEqualTo("PAID");
         assertThat(invoice.getPaidAt()).isNotNull();
+    }
+
+    @Test
+    void concurrentDedicatedInvoiceWebhooksObserveTheCommittedProjection() throws Exception {
+        String customerRef = "cus_dedicated_invoice_lock";
+        String invoiceRef = "in_dedicated_invoice_lock";
+        var customer = billingCustomerRepository.findById(billingCustomerId).orElseThrow();
+        customer.setScopeKind(EntitlementScopeKind.ORG);
+        customer.setOrganizationId(BILLING_SCOPE_ID);
+        billingCustomerRepository.saveAndFlush(customer);
+        var base = billingContractRepository.findById(billingContractId).orElseThrow();
+        billingContractRepository.deleteById(billingContractId);
+        // 専用カード登録IDは契約作成時に固定されるため、既存USER契約の更新では設定できない。
+        var contract = billingContractRepository.saveAndFlush(BillingContractEntity.builder()
+                .scopeKind(EntitlementScopeKind.ORG).scopeId(BILLING_SCOPE_ID).organizationId(BILLING_SCOPE_ID)
+                .contractKind(base.getContractKind()).planKey(base.getPlanKey()).status(ContractStatus.PENDING_HANDOVER)
+                .billingCustomerId(billingCustomerId).pspCustomerRef(customerRef)
+                .pspSubscriptionRef(BILLING_SUBSCRIPTION_REF).initialCardRegistrationId(UUID.randomUUID())
+                .handoverRequestId(UUID.randomUUID()).version(0L).contractedAt(base.getContractedAt())
+                .currentPeriodEnd(base.getCurrentPeriodEnd()).createdAt(base.getCreatedAt()).updatedAt(base.getUpdatedAt())
+                .build());
+        billingContractId = contract.getId();
+        assertThat(projection.resolveKnownDedicatedOwner(BILLING_SUBSCRIPTION_REF, customerRef))
+                .as("Webhook のローカル所有者照合で専用契約を特定する")
+                .hasValueSatisfying(owner -> assertThat(owner.contractId()).isEqualTo(billingContractId));
+        var lockedVersion = transactionTemplate.execute(tx -> billingContractRepository.lockDedicatedInvoiceProjection(
+                billingContractId, billingCustomerId, customerRef, BILLING_SUBSCRIPTION_REF));
+        assertThat(lockedVersion)
+                .as("同じ専用契約に対して投影ロックを取得できる").isPresent();
+
+        String line = StripeWebhookPayloadFixture.lineObject(
+                "il_dedicated_invoice_lock", "団体プラン", 1L, 3_000L, 0L, 273L, true, 1_000);
+        String partialDraft = StripeWebhookPayloadFixture.invoiceObject(invoiceRef, customerRef,
+                BILLING_SUBSCRIPTION_REF, "draft", "jpy", 2_727L, 0L, 273L, 3_000L, line, true);
+        String partialPaid = partialDraft.replace("\"draft\"", "\"paid\"");
+        CountDownLatch draftRead = new CountDownLatch(1);
+        CountDownLatch releaseDraft = new CountDownLatch(1);
+        CountDownLatch paidRead = new CountDownLatch(1);
+        AtomicInteger reads = new AtomicInteger();
+        given(stripeInvoiceRetriever.retrieve(invoiceRef)).willAnswer(call -> {
+            if (reads.getAndIncrement() == 0) {
+                draftRead.countDown();
+                assertThat(releaseDraft.await(15, TimeUnit.SECONDS)).isTrue();
+                return payloadParser.parseInvoiceObject(partialDraft.replace("\"has_more\":true", "\"has_more\":false"));
+            }
+            paidRead.countDown();
+            return payloadParser.parseInvoiceObject(partialPaid.replace("\"has_more\":true", "\"has_more\":false"));
+        });
+
+        String draftEvent = "evt_dedicated_invoice_draft_lock";
+        String paidEvent = "evt_dedicated_invoice_paid_lock";
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            try {
+                var draft = pool.submit(() -> postSigned(
+                        StripeWebhookPayloadFixture.event(draftEvent, "invoice.created", partialDraft)));
+                await().atMost(15, TimeUnit.SECONDS).until(() -> draftRead.getCount() == 0L || draft.isDone());
+                if (draft.isDone()) {
+                    var response = draft.get(1, TimeUnit.SECONDS).getResponse();
+                    throw new AssertionError("先行通知が投影前の待機に到達しないまま終了: HTTP " + response.getStatus()
+                            + ", processStatus=" + webhookEvent(draftEvent).map(event -> event.getProcessStatus().name()));
+                }
+                var paid = pool.submit(() -> postSigned(
+                        StripeWebhookPayloadFixture.event(paidEvent, "invoice.paid", partialPaid)));
+                await().atMost(10, TimeUnit.SECONDS).until(() -> webhookEvent(paidEvent).isPresent());
+                // 先行ハンドラは invoice がまだ存在しない状態で待機中。後続が同じ検索を先に通過すると
+                // hydrate に入り、先行ハンドラを解放する前に paidRead が開いて試練が失敗する。
+                assertThat(paidRead.await(1, TimeUnit.SECONDS)).isFalse();
+                releaseDraft.countDown();
+                assertThat(draft.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
+                assertThat(paid.get(10, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(200);
+            } finally {
+                releaseDraft.countDown();
+            }
+        }
+
+        assertThat(reads.get()).isEqualTo(2);
+        assertThat(invoiceRepository.count()).isEqualTo(1L);
+        assertThat(requireInvoice(invoiceRef).getStatus()).isEqualTo("PAID");
+        assertThat(requireInvoice(invoiceRef).getContractId()).isEqualTo(billingContractId);
+        assertThat(requireInvoice(invoiceRef).getTaxAmount()).isEqualTo(273L);
+        assertThat(linesOf(invoiceRef)).hasSize(1);
+        for (String eventId : List.of(draftEvent, paidEvent)) {
+            var event = webhookEvent(eventId).orElseThrow();
+            assertThat(event.getProcessStatus()).isEqualTo(WebhookProcessStatus.PROCESSED);
+            assertThat(event.getAttemptCount()).isZero();
+        }
     }
 
     @Test

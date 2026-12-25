@@ -81,6 +81,10 @@ public class PaymentApprovalStore {
     }
 
     public boolean verify(String id, ApprovalBinding binding) { return transition(id, binding, "P", "V"); }
+    boolean isVerified(String id, ApprovalBinding binding) {
+        return value("V", binding).equals(redis.opsForValue().get(key(id)));
+    }
+
     public boolean consume(String id, ApprovalBinding binding) { return transition(id, binding, "V", "C"); }
     public boolean isConsumed(String id, ApprovalBinding binding) {
         return value("C", binding).equals(redis.opsForValue().get(key(id)));

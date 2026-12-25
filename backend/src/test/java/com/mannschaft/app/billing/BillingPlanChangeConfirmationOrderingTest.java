@@ -3,6 +3,7 @@ package com.mannschaft.app.billing;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
+import com.mannschaft.app.billing.api.BillingPlanInvoiceApprovalEvidence;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
@@ -100,7 +101,7 @@ class BillingPlanChangeConfirmationOrderingTest {
         BillingPlanChangeConfirmationService confirmationService =
                 new BillingPlanChangeConfirmationService(
                         changeRepository, contractRepository, sagaService, billingPaymentGateway,
-                        invoiceRepository, parser, auditLogService);
+                        invoiceRepository, parser, auditLogService, mock(BillingPlanInvoiceApprovalEvidence.class));
         BillingWebhookEventGate gate = new BillingWebhookEventGate(idempotencyService, parser);
         webhookService = new BillingSubscriptionWebhookService(
                 stripePaymentProvider, idempotencyService, billingContractService,
@@ -110,7 +111,7 @@ class BillingPlanChangeConfirmationOrderingTest {
                 confirmationService, FIXED_CLOCK,
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
-                mock(BillingContractPriceReconcileRequestRecorder.class));
+                mock(BillingContractPriceReconcileRequestRecorder.class), org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal.class));
 
         // Saga は PR6a 資産。ここでは「reflection を1回実行して結果を返す」ことだけを模す。
         given(sagaService.applyAndFinalize(any(UUID.class), any(), any())).willAnswer(invocation -> {

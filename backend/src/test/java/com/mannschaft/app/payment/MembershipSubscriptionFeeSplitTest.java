@@ -76,7 +76,7 @@ class MembershipSubscriptionFeeSplitTest {
     @Mock private StripeCustomerRepository stripeCustomerRepository;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private MemberPaymentService memberPaymentService;
-    @Mock private com.mannschaft.app.auth.repository.UserRepository userRepository;
+    @Mock private com.mannschaft.app.auth.service.BillingUserQueryService billingUsers;
     @Mock private com.mannschaft.app.payment.service.MembershipPayerWithdrawalRunner payerWithdrawalRunner;
     @Mock private com.mannschaft.app.payment.service.MembershipBeneficiaryWithdrawalRunner beneficiaryWithdrawalRunner;
     @Mock private com.mannschaft.app.payment.repository.MembershipBeneficiaryWithdrawalCancellationRepository
@@ -112,7 +112,7 @@ class MembershipSubscriptionFeeSplitTest {
                 membershipSubscriptionRepository, paymentItemService, paymentItemRepository,
                 paymentAuthorizationService, connectAccountRepository, connectChargeService,
                 feePolicyResolver, stripeCustomerRepository, stripePaymentProvider,
-                memberPaymentService, userRepository, paymentFeeCalculator,
+                memberPaymentService, billingUsers, paymentFeeCalculator,
                 payerWithdrawalRunner, beneficiaryWithdrawalRunner, beneficiaryWithdrawalCancellationRepository,
                 payerWithdrawalCancellationRepository,
                 withdrawalStateQueryService);

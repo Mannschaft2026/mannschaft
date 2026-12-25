@@ -73,10 +73,13 @@ describe('useMembershipSubscriptionApi', () => {
     mockFetch.mockResolvedValueOnce({ data: { id: SUB_ID, skipUntil: null } })
     const api = useMembershipSubscriptionApi()
 
-    const res = await api.resumeSubscription(SUB_ID)
+    const transactionId = '00000000-0000-7000-8000-000000000001'
+
+    const res = await api.resumeSubscription(SUB_ID, transactionId)
 
     expect(mockFetch).toHaveBeenCalledWith(`/api/v1/membership-subscriptions/${SUB_ID}/resume`, {
       method: 'POST',
+      body: { transactionId },
     })
     expect(res.data.skipUntil).toBeNull()
   })
@@ -84,7 +87,11 @@ describe('useMembershipSubscriptionApi', () => {
   it('MSUB-API-005: subscribe — POST payment-items/{itemId}/subscribe、body 透過', async () => {
     mockFetch.mockResolvedValueOnce({ data: { id: SUB_ID, status: 'PENDING' } })
     const api = useMembershipSubscriptionApi()
-    const body = { beneficiaryUserId: 42, billingAnchorDay: 15 }
+    const body = {
+      beneficiaryUserId: 42,
+      billingAnchorDay: 15,
+      transactionId: '00000000-0000-7000-8000-000000000003',
+    }
 
     const res = await api.subscribe(7, body)
 
@@ -101,10 +108,13 @@ describe('useMembershipSubscriptionApi', () => {
     })
     const api = useMembershipSubscriptionApi()
 
-    const res = await api.createSetupIntent()
+    const approvalId = '00000000-0000-7000-8000-000000000002'
+
+    const res = await api.createSetupIntent(approvalId)
 
     expect(mockFetch).toHaveBeenCalledWith('/api/v1/me/payment-methods/setup-intent', {
       method: 'POST',
+      headers: { 'Payment-Approval-Id': approvalId },
     })
     expect(res.data.setupIntentId).toBe('seti_1')
   })
@@ -113,11 +123,11 @@ describe('useMembershipSubscriptionApi', () => {
     mockFetch.mockResolvedValueOnce({ data: { defaultPaymentMethod: 'pm_1', saved: true } })
     const api = useMembershipSubscriptionApi()
 
-    const res = await api.confirmPaymentMethod({ paymentMethodId: 'pm_1' })
+    const res = await api.confirmPaymentMethod({ setupIntentId: 'seti_1' })
 
     expect(mockFetch).toHaveBeenCalledWith('/api/v1/me/payment-methods/confirm', {
       method: 'POST',
-      body: { paymentMethodId: 'pm_1' },
+      body: { setupIntentId: 'seti_1' },
     })
     expect(res.data.saved).toBe(true)
   })

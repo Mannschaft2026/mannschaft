@@ -535,6 +535,10 @@
       "description": "募集枠の個別操作"
     },
     {
+      "name": "謝礼決済 確認/照会",
+      "description": "F22.1 札主の決済確認・エスクロー状態照会"
+    },
+    {
       "name": "ワークフローコメント・添付",
       "description": "F05.6 コメント・添付ファイル管理"
     },
@@ -1185,10 +1189,6 @@
     {
       "name": "試合統計",
       "description": "F08.10 個人・チーム集計"
-    },
-    {
-      "name": "謝礼決済 確認/照会",
-      "description": "F22.1 札主の決済確認（clientSecret）・エスクロー状態照会"
     },
     {
       "name": "Attendance Batch",
@@ -2329,10 +2329,6 @@
     {
       "name": "履歴書・職務経歴書",
       "description": "F01.10 履歴書バージョン CRUD・複製・出力"
-    },
-    {
-      "name": "支払い方法（SetupIntent）",
-      "description": "F08.9 P5 継続課金 off_session PM 保存"
     },
     {
       "name": "リーグ移籍",
@@ -31988,6 +31984,465 @@
         }
       }
     },
+    "/api/v1/{scopeType}/{scopeId}/payment-items/{itemId}/payments/{paymentId}/refund/approvals/recovery/prepare": {
+      "post": {
+        "tags": [
+          "member-refund-approval-controller"
+        ],
+        "operationId": "prepareMemberRefundRecoveryApproval",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Recovery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/payment-items/{itemId}/payments/{paymentId}/refund/approvals/recovery/complete": {
+      "post": {
+        "tags": [
+          "member-refund-approval-controller"
+        ],
+        "operationId": "completeMemberRefundRecovery",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMemberRefundExecutionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/payment-items/{itemId}/payments/{paymentId}/refund/approvals/prepare": {
+      "post": {
+        "tags": [
+          "member-refund-approval-controller"
+        ],
+        "operationId": "prepareMemberRefundApproval",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/payment-items/{itemId}/payments/{paymentId}/refund/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "member-refund-approval-controller"
+        ],
+        "operationId": "completeMemberRefundApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/payment-items/{itemId}/payments/{paymentId}/refund/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "member-refund-approval-controller"
+        ],
+        "operationId": "beginMemberRefundApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/payment-items/{itemId}/payments/{paymentId}/refund/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "member-refund-approval-controller"
+        ],
+        "operationId": "verifyMemberRefundApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/payment-items/{itemId}/payments/{paymentId}/refund/approvals/email/send": {
+      "post": {
+        "tags": [
+          "member-refund-approval-controller"
+        ],
+        "operationId": "sendMemberRefundApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/{scopeType}/{scopeId}/form-templates": {
       "get": {
         "tags": [
@@ -33407,6 +33862,962 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseArchiveFolderResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "summary": "引継ぎ失敗時の旧契約継続を確認する",
+        "description": "今回の請求額は0。次回請求額・通貨・期日と現在の既定カードを確認する。次回の実際の請求には、Stripeの請求時点で有効な既定カードを使う。送信前に条件が変わった場合は、同じ引継ぎで新しい条件を確認して承認し直す。",
+        "operationId": "prepareBillingHandoverRevertApproval",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "operationId": "completeBillingHandoverRevertApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "operationId": "beginBillingHandoverRevertApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "operationId": "verifyBillingHandoverRevertApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/resume/revert-approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-handover-revert-approval-controller"
+        ],
+        "operationId": "sendBillingHandoverRevertApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/{registrationId}/confirm": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "confirmBillingHandoverCardSetupIntent",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "registrationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/setup-intent": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "createBillingHandoverCardSetupIntent",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Payment-Approval-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStarted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "prepareBillingHandoverCardSetupApproval",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseApproval"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "completeBillingHandoverCardSetupApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "beginBillingHandoverCardSetupApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "verifyBillingHandoverCardSetupApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "sendBillingHandoverCardSetupApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-handover-acceptance-approval-controller"
+        ],
+        "operationId": "prepareBillingHandoverAcceptanceApproval",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-handover-acceptance-approval-controller"
+        ],
+        "operationId": "completeBillingHandoverAcceptanceApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-handover-acceptance-approval-controller"
+        ],
+        "operationId": "beginBillingHandoverAcceptanceApprovalPasskey",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-handover-acceptance-approval-controller"
+        ],
+        "operationId": "verifyBillingHandoverAcceptanceApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-handover-acceptance-approval-controller"
+        ],
+        "operationId": "sendBillingHandoverAcceptanceApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -38065,6 +39476,201 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTournamentFeeCheckoutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tournament-fees/{feeId}/checkout/approvals/prepare": {
+      "post": {
+        "tags": [
+          "大会参加費（個人）"
+        ],
+        "operationId": "prepareTournamentMemberFeeApproval",
+        "parameters": [
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tournament-fees/{feeId}/checkout/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "大会参加費（個人）"
+        ],
+        "operationId": "completeTournamentMemberFeeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tournament-fees/{feeId}/checkout/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "大会参加費（個人）"
+        ],
+        "operationId": "beginTournamentMemberFeeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tournament-fees/{feeId}/checkout/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "大会参加費（個人）"
+        ],
+        "operationId": "verifyTournamentMemberFeeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tournament-fees/{feeId}/checkout/approvals/email/send": {
+      "post": {
+        "tags": [
+          "大会参加費（個人）"
+        ],
+        "operationId": "sendTournamentMemberFeeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -46323,6 +47929,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -46330,6 +47945,246 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponsePaymentRequestPayResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/payment-requests/{id}/approvals/prepare": {
+      "post": {
+        "tags": [
+          "team-payment-request-approval-controller"
+        ],
+        "operationId": "prepareTeamPaymentRequestApproval",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/payment-requests/{id}/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "team-payment-request-approval-controller"
+        ],
+        "operationId": "completeTeamPaymentRequestApprovalPasskey",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/payment-requests/{id}/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "team-payment-request-approval-controller"
+        ],
+        "operationId": "beginTeamPaymentRequestApprovalPasskey",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/payment-requests/{id}/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "team-payment-request-approval-controller"
+        ],
+        "operationId": "verifyTeamPaymentRequestApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/teams/{teamId}/payment-requests/{id}/approvals/email/send": {
+      "post": {
+        "tags": [
+          "team-payment-request-approval-controller"
+        ],
+        "operationId": "sendTeamPaymentRequestApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -54047,6 +55902,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-Payment-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -54079,7 +55943,7 @@
           "課金 - 請求担当の引継"
         ],
         "summary": "チーム契約の請求担当引継を承諾",
-        "description": "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。",
+        "description": "新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。",
         "operationId": "acceptForTeam",
         "parameters": [
           {
@@ -54095,6 +55959,15 @@
             "name": "handoverRequestId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Payment-Approval",
+            "in": "header",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -57056,13 +58929,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRefundExecutionRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseMemberPaymentResponse"
+                  "$ref": "#/components/schemas/ApiResponseMemberRefundExecutionResponse"
                 }
               }
             }
@@ -66202,6 +68084,683 @@
         }
       }
     },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/prepare": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "prepareRecovery",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/passkey/complete": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoveryPasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryPasskey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/passkey/begin": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoveryBegin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryTx"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/email/verify": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoveryEmail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryEmail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/email/send": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoverySend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryTx"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/recovery/complete": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "recoveryComplete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryTx"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRefundResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/prepare": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "prepareEscrowRefundApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "completeEscrowRefundApprovalPasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "beginEscrowRefundApprovalPasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "verifyEscrowRefundApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/refund/approvals/email/send": {
+      "post": {
+        "tags": [
+          "escrow-refund-approval-controller"
+        ],
+        "operationId": "sendEscrowRefundApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/approvals/prepare": {
+      "post": {
+        "tags": [
+          "escrow-payment-approval-controller"
+        ],
+        "operationId": "prepareEscrowPaymentApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/approvals/payment-intent": {
+      "post": {
+        "tags": [
+          "escrow-payment-approval-controller"
+        ],
+        "operationId": "readApprovedEscrowPaymentIntent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePaymentIntent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "escrow-payment-approval-controller"
+        ],
+        "operationId": "completeEscrowPaymentApprovalPasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "escrow-payment-approval-controller"
+        ],
+        "operationId": "beginEscrowPaymentApprovalPasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "escrow-payment-approval-controller"
+        ],
+        "operationId": "verifyEscrowPaymentApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment/escrow/{id}/approvals/email/send": {
+      "post": {
+        "tags": [
+          "escrow-payment-approval-controller"
+        ],
+        "operationId": "sendEscrowPaymentApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payment/connect/onboarding-link": {
       "post": {
         "tags": [
@@ -66283,6 +68842,211 @@
         }
       }
     },
+    "/api/v1/payment-items/{itemId}/subscribe/approvals/prepare": {
+      "post": {
+        "tags": [
+          "membership-initial-approval-controller"
+        ],
+        "operationId": "prepareMembershipInitialApproval",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Prepare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/subscribe/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "membership-initial-approval-controller"
+        ],
+        "operationId": "completeMembershipInitialApprovalPasskey",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/subscribe/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "membership-initial-approval-controller"
+        ],
+        "operationId": "beginMembershipInitialApprovalPasskey",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Challenge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/subscribe/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "membership-initial-approval-controller"
+        ],
+        "operationId": "verifyMembershipInitialApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/subscribe/approvals/email/send": {
+      "post": {
+        "tags": [
+          "membership-initial-approval-controller"
+        ],
+        "operationId": "sendMembershipInitialApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Challenge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payment-items/{itemId}/checkout": {
       "post": {
         "tags": [
@@ -66327,6 +69091,211 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseConnectCheckoutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/checkout/approvals/prepare": {
+      "post": {
+        "tags": [
+          "会費 Connect チェックアウト"
+        ],
+        "operationId": "prepareMemberFeeApproval",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/checkout/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "会費 Connect チェックアウト"
+        ],
+        "operationId": "completeMemberFeeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/checkout/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "会費 Connect チェックアウト"
+        ],
+        "operationId": "beginMemberFeeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/checkout/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "会費 Connect チェックアウト"
+        ],
+        "operationId": "verifyMemberFeeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-items/{itemId}/checkout/approvals/email/send": {
+      "post": {
+        "tags": [
+          "会費 Connect チェックアウト"
+        ],
+        "operationId": "sendMemberFeeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "itemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -69987,6 +72956,15 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "X-Payment-Approval",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -70019,7 +72997,7 @@
           "課金 - 請求担当の引継"
         ],
         "summary": "組織契約の請求担当引継を承諾",
-        "description": "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。",
+        "description": "新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。",
         "operationId": "acceptForOrganization",
         "parameters": [
           {
@@ -70035,6 +73013,15 @@
             "name": "handoverRequestId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Payment-Approval",
+            "in": "header",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -72076,6 +75063,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamCheckoutRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -72083,6 +75079,405 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseCheckoutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/tournaments/{tournamentId}/fees/{feeId}/teams/{teamId}/checkout/status": {
+      "post": {
+        "tags": [
+          "大会参加費"
+        ],
+        "summary": "自分が開始したチーム大会費の支払状態",
+        "operationId": "readTournamentTeamFeeCheckoutStatus",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tournamentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamCheckoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/tournaments/{tournamentId}/fees/{feeId}/teams/{teamId}/checkout/approvals/prepare": {
+      "post": {
+        "tags": [
+          "tournament-team-fee-approval-controller"
+        ],
+        "operationId": "prepareTournamentTeamFeeApproval",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tournamentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/tournaments/{tournamentId}/fees/{feeId}/teams/{teamId}/checkout/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "tournament-team-fee-approval-controller"
+        ],
+        "operationId": "completeTournamentTeamFeeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tournamentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/tournaments/{tournamentId}/fees/{feeId}/teams/{teamId}/checkout/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "tournament-team-fee-approval-controller"
+        ],
+        "operationId": "beginTournamentTeamFeeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tournamentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/tournaments/{tournamentId}/fees/{feeId}/teams/{teamId}/checkout/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "tournament-team-fee-approval-controller"
+        ],
+        "operationId": "verifyTournamentTeamFeeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tournamentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/tournaments/{tournamentId}/fees/{feeId}/teams/{teamId}/checkout/approvals/email/send": {
+      "post": {
+        "tags": [
+          "tournament-team-fee-approval-controller"
+        ],
+        "operationId": "sendTournamentTeamFeeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tournamentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "feeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -80947,13 +84342,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRefundExecutionRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseMemberPaymentResponse"
+                  "$ref": "#/components/schemas/ApiResponseMemberRefundExecutionResponse"
                 }
               }
             }
@@ -81456,6 +84860,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeApprovalRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -81463,6 +84876,201 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseMembershipSubscriptionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/membership-subscriptions/{id}/resume/approvals/prepare": {
+      "post": {
+        "tags": [
+          "membership-resume-approval-controller"
+        ],
+        "operationId": "prepareMembershipResumeApproval",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/membership-subscriptions/{id}/resume/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "membership-resume-approval-controller"
+        ],
+        "operationId": "completeMembershipResumeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/membership-subscriptions/{id}/resume/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "membership-resume-approval-controller"
+        ],
+        "operationId": "beginMembershipResumeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/membership-subscriptions/{id}/resume/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "membership-resume-approval-controller"
+        ],
+        "operationId": "verifyMembershipResumeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/membership-subscriptions/{id}/resume/approvals/email/send": {
+      "post": {
+        "tags": [
+          "membership-resume-approval-controller"
+        ],
+        "operationId": "sendMembershipResumeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -83594,8 +87202,19 @@
         "tags": [
           "支払い方法（SetupIntent）"
         ],
-        "summary": "SetupIntent 作成（F08.9 P5・off_session PM 保存）",
+        "summary": "本人確認後にカード登録を開始する",
         "operationId": "createSetupIntent",
+        "parameters": [
+          {
+            "name": "Payment-Approval-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -83610,12 +87229,157 @@
         }
       }
     },
+    "/api/v1/me/payment-methods/setup-intent/approvals/prepare": {
+      "post": {
+        "tags": [
+          "支払い方法（SetupIntent）"
+        ],
+        "summary": "カード登録の本人確認を準備する",
+        "operationId": "prepareMembershipCardSetupApproval",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payment-methods/setup-intent/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "支払い方法（SetupIntent）"
+        ],
+        "summary": "カード登録のパスキー確認を完了する",
+        "operationId": "completeMembershipCardSetupApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payment-methods/setup-intent/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "支払い方法（SetupIntent）"
+        ],
+        "summary": "カード登録のパスキー確認を開始する",
+        "operationId": "beginMembershipCardSetupApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalId"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payment-methods/setup-intent/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "支払い方法（SetupIntent）"
+        ],
+        "summary": "カード登録の確認コードを照合する",
+        "operationId": "verifyMembershipCardSetupApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payment-methods/setup-intent/approvals/email/send": {
+      "post": {
+        "tags": [
+          "支払い方法（SetupIntent）"
+        ],
+        "summary": "カード登録の確認コードを登録メールに送る",
+        "operationId": "sendMembershipCardSetupApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalId"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/payment-methods/confirm": {
       "post": {
         "tags": [
           "支払い方法（SetupIntent）"
         ],
-        "summary": "支払い方法 confirm（F08.9 P5・attach＋既定設定）",
+        "summary": "Stripeで確認済みのカードを既定に設定する",
         "operationId": "confirmPaymentMethod",
         "requestBody": {
           "content": {
@@ -83665,6 +87429,227 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBulkCheckoutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payable-dues/batch/checkout/open": {
+      "post": {
+        "tags": [
+          "member-payment-batch-checkout-controller"
+        ],
+        "operationId": "openApprovedMemberPaymentBatchCheckout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payable-dues/batch/checkout/lines/{lineId}": {
+      "post": {
+        "tags": [
+          "member-payment-batch-checkout-controller"
+        ],
+        "operationId": "checkoutApprovedMemberPaymentBatchLine",
+        "parameters": [
+          {
+            "name": "lineId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payable-dues/batch/approvals/prepare": {
+      "post": {
+        "tags": [
+          "member-payment-batch-approval-controller"
+        ],
+        "operationId": "prepareMemberPaymentBatchApproval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payable-dues/batch/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "member-payment-batch-approval-controller"
+        ],
+        "operationId": "completeMemberPaymentBatchApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payable-dues/batch/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "member-payment-batch-approval-controller"
+        ],
+        "operationId": "beginMemberPaymentBatchApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payable-dues/batch/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "member-payment-batch-approval-controller"
+        ],
+        "operationId": "verifyMemberPaymentBatchApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payable-dues/batch/approvals/email/send": {
+      "post": {
+        "tags": [
+          "member-payment-batch-approval-controller"
+        ],
+        "operationId": "sendMemberPaymentBatchApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Request"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "object"
                 }
               }
             }
@@ -84646,6 +88631,156 @@
         }
       }
     },
+    "/api/v1/me/billing/portal-sessions/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-portal-approval-controller"
+        ],
+        "operationId": "prepareBillingPortalApproval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Scope"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/portal-sessions/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-portal-approval-controller"
+        ],
+        "operationId": "completeBillingPortalApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/portal-sessions/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-portal-approval-controller"
+        ],
+        "operationId": "beginBillingPortalApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/portal-sessions/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-portal-approval-controller"
+        ],
+        "operationId": "verifyBillingPortalApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/portal-sessions/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-portal-approval-controller"
+        ],
+        "operationId": "sendBillingPortalApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/billing/contracts": {
       "post": {
         "tags": [
@@ -84681,6 +88816,363 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBillingContractResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method": {
+      "get": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "previewBillingContractPaymentMethod",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePreview"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "updateBillingContractPaymentMethod",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePreview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/setup-intents": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "startBillingContractPaymentMethodSetup",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseSetupChallenge"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/setup-intents/confirm": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "confirmBillingContractPaymentMethodSetup",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseAvailableCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "prepareBillingContractPaymentMethodApproval",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Selection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "completeBillingContractPaymentMethodApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "beginBillingContractPaymentMethodApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "verifyBillingContractPaymentMethodApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/payment-method/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-contract-payment-method-controller"
+        ],
+        "operationId": "sendBillingContractPaymentMethodApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -84734,6 +89226,286 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBillingContractChangeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/payment-action/recovery": {
+      "post": {
+        "tags": [
+          "課金 - プラン変更"
+        ],
+        "operationId": "recoverApprovedBillingPlanPaymentAction",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseRecoveryStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/payment-action/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-plan-continuation-approval-controller"
+        ],
+        "operationId": "prepareBillingPlanPaymentContinuationApproval",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/payment-action/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-plan-continuation-approval-controller"
+        ],
+        "operationId": "completeBillingPlanPaymentContinuationApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/payment-action/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-plan-continuation-approval-controller"
+        ],
+        "operationId": "beginBillingPlanPaymentContinuationApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/payment-action/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-plan-continuation-approval-controller"
+        ],
+        "operationId": "verifyBillingPlanPaymentContinuationApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/{changeId}/payment-action/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-plan-continuation-approval-controller"
+        ],
+        "operationId": "sendBillingPlanPaymentContinuationApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "changeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -84795,6 +89567,211 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseBillingPlanChangeCancellationResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-plan-approval-controller"
+        ],
+        "operationId": "prepareBillingPlanChangeApproval",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-plan-approval-controller"
+        ],
+        "operationId": "completeBillingPlanChangeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-plan-approval-controller"
+        ],
+        "operationId": "beginBillingPlanChangeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-plan-approval-controller"
+        ],
+        "operationId": "verifyBillingPlanChangeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/changes/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-plan-approval-controller"
+        ],
+        "operationId": "sendBillingPlanChangeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -84939,7 +89916,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BillingCancelRequest"
+                "$ref": "#/components/schemas/BillingResumeRequest"
               }
             }
           },
@@ -84959,13 +89936,218 @@
         }
       }
     },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "prepareBillingCancelResumeApproval",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Prepare"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "completeBillingCancelResumeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Passkey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "beginBillingCancelResumeApprovalPasskey",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "verifyBillingCancelResumeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Email"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/contracts/{contractId}/cancel/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-cancel-resume-approval-controller"
+        ],
+        "operationId": "sendBillingCancelResumeApprovalEmailCode",
+        "parameters": [
+          {
+            "name": "contractId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Transaction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/billing/checkout-sessions": {
       "post": {
         "tags": [
           "課金 - 見積り/Checkout"
         ],
         "summary": "Checkout Session 作成",
-        "description": "quote の所有者・scope・価格・月境界を再検証してから Stripe Checkout を作成する。Idempotency-Key 必須。",
+        "description": "同じ見積りとログインセッションの本人確認が必要。Stripeで請求条件を照合できるまで起票を保留する。Idempotency-Key 必須。",
         "operationId": "createCheckoutSession",
         "parameters": [
           {
@@ -84994,6 +90176,156 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseCheckoutSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/prepare": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "prepareBillingCheckoutApproval",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalPrepareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseBillingCheckoutApprovalPrepared"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/passkey/complete": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "completeBillingCheckoutApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalPasskeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/passkey/begin": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "beginBillingCheckoutApprovalPasskey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWebAuthnReauthenticateBeginResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/email/verify": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "verifyBillingCheckoutApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseString"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/billing/checkout-sessions/approvals/email/send": {
+      "post": {
+        "tags": [
+          "billing-checkout-approval-controller"
+        ],
+        "operationId": "sendBillingCheckoutApprovalEmailCode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingCheckoutApprovalApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMfaEmailSendResponse"
                 }
               }
             }
@@ -119974,6 +125306,102 @@
         }
       }
     },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/card-setup": {
+      "get": {
+        "tags": [
+          "billing-handover-card-registration-controller"
+        ],
+        "operationId": "getBillingHandoverRegisteredCard",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseCard"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/{scopeType}/{scopeId}/billing/payer-handover-requests/{handoverId}/acceptance/approvals": {
+      "get": {
+        "tags": [
+          "billing-handover-acceptance-approval-controller"
+        ],
+        "operationId": "getBillingHandoverFirstPaymentState",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scopeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "handoverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/yabai/unflag-request/status": {
       "get": {
         "tags": [
@@ -141907,7 +147335,7 @@
         "tags": [
           "謝礼決済 確認/照会"
         ],
-        "summary": "エスクロー状態照会（支払者本人\u003dclientSecret 含む / 受取側 ADMIN\u003d状態・金額のみ）",
+        "summary": "エスクロー状態照会（支払者本人 / 受取側 ADMIN の状態・金額）",
         "operationId": "getEscrow",
         "parameters": [
           {
@@ -141939,7 +147367,7 @@
         "tags": [
           "謝礼決済 確認/照会"
         ],
-        "summary": "札主の決済確認（謝礼エスクローの clientSecret＋手数料内訳・支払者本人のみ clientSecret）",
+        "summary": "札主の決済確認（謝礼エスクロー状態・手数料内訳）",
         "operationId": "getRecruitmentPaymentIntent",
         "parameters": [
           {
@@ -145113,6 +150541,56 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseSubmissionStatusDashboardResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{orgId}/tournaments/{tournamentId}/fees/teams/{teamId}": {
+      "get": {
+        "tags": [
+          "大会参加費"
+        ],
+        "summary": "自チームに適用される大会参加費一覧",
+        "operationId": "listTournamentFeesForTeam",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tournamentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "teamId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListTournamentFeeResponse"
                 }
               }
             }
@@ -152376,8 +157854,8 @@
         "tags": [
           "課金 - プラン変更"
         ],
-        "summary": "3DS payment-action の取得",
-        "description": "change が REQUIRES_ACTION のときだけ、Stripe から都度 clientSecret を取得して返す。DB には保存しない。",
+        "summary": "保留請求書の支払い継続情報を取得",
+        "description": "change が REQUIRES_ACTION のとき、承認済みの同一 Stripe 請求書を照合し、追加認証の clientSecret または Stripe 上で再試行する URL を返す。",
         "operationId": "paymentAction",
         "parameters": [
           {
@@ -152393,6 +157871,15 @@
             "name": "changeId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Payment-Approval",
+            "in": "header",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -187200,6 +192687,209 @@
           }
         }
       },
+      "Recovery": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ApiResponsePrepared": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Prepared"
+          }
+        }
+      },
+      "Prepared": {
+        "type": "object",
+        "properties": {
+          "amountMinor": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "feeBearer": {
+            "type": "string"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "paymentId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recipientName": {
+            "type": "string"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "Transaction": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transactionId"
+        ]
+      },
+      "ApiResponseMemberRefundExecutionResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MemberRefundExecutionResponse"
+          }
+        }
+      },
+      "MemberRefundExecutionResponse": {
+        "type": "object",
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "Passkey": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "assertion",
+          "transactionId"
+        ]
+      },
+      "WebAuthnReauthenticateCompleteRequest": {
+        "type": "object",
+        "properties": {
+          "authenticatorData": {
+            "type": "string",
+            "minLength": 1
+          },
+          "clientDataJson": {
+            "type": "string",
+            "minLength": 1
+          },
+          "credentialId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "signCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "signature": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "ApiResponseString": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponseWebAuthnReauthenticateBeginResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateBeginResponse"
+          }
+        }
+      },
+      "WebAuthnReauthenticateBeginResponse": {
+        "type": "object",
+        "properties": {
+          "allowCredentials": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "challenge": {
+            "type": "string"
+          },
+          "rpId": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Email": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transactionId"
+        ]
+      },
+      "ApiResponseMfaEmailSendResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MfaEmailSendResponse"
+          }
+        }
+      },
+      "MfaEmailSendResponse": {
+        "type": "object",
+        "properties": {
+          "expiresInSeconds": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "maskedEmail": {
+            "type": "string"
+          },
+          "resendAfterSeconds": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "CreateFormTemplateRequest": {
         "type": "object",
         "properties": {
@@ -187518,6 +193208,72 @@
           "parentFolderId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "Approval": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transactionId"
+        ]
+      },
+      "ApiResponseCard": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Card"
+          }
+        }
+      },
+      "Card": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "last4": {
+            "type": "string"
+          },
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ApiResponseStarted": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Started"
+          }
+        }
+      },
+      "Started": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          },
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponseApproval": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Approval"
           }
         }
       },
@@ -190551,6 +196307,10 @@
       "TournamentFeeCheckoutRequest": {
         "type": "object",
         "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "idempotencyKey": {
             "type": "string"
           }
@@ -190577,6 +196337,21 @@
           "memberPaymentId": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "code": {
+            "type": "string"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -197654,6 +203429,15 @@
           }
         }
       },
+      "PayRequest": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ApiResponsePaymentRequestPayResponse": {
         "type": "object",
         "properties": {
@@ -197681,6 +203465,38 @@
             "format": "uuid"
           }
         }
+      },
+      "PasskeyRequest": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "assertion",
+          "transactionId"
+        ]
+      },
+      "EmailRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transactionId"
+        ]
       },
       "ApiResponseTeamPaymentAdvanceResponse": {
         "type": "object",
@@ -202424,6 +208240,10 @@
             "type": "string",
             "description": "引継先として先行作成された契約 ID（PENDING_HANDOVER 状態。差し戻し時は null）"
           },
+          "paymentPhase": {
+            "type": "string",
+            "description": "初回請求の状態（承認後、入金確認を別に通知する）"
+          },
           "status": {
             "type": "string",
             "description": "承諾後の状態。REQUIRES_PAYMENT_METHOD は支払い方法未登録による差し戻し"
@@ -204540,6 +210360,15 @@
           "validUntil": {
             "type": "string",
             "format": "date"
+          }
+        }
+      },
+      "MemberRefundExecutionRequest": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -210738,14 +216567,6 @@
           }
         }
       },
-      "ApiResponseString": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "type": "string"
-          }
-        }
-      },
       "CreateReportRequest": {
         "type": "object",
         "properties": {
@@ -211816,6 +217637,105 @@
           }
         }
       },
+      "RecoveryPasskey": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "assertion",
+          "transactionId"
+        ]
+      },
+      "RecoveryTx": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transactionId"
+        ]
+      },
+      "RecoveryEmail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "transactionId"
+        ]
+      },
+      "ApiResponseRefundResult": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RefundResult"
+          }
+        }
+      },
+      "RefundResult": {
+        "type": "object",
+        "properties": {
+          "escrowId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "refundedAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "residualAmount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING_CONFIRMATION",
+              "DEFERRED",
+              "AUTHORIZED",
+              "HELD",
+              "CAPTURED",
+              "PARTIALLY_REFUNDED",
+              "REFUNDED",
+              "CANCELLED",
+              "DISPUTED"
+            ]
+          }
+        }
+      },
+      "ApiResponsePaymentIntent": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PaymentIntent"
+          }
+        }
+      },
+      "PaymentIntent": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          }
+        }
+      },
       "OnboardingLinkRequest": {
         "type": "object",
         "properties": {
@@ -211896,6 +217816,10 @@
           },
           "idempotencyKey": {
             "type": "string"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -211992,9 +217916,54 @@
           }
         }
       },
+      "Prepare": {
+        "type": "object",
+        "properties": {
+          "beneficiaryUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "billingAnchorDay": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 28,
+            "minimum": 1
+          }
+        },
+        "required": [
+          "beneficiaryUserId"
+        ]
+      },
+      "Challenge": {
+        "type": "object",
+        "properties": {
+          "beneficiaryUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "billingAnchorDay": {
+            "type": "integer",
+            "format": "int32",
+            "maximum": 28,
+            "minimum": 1
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "beneficiaryUserId",
+          "transactionId"
+        ]
+      },
       "MembershipCheckoutRequest": {
         "type": "object",
         "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "beneficiaryUserId": {
             "type": "integer",
             "format": "int64"
@@ -212898,6 +218867,33 @@
           "tournamentId": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "TeamCheckoutRequest": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "idempotencyKey": {
+            "type": "string"
+          }
+        }
+      },
+      "Request": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "code": {
+            "type": "string"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -214812,8 +220808,7 @@
         "properties": {
           "currency": {
             "type": "string",
-            "maxLength": 3,
-            "minLength": 0
+            "pattern": "JPY"
           },
           "description": {
             "type": "string",
@@ -214987,48 +220982,6 @@
           "evidence"
         ]
       },
-      "ApiResponseCard": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Card"
-          }
-        }
-      },
-      "Card": {
-        "type": "object",
-        "properties": {
-          "available": {
-            "type": "boolean"
-          },
-          "brand": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "last4": {
-            "type": "string"
-          },
-          "ownership": {
-            "type": "string",
-            "enum": [
-              "MANAGER",
-              "ORGANIZATION"
-            ]
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "REGISTERING",
-              "PENDING",
-              "CONFIRMED",
-              "REVOKED"
-            ]
-          }
-        }
-      },
       "SetupRequest": {
         "type": "object",
         "properties": {
@@ -215161,49 +221114,6 @@
           }
         }
       },
-      "ApiResponsePrepared": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Prepared"
-          }
-        }
-      },
-      "Prepared": {
-        "type": "object",
-        "properties": {
-          "amount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "credits": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "organizationId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "packageId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "savedCardId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "stripePriceId": {
-            "type": "string"
-          },
-          "transactionId": {
-            "type": "string",
-            "format": "uuid"
-          }
-        }
-      },
       "NotificationCreditApprovalPasskeyRequest": {
         "type": "object",
         "properties": {
@@ -215229,31 +221139,6 @@
           "transactionId"
         ]
       },
-      "WebAuthnReauthenticateCompleteRequest": {
-        "type": "object",
-        "properties": {
-          "authenticatorData": {
-            "type": "string",
-            "minLength": 1
-          },
-          "clientDataJson": {
-            "type": "string",
-            "minLength": 1
-          },
-          "credentialId": {
-            "type": "string",
-            "minLength": 1
-          },
-          "signCount": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "signature": {
-            "type": "string",
-            "minLength": 1
-          }
-        }
-      },
       "NotificationCreditApprovalRequest": {
         "type": "object",
         "properties": {
@@ -215274,39 +221159,6 @@
           "packageId",
           "transactionId"
         ]
-      },
-      "ApiResponseWebAuthnReauthenticateBeginResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/WebAuthnReauthenticateBeginResponse"
-          }
-        }
-      },
-      "WebAuthnReauthenticateBeginResponse": {
-        "type": "object",
-        "properties": {
-          "allowCredentials": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "challenge": {
-            "type": "string"
-          },
-          "rpId": {
-            "type": "string"
-          },
-          "timeout": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "userId": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
       },
       "NotificationCreditApprovalEmailRequest": {
         "type": "object",
@@ -215333,30 +221185,6 @@
           "packageId",
           "transactionId"
         ]
-      },
-      "ApiResponseMfaEmailSendResponse": {
-        "type": "object",
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/MfaEmailSendResponse"
-          }
-        }
-      },
-      "MfaEmailSendResponse": {
-        "type": "object",
-        "properties": {
-          "expiresInSeconds": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "maskedEmail": {
-            "type": "string"
-          },
-          "resendAfterSeconds": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
       },
       "MatchEventRequest": {
         "type": "object",
@@ -216384,6 +222212,15 @@
         "required": [
           "snoozedUntil"
         ]
+      },
+      "ResumeApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "ApiResponseRegenerateResponse": {
         "type": "object",
@@ -218194,12 +224031,42 @@
           }
         }
       },
+      "ApprovalId": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "approvalId"
+        ]
+      },
+      "EmailCode": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 12,
+            "minLength": 0
+          }
+        },
+        "required": [
+          "approvalId"
+        ]
+      },
       "PaymentMethodConfirmRequest": {
         "type": "object",
         "properties": {
-          "paymentMethodId": {
+          "setupIntentId": {
             "type": "string",
-            "minLength": 1
+            "maxLength": 100,
+            "minLength": 0
           }
         }
       },
@@ -218225,6 +224092,10 @@
       "BulkCheckoutRequest": {
         "type": "object",
         "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "beneficiaryUserId": {
             "type": "integer",
             "format": "int64"
@@ -218275,6 +224146,23 @@
             "type": "string"
           }
         }
+      },
+      "Selection": {
+        "type": "object",
+        "properties": {
+          "beneficiaryUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "paymentItemId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "beneficiaryUserId",
+          "paymentItemId"
+        ]
       },
       "ApiResponseIcalTokenResponse": {
         "type": "object",
@@ -219000,6 +224888,10 @@
               "ORG"
             ],
             "example": "USER"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
@@ -219029,10 +224921,165 @@
           }
         }
       },
+      "Scope": {
+        "type": "object",
+        "properties": {
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeKind": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "TEAM",
+              "ORG"
+            ]
+          }
+        },
+        "required": [
+          "scopeId",
+          "scopeKind"
+        ]
+      },
+      "ApiResponsePreview": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Preview"
+          }
+        }
+      },
+      "AvailableCard": {
+        "type": "object",
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last4": {
+            "type": "string"
+          }
+        }
+      },
+      "Preview": {
+        "type": "object",
+        "properties": {
+          "availableCards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AvailableCard"
+            }
+          },
+          "canRegisterCard": {
+            "type": "boolean"
+          },
+          "contractId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currentCard": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "replacementCard": {
+            "$ref": "#/components/schemas/Card"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeKind": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "TEAM",
+              "ORG"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "READY",
+              "NO_SAVED_CARD",
+              "ALREADY_APPLIED",
+              "UNAVAILABLE"
+            ]
+          }
+        }
+      },
+      "SetupStart": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "registrationId"
+        ]
+      },
+      "ApiResponseSetupChallenge": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SetupChallenge"
+          }
+        }
+      },
+      "SetupChallenge": {
+        "type": "object",
+        "properties": {
+          "clientSecret": {
+            "type": "string"
+          },
+          "setupIntentId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "SetupConfirmation": {
+        "type": "object",
+        "properties": {
+          "registrationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "setupIntentId": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 0,
+            "pattern": "seti_[A-Za-z0-9_]+"
+          }
+        },
+        "required": [
+          "registrationId"
+        ]
+      },
+      "ApiResponseAvailableCard": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AvailableCard"
+          }
+        }
+      },
       "BillingPlanChangeRequest": {
         "type": "object",
         "properties": {
           "previewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
             "type": "string",
             "format": "uuid"
           },
@@ -219075,6 +225122,20 @@
               "APPLIED",
               "FAILED",
               "CANCELLED"
+            ]
+          }
+        }
+      },
+      "ApiResponseRecoveryStatus": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "string",
+            "enum": [
+              "ACTION_REQUIRED",
+              "PAID",
+              "AWAITING_WEBHOOK",
+              "UNRESOLVED"
             ]
           }
         }
@@ -219233,11 +225294,18 @@
       "CreateBillingCheckoutSessionRequest": {
         "type": "object",
         "properties": {
+          "approvalId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "quoteId": {
             "type": "string",
             "format": "uuid"
           }
-        }
+        },
+        "required": [
+          "quoteId"
+        ]
       },
       "ApiResponseCheckoutSessionResponse": {
         "type": "object",
@@ -219258,6 +225326,145 @@
             "format": "date-time"
           }
         }
+      },
+      "BillingCheckoutApprovalPrepareRequest": {
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "quoteId"
+        ]
+      },
+      "ApiResponseBillingCheckoutApprovalPrepared": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BillingCheckoutApprovalPrepared"
+          }
+        }
+      },
+      "BillingCheckoutApprovalPrepared": {
+        "type": "object",
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "initialTotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "interval": {
+            "type": "string"
+          },
+          "nextMonthlyTotal": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "periodStart": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "priceBandVersionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productKey": {
+            "type": "string"
+          },
+          "productKind": {
+            "type": "string"
+          },
+          "prorationAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeKind": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "TEAM",
+              "ORG"
+            ]
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BillingCheckoutApprovalPasskeyRequest": {
+        "type": "object",
+        "properties": {
+          "assertion": {
+            "$ref": "#/components/schemas/WebAuthnReauthenticateCompleteRequest"
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "assertion",
+          "quoteId",
+          "transactionId"
+        ]
+      },
+      "BillingCheckoutApprovalApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "quoteId",
+          "transactionId"
+        ]
+      },
+      "BillingCheckoutApprovalEmailRequest": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "quoteId",
+          "transactionId"
+        ]
       },
       "FamilyAttendanceNoticeRequest": {
         "type": "object",
@@ -234710,6 +240917,26 @@
           },
           "meta": {
             "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "ApiResponseState": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/State"
+          }
+        }
+      },
+      "State": {
+        "type": "object",
+        "properties": {
+          "graceExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paymentPhase": {
+            "type": "string"
           }
         }
       },
@@ -255804,6 +262031,12 @@
           "clientSecret": {
             "type": "string"
           },
+          "confirmationRequired": {
+            "type": "boolean"
+          },
+          "currency": {
+            "type": "string"
+          },
           "escrowTransactionId": {
             "type": "string",
             "format": "uuid"
@@ -255863,6 +262096,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "currency": {
+            "type": "string"
           },
           "escrowTransactionId": {
             "type": "string",
@@ -262332,6 +268568,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "hostedInvoiceUrl": {
+            "type": "string"
+          },
           "type": {
             "type": "string"
           }
@@ -268508,6 +274747,27 @@
             "format": "int32"
           }
         }
+      },
+      "BillingResumeRequest": {
+        "type": "object",
+        "properties": {
+          "approvalContext": {
+            "type": "string",
+            "maxLength": 30000,
+            "minLength": 0
+          },
+          "transactionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "version"
+        ]
       },
       "ApiResponseEffortDeleteResponse": {
         "type": "object",

@@ -60,6 +60,7 @@ class BillingResumeVersusHandoverNightlyReconcileTest {
     @Mock private BillingOperationAuthorizer billingOperationAuthorizer;
     @Mock private BillingPaymentGateway billingPaymentGateway;
     @Mock private BillingPayerHandoverTxService handoverTxService;
+    @Mock private BillingPayerHandoverActorOperations actorOperations;
     @Mock private RoleService roleService;
     @Mock private com.mannschaft.app.auth.service.WithdrawalStateQueryService withdrawalStateQueryService;
 
@@ -70,7 +71,7 @@ class BillingResumeVersusHandoverNightlyReconcileTest {
     void setUp() {
         service = new BillingPayerHandoverService(
                 handoverRequestRepository, billingContractRepository, billingOperationAuthorizer,
-                billingPaymentGateway, handoverTxService,
+                billingPaymentGateway, handoverTxService, actorOperations,
                 new BillingPayerHandoverCandidateResolver(roleService),
                 withdrawalStateQueryService, FIXED_CLOCK);
         ReflectionTestUtils.setField(service, "appBaseUrl", "http://localhost:3000");

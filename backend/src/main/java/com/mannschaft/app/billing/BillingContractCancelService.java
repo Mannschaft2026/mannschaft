@@ -150,6 +150,11 @@ public class BillingContractCancelService {
      * @return 撤回後の見え方
      */
     public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId) {
+        return resumeCancel(contractId, expectedVersion, actorUserId, null, () -> {});
+    }
+
+    public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId, String requestHash,
+            Runnable validateBeforeSend) {
         BillingContractEntity contract = loadPaidContract(contractId);
         requireNoActiveHandover(contractId);
         if (contract.getCancelledAt() == null) {
@@ -161,13 +166,20 @@ public class BillingContractCancelService {
 
         OperationReservation reservation = sagaService.reserve(new ReserveCommand(
                 contractId, BillingOperationKind.RESUME, expectedVersion,
-                BillingOperationActorKind.USER, actorUserId, null));
+                BillingOperationActorKind.USER, actorUserId, requestHash));
 
         // AC-46: 撤回できるのは期末まで。期末を跨いでいれば（webhook 未達で status が ACTIVE のままでも）409。
         // ここでも判定に使うのは【変更前】の値であり、弾く場合 Stripe の変更系は呼ばれない。
         LocalDateTime gateEndAt = resolvePeriodEndOrRelease(reservation, contract);
 
-        Instant appliedPeriodEnd = callStripeOrFail(reservation, () ->
+        try {
+            validateBeforeSend.run();
+        } catch (RuntimeException e) {
+            sagaService.cancelAndRelease(reservation.operationId(), "RESUME_APPROVAL_CHANGED");
+            throw e;
+        }
+
+        Instant appliedPeriodEnd = callStripeResumeOrQuarantine(reservation, () ->
                 billingPaymentGateway.revertCancelAtPeriodEnd(
                         contract.getPspSubscriptionRef(), reservation.operationId()));
 
@@ -176,6 +188,62 @@ public class BillingContractCancelService {
         return sagaService.applyAndFinalize(reservation.operationId(),
                 () -> applyResume(contractId, endAt),
                 () -> viewOf(contractId));
+    }
+
+    public boolean hasResumeAttempt(UUID contractId, Long actorId, String requestHash) {
+        return sagaService.findResumeAttempt(contractId, actorId, requestHash).isPresent();
+    }
+
+    public CancelView recoverResume(UUID contractId, Long actorId, String requestHash, Runnable reauthorize) {
+        var attempt = sagaService.findResumeAttempt(contractId, actorId, requestHash)
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT));
+        if (attempt.status() == BillingOperationStatus.APPLIED) {
+            return viewOf(contractId);
+        }
+        return recoverQuarantinedResume(contractId, actorId, requestHash, attempt, null, null, reauthorize);
+    }
+
+    CancelView recoverQuarantinedResumeFromWebhook(BillingContractOperationEntity operation,
+                                                   String eventCustomer, Long eventPeriodEnd) {
+        var attempt = new BillingContractOperationSagaService.ResumeAttempt(operation.getId(),
+                operation.getVersion(), operation.getStatus(), operation.getStripeSubscriptionRef());
+        return recoverQuarantinedResume(operation.getContractId(), operation.getCreatedBy(), operation.getRequestHash(),
+                attempt, eventCustomer, eventPeriodEnd, () -> {});
+    }
+
+    private CancelView recoverQuarantinedResume(UUID contractId, Long actorId, String requestHash,
+            BillingContractOperationSagaService.ResumeAttempt attempt, String eventCustomer, Long eventPeriodEnd,
+            Runnable reauthorize) {
+        if (attempt.status() != BillingOperationStatus.RECONCILIATION_REQUIRED) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        var contract = loadPaidContract(contractId);
+        requireNoActiveHandover(contractId);
+        String customerRef = contract.getPspCustomerRef();
+        if (!java.util.Objects.equals(attempt.subscriptionRef(), contract.getPspSubscriptionRef())
+                || (eventCustomer != null && !eventCustomer.equals(customerRef))) {
+            throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+        }
+        var evidence = billingPaymentGateway.readResumeEvidence(attempt.subscriptionRef(), customerRef,
+                attempt.operationId()).filter(found -> java.util.Objects.equals(found.customerId(), customerRef)
+                        && (eventPeriodEnd == null || eventPeriodEnd.equals(found.periodEnd()))
+                        && BillingResumeRecoveryMatch.matches(actorId, requestHash, attempt.operationId(),
+                                attempt.subscriptionRef(), actorId, requestHash, found.operationId(),
+                                found.subscriptionId(), false, found.periodEnd()))
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT));
+        LocalDateTime endAt = LocalDateTime.ofInstant(Instant.ofEpochSecond(evidence.periodEnd()), clock.getZone());
+        if (!endAt.isAfter(LocalDateTime.now(clock))) {
+            throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_CANCELLABLE);
+        }
+        reauthorize.run();
+        return sagaService.recoverResume(contractId, actorId, requestHash, attempt, customerRef,
+                () -> {
+                    requireNoActiveHandover(contractId);
+                    if (!endAt.isAfter(LocalDateTime.now(clock))) {
+                        throw new BusinessException(EntitlementErrorCode.CONTRACT_NOT_CANCELLABLE);
+                    }
+                    return applyResume(contractId, endAt);
+                }, () -> viewOf(contractId));
     }
 
     // ================================================================
@@ -335,6 +403,21 @@ public class BillingContractCancelService {
         } catch (RuntimeException e) {
             // AC-6 / AC-35: FAILED へ CAS し同一トランザクションで pointer を解放する（利用者はやり直せる）。
             sagaService.failAndRelease(reservation.operationId(), ERROR_STRIPE_CALL_FAILED);
+            throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE, e);
+        }
+    }
+
+    /** 撤回送信後の通信障害は Stripe 側の結果が不明なので、予約を解放しない。 */
+    private Instant callStripeResumeOrQuarantine(OperationReservation reservation, Supplier<Instant> stripeCall) {
+        sagaService.markCallingStripe(reservation.operationId());
+        try {
+            return stripeCall.get();
+        } catch (RuntimeException e) {
+            try {
+                sagaService.quarantine(reservation.operationId(), "RESUME_OUTCOME_UNKNOWN");
+            } catch (RuntimeException quarantineFailure) {
+                e.addSuppressed(quarantineFailure);
+            }
             throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE, e);
         }
     }

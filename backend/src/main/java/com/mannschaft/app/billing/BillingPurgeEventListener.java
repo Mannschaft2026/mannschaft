@@ -23,8 +23,8 @@ import java.util.Set;
  *
  * <p><b>退会猶予との整合（01 §10 M-5・revoke は終端で復活不可）:</b></p>
  * <ul>
- *   <li><b>申請（{@link WithdrawalRequestedEvent}・猶予開始）</b>: <b>明示 no-op</b>。撤回で復活できないため
- *       契約・entitlements は revoke しない（権利維持）。</li>
+ *   <li><b>申請（{@link WithdrawalRequestedEvent}・猶予開始）</b>: 未送信の手動承認を再承認待ちへ移し、
+ *       承認者参照を消す。契約・entitlements は維持する。</li>
  *   <li><b>撤回（{@link WithdrawalCancelledEvent}）</b>: <b>明示 no-op</b>（権利維持のまま）。</li>
  *   <li><b>確定（{@link AccountPurgedEvent}・30 日後物理削除）</b>: USER スコープの PENDING/ACTIVE/PAST_DUE
  *       契約を CANCELLED＋pointer 物理 DELETE＋由来 entitlements revoke＋evict（独立 tx）。さらに有償契約は
@@ -49,6 +49,7 @@ public class BillingPurgeEventListener {
 
     private final BillingContractService billingContractService;
     private final BillingPaymentGateway billingPaymentGateway;
+    private final BillingPayerHandoverTxService handoverTxService;
     /**
      * gdpr ドメインの完了報告サービス（残債1・ArchUnit D-3 是正）。
      * gdpr の Repository/Entity へ直接依存すると凍結 ArchUnit
@@ -74,6 +75,7 @@ public class BillingPurgeEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAccountPurged(AccountPurgedEvent event) {
         Long userId = event.getUserId();
+        boolean handoverDataPurged = purgeHandoverPersonalData(userId);
         List<String> paidSubscriptionRefs;
         try {
             // DB 遷移（REQUIRES_NEW の独立 tx）: CANCELLED＋pointer DELETE＋revoke＋evict。
@@ -97,22 +99,40 @@ public class BillingPurgeEventListener {
         log.info("ユーザー退会 billing purge 完了: userId={}, paidSubscriptions={}, stripeAllSucceeded={}",
                 userId, paidSubscriptionRefs.size(), stripeAllSucceeded);
 
-        if (stripeAllSucceeded) {
+        if (stripeAllSucceeded && handoverDataPurged) {
             accountPurgeCompletionService.markDomainSuccess(userId, "billing");
         }
     }
 
     /**
-     * 退会申請（猶予開始）: <b>明示 no-op</b>（AC-45・01 §10 M-5）。
-     *
-     * <p>revoke は終端操作で撤回時に復活できないため、猶予中は契約・権利を維持する。
-     * 「何もしない」ことを 1 メソッドで表明し、将来「猶予中は機能を一時抑止する」等の拡張フック点を残す。</p>
+     * 退会申請（猶予開始）: 未送信の手動承認者参照だけを消し、契約・権利は維持する。
+     * ユーザー行のロックが解放されてから、独立トランザクションで引継行を更新する。
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
-            reason = "退会フローの明示 no-op であり、宣言を落とすと将来ここに処理が足されたとき退会の権利維持判断が黙って飛ぶため常時実行として固定する")
-    @EventListener
+            reason = "退会申請時の未送信承認を取り消し、残存する個人参照を消すため常時実行する")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onWithdrawalRequested(WithdrawalRequestedEvent event) {
-        log.debug("billing: 退会申請は no-op（猶予中は契約・権利を維持）userId={}", event.getUserId());
+        purgeRevertApprover(event.getUserId());
+    }
+
+    private boolean purgeRevertApprover(Long userId) {
+        try {
+            handoverTxService.purgeRevertApprover(userId);
+            return true;
+        } catch (RuntimeException e) {
+            log.error("billing: 未送信の引継承認者参照の消去に失敗しました", e);
+            return false;
+        }
+    }
+
+    private boolean purgeHandoverPersonalData(Long userId) {
+        try {
+            handoverTxService.purgeHandoverPersonalData(userId);
+            return true;
+        } catch (RuntimeException e) {
+            log.error("billing: 引継ぎのカード仮登録と承認者参照の消去に失敗しました", e);
+            return false;
+        }
     }
 
     /** 退会撤回: <b>明示 no-op</b>（権利維持のまま・AC-45・01 §10 M-5）。 */
@@ -148,7 +168,7 @@ public class BillingPurgeEventListener {
      * @return true=全操作成功、false=1 件以上失敗
      */
     public boolean retryPurge(Long userId) {
-        boolean dbCancelFailed = false;
+        boolean dbCancelFailed = !purgeHandoverPersonalData(userId);
         Set<String> subscriptionRefs = new LinkedHashSet<>();
         try {
             subscriptionRefs.addAll(billingContractService.cancelAllUserContractsForPurge(userId));

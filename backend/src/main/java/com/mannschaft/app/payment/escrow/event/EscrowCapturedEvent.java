@@ -17,11 +17,8 @@ import java.util.UUID;
  * {@link com.mannschaft.app.payment.escrow.MembershipPaymentCaptureListener} が購読して行う。
  * これにより escrow が会費 Entity を直接参照する逆依存を作らず、escrow への改変を「イベント発火の最小限」に抑える。</p>
  *
- * <p><b>発火タイミングは AFTER_COMMIT 前提:</b> CAPTURED 確定（および ledger 起票）が durable になってから
- * リスナを起こすため、{@link com.mannschaft.app.payment.escrow.EscrowWebhookService} は本イベントを
- * Webhook 処理トランザクションのコミット後（{@code AFTER_COMMIT}）に配送する。リスナ側も
- * {@code TransactionalEventListener(AFTER_COMMIT)} で受ける。会費以外（RECRUITMENT 等）の CAPTURED でも
- * 発火しうるが、会費リスナは {@code sourceKind=MEMBERSHIP} のみ拾い、他は no-op で無視する。</p>
+ * <p>会費リスナーは売上確定と同じ決済トランザクションの {@code BEFORE_COMMIT} でDB反映を行う。
+ * 会費以外（RECRUITMENT 等）のイベントはそのリスナーの反映対象から外す。</p>
  *
  * <ul>
  *   <li>{@code escrowTransactionId} — CAPTURED になった {@code escrow_transactions.id}

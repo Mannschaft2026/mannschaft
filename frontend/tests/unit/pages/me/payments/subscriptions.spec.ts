@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import type { MembershipApprovalPreview } from '~/types/membershipSubscription'
 import { defineComponent, h, nextTick } from 'vue'
 
 /**
@@ -48,6 +50,29 @@ vi.mock('~/composables/useMembershipSubscriptionApi', () => ({
   }),
 }))
 
+const resumeApprovalId = 'resume-approval-1'
+const resumeQuote: MembershipApprovalPreview = {
+  transactionId: resumeApprovalId,
+  itemId: 7,
+  itemName: '年会費',
+  beneficiaryUserId: 42,
+  amount: 1000,
+  currency: 'JPY',
+  interval: 'MONTHLY',
+  nextChargeAt: '2027-01-01T00:00:00Z',
+}
+const mockPrepareResume = vi.fn()
+const mockSendResumeEmail = vi.fn()
+const mockVerifyResumeEmail = vi.fn()
+vi.mock('~/composables/usePaymentApprovalChallenges', () => ({
+  usePaymentApprovalChallenges: (base: () => string) => ({
+    passkeyAvailable: { value: false },
+    prepare: () => mockPrepareResume(base()),
+    sendEmail: (id: string) => mockSendResumeEmail(base(), id),
+    verifyEmail: (id: string, code: string) => mockVerifyResumeEmail(base(), id, code),
+  }),
+}))
+
 const notificationError = vi.fn()
 const notificationSuccess = vi.fn()
 mockNuxtImport('useNotification', () => () => ({
@@ -84,8 +109,8 @@ function item(over: Record<string, unknown> = {}) {
 
 const DialogStub = defineComponent({
   props: { visible: Boolean },
-  setup(_, { slots }) {
-    return () => h('div', [slots.default?.(), slots.footer?.()])
+  setup(props, { slots }) {
+    return () => props.visible ? h('div', { role: 'dialog' }, [slots.default?.(), slots.footer?.()]) : null
   },
 })
 
@@ -101,13 +126,13 @@ async function mountPage(items: unknown[]) {
 }
 
 interface PageVm {
-  openDialog: (action: 'cancel' | 'skip' | 'resume', sub: unknown) => void
+  openDialog: (action: 'cancel' | 'skip', sub: unknown) => void
   confirmAction: () => Promise<void>
 }
 
 async function doAction(
   wrapper: Awaited<ReturnType<typeof mountPage>>,
-  action: 'cancel' | 'skip' | 'resume',
+  action: 'cancel' | 'skip',
   sub: unknown,
 ) {
   const vm = wrapper.vm as unknown as PageVm
@@ -116,13 +141,27 @@ async function doAction(
   await flush()
 }
 
-async function doResume(wrapper: Awaited<ReturnType<typeof mountPage>>, sub: unknown) {
-  await doAction(wrapper, 'resume', sub)
+async function doResume(wrapper: Awaited<ReturnType<typeof mountPage>>, sub: { id: string }) {
+  await wrapper.get('[data-testid="subscription-resume"]').trigger('click')
+  await flushPromises()
+  expect(mockPrepareResume).toHaveBeenCalledWith(`/api/v1/membership-subscriptions/${sub.id}/resume/approvals`)
+  expect(mockResume).not.toHaveBeenCalled()
+
+  await wrapper.get('[role="dialog"] [data-testid="email"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('#purchase-reauth-code').setValue('123456')
+  await wrapper.get('[role="dialog"] form').trigger('submit')
+  await flushPromises()
+
+  expect(mockResume).toHaveBeenCalledExactlyOnceWith(sub.id, resumeApprovalId)
 }
 
 beforeEach(() => {
   mockList.mockReset()
   mockResume.mockReset()
+  mockPrepareResume.mockReset().mockResolvedValue({ data: resumeQuote })
+  mockSendResumeEmail.mockReset().mockResolvedValue(undefined)
+  mockVerifyResumeEmail.mockReset().mockResolvedValue(true)
   mockCancel.mockReset()
   mockSkip.mockReset()
   notificationError.mockReset()

@@ -2445,6 +2445,104 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             @Param("includeSupporters") boolean includeSupporters,
             @Param("maxDepth") int maxDepth);
 
+    /** 既存の根一括クエリを候補利用者集合にも拡張する。 */
+    /** 決済受益者の直接所属・権限を、DB priority と利用者状態を保って取得する。 */
+    interface PaymentDirectRoleRow {
+        Long getUserId(); String getScopeType(); Long getScopeId(); Integer getPriority();
+        Integer getActiveUser(); Integer getMembership();
+    }
+    @Query(value = "SELECT ur.user_id AS userId, 'TEAM' AS scopeType, ur.team_id AS scopeId, "
+            + "r.priority AS priority, (u.status='ACTIVE' AND u.deleted_at IS NULL) AS activeUser, 0 AS membership "
+            + "FROM user_roles ur JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id "
+            + "WHERE ur.user_id IN (:userIds) AND ur.team_id IN (:teamIds) "
+            + "UNION ALL SELECT ur.user_id, 'ORGANIZATION', ur.organization_id, r.priority, "
+            + "(u.status='ACTIVE' AND u.deleted_at IS NULL), 0 FROM user_roles ur "
+            + "JOIN roles r ON r.id=ur.role_id JOIN users u ON u.id=ur.user_id "
+            + "WHERE ur.user_id IN (:userIds) AND ur.organization_id IN (:orgIds) "
+            + "UNION ALL SELECT m.user_id, m.scope_type, m.scope_id, COALESCE(r.priority, 2147483647), "
+            + "(u.status='ACTIVE' AND u.deleted_at IS NULL), 1 FROM memberships m "
+            + "JOIN users u ON u.id=m.user_id LEFT JOIN roles r ON r.name=m.role_kind "
+            + "WHERE m.user_id IN (:userIds) AND m.left_at IS NULL AND "
+            + "((m.scope_type='TEAM' AND m.scope_id IN (:teamIds)) OR "
+            + "(m.scope_type='ORGANIZATION' AND m.scope_id IN (:orgIds)))", nativeQuery = true)
+    List<PaymentDirectRoleRow> findPaymentDirectRoleRows(@Param("userIds") Collection<Long> userIds,
+            @Param("teamIds") Collection<Long> teamIds, @Param("orgIds") Collection<Long> orgIds);
+
+    interface OrgAudiencePair { Long getRootId(); Long getUserId(); }
+
+    @Query(value =
+            "WITH RECURSIVE org_tree (root_id, id, depth) AS ( " +
+            "    SELECT o.id, o.id, 0 FROM organizations o " +
+            "      WHERE o.id IN (:rootOrgIds) AND o.deleted_at IS NULL " +
+            "  UNION ALL " +
+            "    SELECT p.root_id, c.id, p.depth + 1 FROM organizations c " +
+            "      JOIN org_tree p ON c.parent_organization_id = p.id " +
+            "      WHERE c.deleted_at IS NULL AND p.depth < :maxDepth " +
+            ") " +
+            // 候補集合。findDescendantMembershipRolesByOrgRoots と同じ「CTE への JOIN」形にして
+            // root_id を外へ持ち出す（cand 派生表の各行が「どの根の配下で拾われたか」を保持する）。
+            "SELECT DISTINCT cand.root_id AS rootId, cand.user_id AS userId FROM ( " +
+            "  SELECT t.root_id AS root_id, ur.user_id AS user_id FROM org_tree t " +
+            "    JOIN user_roles ur " +
+            "      ON ( ur.organization_id = t.id " +
+            "           OR ur.team_id IN ( " +
+            "             SELECT tom.team_id FROM team_org_memberships tom " +
+            "             WHERE tom.organization_id = t.id AND tom.status = 'ACTIVE' " +
+            "           ) ) " +
+            "    WHERE ur.user_id IN (:userIds) " +
+            "  UNION " +
+            "  SELECT t2.root_id AS root_id, ms0.user_id AS user_id FROM org_tree t2 " +
+            "    JOIN memberships ms0 " +
+            "      ON ( ( ms0.scope_type = 'ORGANIZATION' AND ms0.scope_id = t2.id ) " +
+            "           OR ( ms0.scope_type = 'TEAM' AND ms0.scope_id IN ( " +
+            "             SELECT tom1.team_id FROM team_org_memberships tom1 " +
+            "             WHERE tom1.organization_id = t2.id AND tom1.status = 'ACTIVE' " +
+            "           ) ) ) " +
+            "    WHERE ms0.user_id IN (:userIds) AND ms0.left_at IS NULL " +
+            ") cand " +
+            "JOIN users u ON u.id = cand.user_id " +
+            "WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            // 純 SUPPORTER 除外（MEMBER 優先）。走査範囲は cand.root_id の部分木に限定する。
+            "  AND ( " +
+            "    :includeSupporters = TRUE " +
+            "    OR NOT ( " +
+            "      EXISTS ( " +
+            "        SELECT 1 FROM memberships ms " +
+            "        WHERE ms.user_id = cand.user_id AND ms.left_at IS NULL AND ms.role_kind = 'SUPPORTER' " +
+            "          AND ( " +
+            "            (ms.scope_type = 'ORGANIZATION' AND ms.scope_id IN ( " +
+            "              SELECT ot1.id FROM org_tree ot1 WHERE ot1.root_id = cand.root_id )) " +
+            "            OR (ms.scope_type = 'TEAM' AND ms.scope_id IN ( " +
+            "              SELECT tom2.team_id FROM team_org_memberships tom2 " +
+            "              WHERE tom2.organization_id IN ( " +
+            "                SELECT ot2.id FROM org_tree ot2 WHERE ot2.root_id = cand.root_id ) " +
+            "                AND tom2.status = 'ACTIVE' " +
+            "            )) " +
+            "          ) " +
+            "      ) " +
+            "      AND NOT EXISTS ( " +
+            "        SELECT 1 FROM memberships ms2 " +
+            "        WHERE ms2.user_id = cand.user_id AND ms2.left_at IS NULL AND ms2.role_kind = 'MEMBER' " +
+            "          AND ( " +
+            "            (ms2.scope_type = 'ORGANIZATION' AND ms2.scope_id IN ( " +
+            "              SELECT ot3.id FROM org_tree ot3 WHERE ot3.root_id = cand.root_id )) " +
+            "            OR (ms2.scope_type = 'TEAM' AND ms2.scope_id IN ( " +
+            "              SELECT tom3.team_id FROM team_org_memberships tom3 " +
+            "              WHERE tom3.organization_id IN ( " +
+            "                SELECT ot4.id FROM org_tree ot4 WHERE ot4.root_id = cand.root_id ) " +
+            "                AND tom3.status = 'ACTIVE' " +
+            "            )) " +
+            "          ) " +
+            "      ) " +
+            "    ) " +
+            "  )",
+            nativeQuery = true)
+    List<OrgAudiencePair> findOrgDistributionAudiencePairs(
+            @Param("rootOrgIds") Set<Long> rootOrgIds,
+            @Param("userIds") Collection<Long> userIds,
+            @Param("includeSupporters") boolean includeSupporters,
+            @Param("maxDepth") int maxDepth);
+
     /**
      * 複数の ORG 根に対し、単一 viewer が「再帰的配下メンバー」である ORG 根の ID 集合を
      * <b>1 クエリ（1 SQL）</b>で返す（フェーズ M2 / F00 可視性

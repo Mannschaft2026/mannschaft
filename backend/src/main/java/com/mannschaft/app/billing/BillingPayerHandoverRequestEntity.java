@@ -8,6 +8,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
@@ -36,7 +37,8 @@ import java.util.UUID;
  * <p>設計書: {@code docs/architecture/billing_payer_handover_design.md} §4.2</p>
  */
 @Entity
-@Table(name = "billing_payer_handover_requests")
+@Table(name = "billing_payer_handover_requests", uniqueConstraints =
+        @UniqueConstraint(name = "uk_handover_checkout_approval", columnNames = "checkout_approval_id"))
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -88,6 +90,26 @@ public class BillingPayerHandoverRequestEntity extends UuidV7Entity {
     @Column(name = "accepted_at")
     private Instant acceptedAt;
 
+    @Column(name = "checkout_approval_id", columnDefinition = "BINARY(16)")
+    private UUID checkoutApprovalId;
+
+    @Column(name = "checkout_approval_session", length = 128)
+    private String checkoutApprovalSession;
+
+    @Column(name = "checkout_approval_terms_hash", columnDefinition = "CHAR(64)")
+    private String checkoutApprovalTermsHash;
+
+    @Column(name = "checkout_first_reserved_at")
+    private Instant checkoutFirstReservedAt;
+
+    /** 契約専用 Customer で現在実行または照合する初回請求の承認。 */
+    @Column(name = "first_payment_approval_id", columnDefinition = "BINARY(16)")
+    private UUID firstPaymentApprovalId;
+
+    /** 初回請求の確定不成立を最初に記録した時刻。再承認でも通知を重複させない。 */
+    @Column(name = "first_payment_declined_at")
+    private Instant firstPaymentDeclinedAt;
+
     @Column(name = "completed_at")
     private Instant completedAt;
 
@@ -134,6 +156,32 @@ public class BillingPayerHandoverRequestEntity extends UuidV7Entity {
      */
     @Column(name = "cleanup_renotify")
     private Boolean cleanupRenotify;
+
+    @Column(name = "cleanup_revert_approval_id")
+    private UUID cleanupRevertApprovalId;
+
+    @Column(name = "cleanup_revert_subscription_ref", length = 255)
+    private String cleanupRevertSubscriptionRef;
+
+    @Column(name = "cleanup_revert_customer_ref", length = 255)
+    private String cleanupRevertCustomerRef;
+
+    @Column(name = "cleanup_revert_quote_hash", length = 64)
+    private String cleanupRevertQuoteHash;
+
+    /** NULL は移行前の承認で、旧契約の撤回を未送信とみなさない。 */
+    @Column(name = "cleanup_revert_dispatched")
+    private Boolean cleanupRevertDispatched;
+
+    /** 承認した世代の操作者。移行前の行では推定せず NULL のまま扱う。 */
+    @Column(name = "cleanup_revert_approver_user_id")
+    private Long cleanupRevertApproverUserId;
+
+    @Column(name = "cleanup_revert_reapproval_required")
+    private Boolean cleanupRevertReapprovalRequired;
+
+    @Column(name = "cleanup_revert_next_charge_at")
+    private Instant cleanupRevertNextChargeAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

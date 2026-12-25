@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { Stripe, StripeElements, StripePaymentElement } from '@stripe/stripe-js'
 
 const props = defineProps<{ amount: number }>()
@@ -7,6 +8,8 @@ const { t } = useI18n()
 const { getStripe } = useStripeSetup()
 const container = ref<HTMLElement | null>(null)
 const message = ref('')
+const { run: runStripeOperation } = useStripeOperationNotice()
+
 let stripe: Stripe | null = null
 let elements: StripeElements | null = null
 let paymentElement: StripePaymentElement | null = null
@@ -48,7 +51,9 @@ async function validate(): Promise<boolean> {
 
 async function createPaymentMethod(): Promise<string | undefined> {
   if (!stripe || !elements || !await validate()) return
-  const result = await stripe.createPaymentMethod({ elements })
+  const stripeClient = stripe
+  const cardElements = elements
+  const result = await runStripeOperation(() => stripeClient.createPaymentMethod({ elements: cardElements }))
   if (!result.paymentMethod || result.paymentMethod.type !== 'card') {
     message.value = result.error?.message ?? t('notificationCredit.cardFormFailed')
     return

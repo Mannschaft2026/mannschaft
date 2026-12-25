@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 /**
  * F20.1 U-1: プラン一覧（カタログ）。
  *
@@ -13,10 +14,13 @@
  * - `?checkout=success|cancelled` の復帰ハンドリング（webhook 反映待ちの再取得リトライを含む）。
  */
 import type { BillingPlanItem, BillingScopeKind } from '~/composables/useBillingApi'
+import { parseApiError } from '~/utils/apiError'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { run: runStripeOperation } = useStripeOperationNotice()
+const { t, locale } = useI18n()
+const { formatDateTime } = useDatetime()
 const route = useRoute()
 const router = useRouter()
 const notification = useNotification()
@@ -34,6 +38,7 @@ const scopeKind = computed<BillingScopeKind>(() => {
 })
 // USER スコープは /me 系エンドポイントを使うため scopeId は API 呼び出しに使わない（空文字で足りる）。
 const scopeId = computed(() => (scopeKind.value === 'USER' ? '' : queryScopeSlug.value))
+const billingScopeId = ref<number | null>(null)
 
 // === 状態 ===
 const loading = ref(true)
@@ -49,6 +54,42 @@ const confirmVisible = ref(false)
 const confirmTarget = ref<BillingPlanItem | null>(null)
 const confirmSubmitting = ref(false)
 const checkoutRedirecting = ref(false)
+
+interface CheckoutApproval {
+  transactionId: string
+  quoteId: string
+  scopeKind: BillingScopeKind
+  scopeId: number
+  productKey: string
+  initialTotal: { amountIncludingTax: number; currency: string }
+  nextMonthlyTotal: { amountIncludingTax: number; currency: string }
+  periodEnd: string
+}
+
+const quoteId = ref<string | null>(null)
+const checkoutApproval = ref<CheckoutApproval | null>(null)
+const approvedCheckout = ref<CheckoutApproval | null>(null)
+const checkoutFlow = usePaymentApprovalChallenges(
+  '/api/v1/me/billing/checkout-sessions/approvals',
+  () => ({ quoteId: quoteId.value }),
+  'transactionId',
+)
+
+function resetCheckout() {
+  quoteId.value = null
+  checkoutApproval.value = null
+  approvedCheckout.value = null
+}
+
+function catalogHasPaidTerms(plan: BillingPlanItem): boolean {
+  return (plan.baseMonthlyPriceJpy ?? 0) > 0
+    || (plan.priceBands ?? []).some(band => band.scopeKind === scopeKind.value && (band.monthlyPriceJpy ?? 0) > 0)
+}
+
+function priceText(total: CheckoutApproval['initialTotal']): string {
+  return new Intl.NumberFormat(locale.value, { style: 'currency', currency: total.currency })
+    .format(total.amountIncludingTax)
+}
 
 const isComingSoon = (plan: BillingPlanItem) => plan.planKey === 'BASIC'
 
@@ -69,11 +110,15 @@ async function loadPlans() {
 async function loadEntitlements() {
   try {
     const res = await billingApi.getEntitlements(scopeKind.value, scopeId.value)
+    const id = res.data.scopeId
+    billingScopeId.value = res.data.scopeKind === scopeKind.value && typeof id === 'number'
+      && Number.isSafeInteger(id) && id > 0 ? id : null
     currentPlanKey.value = res.data.activePlan?.planKey ?? null
     entitledFeatureKeys.value = new Set((res.data.entitledFeatures ?? []).map(f => f.featureKey).filter((k): k is string => !!k))
   }
   catch {
     // 権利情報の取得失敗は非致命的（プラン一覧自体は表示できる）。ハイライトなしにフォールバックする。
+    billingScopeId.value = null
     currentPlanKey.value = null
     entitledFeatureKeys.value = new Set()
   }
@@ -101,25 +146,54 @@ function computeLost(plan: BillingPlanItem): string[] {
 function openConfirm(plan: BillingPlanItem) {
   if (isComingSoon(plan)) return
   if (plan.planKey === currentPlanKey.value) return
+  resetCheckout()
   confirmTarget.value = plan
   confirmVisible.value = true
 }
 
+async function prepareCheckoutApproval(planKey: string) {
+  const id = billingScopeId.value
+  const kind = scopeKind.value
+  if (id == null) throw new Error('billing_checkout_scope_missing')
+  const { data: quote } = await billingApi.createCheckoutQuote(kind, id, planKey)
+  if (!confirmVisible.value || confirmTarget.value?.planKey !== planKey
+    || id !== billingScopeId.value || kind !== scopeKind.value) return
+  if (!quote.quoteId || quote.productKey !== planKey || quote.productKind !== 'PLAN') {
+    throw new Error('billing_checkout_quote_invalid')
+  }
+  quoteId.value = quote.quoteId
+  const { data } = await checkoutFlow.prepare<CheckoutApproval>()
+  if (!confirmVisible.value || quoteId.value !== data.quoteId || confirmTarget.value?.planKey !== planKey
+    || kind !== scopeKind.value || id !== billingScopeId.value) return
+  if (!data.transactionId || data.productKey !== planKey || data.scopeKind !== kind || data.scopeId !== id
+    || data.initialTotal.currency !== 'JPY' || data.nextMonthlyTotal.currency !== 'JPY'
+    || !Number.isSafeInteger(data.initialTotal.amountIncludingTax) || data.initialTotal.amountIncludingTax < 0
+    || !Number.isSafeInteger(data.nextMonthlyTotal.amountIncludingTax) || data.nextMonthlyTotal.amountIncludingTax <= 0) {
+    throw new Error('billing_checkout_approval_invalid')
+  }
+  checkoutApproval.value = data
+}
+
 async function submitPlanSelection() {
   const plan = confirmTarget.value
-  if (!plan?.planKey) return
+  if (!plan?.planKey || confirmSubmitting.value || checkoutApproval.value) return
+  if (approvedCheckout.value) {
+    await executeCheckout(approvedCheckout.value)
+    return
+  }
+
   confirmSubmitting.value = true
   try {
+    if (catalogHasPaidTerms(plan)) {
+      await prepareCheckoutApproval(plan.planKey)
+      return
+    }
     const res = await billingApi.createContract(scopeKind.value, scopeId.value, {
       contractKind: 'PLAN',
       planKey: plan.planKey,
     })
+    if (res.data.checkoutUrl) throw new Error('unexpected_paid_contract_response')
     confirmVisible.value = false
-    if (res.data.checkoutUrl) {
-      checkoutRedirecting.value = true
-      window.location.href = res.data.checkoutUrl
-      return
-    }
     notification.success(
       t('billing.plans.contractSuccessTitle'),
       t('billing.plans.contractSuccessBody', { plan: t(plan.displayNameKey ?? '') }),
@@ -127,13 +201,49 @@ async function submitPlanSelection() {
     await loadEntitlements()
   }
   catch (err) {
-    const code = (err as { data?: { error?: { code?: string } } })?.data?.error?.code
-    if (code === 'ENTITLEMENT_006') {
+    const { code } = parseApiError(err)
+    if (code === 'PAYMENT_APPROVAL_001' && !catalogHasPaidTerms(plan)) {
+      try {
+        await prepareCheckoutApproval(plan.planKey)
+      }
+      catch (quoteError) {
+        handleApiError(quoteError, 'billing.plans.checkoutQuote')
+      }
+    }
+    else if (code === 'ENTITLEMENT_006') {
       notification.warn(t('dialog.error'), t('billing.plans.alreadyActiveError'))
     }
     else {
       handleApiError(err, 'billing.plans.createContract')
     }
+  }
+  finally {
+    confirmSubmitting.value = false
+  }
+}
+
+async function confirmCheckoutApproval() {
+  const selected = checkoutApproval.value
+  if (!selected) return
+  approvedCheckout.value = selected
+  checkoutApproval.value = null
+  await executeCheckout(selected)
+}
+
+async function executeCheckout(approval: CheckoutApproval) {
+  if (confirmSubmitting.value || billingScopeId.value !== approval.scopeId || scopeKind.value !== approval.scopeKind
+    || confirmTarget.value?.planKey !== approval.productKey) return
+  confirmSubmitting.value = true
+  try {
+    const { data } = await runStripeOperation(() => billingApi.createApprovedCheckout(approval.quoteId, approval.transactionId))
+    if (!data.checkoutUrl) throw new Error('billing_checkout_url_missing')
+    checkoutRedirecting.value = true
+    confirmVisible.value = false
+    window.location.href = data.checkoutUrl
+  }
+  catch (err) {
+    if (parseApiError(err).code === 'PAYMENT_APPROVAL_001') resetCheckout()
+    handleApiError(err, 'billing.plans.checkout')
   }
   finally {
     confirmSubmitting.value = false
@@ -150,6 +260,13 @@ async function reflectAfterCheckoutSuccess() {
   }
   notification.success(t('billing.plans.contractSuccessTitle'), '')
 }
+
+watch([scopeKind, scopeId], () => {
+  confirmVisible.value = false
+  billingScopeId.value = null
+  resetCheckout()
+  void loadEntitlements()
+})
 
 onMounted(async () => {
   await Promise.all([loadPlans(), loadEntitlements()])
@@ -321,7 +438,7 @@ onMounted(async () => {
             </li>
           </ul>
         </div>
-        <p v-if="confirmTarget.baseMonthlyPriceJpy == null" class="text-xs text-surface-500">
+        <p v-if="!catalogHasPaidTerms(confirmTarget)" class="text-xs text-surface-500">
           {{ t('billing.plans.freeInstantTitle') }}
         </p>
       </div>
@@ -335,5 +452,25 @@ onMounted(async () => {
         />
       </template>
     </Dialog>
+    <PurchaseReauthDialog
+      stripe-notice
+      v-if="checkoutApproval"
+      :open="true"
+      :organization="scopeKind === 'USER' ? undefined : queryScopeSlug"
+      :item="confirmTarget?.displayNameKey ? t(confirmTarget.displayNameKey) : checkoutApproval.productKey"
+      :amount="priceText(checkoutApproval.initialTotal)"
+      :passkey-available="checkoutFlow.passkeyAvailable.value"
+      :email-available="true"
+      :authenticate-passkey="() => checkoutFlow.passkey(checkoutApproval!.transactionId)"
+      :send-email-code="() => checkoutFlow.sendEmail(checkoutApproval!.transactionId)"
+      :authenticate-email="(code) => checkoutFlow.verifyEmail(checkoutApproval!.transactionId, code)"
+      @cancel="checkoutApproval = null"
+      @authenticated="confirmCheckoutApproval"
+    >
+      <dl>
+        <dt>{{ t('payment.membership.subscription.nextBilling') }}</dt>
+        <dd>{{ formatDateTime(checkoutApproval.periodEnd) }} · {{ priceText(checkoutApproval.nextMonthlyTotal) }}</dd>
+      </dl>
+    </PurchaseReauthDialog>
   </div>
 </template>

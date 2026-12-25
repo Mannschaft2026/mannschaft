@@ -3511,6 +3511,7 @@ origin/main の `convertAndSend` / `convertAndSendToUser` の全呼び出しか�
 | 資格（カテゴリ・自分の資格・資格詳細・証明書 URL・マトリクス・検索・CSV。R-skill-1〜7） | 門 | カテゴリ・自分の資格は既存の `checkRegularMemberOrAbove`（在籍必須）、詳細・証明書は既存の秘匿ゲート（AC-0159-94）、マトリクス・検索・CSV は `SkillViewerAccessGuard` に上限を AND |
 | 本人のポイント残高・履歴（R-loyalty-1・6） | 対象外 | 本人資産（本人が顧客として得たポイント。殿裁定の「本人資産は上限対象外」） |
 | 課金の権利サマリ・ベータ特典・運営の親組織候補（R-billing-1〜3） | 対象外 | 契約・運営の情報でチームの中身ではない |
+| チーム代表向けの大会参加費一覧（R-tournament-7） | 対象外 | 主催組織が設定した参加費と金額を、対象チームの有効な ADMIN／DEPUTY_ADMIN に返す決済案内。チームの支払履歴や他チームの対象情報は返さない。認可と対象の絞り込みは `TournamentFeeServiceTest` で検証する |
 | ブログ設定（R-cms-1） | 門（PR-ALIC-BE で分類し直し。区分 (b)） | 当初は「運営の設定値」として対象外に分類したが、入口の `hasAdminOrPermissionInScope` が `user_roles` だけを見ており、在籍を失ってロールだけが残った元管理者に非公開チームの設定を返していた（アリシゼーション ALIC-2）。読み取りは `BlogScopeSettingsAccessGuard#requireScopeManagerForRead` で上限を AND し、越える人は部外者と同じ 404 `CMS_*_NOT_FOUND`。更新（PUT）は従来どおり |
 | 公開設定（R-publicview-1）・支援者名の開示設定の変更履歴（R-publicview-2） | 対象外 | 運営の設定値。変更履歴の入口は `@accessGuard.isScopeAdmin`（PR-SA で非公開チームの在籍の無いロールを読み取りで拒否済み） |
 | 参加申請の一覧（R-joinrequest-1）・オーナー委譲の打診（R-role-1）・再招待依頼（R-role-2） | 門（PR-ALIC-BE で分類し直し。区分 (b)） | 当初は入口・権限管理として対象外に分類したが、いずれも管理者向けに申請者・相手・依頼者（利用者 ID・申請文・表示名）を返す読み取りで、管理者の判定が `user_roles` だけを見ていた（アリシゼーション ALIC-1・2）。上限を AND し、越える人には部外者と同一応答（参加申請は 404 `JOIN_REQUEST_001`、委譲打診・再招待依頼は 403 `COMMON_002`） |

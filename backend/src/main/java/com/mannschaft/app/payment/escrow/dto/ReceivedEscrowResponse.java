@@ -46,5 +46,6 @@ public record ReceivedEscrowResponse(
         long chargeAmount,
         long applicationFeeAmount,
         long refundedAmount,
+        String currency,
         LocalDateTime createdAt) {
 }

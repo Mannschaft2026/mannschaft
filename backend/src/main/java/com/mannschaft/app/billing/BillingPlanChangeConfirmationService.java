@@ -3,15 +3,24 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
+import com.mannschaft.app.billing.api.BillingPlanInvoiceApprovalEvidence;
+import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionRejectedException;
+import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
+import com.mannschaft.app.billing.invoice.StripeBillingObjectView.SubscriptionView;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PendingPlanOutcome;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider.PlanChangeInvoiceSnapshot;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.EnumSet;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -68,6 +77,10 @@ public class BillingPlanChangeConfirmationService {
     private final StripeBillingPayloadParser payloadParser;
     /** PR6b-1 第13隊 AC-137/AC-138: change の確定・失敗を監査する。 */
     private final AuditLogService auditLogService;
+    private final BillingPlanInvoiceApprovalEvidence invoiceApprovals;
+
+    @PersistenceContext
+    private EntityManager entityManager;
 
     /** 既存の単体試練は従来の constructor を使用する。Spring 管理時は取消の排他決着を結線する。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -118,6 +131,95 @@ public class BillingPlanChangeConfirmationService {
         }
         return changeRepository.findByStripeInvoiceRefAndDeletedAtIsNull(invoiceRef)
                 .filter(change -> subscriptionRef == null || subscriptionRef.equals(change.getStripeSubscriptionRef()));
+    }
+
+    PendingPlanOutcome readDedicatedPaidInvoice(InvoiceView invoice) {
+        return planChangeGateway.inspectPlanChangeInvoice(invoice.subscriptionRef(), invoice.id())
+                .orElseThrow(() -> new StripeWebhookRetryableException("専用プラン変更の確定請求書を取得できません"));
+    }
+
+    /** invoice 投影と subscription 確定はともに、operation → 契約 → change の順に状態を取得する。 */
+    BillingContractChangeEntity lockDedicatedChange(BillingContractChangeEntity candidate, UUID contractId,
+                                                     String customerRef, String subscriptionRef) {
+        if (!Objects.equals(candidate.getContractId(), contractId)) throw ownershipMismatch();
+        UUID operationId = candidate.getOperationId();
+        sagaService.lockPlanChangeOutcome(operationId, contractId)
+                .orElseThrow(BillingPlanChangeConfirmationService::ownershipMismatch);
+        var contract = entityManager.find(BillingContractEntity.class, contractId, LockModeType.PESSIMISTIC_WRITE);
+        if (contract == null) throw ownershipMismatch();
+        entityManager.refresh(contract);
+        var change = entityManager.find(BillingContractChangeEntity.class, candidate.getId(), LockModeType.PESSIMISTIC_WRITE);
+        if (change == null) throw ownershipMismatch();
+        entityManager.refresh(change);
+        if (contract.getDeletedAt() != null || contract.getInitialCardRegistrationId() == null
+                || change.getDeletedAt() != null || change.getKind() != BillingContractChangeKind.UPGRADE
+                || !Objects.equals(change.getOperationId(), operationId)
+                || !Objects.equals(change.getContractId(), contractId)
+                || !Objects.equals(change.getBillingCustomerId(), contract.getBillingCustomerId())
+                || !Objects.equals(change.getStripeSubscriptionRef(), subscriptionRef)
+                || !Objects.equals(contract.getPspSubscriptionRef(), subscriptionRef)
+                || !Objects.equals(contract.getPspCustomerRef(), customerRef)) throw ownershipMismatch();
+        return change;
+    }
+
+    void verifyDedicatedPaidInvoice(BillingContractChangeEntity change, InvoiceView signed, PendingPlanOutcome invoice) {
+        var approved = requireInvoiceApproval(change, signed.customerRef());
+        boolean intentPaid = "succeeded".equals(invoice.paymentIntentStatus())
+                && Objects.equals(invoice.intentAmount(), invoice.amountDue())
+                && approved.currency().equalsIgnoreCase(invoice.intentCurrency());
+        boolean zeroWithoutIntent = approved.amount() == 0 && invoice.paymentIntentStatus() == null;
+        if (invoice.amountDue() == null || invoice.invoiceAmountPaid() == null
+                || invoice.amountDue() != approved.amount() || invoice.invoiceAmountPaid() != approved.amount()
+                || !approved.currency().equalsIgnoreCase(invoice.currency())
+                || !approved.currency().equalsIgnoreCase(signed.currency())
+                || !"subscription_update".equals(invoice.billingReason())
+                || !"subscription_update".equals(signed.billingReason())
+                || !"paid".equals(invoice.invoiceStatus()) || !"paid".equals(signed.status())
+                || !Objects.equals(invoice.invoiceRef(), signed.id())
+                || (change.getStripeInvoiceRef() != null && !Objects.equals(change.getStripeInvoiceRef(), signed.id()))
+                || !Objects.equals(invoice.operationRef(), change.getOperationId().toString())
+                || !Objects.equals(invoice.subscriptionRef(), signed.subscriptionRef())
+                || !Objects.equals(invoice.invoiceSubscriptionRef(), signed.subscriptionRef())
+                || !Objects.equals(invoice.subscriptionCustomerRef(), signed.customerRef())
+                || !Objects.equals(invoice.invoiceCustomerRef(), signed.customerRef())
+                || !approved.lines().equals(invoice.invoiceLines())
+                || !(intentPaid || zeroWithoutIntent)) {
+            throw new BillingInvoiceProjectionRejectedException("専用プラン変更の請求書が承認済みの金額・通貨・明細に一致しません");
+        }
+        if (IN_FLIGHT.contains(change.getStatus()) && change.getPendingUpdateExpiresAt() == null) {
+            if (invoice.pending()) {
+                throw new StripeWebhookRetryableException("専用プラン変更の保留期限の保存を待ちます");
+            }
+            // API応答より先着した支払いも、Stripeで承認済みの項目が適用済みの場合だけ確定する。
+            String targetPrice = bandRepository.findById(change.getToPriceBandVersionId())
+                    .map(BillingPriceBandVersionEntity::getStripePriceRef).orElse(null);
+            if (targetPrice == null || !targetPrice.equals(invoice.pendingPriceRef())
+                    || !Objects.equals((long) approved.quantity(), invoice.pendingQuantity())) {
+                throw new StripeWebhookRetryableException("専用プラン変更の承認済み項目が適用されるまで再送を待ちます");
+            }
+        }
+    }
+
+    AppliedConfirmation confirmDedicatedApplied(BillingContractChangeEntity change, SubscriptionView subscription) {
+        if (IN_FLIGHT.contains(change.getStatus())) {
+            var approved = requireInvoiceApproval(change, subscription.customerRef());
+            if (!Objects.equals((long) approved.quantity(), subscription.currentItemQuantity())) {
+                return AppliedConfirmation.ITEMS_NOT_MATCHING;
+            }
+        }
+        return confirmAppliedIfMatchingItems(change, subscription.currentItemPriceRef());
+    }
+
+    private BillingPlanInvoiceApprovalEvidence.ApprovedInvoice requireInvoiceApproval(
+            BillingContractChangeEntity change, String customerRef) {
+        return invoiceApprovals.find(change.getContractId(), change.getId(), change.getCreatedBy(),
+                        change.getBillingCustomerId(), customerRef, change.getFromPriceBandVersionId(),
+                        change.getToPriceBandVersionId())
+                .orElseThrow(() -> new StripeWebhookRetryableException("専用プラン変更の消費済み承認を確認できません"));
+    }
+
+    private static BillingInvoiceProjectionRejectedException ownershipMismatch() {
+        return new BillingInvoiceProjectionRejectedException("専用プラン変更の operation・契約・Stripe所有者の組が一致しません");
     }
 
     enum PaymentFailureDisposition {

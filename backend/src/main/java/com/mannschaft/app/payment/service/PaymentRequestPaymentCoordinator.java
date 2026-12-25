@@ -24,13 +24,16 @@ import java.util.UUID;
 public class PaymentRequestPaymentCoordinator {
 
     private final PaymentRequestPaymentTransactionService transactionService;
+    private final PaymentRequestApprovalService approvalDetails;
     private final StripeCustomerRepository stripeCustomerRepository;
     private final StripePaymentProvider stripePaymentProvider;
     private final ConnectChargeService connectChargeService;
 
-    public PaymentRequestPayResult pay(Long teamId, UUID requestId, Long actorUserId, String idempotencyKey) {
+    public PaymentRequestPayResult pay(Long teamId, UUID requestId, Long actorUserId, String session,
+                                       String idempotencyKey, UUID approvalId) {
+        var issuerDisplay = approvalDetails.issuerDisplayForPayment(teamId, requestId, actorUserId);
         PaymentRequestPaymentTransactionService.PreparedPayment payment =
-                transactionService.prepare(teamId, requestId, actorUserId, idempotencyKey);
+                transactionService.prepare(teamId, requestId, actorUserId, session, idempotencyKey, approvalId, issuerDisplay);
 
         if (payment.attemptStatus() == PaymentRequestPaymentAttemptStatus.SUCCEEDED) {
             return new PaymentRequestPayResult(payment.paymentRequestId(), payment.escrowTransactionId(), null, null);
@@ -40,7 +43,8 @@ public class PaymentRequestPaymentCoordinator {
         }
 
         StripeCustomerEntity customer = getOrCreateStripeCustomer(payment.payerUserId());
-        MembershipChargeResult charge = connectChargeService.chargePaymentRequest(new MembershipChargeCommand(
+        UUID dispatchOwner = transactionService.reserveDispatch(payment, teamId, customer.getStripeCustomerId());
+        MembershipChargeCommand command = new MembershipChargeCommand(
                 payment.faceAmount(),
                 payment.payeeConnectAccountId(),
                 customer.getStripeCustomerId(),
@@ -54,8 +58,20 @@ public class PaymentRequestPaymentCoordinator {
                 null,
                 Map.of(
                         "paymentRequestId", payment.paymentRequestId().toString(),
-                        "paymentAttemptId", payment.attemptId().toString())));
-        transactionService.attach(payment.attemptId(), charge.paymentIntentId(), charge.escrowTransactionId());
+                        "paymentAttemptId", payment.attemptId().toString()), payment.snapshot());
+        MembershipChargeResult charge;
+        try {
+            charge = connectChargeService.chargePaymentRequest(command,
+                    () -> transactionService.markStripeCall(payment, teamId, dispatchOwner));
+            transactionService.attach(payment.attemptId(), dispatchOwner, charge.paymentIntentId(), charge.escrowTransactionId());
+        } catch (RuntimeException failure) {
+            try {
+                transactionService.dispatchFailed(payment.attemptId(), dispatchOwner);
+            } catch (RuntimeException recoveryFailure) {
+                failure.addSuppressed(recoveryFailure);
+            }
+            throw failure;
+        }
 
         String clientSecret = charge.clientSecret();
         if (clientSecret == null) {

@@ -161,6 +161,18 @@ public class MemberPaymentEntity extends BaseEntity {
         this.refundedAt = LocalDateTime.now();
     }
 
+    /** 正本照合後、先着の全額返金Webhookが残した空の参照だけを補完する。 */
+    public boolean reconcileFullRefund(String refundId) {
+        if (refundId == null || refundId.isBlank()) return false;
+        if (status == PaymentStatus.PAID) {
+            markAsRefunded(refundId);
+            return true;
+        }
+        if (status != PaymentStatus.REFUNDED) return false;
+        if (stripeRefundId == null) stripeRefundId = refundId;
+        return stripeRefundId.equals(refundId);
+    }
+
     /**
      * 手動記録の修正を行う。
      */

@@ -371,6 +371,8 @@ mannschaft:
   # （鍵が無いまま署名してしまうことは無い）。鍵ローテーション時は新鍵を末尾に足し、
   # 旧鍵は active: false のまま残して検証だけ継続させる。
   billing:
+    # Stripe テスト環境専用。通常運用では起票を閉じる。
+    approved-checkout-test-enabled: ${MANNSCHAFT_BILLING_APPROVED_CHECKOUT_TEST_ENABLED:false}
     # Enable only after all price writers and readers have been upgraded.
     multiple-future-reservations-enabled: false
     # 旧 worker を排出し全 worker が heartbeat 対応後にのみ有効化する。

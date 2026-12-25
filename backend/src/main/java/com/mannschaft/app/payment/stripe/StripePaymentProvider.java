@@ -23,6 +23,9 @@ public interface StripePaymentProvider {
      */
     String createProduct(String name, Long paymentItemId);
 
+    /** 継続加入の同じ永続試行で再送する Product 作成。 */
+    String createProduct(String name, Long paymentItemId, String idempotencyKey);
+
     /**
      * Stripe Price を作成する。
      *
@@ -47,6 +50,10 @@ public interface StripePaymentProvider {
      */
     String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
                                 com.mannschaft.app.payment.BillingInterval billingInterval);
+
+    /** 継続加入の同じ永続試行で再送する recurring Price 作成。 */
+    String createRecurringPrice(String stripeProductId, BigDecimal amount, String currency,
+                                com.mannschaft.app.payment.BillingInterval billingInterval, String idempotencyKey);
 
     /**
      * Stripe Price をアーカイブ（非アクティブ化）する。
@@ -95,6 +102,18 @@ public interface StripePaymentProvider {
     CheckoutSessionInfo createCheckoutSession(String stripePriceId, String stripeCustomerId,
                                               Long memberPaymentId, String successUrl, String cancelUrl);
 
+    /** チーム大会費を直接受領する、現在のStripeプラットフォーム口座ID。 */
+    String retrieveTeamTournamentPlatformAccountId();
+
+    /** チーム大会費専用: 承認済み試行の同じキーで Checkout を作成する。 */
+    CheckoutSessionInfo createTeamTournamentCheckoutSession(String stripePriceId, String stripeCustomerId,
+            Long memberPaymentId, String successUrl, String cancelUrl, String idempotencyKey);
+
+    /** 作成済みチーム大会費 Checkout を取得する。 */
+    TeamTournamentCheckoutSessionInfo retrieveTeamTournamentCheckoutSession(String sessionId);
+    record TeamTournamentCheckoutSessionInfo(String sessionId, String checkoutUrl, java.time.Instant expiresAt,
+                                             String sessionStatus, String paymentStatus, String paymentIntentStatus) { }
+
     /** 承認済みの円額と購入単位の冪等キーを指定して通知クレジット Checkout を作成する。 */
     CheckoutSessionInfo createNotificationCreditCheckoutSession(long priceJpy, String stripeCustomerId,
                                                                 Long notificationCreditPurchaseId,
@@ -110,6 +129,30 @@ public interface StripePaymentProvider {
      * @return Stripe Refund ID（re_xxxxxxxxxx）
      */
     String createRefund(String stripePaymentIntentId, Long memberPaymentId, Long refundedBy);
+
+    /** 確定済み Charge の返金可能残額を最小通貨単位で取得する。 */
+    RefundableCharge retrieveRefundableCharge(String stripePaymentIntentId);
+
+    /** 承認した PaymentIntent・明示額で返金し、同一試行の再送は同じ Stripe 冪等キーを使う。 */
+    ExplicitRefund createExplicitRefund(String stripePaymentIntentId, long amountMinor, Long memberPaymentId,
+                                        Long refundedBy, String idempotencyKey);
+
+    record RefundableCharge(String paymentIntentId, String chargeId, long capturedMinor,
+                            long refundedMinor, String currency, String transferId) {
+        public long remainingMinor() { return capturedMinor - refundedMinor; }
+    }
+
+    record ExplicitRefund(String refundId, String status) { }
+
+    /** 送信結果不明時、試行固有 metadata に一致する Stripe Refund を照合する。 */
+    java.util.Optional<ExplicitRefundDetails> findExplicitRefund(String paymentIntentId, String attemptKey);
+
+    /** Stripe Refund の状態・元 Charge・額を照合する。 */
+    ExplicitRefundDetails retrieveExplicitRefund(String refundId);
+
+    record ExplicitRefundDetails(String refundId, String status, String paymentIntentId, String chargeId,
+                                 long amountMinor, String currency, String attemptKey, String memberPaymentId, String refundedBy) { }
+
 
     /**
      * Stripe Checkout Session の状態を取得する（手動再同期用）。
@@ -362,6 +405,27 @@ public interface StripePaymentProvider {
                                           boolean reverseTransfer, boolean refundApplicationFee,
                                           String idempotencyKey);
 
+    /** 手動承認済み試行の復旧に必要な metadata を Stripe 側にも固定する。 */
+    ConnectRefundInfo createConnectRefund(String paymentIntentId, long amountMinor, String reason,
+                                          boolean reverseTransfer, boolean refundApplicationFee,
+                                          String idempotencyKey, java.util.Map<String, String> metadata);
+
+    /** 同一試行 metadata を持つ既存返金・明示巻戻しを読み取る。外部書込みは行わない。 */
+    record EscrowRefundDetails(String refundId, String status, String paymentIntentId, String chargeId,
+                               long amountMinor, String currency, String transferReversalId,
+                               java.util.Map<String, String> metadata) { }
+    record EscrowReversalDetails(String reversalId, String transferId, long amountMinor, String currency,
+                                 java.util.Map<String, String> metadata, String sourceRefundId) {
+        public EscrowReversalDetails(String reversalId, String transferId, long amountMinor, String currency,
+                                     java.util.Map<String, String> metadata) {
+            this(reversalId, transferId, amountMinor, currency, metadata, null);
+        }
+    }
+    java.util.Optional<EscrowRefundDetails> findEscrowRefund(String paymentIntentId, String attemptId);
+    EscrowRefundDetails retrieveEscrowRefund(String refundId);
+    java.util.Optional<EscrowReversalDetails> findEscrowReversal(String transferId, String attemptId);
+    EscrowReversalDetails retrieveEscrowReversal(String transferId, String reversalId);
+
     /**
      * Destination Charge の PaymentIntent に紐づく Stripe Transfer ID（{@code tr_xxx}）を解決する
      * （支払者負担モデルの decouple 返金・設計書 02 §6.1）。
@@ -374,6 +438,10 @@ public interface StripePaymentProvider {
      * @return Stripe Transfer ID（{@code tr_xxx}）。解決不能なら {@code null}
      */
     String resolveTransferIdFromPaymentIntent(String paymentIntentId);
+
+    /** Stripe Transfer の実際の destination account を照会する。 */
+    String retrieveTransferDestination(String transferId);
+
 
     /**
      * {@link #retrieveChargeProcessingFee} が「balance_transaction が未確定（{@code pending}）で実手数料を
@@ -420,6 +488,10 @@ public interface StripePaymentProvider {
      */
     void reverseTransfer(String transferId, long amountMinor, String idempotencyKey);
 
+    /** 手動返金時の明示巻戻しを元の試行へ紐付ける。 */
+    void reverseTransfer(String transferId, long amountMinor, String idempotencyKey,
+                         java.util.Map<String, String> metadata);
+
     // ========================================
     /** 決済に使わず、完了時にも Customer へ自動保存しない通知カード登録を開始する。 */
     SetupIntentInfo createNotificationCardSetup(String registrationId);
@@ -450,6 +522,16 @@ public interface StripePaymentProvider {
      * @return SetupIntent 情報（id / clientSecret / status）
      */
     SetupIntentInfo createSetupIntent(String customerId);
+
+    String createApprovedMembershipCustomer(String email, Long userId, String idempotencyKey);
+
+    SetupIntentInfo createApprovedMembershipSetupIntent(String customerId, String idempotencyKey);
+
+    CompletedSetupIntent inspectMembershipSetupIntent(String setupIntentId);
+
+    void setApprovedMembershipDefault(String customerId, String paymentMethodId, String idempotencyKey);
+
+    record CompletedSetupIntent(String customerId, String paymentMethodId, String status) {}
 
     /**
      * confirm 済みの PaymentMethod を Customer に attach し、既定（invoice の default_payment_method）に設定する
@@ -672,12 +754,31 @@ public interface StripePaymentProvider {
      * <p>{@code charge.refunded}（設計書 02 §6.1）では Charge の {@code payment_intent} を
      * {@code paymentIntentId} に、最新の Refund を {@code refundId} に、当該 Refund 額と Charge 総額を
      * {@code refundedAmountMinor}/{@code chargeAmountMinor} に格納する（{@code payment_intent.*} 系では
-     * これら refund フィールドは null）。全額/部分の判定と {@code refunds} 行の確定に用いる。</p>
+     * これら refund フィールドは null）。{@code hasSucceededRefundSnapshot} は署名済みイベントに
+     * 同じ PaymentIntent・Charge に属する個別返金の成功が明示された場合だけ true。</p>
      */
     record EscrowWebhookEventInfo(String eventId, String type, boolean livemode,
                                   String paymentIntentId, String paymentIntentStatus,
                                   String refundId, Long refundedAmountMinor, Long chargeAmountMinor,
-                                  Map<String, String> metadata) {}
+                                  Map<String, String> metadata, boolean hasSucceededRefundSnapshot,
+                                  Long paymentIntentReceivedMinor, String paymentIntentCurrency, String paymentIntentCustomer,
+                                  String paymentIntentDestination, String requestIdempotencyKey) {
+        public EscrowWebhookEventInfo(String eventId, String type, boolean livemode,
+                                      String paymentIntentId, String paymentIntentStatus,
+                                      String refundId, Long refundedAmountMinor, Long chargeAmountMinor,
+                                      Map<String, String> metadata, boolean hasSucceededRefundSnapshot) {
+            this(eventId, type, livemode, paymentIntentId, paymentIntentStatus, refundId, refundedAmountMinor,
+                    chargeAmountMinor, metadata, hasSucceededRefundSnapshot, null, null, null, null, null);
+        }
+
+        public EscrowWebhookEventInfo(String eventId, String type, boolean livemode,
+                                      String paymentIntentId, String paymentIntentStatus,
+                                      String refundId, Long refundedAmountMinor, Long chargeAmountMinor,
+                                      Map<String, String> metadata) {
+            this(eventId, type, livemode, paymentIntentId, paymentIntentStatus,
+                    refundId, refundedAmountMinor, chargeAmountMinor, metadata, false);
+        }
+    }
 
     /**
      * Connect 返金情報（設計書 02 §6.1・設定A）。
@@ -908,6 +1009,17 @@ public interface StripePaymentProvider {
      */
     SubscriptionDetail retrieveSubscriptionDetail(String subscriptionId);
 
+    /** 再開で確認する Stripe 上の実際の支払条件。金額は最小通貨単位。 */
+    record MembershipRecurringItem(String itemId, String priceId, long quantity, long unitAmount,
+                                   String currency, String interval, long intervalCount) { }
+    record MembershipResumeSnapshot(String subscriptionId, String customerId, String status,
+                                    boolean cancelAtPeriodEnd, String paymentMethodId, String destination,
+                                    String pauseBehavior, Long resumesAt, long nextChargeAt,
+                                    long amountDue, String currency, java.util.List<MembershipRecurringItem> items) {
+        public MembershipResumeSnapshot { items = java.util.List.copyOf(items); }
+    }
+    MembershipResumeSnapshot retrieveMembershipResumeSnapshot(String subscriptionId);
+
     /** Read-only price observation. Incomplete responses must not be treated as a match. */
     PriceObservation observeSubscriptionPrice(String subscriptionId);
     record PriceObservationItem(String priceRef, java.math.BigDecimal unitAmountDecimal, String currency) {}
@@ -1043,6 +1155,52 @@ public interface StripePaymentProvider {
     java.util.Optional<SubscriptionPaymentActionInfo> retrieveSubscriptionPaymentAction(
             String subscriptionId, String invoiceId);
 
+    /** 応答喪失後の同一operationと未決済invoiceを、変更を起こさず読み取る。 */
+    default java.util.Optional<PendingPlanOutcome> inspectPendingPlanChange(String subscriptionId) {
+        return java.util.Optional.empty();
+    }
+
+    /** 通知が指す差額請求書を最新請求書へ置き換えず、支払額と明細まで照合する。 */
+    default java.util.Optional<PendingPlanOutcome> inspectPlanChangeInvoice(String subscriptionId, String invoiceId) {
+        return java.util.Optional.empty();
+    }
+
+    record PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
+                              String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
+                              String invoiceStatus, String billingReason, String paymentIntentStatus,
+                              Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
+                              Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending,
+                              Long intentAmount, String intentCurrency, Long invoiceAmountPaid) {
+        public PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
+                                  String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
+                                  String invoiceStatus, String billingReason, String paymentIntentStatus,
+                                  Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
+                                  Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending,
+                                  Long intentAmount, String intentCurrency) {
+            this(subscriptionRef, subscriptionCustomerRef, invoiceRef, invoiceCustomerRef, invoiceSubscriptionRef,
+                    operationRef, invoiceStatus, billingReason, paymentIntentStatus, amountDue, currency,
+                    pendingExpiresAt, pendingPriceRef, pendingQuantity, invoiceLines, pending, intentAmount, intentCurrency, null);
+        }
+        public PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
+                                  String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
+                                  String invoiceStatus, String billingReason, String paymentIntentStatus,
+                                  Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
+                                  Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines) {
+            this(subscriptionRef, subscriptionCustomerRef, invoiceRef, invoiceCustomerRef, invoiceSubscriptionRef,
+                    operationRef, invoiceStatus, billingReason, paymentIntentStatus, amountDue, currency,
+                    pendingExpiresAt, pendingPriceRef, pendingQuantity, invoiceLines, true, null, null);
+        }
+        public PendingPlanOutcome(String subscriptionRef, String subscriptionCustomerRef, String invoiceRef,
+                                  String invoiceCustomerRef, String invoiceSubscriptionRef, String operationRef,
+                                  String invoiceStatus, String billingReason, String paymentIntentStatus,
+                                  Long amountDue, String currency, Long pendingExpiresAt, String pendingPriceRef,
+                                  Long pendingQuantity, java.util.List<InvoicePreviewLine> invoiceLines, boolean pending) {
+            this(subscriptionRef, subscriptionCustomerRef, invoiceRef, invoiceCustomerRef, invoiceSubscriptionRef,
+                    operationRef, invoiceStatus, billingReason, paymentIntentStatus, amountDue, currency,
+                    pendingExpiresAt, pendingPriceRef, pendingQuantity, invoiceLines, pending, null, null);
+        }
+    }
+
     /** 取消前に invoice と subscription の保存済み参照を照合するための読み取り。 */
     PlanChangeInvoiceSnapshot retrievePlanChangeInvoice(String subscriptionId, String invoiceId);
 
@@ -1086,9 +1244,21 @@ public interface StripePaymentProvider {
      * @param periodStartEpochSec 見積り対象期間の開始（null 可）
      * @param periodEndEpochSec   見積り対象期間の終了（null 可）
      */
+    record InvoicePreviewLine(String currency, Long amount, Long amountExcludingTax, Long quantity,
+                              Long periodStart, Long periodEnd, Boolean proration, String type, String priceRef, String description) {}
+    record FutureInvoicePreview(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
+                                Long periodStartEpochSec, Long periodEndEpochSec, java.util.List<InvoicePreviewLine> lines) {}
     record InvoicePreviewInfo(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
                               String taxDisplayName, BigDecimal taxPercentage,
-                              Long periodStartEpochSec, Long periodEndEpochSec) {}
+                              Long periodStartEpochSec, Long periodEndEpochSec, java.util.List<InvoicePreviewLine> lines,
+                              FutureInvoicePreview nextInvoice) {
+        public InvoicePreviewInfo(String currency, Long amountDue, Long totalExcludingTax, Long taxAmount,
+                                  String taxDisplayName, BigDecimal taxPercentage,
+                                  Long periodStartEpochSec, Long periodEndEpochSec) {
+            this(currency, amountDue, totalExcludingTax, taxAmount, taxDisplayName, taxPercentage,
+                    periodStartEpochSec, periodEndEpochSec, java.util.List.of(), null);
+        }
+    }
 
     /**
      * Billing Center PR6b-1（AC-32/AC-33）: プラン変更適用の結果。
@@ -1119,13 +1289,34 @@ public interface StripePaymentProvider {
     /**
      * Billing Center PR6b-1（AC-48）: 追加認証の情報。
      *
-     * <p>{@code clientSecret} は<b>短命な秘密</b>である。ログ・DB・URL のいずれにも残してはならない。</p>
+     * <p>クライアントシークレットと支払い用URLはStripeから都度取得し、保存やログ出力をしない。</p>
      *
      * @param type              追加認証の種別（{@code payment_intent}）
      * @param clientSecret      PaymentIntent の client secret
      * @param expiresAtEpochSec 追加認証の期限（{@code pending_update.expires_at}・null 可）
+     * @param hostedInvoiceUrl カード再選択が可能な同じStripe請求書のURL
      */
-    record SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec) {}
+    record SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec,
+            Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
+            String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
+            java.util.List<InvoicePreviewLine> lines, String hostedInvoiceUrl) {
+        public SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec) {
+            this(type, clientSecret, expiresAtEpochSec, null, null, null, null, null, null, null, null, null);
+        }
+
+        public SubscriptionPaymentActionInfo(String type, String clientSecret, Long expiresAtEpochSec,
+                Long intentAmount, String intentCurrency, Long invoiceAmount, String invoiceCurrency,
+                String customerRef, String subscriptionRef, String invoiceRef, String operationRef,
+                java.util.List<InvoicePreviewLine> lines) {
+            this(type, clientSecret, expiresAtEpochSec, intentAmount, intentCurrency, invoiceAmount, invoiceCurrency,
+                    customerRef, subscriptionRef, invoiceRef, operationRef, lines, null);
+        }
+
+        @Override
+        public String toString() {
+            return "SubscriptionPaymentActionInfo[type=" + type + ", expiresAtEpochSec=" + expiresAtEpochSec + "]";
+        }
+    }
 
     /**
      * Stripe Subscription 実物のスナップショット（設計書 §3.6.1・§3.2）。
@@ -1294,4 +1485,40 @@ public interface StripePaymentProvider {
             priceMetadata = priceMetadata == null ? Map.of() : Map.copyOf(priceMetadata);
         }
     }
+    /** 解約撤回時の次回請求を Stripe から読み取る。見積り以外の変更は行わない。 */
+    CancelResumeQuote previewCancelResume(String subscriptionId, String customerId);
+
+    default CancelResumeQuote previewDedicatedCancelResume(String subscriptionId, String customerId) {
+        throw new UnsupportedOperationException("専用契約のカードを固定した復帰見積に対応していません");
+    }
+
+    /** Stripe が保管するカードの参照と画面表示に必要な情報。 */
+    record BillingContractCard(String reference, String brand, String last4) { }
+
+    record BillingContractCards(BillingContractCard currentCard, java.util.List<BillingContractCard> savedCards,
+                                String generation) { }
+
+    java.util.Optional<BillingContractCards> readBillingContractCards(String subscriptionId, String customerId);
+
+    void updateBillingContractCard(String subscriptionId, String customerId, String cardId, String expectedCurrentCard,
+                                   String expectedGeneration, String approvedMarker);
+
+
+    record CancelResumeLine(String currency, Long amount, Long amountExcludingTax, Long quantity,
+                            Long periodStart, Long periodEnd, Boolean proration, String priceId,
+                            String description) { }
+    record CancelResumeQuote(String subscriptionId, String customerId, String paymentMethodId,
+                             String cardBrand, String cardLast4, String currency, Long amountDue,
+                             Long amountExcludingTax, Long taxAmount, Long periodStart, Long periodEnd,
+                             java.util.List<CancelResumeLine> lines) { }
+
+    /** 既存 RESUME 操作の撤回済み証拠。Stripe への変更は行わない。 */
+    java.util.Optional<BillingResumeEvidence> readBillingResumeEvidence(
+            String subscriptionId, String customerId, java.util.UUID operationId);
+    /** 承認世代と旧契約が一致する引継ぎ差し戻しの証拠を、変更 API を呼ばずに取得する。 */
+    java.util.Optional<BillingResumeEvidence> readApprovedHandoverRevertEvidence(
+            String subscriptionId, String customerId, java.util.UUID approvalId);
+
+    record BillingResumeEvidence(String subscriptionId, String customerId, java.util.UUID operationId, long periodEnd) { }
+
 }

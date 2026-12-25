@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -89,7 +90,7 @@ class StripeBillingPlanChangeGatewayTest {
                 eq(NOW.getEpochSecond())))
                 .willReturn(new StripePaymentProvider.InvoicePreviewInfo(
                         "jpy", 1234L, 1122L, 112L, "消費税", new BigDecimal("10.00"),
-                        1789000000L, 1791592000L));
+                        1789000000L, 1791592000L, List.of(), futureInvoice()));
 
         BillingPlanChangeGateway.PlanChangeQuote quote = gateway.previewPlanChange(
                 new BillingPlanChangeGateway.PlanChangePreviewCommand(SUB_REF, TARGET_PRICE_REF, 3));
@@ -108,22 +109,33 @@ class StripeBillingPlanChangeGatewayTest {
     }
 
     @Test
-    @DisplayName("見積りで税が取れない場合も 0 と null で運び、税込から逆算しない")
-    void 見積りの税が不明なら逆算しない() {
+    @DisplayName("再見積りは元の按分時点をStripeへ渡す")
+    void 再見積りは元の按分時点を用いる() {
+        given(stripePaymentProvider.previewSubscriptionPlanChange(any(), any(), any(), any(), any()))
+                .willReturn(new StripePaymentProvider.InvoicePreviewInfo(
+                        "jpy", 1000L, 910L, 90L, null, null, null, null, List.of(), futureInvoice()));
+        var quote = gateway.previewPlanChange(new BillingPlanChangeGateway.PlanChangePreviewCommand(
+                SUB_REF, TARGET_PRICE_REF, 1, PREVIEW_PRORATION_AT));
+        org.mockito.Mockito.verify(stripePaymentProvider).previewSubscriptionPlanChange(
+                eq(SUB_REF), eq(TARGET_PRICE_REF), eq(1L),
+                eq(BillingPlanChangeGateway.PRORATION_BEHAVIOR_ALWAYS_INVOICE), eq(PREVIEW_PRORATION_AT.getEpochSecond()));
+        assertThat(quote.prorationAt()).isEqualTo(PREVIEW_PRORATION_AT);
+    }
+
+    @Test
+    @DisplayName("見積りで税が不明なら架空の0円を作らず拒否する")
+    void 見積りの税が不明なら拒否する() {
         given(stripePaymentProvider.previewSubscriptionPlanChange(any(), any(), isNull(), any(), any()))
                 .willReturn(new StripePaymentProvider.InvoicePreviewInfo(
                         "jpy", 500L, null, null, null, null, null, null));
+        assertThatThrownBy(() -> gateway.previewPlanChange(
+                new BillingPlanChangeGateway.PlanChangePreviewCommand(SUB_REF, TARGET_PRICE_REF, null)))
+                .isInstanceOf(com.mannschaft.app.common.BusinessException.class);
+    }
 
-        BillingPlanChangeGateway.PlanChangeQuote quote = gateway.previewPlanChange(
-                new BillingPlanChangeGateway.PlanChangePreviewCommand(SUB_REF, TARGET_PRICE_REF, null));
-
-        assertThat(quote.amountDueNow()).isEqualTo(500L);
-        assertThat(quote.amountExcludingTax()).isZero();
-        assertThat(quote.taxAmount()).isZero();
-        assertThat(quote.taxName()).isNull();
-        assertThat(quote.taxRateBasisPoints()).isNull();
-        assertThat(quote.periodStart()).isNull();
-        assertThat(quote.periodEnd()).isNull();
+    private static StripePaymentProvider.FutureInvoicePreview futureInvoice() {
+        return new StripePaymentProvider.FutureInvoicePreview("jpy", 3300L, 3000L, 300L,
+                1789000000L, 1791592000L, List.of());
     }
 
     // ═════════ AC-29/AC-30/AC-31: 適用時の Stripe パラメータ ═════════
@@ -228,7 +240,7 @@ class StripeBillingPlanChangeGatewayTest {
     void 見積りは按分基準日時を固定して渡す() {
         given(stripePaymentProvider.previewSubscriptionPlanChange(any(), any(), any(), any(), any()))
                 .willReturn(new StripePaymentProvider.InvoicePreviewInfo(
-                        "jpy", 1000L, 910L, 90L, null, null, null, null));
+                        "jpy", 1000L, 910L, 90L, null, null, null, null, List.of(), futureInvoice()));
 
         BillingPlanChangeGateway.PlanChangeQuote quote = gateway.previewPlanChange(
                 new BillingPlanChangeGateway.PlanChangePreviewCommand(SUB_REF, TARGET_PRICE_REF, 1));
@@ -285,6 +297,27 @@ class StripeBillingPlanChangeGatewayTest {
         assertThat(action.get().type()).isEqualTo("payment_intent");
         assertThat(action.get().clientSecret()).isEqualTo("pi_x_secret_y");
         assertThat(action.get().expiresAt()).isEqualTo(Instant.ofEpochSecond(1789003600L));
+    }
+
+    @Test
+    void 同じ差額請求書のHosted情報と照合材料を運ぶ() {
+        String hostedUrl = "https://invoice.stripe.com/i/example";
+        var providerAction = new StripePaymentProvider.SubscriptionPaymentActionInfo(
+                "hosted_invoice", null, 1789003600L, 1397L, "jpy", 1397L, "jpy",
+                "cus_dedicated", SUB_REF, "in_diff", "change-1", List.of(), hostedUrl);
+        given(stripePaymentProvider.retrieveSubscriptionPaymentAction(SUB_REF, "in_diff"))
+                .willReturn(Optional.of(providerAction));
+
+        var action = gateway.retrievePaymentAction(SUB_REF, "in_diff").orElseThrow();
+
+        assertThat(action.type()).isEqualTo("hosted_invoice");
+        assertThat(action.hostedInvoiceUrl()).isEqualTo(hostedUrl);
+        assertThat(action.clientSecret()).isNull();
+        assertThat(action.customerRef()).isEqualTo("cus_dedicated");
+        assertThat(action.invoiceRef()).isEqualTo("in_diff");
+        assertThat(action.operationRef()).isEqualTo("change-1");
+        assertThat(action.invoiceAmount()).isEqualTo(1397L);
+        assertThat(action.toString()).doesNotContain(hostedUrl);
     }
 
     @Test

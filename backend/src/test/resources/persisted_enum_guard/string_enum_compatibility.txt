@@ -308,6 +308,13 @@ com.mannschaft.app.billing.PayerHandoverStatus#REQUIRES_PAYMENT_METHOD
 com.mannschaft.app.billing.PayerHandoverStatus#SWITCHING
 com.mannschaft.app.billing.PlanPriceBandScopeKind#ORG
 com.mannschaft.app.billing.PlanPriceBandScopeKind#TEAM
+com.mannschaft.app.billing.api.BillingCheckoutAttemptStatus#ACTIVE
+com.mannschaft.app.billing.api.BillingCheckoutAttemptStatus#CHECKOUT_READY
+com.mannschaft.app.billing.api.BillingCheckoutAttemptStatus#INITIAL_VERIFIED
+com.mannschaft.app.billing.api.BillingCheckoutAttemptStatus#RECONCILIATION_REQUIRED
+com.mannschaft.app.billing.api.BillingCheckoutAttemptStatus#RESERVED
+com.mannschaft.app.billing.api.BillingCheckoutAttemptStatus#SCHEDULED
+com.mannschaft.app.billing.api.BillingCheckoutAttemptStatus#SCHEDULE_CREATING
 com.mannschaft.app.billing.api.BillingCheckoutReconciliationStatus#FAILED
 com.mannschaft.app.billing.api.BillingCheckoutReconciliationStatus#PENDING
 com.mannschaft.app.billing.api.BillingCheckoutReconciliationStatus#RESOLVED

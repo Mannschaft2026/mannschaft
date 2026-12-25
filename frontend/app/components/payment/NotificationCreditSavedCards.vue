@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import Button from 'primevue/button'
 import type {
   NotificationCreditCardAttestation, NotificationCreditCardOwnership, NotificationCreditSavedCard,
@@ -12,6 +14,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ changed: [] }>()
 const { t } = useI18n()
+const { run: runStripeOperation } = useStripeOperationNotice()
 const route = useRoute()
 const api = useNotificationCreditApi()
 const { mountPaymentElement, confirmSetup } = useStripeSetup()
@@ -63,7 +66,7 @@ async function prepareRegistration() {
   busy.value = true
   resetFeedback()
   try {
-    const { data } = await api.setupSavedCard(props.orgId, ownership.value)
+    const { data } = await runStripeOperation(() => api.setupSavedCard(props.orgId, ownership.value))
     if (!mounted) return
     setupId.value = data.setupId
     await nextTick()
@@ -80,7 +83,7 @@ async function prepareRegistration() {
 }
 
 async function completeRegistration(id: string) {
-  await api.completeSavedCard(props.orgId, id)
+  await runStripeOperation(() => api.completeSavedCard(props.orgId, id))
   if (!mounted) return
   clearRegistration()
   registered.value = true
@@ -165,7 +168,7 @@ async function removeCard(cardId: string) {
   busy.value = true
   resetFeedback()
   try {
-    await api.removeSavedCard(props.orgId, cardId)
+    await runStripeOperation(() => api.removeSavedCard(props.orgId, cardId))
     if (mounted) {
       removing.value = null
       emit('changed')
@@ -215,6 +218,7 @@ async function removeCard(cardId: string) {
         </form>
         <div v-if="removing === card.id" class="space-y-2">
           <p>{{ t('notificationCredit.confirmRemoveCard') }}</p>
+          <StripeOperationNotice phase="before" />
           <Button type="button" :loading="busy" @click="removeCard(card.id)">{{ t('notificationCredit.removeCard') }}</Button>
           <Button type="button" severity="secondary" text :disabled="busy" @click="removing = null">{{ t('payment.purchaseReauth.cancel') }}</Button>
         </div>
@@ -238,6 +242,7 @@ async function removeCard(cardId: string) {
         </label>
       </fieldset>
       <div v-if="setupId && !setupAccepted" :id="elementHost" />
+      <StripeOperationNotice phase="before" />
       <Button type="submit" data-testid="credit-register-submit" :loading="busy" :disabled="!consent && !setupId">
         {{ t(setupId ? 'notificationCredit.saveCard' : 'notificationCredit.enterCardDetails') }}
       </Button>

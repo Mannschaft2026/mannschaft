@@ -32,4 +32,11 @@ public class SubscribeRequest {
 
     /** 冪等性キー（省略時は Controller で UUID 生成）。Idempotency-Key ヘッダと統合し Stripe へ橋渡しする。 */
     private String idempotencyKey;
+
+    /** サーバーが発行した本人確認済み取引ID。 */
+    private java.util.UUID transactionId;
+
+    public SubscribeRequest(Long beneficiaryUserId, Short billingAnchorDay, String idempotencyKey) {
+        this(beneficiaryUserId, billingAnchorDay, idempotencyKey, null);
+    }
 }

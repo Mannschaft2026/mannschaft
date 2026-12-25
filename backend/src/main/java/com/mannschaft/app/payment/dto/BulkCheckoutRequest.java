@@ -16,6 +16,10 @@ import java.util.List;
  */
 public record BulkCheckoutRequest(
         @NotNull Long beneficiaryUserId,
-        @NotEmpty List<Long> paymentItemIds
+        @NotEmpty List<Long> paymentItemIds,
+        java.util.UUID approvalId
 ) {
+    public BulkCheckoutRequest(Long beneficiaryUserId, List<Long> paymentItemIds) {
+        this(beneficiaryUserId, paymentItemIds, null);
+    }
 }

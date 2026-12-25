@@ -1,13 +1,18 @@
 package com.mannschaft.app.payment.service;
 
+import com.mannschaft.app.payment.api.SavedPaymentIdentityLock;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.PaymentErrorCode;
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
 import com.mannschaft.app.payment.repository.StripeCustomerRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
+import java.util.Optional;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -48,7 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class PaymentMethodService {
+public class PaymentMethodService implements SavedPaymentIdentityLock {
 
     private final StripeCustomerRepository stripeCustomerRepository;
     private final StripePaymentProvider stripePaymentProvider;
@@ -108,6 +113,18 @@ public class PaymentMethodService {
         return getOrCreateStripeCustomer(userId).getStripeCustomerId();
     }
 
+    /** 承認済みカード登録で、応答喪失時も同じ Stripe Customer 作成に収束させる。 */
+    @Transactional
+    StripeCustomerEntity getOrCreateApprovedCustomer(Long userId, Optional<String> email) {
+        return stripeCustomerRepository.findByUserId(userId).orElseGet(() -> {
+            String address = email.orElseThrow(() ->
+                    new BusinessException(PaymentErrorCode.STRIPE_CUSTOMER_TARGET_USER_WITHDRAWN));
+            String customerId = stripePaymentProvider.createApprovedMembershipCustomer(
+                    address, userId, "membership-card-customer-" + userId);
+            return saveStripeCustomer(userId, customerId);
+        });
+    }
+
     /**
      * ユーザーが既定 PaymentMethod を登録済みかを<b>DB 参照のみ</b>で判定する
      * （柱③-B PR-2 請求支払者の引継・設計書 §3.6 二段検証の1段目・他ドメイン向け公開 API）。
@@ -127,6 +144,25 @@ public class PaymentMethodService {
                 .isPresent();
     }
 
+    /** 認められた請求引継ぎで、候補者の保存先と現在の既定手段を照合する。 */
+    @Transactional(readOnly = true)
+    public java.util.Optional<SavedPaymentIdentity> findSavedPaymentIdentity(Long userId) {
+        return stripeCustomerRepository.findByUserId(userId).map(this::savedPaymentIdentity);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.REPEATABLE_READ)
+    public <T> T withSavedPaymentIdentity(Long userId, Function<Optional<SavedPaymentIdentity>, T> operation) {
+        // uq_sc_user の点検索で、行が未作成の場合も同じ userId の INSERT と直列化する。
+        return operation.apply(stripeCustomerRepository.lockByUserId(userId).map(this::savedPaymentIdentity));
+    }
+
+    private SavedPaymentIdentity savedPaymentIdentity(StripeCustomerEntity customer) {
+        return new SavedPaymentIdentity(customer.getStripeCustomerId(), customer.getDefaultPaymentMethod());
+    }
+
+    public record SavedPaymentIdentity(String stripeCustomerId, String paymentMethodId) { }
+
     /**
      * ユーザーの Stripe Customer を取得、無ければ作成する。
      *
@@ -142,11 +178,14 @@ public class PaymentMethodService {
                     String email = membershipSubscriptionService.resolveEmailForStripeCustomer(userId)
                             .orElseThrow(() -> new BusinessException(
                                     PaymentErrorCode.STRIPE_CUSTOMER_TARGET_USER_WITHDRAWN));
-                    String customerId = stripePaymentProvider.createCustomer(email, userId);
-                    return stripeCustomerRepository.save(StripeCustomerEntity.builder()
-                            .userId(userId)
-                            .stripeCustomerId(customerId)
-                            .build());
+                    return saveStripeCustomer(userId, stripePaymentProvider.createCustomer(email, userId));
                 });
+    }
+
+    private StripeCustomerEntity saveStripeCustomer(Long userId, String stripeCustomerId) {
+        return stripeCustomerRepository.save(StripeCustomerEntity.builder()
+                .userId(userId)
+                .stripeCustomerId(stripeCustomerId)
+                .build());
     }
 }

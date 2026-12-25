@@ -54,6 +54,23 @@ public interface BillingApiIdempotencyJpaRepository
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update BillingApiIdempotencyEntity entity
+               set entity.status = com.mannschaft.app.billing.api.BillingIdempotencyStatus.SUCCEEDED,
+                   entity.responseStatus = :responseStatus,
+                   entity.responseJson = :responseJson,
+                   entity.completedAt = :completedAt
+             where entity.id = :id
+               and entity.httpMethod = 'DELETE'
+               and entity.requestHash = :requestHash
+               and entity.status = com.mannschaft.app.billing.api.BillingIdempotencyStatus.FAILED
+               and entity.responseStatus is null and entity.responseJson is null
+            """)
+    int completeRecoveredResume(@Param("id") UUID id, @Param("requestHash") String requestHash,
+                                @Param("responseStatus") int responseStatus, @Param("responseJson") String responseJson,
+                                @Param("completedAt") Instant completedAt);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update BillingApiIdempotencyEntity entity
                set entity.leaseOwner = :newLeaseOwner,
                    entity.leaseExpiresAt = :newLeaseExpiry
              where entity.id = :id

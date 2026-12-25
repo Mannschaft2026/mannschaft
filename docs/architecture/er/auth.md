@@ -189,6 +189,8 @@ erDiagram
 | [billing](billing.md) | `billing_contract_operations` | `created_by` | ID参照 | `users` |
 | [billing](billing.md) | `billing_contracts` | `created_by` | ID参照 | `users` |
 | [billing](billing.md) | `billing_contracts` | `payer_user_id` | ID参照 | `users` |
+| [billing](billing.md) | `billing_handover_card_setups` | `user_id` | ID参照 | `users` |
+| [billing](billing.md) | `billing_payer_handover_requests` | `cleanup_revert_approver_user_id` | ID参照 | `users` |
 | [billing](billing.md) | `billing_payer_handover_requests` | `new_payer_user_id` | ID参照 | `users` |
 | [billing](billing.md) | `billing_payer_handover_requests` | `old_payer_user_id` | ID参照 | `users` |
 | [billing](billing.md) | `billing_price_band_versions` | `created_by` | ID参照 | `users` |
@@ -436,11 +438,18 @@ erDiagram
 | [parking](parking.md) | `stripe_connect_accounts` | `user_id` | ID参照 | `users` |
 | [payment](payment.md) | `content_payment_gates` | `created_by` | ID参照 | `users` |
 | [payment](payment.md) | `escrow_refund_attempts` | `actor_user_id` | ID参照 | `users` |
+| [payment](payment.md) | `escrow_refund_reauthorizations` | `actor_user_id` | ID参照 | `users` |
+| [payment](payment.md) | `member_payment_approval_attempts` | `beneficiary_user_id` | ID参照 | `users` |
+| [payment](payment.md) | `member_payment_approval_attempts` | `payer_user_id` | ID参照 | `users` |
+| [payment](payment.md) | `member_payment_batch_approval_attempts` | `payer_user_id` | ID参照 | `users` |
+| [payment](payment.md) | `member_payment_batch_approval_lines` | `beneficiary_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `recorded_by` | ID参照 | `users` |
 | [payment](payment.md) | `member_payments` | `user_id` | ID参照 | `users` |
 | [payment](payment.md) | `member_refund_attempts` | `actor_user_id` | ID参照 | `users` |
+| [payment](payment.md) | `member_refund_reauthorizations` | `actor_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_beneficiary_withdrawal_cancellations` | `beneficiary_user_id` | ID参照 | `users` |
+| [payment](payment.md) | `membership_card_setups` | `user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_payer_withdrawal_cancellations` | `payer_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_subscriptions` | `beneficiary_user_id` | ID参照 | `users` |
 | [payment](payment.md) | `membership_subscriptions` | `payer_user_id` | ID参照 | `users` |
@@ -760,6 +769,7 @@ erDiagram
 | [tournament](tournament.md) | `tournament_scorekeepers` | `created_by` | ID参照 | `users` |
 | [tournament](tournament.md) | `tournament_scorekeepers` | `user_id` | ID参照 | `users` |
 | [tournament](tournament.md) | `tournament_submission_requirement` | `created_by` | ID参照 | `users` |
+| [tournament](tournament.md) | `tournament_team_fee_approval_attempts` | `payer_user_id` | ID参照 | `users` |
 | [tournament](tournament.md) | `tournament_templates` | `created_by` | ID参照 | `users` |
 | [tournament](tournament.md) | `tournaments` | `created_by` | ID参照 | `users` |
 | [translation](translation.md) | `translation_assignments` | `user_id` | ID参照 | `users` |
@@ -826,6 +836,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 
 | テーブル | 列 | 理由 |
 | --- | --- | --- |
+| `audit_logs` | `source_event_id` | 型が参照先 events.id と不一致（binary ≠ bigint） |
 | `birth_profile_commands` | `request_key_id` | 参照先テーブルを特定できない |
 | `birth_profile_confirmations` | `key_id` | 参照先テーブルを特定できない |
 | `birth_profile_confirmations` | `withdrawal_attempt_id` | 参照先テーブルを特定できない |
@@ -867,6 +878,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `session_hash` | `varchar(64)` | YES | NULL |  |
 | `metadata` | `json` | YES | NULL |  |
 | `created_at` | `datetime` | NO | （なし） |  |
+| `source_event_id` | `binary(16)` | YES | NULL |  |
 
 ### `birth_profile_commands`
 

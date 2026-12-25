@@ -65,7 +65,7 @@ class ConnectChargeReceivedListTest {
 
     private EscrowQueryService service() {
         return new EscrowQueryService(escrowTransactionRepository, connectAccountRepository,
-                stripePaymentProvider, accessControlService, refundRepository, new PayeeScopeResolver());
+                accessControlService, refundRepository, new PayeeScopeResolver());
     }
 
     private ConnectAccountEntity payeeAccount(ScopeKind scopeKind, Long scopeId) {

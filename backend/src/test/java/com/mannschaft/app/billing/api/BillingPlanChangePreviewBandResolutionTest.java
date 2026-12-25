@@ -2,6 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.mannschaft.app.billing.BillingChangePreviewEntity;
 import com.mannschaft.app.billing.BillingChangePreviewRepository;
@@ -89,8 +90,9 @@ class BillingPlanChangePreviewBandResolutionTest {
                 contractRepository, previewRepository,
                 new BillingCurrentBandResolver(priceVersionRepository, bandRepository,
                         new BillingPriceSnapshotReader(priceVersionRepository, bandRepository)),
-                pricePromotionService, accessGuard, memberCountService, planChangeGateway, new ObjectMapper(),
-                Clock.fixed(NOW, ZONE));
+                pricePromotionService, accessGuard, memberCountService, planChangeGateway,
+                new ObjectMapper().registerModule(new JavaTimeModule()),
+                Clock.fixed(NOW, ZONE), mock(BillingPlanApprovalService.class));
 
         currentBasicRevision = revision("BASIC");
         currentFullRevision = revision("FULL");

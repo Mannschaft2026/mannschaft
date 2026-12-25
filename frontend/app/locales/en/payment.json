@@ -1,5 +1,19 @@
 {
   "payment": {
+    "refundApproval": {
+      "recoveryButton": "Check refund status",
+      "recoveryTitle": "Check refund status",
+      "recoveryRecipient": "Check the existing refund for {item} — {recipient}",
+      "succeeded": "The refund was confirmed.",
+      "button": "Refund",
+      "title": "Review refund",
+      "recipient": "{item} — refund to {recipient}’s original payment method",
+      "amount": "{amount} {currency} (minor units)",
+      "fee": "Stripe fees remain the platform’s responsibility, as before.",
+      "pending": "Refund submitted. Awaiting confirmation.",
+      "error": "Could not start the refund.",
+      "retry": "Retry"
+    },
     "paywall": {
       "locked": "This content requires a membership payment",
       "unlock": "Pay to view",
@@ -300,6 +314,17 @@
     },
     "ticket": {
       "create_success": "Product added"
+    },
+      "escrowRefundRecovery": {
+        "check": "Check interrupted refund",
+        "continue": "The recipient’s transfer has been reversed. After verifying your identity, we’ll refund the amount below to the original payment method.",
+        "reconcile": "The refund was already sent to Stripe. After verifying your identity, we’ll check and record the Stripe result.",
+        "unavailable": "We could not confirm a refund that can be resumed. Check its status in the list before starting another refund."
+      },
+    "stripeOperation": {
+      "before": "Confirming this action sends it to Stripe. Keep this page open and avoid refreshing until you see the result.",
+      "pending": "Stripe is processing your request. Keep this page open and avoid refreshing until you see the result.",
+      "delayed": "Stripe is taking longer than usual. If no result appears, check the transaction status before repeating the action."
     },
     "purchaseReauth": {
       "paymentMethod": "Payment method",

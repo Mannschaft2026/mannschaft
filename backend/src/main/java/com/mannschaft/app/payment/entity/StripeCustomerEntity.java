@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.experimental.SuperBuilder;
 import lombok.Getter;
@@ -18,7 +19,10 @@ import java.time.LocalDateTime;
  * Stripe 顧客エンティティ。ユーザーと Stripe Customer ID の1対1マッピングを管理する。
  */
 @Entity
-@Table(name = "stripe_customers")
+@Table(name = "stripe_customers", uniqueConstraints = {
+        @UniqueConstraint(name = "uq_sc_user", columnNames = "user_id"),
+        @UniqueConstraint(name = "uq_sc_stripe_customer", columnNames = "stripe_customer_id")
+})
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder

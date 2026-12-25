@@ -1,3 +1,4 @@
+import type { WebAuthnReauthenticateBeginResponse, WebAuthnReauthenticateCompleteRequest } from '~/types/auth'
 import type {
   CreatePaymentRequestRequest,
   PaymentRequestListResponse,
@@ -108,6 +109,7 @@ export function usePaymentRequestApi() {
   async function payPaymentRequest(
     teamId: string | number,
     paymentRequestId: string,
+    approvalId: string,
     idempotencyKey = getPaymentRequestIdempotencyKey(teamId, paymentRequestId),
   ) {
     return api<{ data: PaymentRequestPayResponse }>(
@@ -115,8 +117,28 @@ export function usePaymentRequestApi() {
       {
         method: 'POST',
         headers: { 'Idempotency-Key': idempotencyKey },
+        body: { approvalId },
       },
     )
+  }
+
+  function approval<T>(teamId: string | number, id: string, step: string, body?: object) {
+    return api<{ data: T }>(`/api/v1/teams/${teamId}/payment-requests/${id}/approvals/${step}`, { method: 'POST', body })
+  }
+  function prepareApproval(teamId: string | number, id: string) {
+    return approval<{ transactionId: string, title: string, payeeName: string, faceAmount: number, payerFee: number, amount: number, currency: string }>(teamId, id, 'prepare')
+  }
+  function approvalPasskeyBegin(teamId: string | number, id: string, transactionId: string) {
+    return approval<WebAuthnReauthenticateBeginResponse>(teamId, id, 'passkey/begin', { transactionId })
+  }
+  function approvalPasskeyComplete(teamId: string | number, id: string, transactionId: string, assertion: WebAuthnReauthenticateCompleteRequest) {
+    return approval<unknown>(teamId, id, 'passkey/complete', { transactionId, assertion })
+  }
+  function approvalEmailSend(teamId: string | number, id: string, transactionId: string) {
+    return approval<unknown>(teamId, id, 'email/send', { transactionId })
+  }
+  function approvalEmailVerify(teamId: string | number, id: string, transactionId: string, code: string) {
+    return approval<unknown>(teamId, id, 'email/verify', { transactionId, code })
   }
 
   async function listTeamPaymentAdvances(teamId: string | number) {
@@ -140,6 +162,7 @@ export function usePaymentRequestApi() {
     listTeamPaymentRequests,
     getTeamPaymentRequest,
     payPaymentRequest,
+    prepareApproval, approvalPasskeyBegin, approvalPasskeyComplete, approvalEmailSend, approvalEmailVerify,
     listTeamPaymentAdvances,
     confirmPaymentAdvanceSettlement,
   }

@@ -46,10 +46,10 @@ export function useMembershipSubscriptionApi() {
   }
 
   /** 継続課金のスキップを解除して再開する。 */
-  async function resumeSubscription(id: string) {
+  async function resumeSubscription(id: string, transactionId: string) {
     return api<{ data: MembershipSubscriptionResponse }>(
       `/api/v1/membership-subscriptions/${id}/resume`,
-      { method: 'POST' },
+      { method: 'POST', body: { transactionId } },
     )
   }
 
@@ -62,13 +62,14 @@ export function useMembershipSubscriptionApi() {
   }
 
   /** off_session 用 SetupIntent を作成する（次 PR の Stripe.js 統合で使用）。 */
-  async function createSetupIntent() {
+  async function createSetupIntent(approvalId: string) {
     return api<{ data: SetupIntentResponse }>('/api/v1/me/payment-methods/setup-intent', {
       method: 'POST',
+      headers: { 'Payment-Approval-Id': approvalId },
     })
   }
 
-  /** confirm 済み PaymentMethod を Customer へ attach＋既定設定する（次 PR で使用）。 */
+  /** Stripe で確認した SetupIntent のカードを既定に設定する。 */
   async function confirmPaymentMethod(body: PaymentMethodConfirmRequest) {
     return api<{ data: PaymentMethodResponse }>('/api/v1/me/payment-methods/confirm', {
       method: 'POST',

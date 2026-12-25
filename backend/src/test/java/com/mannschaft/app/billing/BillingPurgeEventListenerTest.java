@@ -26,7 +26,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
  * F20.1 実決済: {@link BillingPurgeEventListener} 単体テスト（AC-45・検分差し戻し2番）。
  *
  * <p>purge 確定で「DB 遷移（REQUIRES_NEW・全解約/revoke）→ Stripe サブスク<b>即時解約</b>」が走ること、
- * 申請（猶予中）・撤回は明示 no-op であること、Stripe 失敗が他契約の解約を妨げないことを検証する。</p>
+ * 申請では未送信の承認者参照のみを消し、Stripe 失敗が他契約の解約を妨げないことを検証する。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("BillingPurgeEventListener 単体テスト（退会purge連動・AC-45）")
@@ -34,6 +34,7 @@ class BillingPurgeEventListenerTest {
 
     @Mock private BillingContractService billingContractService;
     @Mock private BillingPaymentGateway billingPaymentGateway;
+    @Mock private BillingPayerHandoverTxService handoverTxService;
     @Mock private AccountPurgeCompletionService accountPurgeCompletionService;
 
     @InjectMocks private BillingPurgeEventListener listener;
@@ -47,6 +48,7 @@ class BillingPurgeEventListenerTest {
         listener.onAccountPurged(new AccountPurgedEvent(9L, "hash"));
 
         // DB 遷移（CANCELLED＋pointer DELETE＋revoke＋evict）はサービスの REQUIRES_NEW tx。
+        verify(handoverTxService).purgeHandoverPersonalData(9L);
         verify(billingContractService).cancelAllUserContractsForPurge(9L);
         // 有償契約は cancel_at_period_end ではなく即時解約（退会後の課金継続事故防止）。
         verify(billingPaymentGateway).cancelImmediately("sub_a");
@@ -64,6 +66,19 @@ class BillingPurgeEventListenerTest {
 
         // ArchUnit D-3 是正: gdpr の Repository 直接更新ではなく Service 経由で報告する。
         verify(accountPurgeCompletionService).markDomainSuccess(9L, "billing");
+    }
+
+    @Test
+    void approverPurgeFailureKeepsBillingPendingButStillCancelsSubscription() {
+        willThrow(new IllegalStateException("handover database lock"))
+                .given(handoverTxService).purgeHandoverPersonalData(9L);
+        given(billingContractService.cancelAllUserContractsForPurge(9L))
+                .willReturn(List.of("sub_a"));
+
+        listener.onAccountPurged(new AccountPurgedEvent(9L, "hash"));
+
+        verify(billingPaymentGateway).cancelImmediately("sub_a");
+        verify(accountPurgeCompletionService, never()).markDomainSuccess(any(), anyString());
     }
 
     @Test
@@ -127,6 +142,7 @@ class BillingPurgeEventListenerTest {
         boolean result = listener.retryPurge(9L);
 
         assertThat(result).isTrue();
+        verify(handoverTxService).purgeHandoverPersonalData(9L);
         verify(billingPaymentGateway).cancelImmediately("sub_pending");
     }
 
@@ -171,10 +187,11 @@ class BillingPurgeEventListenerTest {
     }
 
     @Test
-    @DisplayName("AC-45: 退会申請（猶予開始）は明示 no-op（契約・権利を維持＝撤回で復活不可な revoke をしない）")
-    void ac45_withdrawalRequested_noop() {
+    @DisplayName("退会申請は未送信の引継承認者参照を消し、契約・権利を維持する")
+    void ac45_withdrawalRequested_clearsOnlyTransientApprover() {
         listener.onWithdrawalRequested(new WithdrawalRequestedEvent(9L, "a@example.com"));
 
+        verify(handoverTxService).purgeRevertApprover(9L);
         verifyNoInteractions(billingContractService, billingPaymentGateway);
     }
 
@@ -183,6 +200,6 @@ class BillingPurgeEventListenerTest {
     void ac45_withdrawalCancelled_noop() {
         listener.onWithdrawalCancelled(new WithdrawalCancelledEvent(9L));
 
-        verifyNoInteractions(billingContractService, billingPaymentGateway);
+        verifyNoInteractions(billingContractService, billingPaymentGateway, handoverTxService);
     }
 }

@@ -36,6 +36,7 @@ const MOCK_RECEIVED_PAGE = {
       chargeAmount: 3075,
       applicationFeeAmount: 150,
       refundedAmount: 0,
+      currency: 'JPY',
       createdAt: '2026-06-01T10:00:00',
     },
     {
@@ -49,6 +50,7 @@ const MOCK_RECEIVED_PAGE = {
       chargeAmount: 5125,
       applicationFeeAmount: 250,
       refundedAmount: 0,
+      currency: 'JPY',
       createdAt: '2026-06-02T11:00:00',
     },
   ],

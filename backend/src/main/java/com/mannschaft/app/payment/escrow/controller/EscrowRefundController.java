@@ -1,10 +1,16 @@
 package com.mannschaft.app.payment.escrow.controller;
 
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.payment.escrow.EscrowRefundApprovalService;
+import com.mannschaft.app.payment.escrow.EscrowRefundExecutionService;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.payment.escrow.ConnectChargeService;
 import com.mannschaft.app.payment.escrow.dto.RefundRequest;
 import com.mannschaft.app.payment.escrow.dto.RefundResponse;
@@ -33,6 +39,7 @@ import java.util.UUID;
  *
  * <p>エンドポイント数: 1（POST refund）。</p>
  */
+@AuthorizedInService
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
 @RequestMapping("/api/v1/payment/escrow")
@@ -40,7 +47,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class EscrowRefundController {
 
-    private final ConnectChargeService connectChargeService;
+    private final EscrowRefundExecutionService refunds;
 
     /**
      * 返金（または capture 前の与信取消）を行う（設計書 02 §6.1）。
@@ -55,10 +62,12 @@ public class EscrowRefundController {
     @Operation(summary = "返金 / 与信取消（受取側 ADMIN・feeBearer=PAYER|PAYEE の 2モード）")
     public ResponseEntity<ApiResponse<RefundResponse>> refund(
             @PathVariable UUID id,
-            @Valid @RequestBody RefundRequest request) {
-        Long actorUserId = SecurityUtils.getCurrentUserId();
-        ConnectChargeService.RefundResult result = connectChargeService.refund(
-                id, request.amount(), request.feeBearer(), request.reason(), request.reasonDetail(), actorUserId);
+            @Valid @RequestBody RefundRequest request,
+            HttpServletRequest httpRequest) {
+        if (request.transactionId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        var actor = PaymentApprovalActor.require(httpRequest);
+        var input = new EscrowRefundApprovalService.Request(request.amount(), request.feeBearer(), request.reason(), request.reasonDetail());
+        ConnectChargeService.RefundResult result = refunds.execute(id, request.transactionId(), input, actor);
         RefundResponse response = new RefundResponse(
                 result.escrowId(), result.status(), result.refundedAmount(), result.residualAmount());
         return ResponseEntity.ok(ApiResponse.of(response));

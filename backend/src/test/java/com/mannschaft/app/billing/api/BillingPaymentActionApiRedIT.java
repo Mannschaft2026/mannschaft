@@ -46,7 +46,10 @@ class BillingPaymentActionApiRedIT extends AbstractBillingPaymentActionApiIT {
      * （{@code uk_bcc_operation} により change と operation は 1:1。使い回すと 2件目の INSERT が
      * 一意制約で落ち、assert に到達しない）。</p>
      */
-    private UUID change(BillingContractChangeStatus status) {
+    private UUID change(BillingContractChangeStatus status) throws Exception {
+        if (status == BillingContractChangeStatus.REQUIRES_ACTION) {
+            return insertApprovedChange(Instant.now(clock).plusSeconds(3_600));
+        }
         return insertChange(insertPlanChangeOperationWithoutPointer(), status, userId,
                 Instant.now(clock).plusSeconds(3_600));
     }
@@ -196,8 +199,10 @@ class BillingPaymentActionApiRedIT extends AbstractBillingPaymentActionApiIT {
                 .andExpect(status().isOk()).andReturn();
         String firstCookie = rawSetCookie(first, PAYMENT_ACTION_COOKIE);
 
-        // 別端末＝cookie を一切持たない要求。それでも 200 で clientSecret と cookie が返る。
-        MvcResult second = paymentAction(userId, contractId, changeId)
+        paymentActionFromNewSession(changeId, false).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+        // 別セッションで同じ試行を再承認すると、clientSecret と新しい cookie が返る。
+        MvcResult second = paymentActionFromNewSession(changeId, true)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.paymentAction.clientSecret").value(CLIENT_SECRET))
                 .andReturn();

@@ -271,7 +271,7 @@ public class TournamentFeeService {
         return distinct;
     }
 
-    private TournamentEntity findTournamentInOrgOrThrow(Long organizationId, Long tournamentId) {
+    TournamentEntity findTournamentInOrgOrThrow(Long organizationId, Long tournamentId) {
         TournamentEntity tournament = tournamentRepository.findById(tournamentId)
                 .orElseThrow(() -> new BusinessException(TournamentErrorCode.TOURNAMENT_NOT_FOUND));
         // 他組織の大会は存在を隠して 404（IDOR 対策）
@@ -297,7 +297,7 @@ public class TournamentFeeService {
         return item;
     }
 
-    private TournamentFeeEntity findFeeInScopeOrThrow(UUID feeId, Long organizationId, Long tournamentId) {
+    TournamentFeeEntity findFeeInScopeOrThrow(UUID feeId, Long organizationId, Long tournamentId) {
         TournamentFeeEntity fee = feeRepository.findByIdAndOrganizationId(feeId, organizationId)
                 .orElseThrow(() -> new BusinessException(TournamentErrorCode.FEE_NOT_FOUND));
         if (!fee.getTournamentId().equals(tournamentId)) {
@@ -316,13 +316,13 @@ public class TournamentFeeService {
         throw new BusinessException(TournamentErrorCode.FEE_MANAGE_FORBIDDEN);
     }
 
-    private void requireTeamRepresentative(Long userId, Long teamId) {
+    void requireTeamRepresentative(Long userId, Long teamId) {
         if (userId == null || !accessControlService.isAdminOrAbove(userId, teamId, "TEAM")) {
             throw new BusinessException(TournamentErrorCode.FEE_PAY_FORBIDDEN);
         }
     }
 
-    private void requireTeamIsTarget(TournamentFeeEntity fee, Long teamId) {
+    void requireTeamIsTarget(TournamentFeeEntity fee, Long teamId) {
         if (fee.getTargetScope() == TournamentFeeTargetScope.SPECIFIC_TEAMS
                 && !feeTargetRepository.existsByFeeIdAndTeamId(fee.getId(), teamId)) {
             throw new BusinessException(TournamentErrorCode.FEE_TEAM_NOT_TARGET);
