@@ -258,6 +258,9 @@ class ShiftBudgetConfirmedConsumptionReleaseIT extends AbstractMySqlIntegrationT
         assertThat(((Number) audit[0]).longValue()).isEqualTo(admin);
         assertThat(audit[1]).as("組織直下の割当なので team_id は無い").isNull();
         JsonNode metadata = mapper.readTree((String) audit[2]);
+        assertThat(metadata.fieldNames()).toIterable()
+                .as("解除額はキーも値も監査ログに残さない")
+                .containsExactlyInAnyOrder("allocation_id", "released_count", "consumption_ids", "reason");
         assertThat(metadata.path("allocation_id").asLong()).isEqualTo(allocationId);
         assertThat(metadata.path("released_count").asInt()).isEqualTo(2);
         assertThat(metadata.path("reason").asText()).isEqualTo("月次締め失敗の後始末");

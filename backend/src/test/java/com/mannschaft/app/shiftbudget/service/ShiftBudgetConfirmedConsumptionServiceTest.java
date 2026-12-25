@@ -1,5 +1,6 @@
 package com.mannschaft.app.shiftbudget.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
@@ -76,8 +77,8 @@ class ShiftBudgetConfirmedConsumptionServiceTest {
     }
 
     @Test
-    @DisplayName("解除が成功したら、理由・消化 ID・金額を監査ログへ記録して結果を返す")
-    void 解除成功で監査ログを記録する() {
+    @DisplayName("解除が成功したら、理由・件数・消化 ID だけを監査ログへ記録し（解除額は残さない）、結果を返す")
+    void 解除成功で監査ログを記録する() throws Exception {
         given(ledger.release(ORG_ID, ALLOCATION_ID)).willReturn(new ShiftBudgetConfirmedConsumptionLedger.ReleaseResult(
                 ALLOCATION_ID, 7L, List.of(101L, 102L), new BigDecimal("9600")));
 
@@ -88,11 +89,14 @@ class ShiftBudgetConfirmedConsumptionServiceTest {
         ArgumentCaptor<String> metadata = ArgumentCaptor.forClass(String.class);
         verify(auditLogService).recordSync(eq(ShiftBudgetConfirmedConsumptionService.AUDIT_EVENT_RELEASED),
                 eq(USER_ID), eq(null), eq(7L), eq(ORG_ID), eq(null), eq(null), eq(null), metadata.capture());
-        assertThat(metadata.getValue())
-                .contains("\"allocation_id\":20")
-                .contains("\"released_count\":2")
-                .contains("\"consumption_ids\":[101,102]")
-                .contains("\"reason\":\"後始末\"");
+        JsonNode json = new ObjectMapper().readTree(metadata.getValue());
+        assertThat(json.fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("allocation_id", "released_count", "consumption_ids", "reason");
+        assertThat(json.path("allocation_id").asLong()).isEqualTo(20L);
+        assertThat(json.path("released_count").asInt()).isEqualTo(2);
+        assertThat(json.path("consumption_ids").toString()).isEqualTo("[101,102]");
+        assertThat(json.path("reason").asText()).isEqualTo("後始末");
+        assertThat(metadata.getValue()).as("解除額は値としても残さない").doesNotContain("9600");
     }
 
     @Test
