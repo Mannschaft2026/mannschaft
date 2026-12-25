@@ -10,7 +10,7 @@
 #      pulls.get で取り直した最新の PR（title/body/base/head）で判定する。PR の現在の head が workflow_run.head_sha と違えば古い起動なので何もしない。
 #      結果は commit status で PR の head_sha に context "Task-List PR Gate" として報告する（開始時 pending、終了時 success / failure、取り消しは error。
 #      理由の全文は job summary）。必須チェックの発行元の指定（integration_id 15368 = GitHub Actions）は、GITHUB_TOKEN で投稿した status で満たせる。
-#      チェックランは作らない（CMP-261225-2115）: GITHUB_TOKEN で作ったチェックランは同じ commit の任意の check suite に付き、選べない。受付の古い run の
+#      チェックランは作らない（CMP-261226-0135）: GITHUB_TOKEN で作ったチェックランは同じ commit の任意の check suite に付き、選べない。受付の古い run の
 #      suite に付くと、説明文の更新で受付の新しい run ができたときに suite ごと隠れ、合格していても必須チェックが Expected のまま残る（PR #6348）。
 #      ジョブ名は "Task-List PR Gate" にしない（workflow_run のジョブのチェックランは main の SHA に付くため、同名だと紛らわしい）。
 # merge queue の経路は別 workflow（task-list-pr-gate-merge-group.yml）。本 workflow には merge queue のイベントを入れない。

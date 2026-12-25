@@ -635,7 +635,7 @@ test('CMP-261215-0523: マージの最中に置き換えられて cancelled に�
   assert.ok(summarize([run(7, 'PR 軽量検査', 'success', '2026-10-21T02:00:00Z', '2026-10-21T02:10:00Z'), cancelled('cancelled', 'PR 軽量検査')]).includes('cancelled'));
 });
 
-// CMP-261225-2115: PR 側の Task-List PR Gate は commit status（pending → success / failure / error）で報告する。
+// CMP-261226-0135: PR 側の Task-List PR Gate は commit status（pending → success / failure / error）で報告する。
 // status は1件ごとに新しい行が積まれるので、マージ時点の最新が pending なら、同じ run（target_url）の後の終了 status で判定する。
 const GATE_MERGED_AT = '2026-12-26T00:10:00Z';
 const GATE_BOT = { login: 'github-actions[bot]', type: 'Bot' };
@@ -666,7 +666,7 @@ const acceptsGate = (checks) => {
 };
 const NOT_FINISHED = /Task-List PR Gate はマージ時点で実行中で、まだ完了していません/;
 
-test('CMP-261225-2115: マージ前に終わっている最新の status は従来どおり（success は通し、failure / error は拒否）', () => {
+test('CMP-261226-0135: マージ前に終わっている最新の status は従来どおり（success は通し、failure / error は拒否）', () => {
   assert.ok(acceptsGate(summarizeGate([gateStatus(1, 'pending', '05:00'), gateStatus(2, 'success', '05:30')])));
   assert.ok(acceptsGate(summarizeGate([gateStatus(1, 'pending', '05:00'), gateStatus(2, 'failure', '05:30'), gateStatus(3, 'pending', '06:00', 2), gateStatus(4, 'success', '06:30', 2)])));
   for (const state of ['failure', 'error']) {
@@ -675,7 +675,7 @@ test('CMP-261225-2115: マージ前に終わっている最新の status は従�
   }
 });
 
-test('CMP-261225-2115: マージ時点で pending なら同じ target_url の後の終了 status で判定し、無ければ実行中の例外にする', () => {
+test('CMP-261226-0135: マージ時点で pending なら同じ target_url の後の終了 status で判定し、無ければ実行中の例外にする', () => {
   const pending = gateStatus(1, 'pending', '09:50');
   assert.ok(acceptsGate(summarizeGate([pending, gateStatus(2, 'success', '10:20')])));
   const failed = summarizeGate([pending, gateStatus(2, 'failure', '10:20')]);
@@ -692,13 +692,13 @@ test('CMP-261225-2115: マージ時点で pending なら同じ target_url の後
   }
 });
 
-test('CMP-261225-2115: 同じ時刻の status は id で順序を決める', () => {
+test('CMP-261226-0135: 同じ時刻の status は id で順序を決める', () => {
   assert.ok(acceptsGate(summarizeGate([gateStatus(1, 'pending', '09:50'), gateStatus(2, 'success', '09:50')])), 'マージ前: 最新は id の大きい success');
   assert.throws(() => summarizeGate([gateStatus(1, 'success', '09:50'), gateStatus(2, 'pending', '09:50')]), NOT_FINISHED, 'id の小さい success は pending の後ではない');
   assert.ok(summarizeGate([gateStatus(1, 'pending', '09:50'), gateStatus(2, 'failure', '10:20'), gateStatus(3, 'success', '10:20')]).includes('failure'), '最初の終了は id の小さい方');
 });
 
-test('CMP-261225-2115: 別 context・別の作者の pending は従来どおり pending のまま拒否し、別の作者の終了は使わない', () => {
+test('CMP-261226-0135: 別 context・別の作者の pending は従来どおり pending のまま拒否し、別の作者の終了は使わない', () => {
   for (const extra of [
     { context: 'other' },
     { creator: { login: 'someone', type: 'User' } },
@@ -712,7 +712,7 @@ test('CMP-261225-2115: 別 context・別の作者の pending は従来どおり 
   }
 });
 
-test('CMP-261225-2115: 取り消し（error）は、直前の終了が success かつ直後の別 run が success のときだけ判定から除く', () => {
+test('CMP-261226-0135: 取り消し（error）は、直前の終了が success かつ直後の別 run が success のときだけ判定から除く', () => {
   const before = [gateStatus(1, 'pending', '05:00', 1), gateStatus(2, 'success', '05:30', 1)];
   const cancelled = [gateStatus(3, 'pending', '09:50', 2), gateStatus(4, 'error', '10:05', 2)];
   const next = [gateStatus(5, 'pending', '10:10', 3), gateStatus(6, 'success', '10:40', 3)];
@@ -741,7 +741,7 @@ test('CMP-261225-2115: 取り消し（error）は、直前の終了が success �
   rejects([...before, ...cancelled, ...next.map((s) => ({ ...s, ...someone }))], '直後の run が別の作者');
 });
 
-test('CMP-261225-2115: 旧方式の同名 check run の最新の完了も、取り消しの直前の success になれる（切り替えの前後が混ざった head）', () => {
+test('CMP-261226-0135: 旧方式の同名 check run の最新の完了も、取り消しの直前の success になれる（切り替えの前後が混ざった head）', () => {
   const cancelled = [gateStatus(3, 'pending', '09:50', 2), gateStatus(4, 'error', '10:05', 2)];
   const next = [gateStatus(5, 'pending', '10:10', 3), gateStatus(6, 'success', '10:40', 3)];
   const old = gateCheck(1, 'success', '04:00', '04:30');

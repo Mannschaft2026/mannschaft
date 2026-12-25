@@ -86,7 +86,7 @@ gh api graphql -f query='query{repository(owner:"Mannschaft2026",name:"mannschaf
 
 ## Task-List PR Gate が合格しているのに Expected のままになるとき
 
-PR 側の Task-List PR Gate は、PR の head に **commit status**（context `Task-List PR Gate`）で結果を報告する（CMP-261225-2115）。開始時は `pending`、終了時は `success` / `failure`、取り消しは `error` で、最新の1件が結果になる。失敗理由の全文は、status のリンク先の run の job summary にある。merge queue 側は従来どおりジョブのチェックランである。
+PR 側の Task-List PR Gate は、PR の head に **commit status**（context `Task-List PR Gate`）で結果を報告する（CMP-261226-0135）。開始時は `pending`、終了時は `success` / `failure`、取り消しは `error` で、最新の1件が結果になる。失敗理由の全文は、status のリンク先の run の job summary にある。merge queue 側は従来どおりジョブのチェックランである。
 
 **原因（旧方式）**: 以前は checks API でチェックランを作っていた。`GITHUB_TOKEN` で作ったチェックランは同じ commit の任意の check suite に付き、付き先を選べない。受付 workflow（`task-list-pr-gate-trigger.yml`）の古い run の suite に付いた場合、説明文の更新で受付の新しい run ができると、古い suite が隠れ、合格したチェックランも一緒に隠れた。REST ではすべて success なのに、PR 画面では `Expected — Waiting for status to be reported` のまま blocked になる（実例: #6348 の head `224bbc375`、#6274、#6362）。GitHub Docs の「Troubleshooting required status checks」もこの原因を挙げ、対策として commit status での報告を示している。commit status は suite に属さないので隠れない。
 

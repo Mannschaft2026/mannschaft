@@ -205,13 +205,13 @@ function isNewerCompletedCheck(current, completed, id) {
 const TASK_LIST_GATE_CHECK = 'Task-List PR Gate';
 const TASK_LIST_GATE_WORKFLOW = '.github/workflows/task-list-pr-gate.yml';
 
-/** 公式ゲート（GITHUB_TOKEN）が投稿した Task-List PR Gate の commit status か（CMP-261225-2115）。 */
+/** 公式ゲート（GITHUB_TOKEN）が投稿した Task-List PR Gate の commit status か（CMP-261226-0135）。 */
 function isOfficialGateStatus(status) {
   return status?.context === TASK_LIST_GATE_CHECK && status.creator?.login === 'github-actions[bot]' && status.creator.type === 'Bot';
 }
 
 /**
- * マージ時点の最新が pending だった公式ゲートの status を、最終結果に置き換える（CMP-261225-2115）。
+ * マージ時点の最新が pending だった公式ゲートの status を、最終結果に置き換える（CMP-261226-0135）。
  * status は更新されず1件ずつ積まれるので、同じ run（target_url）の pending より後の最初の終了 status を探す。
  * - 終了が無ければ、check run と同じく「マージ時点で実行中で、まだ完了していない」例外にする。
  * - error（取り消し）は、check run の cancelled の規則（CMP-261215-0523）と同じ2条件を満たすときだけ除き、直前の success を結果とする。
@@ -254,7 +254,7 @@ function gateJobStepContains(job, name, time) {
 }
 
 /**
- * checks API で報告していた時期（CMP-261203-1110〜CMP-261225-2115）の履歴だけを対象にする。ステップ名も当時の workflow のもので、現行に合わせて変えない。
+ * checks API で報告していた時期（CMP-261203-1110〜CMP-261226-0135）の履歴だけを対象にする。ステップ名も当時の workflow のもので、現行に合わせて変えない。
  * Actions の公式 run とジョブを再取得し、同一 PR・head・suite の後続成功で置き換わった未完了記録を特定する。
  * チェック名や成功メッセージ単体では公式 run とみなさず、チェックの作成・完了時刻を公式ジョブの各ステップに突き合わせる。
  */

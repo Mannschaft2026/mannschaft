@@ -111,7 +111,7 @@ FE だけの PR、ドキュメントだけの PR がすべて足止め**され�
 | `OpenAPI Drift Check` | `.github/workflows/openapi-drift-check.yml`（ジョブ `drift-check`） | 全 PR・全 merge group 起動 + ステップ `if` skip |
 | `ER Diagram Drift Check` | `.github/workflows/er-diagram-drift-check.yml`（ジョブ `drift-check`） | 全 PR・全 merge group・main push 起動 + ステップ `if` skip |
 | `Secret Scan (gitleaks)` | `.github/workflows/pr-light-checks.yml`（ジョブ `secret-scan`） | 全 PR・全 merge group 起動（paths フィルタ・job-level `if` 無し）。PR 差分は PR の base..head、merge group は `merge_group.base_sha..head_sha` を走査。2026-12-16 マスター裁可で必須化（#5721 が赤のまま main に入った事故の再発防止） |
-| `Task-List PR Gate` | PR: `.github/workflows/task-list-pr-gate.yml`（`workflow_run`。受付は `task-list-pr-gate-trigger.yml`）／merge queue: `task-list-pr-gate-merge-group.yml` | 台帳ゲート。PR 側はジョブではなく commit status で PR の head に報告する（context `Task-List PR Gate`。CMP-261225-2115。それより前は checks API のチェックラン）。`check-runs` の一覧には出ないので、`gh api repos/{owner}/{repo}/commits/<sha>/status` を見る。merge queue 側はジョブ。改名するときは、スクリプト内の context 名と `scripts/completion-evidence.mjs` の名前も直す |
+| `Task-List PR Gate` | PR: `.github/workflows/task-list-pr-gate.yml`（`workflow_run`。受付は `task-list-pr-gate-trigger.yml`）／merge queue: `task-list-pr-gate-merge-group.yml` | 台帳ゲート。PR 側はジョブではなく commit status で PR の head に報告する（context `Task-List PR Gate`。CMP-261226-0135。それより前は checks API のチェックラン）。`check-runs` の一覧には出ないので、`gh api repos/{owner}/{repo}/commits/<sha>/status` を見る。merge queue 側はジョブ。改名するときは、スクリプト内の context 名と `scripts/completion-evidence.mjs` の名前も直す |
 
 **この 5 つのジョブ名 / workflow 名は Ruleset 登録名と結び付いている。改名は全 PR の恒久ブロックを意味する。**
 どうしても改名する場合は、先に Ruleset 側の required 登録を新名で追加してから workflow を変えること。
@@ -136,7 +136,7 @@ GitHub merge queue を使うと、queue に入った PR ごとに「対象ブラ
 | 5 | 改名・削除で旧パスを見落とす | `git diff --no-renames` で旧パス・新パスの両方を拾う |
 | 6 | 判定スクリプト・パターンファイル自体の変更で検査が走らない | `detect-changed-files.sh`・`detect-migration-changes.sh`・`migration-sensitive-paths.regex` を各検査の実行条件に入れている（backend-ci では `backend_changed=true` かつ `migrations_changed=true`） |
 | 7 | `pull_request_target`・`workflow_run` は merge_group では発火しない | merge queue の必須チェックにしたい workflow は `merge_group` を明示する。なお public リポジトリでは `pull_request_target` が既定で止められる（2026-12 から）。Task-List PR Gate は `pull_request` の受付と `workflow_run` の2段構成に移した（CMP-261203-1110） |
-| 8 | `workflow_run` などから checks API（`checks.create`）で必須チェックを作ると、チェックランは同じ commit の任意の check suite に付き、付き先を選べない。付き先の suite が別 workflow の古い run のもので、その workflow の新しい run ができると、suite ごと隠れて必須チェックが Expected のまま残る | commit status（`repos.createCommitStatus`）で報告する。Task-List PR Gate は CMP-261225-2115 で移した。見分け方と対処は [merge_queue_operations.md](merge_queue_operations.md#task-list-pr-gate-が合格しているのに-expected-のままになるとき) |
+| 8 | `workflow_run` などから checks API（`checks.create`）で必須チェックを作ると、チェックランは同じ commit の任意の check suite に付き、付き先を選べない。付き先の suite が別 workflow の古い run のもので、その workflow の新しい run ができると、suite ごと隠れて必須チェックが Expected のまま残る | commit status（`repos.createCommitStatus`）で報告する。Task-List PR Gate は CMP-261226-0135 で移した。見分け方と対処は [merge_queue_operations.md](merge_queue_operations.md#task-list-pr-gate-が合格しているのに-expected-のままになるとき) |
 
 共通スクリプトの終了コード: `0`=一覧出力 / `2`=SHA・イベント名が空（判定不能）/ `3`=`git diff` 失敗（判定不能）/ `10`=差分判定の対象外イベント（workflow_dispatch・push 等。フル実行）。
 回帰は `scripts/detect-changed-files.test.mjs`（一時 git リポジトリで各分岐を検証）と
