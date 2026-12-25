@@ -2,26 +2,31 @@ import type { components } from '~/types/generated'
 
 /**
  * F03.6 安否確認の型。BE の応答の正本は生成型（types/generated）で、ここは別名と必須の指定だけを置く。
- * 生成型は全項目が省略可なので、BE が必ず返す項目を {@link Required} で示す。
  */
 type Schemas = components['schemas']
-type WithRequired<T, K extends keyof T> = T & Required<Pick<T, K>>
+
+/**
+ * BE の応答の形。K は必ず値が返る項目。それ以外は、BE が値の無い項目を省略せず null で返すので null もあり得る
+ * （生成型は全項目が「省略可・null 不可」で、この区別を持たない）。
+ */
+type ApiResponse<T, K extends keyof T> = Required<Pick<T, K>> & { [P in Exclude<keyof T, K>]?: T[P] | null }
 
 export type SafetyResponseStatus = 'SAFE' | 'NEED_SUPPORT' | 'OTHER'
 
 /** 閲覧者本人の回答。未回答なら無い。 */
-export type SafetyMyResponse = WithRequired<Schemas['MySafetyResponse'], 'status'>
+export type SafetyMyResponse = ApiResponse<Schemas['MySafetyResponse'], 'status'>
 
 /** respondedCount はスコープの ADMIN / DEPUTY_ADMIN にだけ値が入る。 */
 export type SafetyCheck = Omit<
-  WithRequired<
+  ApiResponse<
     Schemas['SafetyCheckResponse'],
     'id' | 'scopeType' | 'scopeId' | 'title' | 'status' | 'isDrill' | 'totalTargetCount' | 'createdAt'
   >,
   'myResponse'
 > & { myResponse?: SafetyMyResponse | null }
 
-export type SafetyResponder = WithRequired<
+/** 退会して個人情報を消した回答者の displayName は空文字で返る。 */
+export type SafetyResponder = ApiResponse<
   Schemas['SafetyCheckResultItemResponse'],
   'id' | 'userId' | 'status' | 'respondedAt' | 'displayName'
 >
@@ -29,7 +34,7 @@ export type SafetyResponder = WithRequired<
 export type SafetyCheckResults = Omit<Required<Schemas['SafetyCheckResultsResponse']>, 'responses'>
   & { responses: SafetyResponder[] }
 
-export type SafetyUnrespondedUser = WithRequired<Schemas['UnrespondedUserResponse'], 'userId' | 'displayName'>
+export type SafetyUnrespondedUser = ApiResponse<Schemas['UnrespondedUserResponse'], 'userId' | 'displayName'>
 
 export type CreateSafetyCheckRequest = Schemas['CreateSafetyCheckRequest']
 

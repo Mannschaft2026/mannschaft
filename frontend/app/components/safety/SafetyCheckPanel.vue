@@ -51,6 +51,8 @@ async function fetchChecks(): Promise<SafetyCheck[]> {
 }
 
 async function loadChecks() {
+  // 送信中に画面を離れたあとの取り直しは要らない
+  if (unmounted) return
   const seq = ++requestSeq
   loading.value = true
   loadError.value = null
@@ -80,6 +82,12 @@ async function onTriggered(checkId: number) {
 }
 
 onMounted(loadChecks)
+
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+  requestSeq++
+})
 </script>
 
 <template>
@@ -156,7 +164,7 @@ onMounted(loadChecks)
             :scope-id="scopeId"
             :can-manage="isAdminOrDeputy"
             :can-respond="roleName !== 'GUEST'"
-            @changed="loadChecks"
+            :reload-list="loadChecks"
           />
         </SectionCard>
         <SectionCard v-else-if="selectedCheckId === null">

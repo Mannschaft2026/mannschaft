@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { SafetyCheck, SafetyCheckResults, SafetyUnrespondedUser } from '~/types/safety'
+import type { RespondSafetyCheckRequest, SafetyCheck, SafetyCheckResults, SafetyUnrespondedUser } from '~/types/safety'
 
 /** 選択中の安否確認 1 件。管理者には集計と操作、対象者には回答欄を出す。 */
 const props = defineProps<{
@@ -10,11 +10,11 @@ const props = defineProps<{
   /** スコープの ADMIN / DEPUTY_ADMIN か。偽なら結果 API（403）を呼ばない。 */
   canManage: boolean
   canRespond: boolean
-}>()
-
-const emit = defineEmits<{
-  /** 回答・終了などで状態が変わった。親は一覧を取り直す。 */
-  changed: []
+  /**
+   * 回答・リマインド・終了のあとに一覧を取り直す処理。送信中に選択が外れてこの部品が消えると emit は親へ届かないので、
+   * イベントではなく関数で受け取る。
+   */
+  reloadList: () => unknown
 }>()
 
 interface Detail {
@@ -31,7 +31,11 @@ const { t } = useI18n()
 
 const detail = ref<Detail | null>(null)
 const loadError = ref<unknown>(null)
-const busy = ref<'remind' | 'close' | null>(null)
+
+type Action = 'respond' | 'remind' | 'close'
+/** 送信中の操作（安否確認の ID ごと）。別の行へ移ってもその行の操作を妨げず、戻れば送信中のまま見える。 */
+const running = reactive(new Map<number, Action>())
+const busy = computed(() => running.get(props.checkId) ?? null)
 
 /** 最後の要求だけを反映する。選択を切り替えたあとに届いた古い応答は捨てる。 */
 let requestSeq = 0
@@ -72,33 +76,45 @@ function reset() {
   return load()
 }
 
-async function refresh() {
-  emit('changed')
-  await load()
-}
-
-async function run(kind: 'remind' | 'close', action: () => Promise<unknown>, successKey: string, failureKey: string) {
-  if (busy.value) return
-  busy.value = kind
+async function run(checkId: number, action: Action, send: () => Promise<unknown>, successKey: string, failureKey: string) {
+  if (running.has(checkId)) return
+  const { reloadList } = props
+  running.set(checkId, action)
   try {
-    await action()
-    notification.success(t(successKey))
-    await refresh()
-  } catch (error) {
-    if (notifyFailure(error, failureKey)) await refresh()
+    let stale = true
+    try {
+      await send()
+      notification.success(t(successKey))
+    } catch (error) {
+      stale = notifyFailure(error, failureKey)
+    }
+    if (!stale) return
+    // 一覧は送信元の行のために必ず取り直す。詳細は、まだ送信元を表示しているときだけ取り直す
+    void reloadList()
+    if (!unmounted && props.checkId === checkId) await load()
   } finally {
-    busy.value = null
+    running.delete(checkId)
   }
 }
 
+function respond(checkId: number, body: RespondSafetyCheckRequest) {
+  return run(checkId, 'respond', () => safetyApi.respondToSafetyCheck(checkId, body), 'safetyCheck.respond.submitted', 'safetyCheck.respond.failed')
+}
+
 function sendReminder(checkId: number) {
-  return run('remind', () => safetyApi.sendReminder(checkId), 'safetyCheck.results.reminded', 'safetyCheck.results.remind_failed')
+  return run(checkId, 'remind', () => safetyApi.sendReminder(checkId), 'safetyCheck.results.reminded', 'safetyCheck.results.remind_failed')
 }
 
 async function closeSafetyCheck(checkId: number) {
   if (!confirm(t('safetyCheck.results.end_confirm'))) return
-  await run('close', () => safetyApi.closeSafetyCheck(checkId), 'safetyCheck.results.ended', 'safetyCheck.results.end_failed')
+  await run(checkId, 'close', () => safetyApi.closeSafetyCheck(checkId), 'safetyCheck.results.ended', 'safetyCheck.results.end_failed')
 }
+
+let unmounted = false
+onBeforeUnmount(() => {
+  unmounted = true
+  requestSeq++
+})
 
 watch(() => [props.checkId, props.canManage], reset, { immediate: true })
 </script>
@@ -158,7 +174,14 @@ watch(() => [props.checkId, props.canManage], reset, { immediate: true })
 
     <p v-if="detail.check.message" class="whitespace-pre-wrap break-words text-sm">{{ detail.check.message }}</p>
 
-    <SafetyResponseForm :key="detail.check.id" :check="detail.check" :can-respond="canRespond" @changed="refresh" />
+    <SafetyResponseForm
+      :key="detail.check.id"
+      :check="detail.check"
+      :can-respond="canRespond"
+      :submitting="busy === 'respond'"
+      :disabled="busy !== null"
+      @submit="respond(detail.check.id, $event)"
+    />
 
     <SafetyResultsDashboard v-if="detail.results" :results="detail.results" :unresponded="detail.unresponded" />
   </div>

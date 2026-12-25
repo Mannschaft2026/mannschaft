@@ -9,6 +9,10 @@ const props = defineProps<{
 }>()
 
 const { formatDateTime } = useDatetime()
+const { t } = useI18n()
+
+/** 退会して個人情報を消した人は displayName が空で返るので、退会済みと分かる名前にする。 */
+const nameOf = (user: { displayName: string }) => user.displayName || t('confirmable.withdrawn_user')
 
 const rate = computed(() => safetyResponseRate(props.results.respondedCount, props.results.totalTargetCount))
 </script>
@@ -49,12 +53,12 @@ const rate = computed(() => safetyResponseRate(props.results.respondedCount, pro
         >
           <Avatar
             :image="res.avatarUrl ?? undefined"
-            :label="res.avatarUrl ? undefined : res.displayName?.charAt(0)"
+            :label="res.avatarUrl ? undefined : nameOf(res).charAt(0)"
             shape="circle"
             class="shrink-0"
           />
           <div class="min-w-0 flex-1">
-            <p class="break-words text-sm font-medium">{{ res.displayName }}</p>
+            <p class="break-words text-sm font-medium">{{ nameOf(res) }}</p>
             <p v-if="res.message" class="whitespace-pre-wrap break-words text-sm">{{ res.message }}</p>
             <p class="text-xs text-surface-500">{{ formatDateTime(res.respondedAt) }}</p>
           </div>
@@ -80,12 +84,12 @@ const rate = computed(() => safetyResponseRate(props.results.respondedCount, pro
         >
           <Avatar
             :image="member.avatarUrl ?? undefined"
-            :label="member.avatarUrl ? undefined : member.displayName?.charAt(0)"
+            :label="member.avatarUrl ? undefined : nameOf(member).charAt(0)"
             shape="circle"
             size="small"
             class="shrink-0"
           />
-          <span class="min-w-0 break-words text-sm">{{ member.displayName }}</span>
+          <span class="min-w-0 break-words text-sm">{{ nameOf(member) }}</span>
         </li>
       </ul>
     </div>

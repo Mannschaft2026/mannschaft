@@ -1,48 +1,33 @@
 <script setup lang="ts">
-import type { SafetyCheck, SafetyResponseStatus } from '~/types/safety'
+import type { RespondSafetyCheckRequest, SafetyCheck, SafetyResponseStatus } from '~/types/safety'
 import { isSafetyResponseStatus, SAFETY_RESPONSE_STATUSES, safetyStatusSeverity } from '~/utils/safetyCheck'
 
-/** 閲覧者本人の回答欄。未回答なら回答フォーム、回答済みなら自分の回答、終了・対象外なら案内を出す。 */
+/** 閲覧者本人の回答欄。未回答なら回答フォーム、回答済みなら自分の回答、終了・対象外なら案内を出す。送信は親の SafetyCheckDetail が行う。 */
 const props = defineProps<{
   check: SafetyCheck
   /** 回答の対象者か（GUEST は対象外）。 */
   canRespond: boolean
+  submitting: boolean
+  /** この安否確認の別の操作（リマインド・終了）を送信中か。 */
+  disabled: boolean
 }>()
 
 const emit = defineEmits<{
-  /** 回答した、または他の端末・管理者の操作で状態が変わっていた。親は最新の状態を取り直す。 */
-  changed: []
+  submit: [body: RespondSafetyCheckRequest]
 }>()
 
-const safetyApi = useSafetyCheckApi()
-const notification = useNotification()
-const { notifyFailure } = useSafetyCheckFailure()
 const { formatDateTime } = useDatetime()
-const { t } = useI18n()
 
 const status = ref<SafetyResponseStatus | null>(null)
 const message = ref('')
 const statusMissing = ref(false)
-const submitting = ref(false)
 
 const mine = computed(() => props.check.myResponse ?? null)
 
-async function submit() {
+function submit() {
   statusMissing.value = status.value === null
-  if (status.value === null || submitting.value) return
-  submitting.value = true
-  try {
-    await safetyApi.respondToSafetyCheck(props.check.id, {
-      status: status.value,
-      message: message.value.trim() || undefined,
-    })
-    notification.success(t('safetyCheck.respond.submitted'))
-    emit('changed')
-  } catch (error) {
-    if (notifyFailure(error, 'safetyCheck.respond.failed')) emit('changed')
-  } finally {
-    submitting.value = false
-  }
+  if (status.value === null || props.disabled) return
+  emit('submit', { status: status.value, message: message.value.trim() || undefined })
 }
 </script>
 
@@ -115,6 +100,7 @@ async function submit() {
         :label="$t('safetyCheck.respond.submit')"
         icon="pi pi-send"
         :loading="submitting"
+        :disabled="disabled"
         data-testid="safety-respond-submit"
       />
     </form>

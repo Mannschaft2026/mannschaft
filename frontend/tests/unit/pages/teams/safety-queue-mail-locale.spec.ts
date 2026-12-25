@@ -67,9 +67,9 @@ const passthrough = (name: string) => defineComponent({
 })
 const NAMES = ['PageHeader', 'Button', 'Tag', 'Avatar', 'Dialog', 'InputText', 'Textarea', 'Select', 'ToggleSwitch', 'Skeleton', 'Tabs', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'SectionCard', 'PageLoading', 'LoadingBounce', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound', 'NotificationCreditQuotaPanel', 'SafetyCheckDetail', 'SafetyResponseForm', 'SafetyCheckTrigger', 'QueueStatusBoard', 'QueueAdminPanel', 'QueueTicketForm']
 
-async function render(component: Parameters<typeof mount>[0], locale: Locale, props: Record<string, unknown> = {}) {
+async function render(component: Parameters<typeof mount>[0], locale: Locale, props: Record<string, unknown> = {}, real: string[] = []) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages: messages as never })
-  const wrapper = mount(component, { props, global: { plugins: [i18n], stubs: Object.fromEntries(NAMES.map(n => [n, passthrough(n)])) } })
+  const wrapper = mount(component, { props, global: { plugins: [i18n], stubs: Object.fromEntries(NAMES.filter(n => !real.includes(n)).map(n => [n, passthrough(n)])) } })
   await flushPromises()
   // 未解決のキーが残らず、日本語以外では仮名が出ないこと
   const html = wrapper.html().replace(/<!--[\s\S]*?-->/g, '')
@@ -171,7 +171,7 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
 
   it('安否確認の結果', async () => {
     const r = (key: string, values?: Record<string, string | number>) => sc(`results.${key}`, values)
-    const detailProps = { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: true, canRespond: true }
+    const detailProps = { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: true, canRespond: true, reloadList: vi.fn() }
     const states = ['SAFE', 'NEED_SUPPORT', 'OTHER'].map(s => sc(`response.${s}`))
     const { wrapper } = await render(SafetyCheckDetail, locale, detailProps)
     expect(squash(wrapper.find('h2').text())).toBe(`${sc('drill')} C1`)
@@ -198,6 +198,12 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
     expect(last('error')).toBe(r('load_failed'))
     api.getSafetyCheckResults!.mockResolvedValue({ data: { ...results, responses: [] } })
     expect((await render(SafetyCheckDetail, locale, detailProps)).wrapper.text()).toContain(r('empty'))
+    // 退会して氏名が消えた人
+    const gone = { displayName: '', avatarUrl: null }
+    api.getSafetyCheckResults!.mockResolvedValue({ data: { ...results, responses: [{ ...results.responses[0]!, ...gone }] } })
+    api.getUnresponded!.mockResolvedValue({ data: [{ userId: 7, ...gone }] })
+    const names = (await render(SafetyCheckDetail, locale, detailProps)).wrapper.text()
+    expect(names.split(text(locale, 'confirmable.withdrawn_user'))).toHaveLength(3)
     // 理由の分かる失敗は、BE の日本語文言ではなく利用中の言語で出す
     api.getSafetyCheck!.mockResolvedValue({ data: check(1, 'ACTIVE', true) })
     const again = (await render(SafetyCheckDetail, locale, detailProps)).wrapper
@@ -211,24 +217,26 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
   it('安否確認の回答', async () => {
     const re = (key: string) => sc(`respond.${key}`)
     const states = ['SAFE', 'NEED_SUPPORT', 'OTHER'].map(s => sc(`response.${s}`))
-    const { wrapper } = await render(SafetyResponseForm, locale, { check: check(1, 'ACTIVE', false), canRespond: true })
+    const { wrapper } = await render(SafetyResponseForm, locale, { check: check(1, 'ACTIVE', false), canRespond: true, submitting: false, disabled: false })
     expect(wrapper.find('h3').text()).toBe(re('title'))
     expect(wrapper.find('legend').text()).toBe(re('prompt'))
     expect(wrapper.findAll('label').map(l => l.text())).toEqual([...states, re('message')])
     expect(attr(wrapper, 'label')).toEqual([re('submit')])
     await wrapper.find('form').trigger('submit')
     expect(wrapper.find('[role="alert"]').text()).toBe(re('status_required'))
-    await wrapper.find('input[value="SAFE"]').setValue()
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
+    const sender = (await render(SafetyCheckDetail, locale, { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: false, canRespond: true, reloadList: vi.fn() }, ['SafetyResponseForm'])).wrapper
+    const send = async () => {
+      await sender.find('input[value="SAFE"]').setValue()
+      await sender.find('form').trigger('submit')
+      await flushPromises()
+    }
+    await send()
     expect(last('success')).toBe(re('submitted'))
     api.respondToSafetyCheck!.mockRejectedValue(new Error('x'))
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
+    await send()
     expect(last('error')).toBe(re('failed'))
     api.respondToSafetyCheck!.mockRejectedValue({ statusCode: 409, data: { error: { code: 'SAFETY_003', message: 'BE の日本語' } } })
-    await wrapper.find('form').trigger('submit')
-    await flushPromises()
+    await send()
     expect(last('error')).toBe(sc('error.already_responded'))
     await wrapper.setProps({ check: check(1, 'CLOSED', false) } as never)
     expect(wrapper.find('p').text()).toBe(re('closed'))
