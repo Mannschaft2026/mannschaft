@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toValue, watch, type Ref } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import ScopeDeniedEntry from './ScopeDeniedEntry.vue'
+import { TEAM_ACCESS_GATE_RELOAD } from '~/composables/useTeamAccessGate'
 import type { SupportedLocale } from '~/utils/normalizeLocale'
 import de from '~/locales/de/common.json'
 import en from '~/locales/en/common.json'
@@ -99,12 +102,13 @@ const ButtonStub = {
 }
 
 let wrapper: VueWrapper | undefined
-function mountEntry(scope: Scope) {
+function mountEntry(scope: Scope, options: { verifyDetail?: boolean, reloadGate?: () => Promise<void> } = {}) {
   wrapper = mount(ScopeDeniedEntry, {
-    props: { scopeType: scope, slug: SLUG },
+    props: { scopeType: scope, slug: SLUG, verifyDetail: options.verifyDetail },
     attachTo: document.body,
     global: {
       plugins: [createI18n({ legacy: false, locale: LOCALE, messages })],
+      provide: options.reloadGate ? { [TEAM_ACCESS_GATE_RELOAD]: options.reloadGate } : {},
       stubs: { Button: ButtonStub, NuxtLink: { template: '<a href="#"><slot /></a>' }, LoadingBounce: true },
     },
   })
@@ -324,5 +328,174 @@ describe.each(['TEAM', 'ORGANIZATION'] as const)('#4 申請・取消の後の読
     await nextTick()
 
     expect(document.activeElement).toBe(document.body)
+  })
+})
+
+// ───────── 検分（Codex）低-1〜低-3 ─────────
+
+function deferred() {
+  let resolve!: (v: unknown) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<unknown>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject, handler: (): Promise<unknown> => promise }
+}
+
+/** 部品の外にある、利用者が移ったフォーカスの先。 */
+let outside: HTMLButtonElement | undefined
+function focusOutside(): HTMLButtonElement {
+  outside = document.createElement('button')
+  outside.textContent = 'elsewhere'
+  document.body.appendChild(outside)
+  outside.focus()
+  expect(document.activeElement).toBe(outside)
+  return outside
+}
+afterEach(() => {
+  outside?.remove()
+  outside = undefined
+})
+
+describe.each(['TEAM', 'ORGANIZATION'] as const)('検分 低-1: 409 → 入口 404 → 本人 NONE の「見つかりません」でも理由を出す（%s）', (scope) => {
+  it('「見つかりません」と並べて alreadyApplied を role="alert" で出す（ScopeNotFound の中ではなく ScopeDeniedEntry の notFound の分岐に）', async () => {
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), fail(404))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'NONE' }))
+    on('POST', `${base(scope)}/follow`, fail(409, 'SUPPORTER_001'))
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+
+    const notFound = w.find(q('scope-not-found'))
+    expect(notFound.exists(), '前提: 見つかりませんに移った').toBe(true)
+    const message = w.find(q('supporter-entry-message'))
+    expect(message.exists(), '理由の文言が消えない').toBe(true)
+    expect(message.text()).toBe(t('common.supporterEntry.alreadyApplied'))
+    expect(message.attributes('role')).toBe('alert')
+    expect(notFound.element.contains(message.element), '共有の ScopeNotFound の中に入れない').toBe(false)
+  })
+
+  it('回帰の固定: 共有の ScopeNotFound はサポーター申請の文言を受け取らない（props・キーを持たない）', () => {
+    const source = readFileSync(resolve('app/components/ScopeNotFound.vue'), 'utf-8')
+    expect(source).not.toMatch(/supporterEntry|messageKey|defineProps/)
+  })
+})
+
+describe.each(['TEAM', 'ORGANIZATION'] as const)('検分 低-2: APPROVED に移ったらカードの見出しへフォーカス（%s）', (scope) => {
+  it('通常の申請で APPROVED（自動承認など）: フォーカスはカードの h2、approved は 1 回', async () => {
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'))
+    on('POST', `${base(scope)}/follow`, ok({}))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'APPROVED' }))
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    await flushPromises()
+
+    expect(w.emitted('approved')).toHaveLength(1)
+    const heading = w.find(`${q('supporter-entry-card')} h2`).element
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(heading)
+  })
+
+  it('409 の後の取り直しで APPROVED（別タブで承認済み）: フォーカスはカードの h2、approved は 1 回', async () => {
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), entryOk(scope, 'APPROVED'))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'APPROVED' }))
+    on('POST', `${base(scope)}/follow`, fail(409, 'SUPPORTER_001'))
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    await flushPromises()
+
+    expect(w.emitted('approved')).toHaveLength(1)
+    expect(document.activeElement).toBe(w.find(`${q('supporter-entry-card')} h2`).element)
+  })
+
+  it('子ページのゲート配下（TEAM_ACCESS_GATE_RELOAD）で APPROVED: ゲートの取り直しは 1 回、approved は 1 回、フォーカスはカードの h2', async () => {
+    const reloadGate = vi.fn(async () => {})
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'))
+    on('POST', `${base(scope)}/follow`, ok({}))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'APPROVED' }))
+    const w = mountEntry(scope, { reloadGate })
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    await flushPromises()
+
+    expect(reloadGate).toHaveBeenCalledTimes(1)
+    expect(w.emitted('approved')).toHaveLength(1)
+    expect(document.activeElement).toBe(w.find(`${q('supporter-entry-card')} h2`).element)
+  })
+
+  it.each([
+    ['通常の申請', ok({})],
+    ['409 の後の取り直し', fail(409, 'SUPPORTER_001')],
+  ] as const)('verifyDetail（親の childNotFound 経由）で %s が APPROVED → 判定し直して「見つかりません」になったら、最終のフォーカスはその h2（approved は 1 回）', async (_label, post) => {
+    on('GET', base(scope), fail(404), ok({ id: 1 }))
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), entryOk(scope, 'APPROVED'))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'APPROVED' }))
+    on('POST', `${base(scope)}/follow`, post)
+    const w = mountEntry(scope, { verifyDetail: true })
+    await flushPromises()
+    expect(w.find(q('supporter-entry-card')).exists(), '前提: 入口カード').toBe(true)
+
+    await press(w, 'supporter-entry-apply')
+    await flushPromises()
+    await nextTick()
+
+    expect(w.emitted('approved')).toHaveLength(1)
+    const notFound = w.find(q('scope-not-found'))
+    expect(notFound.exists(), '前提: 詳細が見えるようになり、判定し直して見つかりませんに移った').toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(notFound.find('h2').element)
+  })
+})
+
+describe.each(['TEAM', 'ORGANIZATION'] as const)('検分 低-3: 失効した操作の完了でフォーカスを奪わない（%s）', (scope) => {
+  it.each([
+    ['409 SUPPORTER_001', (d: ReturnType<typeof deferred>) => d.reject(apiError(409, 'SUPPORTER_001'))],
+    ['201', (d: ReturnType<typeof deferred>) => d.resolve({})],
+  ] as const)('申請の応答待ちの間に閉鎖 → 見つかりません → 利用者が別の要素へ移った後に、古い %s が届いてもフォーカスを動かさない', async (_label, settle) => {
+    const post = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), entryOk(scope, 'PENDING'))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'PENDING' }))
+    on('POST', `${base(scope)}/follow`, post.handler)
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    mocks.gateOpen.value = false
+    await nextTick()
+    await flushPromises()
+    expect(w.find(q('scope-not-found')).exists(), '前提: 閉鎖で見つかりませんに移った').toBe(true)
+    const elsewhere = focusOutside()
+
+    settle(post)
+    await flushPromises()
+    await nextTick()
+    await flushPromises()
+
+    expect(document.activeElement, '利用者が移したフォーカスのまま').toBe(elsewhere)
+  })
+
+  it('回帰の固定: 申請の応答待ちの間に slug を切り替え → 利用者が別の要素へ移った後に、古い 409 が届いてもフォーカスを動かさない', async () => {
+    const post = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'))
+    on('POST', `${base(scope)}/follow`, post.handler)
+    on('GET', `/api/v1/${scope === 'TEAM' ? 'teams' : 'organizations'}/other-scope/supporter-entry`, entryOk(scope, 'NONE', 'Other Club'))
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    await w.setProps({ slug: 'other-scope' })
+    await flushPromises()
+    expect(w.find(q('supporter-entry-card')).text()).toContain('Other Club')
+    const elsewhere = focusOutside()
+
+    post.reject(apiError(409, 'SUPPORTER_001'))
+    await flushPromises()
+    await nextTick()
+
+    expect(document.activeElement).toBe(elsewhere)
   })
 })

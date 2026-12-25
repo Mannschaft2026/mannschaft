@@ -224,3 +224,166 @@ describe.each(['TEAM', 'ORGANIZATION'] as const)('useSupporterEntry 申請の 40
     expect(e.messageKey.value).toBe('common.supporterEntry.applyFailed')
   })
 })
+
+// ───────── 検分（Codex）低-1・低-4: 409 後の取り直しの途中の失敗・競合 ─────────
+
+/** 外から決着させる保留の応答。 */
+function deferred() {
+  let resolve!: (v: unknown) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<unknown>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject, handler: (): Promise<unknown> => promise }
+}
+const baseOf = (scope: Scope, slug: string) => `/api/v1/${scope === 'TEAM' ? 'teams' : 'organizations'}/${slug}`
+const count = (method: string, url: string) => calls().filter(c => c.method === method && c.url === url).length
+
+describe.each(['TEAM', 'ORGANIZATION'] as const)('useSupporterEntry 409 後の取り直しの途中（検分 低-1・低-4。%s）', (scope) => {
+  it.each([
+    ['5xx', 500, 'common.supporterEntry.loadFailed'],
+    ['429', 429, 'common.supporterEntry.rateLimited'],
+  ] as const)('回帰の固定: 入口 200 の後に状態 GET が %s なら、entry のまま申請前の状態を保ち理由の文言を出す', async (_label, code, key) => {
+    const status = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), entryOk(scope, 'PENDING'))
+    on('GET', `${base(scope)}/follow/status`, status.handler)
+    on('POST', `${base(scope)}/follow`, conflict)
+    const e = setup(scope)
+    await flushPromises()
+
+    const pending = e.apply()
+    await flushPromises()
+    expect(count('GET', `${base(scope)}/supporter-entry`), '入口 GET は取り直した（初回 + 1）').toBe(2)
+    expect(count('GET', `${base(scope)}/follow/status`), '入口 200 の後に状態 GET を出している').toBe(1)
+    expect(e.submitting.value, '状態 GET の保留中は送信中').toBe(true)
+
+    status.reject(apiError(code))
+    await pending
+    await flushPromises()
+
+    expect(e.view.value).toBe('entry')
+    expect(e.followStatus.value, '取り直せなかったので入口 200 の PENDING も採らない（初回の値のまま）').toBe('NONE')
+    expect(e.messageKey.value).toBe(key)
+    expect(e.submitting.value).toBe(false)
+  })
+
+  it.each([
+    ['入口 NONE・本人 PENDING', 'NONE', 'PENDING'],
+    ['入口 PENDING・本人 NONE', 'PENDING', 'NONE'],
+    ['入口 NONE・本人 APPROVED', 'NONE', 'APPROVED'],
+  ] as const)('回帰の固定: 入口 200 の状態と本人の状態 GET が食い違う（%s）なら、本人の状態 GET を採る', async (_label, fromEntry, fromStatus) => {
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), entryOk(scope, fromEntry))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: fromStatus }))
+    on('POST', `${base(scope)}/follow`, conflict)
+    const e = setup(scope)
+    await flushPromises()
+
+    const approved = await e.apply()
+    await flushPromises()
+
+    expect(e.view.value).toBe('entry')
+    expect(e.followStatus.value).toBe(fromStatus)
+    expect(approved).toBe(fromStatus === 'APPROVED')
+  })
+
+  it('回帰の固定: 409 → 入口 404 → 本人の状態 NONE なら notFound に移り、文言 alreadyApplied を残す', async () => {
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), fail(404))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'NONE' }))
+    on('POST', `${base(scope)}/follow`, conflict)
+    const e = setup(scope)
+    await flushPromises()
+
+    await expect(e.apply()).resolves.toBe(false)
+    await flushPromises()
+
+    expect(e.view.value).toBe('notFound')
+    expect(e.followStatus.value).toBe('NONE')
+    expect(e.messageKey.value).toBe('common.supporterEntry.alreadyApplied')
+    expect(e.submitting.value).toBe(false)
+  })
+
+  it.each(['入口 GET', '状態 GET'] as const)('回帰の固定: 取り直しの %s の保留中に slug を切り替えたら、古い応答を捨て、新しい slug だけを判定する', async (held) => {
+    const hold = deferred()
+    const other = 'other-scope'
+    const slug = ref(SLUG)
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), held === '入口 GET' ? hold.handler : entryOk(scope, 'PENDING'))
+    on('GET', `${base(scope)}/follow/status`, held === '状態 GET' ? hold.handler : ok({ status: 'PENDING' }))
+    on('POST', `${base(scope)}/follow`, conflict)
+    on('GET', `${baseOf(scope, other)}/supporter-entry`, entryOk(scope, 'NONE'))
+    const e = setup(scope, slug)
+    await flushPromises()
+
+    const pending = e.apply()
+    await flushPromises()
+    expect(e.submitting.value, '取り直しの保留中は送信中').toBe(true)
+    const oldBefore = calls().filter(c => c.url.startsWith(base(scope))).length
+
+    slug.value = other
+    await nextTick()
+    await flushPromises()
+    hold.resolve(held === '入口 GET' ? { data: { scopeType: scope, name: 'Hidden', followStatus: 'PENDING' } } : { data: { status: 'PENDING' } })
+    await pending
+    await flushPromises()
+
+    expect(calls().filter(c => c.url.startsWith(base(scope))).length, '切替後に古い slug へ要求を出さない').toBe(oldBefore)
+    expect(count('GET', `${baseOf(scope, other)}/supporter-entry`), '新しい slug の入口 GET は 1 回').toBe(1)
+    expect(count('GET', `${baseOf(scope, other)}/follow/status`), '新しい slug は入口 200 なので状態 GET なし').toBe(0)
+    expect(calls().filter(c => c.method !== 'GET'), 'POST は最初の 1 回だけ').toHaveLength(1)
+    expect(e.view.value).toBe('entry')
+    expect(e.followStatus.value, '古い応答（PENDING）を採らない').toBe('NONE')
+    expect(e.messageKey.value, '古い 409 の文言を新しい slug に持ち込まない').toBeNull()
+    expect(e.submitting.value).toBe(false)
+  })
+
+  it.each(['入口 GET', '状態 GET'] as const)('回帰の固定: 取り直しの %s の保留中に閉鎖されたら、古い応答を捨てて notFound のまま、以後何も呼ばない', async (held) => {
+    const hold = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), held === '入口 GET' ? hold.handler : entryOk(scope, 'PENDING'))
+    on('GET', `${base(scope)}/follow/status`, held === '状態 GET' ? hold.handler : ok({ status: 'PENDING' }))
+    on('POST', `${base(scope)}/follow`, conflict)
+    const e = setup(scope)
+    await flushPromises()
+
+    const pending = e.apply()
+    await flushPromises()
+    mocks.gateOpen.value = false
+    await nextTick()
+    await flushPromises()
+    const before = calls().length
+
+    hold.resolve(held === '入口 GET' ? { data: { scopeType: scope, name: 'Hidden', followStatus: 'PENDING' } } : { data: { status: 'PENDING' } })
+    await pending
+    await flushPromises()
+
+    expect(calls().length, '閉鎖後は何も呼ばない').toBe(before)
+    expect(e.view.value).toBe('notFound')
+    expect(e.followStatus.value).toBe('NONE')
+    expect(e.submitting.value).toBe(false)
+  })
+
+  it.each(['入口 GET', '状態 GET'] as const)('回帰の固定: 取り直しの %s の保留中の連打は、送信中を保ち、追加の POST を出さない（return await を外す回帰を検出する）', async (held) => {
+    const hold = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), held === '入口 GET' ? hold.handler : entryOk(scope, 'PENDING'))
+    on('GET', `${base(scope)}/follow/status`, held === '状態 GET' ? hold.handler : ok({ status: 'PENDING' }))
+    on('POST', `${base(scope)}/follow`, conflict)
+    const e = setup(scope)
+    await flushPromises()
+
+    const first = e.apply()
+    await flushPromises()
+    expect(e.submitting.value, '取り直しの保留中は送信中').toBe(true)
+
+    await expect(e.apply()).resolves.toBe(false)
+    await expect(e.apply()).resolves.toBe(false)
+    await e.refresh()
+    await e.cancel()
+    await flushPromises()
+    expect(e.submitting.value, '連打の後も送信中').toBe(true)
+    expect(count('POST', `${base(scope)}/follow`), 'POST は 1 回だけ').toBe(1)
+    expect(count('DELETE', `${base(scope)}/follow`)).toBe(0)
+
+    hold.resolve(held === '入口 GET' ? { data: { scopeType: scope, name: 'Hidden', followStatus: 'PENDING' } } : { data: { status: 'PENDING' } })
+    await first
+    await flushPromises()
+    expect(e.submitting.value).toBe(false)
+    expect(e.followStatus.value).toBe('PENDING')
+    expect(count('POST', `${base(scope)}/follow`)).toBe(1)
+  })
+})
