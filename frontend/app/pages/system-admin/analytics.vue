@@ -52,10 +52,14 @@ const moduleRanking = ref<AnyRecord | null>(null)
 const revenueSummaryError = ref(false)
 const revenueTrendError = ref(false)
 
+/** 最後に始めた取得の番号。期間を続けて変えたとき、遅れて届いた前の期間の応答を捨てるために使う。 */
+let latestLoad = 0
+
 async function load() {
+  const current = ++latestLoad
+  let summaryFailed = false
+  let trendFailed = false
   loading.value = true
-  revenueSummaryError.value = false
-  revenueTrendError.value = false
   try {
     const range = getPeriodRange(selectedPeriod.value)
     // 1 API の不通で全体を白紙化しない部分描画。ただし収益系（課金・🔴）は失敗をエラー状態として
@@ -63,12 +67,12 @@ async function load() {
     const [summary, trend, users, churn, modules] = await Promise.all([
       analyticsApi.getRevenueSummary().catch((e) => {
         console.error('[system-admin] 収益サマリの取得に失敗', e)
-        revenueSummaryError.value = true
+        summaryFailed = true
         return null
       }),
       analyticsApi.getRevenueTrend(range).catch((e) => {
         console.error('[system-admin] 収益トレンドの取得に失敗', e)
-        revenueTrendError.value = true
+        trendFailed = true
         return null
       }),
       analyticsApi.getUsersTrend(range).catch((e) => {
@@ -84,15 +88,18 @@ async function load() {
         return null
       }),
     ])
+    if (current !== latestLoad) return
+    revenueSummaryError.value = summaryFailed
+    revenueTrendError.value = trendFailed
     revenueSummary.value = (summary as { data: AnyRecord } | null)?.data ?? null
     revenueTrend.value = (trend as { data: AnyRecord } | null)?.data ?? null
     usersTrend.value = (users as { data: AnyRecord } | null)?.data ?? null
     churnAnalysis.value = (churn as { data: AnyRecord } | null)?.data ?? null
     moduleRanking.value = (modules as { data: AnyRecord } | null)?.data ?? null
   } catch {
-    notification.error(t('admin_system.analytics.load_failed'))
+    if (current === latestLoad) notification.error(t('admin_system.analytics.load_failed'))
   } finally {
-    loading.value = false
+    if (current === latestLoad) loading.value = false
   }
 }
 

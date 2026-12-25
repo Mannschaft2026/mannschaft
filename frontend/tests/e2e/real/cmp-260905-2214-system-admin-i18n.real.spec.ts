@@ -61,9 +61,19 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       data: { email: 'e2e-user@test.mannschaft.local' },
     })
     expect(reset.ok()).toBe(true)
-    const banner = await page.request.post(`${API}/incident-banners`, { data: { message: 'i18n', level: 'INFO' } })
-    expect(banner.ok()).toBe(true)
-    created.add(`${API}/incident-banners/${((await banner.json()) as { data: { id: string } }).data.id}`)
+    // 下書きで期間なしのものと、列の幅を取る「公開中・期間あり・長い対象ページ」のもの
+    const bannerUrls: string[] = []
+    for (const extra of [
+      {},
+      { pagePattern: '/organizations/*/recruitment-listings/**', startsAt: '2020-01-01T00:00:00Z', endsAt: '2099-12-31T00:00:00Z' },
+    ]) {
+      const banner = await page.request.post(`${API}/incident-banners`, { data: { message: 'i18n', level: 'WARNING', ...extra } })
+      expect(banner.ok()).toBe(true)
+      const url = `${API}/incident-banners/${((await banner.json()) as { data: { id: string } }).data.id}`
+      created.add(url)
+      bannerUrls.push(url)
+    }
+    expect((await page.request.post(`${bannerUrls[1]}/publish`)).ok()).toBe(true)
 
     for (const lang of LANGS) {
       await switchLanguage(page, current, lang)
@@ -124,6 +134,7 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await tooltip(page, i.reload!)
       await shot(page, info, `banners-${lang}`)
       // 右端の操作列まで、横に送らなくても見える
+      await expect(page.locator('main tbody .pi-eye-slash').first()).toBeVisible()
       const table = page.locator('main .p-datatable-table-container').first()
       expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth), `${lang}: 表のはみ出し`).toBeLessThanOrEqual(0)
       await page.locator('main tbody tr').first().getByRole('button', { name: b.edit!, exact: true }).click()
@@ -214,13 +225,17 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
 
 test('SYSTEM_ADMIN: 分析の2つのグラフが描かれ、期間を変えても描き直される', async ({ page }, info) => {
   await loginAsOperator(page)
-  // 集計はバッチが作り、画面や API からは作れない。今月の集計が無い環境では確かめられない
-  const today = new Date().toISOString().slice(0, 10)
+  // 集計はバッチが作り、画面や API からは作れない。今月と先月の集計が無い環境では確かめられない
+  const today = new Date()
+  const day = (monthOffset: number, date: number) =>
+    new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + monthOffset, date)).toISOString().slice(0, 10)
   for (const kind of ['revenue', 'users']) {
-    const res = await page.request.get(`${API}/analytics/${kind}/trend?from=${today.slice(0, 7)}-01&to=${today}`)
-    expect(res.ok()).toBe(true)
-    const { data } = (await res.json()) as { data: { points: unknown[] } }
-    test.skip(data.points.length === 0, `今月の analytics_daily_${kind} が空`)
+    for (const [from, to] of [[day(0, 1), day(1, 0)], [day(-1, 1), day(0, 0)]]) {
+      const res = await page.request.get(`${API}/analytics/${kind}/trend?from=${from}&to=${to}`)
+      expect(res.ok()).toBe(true)
+      const { data } = (await res.json()) as { data: { points: unknown[] } }
+      test.skip(data.points.length === 0, `analytics_daily_${kind} の ${from}〜${to} が空`)
+    }
   }
   await open(page, '/system-admin/analytics', 'ja')
   /** 何か描かれている（全画素が透明ではない）canvas の数。 */
@@ -232,7 +247,7 @@ test('SYSTEM_ADMIN: 分析の2つのグラフが描かれ、期間を変えて�
   await expect.poll(drawn, { timeout: 60_000 }).toBe(2)
   await shot(page, info, 'charts-this-month')
   const a = messages('ja', 'admin_system').analytics!
-  for (const period of ['last_3_months', 'this_year']) {
+  for (const period of ['last_month', 'last_3_months', 'this_year']) {
     await page.locator('main .p-select').click()
     const reloaded = page.waitForResponse((r) => r.url().includes('/analytics/users/trend'))
     await page.getByRole('option', { name: a[period]!, exact: true }).click()

@@ -90,8 +90,25 @@ describe('システム管理の分析: グラフの描画', () => {
     ])
   })
 
+  it('期間を続けて変えたとき、遅れて届いた前の期間の応答で上書きしない', async () => {
+    await mount()
+    const select = (period: string) => wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', period)
+    let finishOld: (value: unknown) => void = () => {}
+    api.getRevenueTrend.mockReturnValueOnce(new Promise((resolve) => (finishOld = resolve)))
+    select('this_year')
+    await flushPromises()
+    api.getRevenueTrend.mockResolvedValue(revenue(['2026-12-01', 250]))
+    api.getUsersTrend.mockResolvedValue(users(['2026-12-01', 8, 2]))
+    select('last_month')
+    await flushPromises()
+    finishOld(revenue(['2026-01', 1]))
+    await flushPromises()
+    expect(charts().map((c) => c?.labels)).toEqual([['2026-12-01'], ['2026-12-01']])
+  })
+
   // BE は集計の粒度ごとに期間の上限を持ち（日次は90日）、超えると 400 を返す
   it.each([
+    { period: 'this_month', granularity: 'DAILY', maxDays: 90 },
     { period: 'last_month', granularity: 'DAILY', maxDays: 90 },
     { period: 'last_3_months', granularity: 'WEEKLY', maxDays: 364 },
     { period: 'this_year', granularity: 'MONTHLY', maxDays: 366 },

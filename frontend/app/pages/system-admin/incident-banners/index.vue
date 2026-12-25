@@ -462,7 +462,8 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         <!-- 操作 -->
         <Column :header="t('incident_banner.table.actions')" style="width: 16rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
-            <div class="flex flex-wrap items-center gap-1">
+            <!-- 日本語・中国語のボタンの文言が、狭い列で1文字ずつ折れないようにする -->
+            <div class="flex flex-wrap items-center gap-1 break-keep">
               <Button
                 :label="t('button.edit')"
                 icon="pi pi-pencil"
