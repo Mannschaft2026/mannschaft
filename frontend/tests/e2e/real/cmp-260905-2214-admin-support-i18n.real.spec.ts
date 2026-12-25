@@ -17,15 +17,13 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
 import {
-  BE, LANGS, PASSWORD, button, denyDirectAccess, expectTranslated, loginAsOperator, messages, open, shot,
-  switchLanguage, type Lang,
+  BE, LANGS, PASSWORD, TEAM_ADMIN, adminTeam, button, denyDirectAccess, denyOutsiders, expectTranslated,
+  loginAsOperator, messages, open, selectTeam, shot, switchLanguage, type Lang,
 } from './helpers/admin-i18n'
 
 test.use({ storageState: { cookies: [], origins: [] } })
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(600_000)
-
-const TEAM_ADMIN = 'e2e-dummy-1@test.mannschaft.local'
 
 const toast = (page: Page, text: string) =>
   expect(page.locator('.p-toast').getByText(text, { exact: true }).first()).toBeVisible({ timeout: 30_000 })
@@ -39,20 +37,6 @@ async function expectOptions(page: Page, index: number, root: string, labels: st
   await expectTranslated(page, '.p-select-overlay', lang)
   await page.keyboard.press('Escape')
   await expect(page.locator('.p-select-overlay')).toHaveCount(0)
-}
-
-/** 選択中のチームを、実際に所属するチームにする。 */
-async function selectTeam(page: Page) {
-  const res = await page.request.get(`${BE}/api/v1/me/teams`)
-  expect(res.ok()).toBe(true)
-  const team = ((await res.json()) as { data: { id: number; name: string; role: string }[] }).data.find(
-    (t) => t.role === 'ADMIN',
-  )!
-  await page.addInitScript(
-    (t) => localStorage.setItem('currentScope', JSON.stringify({ type: 'team', id: String(t.id), name: t.name })),
-    team,
-  )
-  return team
 }
 
 test('SYSTEM_ADMIN: 6言語でお知らせ・異議申立て・ユーザーの文言が訳で出る', async ({ page }, info) => {
@@ -138,7 +122,7 @@ test('SYSTEM_ADMIN: 6言語でお知らせ・異議申立て・ユーザーの�
 
 test('チーム ADMIN: 6言語でフィードバックの文言が訳で出る', async ({ page }, info) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
-  await selectTeam(page)
+  await selectTeam(page, await adminTeam(page))
   let current: Lang = 'ja'
   try {
     for (const lang of LANGS) {
@@ -167,24 +151,4 @@ denyDirectAccess({
   '/admin/appeals': ja.appeals!.title!,
   '/admin/users': ja.users!.title!,
 })
-
-test('フィードバック: 対象チームに属さない利用者と SYSTEM_ADMIN は、チームを選んでも入れない', async ({ page, browser }) => {
-  await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
-  const team = await selectTeam(page)
-  for (const email of ['e2e-user@test.mannschaft.local', 'e2e-operator@test.mannschaft.local']) {
-    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
-    const other = await context.newPage()
-    await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
-    await other.addInitScript(
-      (t) => localStorage.setItem('currentScope', JSON.stringify({ type: 'team', id: String(t.id), name: t.name })),
-      team,
-    )
-    const calls: string[] = []
-    other.on('request', (r) => { if (r.url().includes('/api/v1/admin/feedbacks')) calls.push(r.url()) })
-    await other.goto('/admin/feedbacks', { waitUntil: 'domcontentloaded', timeout: 180_000 })
-    await other.waitForURL(/\/(dashboard|admin)(\/?$|\?)/, { timeout: 60_000 })
-    await expect(other.getByRole('heading', { name: ja.feedbacks!.title!, exact: true })).toHaveCount(0)
-    expect(calls).toEqual([])
-    await context.close()
-  }
-})
+denyOutsiders({ '/admin/feedbacks': ja.feedbacks!.title! }, '/api/v1/admin/feedbacks')

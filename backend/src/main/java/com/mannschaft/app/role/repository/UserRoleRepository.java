@@ -3444,4 +3444,148 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("DELETE FROM UserRoleEntity ur WHERE ur.teamId = :teamId AND ur.roleId = :roleId")
     int deleteAllByTeamIdAndRoleId(@Param("teamId") Long teamId, @Param("roleId") Long roleId);
+
+    /**
+     * 指定ユーザーが DEPUTY_ADMIN で、指定 Permission を<b>権限グループで委任されている</b>件数（CMP-261224-1218）。
+     *
+     * <p>{@link #countDeputyAdminWithPermissionInTeam} と違い、{@code role_permissions} の既定付与
+     * （{@code is_default = 1}）を数えない（F01.2: 副管理者の権限は委任されたものだけ）。所属・利用者状態・
+     * グループのスコープと論理削除の条件は同じ。</p>
+     */
+    @Query(value =
+            "SELECT COUNT(*) FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.team_id = :teamId " +
+            "  AND r.name = 'DEPUTY_ADMIN' " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships active_ms " +
+            "    WHERE active_ms.user_id = ur.user_id " +
+            "      AND active_ms.scope_type = 'TEAM' " +
+            "      AND active_ms.scope_id = ur.team_id " +
+            "      AND active_ms.left_at IS NULL " +
+            "  ) " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM user_permission_groups upg " +
+            "    JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "    JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "    JOIN permissions p ON p.id = pgp.permission_id " +
+            "    WHERE upg.user_id = ur.user_id " +
+            "      AND pg.team_id = ur.team_id " +
+            "      AND pg.deleted_at IS NULL " +
+            "      AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "      AND p.name = :permissionName " +
+            "  ) " +
+            "  AND ur.user_id = :userId",
+            nativeQuery = true)
+    long countDeputyAdminWithDelegatedPermissionInTeam(
+            @Param("userId") Long userId,
+            @Param("teamId") Long teamId,
+            @Param("permissionName") String permissionName);
+
+    /**
+     * 指定 Permission を権限グループで委任されている、いま所属している DEPUTY_ADMIN のユーザー ID 一覧
+     * （CMP-261224-1218。条件は {@link #countDeputyAdminWithDelegatedPermissionInTeam} と同じ）。
+     */
+    @Query(value =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.team_id = :teamId " +
+            "  AND r.name = 'DEPUTY_ADMIN' " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships active_ms " +
+            "    WHERE active_ms.user_id = ur.user_id " +
+            "      AND active_ms.scope_type = 'TEAM' " +
+            "      AND active_ms.scope_id = ur.team_id " +
+            "      AND active_ms.left_at IS NULL " +
+            "  ) " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM user_permission_groups upg " +
+            "    JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "    JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "    JOIN permissions p ON p.id = pgp.permission_id " +
+            "    WHERE upg.user_id = ur.user_id " +
+            "      AND pg.team_id = ur.team_id " +
+            "      AND pg.deleted_at IS NULL " +
+            "      AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "      AND p.name = :permissionName " +
+            "  )",
+            nativeQuery = true)
+    List<Long> findDelegatedDeputyAdminUserIdsByTeamId(@Param("teamId") Long teamId,
+            @Param("permissionName") String permissionName);
+
+    /**
+     * 指定ユーザーが DEPUTY_ADMIN で、指定 Permission を<b>権限グループで委任されている</b>件数（CMP-261224-1218）。
+     *
+     * <p>{@link #countDeputyAdminWithPermissionInOrganization} と違い、{@code role_permissions} の既定付与
+     * （{@code is_default = 1}）を数えない（F01.2: 副管理者の権限は委任されたものだけ）。所属・利用者状態・
+     * グループのスコープと論理削除の条件は同じ。</p>
+     */
+    @Query(value =
+            "SELECT COUNT(*) FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.organization_id = :organizationId " +
+            "  AND r.name = 'DEPUTY_ADMIN' " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships active_ms " +
+            "    WHERE active_ms.user_id = ur.user_id " +
+            "      AND active_ms.scope_type = 'ORGANIZATION' " +
+            "      AND active_ms.scope_id = ur.organization_id " +
+            "      AND active_ms.left_at IS NULL " +
+            "  ) " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM user_permission_groups upg " +
+            "    JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "    JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "    JOIN permissions p ON p.id = pgp.permission_id " +
+            "    WHERE upg.user_id = ur.user_id " +
+            "      AND pg.organization_id = ur.organization_id " +
+            "      AND pg.deleted_at IS NULL " +
+            "      AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "      AND p.name = :permissionName " +
+            "  ) " +
+            "  AND ur.user_id = :userId",
+            nativeQuery = true)
+    long countDeputyAdminWithDelegatedPermissionInOrganization(
+            @Param("userId") Long userId,
+            @Param("organizationId") Long organizationId,
+            @Param("permissionName") String permissionName);
+
+    /**
+     * 指定 Permission を権限グループで委任されている、いま所属している DEPUTY_ADMIN のユーザー ID 一覧
+     * （CMP-261224-1218。条件は {@link #countDeputyAdminWithDelegatedPermissionInOrganization} と同じ）。
+     */
+    @Query(value =
+            "SELECT DISTINCT ur.user_id FROM user_roles ur " +
+            "JOIN roles r ON r.id = ur.role_id " +
+            "JOIN users u ON u.id = ur.user_id " +
+            "WHERE ur.organization_id = :organizationId " +
+            "  AND r.name = 'DEPUTY_ADMIN' " +
+            "  AND u.deleted_at IS NULL AND u.status = 'ACTIVE' " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM memberships active_ms " +
+            "    WHERE active_ms.user_id = ur.user_id " +
+            "      AND active_ms.scope_type = 'ORGANIZATION' " +
+            "      AND active_ms.scope_id = ur.organization_id " +
+            "      AND active_ms.left_at IS NULL " +
+            "  ) " +
+            "  AND EXISTS ( " +
+            "    SELECT 1 FROM user_permission_groups upg " +
+            "    JOIN permission_groups pg ON pg.id = upg.group_id " +
+            "    JOIN permission_group_permissions pgp ON pgp.group_id = pg.id " +
+            "    JOIN permissions p ON p.id = pgp.permission_id " +
+            "    WHERE upg.user_id = ur.user_id " +
+            "      AND pg.organization_id = ur.organization_id " +
+            "      AND pg.deleted_at IS NULL " +
+            "      AND pg.target_role = 'DEPUTY_ADMIN' " +
+            "      AND p.name = :permissionName " +
+            "  )",
+            nativeQuery = true)
+    List<Long> findDelegatedDeputyAdminUserIdsByOrganizationId(@Param("organizationId") Long organizationId,
+            @Param("permissionName") String permissionName);
 }

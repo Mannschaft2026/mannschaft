@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1048",
+  "scope": "app",
+  "implementation": {
+    "pr": 6232,
+    "sha": "2b601b796fe8df823289a038b9992c2fc38adc97",
+    "note": "本戦役は 4 本の PR で実装した。implementation には最後の PR-3 #6232（head 2b601b796f、2026-12-24T15:52:44Z にマージ、main の merge commit f241155606）を置く。先行の PR はいずれもマージ済み: 施術記録の担当者の検証 #5891（head de957974fd、2026-12-16T16:43:17Z、merge commit b6bab287ca）、PR-1 SERVE_AS_STAFF 権限と共通判定 #5912（head 1b7c186f5a、2026-12-23T02:28:45Z、merge commit e7730ff6eb）、PR-2 予約枠・テンプレ・ラインの担当者検証 #6189（head 13e71a78ea、2026-12-23T11:03:01Z、merge commit 34f027a304）。#6232 の head の PR CI はすべて success（skipped 2 件: Docker ビルド検証（main push のみ）・Sidebar module reachability）"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC0-1",
+      "description": "施術記録の作成・更新・一括作成（ALL_OR_NOTHING・BEST_EFFORT）・複製で、担当者になれない人（在籍なし・ロール不適・他テナント・SUPPORTER・存在しない ID）は 422 SERVICE_RECORD_023 で行が変わらない。判定はカルテの正本（ScopeContentAccessGate#isActiveTeamStaff）を流用し、一括作成は 1 回の一括判定（PR #5891）",
+      "tests": [
+        {
+          "name": "ServiceRecordStaffMatrixIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordStaffMatrixIT.java"
+        },
+        {
+          "name": "ServiceRecordServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordServiceTest.java"
+        },
+        {
+          "name": "PR #5891",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/5891"
+        }
+      ]
+    },
+    {
+      "id": "AC1-1",
+      "description": "権限 SERVE_AS_STAFF がカタログに 1 行（scope=TEAM）あり、ADMIN だけ is_default=1。native クエリ 2 本が Flyway の実スキーマで動く（PR #5912）",
+      "tests": [
+        {
+          "name": "DeadPermissionCatalogFlywayIT#serveAsStaffIsRegisteredInCatalogAndGrantedToAdminOnly・#serveAsStaffNativeQueriesRunOnFlywaySchema",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/DeadPermissionCatalogFlywayIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC1-2",
+      "description": "担当対象者の総当たり。真は ADMIN・権限なしの DEPUTY_ADMIN・SERVE_AS_STAFF の MEMBER 向けグループを持つ MEMBER。偽はグループなし・権限を含まないグループ・DEPUTY 向けグループだけ・論理削除・他チーム・組織・SUPPORTER・GUEST・SYSTEM_ADMIN と在籍状態 6 種。カルテの作成・更新・コピー・候補 API が一致する（PR #5912）",
+      "tests": [
+        {
+          "name": "ChartStaffMatrixIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC1-3",
+      "description": "施術記録の総当たりに SERVE_AS_STAFF まわりの役割の行がある（PR #5912）",
+      "tests": [
+        {
+          "name": "ServiceRecordStaffMatrixIT#matrix",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordStaffMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC1-4",
+      "description": "担当候補の照会回数が候補者数（権限を持つ MEMBER 混在 5 人・20 人）に依らず一定（PR #5912）",
+      "tests": [
+        {
+          "name": "ChartStaffCandidateN1IT#sqlCountDoesNotGrowWithStaffPermissionMembers",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chart/service/ChartStaffCandidateN1IT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC1-5",
+      "description": "FE の権限名が 6 言語で網羅され、権限グループ作成ダイアログに注記 3 種が出る（PR #5912）",
+      "tests": [
+        {
+          "name": "permission-names-coverage.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/permission-names-coverage.spec.ts"
+        },
+        {
+          "name": "TeamPermissionGroupFormDialog.spec.ts PF-15〜17",
+          "evidence": "frontend/tests/unit/components/team/TeamPermissionGroupFormDialog.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC1-6",
+      "description": "SERVE_AS_STAFF だけの MEMBER はカルテ・施術記録の管理が 403、権限なしの DEPUTY のカルテ管理も 403、他チームの ADMIN も 403。行は変わらない（PR #5912）",
+      "tests": [
+        {
+          "name": "ChartStaffMatrixIT#serveAsStaffDoesNotGrantChartManagement",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chart/ChartStaffMatrixIT.java"
+        },
+        {
+          "name": "ServiceRecordStaffMatrixIT#serveAsStaffMemberCannotManageServiceRecords",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordStaffMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC1-7",
+      "description": "実効権限: グループなし→既定、SERVE_AS_STAFF だけ→{SERVE_AS_STAFF}、複数→和集合、1 つ外す→担当者のまま、最後を外す→既定に戻り担当者でない。AC1-8: hasPermission との違い 5 点（PR #5912）",
+      "tests": [
+        {
+          "name": "ServeAsStaffPermissionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/ServeAsStaffPermissionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC2-1",
+      "description": "予約枠・テンプレ・ラインの作成・更新の 6 経路で、役割 × 状態の総当たりで担当になれる ⇔ 保存できる。なれない人・存在しない人は 422 RESERVATION_057 で行が不変。更新は同じ人でも毎回検証。null・省略は検証せず担当据え置き（AC2-2）（PR #6189）",
+      "tests": [
+        {
+          "name": "ReservationStaffMatrixIT#matrix・#matrix_missingUser・#create_withoutStaff_passes",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationStaffMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC2-3",
+      "description": "判定の順（404 → 既存の入力検証 → 057 → テンプレ重複 007）と境界値。他チームの ID は担当の適否に関係なく同じ応答本文（PR #6189）",
+      "tests": [
+        {
+          "name": "ReservationStaffMatrixIT#order_*",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationStaffMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC2-4",
+      "description": "テンプレの担当検証を新しい判定と 057 に置き換え、isMemberForWrite を呼ばない（PR #6189）",
+      "tests": [
+        {
+          "name": "ReservationSlotTemplateServiceTest#staffIsCheckedByAssignableStaffRule",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/service/ReservationSlotTemplateServiceTest.java"
+        },
+        {
+          "name": "ReservationStaffValidatorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/service/ReservationStaffValidatorTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC2-5",
+      "description": "操作者の認可: SERVE_AS_STAFF だけの MEMBER・他チームの ADMIN は 6 経路・テンプレ一覧・手動 generate・臨時営業・営業時間の保存が 403 で行が不変。MANAGE_RESERVATIONS の無い副管理者は通る（PR #6189）",
+      "tests": [
+        {
+          "name": "ReservationStaffMatrixIT#operatorAuthorization_forbidden・#operatorAuthorization_deputyWithoutPermissionPasses",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationStaffMatrixIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC2-6",
+      "description": "テンプレ PATCH の clearStaffUserId の表（省略・false・なれる人・なれない人・存在しない ID × clear の有無）。clear と担当の同時送信は外れる。重複 007 で失敗すると戻る（PR #6189）",
+      "tests": [
+        {
+          "name": "ReservationStaffMatrixIT#templateClear_table",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationStaffMatrixIT.java"
+        },
+        {
+          "name": "ReservationTemplateStaffClearRollbackIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationTemplateStaffClearRollbackIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC2-7",
+      "description": "OpenAPI と生成型を再生成してコミット（PR #6189・#6232）",
+      "tests": [
+        {
+          "name": "docs/openapi.json",
+          "evidence": "docs/openapi.json"
+        },
+        {
+          "name": "frontend/app/types/generated/index.ts",
+          "evidence": "frontend/app/types/generated/index.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC3-1",
+      "description": "テンプレから枠を作る 5 経路（テンプレの保存・営業時間の保存・日次バッチ・手動 generate・臨時営業）で、テンプレの担当者が担当スタッフになれないなら枠は担当なしで作り、通知が出る。既存の枠とテンプレの担当者は変えない（AC3-2）（PR #6232）",
+      "tests": [
+        {
+          "name": "ReservationTemplateStaffWarningIT#path1〜path5・#existingSlotsKeepStaff",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationTemplateStaffWarningIT.java"
+        },
+        {
+          "name": "ReservationSlotGenerationStaffTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/service/ReservationSlotGenerationStaffTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC3-3",
+      "description": "通知は直るまで 1 回だけ（逐次・並行）。外す・直す・資格の回復で解除し、再びなれなくなれば再通知（AC3-4）。競合（担当者以外の保存・古い担当者についての判定）で列を壊さない（AC3-12）（PR #6232）",
+      "tests": [
+        {
+          "name": "ReservationTemplateStaffWarningIT#onlyOnce_sequential・#onlyOnce_concurrent・#resetAndRenotify・#nonStaffUpdate_keepsColumn・#staleJudgement_doesNotTouchNewStaff",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationTemplateStaffWarningIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC3-5",
+      "description": "一覧・作成・更新の応答の staffAssignable（担当者なしは null）。一覧の照会回数が一定（N+1 なし）。SQL の本数がテンプレの数に依らない（AC3-14）（PR #6232）",
+      "tests": [
+        {
+          "name": "ReservationTemplateStaffWarningIT#list_staffAssignable・#list_queryCountConstant・#statementCount_constant・#allNull_noJudgementSql",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationTemplateStaffWarningIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC3-6",
+      "description": "宛先は在籍中の ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN で、他チームを除き、まとめて 1 件。宛先 0 人なら確保しない（AC3-15）。判定の失敗は生成全体の失敗、警告の失敗は生成を止めない（AC3-16）（PR #6232）",
+      "tests": [
+        {
+          "name": "ReservationTemplateStaffWarningIT#recipients_andAggregation・#noRecipients_noClaim",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/ReservationTemplateStaffWarningIT.java"
+        },
+        {
+          "name": "ReservationGenerationStaffGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/service/ReservationGenerationStaffGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC3-7",
+      "description": "通知の中身（RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE・本文の件数・遷移先）・宛先の言語・宛先ごとの失敗の切り離し（PR #6232）",
+      "tests": [
+        {
+          "name": "ReservationTemplateStaffWarningNotificationListenerTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/reservation/event/ReservationTemplateStaffWarningNotificationListenerTest.java"
+        },
+        {
+          "name": "NotificationTypeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/NotificationTypeTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC3-FE",
+      "description": "週間テンプレ一覧の「担当者を確認」の印と担当者名、編集画面の警告と「担当者を外す」（PATCH clearStaffUserId だけ）、生成失敗の警告、外す操作と保存の排他、390px、6 言語。担当者を選ぶ UI は出さない（F03.4.5 §391）（PR #6232）",
+      "tests": [
+        {
+          "name": "WeeklyScheduleManager.staffWarning.spec.ts STAFF-1〜11",
+          "evidence": "frontend/tests/unit/components/reservation/WeeklyScheduleManager.staffWarning.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-REAL",
+      "description": "実機E2E（main f241155606、実 BE・実 FE・検証専用 MySQL、モックなし）: 権限グループの作成・割当の画面、カルテ・施術記録の担当者の選択肢と 422、予約 6 経路の 422 RESERVATION_057 と DB 不変、担当者を外す、生成時の担当なし・通知 1 回・警告と解消、権限なし 6 人 × 11 操作の拒否と URL 直打ち、閉鎖キー false の通知種別、ja・en の文言の 8 項目がすべて合格",
+      "tests": [
+        {
+          "name": "実機E2E 記録（8 項目すべて合格）",
+          "evidence": "docs/evidence/CMP-261216-1048-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-EXPL",
+      "description": "アリシゼーション（住民 5 体。1 回目は BE の故障で無効にし、立て直してやり直した）: 担当になれない人が担当にならず、警告と外す操作が働き、お客さん・他チームの ADMIN の書き換えは 1 件も通らない。範囲外の不備を起票",
+      "tests": [
+        {
+          "name": "アリシゼーション記録",
+          "evidence": "docs/evidence/CMP-261216-1048-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51543774706,
+      "note": "PR #6232: Backend — CI (PR Check) success（Compile & Test・ArchUnit・Non-JST timezone contract・Test shard 0〜7・Backend Docker image build）"
+    },
+    {
+      "runId": 51543774879,
+      "note": "PR #6232: Frontend — CI (PR Check) success（Install: npm audit・Lint・Type check・Unit test）"
+    },
+    {
+      "runId": 51543774732,
+      "note": "PR #6232: Frontend — E2E (PR Check) success（Smoke E2E）"
+    },
+    {
+      "runId": 51543774627,
+      "note": "PR #6232: PR 軽量検査 success"
+    },
+    {
+      "runId": 51543774782,
+      "note": "PR #6232: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 51543774848,
+      "note": "PR #6232: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 51543774768,
+      "note": "PR #6232: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 51543774707,
+      "note": "PR #6232: 型定義自動生成チェック（generate:types 差分チェック）success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6232",
+      "note": "#6232 は Codex の検分で出た P2 2 件を同じブランチで red→green で修正した。#5912 は Codex の軍議検分を通した陣立て書（改訂第 2 版）に基づく。各 PR の本文に試練の red と green、受け入れ条件と試験の対応がある: https://github.com/Mannschaft2026/mannschaft/pull/5891 、https://github.com/Mannschaft2026/mannschaft/pull/5912 、https://github.com/Mannschaft2026/mannschaft/pull/6189 、https://github.com/Mannschaft2026/mannschaft/pull/6232"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1048-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1048-exploratory.md"
+    }
+  },
+  "regressions": []
+}

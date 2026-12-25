@@ -3,6 +3,7 @@ package com.mannschaft.app.gdpr;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.StorageService;
+import com.mannschaft.app.gdpr.dto.DataExportResponse;
 import com.mannschaft.app.gdpr.entity.DataExportEntity;
 import com.mannschaft.app.gdpr.repository.DataExportRepository;
 import com.mannschaft.app.gdpr.service.DataExportService;
@@ -63,15 +64,19 @@ class DataExportServiceTest {
             given(dataExportRepository.findTopByUserIdOrderByCreatedAtDesc(USER_ID))
                     .willReturn(Optional.empty());
 
+            LocalDateTime createdAt = LocalDateTime.of(2026, 12, 24, 9, 0);
             DataExportEntity newEntity = DataExportEntity.builder()
+                    .id(42L)
+                    .createdAt(createdAt)
                     .userId(USER_ID)
                     .status("PENDING")
                     .build();
             given(dataExportRepository.save(any(DataExportEntity.class))).willReturn(newEntity);
 
-            DataExportEntity result = service.requestExport(USER_ID, null);
+            DataExportResponse result = service.requestExport(USER_ID, null);
 
-            assertThat(result).isNotNull();
+            assertThat(result.getExportId()).isEqualTo(42L);
+            assertThat(result.getCreatedAt()).isEqualTo(createdAt);
             assertThat(result.getStatus()).isEqualTo("PENDING");
             verify(dataExportRepository).save(any(DataExportEntity.class));
         }
@@ -119,7 +124,7 @@ class DataExportServiceTest {
                     .build();
             given(dataExportRepository.save(any())).willReturn(newEntity);
 
-            DataExportEntity result = service.requestExport(USER_ID, null);
+            DataExportResponse result = service.requestExport(USER_ID, null);
 
             assertThat(result.getStatus()).isEqualTo("PENDING");
         }
@@ -130,18 +135,37 @@ class DataExportServiceTest {
     class GetExportStatus {
 
         @Test
-        @DisplayName("正常系: 最新エクスポートのEntityが返る")
-        void 正常_最新エンティティ返却() {
-            DataExportEntity entity = DataExportEntity.builder()
+        @DisplayName("正常系: 最新エクスポートの状態を返し、ファイル情報はCOMPLETEDでのみ公開する")
+        void 正常_最新状態と完了時のみファイル情報を返す() {
+            LocalDateTime completedAt = LocalDateTime.of(2026, 12, 24, 9, 0);
+            LocalDateTime expiresAt = completedAt.plusDays(7);
+            DataExportEntity completed = DataExportEntity.builder()
+                    .id(42L)
                     .userId(USER_ID)
                     .status("COMPLETED")
+                    .progressPercent(100)
+                    .progressStep("completed")
+                    .fileSize(2048L)
+                    .expiresAt(expiresAt)
+                    .completedAt(completedAt)
                     .build();
+            DataExportEntity failed = completed.toBuilder().status("FAILED").build();
             given(dataExportRepository.findTopByUserIdOrderByCreatedAtDesc(USER_ID))
-                    .willReturn(Optional.of(entity));
+                    .willReturn(Optional.of(completed), Optional.of(failed));
 
-            DataExportEntity result = service.getExportStatus(USER_ID);
+            DataExportResponse ready = service.getExportStatus(USER_ID);
+            DataExportResponse unavailable = service.getExportStatus(USER_ID);
 
-            assertThat(result).isSameAs(entity);
+            assertThat(ready.getExportId()).isEqualTo(42L);
+            assertThat(ready.getStatus()).isEqualTo("COMPLETED");
+            assertThat(ready.getProgressPercent()).isEqualTo(100);
+            assertThat(ready.getCurrentStep()).isEqualTo("completed");
+            assertThat(ready.getFileSizeBytes()).isEqualTo(2048L);
+            assertThat(ready.getExpiresAt()).isEqualTo(expiresAt);
+            assertThat(unavailable.getStatus()).isEqualTo("FAILED");
+            assertThat(unavailable.getFileSizeBytes()).isNull();
+            assertThat(unavailable.getExpiresAt()).isNull();
+            assertThat(unavailable.getCompletedAt()).isEqualTo(completedAt);
         }
 
         @Test

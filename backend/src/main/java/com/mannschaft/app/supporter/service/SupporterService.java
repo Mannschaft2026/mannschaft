@@ -38,9 +38,24 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import com.mannschaft.app.common.MembersOnlyTeamEntryGuard.SelfRegistrationDecision;
+import com.mannschaft.app.common.visibility.VisibilityErrorCode;
+import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
+import com.mannschaft.app.organization.OrgErrorCode;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
+import com.mannschaft.app.supporter.repository.SupporterApplicantView;
+import com.mannschaft.app.team.TeamErrorCode;
 
 /**
  * サポーター申請・管理サービス。
@@ -93,13 +108,13 @@ public class SupporterService {
         if (alreadyMember) {
             throw new BusinessException(SupporterErrorCode.SUPPORTER_002);
         }
-        // 自己登録の関所（CMP-261010-1127 C1''。0159 の入口の関所を自己登録向けに置き換える）: 申請者の users 行を FOR UPDATE で
-        // 取ってから、スコープ行を deleted_at IS NULL 条件の FOR SHARE で読み、ロックして読んだ値だけで判定する
-        // （不在 404・アーカイブ 403 VISIBILITY_001・チームのメンバー限定 403 TEAM_073・PUBLIC 以外 403 VISIBILITY_001・
-        // 受け入れ OFF 403 MEMBERSHIP_SUPPORTER_DISABLED）。設定の変更・削除・アーカイブ（スコープ行の FOR UPDATE）と直列化され、
-        // Controller の事前検査と変更との競合の窓を閉じる。ロック順は users → スコープ行 → 申請・在籍の書き込み。
-        // 在籍中の 409 SUPPORTER_002 は従来どおりこの関所より前で返す（既存の契約）。承認・一括承認には当てない。
-        membersOnlyTeamEntryGuard.lockUsersThenAssertSelfRegistrationAllowed(scopeType, scopeId, userId);
+        // 自己登録の関所（CMP-261010-1127 C1''・CMP-261010-1128 §2.2）: 申請者の users 行を FOR UPDATE で取ってから、スコープ行を
+        // deleted_at IS NULL 条件の FOR SHARE で読み、ロックして読んだ値とブロックの有無から判定結果を返す（例外は投げない）。
+        // 設定の変更・削除・アーカイブ（スコープ行の FOR UPDATE）・ブロック（users 行の FOR UPDATE）と直列化され、Controller の
+        // 事前検査と変更との競合の窓を閉じる。ロック順は users → スコープ行 → 申請・在籍の書き込み。外部応答への変換は
+        // この一箇所（§2.1-4 の表）。在籍中の 409 SUPPORTER_002 は従来どおりこの関所より前で返す（既存の契約）。
+        boolean restricted = toRestrictedOrThrow(scopeType,
+                membersOnlyTeamEntryGuard.lockUsersThenAssertSelfRegistrationAllowed(scopeType, scopeId, userId));
         // 在籍の再確認（CMP-261010-1127 検分 高）: 冒頭の在籍判定は users 行のロックより前の読みで、招待承諾
         // （users 行 → 在籍を作る）がその間にコミットすると見落とす。users 行のロックを取った後に在籍を読み直し、在籍済みなら
         // 409 SUPPORTER_002 にする（在籍と PENDING を併存させない）。在籍を作る経路（招待承諾・参加申請承認・承認・自己登録）は
@@ -111,7 +126,9 @@ public class SupporterService {
             throw new BusinessException(SupporterErrorCode.SUPPORTER_002);
         }
 
-        boolean autoApprove = getSettings(scopeType, scopeId).autoApprove();
+        // 限定公開（申請可の段）への申請は、自動承認の設定を読まずに常に手動承認（PENDING。CMP-261010-1128 御裁可 A1）。
+        // 完了条件「管理者の承認で閲覧可能」と整合し、既定 ON（設定行なし）による即時承認の事故を防ぐ。PUBLIC は従来どおり。
+        boolean autoApprove = !restricted && getSettings(scopeType, scopeId).autoApprove();
 
         if (autoApprove) {
             // 即時承認: SUPPORTER メンバーシップを付与
@@ -156,9 +173,15 @@ public class SupporterService {
      * @param scopeType TEAM または ORGANIZATION
      * @param scopeId   チームID または 組織ID
      */
-    @Transactional
+    // READ COMMITTED（CMP-261010-1128 §2.1-6）: 本人の users 行 → スコープ行の共有ロックを取ってから、在籍・PENDING を読む。
+    // 承認（users → スコープ行 → 申請・在籍）と直列化して、承認と交差して APPROVED 行を消したり在籍だけ残したりしない。users を
+    // 取らないメンバー限定化（チーム行 FOR UPDATE）とはチーム行で直列化し、変更のコミット後の在籍・申請を読む。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void unfollow(Long userId, String scopeType, Long scopeId) {
         ScopeType scope = ScopeType.valueOf(scopeType);
+        // 拒否はしない（メンバー限定・受け入れ OFF・アーカイブでも本人の取消・解除はできる。1127 C1''）。正規所属の 404 SUPPORTER_007 は
+        // ロックの後の読みで従来どおり最初に判定する。
+        membersOnlyTeamEntryGuard.lockUserThenShareScopeRow(scopeType, scopeId, userId);
 
         // CMP-261001-0835 AC-14 / 検分修繕: 解除対象は SUPPORTER のアクティブ所属と PENDING 申請のみ
         // （MEMBER/ADMIN の所属・user_roles には一切触れない。設計書「組織フォロー解除フロー」手順2）。
@@ -304,100 +327,235 @@ public class SupporterService {
     // ========================================
 
     /**
-     * 承認の対象になる申請者のユーザー ID（存在しない申請は含めない）。申請者は申請の作成後に変わらない。
-     * Controller が承認の取引の外で運営アカウントの判定に使う（戦役 Z-A PR2。supporter の取引を role へ越境させない。
-     * D-3T）。帰属・状態の確認は承認の取引が従来どおり行う。
+     * 承認の対象になる申請の {@code (applicationId, userId)} を、要求のスコープで絞って読む（CMP-261010-1128 §2.3。不在・他スコープの
+     * 申請は含めない）。申請者は申請の作成後に変わらない。Controller が承認の取引の外で 1 回だけ取り、その申請者で運営アカウントを
+     * 判定し（戦役 Z-A PR2。supporter の取引を role へ越境させない。D-3T）、同じ投影を {@link #approve}・{@link #bulkApprove} に渡す。
      *
      * @param applicationIds 申請 ID
-     * @return 申請者のユーザー ID
+     * @param scopeType      TEAM または ORGANIZATION
+     * @param scopeId        チーム ID または組織 ID
+     * @return 投影
      */
-    public List<Long> findApplicantUserIds(java.util.Collection<Long> applicationIds) {
-        return applicationRepository.findAllById(applicationIds).stream()
-                .map(SupporterApplicationEntity::getUserId)
-                .distinct()
-                .toList();
+    public ApplicantProjection findApplicantProjection(Collection<Long> applicationIds, String scopeType, Long scopeId) {
+        List<Long> ids = applicationIds == null ? List.of()
+                : applicationIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return ApplicantProjection.of(Map.of());
+        }
+        Map<Long, Long> userIdByApplicationId = new LinkedHashMap<>();
+        for (SupporterApplicantView view : applicationRepository.findApplicantsByIdInAndScope(ids, scopeType, scopeId)) {
+            userIdByApplicationId.put(view.getId(), view.getUserId());
+        }
+        return ApplicantProjection.of(userIdByApplicationId);
     }
 
     /**
-     * サポーター申請を個別承認する。
-     * 申請ステータスを APPROVED に変更し、SUPPORTER ロールを付与する。
+     * サポーター申請を個別承認する（手順は {@link #prepareApproval}・{@link ApprovalPlan#markApproved}。CMP-261010-1128 §2.3）。
      *
      * @param applicationId 申請ID
      * @param scopeType     TEAM または ORGANIZATION（申請の帰属確認用）
      * @param scopeId       チームID または 組織ID
+     * @param projection    Controller が取引の外で取った投影（運営アカウントの判定に使ったものと同じ）
      */
-    @Transactional
-    public void approve(Long applicationId, String scopeType, Long scopeId) {
-        // 申請行は非ロックで読んで申請者を知るだけ。対象スコープの申請に限る（スコープ外の申請者の users 行はロックしない）（存在・帰属・状態の検証は関所の後。不在でも関所の拒否を先に返す優先順位を保つ）。
-        Long[] applicantIds = applicationRepository.findByIdAndScopeTypeAndScopeId(applicationId, scopeType, scopeId)
-                .map(a -> new Long[] {a.getUserId()}).orElseGet(() -> new Long[0]);
-        // 入口の関所（CMP-261124-0159）: 申請者の users 行を先にロックしてから、チーム行を FOR SHARE で読み、
-        // 非公開なら 403 TEAM_073（ロック順 users → teams → 申請・在籍）。
-        requireSupporterEntryAllowed(scopeType, scopeId, applicantIds);
-        SupporterApplicationEntity app = findPendingApplicationOrThrow(applicationId, scopeType, scopeId);
-        app.updateStatus(SupporterApplicationStatus.APPROVED);
-
-        MembershipCreateRequest req = new MembershipCreateRequest();
-        req.setUserId(app.getUserId());
-        req.setScopeType(ScopeType.valueOf(scopeType));
-        req.setScopeId(scopeId);
-        req.setRoleKind(RoleKind.SUPPORTER);
-        req.setSource("SUPPORTER_APPLICATION");
-        membershipService.join(req);
-        log.info("サポーター承認: applicationId={}, userId={}", applicationId, app.getUserId());
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void approve(Long applicationId, String scopeType, Long scopeId, ApplicantProjection projection) {
+        ApprovalPlan plan = prepareApproval(List.of(applicationId), scopeType, scopeId, projection);
+        // 5. 在籍（1 本）→ 6. 書き込み（在籍は membership の公開窓口だけで読み書きする）
+        for (Long userId : plan.markApproved(
+                membershipService.findActiveRoleKinds(plan.scope(), scopeId, plan.applicantIds()))) {
+            membershipService.join(supporterJoinRequest(userId, plan.scope(), scopeId));
+        }
+        log.info("サポーター承認: scopeType={}, scopeId={}, applicationId={}", scopeType, scopeId, applicationId);
     }
 
     /**
      * サポーター申請を個別却下する。
      *
+     * <p>CMP-261010-1128 §2.3: 取引の中の最初の読みとして申請者を投影で取り、申請者の users 行を FOR UPDATE で取ってから
+     * 申請行をロック読みで確定する（ロック順 users → 申請。自己登録・承認と同じ）。メンバー限定の拒否はかけない（メンバー限定の
+     * チームに残った PENDING も却下できる）。</p>
+     *
      * @param applicationId 申請ID
      * @param scopeType     TEAM または ORGANIZATION（申請の帰属確認用）
      * @param scopeId       チームID または 組織ID
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void reject(Long applicationId, String scopeType, Long scopeId) {
-        // 申請者の users 行を申請行の更新より先に FOR UPDATE で取る（CMP-261010-1127 第3回検分）。ロック順を自己登録
-        // （users → スコープ行 → 申請・在籍）・承認（users → teams → 申請・在籍）と同じ users → 申請 にそろえ、自己登録と
-        // 直列化する（自己登録が users を握った後に却下が PENDING → REJECTED をコミットすると、READ COMMITTED の自己登録の
-        // 重複検査が PENDING を見失い、申請の一意制約違反で 500 になる）。申請行は非ロックで読んで申請者を知るだけ。
-        // 対象スコープの申請に限る（スコープ外の申請者の users 行はロックしない。存在・帰属・状態の検証は従来どおり後で行う）。
-        Long[] applicantIds = applicationRepository.findByIdAndScopeTypeAndScopeId(applicationId, scopeType, scopeId)
-                .map(a -> new Long[] {a.getUserId()}).orElseGet(() -> new Long[0]);
-        membersOnlyTeamEntryGuard.lockUsersInIdOrder(applicantIds);
-        SupporterApplicationEntity app = findPendingApplicationOrThrow(applicationId, scopeType, scopeId);
+        // 申請者の users 行を申請行の更新より先に FOR UPDATE で取る（CMP-261010-1127 第3回検分）。自己登録が users を握った後に
+        // 却下が PENDING → REJECTED をコミットすると、READ COMMITTED の自己登録の重複検査が PENDING を見失い、申請の一意制約違反で
+        // 500 になるため直列化する。対象スコープの申請に限る（スコープ外の申請者の users 行はロックしない）。
+        ApplicantProjection projection = findApplicantProjection(List.of(applicationId), scopeType, scopeId);
+        membersOnlyTeamEntryGuard.lockUsersInIdOrder(projection.userIds().toArray(Long[]::new));
+        SupporterApplicationEntity app = lockPendingApplicationsInRequestOrder(
+                List.of(applicationId), scopeType, scopeId, projection).get(0);
         app.updateStatus(SupporterApplicationStatus.REJECTED);
         log.info("サポーター却下: applicationId={}, userId={}", applicationId, app.getUserId());
     }
 
     /**
-     * サポーター申請を一括承認する。
+     * サポーター申請を一括承認する（手順は {@link #prepareApproval}・{@link ApprovalPlan#markApproved}。1 件でも拒否なら全体を巻き戻す）。
      *
-     * @param request   applicationIds を含むリクエスト
-     * @param scopeType TEAM または ORGANIZATION
-     * @param scopeId   チームID または 組織ID
+     * @param request    applicationIds を含むリクエスト（重複を含む並びのまま処理する）
+     * @param scopeType  TEAM または ORGANIZATION
+     * @param scopeId    チームID または 組織ID
+     * @param projection Controller が取引の外で取った投影（運営アカウントの判定に使ったものと同じ）
      */
-    @Transactional
-    public void bulkApprove(BulkApproveRequest request, String scopeType, Long scopeId) {
-        Long[] applicantIds = applicationRepository.findAllByIdInAndScopeTypeAndScopeId(request.getApplicationIds(), scopeType, scopeId).stream()
-                .map(SupporterApplicationEntity::getUserId).toArray(Long[]::new);
-        // 入口の関所（CMP-261124-0159）: 対象ユーザーを ID 昇順で全員ロックしてからチーム行を取る（users → teams）。
-        // 非公開チームでは全体を拒否する（1 件も承認しない）。
-        requireSupporterEntryAllowed(scopeType, scopeId, applicantIds);
-        ScopeType scope = ScopeType.valueOf(scopeType);
-        for (Long appId : request.getApplicationIds()) {
-            SupporterApplicationEntity app = findPendingApplicationOrThrow(appId, scopeType, scopeId);
-            app.updateStatus(SupporterApplicationStatus.APPROVED);
-
-            MembershipCreateRequest req = new MembershipCreateRequest();
-            req.setUserId(app.getUserId());
-            req.setScopeType(scope);
-            req.setScopeId(scopeId);
-            req.setRoleKind(RoleKind.SUPPORTER);
-            req.setSource("SUPPORTER_APPLICATION");
-            membershipService.join(req);
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void bulkApprove(BulkApproveRequest request, String scopeType, Long scopeId, ApplicantProjection projection) {
+        ApprovalPlan plan = prepareApproval(request.getApplicationIds(), scopeType, scopeId, projection);
+        // 5. 在籍（一括でも 1 本）→ 6. 書き込み
+        for (Long userId : plan.markApproved(
+                membershipService.findActiveRoleKinds(plan.scope(), scopeId, plan.applicantIds()))) {
+            membershipService.join(supporterJoinRequest(userId, plan.scope(), scopeId));
         }
         log.info("サポーター一括承認: scopeType={}, scopeId={}, count={}",
                 scopeType, scopeId, request.getApplicationIds().size());
+    }
+
+    /**
+     * 承認・一括承認の手順 1〜4（CMP-261010-1128 §2.3。最初の書き込みより前に判定を終える）。手順 5（在籍）・6（書き込み）は
+     * {@link ApprovalPlan#markApproved} と公開の承認メソッドの入会。
+     *
+     * <ol>
+     *   <li>要求 ID が投影にあるか。無ければ 404 {@code SUPPORTER_003}（ロック・書き込みなし。メンバー限定の 403 {@code TEAM_073} より先）。</li>
+     *   <li>申請者の users 行を ID 順に FOR UPDATE（両スコープ）。チームは続けてチーム行を FOR SHARE で読み、メンバー限定なら
+     *       403 {@code TEAM_073}（0159 の承認の拒否。{@link MembersOnlyTeamEntryGuard#lockUsersThenAssertSupporterEntryAllowed}）。</li>
+     *   <li>申請行を IN の 1 本でロック読みし、要求の並び順に存在・PENDING を確定（同じ ID の 2 回目は処理済みとして 409 {@code SUPPORTER_004}）。
+     *       3b. 運営アカウントの拒否（取引の外で済ませた判定結果。在籍の分岐より前）。</li>
+     *   <li>ブロック（1 本）→ 403 {@code TEAM_004}。</li>
+     * </ol>
+     *
+     * <p>在籍の読み書き（membership）はこのメソッドに置かず、公開の承認メソッドから membership の公開窓口で行う
+     * （共通手順を越境トランザクションの入口にしない。D-3T）。</p>
+     */
+    private ApprovalPlan prepareApproval(List<Long> requestedIds, String scopeType, Long scopeId,
+                                         ApplicantProjection projection) {
+        // 1. 投影と要求の照合（ロックより前）
+        List<Long> applicantIds = applicantIdsInRequestOrder(requestedIds, projection);
+        // 2. users → スコープ行（チームはメンバー限定の承認拒否 TEAM_073）
+        Long[] lockTargets = applicantIds.toArray(Long[]::new);
+        if ("TEAM".equals(scopeType)) {
+            membersOnlyTeamEntryGuard.lockUsersThenAssertSupporterEntryAllowed(scopeId, lockTargets);
+        } else {
+            membersOnlyTeamEntryGuard.lockUsersInIdOrder(lockTargets);
+        }
+        // 3. 申請行のロック読み（要求の並び順に確定）
+        List<SupporterApplicationEntity> apps =
+                lockPendingApplicationsInRequestOrder(requestedIds, scopeType, scopeId, projection);
+        // 3b. 運営アカウントの拒否（全員。在籍の分岐より前に置くので在籍の有無にかかわらず効く）
+        applicantIds.forEach(PlatformAccountAffiliationPolicy::assertJudgedAffiliatable);
+        // 4. ブロック（READ COMMITTED の非ロック読み。users のロック後なのでコミット済みのブロックを見る）
+        if (!membersOnlyTeamEntryGuard.findBlockedUserIds(scopeType, scopeId, applicantIds).isEmpty()) {
+            throw new BusinessException(TeamErrorCode.TEAM_004);
+        }
+        return new ApprovalPlan(ScopeType.valueOf(scopeType), applicantIds, apps);
+    }
+
+    /** 手順 6 の後半で在籍の無い申請者を SUPPORTER として入会させる要求（入会そのものは公開の承認メソッドが membership の窓口で行う）。 */
+    private static MembershipCreateRequest supporterJoinRequest(Long userId, ScopeType scope, Long scopeId) {
+        MembershipCreateRequest req = new MembershipCreateRequest();
+        req.setUserId(userId);
+        req.setScopeType(scope);
+        req.setScopeId(scopeId);
+        req.setRoleKind(RoleKind.SUPPORTER);
+        req.setSource("SUPPORTER_APPLICATION");
+        return req;
+    }
+
+    /**
+     * 承認の手順 1〜4 を通った申請（要求の並び順・同じ申請の重複なし）と申請者（要求の並び順・重複なし）。
+     *
+     * @param scope        スコープ種別
+     * @param applicantIds 申請者のユーザー ID
+     * @param applications ロック読みで確定した PENDING の申請
+     */
+    private record ApprovalPlan(ScopeType scope, List<Long> applicantIds, List<SupporterApplicationEntity> applications) {
+
+        /**
+         * 手順 5（在籍の分岐）と手順 6 の前半（申請を APPROVED）。正規在籍（SUPPORTER 以外）があれば 409
+         * {@code MEMBERSHIP_ACTIVE_EXISTS}（書き込みより前）。アクティブな SUPPORTER 在籍の申請者は在籍を作らず申請だけ APPROVED にする
+         * （御裁可 D1。PENDING の後で SUPPORTER 招待を承諾した等）。
+         *
+         * @param activeRoleKinds 申請者のアクティブ在籍の所属ロール種別
+         * @return 在籍を作る申請者（申請の並び順）
+         */
+        List<Long> markApproved(Map<Long, RoleKind> activeRoleKinds) {
+            for (Long userId : applicantIds) {
+                RoleKind active = activeRoleKinds.get(userId);
+                if (active != null && active != RoleKind.SUPPORTER) {
+                    throw new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_ACTIVE_EXISTS);
+                }
+            }
+            Set<Long> toJoin = new LinkedHashSet<>();
+            for (SupporterApplicationEntity app : applications) {
+                app.updateStatus(SupporterApplicationStatus.APPROVED);
+                if (activeRoleKinds.get(app.getUserId()) != RoleKind.SUPPORTER) {
+                    // 同じ申請者は 1 度だけ入会させる（2 件目以降は 1 件目で作る在籍を SUPPORTER として扱う）
+                    toJoin.add(app.getUserId());
+                }
+            }
+            return List.copyOf(toJoin);
+        }
+    }
+
+    /** 手順 1: 要求の各 ID が投影にあるか（無ければ 404 SUPPORTER_003）。申請者を要求の並び順（重複なし）で返す。 */
+    private static List<Long> applicantIdsInRequestOrder(List<Long> requestedIds, ApplicantProjection projection) {
+        Set<Long> applicantIds = new LinkedHashSet<>();
+        for (Long id : requestedIds) {
+            applicantIds.add(projection.userIdOf(id)
+                    .orElseThrow(() -> new BusinessException(SupporterErrorCode.SUPPORTER_003)));
+        }
+        return List.copyOf(applicantIds);
+    }
+
+    /**
+     * 手順 3: 投影にある申請行を IN の 1 本でロック読みし、要求の並び順に 1 件ずつ確定する。行が無ければ 404 {@code SUPPORTER_003}、
+     * PENDING でなければ 409 {@code SUPPORTER_004}、同じ ID の 2 回目は 1 回目で処理する行なので 409 {@code SUPPORTER_004}。
+     * 投影の申請者と一致しない行（申請者は作成後に変わらない前提の防御）も 404 にする。
+     */
+    private List<SupporterApplicationEntity> lockPendingApplicationsInRequestOrder(
+            List<Long> requestedIds, String scopeType, Long scopeId, ApplicantProjection projection) {
+        List<Long> projectedIds = requestedIds.stream().filter(projection::contains).distinct().toList();
+        if (projectedIds.size() != new HashSet<>(requestedIds).size()) {
+            throw new BusinessException(SupporterErrorCode.SUPPORTER_003);
+        }
+        Map<Long, SupporterApplicationEntity> lockedById = new HashMap<>();
+        for (SupporterApplicationEntity app : applicationRepository.lockAllByIdInAndScope(projectedIds, scopeType, scopeId)) {
+            lockedById.put(app.getId(), app);
+        }
+        Set<Long> seen = new HashSet<>();
+        List<SupporterApplicationEntity> apps = new ArrayList<>(requestedIds.size());
+        for (Long id : requestedIds) {
+            SupporterApplicationEntity app = lockedById.get(id);
+            if (app == null || !projection.userIdOf(id).filter(app.getUserId()::equals).isPresent()) {
+                throw new BusinessException(SupporterErrorCode.SUPPORTER_003);
+            }
+            if (!seen.add(id) || app.getStatus() != SupporterApplicationStatus.PENDING) {
+                throw new BusinessException(SupporterErrorCode.SUPPORTER_004);
+            }
+            apps.add(app);
+        }
+        return apps;
+    }
+
+    /**
+     * 自己登録の関所の判定結果を外部応答に変換する（CMP-261010-1128 §2.1-4・§2.2。変換はこの一箇所）。拒否なら例外を投げ、許可なら
+     * 限定公開かどうかを返す。限定公開の部外者には、メンバー限定・ブロック・受け入れ OFF の理由を区別させず 403 {@code VISIBILITY_001}
+     * にする（{@code TEAM_073} を出さない）。
+     *
+     * @return 限定公開（申請可の段）への申請なら true、PUBLIC なら false
+     */
+    private static boolean toRestrictedOrThrow(String scopeType, SelfRegistrationDecision decision) {
+        return switch (decision) {
+            case NOT_FOUND -> throw new BusinessException(
+                    "TEAM".equals(scopeType) ? TeamErrorCode.TEAM_001 : OrgErrorCode.ORG_001);
+            case ARCHIVED, MEMBERS_ONLY, BLOCKED_RESTRICTED, DISABLED_RESTRICTED ->
+                    throw new BusinessException(VisibilityErrorCode.VISIBILITY_001);
+            case BLOCKED_PUBLIC -> throw new BusinessException(TeamErrorCode.TEAM_004);
+            case DISABLED_PUBLIC -> throw new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_SUPPORTER_DISABLED);
+            case ALLOW_RESTRICTED -> true;
+            case ALLOW_PUBLIC -> false;
+        };
     }
 
     // ========================================
@@ -445,32 +603,4 @@ public class SupporterService {
     // ========================================
     // 内部ヘルパー
     // ========================================
-
-    /**
-     * TEAM なら、チーム行を FOR SHARE で読み、非公開チームなら 403 TEAM_073（F01.2 03「サポーター入口の拒否」）。
-     * ロック順の規則（users → teams → supporter_applications・memberships）を守るため、各入口の最初の書き込みより前に呼ぶ。
-     * 申請者の users 行のロックは関所が先に行う（MembershipGrantService#grantRole と同じ順）。
-     */
-    private void requireSupporterEntryAllowed(String scopeType, Long scopeId, Long... applicantIds) {
-        if ("TEAM".equals(scopeType)) {
-            membersOnlyTeamEntryGuard.lockUsersThenAssertSupporterEntryAllowed(scopeId, applicantIds);
-        }
-    }
-
-    private SupporterApplicationEntity findPendingApplicationOrThrow(
-            Long applicationId, String scopeType, Long scopeId) {
-        SupporterApplicationEntity app = applicationRepository.findById(applicationId)
-                .orElseThrow(() -> new BusinessException(SupporterErrorCode.SUPPORTER_003));
-
-        // スコープの不一致チェック（他チームの申請を誤操作しないよう保護）
-        if (!app.getScopeType().equals(scopeType) || !app.getScopeId().equals(scopeId)) {
-            throw new BusinessException(SupporterErrorCode.SUPPORTER_003);
-        }
-
-        if (app.getStatus() != SupporterApplicationStatus.PENDING) {
-            throw new BusinessException(SupporterErrorCode.SUPPORTER_004);
-        }
-
-        return app;
-    }
 }

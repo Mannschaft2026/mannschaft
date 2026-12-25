@@ -206,7 +206,7 @@ async function saveMember() {
           ? memberForm.value.isVisible
           : undefined,
       })
-      notification.success('メンバーを更新しました')
+      notification.success(t('memberProfileForm.updated'))
     } else {
       const body: CreateMemberProfileRequest = {
         teamPageId: selectedPage.value.id,
@@ -216,7 +216,7 @@ async function saveMember() {
         position: memberForm.value.position || undefined,
       }
       await memberProfileApi.createMember(body)
-      notification.success('メンバーを追加しました')
+      notification.success(t('memberProfileForm.created'))
     }
     showMemberDialog.value = false
     await loadMembers()
@@ -574,19 +574,19 @@ onMounted(loadData)
     >
       <div class="space-y-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">名前 *</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('memberProfileForm.name') }} *</label>
           <InputText v-model="memberForm.displayName" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">背番号・番号</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('memberProfileForm.number') }}</label>
           <InputText v-model="memberForm.memberNumber" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">役職・ポジション</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('memberProfileForm.position') }}</label>
           <InputText v-model="memberForm.position" class="w-full" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">自己紹介</label>
+          <label class="mb-1 block text-sm font-medium">{{ t('memberProfileForm.bio') }}</label>
           <Textarea v-model="memberForm.bio" class="w-full" rows="3" />
         </div>
         <div v-if="canManageScope && editingMember" class="flex items-center gap-3">
@@ -615,7 +615,7 @@ onMounted(loadData)
       class="w-full max-w-lg"
     >
       <p class="mb-2 text-sm text-surface-500">{{ t('memberProfile.members.bulkRegisterHelp') }}</p>
-      <Textarea v-model="bulkText" class="w-full" rows="8" placeholder="田中太郎,10&#10;鈴木花子,11" />
+      <Textarea v-model="bulkText" class="w-full" rows="8" :placeholder="t('memberProfileForm.bulk_placeholder')" />
       <template #footer>
         <Button :label="t('button.cancel')" severity="secondary" @click="showBulkDialog = false" />
         <Button

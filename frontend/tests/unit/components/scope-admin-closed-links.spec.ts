@@ -31,6 +31,8 @@ vi.mock('~/composables/useRoleAccess', () => ({
     can: vi.fn(() => false),
     isAdmin: computed(() => true),
     isAdminOrDeputy: computed(() => true),
+    // BaseSidebar が表示判定で常に読む（スコープの ADMIN/DEPUTY_ADMIN か。本 spec は ADMIN）。
+    canManageScope: computed(() => true),
     loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
   }),
 }))

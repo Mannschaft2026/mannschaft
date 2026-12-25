@@ -954,3 +954,29 @@ paths = [
 regexes = [
   '''^cmp1426-valkey$''',
 ]
+
+# CMP-261223-1612: commit ab46c1f9 の実機E2E台本の使い方コメントにある検証用 Docker コンテナ名。
+# 上の CMP-261014-1426 と同じ偽陽性（N1P1_VALKEY_CONTAINER の「KEY」に反応）で、秘密ではない。
+[[allowlists]]
+description = "CMP-261223-1612: 実機E2E台本の実行例にある検証用 Valkey コンテナ名"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^frontend/tests/e2e/real/cmp-261223-1612-hourly-rate-limit\.real\.spec\.ts$''',
+]
+regexes = [
+  '''^cmp1612-valkey$''',
+]
+
+# CMP-260905-2214: commit 276580e4 の単体テストが置いた受信 Webhook の「token」のダミー値。秘密ではない。
+# 作業木の値は変えたが、base..head の各 commit が走査されるため、値と path の AND で許可する。
+[[allowlists]]
+description = "CMP-260905-2214: Webhook 画面の単体テストのダミートークン"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^frontend/tests/unit/components/webhooks/webhook-i18n\.spec\.ts$''',
+]
+regexes = [
+  '''^abcdef123456$''',
+]

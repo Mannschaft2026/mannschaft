@@ -11,6 +11,7 @@ const scopeId = computed(() => scopeStore.current.id ?? '')
 const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
 // checkAdminOrAbove（DEPUTY_ADMIN 以上）要求。直リンク防御（CMP-260917-1351 課題B）。
 useAdminScopeGuard('DEPUTY_ADMIN')
+const { t } = useI18n()
 const { success, error: showError } = useNotification()
 const { listFeeds, createFeed, updateFeed, deleteFeed, previewFeed } = useSnsFeedApi()
 
@@ -30,13 +31,13 @@ const form = ref({ provider: 'INSTAGRAM', accountUsername: '', isActive: true })
 const saving = ref(false)
 const previewing = ref<number | null>(null)
 
-const PROVIDERS = [
+const providers = computed(() => [
   { label: 'Instagram', value: 'INSTAGRAM' },
-  { label: 'X（旧Twitter）', value: 'TWITTER_X' },
-]
+  { label: t('admin_scope.sns_settings.provider_x'), value: 'TWITTER_X' },
+])
 
 function providerLabel(p: string) {
-  return PROVIDERS.find((pr) => pr.value === p)?.label ?? p
+  return providers.value.find((pr) => pr.value === p)?.label ?? p
 }
 
 function providerIcon(p: string) {
@@ -49,7 +50,7 @@ async function load() {
     const res = await listFeeds(scopeType.value, scopeId.value)
     feeds.value = res.data as unknown as SnsFeed[]
   } catch {
-    showError('SNSフィードの取得に失敗しました')
+    showError(t('admin_scope.sns_settings.load_failed'))
   } finally {
     loading.value = false
   }
@@ -77,15 +78,15 @@ async function save() {
     }
     if (editingItem.value) {
       await updateFeed(scopeType.value, scopeId.value, editingItem.value.id, { ...body, isActive: form.value.isActive })
-      success('SNSフィードを更新しました')
+      success(t('admin_scope.sns_settings.updated'))
     } else {
       await createFeed(scopeType.value, scopeId.value, body)
-      success('SNSフィードを追加しました')
+      success(t('admin_scope.sns_settings.created'))
     }
     showDialog.value = false
     await load()
   } catch {
-    showError('保存に失敗しました')
+    showError(t('admin_scope.sns_settings.save_failed'))
   } finally {
     saving.value = false
   }
@@ -95,23 +96,23 @@ async function preview(id: number) {
   previewing.value = id
   try {
     await previewFeed(scopeType.value, scopeId.value, id)
-    success('プレビューを更新しました')
+    success(t('admin_scope.sns_settings.previewed'))
     await load()
   } catch {
-    showError('プレビューの取得に失敗しました')
+    showError(t('admin_scope.sns_settings.preview_failed'))
   } finally {
     previewing.value = null
   }
 }
 
 async function remove(item: SnsFeed) {
-  if (!confirm(`「@${item.accountUsername}」の連携を削除しますか？`)) return
+  if (!confirm(t('admin_scope.sns_settings.delete_confirm', { username: item.accountUsername }))) return
   try {
     await deleteFeed(scopeType.value, scopeId.value, item.id)
-    success('削除しました')
+    success(t('admin_scope.sns_settings.deleted'))
     await load()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('admin_scope.sns_settings.delete_failed'))
   }
 }
 
@@ -123,7 +124,7 @@ onMounted(() => { if (scopeId.value) load() })
   <div class="mx-auto max-w-4xl">
     <PageHeader class="md:-mt-1.5" :title="$t('orgSidebar.snsSettings')" :subtitle="$t('integrationSettings.snsSubtitle')">
       <template #actions>
-        <Button v-if="!isPersonalScope" label="アカウントを追加" icon="pi pi-plus" @click="openCreate" />
+        <Button v-if="!isPersonalScope" :label="$t('admin_scope.sns_settings.add')" icon="pi pi-plus" @click="openCreate" />
       </template>
     </PageHeader>
 
@@ -133,9 +134,9 @@ onMounted(() => { if (scopeId.value) load() })
 
     <DataTable v-else :value="feeds" striped-rows data-key="id">
       <template #empty>
-        <DashboardEmptyState icon="pi pi-share-alt" message="SNS連携がありません" />
+        <DashboardEmptyState icon="pi pi-share-alt" :message="$t('admin_scope.sns_settings.empty')" />
       </template>
-      <Column header="プロバイダー" style="width: 140px">
+      <Column :header="$t('admin_scope.sns_settings.column_provider')" style="width: 140px">
         <template #body="{ data }">
           <div class="flex items-center gap-2">
             <i :class="[providerIcon(data.provider), 'text-lg']" />
@@ -143,26 +144,26 @@ onMounted(() => { if (scopeId.value) load() })
           </div>
         </template>
       </Column>
-      <Column header="アカウント">
+      <Column :header="$t('admin_scope.sns_settings.column_account')">
         <template #body="{ data }">
           <span class="font-medium">@{{ data.accountUsername }}</span>
         </template>
       </Column>
-      <Column header="状態" style="width: 80px">
+      <Column :header="$t('admin_scope.sns_settings.column_status')" style="width: 80px">
         <template #body="{ data }">
-          <Tag :value="data.isActive ? '有効' : '無効'" :severity="data.isActive ? 'success' : 'secondary'" />
+          <Tag :value="data.isActive ? $t('admin_scope.sns_settings.active') : $t('admin_scope.sns_settings.inactive')" :severity="data.isActive ? 'success' : 'secondary'" />
         </template>
       </Column>
-      <Column header="表示件数" style="width: 90px">
+      <Column :header="$t('admin_scope.sns_settings.column_display_count')" style="width: 90px">
         <template #body="{ data }">
-          <span class="text-sm">{{ data.displayCount }}件</span>
+          <span class="text-sm">{{ $t('admin_scope.sns_settings.display_count', { count: data.displayCount }) }}</span>
         </template>
       </Column>
-      <Column header="操作" style="width: 140px">
+      <Column :header="$t('label.actions')" style="width: 140px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button
-              v-tooltip="'プレビュー更新'"
+              v-tooltip="$t('admin_scope.sns_settings.refresh_preview')"
               icon="pi pi-refresh"
               size="small"
               text
@@ -179,33 +180,33 @@ onMounted(() => { if (scopeId.value) load() })
 
     <Dialog
       v-model:visible="showDialog"
-      :header="editingItem ? 'SNS設定編集' : 'SNSアカウント追加'"
+      :header="editingItem ? $t('admin_scope.sns_settings.dialog_edit_title') : $t('admin_scope.sns_settings.dialog_add_title')"
       :style="{ width: '420px' }"
       modal
     >
       <div class="flex flex-col gap-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">プラットフォーム</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_scope.sns_settings.platform') }}</label>
           <Select
             v-model="form.provider"
-            :options="PROVIDERS"
+            :options="providers"
             option-label="label"
             option-value="value"
             class="w-full"
           />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">アカウント名 <span class="text-red-500">*</span></label>
-          <InputText v-model="form.accountUsername" class="w-full" placeholder="例: example_team（@不要）" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('admin_scope.sns_settings.account_name') }} <span class="text-red-500">*</span></label>
+          <InputText v-model="form.accountUsername" class="w-full" :placeholder="$t('admin_scope.sns_settings.account_placeholder')" />
         </div>
         <div class="flex items-center gap-2">
           <ToggleSwitch v-model="form.isActive" input-id="isActive" />
-          <label for="isActive" class="text-sm">有効</label>
+          <label for="isActive" class="text-sm">{{ $t('admin_scope.sns_settings.active') }}</label>
         </div>
       </div>
       <template #footer>
-        <Button label="キャンセル" severity="secondary" text @click="showDialog = false" />
-        <Button label="保存" :loading="saving" :disabled="!form.accountUsername" @click="save" />
+        <Button :label="$t('button.cancel')" severity="secondary" text @click="showDialog = false" />
+        <Button :label="$t('button.save')" :loading="saving" :disabled="!form.accountUsername" @click="save" />
       </template>
     </Dialog>
   </div>

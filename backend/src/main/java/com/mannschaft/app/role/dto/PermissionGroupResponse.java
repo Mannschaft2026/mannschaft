@@ -7,6 +7,10 @@ import java.util.List;
 
 /**
  * 権限グループレスポンス。
+ *
+ * <p>CMP-261211-1354: 旧 {@code containsAdminOnlyPermission}（ADMIN 専用権限を含むか）は撤去した。権限グループの操作
+ * （作成・更新・複製・削除・割当）は権限名を問わずスコープの ADMIN 本人だけで、割当を持つメンバーのロール変更・除名・
+ * ブロックの可否も割当の有無で決まる（権限の中身に依存しない。マスター裁定 2026-12-15）ため、グループ単位の印は不要。</p>
  */
 @Getter
 public class PermissionGroupResponse {
@@ -16,11 +20,6 @@ public class PermissionGroupResponse {
     private final String targetRole;
     private final List<String> permissions;
     private final LocalDateTime createdAt;
-    /**
-     * ADMIN 専用権限（MANAGE_ORG_AFFILIATION 等）を含むか。含むグループの更新・削除・割当は、
-     * スコープ ADMIN 本人（SYSTEM_ADMIN 不可）だけができる。FE が操作の可否と理由の表示に使う。
-     */
-    private final boolean containsAdminOnlyPermission;
     /**
      * 範囲外機能の閉鎖中に、範囲外の権限を含むグループか（陣 A4-7 T3a）。true のグループは、閉鎖中は新しく割り当てられず
      * （既に付いている分は外せる）、対象ロールも変えられず、複製もできない。FE は割当ダイアログで新規の割当を止め、注記を出す。
@@ -35,30 +34,17 @@ public class PermissionGroupResponse {
 
     public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
                                    LocalDateTime createdAt) {
-        this(id, name, targetRole, permissions, createdAt, false);
+        this(id, name, targetRole, permissions, createdAt, false, List.of());
     }
 
     public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
-                                   LocalDateTime createdAt, boolean containsAdminOnlyPermission) {
-        this(id, name, targetRole, permissions, createdAt, containsAdminOnlyPermission, false);
-    }
-
-    public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
-                                   LocalDateTime createdAt, boolean containsAdminOnlyPermission,
-                                   boolean restrictedByExtendedScope) {
-        this(id, name, targetRole, permissions, createdAt, containsAdminOnlyPermission, restrictedByExtendedScope,
-                List.of());
-    }
-
-    public PermissionGroupResponse(Long id, String name, String targetRole, List<String> permissions,
-                                   LocalDateTime createdAt, boolean containsAdminOnlyPermission,
-                                   boolean restrictedByExtendedScope, List<String> retainedByExtendedScope) {
+                                   LocalDateTime createdAt, boolean restrictedByExtendedScope,
+                                   List<String> retainedByExtendedScope) {
         this.id = id;
         this.name = name;
         this.targetRole = targetRole;
         this.permissions = permissions;
         this.createdAt = createdAt;
-        this.containsAdminOnlyPermission = containsAdminOnlyPermission;
         this.restrictedByExtendedScope = restrictedByExtendedScope;
         this.retainedByExtendedScope = retainedByExtendedScope;
     }

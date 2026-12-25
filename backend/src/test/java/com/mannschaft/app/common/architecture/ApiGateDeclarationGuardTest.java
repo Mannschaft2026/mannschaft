@@ -44,7 +44,12 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3864);   // 3864 = 3863 + CMP-261014-1426 適用開始前の時給の一括取得 GET /shifts/hourly-rates/upcoming 1本
+                .isEqualTo(3867);   // 3867 = 3865 + CMP-261010-1128 サポーター申請の入口 GET 2本
+                                    //   （TeamController・OrganizationController の getSupporterEntry。メソッド単位の閉鎖キー
+                                    //   @RequireFeature(FEATURE_EXTENDED_SCOPE_ENABLED) で宣言済み、未宣言増加 0。29|40 → 29|41、30|40 → 30|41）。
+                                    // 3865 = 3864 + CMP-260903-0653 本人の交代申請履歴 GET /api/v1/shifts/my/swap-requests 1本
+                                    //   （ShiftMyController はクラス単位の閉鎖キーで宣言済み。0|1 → 0|2）。
+                                    // 3864 = 3863 + CMP-261014-1426 適用開始前の時給の一括取得 GET /shifts/hourly-rates/upcoming 1本
                                     //   （ShiftAvailabilityController。クラス単位の閉鎖キーで宣言済み。0|6 → 0|7）。
                                     // 3863 = 3860 + CMP-260909-2152 β 月次締め後訂正 3本（下記 3852 の行の注記）
                                     // 3860 = 3855 + CMP-260930-2355 運営の料金再照合2本・担当スコープの料金再照合3本
