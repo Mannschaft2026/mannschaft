@@ -2437,6 +2437,7 @@ public class GlobalExceptionHandler {
             Map.entry("ONBOARDING_012", HttpStatus.NOT_FOUND),           // プリセットが見つからない
             Map.entry("ONBOARDING_014", HttpStatus.NOT_FOUND),           // ACTIVEテンプレートが存在しない
             Map.entry("ONBOARDING_015", HttpStatus.CONFLICT),            // 進行中の進捗がありテンプレート削除不可
+            Map.entry("ONBOARDING_016", HttpStatus.BAD_REQUEST),         // プリセットのステップ定義が不正
 
             // 認可監査 Wave6 ロットE: メンバーシップ基盤（MembershipBasisErrorCode・F00.5）の残り未登録分。
             // 役職割当のスコープ越境は専用コードを廃し、不在と同一の MEMBERSHIP_POSITION_CATALOG_NOT_FOUND で返す（CMP-260821-1027）。
@@ -2595,6 +2596,7 @@ public class GlobalExceptionHandler {
             // F01.3 テンプレート・モジュール管理機能（TemplateErrorCode）の残り未登録分。
             Map.entry("TMPL_001", HttpStatus.NOT_FOUND),                 // テンプレートが見つからない（兄弟 TMPL_002 と同流儀）
             Map.entry("TMPL_006", HttpStatus.CONFLICT),                  // DEFAULTモジュールは設定変更不可
+            Map.entry("TMPL_007", HttpStatus.CONFLICT),                  // テンプレートの slug 重複
             // TMPL_004/005（プラン/レベル制限）は課金ゲートの意味づけが割れるため見送り（既定 400 のまま）。
 
             // F05.2 回覧板（CirculationErrorCode）: 兄弟 EVENT_033/SCHEDULE_073（自己代理禁止）と同流儀で 422。

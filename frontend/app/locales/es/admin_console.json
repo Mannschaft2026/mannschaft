@@ -155,6 +155,7 @@
       "create": "Crear",
       "loadError": "No se pudieron cargar los grupos de permisos",
       "listRetry": "Volver a cargar",
+      "guardLoadError": "No se pudieron verificar sus permisos, por lo que no se pueden mostrar los grupos de permisos. Compruebe su conexión e inténtelo de nuevo",
       "saved": "Grupo de permisos guardado",
       "saveError": "No se pudo guardar",
       "duplicated": "Grupo de permisos duplicado",

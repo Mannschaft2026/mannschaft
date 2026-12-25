@@ -7,9 +7,8 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import com.mannschaft.app.onboarding.OnboardingProgressStatus;
 import com.mannschaft.app.onboarding.dto.OnboardingProgressDetailResponse;
-import com.mannschaft.app.onboarding.dto.OnboardingProgressResponse;
 import com.mannschaft.app.onboarding.dto.StepCompletionResponse;
-import com.mannschaft.app.onboarding.service.OnboardingProgressService;
+import com.mannschaft.app.onboarding.service.OnboardingProgressFacade;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -31,37 +30,37 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OnboardingMeController {
 
-    private final OnboardingProgressService onboardingProgressService;
+    private final OnboardingProgressFacade onboardingProgressFacade;
 
     /**
      * 自分のオンボーディング進捗一覧を取得する。
      */
-    @SelfScopedEndpoint("OnboardingProgressService#listByUser が "
+    @SelfScopedEndpoint("OnboardingProgressFacade#listByUser が "
             + "SecurityUtils.getCurrentUserId() のみを検索条件に束縛する")
     @GetMapping
-    public ApiResponse<List<OnboardingProgressResponse>> list(
+    public ApiResponse<List<OnboardingProgressDetailResponse>> list(
             @RequestParam(required = false) OnboardingProgressStatus status) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ApiResponse.of(onboardingProgressService.listByUser(userId, status));
+        return ApiResponse.of(onboardingProgressFacade.listByUser(userId, status));
     }
 
     /**
      * 自分のオンボーディング進捗詳細を取得する。
      *
-     * <p>認可根治戦役 Wave7: 本人所有チェックを {@code OnboardingProgressService#getByIdForMember}
+     * <p>認可根治戦役 Wave7: 本人所有チェックを {@code OnboardingProgressFacade#getByIdForMember}
      * に敷いた（他人の progressId 指定は 404 で存在秘匿）。</p>
      */
     @AuthorizedInService
     @GetMapping("/{progressId}")
     public ApiResponse<OnboardingProgressDetailResponse> getById(@PathVariable Long progressId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ApiResponse.of(onboardingProgressService.getByIdForMember(progressId, userId));
+        return ApiResponse.of(onboardingProgressFacade.getByIdForMember(progressId, userId));
     }
 
     /**
      * メンバー自身がステップを完了させる。
      *
-     * <p>認可根治戦役 Wave7: 本人所有チェックを {@code OnboardingProgressService#completeStepByMember}
+     * <p>認可根治戦役 Wave7: 本人所有チェックを {@code OnboardingProgressFacade#completeStepByMember}
      * に敷いた（他人の progressId 指定は 404 で存在秘匿）。</p>
      */
     @AuthorizedInService
@@ -70,6 +69,6 @@ public class OnboardingMeController {
             @PathVariable Long progressId,
             @PathVariable Long stepId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        return ApiResponse.of(onboardingProgressService.completeStepByMember(progressId, stepId, userId));
+        return ApiResponse.of(onboardingProgressFacade.completeStepByMember(progressId, stepId, userId));
     }
 }
