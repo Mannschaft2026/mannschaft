@@ -1,5 +1,6 @@
 package com.mannschaft.app.profile.controller;
 
+import com.mannschaft.app.auth.service.UserProfileUpdateNotifier;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.profile.ProfileMediaRole;
@@ -43,6 +44,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class UserProfileMediaController {
 
     private final ProfileMediaService profileMediaService;
+    private final UserProfileUpdateNotifier profileUpdateNotifier;
 
     /**
      * ユーザープロフィールメディアのアップロード URL を発行する。
@@ -85,6 +87,7 @@ public class UserProfileMediaController {
         ProfileMediaRole mediaRole = parseRole(role);
         ProfileMediaResponse response =
                 profileMediaService.commit(ProfileMediaScope.USER, userId, mediaRole, request);
+        notifyIfIcon(userId, mediaRole);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -102,10 +105,18 @@ public class UserProfileMediaController {
         Long userId = SecurityUtils.getCurrentUserId();
         ProfileMediaRole mediaRole = parseRole(role);
         profileMediaService.delete(ProfileMediaScope.USER, userId, mediaRole, userId);
+        notifyIfIcon(userId, mediaRole);
         return ResponseEntity.noContent().build();
     }
 
     // ==================== プライベートメソッド ====================
+
+    /** アイコン（表示名と並ぶプロフィールの必須項目）の更新が確定したことを知らせる。バナーは対象外。 */
+    private void notifyIfIcon(Long userId, ProfileMediaRole role) {
+        if (role == ProfileMediaRole.ICON) {
+            profileUpdateNotifier.profileUpdated(userId);
+        }
+    }
 
     /**
      * パスパラメータのロール文字列を {@link ProfileMediaRole} に変換する。
