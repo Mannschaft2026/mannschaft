@@ -135225,6 +135225,20 @@
         "operationId": "getAppeals",
         "parameters": [
           {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "INVITED",
+                "PENDING",
+                "ACCEPTED",
+                "REJECTED"
+              ]
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -135251,7 +135265,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResponseAppealResponse"
+                  "$ref": "#/components/schemas/PagedResponseAdminAppealResponse"
                 }
               }
             }
@@ -249852,13 +249866,101 @@
           }
         }
       },
-      "PagedResponseAppealResponse": {
+      "AdminAppealResponse": {
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "対象の対応（措置）ID"
+          },
+          "appealReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "申立て理由。未送信（INVITED）のときは null"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "作成日時"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "申請者の表示名。退会・削除済みで解決できないときは null"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reportId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "対象の通報ID"
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "判定メモ。無いときは null"
+          },
+          "reviewedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "判定日時。未判定のときは null"
+          },
+          "reviewedBy": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "判定者のユーザーID。未判定のときは null"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "INVITED",
+              "PENDING",
+              "ACCEPTED",
+              "REJECTED"
+            ]
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "申請者のユーザーID"
+          }
+        },
+        "required": [
+          "actionId",
+          "appealReason",
+          "createdAt",
+          "displayName",
+          "id",
+          "reportId",
+          "reviewNote",
+          "reviewedAt",
+          "reviewedBy",
+          "status",
+          "userId"
+        ]
+      },
+      "PagedResponseAdminAppealResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AppealResponse"
+              "$ref": "#/components/schemas/AdminAppealResponse"
             }
           },
           "meta": {

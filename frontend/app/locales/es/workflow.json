@@ -1,0 +1,101 @@
+{
+  "workflow": {
+    "common": {
+      "back_to_list": "Volver a las solicitudes",
+      "status_draft": "Borrador",
+      "status_submitted": "Enviada",
+      "status_approved": "Aprobada",
+      "status_rejected": "Rechazada",
+      "status_withdrawn": "Retirada",
+      "status_pending": "Pendiente",
+      "status_completed": "Completado",
+      "decision_approved": "Aprobada",
+      "decision_rejected": "Rechazada",
+      "decision_none": "Sin respuesta",
+      "approve": "Aprobar",
+      "reject": "Rechazar",
+      "request_fallback": "Solicitud #{id}",
+      "comment": "Comentario",
+      "title": "Título",
+      "new_request": "Nueva solicitud",
+      "delete_failed": "No se pudo eliminar"
+    },
+    "list": {
+      "heading": "Solicitudes de flujo de trabajo",
+      "manage_templates": "Gestionar plantillas",
+      "all": "Todas",
+      "step": "Paso",
+      "requested_at": "Fecha de solicitud",
+      "created_at": "Fecha de creación",
+      "empty": "No hay solicitudes"
+    },
+    "form": {
+      "template_required": "Seleccione una plantilla",
+      "created": "Solicitud creada",
+      "template": "Plantilla",
+      "template_placeholder": "Seleccionar plantilla",
+      "title_placeholder": "Título de la solicitud (opcional)",
+      "values": "Valores introducidos (JSON)",
+      "values_placeholder": "Valores de los campos (formato JSON, opcional)"
+    },
+    "detail": {
+      "approval_flow": "Flujo de aprobación",
+      "no_steps": "No hay pasos de aprobación",
+      "approver": "Aprobador #{id}:",
+      "quoted_comment": "«{comment}»",
+      "load_failed": "No se pudo cargar la solicitud",
+      "submit_confirm": "¿Desea enviar esta solicitud?",
+      "submitted": "Solicitud enviada",
+      "submit_failed": "No se pudo enviar",
+      "withdraw_confirm": "¿Desea retirar esta solicitud?",
+      "withdrawn": "Solicitud retirada",
+      "withdraw_failed": "No se pudo retirar",
+      "approved": "Solicitud aprobada",
+      "rejected": "Solicitud rechazada",
+      "process_failed": "No se pudo completar la operación",
+      "comment_added": "Comentario añadido",
+      "comment_add_failed": "No se pudo añadir el comentario",
+      "comment_deleted": "Comentario eliminado",
+      "submit": "Enviar",
+      "withdraw": "Retirar",
+      "requested_at": "Fecha de solicitud: {date}",
+      "values": "Datos introducidos"
+    },
+    "comment": {
+      "delete_confirm": "¿Desea eliminar este comentario?",
+      "placeholder": "Escriba un comentario...",
+      "heading": "Comentarios ({count})",
+      "user": "Usuario #{id}",
+      "send": "Publicar comentario"
+    },
+    "decision": {
+      "approve_confirm": "¿Desea aprobar esta solicitud?",
+      "reject_confirm": "¿Desea rechazar esta solicitud?",
+      "seal": "Sello electrónico",
+      "seal_placeholder": "Seleccionar sello",
+      "comment_placeholder": "Comentario (opcional)"
+    },
+    "template": {
+      "delete_confirm": "¿Desea eliminar esta plantilla?",
+      "deleted": "Plantilla eliminada",
+      "deactivated": "Plantilla desactivada",
+      "activated": "Plantilla activada",
+      "operation_failed": "La operación ha fallado",
+      "created": "Plantilla creada",
+      "create_failed": "No se pudo crear",
+      "updated": "Plantilla actualizada",
+      "update_failed": "No se pudo actualizar",
+      "heading": "Plantillas de flujo de trabajo",
+      "create_title": "Crear plantilla",
+      "edit_title": "Editar plantilla",
+      "name": "Nombre de la plantilla",
+      "description": "Descripción",
+      "description_placeholder": "Descripción (opcional)",
+      "active": "Activa",
+      "inactive": "Inactiva",
+      "seal": "Sello",
+      "seal_required": "Exigir sello",
+      "empty": "No hay plantillas"
+    }
+  }
+}

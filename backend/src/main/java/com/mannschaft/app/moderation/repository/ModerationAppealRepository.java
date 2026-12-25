@@ -19,14 +19,14 @@ public interface ModerationAppealRepository extends JpaRepository<ModerationAppe
     Optional<ModerationAppealEntity> findByAppealToken(String appealToken);
 
     /**
-     * ステータス別に異議申立て一覧を取得する。
+     * ステータス別に異議申立て一覧を新しい順に取得する。同時刻の行がページ間で重複・欠落しないよう id で全順序にする。
      */
-    Page<ModerationAppealEntity> findByStatusOrderByCreatedAtDesc(AppealStatus status, Pageable pageable);
+    Page<ModerationAppealEntity> findByStatusOrderByCreatedAtDescIdDesc(AppealStatus status, Pageable pageable);
 
     /**
-     * 全異議申立て一覧を取得する（ページング付き）。
+     * 全異議申立て一覧を新しい順に取得する。並びの全順序は {@link #findByStatusOrderByCreatedAtDescIdDesc} と同じ。
      */
-    Page<ModerationAppealEntity> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    Page<ModerationAppealEntity> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
 
     /**
      * ユーザーとアクションの組み合わせで重複チェックする。

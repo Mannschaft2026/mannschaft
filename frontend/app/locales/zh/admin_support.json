@@ -30,6 +30,7 @@
     },
     "appeals": {
       "all": "全部",
+      "invited": "待申诉",
       "pending": "待处理",
       "accepted": "已批准",
       "rejected": "已驳回",
@@ -40,7 +41,7 @@
       "title": "申诉管理",
       "empty": "暂无申诉",
       "column_target": "举报对象",
-      "violation_ref": "违规 #{id}",
+      "report_ref": "举报 #{id}",
       "column_applicant": "申诉人",
       "column_reason": "理由",
       "column_created_at": "创建日期",
@@ -57,7 +58,7 @@
     },
     "feedbacks": {
       "all": "全部",
-      "status_new": "新提交",
+      "status_open": "未处理",
       "status_in_progress": "处理中",
       "status_responded": "已回复",
       "status_closed": "已关闭",
