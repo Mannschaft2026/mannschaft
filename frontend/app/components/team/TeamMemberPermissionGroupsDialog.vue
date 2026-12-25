@@ -5,6 +5,7 @@ import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
+import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 
@@ -278,6 +279,8 @@ interface Intent {
   readonly unconfirmed: number[]
 }
 let carried: Intent | null = null
+/** 書き込みの結末がこの取り直しを知らせ済み（外した分があっても重ねて知らせない。画面内の表示は出る）。 */
+let quiet = false
 function captureIntent(): Intent | null {
   // 別の場所の変更を表示済み（`outdated`）なら、読み込み直しは利用者が入力を捨てる操作になる。
   if (baselineKey === null || outdated.value || !(changed.value || unconfirmed.value.size > 0)) return null
@@ -303,7 +306,7 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
   if (unknownIds.value) return
   carried = null
   if (intent.basis !== baselineKey) {
-    dismiss('pruned', true)
+    dismiss('pruned', !quiet)
     return
   }
   const next = new Set(selected.value)
@@ -329,7 +332,7 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
   selected.value = next
   unconfirmed.value = reverted
   removedNames.value = gone
-  dismiss('pruned', dropped)
+  dismiss('pruned', dropped && !quiet)
 }
 
 /**
@@ -337,9 +340,10 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
  * `withRow` は、対象の行も必ず取るとき。
  */
 function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadResult> {
-  // 保存の途中の取り直しは、その書き込みの結末が理由を知らせて選択を初期化する。それ以外は呼び出し元によらず、
-  // 未保存の選択を持ち越す（失敗・重なりで戻していない分があればそれを優先する）。
-  carried = saving.value ? null : carried ?? captureIntent()
+  // 書き込みの結末が確定した後の取り直しは、結末が理由を知らせて選択を初期化する。それ以外（送る前・応答待ちを含む）は
+  // 呼び出し元によらず、未保存の選択を持ち越す（失敗・重なりで戻していない分があればそれを優先する）。
+  carried = saving.value && writes.outcomeSettled() ? null : carried ?? captureIntent()
+  quiet = saving.value && writes.notifiedReload()
   startedTick = nextLoadTick()
   latest = fetchGroups(parentNotified, withRow)
   return latest
@@ -739,12 +743,13 @@ async function save() {
         <ProgressSpinner style="width: 2rem; height: 2rem" />
       </div>
 
-      <div v-else-if="body === 'load-failed'" class="space-y-2">
-        <Message severity="error" data-testid="pg-load-error">
-          {{ t('teamAffiliations.member_menu.load_error') }}
-        </Message>
-        <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-retry" @click="load()" />
-      </div>
+      <TeamDialogLoadError
+        v-else-if="body === 'load-failed'"
+        :message="t('teamAffiliations.member_menu.load_error')"
+        testid="pg-load-error"
+        retry-testid="pg-retry"
+        @retry="load()"
+      />
 
       <div v-else-if="body === 'current-unknown'" class="space-y-2">
         <Message severity="warn" data-testid="pg-current-unknown">
@@ -822,12 +827,14 @@ async function save() {
           </p>
         </div>
 
-        <div v-if="listStale" class="space-y-2">
-          <Message severity="warn" data-testid="pg-list-stale">
-            {{ t('teamAffiliations.member_menu.load_error') }}
-          </Message>
-          <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-list-reload" @click="refreshGroupList(nextLoadTick())" />
-        </div>
+        <TeamDialogLoadError
+          v-if="listStale"
+          severity="warn"
+          :message="t('teamAffiliations.member_menu.load_error')"
+          testid="pg-list-stale"
+          retry-testid="pg-list-reload"
+          @retry="refreshGroupList(nextLoadTick())"
+        />
 
         <div v-if="outdated" class="space-y-2">
           <Message severity="warn" data-testid="pg-assigned-changed">

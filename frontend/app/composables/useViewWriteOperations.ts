@@ -365,6 +365,16 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     session++
   }
 
+  /**
+   * 進行中の書き込みの段階。`unsent`: 送る前（照合中を含む）／`sent`: 送って応答待ち／`settled`: 結末が確定した。
+   * 利用者の未保存の入力を初期化してよいのは `settled` だけ（送らずに中止した書き込みは `settled` にならない）。
+   */
+  let phase: 'idle' | 'unsent' | 'sent' | 'settled' = 'idle'
+  const outcomeSettled = (): boolean => phase === 'settled'
+  /** 直近の書き込みの結末が、開閉に由来する取り直しを知らせるか（画面は同じ取り直しを重ねて知らせない）。 */
+  let reloadNotified = false
+  const notifiedReload = (): boolean => reloadNotified
+
   /** 古い操作の成功を反映する。どれかの入力中は、入力を消さないよう閉じた後に回す。 */
   function applyWhenIdle(apply: () => unknown, skipped: () => void): void {
     whenInputIdle(() => {
@@ -547,6 +557,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       async notSent(error: unknown): Promise<boolean> {
         abort(hold === 'refetch' && error instanceof StaleBaselineError)
         if (!extendedScopeRejection(error)) return false
+        reloadNotified = true
         // 公開フラグの取り直しで始まる一覧の取り直しを、下の `reloadSince` が共有できる印（`failed` と同じ）。
         const since = loadTick
         await refreshClosure()
@@ -569,6 +580,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
           if (disposed) notifyScopeWritten(listScopes, mark)
           return false
         }
+        reloadNotified = true
         await refreshClosure()
         // 監視（pre）と親から子への反映を待つ。
         await nextTick()
@@ -598,6 +610,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       await perform({ ...request, sendable }, sending!)
     }
     finally {
+      phase = 'idle'
       done()
     }
   }
@@ -617,6 +630,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }, { flush: 'sync' })
     /** 送信を始めたか。結末は「未送信・成功・失敗または不明」で、ロックと印を書き換えるのは送信した場合だけ。 */
     let sent = false
+    phase = 'unsent'
+    reloadNotified = false
     try {
       if (request.verify) await request.verify().finally(stop)
       stop()
@@ -624,9 +639,12 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       // （送らなかったことは失敗として知らせる）。
       if (disposed || !operation.isCurrent() || request.sendable() !== sending) throw new AbandonedWriteError()
       sent = true
+      phase = 'sent'
       await request.write()
+      phase = 'settled'
     }
     catch (error) {
+      if (sent) phase = 'settled'
       if (!await (sent ? operation.failed(error) : operation.notSent(error)) && sameScope()) request.onFailure(operation.isCurrent(), error)
       if (operation.isCurrent()) request.onFinish?.()
       return
@@ -647,7 +665,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     for (const key of [...locks.keys()]) sweep(key)
   })
 
-  return { run, invalidate, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
+  return { run, invalidate, outcomeSettled, notifiedReload, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
 }
 
 /** テストで、モジュール共有の状態に溜まっている件数を確かめる。 */

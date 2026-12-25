@@ -2671,7 +2671,7 @@ describe('未保存の入力・選択は、利用者の操作以外で黙って�
     server.failCatalog = true
     await relist()
     server.failCatalog = false
-    await relist()
+    await retry(w)
     expect((w.find('[data-testid="pf-name"]').element as HTMLInputElement).value).toBe('改名中')
     expect(box(w, 'pf-perm-4').checked).toBe(true)
   })
@@ -2684,12 +2684,130 @@ describe('未保存の入力・選択は、利用者の操作以外で黙って�
     await w.find('[data-testid="pf-name"]').setValue('入力中')
     await w.find('[data-testid="pf-perm-2"]').setValue(true)
     server.failCatalog = true
-    for (let i = 0; i < times; i++) await relist()
+    await relist()
+    for (let i = 1; i < times; i++) await retry(w)
     expect(w.find('[data-testid="pf-load-error"]').exists()).toBe(true)
     server.failCatalog = false
-    await relist()
+    await retry(w)
     expect((w.find('[data-testid="pf-name"]').element as HTMLInputElement).value).toBe('入力中')
     expect(box(w, 'pf-perm-2').checked).toBe(true)
+  })
+
+  async function retry(w: { find: Page['find'] }) {
+    await w.find('[data-testid="pf-retry"]').trigger('click')
+    await settle()
+  }
+  /** 保存を押し、送る直前の照合（一覧の取得）を保留させる。 */
+  async function pressWithHeldVerify(w: Page | Awaited<ReturnType<typeof mountMember>>, submit: string) {
+    let release!: () => void
+    server.holdGroups = new Promise<void>(resolve => { release = resolve })
+    await w.find(submit).trigger('click')
+    await settle()
+    return async () => {
+      release()
+      await settle()
+    }
+  }
+
+  async function typedForm(id: number | null) {
+    server.view = 'OPEN'
+    const w = await mountPage(TeamPermissionGroupsPage)
+    await w.find(id === null ? '[data-testid="permission-group-create"]' : `[data-testid="group-edit-${id}"]`).trigger('click')
+    await settle()
+    await w.find('[data-testid="pf-name"]').setValue('入力中')
+    await w.find('[data-testid="pf-perm-4"]').setValue(true)
+    boundary.warn.mockReset()
+    boundary.error.mockReset()
+    return w
+  }
+  const formName = (w: Page) => (w.find('[data-testid="pf-name"]').element as HTMLInputElement).value
+
+  it('編集の照合中に開閉が変わり一覧の応答が先に届いても、入力は残り、再照合して保存できる', async () => {
+    const w = await typedForm(3)
+    const release = await pressWithHeldVerify(w, '[data-testid="pf-submit"]')
+    await relist()
+    await release()
+    expect(sent()).toHaveLength(0)
+    expect(formName(w)).toBe('入力中')
+    expect(box(w, 'pf-perm-4').checked).toBe(true)
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect((server.writes.at(-1)!.body as { name: string }).name).toBe('入力中')
+  })
+
+  it('編集の照合中の取り直しで内容が変わっていたら、理由を知らせて最新を出す', async () => {
+    const w = await typedForm(3)
+    const release = await pressWithHeldVerify(w, '[data-testid="pf-submit"]')
+    server.stored = server.stored.map(g => g.id === 3 ? { ...g, name: '別の名前' } : g)
+    await relist()
+    await release()
+    expect(sent()).toHaveLength(0)
+    expect(formName(w)).toBe('別の名前')
+    expect(boundary.warn.mock.calls.filter(c => c[0] === message('refreshed_changed'))).toHaveLength(1)
+  })
+
+  it('割当の照合中に開閉が変わり一覧の応答が先に届いても、選択は残る', async () => {
+    const w = await openMember()
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    const release = await pressWithHeldVerify(w, '[data-testid="pg-assign-submit"]')
+    await relist()
+    await release()
+    expect(sent()).toHaveLength(0)
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect((server.writes.at(-1)!.body as { groupIds: number[] }).groupIds).toEqual([3])
+  })
+
+  it('管理の割当の照合中に開閉が変わっても、入力は残る', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    await settle()
+    const release = await pressWithHeldVerify(w, '#admin-pg-assign-submit')
+    await relist()
+    await release()
+    expect(sent()).toHaveLength(0)
+    expect(vm.showAssignDialog).toBe(true)
+    expect(vm.assignUserId).toBe(42)
+  })
+
+  it('保存の応答待ちの間に開閉が変わり、開閉に由来しない失敗になっても、入力は残る', async () => {
+    const w = await typedForm(3)
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await relist()
+    server.rejectOnce = [500, 'COMMON_999']
+    await release()
+    expect(formName(w)).toBe('入力中')
+    expect(box(w, 'pf-perm-4').checked).toBe(true)
+  })
+
+  it('カタログの取得に失敗したら、画面内の再試行で入力を残したまま復旧する', async () => {
+    const w = await typedForm(null)
+    server.failCatalog = true
+    await relist()
+    await retry(w)
+    expect(w.find('[data-testid="pf-load-error"]').exists()).toBe(true)
+    server.failCatalog = false
+    await retry(w)
+    expect(w.find('[data-testid="pf-load-error"]').exists()).toBe(false)
+    expect(formName(w)).toBe('入力中')
+    expect(box(w, 'pf-perm-4').checked).toBe(true)
+  })
+
+  it('最初のカタログ取得に失敗しても、画面内の再試行で入力を始められる', async () => {
+    server.view = 'OPEN'
+    server.failCatalog = true
+    const w = await mountPage(TeamPermissionGroupsPage)
+    await w.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    server.failCatalog = false
+    await retry(w)
+    expect(w.find('[data-testid="pf-perm-4"]').exists()).toBe(true)
   })
 
   it('割当の保存が開閉で拒否されたときの取り直しは、通知を 1 回だけにする', async () => {

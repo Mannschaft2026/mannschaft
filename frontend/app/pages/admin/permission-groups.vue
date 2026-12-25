@@ -232,8 +232,10 @@ let closingForReload = false
 watch(loading, (now) => {
   if (!now) return
   closingForReload = true
-  // 保存の途中の取り直しは、その書き込みの結末(成功・失敗・開閉が変わった)が理由を知らせる。
-  if (saving.value) closeAssign()
+  // 書き込みの結末が確定した後の取り直しは、結末(失敗・開閉が変わった)が理由を知らせる。送る前と応答待ちの間は閉じない。
+  if (saving.value) {
+    if (writes.outcomeSettled()) closeAssign()
+  }
   else if (!assignUserId.value) dismiss('reloaded', showAssignDialog.value, closeAssign)
   closingForReload = false
 })

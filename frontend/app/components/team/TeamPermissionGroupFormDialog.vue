@@ -6,6 +6,7 @@ import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
 import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
+import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
@@ -102,6 +103,8 @@ let baseline: string | null = null
 /** 入力欄を初期化し終えてカタログを表示した（残す入力がある）。取り直しに失敗しても下りない。 */
 let entered = false
 const savedOk = ref(false)
+/** 保存の結末が確定する前に親が取り直した。保存が解けてから反映する。 */
+let deferred = false
 
 const roleOptions = computed(() => [
   { value: 'DEPUTY_ADMIN', label: t('teamAffiliations.group_form.target_role_deputy') },
@@ -142,7 +145,7 @@ const catalogView = ref<ExtendedScopeView | null>(null)
  * `keep` は、同じ対象の取り直し。名前・対象ロール・選択を残してカタログだけを取り直し、
  * 選べなくなった分だけを選択から外す（`reconcileSelection`）。
  */
-async function init(keep = false) {
+async function init(keep = false, quiet = false) {
   const seq = ++requestSeq
   savedOk.value = false
   loadFailed.value = false
@@ -198,7 +201,7 @@ async function init(keep = false) {
     catalogView.value = view
     catalog.value = items
     if (keep) {
-      reconcileSelection()
+      reconcileSelection(quiet)
     }
     else {
       // 既存グループの権限は名前で返るので、カタログの ID に写像する。
@@ -223,6 +226,7 @@ watch(
     viewRetried = false
     // 保存の失敗の表示は、同じ対象の取り直し（`generation`）では消さない。
     saveFailed.value = false
+    deferred = false
     writes.invalidate()
     if (visible.value) void init()
     else requestSeq++
@@ -235,7 +239,7 @@ const dismiss = useDialogDismissal()
 /**
  * 取り直したカタログに合わせて選択を直す。選べなくなったものだけを外し、外せなくなった保持分は戻して、知らせる。
  */
-function reconcileSelection() {
+function reconcileSelection(quiet: boolean) {
   const held = new Set(props.group?.permissions ?? [])
   const choosable = new Map(visibleCatalog.value.map(item => [item.id, item]))
   const next = new Set([...selected.value].filter((id) => {
@@ -250,19 +254,41 @@ function reconcileSelection() {
   }
   const changedSelection = next.size !== selected.value.size || [...next].some(id => !selected.value.has(id))
   selected.value = next
-  dismiss('pruned', changedSelection)
+  dismiss('pruned', changedSelection && !quiet)
 }
 
-// 親が一覧を取り直したら、カタログも取り直す（保存済みの成功表示は残す）。対象の内容が変わっていなければ入力と
-// 選択は残す。保存の途中（その書き込みの結末が理由を知らせる）と、別の場所の変更を表示済みのときは初期化する。
-watch(() => props.generation, () => {
+/**
+ * 親が一覧を取り直したら、カタログも取り直す（保存済みの成功表示は残す）。対象の内容が変わっていなければ入力と選択は
+ * 残す。初期化するのは、書き込みの結末が確定した後（結末が理由を知らせる）・別の場所の変更を表示済みのとき・内容が
+ * 変わったとき（知らせる）だけ。送る前と応答待ちの間は何も捨てない。
+ */
+function applyReload({ quiet = false } = {}) {
   if (!visible.value || savedOk.value) return
+  const settled = saving.value && writes.outcomeSettled()
+  if (saving.value && !settled) {
+    deferred = true
+    return
+  }
+  deferred = false
   const changedTarget = !!props.group && baseline !== null && permissionGroupFingerprint(props.group) !== baseline
   // カタログを一度も取れていなければ、残す入力は無い。
-  const keep = entered && !changedTarget && !saving.value && !outdated.value
-  dismiss('refreshed', changedTarget && !outdated.value && !saving.value)
-  void init(keep)
+  const keep = entered && !changedTarget && !settled && !outdated.value
+  dismiss('refreshed', changedTarget && !outdated.value && !settled && !quiet)
+  void init(keep, quiet)
+}
+watch(() => props.generation, () => applyReload())
+watch(saving, (now) => {
+  if (now || !deferred) return
+  deferred = false
+  // 照合で内容の変化が分かった場合は、入力を残して利用者の読み込み直しを待つ。
+  if (!outdated.value) applyReload({ quiet: writes.notifiedReload() })
 })
+
+/** 取得の失敗からの再試行。入力欄を表示済みなら、入力を残して取り直す。 */
+function retry() {
+  viewRetried = false
+  void init(entered)
+}
 
 onBeforeUnmount(() => {
   requestSeq++
@@ -465,9 +491,13 @@ function submitByClick(event?: Event) {
           <ProgressSpinner style="width: 2rem; height: 2rem" />
         </div>
 
-        <Message v-else-if="loadFailed" severity="error" data-testid="pf-load-error">
-          {{ t('teamAffiliations.group_form.load_error') }}
-        </Message>
+        <TeamDialogLoadError
+          v-else-if="loadFailed"
+          :message="t('teamAffiliations.group_form.load_error')"
+          testid="pf-load-error"
+          retry-testid="pf-retry"
+          @retry="retry"
+        />
 
         <template v-else>
           <label class="block space-y-1">
