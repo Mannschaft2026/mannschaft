@@ -40,11 +40,22 @@ const api = vi.hoisted(() => ({
   getDashboard: vi.fn(),
   listReviews: vi.fn(),
   listVisitsByCommittee: vi.fn(),
+  createVisit: vi.fn(),
+  getUnits: vi.fn(),
+  getResidents: vi.fn(),
+  listCommittees: vi.fn(),
+  success: vi.fn(),
 }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {} }))
 mockNuxtImport('useActivitySnapshotApi', () => () => ({ getDashboard: api.getDashboard }))
 mockNuxtImport('useAnnualReviewApi', () => () => ({ listReviews: api.listReviews, createReview: vi.fn(), closeReview: vi.fn() }))
-mockNuxtImport('useMonitoringVisitApi', () => () => ({ listVisitsByCommittee: api.listVisitsByCommittee, listVisitsByResident: vi.fn(), createVisit: vi.fn() }))
+mockNuxtImport('useMonitoringVisitApi', () => () => ({ listVisitsByCommittee: api.listVisitsByCommittee, listVisitsByResident: vi.fn(), createVisit: api.createVisit }))
+mockNuxtImport('useResidentApi', () => () => ({ getUnits: api.getUnits, getResidents: api.getResidents }))
+mockNuxtImport('useCommitteeApi', () => () => ({ listCommittees: api.listCommittees }))
+mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: api.success }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: vi.fn() }))
+mockNuxtImport('navigateTo', () => vi.fn())
 mockNuxtImport('useOrgWideSafetyCheckApi', () => () => ({ triggerSafetyCheck: vi.fn() }))
 
 const messages = {
@@ -79,10 +90,17 @@ const table = defineComponent({
   },
 })
 
+// 選択肢の表示名をすべて出し、クリックで先頭を選ぶ一覧
+const select = defineComponent({
+  props: { options: { type: Array as () => { label: string, value: number }[], default: () => [] }, placeholder: { type: String, default: '' } },
+  emits: ['update:modelValue'],
+  setup: (props, { emit }) => () => h('div', { onClick: () => emit('update:modelValue', props.options[0]?.value) }, [props.placeholder, ...props.options.map(o => o.label)]),
+})
+
 function render(component: Parameters<typeof mount>[0], locale: Locale) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages })
   const stubs = Object.fromEntries(
-    ['Button', 'Tag', 'TabView', 'TabPanel', 'Dialog', 'Textarea', 'DatePicker', 'RadioButton', 'LoadingBounce', 'DashboardErrorState'].map(n => [n, passthrough]),
+    ['Button', 'Tag', 'TabView', 'TabPanel', 'Dialog', 'Textarea', 'DatePicker', 'RadioButton', 'Message', 'LoadingBounce', 'DashboardErrorState'].map(n => [n, passthrough]),
   )
   // 入力値で検索できるよう、InputText だけは本物の input にする。
   const InputText = defineComponent({
@@ -90,7 +108,7 @@ function render(component: Parameters<typeof mount>[0], locale: Locale) {
     emits: ['update:modelValue'],
     setup: (props, { emit }) => () => h('input', { value: props.modelValue, onInput: (e: Event) => emit('update:modelValue', (e.target as HTMLInputElement).value) }),
   })
-  const wrapper = mount(component, { global: { plugins: [i18n, createPinia()], stubs: { ...stubs, InputText, DataTable: table } } })
+  const wrapper = mount(component, { global: { plugins: [i18n, createPinia()], stubs: { ...stubs, InputText, Select: select, DataTable: table } } })
   return { wrapper, i18n }
 }
 
@@ -117,6 +135,10 @@ beforeEach(() => {
     { id: 'b', targetYear: 2025, title: 'B', deadlineDate: '2025-12-31', responseCount: 5, status: 'CLOSED', closedAt: '2026-01-01T00:00:00Z' },
   ] })
   api.listVisitsByCommittee.mockResolvedValue({ data: visits })
+  const meta = { page: 0, size: 100, total: 1, totalPages: 1 }
+  api.getUnits.mockResolvedValue({ data: [{ id: 201, unitNumber: '101' }], meta })
+  api.getResidents.mockResolvedValue({ data: [{ id: 1001, lastName: 'Yamada', firstName: 'Taro', moveOutDate: '2026-01-31' }] })
+  api.listCommittees.mockResolvedValue({ data: [{ id: 5, name: 'Committee A', viewLevel: 'LIMITED' }], meta })
 })
 
 async function search(wrapper: ReturnType<typeof render>['wrapper'], label: string, nth = 0) {
@@ -162,11 +184,61 @@ describe.each(locales)('居住実態の画面（%s）', (locale) => {
     expect(wrapper.text()).toContain(text.committee.sample_name_1)
   })
 
-  it('訪問記録の登録: 接触結果の選択肢と入力欄', () => {
+  it('訪問記録の登録: 接触結果・一覧の選択・登録の成功と失敗', async () => {
+    const form = text.visit_form
     const { wrapper } = render(VisitForm, locale)
-    expectTranslated(wrapper.html(), locale)
+    await flushPromises()
     for (const code of contactResults) expect(wrapper.text()).toContain(text.contact_results[code])
-    expect(wrapper.html()).toContain(text.visit_form.memo_placeholder)
+    expect(wrapper.html()).toContain(form.memo_placeholder)
+    for (const key of ['unit', 'resident', 'committee', 'unit_placeholder', 'resident_placeholder_no_unit', 'committee_placeholder'] as const) {
+      expect(wrapper.text()).toContain(form[key])
+    }
+    for (const name of ['unit', 'resident', 'committee']) {
+      await wrapper.get(`[data-testid="visit-${name}-select"]`).trigger('click')
+      await flushPromises()
+    }
+    expect(wrapper.text()).toContain(form.resident_placeholder)
+    expect(wrapper.text()).toContain(form.resident_moved_out.replace('{name}', 'Yamada Taro'))
+    expectTranslated(wrapper.html(), locale)
+
+    const submit = async () => {
+      await wrapper.get(`[data-label="${form.submit}"]`).trigger('click')
+      await flushPromises()
+    }
+    for (const [status, code, message] of [
+      [400, 'COMMON_001', form.error_invalid],
+      [403, 'COMMON_002', form.error_forbidden],
+      [404, 'RESIDENCE_STATUS_018', form.error_resident_not_found],
+      [404, 'RESIDENCE_STATUS_016', form.error_committee_not_found],
+      [409, 'RESIDENCE_STATUS_011', form.error_consent_revoked],
+      [409, 'RESIDENCE_STATUS_019', form.error_duplicate],
+      [500, 'COMMON_999', form.error_failed],
+    ] as const) {
+      expect(wrapper.text()).not.toContain(message)
+      api.createVisit.mockRejectedValueOnce({ status, data: { error: { code } } })
+      await submit()
+      expect(wrapper.text()).toContain(message)
+    }
+    api.createVisit.mockResolvedValueOnce({ data: {} })
+    await submit()
+    expect(api.success).toHaveBeenCalledExactlyOnceWith(form.submitted)
+  })
+
+  it('訪問記録の登録: 住戸・居住者・委員会が0件', async () => {
+    const empty = { data: [], meta: { page: 0, size: 100, total: 0, totalPages: 0 } }
+    api.getResidents.mockResolvedValue({ data: [] })
+    api.listCommittees.mockResolvedValue(empty)
+    const { wrapper } = render(VisitForm, locale)
+    await flushPromises()
+    await wrapper.get('[data-testid="visit-unit-select"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain(text.visit_form.resident_empty)
+    expect(wrapper.text()).toContain(text.visit_form.committee_empty)
+    api.getUnits.mockResolvedValue(empty)
+    const none = render(VisitForm, locale).wrapper
+    await flushPromises()
+    expect(none.text()).toContain(text.visit_form.unit_empty)
+    expectTranslated(wrapper.html() + none.html(), locale)
   })
 
   it('訪問履歴レビュー: 検索前・検索結果・0件', async () => {
