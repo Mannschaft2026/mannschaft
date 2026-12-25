@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * システムオンボーディングプリセット管理サービス。
@@ -25,12 +26,14 @@ public class OnboardingPresetService {
 
     private final SystemOnboardingPresetRepository presetRepository;
     private final OnboardingMapper mapper;
+    private final OnboardingPresetStepsReader stepsReader;
 
     /**
      * プリセットを作成する（SYSTEM_ADMIN用）。
      */
     @Transactional
     public PresetResponse create(CreatePresetRequest request, Long userId) {
+        stepsReader.read(request.stepsJson());
         SystemOnboardingPresetEntity entity = SystemOnboardingPresetEntity.builder()
                 .name(request.name())
                 .description(request.description())
@@ -54,6 +57,9 @@ public class OnboardingPresetService {
      */
     @Transactional
     public PresetResponse update(Long presetId, UpdatePresetRequest request) {
+        if (request.stepsJson() != null) {
+            stepsReader.read(request.stepsJson());
+        }
         SystemOnboardingPresetEntity entity = findPresetOrThrow(presetId);
 
         // managed entity を直接ミューテートして主キー・@Version を保持する（toBuilder().build() は id 欠落で INSERT 化＝行重複を招くため使用しない）
@@ -102,7 +108,7 @@ public class OnboardingPresetService {
      * ADMIN用カタログ一覧を取得する（isActive=trueのみ）。
      */
     public List<PresetCatalogResponse> listCatalog() {
-        return mapper.toPresetCatalogResponseList(
+        return toCatalog(
                 presetRepository.findByIsActiveTrueAndDeletedAtIsNullOrderBySortOrder());
     }
 
@@ -110,8 +116,25 @@ public class OnboardingPresetService {
      * カテゴリ別カタログ一覧を取得する。
      */
     public List<PresetCatalogResponse> listCatalogByCategory(OnboardingPresetCategory category) {
-        return mapper.toPresetCatalogResponseList(
+        return toCatalog(
                 presetRepository.findByCategoryAndIsActiveTrueAndDeletedAtIsNull(category));
+    }
+
+    private List<PresetCatalogResponse> toCatalog(List<SystemOnboardingPresetEntity> presets) {
+        return presets.stream().map(this::toCatalogEntry).flatMap(Optional::stream).toList();
+    }
+
+    /**
+     * 検査を入れる前に保存された壊れた定義が 1 件あっても、ほかのプリセットまで選べなくしない。
+     * 選んでもテンプレートを作れないため一覧からは外し、直せるように ERROR で残す（管理用の一覧には出る）。
+     */
+    private Optional<PresetCatalogResponse> toCatalogEntry(SystemOnboardingPresetEntity preset) {
+        try {
+            return Optional.of(mapper.toPresetCatalogResponse(preset, stepsReader.read(preset.getStepsJson())));
+        } catch (BusinessException e) {
+            log.error("オンボーディングプリセットのステップ定義が壊れているためカタログから除外: id={}", preset.getId(), e);
+            return Optional.empty();
+        }
     }
 
     private SystemOnboardingPresetEntity findPresetOrThrow(Long presetId) {

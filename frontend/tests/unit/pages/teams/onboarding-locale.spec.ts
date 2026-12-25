@@ -17,6 +17,7 @@ import MemberProfileList from '~/components/member-profile/MemberProfileList.vue
 import OnboardingChecklist from '~/components/onboarding/OnboardingChecklist.vue'
 import OnboardingProgressList from '~/components/onboarding/OnboardingProgressList.vue'
 import OnboardingTemplateBuilder from '~/components/onboarding/OnboardingTemplateBuilder.vue'
+import type { WirePageMeta, WireProgressDetail, WireProgressSummary, WireTemplate, WireTemplateStep } from '../onboarding-wire'
 
 /**
  * CMP-260905-2214: オンボーディングとメンバー紹介の画面・部品を、本番の辞書（6言語）で描画して検証する。
@@ -108,17 +109,32 @@ const click = async (w: Wrapper, selector: string) => {
 }
 const last = (kind: 'success' | 'error') => notify[kind].mock.lastCall?.[0]
 
-const template = (id: number, status: string) => ({ id, name: `T${id}`, status, steps: [{}, {}] })
-const progress = (over: Record<string, unknown> = {}) => ({
-  id: 1, templateName: 'T', userName: 'U', status: 'IN_PROGRESS', totalSteps: 5, completedSteps: 2, deadlineAt: 'd1', startedAt: 'd2',
-  stepCompletions: [{ stepId: 1, stepTitle: 'S', stepType: 'URL', description: null, referenceUrl: 'https://example.com', completedAt: null }], ...over,
-})
+// 以下のモックは BE の応答の形（OnboardingTemplateResponse / OnboardingProgressResponse / OnboardingProgressDetailResponse）。
+/** 未知のコードの表示も試すので、status だけは任意の文字列を許す。 */
+type AnyStatus<T> = Omit<T, 'status'> & { status: string }
+const templateStep = (id: number) => ({ id, title: `S${id}`, description: null, stepType: 'MANUAL', referenceId: null, referenceUrl: null, deadlineOffsetDays: null, sortOrder: id - 1 }) satisfies WireTemplateStep
+const template = (id: number, status: string) => ({
+  id, scopeType: 'TEAM', scopeId: 1, name: `T${id}`, description: null, welcomeMessage: null, status, isOrderEnforced: false, deadlineDays: null,
+  reminderDaysBefore: null, isAdminNotifiedOnComplete: true, isTimelinePostedOnComplete: false, steps: [templateStep(1), templateStep(2)], version: 0, createdAt: 'd0',
+}) satisfies AnyStatus<WireTemplate>
+const summary = (over: Partial<AnyStatus<WireProgressSummary>> = {}) => ({
+  id: 1, user: { id: 2, displayName: 'U', avatarUrl: null }, templateName: 'T', status: 'IN_PROGRESS', totalSteps: 5, completedSteps: 2,
+  completionRate: 40, deadlineAt: 'd1', startedAt: 'd2', completedAt: null, ...over,
+}) satisfies AnyStatus<WireProgressSummary>
+const progress = (over: Partial<AnyStatus<WireProgressDetail>> = {}) => ({
+  id: 1, scopeType: 'TEAM', scopeId: 1, scopeName: 'N', templateName: 'T', welcomeMessage: null, status: 'IN_PROGRESS', totalSteps: 5, completedSteps: 2,
+  completionRate: 40, deadlineAt: 'd1', startedAt: 'd2', completedAt: null,
+  steps: [{ stepId: 1, title: 'S', description: null, stepType: 'URL', referenceId: null, referenceUrl: 'https://example.com', isCompleted: false, completedAt: null, completionType: null, deadlineAt: null, canComplete: true, isLocked: false }],
+  ...over,
+}) satisfies AnyStatus<WireProgressDetail>
+const listProps = (progresses: unknown[] = []) => ({ progresses, total: progresses.length, page: 0, status: 'ALL' })
+const emptyPage = { data: [], meta: { total: 0, page: 0, size: 20, totalPages: 0 } satisfies WirePageMeta }
 const STATUSES = ['IN_PROGRESS', 'COMPLETED', 'SKIPPED']
 
 beforeEach(() => {
   vi.resetAllMocks()
   api.listTemplates!.mockResolvedValue(['DRAFT', 'ACTIVE', 'ARCHIVED', 'NEW_CODE'].map((s, i) => template(i, s)))
-  api.listProgresses!.mockResolvedValue([])
+  api.listProgresses!.mockResolvedValue(emptyPage)
   api.listPresets!.mockResolvedValue([])
   api.listPages!.mockResolvedValue({ data: [{ id: 5, teamId: 1, title: 'P', status: 'PUBLISHED' }] })
   api.listMembers!.mockResolvedValue({ data: [] })
@@ -177,11 +193,11 @@ describe.each(locales)('オンボーディングとメンバー紹介（%s）', 
   })
 
   it('テンプレートの編集フォーム', async () => {
-    const presets = [{ id: 1, name: 'Preset', description: null, stepsJson: [] }]
+    const presets = [{ id: 1, name: 'Preset', description: null, category: 'SPORTS', welcomeMessage: null, isOrderEnforced: false, deadlineDays: null, steps: [] }]
     const { wrapper } = await render(OnboardingTemplateBuilder, locale, { presets })
     expect(wrapper.find('p').text()).toBe(ob('builder.from_preset'))
     expect(fields(wrapper)).toEqual([
-      [`${ob('template.name')} *`, ob('builder.name_placeholder')], [ob('builder.description'), null],
+      [`${ob('template.name')} *`, ob('builder.name_placeholder')], [ob('builder.description'), null], [ob('builder.welcome_message'), null],
       [ob('builder.deadline_days'), ob('builder.not_set')], [ob('builder.reminder_days'), ob('builder.not_set')],
       [ob('builder.enforce_order'), null], [ob('builder.notify_admin'), null], [ob('builder.post_timeline'), null],
       [ob('builder.steps', { count: 0 }), null],
@@ -190,14 +206,14 @@ describe.each(locales)('オンボーディングとメンバー紹介（%s）', 
     expect(attr(wrapper, 'label')).toEqual(['Preset', ob('builder.add_step'), tx('button.cancel'), tx('button.create')])
     await click(wrapper, '[data-icon="pi pi-plus"]')
     expect(wrapper.text()).toContain(ob('builder.steps', { count: 1 }))
-    expect(attr(wrapper, 'placeholder').at(-1)).toBe(ob('builder.step_title'))
+    expect(attr(wrapper, 'placeholder').slice(-2)).toEqual([ob('builder.step_title'), ob('builder.step_description')])
     expect(options(wrapper)).toEqual([['MANUAL', 'URL', 'FORM', 'KNOWLEDGE_BASE', 'PROFILE_COMPLETION'].map(k => [ob(`step_type.${k}`), k])])
     const edit = (await render(OnboardingTemplateBuilder, locale, { template: { ...template(1, 'DRAFT'), steps: [] } })).wrapper
     expect(attr(edit, 'label')).toEqual([ob('builder.add_step'), tx('button.cancel'), tx('button.update')])
   })
 
   it('メンバーの進捗', async () => {
-    const { wrapper } = await render(OnboardingProgressList, locale, { progresses: [...STATUSES, 'NEW_CODE'].map((status, id) => progress({ id, status })) })
+    const { wrapper } = await render(OnboardingProgressList, locale, listProps([...STATUSES, 'NEW_CODE'].map((status, id) => summary({ id, status }))))
     const states = STATUSES.map(s => ob(`progress.status.${s}`))
     expect(options(wrapper)).toEqual([[[ob('progress.all'), 'ALL'], ...STATUSES.map((s, i) => [states[i], s])]])
     expect(attr(wrapper, 'label')).toEqual([ob('progress.remind')])
@@ -205,15 +221,16 @@ describe.each(locales)('オンボーディングとメンバー紹介（%s）', 
     expect(badges(wrapper)).toEqual([...states, 'NEW_CODE'])
     wrapper.findComponent({ name: 'SelectButton' }).vm.$emit('update:modelValue', 'COMPLETED')
     await flushPromises()
-    expect(badges(wrapper)).toEqual([ob('progress.status.COMPLETED')])
-    expect((await render(OnboardingProgressList, locale, { progresses: [] })).wrapper.find('[data-empty]').text()).toBe(ob('progress.empty'))
+    // 絞り込みはサーバー側。部品は選んだ値を親へ伝える
+    expect(wrapper.findComponent(OnboardingProgressList).emitted('update:status')).toEqual([['COMPLETED']])
+    expect((await render(OnboardingProgressList, locale, listProps())).wrapper.find('[data-empty]').text()).toBe(ob('progress.empty'))
   })
 
   it('自分のオンボーディング', async () => {
     for (const status of [...STATUSES, 'NEW_CODE']) {
       const { wrapper } = await render(OnboardingChecklist, locale, { progress: progress({ status }) })
       expect(badges(wrapper)).toEqual([status === 'NEW_CODE' ? status : ob(`progress.status.${status}`)])
-      expect(wrapper.findAll('p').slice(0, 2).map(p => p.text())).toEqual([ob('checklist.steps_done', { done: 2, total: 5 }), ob('checklist.deadline', { date: 'd1' })])
+      expect(wrapper.findAll('p').slice(0, 3).map(p => p.text())).toEqual([ob('checklist.scope_team', { name: 'N' }), ob('checklist.steps_done', { done: 2, total: 5 }), ob('checklist.deadline', { date: 'd1' })])
       if (status !== 'IN_PROGRESS') continue
       expect(wrapper.find('a').text()).toBe(ob('checklist.open_link'))
       expect(attr(wrapper, 'label')).toEqual([ob('checklist.complete')])
@@ -356,7 +373,7 @@ it('日本語の文言は直書きだったときのまま', () => {
 })
 
 it('表示中に言語を変えると選択肢も変わる', async () => {
-  const list = await render(OnboardingProgressList, 'ja', { progresses: [] })
+  const list = await render(OnboardingProgressList, 'ja', listProps())
   const builder = await render(OnboardingTemplateBuilder, 'ja')
   await click(builder.wrapper, '[data-icon="pi pi-plus"]')
   for (const { i18n } of [list, builder]) i18n.global.locale.value = 'de'

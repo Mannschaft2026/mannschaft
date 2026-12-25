@@ -54,7 +54,10 @@ public enum OnboardingErrorCode implements ErrorCode {
     ONBOARDING_014("ONBOARDING_014", "有効なオンボーディングテンプレートが存在しません", Severity.WARN),
 
     /** 進行中の進捗がありテンプレート削除不可 */
-    ONBOARDING_015("ONBOARDING_015", "進行中の進捗があるためテンプレートを削除できません", Severity.WARN);
+    ONBOARDING_015("ONBOARDING_015", "進行中の進捗があるためテンプレートを削除できません", Severity.WARN),
+
+    /** プリセットのステップ定義（stepsJson）がステップの配列として読めない */
+    ONBOARDING_016("ONBOARDING_016", "プリセットのステップ定義が正しくありません。ステップの配列をJSONで指定してください", Severity.WARN);
 
     private final String code;
     private final String message;
