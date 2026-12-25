@@ -1,7 +1,7 @@
 package com.mannschaft.app.onboarding.controller;
 
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.onboarding.service.OnboardingProgressService;
+import com.mannschaft.app.onboarding.service.OnboardingProgressFacade;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +19,7 @@ import static org.mockito.Mockito.verify;
  * {@link OnboardingMeController} の単体テスト。
  *
  * <p>OnboardingMeController#list の自己スコープ性を固定する契約テスト。
- * {@code OnboardingProgressService#listByUser} は {@code SecurityUtils.getCurrentUserId()} のみを
+ * {@code OnboardingProgressFacade#listByUser} は {@code SecurityUtils.getCurrentUserId()} のみを
  * 検索条件に束縛するため、他人のオンボーディング進捗へ到達する経路が構造的に無い。</p>
  */
 @ExtendWith(MockitoExtension.class)
@@ -27,7 +27,7 @@ import static org.mockito.Mockito.verify;
 class OnboardingMeControllerTest {
 
     @Mock
-    private OnboardingProgressService onboardingProgressService;
+    private OnboardingProgressFacade onboardingProgressFacade;
 
     @InjectMocks
     private OnboardingMeController controller;
@@ -53,6 +53,6 @@ class OnboardingMeControllerTest {
         controller.list(null);
 
         // 他人の userId を検索条件に渡す経路が存在しないことの裏取り。
-        verify(onboardingProgressService).listByUser(USER_ID, null);
+        verify(onboardingProgressFacade).listByUser(USER_ID, null);
     }
 }
