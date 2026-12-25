@@ -4,7 +4,8 @@
   "scope": "test-only",
   "implementation": {
     "pr": 6246,
-    "sha": "ed05c89fbe0fec1254b2b9a06020d706069192c9"
+    "sha": "ed05c89fbe0fec1254b2b9a06020d706069192c9",
+    "note": "重み表2ファイルと同じ内容は先に #6225 のマージで main に入っており、本 PR のマージで加わった差分は ExtendedScopeViewIT の後始末だけ"
   },
   "acceptanceCriteria": [
     {
@@ -54,7 +55,7 @@
   "stages": {
     "review": {
       "status": "passed",
-      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6246"
+      "evidence": "docs/evidence/CMP-261224-0405/review.md"
     },
     "real": {
       "status": "not-applicable",
