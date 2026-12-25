@@ -69,7 +69,7 @@ class AdminDashboardServiceTest {
     @DisplayName("陣 A3-3: 範囲外が閉じている間は通報件数を数えず、項目ごと応答（JSON）から外す")
     void 閉鎖中は通報件数を外す() throws Exception {
         given(extendedScopeGate.isOpen()).willReturn(false);
-        given(userRoleRepository.countByTeamId(SCOPE_ID)).willReturn(25L);
+        given(userRoleRepository.countMembersByScope("TEAM", SCOPE_ID)).willReturn(25);
 
         AdminDashboardResponse result = service.getDashboard("TEAM", SCOPE_ID);
 
@@ -90,7 +90,7 @@ class AdminDashboardServiceTest {
             // Given
             given(feedbackRepository.countByScopeTypeAndScopeIdAndStatus("TEAM", SCOPE_ID, FeedbackStatus.OPEN))
                     .willReturn(3L);
-            given(userRoleRepository.countByTeamId(SCOPE_ID)).willReturn(25L);
+            given(userRoleRepository.countMembersByScope("TEAM", SCOPE_ID)).willReturn(25);
             given(contentReportRepository.countByScopeTypeAndScopeIdAndStatus("TEAM", SCOPE_ID, ReportStatus.PENDING))
                     .willReturn(2L);
             given(scheduleRepository.countByTeamIdAndStartAtAfter(eq(SCOPE_ID), any(LocalDateTime.class)))
@@ -115,7 +115,7 @@ class AdminDashboardServiceTest {
             // Given
             given(feedbackRepository.countByScopeTypeAndScopeIdAndStatus("ORGANIZATION", SCOPE_ID, FeedbackStatus.OPEN))
                     .willReturn(1L);
-            given(userRoleRepository.countByOrganizationId(SCOPE_ID)).willReturn(100L);
+            given(userRoleRepository.countMembersByScope("ORGANIZATION", SCOPE_ID)).willReturn(100);
             given(contentReportRepository.countByScopeTypeAndScopeIdAndStatus("ORGANIZATION", SCOPE_ID, ReportStatus.PENDING))
                     .willReturn(0L);
             given(scheduleRepository.countByOrganizationIdAndStartAtAfter(eq(SCOPE_ID), any(LocalDateTime.class)))
@@ -159,7 +159,7 @@ class AdminDashboardServiceTest {
             // Given
             given(feedbackRepository.countByScopeTypeAndScopeIdAndStatus("team", SCOPE_ID, FeedbackStatus.OPEN))
                     .willReturn(0L);
-            given(userRoleRepository.countByTeamId(SCOPE_ID)).willReturn(10L);
+            given(userRoleRepository.countMembersByScope("TEAM", SCOPE_ID)).willReturn(10);
             given(contentReportRepository.countByScopeTypeAndScopeIdAndStatus("team", SCOPE_ID, ReportStatus.PENDING))
                     .willReturn(0L);
             given(scheduleRepository.countByTeamIdAndStartAtAfter(eq(SCOPE_ID), any(LocalDateTime.class)))
@@ -172,7 +172,7 @@ class AdminDashboardServiceTest {
 
             // Then
             assertThat(result.getTotalMembers()).isEqualTo(10L);
-            verify(userRoleRepository).countByTeamId(SCOPE_ID);
+            verify(userRoleRepository).countMembersByScope("TEAM", SCOPE_ID);
         }
     }
 }
