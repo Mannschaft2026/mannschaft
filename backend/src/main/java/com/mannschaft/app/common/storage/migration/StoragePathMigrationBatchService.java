@@ -10,6 +10,7 @@ import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.repository.CirculationAttachmentRepository;
 import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
 import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.acl.StorageAclRepository;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileRepository;
@@ -71,6 +72,9 @@ import java.util.function.Supplier;
  *       行が消えた・論理削除された・キーが旧キーでない場合は記録しない。</li>
  *   <li>コピー成功後に DB 更新・コミットが失敗した場合は、どこからも参照されないコピー先だけを削除する。
  *       旧キーは削除しない。</li>
+ *   <li>閲覧の照合が本体のキーと突き合わせる版（共有ファイル）と {@code storage_acls} も、本体と同じ
+ *       トランザクションで新キーへ移す。片方だけ動くと開けなくなる。ロック順は削除・版追加の処理に合わせて
+ *       本体の行 → 版 → ACL。</li>
  *   <li>ページング処理: 一度に最大 500 件ずつ処理してメモリ枯渇を防ぐ。</li>
  * </ul>
  *
@@ -95,23 +99,27 @@ public class StoragePathMigrationBatchService {
 
     /** 移行対象の表。表名・列名は native SQL に埋め込むため、ここの定数だけを使う。 */
     enum MigrationTarget {
-        CHAT("CHAT 添付", "chat_message_attachments", "file_key", false),
-        FILE_SHARING("FILE_SHARING", "shared_files", "file_key", true),
-        CIRCULATION("CIRCULATION", "circulation_attachments", "file_key", false),
-        SCHEDULE_MEDIA("SCHEDULE_MEDIA", "schedule_media_uploads", "r2_key", false),
-        TIMETABLE_NOTES("PERSONAL_TIMETABLE_NOTES", "timetable_slot_user_note_attachments", "r2_object_key", true);
+        CHAT("CHAT 添付", "chat_message_attachments", "file_key", false, "CHAT_MESSAGE_ATTACHMENT"),
+        FILE_SHARING("FILE_SHARING", "shared_files", "file_key", true, "SHARED_FILE_VERSION"),
+        CIRCULATION("CIRCULATION", "circulation_attachments", "file_key", false, "CIRCULATION_ATTACHMENT"),
+        SCHEDULE_MEDIA("SCHEDULE_MEDIA", "schedule_media_uploads", "r2_key", false, "SCHEDULE_MEDIA_UPLOAD"),
+        TIMETABLE_NOTES("PERSONAL_TIMETABLE_NOTES", "timetable_slot_user_note_attachments", "r2_object_key", true,
+                null);
 
         private final String label;
         private final String table;
         private final String keyColumn;
         /** 論理削除がある表（Entity の {@code @SQLRestriction} で削除済み行は走査に出ない）。 */
         private final boolean softDeletable;
+        /** {@code storage_acls} の束縛先の種別。ACL を使わない機能は null。 */
+        private final String bindingType;
 
-        MigrationTarget(String label, String table, String keyColumn, boolean softDeletable) {
+        MigrationTarget(String label, String table, String keyColumn, boolean softDeletable, String bindingType) {
             this.label = label;
             this.table = table;
             this.keyColumn = keyColumn;
             this.softDeletable = softDeletable;
+            this.bindingType = bindingType;
         }
     }
 
@@ -158,6 +166,7 @@ public class StoragePathMigrationBatchService {
     private final ScheduleMediaUploadRepository scheduleMediaUploadRepository;
     private final ScheduleRepository scheduleRepository;
     private final TimetableSlotUserNoteAttachmentRepository timetableNoteAttachmentRepository;
+    private final StorageAclRepository storageAclRepository;
     private final EntityManager entityManager;
     @Qualifier("wallClock")
     private final Clock wallClock;
@@ -408,7 +417,7 @@ public class StoragePathMigrationBatchService {
     }
 
     /**
-     * 対象行を行ロックしてから、R2 のコピー・キー更新・未解決エラーの解消を行う。
+     * 対象行を行ロックしてから、R2 のコピー・キー更新（版と ACL を含む）・未解決エラーの解消を行う。
      *
      * @param copied コピーが成功したら true にする。呼び出し元が後始末の要否を判断する
      *               （コミット時の失敗はこのメソッドの外で例外になるため戻り値では伝えられない）
@@ -424,8 +433,49 @@ public class StoragePathMigrationBatchService {
         r2StorageService.copyObject(oldKey, newKey);
         copied.set(true);
         saveWithNewKey.accept(row);
+        // 版・ACL の native SQL より先に本体の UPDATE を発行し、ロック順（本体 → 版 → ACL）を保つ
+        entityManager.flush();
+        moveBoundKeys(target, id, oldKey, newKey);
         resolveErrors(target, id);
         return true;
+    }
+
+    /**
+     * 本体の行に紐づく版と ACL を新キーへ移す。該当が無いのは移行前から開けなかった行なので、失敗にしない。
+     */
+    private void moveBoundKeys(MigrationTarget target, Object id, String oldKey, String newKey) {
+        if (target.bindingType == null) {
+            return;
+        }
+        // 共有ファイルの ACL は本体ではなく版に束縛されている
+        List<String> bindingKeys = target == MigrationTarget.FILE_SHARING
+                ? moveFileVersionKeys(id, oldKey, newKey)
+                : List.of(String.valueOf(id));
+        if (!bindingKeys.isEmpty()) {
+            storageAclRepository.moveFileKey(oldKey, newKey, target.bindingType, bindingKeys);
+        }
+    }
+
+    /**
+     * 旧キーと厳密一致する版だけを新キーへ移す。別のキーを持つ過去の版は触らない。
+     *
+     * @return 移した版の ID
+     */
+    private List<String> moveFileVersionKeys(Object fileId, String oldKey, String newKey) {
+        Query select = entityManager.createNativeQuery("SELECT id FROM shared_file_versions"
+                + " WHERE file_id = :fileId AND file_key = :oldKey AND BINARY file_key = BINARY :oldKey FOR UPDATE");
+        select.setParameter("fileId", fileId);
+        select.setParameter("oldKey", oldKey);
+        List<?> rows = select.getResultList();
+        List<Long> versionIds = rows.stream().map(versionId -> ((Number) versionId).longValue()).toList();
+        if (!versionIds.isEmpty()) {
+            Query update = entityManager.createNativeQuery(
+                    "UPDATE shared_file_versions SET file_key = :newKey WHERE id IN (:versionIds)");
+            update.setParameter("newKey", newKey);
+            update.setParameter("versionIds", versionIds);
+            update.executeUpdate();
+        }
+        return versionIds.stream().map(String::valueOf).toList();
     }
 
     private void resolveErrors(MigrationTarget target, Object id) {
