@@ -66,6 +66,7 @@
       "comment_required": "Comment (required)",
       "status_history": "Status history",
       "no_status_history": "No status changes",
+      "status_placeholder": "Select a status",
       "status_reason": "Reason for the status change...",
       "change": "Change",
       "user_id": "User ID",

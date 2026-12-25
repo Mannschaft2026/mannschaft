@@ -190,7 +190,7 @@ defineExpose({ refresh: loadItems })
               <i class="pi pi-clock mr-1" />{{ $t('incident.list.sla_approaching') }}
             </span>
           </div>
-          <h3 class="text-sm font-semibold">{{ item.title }}</h3>
+          <h3 class="text-sm font-semibold [overflow-wrap:anywhere]">{{ item.title }}</h3>
           <div class="mt-1 text-xs text-surface-400">
             <span>{{ relativeTime(item.createdAt) }}</span>
             <span v-if="item.slaDeadline"> / {{ $t('incident.list.deadline', { date: formatDateTime(item.slaDeadline) }) }}</span>

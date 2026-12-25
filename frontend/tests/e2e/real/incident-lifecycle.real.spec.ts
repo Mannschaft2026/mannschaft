@@ -6,6 +6,8 @@
  *     → 対応中 → 解決 → 確認済み → クローズ
  *   - 管理者でも報告者でもないメンバーは、URL を直打ちしても詳細を見られない
  *   - 管理者がカテゴリを無効にして、再び有効にできる（報告フォームには有効なものだけが出る）
+ *   - 「変更」を連打しても、状態は1段階しか進まない
+ *   - 幅360pxで、長い URL を含む詳細・編集・報告・カテゴリのダイアログが横にはみ出さない
  *   - 管理者でない報告者は、チームの詳細で編集でき、解決済みの件は「確認済み」「再オープン」だけを選べる
  *
  * 一般メンバーには「報告」ボタンが無いため、画面から通す流れの報告者は管理者自身にし、
@@ -246,6 +248,8 @@ test('管理者でない報告者は、チームの詳細で編集でき、解�
     await expect(reporter.getByRole('heading', { name: edited, exact: true })).toBeVisible()
 
     await named(reporter, detail.change_status!).click()
+    // 複数の遷移があるので、選ぶまで送れない
+    await expect(dialog.getByRole('button', { name: detail.change!, exact: true })).toBeDisabled()
     await dialog.locator('.p-select').click()
     await expect(reporter.getByRole('option')).toHaveText([common.status_confirmed!, common.status_reopened!])
     await reporter.getByRole('option', { name: common.status_confirmed!, exact: true }).click()
@@ -260,3 +264,106 @@ test('管理者でない報告者は、チームの詳細で編集でき、解�
     }
   }
 })
+
+test('「変更」を連打しても、状態は1段階しか進まない', async ({ page }) => {
+  await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+  const team = await adminScope(page, 'teams')
+  const created = await page.request.post(`${BE}/api/v1/incidents`, {
+    data: { scopeType: 'TEAM', scopeId: team.id, title: `lifecycle repeat ${Date.now()}`, priority: 'MEDIUM' },
+  })
+  expect(created.status()).toBe(201)
+  const incidentId = ((await created.json()) as { data: { id: number } }).data.id
+  try {
+    await open(page, `/teams/${team.slug}/incidents?incidentId=${incidentId}`, 'ja')
+    const patches: string[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'PATCH' && r.url().endsWith(`/incidents/${incidentId}/status`)) patches.push(r.url())
+    })
+    const dialog = page.getByRole('dialog')
+    await named(page, detail.change_status!).click()
+    // 報告済みから選べる遷移は1つなので、選択済みで開く
+    const submit = dialog.getByRole('button', { name: detail.change!, exact: true })
+    await expect(submit).toBeEnabled()
+    // 応答の前後と、閉じる途中のダイアログにクリックを送り続ける
+    await submit.evaluate((button: HTMLElement) => new Promise<void>((resolve) => {
+      let count = 0
+      const timer = setInterval(() => {
+        button.click()
+        if (++count === 60) {
+          clearInterval(timer)
+          resolve()
+        }
+      }, 25)
+    }))
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByTestId('incident-status')).toHaveText(common.status_acknowledged!)
+    expect(patches).toHaveLength(1)
+  } finally {
+    const res = await page.request.delete(`${BE}/api/v1/incidents/${incidentId}`)
+    expect(res.ok(), `後始末: incident ${incidentId}`).toBe(true)
+  }
+})
+
+/** ページと開いているダイアログの中身が、横にはみ出していないこと。 */
+async function expectNoOverflow(page: Page) {
+  await expect.poll(() => page.evaluate(() =>
+    [document.documentElement, ...document.querySelectorAll('.p-dialog-content')]
+      .filter((e) => e.scrollWidth > e.clientWidth)
+      .map((e) => `${e.tagName} ${e.className}: ${e.scrollWidth} > ${e.clientWidth}`),
+  )).toEqual([])
+}
+
+for (const kind of ['organizations', 'teams'] as const) {
+  test(`${kind}: 幅360pxで、詳細とダイアログが横にはみ出さない`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+    const scope = await adminScope(page, kind)
+    const longUrl = `https://example.com/${'a'.repeat(150)}`
+    const title = `${Date.now()} https://example.com/${'t'.repeat(100)}`
+    const created = await page.request.post(`${BE}/api/v1/incidents`, {
+      data: {
+        scopeType: kind === 'teams' ? 'TEAM' : 'ORGANIZATION',
+        scopeId: scope.id, title, description: longUrl, priority: 'MEDIUM',
+      },
+    })
+    expect(created.status()).toBe(201)
+    const incidentId = ((await created.json()) as { data: { id: number } }).data.id
+    const dialog = page.getByRole('dialog')
+    const closeDialog = async () => {
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+    }
+    try {
+      const changed = await page.request.patch(`${BE}/api/v1/incidents/${incidentId}/status`, {
+        data: { status: 'ACKNOWLEDGED', comment: longUrl },
+      })
+      expect(changed.ok()).toBe(true)
+      const path = `/${kind}/${scope.slug}/incidents`
+      await open(page, `${path}?incidentId=${incidentId}`, 'ja')
+      await expect(page.getByTestId('incident-status-history')).toContainText(longUrl)
+      await expectNoOverflow(page)
+      await named(page, b.edit!).click()
+      await expect(dialog.getByPlaceholder(form.title_placeholder!, { exact: true })).toHaveValue(title)
+      await expectNoOverflow(page)
+      await closeDialog()
+
+      await open(page, path, 'ja')
+      await expect(page.getByRole('button').filter({ hasText: title })).toBeVisible()
+      await expectNoOverflow(page)
+      await named(page, list.report!).click()
+      await expect(dialog).toContainText(form.report_title!)
+      await expectNoOverflow(page)
+      await closeDialog()
+      await named(page, common.category_manage!).click()
+      await dialog.getByRole('button', { name: category.create_new!, exact: true }).click()
+      const sortOrder = dialog.locator('input[placeholder="0"]')
+      await sortOrder.scrollIntoViewIfNeeded()
+      await expect(sortOrder).toBeInViewport({ ratio: 1 })
+      await expectNoOverflow(page)
+      await closeDialog()
+    } finally {
+      const res = await page.request.delete(`${BE}/api/v1/incidents/${incidentId}`)
+      expect(res.ok(), `後始末: incident ${incidentId}`).toBe(true)
+    }
+  })
+}

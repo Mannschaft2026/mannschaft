@@ -155,9 +155,9 @@ watch(visible, (v) => {
           :key="cat.id"
           class="flex items-center justify-between rounded-lg border border-surface-200 p-3 dark:border-surface-600"
         >
-          <div class="flex items-center gap-3">
+          <div class="flex min-w-0 items-center gap-3 [overflow-wrap:anywhere]">
             <div
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-sm"
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm"
               :style="cat.color ? { backgroundColor: cat.color + '20', color: cat.color } : {}"
               :class="!cat.color ? 'bg-surface-100 text-surface-500' : ''"
             >
@@ -165,7 +165,7 @@ watch(visible, (v) => {
               <i v-else-if="isIconClass(cat.icon)" :class="['pi', cat.icon]" />
               <span v-else class="overflow-hidden whitespace-nowrap">{{ cat.icon }}</span>
             </div>
-            <div>
+            <div class="min-w-0">
               <div class="flex items-center gap-2">
                 <span class="text-sm font-medium">{{ cat.name }}</span>
                 <span
@@ -219,25 +219,25 @@ watch(visible, (v) => {
           <label class="mb-1 block text-sm font-medium">{{ $t('incident.page.description') }}</label>
           <InputText v-model="formDescription" maxlength="500" class="w-full" :placeholder="$t('incident.category.description_placeholder')" />
         </div>
-        <div class="flex gap-4">
-          <div class="flex-1">
+        <div class="flex flex-col gap-4 sm:flex-row">
+          <div class="min-w-0 flex-1">
             <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.icon') }}</label>
             <InputText v-model="formIcon" maxlength="30" class="w-full" placeholder="pi pi-tag" />
           </div>
-          <div class="flex-1">
+          <div class="min-w-0 flex-1">
             <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.color') }}</label>
             <InputText v-model="formColor" maxlength="7" class="w-full" placeholder="#3B82F6" :invalid="isColorInvalid" />
             <small v-if="isColorInvalid" class="mt-1 block text-red-500">{{ $t('incident.category.color_invalid') }}</small>
           </div>
         </div>
-        <div class="flex gap-4">
-          <div class="flex-1">
+        <div class="flex flex-col gap-4 sm:flex-row">
+          <div class="min-w-0 flex-1">
             <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.sla_hours') }}</label>
-            <InputNumber v-model="formSlaHours" class="w-full" placeholder="24" :min="0" />
+            <InputNumber v-model="formSlaHours" class="w-full" placeholder="24" :min="0" fluid />
           </div>
-          <div class="flex-1">
+          <div class="min-w-0 flex-1">
             <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.sort_order') }}</label>
-            <InputNumber v-model="formSortOrder" class="w-full" placeholder="0" :min="0" />
+            <InputNumber v-model="formSortOrder" class="w-full" placeholder="0" :min="0" fluid />
           </div>
         </div>
         <div v-if="isEdit" class="flex items-center gap-2">

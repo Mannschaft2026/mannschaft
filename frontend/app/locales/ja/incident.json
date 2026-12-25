@@ -66,6 +66,7 @@
       "comment_required": "コメント（必須）",
       "status_history": "ステータス変更履歴",
       "no_status_history": "変更履歴はありません",
+      "status_placeholder": "ステータスを選んでください",
       "status_reason": "ステータス変更の理由...",
       "change": "変更",
       "user_id": "ユーザーID",

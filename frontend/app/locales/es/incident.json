@@ -66,6 +66,7 @@
       "comment_required": "Comentario (obligatorio)",
       "status_history": "Historial de estados",
       "no_status_history": "No hay cambios de estado",
+      "status_placeholder": "Seleccione un estado",
       "status_reason": "Motivo del cambio de estado...",
       "change": "Cambiar",
       "user_id": "ID de usuario",

@@ -38,7 +38,7 @@ const historyLoadFailed = ref(false)
 const loading = ref(false)
 const showStatusDialog = ref(false)
 const showAssignDialog = ref(false)
-const selectedStatus = ref<IncidentStatus>('REPORTED')
+const selectedStatus = ref<IncidentStatus | null>(null)
 const statusComment = ref('')
 const assigneeId = ref<number | undefined>(undefined)
 const submitting = ref(false)
@@ -48,7 +48,9 @@ const statusOptions = computed(() =>
   (incident.value?.allowedTransitions ?? []).map((status) => ({ label: getStatusLabel(status), value: status })),
 )
 const commentRequired = computed(() => selectedStatus.value === 'REOPENED')
-const canSubmitStatus = computed(() => !commentRequired.value || !!statusComment.value.trim())
+const canSubmitStatus = computed(
+  () => !!selectedStatus.value && (!commentRequired.value || !!statusComment.value.trim()),
+)
 
 function getPriorityClass(priority: string): string {
   switch (priority) {
@@ -82,7 +84,8 @@ async function loadIncident() {
     const [incRes, comRes] = await Promise.all([
       getIncident(props.incidentId),
       getComments(props.incidentId),
-      loadHistories(),
+      // 閲覧できない件で同じ通知が重ならないよう、初回は履歴欄の表示だけにする
+      loadHistories({ notify: false }),
     ])
     incident.value = incRes.data
     comments.value = comRes.data
@@ -95,14 +98,14 @@ async function loadIncident() {
   }
 }
 
-async function loadHistories() {
+async function loadHistories({ notify = true } = {}) {
   historyLoadFailed.value = false
   try {
     histories.value = (await getStatusHistories(props.incidentId)).data
   } catch {
     histories.value = []
     historyLoadFailed.value = true
-    showError(t('incident.page.load_failed'))
+    if (notify) showError(t('incident.page.load_failed'))
   }
 }
 
@@ -117,27 +120,29 @@ async function refresh() {
 defineExpose({ refresh })
 
 function openStatusDialog() {
-  const first = incident.value?.allowedTransitions[0]
-  if (!first) return
-  selectedStatus.value = first
+  const allowed = incident.value?.allowedTransitions ?? []
+  if (allowed.length === 0) return
+  // 複数あるときは選ばせる（押しただけで意図しない遷移をしないように）
+  selectedStatus.value = allowed.length === 1 ? allowed[0]! : null
   statusComment.value = ''
   showStatusDialog.value = true
 }
 
-/** 取り直しで選択中の遷移が選べなくなったら選び直し、何も選べなければ閉じる。 */
+/** 取り直しで選択中の遷移が選べなくなったら未選択に戻し、何も選べなければ閉じる。 */
 function syncSelectedStatus() {
   const allowed = incident.value?.allowedTransitions ?? []
-  const first = allowed[0]
-  if (!first) showStatusDialog.value = false
-  else if (!allowed.includes(selectedStatus.value)) selectedStatus.value = first
+  if (allowed.length === 0) showStatusDialog.value = false
+  else if (selectedStatus.value && !allowed.includes(selectedStatus.value)) selectedStatus.value = null
 }
 
 async function onChangeStatus() {
-  if (submitting.value || !canSubmitStatus.value) return
+  // 閉じる途中のダイアログにもボタンは残るので、閉じ始めた後は送らない
+  const status = selectedStatus.value
+  if (!showStatusDialog.value || submitting.value || !status || !canSubmitStatus.value) return
   submitting.value = true
   try {
     const res = await changeStatus(props.incidentId, {
-      status: selectedStatus.value,
+      status,
       comment: statusComment.value.trim() || undefined,
     })
     incident.value = res.data
@@ -158,7 +163,7 @@ async function onChangeStatus() {
 }
 
 async function onAssign() {
-  if (!assigneeId.value || submitting.value) return
+  if (!showAssignDialog.value || !assigneeId.value || submitting.value) return
   submitting.value = true
   try {
     const res = await assignIncident(props.incidentId, {
@@ -194,7 +199,7 @@ watch(() => props.incidentId, () => loadIncident())
 <template>
   <div v-if="incident">
     <!-- 戻るボタン + アクション -->
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <Button icon="pi pi-arrow-left" :label="$t('incident.detail.back_to_list')" text size="small" @click="emit('back')" />
       <div class="flex flex-wrap items-center justify-end gap-1">
         <Button
@@ -234,7 +239,7 @@ watch(() => props.incidentId, () => loadIncident())
     </div>
 
     <!-- インシデント本体 -->
-    <div class="rounded-xl border border-surface-300 bg-surface-0 p-6 dark:border-surface-600 dark:bg-surface-800">
+    <div class="rounded-xl border border-surface-300 bg-surface-0 p-6 [overflow-wrap:anywhere] dark:border-surface-600 dark:bg-surface-800">
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <span
           data-testid="incident-status"
@@ -278,7 +283,7 @@ watch(() => props.incidentId, () => loadIncident())
       <h3 class="mb-3 text-sm font-semibold text-surface-500">
         {{ $t('incident.detail.status_history') }}
       </h3>
-      <ul class="flex flex-col gap-3">
+      <ul class="flex flex-col gap-3 [overflow-wrap:anywhere]">
         <li
           v-for="history in histories"
           :key="history.id"
@@ -300,7 +305,7 @@ watch(() => props.incidentId, () => loadIncident())
       </ul>
       <div v-if="historyLoadFailed" class="py-4 text-center text-sm text-surface-400">
         <p class="mb-2">{{ $t('incident.page.load_failed') }}</p>
-        <Button :label="$t('incident.page.retry')" size="small" @click="loadHistories" />
+        <Button :label="$t('incident.page.retry')" size="small" @click="loadHistories()" />
       </div>
       <div v-else-if="histories.length === 0" class="py-4 text-center text-sm text-surface-400">
         {{ $t('incident.detail.no_status_history') }}
@@ -312,7 +317,7 @@ watch(() => props.incidentId, () => loadIncident())
       <h3 class="mb-3 text-sm font-semibold text-surface-500">
         {{ $t('incident.detail.comment_count', { count: comments.length }) }}
       </h3>
-      <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-3 [overflow-wrap:anywhere]">
         <div
           v-for="comment in comments"
           :key="comment.id"
@@ -347,6 +352,7 @@ watch(() => props.incidentId, () => loadIncident())
             :options="statusOptions"
             option-label="label"
             option-value="value"
+            :placeholder="$t('incident.detail.status_placeholder')"
             class="w-full"
           />
         </div>

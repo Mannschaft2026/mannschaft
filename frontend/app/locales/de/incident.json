@@ -66,6 +66,7 @@
       "comment_required": "Kommentar (erforderlich)",
       "status_history": "Statusverlauf",
       "no_status_history": "Keine Statusänderungen",
+      "status_placeholder": "Status auswählen",
       "status_reason": "Grund für die Statusänderung...",
       "change": "Ändern",
       "user_id": "Benutzer-ID",

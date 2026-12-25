@@ -66,6 +66,7 @@
       "comment_required": "댓글(필수)",
       "status_history": "상태 변경 이력",
       "no_status_history": "상태 변경 이력이 없습니다",
+      "status_placeholder": "상태를 선택하세요",
       "status_reason": "상태 변경 사유...",
       "change": "변경",
       "user_id": "사용자 ID",

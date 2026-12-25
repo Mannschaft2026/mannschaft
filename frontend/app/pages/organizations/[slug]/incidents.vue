@@ -41,6 +41,11 @@ function onSaved() {
   listRef.value?.refresh()
 }
 
+// 「戻る/進む」で表示中の件が変わったら、前の件の編集ダイアログを残さない
+watch(selectedIncidentId, () => {
+  showEditDialog.value = false
+})
+
 function onEdit() {
   editId.value = selectedIncidentId.value ?? undefined
   showEditDialog.value = true

@@ -66,6 +66,7 @@
       "comment_required": "评论（必填）",
       "status_history": "状态变更记录",
       "no_status_history": "暂无状态变更记录",
+      "status_placeholder": "请选择状态",
       "status_reason": "更改状态的原因...",
       "change": "更改",
       "user_id": "用户 ID",

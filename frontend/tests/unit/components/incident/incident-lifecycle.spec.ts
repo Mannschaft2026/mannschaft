@@ -126,7 +126,7 @@ describe('状態の表示', () => {
 })
 
 describe('状態の変更と履歴', () => {
-  it('canManage でなくても allowedTransitions だけを選べ、先頭が初期値になる', async () => {
+  it('canManage でなくても allowedTransitions だけを選べ、複数なら未選択で始まる', async () => {
     await mount(IncidentDetail, { incidentId: 1, canManage: false })
     expect(buttons('担当者割当')).toHaveLength(0)
     expect(buttons('削除')).toHaveLength(0)
@@ -135,7 +135,19 @@ describe('状態の変更と履歴', () => {
       { label: '確認済み', value: 'CONFIRMED' },
       { label: '再オープン', value: 'REOPENED' },
     ])
-    expect(select().props('modelValue')).toBe('CONFIRMED')
+    expect(select().props('modelValue')).toBeNull()
+    expect(select().props('placeholder')).toBe('ステータスを選んでください')
+    expect(buttons('変更')[0]!.attributes('disabled')).toBeDefined()
+    await click('変更')
+    expect(api.changeStatus).not.toHaveBeenCalled()
+  })
+
+  it('選べる遷移が1つだけなら、選択済みで始まる', async () => {
+    api.getIncident.mockResolvedValue({ data: { ...incident, allowedTransitions: ['CLOSED'] } })
+    await mount(IncidentDetail, { incidentId: 1 })
+    await click('ステータス変更')
+    expect(select().props('modelValue')).toBe('CLOSED')
+    expect(buttons('変更')[0]!.attributes('disabled')).toBeUndefined()
   })
 
   it('allowedTransitions が空なら、管理者にも変更ボタンを出さない', async () => {
@@ -177,6 +189,8 @@ describe('状態の変更と履歴', () => {
     api.changeStatus.mockResolvedValue({ data: incident })
     await mount(IncidentDetail, { incidentId: 1 })
     await click('ステータス変更')
+    await select().vm.$emit('update:modelValue', 'CONFIRMED')
+    await flushPromises()
     api.getStatusHistories.mockRejectedValueOnce(new Error('x'))
     await click('変更')
     expect(notice.error).toHaveBeenLastCalledWith('インシデントの取得に失敗しました')
@@ -298,14 +312,18 @@ describe('古い応答と失敗', () => {
     )
     expect(wrapper!.get('[data-testid="incident-status"]').text()).toBe('確認済み')
     expect(api.getStatusHistories).toHaveBeenCalledTimes(2)
-    expect(select().props('modelValue')).toBe('CLOSED')
+    expect(select().props('modelValue')).toBeNull()
     expect(select().props('options')).toEqual([{ label: 'クローズ', value: 'CLOSED' }])
+    await click('変更')
+    expect(api.changeStatus).toHaveBeenCalledTimes(1)
   })
 
   it('409 以外の失敗でも取り直し、選べる遷移が無くなればダイアログを閉じる', async () => {
     api.changeStatus.mockRejectedValue({ statusCode: 403 })
     await mount(IncidentDetail, { incidentId: 1 })
     await click('ステータス変更')
+    await select().vm.$emit('update:modelValue', 'CONFIRMED')
+    await flushPromises()
     api.getIncident.mockResolvedValue({ data: { ...incident, allowedTransitions: [] } })
     await click('変更')
     expect(notice.error).toHaveBeenLastCalledWith('ステータスの変更に失敗しました')
@@ -316,10 +334,17 @@ describe('古い応答と失敗', () => {
     api.getStatusHistories.mockRejectedValueOnce(new Error('x'))
     await mount(IncidentDetail, { incidentId: 1 })
     expect(text()).toContain('停電')
-    expect(notice.error).toHaveBeenLastCalledWith('インシデントの取得に失敗しました')
+    expect(notice.error).not.toHaveBeenCalled()
     expect(text()).not.toContain('変更履歴はありません')
     await click('再試行')
     expect(text()).toContain('変更履歴はありません')
+  })
+
+  it('閲覧できない件は、トーストを1つだけ出す', async () => {
+    api.getIncident.mockRejectedValue({ status: 404 })
+    api.getStatusHistories.mockRejectedValue({ status: 404 })
+    await mount(IncidentDetail, { incidentId: 1 })
+    expect(notice.error).toHaveBeenCalledTimes(1)
   })
 
   it.each([
@@ -330,6 +355,8 @@ describe('古い応答と失敗', () => {
     api.getIncident.mockResolvedValueOnce({ data: incident })
     await mount(page)
     await click('ステータス変更')
+    await select().vm.$emit('update:modelValue', 'CONFIRMED')
+    await flushPromises()
     api.changeStatus.mockReturnValue(old.promise)
     await click('変更')
     api.getIncident.mockResolvedValue({ data: { ...incident, id: 2, title: '漏水' } })
@@ -367,5 +394,78 @@ describe('カテゴリのアイコンと初期化', () => {
     await reopen({})
     expect(buttons('新規作成')).toHaveLength(1)
     expect(buttons('更新')).toHaveLength(0)
+  })
+})
+
+describe('閉じ始めたダイアログからの再送信', () => {
+  /** 閉じる途中の演出と同じく、閉じた後もボタンが残るダイアログ。 */
+  const Lingering = { props: ['visible'], template: '<div role="dialog"><slot /><slot name="footer" /></div>' }
+  async function mountLingering(component: Component, props: Record<string, unknown>) {
+    wrapper = await mountSuspended(component, { props, global: { stubs: { Dialog: Lingering } } })
+    await flushPromises()
+  }
+
+  it('状態変更は、成功して閉じた後やキャンセル後に押しても送らない', async () => {
+    api.getIncident.mockResolvedValue({ data: { ...incident, allowedTransitions: ['CLOSED'] } })
+    api.changeStatus.mockResolvedValue({ data: { ...incident, allowedTransitions: ['REOPENED', 'CLOSED'] } })
+    await mountLingering(IncidentDetail, { incidentId: 1 })
+    await click('ステータス変更')
+    await click('変更')
+    await click('変更')
+    await click('変更')
+    expect(api.changeStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('担当者割当は、キャンセル後に押しても送らない', async () => {
+    await mountLingering(IncidentDetail, { incidentId: 1, canManage: true })
+    await click('担当者割当')
+    await wrapper!.getComponent({ name: 'InputNumber' }).vm.$emit('update:modelValue', 9)
+    await flushPromises()
+    // 閉じた後も残るスタブでは状態変更側のボタンも描かれるので、割当側（後ろ）を押す
+    await buttons('キャンセル').at(-1)!.trigger('click')
+    await click('割当')
+    expect(api.assignIncident).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['新規報告', {}, '報告', 'reportIncident'],
+    ['編集', { editId: 1 }, '更新', 'updateIncident'],
+  ] as const)('%sは、閉じた後に押しても二重に送らない', async (_name, props, label, method) => {
+    api[method].mockResolvedValue({ data: incident })
+    const scope = { scopeType: 'ORGANIZATION', scopeId: '42', ...props }
+    await mountLingering(IncidentForm, { ...scope, visible: false })
+    await wrapper!.setProps({ visible: true })
+    await flushPromises()
+    await wrapper!.get('input').setValue('停電')
+    await click(label)
+    await click(label)
+    expect(api[method]).toHaveBeenCalledTimes(1)
+
+    await wrapper!.setProps({ visible: false })
+    await wrapper!.setProps({ visible: true })
+    await flushPromises()
+    await wrapper!.get('input').setValue('停電')
+    await click('キャンセル')
+    await click(label)
+    expect(api[method]).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('編集ダイアログと画面の切り替え', () => {
+  it.each([
+    ['organizations', OrganizationIncidentsPage],
+    ['teams', TeamIncidentsPage],
+  ])('%s のページは、表示中の件が変わったら編集ダイアログを閉じる', async (_kind, page) => {
+    for (const query of [{}, { incidentId: '2' }]) {
+      route.query = { incidentId: '1' }
+      await mount(page)
+      await click('編集')
+      expect(text()).toContain('インシデント編集')
+      route.query = query as { incidentId: string }
+      await flushPromises()
+      expect(text()).not.toContain('インシデント編集')
+      wrapper!.unmount()
+      wrapper = undefined
+    }
   })
 })

@@ -63,7 +63,8 @@ async function loadExisting() {
 }
 
 async function onSubmit() {
-  if (!title.value.trim() || submitting.value || (isEdit.value && !loaded.value)) return
+  // 閉じる途中のダイアログにもボタンは残るので、閉じ始めた後は送らない
+  if (!visible.value || !title.value.trim() || submitting.value || (isEdit.value && !loaded.value)) return
   submitting.value = true
   try {
     if (isEdit.value && props.editId) {
@@ -125,8 +126,8 @@ watch(visible, (v) => {
         <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.title') }}</label>
         <InputText v-model="title" class="w-full" :placeholder="$t('incident.form.title_placeholder')" />
       </div>
-      <div class="flex gap-4">
-        <div class="flex-1">
+      <div class="flex flex-col gap-4 sm:flex-row">
+        <div class="min-w-0 flex-1">
           <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.category') }}</label>
           <Select
             v-model="categoryId"
@@ -138,7 +139,7 @@ watch(visible, (v) => {
             :disabled="isEdit"
           />
         </div>
-        <div class="flex-1">
+        <div class="min-w-0 flex-1">
           <label class="mb-1 block text-sm font-medium">{{ $t('incident.form.priority') }}</label>
           <Select
             v-model="priority"
