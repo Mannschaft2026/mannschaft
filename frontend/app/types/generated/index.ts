@@ -42244,7 +42244,7 @@ export interface paths {
             cookie?: never;
         };
         /** メンテナンスの状態と予告の取得 */
-        get: operations["getStatus_6"];
+        get: operations["getPublicMaintenanceStatus"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42646,7 +42646,7 @@ export interface paths {
             cookie?: never;
         };
         /** Connect 状態照会 */
-        get: operations["getStatus_7"];
+        get: operations["getStatus_6"];
         put?: never;
         post?: never;
         delete?: never;
@@ -43674,7 +43674,7 @@ export interface paths {
          * 提出状況ダッシュボード
          * @description 主催組織 ADMIN のみ。チーム別 未提出/提出済/受理/差戻し・締切超過フラグ
          */
-        get: operations["getStatus_8"];
+        get: operations["getStatus_7"];
         put?: never;
         post?: never;
         delete?: never;
@@ -48553,7 +48553,7 @@ export interface paths {
          * 押印済み証跡PDFエクスポート状況確認
          * @description 現在の生成状態（PENDING / COMPLETED / FAILED）を返却する。COMPLETED の場合は Pre-signed URL も含む
          */
-        get: operations["getStatus_9"];
+        get: operations["getStatus_8"];
         put?: never;
         post?: never;
         delete?: never;
@@ -48573,7 +48573,7 @@ export interface paths {
          * 回覧文書受信者押印状況一覧
          * @description 詳細画面の主要表示要素
          */
-        get: operations["getStatus_10"];
+        get: operations["getStatus_9"];
         put?: never;
         post?: never;
         delete?: never;
@@ -174097,7 +174097,7 @@ export interface operations {
             };
         };
     };
-    getStatus_6: {
+    getPublicMaintenanceStatus: {
         parameters: {
             query?: never;
             header?: never;
@@ -174644,7 +174644,7 @@ export interface operations {
             };
         };
     };
-    getStatus_7: {
+    getStatus_6: {
         parameters: {
             query: {
                 scopeKind: "USER" | "TEAM" | "ORG";
@@ -176264,7 +176264,7 @@ export interface operations {
             };
         };
     };
-    getStatus_8: {
+    getStatus_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -182917,7 +182917,7 @@ export interface operations {
             };
         };
     };
-    getStatus_9: {
+    getStatus_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -182939,7 +182939,7 @@ export interface operations {
             };
         };
     };
-    getStatus_10: {
+    getStatus_9: {
         parameters: {
             query?: never;
             header?: never;

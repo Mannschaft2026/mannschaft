@@ -141228,7 +141228,7 @@
           "メンテナンス状態（公開）"
         ],
         "summary": "メンテナンスの状態と予告の取得",
-        "operationId": "getStatus_6",
+        "operationId": "getPublicMaintenanceStatus",
         "responses": {
           "200": {
             "description": "取得成功",
@@ -142158,7 +142158,7 @@
           "謝礼決済 Connect"
         ],
         "summary": "Connect 状態照会",
-        "operationId": "getStatus_7",
+        "operationId": "getStatus_6",
         "parameters": [
           {
             "name": "scopeKind",
@@ -145169,7 +145169,7 @@
         ],
         "summary": "提出状況ダッシュボード",
         "description": "主催組織 ADMIN のみ。チーム別 未提出/提出済/受理/差戻し・締切超過フラグ",
-        "operationId": "getStatus_8",
+        "operationId": "getStatus_7",
         "parameters": [
           {
             "name": "orgId",
@@ -156191,7 +156191,7 @@
         ],
         "summary": "押印済み証跡PDFエクスポート状況確認",
         "description": "現在の生成状態（PENDING / COMPLETED / FAILED）を返却する。COMPLETED の場合は Pre-signed URL も含む",
-        "operationId": "getStatus_9",
+        "operationId": "getStatus_8",
         "parameters": [
           {
             "name": "documentId",
@@ -156224,7 +156224,7 @@
         ],
         "summary": "回覧文書受信者押印状況一覧",
         "description": "詳細画面の主要表示要素",
-        "operationId": "getStatus_10",
+        "operationId": "getStatus_9",
         "parameters": [
           {
             "name": "documentId",
