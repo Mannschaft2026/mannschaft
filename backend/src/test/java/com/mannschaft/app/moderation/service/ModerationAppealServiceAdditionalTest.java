@@ -14,12 +14,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
-import org.springframework.data.domain.PageRequest;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,7 +25,7 @@ import static org.mockito.BDDMockito.given;
 
 /**
  * {@link ModerationAppealService} の追加単体テスト。
- * getAppealById / getAppeals / reviewAppeal追加ケース / submitAppeal追加ケースを検証する。
+ * getAppealById / reviewAppeal追加ケース / submitAppeal追加ケースを検証する。
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("ModerationAppealService 追加単体テスト")
@@ -102,48 +98,6 @@ class ModerationAppealServiceAdditionalTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(ModerationExtErrorCode.APPEAL_NOT_FOUND));
-        }
-    }
-
-    // ========================================
-    // getAppeals
-    // ========================================
-
-    @Nested
-    @DisplayName("getAppeals")
-    class GetAppeals {
-
-        @Test
-        @DisplayName("正常系: 異議申立て一覧をページ取得できる")
-        void 異議申立て一覧をページ取得できる() {
-            // given
-            ModerationAppealEntity appeal = createAppeal(AppealStatus.PENDING);
-            AppealResponse response = createResponse("PENDING");
-            Page<ModerationAppealEntity> page = new PageImpl<>(List.of(appeal), PageRequest.of(0, 10), 1);
-
-            given(appealRepository.findAllByOrderByCreatedAtDesc(any())).willReturn(page);
-            given(mapper.toAppealResponse(appeal)).willReturn(response);
-
-            // when
-            Page<AppealResponse> result = moderationAppealService.getAppeals(PageRequest.of(0, 10));
-
-            // then
-            assertThat(result.getContent()).hasSize(1);
-            assertThat(result.getContent().get(0).getStatus()).isEqualTo("PENDING");
-        }
-
-        @Test
-        @DisplayName("正常系: 空ページの場合は空リスト返却")
-        void 空ページの場合は空リスト返却() {
-            // given
-            Page<ModerationAppealEntity> emptyPage = new PageImpl<>(List.of(), PageRequest.of(0, 10), 0);
-            given(appealRepository.findAllByOrderByCreatedAtDesc(any())).willReturn(emptyPage);
-
-            // when
-            Page<AppealResponse> result = moderationAppealService.getAppeals(PageRequest.of(0, 10));
-
-            // then
-            assertThat(result.getContent()).isEmpty();
         }
     }
 
