@@ -1303,7 +1303,7 @@ CI では `openapi.json` と生成型の乖離を自動検出します。`docs/o
 | `/出陣` | 機能実装の実行 |
 | `/軍議` | 設計・タスク分解 |
 | `/検分` | コードレビュー・品質チェック |
-| `/大賢者` | わかりにくいことの解説、設計判断・原因特定・合否判定の論証と検算 |
+| `/大賢者` | 頼まれた作業の実行、わかりにくいことの解説、設計判断・原因特定・合否判定の論証と検算 |
 | `/撤収` | 開発環境の終了 |
 
 開発ハーネスの診断・検査範囲・再現性計測は [`docs/development/harness-engineering.md`](docs/development/harness-engineering.md) を参照。環境準備は [`docs/development/harness-environment.md`](docs/development/harness-environment.md)。
