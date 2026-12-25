@@ -3,7 +3,8 @@
  * F02.6 チームお知らせ一覧ページ。
  *
  * チームのお知らせを全件表示する。カーソルページング対応。
- * ADMIN の場合: ピン留め・解除を全項目に表示。著者本人は自分の項目の解除(×)のみ表示。
+ * お知らせを管理できる者（ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN）: ピン留め・解除を全項目に表示。
+ * それ以外は、登録者本人の項目の解除(×)のみ表示（CMP-261224-0722）。
  *
  * F08.9 P4b: アイテムクリック時にペイウォール判定を行い、
  * ロックされている場合は PaywallLock UI を表示する（モーダル）。
@@ -16,7 +17,7 @@
  *
  * 権限: チームメンバー以上（middleware: auth で保護）
  */
-import { canRemoveAnnouncement } from '~/utils/announcementPermissions'
+import { canManageAnnouncements, canUnflagAnnouncement } from '~/utils/announcementPermissions'
 import { runKeepingPinFocus } from '~/utils/announcementFocus'
 import type { SpotlightItem } from '~/composables/useSpotlightApi'
 import {
@@ -35,12 +36,19 @@ const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { handleApiError } = useErrorHandler()
 
-const { isAdmin, loadPermissions } = useRoleAccess('team', teamSlug)
+const { isScopeAdmin, roleName, can, loadPermissions } = useRoleAccess('team', teamSlug)
 const authStore = useAuthStore()
 
-/** 解除(×)は ADMIN または著者本人のみ。ピン留めは ADMIN のみ。 */
-function canRemove(item: { author: { id: number } | null }): boolean {
-  return canRemoveAnnouncement(item, isAdmin.value, authStore.user?.id)
+/** ピン留めと他人の項目の解除は管理できる者のみ。権限の読込前・読込失敗時は false。 */
+const canManage = computed(() => canManageAnnouncements({
+  isScopeAdmin: isScopeAdmin.value,
+  roleName: roleName.value,
+  hasManageContent: can('MANAGE_CONTENT'),
+}))
+
+/** 解除(×)は管理できる者、または登録者本人。 */
+function canRemove(item: { mine?: boolean; author: { id: number } | null }): boolean {
+  return canUnflagAnnouncement(item, canManage.value, authStore.user?.id)
 }
 
 const {
@@ -329,7 +337,7 @@ function onDeleteConfirm(id: number) {
               <template v-for="(item, idx) in feed" :key="item.id">
                 <AnnouncementItem
                   :item="item"
-                  :show-pin-control="isAdmin"
+                  :show-pin-control="canManage"
                   :can-remove="canRemove(item)"
                   @click="onItemClick"
                   @pin="onTogglePin"

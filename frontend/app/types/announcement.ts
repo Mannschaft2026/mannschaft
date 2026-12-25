@@ -70,6 +70,8 @@ export interface AnnouncementFeedItem {
   pinnedAt: string | null
   visibility: AnnouncementVisibility
   author: AnnouncementAuthor | null
+  /** 閲覧者がお知らせの登録者か。ダッシュボード応答だけが返す（作者 ID は返さない。CMP-261224-0722） */
+  mine?: boolean
   sourceMeta: AnnouncementSourceMeta | null
   /** 送信時の宛先指定の記録（チームグループ宛ての告知のみ。F01.2.1 AC-H17） */
   targetAudience?: BroadcastTargetAudience | null

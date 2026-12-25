@@ -1091,6 +1091,9 @@ public class DashboardService {
         return feeds.stream().map(item -> {
             Map<String, Object> map = toAnnouncementFeedMap(item.feed(), item.locked(), includeTargetAudience);
             map.put("is_read", readIds.contains(item.feed().getId()));
+            // ×（解除）の本人判定用（CMP-261224-0722）。解除 API と同じ「登録者 = 閲覧者」を真偽値で渡し、作者 ID は返さない
+            // （退会者 ID 秘匿 F02.6）。閲覧者は認証済みの本人なので、他人（退会者を含む）の行は常に false
+            map.put("mine", userId != null && userId.equals(item.feed().getAuthorId()));
             return map;
         }).toList();
     }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AnnouncementScopeType } from '~/types/announcement'
-import { toDashboardAnnouncementItem } from '~/utils/announcementAdapter'
+import { toDashboardAnnouncementItem, type DashboardNoticeChange } from '~/utils/announcementAdapter'
 
 const props = defineProps<{
   scopeType: AnnouncementScopeType
@@ -8,7 +8,7 @@ const props = defineProps<{
   scopeSlug: string
   items: Record<string, unknown>[]
 }>()
-const emit = defineEmits<{ refresh: []; unavailable: [id: number] }>()
+const emit = defineEmits<{ refresh: []; unavailable: [id: number]; changed: [change: DashboardNoticeChange] }>()
 const converted = computed(() => {
   try { return { items: props.items.map(toDashboardAnnouncementItem), error: null } }
   catch (error) { return { items: [], error } }
@@ -27,5 +27,6 @@ const converted = computed(() => {
     :initial-items="converted.items"
     @refresh="emit('refresh')"
     @unavailable="emit('unavailable', $event)"
+    @changed="emit('changed', $event)"
   />
 </template>

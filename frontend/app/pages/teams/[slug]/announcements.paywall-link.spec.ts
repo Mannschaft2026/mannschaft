@@ -27,7 +27,7 @@ const feed = ref([feedItem(1, 'TEAM', 10), feedItem(2, 'TEAM', 99), feedItem(3, 
 
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'alpha' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => false), loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({ isScopeAdmin: computed(() => false), roleName: computed(() => null), can: () => false, loadPermissions: vi.fn().mockResolvedValue({ ok: true }) }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
 mockNuxtImport('useContentGateApi', () => () => ({ checkAccess: mocks.checkAccess }))
