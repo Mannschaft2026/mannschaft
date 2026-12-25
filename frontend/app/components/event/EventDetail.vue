@@ -8,6 +8,7 @@ import EventDelegationAdminPanel from '~/components/event/EventDelegationAdminPa
 import type { EventChatChannelResponse } from '~/types/event'
 
 const { formatDateTime: formatIsoDateTime } = useDatetime()
+const { t } = useI18n()
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -124,13 +125,13 @@ function onDismissalSubmitted() {
     </div>
 
     <div v-else-if="event">
-      <div class="mb-6 flex items-start justify-between">
+      <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 class="text-2xl font-bold">
-            {{ event.content?.subtitle || event.content?.slug || `イベント #${event.id}` }}
+            {{ event.content?.subtitle || event.content?.slug || $t('event.page.unnamed', { id: event.id }) }}
           </h1>
-          <div class="mt-2 flex items-center gap-3">
-            <Tag :value="statusLabel(event.meta?.status ?? '')" :severity="statusSeverity(event.meta?.status ?? '')" />
+          <div class="mt-2 flex flex-wrap items-center gap-3">
+            <Tag class="whitespace-nowrap" :value="statusLabel(event.meta?.status ?? '', t)" :severity="statusSeverity(event.meta?.status ?? '')" />
             <span v-if="event.meta?.visibility === 'PUBLIC'" class="text-sm text-green-600">
               <i class="pi pi-eye mr-1" />{{ $t('event.visibility.PUBLIC') }}
             </span>
@@ -162,41 +163,41 @@ function onDismissalSubmitted() {
         <template #content>
           <div class="grid grid-cols-2 gap-4 md:grid-cols-3">
             <div>
-              <p class="text-sm text-surface-500">会場</p>
+              <p class="text-sm text-surface-500">{{ $t('event.page.field.venue') }}</p>
               <p class="font-medium">{{ event.venue?.venueName || '—' }}</p>
               <p v-if="event.venue?.venueAddress" class="text-sm text-surface-500">
                 {{ event.venue?.venueAddress }}
               </p>
             </div>
             <div>
-              <p class="text-sm text-surface-500">定員</p>
+              <p class="text-sm text-surface-500">{{ $t('event.page.field.capacity') }}</p>
               <p class="font-medium">
                 {{
                   event.registration?.maxCapacity
                     ? `${event.registration?.registrationCount} / ${event.registration?.maxCapacity}`
-                    : `${event.registration?.registrationCount}名`
+                    : $t('event.page.people', { count: event.registration?.registrationCount })
                 }}
               </p>
             </div>
             <div>
-              <p class="text-sm text-surface-500">チェックイン数</p>
-              <p class="font-medium">{{ event.registration?.checkinCount }}名</p>
+              <p class="text-sm text-surface-500">{{ $t('event.page.column.checkin_count') }}</p>
+              <p class="font-medium">{{ $t('event.page.people', { count: event.registration?.checkinCount }) }}</p>
             </div>
             <div>
-              <p class="text-sm text-surface-500">受付開始</p>
+              <p class="text-sm text-surface-500">{{ $t('event.page.column.registration_start') }}</p>
               <p class="font-medium">{{ formatDateTime(event.registration?.registrationStartsAt ?? null) }}</p>
             </div>
             <div>
-              <p class="text-sm text-surface-500">受付終了</p>
+              <p class="text-sm text-surface-500">{{ $t('event.page.column.registration_end') }}</p>
               <p class="font-medium">{{ formatDateTime(event.registration?.registrationEndsAt ?? null) }}</p>
             </div>
             <div>
-              <p class="text-sm text-surface-500">承認制</p>
-              <p class="font-medium">{{ event.registration?.isApprovalRequired ? 'はい' : 'いいえ' }}</p>
+              <p class="text-sm text-surface-500">{{ $t('event.page.field.requires_approval') }}</p>
+              <p class="font-medium">{{ event.registration?.isApprovalRequired ? $t('event.page.yes') : $t('event.page.no') }}</p>
             </div>
           </div>
           <div v-if="event.content?.summary" class="mt-4">
-            <p class="text-sm text-surface-500">概要</p>
+            <p class="text-sm text-surface-500">{{ $t('event.page.field.summary') }}</p>
             <p class="mt-1 whitespace-pre-wrap">{{ event.content?.summary }}</p>
           </div>
         </template>
@@ -234,8 +235,8 @@ function onDismissalSubmitted() {
           <Tab :value="(event.registration?.attendanceMode ?? 'NONE') === 'RSVP' ? 1 : 0">
             {{ $t('event.participants') }}
           </Tab>
-          <Tab :value="(event.registration?.attendanceMode ?? 'NONE') === 'RSVP' ? 2 : 1">チェックイン</Tab>
-          <Tab :value="(event.registration?.attendanceMode ?? 'NONE') === 'RSVP' ? 3 : 2">タイムテーブル</Tab>
+          <Tab :value="(event.registration?.attendanceMode ?? 'NONE') === 'RSVP' ? 2 : 1">{{ $t('event.page.tab.checkins') }}</Tab>
+          <Tab :value="(event.registration?.attendanceMode ?? 'NONE') === 'RSVP' ? 3 : 2">{{ $t('event.page.tab.timetable') }}</Tab>
           <!-- F03.12 §14 主催者点呼タブ -->
           <Tab v-if="showRollCallTab" :value="(event.registration?.attendanceMode ?? 'NONE') === 'RSVP' ? 4 : 3">
             {{ $t('event.rollCall.tab') }}
@@ -261,8 +262,8 @@ function onDismissalSubmitted() {
         <TabPanels>
           <TabPanel v-if="(event.registration?.attendanceMode ?? 'NONE') === 'RSVP'" :value="0">
             <DataTable :value="rsvpList" data-key="id">
-              <Column field="userName" header="氏名" />
-              <Column field="response" header="回答">
+              <Column field="userName" :header="$t('event.page.column.person_name')" />
+              <Column field="response" :header="$t('event.page.column.answer')">
                 <template #body="{ data }">
                   <Tag
                     :value="$t(`event.rsvp.${data.response === 'NOT_ATTENDING' ? 'notAttending' : data.response.toLowerCase()}`)"
@@ -278,14 +279,14 @@ function onDismissalSubmitted() {
                   />
                 </template>
               </Column>
-              <Column field="comment" header="コメント" />
-              <Column field="respondedAt" header="回答日時">
+              <Column field="comment" :header="$t('event.page.column.comment')" />
+              <Column field="respondedAt" :header="$t('event.page.column.answered_at')">
                 <template #body="{ data }">
                   {{ data.respondedAt ? formatIsoDateTime(data.respondedAt) : '—' }}
                 </template>
               </Column>
               <template #empty>
-                <DashboardEmptyState icon="pi pi-check-circle" message="まだ回答がありません" />
+                <DashboardEmptyState icon="pi pi-check-circle" :message="$t('event.page.empty.answers')" />
               </template>
             </DataTable>
           </TabPanel>
