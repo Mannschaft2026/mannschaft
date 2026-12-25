@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1533",
+  "scope": "app",
+  "implementation": {
+    "pr": 6315,
+    "sha": "adccb6347de85b9ca0b63f870c00f581482528fa"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "画面のモードの選択肢が BE の値と一致し、メンテナンス予定を画面から作成できる",
+      "tests": [
+        {
+          "name": "選択肢は読み取り専用と全面停止で、初期値の全面停止がオフセット付きの日時とともに送られる／選んだ読み取り専用が送られる",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1533-maintenance.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "一覧のモードと状態が利用者の言語で出る（6言語）",
+      "tests": [
+        {
+          "name": "%s: モードと状態の訳がすべてある（6言語）／%s: 一覧のモードと状態が訳で出て、未知の値は生の値で出る",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-platform-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "画面と BE の値の不一致を検出するテストを入れる",
+      "tests": [
+        {
+          "name": "BE の列挙と一致する（モード・状態）",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "編集画面に登録済みの日時が入り、直していない日時は変わらない",
+      "tests": [
+        {
+          "name": "編集（日時の表示、秒や夏時間終了の重複時刻、存在しない時刻）",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance.spec.ts"
+        },
+        {
+          "name": "toLocalInputValue",
+          "evidence": "frontend/tests/unit/composables/useDatetime.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1533-maintenance.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "入力不足や拒否の理由が利用者に分かり、二度押し・古い画面・取得失敗で重複や誤表示が起きない",
+      "tests": [
+        {
+          "name": "入力不足と BE の拒否／二度押し／古い画面と取得失敗",
+          "evidence": "frontend/tests/unit/pages/admin/maintenance.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 入力が足りないと送られず、欄のそばに理由が出る／作成と削除の承諾をダブルクリックしても1回しか送られない",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1533-maintenance.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "スマートフォンの幅で日時欄と一覧が読める",
+      "tests": [
+        {
+          "name": "SYSTEM_ADMIN: スマートフォンの幅で日時欄と一覧が読める",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1533-maintenance.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない",
+      "tests": [
+        {
+          "name": "URL 直打ちしても入れない（3件）",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1533-maintenance.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51676924370
+    },
+    {
+      "runId": 51676924381
+    },
+    {
+      "runId": 51676924395
+    },
+    {
+      "runId": 51676924553
+    },
+    {
+      "runId": 51676924425
+    },
+    {
+      "runId": 51676924348
+    },
+    {
+      "runId": 51676924240
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6315"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1533-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1533-exploratory.md"
+    }
+  },
+  "regressions": []
+}
