@@ -5,9 +5,10 @@
  *   - 6言語それぞれで、4画面の見出し・一覧・ダイアログが訳で出る。ja 以外に日本語の文言が残らず、
  *     どの言語でも未解決のキーが出ない
  *   - 機能フラグ・モジュールの切替を画面で往復し、通知と状態が訳で出る（終わると元の設定に戻る）
- *   - メンテナンス予定の作成・編集・削除を画面で行い、通知と一覧のモードが訳で出る
+ *   - メンテナンス予定の編集・削除を画面で行い、通知が訳で出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
+ * メンテナンス予定は API で用意する。画面からの作成は cmp-261224-1533-maintenance.real.spec.ts で確かめる。
  * 次の2つは検証環境に戻せない跡が残るため、単体テスト（platform-i18n.spec.ts）で確かめる。
  *   - メンテナンスの開始・完了（完了した予定を消す手段が無い）
  *   - 組織の凍結・解除（加盟申請の片付けなど、解除しても戻らない処理が走る）
@@ -130,11 +131,22 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await expectTranslated(page, 'main', lang)
       await shot(page, info, `organizations-${lang}`)
 
-      // メンテナンス: 作成ダイアログの文言、画面で作った予定の一覧・編集・削除
+      // メンテナンス: 作成ダイアログの文言、用意した予定の編集と削除
       const w = m.maintenance!
       const title = `i18n-${lang}-${Date.now().toString(36)}`
+      const created = await page.request.post(`${API}/maintenance-schedules`, {
+        data: {
+          title, message: title, mode: 'READ_ONLY', startsAt: '2099-01-01T10:00:00', endsAt: '2099-01-01T12:00:00',
+        },
+      })
+      expect(created.status()).toBe(201)
+      const scheduleId = ((await created.json()) as { data: { id: number } }).data.id
+      undo.set('maintenance', async () => [await page.request.delete(`${API}/maintenance-schedules/${scheduleId}`)])
       await open(page, '/admin/maintenance', lang)
       await expect(page.getByRole('heading', { name: w.title!, exact: true })).toBeVisible({ timeout: 60_000 })
+      const row = page.locator('main tbody tr', { hasText: title })
+      await expect(row.getByRole('button', { name: w.start!, exact: true })).toBeVisible()
+      await expectTranslated(page, 'main', lang)
       await page.getByRole('button', { name: w.create_new!, exact: true }).click()
       const createDialog = page.getByRole('dialog', { name: w.dialog_create_title! })
       await expect(createDialog.getByRole('button', { name: b.create!, exact: true })).toBeVisible()
@@ -144,24 +156,8 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await expectTranslated(page, '.p-select-overlay', lang)
       await page.getByRole('option', { name: w.mode_read_only!, exact: true }).click()
       await shot(page, info, `maintenance-dialog-${lang}`)
-      await createDialog.locator('input:not([type="datetime-local"])').fill(title)
-      await createDialog.locator('textarea').fill(title)
-      await createDialog.locator('input[type="datetime-local"]').nth(0).fill('2099-01-01T10:00')
-      await createDialog.locator('input[type="datetime-local"]').nth(1).fill('2099-01-01T12:00')
-      const createResponse = page.waitForResponse(
-        (r) => r.url().endsWith('/maintenance-schedules') && r.request().method() === 'POST',
-      )
-      await createDialog.getByRole('button', { name: b.create!, exact: true }).click()
-      const created = await createResponse
-      expect(created.status()).toBe(201)
-      const scheduleId = ((await created.json()) as { data: { id: number } }).data.id
-      undo.set('maintenance', async () => [await page.request.delete(`${API}/maintenance-schedules/${scheduleId}`)])
-      await toast(page, w.created!)
+      await createDialog.getByRole('button', { name: b.cancel!, exact: true }).click()
       await expect(createDialog).toBeHidden()
-      const row = page.locator('main tbody tr', { hasText: title })
-      await expect(row.getByRole('cell', { name: w.mode_read_only!, exact: true })).toBeVisible()
-      await expect(row.getByRole('button', { name: w.start!, exact: true })).toBeVisible()
-      await expectTranslated(page, 'main', lang)
       await row.locator('button:has(.pi-pencil)').click()
       const editDialog = page.getByRole('dialog', { name: w.dialog_edit_title! })
       await editDialog.getByRole('button', { name: b.update!, exact: true }).click()
@@ -169,6 +165,10 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await expect(editDialog).toBeHidden()
       await shot(page, info, `maintenance-${lang}`)
       await row.locator('button:has(.pi-trash)').click()
+      const confirmDialog = page.getByRole('alertdialog')
+      await expect(confirmDialog.getByText(w.delete_confirm!.replace('{title}', title), { exact: true })).toBeVisible()
+      await expectTranslated(page, confirmDialog, lang)
+      await confirmDialog.getByRole('button', { name: b.delete!, exact: true }).click()
       await toast(page, w.deleted!)
       await expect(row).toHaveCount(0)
       undo.delete('maintenance')

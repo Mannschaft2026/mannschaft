@@ -159,15 +159,13 @@ describe('タイムラインの通常本人投稿の本文編集', () => {
     expect(wrapper.find('[data-testid="timeline-post-edit"]').exists()).toBe(false)
   })
 
-  it('スコープの本人 MEMBER は MANAGE_POSTS を必要とし、付与後に入口を出す', async () => {
+  // CMP-261216-0922 の裁定 D5: 本人の編集に MANAGE_POSTS は要らない（在籍は要る）。
+  it('スコープの本人 MEMBER は権限なしで入口を出し、本人でなくなれば消す', async () => {
     const value = post()
     value.scope = { scopeType: 'TEAM', scopeId: '22', slug: 'member-team' }
     const wrapper = await mountEditor(value)
     await flushPromises()
     expect(loadPermissions).toHaveBeenCalledTimes(1)
-    expect(wrapper.find('[data-testid="timeline-post-edit"]').exists()).toBe(false)
-    permitted.value = true
-    await flushPromises()
     expect(wrapper.find('[data-testid="timeline-post-edit"]').exists()).toBe(true)
     auth.currentUser = { id: 8 }
     await flushPromises()

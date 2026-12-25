@@ -116,7 +116,7 @@ final class BlogPostViewAccessGuard {
     static boolean isScopeManager(AccessControlService accessControlService, Long actorUserId, Long scopeId,
                                   String scopeType) {
         return actorUserId != null
-                && accessControlService.hasAdminOrPermissionInScope(actorUserId, scopeId, scopeType, MANAGE_CONTENT);
+                && accessControlService.hasAdminOrDelegatedPermissionInScope(actorUserId, scopeId, scopeType, MANAGE_CONTENT);
     }
 
     /**

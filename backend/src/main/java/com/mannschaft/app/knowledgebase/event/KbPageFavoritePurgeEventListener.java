@@ -2,8 +2,9 @@ package com.mannschaft.app.knowledgebase.event;
 
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
+import com.mannschaft.app.gdpr.api.GdprPurgeCompletionApi;
+import com.mannschaft.app.gdpr.api.KnowledgebaseSettingsPurgeParticipant;
 import com.mannschaft.app.gdpr.event.AccountPurgedEvent;
-import com.mannschaft.app.gdpr.service.AccountPurgeCompletionService;
 import com.mannschaft.app.knowledgebase.repository.KbPageFavoriteRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Async;
@@ -18,10 +19,10 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 /** 本人の個人設定を30日後に強消去する。本文・共同業務データは対象外。 */
 @Component
 @RequiredArgsConstructor
-public class KbPageFavoritePurgeEventListener {
+public class KbPageFavoritePurgeEventListener implements KnowledgebaseSettingsPurgeParticipant {
 
     private final KbPageFavoriteRepository kbPageFavoriteRepository;
-    private final AccountPurgeCompletionService completionService;
+    private final GdprPurgeCompletionApi completionApi;
 
     /** 30日後の強匿名化。所有データの削除コミット後にのみ完了を記録する。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
@@ -35,12 +36,13 @@ public class KbPageFavoritePurgeEventListener {
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                completionService.markDomainSuccess(userId, "knowledgebase");
+                completionApi.markDomainSuccess(userId, "knowledgebase");
             }
         });
     }
 
     /** 手動再試行。呼出元はこの新規TXのコミット成立後に完了状態を更新する。 */
+    @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean retryPurge(Long userId) {
         purgeSettings(userId);

@@ -10,8 +10,12 @@ const mocks = vi.hoisted(() => ({ api: vi.fn(), route: null as unknown, shell: n
 mockNuxtImport('useRoute', () => () => mocks.route)
 mockNuxtImport('useApi', () => () => mocks.api)
 mockNuxtImport('useRoleAccess', () => () => ({
-  isAdmin: ref(false), isAdminOrDeputy: ref(false), loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
+  roleName: ref('MEMBER'), roleResolved: ref(true), roleLoadFailed: ref(false),
+  isScopeAdmin: ref(false), canManageScope: ref(false), can: () => false,
+  loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
 }))
+mockNuxtImport('useNotification', () => () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
+mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/composables/useOrgShellContext', () => ({ useOrgShellContext: () => mocks.shell }))
 const Feed = defineComponent({
   name: 'TimelineFeed',

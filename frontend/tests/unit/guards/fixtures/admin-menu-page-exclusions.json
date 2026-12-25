@@ -162,6 +162,11 @@
       "reason": "CMP-260909-0545 待ち（シフト予算の組織 ADMIN 向け導線は同戦役で管理メニューへ載せる）"
     },
     {
+      "path": "/admin/shift-budget/close-corrections",
+      "category": "page-transition",
+      "reason": "割当一覧（/admin/shift-budget/allocations）の各行から、対象の割当を指定して開く詳細画面。割当の指定なしでは使えないため、管理メニューには載せない（F08.7 §6.8）"
+    },
+    {
       "path": "/admin/shift-budget/dashboard",
       "category": "pending-campaign",
       "reason": "CMP-260909-0545 待ち（シフト予算の組織 ADMIN 向け導線は同戦役で管理メニューへ載せる）"

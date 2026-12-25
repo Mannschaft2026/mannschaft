@@ -198,7 +198,34 @@ class CrossDomainTransactionalTransitiveArchTest {
             "com.mannschaft.app.membership.repository.MembershipRepository",
             "com.mannschaft.app.auth.repository.AuditLogRepository");
 
-    static final Map<String, Set<String>> AUDITED_CROSS_DOMAIN_TRANSACTIONS = java.util.stream.Stream.concat(
+    /**
+     * CMP-261217-2355 陣 A4-7 T1: モジュールの有効件数の上限（無料プラン 10）を同時操作で超えないための直列化と、
+     * テンプレート適用の有料資格判定（{@code TMPL_004}）。到達先をこの表の Repository に限ることを条件に、
+     * マスター裁可済み（2026-12-23）。
+     *
+     * <p>上限は「件数の数え → 保存」で守るので一意制約では守れず、管理者 2 人が同時に切替・適用すると 11 件目が入る。
+     * そこで、親であるチーム行を team の公開 port {@code TeamRowLockPort#lockForModuleChange}（中身は
+     * {@code TeamRepository#findByIdForUpdate}。REQUIRED で呼び出し側の取引に参加）でロックしてから数えて保存する。
+     * 書き込みは自ドメインの team_enabled_modules だけ（ここに無い Repository へ届く変更は従来どおり赤になる）。</p>
+     * <ul>
+     *   <li>{@code toggleTeamModule} → {@code team.repository.TeamRepository}: チーム行のロック。資格判定の到達
+     *       （OrganizationRepository・TeamOrgMembershipRepository）は従来から凍結済みの負債で、ここでは免除しない。</li>
+     *   <li>{@code applyTemplate} → {@code TeamRepository}（チーム行のロック）と、
+     *       {@code organization.repository.OrganizationRepository}・{@code team.repository.TeamOrgMembershipRepository}
+     *       （{@code EntitlementQueryService#isEntitled} による有料資格の読み取り。{@code toggleTeamModule} の凍結済みの到達と同じ）。</li>
+     * </ul>
+     * <p>組織側の {@code toggleOrganizationModule} → {@code OrganizationRepository} は従来から凍結済みなので載せない。</p>
+     */
+    private static final String MODULE_SERVICE = "com.mannschaft.app.template.service.ModuleService.";
+    private static final Map<String, Set<String>> MODULE_LIMIT_SERIALIZATION = Map.of(
+            MODULE_SERVICE + "toggleTeamModule(java.lang.Long, com.mannschaft.app.template.dto.ToggleModuleRequest, java.lang.Long)",
+            Set.of("com.mannschaft.app.team.repository.TeamRepository"),
+            MODULE_SERVICE + "applyTemplate(java.lang.Long, java.lang.Long, java.lang.Long)",
+            Set.of("com.mannschaft.app.team.repository.TeamRepository",
+                    "com.mannschaft.app.organization.repository.OrganizationRepository",
+                    "com.mannschaft.app.team.repository.TeamOrgMembershipRepository"));
+
+    static final Map<String, Set<String>> AUDITED_CROSS_DOMAIN_TRANSACTIONS = java.util.stream.Stream.of(
             AUDITED_BASE.entrySet().stream(),
             Map.of(
                 "com.mannschaft.app.role.service.PermissionGroupService.addUserPermissionGroup("
@@ -206,7 +233,9 @@ class CrossDomainTransactionalTransitiveArchTest {
                 ADMIN_SINGLE_ASSIGNMENT,
                 "com.mannschaft.app.role.service.PermissionGroupService.removeUserPermissionGroup("
                         + "java.lang.Long, java.lang.Long, java.lang.Long, java.lang.String, java.lang.Long)",
-                ADMIN_SINGLE_ASSIGNMENT).entrySet().stream())
+                ADMIN_SINGLE_ASSIGNMENT).entrySet().stream(),
+            MODULE_LIMIT_SERIALIZATION.entrySet().stream())
+        .flatMap(java.util.function.Function.identity())
         .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
 
     /**

@@ -23,7 +23,7 @@ const emit = defineEmits<{
 }>()
 
 // ロールアクセス
-const { roleName, isAdmin, isScopeAdmin, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
+const { roleName, isAdmin, isScopeAdmin, canManageScope, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
 
 // 時給設定の導線（CMP-261125-2114）: MANAGE_SHIFTS 無しの副管理者は、チームのシフト設定の「他メンバーの時給の閲覧を許可」が
 // ON のときだけ見られる。切替の値は副管理者のときだけ取得する（管理者・一般メンバーに無駄な要求を撃たない）。
@@ -71,6 +71,7 @@ function isItemVisible(item: SidebarItem): boolean {
     isScopeAdmin: isScopeAdmin.value,
     isAdmin: isAdmin.value,
     isAdminOrDeputy: isAdminOrDeputy.value,
+    canManageScope: canManageScope.value,
     can,
     enabledModuleSlugs: enabledSlugs.value,
     memberLensActive: !!props.memberLensActive,

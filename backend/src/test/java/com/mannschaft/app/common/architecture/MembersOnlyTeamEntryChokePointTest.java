@@ -102,8 +102,9 @@ class MembersOnlyTeamEntryChokePointTest {
     /**
      * CMP-261010-1127: サポーターの自己登録の関所（{@code MembersOnlyTeamEntryGuard#lockUsersThenAssertSelfRegistrationAllowed}）。
      * 自己登録（{@code SupporterService#follow}）は 0159 の判定の代わりに、公開範囲・受け入れ・削除・アーカイブまでをロックして
-     * 読んだ値で判定するこの関所を通る（スコープ行の共有ロックは 1 本のまま）。メンバー限定チームの拒否（TEAM_073）は
-     * {@code isMembersOnlyVisibility} と {@code rejection} を共用する。
+     * 読んだ値で判定するこの関所を通る（スコープ行の共有ロックは 1 本のまま）。メンバー限定の判定は {@code isMembersOnlyVisibility} を
+     * 共用し、CMP-261010-1128 からは例外を投げずに判定結果（enum）を返す（{@code rejection} を呼ばない。外部応答への変換は
+     * {@code SupporterService#follow}）。
      */
     static final String SELF_REGISTRATION_DECISION = "lockUsersThenAssertSelfRegistrationAllowed";
 
@@ -164,8 +165,9 @@ class MembersOnlyTeamEntryChokePointTest {
     }
 
     @Test
-    @DisplayName("CMP-261010-1127: 自己登録の入口は自己登録の関所を呼び、関所はメンバー限定の判定（isMembersOnlyVisibility）と拒否（rejection）を共用する")
-    void 自己登録の入口は自己登録の関所を呼ぶ() {
+    @DisplayName("CMP-261010-1127/1128: 自己登録の入口は自己登録の関所を呼び、関所はメンバー限定の判定（isMembersOnlyVisibility）を共用して"
+            + "判定結果（enum）を返す（TEAM_073 の例外を作らない。外部応答への変換は SupporterService#follow の一箇所）")
+    void 自己登録の入口は自己登録の関所を呼ぶ() throws ClassNotFoundException {
         assertThat(callersOf(ProductionClasses.get(), GUARD, Set.of(SELF_REGISTRATION_DECISION)))
                 .as("自己登録の関所を呼ぶメソッド")
                 .containsAll(SELF_REGISTRATION_ENTRIES);
@@ -173,8 +175,15 @@ class MembersOnlyTeamEntryChokePointTest {
                 .as("メンバー限定の判定を共用するメソッド")
                 .contains(GUARD + "#" + SELF_REGISTRATION_DECISION);
         assertThat(callersOf(ProductionClasses.get(), GUARD, Set.of("rejection")))
-                .as("TEAM_073 の拒否を共用するメソッド")
-                .contains(GUARD + "#" + SELF_REGISTRATION_DECISION);
+                .as("自己登録の関所は TEAM_073 の拒否（rejection）を作らない（CMP-261010-1128 §2.2）")
+                .doesNotContain(GUARD + "#" + SELF_REGISTRATION_DECISION);
+        List<Method> decisions = Arrays.stream(Class.forName(GUARD).getDeclaredMethods())
+                .filter(m -> m.getName().equals(SELF_REGISTRATION_DECISION))
+                .toList();
+        assertThat(decisions).as("自己登録の関所 %s", SELF_REGISTRATION_DECISION).hasSize(1);
+        assertThat(decisions.get(0).getReturnType().isEnum())
+                .as("自己登録の関所は判定結果（enum）を返す: 実際の戻り値 %s", decisions.get(0).getReturnType())
+                .isTrue();
     }
 
     @Test

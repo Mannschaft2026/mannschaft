@@ -43,7 +43,7 @@ PATCH	/api/v1/admin/permission-groups/{id}/assign/{userId}	in	admin	AdminPermiss
 POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGroupController		1
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
-GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		3
+GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		20
 GET	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
 POST	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
 DELETE	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		11
@@ -575,7 +575,7 @@ GET	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationContr
 POST	/api/v1/organizations/{slug}/invite-tokens	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/invite-tokens/{tokenId}	in	organization	OrganizationController		2
 DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
-GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		71
+GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		74
 GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
 DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
@@ -678,8 +678,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		31
-GET	/api/v1/me/teams	in	role	MeController		32
+GET	/api/v1/me/organizations	in	role	MeController		32
+GET	/api/v1/me/teams	in	role	MeController		33
 GET	/api/v1/organizations/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -688,7 +688,7 @@ GET	/api/v1/organizations/{slug}/transfer-ownership-offers/pending	in	role	Owner
 DELETE	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}	in	role	OwnershipTransferOfferController		2
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/accept	in	role	OwnershipTransferOfferController		2
 POST	/api/v1/organizations/{slug}/transfer-ownership-offers/{offerId}/decline	in	role	OwnershipTransferOfferController		2
-GET	/api/v1/permissions	in	role	PermissionCatalogController		2
+GET	/api/v1/permissions	in	role	PermissionCatalogController		3
 GET	/api/v1/teams/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/teams/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -885,7 +885,7 @@ GET	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 POST	/api/v1/teams/{slug}/invite-tokens	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/invite-tokens/{tokenId}	in	team	TeamController		2
 DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
-GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		69
+GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		72
 GET	/api/v1/teams/{slug}/members	in	team	TeamController		26
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
 DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7
@@ -937,10 +937,10 @@ GET	/api/v1/timeline/mutes	in	timeline	TimelineMuteController		4
 POST	/api/v1/timeline/mutes	in	timeline	TimelineMuteController		4
 GET	/api/v1/timeline/my	in	timeline	TimelineFeedController		4
 POST	/api/v1/timeline/posts	in	timeline	TimelinePostController		5
-DELETE	/api/v1/timeline/posts/{id}	in	timeline	TimelinePostController		4
+DELETE	/api/v1/timeline/posts/{id}	in	timeline	TimelinePostController		5
 GET	/api/v1/timeline/posts/{id}	in	timeline	TimelinePostController		2
 PATCH	/api/v1/timeline/posts/{id}	in	timeline	TimelinePostController		5
-POST	/api/v1/timeline/posts/{id}/pin	in	timeline	TimelinePostController		4
+POST	/api/v1/timeline/posts/{id}/pin	in	timeline	TimelinePostController		5
 GET	/api/v1/timeline/posts/{id}/replies	in	timeline	TimelinePostController		5
 DELETE	/api/v1/timeline/posts/{postId}/reactions	in	timeline	TimelineReactionController		5
 POST	/api/v1/timeline/posts/{postId}/reactions	in	timeline	TimelineReactionController		5
@@ -984,10 +984,6 @@ GET	/api/v1/users/me/todo-status-labels	in	todo	UserTodoStatusLabelController		7
 POST	/api/v1/users/me/todo-status-labels	in	todo	UserTodoStatusLabelController		3
 DELETE	/api/v1/users/me/todo-status-labels/{labelId}	in	todo	UserTodoStatusLabelController		3
 PUT	/api/v1/users/me/todo-status-labels/{labelId}	in	todo	UserTodoStatusLabelController		3
-GET	/api/v1/organizations/{orgId}/translations	in	translation	ContentTranslationController		1
-GET	/api/v1/organizations/{orgId}/translations/dashboard	in	translation	ContentTranslationController		1
-PATCH	/api/v1/organizations/{orgId}/translations/{id}/publish	in	translation	ContentTranslationController		1
-PATCH	/api/v1/organizations/{orgId}/translations/{id}/status	in	translation	ContentTranslationController		1
 GET	/api/v1/visibility-templates	in	visibility	VisibilityTemplateController		1
 POST	/api/v1/visibility-templates	in	visibility	VisibilityTemplateController		1
 DELETE	/api/v1/visibility-templates/{id}	in	visibility	VisibilityTemplateController		1

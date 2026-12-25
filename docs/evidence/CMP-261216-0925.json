@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-0925",
+  "scope": "app",
+  "implementation": {
+    "pr": 6177,
+    "sha": "20f1800c5c0b836d6ba8799a89dfb768f7485818"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "添付削除の資格（本人は所属を外れても可、他人は ADMIN か MANAGE_CONTENT を明示付与された DEPUTY）を契約 IT で固定する",
+      "tests": [
+        {
+          "name": "BulletinAttachmentDeleteAuthorizationIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinAttachmentDeleteAuthorizationIT.java"
+        },
+        {
+          "name": "BulletinAttachmentDeleteRollbackIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinAttachmentDeleteRollbackIT.java"
+        },
+        {
+          "name": "ScopeContentAccessGateEffectivePermissionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateEffectivePermissionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "実機E2E・アリシゼーション",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261216-0922-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261216-0922-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51298256500
+    },
+    {
+      "runId": 51298266131
+    },
+    {
+      "runId": 51298256244
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-0922-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-0922-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "掲示板のスレッド削除に確認が無い",
+      "test": "frontend/app/components/bulletin/BulletinThreadDetail.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177"
+    }
+  ]
+}

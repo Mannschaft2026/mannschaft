@@ -396,8 +396,13 @@ onMounted(() => {
           class="flex items-center justify-between px-4 py-3 text-sm text-surface-600"
         >
           <span>
-            {{ meta.total }} 件中
-            {{ meta.page * meta.size + 1 }}〜{{ Math.min((meta.page + 1) * meta.size, meta.total) }} 件
+            {{
+              t('admin_system.email_outbox.range', {
+                total: meta.total,
+                from: meta.page * meta.size + 1,
+                to: Math.min((meta.page + 1) * meta.size, meta.total),
+              })
+            }}
           </span>
           <div class="flex gap-2">
             <Button

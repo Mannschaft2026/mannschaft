@@ -45,8 +45,11 @@ export interface FeatureFlagResponse {
 }
 
 // ===== Maintenance Schedules =====
-/** BE の MaintenanceMode と同じ値。READ_ONLY = 読み取り専用、MAINTENANCE = 完全メンテナンス。 */
-export type MaintenanceMode = 'READ_ONLY' | 'MAINTENANCE'
+/** BE の MaintenanceMode / MaintenanceStatus と一致させる（食い違うと tests/unit/pages/admin/maintenance.spec.ts が落ちる）。 */
+export const MAINTENANCE_MODES = ['READ_ONLY', 'MAINTENANCE'] as const
+export type MaintenanceMode = (typeof MAINTENANCE_MODES)[number]
+export const MAINTENANCE_STATUSES = ['SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED'] as const
+export type MaintenanceStatus = (typeof MAINTENANCE_STATUSES)[number]
 
 export interface MaintenanceScheduleResponse {
   id: number
@@ -55,7 +58,7 @@ export interface MaintenanceScheduleResponse {
   mode: MaintenanceMode
   startsAt: string
   endsAt: string
-  status: string
+  status: MaintenanceStatus
   createdBy: number
   createdAt: string
   updatedAt: string

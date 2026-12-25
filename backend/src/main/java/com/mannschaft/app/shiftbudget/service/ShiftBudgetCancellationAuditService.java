@@ -1,12 +1,14 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason;
 import com.mannschaft.app.shiftbudget.ShiftBudgetFailedEventType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * 消化の取消の監査と閾値の再判定（取消リスナーと遅延回収の共通処理。CMP-260909-2152 r13 P2）。
@@ -32,6 +34,20 @@ public class ShiftBudgetCancellationAuditService {
     private final ShiftBudgetFailedEventService failedEventService;
 
     /**
+     * 監査 detail の末尾に足す取消理由の内訳（{@code ,"cancel_reasons":{"SHIFT_ARCHIVED":3}}。キーは enum の定義順）。
+     * 通常取消・遅延回収・孤児整合の監査で共通（CMP-261021-0654）。内訳が無ければ（区別の導入前に保存した公開清掃の
+     * 確定結果）空文字。
+     */
+    public static String cancelReasonsMember(Map<ShiftBudgetCancelReason, Long> reasons) {
+        if (reasons == null || reasons.isEmpty()) {
+            return "";
+        }
+        return reasons.entrySet().stream()
+                .map(e -> "\"" + e.getKey().name() + "\":" + e.getValue())
+                .collect(Collectors.joining(",", ",\"cancel_reasons\":{", "}"));
+    }
+
+    /**
      * 実際に取り消した分を監査し、影響した割当の閾値を再判定する。取消0件なら何もしない。
      *
      * @param scheduleId  シフトスケジュール ID
@@ -46,10 +62,12 @@ public class ShiftBudgetCancellationAuditService {
             return;
         }
         for (Map.Entry<Long, Long> entry : outcome.cancelledByOrganization().entrySet()) {
+            String reasons = cancelReasonsMember(outcome.cancelReasonsByOrganization().get(entry.getKey()));
             String detail = source == null
-                    ? String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d}", scheduleId, entry.getValue())
-                    : String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d,\"source\":\"%s\"}",
-                            scheduleId, entry.getValue(), source);
+                    ? String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d%s}",
+                            scheduleId, entry.getValue(), reasons)
+                    : String.format("{\"shift_schedule_id\":%d,\"cancelled_count\":%d,\"source\":\"%s\"%s}",
+                            scheduleId, entry.getValue(), source, reasons);
             // 投入の失敗は組織ごとに隔離し、他の組織の監査と閾値の再判定は必ず続ける（取消は確定済みで、飛ばした処理は
             // 再実行されないため。再公開の掃除と同じ扱い。CMP-260909-2152 r14 P2）
             try {

@@ -79,6 +79,12 @@
       "loadFailed": "获取附件失败",
       "limitExceeded": "最多可添加5个附件",
       "sizeLimitExceeded": "文件\"{name}\"超过10MB限制"
+    },
+    "thread": {
+      "deleteConfirmHeader": "删除主题",
+      "deleteConfirmMessage": "要删除此主题吗？其回复也将不再显示，此操作无法撤销。",
+      "deleteAccept": "删除",
+      "deleteCancel": "取消"
     }
   }
 }

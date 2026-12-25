@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.mannschaft.app.auth.api.ShiftBudgetPublicationAuditApi;
 import com.mannschaft.app.shift.api.ShiftBudgetPublicationRequestedEvent;
+import com.mannschaft.app.shiftbudget.ShiftBudgetCancelReason;
 import com.mannschaft.app.shiftbudget.ShiftBudgetDeferralState;
 import com.mannschaft.app.shiftbudget.UuidBytes;
 import com.mannschaft.app.shiftbudget.service.ShiftBudgetPublishedDeferralExecutionService.ClaimedDeferral;
@@ -158,6 +159,7 @@ class ShiftBudgetPublishedDeferralExecutionServiceTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("CMP-261021-0654 AC-6 締め待ち回収の整合取消の監査だけに理由内訳が載り、再公開の掃除は従来どおり")
     void reconciliationAndPublicationCleanupRetainDistinctStableAuditReceipts() {
         UUID executionId = UUID.nameUUIDFromBytes(
                 "publication-deferral-audit".getBytes(StandardCharsets.UTF_8));
@@ -171,8 +173,10 @@ class ShiftBudgetPublishedDeferralExecutionServiceTest {
         var cleanupKey = OperationKey.cleanup(executionId, SCHEDULE_ID, GENERATION);
         when(coordinator.readCommitted(key)).thenReturn(new CommittedSnapshot(Optional.empty(),
                 List.of(new Attempt(cleanupKey, UUID.randomUUID(), State.COMMITTED, json, CREATED_AT, CREATED_AT))));
-        var regular = new CancelOutcome(2, 0, 0, Map.of(37L, 2L), Map.of());
-        var reconciled = new CancelOutcome(1, 0, 0, Map.of(37L, 1L), Map.of());
+        var regular = new CancelOutcome(2, 0, 0, Map.of(37L, 2L), Map.of(),
+                Map.of(37L, Map.of(ShiftBudgetCancelReason.RE_PUBLISHED, 2L)));
+        var reconciled = new CancelOutcome(1, 0, 0, Map.of(37L, 1L), Map.of(),
+                Map.of(37L, Map.of(ShiftBudgetCancelReason.SHIFT_ARCHIVED, 1L)));
         when(cleanup.readStoredResult(json)).thenReturn(new StoredResult(1, regular, Map.of(),
                 false, new DeferralReconciliation(reconciled, Map.of())));
 
@@ -181,10 +185,12 @@ class ShiftBudgetPublishedDeferralExecutionServiceTest {
         var reconciliationKeys = ArgumentCaptor.forClass(UUID.class);
         verify(audit, times(2)).recordOnce(eq(SCHEDULE_ID), eq(GENERATION), reconciliationKeys.capture(),
                 eq("SHIFT_BUDGET_CONSUMPTION_CANCELLED"), eq(null), eq(TEAM_ID), eq(37L),
-                argThat(metadata -> metadata.contains("DEFERRAL_REPLAY") && metadata.contains("\"cancelled_count\":1")));
+                argThat(metadata -> metadata.contains("DEFERRAL_REPLAY") && metadata.contains("\"cancelled_count\":1")
+                        && metadata.contains("\"cancel_reasons\":{\"SHIFT_ARCHIVED\":1}")));
         verify(audit, times(2)).recordOnce(eq(SCHEDULE_ID), eq(GENERATION), eq(executionId),
                 eq("SHIFT_BUDGET_CONSUMPTION_CANCELLED"), eq(null), eq(TEAM_ID), eq(37L),
-                argThat(metadata -> metadata.contains("RE_PUBLISHED") && metadata.contains("\"cancelled_count\":2")));
+                argThat(metadata -> metadata.contains("RE_PUBLISHED") && metadata.contains("\"cancelled_count\":2")
+                        && !metadata.contains("cancel_reasons")));
         var auditKey = reconciliationKeys.getAllValues().getFirst();
         assertThat(reconciliationKeys.getAllValues()).containsExactly(auditKey, auditKey);
         assertThat(auditKey).isNotEqualTo(executionId);

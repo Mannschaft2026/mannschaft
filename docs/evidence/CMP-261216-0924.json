@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-0924",
+  "scope": "app",
+  "implementation": {
+    "pr": 6177,
+    "sha": "20f1800c5c0b836d6ba8799a89dfb768f7485818"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "見えない投稿への編集・削除・ピンは不在と同じ 404、見える投稿への権限不足は 403",
+      "tests": [
+        {
+          "name": "TimelinePostManagementAuthzContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostManagementAuthzContractIT.java"
+        },
+        {
+          "name": "TimelinePostAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelinePostAccessGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "編集・削除・ピンの資格を仕様に合わせて固定し、並行更新でも崩れない",
+      "tests": [
+        {
+          "name": "TimelinePostManagementAuthzContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostManagementAuthzContractIT.java"
+        },
+        {
+          "name": "TimelinePostManagementConcurrencyIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostManagementConcurrencyIT.java"
+        },
+        {
+          "name": "TimelinePostManagementSingleFetchIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/TimelinePostManagementSingleFetchIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実機E2E・アリシゼーション",
+      "tests": [
+        {
+          "name": "実機E2E",
+          "evidence": "docs/evidence/CMP-261216-0922-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261216-0922-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51298256500
+    },
+    {
+      "runId": 51298266131
+    },
+    {
+      "runId": 51298256244
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-0922-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-0922-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "画面からのピン留め・解除が常に 400（pinned クエリの欠落）",
+      "test": "frontend/tests/unit/composables/useTimelineApi.pin.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177"
+    },
+    {
+      "description": "タイムライン投稿の削除に確認が無い",
+      "test": "frontend/app/pages/teams/[slug]/timeline.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6177"
+    }
+  ]
+}

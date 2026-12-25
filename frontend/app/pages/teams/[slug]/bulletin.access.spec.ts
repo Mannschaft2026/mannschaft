@@ -15,6 +15,9 @@ mockNuxtImport('useRoute', () => () => ({ path: '/teams/a/bulletin', params: { s
 mockNuxtImport('useRoleAccess', async () => { const m = await mocks; return () => ({
   isAdminOrDeputy: ref(false),
   isMember: ref(true),
+  isScopeAdmin: ref(false),
+  canManageScope: ref(false),
+  can: () => false,
   roleLoadFailed: m.roleLoadFailed,
   loadPermissions: m.loadPermissions,
 }) })

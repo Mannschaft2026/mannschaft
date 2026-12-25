@@ -9,7 +9,9 @@
       "manageEntry": "Gestionar inscripciones",
       "noDivisions": "No hay divisiones registradas",
       "divisionsLoadError": "No se pudo cargar la lista de divisiones",
-      "loadError": "No se pudo cargar el torneo"
+      "loadError": "No se pudo cargar el torneo",
+      "participantsLoadError": "No se pudieron cargar los equipos participantes",
+      "entryCountValue": "{count}"
     },
     "sport": {
       "label": "Deporte",
@@ -95,7 +97,7 @@
       "status_declined": "Rechazado",
       "status_cancelled": "Cancelado",
       "target_division": "División de destino",
-      "empty_inbound": "No hay transferencias entrantes",
+      "empty_inbound": "No hay ascensos ni descensos recibidos",
       "empty_candidates": "No hay candidatos",
       "select_tournament": "Seleccionar torneo",
       "confirm_promote": "¿Enviar los equipos seleccionados para ascenso?",
@@ -110,8 +112,11 @@
       "direction": "Dirección",
       "status": "Estado",
       "created_at": "Fecha de envío",
-      "history_title": "Historial de transferencias",
-      "empty_history": "No hay historial de transferencias"
+      "history_title": "Historial de ascensos y descensos",
+      "empty_history": "No hay historial de ascensos y descensos",
+      "target_org_id_hint": "(ID de la organización de destino)",
+      "message_optional": "Mensaje (opcional)",
+      "rank_value": "{rank}.º"
     },
     "roster": {
       "load_match": "Cargar",
@@ -165,7 +170,8 @@
       "no_candidates": "No hay miembros disponibles para añadir",
       "candidates_load_failed": "No se pudieron cargar los candidatos. Inténtalo de nuevo más tarde",
       "skipped_players": "No se añadieron {count} jugador(es) porque no son miembros regulares del equipo o ya fueron registrados por el equipo rival",
-      "unknown_rows_notice": "Elimina las filas marcadas como \"Usuario desconocido\". No se puede enviar hasta entonces"
+      "unknown_rows_notice": "Elimina las filas marcadas como \"Usuario desconocido\". No se puede enviar hasta entonces",
+      "team_unit": "equipo(s)"
     },
     "communication": {
       "title": "Espacio de contacto",
@@ -275,7 +281,9 @@
       "error_load": "Error al cargar las cuotas",
       "error_create": "Error al establecer la cuota",
       "error_delete": "Error al eliminar la cuota",
-      "error_checkout": "Error en el proceso de pago"
+      "error_checkout": "Error en el proceso de pago",
+      "overdue": "Vencido",
+      "error_org_missing": "No se ha indicado el ID de la organización"
     },
     "standings": {
       "title": "Clasificacion",
@@ -454,6 +462,46 @@
       "LEAGUE": "Liga",
       "KNOCKOUT": "Eliminatoria",
       "GROUP_KNOCKOUT": "Fase de grupos + eliminatoria"
+    },
+    "status": {
+      "DRAFT": "En preparación",
+      "OPEN": "Inscripción abierta",
+      "IN_PROGRESS": "En curso",
+      "COMPLETED": "Finalizado",
+      "CANCELLED": "Cancelado",
+      "ARCHIVED": "Archivado"
+    },
+    "team_page": {
+      "title": "Torneos y ligas del equipo",
+      "load_failed": "No se pudo cargar el historial de torneos",
+      "final_rank": "{rank}.º",
+      "tournament_count": "Torneos disputados",
+      "wins": "Victorias",
+      "draws": "Empates",
+      "losses": "Derrotas",
+      "tab_history": "Historial",
+      "tab_stats": "Resultados totales",
+      "tab_ranking": "Máximos anotadores",
+      "record_played": "PJ {count}",
+      "record_wins": "V {count}",
+      "record_draws": "E {count}",
+      "record_losses": "D {count}",
+      "history_empty": "Aún no ha participado en torneos",
+      "stats_played": "Partidos jugados",
+      "stats_tournaments_value": "{count}",
+      "stats_played_value": "{count}",
+      "stats_wins_value": "{count}",
+      "stats_draws_value": "{count}",
+      "stats_losses_value": "{count}",
+      "stats_score": "A favor / en contra",
+      "stats_score_diff": "Diferencia: {value}",
+      "stats_win_rate": "Porcentaje de victorias:",
+      "ranking_rank": "Pos.",
+      "ranking_player": "Jugador",
+      "ranking_team": "Equipo",
+      "ranking_score": "Anotación",
+      "ranking_empty": "Selecciona un torneo del historial para ver los máximos anotadores",
+      "record_points": "{count} pts"
     }
   },
   "dashboard_widgets": {

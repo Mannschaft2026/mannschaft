@@ -93,7 +93,7 @@ class ShiftBudgetConsumptionServiceTest {
 
     private void publishedAt(long generation) {
         lenient().when(publicationPort.lockPublication(SHIFT_ID)).thenReturn(Optional.of(
-                new ShiftBudgetPublicationPort.PublicationState(generation, true)));
+                new ShiftBudgetPublicationPort.PublicationState(generation, true, false)));
     }
 
     @Nested

@@ -336,6 +336,45 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * ADMIN、または指定 permission を権限グループで委任された DEPUTY_ADMIN か
+     * （{@link AccessControlService#hasAdminOrDelegatedPermissionInScope} への委譲。CMP-261224-1218）。
+     * {@link #hasScopeAdminOrPermission} と違い、DEPUTY_ADMIN の既定付与を数えない。親チーム上限は
+     * SYSTEM_ADMIN を免除しない {@link #isBeyondTeamContentCap} で AND する（書き込みの資格判定。免除付きの判定も
+     * 書き込みの要求では免除しないので、挙動は同じ。docs/security/03 §3.6）。
+     */
+    public boolean hasScopeAdminOrDelegatedPermission(Long userId, Long scopeId, String scopeType,
+                                                      String permissionName) {
+        return accessControlService.hasAdminOrDelegatedPermissionInScope(userId, scopeId, scopeType, permissionName)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
+     * ADMIN、または指定 permission を<b>有効権限として持つ</b>か（{@link AccessControlService#isAdmin} と
+     * {@link AccessControlService#hasPermission} への委譲。判定は同一）。TEAM の非公開チームでは親チーム上限を AND する。
+     *
+     * <p>{@link #hasScopeAdminOrPermission} との違い: あちらの DEPUTY_ADMIN 経路は {@code role_permissions.is_default = 1}
+     * の既定権限も数えるため、本番 seed で DEPUTY_ADMIN に既定で付く権限（例: {@code MANAGE_CONTENT}）は権限グループの
+     * 付与が無くても通る。こちらは {@code RoleService#resolveEffectivePermissions} の解決どおりで、DEPUTY_ADMIN は
+     * <b>権限グループで明示的に付与された権限だけ</b>を持つ（F01.2）。掲示板のスレッド・返信の削除
+     * （{@code BulletinAccessGuard#requireManageContent}）と同じ判定を、{@code @Transactional} な入口から role の
+     * Repository へ越境せずに行うための照会（CMP-261216-0925・マスター裁定 D4）。</p>
+     *
+     * <p>親チーム上限は SYSTEM_ADMIN を免除しない {@link #isBeyondTeamContentCap}（区分 (b)）で AND する。</p>
+     */
+    public boolean hasScopeAdminOrEffectivePermission(Long userId, Long scopeId, String scopeType,
+                                                      String permissionName) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        boolean granted = accessControlService.isAdmin(userId, scopeId, scopeType)
+                || accessControlService.hasPermission(userId, scopeId, scopeType, permissionName);
+        // CMP-261124-0159 PR-SA: 非公開チームでは在籍の無いロールを管理者扱いしない。新しい経路で、しかも書き込み（削除）の
+        // 資格判定なので、SYSTEM_ADMIN を免除しない区分 (b) の上限を使う（docs/security/03 §3.6。免除付きの
+        // isBeyondTeamContentCapUnlessSystemAdmin も書き込みの要求では免除しないので、挙動は同じ）
+        return granted && !isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
      * 候補スコープのうち、閲覧者が ADMIN、または指定 permission を持つ DEPUTY_ADMIN で、かつ親チーム上限の内側にあるものを
      * 入力順で返す（{@link #hasScopeAdminOrPermission} の横断版。CMP-261124-0159 PR-SA）。
      *
@@ -587,6 +626,27 @@ public class ScopeContentAccessGate {
             return Set.of();
         }
         return teamRecipientAccessQuery.findActiveMemberKindMembers(teamId, userIds);
+    }
+
+    /**
+     * チームの管理者宛の通知の宛先: 在籍中の ADMIN と、指定した権限を持つ在籍中の DEPUTY_ADMIN を、
+     * {@link #filterActiveMemberKindMembers} の在籍条件（MEMBER 種別・在籍のアーカイブなし・SUPPORTER 行なし・
+     * 未削除かつ ACTIVE）で絞ったもの（CMP-261216-1048 PR-3。両ロールで条件を揃える）。
+     *
+     * <p>候補は {@link AccessControlService#listTeamAdminAndPermittedDeputyIds} の 2 本、絞り込みは 1 本で、宛先の人数に依らない。
+     * 候補の順を保ち、重複を除く。チーム ID が null なら照会せずに空。トランザクションを開かない。
+     * {@code sourceId=null} の通知は可視性の検査が働かないので、この選定がすべてになる。</p>
+     */
+    public List<Long> listActiveTeamAdminRecipients(Long teamId, String permissionName) {
+        if (teamId == null) {
+            return List.of();
+        }
+        List<Long> candidates = accessControlService.listTeamAdminAndPermittedDeputyIds(teamId, permissionName);
+        if (candidates == null || candidates.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> active = filterActiveMemberKindMembers(teamId, candidates);
+        return candidates.stream().filter(active::contains).distinct().toList();
     }
 
     /**

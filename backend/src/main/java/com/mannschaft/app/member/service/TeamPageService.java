@@ -42,8 +42,8 @@ import com.mannschaft.app.common.token.PlaintextTokenDebt;
  *
  * <p><b>TX 境界（PR #3387 D-3T 根治）</b>: クラス単位の {@code @Transactional} を付けない。閲覧系メソッドは
  * 他ドメインの権限確認（{@code AccessControlService}）を読むので、member の TX の外で走らせる
- * （付けると権限確認が member の TX に入り、D-3T が赤になる）。書き込みメソッドは必ずメソッド単位の
- * {@code @Transactional} を持つこと。閲覧で生じる短い隙の扱いは
+ * （付けると権限確認が member の TX に入り、D-3T が赤になる）。既存ページへの書き込みも TX 外で認可し、
+ * 保存は {@link MemberPageWriter} の単一 TX に渡す（{@code createPage} だけはメソッド単位の TX）。閲覧で生じる短い隙の扱いは
  * docs/features/F06.6_member_subtab_visibility.md「TX 境界とレース」節を参照。</p>
  */
 @Slf4j
@@ -59,6 +59,7 @@ public class TeamPageService {
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final MemberSubtabVisibilityService memberSubtabVisibilityService;
     private final TeamPageSelfEditWriter selfEditWriter;
+    private final MemberPageWriter pageWriter;
 
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final String SCOPE_TEAM = "TEAM";
@@ -205,30 +206,41 @@ public class TeamPageService {
     /**
      * ページを更新する。
      */
-    @Transactional
     public TeamPageResponse updatePage(Long actorUserId, Long pageId, UpdateTeamPageRequest request) {
-        TeamPageEntity entity = findPageOrThrow(pageId);
-        checkPageAdminOrNotFound(actorUserId, entity);
+        TeamPageEntity current = findPageOrThrow(pageId);
+        boolean draftAllowed = checkPageAdminOrNotFound(actorUserId, current);
 
         // 旧 PUT からも、チーム管理者以外は許可の値を変えられない。
-        if (entity.getTeamId() != null && request.getAllowSelfEdit() != null
-                && !request.getAllowSelfEdit().equals(entity.getAllowSelfEdit())) {
-            checkTeamSelfEditSettingAdmin(actorUserId, entity);
+        boolean changesSelfEdit = changesSelfEdit(current, request);
+        if (changesSelfEdit) {
+            checkTeamSelfEditSettingAdmin(actorUserId, current);
         }
 
-        PageVisibility visibility = request.getVisibility() != null
-                ? EnumInputParser.parse(PageVisibility.class, request.getVisibility(), "visibility") : entity.getVisibility();
-        Boolean allowSelfEdit = request.getAllowSelfEdit() != null
-                ? request.getAllowSelfEdit() : entity.getAllowSelfEdit();
-        Integer sortOrder = request.getSortOrder() != null
-                ? request.getSortOrder() : entity.getSortOrder();
+        return pageWriter.write(pageId, draftAllowed, entity -> {
+            // 認可の後に許可の値が変わっていた場合、管理者確認を経ていない書き戻しは通さない。
+            if (!changesSelfEdit && changesSelfEdit(entity, request)) {
+                throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+            }
+            PageVisibility visibility = request.getVisibility() != null
+                    ? EnumInputParser.parse(PageVisibility.class, request.getVisibility(), "visibility")
+                    : entity.getVisibility();
+            Boolean allowSelfEdit = request.getAllowSelfEdit() != null
+                    ? request.getAllowSelfEdit() : entity.getAllowSelfEdit();
+            Integer sortOrder = request.getSortOrder() != null
+                    ? request.getSortOrder() : entity.getSortOrder();
 
-        entity.update(request.getTitle(), request.getSlug(), request.getDescription(),
-                request.getCoverImageS3Key(), visibility, allowSelfEdit, sortOrder);
+            entity.update(request.getTitle(), request.getSlug(), request.getDescription(),
+                    request.getCoverImageS3Key(), visibility, allowSelfEdit, sortOrder);
 
-        TeamPageEntity saved = pageRepository.save(entity);
-        log.info("ページ更新: id={}", pageId);
-        return memberMapper.toTeamPageResponse(saved);
+            TeamPageEntity saved = pageRepository.save(entity);
+            log.info("ページ更新: id={}", pageId);
+            return memberMapper.toTeamPageResponse(saved);
+        });
+    }
+
+    private boolean changesSelfEdit(TeamPageEntity page, UpdateTeamPageRequest request) {
+        return page.getTeamId() != null && request.getAllowSelfEdit() != null
+                && !request.getAllowSelfEdit().equals(page.getAllowSelfEdit());
     }
 
     /** 指定チームの管理者だけがページの本人編集許可を変更できる。 */
@@ -247,62 +259,64 @@ public class TeamPageService {
     /**
      * ページを論理削除する。
      */
-    @Transactional
     public void deletePage(Long actorUserId, Long pageId) {
-        TeamPageEntity entity = findPageOrThrow(pageId);
-        checkPageAdminOrNotFound(actorUserId, entity);
-        entity.softDelete();
-        pageRepository.save(entity);
-        log.info("ページ削除: id={}", pageId);
+        boolean draftAllowed = checkPageAdminOrNotFound(actorUserId, findPageOrThrow(pageId));
+        pageWriter.write(pageId, draftAllowed, entity -> {
+            entity.softDelete();
+            pageRepository.save(entity);
+            log.info("ページ削除: id={}", pageId);
+            return null;
+        });
     }
 
     /**
      * 公開ステータスを変更する。
      */
-    @Transactional
     public TeamPageResponse changeStatus(Long actorUserId, Long pageId, PublishRequest request) {
-        TeamPageEntity entity = findPageOrThrow(pageId);
-        checkPageAdminOrNotFound(actorUserId, entity);
+        boolean draftAllowed = checkPageAdminOrNotFound(actorUserId, findPageOrThrow(pageId));
         PageStatus status = EnumInputParser.parse(PageStatus.class, request.getStatus(), "status");
-        entity.changeStatus(status);
-        TeamPageEntity saved = pageRepository.save(entity);
-        log.info("ページステータス変更: id={}, status={}", pageId, status);
-        return memberMapper.toTeamPageResponse(saved);
+        return pageWriter.write(pageId, draftAllowed, entity -> {
+            entity.changeStatus(status);
+            TeamPageEntity saved = pageRepository.save(entity);
+            log.info("ページステータス変更: id={}, status={}", pageId, status);
+            return memberMapper.toTeamPageResponse(saved);
+        });
     }
 
     /**
      * プレビュートークンを発行する。
      */
     @PlaintextTokenDebt(cmp = "CMP-261125-0945")
-    @Transactional
     public PreviewTokenResponse issuePreviewToken(Long actorUserId, Long pageId) {
-        TeamPageEntity entity = findPageOrThrow(pageId);
-        checkPageAdminOrNotFound(actorUserId, entity);
+        boolean draftAllowed = checkPageAdminOrNotFound(actorUserId, findPageOrThrow(pageId));
 
         byte[] tokenBytes = new byte[48];
         SECURE_RANDOM.nextBytes(tokenBytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
         LocalDateTime expiresAt = LocalDateTime.now().plusHours(24);
 
-        entity.setPreviewToken(token, expiresAt);
-        pageRepository.save(entity);
+        return pageWriter.write(pageId, draftAllowed, entity -> {
+            entity.setPreviewToken(token, expiresAt);
+            pageRepository.save(entity);
 
-        String previewUrl = String.format("/team/pages/%s?preview_token=%s", entity.getSlug(), token);
-        log.info("プレビュートークン発行: pageId={}", pageId);
+            String previewUrl = String.format("/team/pages/%s?preview_token=%s", entity.getSlug(), token);
+            log.info("プレビュートークン発行: pageId={}", pageId);
 
-        return new PreviewTokenResponse(entity.getId(), token, previewUrl, expiresAt);
+            return new PreviewTokenResponse(entity.getId(), token, previewUrl, expiresAt);
+        });
     }
 
     /**
      * プレビュートークンを無効化する。
      */
-    @Transactional
     public void revokePreviewToken(Long actorUserId, Long pageId) {
-        TeamPageEntity entity = findPageOrThrow(pageId);
-        checkPageAdminOrNotFound(actorUserId, entity);
-        entity.clearPreviewToken();
-        pageRepository.save(entity);
-        log.info("プレビュートークン無効化: pageId={}", pageId);
+        boolean draftAllowed = checkPageAdminOrNotFound(actorUserId, findPageOrThrow(pageId));
+        pageWriter.write(pageId, draftAllowed, entity -> {
+            entity.clearPreviewToken();
+            pageRepository.save(entity);
+            log.info("プレビュートークン無効化: pageId={}", pageId);
+            return null;
+        });
     }
 
     /**
@@ -351,8 +365,7 @@ public class TeamPageService {
         String scopeType = resolveScopeType(page);
 
         // 組織の年度下書きは通常閲覧の管理者バイパスより先に対象組織の実効権限を確認する。
-        if (SCOPE_ORGANIZATION.equals(scopeType) && page.getPageType() == PageType.YEARLY
-                && page.getStatus() == PageStatus.DRAFT) {
+        if (page.isOrganizationYearlyDraft()) {
             if (!canViewOrganizationYearlyDraft(actorUserId, scopeId)) {
                 throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
             }
@@ -413,14 +426,27 @@ public class TeamPageService {
     }
 
     /**
+     * このページが組織の年度下書きである場合にも扱えるかを返す。組織の年度紹介以外は常に true。
+     * 閲覧（{@link #checkPageViewableOrNotFound}）と同じ実効権限で判定する。
+     */
+    private boolean canHandleIfDraft(Long actorUserId, TeamPageEntity page) {
+        return page.getTeamId() != null || page.getPageType() != PageType.YEARLY
+                || canViewOrganizationYearlyDraft(actorUserId, page.getOrganizationId());
+    }
+
+    /**
      * 操作経路（lookupMembers・copyMembers のコピー元）の判定。スコープで MEMBER 以上でなければ 404
      * （PAGE_NOT_FOUND）で存在秘匿する。
      *
      * <p>サブタブの公開設定による緩和は効かせない（SUPPORTER・非会員は公開ページでも拒否する）。
      * 会員の番号・氏名を引き当てる検索や、他ページへの複製は業務操作であり、閲覧の緩和と
      * 同じ門で通してはならない（PR #3387 判定分離）。</p>
+     *
+     * <p>組織の年度下書きは、閲覧できない者には検索もコピー元指定もさせない。</p>
+     *
+     * @return 組織の年度下書きも扱えるか（書き込み直前の状態確認に使う）
      */
-    void checkPageMemberRoleOrNotFound(Long actorUserId, TeamPageEntity page) {
+    boolean checkPageMemberRoleOrNotFound(Long actorUserId, TeamPageEntity page) {
         if (!accessControlService.hasRoleOrAbove(
                 actorUserId, resolveScopeId(page), resolveScopeType(page), "MEMBER")
                 // 従来 hasRoleOrAbove が許可していた SYSTEM_ADMIN には上限を足さない（F00 §20.2 規則 6）
@@ -429,6 +455,11 @@ public class TeamPageService {
                         actorUserId, resolveScopeId(page), resolveScopeType(page)))) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
+        boolean draftAllowed = canHandleIfDraft(actorUserId, page);
+        if (!draftAllowed && page.isOrganizationYearlyDraft()) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
+        return draftAllowed;
     }
 
     /**
@@ -450,13 +481,23 @@ public class TeamPageService {
     /**
      * ページ entity 由来スコープで ADMIN/DEPUTY_ADMIN 以上であることを検証する（変更系）。
      * 非所属者には 404（PAGE_NOT_FOUND）で存在秘匿する（Wave3-B2 member BOLA対策）。
+     *
+     * <p>組織の年度下書きへの書き込みは、閲覧と同じく対象組織の ADMIN か実効 {@code MANAGE_CONTENT} を持つ
+     * 副管理者に限り、資格がなければ同じ 404 とする。</p>
+     *
+     * @return 組織の年度下書きも扱えるか（書き込み直前の状態確認に使う）
      */
-    void checkPageAdminOrNotFound(Long actorUserId, TeamPageEntity page) {
+    boolean checkPageAdminOrNotFound(Long actorUserId, TeamPageEntity page) {
         Long scopeId = resolveScopeId(page);
         String scopeType = resolveScopeType(page);
         if (!accessControlService.isAdminOrAbove(actorUserId, scopeId, scopeType)) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
+        boolean draftAllowed = canHandleIfDraft(actorUserId, page);
+        if (!draftAllowed && page.isOrganizationYearlyDraft()) {
+            throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
+        }
+        return draftAllowed;
     }
 
     /** 役割が残っていても在籍が終了した本人は編集不可。 */
@@ -467,13 +508,15 @@ public class TeamPageService {
     }
 
     /** TEAM の個別紹介削除のみ、対象スコープの管理者または委任済み副管理者に限る。 */
-    void checkProfileDeleteOrNotFound(Long actorUserId, TeamPageEntity page) {
+    boolean checkProfileDeleteOrNotFound(Long actorUserId, TeamPageEntity page) {
         if (page.getTeamId() == null) {
-            checkPageAdminOrNotFound(actorUserId, page);
-        } else if (!accessControlService.hasAdminOrPermissionInScope(
+            return checkPageAdminOrNotFound(actorUserId, page);
+        }
+        if (!accessControlService.hasAdminOrDelegatedPermissionInScope(
                 actorUserId, page.getTeamId(), SCOPE_TEAM, "MANAGE_CONTENT")) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }
+        return true;
     }
 
     private Long resolveScopeId(TeamPageEntity page) {

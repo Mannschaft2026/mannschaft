@@ -23,6 +23,7 @@
 /admin/reports                                                   # rule: 通報（moderation）は範囲外
 /admin/shift-budget/alerts                                       # api: 機械判定
 /admin/shift-budget/allocations                                  # api: 機械判定
+/admin/shift-budget/close-corrections                            # api: 機械判定
 /admin/shift-budget/dashboard                                    # api: 機械判定
 /admin/shift-budget/failed-events                                # api: 機械判定
 /admin/shift-budget/settings                                     # api: 機械判定
@@ -165,6 +166,7 @@
 /organizations/*/tournaments/*/score-entry                       # rule: 大会（tournament）は範囲外
 /organizations/*/tournaments/*/standings                         # rule: 大会（tournament）は範囲外
 /organizations/*/tournaments/*/submissions                       # rule: 大会（tournament）は範囲外
+/organizations/*/translations                                    # rule: マスター裁可 2026-12-18: 翻訳管理の機能は不要。組織の翻訳管理画面を閉じる（機能の撤去は別起票。CMP-261217-2355）
 /organizations/*/webhooks                                        # rule: Webhook（webhook）は範囲外
 /organizations/*/workflows                                       # api: 機械判定
 /organizations/*/workflows/*                                     # api: 機械判定

@@ -686,6 +686,87 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
     }
 
+    @Test
+    @DisplayName("AC-18（CMP-261223-1753）: 指名された人の承諾（S1 の許可経路）も、全体募集の許可経路と同じ本数（scope 3 本・tx 本体は読み直し＋UPDATE）で、指名確認がクエリを足さない")
+    void 交代承諾_指名された人の許可経路のクエリ回数() {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long swap1 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
+        Long swap2 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
+        Long swap3 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
+        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+
+        long gateQueries = countStatements(() ->
+                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+        long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
+        long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
+        long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));
+        System.out.printf("[AC-18 S1] gate=%d scope=%d body=%d facade=%d%n",
+                gateQueries, scopeQueries, bodyQueries, facadeQueries);
+
+        assertThat(scopeQueries).as("scope 解決のクエリ数").isEqualTo(3L);
+        assertThat(bodyQueries).as("tx 本体のクエリ数").isEqualTo(scopeQueries + 1);
+        assertThat(facadeQueries).as("Facade 全体").isEqualTo(scopeQueries + gateQueries + bodyQueries);
+    }
+
+    @Test
+    @DisplayName("AC-18（CMP-261223-1753）: 指名外の一般メンバーの承諾（公開側）は、scope 解決＋在籍の判定＋閲覧権限の判定だけで 404。tx 本体（読み直し・UPDATE）へ入らず依頼は不変")
+    void 交代承諾_指名外の一般メンバーの拒否経路のクエリ回数() {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long warmUp = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, adminId)).getId());
+        Long target = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, adminId)).getId());
+        acceptExpecting(warmUp, member2Id, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+
+        long scopeQueries = countStatements(() -> swapService.resolveSwapScope(target));
+        long gateQueries = countStatements(() ->
+                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+        long viewQueries = countStatements(() -> manageGate.canView(member2Id, teamId));
+        long facadeQueries = countStatements(() ->
+                acceptExpecting(target, member2Id, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
+        System.out.printf("[AC-18 指名外MEMBER] scope=%d gate=%d view=%d facade=%d%n",
+                scopeQueries, gateQueries, viewQueries, facadeQueries);
+
+        assertThat(facadeQueries).as("Facade 全体 = scope + 在籍 + 閲覧権限（tx 本体 0 本）")
+                .isEqualTo(scopeQueries + gateQueries + viewQueries);
+        assertUntouchedPending(target);
+    }
+
+    @Test
+    @DisplayName("AC-18（CMP-261223-1753）: 未公開の依頼を指名外の ADMIN が承諾すると 403。秘匿ゲートで評価した閲覧権限を使い canView を 2 回評価しない（scope＋秘匿ゲート＋SUPPORTER 判定だけ）。tx 本体へ入らない")
+    void 交代承諾_未公開で指名外の管理者の拒否経路のクエリ回数() {
+        // setUp のシフト表は DRAFT（未公開）。
+        Long warmUp = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
+        Long target = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
+        acceptExpecting(warmUp, adminId, CommonErrorCode.COMMON_002);
+
+        ShiftSwapService.SwapScope scope = swapService.resolveSwapScope(target);
+        long scopeQueries = countStatements(() -> swapService.resolveSwapScope(target));
+        long concealQueries = countStatements(() -> manageGate.concealHiddenFromNonViewer(
+                adminId, scope.schedule(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
+        long supporterQueries = countStatements(() -> accessControlService.isSupporter(adminId, teamId, "TEAM"));
+        long facadeQueries = countStatements(() -> acceptExpecting(target, adminId, CommonErrorCode.COMMON_002));
+        System.out.printf("[AC-18 未公開指名外ADMIN] scope=%d conceal=%d supporter=%d facade=%d%n",
+                scopeQueries, concealQueries, supporterQueries, facadeQueries);
+
+        assertThat(facadeQueries).as("Facade 全体 = scope + 秘匿ゲート + SUPPORTER 判定（canView の再評価・tx 本体なし）")
+                .isEqualTo(scopeQueries + concealQueries + supporterQueries);
+        assertUntouchedPending(target);
+    }
+
+    private void acceptExpecting(Long swapId, Long userId, com.mannschaft.app.common.ErrorCode expected) {
+        assertThatThrownBy(() -> swapFacade.acceptSwapRequest(swapId, userId))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(expected));
+    }
+
+    private void assertUntouchedPending(Long swapId) {
+        tx.executeWithoutResult(s -> {
+            ShiftSwapRequestEntity after = swapRepository.findById(swapId).orElseThrow();
+            assertThat(after.getStatus()).isEqualTo(SwapRequestStatus.PENDING);
+            assertThat(after.getAccepterId()).isNull();
+            assertThat(after.getVersion()).isEqualTo(0L);
+        });
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // AC-18b（CMP-260905-1630）: 参照系の未公開秘匿のクエリ回数
     // ═════════════════════════════════════════════════════════════════════
@@ -1009,6 +1090,19 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 .reason("競合テスト用")
                 .isOpenCall(true)
                 .recipientMode("OPEN_CALL")
+                .build();
+    }
+
+    /** {@code targetId} だけを指名した PENDING の交代依頼（CMP-261223-1753）。 */
+    private ShiftSwapRequestEntity buildSpecificSwap(Long requesterId, Long targetId) {
+        return ShiftSwapRequestEntity.builder()
+                .slotId(slotId)
+                .requesterId(requesterId)
+                .status(SwapRequestStatus.PENDING)
+                .reason("指名の試練")
+                .isOpenCall(false)
+                .recipientMode("SPECIFIC")
+                .targetUserIds("[" + targetId + "]")
                 .build();
     }
 
