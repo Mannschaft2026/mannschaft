@@ -44,6 +44,9 @@ public class MaintenanceScheduleService {
     /** 在籍確認の入口。非公開チームの上限（F00 §20）を含む共通の門。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
 
+    /** 生成したインシデントの応答に付ける、操作者から見た操作可否の解決に使う。 */
+    private final IncidentAccessGuard incidentAccessGuard;
+
     // ========================================
     // DTOクラス定義
     // ========================================
@@ -266,7 +269,7 @@ public class MaintenanceScheduleService {
                 saved.getReportedBy()
         ));
 
-        return IncidentService.IncidentResponse.from(saved);
+        return IncidentService.IncidentResponse.from(saved, incidentAccessGuard.resolveActor(saved, userId));
     }
 
     // ========================================

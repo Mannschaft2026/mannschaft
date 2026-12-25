@@ -434,6 +434,15 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 当該スコープに SUPPORTER として在籍するか（{@link AccessControlService#isSupporter} への委譲。判定は同一）。
+     * サポーターを対象外とする書き込み（インシデントの状態変更）の資格判定用。{@code @Transactional} 入口から
+     * membership の Repository へ推移的に届かせないよう本部品を経由する（D-3T の境界）。
+     */
+    public boolean isScopeSupporter(Long userId, Long scopeId, String scopeType) {
+        return accessControlService.isSupporter(userId, scopeId, scopeType);
+    }
+
+    /**
      * 閲覧者が ADMIN / DEPUTY_ADMIN を持つスコープ ID の集合
      * （{@link AccessControlService#findAdminOrAboveScopeIds} への委譲。判定は同一）。
      * 複数スコープの横断で下書きを見せる管理権限を一括で絞り込む照会用（CMP-261126-2258）。

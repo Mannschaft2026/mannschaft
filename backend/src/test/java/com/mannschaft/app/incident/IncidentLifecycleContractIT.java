@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -286,8 +287,9 @@ class IncidentLifecycleContractIT extends AbstractMySqlIntegrationTest {
                         .andExpect(jsonPath("$.data[2].user.id").value(assigneeId))
                         .andExpect(jsonPath("$.data[2].user.displayName").value("INC契約 テスト"));
                 String createdAt = body(result).path("data").get(0).path("createdAt").asText();
-                assertThat(OffsetDateTime.parse(createdAt).toLocalDateTime())
-                        .isEqualTo("2026-12-01T09:00:00");
+                // DB には UTC の壁時計で入っている。オフセットを含めて同じ瞬間を指すことを確かめる
+                assertThat(OffsetDateTime.parse(createdAt).toInstant())
+                        .isEqualTo(Instant.parse("2026-12-01T09:00:00Z"));
             }
         }
 

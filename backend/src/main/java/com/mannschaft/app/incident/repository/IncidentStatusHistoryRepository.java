@@ -11,7 +11,7 @@ import java.util.List;
 public interface IncidentStatusHistoryRepository extends JpaRepository<IncidentStatusHistoryEntity, Long> {
 
     /**
-     * インシデント ID に紐づくステータス履歴を作成日時昇順で取得する。
+     * インシデント ID に紐づくステータス履歴を作成日時昇順（同時刻は ID 昇順）で取得する。
      */
-    List<IncidentStatusHistoryEntity> findByIncidentIdOrderByCreatedAtAsc(Long incidentId);
+    List<IncidentStatusHistoryEntity> findByIncidentIdOrderByCreatedAtAscIdAsc(Long incidentId);
 }
