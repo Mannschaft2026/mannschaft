@@ -4,7 +4,7 @@
 # Task-List PR Gate を2段構成にした。本 workflow はその1段目で、PR のイベントを受けて「合図」を出すだけ。
 # - permissions: {}（トークンに権限を持たせない）。checkout もコード実行もしない。
 # - 本 workflow の完了を、2段目 .github/workflows/task-list-pr-gate.yml が on: workflow_run で受け、
-#   既定ブランチ（main）の検査器で PR を判定し、checks API で PR の head に "Task-List PR Gate" を報告する。
+#   既定ブランチ（main）の検査器で PR を判定し、commit status で PR の head に "Task-List PR Gate" を報告する（CMP-261225-2115）。
 # - ジョブ名は必須チェック名 "Task-List PR Gate" と重ならない名前にする（同名だと、合図だけの成功が必須チェックを満たしてしまう）。
 # - 2段目の workflows: には本 workflow の name を書いている。name を変えるときは両方を同時に直すこと。
 name: Task-List PR Gate (trigger)
