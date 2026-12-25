@@ -19,6 +19,7 @@ import type {
 } from '~/types/support-access'
 import { hasGrantId } from '~/types/support-access'
 import { toSupportAccessSession } from '~/stores/useSupportAccessStore'
+import { useSupportAccessEndViewing } from '~/composables/useSupportAccessEndViewing'
 
 /** 操作できる（grant ID のある）行。ID の無い行は API の境界で除く。 */
 type GrantRow = WithGrantId<SupportAccessGrant>
@@ -37,6 +38,8 @@ const router = useRouter()
 const notification = useNotification()
 const { formatDateTime } = useDatetime()
 const store = useSupportAccessStore()
+// 終了はバナーと同じ流れ（BE の終了 → 全読み込みで運営画面へ。本人のデータを画面に残さない。ALIC-1）
+const { endViewing } = useSupportAccessEndViewing()
 const supportApi = useSupportAccessApi()
 
 const REASON_MIN = 10
@@ -115,6 +118,13 @@ function apiMessage(error: unknown, fallbackKey: string): string {
 
 function canStart(grant: GrantRow): boolean {
   return grant.status === 'APPROVED' && !!grant.expiresAt && Date.parse(grant.expiresAt) > Date.now()
+}
+
+/** 期限の欄の文言（許可済みは期限、依頼中は回答待ちの期限。それ以外は出さない）。 */
+function expiresText(grant: GrantRow): string {
+  if (grant.status === 'APPROVED') return formatDateTime(grant.expiresAt)
+  if (grant.status === 'PENDING') return t('supportAccess.admin.requestUntil', { date: formatDateTime(grant.requestExpiresAt) })
+  return ''
 }
 
 function canCancel(grant: GrantRow): boolean {
@@ -256,17 +266,7 @@ async function openDetail(grant: GrantRow) {
   await loadLogs()
 }
 
-function eventKindLabel(kind: string): string {
-  const key = `supportAccess.eventKind.${kind}`
-  return te(key) ? t(key) : kind
-}
-
-function scopeLabel(log: SupportAccessLog): string {
-  if (!log.scopeType) return ''
-  const key = `supportAccess.scopeType.${log.scopeType}`
-  const base = te(key) ? t(key) : log.scopeType
-  return log.scopeId == null ? base : `${base} #${log.scopeId}`
-}
+const { eventKindLabel, scopeLabel } = useSupportAccessLogLabels()
 
 // ─── 初期表示 ───
 function queryNumber(value: unknown): number | null {
@@ -333,7 +333,9 @@ onMounted(async () => {
           {{ t('supportAccess.admin.empty') }}
         </p>
       </template>
-      <Column :header="t('supportAccess.admin.columns.target')">
+      <!-- ALIC-4: スマホ幅で見出し・ボタンが1字ずつ折れて縦書き状になった。見出しとボタンは折り返さず、
+           日時の列は md 未満で隠して対象者の欄へ畳む（表の列を減らして横に送らずに読める） -->
+      <Column :header="t('supportAccess.admin.columns.target')" header-class="whitespace-nowrap">
         <template #body="{ data }">
           <div class="font-medium">
             {{ data.targetDisplayName }}
@@ -344,11 +346,17 @@ onMounted(async () => {
               ・{{ referenceLabel(data.referenceType, data.referenceId) }}
             </template>
           </div>
+          <div class="mt-1 space-y-0.5 text-xs text-surface-500 md:hidden" data-testid="support-access-row-compact-dates">
+            <div>{{ t('supportAccess.admin.columns.requestedAt') }}: {{ formatDateTime(data.requestedAt) }}</div>
+            <div v-if="expiresText(data)">
+              {{ t('supportAccess.admin.columns.expiresAt') }}: {{ expiresText(data) }}
+            </div>
+          </div>
         </template>
       </Column>
-      <Column :header="t('supportAccess.admin.columns.status')">
+      <Column :header="t('supportAccess.admin.columns.status')" header-class="whitespace-nowrap">
         <template #body="{ data }">
-          <Tag :value="t(`supportAccess.status.${data.status}`)" :severity="statusSeverity(data.status)" />
+          <Tag :value="t(`supportAccess.status.${data.status}`)" :severity="statusSeverity(data.status)" class="whitespace-nowrap" />
           <div v-if="guardianWaiting(data)" class="mt-1 text-xs text-surface-500">
             {{ t('supportAccess.guardianWaiting') }}
           </div>
@@ -360,29 +368,33 @@ onMounted(async () => {
           </div>
         </template>
       </Column>
-      <Column :header="t('supportAccess.admin.columns.requestedAt')">
+      <Column
+        :header="t('supportAccess.admin.columns.requestedAt')"
+        header-class="hidden whitespace-nowrap md:table-cell"
+        body-class="hidden md:table-cell"
+      >
         <template #body="{ data }">
           {{ formatDateTime(data.requestedAt) }}
         </template>
       </Column>
-      <Column :header="t('supportAccess.admin.columns.expiresAt')">
+      <Column
+        :header="t('supportAccess.admin.columns.expiresAt')"
+        header-class="hidden whitespace-nowrap md:table-cell"
+        body-class="hidden md:table-cell"
+      >
         <template #body="{ data }">
-          <template v-if="data.status === 'APPROVED'">
-            {{ formatDateTime(data.expiresAt) }}
-          </template>
-          <template v-else-if="data.status === 'PENDING'">
-            <span class="text-xs text-surface-500">{{ t('supportAccess.admin.requestUntil', { date: formatDateTime(data.requestExpiresAt) }) }}</span>
-          </template>
+          <span :class="{ 'text-xs text-surface-500': data.status === 'PENDING' }">{{ expiresText(data) }}</span>
         </template>
       </Column>
-      <Column :header="t('label.actions')" class="w-72">
+      <Column :header="t('label.actions')" header-class="whitespace-nowrap" class="md:w-72">
         <template #body="{ data }">
-          <div class="flex flex-wrap gap-1">
+          <div class="flex flex-col items-start gap-1 md:flex-row md:flex-wrap">
             <Button
               :label="t('supportAccess.admin.detail')"
               icon="pi pi-list"
               size="small"
               text
+              class="shrink-0 [&_.p-button-label]:!whitespace-nowrap"
               @click="openDetail(data)"
             />
             <Button
@@ -391,6 +403,7 @@ onMounted(async () => {
               icon="pi pi-eye"
               size="small"
               severity="warn"
+              class="shrink-0 [&_.p-button-label]:!whitespace-nowrap"
               :loading="busyId === data.id"
               data-testid="support-access-start"
               @click="startViewing(data)"
@@ -401,7 +414,9 @@ onMounted(async () => {
               icon="pi pi-times"
               size="small"
               severity="secondary"
-              @click="store.endSession()"
+              class="shrink-0 [&_.p-button-label]:!whitespace-nowrap"
+              :loading="store.ending"
+              @click="endViewing()"
             />
             <Button
               v-if="canCancel(data)"
@@ -410,6 +425,7 @@ onMounted(async () => {
               size="small"
               severity="danger"
               text
+              class="shrink-0 [&_.p-button-label]:!whitespace-nowrap"
               data-testid="support-access-cancel"
               @click="confirmCancel(data)"
             />

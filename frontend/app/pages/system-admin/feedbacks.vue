@@ -277,7 +277,7 @@ async function requestSupportAccess(feedback: FeedbackResponse) {
               :label="t('feedback.inbox.requestSupportAccess')"
               severity="warn"
               outlined
-              class="text-xs"
+              class="shrink-0 text-xs [&_.p-button-label]:!whitespace-nowrap"
               data-testid="feedback-request-support-access"
               @click="requestSupportAccess(data)"
             />

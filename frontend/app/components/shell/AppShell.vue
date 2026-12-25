@@ -52,7 +52,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div>
+  <!-- 画面最上部に固定する帯（サポート閲覧中バナー）が出ている間は、その高さ（--app-top-inset）だけ全体を下げる -->
+  <div class="pt-[var(--app-top-inset)]" data-testid="app-shell">
     <AppHeader
       @open-quick-memo="$emit('open-quick-memo')"
       @open-feedback="$emit('open-feedback')"
@@ -66,7 +67,7 @@ onUnmounted(() => {
     <!-- バナー類（オフライン通知・後見切替中バナー等）。ヘッダー直下・本体グリッドの上 -->
     <slot name="banners" />
 
-    <div class="flex items-stretch" style="min-height: calc(100vh - var(--app-header-h))">
+    <div class="flex items-stretch" style="min-height: calc(100vh - var(--app-top-inset) - var(--app-header-h))">
       <GlobalSidebar v-if="!isMobileViewport" />
       <ClientOnly>
         <!-- UX改善: モバイルDrawerはヘッダー直下から出す（ヘッダーを覆わない）。
@@ -94,8 +95,8 @@ onUnmounted(() => {
             },
             mask: {
               style: {
-                top: 'var(--app-header-h)',
-                height: 'calc(100% - var(--app-header-h))',
+                top: 'calc(var(--app-top-inset) + var(--app-header-h))',
+                height: 'calc(100% - var(--app-top-inset) - var(--app-header-h))',
               },
             },
           }"

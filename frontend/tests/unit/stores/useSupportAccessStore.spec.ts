@@ -1,6 +1,6 @@
 // @vitest-environment node
 // 戦役Z-B 試練 S16: サポート閲覧ストア。閲覧開始で有効になり、期限で自動的に無効になり、
-// 終了時は BE の sessions/end を呼んで本人データのキャッシュ（useAsyncData・useState）を消す。
+// 終了時は BE の sessions/end を呼んで本人の取得結果（useAsyncData）を消す。useState は全読み込みで捨てる（ALIC-1）。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useSupportAccessStore } from '~/stores/useSupportAccessStore'
@@ -60,9 +60,10 @@ describe('戦役Z-B S16 useSupportAccessStore', () => {
     expect(store.remainingSeconds).toBe(0)
   })
 
-  it('S16 終了で BE の sessions/end を POST し、状態と本人データのキャッシュを消す', async () => {
+  it('S16 終了で BE の sessions/end を POST し、状態と本人の取得結果（useAsyncData）を消す', async () => {
     const store = useSupportAccessStore()
     store.startSession(SESSION)
+    clearNuxtData.mockReset()
     await store.endSession()
     expect(api).toHaveBeenCalledWith(
       `/api/v1/system-admin/support-access/grants/${SESSION.grantId}/sessions/end`,
@@ -71,7 +72,28 @@ describe('戦役Z-B S16 useSupportAccessStore', () => {
     expect(store.isActive).toBe(false)
     expect(store.grantId).toBeNull()
     expect(clearNuxtData).toHaveBeenCalled()
-    expect(clearNuxtState).toHaveBeenCalled()
+  })
+
+  // アリシゼーション ALIC-1: 終了で画面全体の useState をその場で消すと、常駐する部品（エラー報告など）が undefined を
+  // 読んで例外を出す。本人の画面を描くために読み込んだ useState は、終了後に必ず行う全読み込みで捨てる
+  // （useSupportAccessEndViewing。全読み込みが行われることはバナーの試練で確かめる）。
+  it('ALIC-1 終了は画面全体の useState をその場で消さない（全読み込みで捨てる）', async () => {
+    const store = useSupportAccessStore()
+    store.startSession(SESSION)
+    await store.endSession()
+    expect(clearNuxtState).not.toHaveBeenCalled()
+  })
+
+  it('ALIC-1 終了を始めたら ending が立ち（期限切れ・取消の知らせと区別する）、次の閲覧開始で下りる', async () => {
+    const store = useSupportAccessStore()
+    store.startSession(SESSION)
+    expect(store.ending).toBe(false)
+    const ended = store.endSession()
+    expect(store.ending).toBe(true)
+    await ended
+    expect(store.ending).toBe(true)
+    store.startSession(SESSION)
+    expect(store.ending).toBe(false)
   })
 
   it('S16 BE の終了が失敗しても手元の閲覧状態とキャッシュは必ず消す（本人データを運営画面に残さない）', async () => {

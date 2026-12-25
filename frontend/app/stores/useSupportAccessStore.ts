@@ -10,10 +10,11 @@ import type { SupportAccessSessionResponse } from '~/types/support-access'
  * - 状態は画面メモリだけに持つ（再読込すると閲覧は終わり、運営者本人の画面に戻る）。許可自体は BE で期限まで有効。
  * - 期限（許可+24時間）を過ぎたら、BE の応答を待たずに手元で終了する。残り時間は端末の時計ではなく、
  *   閲覧開始の応答の remainingSeconds（BE の時刻基準）を受け取った時点から数える（端末の時計のずれで延命・早切れしない）。
- * - 終了時は BE の sessions/end を呼び、本人データのキャッシュ（useAsyncData・useState）を必ず消す。
- * - BE 側で無効になった（期限切れ・取消・撤回）ときは、手元の状態と useAsyncData だけを消す。useState は画面に常駐する
- *   部品（エラー報告など）の状態も含み、その場で消すと生きている部品が例外を出して Vue の更新がまとめて止まる
- *   （バナーが消えず運営画面にも戻らなかった。実機E2E SA-12）。useState はバナーが行う運営画面への全読み込みで捨てる。
+ * - 閲覧が終わる（終了ボタン・期限切れ・取消・撤回）ときは、手元の状態と本人の取得結果（useAsyncData）を消す。
+ *   useState はその場で消さない。useState は画面に常駐する部品（エラー報告など）の状態も含み、その場で消すと
+ *   生きている部品が例外を出して Vue の更新がまとめて止まる（実機E2E SA-12・アリシゼーション ALIC-1）。
+ *   本人の画面を描くために読み込んだ useState・Pinia は、終了後に必ず行う運営画面への全読み込み
+ *   （useSupportAccessEndViewing・バナー）でまとめて捨てる。
  */
 export interface SupportAccessSession {
   grantId: string
@@ -67,6 +68,8 @@ export const useSupportAccessStore = defineStore('supportAccess', () => {
   /** 終了の時刻（端末の時計の上での値）。BE の残り秒数を受け取った時刻に足して求める。 */
   const deadlineMs = ref<number | null>(null)
   const clock = ref(Date.now())
+  /** 運営者が自分で終了を始めた（終了ボタン）。期限切れ・取消の知らせと区別する。全読み込みまで true のまま。 */
+  const ending = ref(false)
   let timer: ReturnType<typeof setInterval> | null = null
 
   function remainingMs(): number {
@@ -95,27 +98,23 @@ export const useSupportAccessStore = defineStore('supportAccess', () => {
   }
 
   /**
-   * useAsyncData / useState のキャッシュを消す。
+   * useAsyncData のキャッシュ（取得結果）を消す。useState は消さない（ファイル冒頭の説明。全読み込みで捨てる）。
    * 単体テストでは Nuxt インスタンスが無いため、globalThis に差した代替を優先する（本番では未定義で、自動 import の本物を使う）。
    */
-  function clearCaches(options: { state: boolean }) {
-    const seam = globalThis as { clearNuxtData?: () => void; clearNuxtState?: () => void }
+  function clearCaches() {
+    const seam = globalThis as { clearNuxtData?: () => void }
     ;(seam.clearNuxtData ?? clearNuxtData)()
-    if (options.state) (seam.clearNuxtState ?? clearNuxtState)()
   }
 
-  /**
-   * 手元の閲覧状態と、本人データを含みうるキャッシュを消す。
-   * state: true（useState も消す）は、直後に全読み込みで画面を捨てる経路（閲覧の終了）だけで使う。
-   */
-  function resetLocal(options: { state: boolean }) {
+  /** 手元の閲覧状態と、本人の取得結果のキャッシュを消す。 */
+  function resetLocal() {
     stopTimer()
     grantId.value = null
     targetUserId.value = null
     targetDisplayName.value = ''
     expiresAt.value = null
     deadlineMs.value = null
-    clearCaches(options)
+    clearCaches()
   }
 
   /**
@@ -124,20 +123,21 @@ export const useSupportAccessStore = defineStore('supportAccess', () => {
    */
   function expireLocally(): void {
     if (!grantId.value) return
-    resetLocal({ state: false })
+    resetLocal()
   }
 
   /** 閲覧開始の応答（POST sessions）で閲覧中にする。運営者本人のキャッシュは持ち越さない。 */
   function startSession(session: SupportAccessSession): void {
     stopTimer()
+    ending.value = false
     grantId.value = session.grantId
     targetUserId.value = session.targetUserId
     targetDisplayName.value = session.targetDisplayName
     expiresAt.value = session.expiresAt
     deadlineMs.value = resolveDeadline(session)
     clock.value = Date.now()
-    // 運営者本人の取得結果を本人の画面として使い回さない（useState は他の画面状態も含むため終了時だけ消す）
-    clearCaches({ state: false })
+    // 運営者本人の取得結果を本人の画面として使い回さない
+    clearCaches()
     if (typeof window !== 'undefined') {
       timer = setInterval(() => {
         clock.value = Date.now()
@@ -147,18 +147,22 @@ export const useSupportAccessStore = defineStore('supportAccess', () => {
     }
   }
 
-  /** 閲覧を終える（BE の sessions/end を呼び、状態と本人データのキャッシュを消す）。 */
+  /**
+   * 閲覧を終える（BE の sessions/end を呼び、状態と本人の取得結果のキャッシュを消す）。
+   * 呼び出し側はこのあと必ず全読み込みで運営画面へ戻る（useSupportAccessEndViewing）。useState はそこで捨てる。
+   */
   async function endSession(): Promise<void> {
     const id = grantId.value
     if (!id) return
+    ending.value = true
     try {
       const api = useApi()
       await api(`/api/v1/system-admin/support-access/grants/${id}/sessions/end`, { method: 'POST' })
     }
     finally {
       // BE の終了が失敗しても、手元の閲覧状態と本人データは必ず消す（失敗は呼び出し側へ伝える）。
-      // 呼び出し側（バナー）はこのあと全読み込みで運営画面へ戻る
-      resetLocal({ state: true })
+      // useState はその場で消さない（常駐する部品が例外を出す。ALIC-1）。呼び出し側の全読み込みで捨てる
+      resetLocal()
     }
   }
 
@@ -167,6 +171,7 @@ export const useSupportAccessStore = defineStore('supportAccess', () => {
     targetUserId,
     targetDisplayName,
     expiresAt,
+    ending,
     isActive,
     remainingSeconds,
     startSession,

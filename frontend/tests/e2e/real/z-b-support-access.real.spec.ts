@@ -101,6 +101,26 @@ async function openSettingsItem(page: Page, href: string) {
   await item.click()
   await page.waitForURL((url) => url.pathname === href)
 }
+/** ALIC-2: 閲覧中のバナーが上部ヘッダーに重ならない（バナーの下端 <= ヘッダーの上端）。 */
+async function expectBannerAboveHeader(page: Page) {
+  const banner = await page.getByTestId('support-access-banner').boundingBox()
+  const header = await page.locator('header').first().boundingBox()
+  expect(banner, 'バナーが無い').not.toBeNull()
+  expect(header, 'ヘッダーが無い').not.toBeNull()
+  expect(banner!.y + banner!.height).toBeLessThanOrEqual(header!.y + 1)
+  await expect(page.locator('header').first().getByRole('button').first()).toBeVisible()
+}
+/** ALIC-4: ボタンの文字が1字ずつ折れていない（1行分の高さに収まる）。 */
+async function expectSingleLineButtons(page: Page, buttons: ReturnType<Page['locator']>) {
+  const count = await buttons.count()
+  expect(count).toBeGreaterThan(0)
+  for (let i = 0; i < count; i++) {
+    const box = await buttons.nth(i).boundingBox()
+    expect(box, `ボタン${i}`).not.toBeNull()
+    expect(box!.height, `ボタン${i}「${await buttons.nth(i).innerText()}」の高さ`).toBeLessThanOrEqual(48)
+    expect(box!.width).toBeGreaterThan(box!.height)
+  }
+}
 /** 証跡のスクリーンショット（SUPPORT_ACCESS_E2E_SHOTS があるときだけ保存する）。 */
 async function shot(page: Page, name: string) {
   const dir = process.env.SUPPORT_ACCESS_E2E_SHOTS
@@ -290,6 +310,16 @@ test.describe('F10.9 サポート閲覧 実機E2E', () => {
     // 本人宛の通知（本人のデータ）が見える
     await expect(p.getByText('サポート閲覧が開始されました').first()).toBeVisible({ timeout: 30_000 })
     await shot(p, 'sa06-viewing-dashboard')
+    // ALIC-2: バナーがヘッダー（ロゴ・検索・通知・ログアウト）を覆い隠さない（PC・スマホ幅）
+    await p.setViewportSize({ width: 1280, height: 800 })
+    await expectBannerAboveHeader(p)
+    await p.screenshot({ path: `${process.env.SUPPORT_ACCESS_E2E_SHOTS ?? test.info().outputDir}/alic2-viewing-1280.png` })
+    for (const width of [390, 360]) {
+      await p.setViewportSize({ width, height: 844 })
+      await expectBannerAboveHeader(p)
+      await p.screenshot({ path: `${process.env.SUPPORT_ACCESS_E2E_SHOTS ?? test.info().outputDir}/alic2-viewing-${width}.png` })
+    }
+    await p.setViewportSize({ width: 1280, height: 800 })
 
     // 会員証: 一覧（本人の会員証）は見えるが、QR は持ち出しとして 403 SUPPORT_ACCESS_004
     const qr = p.waitForResponse((r) => r.url().endsWith(`/api/v1/member-cards/${cardId}/qr`))
@@ -340,10 +370,20 @@ test.describe('F10.9 サポート閲覧 実機E2E', () => {
 
   test('SA-08 運営: バナーで閲覧を終了すると運営画面に戻り、詳細の閲覧記録に開始・閲覧・拒否・終了が残る', async () => {
     const p = op.page
+    // ALIC-1: 終了の直後に画面の例外（Cannot read properties of undefined (reading 'visible')）が出ない
+    const pageErrors: string[] = []
+    const onPageError = (e: Error) => pageErrors.push(e.message)
+    p.on('pageerror', onPageError)
+    const ended = p.waitForResponse((r) => r.url().endsWith('/sessions/end') && r.request().method() === 'POST')
     await p.getByTestId('support-access-banner-end').click()
+    expect((await ended).status()).toBe(204)
     await p.waitForURL('**/system-admin/support-access', { timeout: 30_000 })
     await waitForHydration(p)
     await expect(p.getByTestId('support-access-banner')).toHaveCount(0)
+    // 本人の画面の名残（本人宛の通知）が運営画面に出ない
+    await expect(p.getByText('サポート閲覧が開始されました')).toHaveCount(0)
+    p.off('pageerror', onPageError)
+    expect(pageErrors).toEqual([])
     const row = p.getByTestId('support-access-table').locator('tr', { hasText: A_NAME })
     await row.getByRole('button', { name: '詳細' }).click()
     const logs = p.getByTestId('support-access-logs')
@@ -355,6 +395,22 @@ test.describe('F10.9 サポート閲覧 実機E2E', () => {
     // 終了後は同じ grant でもヘッダーは効かない（閲覧開始の前・終了の後は 403）
     const after = await p.request.get(`${API}/api/v1/users/me`, { headers: { 'X-Support-Access-Grant-Id': grant1 } })
     expect(after.status()).toBe(403)
+  })
+
+  test('ALIC-3 本人: 自分の閲覧記録で、開始・終了の行に種別が出る（日時と運営者以外が空欄の行にならない）', async () => {
+    const p = a.page
+    await gotoReady(p, '/settings/support-access')
+    const logs = p.getByTestId('support-access-logs')
+    await expect(logs.locator('th', { hasText: '種別' })).toBeVisible()
+    const kinds = logs.getByTestId('support-access-log-kind')
+    await expect(kinds.filter({ hasText: '閲覧開始' }).first()).toBeVisible()
+    await expect(kinds.filter({ hasText: '閲覧終了' }).first()).toBeVisible()
+    await expect(kinds.filter({ hasText: '拒否された操作' }).first()).toBeVisible()
+    // どの行も種別が空ではない
+    const texts = await kinds.allInnerTexts()
+    expect(texts.length).toBeGreaterThan(0)
+    for (const text of texts) expect(text.trim()).not.toBe('')
+    await shot(p, 'alic3-target-logs-kinds')
   })
 
   test('SA-09 同じ許可で閲覧を再開 → 本人が取り消すと、運営の次の操作で閲覧が終わり「本人が取消」になる', async () => {
@@ -500,5 +556,33 @@ test.describe('F10.9 サポート閲覧 実機E2E', () => {
     finally {
       await shot(p, 'sa12-after-revoke-detected')
     }
+  })
+
+  test('ALIC-4 スマホ幅: 運営のサポート閲覧一覧と目安箱の「閲覧許可を依頼」のボタンが1字ずつ折れない', async () => {
+    const p = op.page
+    for (const width of [390, 360]) {
+      await p.setViewportSize({ width, height: 844 })
+      await gotoReady(p, '/system-admin/support-access')
+      const table = p.getByTestId('support-access-table')
+      await expect(table.locator('tbody tr').first()).toBeVisible()
+      await expectSingleLineButtons(p, table.locator('tbody button'))
+      const headers = table.locator('thead th:visible')
+      for (let i = 0; i < await headers.count(); i++) {
+        const box = await headers.nth(i).boundingBox()
+        expect(box!.height, `見出し「${await headers.nth(i).innerText()}」`).toBeLessThanOrEqual(60)
+      }
+      // 表は画面の幅に収まる（横に送らずに操作ボタンまで見える）
+      const tableBox = await table.locator('table').boundingBox()
+      expect(tableBox!.x + tableBox!.width).toBeLessThanOrEqual(width + 1)
+      await p.screenshot({ path: `${process.env.SUPPORT_ACCESS_E2E_SHOTS ?? test.info().outputDir}/alic4-support-access-${width}.png`, fullPage: true })
+
+      await gotoReady(p, '/system-admin/feedbacks')
+      const requestButtons = p.getByTestId('feedback-request-support-access')
+      await expect(requestButtons.first()).toBeAttached()
+      await requestButtons.first().scrollIntoViewIfNeeded()
+      await expectSingleLineButtons(p, requestButtons)
+      await p.screenshot({ path: `${process.env.SUPPORT_ACCESS_E2E_SHOTS ?? test.info().outputDir}/alic4-feedbacks-${width}.png` })
+    }
+    await p.setViewportSize({ width: 1280, height: 800 })
   })
 })

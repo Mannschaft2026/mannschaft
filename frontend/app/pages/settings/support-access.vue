@@ -88,12 +88,8 @@ function referenceLabel(type?: string | null): string {
   return te(key) ? t(key) : type
 }
 
-function scopeLabel(log: SupportAccessLog): string {
-  if (!log.scopeType) return ''
-  const key = `supportAccess.scopeType.${log.scopeType}`
-  const base = te(key) ? t(key) : log.scopeType
-  return log.scopeId == null ? base : `${base} #${log.scopeId}`
-}
+// 閲覧記録の種別・対象スコープの表示名（運営側の画面と共有。開始・終了の行も種別で何の行か分かる。ALIC-3）
+const { eventKindLabel, scopeLabel } = useSupportAccessLogLabels()
 
 /** 保護者の承認待ち（本人は許可済みで、保護者の許可がまだ）。 */
 function guardianWaiting(grant: MyGrantRow): boolean {
@@ -421,6 +417,7 @@ async function revoke(grant: MyGrantRow) {
               <tr class="border-b border-surface-200 text-surface-500 dark:border-surface-700">
                 <th class="py-2 pr-3 font-medium">{{ t('supportAccess.logs.when') }}</th>
                 <th class="py-2 pr-3 font-medium">{{ t('supportAccess.logs.operator') }}</th>
+                <th class="whitespace-nowrap py-2 pr-3 font-medium">{{ t('supportAccess.logs.kind') }}</th>
                 <th class="py-2 pr-3 font-medium">{{ t('supportAccess.logs.path') }}</th>
                 <th class="py-2 font-medium">{{ t('supportAccess.logs.scope') }}</th>
               </tr>
@@ -429,6 +426,7 @@ async function revoke(grant: MyGrantRow) {
               <tr v-for="(log, index) in logs" :key="`${log.grantId}-${log.occurredAt}-${index}`" class="border-b border-surface-100 align-top dark:border-surface-800">
                 <td class="whitespace-nowrap py-2 pr-3">{{ formatDateTime(log.occurredAt) }}</td>
                 <td class="py-2 pr-3">{{ log.operatorDisplayName }}</td>
+                <td class="whitespace-nowrap py-2 pr-3" data-testid="support-access-log-kind">{{ eventKindLabel(log.eventKind) }}</td>
                 <td class="py-2 pr-3"><code class="text-xs [overflow-wrap:anywhere]">{{ log.requestPath ?? '' }}</code></td>
                 <td class="py-2">{{ scopeLabel(log) }}</td>
               </tr>

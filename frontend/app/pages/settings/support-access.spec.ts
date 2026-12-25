@@ -41,6 +41,7 @@ function page<T>(data: T[]) {
 }
 
 let pending: ReturnType<typeof grant>[] = []
+let myLogs: Record<string, unknown>[] = []
 const wrappers: VueWrapper[] = []
 let originalLocale = 'ja'
 
@@ -49,11 +50,13 @@ beforeEach(async () => {
   originalLocale = i18n.locale.value
   await i18n.setLocale('ja')
   external.api.mockReset()
+  pending = []
+  myLogs = []
   external.api.mockImplementation(async (url: string, options?: { query?: { status?: string } }) => {
     if (url.endsWith('/me/support-access/grants')) {
       return page(options?.query?.status === 'PENDING' ? pending : [])
     }
-    if (url.endsWith('/me/support-access/logs')) return page([])
+    if (url.endsWith('/me/support-access/logs')) return page(myLogs)
     return { data: grant({ status: 'APPROVED' }) }
   })
 })
@@ -120,5 +123,45 @@ describe('設定 > サポート閲覧の許可', () => {
     const wrapper = await mountPage()
     expect(wrapper.find('[data-testid="support-access-guardian-waiting"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="support-access-approve"]').exists()).toBe(false)
+  })
+})
+
+// アリシゼーション ALIC-3: 開始・終了の行は画面（パス）も対象スコープも持たない（BE は NULL）。種別を出さないと
+// 日時と運営者以外が空欄の行になり、本人には何の行か分からない。拒否された操作も閲覧と区別できない。
+describe('設定 > サポート閲覧の許可 > 閲覧記録の種別（ALIC-3）', () => {
+  function log(eventKind: string, overrides: Record<string, unknown> = {}) {
+    return {
+      grantId: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+      operatorDisplayName: '運営太郎',
+      eventKind,
+      requestPath: null,
+      scopeType: null,
+      scopeId: null,
+      occurredAt: new Date().toISOString(),
+      ...overrides,
+    }
+  }
+
+  it('ALIC-3 閲覧記録の表に種別の列があり、開始・閲覧・拒否・終了がそれぞれの名前で出る', async () => {
+    myLogs = [
+      log('SESSION_END'),
+      log('DENIED', { requestPath: '/api/v1/me/profile' }),
+      log('VIEW', { requestPath: '/api/v1/me/dashboard' }),
+      log('SESSION_START'),
+    ]
+    const wrapper = await mountPage()
+    const table = wrapper.get('[data-testid="support-access-logs"]')
+    expect(table.findAll('th').map(th => th.text())).toContain('種別')
+    const kinds = table.findAll('[data-testid="support-access-log-kind"]').map(cell => cell.text())
+    expect(kinds).toEqual(['閲覧終了', '拒否された操作', '閲覧', '閲覧開始'])
+  })
+
+  it('ALIC-3 開始・終了の行は、パスとスコープが無くても種別で何の行か分かる（空欄の行にならない）', async () => {
+    myLogs = [log('SESSION_START'), log('SESSION_END')]
+    const wrapper = await mountPage()
+    const rows = wrapper.get('[data-testid="support-access-logs"]').findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('閲覧開始')
+    expect(rows[1]!.text()).toContain('閲覧終了')
   })
 })
