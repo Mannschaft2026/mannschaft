@@ -27,6 +27,15 @@ public class SafetyCheckReadGate {
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final SafetyCheckAudienceResolver audienceResolver;
 
+    /**
+     * スコープ内容を読める在籍者で、明示の GUEST ロールを持たないこと。GUEST は安否確認の対象外なので、
+     * 在籍行が残っていても、在籍の無い GUEST と同じく読めない（読めるのに回答だけ拒否される状態を作らない）。
+     */
+    private boolean canReadScope(Long userId, SafetyCheckScopeType scopeType, Long scopeId) {
+        return scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType.name())
+                && !audienceResolver.isGuest(userId, scopeType, scopeId);
+    }
+
     /** 一覧・履歴: スコープ内容を読める在籍者だけ通す。拒否は部外者と同じ ACCESS_DENIED。 */
     public void requireScopeReadable(Long userId, String scopeType, Long scopeId) {
         SafetyCheckScopeType scope;
@@ -36,7 +45,7 @@ public class SafetyCheckReadGate {
             return; // 不正な種別は従来どおり Service が検証する
         }
         if (scope == SafetyCheckScopeType.GROUP
-                || !scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scope.name())) {
+                || !canReadScope(userId, scope, scopeId)) {
             throw new BusinessException(SafetyCheckErrorCode.ACCESS_DENIED);
         }
     }
@@ -49,8 +58,7 @@ public class SafetyCheckReadGate {
         }
         SafetyCheckEntity entity = check.get();
         if (entity.getScopeType() == SafetyCheckScopeType.GROUP
-                || !scopeContentAccessGate.canAccessScopeContent(
-                        userId, entity.getScopeId(), entity.getScopeType().name())) {
+                || !canReadScope(userId, entity.getScopeType(), entity.getScopeId())) {
             throw new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND);
         }
     }

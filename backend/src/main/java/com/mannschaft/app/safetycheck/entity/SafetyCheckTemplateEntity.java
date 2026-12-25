@@ -50,6 +50,11 @@ public class SafetyCheckTemplateEntity extends BaseEntity {
 
     private Long createdBy;
 
+    /** 指定スコープの発動に使えるか。システム既定（スコープなし）か、同じスコープのテンプレートだけが使える。 */
+    public boolean isUsableIn(SafetyCheckScopeType targetScopeType, Long targetScopeId) {
+        return scopeId == null || (scopeType == targetScopeType && scopeId.equals(targetScopeId));
+    }
+
     /**
      * テンプレートの内容を更新する。
      *

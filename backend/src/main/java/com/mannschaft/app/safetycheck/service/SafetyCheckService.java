@@ -89,6 +89,8 @@ public class SafetyCheckService {
         // テンプレートからデフォルト値を適用
         if (req.getTemplateId() != null) {
             SafetyCheckTemplateEntity template = templateRepository.findById(req.getTemplateId())
+                    // 他スコープのテンプレートは、不在と同じ 404 にして存在を秘匿する
+                    .filter(found -> found.isUsableIn(scopeType, req.getScopeId()))
                     .orElseThrow(() -> new BusinessException(SafetyCheckErrorCode.TEMPLATE_NOT_FOUND));
             if (req.getTitle() == null || req.getTitle().isBlank()) {
                 builder.title(template.getTitle());
