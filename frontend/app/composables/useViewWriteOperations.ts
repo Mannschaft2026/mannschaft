@@ -521,11 +521,13 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       async notSent(error: unknown): Promise<boolean> {
         abort(hold === 'refetch' && error instanceof StaleBaselineError)
         if (!extendedScopeRejection(error)) return false
+        // 公開フラグの取り直しで始まる一覧の取り直しを、下の `reloadSince` が共有できる印（`failed` と同じ）。
+        const since = loadTick
         await refreshClosure()
         await nextTick()
         if (!isCurrent()) return false
         warn(t('extended_scope.reloaded'))
-        if (currentScope() === scope) await options.reloadSince(loadTick)
+        if (currentScope() === scope) await options.reloadSince(since)
         return true
       },
       /**

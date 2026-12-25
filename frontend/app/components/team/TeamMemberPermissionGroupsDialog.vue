@@ -3,7 +3,7 @@ import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
-import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 
@@ -174,10 +174,39 @@ async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberC
   const res = await scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size })
   return res.data.find(m => m.userId === userId) ?? null
 }
-/** 割当まで分かる行。行が無い・割当が返らないときは null。 */
-async function fetchAssignedRow(context: MemberContext) {
+/**
+ * 読み込みで取り直した対象の行。取っていない（親の値を使う）・取ったが居ない（割当が返らない場合を含む。親の値は使わない）・
+ * 居る、を区別する。
+ */
+type TargetRead =
+  | { readonly kind: 'unread' }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'present', readonly row: TargetRow }
+async function readTarget(context: MemberContext): Promise<TargetRead> {
   const row = await fetchMemberRow(context)
-  return row?.permissionGroups ? row : null
+  return row?.permissionGroups ? { kind: 'present', row } : { kind: 'absent' }
+}
+/** 読み込みで取り終えた一式。整合を確かめてから、まとめて反映する。 */
+interface Snapshot {
+  readonly groups: TeamPermissionGroup[]
+  readonly target: TargetRead
+}
+/**
+ * 表示に要るものをすべて取る。表示版は一覧のもので、整合（後の要求が無い・表示版と現在の開閉）は呼び出し側の
+ * `fetchConsistent` が取り終えた後に 1 回だけ確かめ、合わなければ全体を取り直す（回数は上限つき）。
+ * `locked` は、ロックの解除で取り直し済みの行。
+ */
+async function readSnapshot(context: MemberContext, locked: TargetRead): Promise<Viewed<Snapshot>> {
+  // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
+  await pendingScopeWrites(listScopes())
+  const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
+  // この取得を始めた後に終わる書き込みは、完了の通知（`refreshGroupList`）が取り直す。
+  const list = await getGroupList(scopeApi, context.teamSlug) as Viewed<{ data: TeamPermissionGroup[] }>
+  const groups = list.data.data
+  // ロールの不一致で選べないグループがあるなら、親の行が古くないかを確かめる（古いままだと選び直せない）。
+  const mismatched = groups.some(g => g.targetRole !== context.roleName)
+  const target = locked.kind === 'unread' && mismatched ? await readTarget(context) : locked
+  return { view: list.view, data: { groups, target } }
 }
 /** 表示中の一覧の表示版。保存に添える。 */
 const view = ref<ExtendedScopeView | null>(null)
@@ -228,43 +257,32 @@ async function fetchGroups(): Promise<ReloadResult> {
   try {
     let context = currentContext(props.member!, viewScope)
     baselineKey = baselineOf(context.roleName, context.source)
-    /** この初期化で取り直した行（取り直していなければ undefined）。 */
-    let fetched: TargetRow | null | undefined
+    let locked: TargetRead = { kind: 'unread' }
     // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
     if (writes.isLocked(context.lockKey)) {
-      fetched = await writes.fetchLatest<TargetRow>(
-        context.lockKey, () => fetchAssignedRow(context), () => seq !== requestSeq)
-      if (seq !== requestSeq) return 'discarded'
+      const value = await writes.fetchLatest<Extract<TargetRead, { kind: 'present' }>>(context.lockKey, async () => {
+        const read = await readTarget(context)
+        return read.kind === 'present' ? read : null
+      }, () => seq !== requestSeq)
+      if (value === undefined) return 'discarded'
+      locked = value ?? { kind: 'absent' }
       // 後の一覧の取得に失敗しても、解除したロックの分の最新の行は失わない。
-      if (fetched) adopt(context.userId, fetched)
+      if (value) adopt(context.userId, value.row)
     }
-    const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
-    const fetchGroupList = () => fetchConsistent<{ data: TeamPermissionGroup[] }>(
-      () => getGroupList(scopeApi, context.teamSlug), () => seq !== requestSeq)
-    // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
-    const writing = pendingScopeWrites(listScopes())
-    if (writing) {
-      await writing
-      if (seq !== requestSeq) return 'discarded'
+    const snapshot = await fetchConsistent(() => readSnapshot(context, locked), () => seq !== requestSeq)
+    if (!snapshot) return 'discarded'
+    const { groups: fetchedGroups, target: read } = snapshot.data
+    if (read.kind === 'present') {
+      adopt(context.userId, read.row)
+      context = Object.freeze({ ...context, roleName: read.row.roleName })
     }
-    // この取得を始めた後に終わる書き込みは、完了の通知（`refreshGroupList`）が取り直す。
-    const response = await fetchGroupList()
-    if (!response) return 'discarded'
-    const res = response.data
-    // ロールの不一致で選べないグループがあるなら、親の行が古くないかを確かめる（古いままだと選び直せない）。
-    if (fetched === undefined && res.data.some(g => g.targetRole !== context.roleName)) {
-      fetched = await fetchAssignedRow(context) ?? undefined
-      if (seq !== requestSeq) return 'discarded'
-      if (fetched) adopt(context.userId, fetched)
-    }
-    if (fetched) {
-      context = Object.freeze({ ...context, roleName: fetched.roleName })
-    }
-    view.value = response.view
-    groups.value = res.data
+    view.value = snapshot.view
+    groups.value = fetchedGroups
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
-    const existing = new Set(res.data.map(g => g.id))
-    assigned.value = fetched !== undefined ? fetched?.permissionGroups ?? null : context.source
+    const existing = new Set(fetchedGroups.map(g => g.id))
+    assigned.value = read.kind === 'unread'
+      ? context.source
+      : read.kind === 'present' ? read.row.permissionGroups ?? null : null
     loaded = context
     baselineKey = baselineOf(context.roleName, assigned.value)
     const initial = new Set((assigned.value ?? []).map(g => g.id))

@@ -1871,6 +1871,56 @@ describe('送信を始める前の中止は、ロックを残さない', () => {
   })
 })
 
+describe('割当ダイアログの読み込み: 取り終えた全体を確かめてから反映する', () => {
+  /** ロールの不一致で選べないグループがあり、対象の行を追加で取る。 */
+  const needsRow = () => {
+    server.stored[2]!.targetRole = 'DEPUTY_ADMIN'
+  }
+
+  it('追加で取った行が無ければ、古い親の割当を使わず、読み込み直しを出す', async () => {
+    needsRow()
+    server.assignments = {}
+    const w = await mountMember(42, [1])
+    expect(w.find('[data-testid="pg-current-unknown"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-unknown-reload"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-check-1"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
+  })
+
+  it('追加の取得の間に閉鎖へ変わったら、一覧を取り直して制限する', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    needsRow()
+    let release!: () => void
+    server.holdMembers = new Promise<void>((resolve) => { release = resolve })
+    const w = await mountMember(42, [])
+    server.view = 'CLOSED'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+    const before = server.gets.groups
+    release()
+    await settle()
+    expect(server.gets.groups - before).toBe(1)
+    expect(w.find('[data-testid="pg-restricted-1"]').exists()).toBe(true)
+    expect((w.find('[data-testid="pg-check-1"]').element as HTMLInputElement).disabled).toBe(true)
+  })
+})
+
+describe('送信前の照合で開閉の違いが分かった場合の取り直し', () => {
+  it('公開フラグの取り直しで始まった一覧の取り直しを共有し、重ねて GET しない', async () => {
+    const page = await mountPage(TeamPermissionGroupsPage)
+    await page.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    server.view = 'OPEN'
+    const before = server.gets.groups
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(sent()).toEqual([])
+    // 照合 1 回と、一覧の取り直し 1 回。
+    expect(server.gets.groups - before).toBe(2)
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')
