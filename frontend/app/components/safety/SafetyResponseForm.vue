@@ -2,11 +2,9 @@
 import type { RespondSafetyCheckRequest, SafetyCheck, SafetyResponseStatus } from '~/types/safety'
 import { isSafetyResponseStatus, SAFETY_RESPONSE_STATUSES, safetyStatusSeverity } from '~/utils/safetyCheck'
 
-/** 閲覧者本人の回答欄。未回答なら回答フォーム、回答済みなら自分の回答、終了・対象外なら案内を出す。送信は親の SafetyCheckDetail が行う。 */
+/** 閲覧者本人の回答欄。未回答なら回答フォーム、回答済みなら自分の回答、終了していれば案内を出す。送信は親の SafetyCheckDetail が行う。 */
 const props = defineProps<{
   check: SafetyCheck
-  /** 回答の対象者か（GUEST は対象外）。 */
-  canRespond: boolean
   submitting: boolean
   /** この安否確認の別の操作（リマインド・終了）を送信中か。 */
   disabled: boolean
@@ -46,10 +44,6 @@ function submit() {
       </div>
       <p v-if="mine.message" class="whitespace-pre-wrap break-words text-sm">{{ mine.message }}</p>
     </div>
-
-    <p v-else-if="!canRespond" class="text-sm text-surface-500" data-testid="safety-respond-not-target">
-      {{ $t('safetyCheck.respond.not_target') }}
-    </p>
 
     <p v-else-if="check.status !== 'ACTIVE'" class="text-sm text-surface-500" data-testid="safety-respond-closed">
       {{ $t('safetyCheck.respond.closed') }}

@@ -52,13 +52,15 @@
       "submit": "Send response",
       "submitted": "Your response was sent",
       "failed": "Failed to send your response",
-      "closed": "This safety check has ended. You did not respond",
-      "not_target": "You are not included in this safety check"
+      "closed": "This safety check has ended. You did not respond"
     },
     "error": {
       "closed": "This safety check has already ended",
       "already_responded": "You have already responded",
-      "remind_too_frequent": "A reminder was sent recently. Please try again later"
+      "remind_too_frequent": "A reminder was sent recently. Please try again later",
+      "not_found": "This safety check was not found",
+      "invalid_status": "Select your status again",
+      "access_denied": "You do not have access to this safety check"
     }
   }
 }

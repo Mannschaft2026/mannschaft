@@ -171,7 +171,7 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
 
   it('安否確認の結果', async () => {
     const r = (key: string, values?: Record<string, string | number>) => sc(`results.${key}`, values)
-    const detailProps = { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: true, reloadList: vi.fn() }
+    const detailProps = { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: true, reloadList: vi.fn(), listFailure: async () => null }
     const states = ['SAFE', 'NEED_SUPPORT', 'OTHER'].map(s => sc(`response.${s}`))
     const { wrapper } = await render(SafetyCheckDetail, locale, detailProps)
     expect(squash(wrapper.find('h2').text())).toBe(`${sc('drill')} C1`)
@@ -229,7 +229,7 @@ describe.each(locales)('安否確認・順番待ち・ダイレクトメール�
     expect(attr(wrapper, 'label')).toEqual([re('submit')])
     await wrapper.find('form').trigger('submit')
     expect(wrapper.find('[role="alert"]').text()).toBe(re('status_required'))
-    const sender = (await render(SafetyCheckDetail, locale, { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: false, reloadList: vi.fn() }, ['SafetyResponseForm'])).wrapper
+    const sender = (await render(SafetyCheckDetail, locale, { checkId: 1, scopeType: 'TEAM', scopeId: 1, canManage: false, reloadList: vi.fn(), listFailure: async () => null }, ['SafetyResponseForm'])).wrapper
     const send = async () => {
       await sender.find('input[value="SAFE"]').setValue()
       await sender.find('form').trigger('submit')

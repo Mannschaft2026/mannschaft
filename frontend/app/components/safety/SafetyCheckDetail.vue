@@ -9,12 +9,13 @@ const props = defineProps<{
   scopeId: number
   /** スコープの ADMIN / DEPUTY_ADMIN か。偽なら結果 API（403）を呼ばない。 */
   canManage: boolean
-  canRespond: boolean
   /**
    * 回答・リマインド・終了のあとに一覧を取り直す処理。送信中に選択が外れてこの部品が消えると emit は親へ届かないので、
    * イベントではなく関数で受け取る。
    */
   reloadList: () => unknown
+  /** 一覧の取得の失敗（成功なら null）。同じ原因の失敗を一覧と詳細で二重に通知しないために待つ。 */
+  listFailure: () => Promise<unknown>
 }>()
 
 interface Detail {
@@ -66,7 +67,10 @@ async function load() {
     if (seq !== requestSeq) return
     detail.value = null
     loadError.value = error
-    notifyFailure(error, props.canManage ? 'safetyCheck.results.load_failed' : 'safetyCheck.load_failed')
+    const alreadyNotified = isSameSafetyLoadFailure(await props.listFailure(), error)
+    // 待つ間に選択が替わっていたら、もう見ていない詳細の失敗は知らせない
+    if (seq !== requestSeq) return
+    notifyFailure(error, props.canManage ? 'safetyCheck.results.load_failed' : 'safetyCheck.load_failed', alreadyNotified)
   }
 }
 
@@ -177,7 +181,6 @@ watch(() => [props.checkId, props.canManage], reset, { immediate: true })
     <SafetyResponseForm
       :key="detail.check.id"
       :check="detail.check"
-      :can-respond="canRespond"
       :submitting="busy === 'respond'"
       :disabled="busy !== null"
       @submit="respond(detail.check.id, $event)"

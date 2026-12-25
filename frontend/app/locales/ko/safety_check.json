@@ -52,13 +52,15 @@
       "submit": "응답하기",
       "submitted": "응답을 보냈습니다",
       "failed": "응답을 보내지 못했습니다",
-      "closed": "접수가 종료되었습니다. 응답하지 않으셨습니다",
-      "not_target": "이 안전 확인의 대상이 아닙니다"
+      "closed": "접수가 종료되었습니다. 응답하지 않으셨습니다"
     },
     "error": {
       "closed": "이미 종료된 안전 확인입니다",
       "already_responded": "이미 응답했습니다",
-      "remind_too_frequent": "이전 리마인더를 보낸 지 얼마 되지 않아 아직 보낼 수 없습니다"
+      "remind_too_frequent": "이전 리마인더를 보낸 지 얼마 되지 않아 아직 보낼 수 없습니다",
+      "not_found": "안전 확인을 찾을 수 없습니다",
+      "invalid_status": "상태를 다시 선택하세요",
+      "access_denied": "이 안전 확인을 볼 권한이 없습니다"
     }
   }
 }

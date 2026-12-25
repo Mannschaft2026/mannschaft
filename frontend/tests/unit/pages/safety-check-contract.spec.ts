@@ -395,7 +395,7 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
     it('英語の利用者には、存在しない安否確認を英語で知らせ、エラー報告も送る', async () => {
       await useNuxtApp().$i18n.setLocale('en')
       await open(page, { check: '999999' })
-      expect(mocks.notify.error.mock.calls).toEqual([['Error', 'This safety check was not found']])
+      expect(mocks.notify.error.mock.calls).toEqual([['An error occurred', 'This safety check was not found']])
       expect(mocks.captureQuiet).toHaveBeenCalledTimes(1)
       expect(mocks.captureQuiet.mock.lastCall![0]).toMatchObject({ statusCode: 404 })
     })
@@ -410,7 +410,7 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       await useNuxtApp().$i18n.setLocale('en')
       fail(LIST, () => new FakeApiError(status, code))
       await open(page)
-      expect(mocks.notify.error.mock.calls).toEqual([['Error', expected]])
+      expect(mocks.notify.error.mock.calls).toEqual([['An error occurred', expected]])
       expect(mocks.captureQuiet).toHaveBeenCalledTimes(1)
     })
 
