@@ -635,6 +635,133 @@ test('CMP-261215-0523: マージの最中に置き換えられて cancelled に�
   assert.ok(summarize([run(7, 'PR 軽量検査', 'success', '2026-10-21T02:00:00Z', '2026-10-21T02:10:00Z'), cancelled('cancelled', 'PR 軽量検査')]).includes('cancelled'));
 });
 
+// CMP-261225-2115: PR 側の Task-List PR Gate は commit status（pending → success / failure / error）で報告する。
+// status は1件ごとに新しい行が積まれるので、マージ時点の最新が pending なら、同じ run（target_url）の後の終了 status で判定する。
+const GATE_MERGED_AT = '2026-12-26T00:10:00Z';
+const GATE_BOT = { login: 'github-actions[bot]', type: 'Bot' };
+const gateStatus = (id, state, time, run = 1, extra = {}) => ({
+  id, state, context: 'Task-List PR Gate', creator: GATE_BOT, created_at: `2026-12-26T00:${time}Z`,
+  target_url: `https://github.com/o/r/actions/runs/${run}`, ...extra,
+});
+const gateCheck = (id, conclusion, start, end, extra = {}) => ({
+  id, name: 'Task-List PR Gate', app: { id: 15368, slug: 'github-actions' }, status: 'completed', conclusion,
+  started_at: `2026-12-26T00:${start}Z`, completed_at: `2026-12-26T00:${end}Z`, ...extra,
+});
+const OTHER_CHECK = { id: 900, name: 'ci', status: 'completed', conclusion: 'success', started_at: '2026-12-26T00:00:00Z', completed_at: '2026-12-26T00:01:00Z' };
+// API は新しい順に返す。判定が並び順に依らないことも併せて確かめる。
+const summarizeGate = (statuses, checkRuns = []) => {
+  const run = (list) => summarizeChecks({ checkRuns: [OTHER_CHECK, ...checkRuns], statuses: list, mergedAt: GATE_MERGED_AT });
+  const result = run(statuses);
+  assert.deepEqual(run([...statuses].reverse()), result, '並び順に依らない');
+  return result;
+};
+const acceptsGate = (checks) => {
+  try {
+    validateEvidence(evidence, 'CMP-260101-0101', { ...validationOptions, implementation: { ...validationOptions.implementation, checks } });
+    return true;
+  } catch (error) {
+    assert.match(error.message, /check/);
+    return false;
+  }
+};
+const NOT_FINISHED = /Task-List PR Gate はマージ時点で実行中で、まだ完了していません/;
+
+test('CMP-261225-2115: マージ前に終わっている最新の status は従来どおり（success は通し、failure / error は拒否）', () => {
+  assert.ok(acceptsGate(summarizeGate([gateStatus(1, 'pending', '05:00'), gateStatus(2, 'success', '05:30')])));
+  assert.ok(acceptsGate(summarizeGate([gateStatus(1, 'pending', '05:00'), gateStatus(2, 'failure', '05:30'), gateStatus(3, 'pending', '06:00', 2), gateStatus(4, 'success', '06:30', 2)])));
+  for (const state of ['failure', 'error']) {
+    const checks = summarizeGate([gateStatus(1, 'pending', '05:00'), gateStatus(2, state, '05:30'), gateStatus(3, 'pending', '11:00', 2), gateStatus(4, 'success', '11:30', 2)]);
+    assert.ok(checks.includes(state) && !acceptsGate(checks), state + ' はマージ後の success で代えない');
+  }
+});
+
+test('CMP-261225-2115: マージ時点で pending なら同じ target_url の後の終了 status で判定し、無ければ実行中の例外にする', () => {
+  const pending = gateStatus(1, 'pending', '09:50');
+  assert.ok(acceptsGate(summarizeGate([pending, gateStatus(2, 'success', '10:20')])));
+  const failed = summarizeGate([pending, gateStatus(2, 'failure', '10:20')]);
+  assert.ok(failed.includes('failure') && !acceptsGate(failed));
+  // 最初の終了を採る。同じ run の後の success（再実行）で失敗を代えない。
+  assert.ok(summarizeGate([pending, gateStatus(2, 'failure', '10:20'), gateStatus(3, 'pending', '12:00'), gateStatus(4, 'success', '12:30')]).includes('failure'));
+  assert.throws(() => summarizeGate([pending]), NOT_FINISHED);
+  assert.throws(() => summarizeGate([pending, gateStatus(2, 'pending', '10:20', 2), gateStatus(3, 'success', '10:40', 2)]), NOT_FINISHED, '別の run の success では代えない');
+  // pending より前の、同じ run の終了（再実行の前の回）は採らない。
+  assert.throws(() => summarizeGate([gateStatus(1, 'success', '09:00'), gateStatus(2, 'pending', '09:50')]), NOT_FINISHED);
+  // target_url が空なら、同じ run と確かめられない。
+  for (const target_url of ['', null, undefined]) {
+    assert.throws(() => summarizeGate([{ ...pending, target_url }, gateStatus(2, 'success', '10:20', 1, { target_url })]), NOT_FINISHED, String(target_url));
+  }
+});
+
+test('CMP-261225-2115: 同じ時刻の status は id で順序を決める', () => {
+  assert.ok(acceptsGate(summarizeGate([gateStatus(1, 'pending', '09:50'), gateStatus(2, 'success', '09:50')])), 'マージ前: 最新は id の大きい success');
+  assert.throws(() => summarizeGate([gateStatus(1, 'success', '09:50'), gateStatus(2, 'pending', '09:50')]), NOT_FINISHED, 'id の小さい success は pending の後ではない');
+  assert.ok(summarizeGate([gateStatus(1, 'pending', '09:50'), gateStatus(2, 'failure', '10:20'), gateStatus(3, 'success', '10:20')]).includes('failure'), '最初の終了は id の小さい方');
+});
+
+test('CMP-261225-2115: 別 context・別の作者の pending は従来どおり pending のまま拒否し、別の作者の終了は使わない', () => {
+  for (const extra of [
+    { context: 'other' },
+    { creator: { login: 'someone', type: 'User' } },
+    { creator: { login: 'github-actions[bot]', type: 'User' } },
+    { creator: { login: 'other-app[bot]', type: 'Bot' } },
+    { creator: null },
+  ]) {
+    const checks = summarizeGate([gateStatus(1, 'pending', '09:50', 1, extra), gateStatus(2, 'success', '10:20', 1, extra)]);
+    assert.ok(checks.includes('pending') && !acceptsGate(checks), JSON.stringify(extra));
+    assert.throws(() => summarizeGate([gateStatus(1, 'pending', '09:50'), gateStatus(2, 'success', '10:20', 1, extra)]), NOT_FINISHED, JSON.stringify(extra));
+  }
+});
+
+test('CMP-261225-2115: 取り消し（error）は、直前の終了が success かつ直後の別 run が success のときだけ判定から除く', () => {
+  const before = [gateStatus(1, 'pending', '05:00', 1), gateStatus(2, 'success', '05:30', 1)];
+  const cancelled = [gateStatus(3, 'pending', '09:50', 2), gateStatus(4, 'error', '10:05', 2)];
+  const next = [gateStatus(5, 'pending', '10:10', 3), gateStatus(6, 'success', '10:40', 3)];
+  const rejects = (statuses, message, checkRuns) => {
+    const checks = summarizeGate(statuses, checkRuns);
+    assert.ok(checks.includes('error') && !acceptsGate(checks), message);
+  };
+  const both = summarizeGate([...before, ...cancelled, ...next]);
+  assert.ok(!both.includes('error') && acceptsGate(both));
+
+  rejects(cancelled, '両方とも無い');
+  rejects([...before, ...cancelled], '直後の run が無い');
+  rejects([...cancelled, ...next], '直前の終了が無い');
+  rejects([...before, gateStatus(20, 'failure', '08:00', 9), ...cancelled.map((s) => ({ ...s, id: s.id + 20 })), ...next.map((s) => ({ ...s, id: s.id + 20 }))], '直前の終了が failure');
+  rejects([...before, ...cancelled, next[0]], '直後の run が未完了');
+  for (const state of ['failure', 'error']) {
+    const later = [gateStatus(7, 'pending', '11:00', 4), gateStatus(8, 'success', '11:30', 4)];
+    rejects([...before, ...cancelled, next[0], gateStatus(6, state, '10:40', 3), ...later], '直後の run が ' + state + ' なら、さらに後の success で代えない');
+  }
+  rejects([...before, ...cancelled, next[0], gateStatus(7, 'pending', '11:00', 4), gateStatus(8, 'success', '11:30', 4)], '直後の run が未完了なら、さらに後の success で代えない');
+  // 取り消された run 自身の再実行（同じ target_url）は「別 run」ではない。
+  rejects([...before, ...cancelled, gateStatus(5, 'pending', '10:10', 2), gateStatus(6, 'success', '10:40', 2)], '同じ run の再実行');
+  // 別の作者の status は、直前の success にも直後の run にもならない。
+  const someone = { creator: { login: 'someone', type: 'User' } };
+  rejects([...before.map((s) => ({ ...s, ...someone })), ...cancelled, ...next], '直前の success が別の作者');
+  rejects([...before, ...cancelled, ...next.map((s) => ({ ...s, ...someone }))], '直後の run が別の作者');
+});
+
+test('CMP-261225-2115: 旧方式の同名 check run の最新の完了も、取り消しの直前の success になれる（切り替えの前後が混ざった head）', () => {
+  const cancelled = [gateStatus(3, 'pending', '09:50', 2), gateStatus(4, 'error', '10:05', 2)];
+  const next = [gateStatus(5, 'pending', '10:10', 3), gateStatus(6, 'success', '10:40', 3)];
+  const old = gateCheck(1, 'success', '04:00', '04:30');
+  const mixed = summarizeGate([...cancelled, ...next], [old]);
+  assert.ok(!mixed.includes('error') && acceptsGate(mixed));
+  assert.ok(summarizeGate(cancelled, [old]).includes('error'), '直後の run が無い');
+  assert.ok(summarizeGate([...cancelled, ...next], [{ ...old, app: { id: 999, slug: 'other-app' } }]).includes('error'), '別 app の check run は根拠にしない');
+  assert.ok(summarizeGate([...cancelled, ...next], [{ ...old, app: null }]).includes('error'), 'app が無い check run は根拠にしない');
+  assert.ok(summarizeGate([...cancelled, ...next], [gateCheck(1, 'success', '09:00', '09:55')]).includes('error'), 'pending の後に完了した check run は直前の終了ではない');
+  // 最新の完了が failure なら、それより前の success を根拠にしない。
+  assert.ok(summarizeGate([...cancelled, ...next], [old, gateCheck(2, 'failure', '05:00', '05:30')]).includes('error'));
+  // status と check run の両方があれば、新しい方で決める。
+  assert.ok(summarizeGate([gateStatus(1, 'failure', '06:00', 1), ...cancelled, ...next], [old]).includes('error'), '新しい status の failure を古い check run の success で隠さない');
+  assert.ok(summarizeGate([gateStatus(1, 'failure', '04:30', 1), ...cancelled, ...next], [old]).includes('error'), '同時刻で結果が割れたら除かない');
+  // 旧方式の失敗・未完了は、status が success でも従来どおり拒否する。
+  const success = [gateStatus(7, 'pending', '08:00', 5), gateStatus(8, 'success', '08:30', 5)];
+  assert.ok(!acceptsGate(summarizeGate(success, [gateCheck(2, 'failure', '05:00', '05:30')])));
+  assert.throws(() => summarizeGate(success, [gateCheck(2, null, '05:00', '05:30', { status: 'in_progress', completed_at: null })]), NOT_FINISHED);
+});
+
 test('AC-8: files 3000件の分類が100ms未満', () => {
   const files = Array.from({ length: 3000 }, (_, index) => ({ filename: `backend/src/test/java/com/mannschaft/app/T${index}Test.java`, status: 'modified' }));
   infer(files);
