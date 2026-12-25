@@ -31,6 +31,10 @@ const canSave = computed(
     (editingId.value !== null || SLUG_PATTERN.test(form.value.slug)),
 )
 
+const slugInvalid = computed(
+  () => editingId.value === null && form.value.slug !== '' && !SLUG_PATTERN.test(form.value.slug),
+)
+
 async function load() {
   loading.value = true
   loadError.value = null
@@ -125,7 +129,7 @@ onMounted(load)
 
 <template>
   <div class="mx-auto max-w-6xl">
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <PageHeader :title="$t('admin_catalog.templates.title')" />
       <Button
         :label="$t('admin_catalog.templates.create_new')"
@@ -145,13 +149,18 @@ onMounted(load)
       @retry="load"
     />
 
-    <DataTable v-else :value="items" striped-rows data-key="id">
+    <DataTable v-else :value="items" striped-rows data-key="id" table-style="min-width: 52rem">
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ $t('admin_catalog.templates.empty') }}</div>
       </template>
-      <Column field="name" :header="$t('admin_catalog.templates.name')" />
-      <Column field="slug" :header="$t('admin_catalog.templates.slug')" />
-      <Column :header="$t('admin_catalog.templates.category')">
+      <Column field="name" :header="$t('admin_catalog.templates.name')" style="min-width: 14rem" />
+      <Column
+        field="slug"
+        :header="$t('admin_catalog.templates.slug')"
+        body-class="break-all"
+        style="min-width: 10rem"
+      />
+      <Column :header="$t('admin_catalog.templates.category')" style="min-width: 8rem">
         <template #body="{ data }">{{ data.category || '-' }}</template>
       </Column>
       <Column :header="$t('admin_catalog.templates.column_module_count')" style="width: 120px">
@@ -204,7 +213,7 @@ onMounted(load)
           ? $t('admin_catalog.templates.dialog_create_title')
           : $t('admin_catalog.templates.dialog_edit_title')
       "
-      :style="{ width: '600px' }"
+      :style="{ width: 'min(600px, 95vw)' }"
       modal
     >
       <div class="flex flex-col gap-4">
@@ -231,10 +240,17 @@ onMounted(load)
             v-model="form.slug"
             maxlength="50"
             :disabled="editingId !== null"
+            :invalid="slugInvalid"
             class="w-full font-mono"
             data-testid="template-slug"
           />
-          <p class="mt-1 text-xs text-surface-500">{{ $t('admin_catalog.templates.slug_hint') }}</p>
+          <p
+            class="mt-1 text-xs"
+            :class="slugInvalid ? 'text-red-500' : 'text-surface-500'"
+            data-testid="template-slug-hint"
+          >
+            {{ $t('admin_catalog.templates.slug_hint') }}
+          </p>
         </div>
         <div>
           <label for="template-description" class="mb-1 block text-sm font-medium">
@@ -267,7 +283,7 @@ onMounted(load)
             :placeholder="$t('admin_catalog.templates.modules_placeholder')"
             display="chip"
             filter
-            class="w-full"
+            class="w-full [&_.p-multiselect-label]:flex-wrap"
           />
         </div>
       </div>
@@ -288,7 +304,7 @@ onMounted(load)
     <Dialog
       :visible="deleteTarget !== null"
       :header="$t('admin_catalog.templates.delete_title')"
-      :style="{ width: '420px' }"
+      :style="{ width: 'min(420px, 95vw)' }"
       modal
       @update:visible="deleteTarget = null"
     >
