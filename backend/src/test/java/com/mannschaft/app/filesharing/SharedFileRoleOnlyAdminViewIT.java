@@ -74,8 +74,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       コメント一覧／投稿・版の一覧／詳細／追加）とフォルダ起点（フォルダ詳細・ファイル一覧・親フォルダ指定のフォルダ一覧）を、
  *       在籍のある同じロールの管理者と同じ結果で使える（docs/security/01_authorization_baseline.md §3.3.2）。</li>
  *   <li>非公開チーム（MEMBERS_AND_ABOVE）: ロールだけの管理者は F00 §20.2 規則 9 の「元管理者」で、閲覧の全経路と
- *       1602 の付帯機能（タグ・スター・コメント更新削除・ファイル権限）が部外者と同一の応答（Q1・Q2）。版の追加は書き込みの
- *       従来契約のまま（規則 9 は書き込みを据え置く）。</li>
+ *       1602 の付帯機能（タグ・スター・コメント更新削除・ファイル権限）が部外者と同一の応答（Q1・Q2）。版の追加も部外者・不在ファイルと
+ *       同一の 404（CMP-261224-2206 AC-5。2026-12-24 マスター裁定「書き込みも断る」で規則 9 の書き込みの据え置きを改めた。
+ *       書き込み・管理操作の全経路は {@code SharedFileRoleOnlyAdminWriteIT}）。</li>
+ *   <li>SYSTEM_ADMIN を兼ねる非公開チームの元管理者（在籍なし・ロールだけの ADMIN）: 付帯機能のうち管理者判定
+ *       （{@code SharedFolderAccessGuard#canWriteFiles}。区分 (b)、免除なし）を通る GET の権限一覧（FILE・FOLDER）と、
+ *       付帯機能の書き込みのすべてが、部外者・不在 ID と同一（CMP-261224-2206 Q3。AC-6e）。GET のタグ一覧は閲覧の判定（区分 (a)）
+ *       だけを通るので免除が効く。公開チームの同じ兼任者は付帯機能を従来どおり使える（AC-6e 回帰）。</li>
  *   <li>スコープ ID 起点の一覧（{@code /files/folders?scope_type&scope_id}・{@code /teams/{id}/folders}・
  *       {@code /organizations/{id}/folders}）はロールだけの管理者に開かない（Q3）。</li>
  * </ul>
@@ -165,6 +170,12 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
     private Long otherOrgAdmin;
     /** チームロールも組織ロールも持たない SYSTEM_ADMIN。 */
     private Long sysadmin;
+    /** SYSTEM_ADMIN を兼ね、非公開サッカー部の ADMIN ロールだけが残った元部長（在籍なし。CMP-261224-2206 Q3）。 */
+    private Long privSysadminBucho;
+    /** SYSTEM_ADMIN を兼ね、公開サッカー部の ADMIN ロールだけを持つ部長（在籍なし。CMP-261224-2206 の回帰）。 */
+    private Long pubSysadminRoleOnlyBucho;
+    /** トークンに SYSTEM_ADMIN を載せる人。 */
+    private final java.util.Set<Long> systemAdmins = new java.util.HashSet<>();
     /** 公開サッカー部の user_roles だけの部長で、凍結中（status = FROZEN）。 */
     private Long frozenRoleOnlyBucho;
     /** 公開サッカー部の user_roles だけの部長で、退会猶予中（deleted_at あり）。 */
@@ -261,6 +272,8 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
             yakyuBucho = user();
             otherOrgAdmin = user();
             sysadmin = user();
+            privSysadminBucho = user();
+            pubSysadminRoleOnlyBucho = user();
             frozenRoleOnlyBucho = user();
             withdrawingRoleOnlyBucho = user();
 
@@ -276,6 +289,14 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
             scopeRole(yakyuBucho, ScopeType.TEAM, baseball, "ADMIN");
             scopeRole(otherOrgAdmin, ScopeType.ORGANIZATION, otherOrg, "ADMIN");
             MembershipTestHelper.insertUserRole(em, sysadmin, "SYSTEM_ADMIN", null, null);
+            systemAdmins.add(sysadmin);
+            // CMP-261224-2206 Q3: SYSTEM_ADMIN を兼ねる、在籍の無いロールだけの部長（非公開＝元部長、公開＝回帰の基準）
+            MembershipTestHelper.insertUserRole(em, privSysadminBucho, "SYSTEM_ADMIN", null, null);
+            MembershipTestHelper.insertUserRole(em, privSysadminBucho, "ADMIN", privateSoccer, null);
+            MembershipTestHelper.insertUserRole(em, pubSysadminRoleOnlyBucho, "SYSTEM_ADMIN", null, null);
+            MembershipTestHelper.insertUserRole(em, pubSysadminRoleOnlyBucho, "ADMIN", soccer, null);
+            systemAdmins.add(privSysadminBucho);
+            systemAdmins.add(pubSysadminRoleOnlyBucho);
 
             // 在籍行を持たず user_roles だけに管理ロールがある管理者（docs/security/01_authorization_baseline.md §3.3.2）
             MembershipTestHelper.insertUserRole(em, roleOnlyBucho, "ADMIN", soccer, null);
@@ -682,14 +703,22 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "[{0} {1}]")
     @MethodSource("privateTeam")
-    @DisplayName("AC-6c 非公開チーム: 元管理者の版の追加は書き込みの従来契約のまま（有効な pending があれば 201・版 +1。F00 §20.2 規則 9 は書き込みを据え置く）")
-    void ac06c_privateVersionWriteContractKept(Scope scope, Role role) throws Exception {
+    @DisplayName("AC-6c（CMP-261224-2206 AC-5）非公開チーム: 元管理者の版の追加は、有効な pending があっても佐藤さん・不在ファイルと同じ"
+            + " 404 FILE_SHARING_002 で、current_version は 1 のまま、版も増えず、pending は claim されない")
+    void ac06c_privateVersionWriteRejected(Scope scope, Role role) throws Exception {
         World w = world(scope, role);
         long fileId = file(w.folderId(), w.memberAdmin(), w.aclScope(), null, false);
         String key = pending(w.roleOnly(), w.aclScope(), w.folderId());
+        String outsider = fingerprint(http(json(post("/api/v1/files/{id}/versions", fileId), versionBody(key)), sato));
+        String absent = fingerprint(http(json(post("/api/v1/files/{id}/versions", absentId()), versionBody(key)), w.roleOnly()));
+        assertThat(outsider).as("前提: 佐藤さん").startsWith(FILE_NOT_FOUND);
+        assertThat(absent).as("前提: 不在ファイル").isEqualTo(outsider);
         MvcResult got = http(json(post("/api/v1/files/{id}/versions", fileId), versionBody(key)), w.roleOnly());
-        assertThat(outcome(got)).isEqualTo("201");
-        assertThat(count("SELECT current_version FROM shared_files WHERE id = ?", fileId)).isEqualTo(2);
+        assertThat(fingerprint(got)).as("元管理者の版の追加").isEqualTo(outsider);
+        assertThat(count("SELECT current_version FROM shared_files WHERE id = ?", fileId)).as("current_version").isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM shared_file_versions WHERE file_id = ?", fileId)).as("版の行数").isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM storage_acls WHERE file_key = ?", String.class, key))
+                .as("pending は claim されない").isEqualTo("PENDING");
     }
 
     @ParameterizedTest(name = "[{0} {1}]")
@@ -734,6 +763,124 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
         }
         soft.assertThat(snapshot()).as("タグ・スター・コメント・権限の行は変わらない").isEqualTo(before);
         soft.assertAll();
+    }
+
+    @Test
+    @DisplayName("AC-6e（CMP-261224-2206 Q3）非公開チーム: SYSTEM_ADMIN を兼ねる元部長（在籍なし・ロールだけの ADMIN）の付帯機能は、"
+            + "管理者判定（canWriteFiles）を通る GET の権限一覧（FILE・FOLDER）を含めて、佐藤さん・不在 ID と status・code・message が"
+            + "一致し、DB が変わらない")
+    void ac06e_privateSysadminFormerAuxSameAsOutsider() throws Exception {
+        World w = world(Scope.PRIVATE_TEAM, Role.ADMIN);
+        long fileId = file(w.folderId(), w.memberAdmin(), w.aclScope(), null, false);
+        long othersTag = tag(fileId, "2206 他人のタグ", w.author());
+        long othersComment = comment(fileId, w.author(), "2206 他人のコメント");
+        long ownComment = comment(fileId, privSysadminBucho, "2206 元部長が在籍中に書いたコメント");
+        insert("INSERT INTO shared_file_stars (file_id, user_id, created_at) VALUES (" + fileId + ", " + privSysadminBucho
+                + ", NOW(6))");
+        long filePermission = permission("FILE", fileId, w.author());
+        long folderPermission = permission("FOLDER", w.folderId(), w.author());
+        long absent = absentId();
+
+        // 前提: GET の閲覧（区分 (a)）では SYSTEM_ADMIN の免除が効き、元部長はタグ一覧を見られる。
+        // 下の権限一覧（GET）の 404 は閲覧の前段ではなく、管理者判定（区分 (b)。免除なし）で落ちている
+        MvcResult tagList = http(get("/api/v1/files/{id}/tags", fileId), privSysadminBucho);
+        assertThat(outcome(tagList)).as("前提: GET のタグ一覧は免除で 200").isEqualTo("200");
+        assertThat(ids(tagList)).as("前提: タグの ID 集合").containsExactly(othersTag);
+        assertThat(outcome(http(listPermissions("FILE", fileId), privBucho))).as("前提: 在籍ありの部長の権限一覧 FILE")
+                .isEqualTo("200");
+        assertThat(outcome(http(listPermissions("FOLDER", w.folderId()), privBucho))).as("前提: 在籍ありの部長の権限一覧 FOLDER")
+                .isEqualTo("200");
+
+        // 経路名 → {対象, 不在 ID}
+        Map<String, List<Supplier<MockHttpServletRequestBuilder>>> ops = new LinkedHashMap<>();
+        ops.put("権限一覧 FILE（GET）", List.of(() -> listPermissions("FILE", fileId), () -> listPermissions("FILE", absent)));
+        ops.put("権限一覧 FOLDER（GET）", List.of(() -> listPermissions("FOLDER", w.folderId()),
+                () -> listPermissions("FOLDER", absent)));
+        ops.put("タグ付与", List.of(() -> json(post("/api/v1/files/{id}/tags", fileId), Map.of("tagName", "元部長のタグ")),
+                () -> json(post("/api/v1/files/{id}/tags", absent), Map.of("tagName", "元部長のタグ"))));
+        ops.put("他人のタグ削除", List.of(() -> delete("/api/v1/files/{id}/tags/{tagId}", fileId, othersTag),
+                () -> delete("/api/v1/files/{id}/tags/{tagId}", absent, othersTag)));
+        ops.put("スター付与", List.of(() -> post("/api/v1/files/{id}/stars", fileId),
+                () -> post("/api/v1/files/{id}/stars", absent)));
+        ops.put("スター解除", List.of(() -> delete("/api/v1/files/{id}/stars", fileId),
+                () -> delete("/api/v1/files/{id}/stars", absent)));
+        ops.put("自分のコメント更新", List.of(() -> json(patch("/api/v1/files/{id}/comments/{cid}", fileId, ownComment),
+                Map.of("body", "書き換え")), () -> json(patch("/api/v1/files/{id}/comments/{cid}", absent, ownComment),
+                Map.of("body", "書き換え"))));
+        ops.put("自分のコメント削除", List.of(() -> delete("/api/v1/files/{id}/comments/{cid}", fileId, ownComment),
+                () -> delete("/api/v1/files/{id}/comments/{cid}", absent, ownComment)));
+        ops.put("他人のコメント削除", List.of(() -> delete("/api/v1/files/{id}/comments/{cid}", fileId, othersComment),
+                () -> delete("/api/v1/files/{id}/comments/{cid}", absent, othersComment)));
+        ops.put("権限付与 FILE", List.of(() -> json(post("/api/v1/file-permissions"), permissionBody("FILE", fileId, sato)),
+                () -> json(post("/api/v1/file-permissions"), permissionBody("FILE", absent, sato))));
+        ops.put("権限付与 FOLDER", List.of(() -> json(post("/api/v1/file-permissions"),
+                permissionBody("FOLDER", w.folderId(), sato)),
+                () -> json(post("/api/v1/file-permissions"), permissionBody("FOLDER", absent, sato))));
+        ops.put("権限削除 FILE", List.of(() -> delete("/api/v1/file-permissions/{id}", filePermission),
+                () -> delete("/api/v1/file-permissions/{id}", absent)));
+        ops.put("権限削除 FOLDER", List.of(() -> delete("/api/v1/file-permissions/{id}", folderPermission),
+                () -> delete("/api/v1/file-permissions/{id}", absent)));
+
+        String before = snapshot();
+        SoftAssertions soft = new SoftAssertions();
+        for (Map.Entry<String, List<Supplier<MockHttpServletRequestBuilder>>> op : ops.entrySet()) {
+            String outsider = fingerprint(http(op.getValue().get(0).get(), sato));
+            soft.assertThat(outsider).as("前提: 佐藤さん " + op.getKey()).startsWith("404 ");
+            soft.assertThat(fingerprint(http(op.getValue().get(1).get(), privSysadminBucho))).as("不在 ID " + op.getKey())
+                    .isEqualTo(outsider);
+            MvcResult got = http(op.getValue().get(0).get(), privSysadminBucho);
+            soft.assertThat(fingerprint(got)).as("SYSTEM_ADMIN を兼ねる元部長 " + op.getKey()).isEqualTo(outsider);
+            soft.assertThat(got.getResponse().getContentAsString()).as("中身を返さない " + op.getKey())
+                    .doesNotContain("\"data\"");
+        }
+        soft.assertThat(snapshot()).as("タグ・スター・コメント・権限の行は変わらない").isEqualTo(before);
+        soft.assertAll();
+    }
+
+    @Test
+    @DisplayName("AC-6e 回帰（CMP-261224-2206）公開チーム: SYSTEM_ADMIN を兼ねる在籍の無いロールだけの部長は、付帯機能（権限一覧 FILE・FOLDER、"
+            + "タグ付与・他人のタグ削除、スター付与・解除、他人のコメント削除、権限付与・削除）を従来どおり使える")
+    void ac06e_publicSysadminRoleOnlyAuxUnchanged() throws Exception {
+        World w = world(Scope.PUBLIC_TEAM, Role.ADMIN);
+        Long actor = pubSysadminRoleOnlyBucho;
+        long fileId = file(w.folderId(), w.memberAdmin(), w.aclScope(), null, false);
+        long othersTag = tag(fileId, "2206 他人のタグ", w.author());
+        long othersComment = comment(fileId, w.author(), "2206 他人のコメント");
+        long filePermission = permission("FILE", fileId, w.author());
+        long folderPermission = permission("FOLDER", w.folderId(), w.author());
+
+        MvcResult fileList = http(listPermissions("FILE", fileId), actor);
+        assertThat(outcome(fileList)).as("権限一覧 FILE").isEqualTo("200");
+        assertThat(ids(fileList)).as("権限一覧 FILE の ID 集合").containsExactly(filePermission);
+        MvcResult folderList = http(listPermissions("FOLDER", w.folderId()), actor);
+        assertThat(outcome(folderList)).as("権限一覧 FOLDER").isEqualTo("200");
+        assertThat(ids(folderList)).as("権限一覧 FOLDER の ID 集合").containsExactly(folderPermission);
+
+        assertThat(outcome(http(json(post("/api/v1/files/{id}/tags", fileId), Map.of("tagName", "2206 部長のタグ")), actor)))
+                .as("タグ付与").isEqualTo("201");
+        assertThat(count("SELECT COUNT(*) FROM shared_file_tags WHERE file_id = ? AND user_id = ?", fileId, actor))
+                .as("タグが付く").isEqualTo(1);
+        assertThat(outcome(http(delete("/api/v1/files/{id}/tags/{tagId}", fileId, othersTag), actor))).as("他人のタグ削除")
+                .isEqualTo("204");
+        assertThat(count("SELECT COUNT(*) FROM shared_file_tags WHERE id = ?", othersTag)).as("他人のタグが消える").isZero();
+        assertThat(outcome(http(post("/api/v1/files/{id}/stars", fileId), actor))).as("スター付与").isEqualTo("201");
+        assertThat(count("SELECT COUNT(*) FROM shared_file_stars WHERE file_id = ? AND user_id = ?", fileId, actor))
+                .as("スター行ができる").isEqualTo(1);
+        assertThat(outcome(http(delete("/api/v1/files/{id}/stars", fileId), actor))).as("スター解除").isEqualTo("204");
+        assertThat(count("SELECT COUNT(*) FROM shared_file_stars WHERE file_id = ? AND user_id = ?", fileId, actor))
+                .as("スター行が消える").isZero();
+        assertThat(outcome(http(delete("/api/v1/files/{id}/comments/{cid}", fileId, othersComment), actor)))
+                .as("他人のコメント削除").isEqualTo("204");
+        assertThat(count("SELECT COUNT(*) FROM shared_file_comments WHERE id = ? AND deleted_at IS NOT NULL", othersComment))
+                .as("他人のコメントが論理削除される").isEqualTo(1);
+        long rowsBefore = count("SELECT COUNT(*) FROM file_permissions WHERE id > ?", permissionIdFloor);
+        assertThat(outcome(http(json(post("/api/v1/file-permissions"), permissionBody("FILE", fileId, sato)), actor)))
+                .as("権限付与 FILE").isEqualTo("201");
+        assertThat(count("SELECT COUNT(*) FROM file_permissions WHERE id > ?", permissionIdFloor)).as("権限の行が 1 件増える")
+                .isEqualTo(rowsBefore + 1);
+        assertThat(outcome(http(delete("/api/v1/file-permissions/{id}", folderPermission), actor))).as("権限削除 FOLDER")
+                .isEqualTo("204");
+        assertThat(count("SELECT COUNT(*) FROM file_permissions WHERE id = ?", folderPermission)).as("権限の行が消える").isZero();
     }
 
     // ── AC-7 凍結・退会猶予中 ─────────────────────────────────────────────
@@ -1264,7 +1411,7 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
     }
 
     private List<String> roles(Long actor) {
-        return actor.equals(sysadmin) ? List.of("SYSTEM_ADMIN") : List.of("MEMBER");
+        return systemAdmins.contains(actor) ? List.of("SYSTEM_ADMIN") : List.of("MEMBER");
     }
 
     private MvcResult http(MockHttpServletRequestBuilder request, Long actor) throws Exception {
