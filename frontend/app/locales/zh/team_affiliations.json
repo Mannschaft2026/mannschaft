@@ -114,7 +114,11 @@
       "role_mismatch_remove": "仍分配着对象角色已不匹配的权限组（{groups}）。请先取消勾选再保存（无法再次勾选）",
       "assigned_admin_only": "该成员已分配权限组，只有管理员可以将其移除或更改角色",
       "assigned_admin_only_short": "仅管理员可更改",
-      "assigned_admin_only_forbidden": "只有管理员可以执行此操作。对已分配权限组的成员进行移除、更改角色或屏蔽，仅限管理员本人"
+      "assigned_admin_only_forbidden": "只有管理员可以执行此操作。对已分配权限组的成员进行移除、更改角色或屏蔽，仅限管理员本人",
+      "peer_admin_only": "只有管理员可以移除管理员和副管理员或更改其角色",
+      "peer_admin_only_forbidden": "只有管理员可以执行此操作。移除或降级管理员、副管理员，仅限管理员本人",
+      "last_admin_forbidden": "无法移除最后一位管理员或更改其角色。请确保至少保留一位管理员",
+      "higher_role_forbidden": "无法执行此操作。不能以与您同级或更高级别的成员为对象"
     },
     "group_form": {
       "create_title": "创建权限组",

@@ -210,6 +210,7 @@
       "blocked": "Bereits gesperrt",
       "blockFailed": "Sperren fehlgeschlagen. Das Ergebnis wurde nicht geändert.",
       "blockAssignedAdminOnly": "Diese Person hat Berechtigungsgruppen-Zuweisungen. Daher kann nur ein Administrator dieses Teams bzw. dieser Organisation sie sperren.",
+      "blockHigherRole": "Diese Person ist auf derselben oder einer höheren Ebene als du. Daher kannst du sie nicht sperren.",
       "blockWarning": "Die Sperre entfernt die Person aus diesem Bereich.",
       "resolve": "Erledigen",
       "dismiss": "Ablehnen",

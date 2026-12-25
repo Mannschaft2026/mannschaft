@@ -338,6 +338,7 @@ const isScopeAdmin = computed(
 - **assignRole**: 既存のロール行が ADMIN・別の DEPUTY_ADMIN なら上書きは 403 `ROLE_022`。新しく付ける場合・在籍だけ（user_roles 行なし）の場合は対象外。
 - **SYSTEM_ADMIN**: 見分ける分岐を新しく足さない（`sysadmin_bypass/baseline.txt` は増やさない）。兼任は user_roles のスコープのロールで扱い、兼任の ADMIN は ADMIN として、兼任の DEPUTY_ADMIN は DEPUTY_ADMIN として判定する（割当を持つ対象への操作が兼任時に `COMMON_002` になる既存の契約は変えない）。
 - **変えないこと**: ADMIN 同士の扱い（除名はできるがブロックはできない）、DEPUTY_ADMIN による MEMBER→DEPUTY_ADMIN の昇格（CMP-261212-1112）、管理者の移管（打診・承諾・退会時の強制委譲）。
+- **画面**（`MemberTable.vue`。チーム・組織のメンバー一覧）: 副管理者の画面（呼び出し元が渡す `canManageAssignedMembers`＝`canGrantAdminOnlyPermissions` が false）では、管理者の行と自分以外の副管理者の行に除名（ごみ箱）とロールの選択を出さず、一覧の上に「管理者・副管理者の除名・ロール変更は、管理者だけができます」と注記する（割当の注記 `assigned_admin_only` と同じ形で並べる）。自分の行は今のまま出す（自分かどうかは認証ストアの利用者 ID で見る。行ごとの API は呼ばない）。管理者の画面は変えない。拒否の理由は `ROLE_021`・`ROLE_022`・`ROLE_004`（409）・`ROLE_005` を文で出し、一覧を取り直す。通報の管理（`PersonReportAdmin.vue`）のブロックも `ROLE_005` の理由を出して確認ダイアログを閉じる。固定するテスト: `MemberTable.peerAdminOnly.spec.ts`・`PersonReportAdmin.spec.ts`。
 - 固定するテスト: `DeputyCannotRemovePeersContractIT`（チーム・組織 × 管理者 1 人／2 人 × 除名・降格・上書き・旧管理画面・公開範囲・自分自身・兼任）・`PermissionGroupAdminOnlyMutationContractIT`・`RoleAdminGrantAuthzContractIT`・`RoleServiceTest`。
 
 ### 3.7 テナント管理画面 4 系統（フィードバック・ダッシュボード・権限グループ・MEMBER 既定権限）の最低ロール（CMP-261121-2126）

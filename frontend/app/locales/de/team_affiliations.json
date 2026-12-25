@@ -114,7 +114,11 @@
       "role_mismatch_remove": "Es sind noch Gruppen zugewiesen, deren Zielrolle nicht mehr passt ({groups}). Entfernen Sie die Markierung vor dem Speichern (sie kann nicht erneut gesetzt werden)",
       "assigned_admin_only": "Diesem Mitglied sind Berechtigungsgruppen zugewiesen, daher kann nur ein Administrator es entfernen oder seine Rolle ändern",
       "assigned_admin_only_short": "Nur Admin",
-      "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten"
+      "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten",
+      "peer_admin_only": "Nur ein Administrator kann Administratoren oder stellvertretende Administratoren entfernen oder ihre Rolle ändern",
+      "peer_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen oder Herabstufen eines Administrators oder stellvertretenden Administrators ist dem Administrator selbst vorbehalten",
+      "last_admin_forbidden": "Der letzte Administrator kann nicht entfernt und seine Rolle nicht geändert werden. Stelle sicher, dass mindestens ein Administrator bleibt",
+      "higher_role_forbidden": "Das ist nicht möglich. Mitglieder auf derselben oder einer höheren Ebene als du können nicht ausgewählt werden"
     },
     "group_form": {
       "create_title": "Berechtigungsgruppe erstellen",
