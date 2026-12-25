@@ -100,6 +100,9 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await expect(
         page.getByText(o.range!.replace('{total}', String(totalElements)).replace('{from}', '1').replace('{to}', String(content.length)), { exact: true }),
       ).toBeVisible()
+      await expect(page.locator('main button:has(.pi-chevron-left)')).toHaveText(o.previous!)
+      await expect(page.locator('main button:has(.pi-chevron-left)')).toHaveAccessibleName(o.previous!)
+      await expect(page.locator('main button:has(.pi-chevron-right)')).toHaveAccessibleName(o.next!)
       await expectTranslated(page, 'main', lang)
       await shot(page, info, `outbox-${lang}`)
       await open(page, `/system-admin/email-outbox/${content[0]!.id}`, lang)
@@ -120,6 +123,13 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await expectTranslated(page, 'main', lang)
       await tooltip(page, i.reload!)
       await shot(page, info, `banners-${lang}`)
+      // 右端の操作列まで、横に送らなくても見える
+      const table = page.locator('main .p-datatable-table-container').first()
+      expect(await table.evaluate((el) => el.scrollWidth - el.clientWidth), `${lang}: 表のはみ出し`).toBeLessThanOrEqual(0)
+      await page.locator('main tbody tr').first().getByRole('button', { name: b.edit!, exact: true }).click()
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.getByRole('dialog').getByRole('button', { name: ib.cancel_btn!, exact: true }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
 
       // ナビゲーション機能: 追加 → 無効 → 有効 → 編集 → 削除
       const n = m.nav_features!
@@ -169,6 +179,7 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await tooltip(page, v.reload!)
       await page.getByRole('button', { name: cm.addCategory!, exact: true }).click()
       const dialog = page.getByRole('dialog', { name: cm.addCategory! })
+      await expect(dialog.locator('.p-select-label')).toHaveText(cm.parentNone!)
       await dialog.locator('input').first().fill('  ')
       await expect(dialog.getByText(v.name_required!, { exact: true })).toBeVisible()
       await expectTranslated(page, dialog, lang)
@@ -181,7 +192,9 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
       await toast(page, v.added!)
       const cat = page.locator('main tbody tr', { hasText: key })
       await cat.getByRole('button', { name: b.edit!, exact: true }).click()
-      await page.getByRole('dialog', { name: cm.editCategory! }).locator('.p-dialog-footer button').last().click()
+      const editCategory = page.getByRole('dialog', { name: cm.editCategory! })
+      await expect(editCategory.locator('.p-select-label')).toHaveText(cm.parentNone!)
+      await editCategory.locator('.p-dialog-footer button').last().click()
       await toast(page, v.updated!)
       await shot(page, info, `categories-${lang}`)
       acceptConfirm(page, cm.deleteConfirm!)
@@ -196,6 +209,36 @@ test('SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る', async (
     for (const url of created) if (!(await page.request.delete(url)).ok()) left.push(url)
     await switchLanguage(page, current, 'ja')
     expect.soft(left, '作成したデータの削除').toEqual([])
+  }
+})
+
+test('SYSTEM_ADMIN: 分析の2つのグラフが描かれ、期間を変えても描き直される', async ({ page }, info) => {
+  await loginAsOperator(page)
+  // 集計はバッチが作り、画面や API からは作れない。今月の集計が無い環境では確かめられない
+  const today = new Date().toISOString().slice(0, 10)
+  for (const kind of ['revenue', 'users']) {
+    const res = await page.request.get(`${API}/analytics/${kind}/trend?from=${today.slice(0, 7)}-01&to=${today}`)
+    expect(res.ok()).toBe(true)
+    const { data } = (await res.json()) as { data: { points: unknown[] } }
+    test.skip(data.points.length === 0, `今月の analytics_daily_${kind} が空`)
+  }
+  await open(page, '/system-admin/analytics', 'ja')
+  /** 何か描かれている（全画素が透明ではない）canvas の数。 */
+  const drawn = () =>
+    page.locator('main canvas').evaluateAll(
+      (nodes) => (nodes as HTMLCanvasElement[]).filter((c) =>
+        c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((v) => v !== 0)).length,
+    )
+  await expect.poll(drawn, { timeout: 60_000 }).toBe(2)
+  await shot(page, info, 'charts-this-month')
+  const a = messages('ja', 'admin_system').analytics!
+  for (const period of ['last_3_months', 'this_year']) {
+    await page.locator('main .p-select').click()
+    const reloaded = page.waitForResponse((r) => r.url().includes('/analytics/users/trend'))
+    await page.getByRole('option', { name: a[period]!, exact: true }).click()
+    expect((await reloaded).status(), period).toBe(200)
+    await expect.poll(drawn, { timeout: 60_000 }).toBe(2)
+    await shot(page, info, `charts-${period}`)
   }
 })
 

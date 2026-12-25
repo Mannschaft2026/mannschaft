@@ -414,7 +414,7 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         </Column>
 
         <!-- メッセージ（原文） -->
-        <Column :header="t('incident_banner.table.message')" style="min-width: 16rem">
+        <Column :header="t('incident_banner.table.message')" style="min-width: 10rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
             <span class="line-clamp-2 text-sm text-surface-700 dark:text-surface-200">
               {{ getBannerMessage(row) }}
@@ -425,7 +425,7 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         <!-- 対象ページ -->
         <Column :header="t('incident_banner.table.page_pattern')" style="width: 12rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
-            <code class="rounded bg-surface-100 px-1 py-0.5 text-xs dark:bg-surface-700">
+            <code class="break-all rounded bg-surface-100 px-1 py-0.5 text-xs dark:bg-surface-700">
               {{ row.pagePattern ?? '*' }}
             </code>
           </template>
@@ -442,7 +442,7 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         </Column>
 
         <!-- 掲示期間 -->
-        <Column :header="t('incident_banner.table.period')" style="min-width: 14rem">
+        <Column :header="t('incident_banner.table.period')" style="min-width: 9rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
             <span class="text-xs text-surface-500 dark:text-surface-400">
               {{ formatPeriod(row) }}
@@ -464,7 +464,7 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
             <div class="flex flex-wrap items-center gap-1">
               <Button
-                :label="t('incident_banner.cancel_btn')"
+                :label="t('button.edit')"
                 icon="pi pi-pencil"
                 size="small"
                 severity="secondary"

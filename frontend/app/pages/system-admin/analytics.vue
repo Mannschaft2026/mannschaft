@@ -1,33 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import {
-  Chart,
-  LineController,
-  BarController,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler,
-} from 'chart.js'
-
-Chart.register(
-  LineController,
-  BarController,
-  CategoryScale,
-  LinearScale,
-  PointElement,
-  LineElement,
-  BarElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler,
-)
+import type { ChartData, ChartOptions } from 'chart.js'
+import type { AnalyticsTrendParams } from '~/composables/useSystemAdminAnalyticsApi'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
@@ -45,22 +19,23 @@ const periodOptions = computed(() => [
 ])
 const selectedPeriod = ref<string>('this_month')
 
-function getPeriodRange(period: string): { from: string; to: string } {
+/** 期間と集計単位。日次は90日までしか取得できないため、長い期間は週次・月次で取る。 */
+function getPeriodRange(period: string): Required<AnalyticsTrendParams> {
   const now = dayjs().tz(userTimezone.value)
   const fmt = (d: dayjs.Dayjs) => d.format('YYYY-MM-DD')
 
   if (period === 'this_month') {
-    return { from: fmt(now.startOf('month')), to: fmt(now.endOf('month')) }
+    return { from: fmt(now.startOf('month')), to: fmt(now.endOf('month')), granularity: 'DAILY' }
   }
   if (period === 'last_month') {
     const last = now.subtract(1, 'month')
-    return { from: fmt(last.startOf('month')), to: fmt(last.endOf('month')) }
+    return { from: fmt(last.startOf('month')), to: fmt(last.endOf('month')), granularity: 'DAILY' }
   }
   if (period === 'last_3_months') {
-    return { from: fmt(now.subtract(3, 'month').startOf('month')), to: fmt(now) }
+    return { from: fmt(now.subtract(3, 'month').startOf('month')), to: fmt(now), granularity: 'WEEKLY' }
   }
   // this_year
-  return { from: fmt(now.startOf('year')), to: fmt(now) }
+  return { from: fmt(now.startOf('year')), to: fmt(now), granularity: 'MONTHLY' }
 }
 
 // ---- データ ----
@@ -154,94 +129,58 @@ const payingUsers = computed(() => {
   return typeof v === 'number' ? v.toLocaleString() : '—'
 })
 
-// ---- 収益トレンド折れ線グラフ ----
-const revenueChartRef = ref<HTMLCanvasElement | null>(null)
-let revenueChartInstance: Chart | null = null
-
-watch(revenueTrend, (data) => {
-  if (!revenueChartRef.value) return
-  if (revenueChartInstance) revenueChartInstance.destroy()
-
-  const points = (data?.points as AnyRecord[] | undefined) ?? []
-  const labels = points.map((p) => String(p.period ?? ''))
-  const values = points.map((p) => Number(p.netRevenue ?? 0))
-
-  revenueChartInstance = new Chart(revenueChartRef.value, {
-    type: 'line',
-    data: {
-      labels,
-      datasets: [
-        {
-          label: t('admin_system.analytics.net_revenue'),
-          data: values,
-          borderColor: '#6366f1',
-          backgroundColor: 'rgba(99, 102, 241, 0.1)',
-          fill: true,
-          tension: 0.3,
-          pointRadius: 4,
-        },
-      ],
+// ---- グラフ ----
+// 描画（canvas の出現を契機にした生成・差し替え・破棄）と、データが空のときの表示は BaseChart に任せる。
+const revenuePoints = computed(() => (revenueTrend.value?.points as AnyRecord[] | undefined) ?? [])
+const revenueChartData = computed<ChartData<'line'>>(() => ({
+  labels: revenuePoints.value.map((p) => String(p.period ?? '')),
+  datasets: [
+    {
+      label: t('admin_system.analytics.net_revenue'),
+      data: revenuePoints.value.map((p) => Number(p.netRevenue ?? 0)),
+      borderColor: '#6366f1',
+      backgroundColor: 'rgba(99, 102, 241, 0.1)',
+      fill: true,
+      tension: 0.3,
+      pointRadius: 4,
     },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: { position: 'top' },
-        title: { display: false },
-      },
-      scales: { y: { beginAtZero: true } },
+  ],
+}))
+const revenueChartOptions: ChartOptions<'line'> = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: { legend: { position: 'top' } },
+  scales: { y: { beginAtZero: true } },
+}
+
+const usersPoints = computed(() => (usersTrend.value?.points as AnyRecord[] | undefined) ?? [])
+const usersChartData = computed<ChartData<'bar'>>(() => ({
+  labels: usersPoints.value.map((p) => String(p.period ?? '')),
+  datasets: [
+    {
+      label: t('admin_system.analytics.new_users'),
+      data: usersPoints.value.map((p) => Number(p.newUsers ?? 0)),
+      backgroundColor: '#22c55e',
     },
-  })
-})
-
-// ---- ユーザー増減棒グラフ ----
-const usersChartRef = ref<HTMLCanvasElement | null>(null)
-let usersChartInstance: Chart | null = null
-
-watch(usersTrend, (data) => {
-  if (!usersChartRef.value) return
-  if (usersChartInstance) usersChartInstance.destroy()
-
-  const points = (data?.points as AnyRecord[] | undefined) ?? []
-  const labels = points.map((p) => String(p.period ?? ''))
-  const newUsers = points.map((p) => Number(p.newUsers ?? 0))
-  const churnedUsers = points.map((p) => Number(p.churnedUsers ?? 0))
-
-  usersChartInstance = new Chart(usersChartRef.value, {
-    type: 'bar',
-    data: {
-      labels,
-      datasets: [
-        {
-          label: t('admin_system.analytics.new_users'),
-          data: newUsers,
-          backgroundColor: '#22c55e',
-        },
-        {
-          label: t('admin_system.analytics.churned_users'),
-          data: churnedUsers.map((v) => -v),
-          backgroundColor: '#ef4444',
-        },
-      ],
+    {
+      label: t('admin_system.analytics.churned_users'),
+      // 0 から引く（符号の反転だと、離脱 0 人が「-0」と表示される）
+      data: usersPoints.value.map((p) => 0 - Number(p.churnedUsers ?? 0)),
+      backgroundColor: '#ef4444',
     },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { position: 'top' } },
-      scales: { y: { beginAtZero: false } },
-    },
-  })
-})
+  ],
+}))
+const usersChartOptions: ChartOptions<'bar'> = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: { legend: { position: 'top' } },
+  scales: { y: { beginAtZero: false } },
+}
 
 // ---- モジュールランキング ----
 const moduleRows = computed(() => {
   const modules = (moduleRanking.value?.modules as AnyRecord[] | undefined) ?? []
   return modules.slice(0, 10)
-})
-
-onUnmounted(() => {
-  revenueChartInstance?.destroy()
-  usersChartInstance?.destroy()
 })
 </script>
 
@@ -394,22 +333,21 @@ onUnmounted(() => {
           <h2 class="mb-4 text-base font-semibold text-surface-700 dark:text-surface-200">
             {{ $t('admin_system.analytics.revenue_trend') }}
           </h2>
-          <div class="relative h-64">
-            <canvas ref="revenueChartRef" />
-            <div
-              v-if="revenueTrendError"
-              class="absolute inset-0 flex items-center justify-center text-sm text-red-600 dark:text-red-400"
-              role="alert"
-            >
-              {{ $t('error.section_load_failed') }}
-            </div>
-            <div
-              v-else-if="!revenueTrend || ((revenueTrend.points as unknown[])?.length ?? 0) === 0"
-              class="absolute inset-0 flex items-center justify-center text-sm text-surface-400"
-            >
-              {{ $t('admin_system.analytics.no_data') }}
-            </div>
+          <div
+            v-if="revenueTrendError"
+            class="flex h-64 items-center justify-center text-sm text-red-600 dark:text-red-400"
+            role="alert"
+          >
+            {{ $t('error.section_load_failed') }}
           </div>
+          <BaseChart
+            v-else
+            type="line"
+            height-class="h-64"
+            :data="revenueChartData"
+            :options="revenueChartOptions"
+            :empty-message="$t('admin_system.analytics.no_data')"
+          />
         </div>
 
         <!-- ユーザー増減 -->
@@ -419,15 +357,13 @@ onUnmounted(() => {
           <h2 class="mb-4 text-base font-semibold text-surface-700 dark:text-surface-200">
             {{ $t('admin_system.analytics.user_changes') }}
           </h2>
-          <div class="relative h-64">
-            <canvas ref="usersChartRef" />
-            <div
-              v-if="!usersTrend || ((usersTrend.points as unknown[])?.length ?? 0) === 0"
-              class="absolute inset-0 flex items-center justify-center text-sm text-surface-400"
-            >
-              {{ $t('admin_system.analytics.no_data') }}
-            </div>
-          </div>
+          <BaseChart
+            type="bar"
+            height-class="h-64"
+            :data="usersChartData"
+            :options="usersChartOptions"
+            :empty-message="$t('admin_system.analytics.no_data')"
+          />
         </div>
       </div>
 
