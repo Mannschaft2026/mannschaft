@@ -70601,22 +70601,14 @@ export interface components {
         MonitoringCommitteeVisitCreateRequest: {
             /** Format: int64 */
             committeeId: number;
-            /** Format: uuid */
-            consentCovenantId?: string;
             considerationMemo?: string;
             contactResult?: string;
-            /** Format: int64 */
-            dwellingUnitId: number;
             /** Format: date */
             nextVisitRecommendedAt?: string;
             /** Format: int64 */
             residentRegistryId: number;
-            /** Format: int64 */
-            subjectUserId: number;
             /** Format: date-time */
             visitedAt: string;
-            /** Format: int64 */
-            visitorUserId: number;
         };
         CreateAnnualReviewRequest: {
             /** Format: date-time */

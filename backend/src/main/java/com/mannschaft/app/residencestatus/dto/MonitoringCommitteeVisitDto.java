@@ -23,6 +23,7 @@ public class MonitoringCommitteeVisitDto {
     private Long committeeId;
     private Long residentRegistryId;
     private Long dwellingUnitId;
+    /** 訪問対象ユーザー ID。アカウントを持たない居住者は null */
     private Long subjectUserId;
     private Long visitorUserId;
     private LocalDateTime visitedAt;

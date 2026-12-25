@@ -550,6 +550,16 @@ public class CommitteeService {
     }
 
     /**
+     * 委員会がその組織に存在するかを返す。
+     *
+     * <p>他ドメイン（例: residencestatus の訪問記録）からの越境呼び出しの受け口。不在と別組織は区別せず false を返す。
+     * 操作者の権限はここでは検査しない。呼び出し側が組織の権限を先に確かめること。</p>
+     */
+    public boolean existsInOrganization(Long committeeId, Long organizationId) {
+        return committeeRepository.existsByIdAndOrganizationId(committeeId, organizationId);
+    }
+
+    /**
      * 委員会の現役メンバー数を取得する。
      */
     public int getMemberCount(Long committeeId) {
