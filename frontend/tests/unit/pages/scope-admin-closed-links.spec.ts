@@ -20,7 +20,7 @@ function setClosure(state: ClosureState) {
 
 // --- ScopeGuideContent（課金プランへの導線） ---
 mockNuxtImport('useAdminDashboardApi', () => () => ({
-  getModuleCatalog: vi.fn().mockResolvedValue({ modules: [], planLimit: 3, enabledCount: 1 }),
+  getModuleCatalogWithView: vi.fn().mockResolvedValue({ data: { modules: [], planLimit: 3, enabledCount: 1 }, view: null }),
   getDashboard: vi.fn().mockResolvedValue({}),
   listModules: vi.fn().mockResolvedValue([]),
   toggleModule: vi.fn(),

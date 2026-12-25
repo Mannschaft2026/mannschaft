@@ -34,6 +34,7 @@
     "paidRequired": "Se requiere un plan de pago",
     "unavailable": "No disponible en este ámbito",
     "noOptionalModules": "Todavía no hay funciones opcionales.",
+    "featuresUnavailable": "No se puede mostrar la lista de funciones en este momento. Vuelve a consultarla más tarde.",
     "loadError": "No se pudo cargar la guía. Comprueba que perteneces al equipo o a la organización correspondiente.",
     "limitsTitle": "Funciones, precios y almacenamiento",
     "limitsTitle_closed": "Funciones y almacenamiento",

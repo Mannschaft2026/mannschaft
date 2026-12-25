@@ -15,16 +15,22 @@ const error = ref(false)
 const warningUsage = ref<StorageScopeUsage | null>(null)
 const warningVisible = ref(false)
 
+/** 取得の世代。閉鎖や再取得より前の要求は、応答も失敗も反映しない。 */
+let usageGeneration = 0
+
 async function loadUsage() {
+  const generation = ++usageGeneration
   loading.value = true
   error.value = false
   try {
-    usages.value = await storageApi.getMyStorageUsage()
+    const result = await storageApi.getMyStorageUsage()
+    if (generation === usageGeneration) usages.value = result
   } catch (caughtError) {
+    if (generation !== usageGeneration) return
     handleApiError(caughtError, 'dashboard.storageSummary')
     error.value = true
   } finally {
-    loading.value = false
+    if (generation === usageGeneration) loading.value = false
   }
 }
 
@@ -35,7 +41,10 @@ onMounted(() => {
       void loadUsage()
       return
     }
+    usageGeneration++
     usages.value = []
+    loading.value = false
+    error.value = false
     warningVisible.value = false
     warningUsage.value = null
   }, { immediate: true })

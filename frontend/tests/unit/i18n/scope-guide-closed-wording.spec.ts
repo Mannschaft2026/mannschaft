@@ -34,11 +34,12 @@ describe('閉鎖用の文言（6 言語）', () => {
     const dashboard = read(locale, 'dashboard')
     const values = [
       ...guideKeys.map(key => [key, get(guide, `${key}_closed`)] as const),
+      ['featuresUnavailable', get(guide, 'featuresUnavailable')] as const,
       ['find_team_description', get(dashboard, 'dashboard.personal.find_team_description_closed')] as const,
     ]
     for (const [key, value] of values) {
-      expect(value, `${locale} ${key}_closed`).toBeTypeOf('string')
-      expect(value as string, `${locale} ${key}_closed`).not.toMatch(locales[locale]!)
+      expect(value, `${locale} ${key}`).toBeTypeOf('string')
+      expect(value as string, `${locale} ${key}`).not.toMatch(locales[locale]!)
     }
   })
 

@@ -3,12 +3,13 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import ScopeGuideContent from './ScopeGuideContent.vue'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
+import { EXTENDED_SCOPE_FLAG_KEY } from '~/composables/useExtendedScope'
 import { GATE_ROUTE_MAP } from '~/constants/featureGates'
 
 // 陣 A4-7 T5（CMP-261217-2355。AC-10）: 使い方と上限のガイドは、閉鎖中・未取得・取得失敗では
 // 有料の札・有料の Q&A を出さず、範囲外の語を含む文言は `*_closed` に差し替える。
 const h = vi.hoisted(() => ({ catalog: vi.fn(), storage: vi.fn(), anonymous: vi.fn().mockResolvedValue([]) }))
-mockNuxtImport('useAdminDashboardApi', () => () => ({ getModuleCatalog: h.catalog }))
+mockNuxtImport('useAdminDashboardApi', () => () => ({ getModuleCatalogWithView: h.catalog }))
 mockNuxtImport('useStorageUsageApi', () => () => ({ getMyStorageUsage: h.storage }))
 mockNuxtImport('useFeatureFlagsApi', () => () => ({
   getPublicFlags: vi.fn().mockResolvedValue([]),
@@ -68,13 +69,21 @@ beforeAll(async () => {
 }, 60_000)
 afterAll(() => restoreLocale())
 
+const PAID_MODULE = { moduleId: 1, name: '予定の機能', description: '説明', isEnabled: true, requiresPaidPlan: true }
+
+/** BE の応答。表示版は BE が範囲外を隠した時点の開閉（`CLOSED` なら絞り込み済み）。 */
+function catalogResponse(view: 'OPEN' | 'CLOSED' | null, modules: object[] = [PAID_MODULE]) {
+  return { data: { planLimit: 10, enabledCount: 1, modules }, view }
+}
+
+/** 公開フラグの応答。閉鎖状態の取り直し（表示版の食い違い）に使う。 */
+function publicFlag(open: boolean) {
+  return [{ flagKey: EXTENDED_SCOPE_FLAG_KEY, enabled: open }]
+}
+
 beforeEach(() => {
   h.anonymous.mockReset().mockResolvedValue([])
-  h.catalog.mockReset().mockResolvedValue({
-    planLimit: 10,
-    enabledCount: 1,
-    modules: [{ moduleId: 1, name: '予定の機能', description: '説明', isEnabled: true, requiresPaidPlan: true }],
-  })
+  h.catalog.mockReset().mockResolvedValue(catalogResponse('CLOSED'))
   h.storage.mockReset()
 })
 
@@ -103,7 +112,7 @@ describe('ScopeGuideContent の閉鎖（AC-10）', () => {
 
   it('閉鎖中は機能数の上限が取れないときも閉鎖用の文言にする', async () => {
     await setState('closed')
-    h.catalog.mockResolvedValue({ modules: [] })
+    h.catalog.mockResolvedValue({ data: { modules: [] }, view: 'CLOSED' })
     const wrapper = await mountGuide('team', false)
     expect(wrapper.text()).toContain('時間をおいてもう一度確認してください')
     expect(wrapper.text()).not.toMatch(FORBIDDEN)
@@ -111,6 +120,8 @@ describe('ScopeGuideContent の閉鎖（AC-10）', () => {
 
   it('開放では従来どおり有料の札・Q&A・文言を出す', async () => {
     await setState('open')
+    h.anonymous.mockResolvedValue(publicFlag(true))
+    h.catalog.mockResolvedValue(catalogResponse('OPEN'))
     const wrapper = await mountGuide('team', false)
     const text = wrapper.text()
     expect(wrapper.findAll('.tag').map(tag => tag.text())).toContain(PAID_TAG)
@@ -126,8 +137,74 @@ describe('ScopeGuideContent の閉鎖（AC-10）', () => {
     await setState('unknown')
     const wrapper = await mountGuide('team', false)
     expect(wrapper.text()).not.toContain('有料になるのはどんなときですか')
+    h.catalog.mockResolvedValue(catalogResponse('OPEN'))
     useFeatureFlagStore().closureState = 'open'
     await flushPromises()
     expect(wrapper.text()).toContain('有料になるのはどんなときですか')
+  })
+})
+
+// Codex 検分 P2-1: FE の閉鎖側（閉鎖・未取得・失敗）で BE が開放中だと、応答は範囲外の機能を含む全項目になる。
+// 表示版が `CLOSED` でない応答の項目は描画しない。
+describe('ScopeGuideContent の機能一覧と表示版（AC-10）', () => {
+  const OUT_OF_SCOPE = [
+    { moduleId: 11, slug: 'shift', name: 'シフト管理', description: 'シフトの作成と調整', isEnabled: true },
+    { moduleId: 12, slug: 'payment', name: '決済管理', description: '会費の支払い', isEnabled: false },
+    { moduleId: 13, slug: 'reservation', name: '予約管理', description: '施設の予約', isEnabled: false },
+  ]
+  const IN_SCOPE = { moduleId: 14, slug: 'todo', name: 'ToDo', description: '作業の管理', isEnabled: true }
+  const OUT_WORDS = /シフト|決済|支払|予約/
+
+  it.each<State>(['closed', 'unknown', 'failed'])(
+    '%s で開放版の応答が届いても範囲外の機能の名前・説明を出さない', async (state) => {
+      await setState(state)
+      // 公開フラグの取り直しも失敗し続ける
+      if (state !== 'closed') h.anonymous.mockRejectedValue(new Error('network'))
+      else h.anonymous.mockResolvedValue(publicFlag(false))
+      h.catalog.mockResolvedValue(catalogResponse('OPEN', [...OUT_OF_SCOPE, IN_SCOPE]))
+      const wrapper = await mountGuide('team', false)
+      expect(wrapper.text()).not.toMatch(OUT_WORDS)
+      expect(wrapper.find('[data-testid="scope-guide-features-unavailable"]').exists()).toBe(true)
+      // 「選択式機能はまだありません」と誤って案内しない
+      expect(wrapper.text()).not.toContain('選択式機能はまだありません')
+    })
+
+  it('表示版が無い応答は、閉鎖中は描画しない', async () => {
+    await setState('closed')
+    h.catalog.mockResolvedValue(catalogResponse(null, OUT_OF_SCOPE))
+    const wrapper = await mountGuide('team', false)
+    expect(wrapper.text()).not.toMatch(OUT_WORDS)
+  })
+
+  it('閉鎖版の応答（BE が絞り込み済み）は、未取得でも項目を出す', async () => {
+    await setState('unknown')
+    h.anonymous.mockRejectedValue(new Error('network'))
+    h.catalog.mockResolvedValue(catalogResponse('CLOSED', [IN_SCOPE]))
+    const wrapper = await mountGuide('team', false)
+    expect(wrapper.text()).toContain('作業の管理')
+    expect(wrapper.find('[data-testid="scope-guide-features-unavailable"]').exists()).toBe(false)
+  })
+
+  it('食い違いは公開フラグを取り直し、開放と分かれば全項目を出す', async () => {
+    await setState('unknown')
+    h.anonymous.mockResolvedValue(publicFlag(true))
+    h.catalog.mockResolvedValue(catalogResponse('OPEN', OUT_OF_SCOPE))
+    const wrapper = await mountGuide('team', false)
+    expect(useFeatureFlagStore().closureState).toBe('open')
+    expect(wrapper.text()).toContain('シフトの作成と調整')
+  })
+
+  it('開放から閉鎖に変わったら範囲外の項目をすぐ消し、取り直す', async () => {
+    await setState('open')
+    h.anonymous.mockResolvedValue(publicFlag(true))
+    h.catalog.mockResolvedValue(catalogResponse('OPEN', OUT_OF_SCOPE))
+    const wrapper = await mountGuide('team', false)
+    expect(wrapper.text()).toContain('シフトの作成と調整')
+    h.catalog.mockResolvedValue(catalogResponse('CLOSED', [IN_SCOPE]))
+    useFeatureFlagStore().closureState = 'closed'
+    await flushPromises()
+    expect(wrapper.text()).not.toMatch(OUT_WORDS)
+    expect(wrapper.text()).toContain('作業の管理')
+    expect(h.catalog).toHaveBeenCalledTimes(2)
   })
 })

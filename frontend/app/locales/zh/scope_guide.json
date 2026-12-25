@@ -34,6 +34,7 @@
     "paidRequired": "需要付费方案",
     "unavailable": "此范围内不可用",
     "noOptionalModules": "暂无可选功能。",
+    "featuresUnavailable": "目前无法显示功能列表。请稍后再确认。",
     "loadError": "无法获取指南。请确认您属于相应的团队或组织。",
     "limitsTitle": "功能数量、费用与存储",
     "limitsTitle_closed": "功能数量与存储",

@@ -34,6 +34,7 @@
     "paidRequired": "Paid plan required",
     "unavailable": "Unavailable for this scope",
     "noOptionalModules": "There are no optional features yet.",
+    "featuresUnavailable": "The feature list cannot be shown right now. Please check again later.",
     "loadError": "The guide could not be loaded. Check that you belong to this team or organization.",
     "limitsTitle": "Features, pricing, and storage",
     "limitsTitle_closed": "Features and storage",

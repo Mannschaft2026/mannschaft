@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ModuleCatalog, ModuleCatalogItem } from '~/composables/useAdminDashboardApi'
+import { useExtendedScopeView, type ExtendedScopeView } from '~/composables/useExtendedScopeView'
 import type { StorageScopeUsage } from '~/types/storage'
 import { formatBytes } from '~/utils/formatBytes'
 
@@ -14,6 +15,7 @@ const moduleApi = useAdminDashboardApi()
 const storageApi = useStorageUsageApi()
 // 先行リリースの閉鎖中（未取得・取得失敗を含む）は、有料の案内と範囲外の語を出さない（fail-closed。陣 A4-7 T5）。
 const scopeOpen = useExtendedScopeOpen()
+const { syncClosure } = useExtendedScopeView()
 
 /** 範囲外の語を含む文言は、閉鎖中だけ `_closed` を引く。 */
 function closable(key: string): string {
@@ -29,13 +31,24 @@ function guideKey(key: string): string {
 }
 
 const catalog = ref<ModuleCatalog | null>(null)
+/** 表示中のカタログの表示版（BE が範囲外を隠した時点の開閉）。 */
+const catalogView = ref<ExtendedScopeView | null>(null)
 const storage = ref<StorageScopeUsage | null>(null)
 const loading = ref(true)
 const loadError = ref(false)
 let loadRequestId = 0
 
 const scopeKey = computed(() => props.scopeType === 'team' ? 'team' : 'organization')
-const modules = computed<ModuleCatalogItem[]>(() => catalog.value?.modules ?? [])
+// 閉鎖側の表示（閉鎖・未取得・失敗）では、BE が範囲外を除いた応答（CLOSED）の項目だけを描く。
+// 開放版や表示版の無い応答は範囲外の機能を含みうるので描かない（fail-closed）。
+const featuresAvailable = computed(() => scopeOpen.value || catalogView.value === 'CLOSED')
+const modules = computed<ModuleCatalogItem[]>(() =>
+  featuresAvailable.value ? catalog.value?.modules ?? [] : [],
+)
+
+function mismatchesClosure(view: ExtendedScopeView | null): boolean {
+  return view !== null && (view === 'OPEN') !== scopeOpen.value
+}
 
 async function loadGuide(): Promise<void> {
   const requestId = ++loadRequestId
@@ -44,13 +57,23 @@ async function loadGuide(): Promise<void> {
   loading.value = true
   loadError.value = false
   catalog.value = null
+  catalogView.value = null
   storage.value = null
+  const startedOpen = scopeOpen.value
 
   try {
     // この API は対象スコープの MEMBER 以上だけが取得できる。直リンク時の閲覧ゲートも兼ねる。
-    const result = await moduleApi.getModuleCatalog(requestedScopeType, requestedSlug)
+    const result = await moduleApi.getModuleCatalogWithView(requestedScopeType, requestedSlug)
     if (requestId !== loadRequestId) return
-    catalog.value = result
+    // 取得中に開閉が変わって応答が古くなっていたら、取り直す。
+    if (startedOpen !== scopeOpen.value && mismatchesClosure(result.view)) {
+      void loadGuide()
+      return
+    }
+    catalog.value = result.data
+    catalogView.value = result.view
+    // 公開フラグが食い違う（未取得を含む）なら取り直す。
+    void syncClosure(result.view)
   }
   catch {
     if (requestId === loadRequestId) {
@@ -78,6 +101,10 @@ async function loadGuide(): Promise<void> {
 }
 
 watch(() => [props.scopeType, props.slug] as const, loadGuide)
+// 開閉が変わり、表示中のカタログがその版でなくなったら取り直す。
+watch(scopeOpen, () => {
+  if (catalog.value && mismatchesClosure(catalogView.value)) void loadGuide()
+})
 onMounted(loadGuide)
 </script>
 
@@ -126,6 +153,13 @@ onMounted(loadGuide)
             </p>
           </div>
         </div>
+        <p
+          v-else-if="!featuresAvailable"
+          class="text-sm text-surface-600 dark:text-surface-300"
+          data-testid="scope-guide-features-unavailable"
+        >
+          {{ t('scopeGuide.featuresUnavailable') }}
+        </p>
         <p v-else class="text-sm text-surface-600 dark:text-surface-300">
           {{ t('scopeGuide.noOptionalModules') }}
         </p>

@@ -34,6 +34,7 @@
     "paidRequired": "유료 플랜 필요",
     "unavailable": "이 범위에서는 사용할 수 없음",
     "noOptionalModules": "선택형 기능이 아직 없습니다.",
+    "featuresUnavailable": "현재 기능 목록을 표시할 수 없습니다. 잠시 후 다시 확인해 주세요.",
     "loadError": "안내를 불러오지 못했습니다. 해당 팀 또는 조직에 소속되어 있는지 확인해 주세요.",
     "limitsTitle": "기능 수·요금·스토리지",
     "limitsTitle_closed": "기능 수와 스토리지",

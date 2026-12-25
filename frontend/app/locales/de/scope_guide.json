@@ -34,6 +34,7 @@
     "paidRequired": "Kostenpflichtiger Tarif erforderlich",
     "unavailable": "In diesem Bereich nicht verfügbar",
     "noOptionalModules": "Es gibt noch keine optionalen Funktionen.",
+    "featuresUnavailable": "Die Funktionsliste kann derzeit nicht angezeigt werden. Bitte prüfen Sie es später erneut.",
     "loadError": "Die Anleitung konnte nicht geladen werden. Prüfen Sie, ob Sie dem betreffenden Team oder der Organisation angehören.",
     "limitsTitle": "Funktionen, Preise und Speicher",
     "limitsTitle_closed": "Funktionen und Speicher",

@@ -34,6 +34,7 @@
     "paidRequired": "有料プランが必要",
     "unavailable": "このスコープでは利用不可",
     "noOptionalModules": "選択式機能はまだありません。",
+    "featuresUnavailable": "機能の一覧は現在表示できません。時間をおいてもう一度確認してください。",
     "loadError": "案内を取得できませんでした。対象のチームまたは組織に所属しているか確認してください。",
     "limitsTitle": "機能数・料金・ストレージ",
     "limitsTitle_closed": "機能数とストレージ",
