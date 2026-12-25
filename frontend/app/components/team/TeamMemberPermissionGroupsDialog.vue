@@ -269,7 +269,8 @@ function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
  */
 /**
  * 取り直しをまたいで残す、未保存の選択。
- * 不変条件: 取り直しが成功して照合される（`restoreIntent`）か、利用者が捨てる（`forgetInput`）まで持ち続ける。
+ * 不変条件: 消すのは `releaseCarried` だけ。取り直しに成功して照合が確定した（一致・不一致）とき、利用者が捨てた・
+ * 閉じたとき、書き込みの結末が確定して初期化を知らせるときに限る。前提が分からない間は「判定不能」として持ち続ける。
  */
 interface Intent {
   /** 選んだ時点の前提（`baselineKey`）。違えば選択は引き継げない。 */
@@ -281,6 +282,9 @@ interface Intent {
 let carried: Intent | null = null
 /** 書き込みの結末がこの取り直しを知らせ済み（外した分があっても重ねて知らせない。画面内の表示は出る）。 */
 let quiet = false
+function releaseCarried(_reason: 'reconciled' | 'discarded-by-user' | 'write-outcome') {
+  carried = null
+}
 function captureIntent(): Intent | null {
   // 別の場所の変更を表示済み（`outdated`）なら、読み込み直しは利用者が入力を捨てる操作になる。
   if (baselineKey === null || outdated.value || !(changed.value || unconfirmed.value.size > 0)) return null
@@ -288,7 +292,7 @@ function captureIntent(): Intent | null {
 }
 /** 利用者が入力を捨てた（閉じた・別の相手を開いた）。 */
 function forgetInput() {
-  carried = null
+  releaseCarried('discarded-by-user')
   agreed.clear()
   agreedNames.clear()
   selected.value = new Set()
@@ -297,15 +301,22 @@ function forgetInput() {
   outdated.value = false
   baselineKey = null
 }
+/** 照合の結果。前提が 1 つでも分からなければ `unknown`（不一致とは扱わない）。 */
+type Match = 'match' | 'mismatch' | 'unknown'
+function matchBasis(intent: Intent, basisKnown: boolean): Match {
+  // 対象の行が取れない・割当が返らない・一覧に無い割当がある間は、現在の割当が分からない。
+  if (!basisKnown || unknownIds.value) return 'unknown'
+  return intent.basis === baselineKey ? 'match' : 'mismatch'
+}
 /**
  * 取り直した一覧に、残せる選択を戻す。使えなくなった分は戻さず、1 回だけ知らせる。
  * 内容が変わった分は、続く `invalidateChanged` が取り消して再確認を求める。
  */
-function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
-  // 現在の割当が分からないうちは照合できないので、持ち続ける。
-  if (unknownIds.value) return
-  carried = null
-  if (intent.basis !== baselineKey) {
+function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[], basisKnown: boolean) {
+  const match = matchBasis(intent, basisKnown)
+  if (match === 'unknown') return
+  releaseCarried('reconciled')
+  if (match === 'mismatch') {
     dismiss('pruned', !quiet)
     return
   }
@@ -342,7 +353,8 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[]) {
 function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadResult> {
   // 書き込みの結末が確定した後の取り直しは、結末が理由を知らせて選択を初期化する。それ以外（送る前・応答待ちを含む）は
   // 呼び出し元によらず、未保存の選択を持ち越す（失敗・重なりで戻していない分があればそれを優先する）。
-  carried = saving.value && writes.outcomeSettled() ? null : carried ?? captureIntent()
+  if (saving.value && writes.outcomeSettled()) releaseCarried('write-outcome')
+  else carried ??= captureIntent()
   quiet = saving.value && writes.notifiedReload()
   startedTick = nextLoadTick()
   latest = fetchGroups(parentNotified, withRow)
@@ -419,14 +431,17 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
     }
     if (read.kind === 'present') notifyIfParentStale(read.row, context.userId, parentNotified)
     baselineKey = baselineOf(context.roleName, basis)
-    const initial = new Set((basis ?? []).map(g => g.id))
-    unknownIds.value = [...initial].some(id => !existing.has(id))
-    current.value = initial
-    selected.value = new Set(initial)
-    for (const group of fetchedGroups) {
-      if (initial.has(group.id)) recordConsent(group, { byUser: false })
+    // 割当が分からない（null）のは「割当なし」ではない。分かるときだけ基準の選択を作る。
+    const initial = basis === null ? null : new Set(basis.map(g => g.id))
+    unknownIds.value = initial !== null && [...initial].some(id => !existing.has(id))
+    if (initial !== null) {
+      current.value = initial
+      selected.value = new Set(initial)
+      for (const group of fetchedGroups) {
+        if (initial.has(group.id)) recordConsent(group, { byUser: false })
+      }
     }
-    if (carried) restoreIntent(carried, fetchedGroups)
+    if (carried) restoreIntent(carried, fetchedGroups, initial !== null)
     invalidateChanged(fetchedGroups)
   }
   catch (error) {
@@ -545,7 +560,9 @@ function reloadBoth() {
 function reconcileMember() {
   if (!visible.value || !props.member) return
   if (keyOfRow(target.value!) === baselineKey) return
-  if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
+  // 親の割当が分からないだけなら「変わった」とは扱わず、取り直して判定を保留する。
+  const known = Array.isArray(target.value!.permissionGroups)
+  if (known && !loading.value && !loadFailed.value && changed.value) outdated.value = true
   else void load()
 }
 
@@ -691,6 +708,8 @@ async function save() {
         const now = latestGroups.find(g => g.id === id)
         return !!now && permissionGroupFingerprint(now) === seen
       }
+      // 対象の行・割当が取れなければ一致も不一致も判定できない。送らずに読み込み直しを案内し、選択は判定できるまで持つ。
+      if (!row?.permissionGroups) carried ??= captureIntent()
       if (!row?.permissionGroups || baselineOf(row.roleName, row.permissionGroups) !== started || !consented.every(unchanged)) {
         throw new StaleBaselineError()
       }

@@ -43,7 +43,8 @@ const props = defineProps<{
     id: number
     name: string
     targetRole?: string
-    permissions: string[]
+    /** 無ければ未取得（「権限なし」とはみなさない）。 */
+    permissions?: string[]
     retainedByExtendedScope?: string[]
     restrictedByExtendedScope?: boolean
   } | null
@@ -152,6 +153,10 @@ const catalogView = ref<ExtendedScopeView | null>(null)
  * `keep` は、同じ対象の取り直し。名前・対象ロール・選択を残してカタログだけを取り直し、
  * 選べなくなった分だけを選択から外す（`reconcileSelection`）。
  */
+/** 編集対象の保存内容（対象ロールと権限）が分かっているか。新規作成は常に分かる。 */
+const targetKnown = () => !props.group
+  || (Array.isArray(props.group.permissions) && typeof props.group.targetRole === 'string')
+
 async function init(keep = false, quiet = false) {
   const seq = ++requestSeq
   savedOk.value = false
@@ -179,6 +184,12 @@ async function init(keep = false, quiet = false) {
       loadFailed.value = true
       return
     }
+  }
+  // 分からないグループは、空や既定値とみなして編集させない（判定を保留し、取り直しを案内する）。
+  if (!targetKnown()) {
+    loadFailed.value = true
+    loading.value = false
+    return
   }
   if (!keep) {
     name.value = props.group?.name ?? ''
@@ -259,7 +270,9 @@ function applyReload({ quiet = false } = {}) {
     return
   }
   deferred = false
-  const changedTarget = !!props.group && baseline !== null && permissionGroupFingerprint(props.group) !== baseline
+  // 分からない間は「変わった」とも判定しない（入力を残して、分かってから見比べる）。
+  const changedTarget = targetKnown() && !!props.group && baseline !== null
+    && permissionGroupFingerprint(props.group) !== baseline
   // カタログを一度も取れていなければ、残す入力は無い。
   const keep = entered && !changedTarget && !settled && !outdated.value
   dismiss('refreshed', changedTarget && !outdated.value && !settled && !quiet)
@@ -276,7 +289,9 @@ watch(saving, (now) => {
 /** 取得の失敗からの再試行。入力欄を表示済みなら、入力を残して取り直す。 */
 function retry() {
   viewRetried = false
-  void init(entered)
+  // 対象が分からない場合は、親の一覧から取り直す（取り直せば `generation` で反映する）。
+  if (!targetKnown()) emit('reload')
+  else void init(entered)
 }
 
 onBeforeUnmount(() => {
@@ -447,7 +462,7 @@ watch([extendedScopeConfirmedOpen, loading, saving, () => !!props.groupsLoading,
 const sendableIds = computed(() => new Set([
   ...visibleCatalog.value.map(item => item.id),
   ...(props.hideFileOptions
-    ? catalog.value.filter(item => FILE_PERMISSION_NAMES.includes(item.name) && props.group?.permissions.includes(item.name)).map(item => item.id)
+    ? catalog.value.filter(item => FILE_PERMISSION_NAMES.includes(item.name) && props.group?.permissions?.includes(item.name)).map(item => item.id)
     : []),
 ]))
 const allShown = (ids: Iterable<number>) => [...ids].every(id => sendableIds.value.has(id))

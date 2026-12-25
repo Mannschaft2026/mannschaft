@@ -3005,6 +3005,138 @@ describe('送る入力は、画面に表示している選択肢にすべて含�
   })
 })
 
+describe('照合の前提が分からない間は判定せず、未保存の入力を持ち続ける', () => {
+  const box = (w: { find: Page['find'] }, id: string) => w.find(`[data-testid="${id}"]`).element as HTMLInputElement
+  async function relist() {
+    server.view = server.view === 'OPEN' ? 'CLOSED' : 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+  }
+  const noNotice = () => {
+    expect(boundary.warn).not.toHaveBeenCalled()
+    expect(boundary.error).not.toHaveBeenCalled()
+  }
+  async function selected() {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    // 対象と違うロールのグループがあると、取り直しで対象の行も取り直す。
+    server.stored = [...server.stored, { id: 10, name: '副', targetRole: 'DEPUTY_ADMIN', permissions: ['MANAGE_POSTS'] }]
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    boundary.warn.mockReset()
+    boundary.error.mockReset()
+    return w
+  }
+  const submitted = () => (server.writes.at(-1)!.body as { groupIds: number[] }).groupIds
+
+  it.each([
+    ['対象の行が取得ページにいない', () => { server.assignments = {} }],
+    ['対象の行の割当が null', () => { server.unknownAssignments = [42] }],
+  ])('%s: 保存させず、再試行で割当を取れたら選択が戻る', async (_, lose) => {
+    const w = await selected()
+    lose()
+    await relist()
+    expect(w.find('[data-testid="pg-current-unknown"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
+    // 分からないまま再試行しても、入力は捨てない。
+    await w.find('[data-testid="pg-unknown-reload"]').trigger('click')
+    await settle()
+    server.assignments = { 42: [] }
+    server.unknownAssignments = []
+    await w.find('[data-testid="pg-unknown-reload"]').trigger('click')
+    await settle()
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    noNotice()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect(submitted()).toEqual([3])
+  })
+
+  it('親が渡す割当が一時的に分からなくなっても、戻れば選択が残る', async () => {
+    const w = await selected()
+    const member = w.props('member')!
+    // 親の値も、取り直した対象の行も、割当が分からない。
+    server.unknownAssignments = [42]
+    await w.setProps({ member: { ...member, permissionGroups: null } })
+    await settle()
+    expect(w.find('[data-testid="pg-assign-submit"]').exists()).toBe(false)
+    server.unknownAssignments = []
+    await w.setProps({ member: { ...member, permissionGroups: [] } })
+    await settle()
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    noNotice()
+  })
+
+  it.each([
+    ['対象の行が取得ページにいない', () => { server.assignments = {} }],
+    ['対象の行の割当が null', () => { server.unknownAssignments = [42] }],
+  ])('送る直前の照合で%s: 送らず、読み込み直して割当を取れたら選択が戻る', async (_, lose) => {
+    const w = await selected()
+    lose()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect(sent()).toHaveLength(0)
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    // 分からないうちの読み込み直しでは、入力を捨てない。
+    await w.find('[data-testid="pg-reload"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-current-unknown"]').exists()).toBe(true)
+    server.assignments = { 42: [] }
+    server.unknownAssignments = []
+    await w.find('[data-testid="pg-unknown-reload"]').trigger('click')
+    await settle()
+    expect(box(w, 'pg-check-3').checked).toBe(true)
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect(submitted()).toEqual([3])
+  })
+
+  // チーム・組織の一覧は権限の欠けを表示できない（型で必須）。欠けが型で許される管理画面と、共通のダイアログで確かめる。
+  describe('管理の編集ダイアログ', () => {
+    const name = '[data-testid="pf-name"], [data-testid="admin-pg-name"]'
+    async function openEdit() {
+      server.view = 'OPEN'
+      const w = await mountPage(AdminPermissionGroupsPage)
+      ;(w.vm as unknown as AdminVm).openEdit({ id: 3 })
+      await settle()
+      await w.find(name).setValue('改名中')
+      await w.find('[data-testid="pf-perm-4"]').setValue(true)
+      boundary.warn.mockReset()
+      boundary.error.mockReset()
+      return w
+    }
+
+    it('対象の権限が分からない間は空とみなさず、保存させず、再試行で入力が戻る', async () => {
+      const w = await openEdit()
+      server.omitPermissions = true
+      await relist()
+      expect(w.find('[data-testid="pf-load-error"]').exists()).toBe(true)
+      expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+      noNotice()
+      server.omitPermissions = false
+      await w.find('[data-testid="pf-retry"]').trigger('click')
+      await settle()
+      expect((w.find(name).element as HTMLInputElement).value).toBe('改名中')
+      expect(box(w, 'pf-perm-4').checked).toBe(true)
+      expect(box(w, 'pf-perm-2').checked).toBe(true)
+    })
+  })
+
+  it('開いた時点で対象の権限が分からなければ、空とみなして保存させない', async () => {
+    server.view = 'OPEN'
+    const w = await mountSuspended(TeamPermissionGroupFormDialog, {
+      props: { visible: true, teamSlug: 'team-1', scopeType: 'team', teamId: 7, group: { id: 3, name: '予定', targetRole: 'MEMBER' }, canGrantAdminOnly: true, groupsView: 'OPEN' },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    expect(w.find('[data-testid="pf-load-error"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+    // 再試行は親の一覧の取り直しを頼む。
+    await w.find('[data-testid="pf-retry"]').trigger('click')
+    expect(w.emitted('reload')).toHaveLength(1)
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

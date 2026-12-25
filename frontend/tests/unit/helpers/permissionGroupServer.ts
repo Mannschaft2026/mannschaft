@@ -61,6 +61,10 @@ export function createPermissionGroupServer() {
     /** GET の失敗（取り直しの失敗の再現）。 */
     failGroups: false,
     failCatalog: false,
+    /** 一覧の応答からグループの権限を欠く（未取得の再現）。 */
+    omitPermissions: false,
+    /** メンバー一覧が割当を返さない（null）利用者。 */
+    unknownAssignments: [] as number[],
     /** カタログが正常応答で 0 件を返す（異常の再現）。 */
     emptyCatalog: false,
     /** 対象ロールが限られる権限など、試練ごとに足すカタログの項目。 */
@@ -104,6 +108,8 @@ export function createPermissionGroupServer() {
       server.rejectOnce = null
       server.failGroups = false
       server.failCatalog = false
+      server.omitPermissions = false
+      server.unknownAssignments = []
       server.emptyCatalog = false
       server.extraCatalog = []
       server.failGroupsAfterWrite = false
@@ -191,7 +197,7 @@ export function createPermissionGroupServer() {
         server.gets.members++
         if (server.failMembers) throw apiError(500, 'COMMON_999')
         const data = Object.entries(server.assignments).map(([userId, ids]) => ({
-          userId: Number(userId), displayName: `利用者${userId}`, roleName: server.roles[Number(userId)] ?? 'MEMBER', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, permissionGroups: ids.map(id => ({ id, name: String(id) })),
+          userId: Number(userId), displayName: `利用者${userId}`, roleName: server.roles[Number(userId)] ?? 'MEMBER', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, permissionGroups: server.unknownAssignments.includes(Number(userId)) ? null : ids.map(id => ({ id, name: String(id) })),
         }))
         if (server.holdMembers) {
           const hold = server.holdMembers
@@ -209,7 +215,7 @@ export function createPermissionGroupServer() {
         ...group,
         createdAt: '2026-01-01T00:00:00',
         memberCount: 0,
-        permissions: group.permissions.filter(name => !hidden || name !== OUT_OF_SCOPE),
+        permissions: server.omitPermissions ? undefined : group.permissions.filter(name => !hidden || name !== OUT_OF_SCOPE),
         restrictedByExtendedScope: closed && group.permissions.includes(OUT_OF_SCOPE),
         retainedByExtendedScope: closed && !hidden ? group.permissions.filter(name => name === OUT_OF_SCOPE) : [],
       }))

@@ -160,10 +160,7 @@ const fileOptionsAvailable = computed(() => featureFlags.closureState === 'open'
 
 const showForm = ref(false)
 const editingId = ref<number | null>(null)
-const editingGroup = computed(() => {
-  const group = groups.value.find(g => g.id === editingId.value)
-  return group ? { ...group, permissions: group.permissions ?? [] } : null
-})
+const editingGroup = computed(() => groups.value.find(g => g.id === editingId.value) ?? null)
 
 function closeForm() {
   showForm.value = false
