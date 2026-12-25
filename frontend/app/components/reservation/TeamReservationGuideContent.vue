@@ -7,17 +7,17 @@
  * いたが、マスター評「作成者の私でさえ使い方がわからない」を受け、タブごとに実際の操作導線
  * （マトリックス予約・グループ予約・週間テンプレート等）に沿った手順へ全面書き直しした。
  *
- * 予約一覧タブ（activeTab=1）のみ isAdminOrDeputy で内容を出し分ける
- * （ReservationList 自体が isAdminOrDeputy で team/mine を切り替えるため、それに合わせる）。
+ * 予約一覧タブ（activeTab=1）のみ canManageReservation で内容を出し分ける
+ * （Panel がこの条件で ReservationList の team/mine を切り替えるため、それに合わせる。CMP-261225-0240）。
  * 予約対象の管理タブ（activeTab=2）・緊急休業タブ（activeTab=3）は Panel 側で
- * 既に v-if="isAdmin" / v-if="isAdminOrDeputy" によりタブそのものが管理者以外に見えないため、
+ * 既にタブそのものが管理できない人に見えない（予約対象タブは権限のない副管理者に呼び方の設定だけ見せる）ため、
  * ガイド側での追加の出し分けは不要。
  *
  * 連番オブジェクト（steps）は tm で取得し配列化して描画する（既存 resolveList 方式踏襲）。
  */
 const props = defineProps<{
-  isAdmin: boolean
-  isAdminOrDeputy: boolean
+  /** 予約を管理できるか（ADMIN・MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN）。 */
+  canManageReservation: boolean
   activeTab: number
   /** 予約対象管理カードから開いた場合は該当カードのガイドだけを表示する。 */
   managementSection?: string | null
@@ -116,7 +116,7 @@ const cards = computed<GuideCard[]>(() => {
   }
   switch (props.activeTab) {
     case 1:
-      return props.isAdminOrDeputy ? listAdminCards : listMemberCards
+      return props.canManageReservation ? listAdminCards : listMemberCards
     case 2:
       return lineManageCards
     case 3:

@@ -28,7 +28,8 @@ const notification = useNotification()
 const { handleApiError } = useErrorHandler()
 // 多重防御（defense-in-depth）: 親タブの v-if に加え、破壊的操作ボタンを本コンポーネントでも
 // ロールで制御する。BE が本防御線だが、別画面から再利用された際の誤表示を防ぐ。
-const { isAdmin, loadPermissions } = useRoleAccess('team', computed(() => props.teamId))
+// 管理操作は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ（CMP-261225-0240）。
+const { canManageReservation, loadPermissions } = useReservationPermission(computed(() => props.teamId))
 
 /** 呼称の動的差し込み（F03.4.5 §5.2）: メニューの提供先ライン選択ラベルに使う。 */
 const { resourceName, load: loadResourceName } = useResourceName(computed(() => props.teamId))
@@ -228,7 +229,7 @@ defineExpose({ refresh: loadMenus, items: menus })
     <div class="mb-4 flex items-center justify-between">
       <h3 class="text-lg font-semibold">{{ t('reservation.menu.title') }}</h3>
       <Button
-        v-if="isAdmin"
+        v-if="canManageReservation"
         :label="t('reservation.menu.add')"
         icon="pi pi-plus"
         size="small"
@@ -268,17 +269,17 @@ defineExpose({ refresh: loadMenus, items: menus })
             {{ menu.description }}
           </p>
         </div>
-        <Button v-if="isAdmin" icon="pi pi-pencil" text rounded size="small" @click="openEdit(menu)" />
-        <Button v-if="isAdmin" icon="pi pi-trash" text rounded size="small" severity="danger" @click="remove(menu)" />
+        <Button v-if="canManageReservation" icon="pi pi-pencil" text rounded size="small" @click="openEdit(menu)" />
+        <Button v-if="canManageReservation" icon="pi pi-trash" text rounded size="small" severity="danger" @click="remove(menu)" />
       </div>
     </div>
     <DashboardEmptyState
       v-else
       icon="pi pi-book"
       :message="t('reservation.menu.empty_state')"
-      :sub-message="isAdmin ? t('reservation.menu.empty_state_hint') : undefined"
+      :sub-message="canManageReservation ? t('reservation.menu.empty_state_hint') : undefined"
     >
-      <template v-if="isAdmin" #action>
+      <template v-if="canManageReservation" #action>
         <Button
           :label="t('reservation.menu.add')"
           icon="pi pi-plus"

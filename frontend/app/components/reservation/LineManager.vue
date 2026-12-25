@@ -11,7 +11,8 @@ const notification = useNotification()
 const confirm = useConfirm()
 // 多重防御（defense-in-depth）: 親タブの v-if に加え、破壊的操作ボタンを本コンポーネントでも
 // ロールで制御する。BE が本防御線だが、別画面から再利用された際の誤表示を防ぐ。
-const { isAdmin, loadPermissions } = useRoleAccess('team', computed(() => props.teamId))
+// 管理操作は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ（CMP-261225-0240）。
+const { canManageReservation, loadPermissions } = useReservationPermission(computed(() => props.teamId))
 
 /** 呼称の動的差し込み（F03.4.5 §5.2）: 見出し・追加ボタンに使う。 */
 const { resourceName, load: loadResourceName } = useResourceName(computed(() => props.teamId))
@@ -130,13 +131,13 @@ defineExpose({ refresh, items: lines })
   <div>
     <div class="mb-4 flex items-center justify-between">
       <h3 class="text-lg font-semibold">{{ t('reservation.line_manage_title', { resourceName }) }}</h3>
-      <Button v-if="isAdmin" :label="t('reservation.button.add_line', { resourceName })" icon="pi pi-plus" size="small" @click="openCreate" />
+      <Button v-if="canManageReservation" :label="t('reservation.button.add_line', { resourceName })" icon="pi pi-plus" size="small" @click="openCreate" />
     </div>
     <div v-if="loading"><Skeleton v-for="i in 3" :key="i" height="3rem" class="mb-2" /></div>
     <div v-else-if="lines.length > 0" class="space-y-2">
       <div v-for="(line, index) in lines" :key="line.id" class="flex items-center gap-3 rounded-lg border border-surface-300 p-3 dark:border-surface-600">
         <!-- 並び順編集（F03.4.5 §5.4）: ADMIN限定の上下移動ボタン -->
-        <div v-if="isAdmin" class="flex flex-col">
+        <div v-if="canManageReservation" class="flex flex-col">
           <Button
             icon="pi pi-chevron-up"
             text
@@ -162,8 +163,8 @@ defineExpose({ refresh, items: lines })
           <p class="font-medium">{{ line.meta?.name }}</p>
           <p class="text-xs text-surface-500">{{ line.meta?.isActive ? t('reservation.state.active') : t('reservation.state.inactive') }}</p>
         </div>
-        <Button v-if="isAdmin" icon="pi pi-pencil" text rounded size="small" @click="openEdit(line)" />
-        <Button v-if="isAdmin" icon="pi pi-trash" text rounded size="small" severity="danger" @click="remove(line.id ?? 0)" />
+        <Button v-if="canManageReservation" icon="pi pi-pencil" text rounded size="small" @click="openEdit(line)" />
+        <Button v-if="canManageReservation" icon="pi pi-trash" text rounded size="small" severity="danger" @click="remove(line.id ?? 0)" />
       </div>
     </div>
     <DashboardEmptyState v-else icon="pi pi-list" :message="t('reservation.empty.no_lines_yet')" />

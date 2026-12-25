@@ -28,6 +28,10 @@ vi.mock('~/composables/useReservationApi', () => ({
 
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: ref(true),
+  // useReservationPermission（CMP-261225-0240）の判定材料: チーム ADMIN として取得済み。
+  isScopeAdmin: ref(true),
+  roleLoadFailed: ref(false),
+  permissions: ref<string[]>([]),
   isAdminOrDeputy: ref(true),
   isMember: ref(true),
   roleName: ref('ADMIN'),

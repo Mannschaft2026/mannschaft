@@ -23,7 +23,7 @@ export interface WaitlistDialogContext {
 const props = defineProps<{
   visible: boolean
   teamId: string
-  isAdmin: boolean
+  canManageReservation: boolean
   resourceName: string
   context: WaitlistDialogContext | null
   /** このチームで自分が WAITING 登録済みの slotId 集合（親が listMyWaitlist から算出）。 */
@@ -53,7 +53,7 @@ function fmt(time: string): string {
 
 /** ダイアログを開いたときのみ1回呼ぶ（ADMIN専用API・グリッド全セル分のN+1回避）。 */
 async function loadAdminCount() {
-  if (!props.isAdmin || !props.context) return
+  if (!props.canManageReservation || !props.context) return
   adminCountLoading.value = true
   try {
     const res = await reservationApi.getWaitlistCount(props.teamId, props.context.slotId)
@@ -176,7 +176,7 @@ async function cancelWaiting() {
       <p class="text-xs text-surface-600 dark:text-surface-300">
         {{ t('reservation.waitlist.notice') }}
       </p>
-      <p v-if="isAdmin" class="text-xs text-surface-500" data-testid="waitlist-admin-count">
+      <p v-if="canManageReservation" class="text-xs text-surface-500" data-testid="waitlist-admin-count">
         <template v-if="adminCountLoading">…</template>
         <template v-else-if="adminCount != null">{{ t('reservation.waitlist.admin_count', { n: adminCount }) }}</template>
       </p>

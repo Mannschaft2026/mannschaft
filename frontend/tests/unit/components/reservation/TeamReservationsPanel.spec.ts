@@ -9,6 +9,10 @@ import SlotMatrixPicker from '~/components/reservation/SlotMatrixPicker.vue'
 import ReservationUnavailabilityManager from '~/components/reservation/ReservationUnavailabilityManager.vue'
 import ReservationResourceNameSettings from '~/components/reservation/ReservationResourceNameSettings.vue'
 import LineManager from '~/components/reservation/LineManager.vue'
+import MenuManager from '~/components/reservation/MenuManager.vue'
+import SlotManager from '~/components/reservation/SlotManager.vue'
+import WeeklyScheduleManager from '~/components/reservation/WeeklyScheduleManager.vue'
+import EmergencyClosureForm from '~/components/reservation/EmergencyClosureForm.vue'
 
 vi.mock('~/composables/useTeamShellContext', () => ({
   useTeamShellContext: () => ({ team: ref({ timezone: 'America/New_York' }) }),
@@ -82,14 +86,29 @@ vi.mock('~/composables/useEmergencyClosureApi', () => ({
 }))
 
 /** useRoleAccess のロールを動的に切り替えるための可変オブジェクト（AC-6/AC-7 で admin=true に上書きする）。 */
-const roleOverride = { isAdmin: false, isAdminOrDeputy: false, roleName: 'MEMBER' }
+const roleOverride = {
+  isAdmin: false,
+  isAdminOrDeputy: false,
+  roleName: 'MEMBER' as string | null,
+  /** /me/permissions の permissions（CMP-261225-0240: 副管理者の MANAGE_RESERVATIONS の有無）。 */
+  permissions: [] as string[],
+  /** 権限の取得に失敗したか（CMP-261225-0240 AC-10: 失敗は権限なしとして表示する）。 */
+  roleLoadFailed: false,
+}
 
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdmin: ref(roleOverride.isAdmin),
   isAdminOrDeputy: ref(roleOverride.isAdminOrDeputy),
+  isScopeAdmin: ref(roleOverride.roleName === 'ADMIN'),
   isMember: ref(true),
   roleName: ref(roleOverride.roleName),
-  loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
+  permissions: ref([...roleOverride.permissions]),
+  roleResolved: ref(true),
+  roleLoadFailed: ref(roleOverride.roleLoadFailed),
+  loading: ref(false),
+  loadPermissions: vi.fn().mockResolvedValue(
+    roleOverride.roleLoadFailed ? { ok: false, error: new Error('load failed') } : { ok: true },
+  ),
 }))
 
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }))
@@ -135,6 +154,8 @@ beforeEach(() => {
   roleOverride.isAdmin = false
   roleOverride.isAdminOrDeputy = false
   roleOverride.roleName = 'MEMBER'
+  roleOverride.permissions = []
+  roleOverride.roleLoadFailed = false
 })
 
 describe('TeamReservationsPanel.vue 予約直後の再読込結線', () => {
@@ -468,44 +489,113 @@ describe('TeamReservationsPanel.vue 予約直後の再読込結線', () => {
     expect(weeklyCard.text()).not.toContain('0')
   })
 
-  it('AC-DEPUTY-1（マスター裁可2026-07-11）: DEPUTY_ADMIN は②予約対象タブが見える（呼称設定のためタブ開放）', async () => {
-    // 副管理者: isAdmin=false・isAdminOrDeputy=true。②タブが表示され、タブ数は
-    // 予約する/予約一覧/②予約対象/緊急休業 の4つ（緊急休業も isAdminOrDeputy 表示）。
+  /** CMP-261225-0240: 副管理者は MANAGE_RESERVATIONS の有無で出し分ける（ADMIN と同じ操作か、呼び方の設定だけか）。 */
+  function asDeputy(permissions: string[]) {
     roleOverride.isAdmin = false
     roleOverride.isAdminOrDeputy = true
     roleOverride.roleName = 'DEPUTY_ADMIN'
+    roleOverride.permissions = permissions
+  }
+
+  const DEPUTY_HINT_EN = 'you can only change what bookable items are called'
+
+  it('AC-10（CMP-261225-0240）: 権限のない DEPUTY_ADMIN には緊急休業タブを出さず、予約一覧は自分の予約だけにする', async () => {
+    asDeputy([])
     const wrapper = await mountSuspended(TeamReservationsPanel, {
       props: { teamId: 'team-slug' },
     })
     await flushPromises()
 
     const tabs = wrapper.findAll('[role="tab"]')
-    // 予約する / 予約一覧 / ②予約対象(呼称) / 緊急休業
-    expect(tabs).toHaveLength(4)
-    // 管理者/副管理者は予約一覧ラベル（自分の予約ではない）
-    expect(tabs[1]!.text()).toBe('Reservations')
-    // ②タブが存在し「Bookable Item Management」ラベル（DEFAULT フォールバック）
-    expect(tabs[2]!.text()).toBe('Bookable Item Management')
+    // 予約する / 自分の予約 / 予約対象（呼び方の設定のみ）。緊急休業タブは出さない
+    expect(tabs.map(tab => tab.text())).toEqual(['Book', 'My Reservations', 'Bookable Item Management'])
+    expect(wrapper.text()).not.toContain('Emergency closure')
+
+    const list = wrapper.findComponent(ReservationList)
+    expect(list.props('mode')).toBe('mine')
+    expect(list.props('canManage')).toBe(false)
+    expect(mockListMyReservations).toHaveBeenCalled()
   })
 
-  it('AC-DEPUTY-2（マスター裁可2026-07-11）: DEPUTY_ADMIN の②タブは呼称設定のみ編集可・ライン/メニュー管理は非表示（ADMIN限定維持）', async () => {
-    roleOverride.isAdmin = false
-    roleOverride.isAdminOrDeputy = true
-    roleOverride.roleName = 'DEPUTY_ADMIN'
+  it('AC-10（CMP-261225-0240）: 権限のない DEPUTY_ADMIN の予約対象タブは、呼び方の設定と新しい案内文だけになる', async () => {
+    asDeputy([])
     const wrapper = await mountSuspended(TeamReservationsPanel, {
       props: { teamId: 'team-slug' },
     })
     await flushPromises()
 
-    // 呼称設定コンポーネントが描画され、disabled=false（=編集可）で渡っている
     const resourceNameSettings = wrapper.findComponent(ReservationResourceNameSettings)
     expect(resourceNameSettings.exists()).toBe(true)
     expect(resourceNameSettings.props('disabled')).toBe(false)
-
-    // ライン管理は ADMIN 限定のため DEPUTY_ADMIN には描画されない（物理的に非表示＝閲覧すら不可）
+    // ライン・メニュー・枠の管理と詳細設定は描画しない
     expect(wrapper.findComponent(LineManager).exists()).toBe(false)
-    // 副管理者向けの注意文（呼称のみ変更可）が表示される
-    expect(wrapper.text()).toContain('Deputy admins can only change')
+    expect(wrapper.findComponent(MenuManager).exists()).toBe(false)
+    expect(wrapper.findComponent(SlotManager).exists()).toBe(false)
+    expect(wrapper.findComponent(WeeklyScheduleManager).exists()).toBe(false)
+    expect(wrapper.findComponent(EmergencyClosureForm).exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid^="management-card-"]')).toHaveLength(0)
+    // 新しい案内文: 権限がないこと・管理者が権限グループで『予約の管理』を付与する必要があることを伝える
+    const hint = wrapper.find('[data-testid="reservation-deputy-hint"]')
+    expect(hint.exists()).toBe(true)
+    expect(hint.text()).toContain(DEPUTY_HINT_EN)
+    expect(hint.text()).toContain('Manage reservations')
+  })
+
+  it('AC-10（CMP-261225-0240）: MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN には ADMIN と同じ操作を出し、案内文は出さない', async () => {
+    asDeputy(['MANAGE_RESERVATIONS'])
+    const wrapper = await mountSuspended(TeamReservationsPanel, {
+      props: { teamId: 'team-slug' },
+    })
+    await flushPromises()
+
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map(tab => tab.text())).toEqual(['Book', 'Reservations', 'Bookable Item Management', 'Emergency closure'])
+    const list = wrapper.findComponent(ReservationList)
+    expect(list.props('mode')).toBe('team')
+    expect(list.props('canManage')).toBe(true)
+    expect(wrapper.findComponent(LineManager).exists()).toBe(true)
+    expect(wrapper.findComponent(MenuManager).exists()).toBe(true)
+    expect(wrapper.findComponent(SlotManager).exists()).toBe(true)
+    expect(wrapper.findComponent(WeeklyScheduleManager).exists()).toBe(true)
+    expect(wrapper.findComponent(EmergencyClosureForm).exists()).toBe(true)
+    expect(wrapper.findComponent(SlotMatrixPicker).props('canManageReservation')).toBe(true)
+    // 詳細設定（公開・ポリシー・予約不可・通知先）も ADMIN と同じく編集できる（Q2）
+    expect(wrapper.findComponent(ReservationUnavailabilityManager).props('disabled')).toBe(false)
+    expect(wrapper.find('[data-testid="reservation-deputy-hint"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(DEPUTY_HINT_EN)
+  })
+
+  it('AC-10（CMP-261225-0240）: 権限のない DEPUTY_ADMIN は URL の tab=closure を予約タブへ戻し、tab=manage は呼び方の設定を開く', async () => {
+    asDeputy([])
+    const closure = await mountSuspended(TeamReservationsPanel, {
+      props: { teamId: 'team-slug' },
+      route: '/?tab=closure',
+    })
+    await flushPromises()
+    expect(closure.findComponent({ name: 'Tabs' }).props('value')).toBe(0)
+    expect(closure.findComponent(EmergencyClosureForm).exists()).toBe(false)
+
+    const manage = await mountSuspended(TeamReservationsPanel, {
+      props: { teamId: 'team-slug' },
+      route: '/?tab=manage',
+    })
+    await flushPromises()
+    expect(manage.findComponent({ name: 'Tabs' }).props('value')).toBe(2)
+    expect(manage.findAll('[role="tab"]')[2]!.attributes('aria-selected')).toBe('true')
+  })
+
+  it('AC-10（CMP-261225-0240）: 権限の取得に失敗したら、権限なしとして管理タブを出さない', async () => {
+    asDeputy(['MANAGE_RESERVATIONS'])
+    roleOverride.roleLoadFailed = true
+    const wrapper = await mountSuspended(TeamReservationsPanel, {
+      props: { teamId: 'team-slug' },
+    })
+    await flushPromises()
+
+    const tabs = wrapper.findAll('[role="tab"]')
+    expect(tabs.map(tab => tab.text())).toEqual(['Book', 'My Reservations'])
+    expect(wrapper.findComponent(ReservationList).props('mode')).toBe('mine')
+    expect(wrapper.findComponent(LineManager).exists()).toBe(false)
   })
 
   it('AC-DEPUTY-3: ADMIN は従来どおり②タブでライン管理＋呼称設定の両方が編集可（回帰確認）', async () => {
@@ -523,6 +613,6 @@ describe('TeamReservationsPanel.vue 予約直後の再読込結線', () => {
     expect(resourceNameSettings.exists()).toBe(true)
     expect(resourceNameSettings.props('disabled')).toBe(false)
     // ADMIN には副管理者向け注意文は出さない（DEPUTY 専用ビューではないため）
-    expect(wrapper.text()).not.toContain('Deputy admins can only change')
+    expect(wrapper.find('[data-testid="reservation-deputy-hint"]').exists()).toBe(false)
   })
 })
