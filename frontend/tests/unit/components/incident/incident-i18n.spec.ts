@@ -14,7 +14,7 @@ import IncidentList from '~/components/incident/IncidentList.vue'
 const { api, notice } = vi.hoisted(() => {
   const names = [
     'listIncidents', 'getIncident', 'reportIncident', 'updateIncident', 'deleteIncident', 'changeStatus',
-    'assignIncident', 'getComments', 'listCategories', 'createCategory', 'updateCategory', 'deleteCategory',
+    'assignIncident', 'getComments', 'getStatusHistories', 'listCategories', 'createCategory', 'updateCategory', 'deleteCategory',
   ] as const
   return {
     api: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>,
@@ -27,9 +27,9 @@ mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async 
 
 const HOUR = 3_600_000
 const incident = {
-  id: 1, scopeType: 'ORGANIZATION', scopeId: '42', categoryId: null, title: '停電', description: null, status: 'OPEN',
+  id: 1, scopeType: 'ORGANIZATION', scopeId: '42', categoryId: null, title: '停電', description: null, status: 'REPORTED',
   priority: 'HIGH', slaDeadline: '2026-12-01T00:00:00', isSlaBreached: true, reportedBy: 1, workflowRequestId: null,
-  createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00',
+  createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00', allowedTransitions: ['ACKNOWLEDGED'], canEdit: true,
 }
 const category = {
   id: 5, scopeType: 'ORGANIZATION', scopeId: '42', name: '設備', description: '建物', icon: null, color: null,
@@ -71,6 +71,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.getIncident.mockResolvedValue({ data: incident })
   api.getComments.mockResolvedValue({ data: [] })
+  api.getStatusHistories.mockResolvedValue({ data: [] })
   api.listCategories.mockResolvedValue({ data: [category] })
 })
 afterEach(() => {
@@ -80,7 +81,7 @@ afterEach(() => {
 
 describe('一覧', () => {
   it('状態・優先度・SLA・期限・件数を日本語で出し、表示言語の切替に追従する', async () => {
-    const item = { id: 1, title: 'x', status: 'OPEN', priority: 'LOW', slaDeadline: null, isSlaBreached: false, reportedBy: 1, createdAt: '2026-12-01T00:00:00' }
+    const item = { id: 1, title: 'x', status: 'REPORTED', priority: 'LOW', slaDeadline: null, isSlaBreached: false, reportedBy: 1, createdAt: '2026-12-01T00:00:00' }
     api.listIncidents.mockResolvedValue({
       data: [
         { ...item, isSlaBreached: true, slaDeadline: '2026-12-01T00:00:00' },
@@ -91,13 +92,13 @@ describe('一覧', () => {
       meta: { page: 0, size: 20, total: 24, totalPages: 2 },
     })
     await mount(IncidentList, { ...scope, canManage: true })
-    expect(text()).toMatch(/オープン ?低 ?SLA超過.*期限: .*対応中 ?中 ?SLA間近.*解決済み ?高.*クローズ ?緊急/)
+    expect(text()).toMatch(/報告済み ?低 ?SLA超過.*期限: .*対応中 ?中 ?SLA間近.*解決済み ?高.*クローズ ?緊急/)
     expect(text()).toContain('1 / 2 (24件)')
     const { $i18n } = useNuxtApp()
     try {
       await $i18n.setLocale('en')
       await flushPromises()
-      expect(text()).toMatch(/Open ?Low ?SLA breached.*Due: .*In progress ?Medium ?SLA due soon.*Resolved ?High.*Closed ?Critical/)
+      expect(text()).toMatch(/Reported ?Low ?SLA breached.*Due: .*In progress ?Medium ?SLA due soon.*Resolved ?High.*Closed ?Critical/)
       expect(wrapper!.getComponent({ name: 'Select' }).props('options')).toContainEqual({ label: 'In progress', value: 'IN_PROGRESS' })
     } finally {
       await $i18n.setLocale('ja')
@@ -117,9 +118,9 @@ describe('一覧', () => {
 
 describe('詳細', () => {
   it('コメントと SLA を出し、状態変更・割当・削除の失敗を知らせる', async () => {
-    api.getComments.mockResolvedValue({ data: [{ id: 1, incidentId: 1, userId: 7, body: '確認中', createdAt: '2026-12-01T00:00:00' }] })
+    api.getComments.mockResolvedValue({ data: [{ id: 1, incidentId: 1, userId: 7, user: { id: 7, displayName: '山田' }, isInternal: false, body: '確認中', createdAt: '2026-12-01T00:00:00' }] })
     await mount(IncidentDetail, { incidentId: 1, canManage: true })
-    expect(text()).toMatch(/SLA超過.*報告日: .*更新日: .*期限: .*説明なし.*コメント 1件.*ユーザー #7/)
+    expect(text()).toMatch(/SLA超過.*報告日: .*更新日: .*期限: .*説明なし.*コメント 1件.*山田/)
 
     api.changeStatus.mockImplementation(failing)
     await click('ステータス変更')

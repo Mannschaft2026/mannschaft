@@ -29,11 +29,17 @@ const formSortOrder = ref<number | undefined>(undefined)
 const formIsActive = ref(true)
 
 const isEdit = computed(() => !!editTarget.value)
+const isColorInvalid = computed(() => {
+  const color = formColor.value.trim()
+  return color !== '' && !/^#[0-9A-Fa-f]{6}$/.test(color)
+})
 
 async function loadCategories() {
   loading.value = true
   try {
-    const res = await listCategories(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
+    const res = await listCategories(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId), {
+      includeInactive: true,
+    })
     categories.value = res.data
   } catch {
     showError(t('incident.category.load_failed'))
@@ -67,15 +73,16 @@ function openEdit(cat: IncidentCategoryResponse) {
 }
 
 async function onSubmit() {
-  if (!formName.value.trim() || submitting.value) return
+  if (!formName.value.trim() || isColorInvalid.value || submitting.value) return
   submitting.value = true
   try {
     if (isEdit.value && editTarget.value) {
       await updateCategory(editTarget.value.id, {
         name: formName.value.trim(),
-        description: formDescription.value.trim() || undefined,
-        icon: formIcon.value.trim() || undefined,
-        color: formColor.value.trim() || undefined,
+        // 空文字は消去（未指定は変更なし）
+        description: formDescription.value.trim(),
+        icon: formIcon.value.trim(),
+        color: formColor.value.trim(),
         slaHours: formSlaHours.value,
         isActive: formIsActive.value,
         sortOrder: formSortOrder.value,
@@ -193,20 +200,21 @@ watch(visible, (v) => {
       <div class="flex flex-col gap-4">
         <div>
           <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.name') }}</label>
-          <InputText v-model="formName" class="w-full" :placeholder="$t('incident.category.name_placeholder')" />
+          <InputText v-model="formName" maxlength="100" class="w-full" :placeholder="$t('incident.category.name_placeholder')" />
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ $t('incident.page.description') }}</label>
-          <InputText v-model="formDescription" class="w-full" :placeholder="$t('incident.category.description_placeholder')" />
+          <InputText v-model="formDescription" maxlength="500" class="w-full" :placeholder="$t('incident.category.description_placeholder')" />
         </div>
         <div class="flex gap-4">
           <div class="flex-1">
             <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.icon') }}</label>
-            <InputText v-model="formIcon" class="w-full" placeholder="pi pi-tag" />
+            <InputText v-model="formIcon" maxlength="30" class="w-full" placeholder="pi pi-tag" />
           </div>
           <div class="flex-1">
             <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.color') }}</label>
-            <InputText v-model="formColor" class="w-full" placeholder="#3B82F6" />
+            <InputText v-model="formColor" maxlength="7" class="w-full" placeholder="#3B82F6" :invalid="isColorInvalid" />
+            <small v-if="isColorInvalid" class="mt-1 block text-red-500">{{ $t('incident.category.color_invalid') }}</small>
           </div>
         </div>
         <div class="flex gap-4">
@@ -229,7 +237,7 @@ watch(visible, (v) => {
         <Button
           :label="isEdit ? $t('button.update') : $t('button.create')"
           :loading="submitting"
-          :disabled="!formName.trim()"
+          :disabled="!formName.trim() || isColorInvalid"
           @click="onSubmit"
         />
       </div>

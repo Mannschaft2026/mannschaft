@@ -16,6 +16,7 @@ const showEditDialog = ref(false)
 const showCategoryManager = ref(false)
 const editId = ref<number | undefined>(undefined)
 const listRef = ref<{ refresh: () => void } | null>(null)
+const detailRef = ref<{ refresh: () => void } | null>(null)
 
 const selectedIncidentId = computed(() => parseIncidentId(route.query.incidentId))
 
@@ -42,6 +43,16 @@ async function resolveScopeId() {
 
 function onSaved() {
   listRef.value?.refresh()
+}
+
+function onEdit() {
+  editId.value = selectedIncidentId.value ?? undefined
+  showEditDialog.value = true
+}
+
+function onEdited() {
+  listRef.value?.refresh()
+  detailRef.value?.refresh()
 }
 
 async function onSelect(incidentId: number) {
@@ -85,10 +96,12 @@ onGateOk(async () => {
         <template v-else-if="scopeId">
           <div v-if="selectedIncidentId" class="mx-auto max-w-3xl">
             <IncidentDetail
+              ref="detailRef"
               :incident-id="selectedIncidentId"
               :can-manage="isAdminOrDeputy"
               @back="onBack"
               @updated="onSaved"
+              @edit="onEdit"
             />
           </div>
 
@@ -116,7 +129,7 @@ onGateOk(async () => {
             scope-type="TEAM"
             :scope-id="scopeId"
             :edit-id="editId"
-            @saved="onSaved"
+            @saved="onEdited"
           />
 
           <IncidentCategoryManager
