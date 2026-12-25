@@ -960,6 +960,20 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
+        @DisplayName("AC-4(c): 非公開チームに SUPPORTER で在籍する SYSTEM_ADMIN の一覧は403、詳細・コメントは404")
+        void 非公開チームのサポーター在籍は一覧で403詳細とコメントで404() throws Exception {
+            makeMembersOnly(teamAId);
+            MembershipTestHelper.insertMembership(em, systemAdminId, ScopeType.TEAM, teamAId, RoleKind.SUPPORTER);
+            Long incidentId = insertIncident(teamAId, memberAId, "REPORTED");
+            em.flush();
+
+            assertSameAsOutsider(() -> listRequest("/api/v1/incidents", new Scope("TEAM", teamAId)),
+                    403, "COMMON_002");
+            assertConcealed(id -> get("/api/v1/incidents/{id}", id), incidentId, "INCIDENT_002");
+            assertConcealed(id -> get("/api/v1/incidents/{id}/comments", id), incidentId, "INCIDENT_002");
+        }
+
+        @Test
         @DisplayName("AC-5: チームの ADMIN（在籍あり）を兼ねる SYSTEM_ADMIN は、その割当の権限で一覧・詳細・内部コメントを見られる")
         void チームADMINを兼ねる場合は割当の権限で見られる() throws Exception {
             MembershipTestHelper.insertUserRole(em, systemAdminId, "ADMIN", teamAId, null);
