@@ -288,7 +288,7 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-6xl p-6">
+  <div class="mx-auto max-w-6xl p-4 md:p-6">
     <PageHeader :title="t('supportAccess.admin.title')">
       <template #actions>
         <Button
@@ -325,7 +325,7 @@ onMounted(async () => {
       :value="grants"
       :loading="loading"
       data-key="id"
-      class="mt-4"
+      class="mt-4 max-md:[&_td]:!px-2 max-md:[&_th]:!px-2"
       data-testid="support-access-table"
     >
       <template #empty>
@@ -334,7 +334,7 @@ onMounted(async () => {
         </p>
       </template>
       <!-- ALIC-4: スマホ幅で見出し・ボタンが1字ずつ折れて縦書き状になった。見出しとボタンは折り返さず、
-           日時の列は md 未満で隠して対象者の欄へ畳む（表の列を減らして横に送らずに読める） -->
+           日時の列は md 未満で隠して対象者の欄へ畳む。セルの左右の余白も md 未満では詰める（360 幅でも横に送らずに操作まで読める） -->
       <Column :header="t('supportAccess.admin.columns.target')" header-class="whitespace-nowrap">
         <template #body="{ data }">
           <div class="font-medium">

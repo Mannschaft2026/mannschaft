@@ -103,6 +103,8 @@ describe('ALIC-4 運営のサポート閲覧一覧はスマホ幅でも読める
     for (const th of [requestedHeader!, expiresHeader!]) {
       expect(classesOf(th.element)).toEqual(expect.arrayContaining(['hidden', 'md:table-cell']))
     }
+    // 360 幅でも操作の列まで収まるよう、md 未満ではセルの左右の余白を詰める
+    expect(classesOf(table.element)).toEqual(expect.arrayContaining(['max-md:[&_td]:!px-2', 'max-md:[&_th]:!px-2']))
     const compact = table.get('[data-testid="support-access-row-compact-dates"]')
     expect(classesOf(compact.element)).toContain('md:hidden')
     expect(compact.text()).toContain('依頼日時')

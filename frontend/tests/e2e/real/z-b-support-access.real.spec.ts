@@ -564,7 +564,8 @@ test.describe('F10.9 サポート閲覧 実機E2E', () => {
       await p.setViewportSize({ width, height: 844 })
       await gotoReady(p, '/system-admin/support-access')
       const table = p.getByTestId('support-access-table')
-      await expect(table.locator('tbody tr').first()).toBeVisible()
+      // 一覧の取得が終わり、行の操作ボタンが出てから測る
+      await expect(table.locator('tbody button').first()).toBeVisible()
       await expectSingleLineButtons(p, table.locator('tbody button'))
       const headers = table.locator('thead th:visible')
       for (let i = 0; i < await headers.count(); i++) {
