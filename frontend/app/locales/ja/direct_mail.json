@@ -1,0 +1,18 @@
+{
+  "directMail": {
+    "title": "ダイレクトメール",
+    "create": "メール作成",
+    "load_failed": "メール一覧の取得に失敗しました",
+    "empty": "メールがありません",
+    "sent_count": "{sent}/{total}送信",
+    "open_count": "開封{count}",
+    "status": {
+      "DRAFT": "下書き",
+      "SCHEDULED": "予約済み",
+      "SENDING": "送信中",
+      "SENT": "送信済み",
+      "FAILED": "送信失敗",
+      "CANCELLED": "キャンセル"
+    }
+  }
+}
