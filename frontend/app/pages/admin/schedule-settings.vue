@@ -5,10 +5,12 @@ import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
 definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 const scopeStore = useScopeStore()
-const scopeType = computed(() => scopeStore.current.type as 'team' | 'organization')
-const scopeId = computed(() => scopeStore.current.id ?? '')
+// 画面を開いたときのスコープに固定する。スコープが変わればページごと作り直される（key）ので追随は要らず、
+// 追随すると、退場アニメーション中の古い画面から新しいスコープへ保存・削除できてしまう。
+const scopeType = scopeStore.current.type as 'team' | 'organization'
+const scopeId = scopeStore.current.id ?? ''
 // 個人スコープは対象外。scopeId が確定せず load() が走らないため、案内を出してスピナー固着を防ぐ（CMP-260903-1358）。
-const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
+const isPersonalScope = scopeStore.current.type === 'personal'
 // checkAdminOrAbove（DEPUTY_ADMIN 以上）要求。直リンク防御（CMP-260917-1351 課題B）。
 useAdminScopeGuard('DEPUTY_ADMIN')
 const { t } = useI18n()
@@ -26,12 +28,18 @@ interface CategoryItem {
 
 /** 画面のスコープと違うカテゴリは、この画面の利用者には編集・削除の権限がない（BE は 403）。 */
 function isOtherScope(item: CategoryItem) {
-  return !!item.scope && item.scope !== scopeType.value.toUpperCase()
+  return !!item.scope && item.scope !== scopeType.toUpperCase()
 }
 
 /** 編集・削除できない理由。できるカテゴリは undefined。チームの画面に混ざるのは親組織のカテゴリだけ。 */
 function lockedReason(item: CategoryItem) {
   return isOtherScope(item) ? t('admin_scope.schedule_settings.organization_category_locked') : undefined
+}
+
+/** 編集・削除できないボタンの読み上げ名（操作名と理由）。 */
+function lockedLabel(action: string, item: CategoryItem) {
+  const reason = lockedReason(item)
+  return reason && `${action}: ${reason}`
 }
 
 const categories = ref<CategoryItem[]>([])
@@ -40,6 +48,8 @@ const showDialog = ref(false)
 const editingItem = ref<CategoryItem | null>(null)
 const form = ref({ name: '', color: '#3B82F6' })
 const saving = ref(false)
+const deleting = ref(false)
+const busy = computed(() => saving.value || deleting.value)
 
 const COLOR_PRESETS = [
   '#3B82F6', '#10B981', '#F59E0B', '#EF4444',
@@ -49,7 +59,7 @@ const COLOR_PRESETS = [
 async function load() {
   loading.value = true
   try {
-    const res = await getCategories(scopeType.value, scopeId.value)
+    const res = await getCategories(scopeType, scopeId)
     categories.value = (res.data as unknown as CategoryItem[])
   } catch {
     showError(t('admin_scope.schedule_settings.load_failed'))
@@ -71,38 +81,45 @@ function openEdit(item: CategoryItem) {
 }
 
 async function save() {
-  if (!showDialog.value || saving.value || !form.value.name) return
+  if (!showDialog.value || busy.value || !form.value.name) return
   saving.value = true
   try {
     if (editingItem.value) {
       await updateCategory(editingItem.value.id, form.value)
       success(t('admin_scope.schedule_settings.updated'))
     } else {
-      await createCategory(scopeType.value, scopeId.value, form.value)
+      await createCategory(scopeType, scopeId, form.value)
       success(t('admin_scope.schedule_settings.created'))
     }
     showDialog.value = false
-    await load()
   } catch {
     showError(t('admin_scope.schedule_settings.save_failed'))
+    return
   } finally {
     saving.value = false
   }
+  await load()
 }
 
 async function remove(item: CategoryItem) {
+  if (busy.value) return
   if (!confirm(t('admin_scope.schedule_settings.delete_confirm', { name: item.name }))) return
+  deleting.value = true
   try {
     await deleteCategory(item.id)
     success(t('admin_scope.schedule_settings.deleted'))
-    await load()
+    // 読み直しに失敗しても、消えたものをもう一度削除させない
+    categories.value = categories.value.filter((i) => i.id !== item.id)
   } catch {
     showError(t('admin_scope.schedule_settings.delete_failed'))
+    return
+  } finally {
+    deleting.value = false
   }
+  await load()
 }
 
-watch(scopeId, (v) => { if (v) load() })
-onMounted(() => { if (scopeId.value) load() })
+onMounted(() => { if (scopeId) load() })
 </script>
 
 <template>
@@ -146,8 +163,8 @@ onMounted(() => { if (scopeId.value) load() })
                 size="small"
                 text
                 severity="info"
-                :disabled="isOtherScope(data)"
-                :aria-label="lockedReason(data)"
+                :disabled="busy || isOtherScope(data)"
+                :aria-label="lockedLabel($t('button.edit'), data)"
                 @click="openEdit(data)"
               />
               <Button
@@ -155,8 +172,8 @@ onMounted(() => { if (scopeId.value) load() })
                 size="small"
                 text
                 severity="danger"
-                :disabled="data.isDefault || isOtherScope(data)"
-                :aria-label="lockedReason(data)"
+                :disabled="busy || data.isDefault || isOtherScope(data)"
+                :aria-label="lockedLabel($t('button.delete'), data)"
                 @click="remove(data)"
               />
             </div>
@@ -169,6 +186,8 @@ onMounted(() => { if (scopeId.value) load() })
       v-model:visible="showDialog"
       :header="editingItem ? $t('admin_scope.schedule_settings.dialog_edit_title') : $t('admin_scope.schedule_settings.dialog_add_title')"
       :style="{ width: '400px' }"
+      :closable="!saving"
+      :close-on-escape="!saving"
       modal
     >
       <div class="flex flex-col gap-4">
@@ -192,8 +211,8 @@ onMounted(() => { if (scopeId.value) load() })
         </div>
       </div>
       <template #footer>
-        <Button :label="$t('button.cancel')" severity="secondary" text @click="showDialog = false" />
-        <Button :label="$t('button.save')" :loading="saving" :disabled="!form.name" @click="save" />
+        <Button :label="$t('button.cancel')" severity="secondary" text :disabled="saving" @click="showDialog = false" />
+        <Button :label="$t('button.save')" :loading="saving" :disabled="deleting || !form.name" @click="save" />
       </template>
     </Dialog>
   </div>

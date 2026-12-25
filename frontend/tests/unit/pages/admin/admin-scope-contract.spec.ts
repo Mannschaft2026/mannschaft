@@ -4,7 +4,7 @@
  * composable をモックすると URL・メソッド・body の食い違いを見逃すため、モックは API 境界（useApi）・通知・
  * 入口ガード（別の番人で検査する）だけにする。
  */
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, type DOMWrapper } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import DashboardPage from '~/pages/admin/dashboard.vue'
@@ -97,7 +97,9 @@ describe('A. スケジュールのカテゴリ', () => {
     const { wrapper, row, rowButton } = await mountPage()
     expect(rowButton('組織行事', 'pi-pencil').disabled).toBe(true)
     expect(rowButton('組織行事', 'pi-trash').disabled).toBe(true)
-    expect(rowButton('組織行事', 'pi-pencil').getAttribute('aria-label')).toContain('組織のカテゴリです')
+    const reason = '組織のカテゴリです。組織の管理画面で変更できます'
+    expect(rowButton('組織行事', 'pi-pencil').getAttribute('aria-label')).toBe(`編集: ${reason}`)
+    expect(rowButton('組織行事', 'pi-trash').getAttribute('aria-label')).toBe(`削除: ${reason}`)
     expect(row('組織行事').find('[title*="組織の管理画面で変更できます"]').exists()).toBe(true)
     expect(rowButton('練習', 'pi-pencil').disabled).toBe(false)
     expect(rowButton('練習', 'pi-trash').disabled).toBe(false)
@@ -128,7 +130,7 @@ describe('B. 管理者ダッシュボード', () => {
   })
 
   async function mountPage() {
-    const wrapper = await mountSuspended(DashboardPage)
+    const wrapper = await mountSuspended(DashboardPage, { attachTo: document.body })
     await flushPromises()
     const openModules = async () => {
       await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
@@ -273,6 +275,43 @@ describe('B. 管理者ダッシュボード', () => {
     expect(switchOf(wrapper).attributes('disabled')).toBeUndefined()
   })
 
+  it.each([
+    ['無効化', true, 1],
+    ['有効化', false, 0],
+  ] as const)('%sに失敗したらスイッチを元へ戻し、もう一度押すと同じ値を送り直す。有効数は成功したときだけ変わる', async (_name, before, enabledCount) => {
+    routes[MODULES] = () => catalog([item(4, '決済', 'payment', { isEnabled: before }), item(5, '別', 'a', { isEnabled: false })],
+      { planLimit: 1, enabledCount })
+    let settle!: { resolve: (value: unknown) => void, reject: (reason: unknown) => void }
+    routes['PATCH /api/v1/teams/7/modules/4/toggle'] = () => new Promise((resolve, reject) => { settle = { resolve, reject } })
+    const { wrapper, openModules } = await mountPage()
+    await openModules()
+    const target = () => wrapper.findAll<HTMLInputElement>('input[role="switch"]')[0]!
+    const shown = () => [target().element.checked, target().attributes('aria-checked')]
+    // 上限1なので、もう一方を操作できるかどうかが有効数を表す
+    const otherLocked = () => wrapper.findAll('input[role="switch"]')[1]!.attributes('disabled') !== undefined
+
+    target().element.click()
+    await flushPromises()
+    expect(shown()).toEqual([!before, String(!before)])
+    expect(wrapper.find('[data-testid="module-disabled-badge-4"]').exists()).toBe(false)
+    settle.reject(new Error('x'))
+    await flushPromises()
+    expect(shown()).toEqual([before, String(before)])
+    expect(otherLocked()).toBe(before)
+    expect(notice.error).toHaveBeenCalledOnce()
+
+    target().element.click()
+    await flushPromises()
+    settle.resolve({})
+    await flushPromises()
+    expect(callsOf('PATCH').map((c) => c.body)).toEqual([
+      { moduleId: 4, enabled: !before },
+      { moduleId: 4, enabled: !before },
+    ])
+    expect(shown()).toEqual([!before, String(!before)])
+    expect(otherLocked()).toBe(!before)
+  })
+
   it('DEPUTY_ADMIN はスイッチが disabled で、理由を示す', async () => {
     setRole('DEPUTY_ADMIN')
     const { wrapper, openModules } = await mountPage()
@@ -411,6 +450,141 @@ describe('D. LINE 設定', () => {
     expect(JSON.parse(JSON.stringify(put!.body))).toEqual({ channelId: '456', notificationEnabled: true })
   })
 
+  it('設定済みは、保存済みの内容から変わったときだけ保存できる', async () => {
+    const { wrapper, inputs, saveButton } = await mountPage(true)
+    const canSave = () => saveButton().attributes('disabled') === undefined
+    expect(canSave()).toBe(false)
+    for (const [i, value] of ['456', 'secret', 'token'].entries()) {
+      const saved = inputs()[i]!.element.value
+      await inputs()[i]!.setValue(value)
+      expect(canSave(), `欄 ${i} を変更`).toBe(true)
+      await inputs()[i]!.setValue(` ${saved} `)
+      expect(canSave(), `欄 ${i} を戻す`).toBe(false)
+    }
+    await wrapper.find('input[role="switch"]').trigger('change')
+    expect(canSave()).toBe(true)
+    await wrapper.find('input[role="switch"]').trigger('change')
+    expect(canSave()).toBe(false)
+  })
+
+  it.each([
+    ['作成', false, 'POST'],
+    ['更新', true, 'PUT'],
+  ] as const)('%s: 応答をまたいで連打しても1回だけ送り、通知も1回', async (_name, configured, method) => {
+    const { inputs, saveButton } = await mountPage(configured)
+    let release!: (value: unknown) => void
+    routes[`${method} ${URL}`] = () => new Promise((resolve) => { release = resolve })
+    for (const input of inputs()) await input.setValue('456')
+    const element = saveButton().element as HTMLButtonElement
+    for (let i = 0; i < 3; i++) element.click()
+    await flushPromises()
+    release({ data: { ...config, channelId: '456' } })
+    await flushPromises()
+    for (let i = 0; i < 3; i++) {
+      element.click()
+      await flushPromises()
+    }
+    expect([...callsOf('POST'), ...callsOf('PUT')]).toHaveLength(1)
+    expect(notice.success).toHaveBeenCalledExactlyOnceWith('LINE設定を保存しました')
+  })
+
+  it.each([
+    ['作成', false, 'POST'],
+    ['更新', true, 'PUT'],
+  ] as const)('%s: 貼り付けた値の前後の空白を落として送る', async (_name, configured, method) => {
+    const { inputs, saveButton } = await mountPage(configured)
+    routes[`${method} ${URL}`] = () => ({ data: config })
+    for (const [i, value] of [' 456 ', '\tsecret ', ' token　'].entries()) await inputs()[i]!.setValue(value)
+    await saveButton().trigger('click')
+    await flushPromises()
+    expect(callsOf(method).map((c) => c.body)).toEqual([
+      { channelId: '456', channelSecret: 'secret', channelAccessToken: 'token', notificationEnabled: true },
+    ])
+  })
+
+  it('空白だけの入力では、作成も更新も保存できない', async () => {
+    for (const configured of [false, true]) {
+      const { inputs, saveButton } = await mountPage(configured)
+      if (configured) {
+        await inputs()[1]!.setValue('  ')
+        expect(saveButton().attributes('disabled')).toBeDefined()
+      }
+      for (const input of inputs()) await input.setValue('  ')
+      expect(saveButton().attributes('disabled')).toBeDefined()
+    }
+  })
+
+  it('保存に失敗したら入力と URL が残り、もう一度保存できる', async () => {
+    const { inputs, saveButton, webhookUrl } = await mountPage(true)
+    routes[`PUT ${URL}`] = () => { throw new Error('x') }
+    const values = ['456', 'secret', 'token']
+    for (const [i, input] of inputs().entries()) await input.setValue(values[i]!)
+    await saveButton().trigger('click')
+    await flushPromises()
+    expect(notice.error).toHaveBeenCalledExactlyOnceWith('保存に失敗しました')
+    expect(inputs().map((i) => i.element.value)).toEqual(values)
+    expect(webhookUrl().element.value).toBe(WEBHOOK_URL)
+    routes[`PUT ${URL}`] = () => ({ data: { ...config, channelId: '456' } })
+    await saveButton().trigger('click')
+    await flushPromises()
+    expect(callsOf('PUT')).toHaveLength(2)
+    expect(notice.success).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['保存', 'PUT', '削除'],
+    ['削除', 'DELETE', '保存'],
+  ] as const)('%s中は入力欄と「もう一方のボタン」が無効になり、失敗したら戻る', async (action, method, other) => {
+    vi.stubGlobal('confirm', () => true)
+    try {
+      const { wrapper, inputs, button } = await mountPage(true)
+      let fail!: (reason: unknown) => void
+      routes[`${method} ${URL}`] = () => new Promise((_resolve, reject) => { fail = reject })
+      await inputs()[0]!.setValue('456')
+      const fields = () => [...inputs(), wrapper.find('input[role="switch"]')].map((i) => i.attributes('disabled') !== undefined)
+      await button(action)!.trigger('click')
+      await flushPromises()
+      expect(fields()).toEqual([true, true, true, true])
+      expect(button(other)!.attributes('disabled')).toBeDefined()
+      fail(new Error('x'))
+      await flushPromises()
+      expect(fields()).toEqual([false, false, false, false])
+      expect(button(other)!.attributes('disabled')).toBeUndefined()
+      expect(inputs()[0]!.element.value).toBe('456')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('削除すると Webhook URL と入力が消え、未設定の案内に戻る', async () => {
+    vi.stubGlobal('confirm', () => true)
+    try {
+      const { wrapper, inputs, button, webhookUrl } = await mountPage(true)
+      await button('削除')!.trigger('click')
+      await flushPromises()
+      expect(callsOf('DELETE').map((c) => c.url)).toEqual([URL])
+      expect(webhookUrl().exists()).toBe(false)
+      expect(wrapper.text()).toContain(NOT_YET)
+      expect(inputs().map((i) => i.element.value)).toEqual(['', '', ''])
+      expect(button('削除')).toBeUndefined()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('navigator.clipboard が無い環境（HTTP など）ではコピーの失敗を知らせる', async () => {
+    const { button } = await mountPage(true)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: undefined })
+    try {
+      await button('コピー')!.trigger('click')
+      await flushPromises()
+      expect(notice.error).toHaveBeenCalledExactlyOnceWith('コピーできませんでした')
+      expect(notice.success).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('更新で Channel ID を空にすると保存できない', async () => {
     const { inputs, saveButton } = await mountPage(true)
     await inputs()[0]!.setValue('')
@@ -496,5 +670,197 @@ describe('F. 保存成功後に閉じかけのダイアログで保存ボタン�
     await flushPromises()
     expect(callsOf('POST')).toHaveLength(1)
     wrapper.unmount()
+  })
+})
+
+const CATEGORY = { id: 11, name: '練習', color: '#3B82F6', scope: 'TEAM' }
+const FEED = { id: 21, provider: 'INSTAGRAM', accountUsername: 'club', displayCount: 6, isActive: true }
+const LINE_CONFIG = { id: 1, channelId: '123', webhookUrl: 'https://app.example.com/w', notificationEnabled: true }
+const LIST_PAGES = [
+  { name: 'スケジュールのカテゴリ', page: ScheduleSettingsPage, list: '/event-categories', item: CATEGORY, addLabel: 'カテゴリを追加' },
+  { name: 'SNS', page: SnsSettingsPage, list: '/sns/feeds', item: FEED, addLabel: 'アカウントを追加' },
+]
+
+describe('G. 保存中のダイアログ', () => {
+  it.each(LIST_PAGES)('$name: 保存の応答を待つ間は閉じられず、失敗したら入力を残して閉じられるようになる', async ({ page, list, addLabel }) => {
+    let fail!: (reason: unknown) => void
+    routes[`POST /api/v1/teams/7${list}`] = () => new Promise((_resolve, reject) => { fail = reject })
+    // Dialog は Transition の enter で Esc を受け付け始めるので、Transition も実物にする
+    const wrapper = await mountSuspended(page, { attachTo: document.body, global: { stubs: { transition: false } } })
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === addLabel)!.trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>('.p-dialog input[type="text"]')!
+    input.value = 'name'
+    input.dispatchEvent(new Event('input'))
+    await flushPromises()
+    const dialogButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.p-dialog button')]
+      .find((b) => b.textContent!.trim() === label)!
+    const closeIcon = () => document.querySelector('.p-dialog-close-button')
+    const pressEscape = async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }))
+      await flushPromises()
+    }
+    const visible = () => wrapper.findComponent({ name: 'Dialog' }).props('visible')
+    expect(closeIcon()).not.toBeNull()
+
+    dialogButton('保存').click()
+    await flushPromises()
+    expect(dialogButton('キャンセル').disabled).toBe(true)
+    expect(closeIcon()).toBeNull()
+    dialogButton('キャンセル').click()
+    await pressEscape()
+    expect(visible()).toBe(true)
+
+    fail(new Error('x'))
+    await flushPromises()
+    expect(input.value).toBe('name')
+    expect(dialogButton('キャンセル').disabled).toBe(false)
+    expect(closeIcon()).not.toBeNull()
+    await pressEscape()
+    expect(visible()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('H. 削除の連打', () => {
+  const PAGES = [
+    ...LIST_PAGES.map(({ name, page, list, item }) => ({
+      name,
+      page,
+      get: `GET /api/v1/teams/7${list}`,
+      before: [item] as unknown,
+      after: [] as unknown,
+      deleteUrl: list === '/event-categories' ? '/api/v1/event-categories/11' : '/api/v1/teams/7/sns/feeds/21',
+      isDelete: (b: DOMWrapper<Element>) => b.find('.pi-trash').exists(),
+      isOther: (b: DOMWrapper<Element>) => b.find('.pi-pencil').exists(),
+    })),
+    {
+      name: 'LINE',
+      page: LineSettingsPage,
+      get: 'GET /api/v1/teams/7/line/config',
+      before: LINE_CONFIG as unknown,
+      after: null as unknown,
+      deleteUrl: '/api/v1/teams/7/line/config',
+      isDelete: (b: DOMWrapper<Element>) => b.text() === '削除',
+      isOther: (b: DOMWrapper<Element>) => b.text() === '保存',
+    },
+  ]
+  beforeEach(() => { vi.stubGlobal('confirm', vi.fn(() => true)) })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  it.each(PAGES)('$name: 応答をまたぐ連打でも1回だけ送り、成功の通知だけを1回出す', async ({ page, get, before, after, deleteUrl, isDelete, isOther }) => {
+    let deleted = false
+    let release!: () => void
+    routes[get] = () => ({ data: deleted ? after : before })
+    // 2回目以降の削除は、BE と同じく対象なしで失敗する
+    routes[`DELETE ${deleteUrl}`] = () => {
+      if (deleted) throw new Error('404')
+      return new Promise((resolve) => { release = () => { deleted = true; resolve({}) } })
+    }
+    const wrapper = await mountSuspended(page, { attachTo: document.body })
+    await flushPromises()
+    const button = wrapper.findAll('button').find(isDelete)!.element as HTMLButtonElement
+    for (let i = 0; i < 3; i++) button.click()
+    await flushPromises()
+    expect(button.disabled).toBe(true)
+    expect(wrapper.findAll('button').find(isOther)!.attributes('disabled')).toBeDefined()
+    release()
+    await flushPromises()
+    wrapper.findAll('button').find(isDelete)?.element.dispatchEvent(new MouseEvent('click'))
+    await flushPromises()
+    expect(callsOf('DELETE').map((c) => c.url)).toEqual([deleteUrl])
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(notice.success).toHaveBeenCalledOnce()
+    expect(notice.error).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each(PAGES)('$name: 失敗したら通知して、もう一度削除できる', async ({ page, get, before, deleteUrl, isDelete }) => {
+    routes[get] = () => ({ data: before })
+    routes[`DELETE ${deleteUrl}`] = () => { throw new Error('x') }
+    const wrapper = await mountSuspended(page, { attachTo: document.body })
+    await flushPromises()
+    for (let i = 0; i < 2; i++) {
+      await wrapper.findAll('button').find(isDelete)!.trigger('click')
+      await flushPromises()
+    }
+    expect(callsOf('DELETE')).toHaveLength(2)
+    expect(notice.error).toHaveBeenCalledTimes(2)
+    expect(notice.success).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each(LIST_PAGES)('$name: 削除に成功した行は、一覧の読み直しに失敗しても残さない', async ({ page, list, item }) => {
+    let failing = false
+    routes[`GET /api/v1/teams/7${list}`] = () => {
+      if (failing) throw new Error('x')
+      return { data: [item] }
+    }
+    const wrapper = await mountSuspended(page, { attachTo: document.body })
+    await flushPromises()
+    failing = true
+    await wrapper.find('button:has(.pi-trash)').trigger('click')
+    await flushPromises()
+    expect(notice.success).toHaveBeenCalledOnce()
+    expect(wrapper.find('button:has(.pi-trash)').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('I. スコープ切替で退場していく古い画面', () => {
+  // 切り替わるとページは key で作り直されるが、退場アニメーションの間は古い画面を操作できる
+  beforeEach(() => { vi.stubGlobal('confirm', () => true) })
+  afterEach(() => { vi.unstubAllGlobals() })
+  const toOrganization = async () => {
+    useScopeStore().setOrganizationScope(8, '別の組織')
+    await flushPromises()
+  }
+  const writes = () => calls().filter((c) => c.method && c.method !== 'GET').map((c) => `${c.method} ${c.url}`)
+  const urls = () => calls().map((c) => c.url)
+
+  it.each([
+    ['作成', false, '保存', 'POST'],
+    ['更新', true, '保存', 'PUT'],
+    ['削除', true, '削除', 'DELETE'],
+  ] as const)('LINE の%sは、画面を開いたときのスコープにだけ送る', async (_name, configured, label, method) => {
+    const url = '/api/v1/teams/7/line/config'
+    routes[`GET ${url}`] = () => ({ data: configured ? LINE_CONFIG : null })
+    routes[`${method} ${url}`] = () => ({ data: LINE_CONFIG })
+    const wrapper = await mountSuspended(LineSettingsPage)
+    await flushPromises()
+    for (const input of wrapper.findAll('input:not([role="switch"]):not([readonly])')) await input.setValue('456')
+    await toOrganization()
+    await wrapper.findAll('button').find((b) => b.text() === label)!.trigger('click')
+    await flushPromises()
+    expect(writes()).toEqual([`${method} ${url}`])
+    expect(urls().filter((u) => u.includes('/organizations/8'))).toEqual([])
+  })
+
+  it.each(LIST_PAGES)('$name の作成は、画面を開いたときのスコープにだけ送る', async ({ page, list, addLabel }) => {
+    const wrapper = await mountSuspended(page, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.findAll('button').find((b) => b.text() === addLabel)!.trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>('.p-dialog input[type="text"]')!
+    input.value = 'name'
+    input.dispatchEvent(new Event('input'))
+    await toOrganization()
+    ;[...document.querySelectorAll<HTMLButtonElement>('.p-dialog button')].find((b) => b.textContent!.trim() === '保存')!.click()
+    await flushPromises()
+    expect(writes()).toEqual([`POST /api/v1/teams/7${list}`])
+    expect(urls().filter((u) => u.includes('/organizations/8'))).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('SNS の削除は、画面を開いたときのスコープにだけ送る', async () => {
+    routes['GET /api/v1/teams/7/sns/feeds'] = () => ({ data: [FEED] })
+    const wrapper = await mountSuspended(SnsSettingsPage)
+    await flushPromises()
+    await toOrganization()
+    await wrapper.find('button:has(.pi-trash)').trigger('click')
+    await flushPromises()
+    expect(writes()).toEqual(['DELETE /api/v1/teams/7/sns/feeds/21'])
+    expect(urls().filter((u) => u.includes('/organizations/8'))).toEqual([])
   })
 })

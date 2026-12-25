@@ -5,10 +5,12 @@ import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
 definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
 
 const scopeStore = useScopeStore()
-const scopeType = computed(() => scopeStore.current.type as 'team' | 'organization')
-const scopeId = computed(() => scopeStore.current.id ?? '')
+// 画面を開いたときのスコープに固定する。スコープが変わればページごと作り直される（key）ので追随は要らず、
+// 追随すると、退場アニメーション中の古い画面から新しいスコープへ保存・削除できてしまう。
+const scopeType = scopeStore.current.type as 'team' | 'organization'
+const scopeId = scopeStore.current.id ?? ''
 // 個人スコープは対象外。scopeId が確定せず load() が走らないため、案内を出してスピナー固着を防ぐ（CMP-260903-1358）。
-const isPersonalScope = computed(() => scopeStore.current.type === 'personal')
+const isPersonalScope = scopeStore.current.type === 'personal'
 // checkAdminOrAbove（DEPUTY_ADMIN 以上）要求。直リンク防御（CMP-260917-1351 課題B）。
 useAdminScopeGuard('DEPUTY_ADMIN')
 const { t } = useI18n()
@@ -29,6 +31,8 @@ const showDialog = ref(false)
 const editingItem = ref<SnsFeed | null>(null)
 const form = ref({ provider: 'INSTAGRAM', accountUsername: '', isActive: true })
 const saving = ref(false)
+const deleting = ref(false)
+const busy = computed(() => saving.value || deleting.value)
 const previewing = ref<number | null>(null)
 
 // BE（SnsProvider）が受け付けるのは Instagram だけ
@@ -45,7 +49,7 @@ function providerIcon(p: string) {
 async function load() {
   loading.value = true
   try {
-    const res = await listFeeds(scopeType.value, scopeId.value)
+    const res = await listFeeds(scopeType, scopeId)
     feeds.value = res.data as unknown as SnsFeed[]
   } catch {
     showError(t('admin_scope.sns_settings.load_failed'))
@@ -67,7 +71,7 @@ function openEdit(item: SnsFeed) {
 }
 
 async function save() {
-  if (!showDialog.value || saving.value || !form.value.accountUsername) return
+  if (!showDialog.value || busy.value || !form.value.accountUsername) return
   saving.value = true
   try {
     const body = {
@@ -75,25 +79,26 @@ async function save() {
       accountUsername: form.value.accountUsername,
     }
     if (editingItem.value) {
-      await updateFeed(scopeType.value, scopeId.value, editingItem.value.id, { ...body, isActive: form.value.isActive })
+      await updateFeed(scopeType, scopeId, editingItem.value.id, { ...body, isActive: form.value.isActive })
       success(t('admin_scope.sns_settings.updated'))
     } else {
-      await createFeed(scopeType.value, scopeId.value, body)
+      await createFeed(scopeType, scopeId, body)
       success(t('admin_scope.sns_settings.created'))
     }
     showDialog.value = false
-    await load()
   } catch {
     showError(t('admin_scope.sns_settings.save_failed'))
+    return
   } finally {
     saving.value = false
   }
+  await load()
 }
 
 async function preview(id: number) {
   previewing.value = id
   try {
-    await previewFeed(scopeType.value, scopeId.value, id)
+    await previewFeed(scopeType, scopeId, id)
     success(t('admin_scope.sns_settings.previewed'))
     await load()
   } catch {
@@ -104,18 +109,24 @@ async function preview(id: number) {
 }
 
 async function remove(item: SnsFeed) {
+  if (busy.value) return
   if (!confirm(t('admin_scope.sns_settings.delete_confirm', { username: item.accountUsername }))) return
+  deleting.value = true
   try {
-    await deleteFeed(scopeType.value, scopeId.value, item.id)
+    await deleteFeed(scopeType, scopeId, item.id)
     success(t('admin_scope.sns_settings.deleted'))
-    await load()
+    // 読み直しに失敗しても、消えたものをもう一度削除させない
+    feeds.value = feeds.value.filter((i) => i.id !== item.id)
   } catch {
     showError(t('admin_scope.sns_settings.delete_failed'))
+    return
+  } finally {
+    deleting.value = false
   }
+  await load()
 }
 
-watch(scopeId, (v) => { if (v) load() })
-onMounted(() => { if (scopeId.value) load() })
+onMounted(() => { if (scopeId) load() })
 </script>
 
 <template>
@@ -169,8 +180,8 @@ onMounted(() => { if (scopeId.value) load() })
               :loading="previewing === data.id"
               @click="preview(data.id)"
             />
-            <Button icon="pi pi-pencil" size="small" text severity="secondary" @click="openEdit(data)" />
-            <Button icon="pi pi-trash" size="small" text severity="danger" @click="remove(data)" />
+            <Button icon="pi pi-pencil" size="small" text severity="secondary" :disabled="busy" @click="openEdit(data)" />
+            <Button icon="pi pi-trash" size="small" text severity="danger" :disabled="busy" @click="remove(data)" />
           </div>
         </template>
       </Column>
@@ -180,6 +191,8 @@ onMounted(() => { if (scopeId.value) load() })
       v-model:visible="showDialog"
       :header="editingItem ? $t('admin_scope.sns_settings.dialog_edit_title') : $t('admin_scope.sns_settings.dialog_add_title')"
       :style="{ width: '420px' }"
+      :closable="!saving"
+      :close-on-escape="!saving"
       modal
     >
       <div class="flex flex-col gap-4">
@@ -203,8 +216,8 @@ onMounted(() => { if (scopeId.value) load() })
         </div>
       </div>
       <template #footer>
-        <Button :label="$t('button.cancel')" severity="secondary" text @click="showDialog = false" />
-        <Button :label="$t('button.save')" :loading="saving" :disabled="!form.accountUsername" @click="save" />
+        <Button :label="$t('button.cancel')" severity="secondary" text :disabled="saving" @click="showDialog = false" />
+        <Button :label="$t('button.save')" :loading="saving" :disabled="deleting || !form.accountUsername" @click="save" />
       </template>
     </Dialog>
   </div>

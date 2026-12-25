@@ -23,7 +23,8 @@ const modules = ref<ModuleCatalogItem[]>([])
 const planLimit = ref(0)
 const enabledCount = ref(0)
 const hasPaidPlan = ref(false)
-const togglingIds = ref<number[]>([])
+/** 切替の応答待ちの機能 ID と、切り替え先の状態。 */
+const toggling = ref(new Map<number, boolean>())
 const dashboardError = shallowRef<unknown>(null)
 const modulesError = shallowRef<unknown>(null)
 // モジュールの切替は BE が ADMIN 限定（DEPUTY_ADMIN は 403）
@@ -60,7 +61,7 @@ async function loadData() {
   loading.value = true
   dashboard.value = null
   modules.value = []
-  togglingIds.value = []
+  toggling.value = new Map()
   dashboardError.value = null
   modulesError.value = null
   canToggleModules.value = false
@@ -111,7 +112,7 @@ function disabledReason(item: ModuleCatalogItem) {
 }
 
 function isToggleDisabled(item: ModuleCatalogItem): boolean {
-  return !canToggleModules.value || disabledReason(item) !== null || togglingIds.value.includes(item.moduleId!)
+  return !canToggleModules.value || disabledReason(item) !== null || toggling.value.has(item.moduleId!)
 }
 
 /** 機能ごとの切り替えられない理由（ModuleSettingsPanel と同じ文言）。 */
@@ -132,11 +133,12 @@ async function toggleModule(item: ModuleCatalogItem, enabled: boolean) {
   const id = item.moduleId
   if (id == null || isToggleDisabled(item)) return
   const request = latestLoad
-  togglingIds.value.push(id)
+  // ToggleSwitch は押した時点で内部の値を反転する。応答待ちの間は model-value も切り替え先に合わせ、失敗で取り消すと元へ戻る
+  toggling.value.set(id, enabled)
   try {
     await adminApi.toggleModule(scopeType.value as 'team' | 'organization', scopeId.value, String(id), enabled)
     // 切替中に読み直した場合、有効数は読み直した値が正
-    if (request === latestLoad) {
+    if (request === latestLoad && item.isEnabled !== enabled) {
       item.isEnabled = enabled
       enabledCount.value += enabled ? 1 : -1
     }
@@ -144,7 +146,7 @@ async function toggleModule(item: ModuleCatalogItem, enabled: boolean) {
   } catch {
     notification.error(t('admin_scope.dashboard.module_toggle_failed'))
   } finally {
-    if (request === latestLoad) togglingIds.value = togglingIds.value.filter((tid) => tid !== id)
+    if (request === latestLoad) toggling.value.delete(id)
   }
 }
 
@@ -221,7 +223,7 @@ watch([scopeType, scopeId], loadData)
                 </div>
                 <ToggleSwitch
                   class="shrink-0"
-                  :model-value="mod.isEnabled"
+                  :model-value="toggling.get(mod.moduleId!) ?? mod.isEnabled"
                   :disabled="isToggleDisabled(mod)"
                   :aria-label="moduleName(mod)"
                   @update:model-value="(v: boolean) => toggleModule(mod, v)"
