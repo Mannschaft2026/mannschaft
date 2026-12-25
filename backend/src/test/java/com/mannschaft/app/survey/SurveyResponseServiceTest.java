@@ -113,8 +113,9 @@ class SurveyResponseServiceTest {
     @org.junit.jupiter.api.BeforeEach
     void 回答者名の解決を実クラスで注入する() {
         authorDecorator = new com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator(
-                new com.mannschaft.app.common.authorship.ScopedAuthorResolver(
-                        userRepository, membershipRepository, organizationMembershipService, mediaUrlResolver));
+                new com.mannschaft.app.membership.authorship.ScopedAuthorResolver(
+                        new com.mannschaft.app.auth.service.UserProfileLookupService(userRepository),
+                        membershipRepository, organizationMembershipService, mediaUrlResolver));
         // 引かれた users は全員チームに在籍している（名無しの分岐は SurveyNanashiRespondentContractIT が固定する）
         org.mockito.Mockito.lenient()
                 .when(membershipRepository.findActiveScopeUserPairs(

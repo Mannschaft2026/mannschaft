@@ -1,4 +1,4 @@
-package com.mannschaft.app.common.authorship;
+package com.mannschaft.app.membership.authorship;
 
 /**
  * 投稿者の表示内容（名無しさん第1弾 CMP-261222-2300）。

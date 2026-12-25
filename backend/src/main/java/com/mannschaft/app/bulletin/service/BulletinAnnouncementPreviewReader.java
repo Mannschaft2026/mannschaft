@@ -12,7 +12,7 @@ import com.mannschaft.app.bulletin.repository.BulletinReactionRepository;
 import com.mannschaft.app.bulletin.repository.BulletinReadStatusRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.authorship.AuthorView;
+import com.mannschaft.app.membership.authorship.AuthorView;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 

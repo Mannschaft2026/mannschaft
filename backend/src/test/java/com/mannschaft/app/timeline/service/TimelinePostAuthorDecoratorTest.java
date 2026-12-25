@@ -1,9 +1,9 @@
 package com.mannschaft.app.timeline.service;
 
 import com.mannschaft.app.common.NameResolverService;
-import com.mannschaft.app.common.authorship.AuthorDirectory;
-import com.mannschaft.app.common.authorship.NameStyle;
-import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
+import com.mannschaft.app.membership.authorship.AuthorDirectory;
+import com.mannschaft.app.membership.authorship.NameStyle;
+import com.mannschaft.app.membership.authorship.ScopedAuthorResolver;
 import com.mannschaft.app.timeline.dto.PostResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

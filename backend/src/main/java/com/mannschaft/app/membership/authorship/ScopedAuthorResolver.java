@@ -1,7 +1,7 @@
-package com.mannschaft.app.common.authorship;
+package com.mannschaft.app.membership.authorship;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserProfileLookupService;
+import com.mannschaft.app.auth.service.UserProfileLookupService.UserProfile;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.repository.MembershipRepository;
@@ -10,7 +10,6 @@ import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.organization.service.OrganizationMembershipService.OrgDistributionScopes;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -43,13 +42,19 @@ import java.util.Set;
  * アバター URL の解決失敗だけは {@link MediaUrlResolver} が null へ縮退する（avatarUrl だけ null）。</p>
  *
  * <p>DB の名前は書き換えない（{@code UserEntity#anonymize()} は呼ばない）。表示のたびに決める。</p>
+ *
+ * <p><b>置き場所</b>: 在籍（memberships）の判定は membership ドメインの業務なので、この入口と値の型は
+ * {@code common}（業務を知らない kernel。L1-G の KernelNoBusinessDependencyArchTest）ではなく membership に置く。
+ * ユーザーの素材は認証ドメインの窓口 {@link UserProfileLookupService} から受け取り、{@code UserRepository} や
+ * {@code UserEntity} を直接持たない（D-1 / D-3 / D-5）。このクラス自身はトランザクションを開かない
+ * （auth・organization・membership をまたぐ読み取りを 1 つのトランザクションにしない。各読み取りは各ドメインの
+ * 読み取り専用トランザクションで行う）。</p>
  */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class ScopedAuthorResolver {
 
-    private final UserRepository userRepository;
+    private final UserProfileLookupService userProfileLookupService;
     private final MembershipRepository membershipRepository;
     private final OrganizationMembershipService organizationMembershipService;
     private final MediaUrlResolver mediaUrlResolver;
@@ -79,9 +84,9 @@ public class ScopedAuthorResolver {
         // 1 本目: users（退会受付中・物理削除済みは @SQLRestriction で返らない）
         Set<Long> userIds = new HashSet<>();
         targets.forEach(ref -> userIds.add(ref.userId()));
-        Map<Long, UserEntity> users = new HashMap<>();
-        for (UserEntity user : userRepository.findAllById(userIds)) {
-            users.put(user.getId(), user);
+        Map<Long, UserProfile> users = new HashMap<>();
+        for (UserProfile user : userProfileLookupService.findProfiles(userIds)) {
+            users.put(user.id(), user);
         }
         if (users.isEmpty()) {
             return AuthorDirectory.empty();
@@ -178,11 +183,11 @@ public class ScopedAuthorResolver {
         return false;
     }
 
-    private AuthorView toView(UserEntity user, NameStyle style) {
+    private AuthorView toView(UserProfile user, NameStyle style) {
         String name = style == NameStyle.FULL_NAME
-                ? user.getLastName() + " " + user.getFirstName()
-                : user.getDisplayName();
-        return AuthorView.named(user.getId(), name, mediaUrlResolver.resolve(user.getAvatarUrl()));
+                ? user.lastName() + " " + user.firstName()
+                : user.displayName();
+        return AuthorView.named(user.id(), name, mediaUrlResolver.resolve(user.avatarUrl()));
     }
 
     /** 在籍の組（スコープ種別, スコープ ID, ユーザー ID）。 */

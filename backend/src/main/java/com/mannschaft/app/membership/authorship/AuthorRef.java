@@ -1,4 +1,4 @@
-package com.mannschaft.app.common.authorship;
+package com.mannschaft.app.membership.authorship;
 
 /**
  * 判定したい（スコープ, 著者）の組（名無しさん第1弾 CMP-261222-2300）。

@@ -1,4 +1,4 @@
-package com.mannschaft.app.common.authorship;
+package com.mannschaft.app.membership.authorship;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.membership.domain.RoleKind;

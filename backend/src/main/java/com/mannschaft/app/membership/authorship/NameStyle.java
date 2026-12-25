@@ -1,4 +1,4 @@
-package com.mannschaft.app.common.authorship;
+package com.mannschaft.app.membership.authorship;
 
 /**
  * 在籍している著者の名前の種類（名無しさん第1弾 CMP-261222-2300）。

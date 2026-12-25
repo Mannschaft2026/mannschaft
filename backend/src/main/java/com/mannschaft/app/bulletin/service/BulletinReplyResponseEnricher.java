@@ -5,7 +5,7 @@ import com.mannschaft.app.bulletin.dto.ReplyAuthorResponse;
 import com.mannschaft.app.bulletin.dto.ReplyResponse;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
-import com.mannschaft.app.common.authorship.AuthorView;
+import com.mannschaft.app.membership.authorship.AuthorView;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;

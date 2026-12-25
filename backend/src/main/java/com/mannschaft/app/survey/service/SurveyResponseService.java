@@ -1,10 +1,9 @@
 package com.mannschaft.app.survey.service;
 
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.authorship.AuthorScope;
+import com.mannschaft.app.membership.authorship.AuthorScope;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
@@ -61,12 +60,6 @@ public class SurveyResponseService {
     private final ProxyInputContext proxyInputContext;
     private final ProxyInputRecordRepository proxyInputRecordRepository;
     private final AccessControlService accessControlService;
-    /**
-     * このクラスでは使わない（回答者名は TX の外の {@link SurveyRespondentAuthorDecorator} が解決する）。
-     * 依存を外すとコンストラクタのシグネチャが変わり、ArchUnit D-5 の凍結済み違反（proxy への依存）の
-     * キーが一致しなくなるため残す。
-     */
-    private final UserRepository userRepository;
 
     /**
      * アンケートに回答を送信する。

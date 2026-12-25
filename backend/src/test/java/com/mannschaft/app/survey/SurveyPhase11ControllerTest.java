@@ -28,7 +28,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
-import com.mannschaft.app.common.authorship.AuthorScope;
+import com.mannschaft.app.membership.authorship.AuthorScope;
 import com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator;
 import com.mannschaft.app.team.service.TeamService;
 import java.time.LocalDateTime;

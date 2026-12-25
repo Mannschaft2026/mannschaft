@@ -1,17 +1,18 @@
-package com.mannschaft.app.common.authorship;
+package com.mannschaft.app.membership.authorship;
 
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserProfileLookupService;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.repository.MembershipRepository;
 import com.mannschaft.app.membership.repository.MembershipRepository.ActiveScopeUserPair;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.organization.service.OrganizationMembershipService.OrgDistributionScopes;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -48,7 +49,14 @@ class ScopedAuthorResolverTest {
     @Mock private MembershipRepository membershipRepository;
     @Mock private OrganizationMembershipService organizationMembershipService;
     @Mock private MediaUrlResolver mediaUrlResolver;
-    @InjectMocks private ScopedAuthorResolver resolver;
+    private ScopedAuthorResolver resolver;
+
+    @BeforeEach
+    void setUp() {
+        // ユーザーの素材は認証ドメインの窓口経由（実クラス。裏の UserRepository を Mock で差す）
+        resolver = new ScopedAuthorResolver(new UserProfileLookupService(userRepository),
+                membershipRepository, organizationMembershipService, mediaUrlResolver);
+    }
 
     private static final AuthorScope TEAM_1 = AuthorScope.team(1L);
     private static final AuthorScope ORG_9 = AuthorScope.organization(9L);

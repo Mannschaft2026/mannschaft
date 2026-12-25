@@ -442,7 +442,7 @@ public class OrganizationMembershipService {
      * <b>1 クエリ</b>で返す（名無しさん第1弾 CMP-261222-2300 / マスター裁定 R5）。
      *
      * <p>{@link #resolveOrgDistributionUserIds(Long, boolean)} と同じ org_tree・配下チームの定義を使う
-     * （定義の正本を 1 つにする）。投稿者名の判定（{@code common.authorship.ScopedAuthorResolver}）は、
+     * （定義の正本を 1 つにする）。投稿者名の判定（{@code membership.authorship.ScopedAuthorResolver}）は、
      * 返ったスコープ集合のいずれかに memberships で在籍しているかを、まとめて 1 本で確かめる。</p>
      *
      * <p>削除済みの根組織は org_tree に入らないため、結果に現れない（呼び出し側は空集合として扱う）。</p>

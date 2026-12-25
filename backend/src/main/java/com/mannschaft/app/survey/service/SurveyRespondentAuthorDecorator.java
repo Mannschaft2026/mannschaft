@@ -1,10 +1,10 @@
 package com.mannschaft.app.survey.service;
 
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.authorship.AuthorDirectory;
-import com.mannschaft.app.common.authorship.AuthorView;
-import com.mannschaft.app.common.authorship.NameStyle;
-import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
+import com.mannschaft.app.membership.authorship.AuthorDirectory;
+import com.mannschaft.app.membership.authorship.AuthorView;
+import com.mannschaft.app.membership.authorship.NameStyle;
+import com.mannschaft.app.membership.authorship.ScopedAuthorResolver;
 import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.dto.RespondentResponse;
 import com.mannschaft.app.survey.dto.UserResponseDetailResponse;

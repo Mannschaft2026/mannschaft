@@ -70,4 +70,49 @@ class BulletinViewerResponseEnricherTest {
         assertThat(result.getUserId()).isNull();
         assertThat(result.getAnonymous()).isTrue();
     }
+
+    private ThreadResponse threadBy(long authorId, String sourceType) {
+        return ThreadResponse.builder().id(THREAD_ID).scopeType("TEAM").scopeId(TEAM_ID)
+                .rawAuthorId(authorId).sourceType(sourceType).isLocked(false).build();
+    }
+
+    private void givenNamedAuthor(long authorId) {
+        BulletinAuthorViews.Authors authors = mock(BulletinAuthorViews.Authors.class);
+        given(authors.get(ScopeType.TEAM, TEAM_ID, authorId))
+                .willReturn(AuthorView.named(authorId, "作成者", null));
+        given(authorViews.resolve(any())).willReturn(authors);
+    }
+
+    @Test
+    @DisplayName("安否確認由来（SAFETY_CHECK）のスレッドは、作成者本人にも canDelete=false（設計書 §6 の手動削除不可）")
+    void 安否確認由来のスレッドは本人にも削除不可() {
+        givenNamedAuthor(VIEWER_ID);
+
+        ThreadResponse result = enricher.thread(threadBy(VIEWER_ID, "SAFETY_CHECK"), VIEWER_ID);
+
+        assertThat(result.getIsMine()).isTrue();
+        assertThat(result.getCanDelete()).isFalse();
+    }
+
+    @Test
+    @DisplayName("安否確認由来（SAFETY_CHECK）のスレッドは、内容を管理できる閲覧者にも canDelete=false")
+    void 安否確認由来のスレッドは管理者にも削除不可() {
+        givenNamedAuthor(AUTHOR_ID);
+
+        ThreadResponse result = enricher.thread(threadBy(AUTHOR_ID, "SAFETY_CHECK"), VIEWER_ID);
+
+        assertThat(result.getIsMine()).isFalse();
+        assertThat(result.getCanDelete()).isFalse();
+    }
+
+    @Test
+    @DisplayName("手動のスレッドは作成者本人なら canDelete=true（安否確認だけが削除不可）")
+    void 手動のスレッドは本人なら削除可() {
+        givenNamedAuthor(VIEWER_ID);
+
+        ThreadResponse result = enricher.thread(threadBy(VIEWER_ID, null), VIEWER_ID);
+
+        assertThat(result.getIsMine()).isTrue();
+        assertThat(result.getCanDelete()).isTrue();
+    }
 }

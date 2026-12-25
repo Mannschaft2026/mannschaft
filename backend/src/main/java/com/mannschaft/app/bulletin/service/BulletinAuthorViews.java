@@ -2,12 +2,12 @@ package com.mannschaft.app.bulletin.service;
 
 import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.common.NameResolverService;
-import com.mannschaft.app.common.authorship.AuthorDirectory;
-import com.mannschaft.app.common.authorship.AuthorRef;
-import com.mannschaft.app.common.authorship.AuthorScope;
-import com.mannschaft.app.common.authorship.AuthorView;
-import com.mannschaft.app.common.authorship.NameStyle;
-import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
+import com.mannschaft.app.membership.authorship.AuthorDirectory;
+import com.mannschaft.app.membership.authorship.AuthorRef;
+import com.mannschaft.app.membership.authorship.AuthorScope;
+import com.mannschaft.app.membership.authorship.AuthorView;
+import com.mannschaft.app.membership.authorship.NameStyle;
+import com.mannschaft.app.membership.authorship.ScopedAuthorResolver;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 

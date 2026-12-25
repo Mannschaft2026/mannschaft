@@ -3,7 +3,7 @@ package com.mannschaft.app.survey.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.authorship.AuthorScope;
+import com.mannschaft.app.membership.authorship.AuthorScope;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.survey.DistributionMode;

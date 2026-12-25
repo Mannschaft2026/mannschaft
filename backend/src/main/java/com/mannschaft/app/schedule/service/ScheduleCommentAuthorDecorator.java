@@ -1,11 +1,11 @@
 package com.mannschaft.app.schedule.service;
 
 import com.mannschaft.app.common.PagedResponse;
-import com.mannschaft.app.common.authorship.AuthorDirectory;
-import com.mannschaft.app.common.authorship.AuthorScope;
-import com.mannschaft.app.common.authorship.AuthorView;
-import com.mannschaft.app.common.authorship.NameStyle;
-import com.mannschaft.app.common.authorship.ScopedAuthorResolver;
+import com.mannschaft.app.membership.authorship.AuthorDirectory;
+import com.mannschaft.app.membership.authorship.AuthorScope;
+import com.mannschaft.app.membership.authorship.AuthorView;
+import com.mannschaft.app.membership.authorship.NameStyle;
+import com.mannschaft.app.membership.authorship.ScopedAuthorResolver;
 import com.mannschaft.app.schedule.dto.AuthorScoped;
 import com.mannschaft.app.schedule.dto.CommentAuthorResponse;
 import com.mannschaft.app.schedule.dto.ScheduleCommentResponse;
