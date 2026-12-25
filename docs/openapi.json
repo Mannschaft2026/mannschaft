@@ -58150,7 +58150,7 @@
           "システム管理 - テンプレート"
         ],
         "summary": "テンプレート管理一覧",
-        "operationId": "listTemplates_6",
+        "operationId": "listSystemAdminTemplates",
         "responses": {
           "200": {
             "description": "取得成功",
@@ -58388,7 +58388,7 @@
           "安否確認管理者"
         ],
         "summary": "テンプレート一覧（管理者用）",
-        "operationId": "listTemplates_7",
+        "operationId": "listTemplates_6",
         "responses": {
           "200": {
             "description": "取得成功",
@@ -64232,7 +64232,7 @@
           "安否確認テンプレート管理"
         ],
         "summary": "テンプレート一覧",
-        "operationId": "listTemplates_8",
+        "operationId": "listTemplates_7",
         "parameters": [
           {
             "name": "scopeType",
@@ -73320,7 +73320,7 @@
           "大会テンプレート管理"
         ],
         "summary": "テンプレート一覧",
-        "operationId": "listTemplates_9",
+        "operationId": "listTemplates_8",
         "parameters": [
           {
             "name": "orgId",
@@ -79198,7 +79198,7 @@
           "組織DMテンプレート"
         ],
         "summary": "組織DMテンプレート一覧",
-        "operationId": "listTemplates_10",
+        "operationId": "listTemplates_9",
         "parameters": [
           {
             "name": "orgId",
@@ -95849,7 +95849,7 @@
           "活動テンプレート"
         ],
         "summary": "テンプレート一覧",
-        "operationId": "listTemplates_11",
+        "operationId": "listTemplates_10",
         "parameters": [
           {
             "name": "scope_type",
@@ -141827,7 +141827,7 @@
           "パフォーマンス個人"
         ],
         "summary": "指標テンプレート一覧",
-        "operationId": "listTemplates_12",
+        "operationId": "listTemplates_11",
         "parameters": [
           {
             "name": "sportCategory",
