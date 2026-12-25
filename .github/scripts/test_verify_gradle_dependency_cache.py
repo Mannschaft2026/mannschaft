@@ -216,9 +216,13 @@ class MainCacheWriterConcurrencyTest(unittest.TestCase):
     WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "er-diagram-drift-check.yml"
 
     def test_push_の実行は取り消さない(self):
+        # main での workflow_dispatch も push と同じ group に入るので、取り消し側から除く。
         text = self.WORKFLOW.read_text()
         block = text.split("\nconcurrency:\n", 1)[1].split("\n\n", 1)[0]
-        self.assertIn("cancel-in-progress: ${{ github.event_name != 'push' }}", block)
+        self.assertIn(
+            "cancel-in-progress: ${{ github.event_name != 'push' && github.event_name != 'workflow_dispatch' }}",
+            block,
+        )
 
     def test_キャッシュを書くのは_push_のときだけ(self):
         text = self.WORKFLOW.read_text()

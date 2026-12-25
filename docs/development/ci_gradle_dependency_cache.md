@@ -16,7 +16,7 @@ GitHub Actions のキャッシュは ref ごとに区切られ、ある実行が
 
 Backend CI は main への push では起動しないので、**main に shard のキャッシュは無い**。main のキャッシュを書くのは push で走る ER Diagram Drift Check（`cache-read-only: ${{ github.event_name != 'push' }}`）だけである。
 
-この書き手は、push の実行を取り消さない（`cancel-in-progress: ${{ github.event_name != 'push' }}`。CMP-261224-0936）。以前は続けて push されると実行中のものが取り消され、2026-12-23〜24 は push の実行の約 3 割が取り消されていた。その間は、依存を上げた直後のキャッシュが main に書かれないまま残る。保留中の実行は GitHub の concurrency により最新の 1 件にまとめられるので、実行が溜まり続けることはない。したがって merge queue の shard は、毎回 OS だけ一致する restore-key で「main の ER drift-check のキャッシュ」を復元する。shard 0 だけが書き込める設定（`cache-read-only: ${{ matrix.shard != 0 }}`）は、同じ PR の再実行には効くが、他の PR や列には効かない。
+この書き手は、push の実行を取り消さない（`cancel-in-progress` は push と workflow_dispatch のとき false。main での workflow_dispatch も同じ concurrency group に入り、実行中の push を取り消せてしまうため除く。CMP-261224-0936）。以前は続けて push されると実行中のものが取り消され、2026-12-23〜24 は push の実行の約 3 割が取り消されていた。その間は、依存を上げた直後のキャッシュが main に書かれないまま残る。保留中の実行は GitHub の concurrency により最新の 1 件にまとめられるので、実行が溜まり続けることはない。したがって merge queue の shard は、毎回 OS だけ一致する restore-key で「main の ER drift-check のキャッシュ」を復元する。shard 0 だけが書き込める設定（`cache-read-only: ${{ matrix.shard != 0 }}`）は、同じ PR の再実行には効くが、他の PR や列には効かない。
 
 ## 検証スクリプトの手順
 
@@ -26,7 +26,9 @@ Backend CI は main への push では起動しないので、**main に shard �
    - Gradle の `Could not find xxx.jar (g:a:v)`（メタデータはあるのに jar が無い。Gradle は欠けた jar を取り直さない）。
    - init script の実在検査が出す `依存ファイルが実在しません`。
 
-   依存宣言の誤り（`Could not find g:a:v.` のように座標ごと見つからない）や 404 など、それ以外の失敗では捨てずに止める。捨てても直らないうえ、全 shard が約 1.2GB を取り直してレート制限を招くからである（CMP-261224-0936）。
+   依存宣言の誤り（`Could not find g:a:v.` のように座標ごと見つからない）や 404 など、それ以外の失敗では捨てずに止める。
+
+   例外として、POM は公開されているのに jar が無い依存（分類子の誤りなど）は、Gradle が jar 欠落と同じ文を出す。そのため区別できず、捨てて取り直したうえで失敗する。失敗は正しく報告されるので、これは許容する。捨てても直らないうえ、全 shard が約 1.2GB を取り直してレート制限を招くからである（CMP-261224-0936）。
 4. 2・3 の online 解決は、一時的な障害のときだけやり直す。一時的な障害は次の 2 つ。
    - 出力に `Received status code 429|5xx from server` がある。
    - 状態コードを伴わない接続断・タイムアウト（`Read timed out`・`Connect timed out`・`Connection reset`・`Remote host terminated the handshake`）。
