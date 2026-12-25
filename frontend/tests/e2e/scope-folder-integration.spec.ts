@@ -304,8 +304,8 @@ test.describe('F15.3 シナリオ 1: 招待からフォルダ振り分けまで�
     // 5. 参加ボタン押下
     await page.getByTestId('invite-join-button').click()
 
-    // 6. ダッシュボードへ遷移
-    await page.waitForURL(/\/dashboard/, { timeout: 10_000 })
+    // 6. 招待先のページへ遷移（CMP-261010-1128 AC-1128-37）
+    await page.waitForURL(/\/teams\/test-club-team/, { timeout: 10_000 })
 
     // POST body の folderId 検証
     expect(receivedFolderId).toBe(11)
@@ -439,8 +439,8 @@ test.describe('F15.3 シナリオ 3: 未選択時に未分類フォルダへ自�
     // フォルダ未選択のまま「参加する」を押下
     await page.getByTestId('invite-join-button').click()
 
-    // ダッシュボードへ遷移
-    await page.waitForURL(/\/dashboard/, { timeout: 10_000 })
+    // 招待先のページへ遷移（CMP-261010-1128 AC-1128-37）
+    await page.waitForURL(/\/teams\/test-club-team/, { timeout: 10_000 })
 
     // POST body は folderId 未指定 → サーバには null（または undefined）として届く
     // フロントは未選択時に body から folderId を省略するため、ハンドラには null が記録される

@@ -19,6 +19,9 @@ const { canManageScope, roleName, org } = useOrgShellContext()
 // CMP-261010-1127 C1'': supporterEnabled は条件にしない。設定権限（ADMIN/DEPUTY_ADMIN。SYSTEM_ADMIN 単独は不可）のとき。
 const canView = computed(() => canManageScope.value)
 
+// CMP-261010-1128: 限定公開では申請が自動承認されない旨をパネルに出す
+const restrictedVisibility = computed(() => org.value?.visibility?.visibility === 'PRIVATE')
+
 watch(
   [roleName, canManageScope],
   () => {
@@ -36,6 +39,7 @@ watch(
       v-if="canView"
       scope-type="organization"
       :scope-id="orgSlug"
+      :restricted-visibility="restrictedVisibility"
       scope-not-found-on-denied
     />
   </div>
