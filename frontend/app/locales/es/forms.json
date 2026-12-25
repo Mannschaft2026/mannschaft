@@ -1,0 +1,108 @@
+{
+  "forms": {
+    "title": "Formularios",
+    "manage_templates": "Gestionar plantillas",
+    "submission_count": "Envíos: {count}",
+    "submission_count_target": "Envíos: {count} / {target}",
+    "deadline_value": "Fecha límite: {date}",
+    "empty": "No hay formularios publicados",
+    "my_submissions": "Mis envíos",
+    "templates_title": "Plantillas de formulario",
+    "back_to_forms": "Volver a formularios",
+    "create_template": "Crear plantilla",
+    "load_template_failed": "No se pudo cargar la plantilla",
+    "delete_failed": "No se pudo eliminar",
+    "signature_clear": "Borrar",
+    "column": {
+      "name": "Nombre del formulario",
+      "description": "Descripción",
+      "status": "Estado",
+      "submissions": "Envíos",
+      "deadline": "Fecha límite",
+      "created": "Creado",
+      "updated": "Actualizado",
+      "actions": "Acciones",
+      "submitter": "Enviado por",
+      "attempts": "N.º de envíos"
+    },
+    "answer": {
+      "required": "{label}: campo obligatorio",
+      "updated": "Respuesta actualizada",
+      "submitted": "Respuesta enviada",
+      "edit_title": "Editar respuesta",
+      "submit_title": "Enviar respuesta",
+      "select": "Selecciona una opción",
+      "submit_now": "Enviar de inmediato",
+      "submit": "Enviar"
+    },
+    "submission": {
+      "user": "Usuario #{id}",
+      "approved": "Envío aprobado",
+      "approve_failed": "No se pudo aprobar",
+      "rejected": "Envío rechazado",
+      "reject_failed": "No se pudo rechazar",
+      "returned": "Envío devuelto para corregir",
+      "return_failed": "No se pudo devolver",
+      "delete_confirm": "¿Eliminar este envío?",
+      "deleted": "Envío eliminado",
+      "approve": "Aprobar",
+      "reject": "Rechazar",
+      "return": "Devolver para corregir",
+      "empty": "No hay envíos"
+    },
+    "submission_status": {
+      "DRAFT": "Borrador",
+      "SUBMITTED": "Enviado",
+      "APPROVED": "Aprobado",
+      "REJECTED": "Rechazado",
+      "RETURNED": "Devuelto"
+    },
+    "template": {
+      "all": "Todos",
+      "published": "Formulario publicado",
+      "publish_failed": "No se pudo publicar",
+      "closed": "Formulario cerrado",
+      "close_failed": "No se pudo cerrar el formulario",
+      "delete_confirm": "¿Eliminar esta plantilla?",
+      "deleted": "Plantilla eliminada",
+      "publish": "Publicar",
+      "close": "Cerrar formulario",
+      "empty": "No hay plantillas de formulario"
+    },
+    "template_status": {
+      "DRAFT": "Borrador",
+      "PUBLISHED": "Publicado",
+      "CLOSED": "Cerrado"
+    },
+    "editor": {
+      "name_required": "El nombre del formulario es obligatorio",
+      "min_one": "Introduce un valor de 1 o más",
+      "updated": "Plantilla actualizada",
+      "created": "Plantilla creada",
+      "edit_title": "Editar plantilla de formulario",
+      "create_title": "Crear plantilla de formulario",
+      "description_placeholder": "Descripción del formulario",
+      "target_count": "Objetivo de envíos",
+      "max_per_user": "Máx. de envíos por persona",
+      "requires_approval": "Requiere aprobación",
+      "allow_edit": "Permitir editar tras el envío",
+      "fields": "Campos",
+      "add_field": "Añadir campo",
+      "field_number": "Campo {number}",
+      "field_key": "Clave del campo",
+      "field_label": "Etiqueta",
+      "required": "Obligatorio",
+      "placeholder": "Texto de ejemplo",
+      "no_fields": "No se han añadido campos"
+    },
+    "field_type": {
+      "TEXT": "Texto",
+      "TEXTAREA": "Texto de varias líneas",
+      "NUMBER": "Número",
+      "DATE": "Fecha",
+      "SELECT": "Selección",
+      "CHECKBOX": "Casilla",
+      "FILE": "Archivo"
+    }
+  }
+}

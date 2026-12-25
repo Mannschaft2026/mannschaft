@@ -29,13 +29,13 @@ const isEdit = computed(() => !!props.templateId)
 
 const schema = toTypedSchema(
   z.object({
-    name: z.string().min(1, 'フォーム名は必須です'),
+    name: z.string().min(1, { error: () => t('forms.editor.name_required') }),
     description: z.string().default(''),
     requiresApproval: z.boolean().default(false),
     allowEditAfterSubmit: z.boolean().default(false),
-    maxSubmissionsPerUser: z.number().min(1, '1以上の値を入力してください').nullable().default(null),
+    maxSubmissionsPerUser: z.number().min(1, { error: () => t('forms.editor.min_one') }).nullable().default(null),
     deadline: z.date().nullable().default(null),
-    targetCount: z.number().min(1, '1以上の値を入力してください').nullable().default(null),
+    targetCount: z.number().min(1, { error: () => t('forms.editor.min_one') }).nullable().default(null),
   }),
 )
 
@@ -62,15 +62,8 @@ const [targetCount] = defineField('targetCount')
 
 const fields = ref<FormFieldRequest[]>([])
 
-const fieldTypeOptions = [
-  { label: 'テキスト', value: 'TEXT' },
-  { label: 'テキストエリア', value: 'TEXTAREA' },
-  { label: '数値', value: 'NUMBER' },
-  { label: '日付', value: 'DATE' },
-  { label: '選択', value: 'SELECT' },
-  { label: 'チェックボックス', value: 'CHECKBOX' },
-  { label: 'ファイル', value: 'FILE' },
-]
+const FIELD_TYPES = ['TEXT', 'TEXTAREA', 'NUMBER', 'DATE', 'SELECT', 'CHECKBOX', 'FILE']
+const fieldTypeOptions = computed(() => FIELD_TYPES.map(value => ({ label: t(`forms.field_type.${value}`), value })))
 
 watch(
   () => [props.visible, props.templateId],
@@ -99,7 +92,7 @@ watch(
           optionsJson: f.optionsJson ?? '',
         }))
       } catch {
-        notification.error('テンプレート情報の取得に失敗しました')
+        notification.error(t('forms.load_template_failed'))
       }
     } else if (visible && !templateId) {
       resetForm()
@@ -148,10 +141,10 @@ const submitValidated = handleSubmit(async (values) => {
   try {
     if (isEdit.value && props.templateId) {
       await formApi.updateTemplate(props.scopeType, props.scopeId, props.templateId, body)
-      notification.success('テンプレートを更新しました')
+      notification.success(t('forms.editor.updated'))
     } else {
       await formApi.createTemplate(props.scopeType, props.scopeId, body)
-      notification.success('テンプレートを作成しました')
+      notification.success(t('forms.editor.created'))
     }
     emit('saved')
     close()
@@ -196,7 +189,7 @@ function close() {
 <template>
   <Dialog
     :visible="visible"
-    :header="isEdit ? 'フォームテンプレート編集' : 'フォームテンプレート作成'"
+    :header="isEdit ? $t('forms.editor.edit_title') : $t('forms.editor.create_title')"
     :style="{ width: '700px' }"
     modal
     @update:visible="close"
@@ -204,25 +197,25 @@ function close() {
     <div class="flex flex-col gap-4">
       <div>
         <label class="mb-1 block text-sm font-medium"
-          >フォーム名 <span class="text-red-500">*</span></label
+          >{{ $t('forms.column.name') }} <span class="text-red-500">*</span></label
         >
         <InputText
           v-model="name"
           class="w-full"
           :class="{ 'p-invalid': errors.name || serverErrors.name }"
-          placeholder="フォーム名"
+          :placeholder="$t('forms.column.name')"
         />
         <small v-if="errors.name || serverErrors.name" class="text-red-500">{{ errors.name || serverErrors.name }}</small>
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">説明</label>
-        <Textarea v-model="description" rows="2" class="w-full" placeholder="フォームの説明" />
+        <label class="mb-1 block text-sm font-medium">{{ $t('forms.column.description') }}</label>
+        <Textarea v-model="description" rows="2" class="w-full" :placeholder="$t('forms.editor.description_placeholder')" />
       </div>
 
-      <div class="grid grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
-          <label class="mb-1 block text-sm font-medium">期限</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('forms.column.deadline') }}</label>
           <DatePicker
             v-model="deadline"
             show-time
@@ -235,32 +228,32 @@ function close() {
           <small v-if="deadlineInvalid" class="text-sm text-red-600" role="alert">{{ t('common.dateTimeInputInvalid') }}</small>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">目標提出数</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('forms.editor.target_count') }}</label>
           <InputNumber v-model="targetCount" class="w-full" :min="1" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">最大提出回数/人</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('forms.editor.max_per_user') }}</label>
           <InputNumber v-model="maxSubmissionsPerUser" class="w-full" :min="1" />
         </div>
       </div>
 
-      <div class="flex gap-4">
+      <div class="flex flex-wrap gap-4">
         <div class="flex items-center gap-2">
           <Checkbox v-model="requiresApproval" :binary="true" input-id="reqApproval" />
-          <label for="reqApproval" class="text-sm">承認制</label>
+          <label for="reqApproval" class="text-sm">{{ $t('forms.editor.requires_approval') }}</label>
         </div>
         <div class="flex items-center gap-2">
           <Checkbox v-model="allowEditAfterSubmit" :binary="true" input-id="allowEdit" />
-          <label for="allowEdit" class="text-sm">提出後の編集を許可</label>
+          <label for="allowEdit" class="text-sm">{{ $t('forms.editor.allow_edit') }}</label>
         </div>
       </div>
 
       <!-- フィールド定義 -->
       <div>
         <div class="mb-2 flex items-center justify-between">
-          <label class="text-sm font-medium">フィールド</label>
+          <label class="text-sm font-medium">{{ $t('forms.editor.fields') }}</label>
           <Button
-            label="フィールド追加"
+            :label="$t('forms.editor.add_field')"
             icon="pi pi-plus"
             size="small"
             outlined
@@ -269,7 +262,7 @@ function close() {
         </div>
         <div v-for="(field, index) in fields" :key="index" class="mb-2 rounded border p-3">
           <div class="mb-2 flex items-center justify-between">
-            <span class="text-sm font-medium">フィールド {{ index + 1 }}</span>
+            <span class="text-sm font-medium">{{ $t('forms.editor.field_number', { number: index + 1 }) }}</span>
             <Button
               icon="pi pi-trash"
               text
@@ -279,12 +272,12 @@ function close() {
               @click="removeField(index)"
             />
           </div>
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <div>
-              <InputText v-model="field.fieldKey" class="w-full" placeholder="フィールドキー" />
+              <InputText v-model="field.fieldKey" class="w-full" :placeholder="$t('forms.editor.field_key')" />
             </div>
             <div>
-              <InputText v-model="field.fieldLabel" class="w-full" placeholder="ラベル" />
+              <InputText v-model="field.fieldLabel" class="w-full" :placeholder="$t('forms.editor.field_label')" />
             </div>
             <div>
               <Select
@@ -296,24 +289,24 @@ function close() {
               />
             </div>
           </div>
-          <div class="mt-2 flex items-center gap-4">
+          <div class="mt-2 flex flex-wrap items-center gap-4">
             <div class="flex items-center gap-2">
               <Checkbox v-model="field.isRequired" :binary="true" :input-id="`reqField${index}`" />
-              <label :for="`reqField${index}`" class="text-xs">必須</label>
+              <label :for="`reqField${index}`" class="text-xs">{{ $t('forms.editor.required') }}</label>
             </div>
-            <InputText v-model="field.placeholder" class="flex-1" placeholder="プレースホルダー" />
+            <InputText v-model="field.placeholder" class="grow basis-40" :placeholder="$t('forms.editor.placeholder')" />
           </div>
         </div>
         <p v-if="fields.length === 0" class="text-sm text-surface-400">
-          フィールドが追加されていません
+          {{ $t('forms.editor.no_fields') }}
         </p>
       </div>
     </div>
 
     <template #footer>
-      <Button label="キャンセル" text @click="close" />
+      <Button :label="$t('button.cancel')" text @click="close" />
       <Button
-        :label="isEdit ? '更新' : '作成'"
+        :label="isEdit ? $t('button.update') : $t('button.create')"
         icon="pi pi-check"
         :loading="submitting"
         @click="submit"

@@ -11,6 +11,7 @@ const props = defineProps<{
 
 const formApi = useFormApi()
 const notification = useNotification()
+const { t } = useI18n()
 const { formatDate } = useDatetime()
 
 const submissions = ref<FormSubmissionResponse[]>([])
@@ -36,21 +37,10 @@ function statusSeverity(status: string) {
   }
 }
 
+const STATUSES = ['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'RETURNED']
+/** 辞書に無い状態はコードのまま出す。 */
 function statusLabel(status: string) {
-  switch (status) {
-    case 'DRAFT':
-      return '下書き'
-    case 'SUBMITTED':
-      return '提出済'
-    case 'APPROVED':
-      return '承認済'
-    case 'REJECTED':
-      return '却下'
-    case 'RETURNED':
-      return '差戻し'
-    default:
-      return status
-  }
+  return STATUSES.includes(status) ? t(`forms.submission_status.${status}`) : status
 }
 
 async function loadSubmissions() {
@@ -84,10 +74,10 @@ async function onApprove(submissionId: number) {
   if (!props.templateId) return
   try {
     await formApi.approveSubmission(props.scopeType, props.scopeId, props.templateId, submissionId)
-    notification.success('提出を承認しました')
+    notification.success(t('forms.submission.approved'))
     await loadSubmissions()
   } catch {
-    notification.error('承認に失敗しました')
+    notification.error(t('forms.submission.approve_failed'))
   }
 }
 
@@ -95,10 +85,10 @@ async function onReject(submissionId: number) {
   if (!props.templateId) return
   try {
     await formApi.rejectSubmission(props.scopeType, props.scopeId, props.templateId, submissionId)
-    notification.success('提出を却下しました')
+    notification.success(t('forms.submission.rejected'))
     await loadSubmissions()
   } catch {
-    notification.error('却下に失敗しました')
+    notification.error(t('forms.submission.reject_failed'))
   }
 }
 
@@ -106,21 +96,21 @@ async function onReturn(submissionId: number) {
   if (!props.templateId) return
   try {
     await formApi.returnSubmission(props.scopeType, props.scopeId, props.templateId, submissionId)
-    notification.success('提出を差し戻しました')
+    notification.success(t('forms.submission.returned'))
     await loadSubmissions()
   } catch {
-    notification.error('差戻しに失敗しました')
+    notification.error(t('forms.submission.return_failed'))
   }
 }
 
 async function onDelete(submissionId: number) {
-  if (!confirm('この提出を削除しますか？')) return
+  if (!confirm(t('forms.submission.delete_confirm'))) return
   try {
     await formApi.deleteSubmission(props.scopeType, props.scopeId, submissionId)
-    notification.success('提出を削除しました')
+    notification.success(t('forms.submission.deleted'))
     await loadSubmissions()
   } catch {
-    notification.error('削除に失敗しました')
+    notification.error(t('forms.delete_failed'))
   }
 }
 
@@ -154,26 +144,26 @@ defineExpose({ refresh: loadSubmissions })
       @page="onPage"
     >
       <Column header="ID" field="id" style="width: 80px" />
-      <Column header="提出者" style="width: 120px">
-        <template #body="{ data }"> ユーザー #{{ data.submittedBy }} </template>
+      <Column :header="$t('forms.column.submitter')" style="width: 120px">
+        <template #body="{ data }"> {{ $t('forms.submission.user', { id: data.submittedBy }) }} </template>
       </Column>
-      <Column header="ステータス" style="width: 120px">
+      <Column :header="$t('forms.column.status')" style="width: 120px">
         <template #body="{ data }">
-          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+          <Tag class="whitespace-nowrap" :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column header="提出回数" field="submissionCountForUser" style="width: 100px" />
-      <Column header="作成日" style="width: 120px">
+      <Column :header="$t('forms.column.attempts')" field="submissionCountForUser" style="width: 100px" />
+      <Column :header="$t('forms.column.created')" style="width: 120px">
         <template #body="{ data }">
           {{ formatSubmissionDate(data.createdAt) }}
         </template>
       </Column>
-      <Column header="更新日" style="width: 120px">
+      <Column :header="$t('forms.column.updated')" style="width: 120px">
         <template #body="{ data }">
           {{ formatSubmissionDate(data.updatedAt) }}
         </template>
       </Column>
-      <Column v-if="canManage" header="操作" style="width: 160px">
+      <Column v-if="canManage" :header="$t('forms.column.actions')" style="width: 160px">
         <template #body="{ data }">
           <div v-if="data.status === 'SUBMITTED'" class="flex gap-1">
             <Button
@@ -182,7 +172,7 @@ defineExpose({ refresh: loadSubmissions })
               rounded
               size="small"
               severity="success"
-              title="承認"
+              :title="$t('forms.submission.approve')"
               @click="onApprove(data.id)"
             />
             <Button
@@ -191,7 +181,7 @@ defineExpose({ refresh: loadSubmissions })
               rounded
               size="small"
               severity="danger"
-              title="却下"
+              :title="$t('forms.submission.reject')"
               @click="onReject(data.id)"
             />
             <Button
@@ -200,7 +190,7 @@ defineExpose({ refresh: loadSubmissions })
               rounded
               size="small"
               severity="warn"
-              title="差戻し"
+              :title="$t('forms.submission.return')"
               @click="onReturn(data.id)"
             />
           </div>
@@ -216,7 +206,7 @@ defineExpose({ refresh: loadSubmissions })
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState icon="pi pi-inbox" message="提出はありません" />
+        <DashboardEmptyState icon="pi pi-inbox" :message="$t('forms.submission.empty')" />
       </template>
     </DataTable>
   </div>
