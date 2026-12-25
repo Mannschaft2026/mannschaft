@@ -21,6 +21,7 @@ HTTP|com.mannschaft.app.admin.controller.AdminPermissionGroupController|7|7
 HTTP|com.mannschaft.app.admin.controller.FeatureFlagController|0|1
 HTTP|com.mannschaft.app.admin.controller.FeedbackController|4|4
 HTTP|com.mannschaft.app.admin.controller.PublicFeatureFlagController|0|1
+HTTP|com.mannschaft.app.admin.controller.PublicMaintenanceStatusController|0|1
 HTTP|com.mannschaft.app.admin.controller.StorageMigrationAdminController|2|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminAnnouncementController|5|5
 HTTP|com.mannschaft.app.admin.controller.SystemAdminBatchController|3|4
@@ -32,6 +33,7 @@ HTTP|com.mannschaft.app.admin.controller.SystemAdminFeatureFlagController|0|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminFeedbackController|3|3
 HTTP|com.mannschaft.app.admin.controller.SystemAdminGdprPurgeController|0|5
 HTTP|com.mannschaft.app.admin.controller.SystemAdminMaintenanceController|7|7
+HTTP|com.mannschaft.app.admin.controller.SystemAdminMaintenanceModeController|0|2
 HTTP|com.mannschaft.app.admin.controller.SystemAdminNotificationStatsController|1|1
 HTTP|com.mannschaft.app.admin.controller.SystemAdminScopeForceUnarchiveController|1|1
 HTTP|com.mannschaft.app.admin.controller.SystemAdminSecurityScanController|1|1
