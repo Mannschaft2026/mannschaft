@@ -51,6 +51,8 @@ public class BlockService {
     private final MembershipService membershipService;
     private final UserRowLockService userRowLockService;
     private final MembersOnlyTeamEntryGuard membersOnlyTeamEntryGuard;
+    private final RolePermissionCleanupService rolePermissionCleanupService;
+    private final RolePermissionCacheGenerationService cacheGenerationService;
 
     /**
      * ユーザーをブロックする。上位ロールのユーザーはブロック不可。ブロック時は自動除名。
@@ -67,6 +69,16 @@ public class BlockService {
 
         // 上位ロール不可チェック
         checkCanBlock(scopeId, scopeType, req.getUserId(), blockedBy);
+
+        // CMP-261211-1354（マスター裁定 2026-12-15）: ブロックは除名と同じ扱い。権限グループの割当を 1 件でも持つ対象の
+        // ブロックはスコープの ADMIN 本人だけ（SYSTEM_ADMIN 不可。DEPUTY_ADMIN は 403）。副作用より前に判定する。
+        // 割当起因の拒否は ROLE_021（他の権限不足の COMMON_002 と区別し、FE が理由を出せるようにする）。
+        // SYSTEM_ADMIN を見分ける分岐は置かない: 運営アカウントはチーム・組織に所属できない（docs/security/03 §3.6）ので、
+        // 所属の無い SYSTEM_ADMIN は手前の checkAdminOrAbove で部外者と同じ COMMON_002 になり、ここへ届かない。
+        if (rolePermissionCleanupService.hasAssignmentsInScope(req.getUserId(), scopeId, scopeType)
+                && !accessControlService.canActAsScopeAdminOnly(blockedBy, scopeId, scopeType)) {
+            throw new BusinessException(RoleErrorCode.ROLE_021);
+        }
 
         BlockResponse response;
         if ("TEAM".equals(scopeType)) {
@@ -97,6 +109,10 @@ public class BlockService {
                 scopeId, LeaveReason.REMOVED, blockedBy);
         findUserRole(req.getUserId(), scopeId, scopeType)
                 .ifPresent(userRoleRepository::delete);
+        // F01.2 04_security_operations.md（2026-03-10 精査②）: ブロック時に当該スコープの権限グループ割当も削除する。
+        // 消さないと、ブロック解除→再加入で古い割当（ADMIN が以前に委譲した権限）が復活する（CMP-261211-1354 で是正）。
+        rolePermissionCleanupService.removeMismatched(req.getUserId(), scopeId, scopeType, null);
+        cacheGenerationService.incrementGeneration(scopeType, scopeId);
 
         // 監査ログ用イベント発行
         if ("TEAM".equals(scopeType)) {

@@ -11,6 +11,7 @@ const props = defineProps<{
   presets?: OnboardingPreset[]
 }>()
 
+const { t } = useI18n()
 const emit = defineEmits<{
   save: [
     data: {
@@ -48,13 +49,14 @@ const steps = ref<CreateStepRequest[]>(
   })) ?? [],
 )
 
-const stepTypeOptions: { label: string; value: OnboardingStepType }[] = [
-  { label: '手動チェック', value: 'MANUAL' },
-  { label: 'URL確認', value: 'URL' },
-  { label: 'フォーム提出', value: 'FORM' },
-  { label: 'ナレッジベース', value: 'KNOWLEDGE_BASE' },
-  { label: 'プロフィール完了', value: 'PROFILE_COMPLETION' },
-]
+// 選択肢は表示中の言語切替に追従させる
+const stepTypeOptions = computed<{ label: string; value: OnboardingStepType }[]>(() => [
+  { label: t('onboarding.step_type.MANUAL'), value: 'MANUAL' },
+  { label: t('onboarding.step_type.URL'), value: 'URL' },
+  { label: t('onboarding.step_type.FORM'), value: 'FORM' },
+  { label: t('onboarding.step_type.KNOWLEDGE_BASE'), value: 'KNOWLEDGE_BASE' },
+  { label: t('onboarding.step_type.PROFILE_COMPLETION'), value: 'PROFILE_COMPLETION' },
+])
 
 function addStep() {
   steps.value.push({ title: '', stepType: 'MANUAL' })
@@ -102,7 +104,7 @@ const canSave = computed(
       v-if="presets && presets.length > 0 && !template"
       class="rounded-lg border border-surface-300 bg-surface-50 p-4 dark:border-surface-600 dark:bg-surface-800"
     >
-      <p class="mb-2 text-sm font-medium">プリセットから作成</p>
+      <p class="mb-2 text-sm font-medium">{{ $t('onboarding.builder.from_preset') }}</p>
       <div class="flex flex-wrap gap-2">
         <Button
           v-for="preset in presets"
@@ -119,44 +121,44 @@ const canSave = computed(
     <!-- 基本情報 -->
     <div class="space-y-3">
       <div>
-        <label class="mb-1 block text-sm font-medium">テンプレート名 *</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('onboarding.template.name') }} *</label>
         <InputText
           v-model="form.name"
           class="w-full"
-          placeholder="新メンバー向けオンボーディング"
+          :placeholder="$t('onboarding.builder.name_placeholder')"
         />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium">説明</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('onboarding.builder.description') }}</label>
         <Textarea v-model="form.description" class="w-full" rows="2" />
       </div>
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label class="mb-1 block text-sm font-medium">完了期限（日数）</label>
-          <InputNumber v-model="form.deadlineDays" class="w-full" :min="1" placeholder="未設定" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('onboarding.builder.deadline_days') }}</label>
+          <InputNumber v-model="form.deadlineDays" class="w-full" :min="1" :placeholder="$t('onboarding.builder.not_set')" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">リマインダー（期限N日前）</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('onboarding.builder.reminder_days') }}</label>
           <InputNumber
             v-model="form.reminderDaysBefore"
             class="w-full"
             :min="1"
-            placeholder="未設定"
+            :placeholder="$t('onboarding.builder.not_set')"
           />
         </div>
       </div>
       <div class="space-y-2">
         <div class="flex items-center gap-2">
           <ToggleSwitch v-model="form.isOrderEnforced" />
-          <label class="text-sm">ステップの順序を強制する</label>
+          <label class="text-sm">{{ $t('onboarding.builder.enforce_order') }}</label>
         </div>
         <div class="flex items-center gap-2">
           <ToggleSwitch v-model="form.isAdminNotifiedOnComplete" />
-          <label class="text-sm">全ステップ完了時にADMINに通知</label>
+          <label class="text-sm">{{ $t('onboarding.builder.notify_admin') }}</label>
         </div>
         <div class="flex items-center gap-2">
           <ToggleSwitch v-model="form.isTimelinePostedOnComplete" />
-          <label class="text-sm">完了時にタイムラインに自動投稿</label>
+          <label class="text-sm">{{ $t('onboarding.builder.post_timeline') }}</label>
         </div>
       </div>
     </div>
@@ -164,9 +166,9 @@ const canSave = computed(
     <!-- ステップ管理 -->
     <div>
       <div class="mb-2 flex items-center justify-between">
-        <label class="text-sm font-medium">ステップ（{{ steps.length }}）</label>
+        <label class="text-sm font-medium">{{ $t('onboarding.builder.steps', { count: steps.length }) }}</label>
         <Button
-          label="ステップ追加"
+          :label="$t('onboarding.builder.add_step')"
           icon="pi pi-plus"
           size="small"
           severity="secondary"
@@ -179,15 +181,15 @@ const canSave = computed(
           :key="index"
           class="rounded-lg border border-surface-300 p-3 dark:border-surface-600"
         >
-          <div class="mb-2 flex items-center gap-2">
+          <div class="mb-2 flex flex-wrap items-center gap-2">
             <span class="text-xs text-surface-400">{{ index + 1 }}</span>
-            <InputText v-model="step.title" class="flex-1" placeholder="ステップのタイトル" />
+            <InputText v-model="step.title" class="grow basis-40" :placeholder="$t('onboarding.builder.step_title')" />
             <Select
               v-model="step.stepType"
               :options="stepTypeOptions"
               option-label="label"
               option-value="value"
-              class="w-40"
+              class="w-48"
             />
             <Button
               icon="pi pi-arrow-up"
@@ -222,15 +224,15 @@ const canSave = computed(
         </div>
       </div>
       <p v-if="steps.length === 0" class="py-4 text-center text-sm text-surface-500">
-        ステップを追加してください
+        {{ $t('onboarding.builder.steps_empty') }}
       </p>
     </div>
 
     <!-- ボタン -->
     <div class="flex justify-end gap-2">
-      <Button label="キャンセル" severity="secondary" @click="emit('cancel')" />
+      <Button :label="$t('button.cancel')" severity="secondary" @click="emit('cancel')" />
       <Button
-        :label="template ? '更新' : '作成'"
+        :label="template ? $t('button.update') : $t('button.create')"
         icon="pi pi-check"
         :disabled="!canSave"
         @click="handleSave"

@@ -132,8 +132,8 @@ public class BlogPublicationNotificationListener {
         boolean team = teamId != null;
         Long scopeId = team ? teamId : organizationId;
         List<Long> managers = team
-                ? roleService.getAdminAndPermittedDeputyUserIdsByTeamId(scopeId, MANAGE_CONTENT)
-                : roleService.getAdminAndPermittedDeputyUserIdsByOrganizationId(scopeId, MANAGE_CONTENT);
+                ? roleService.getAdminAndDelegatedDeputyUserIdsByTeamId(scopeId, MANAGE_CONTENT)
+                : roleService.getAdminAndDelegatedDeputyUserIdsByOrganizationId(scopeId, MANAGE_CONTENT);
         NotificationScopeType scopeType = team ? NotificationScopeType.TEAM : NotificationScopeType.ORGANIZATION;
         for (Long userId : managers) {
             if (Objects.equals(userId, actorId)) {
