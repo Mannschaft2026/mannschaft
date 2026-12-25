@@ -9,6 +9,7 @@ const props = defineProps<{
   scopeId: string
 }>()
 
+const { t } = useI18n()
 const webhookApi = useWebhookApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const { success, error: showError } = useNotification()
@@ -24,8 +25,11 @@ const showDeleteIncomingConfirm = ref(false)
 const deletingIncoming = ref<IncomingWebhook | null>(null)
 
 const incomingSchema = z.object({
-  name: z.string().min(1, '名前は必須です').max(100, '100文字以内で入力してください'),
-  description: z.string().max(500, '500文字以内').optional(),
+  name: z
+    .string({ error: () => t('webhook.common.name_required') })
+    .min(1, { error: () => t('webhook.common.name_required') })
+    .max(100, { error: () => t('webhook.common.max_100') }),
+  description: z.string().max(500, { error: () => t('webhook.common.max_500') }).optional(),
   allowedIps: z.string().optional(),
 })
 type IncomingForm = z.infer<typeof incomingSchema>
@@ -50,7 +54,7 @@ async function loadIncomingWebhooks() {
     const res = await webhookApi.getIncomingWebhooks(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     incomingWebhooks.value = res.data
   } catch {
-    showError('受信Webhookの取得に失敗しました')
+    showError(t('webhook.incoming.load_failed'))
   } finally {
     incomingLoading.value = false
   }
@@ -77,11 +81,11 @@ const onSaveIncoming = handleIncomingSubmit(async (values) => {
       description: values.description,
       allowedIps,
     })
-    success('受信Webhookを作成しました')
+    success(t('webhook.incoming.created'))
     showIncomingDialog.value = false
     await loadIncomingWebhooks()
   } catch {
-    showError('作成に失敗しました')
+    showError(t('webhook.common.create_failed'))
   } finally {
     incomingSaving.value = false
   }
@@ -97,12 +101,12 @@ async function executeDeleteIncoming() {
   incomingDeleting.value = deletingIncoming.value.id
   try {
     await webhookApi.deleteIncomingWebhook(deletingIncoming.value.id)
-    success('受信Webhookを削除しました')
+    success(t('webhook.incoming.deleted'))
     showDeleteIncomingConfirm.value = false
     deletingIncoming.value = null
     await loadIncomingWebhooks()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('webhook.common.delete_failed'))
   } finally {
     incomingDeleting.value = null
   }
@@ -116,12 +120,12 @@ function maskToken(token: string) {
   return token.slice(0, 6) + '••••••••••••'
 }
 
-async function copyToClipboard(text: string, label = '') {
+async function copyToClipboard(text: string) {
   try {
     await navigator.clipboard.writeText(text)
-    success(`${label}をコピーしました`)
+    success(t('webhook.incoming.copied'))
   } catch {
-    showError('コピーに失敗しました')
+    showError(t('webhook.common.copy_failed'))
   }
 }
 
@@ -133,18 +137,18 @@ onMounted(async () => {
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <p class="text-sm text-surface-500">外部サービスからイベントを受け取るためのWebhook URLを管理します。</p>
-      <Button label="追加" icon="pi pi-plus" @click="openCreateIncoming" />
+      <p class="text-sm text-surface-500">{{ $t('webhook.incoming.intro') }}</p>
+      <Button :label="$t('webhook.common.add')" icon="pi pi-plus" @click="openCreateIncoming" />
     </div>
 
     <PageLoading v-if="incomingLoading" />
 
     <DataTable v-else :value="incomingWebhooks" data-key="id" striped-rows>
       <template #empty>
-        <div class="py-8 text-center text-surface-500">受信Webhookがありません</div>
+        <div class="py-8 text-center text-surface-500">{{ $t('webhook.incoming.empty') }}</div>
       </template>
-      <Column field="name" header="名前" />
-      <Column header="トークン">
+      <Column field="name" :header="$t('webhook.common.name')" />
+      <Column :header="$t('webhook.incoming.token')">
         <template #body="{ data }">
           <div class="flex items-center gap-2">
             <code class="rounded bg-surface-100 px-2 py-0.5 text-xs dark:bg-surface-800">
@@ -162,27 +166,27 @@ onMounted(async () => {
               text
               rounded
               size="small"
-              @click="copyToClipboard(data.token, 'トークン')"
+              @click="copyToClipboard(data.token)"
             />
           </div>
         </template>
       </Column>
-      <Column header="状態" style="width: 90px">
+      <Column :header="$t('webhook.common.status')" style="width: 90px">
         <template #body="{ data }">
           <Tag
-            :value="data.isActive ? '有効' : '無効'"
+            :value="data.isActive ? $t('webhook.common.active') : $t('webhook.common.inactive')"
             :severity="data.isActive ? 'success' : 'secondary'"
           />
         </template>
       </Column>
-      <Column header="作成日" style="width: 120px">
+      <Column :header="$t('webhook.incoming.created_at')" style="width: 120px">
         <template #body="{ data }">
           <span class="text-sm">{{ formatDate(data.createdAt) }}</span>
         </template>
       </Column>
-      <Column header="操作" style="width: 100px">
+      <Column :header="$t('label.actions')" style="width: 100px">
         <template #body="{ data }">
-          <Button label="削除" size="small" severity="danger" text @click="confirmDeleteIncoming(data)" />
+          <Button :label="$t('button.delete')" size="small" severity="danger" text @click="confirmDeleteIncoming(data)" />
         </template>
       </Column>
     </DataTable>
@@ -190,34 +194,34 @@ onMounted(async () => {
     <!-- 受信Webhook作成ダイアログ -->
     <Dialog
       v-model:visible="showIncomingDialog"
-      header="受信Webhook追加"
+      :header="$t('webhook.incoming.create_title')"
       :style="{ width: '480px' }"
       modal
     >
       <form class="flex flex-col gap-4" @submit.prevent="onSaveIncoming">
         <div>
-          <label class="mb-1 block text-sm font-medium">名前 <span class="text-red-500">*</span></label>
-          <InputText v-model="inName" v-bind="inNameAttrs" class="w-full" placeholder="例: GitHub連携" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('webhook.common.name') }} <span class="text-red-500">*</span></label>
+          <InputText v-model="inName" v-bind="inNameAttrs" class="w-full" :placeholder="$t('webhook.incoming.name_placeholder')" />
           <p v-if="incomingErrors.name" class="mt-1 text-xs text-red-500">{{ incomingErrors.name }}</p>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">説明</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('webhook.common.description') }}</label>
           <Textarea v-model="inDescription" v-bind="inDescriptionAttrs" class="w-full" rows="2" />
           <p v-if="incomingErrors.description" class="mt-1 text-xs text-red-500">{{ incomingErrors.description }}</p>
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">許可IP（カンマ区切り）</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('webhook.incoming.allowed_ips') }}</label>
           <InputText
             v-model="inAllowedIps"
             v-bind="inAllowedIpsAttrs"
             class="w-full"
             placeholder="192.168.1.1, 10.0.0.0/24"
           />
-          <p class="mt-1 text-xs text-surface-400">空の場合はすべてのIPを許可します</p>
+          <p class="mt-1 text-xs text-surface-400">{{ $t('webhook.incoming.allowed_ips_hint') }}</p>
         </div>
         <div class="flex justify-end gap-2">
-          <Button label="キャンセル" severity="secondary" text @click="showIncomingDialog = false" />
-          <Button label="作成" type="submit" :loading="incomingSaving" />
+          <Button :label="$t('button.cancel')" severity="secondary" text @click="showIncomingDialog = false" />
+          <Button :label="$t('button.create')" type="submit" :loading="incomingSaving" />
         </div>
       </form>
     </Dialog>
@@ -225,17 +229,19 @@ onMounted(async () => {
     <!-- 受信Webhook削除確認 -->
     <Dialog
       v-model:visible="showDeleteIncomingConfirm"
-      header="受信Webhookの削除"
+      :header="$t('webhook.incoming.delete_title')"
       :style="{ width: '400px' }"
       modal
     >
-      <p class="mb-4">
-        「<strong>{{ deletingIncoming?.name }}</strong>」を削除しますか？この操作は取り消せません。
-      </p>
+      <i18n-t keypath="webhook.incoming.delete_confirm" tag="p" class="mb-4" scope="global">
+        <template #name>
+          <strong>{{ deletingIncoming?.name }}</strong>
+        </template>
+      </i18n-t>
       <div class="flex justify-end gap-2">
-        <Button label="キャンセル" severity="secondary" text @click="showDeleteIncomingConfirm = false" />
+        <Button :label="$t('button.cancel')" severity="secondary" text @click="showDeleteIncomingConfirm = false" />
         <Button
-          label="削除"
+          :label="$t('button.delete')"
           severity="danger"
           :loading="incomingDeleting !== null"
           @click="executeDeleteIncoming"
