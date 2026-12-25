@@ -13983,6 +13983,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 壁紙画像のアップロードURL発行 */
+        post: operations["generateUploadUrl_5"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/storage-migration/run": {
         parameters: {
             query?: never;
@@ -15990,7 +16007,7 @@ export interface paths {
          * スケジュールメディアアップロード URL 発行
          * @description IMAGE → Presigned PUT URL 発行。VIDEO → Multipart Upload 開始。
          */
-        post: operations["generateUploadUrl_5"];
+        post: operations["generateUploadUrl_6"];
         delete?: never;
         options?: never;
         head?: never;
@@ -19665,7 +19682,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** 組織プロフィールメディアアップロードURL発行 */
-        post: operations["generateUploadUrl_6"];
+        post: operations["generateUploadUrl_7"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24558,7 +24575,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** アップロードURL発行 */
-        post: operations["generateUploadUrl_7"];
+        post: operations["generateUploadUrl_8"];
         delete?: never;
         options?: never;
         head?: never;
@@ -25362,7 +25379,7 @@ export interface paths {
          * メディアアップロード URL 発行
          * @description IMAGE → Presigned PUT URL 発行。VIDEO → Multipart Upload 開始。
          */
-        post: operations["generateUploadUrl_8"];
+        post: operations["generateUploadUrl_9"];
         delete?: never;
         options?: never;
         head?: never;
@@ -29599,6 +29616,24 @@ export interface paths {
         head?: never;
         /** テンプレート更新 */
         patch: operations["updateTemplate_12"];
+        trace?: never;
+    };
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 壁紙削除 */
+        delete: operations["deleteWallpaper"];
+        options?: never;
+        head?: never;
+        /** 壁紙の公開状態切替 */
+        patch: operations["updateWallpaperStatus"];
         trace?: never;
     };
     "/api/v1/system-admin/security-incidents/{id}": {
@@ -50788,23 +50823,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 壁紙削除 */
-        delete: operations["deleteWallpaper"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/system-admin/fee-policy-assignments/{id}": {
         parameters: {
             query?: never;
@@ -67282,6 +67300,20 @@ export interface components {
             templateSlug?: string;
             thumbnailUrl?: string;
         };
+        WallpaperUploadUrlRequest: {
+            contentType?: string;
+            /** Format: int64 */
+            fileSize: number;
+        };
+        ApiResponseWallpaperUploadUrlResponse: {
+            data?: components["schemas"]["WallpaperUploadUrlResponse"];
+        };
+        WallpaperUploadUrlResponse: {
+            /** Format: int64 */
+            expiresIn?: number;
+            r2Key?: string;
+            uploadUrl?: string;
+        };
         SecurityIncidentCreateRequest: {
             description?: string;
             /** Format: date-time */
@@ -76257,6 +76289,9 @@ export interface components {
         ReviewReReviewRequest: {
             reviewNote?: string;
             status?: string;
+        };
+        UpdateWallpaperStatusRequest: {
+            isActive: boolean;
         };
         SecurityIncidentUpdateRequest: {
             markDpaNotified?: boolean;
@@ -124277,6 +124312,30 @@ export interface operations {
             };
         };
     };
+    generateUploadUrl_5: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WallpaperUploadUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperUploadUrlResponse"];
+                };
+            };
+        };
+    };
     runMigration: {
         parameters: {
             query?: never;
@@ -127904,7 +127963,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_5: {
+    generateUploadUrl_6: {
         parameters: {
             query?: never;
             header?: never;
@@ -135216,7 +135275,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_6: {
+    generateUploadUrl_7: {
         parameters: {
             query?: never;
             header?: never;
@@ -144036,7 +144095,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_7: {
+    generateUploadUrl_8: {
         parameters: {
             query?: never;
             header?: never;
@@ -145540,7 +145599,7 @@ export interface operations {
             };
         };
     };
-    generateUploadUrl_8: {
+    generateUploadUrl_9: {
         parameters: {
             query?: never;
             header?: never;
@@ -153785,6 +153844,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseTemplateResponse"];
+                };
+            };
+        };
+    };
+    deleteWallpaper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateWallpaperStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWallpaperStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperResponse"];
                 };
             };
         };
@@ -185918,26 +186023,6 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    deleteWallpaper: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 削除成功 */
-            204: {
                 headers: {
                     [name: string]: unknown;
                 };
