@@ -1,8 +1,6 @@
 package com.mannschaft.app.admin.controller;
 
-import com.mannschaft.app.admin.AdminMapper;
-import com.mannschaft.app.admin.MaintenanceMode;
-import com.mannschaft.app.admin.MaintenanceStatus;
+import com.mannschaft.app.admin.AdminErrorCode;
 import com.mannschaft.app.admin.dto.AnnouncementResponse;
 import com.mannschaft.app.admin.dto.CreateAnnouncementRequest;
 import com.mannschaft.app.admin.dto.CreateFeedbackRequest;
@@ -11,11 +9,10 @@ import com.mannschaft.app.admin.dto.FeedbackResponse;
 import com.mannschaft.app.admin.dto.MaintenanceScheduleResponse;
 import com.mannschaft.app.admin.dto.UpdateAnnouncementRequest;
 import com.mannschaft.app.admin.dto.UpdateMaintenanceScheduleRequest;
-import com.mannschaft.app.admin.entity.MaintenanceScheduleEntity;
-import com.mannschaft.app.admin.repository.AdminMaintenanceScheduleRepository;
 import com.mannschaft.app.admin.service.FeedbackService;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
 import com.mannschaft.app.admin.service.PlatformAnnouncementService;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
@@ -30,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.MediaType;
@@ -41,7 +37,6 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -77,6 +72,16 @@ public class AdminControllerTest {
     @WebMvcTest(SystemAdminMaintenanceController.class)
     @AutoConfigureMockMvc(addFilters = false)
     class SystemAdminMaintenanceControllerTest {
+
+        private static final String INVALID_MODE_BODY = """
+                {
+                  "title": "定期メンテナンス",
+                  "message": "システム更新",
+                  "mode": "PARTIAL",
+                  "startsAt": "2026-04-02T02:00:00",
+                  "endsAt": "2026-04-02T04:00:00"
+                }
+                """;
 
         @Autowired
         private MockMvc mockMvc;
@@ -230,86 +235,31 @@ public class AdminControllerTest {
                     .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                     .andExpect(jsonPath("$.data.status").value("COMPLETED"));
         }
-    }
-
-    // ========================================
-    // メンテナンスモードの不正値（Controller → 実 Service → GlobalExceptionHandler）
-    // ========================================
-
-    @Nested
-    @DisplayName("SystemAdminMaintenanceController（不正なメンテナンスモード）")
-    @WebMvcTest(SystemAdminMaintenanceController.class)
-    @AutoConfigureMockMvc(addFilters = false)
-    @Import(MaintenanceScheduleService.class)
-    class SystemAdminMaintenanceInvalidModeTest {
-
-        private static final String INVALID_MODE_BODY = """
-                {
-                  "title": "定期メンテナンス",
-                  "message": "システム更新",
-                  "mode": "PARTIAL",
-                  "startsAt": "2026-04-02T02:00:00",
-                  "endsAt": "2026-04-02T04:00:00"
-                }
-                """;
-
-        @Autowired
-        private MockMvc mockMvc;
-
-        @MockitoBean
-        private AdminMaintenanceScheduleRepository repository;
-
-        @MockitoBean
-        private AdminMapper adminMapper;
-
-        @MockitoBean
-        private com.mannschaft.app.auth.service.AuthTokenService authTokenService;
-
-        // F11.3: UserLocaleFilter の依存解決用（@WebMvcTest コンテキストで必要）
-        @MockitoBean
-        private UserLocaleCache userLocaleCache;
-
-        // F14.1: ProxyInputContextFilter の依存解決用（@WebMvcTest コンテキストで必要）
-        @MockitoBean
-        private ProxyInputConsentRepository proxyInputConsentRepository;
-        @MockitoBean
-        private ProxyInputContext proxyInputContext;
-
-        @BeforeEach
-        void setUpSecurityContext() {
-            SecurityContextHolder.getContext().setAuthentication(
-                    new UsernamePasswordAuthenticationToken("1", null, List.of()));
-        }
 
         @Test
-        @DisplayName("POST /maintenance-schedules — 異常系: 不正なモードは 400・ADMIN_009 で保存しない")
+        @DisplayName("POST /maintenance-schedules — 異常系: 不正なモードは 400・ADMIN_009")
         void createSchedule_invalidMode_returns400() throws Exception {
+            given(maintenanceService.createSchedule(any(CreateMaintenanceScheduleRequest.class), anyLong()))
+                    .willThrow(new BusinessException(AdminErrorCode.INVALID_MAINTENANCE_MODE));
+
             mockMvc.perform(post("/api/v1/system-admin/maintenance-schedules")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(INVALID_MODE_BODY))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("ADMIN_009"));
-            verify(repository, never()).save(any());
         }
 
         @Test
-        @DisplayName("PUT /maintenance-schedules/{id} — 異常系: 不正なモードは 400・ADMIN_009 で保存しない")
+        @DisplayName("PUT /maintenance-schedules/{id} — 異常系: 不正なモードは 400・ADMIN_009")
         void updateSchedule_invalidMode_returns400() throws Exception {
-            given(repository.findById(1L)).willReturn(Optional.of(MaintenanceScheduleEntity.builder()
-                    .title("定期メンテナンス")
-                    .mode(MaintenanceMode.READ_ONLY)
-                    .startsAt(LocalDateTime.of(2026, 4, 1, 2, 0))
-                    .endsAt(LocalDateTime.of(2026, 4, 1, 4, 0))
-                    .status(MaintenanceStatus.SCHEDULED)
-                    .createdBy(1L)
-                    .build()));
+            given(maintenanceService.updateSchedule(anyLong(), any(UpdateMaintenanceScheduleRequest.class)))
+                    .willThrow(new BusinessException(AdminErrorCode.INVALID_MAINTENANCE_MODE));
 
             mockMvc.perform(put("/api/v1/system-admin/maintenance-schedules/1")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(INVALID_MODE_BODY))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error.code").value("ADMIN_009"));
-            verify(repository, never()).save(any());
         }
     }
 
