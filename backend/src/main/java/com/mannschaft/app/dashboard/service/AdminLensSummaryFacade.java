@@ -19,6 +19,7 @@ import com.mannschaft.app.moderation.service.ReportScopeStatsQueryService;
 import com.mannschaft.app.payment.service.PaymentAdminQueryService;
 import com.mannschaft.app.reservation.service.ReservationAdminAlertQueryService;
 import com.mannschaft.app.reservation.service.ReservationAdminQueryService;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -60,6 +61,8 @@ public class AdminLensSummaryFacade {
     private final BudgetAdminSummaryQueryService budgetAdminSummaryQueryService;
     /** 範囲外（支払・予約・予算・通報）の開閉。先行リリース（戦役 CMP-261201-2347 陣 A3-3）。 */
     private final ExtendedScopeGate extendedScopeGate;
+    /** 予約管理の門（CMP-261225-0240。新規予約数を見せる人を予約を管理できる人に絞る）。 */
+    private final ReservationManageAccessGate reservationManageAccessGate;
 
     /** TEAM スコープ予算閲覧権限名（V115.001 で seed・DEPUTY が保有しうる）。 */
     private static final String TEAM_BUDGET_VIEW_PERMISSION = "TEAM_BUDGET_VIEW";
@@ -85,13 +88,18 @@ public class AdminLensSummaryFacade {
     /**
      * チームパネル ⑤ {@code ADMIN_TEAM_ALERT} の業務アラート（新規予約 + 未読問い合わせ）を取得する。
      *
+     * <p>新規予約数は、予約を管理できる人（{@link ReservationManageAccessGate#canManage}。ADMIN と MANAGE_RESERVATIONS を
+     * 持つ在籍中の DEPUTY_ADMIN）にだけ返す（CMP-261225-0240 Q4）。それ以外の管理者には数えず {@code null}（項目ごと外す。
+     * 0 埋めにしない）。未読問い合わせは従来どおり。</p>
+     *
      * @param userId 閲覧ユーザー ID
      * @param teamId チーム ID（slug 解決済み内部 ID）
      */
     public AdminBusinessAlertScopeResponse getTeamBusinessAlert(Long userId, Long teamId) {
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
-        // 予約は範囲外の機能。閉鎖中は数えず、項目ごと応答から外す（0 埋めにしない。陣 A3-3）
-        Long newReservations = extendedScopeGate.isOpen()
+        // 予約は範囲外の機能。閉鎖中は数えず、項目ごと応答から外す（0 埋めにしない。陣 A3-3）。
+        // 予約を管理できない管理者にも数えない（CMP-261225-0240 Q4）
+        Long newReservations = extendedScopeGate.isOpen() && reservationManageAccessGate.canManage(userId, teamId)
                 ? reservationAdminAlertQueryService.newReservationsForTeam(teamId)
                 : null;
         long unreadInquiries = inquiryAlertQueryService.unreadInquiriesForTeam(userId, teamId);

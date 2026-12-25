@@ -207,7 +207,7 @@ public class ReservationWaitlistService {
     /**
      * 枠別の WAITING 件数を取得する（ADMIN 専用・§6.1）。
      *
-     * <p>認可順序（§6.1 一意定義）: パスの {@code teamId} に対する {@code isScopeAdmin} が
+     * <p>認可順序（§6.1 一意定義）: パスの {@code teamId} に対する予約管理の門（{@code reservationManageAccessGate.canManage}）が
      * コントローラ層で先（非 ADMIN は 403）→ 本メソッドで {@code findByIdAndTeamId} により slot を解決し、
      * 他チームの slot は 404 で秘匿する（403→404 の順）。</p>
      *

@@ -112,6 +112,23 @@ class ReservationMenuAuthorizationEnforcementTest {
             return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
         }
 
+        /**
+         * SpEL {@code @reservationManageAccessGate.canManage(...)} の解決に必要な実の予約管理の門（CMP-261225-0240）。
+         * 権限の判定は mock の {@link AccessControlService#hasAdminOrPermissionInScope} に委譲し、在籍の絞り込みは
+         * 最小 context では「候補を全員在籍とみなす」（在籍の判定は {@code ReservationManagePermissionContractIT} が実 DB で担う）。
+         */
+        @Bean
+        com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate(
+                AccessControlService accessControlService) {
+            com.mannschaft.app.common.ScopeContentAccessGate members =
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class);
+            org.mockito.Mockito.when(members.filterActiveMemberKindMembers(
+                            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                    .thenAnswer(inv -> new java.util.HashSet<Long>(inv.getArgument(1)));
+            return new com.mannschaft.app.reservation.service.ReservationManageAccessGate(
+                    accessControlService, members);
+        }
+
         // ── SecurityConfig のフィルタチェーンが要求する Filter 群（既存テストと同一） ──
 
         @Bean
@@ -221,11 +238,13 @@ class ReservationMenuAuthorizationEnforcementTest {
     private void stubNonAdmin(Long userId) {
         given(accessControlService.isSystemAdmin(userId)).willReturn(false);
         given(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(userId, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(false);
     }
 
     private void stubAdmin(Long userId) {
         given(accessControlService.isSystemAdmin(userId)).willReturn(false);
         given(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(userId, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(true);
     }
 
     private ReservationMenuResponse sampleMenuResponse() {
@@ -311,7 +330,8 @@ class ReservationMenuAuthorizationEnforcementTest {
     @WithMockUser(username = "100", roles = "MEMBER")
     @DisplayName("E-7: ADMIN の GET → 200（view ゲートは Service 層委譲・@PreAuthorize なし）")
     void admin_listMenus_ok() throws Exception {
-        given(menuService.listMenus(eq(TEAM_ID), anyLong())).willReturn(List.of(sampleMenuResponse()));
+        given(menuService.listMenus(eq(TEAM_ID), anyLong(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .willReturn(List.of(sampleMenuResponse()));
 
         mockMvc.perform(get(MENUS_PATH))
                 .andExpect(status().isOk())

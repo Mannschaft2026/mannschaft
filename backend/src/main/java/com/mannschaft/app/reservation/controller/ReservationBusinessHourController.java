@@ -18,6 +18,7 @@ import com.mannschaft.app.reservation.dto.UpdateReservationSettingRequest;
 import com.mannschaft.app.reservation.entity.ReservationPolicyEntity;
 import com.mannschaft.app.reservation.entity.ReservationTeamSettingEntity;
 import com.mannschaft.app.reservation.service.ReservationBusinessHourService;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import com.mannschaft.app.reservation.service.ReservationPolicyService;
 import com.mannschaft.app.reservation.service.ReservationSlotTemplateService;
 import com.mannschaft.app.reservation.service.ReservationTeamSettingService;
@@ -74,6 +75,9 @@ public class ReservationBusinessHourController {
      */
     private final ReservationViewAccessGuard viewAccessGuard;
 
+    /** 予約管理の門（CMP-261225-0240。PATCH 設定の呼び方以外の項目の判定）。 */
+    private final ReservationManageAccessGate reservationManageAccessGate;
+
 
     /**
      * 営業時間設定を取得する。
@@ -100,7 +104,7 @@ public class ReservationBusinessHourController {
     @PutMapping("/business-hours")
     @Operation(summary = "営業時間一括更新（保存＝変更曜日の同期自動生成）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<BusinessHoursSaveResponse>> updateBusinessHours(
             @PathVariable Long teamId,
             @Valid @RequestBody BusinessHoursUpdateRequest request) {
@@ -156,7 +160,7 @@ public class ReservationBusinessHourController {
     @PostMapping("/blocked-times")
     @Operation(summary = "ブロック時間作成")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<BlockedTimeResponse>> createBlockedTime(
             @PathVariable Long teamId,
             @Valid @RequestBody BlockedTimeRequest request) {
@@ -170,7 +174,7 @@ public class ReservationBusinessHourController {
     @PatchMapping("/blocked-times/{blockedId}")
     @Operation(summary = "ブロック時間更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<BlockedTimeResponse>> updateBlockedTime(
             @PathVariable Long teamId,
             @PathVariable Long blockedId,
@@ -183,12 +187,12 @@ public class ReservationBusinessHourController {
      * 予約不可枠 登録前の影響プレビュー（機能B・§4.B）。
      *
      * <p>overlap する既存 active 予約（PENDING/CONFIRMED）の件数＋一覧（管理用・氏名込み）を返す。
-     * 副作用ゼロ。ADMIN + DEPUTY_ADMIN（副管理者）許可。</p>
+     * 副作用ゼロ。予約を管理できる人（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN）に許可。</p>
      */
     @GetMapping("/blocked-times/impact")
     @Operation(summary = "予約不可枠 登録前の影響プレビュー")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<BlockedTimeImpactResponse>> getBlockedTimeImpact(
             @PathVariable Long teamId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
@@ -208,7 +212,7 @@ public class ReservationBusinessHourController {
     @DeleteMapping("/blocked-times/{blockedId}")
     @Operation(summary = "ブロック時間削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<Void> deleteBlockedTime(
             @PathVariable Long teamId,
             @PathVariable Long blockedId) {
@@ -253,9 +257,15 @@ public class ReservationBusinessHourController {
     }
 
     /**
-     * 予約設定（チームポリシー）を更新する。管理者・副管理者（ADMIN + DEPUTY_ADMIN）限定。
+     * 予約設定（チームポリシー）を更新する。
      *
      * <p>PATCH の部分更新セマンティクス: null フィールドは据え置き。</p>
+     *
+     * <p><b>認可（CMP-261225-0240・マスター裁定 2026-12-25 Q1）</b>: 呼び方（{@code resourceNameType} /
+     * {@code resourceNameCustom}）だけは、MANAGE_RESERVATIONS を持たない副管理者でも変えられるまま残す（呼び方の腕。
+     * {@code @PreAuthorize} は ADMIN + DEPUTY_ADMIN の {@code isScopeAdmin}）。呼び方以外の項目が 1 つでも入っていれば、
+     * 何かを書き込む前に {@link ReservationManageAccessGate#requireManage}（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の
+     * DEPUTY_ADMIN）を通す。拒否は 403 {@code COMMON_002} で、呼び方も含めて何も変えない。</p>
      *
      * <ul>
      *   <li>{@code allowPublicReservation} … {@code reservation_team_settings} を更新。
@@ -280,6 +290,10 @@ public class ReservationBusinessHourController {
     public ResponseEntity<ApiResponse<ReservationSettingsResponse>> updateReservationSetting(
             @PathVariable Long teamId,
             @Valid @RequestBody UpdateReservationSettingRequest request) {
+        // CMP-261225-0240 Q1: 呼び方以外の項目を含むなら、書き込みの前に予約管理の門を通す（呼び方も含めて何も変えない）。
+        if (request.touchesManagedSettings()) {
+            reservationManageAccessGate.requireManage(SecurityUtils.getCurrentUserId(), teamId);
+        }
         // allow_public_reservation（別テーブル）の更新。null は据え置き。
         if (request.getAllowPublicReservation() != null) {
             teamSettingService.updateAllowPublic(teamId, request.getAllowPublicReservation());

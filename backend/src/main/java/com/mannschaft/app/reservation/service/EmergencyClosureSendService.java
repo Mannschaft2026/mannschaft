@@ -39,7 +39,7 @@ import java.util.regex.Pattern;
  *       他の整合性違反は重複扱いせずそのまま投げ直す。</li>
  * </ol>
  *
- * <p>認可は呼び出し元 Controller の {@code @PreAuthorize}（{@code isScopeAdmin}）が本クラスより前に行う。
+ * <p>認可は呼び出し元 Controller の {@code @PreAuthorize}（{@code reservationManageAccessGate.canManage}）が本クラスより前に行う。
  * 他テナントの ADMIN は既存行の照会に到達しないため、他者の送信結果は返らない。キーをチーム×送信者で
  * 区別するのは、同じチームの別の管理者・別チームの同じキーと衝突させないためである。</p>
  */

@@ -30,27 +30,34 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p><strong>設計判断（このテスト方式の根拠）:</strong>
  * standaloneSetup / 単体テストでは {@code @PreAuthorize} は強制されないため、
  * 「宣言が存在し正しい SpEL であること」を宣言レベルで保証し、
- * 「その SpEL（{@code isScopeAdmin}）が ADMIN + DEPUTY_ADMIN + SYSTEM_ADMIN のみ許可する強制挙動」は
- * {@code AccessGuardTest} が担う。この 2 つの結合で
+ * 「その SpEL（{@code reservationManageAccessGate.canManage}）が ADMIN と MANAGE_RESERVATIONS を持つ在籍中の
+ * DEPUTY_ADMIN のみ許可する強制挙動」は {@code ReservationManageAccessGateTest}・{@code ReservationManagePermissionContractIT}
+ * が担う（CMP-261225-0240）。この 2 つの結合で
  * 「非管理者（MEMBER / 非所属者）は管理操作を実行できない」という受け入れ条件を満たす。
  * 既存の {@code ReservationControllerTest#予約公開設定更新_ADMIN限定宣言} と同じ流儀。</p>
  *
- * <p>管理系ゲートの正準 SpEL: {@value #ADMIN_GATE}（ADMIN + DEPUTY_ADMIN + SYSTEM_ADMIN）。</p>
+ * <p>管理系ゲートの正準 SpEL: {@value #ADMIN_GATE}（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN）。
+ * 予約設定の更新だけは呼び方の腕として {@value #NAMING_GATE}（ADMIN + DEPUTY_ADMIN）を残し、呼び方以外の項目は本体で
+ * 予約管理の門を通す（Q1）。</p>
  */
 @DisplayName("予約 管理系エンドポイント 認可宣言テスト")
 class ReservationAuthorizationDeclarationTest {
 
-    /** 管理者ゲートの正準 SpEL（ADMIN + DEPUTY_ADMIN + SYSTEM_ADMIN）。 */
-    private static final String ADMIN_GATE = "@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')";
+    /** 予約管理ゲートの正準 SpEL（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN。CMP-261225-0240）。 */
+    private static final String ADMIN_GATE = "@reservationManageAccessGate.canManage(authentication, #teamId)";
 
-    /** 指定メソッドに管理者ゲート（isScopeAdmin）が宣言されていることを検証する。 */
+    /** 予約設定の更新（呼び方の腕）の SpEL（ADMIN + DEPUTY_ADMIN。呼び方以外は本体で予約管理の門。Q1）。 */
+    private static final String NAMING_GATE = "@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')";
+
+    /** 指定メソッドに予約管理ゲートが宣言されていることを検証する。 */
     private static void assertGated(Class<?> controller, String method, Class<?>... params) {
         PreAuthorize pa = annotationOf(controller, method, params);
         assertThat(pa)
                 .as("%s#%s に @PreAuthorize（管理者ゲート）が付与されていること", controller.getSimpleName(), method)
                 .isNotNull();
         assertThat(pa.value())
-                .as("%s#%s のゲートは isScopeAdmin（ADMIN+DEPUTY_ADMIN）であること", controller.getSimpleName(), method)
+                .as("%s#%s のゲートは予約管理の門（ADMIN + MANAGE_RESERVATIONS の DEPUTY_ADMIN）であること",
+                        controller.getSimpleName(), method)
                 .isEqualTo(ADMIN_GATE);
     }
 
@@ -220,10 +227,12 @@ class ReservationAuthorizationDeclarationTest {
         }
 
         @Test
-        @DisplayName("予約設定更新は isScopeAdmin（副管理者も許可へ揃える）")
-        void 設定更新は副管理者許可() {
-            assertGated(ReservationBusinessHourController.class, "updateReservationSetting",
+        @DisplayName("予約設定更新は呼び方の腕として isScopeAdmin（呼び方以外は本体で予約管理の門・CMP-261225-0240 Q1）")
+        void 設定更新は呼び方の腕() {
+            PreAuthorize pa = annotationOf(ReservationBusinessHourController.class, "updateReservationSetting",
                     Long.class, UpdateReservationSettingRequest.class);
+            assertThat(pa).isNotNull();
+            assertThat(pa.value()).isEqualTo(NAMING_GATE);
         }
 
         @Test

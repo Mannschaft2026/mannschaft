@@ -37,8 +37,8 @@ import java.util.UUID;
 /**
  * 週間テンプレートコントローラー（F03.4.2 §4）。
  *
- * <p>全 5 エンドポイントとも管理者（ADMIN / DEPUTY_ADMIN・role ベース）専用の self-gate
- * （{@code @PreAuthorize("@accessGuard.isScopeAdmin(...)")}・親 §6 方針）。</p>
+ * <p>全 5 エンドポイントとも予約を管理できる人（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN）専用の self-gate
+ * （{@code @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")}・親 §6 方針・CMP-261225-0240）。</p>
  */
 @Slf4j
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
@@ -56,7 +56,7 @@ public class ReservationSlotTemplateController {
     @GetMapping
     @Operation(summary = "週間テンプレート一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<SlotTemplateListResponse>> listTemplates(
             @PathVariable Long teamId) {
         return ResponseEntity.ok(ApiResponse.of(templateService.listTemplates(teamId)));
@@ -77,7 +77,7 @@ public class ReservationSlotTemplateController {
             content = @io.swagger.v3.oas.annotations.media.Content(
                     schema = @io.swagger.v3.oas.annotations.media.Schema(
                             implementation = com.mannschaft.app.common.ErrorResponse.class)))
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<SlotTemplateSaveResponse>> createTemplate(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateSlotTemplateRequest request) {
@@ -102,7 +102,7 @@ public class ReservationSlotTemplateController {
             content = @io.swagger.v3.oas.annotations.media.Content(
                     schema = @io.swagger.v3.oas.annotations.media.Schema(
                             implementation = com.mannschaft.app.common.ErrorResponse.class)))
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<SlotTemplateSaveResponse>> updateTemplate(
             @PathVariable Long teamId,
             @PathVariable UUID templateId,
@@ -143,7 +143,7 @@ public class ReservationSlotTemplateController {
     @DeleteMapping("/{templateId}")
     @Operation(summary = "週間テンプレート削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "削除成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<DeleteSlotTemplateResponse>> deleteTemplate(
             @PathVariable Long teamId,
             @PathVariable UUID templateId) {
@@ -163,7 +163,7 @@ public class ReservationSlotTemplateController {
     @PostMapping("/generate")
     @Operation(summary = "週間テンプレート一括生成（非推奨: 保存＝自動生成へ移行）", deprecated = true)
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "生成成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<GenerateSlotsResponse>> generate(
             @PathVariable Long teamId,
             @Valid @RequestBody GenerateSlotsRequest request) {
@@ -184,7 +184,7 @@ public class ReservationSlotTemplateController {
     @PostMapping("/generate-single-day")
     @Operation(summary = "臨時営業（単日テンプレ適用）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "生成成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<GenerateSlotsResponse>> generateSingleDay(
             @PathVariable Long teamId,
             @Valid @RequestBody GenerateSingleDayRequest request) {

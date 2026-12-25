@@ -52,7 +52,7 @@ class WebSocketTeamDestinationCoverageTest {
             new ChatChannelStompAccess(null),
             new CorkboardStompAccess(null, null, null),
             new MatchLiveStompAccess(null, null, null),
-            new EmergencyClosureStompAccess(null, null));
+            new EmergencyClosureStompAccess(null));
 
     /** チームに帰属しない宛先と、その守り方。 */
     private static final Map<String, String> NOT_TEAM_BOUND = Map.of(

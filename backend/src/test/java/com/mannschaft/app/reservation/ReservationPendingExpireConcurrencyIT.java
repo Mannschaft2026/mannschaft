@@ -568,7 +568,7 @@ class ReservationPendingExpireConcurrencyIT extends AbstractMySqlIntegrationTest
         });
         Future<?> cancel = workers.submit(() -> {
             cancelThread[0] = Thread.currentThread();
-            groupService.cancelGroup(team, cancelGroupId, owner, "CMP1730取消");
+            groupService.cancelGroup(team, cancelGroupId, owner, "CMP1730取消", false);
         });
         assertThat(firstDecremented.await(60, TimeUnit.SECONDS)).as("取消側が最初の枠を減算した").isTrue();
         Future<Integer> batchRun = workers.submit(() -> batch.expirePendingReservations());

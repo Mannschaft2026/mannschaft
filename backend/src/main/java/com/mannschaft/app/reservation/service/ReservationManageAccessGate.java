@@ -1,10 +1,14 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
+
+import java.util.List;
 
 /**
  * 予約管理の<b>認可ゲート</b>（トランザクションの外。CMP-261225-0240）。
@@ -54,7 +58,8 @@ public class ReservationManageAccessGate {
      * @return 予約を管理できるなら true
      */
     public boolean canManage(Authentication authentication, Long teamId) {
-        throw new UnsupportedOperationException("CMP-261225-0240: 未実装");
+        Long userId = resolveUserId(authentication);
+        return userId != null && canManage(userId, teamId);
     }
 
     /**
@@ -65,7 +70,11 @@ public class ReservationManageAccessGate {
      * @return 予約を管理できるなら true
      */
     public boolean canManage(Long userId, Long teamId) {
-        throw new UnsupportedOperationException("CMP-261225-0240: 未実装");
+        if (userId == null || teamId == null) {
+            return false;
+        }
+        return accessControlService.hasAdminOrPermissionInScope(userId, teamId, TEAM, MANAGE_RESERVATIONS)
+                && scopeContentAccessGate.filterActiveMemberKindMembers(teamId, List.of(userId)).contains(userId);
     }
 
     /**
@@ -75,6 +84,19 @@ public class ReservationManageAccessGate {
      * @param teamId チーム ID
      */
     public void requireManage(Long userId, Long teamId) {
-        throw new UnsupportedOperationException("CMP-261225-0240: 未実装");
+        if (!canManage(userId, teamId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    private static Long resolveUserId(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(authentication.getName());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

@@ -193,7 +193,7 @@ class ReservationGroupPersistenceIntegrationTest extends AbstractMySqlIntegratio
                         List.of(fx.slotIds()[0], fx.slotIds()[1]), null));
 
         ReservationGroupCancelResponse cancelled =
-                groupService.cancelGroup(fx.teamId(), created.getGroupId(), userId, "予定変更");
+                groupService.cancelGroup(fx.teamId(), created.getGroupId(), userId, "予定変更", false);
 
         assertThat(cancelled.status()).isEqualTo("CANCELLED");
         assertThat(cancelled.cancelledCount()).isEqualTo(2);
@@ -272,7 +272,7 @@ class ReservationGroupPersistenceIntegrationTest extends AbstractMySqlIntegratio
         menu.softDelete();
         menuRepository.save(menu);
 
-        ReservationGroupResponse detail = groupService.getGroup(fx.teamId(), created.getGroupId(), userId);
+        ReservationGroupResponse detail = groupService.getGroup(fx.teamId(), created.getGroupId(), userId, false);
         assertThat(detail.getMenuName()).as("削除済みメニュー行から解決").isEqualTo("カット");
 
         List<ReservationResponse> my = reservationService.listMyReservations(userId);
@@ -316,12 +316,12 @@ class ReservationGroupPersistenceIntegrationTest extends AbstractMySqlIntegratio
                 new CreateReservationGroupRequest(fx.menuId(), fx.lineId(),
                         List.of(fx.slotIds()[0], fx.slotIds()[1]), null));
 
-        assertThatThrownBy(() -> groupService.getGroup(fx.teamId(), created.getGroupId(), stranger))
+        assertThatThrownBy(() -> groupService.getGroup(fx.teamId(), created.getGroupId(), stranger, false))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
 
-        assertThatThrownBy(() -> groupService.cancelGroup(fx.teamId(), created.getGroupId(), stranger, null))
+        assertThatThrownBy(() -> groupService.cancelGroup(fx.teamId(), created.getGroupId(), stranger, null, false))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);

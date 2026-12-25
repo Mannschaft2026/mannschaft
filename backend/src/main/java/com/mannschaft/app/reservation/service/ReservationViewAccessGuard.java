@@ -60,16 +60,4 @@ public class ReservationViewAccessGuard {
             throw new BusinessException(ReservationErrorCode.RESERVATION_PERMISSION_DENIED);
         }
     }
-
-    /**
-     * 管理者として閲覧できるか（共通の門 {@link ScopeContentAccessGate#isScopeAdminOrAbove} への委譲。PR-SA により
-     * 非公開チームの親チーム上限を AND 済みで、在籍を失ってロールだけ残った者は通さない。SYSTEM_ADMIN は従来どおり）。
-     *
-     * @param teamId チームID
-     * @param userId 判定対象ユーザーID
-     * @return 管理者として閲覧できるなら true
-     */
-    public boolean isScopeAdminOrAbove(Long teamId, Long userId) {
-        return scopeContentAccessGate.isScopeAdminOrAbove(userId, teamId, TEAM);
-    }
 }

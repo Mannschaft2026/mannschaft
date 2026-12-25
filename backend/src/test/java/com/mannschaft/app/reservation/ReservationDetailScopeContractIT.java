@@ -40,8 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <h2>EP 別許可主体表（本クラスが固定する契約）</h2>
  * <pre>
  * 主体                                   | 是正前                     | 是正後
- * 予約の所属チームの ADMIN/DEPUTY_ADMIN    | 200                        | 200
- * user_roles のみの ADMIN/DEPUTY_ADMIN    | 200                        | 200
+ * 予約の所属チームの ADMIN/DEPUTY_ADMIN    | 200                        | 200（CMP-261225-0240 以降、DEPUTY_ADMIN は MANAGE_RESERVATIONS を持つ在籍中の人だけ）
+ * user_roles のみの ADMIN/DEPUTY_ADMIN    | 200                        | 404 RESERVATION_003（CMP-261225-0240 Q3: 在籍のない人は管理者として扱わず越境と同じ）
  * 予約の本人（在籍不問）                   | 200                        | 200
  * 同チームの他の会員                       | 403 RESERVATION_021        | 403 RESERVATION_021（変えない）
  * 越境（所属チームの非メンバー）           | 403 RESERVATION_021        | 404 RESERVATION_003（不在と完全同一）
@@ -164,11 +164,11 @@ class ReservationDetailScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-3: user_rolesのみのADMIN・DEPUTY_ADMINは200（404に化けない）")
-    void userRolesOnly管理者は200() throws Exception {
+    @DisplayName("AC-3: user_rolesのみ（在籍なし）のADMIN・DEPUTY_ADMINは予約を管理できず、越境の非メンバーと同じく不在と完全同一の404（CMP-261225-0240 Q3）")
+    void userRolesOnly管理者は越境と同じ404() throws Exception {
         for (Long actor : List.of(userRolesOnlyAdminId, userRolesOnlyDeputyId)) {
             setAuth(actor);
-            mockMvc.perform(detail(teamAId, reservationId)).andExpect(status().isOk());
+            assertSameAsMissing(detail(teamAId, reservationId), detail(teamAId, MISSING_ID));
         }
     }
 

@@ -77,10 +77,16 @@ class AdminLensSummaryFacadeTest {
     @Mock
     private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
 
+    /** CMP-261225-0240 Q4: 予約管理の門。既定は真（予約を管理できる人）。 */
+    @Mock
+    private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
+
     @org.junit.jupiter.api.BeforeEach
     void extendedScopeOpenByDefault() {
         org.mockito.Mockito.lenient().when(extendedScopeGate.isOpen()).thenReturn(true);
         org.mockito.Mockito.lenient().when(extendedScopeGate.isClosed()).thenReturn(false);
+        org.mockito.Mockito.lenient().when(reservationManageAccessGate.canManage(
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong())).thenReturn(true);
     }
 
     @InjectMocks
@@ -128,8 +134,23 @@ class AdminLensSummaryFacadeTest {
         AdminBusinessAlertScopeResponse result = facade.getTeamBusinessAlert(USER_ID, TEAM_ID);
 
         verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+        verify(reservationManageAccessGate).canManage(USER_ID, TEAM_ID);
         assertThat(result.newReservations()).isEqualTo(4L);
         assertThat(result.unreadInquiries()).isEqualTo(7L);
+    }
+
+    @Test
+    @DisplayName("CMP-261225-0240 Q4: 予約を管理できない管理者（権限のない DEPUTY_ADMIN 等）には新規予約数を数えず null")
+    void teamBusinessAlertWithoutManagePermission() {
+        given(reservationManageAccessGate.canManage(USER_ID, TEAM_ID)).willReturn(false);
+        given(inquiryAlertQueryService.unreadInquiriesForTeam(USER_ID, TEAM_ID)).willReturn(7L);
+
+        AdminBusinessAlertScopeResponse result = facade.getTeamBusinessAlert(USER_ID, TEAM_ID);
+
+        verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+        assertThat(result.newReservations()).isNull();
+        assertThat(result.unreadInquiries()).isEqualTo(7L);
+        verifyNoInteractions(reservationAdminAlertQueryService);
     }
 
     @Test

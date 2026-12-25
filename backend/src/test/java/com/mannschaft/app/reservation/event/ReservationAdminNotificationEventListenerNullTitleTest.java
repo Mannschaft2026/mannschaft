@@ -6,7 +6,7 @@ import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationService;
 import com.mannschaft.app.reservation.ApprovalMode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -44,7 +44,7 @@ class ReservationAdminNotificationEventListenerNullTitleTest {
     private static final Long ADMIN_ID = 40L;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
+    private ScopeContentAccessGate scopeContentAccessGate;
     @Mock
     private UserLocaleCache userLocaleCache;
     @Mock
@@ -63,11 +63,10 @@ class ReservationAdminNotificationEventListenerNullTitleTest {
         messageSource.setDefaultEncoding("UTF-8");
         messageSource.setFallbackToSystemLocale(false);
         listener = new ReservationAdminNotificationEventListener(
-                userRoleRepository, userLocaleCache, notificationService,
+                scopeContentAccessGate, userLocaleCache, notificationService,
                 adminBusinessAlertService, messageSource, teamService);
-        when(userRoleRepository.findAdminUserIdsByTeamId(TEAM_ID)).thenReturn(List.of(ADMIN_ID));
-        when(userRoleRepository.findDeputyAdminUserIdsByTeamIdAndPermission(TEAM_ID, "MANAGE_RESERVATIONS"))
-                .thenReturn(List.of());
+        when(scopeContentAccessGate.listActiveTeamAdminRecipients(TEAM_ID, "MANAGE_RESERVATIONS"))
+                .thenReturn(List.of(ADMIN_ID));
         when(userLocaleCache.getLocale(ADMIN_ID)).thenReturn("ja");
         lenient().when(teamService.getSlugById(TEAM_ID)).thenReturn("lions-fc");
     }

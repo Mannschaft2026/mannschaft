@@ -111,6 +111,8 @@ class ReservationAuthorizationEnforcementTest {
     })
     @Import({
             SecurityConfig.class,
+            // CMP-261225-0240 Q1: 本体で投げる BusinessException(COMMON_002) を実運用と同じ 403 応答に写すため
+            com.mannschaft.app.common.GlobalExceptionHandler.class,
             TeamReservationLineController.class,
             TeamEmergencyClosureController.class,
             // F03.4.5 §6.3 AC-6-15: 予約設定 PATCH（pendingExpireHours）の管理者ゲート実発火検証用。
@@ -122,6 +124,23 @@ class ReservationAuthorizationEnforcementTest {
         @Bean
         AccessGuard accessGuard(AccessControlService accessControlService) {
             return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
+        }
+
+        /**
+         * SpEL {@code @reservationManageAccessGate.canManage(...)} の解決に必要な実の予約管理の門（CMP-261225-0240）。
+         * 権限の判定は mock の {@link AccessControlService#hasAdminOrPermissionInScope} に委譲し、在籍の絞り込みは
+         * 最小 context では「候補を全員在籍とみなす」（在籍の判定は {@code ReservationManagePermissionContractIT} が実 DB で担う）。
+         */
+        @Bean
+        com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate(
+                AccessControlService accessControlService) {
+            com.mannschaft.app.common.ScopeContentAccessGate members =
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class);
+            org.mockito.Mockito.when(members.filterActiveMemberKindMembers(
+                            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                    .thenAnswer(inv -> new java.util.HashSet<Long>(inv.getArgument(1)));
+            return new com.mannschaft.app.reservation.service.ReservationManageAccessGate(
+                    accessControlService, members);
         }
 
         // ── SecurityConfig のフィルタチェーンが要求する Filter 群（AuthorizationIntegrationTest と同一） ──
@@ -273,6 +292,7 @@ class ReservationAuthorizationEnforcementTest {
     void member_createLine_forbidden() throws Exception {
         given(accessControlService.isSystemAdmin(MEMBER_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(MEMBER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(MEMBER_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(false);
 
         mockMvc.perform(post(LINES_PATH)
                         .with(csrf())
@@ -287,6 +307,7 @@ class ReservationAuthorizationEnforcementTest {
     void member_sendClosure_forbidden() throws Exception {
         given(accessControlService.isSystemAdmin(MEMBER_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(MEMBER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(MEMBER_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(false);
 
         mockMvc.perform(post(CLOSURES_PATH)
                         .with(csrf())
@@ -301,6 +322,7 @@ class ReservationAuthorizationEnforcementTest {
     void member_sendClosureWithIdempotencyKey_forbidden() throws Exception {
         given(accessControlService.isSystemAdmin(MEMBER_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(MEMBER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(MEMBER_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(false);
 
         mockMvc.perform(post(CLOSURES_PATH)
                         .with(csrf())
@@ -321,6 +343,7 @@ class ReservationAuthorizationEnforcementTest {
     void admin_createLine_created() throws Exception {
         given(accessControlService.isSystemAdmin(ADMIN_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(true);
         given(reservationLineService.createLine(eq(TEAM_ID), any())).willReturn(sampleLineResponse());
 
         mockMvc.perform(post(LINES_PATH)
@@ -340,6 +363,7 @@ class ReservationAuthorizationEnforcementTest {
     void member_updatePendingExpire_forbidden() throws Exception {
         given(accessControlService.isSystemAdmin(MEMBER_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(MEMBER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(MEMBER_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(false);
 
         mockMvc.perform(patch(SETTINGS_PATH)
                         .with(csrf())
@@ -359,7 +383,9 @@ class ReservationAuthorizationEnforcementTest {
         // ADMIN_USER_ID は TEAM_ID の管理者だが、OTHER_TEAM_ID の管理者ではない。
         given(accessControlService.isSystemAdmin(ADMIN_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(true);
         given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, OTHER_TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, OTHER_TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(false);
 
         mockMvc.perform(patch(OTHER_TEAM_SETTINGS_PATH)
                         .with(csrf())
@@ -377,6 +403,7 @@ class ReservationAuthorizationEnforcementTest {
     void admin_updatePendingExpire_ok() throws Exception {
         given(accessControlService.isSystemAdmin(ADMIN_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(true);
         given(reservationPolicyService.updatePolicy(eq(TEAM_ID), any(), any(), any(), any(), any()))
                 .willReturn(com.mannschaft.app.reservation.entity.ReservationPolicyEntity.builder()
                         .teamId(TEAM_ID).pendingExpireHours(48).build());
@@ -393,6 +420,58 @@ class ReservationAuthorizationEnforcementTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pendingExpireHours\":48}"))
                 .andExpect(status().isOk());
+    }
+
+    // ────────────────────────────────────────────────────────────
+    // CMP-261225-0240 Q1: 呼び方だけは副管理者のまま、それ以外の項目は MANAGE_RESERVATIONS が要る
+    // ────────────────────────────────────────────────────────────
+
+    @Test
+    @WithMockUser(username = "100", roles = "MEMBER")
+    @DisplayName("CMP-261225-0240 Q1: MANAGE_RESERVATIONS のない副管理者は pendingExpireHours を変えられず 403・呼び方も含めて何も書かない")
+    void deputyWithoutPermission_updatePendingExpire_forbidden() throws Exception {
+        given(accessControlService.isSystemAdmin(ADMIN_USER_ID)).willReturn(false);
+        given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS"))
+                .willReturn(false);
+
+        mockMvc.perform(patch(SETTINGS_PATH)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"pendingExpireHours\":48,\"resourceNameType\":\"SEAT\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.error.code").value("COMMON_002"));
+
+        org.mockito.Mockito.verify(reservationPolicyService, org.mockito.Mockito.never())
+                .updatePolicy(any(), any(), any(), any(), any(), any());
+        org.mockito.Mockito.verifyNoInteractions(reservationTeamSettingService);
+    }
+
+    @Test
+    @WithMockUser(username = "100", roles = "MEMBER")
+    @DisplayName("CMP-261225-0240 Q1: MANAGE_RESERVATIONS のない副管理者も呼び方だけの PATCH は 200（呼び方の腕）")
+    void deputyWithoutPermission_updateNameOnly_ok() throws Exception {
+        given(accessControlService.isSystemAdmin(ADMIN_USER_ID)).willReturn(false);
+        given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS"))
+                .willReturn(false);
+        given(reservationPolicyService.getOrDefault(TEAM_ID))
+                .willReturn(com.mannschaft.app.reservation.entity.ReservationPolicyEntity.builder()
+                        .teamId(TEAM_ID).build());
+        given(reservationTeamSettingService.getOrDefault(TEAM_ID))
+                .willReturn(com.mannschaft.app.reservation.entity.ReservationTeamSettingEntity.builder()
+                        .teamId(TEAM_ID).allowPublicReservation(false).build());
+        given(reservationBusinessHourService.hasBusinessHours(TEAM_ID)).willReturn(true);
+
+        mockMvc.perform(patch(SETTINGS_PATH)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resourceNameType\":\"SEAT\"}"))
+                .andExpect(status().isOk());
+
+        org.mockito.Mockito.verify(reservationPolicyService, org.mockito.Mockito.never())
+                .updatePolicy(any(), any(), any(), any(), any(), any());
     }
 
     private ReservationLineResponse sampleLineResponse() {

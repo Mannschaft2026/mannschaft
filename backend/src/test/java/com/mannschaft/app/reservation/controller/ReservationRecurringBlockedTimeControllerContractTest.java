@@ -107,6 +107,23 @@ class ReservationRecurringBlockedTimeControllerContractTest {
             return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
         }
 
+        /**
+         * SpEL {@code @reservationManageAccessGate.canManage(...)} の解決に必要な実の予約管理の門（CMP-261225-0240）。
+         * 権限の判定は mock の {@link AccessControlService#hasAdminOrPermissionInScope} に委譲し、在籍の絞り込みは
+         * 最小 context では「候補を全員在籍とみなす」（在籍の判定は {@code ReservationManagePermissionContractIT} が実 DB で担う）。
+         */
+        @Bean
+        com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate(
+                AccessControlService accessControlService) {
+            com.mannschaft.app.common.ScopeContentAccessGate members =
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class);
+            org.mockito.Mockito.when(members.filterActiveMemberKindMembers(
+                            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                    .thenAnswer(inv -> new java.util.HashSet<Long>(inv.getArgument(1)));
+            return new com.mannschaft.app.reservation.service.ReservationManageAccessGate(
+                    accessControlService, members);
+        }
+
         @Bean
         JwtAuthenticationFilter jwtAuthenticationFilter() {
             return new JwtAuthenticationFilter(org.mockito.Mockito.mock(AuthTokenService.class));
@@ -210,11 +227,15 @@ class ReservationRecurringBlockedTimeControllerContractTest {
     private void stubAsMember() {
         given(accessControlService.isSystemAdmin(MEMBER_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(MEMBER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(MEMBER_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS"))
+                .willReturn(false);
     }
 
     private void stubAsAdmin() {
         given(accessControlService.isSystemAdmin(ADMIN_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS"))
+                .willReturn(true);
     }
 
     private RecurringBlockedTimeResponse sampleResponse() {
@@ -339,7 +360,7 @@ class ReservationRecurringBlockedTimeControllerContractTest {
 
     @Test
     @WithMockUser(username = "100", roles = "MEMBER")
-    @DisplayName("R-1/R-11: ADMIN（isScopeAdmin=true）の有効ボディは 201")
+    @DisplayName("R-1/R-11: ADMIN（予約管理の門=true）の有効ボディは 201")
     void admin_create_created() throws Exception {
         stubAsAdmin();
         given(ruleService.createRule(eq(TEAM_ID), any(), any())).willReturn(sampleResponse());
