@@ -163,7 +163,7 @@ for (const kind of KINDS) {
   })
 
   test(`${kind}: 部外者・SYSTEM_ADMIN・未ログインは URL を直打ちしても中身を見られない`, async ({ browser }) => {
-    await must(owner, 'GET', `${apiBase(kind)}/form-templates`)
+    await must(owner!, 'GET', `${apiBase(kind)}/form-templates`)
     for (const actor of [outsider!, OPERATOR, null]) {
       for (const path of [pageBase(kind), `${pageBase(kind)}/templates`]) {
         const context = await browser.newContext({ storageState: { cookies: [], origins: [] }, locale: 'ja-JP' })

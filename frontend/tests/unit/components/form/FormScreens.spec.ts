@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
+import type { Component } from 'vue'
 import FormSubmissionForm from '~/components/form/FormSubmissionForm.vue'
 import FormSubmissionList from '~/components/form/FormSubmissionList.vue'
 import FormTemplateList from '~/components/form/FormTemplateList.vue'
@@ -99,7 +100,7 @@ describe.each(['team', 'organization'] as const)('一覧の取得失敗（%s）'
   it.each(LISTS)('%s: 404/403/通信断は空一覧と区別して出し、再試行で直る', async (_, component, props, list, testid) => {
     for (const failure of [{ statusCode: 404 }, { statusCode: 403 }, new TypeError('Failed to fetch')]) {
       list.mockReset().mockRejectedValueOnce(failure).mockResolvedValue(empty)
-      const wrapper = await mountSuspended(component, { props: { scopeType, scopeId: 'my-slug', ...props } })
+      const wrapper = await mountSuspended(component as Component, { props: { scopeType, scopeId: 'my-slug', ...props } })
       await flushPromises()
       expect(wrapper.find(`[data-testid="${testid}"]`).exists()).toBe(true)
       expect(wrapper.find('table').exists()).toBe(false)
