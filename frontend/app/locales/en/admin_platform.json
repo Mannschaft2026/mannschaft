@@ -23,8 +23,16 @@
       "complete": "Complete",
       "dialog_edit_title": "Edit maintenance schedule",
       "dialog_create_title": "Create maintenance schedule",
-      "mode_partial": "Partial outage",
-      "mode_full": "Full outage"
+      "mode_read_only": "Read-only",
+      "mode_maintenance": "Full outage",
+      "status_scheduled": "Scheduled",
+      "status_active": "In progress",
+      "status_completed": "Completed",
+      "status_cancelled": "Cancelled",
+      "delete_confirm": "Delete \"{title}\"? This action cannot be undone.",
+      "error_required": "{field} is required",
+      "error_period": "The end must be later than the start",
+      "error_nonexistent_time": "This date and time doesn't exist due to a daylight saving time transition. Please choose a different time."
     },
     "modules": {
       "load_failed": "Failed to load modules",

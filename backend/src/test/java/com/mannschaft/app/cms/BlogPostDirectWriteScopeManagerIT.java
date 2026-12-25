@@ -62,9 +62,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 画像アップロード URL 発行は STORAGE_005）。直接記事の状態遷移は表に
  * 無ければ 409 CMS_008（役割の判定が先）。個人ブログ（作者本人）は従来どおり。</p>
  *
- * <p>DEPUTY_ADMIN の {@code MANAGE_CONTENT} は既定（{@code role_permissions.is_default = 1}・V70.017）で付く。
- * 「持たない DEPUTY_ADMIN」を作るため、本クラスはトランザクション内で既定を外し（テスト終了で巻き戻る）、
- * 持つ DEPUTY_ADMIN には権限グループで個別に付与する。</p>
+ * <p>DEPUTY_ADMIN の {@code MANAGE_CONTENT} は権限グループで委任されたものだけ（CMP-261224-1218。
+ * {@code role_permissions} の既定行の有無に依らない）。持つ DEPUTY_ADMIN には権限グループで個別に付与する。</p>
  *
  * <p>ロール: TA チーム ADMIN・TD チーム DEPUTY（MANAGE_CONTENT あり）・TDN チーム DEPUTY（なし）・M チーム／組織の
  * MEMBER（旧ワークフローで書いた記事の作者）・S チームの SUPPORTER・SA SYSTEM_ADMIN 単独・XA 他チーム ADMIN・
@@ -146,12 +145,6 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
         foreignAdminId = saveUser("foreign-admin");
         orgAdminId = saveUser("org-admin");
         orgDeputyId = saveUser("org-deputy");
-
-        // DEPUTY_ADMIN の MANAGE_CONTENT の既定付与を外す（トランザクション内。テスト終了で巻き戻る）
-        em.createNativeQuery("UPDATE role_permissions rp JOIN roles r ON r.id = rp.role_id "
-                        + "JOIN permissions p ON p.id = rp.permission_id SET rp.is_default = 0 "
-                        + "WHERE r.name = 'DEPUTY_ADMIN' AND p.name = :pn")
-                .setParameter("pn", MANAGE_CONTENT).executeUpdate();
 
         scopeRole(teamAdminId, "ADMIN", Scope.TEAM);
         scopeRole(teamDeputyId, "DEPUTY_ADMIN", Scope.TEAM);

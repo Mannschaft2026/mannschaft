@@ -13,15 +13,15 @@ onMounted(() => loadPermissions())
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="順番待ち" />
-      <Button label="受付する" icon="pi pi-ticket" @click="showTicketForm = true" />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <PageHeader :title="$t('queue.title')" />
+      <Button :label="$t('queue.take_ticket')" icon="pi pi-ticket" @click="showTicketForm = true" />
     </div>
 
     <Tabs v-model:value="activeTab">
       <TabList>
-        <Tab :value="0">待ち状況</Tab>
-        <Tab :value="1">窓口操作</Tab>
+        <Tab :value="0">{{ $t('queue.tab_status') }}</Tab>
+        <Tab :value="1">{{ $t('queue.counter_control') }}</Tab>
       </TabList>
       <TabPanels>
         <TabPanel :value="0">

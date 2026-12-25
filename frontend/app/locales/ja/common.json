@@ -2165,6 +2165,21 @@
     "unsavedChanges": {
       "title": "未保存の変更",
       "confirmLeave": "保存されていない変更があります。このページを離れると入力内容は失われます。よろしいですか？"
+    },
+    "supporterEntry": {
+      "title": "サポーター募集中",
+      "description": "このページはサポーターになると閲覧できます。申請は管理者の承認が必要です。",
+      "apply": "サポーター申請",
+      "statusPending": "承認待ちです",
+      "cancel": "申請を取り消す",
+      "refresh": "状態を更新",
+      "pendingCancelMessage": "このページへのサポーター申請が承認待ちです。",
+      "alreadyApplied": "既に申請済みのため再申請できません",
+      "rateLimited": "しばらくしてからお試しください",
+      "applyFailed": "サポーター申請ができませんでした",
+      "cancelFailed": "申請を取り消せませんでした",
+      "loadFailed": "読み込めませんでした",
+      "retry": "もう一度読み込む"
     }
   },
   "teamHub": {
@@ -2711,18 +2726,19 @@
     }
   },
   "team": {
-    "mapEmbedUrlLabel": "店舗地図（Google Maps 埋め込み URL）",
+    "mapEmbedUrlLabel": "地図（Google Maps 埋め込み URL）",
     "mapEmbedUrlPlaceholder": "https://www.google.com/maps/embed?...",
     "mapEmbedUrlWarning": "⚠️ この URL は未ログインユーザーにも公開されます",
     "mapEmbedUrlHelp": "Google Maps で「共有 > 地図を埋め込む > HTML をコピー」して src= の URL を貼り付けてください",
     "mapEmbedUrlInvalidFormat": "Google Maps 埋め込み URL（https://www.google.com/maps/embed?...）の形式である必要があります",
-    "mapEmbedUrlSaved": "店舗地図 URL を保存しました",
+    "mapEmbedUrlSaved": "地図 URL を保存しました",
     "timezone": {
-      "label": "予約タイムゾーン",
-      "help": "予約枠の開始・終了時刻を解釈する IANA タイムゾーンです。",
+      "label": "チームのタイムゾーン",
+      "help": "活動記録の集計など、チームの時刻の解釈に使う IANA タイムゾーンです。",
       "placeholder": "例: Asia/Tokyo",
       "invalid": "有効な IANA タイムゾーンを入力してください",
-      "saved": "予約タイムゾーンを保存しました"
+      "saved": "タイムゾーンを保存しました",
+      "helpReservation": "予約枠の開始・終了時刻の解釈にも使います。"
     },
     "regionCode": {
       "label": "所在地（都道府県・市区町村）",
@@ -2904,13 +2920,17 @@
     "badge": {
       "level_unavailable": "このレベルでは利用できません",
       "paid_plan": "有料プラン",
-      "limit_reached": "上限（{limit}）に達しています"
+      "limit_reached": "上限（{limit}）に達しています",
+      "paid_plan_closed": "利用できません"
     },
     "error": {
       "paid_required": "この機能は有料プランが必要です",
       "limit_reached": "無料プランで有効化できる機能の上限（10個）に達しています",
       "level_unavailable": "このレベルではこの機能を利用できません",
-      "generic": "機能の切替に失敗しました"
+      "generic": "機能の切替に失敗しました",
+      "paid_required_closed": "この機能は現在利用できません",
+      "limit_reached_closed": "有効化できる機能の上限（10個）に達しています",
+      "feature_closed": "この機能は現在提供していません"
     }
   },
   "module_settings_guide": {
@@ -4162,7 +4182,9 @@
       "disableConfirm": {
         "title": "受け入れを停止する",
         "body": "新しいサポーターの登録を止めます。今いるサポーターと承認待ちは残ります。"
-      }
+      },
+      "restrictedEntryNoticeTeam": "受け入れると、閲覧できない人にもチーム名と申請の入口が表示されます。申請は承認が必要です",
+      "restrictedEntryNoticeOrg": "受け入れると、閲覧できない人にも組織名と申請の入口が表示されます。申請は承認が必要です"
     },
     "conflictReload": "他の人が先に更新しました。最新の状態を取得します。",
     "savedButReloadFailed": "保存しました。表示の更新に失敗しました。",
@@ -4175,7 +4197,13 @@
     "applications": {
       "loadMore": "さらに表示",
       "bulkLimit": "一括承認は一度に最大{max}件までです（全選択は先頭{max}件）",
-      "loadFailed": "申請一覧を取得できませんでした。表示は直前の内容のままです。"
+      "loadFailed": "申請一覧を取得できませんでした。表示は直前の内容のままです。",
+      "approveBlocked": "ブロックしている利用者のため承認できません。",
+      "approveAlreadyMember": "申請者は既にこのスコープに参加しているため承認できません。",
+      "autoApproveRestricted": "限定公開では常に承認が必要です"
     }
+  },
+  "extended_scope": {
+    "reloaded": "提供中の機能が変わったため、画面を読み直しました。内容を確認して、もう一度操作してください。"
   }
 }
