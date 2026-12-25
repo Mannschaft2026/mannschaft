@@ -22,8 +22,9 @@ function setClosure(state: ClosureState) {
   store.flags = Object.fromEntries(Object.keys(GATE_ROUTE_MAP).map((key) => [key, true]))
 }
 
-// --- ScopeGuideContent（課金プランへの導線） ---
+// --- ScopeGuideContent（課金プランへの導線）と admin/dashboard（モジュール一覧） ---
 mockNuxtImport('useAdminDashboardApi', () => () => ({
+  getModuleCatalog: vi.fn().mockResolvedValue({ modules: [], planLimit: 3, enabledCount: 1 }),
   getModuleCatalogWithView: vi.fn(async () => ({
     data: { modules: [], planLimit: 3, enabledCount: 1 },
     view: guideCatalog.view,

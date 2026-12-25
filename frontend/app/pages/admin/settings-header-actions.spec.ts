@@ -25,6 +25,9 @@ async function mountSettings(component: Component) {
   await flushPromises()
   return wrapper
 }
+async function changeChannelId(wrapper: Awaited<ReturnType<typeof mountSettings>>) {
+  await wrapper.get('input[placeholder="1234567890"]').setValue('changed-channel')
+}
 const config = { id: 1, channelId: 'test-channel', webhookUrl: 'https://app.example.com/api/v1/line/webhook/abc', botUserId: null, isActive: true, notificationEnabled: true }
 describe('CMP-261014-2035 P11/P12 設定ヘッダ操作', () => {
   beforeEach(async () => {
@@ -49,6 +52,8 @@ describe('CMP-261014-2035 P11/P12 設定ヘッダ操作', () => {
     expect(header.get('h1').text()).toBe('LINE設定')
     const buttons = header.findAll('button')
     expect(buttons.map(button => button.text())).toEqual(['削除', '保存'])
+    // 変更が無い間は保存できない
+    await changeChannelId(wrapper)
     await buttons[1]!.trigger('click')
     await flushPromises()
     expect(updateConfig).toHaveBeenCalledOnce()
@@ -68,6 +73,7 @@ describe('CMP-261014-2035 P11/P12 設定ヘッダ操作', () => {
     const wrapper = await mountSettings(LineSettings)
     const buttons = wrapper.get('[data-testid="settings-header"]').findAll('button')
     expect(buttons, '削除と保存をactions内に維持する').toHaveLength(2)
+    await changeChannelId(wrapper)
     const button = buttons[1]!
     await button.trigger('click')
     expect(button.attributes('data-loading')).toBe('true')
