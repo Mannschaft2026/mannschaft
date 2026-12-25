@@ -17,8 +17,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * このサーバーが見ている稼働モード（F10.1）。
@@ -28,7 +29,8 @@ import java.util.concurrent.locks.ReentrantLock;
  * 通常稼働とみなす。</p>
  *
  * <p>読み直すのは同時に1スレッドだけで、ほかの要求は待たずに直前の状態で進む（障害時に全要求が DB・Valkey の
- * 待ち時間に並ばないため）。</p>
+ * 待ち時間に並ばないため）。ただし、要求が途切れていて値が期限を {@link #STALE_AFTER} 以上過ぎていたときは、切替前の
+ * モードで通さないよう、読み直しの開始から {@link #STALE_WAIT} までは終わるのを待つ。</p>
  *
  * <p>Valkey の写しは、切替側が {@link #publish} でコミット後に上書きし、DB から読んだ側は写しが無いときだけ書く。
  * 読んだ側が切替前の値を後から書き戻し、新しい写しを消すことを防ぐ。</p>
@@ -50,13 +52,20 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
     /** Valkey も DB も読めなかったときに、次に読み直すまでの間隔。 */
     static final Duration RETRY_INTERVAL = Duration.ofSeconds(1);
 
+    /** 値の期限をこれだけ過ぎてから読み直すときは、ほかの要求にも読み直しを待たせる。 */
+    static final Duration STALE_AFTER = MEMORY_TTL;
+
+    /** 読み直しの開始から、ほかの要求が待つ最大時間。障害で読めないときに要求を並ばせない上限でもある。 */
+    static final Duration STALE_WAIT = Duration.ofSeconds(1);
+
     private final MaintenanceModeStateRepository stateRepository;
     private final AdminMaintenanceScheduleRepository scheduleRepository;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
-    private final ReentrantLock refreshLock = new ReentrantLock();
+    /** 進行中の読み直し。無ければ null。 */
+    private final AtomicReference<Refresh> refreshing = new AtomicReference<>();
     private final AtomicReference<Held> held =
             new AtomicReference<>(new Held(MaintenanceModeSnapshot.UNKNOWN, System.nanoTime()));
 
@@ -69,8 +78,14 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
     /** 現在の稼働モードを返す。メモリが新しければ Valkey も DB も読まない。 */
     public MaintenanceModeSnapshot current() {
         Held before = held.get();
-        if (before.isFresh() || !refreshLock.tryLock()) {
+        if (before.isFresh()) {
             return before.snapshot();
+        }
+        Refresh mine = new Refresh(before.isOverdueBy(STALE_AFTER), System.nanoTime(), new CountDownLatch(1));
+        Refresh running = refreshing.compareAndExchange(null, mine);
+        if (running != null) {
+            running.awaitIfStale();
+            return held.get().snapshot();
         }
         try {
             before = held.get();
@@ -82,7 +97,8 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
             // 読んでいる間に publish・expire があれば、そちらが新しいので上書きしない。
             return held.compareAndSet(before, after) ? after.snapshot() : held.get().snapshot();
         } finally {
-            refreshLock.unlock();
+            refreshing.set(null);
+            mine.done().countDown();
         }
     }
 
@@ -176,6 +192,27 @@ public class MaintenanceModeStateHolder implements SmartInitializingSingleton {
 
         boolean isFresh() {
             return expiresAt - System.nanoTime() > 0;
+        }
+
+        boolean isOverdueBy(Duration duration) {
+            return System.nanoTime() - expiresAt >= duration.toNanos();
+        }
+    }
+
+    /** 1回の読み直し。{@code stale} は、始めた時点で値が古すぎたこと（読み直しが長引いても後から true にならない）。 */
+    private record Refresh(boolean stale, long startedAt, CountDownLatch done) {
+
+        void awaitIfStale() {
+            if (!stale) {
+                return;
+            }
+            try {
+                if (!done.await(startedAt + STALE_WAIT.toNanos() - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+                    log.debug("稼働モードの読み直しが{}秒で終わらないため、直前の状態で進む", STALE_WAIT.toSeconds());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 }
