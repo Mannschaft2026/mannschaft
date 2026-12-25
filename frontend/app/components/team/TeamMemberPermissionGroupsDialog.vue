@@ -164,6 +164,14 @@ const snapshot = shallowRef<Loaded | null>(null)
 /** 親が対象の行を渡し直した回数(消えた・戻った・取り直した)。 */
 const generation = ref(0)
 watch(() => props.member, () => { generation.value++ }, { flush: 'sync' })
+/**
+ * 非同期の取得を始める時点の親の行を覚え、返す関数で「親がその後に行を渡し直していないか」を確かめる。親の行と
+ * 突き合わせる結果(対象の行)は、状態へ書く前に必ずこれを通す。
+ */
+function sinceParentRow(): () => boolean {
+  const started = generation.value
+  return () => generation.value === started
+}
 const sourceKeyOf = (type: string, id: number | null, teamSlug: string, userId: number) => `${type}:${id}:${teamSlug}:${userId}`
 const contextKey = (c: MemberContext) => sourceKeyOf(c.viewScope.type, c.viewScope.id, c.teamSlug, c.userId)
 watch(
@@ -245,10 +253,13 @@ function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
   return api.getPermissionGroupsWithView(teamSlug)
 }
 
-/** `parentNotified` は、この読み込み直しを親にもう知らせたとき(同じ読み込みで二重に知らせない)。 */
-function load({ parentNotified = false } = {}): Promise<ReloadResult> {
+/**
+ * `parentNotified` は、この読み込み直しを親にもう知らせたとき(同じ読み込みで二重に知らせない)。
+ * `withRow` は、対象の行も必ず取るとき。
+ */
+function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadResult> {
   startedTick = nextLoadTick()
-  latest = fetchGroups(parentNotified)
+  latest = fetchGroups(parentNotified, withRow)
   return latest
 }
 
@@ -260,8 +271,9 @@ let baselineKey: string | null = null
 /** 操作した後で親の割当が変わった（保存を止める）。 */
 const outdated = ref(false)
 
-async function fetchGroups(parentNotified: boolean): Promise<ReloadResult> {
+async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<ReloadResult> {
   const seq = ++requestSeq
+  const parentRowUnchanged = sinceParentRow()
   loading.value = true
   loadFailed.value = false
   saveFailed.value = false
@@ -284,7 +296,7 @@ async function fetchGroups(parentNotified: boolean): Promise<ReloadResult> {
     let context = currentContext(props.member!, viewScope)
     baselineKey = baselineOf(context.roleName, context.source)
     const superseded = () => seq !== requestSeq
-    const needsRow = writes.isLocked(context.lockKey) || currentRead.value?.target.kind === 'absent'
+    const needsRow = withRow || writes.isLocked(context.lockKey) || currentRead.value?.target.kind === 'absent'
     const result: { value: Viewed<Snapshot> | null } = { value: null }
     const fetchAll = async () => {
       result.value = await fetchConsistent(() => readSnapshot(context, needsRow), superseded)
@@ -303,6 +315,8 @@ async function fetchGroups(parentNotified: boolean): Promise<ReloadResult> {
     }
     const fetched = result.value
     if (!fetched) return 'discarded'
+    // 取得の間に親が行を渡し直した。どちらが新しいか分からないので、取った結果は反映せず取り直す。
+    if (!parentRowUnchanged()) return load({ parentNotified, withRow: needsRow })
     const { groups: fetchedGroups, target: read } = fetched.data
     if (read.kind === 'present') context = Object.freeze({ ...context, roleName: read.row.roleName })
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
@@ -481,6 +495,18 @@ const operable = (id: number) => groups.value.some(g => g.id === id && !isDisabl
 const awaitingReconfirm = computed(() => [...unconfirmed.value].filter(operable))
 /** 内容が変わって付けられなくなったグループ。戻したことを知らせるだけで、保存は止めない。 */
 const droppedUnassignable = computed(() => [...unconfirmed.value].filter(id => !operable(id)))
+/**
+ * 本文に出すもの。優先順位はここだけで決める。復旧の操作がある状態(対象が無い・読み込み失敗・現在の割当が不明)を、
+ * ほかの表示(空など)より先に評価する。
+ */
+const body = computed(() => {
+  if (props.targetMissing) return 'target-missing'
+  if (loading.value) return 'loading'
+  if (loadFailed.value) return 'load-failed'
+  if (!currentKnown.value) return 'current-unknown'
+  return groups.value.length === 0 ? 'empty' : 'list'
+})
+const showEmpty = computed(() => (body.value === 'empty' || body.value === 'current-unknown') && groups.value.length === 0)
 const changed = computed(() => added.value.length > 0 || removed.value.length > 0)
 
 /**
@@ -544,6 +570,7 @@ async function save() {
   const started = baselineKey
   // 付ける・外すグループの、同意した内容。
   const consented = [...new Set([...selected.value, ...current.value])].map(id => [id, agreed.get(id)] as const)
+  const parentRowUnchanged = sinceParentRow()
   /** 照合で取り直した行のロールが違った（送らずに、その行を正にする）。 */
   let roleChanged: TargetRow | null = null
   await whileSaving(() => writes.run({
@@ -577,11 +604,12 @@ async function save() {
     onFailure: (current, error) => {
       // 失敗は残して示す（付与・剥奪できたように見せない）。閉じた後は、今の選択ではなく通知で知らせる。
       const stale = error instanceof StaleBaselineError
-      if (roleChanged) adoptVerifiedRow(context, roleChanged)
+      // 失効した操作は知らせるだけで、何も書き換えない。
       if (!current) {
         notifyError(t(stale ? 'teamAffiliations.member_menu.assigned_changed' : 'teamAffiliations.member_menu.save_error'))
         return
       }
+      if (roleChanged && parentRowUnchanged()) adoptVerifiedRow(context, roleChanged)
       if (stale) {
         outdated.value = true
         return
@@ -605,36 +633,32 @@ async function save() {
     <div class="space-y-3 text-sm">
       <p>{{ t('teamAffiliations.member_menu.hint') }}</p>
 
-      <div v-if="targetMissing" class="space-y-2">
+      <div v-if="body === 'target-missing'" class="space-y-2">
         <Message severity="warn" data-testid="pg-target-missing">
           {{ t('teamAffiliations.member_menu.target_missing') }}
         </Message>
         <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pg-target-reload" @click="emit('reloadTarget')" />
       </div>
 
-      <div v-else-if="loading" class="flex justify-center py-4">
+      <div v-else-if="body === 'loading'" class="flex justify-center py-4">
         <ProgressSpinner style="width: 2rem; height: 2rem" />
       </div>
 
-      <div v-else-if="loadFailed" class="space-y-2">
+      <div v-else-if="body === 'load-failed'" class="space-y-2">
         <Message severity="error" data-testid="pg-load-error">
           {{ t('teamAffiliations.member_menu.load_error') }}
         </Message>
         <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-retry" @click="load()" />
       </div>
 
-      <p v-else-if="groups.length === 0" class="text-surface-500" data-testid="pg-empty">
-        {{ t('teamAffiliations.member_menu.empty') }}
-      </p>
-
-      <div v-else-if="!currentKnown" class="space-y-2">
+      <div v-else-if="body === 'current-unknown'" class="space-y-2">
         <Message severity="warn" data-testid="pg-current-unknown">
           {{ t('teamAffiliations.member_menu.current_unknown') }}
         </Message>
         <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pg-unknown-reload" @click="reloadBoth" />
       </div>
 
-      <ul v-else class="space-y-2">
+      <ul v-else-if="body === 'list'" class="space-y-2">
         <li v-for="group in groups" :key="group.id">
           <label class="flex items-start gap-2">
             <Checkbox
@@ -668,6 +692,11 @@ async function save() {
           </label>
         </li>
       </ul>
+
+      <!-- 一覧が空の案内は、復旧の案内（現在の割当が不明）を置き換えず、並べて出す -->
+      <p v-if="showEmpty" class="text-surface-500" data-testid="pg-empty">
+        {{ t('teamAffiliations.member_menu.empty') }}
+      </p>
 
       <template v-if="!targetMissing">
         <Message v-if="mismatchedSelected.length > 0" severity="warn" data-testid="pg-role-mismatch-remove">
@@ -720,7 +749,7 @@ async function save() {
     <template #footer>
       <Button :label="t('button.cancel')" text :disabled="saving" data-testid="pg-assign-cancel" @click="visible = false" />
       <Button
-        v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
+        v-if="body === 'list' && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
         :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || awaitingReconfirm.length > 0 || mismatchedSelected.length > 0"

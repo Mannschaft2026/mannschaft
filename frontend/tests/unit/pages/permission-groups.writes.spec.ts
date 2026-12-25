@@ -2256,6 +2256,76 @@ describe('画面を離れる時期にかかわらず、持ち主がいないロ�
   })
 })
 
+describe('非同期の結果は、開始時の親の行と操作が今も有効なときだけ反映する', () => {
+  const holdMemberRead = () => {
+    let release!: () => void
+    server.holdMembers = new Promise<void>((resolve) => { release = resolve })
+    return async () => {
+      release()
+      await settle()
+    }
+  }
+
+  it.each([
+    ['親が取り直して操作が失効した', true],
+    ['操作は有効なまま親が行を渡し直した', false],
+  ] as const)('保存前の照合の途中で%s: 古い照合の行を反映しない', async (_name, reloading) => {
+    const w = await mountMember(42, [])
+    server.assignments = { 42: [] }
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    server.roles = { 42: 'DEPUTY_ADMIN' }
+    const release = holdMemberRead()
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    if (reloading) await w.setProps({ sourceReloading: true })
+    await w.setProps({ member: memberOf(42, []) })
+    if (reloading) await w.setProps({ sourceReloading: false })
+    await release()
+    expect(sent()).toEqual([])
+    expect(w.find('[data-testid="pg-role-mismatch-3"]').exists()).toBe(false)
+    expect(w.emitted('reloadTarget')).toBeUndefined()
+  })
+
+  it('読み込みの途中で親が行を渡し直したら、先に始めた行の取得を使わない', async () => {
+    server.stored[2]!.targetRole = 'DEPUTY_ADMIN'
+    server.assignments = { 42: [1] }
+    const release = holdMemberRead()
+    const w = await mountMember(42, [])
+    server.assignments = { 42: [] }
+    await w.setProps({ member: memberOf(42, []) })
+    await release()
+    expect((w.find('[data-testid="pg-check-1"]').element as HTMLInputElement).checked).toBe(false)
+  })
+})
+
+describe('復旧の導線がある状態は、ほかの表示に隠されない', () => {
+  const expectUnknown = (w: Awaited<ReturnType<typeof mountMember>>) => {
+    expect(w.find('[data-testid="pg-current-unknown"]').exists()).toBe(true)
+    expect(w.find('[data-testid="pg-unknown-reload"]').exists()).toBe(true)
+  }
+
+  it('未解消の割当ロックがあり、対象の行が無く、グループが空でも、読み込み直しを出す', async () => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const first = await mountMember(42, [])
+    await first.find('[data-testid="pg-check-3"]').setValue(true)
+    await first.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    first.unmount()
+    server.stored = []
+    server.assignments = {}
+    expectUnknown(await mountMember(42, []))
+  })
+
+  it('親の割当が分からず、グループが空でも、読み込み直しを出す', async () => {
+    server.stored = []
+    const w = await mountMember(42, [])
+    await w.setProps({ member: { userId: 42, displayName: '利用者42', roleName: 'MEMBER' } })
+    await settle()
+    expectUnknown(w)
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')
