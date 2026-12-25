@@ -18,7 +18,9 @@ export interface WebhookEndpointResponse extends WebhookScoped {
   failureCount: number
 }
 
-export interface WebhookEndpointCreatedResponse extends WebhookEndpointResponse {
+/** 作成の応答。配信の実績（最終配信・失敗回数）は含まない。 */
+export interface WebhookEndpointCreatedResponse
+  extends Omit<WebhookEndpointResponse, 'lastDeliveredAt' | 'failureCount'> {
   signingSecret: string
 }
 

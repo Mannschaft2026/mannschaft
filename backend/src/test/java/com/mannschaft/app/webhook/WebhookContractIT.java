@@ -314,6 +314,33 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("配信ログの応答は、画面が読む項目名で種別・応答コード・状態・送信日時を返す")
+    void 配信ログの項目名が画面と合う() throws Exception {
+        long endpointId = createEndpoint("配信ログ", List.of("INCIDENT_CREATED"));
+        insertDeliveryLog(endpointId, "2026-01-01 00:00:00");
+        insertDeliveryLog(endpointId, "2026-01-03 10:20:30");
+        em.createNativeQuery("UPDATE webhook_delivery_logs SET delivery_status = 'SUCCESS', response_status = 204 "
+                        + "WHERE endpoint_id = :eid AND created_at >= '2026-01-02'")
+                .setParameter("eid", endpointId).executeUpdate();
+        em.clear();
+
+        JsonNode logs = data(mockMvc.perform(get("/api/webhooks/endpoints/{id}/deliveries", endpointId))
+                .andExpect(status().isOk()));
+
+        assertThat(logs).hasSize(2);
+        JsonNode succeeded = logs.get(0);
+        assertThat(succeeded.path("endpointId").asLong()).isEqualTo(endpointId);
+        assertThat(succeeded.path("eventType").asText()).isEqualTo("INCIDENT_CREATED");
+        assertThat(succeeded.path("status").asText()).isEqualTo("SUCCESS");
+        assertThat(succeeded.path("statusCode").asInt()).isEqualTo(204);
+        assertThat(succeeded.path("sentAt").asText()).startsWith("2026-01-03T10:20:30");
+        JsonNode failed = logs.get(1);
+        assertThat(failed.path("status").asText()).isEqualTo("FAILED");
+        assertThat(failed.has("statusCode")).isTrue();
+        assertThat(failed.path("statusCode").isNull()).isTrue();
+    }
+
+    @Test
     @DisplayName("一覧の SQL 本数はエンドポイント数に比例しない")
     void 一覧はN1にならない() throws Exception {
         Statistics stats = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
