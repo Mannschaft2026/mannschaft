@@ -67,7 +67,6 @@ tracked_paths:
   - /admin/promotions
   - /admin/packages
   - /admin/module-pricing
-  - /admin/tax-settings
   - /admin/member-permissions
   - /teams/[slug]/settings/confirmable-notifications
   - /organizations/[slug]/settings/confirmable-notifications
@@ -184,10 +183,6 @@ pages:
   - path: /admin/module-pricing
     classification: intentional-direct-only
     reason: "CMP-260911-0109。旧価格設定画面を廃止し、保存済みURL向けの互換入口を残す。機能スコープが開き認証・SYSTEM_ADMIN 判定を通る場合は /system-admin/price-revisions へ遷移する。新規の画面導線は /system-admin/billing から価格改定一覧へ案内する。"
-  - path: /admin/tax-settings
-    classification: duplicate-remnant
-    replacement: /system-admin/billing
-    reason: "2026-09-20 訂正: 旧記載（BE不在・実装待ち）から変更。/api/v1/system-admin/tax-settings がBEに存在しないこと自体は確定だが、税設定機能はF20.1 U-6『シスアド課金マスタ管理』（/system-admin/billing）の価格revision画面に統合済み（同画面は inputAmount・taxBehavior・taxCode と税込/税抜/税額導出値を表示する設計。04_ui_i18n.md §U-6）。/system-admin/billing はSystemAdminQuickLinks.vueから導線あり・実機到達可能。実装ではなく削除待ち（削除自体は本PRの範囲外）。なお旧 tax-settings.vue の load() は catch { taxSettings.value = [] } でエラーを通知せず静かに空リスト化する握りつぶしがあり（『税率0件』表示と本当の0件を利用者が区別できない）、これは削除により解消される"
 # /admin/org-billing は CMP-260909-1141（マスター裁可）でお蔵入り（ページごと削除）。
 # マスターの意向: 「営利/非営利はいったん開発から外そう。アプリ運用していくどこかの段階で
 # その運用は取り入れたいから、いったんお蔵入り」。
