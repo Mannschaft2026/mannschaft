@@ -72,7 +72,7 @@ public class SharedFileService {
     private final R2StorageService r2StorageService;
     /**
      * ダウンロード URL 発行時のスコープ別閲覧認可に使用。
-     * ファイル → フォルダ → スコープの順に解決し、PERSONAL=本人以外404 / TEAM・ORG=非メンバー403 /
+     * ファイル → フォルダ → スコープの順に解決し、PERSONAL=本人以外404 / TEAM・ORG=中身を見られない者はファイル不在と同一の 404 /
      * 大会=連絡スペース認可を当てる（fileId を渡すだけで他チーム・他人のファイルを落とせないこと）。
      */
     private final SharedFolderQueryService folderQueryService;
@@ -156,7 +156,7 @@ public class SharedFileService {
      *
      * <p><b>認可（漏洩防止の核）</b>: file → folder を解決し、
      * {@link SharedFolderQueryService#authorizeFolderViewById} でフォルダスコープ別の閲覧認可を当てる。
-     * PERSONAL は所有者本人以外 404（存在隠蔽）・TEAM/ORG は非メンバー 403・大会は連絡スペース認可。
+     * PERSONAL は所有者本人以外 404（存在隠蔽）・TEAM/ORG は中身を見られない者が不在と同一の 404・大会は連絡スペース認可。
      * fileId を渡すだけで他チーム・他人のファイルを落とせないことを保証する。
      * 認可を通過した場合のみ R2 Presigned GET URL を発行する。</p>
      *
@@ -168,7 +168,7 @@ public class SharedFileService {
         // 1. ファイル取得（存在しなければ FILE_NOT_FOUND → 404）
         SharedFileEntity file = findFileOrThrow(fileId);
 
-        // 2. 認可: file → folder → スコープ別閲覧認可（PERSONAL 404 / TEAM・ORG 403 / 大会 連絡スペース認可）
+        // 2. 認可: file → folder → スコープ別閲覧認可（PERSONAL・TEAM・ORG の見られない者は 404 / 大会 連絡スペース認可）
         //    ＋ B: 最低可視ロール（ファイル値優先→フォルダ継承）＋ C: DL 禁止フラグ（実効=フォルダ OR ファイル）。
         //    認可が通らなければここで例外が飛び、URL は一切発行されない（漏洩防止・DL 抑止）。
         folderQueryService.authorizeDownload(fileId, actorId);
@@ -187,7 +187,8 @@ public class SharedFileService {
      *
      * <p><b>IDOR 封鎖</b>: 先頭で {@link SharedFolderQueryService#authorizeFolderViewById}
      * を通し、フォルダスコープ別の閲覧認可を当てる。QueryService へ一本化することで、
-     * PERSONAL=本人以外404（存在隠蔽）/ TEAM・ORG=非メンバー403 / 大会=連絡スペース認可（guard 委譲）を
+     * PERSONAL=本人以外404（存在隠蔽）/ TEAM・ORG=中身を見られない者は不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}、
+     * 最低可視ロール未満の所属者は 403（CMP-261222-1959）/ 大会=連絡スペース認可（guard 委譲）を
      * 全スコープに一貫して適用する。</p>
      *
      * @param folderId フォルダID
@@ -195,7 +196,7 @@ public class SharedFileService {
      * @return ファイルレスポンスリスト
      */
     public List<FileResponse> listFiles(Long folderId, Long userId) {
-        // IDOR 封鎖: フォルダスコープ別の閲覧認可（PERSONAL 本人以外404 / TEAM・ORG 非メンバー403 / 大会 連絡スペース認可）。
+        // IDOR 封鎖: フォルダスコープ別の閲覧認可（PERSONAL 本人以外・TEAM・ORG 非メンバーは不在と同一の 404 / 大会 連絡スペース認可）。
         // authorizeFolderViewById は内部で大会スコープを FolderScopeAccessGuard へ委譲するため、大会の従来挙動は不変。
         folderQueryService.authorizeFolderViewById(folderId, userId);
         // B: フォルダより厳しいファイル個別 min role のメタ露出を封鎖する。ユーザーが満たすレベルをクエリ段階で絞る
@@ -225,7 +226,7 @@ public class SharedFileService {
      * @return ファイルレスポンスのページ
      */
     public Page<FileResponse> listFilesPaged(Long folderId, Long userId, Pageable pageable) {
-        // IDOR 封鎖: フォルダスコープ別の閲覧認可（PERSONAL 本人以外404 / TEAM・ORG 非メンバー403 / 大会 連絡スペース認可）。
+        // IDOR 封鎖: フォルダスコープ別の閲覧認可（PERSONAL 本人以外・TEAM・ORG 非メンバーは不在と同一の 404 / 大会 連絡スペース認可）。
         folderQueryService.authorizeFolderViewById(folderId, userId);
         // B: ファイル個別 min role の絞り込みをクエリ段階で行い、ページング総件数・総ページ数を整合させる
         //    （取得後 Java フィルタだと Page の件数がズレるため必ず SQL 段階で絞る）。
@@ -253,7 +254,7 @@ public class SharedFileService {
      *
      * <p><b>IDOR 封鎖（情報漏洩根治）</b>: まず {@link #findFileOrThrow} でファイル実在を確認（不在は 404）し、
      * 次に解決した folderId で {@link SharedFolderQueryService#authorizeFolderViewById} を通す。順序は
-     * 「fileId 実在確認（404）→ フォルダ認可（TEAM/ORG 非メンバー403 / 他人 PERSONAL 404）」を保ち、存在秘匿の
+     * 「fileId 実在確認（404）→ フォルダ認可（TEAM/ORG 非メンバー・他人 PERSONAL は不在と同一の 404）」を保ち、存在秘匿の
      * 一貫性を担保する。</p>
      *
      * @param fileId ファイルID
