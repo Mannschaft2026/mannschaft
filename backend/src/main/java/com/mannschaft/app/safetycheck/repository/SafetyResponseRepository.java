@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,10 +30,24 @@ public interface SafetyResponseRepository extends JpaRepository<SafetyResponseEn
      */
     long countBySafetyCheckId(Long safetyCheckId);
 
+    /** 安否確認ごとの回答数。 */
+    interface RespondedCount {
+        Long getSafetyCheckId();
+
+        Long getRespondedCount();
+    }
+
     /**
-     * 安否確認IDとステータスで回答数を取得する。
+     * 複数の安否確認の回答数を1回の照会で取得する。回答が無い安否確認は結果に含まれない。
      */
-    long countBySafetyCheckIdAndStatus(Long safetyCheckId, SafetyResponseStatus status);
+    @Query("SELECT sr.safetyCheckId AS safetyCheckId, COUNT(sr) AS respondedCount FROM SafetyResponseEntity sr "
+            + "WHERE sr.safetyCheckId IN :safetyCheckIds GROUP BY sr.safetyCheckId")
+    List<RespondedCount> countBySafetyCheckIds(@Param("safetyCheckIds") Collection<Long> safetyCheckIds);
+
+    /**
+     * 複数の安否確認に対する、1人のユーザーの回答を1回の照会で取得する。
+     */
+    List<SafetyResponseEntity> findBySafetyCheckIdInAndUserId(Collection<Long> safetyCheckIds, Long userId);
 
     /**
      * 安否確認IDに紐づく回答済みユーザーIDリストを取得する。

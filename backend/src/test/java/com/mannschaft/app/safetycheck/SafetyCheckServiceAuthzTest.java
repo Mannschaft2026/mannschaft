@@ -3,12 +3,14 @@ package com.mannschaft.app.safetycheck;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.safetycheck.dto.CreateSafetyCheckRequest;
 import com.mannschaft.app.safetycheck.entity.SafetyCheckEntity;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckTemplateRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
+import com.mannschaft.app.safetycheck.service.SafetyCheckAudienceResolver;
+import com.mannschaft.app.safetycheck.service.SafetyCheckProfileAssembler;
 import com.mannschaft.app.safetycheck.service.SafetyCheckService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -52,10 +54,16 @@ class SafetyCheckServiceAuthzTest {
     private SafetyCheckMapper mapper;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
+    private AccessControlService accessControlService;
 
     @Mock
-    private AccessControlService accessControlService;
+    private ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock
+    private SafetyCheckAudienceResolver audienceResolver;
+
+    @Mock
+    private SafetyCheckProfileAssembler profileAssembler;
 
     /**
      * Issue #2834 / CMP-056 第1群ロットA: サービスは通知を直接作らずイベントを publish するだけになった。

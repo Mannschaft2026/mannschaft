@@ -21,12 +21,14 @@ import com.mannschaft.app.safetycheck.repository.SafetyResponseFollowupRepositor
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 安否確認回答サービス。回答の登録・一括回答を担当する。
@@ -46,6 +48,7 @@ public class SafetyResponseService {
     private final AccessControlService accessControlService;
     /** 在籍確認の入口（非公開チームの上限を含む共通の門。F00 §20）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final SafetyCheckAudienceResolver audienceResolver;
 
     /**
      * 安否確認に回答する。
@@ -90,7 +93,12 @@ public class SafetyResponseService {
                 .respondedAt(LocalDateTime.now())
                 .build();
 
-        entity = responseRepository.save(entity);
+        try {
+            entity = responseRepository.save(entity);
+        } catch (DataIntegrityViolationException e) {
+            // 二重送信が上の重複チェックを同時に通り抜けた場合。(safety_check_id, user_id) の一意制約が止める。
+            throw new BusinessException(SafetyCheckErrorCode.ALREADY_RESPONDED, e);
+        }
 
         // NEED_SUPPORT の場合はフォローアップレコードを自動作成
         if (status == SafetyResponseStatus.NEED_SUPPORT) {
@@ -126,7 +134,16 @@ public class SafetyResponseService {
 
         List<SafetyResponseResponse> results = new ArrayList<>();
 
+        // 対象者以外の回答は登録しない。登録すると回答率が 100% を超え、結果に無関係な利用者の氏名が載る。
+        Set<Long> targetUserIds = Set.copyOf(
+                audienceResolver.resolveTargetUserIds(check.getScopeType(), check.getScopeId()));
+
         for (BulkRespondRequest.BulkRespondItem item : req.getItems()) {
+            if (!targetUserIds.contains(item.getUserId())) {
+                log.warn("安否確認一括回答: 対象者でないため登録しません: safetyCheckId={}, userId={}",
+                        safetyCheckId, item.getUserId());
+                continue;
+            }
             // 既存回答がある場合はスキップ
             if (responseRepository.findBySafetyCheckIdAndUserId(safetyCheckId, item.getUserId()).isPresent()) {
                 continue;

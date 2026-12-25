@@ -2,16 +2,17 @@ package com.mannschaft.app.safetycheck.service;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.NameResolverService;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.safetycheck.SafetyCheckErrorCode;
 import com.mannschaft.app.safetycheck.SafetyCheckMapper;
 import com.mannschaft.app.safetycheck.SafetyCheckScopeType;
 import com.mannschaft.app.safetycheck.SafetyCheckStatus;
 import com.mannschaft.app.safetycheck.dto.CreateSafetyCheckRequest;
+import com.mannschaft.app.safetycheck.dto.MySafetyResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyCheckResponse;
+import com.mannschaft.app.safetycheck.dto.SafetyCheckResultItemResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyCheckResultsResponse;
-import com.mannschaft.app.safetycheck.dto.SafetyResponseResponse;
 import com.mannschaft.app.safetycheck.dto.UnrespondedUserResponse;
 import com.mannschaft.app.safetycheck.entity.SafetyCheckEntity;
 import com.mannschaft.app.safetycheck.entity.SafetyCheckTemplateEntity;
@@ -20,20 +21,21 @@ import com.mannschaft.app.safetycheck.repository.SafetyCheckRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckTemplateRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
 import com.mannschaft.app.safetycheck.SafetyResponseStatus;
-import com.mannschaft.app.safetycheck.event.SafetyCheckReminderNotificationEvent;
+import com.mannschaft.app.safetycheck.event.SafetyCheckNotificationEvent;
+import com.mannschaft.app.safetycheck.event.SafetyCheckNotificationKind;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * 安否確認サービス。安否確認の発信・クローズ・結果集計・リマインドを担当する。
@@ -48,9 +50,10 @@ public class SafetyCheckService {
     private final SafetyResponseRepository safetyResponseRepository;
     private final SafetyCheckTemplateRepository templateRepository;
     private final SafetyCheckMapper mapper;
-    private final UserRoleRepository userRoleRepository;
-    private final NameResolverService nameResolverService;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final SafetyCheckAudienceResolver audienceResolver;
+    private final SafetyCheckProfileAssembler profileAssembler;
     /**
      * Issue #2834 / CMP-056: 付随通知は業務トランザクションの外（AFTER_COMMIT）で発火させるため、
      * 業務メソッドはイベントを publish するだけに留める（backend/.claudecode.md 原則5）。
@@ -65,7 +68,8 @@ public class SafetyCheckService {
      * @return 作成された安否確認
      */
     @Transactional
-    // TODO: SafetycheckドメインとRoleドメイン・Notificationドメインをまたいでいる。将来はMemberCountResolvedEventとNotificationRequestedEventで分離予定
+    // Roleドメイン（権限・対象者の解決）を読み取りだけまたぐ。対象者数は発動時点のスナップショットとして同じTXで確定させる。
+    // 通知は AFTER_COMMIT のイベントで分離している。
     public SafetyCheckResponse createSafetyCheck(CreateSafetyCheckRequest req, Long userId) {
         SafetyCheckScopeType scopeType = parseScopeType(req.getScopeType());
 
@@ -99,15 +103,15 @@ public class SafetyCheckService {
 
         SafetyCheckEntity entity = safetyCheckRepository.save(builder.build());
 
-        // スコープのメンバー総数を設定
-        long memberCount = scopeType == SafetyCheckScopeType.TEAM
-                ? userRoleRepository.countByTeamId(req.getScopeId())
-                : userRoleRepository.countByOrganizationId(req.getScopeId());
-        entity.updateTotalTargetCount((int) memberCount);
+        // 対象者数（回答率の分母）を発動時点で確定する
+        List<Long> targetUserIds = audienceResolver.resolveTargetUserIds(scopeType, req.getScopeId());
+        entity.updateTotalTargetCount(targetUserIds.size());
         safetyCheckRepository.save(entity);
 
+        publishNotification(SafetyCheckNotificationKind.ACTIVATED, entity, userId, targetUserIds);
+
         log.info("安否確認発信: id={}, scope={}:{}, createdBy={}", entity.getId(), scopeType, req.getScopeId(), userId);
-        return mapper.toSafetyCheckResponse(entity);
+        return mapper.toSafetyCheckResponse(entity).withViewerState(0L, null);
     }
 
     /**
@@ -142,7 +146,7 @@ public class SafetyCheckService {
                     scope, scopeId, pageRequest);
         }
 
-        return entities.map(mapper::toSafetyCheckResponse);
+        return withViewerState(entities, scope, scopeId, userId);
     }
 
     /**
@@ -166,7 +170,7 @@ public class SafetyCheckService {
                 || !accessControlService.isMember(userId, entity.getScopeId(), entity.getScopeType().name())) {
             throw new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND);
         }
-        return mapper.toSafetyCheckResponse(entity);
+        return withViewerState(List.of(entity), entity.getScopeType(), entity.getScopeId(), userId).get(0);
     }
 
     /**
@@ -187,7 +191,7 @@ public class SafetyCheckService {
         entity = safetyCheckRepository.save(entity);
 
         log.info("安否確認クローズ: id={}, closedBy={}", safetyCheckId, userId);
-        return mapper.toSafetyCheckResponse(entity);
+        return withViewerState(List.of(entity), entity.getScopeType(), entity.getScopeId(), userId).get(0);
     }
 
     /**
@@ -195,7 +199,8 @@ public class SafetyCheckService {
      *
      * @param safetyCheckId 安否確認ID
      * @param userId        操作者ID（スコープ ADMIN/DEPUTY_ADMIN のみ閲覧可）
-     * @return 結果集計
+     * @return 結果集計。回答者の表示名・アバターは空のまま返し、
+     *         Controller が {@link SafetyCheckProfileAssembler} で付ける
      */
     public SafetyCheckResultsResponse getResults(Long safetyCheckId, Long userId) {
         SafetyCheckEntity check = findSafetyCheckOrThrow(safetyCheckId);
@@ -204,62 +209,36 @@ public class SafetyCheckService {
 
         List<SafetyResponseEntity> responses = safetyResponseRepository
                 .findBySafetyCheckIdOrderByRespondedAtAsc(safetyCheckId);
-        List<SafetyResponseResponse> responseList = mapper.toSafetyResponseResponseList(responses);
-
-        long respondedCount = responses.size();
-        long safeCount = safetyResponseRepository.countBySafetyCheckIdAndStatus(
-                safetyCheckId, SafetyResponseStatus.SAFE);
-        long needSupportCount = safetyResponseRepository.countBySafetyCheckIdAndStatus(
-                safetyCheckId, SafetyResponseStatus.NEED_SUPPORT);
-        long otherCount = safetyResponseRepository.countBySafetyCheckIdAndStatus(
-                safetyCheckId, SafetyResponseStatus.OTHER);
-        long unrespondedCount = check.getTotalTargetCount() - respondedCount;
+        List<Long> respondedUserIds = responses.stream().map(SafetyResponseEntity::getUserId).toList();
+        // 総数（発動時点）からの引き算ではなく、未回答者一覧・リマインドの宛先と同じ集合を数える
+        long unrespondedCount = audienceResolver.resolveUnrespondedUserIds(
+                check.getScopeType(), check.getScopeId(), respondedUserIds).size();
 
         return new SafetyCheckResultsResponse(
-                safetyCheckId, check.getTotalTargetCount(),
-                respondedCount, safeCount, needSupportCount, otherCount,
-                Math.max(0, unrespondedCount), responseList);
+                safetyCheckId, check.getTotalTargetCount(), (long) responses.size(),
+                countByStatus(responses, SafetyResponseStatus.SAFE),
+                countByStatus(responses, SafetyResponseStatus.NEED_SUPPORT),
+                countByStatus(responses, SafetyResponseStatus.OTHER),
+                unrespondedCount,
+                mapper.toSafetyResponseResponseList(responses).stream()
+                        .map(response -> new SafetyCheckResultItemResponse(response, "", null))
+                        .toList());
     }
 
     /**
-     * 未回答ユーザー一覧を取得する。
+     * 未回答の対象者の一覧を取得する。
      *
      * @param safetyCheckId 安否確認ID
      * @param actorUserId   操作者ID（スコープ ADMIN/DEPUTY_ADMIN のみ閲覧可）
-     * @return 未回答ユーザー一覧
+     * @return 未回答の対象者（ユーザーIDの昇順）
      */
     public List<UnrespondedUserResponse> getUnrespondedUsers(Long safetyCheckId, Long actorUserId) {
         SafetyCheckEntity safetyCheck = findSafetyCheckOrThrow(safetyCheckId);
         // 束3 AC-1-4: 未回答者（安否不明者）の氏名一覧はスコープ管理者のみ閲覧可
         accessControlService.checkAdminOrAbove(actorUserId, safetyCheck.getScopeId(), safetyCheck.getScopeType().name());
-
-        // 回答済みユーザーIDを取得
-        Set<Long> respondedUserIds = new HashSet<>(
-                safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(safetyCheckId));
-
-        // スコープ内の全メンバーを取得
-        String scopeType = safetyCheck.getScopeType().name();
-        List<Object[]> scopeMembers = userRoleRepository.findUserIdAndEmailByScope(scopeType, safetyCheck.getScopeId());
-
-        // 未回答ユーザーIDを抽出
-        Set<Long> unrespondedUserIds = new HashSet<>();
-        for (Object[] row : scopeMembers) {
-            Long userId = ((Number) row[0]).longValue();
-            if (!respondedUserIds.contains(userId)) {
-                unrespondedUserIds.add(userId);
-            }
-        }
-
-        if (unrespondedUserIds.isEmpty()) {
-            return List.of();
-        }
-
-        // 表示名を一括解決
-        Map<Long, String> nameMap = nameResolverService.resolveUserDisplayNames(unrespondedUserIds);
-
-        return unrespondedUserIds.stream()
-                .map(uid -> new UnrespondedUserResponse(uid, nameMap.getOrDefault(uid, "")))
-                .toList();
+        return profileAssembler.toUnrespondedUsers(audienceResolver.resolveUnrespondedUserIds(
+                safetyCheck.getScopeType(), safetyCheck.getScopeId(),
+                safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(safetyCheckId)));
     }
 
     /**
@@ -279,12 +258,12 @@ public class SafetyCheckService {
         requireScopeMember(userId, scope, scopeId);
         PageRequest pageRequest = PageRequest.of(page, size);
 
-        return safetyCheckRepository.findClosedByScopeOrderByClosedAtDesc(scope, scopeId, pageRequest)
-                .map(mapper::toSafetyCheckResponse);
+        return withViewerState(safetyCheckRepository.findClosedByScopeOrderByClosedAtDesc(scope, scopeId, pageRequest),
+                scope, scopeId, userId);
     }
 
     /**
-     * リマインドを送信する。
+     * 未回答の対象者だけにリマインドを送信する。未回答者がいなければ通知は送らず成功とする。
      *
      * @param safetyCheckId 安否確認ID
      * @param userId        操作者ID
@@ -308,18 +287,68 @@ public class SafetyCheckService {
         entity.updateLastReminderAt();
         safetyCheckRepository.save(entity);
 
-        // 未回答者にリマインド通知を送信（Issue #2834 / CMP-056 第1群ロットA）。
-        // NOTE: 全メンバーから回答済みを除いた未回答者への通知は、メンバー一覧取得実装後に拡張。
-        // createNotification を直接呼ばず、イベントを publish するだけに留める。実際の通知生成・配信は
-        // SafetyCheckReminderNotificationListener が AFTER_COMMIT で受け取ってから行うため、
-        // 通知側の DB 例外が本メソッドの業務トランザクション（last_reminder_at 更新）を巻き戻さない。
-        eventPublisher.publishEvent(new SafetyCheckReminderNotificationEvent(
-                safetyCheckId, userId, entity.getScopeType().name(), entity.getScopeId()));
+        List<Long> unrespondedUserIds = audienceResolver.resolveUnrespondedUserIds(
+                entity.getScopeType(), entity.getScopeId(),
+                safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(safetyCheckId));
+        publishNotification(SafetyCheckNotificationKind.REMINDER, entity, userId, unrespondedUserIds);
 
-        log.info("リマインド送信: safetyCheckId={}, sentBy={}", safetyCheckId, userId);
+        log.info("リマインド送信: safetyCheckId={}, sentBy={}, recipients={}",
+                safetyCheckId, userId, unrespondedUserIds.size());
     }
 
     // --- プライベートメソッド ---
+
+    /** 通知は業務TXの外（AFTER_COMMIT）で作るため、ここでは宛先と事実だけを publish する。 */
+    private void publishNotification(SafetyCheckNotificationKind kind, SafetyCheckEntity check, Long actorUserId,
+                                     List<Long> recipientUserIds) {
+        if (recipientUserIds.isEmpty()) {
+            return;
+        }
+        eventPublisher.publishEvent(new SafetyCheckNotificationEvent(
+                kind, check.getId(), check.getTitle(), Boolean.TRUE.equals(check.getIsDrill()),
+                check.getScopeType().name(), check.getScopeId(), actorUserId, recipientUserIds));
+    }
+
+    private static long countByStatus(List<SafetyResponseEntity> responses, SafetyResponseStatus status) {
+        return responses.stream().filter(response -> response.getStatus() == status).count();
+    }
+
+    private Page<SafetyCheckResponse> withViewerState(Page<SafetyCheckEntity> page, SafetyCheckScopeType scopeType,
+                                                      Long scopeId, Long viewerId) {
+        return new PageImpl<>(withViewerState(page.getContent(), scopeType, scopeId, viewerId),
+                page.getPageable(), page.getTotalElements());
+    }
+
+    /**
+     * 1スコープの安否確認を、閲覧者に見せてよい集計（管理者だけ）と閲覧者本人の回答を付けた応答にする。
+     * 回答数・本人の回答はそれぞれ1回の照会でまとめて取る（件数に比例させない）。
+     */
+    private List<SafetyCheckResponse> withViewerState(List<SafetyCheckEntity> checks, SafetyCheckScopeType scopeType,
+                                                      Long scopeId, Long viewerId) {
+        if (checks.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = checks.stream().map(SafetyCheckEntity::getId).toList();
+        boolean showsSummary = scopeContentAccessGate.isScopeAdminOrAbove(viewerId, scopeId, scopeType.name());
+        Map<Long, Long> respondedCounts = new HashMap<>();
+        if (showsSummary) {
+            safetyResponseRepository.countBySafetyCheckIds(ids)
+                    .forEach(row -> respondedCounts.put(row.getSafetyCheckId(), row.getRespondedCount()));
+        }
+        Map<Long, MySafetyResponse> myResponses = new HashMap<>();
+        safetyResponseRepository.findBySafetyCheckIdInAndUserId(ids, viewerId)
+                .forEach(response -> myResponses.put(response.getSafetyCheckId(), toMyResponse(response)));
+        return checks.stream()
+                .map(check -> mapper.toSafetyCheckResponse(check).withViewerState(
+                        showsSummary ? respondedCounts.getOrDefault(check.getId(), 0L) : null,
+                        myResponses.get(check.getId())))
+                .toList();
+    }
+
+    private static MySafetyResponse toMyResponse(SafetyResponseEntity response) {
+        return new MySafetyResponse(response.getStatus().name(), response.getMessage(),
+                response.getRespondedAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime());
+    }
 
     /**
      * 安否確認を取得する。存在しない場合は例外をスローする。

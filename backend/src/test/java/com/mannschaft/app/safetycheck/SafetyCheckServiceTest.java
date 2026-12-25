@@ -2,8 +2,7 @@ package com.mannschaft.app.safetycheck;
 
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.safetycheck.event.SafetyCheckReminderNotificationEvent;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.safetycheck.dto.CreateSafetyCheckRequest;
 import com.mannschaft.app.safetycheck.dto.SafetyCheckResponse;
 import com.mannschaft.app.safetycheck.dto.SafetyCheckResultsResponse;
@@ -12,9 +11,13 @@ import com.mannschaft.app.safetycheck.dto.UnrespondedUserResponse;
 import com.mannschaft.app.safetycheck.entity.SafetyCheckEntity;
 import com.mannschaft.app.safetycheck.entity.SafetyCheckTemplateEntity;
 import com.mannschaft.app.safetycheck.entity.SafetyResponseEntity;
+import com.mannschaft.app.safetycheck.event.SafetyCheckNotificationEvent;
+import com.mannschaft.app.safetycheck.event.SafetyCheckNotificationKind;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckTemplateRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
+import com.mannschaft.app.safetycheck.service.SafetyCheckAudienceResolver;
+import com.mannschaft.app.safetycheck.service.SafetyCheckProfileAssembler;
 import com.mannschaft.app.safetycheck.service.SafetyCheckService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -59,10 +62,16 @@ class SafetyCheckServiceTest {
     private SafetyCheckMapper mapper;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
+    private AccessControlService accessControlService;
 
     @Mock
-    private AccessControlService accessControlService;
+    private ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock
+    private SafetyCheckAudienceResolver audienceResolver;
+
+    @Mock
+    private SafetyCheckProfileAssembler profileAssembler;
 
     /**
      * Issue #2834 / CMP-056 第1群ロットA: 付随通知は業務トランザクションの外で発火させるため、
@@ -109,7 +118,7 @@ class SafetyCheckServiceTest {
         return new SafetyCheckResponse(
                 SAFETY_CHECK_ID, "TEAM", SCOPE_ID, "地震発生",
                 "安否を報告してください", false, "ACTIVE", 30,
-                10, USER_ID, null, null, LocalDateTime.now());
+                10, USER_ID, null, null, LocalDateTime.now(), null, null);
     }
 
     private SafetyCheckTemplateEntity createTemplateEntity() {
@@ -142,7 +151,8 @@ class SafetyCheckServiceTest {
             SafetyCheckResponse response = createCheckResponse();
 
             given(safetyCheckRepository.save(any(SafetyCheckEntity.class))).willReturn(savedEntity);
-            given(userRoleRepository.countByTeamId(SCOPE_ID)).willReturn(10L);
+            given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID))
+                    .willReturn(List.of(1L, 2L, 3L));
             given(mapper.toSafetyCheckResponse(savedEntity)).willReturn(response);
 
             // When
@@ -151,6 +161,26 @@ class SafetyCheckServiceTest {
             // Then
             assertThat(result).isNotNull();
             assertThat(result.getTitle()).isEqualTo("地震発生");
+            assertThat(result.getRespondedCount()).isZero();
+            assertThat(result.getMyResponse()).isNull();
+            assertThat(savedEntity.getTotalTargetCount()).isEqualTo(3);
+        }
+
+        @Test
+        @DisplayName("AC-14: 発動の通知は対象者全員を宛先に publish する（分母と同じ集合・訓練の印つき）")
+        void 安否確認発信_対象者全員へ通知イベント() {
+            CreateSafetyCheckRequest req = new CreateSafetyCheckRequest(
+                    "地震訓練", null, "TEAM", SCOPE_ID, true, null, null);
+            given(safetyCheckRepository.save(any(SafetyCheckEntity.class))).willAnswer(inv -> inv.getArgument(0));
+            given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID))
+                    .willReturn(List.of(1L, 2L, 3L));
+            given(mapper.toSafetyCheckResponse(any())).willReturn(createCheckResponse());
+
+            safetyCheckService.createSafetyCheck(req, USER_ID);
+
+            verify(eventPublisher).publishEvent(new SafetyCheckNotificationEvent(
+                    SafetyCheckNotificationKind.ACTIVATED, null, "地震訓練", true, "TEAM", SCOPE_ID, USER_ID,
+                    List.of(1L, 2L, 3L)));
         }
 
         @Test
@@ -166,7 +196,8 @@ class SafetyCheckServiceTest {
 
             given(templateRepository.findById(TEMPLATE_ID)).willReturn(Optional.of(template));
             given(safetyCheckRepository.save(any(SafetyCheckEntity.class))).willReturn(savedEntity);
-            given(userRoleRepository.countByTeamId(SCOPE_ID)).willReturn(10L);
+            given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID))
+                    .willReturn(List.of(1L, 2L, 3L));
             given(mapper.toSafetyCheckResponse(savedEntity)).willReturn(response);
 
             // When
@@ -225,7 +256,8 @@ class SafetyCheckServiceTest {
             SafetyCheckResponse response = createCheckResponse();
 
             given(safetyCheckRepository.save(any(SafetyCheckEntity.class))).willReturn(savedEntity);
-            given(userRoleRepository.countByOrganizationId(SCOPE_ID)).willReturn(50L);
+            given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.ORGANIZATION, SCOPE_ID))
+                    .willReturn(List.of(4L, 5L));
             given(mapper.toSafetyCheckResponse(savedEntity)).willReturn(response);
 
             // When
@@ -392,26 +424,20 @@ class SafetyCheckServiceTest {
         void 結果集計取得_正常_カウント正確() {
             // Given
             SafetyCheckEntity check = createActiveCheck();
-            SafetyResponseEntity responseEntity = SafetyResponseEntity.builder()
-                    .safetyCheckId(SAFETY_CHECK_ID)
-                    .userId(1L)
-                    .status(SafetyResponseStatus.SAFE)
-                    .build();
+            List<SafetyResponseEntity> responses = List.of(response(1L, SafetyResponseStatus.SAFE),
+                    response(2L, SafetyResponseStatus.SAFE), response(3L, SafetyResponseStatus.NEED_SUPPORT));
             SafetyResponseResponse responseDto = new SafetyResponseResponse(
                     1L, SAFETY_CHECK_ID, 1L, "SAFE", null, null,
                     false, null, null, LocalDateTime.now());
 
             given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(safetyResponseRepository.findBySafetyCheckIdOrderByRespondedAtAsc(SAFETY_CHECK_ID))
-                    .willReturn(List.of(responseEntity));
-            given(mapper.toSafetyResponseResponseList(List.of(responseEntity)))
+                    .willReturn(responses);
+            given(mapper.toSafetyResponseResponseList(responses))
                     .willReturn(List.of(responseDto));
-            given(safetyResponseRepository.countBySafetyCheckIdAndStatus(SAFETY_CHECK_ID, SafetyResponseStatus.SAFE))
-                    .willReturn(7L);
-            given(safetyResponseRepository.countBySafetyCheckIdAndStatus(SAFETY_CHECK_ID, SafetyResponseStatus.NEED_SUPPORT))
-                    .willReturn(2L);
-            given(safetyResponseRepository.countBySafetyCheckIdAndStatus(SAFETY_CHECK_ID, SafetyResponseStatus.OTHER))
-                    .willReturn(1L);
+            // 未回答は「発動時の総数 − 回答数」ではなく、未回答者一覧と同じ集合の件数
+            given(audienceResolver.resolveUnrespondedUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID, List.of(1L, 2L, 3L)))
+                    .willReturn(List.of(4L, 5L));
 
             // When
             SafetyCheckResultsResponse result = safetyCheckService.getResults(SAFETY_CHECK_ID, USER_ID);
@@ -419,11 +445,16 @@ class SafetyCheckServiceTest {
             // Then
             assertThat(result.getSafetyCheckId()).isEqualTo(SAFETY_CHECK_ID);
             assertThat(result.getTotalTargetCount()).isEqualTo(10);
-            assertThat(result.getRespondedCount()).isEqualTo(1L);
-            assertThat(result.getSafeCount()).isEqualTo(7L);
-            assertThat(result.getNeedSupportCount()).isEqualTo(2L);
-            assertThat(result.getOtherCount()).isEqualTo(1L);
-            assertThat(result.getUnrespondedCount()).isEqualTo(9L);
+            assertThat(result.getRespondedCount()).isEqualTo(3L);
+            assertThat(result.getSafeCount()).isEqualTo(2L);
+            assertThat(result.getNeedSupportCount()).isEqualTo(1L);
+            assertThat(result.getOtherCount()).isZero();
+            assertThat(result.getUnrespondedCount()).isEqualTo(2L);
+        }
+
+        private SafetyResponseEntity response(Long userId, SafetyResponseStatus status) {
+            return SafetyResponseEntity.builder()
+                    .safetyCheckId(SAFETY_CHECK_ID).userId(userId).status(status).build();
         }
     }
 
@@ -436,19 +467,23 @@ class SafetyCheckServiceTest {
     class GetUnrespondedUsers {
 
         @Test
-        @DisplayName("未回答ユーザー一覧取得_正常_空リスト返却")
-        void 未回答ユーザー一覧取得_正常_空リスト返却() {
+        @DisplayName("未回答ユーザー一覧取得_正常_対象者のうち未回答の人だけ")
+        void 未回答ユーザー一覧取得_正常_未回答の人だけ() {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
             given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             given(safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(SAFETY_CHECK_ID))
                     .willReturn(List.of(1L, 2L));
+            given(audienceResolver.resolveUnrespondedUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID, List.of(1L, 2L)))
+                    .willReturn(List.of(3L));
+            UnrespondedUserResponse expected = new UnrespondedUserResponse(3L, "未回答 花子", null);
+            given(profileAssembler.toUnrespondedUsers(List.of(3L))).willReturn(List.of(expected));
 
             // When
             List<UnrespondedUserResponse> result = safetyCheckService.getUnrespondedUsers(SAFETY_CHECK_ID, USER_ID);
 
             // Then
-            assertThat(result).isEmpty();
+            assertThat(result).containsExactly(expected);
         }
 
         @Test
@@ -523,17 +558,36 @@ class SafetyCheckServiceTest {
             SafetyCheckEntity entity = createActiveCheck();
             given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             given(safetyCheckRepository.save(entity)).willReturn(entity);
+            given(safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(SAFETY_CHECK_ID))
+                    .willReturn(List.of(1L));
+            given(audienceResolver.resolveUnrespondedUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID, List.of(1L)))
+                    .willReturn(List.of(2L, 3L));
 
             // When
             safetyCheckService.sendReminder(SAFETY_CHECK_ID, USER_ID);
 
             // Then: 業務TX内では通知を1件も作らず、イベントだけを publish する。
-            org.mockito.ArgumentCaptor<SafetyCheckReminderNotificationEvent> captor =
-                    org.mockito.ArgumentCaptor.forClass(SafetyCheckReminderNotificationEvent.class);
+            org.mockito.ArgumentCaptor<SafetyCheckNotificationEvent> captor =
+                    org.mockito.ArgumentCaptor.forClass(SafetyCheckNotificationEvent.class);
             verify(eventPublisher).publishEvent(captor.capture());
-            assertThat(captor.getValue().safetyCheckId()).isEqualTo(SAFETY_CHECK_ID);
-            assertThat(captor.getValue().recipientUserId()).isEqualTo(USER_ID);
+            assertThat(captor.getValue().kind()).isEqualTo(SafetyCheckNotificationKind.REMINDER);
+            // 宛先は未回答の対象者だけ。操作した管理者（USER_ID）は宛先ではなく操作者として載る。
+            assertThat(captor.getValue().recipientUserIds()).containsExactly(2L, 3L);
+            assertThat(captor.getValue().actorUserId()).isEqualTo(USER_ID);
             assertThat(captor.getValue().scopeId()).isEqualTo(entity.getScopeId());
+        }
+
+        @Test
+        @DisplayName("AC-8: 未回答者が0人なら通知イベントを出さずに成功し、送信時刻は記録する")
+        void リマインド送信_未回答0人_通知なしで成功() {
+            SafetyCheckEntity entity = createActiveCheck();
+            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.save(entity)).willReturn(entity);
+
+            safetyCheckService.sendReminder(SAFETY_CHECK_ID, USER_ID);
+
+            org.mockito.Mockito.verifyNoInteractions(eventPublisher);
+            assertThat(entity.getLastReminderAt()).isNotNull();
         }
 
         @Test
@@ -547,7 +601,7 @@ class SafetyCheckServiceTest {
             assertThatThrownBy(() -> safetyCheckService.sendReminder(SAFETY_CHECK_ID, USER_ID))
                     .isInstanceOf(BusinessException.class);
             org.mockito.Mockito.verify(eventPublisher, org.mockito.Mockito.never())
-                    .publishEvent(any(SafetyCheckReminderNotificationEvent.class));
+                    .publishEvent(any(SafetyCheckNotificationEvent.class));
         }
 
         @Test
