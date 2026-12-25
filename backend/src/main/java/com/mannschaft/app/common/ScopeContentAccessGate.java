@@ -336,6 +336,19 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * ADMIN、または指定 permission を権限グループで委任された DEPUTY_ADMIN か
+     * （{@link AccessControlService#hasAdminOrDelegatedPermissionInScope} への委譲。CMP-261224-1218）。
+     * {@link #hasScopeAdminOrPermission} と違い、DEPUTY_ADMIN の既定付与を数えない。親チーム上限は
+     * SYSTEM_ADMIN を免除しない {@link #isBeyondTeamContentCap} で AND する（書き込みの資格判定。免除付きの判定も
+     * 書き込みの要求では免除しないので、挙動は同じ。docs/security/03 §3.6）。
+     */
+    public boolean hasScopeAdminOrDelegatedPermission(Long userId, Long scopeId, String scopeType,
+                                                      String permissionName) {
+        return accessControlService.hasAdminOrDelegatedPermissionInScope(userId, scopeId, scopeType, permissionName)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
      * ADMIN、または指定 permission を<b>有効権限として持つ</b>か（{@link AccessControlService#isAdmin} と
      * {@link AccessControlService#hasPermission} への委譲。判定は同一）。TEAM の非公開チームでは親チーム上限を AND する。
      *
@@ -613,6 +626,27 @@ public class ScopeContentAccessGate {
             return Set.of();
         }
         return teamRecipientAccessQuery.findActiveMemberKindMembers(teamId, userIds);
+    }
+
+    /**
+     * チームの管理者宛の通知の宛先: 在籍中の ADMIN と、指定した権限を持つ在籍中の DEPUTY_ADMIN を、
+     * {@link #filterActiveMemberKindMembers} の在籍条件（MEMBER 種別・在籍のアーカイブなし・SUPPORTER 行なし・
+     * 未削除かつ ACTIVE）で絞ったもの（CMP-261216-1048 PR-3。両ロールで条件を揃える）。
+     *
+     * <p>候補は {@link AccessControlService#listTeamAdminAndPermittedDeputyIds} の 2 本、絞り込みは 1 本で、宛先の人数に依らない。
+     * 候補の順を保ち、重複を除く。チーム ID が null なら照会せずに空。トランザクションを開かない。
+     * {@code sourceId=null} の通知は可視性の検査が働かないので、この選定がすべてになる。</p>
+     */
+    public List<Long> listActiveTeamAdminRecipients(Long teamId, String permissionName) {
+        if (teamId == null) {
+            return List.of();
+        }
+        List<Long> candidates = accessControlService.listTeamAdminAndPermittedDeputyIds(teamId, permissionName);
+        if (candidates == null || candidates.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> active = filterActiveMemberKindMembers(teamId, candidates);
+        return candidates.stream().filter(active::contains).distinct().toList();
     }
 
     /**

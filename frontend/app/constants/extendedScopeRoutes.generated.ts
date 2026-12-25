@@ -27,6 +27,7 @@ export const EXTENDED_SCOPE_CLOSED_ROUTES = [
   '/admin/reports',
   '/admin/shift-budget/alerts',
   '/admin/shift-budget/allocations',
+  '/admin/shift-budget/close-corrections',
   '/admin/shift-budget/dashboard',
   '/admin/shift-budget/failed-events',
   '/admin/shift-budget/settings',

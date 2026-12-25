@@ -1,6 +1,7 @@
 import type {
   AlertAcknowledgeRequest,
   AlertResponse,
+  AllocationClosePeriodListResponse,
   AllocationCreateRequest,
   AllocationOptionKind,
   AllocationOptionsResponse,
@@ -21,12 +22,14 @@ import type {
   MonthlyCloseCorrectionResponse,
   MonthlyCloseRequest,
   MonthlyCloseResponse,
+  MonthlyCloseReversalRequest,
   RequiredSlotsRequest,
   RequiredSlotsResponse,
   TodoBudgetLinkCreateRequest,
   TodoBudgetLinkResponse,
   UncountedShiftsResponse,
 } from '~/types/shiftBudget'
+import type { CorrectionHistoryPage } from '~/utils/shiftBudgetCorrection'
 
 /**
  * F08.7 シフト予算管理 API クライアント（Phase 10-γ）。
@@ -349,8 +352,8 @@ export function useShiftBudgetApi() {
   async function listAllocationClosePeriods(
     organizationId: number,
     allocationId: number,
-  ): Promise<ClosePeriodListResponse> {
-    const res = await api<{ data: ClosePeriodListResponse }>(
+  ): Promise<AllocationClosePeriodListResponse> {
+    const res = await api<{ data: AllocationClosePeriodListResponse }>(
       `${BASE}/allocations/${allocationId}/close-periods`,
       { headers: orgHeaders(organizationId) },
     )
@@ -392,6 +395,40 @@ export function useShiftBudgetApi() {
     return res.data
   }
 
+  /**
+   * 締め後訂正の履歴と締めの事実を取得する（BUDGET_VIEW 以上。閲覧のみには時間・時給・金額が null）。
+   */
+  async function listMonthlyCloseCorrections(
+    organizationId: number,
+    allocationId: number,
+    yearMonth: string,
+    page = 0,
+    size = 100,
+  ): Promise<CorrectionHistoryPage> {
+    const res = await api<{ data: CorrectionHistoryPage }>(
+      `${BASE}/allocations/${allocationId}/monthly-closes/${yearMonth}/corrections?page=${page}&size=${size}`,
+      { headers: orgHeaders(organizationId) },
+    )
+    return res.data
+  }
+
+  /**
+   * 訂正を取り消す（BUDGET_ADMIN 必須）。明細の最新の訂正だけが対象。同じ command_id の再送は冪等。
+   */
+  async function reverseMonthlyCloseCorrection(
+    organizationId: number,
+    allocationId: number,
+    yearMonth: string,
+    correctionId: string,
+    request: MonthlyCloseReversalRequest,
+  ): Promise<MonthlyCloseCorrectionResponse> {
+    const res = await api<{ data: MonthlyCloseCorrectionResponse }>(
+      `${BASE}/allocations/${allocationId}/monthly-closes/${yearMonth}/corrections/${correctionId}/reversals`,
+      { method: 'POST', headers: orgHeaders(organizationId), body: request },
+    )
+    return res.data
+  }
+
   // ===== 失敗イベント（Phase 10-β） =====
 
   /**
@@ -402,6 +439,7 @@ export function useShiftBudgetApi() {
     status?: FailedEventStatus | null,
     page = 0,
     size = 20,
+    signal?: AbortSignal,
   ): Promise<FailedEventResponse[]> {
     const query = new URLSearchParams()
     if (status) query.set('status', status)
@@ -409,7 +447,7 @@ export function useShiftBudgetApi() {
     query.set('size', String(size))
     const res = await api<{ data: FailedEventResponse[] }>(
       `${BASE}/failed-events?${query.toString()}`,
-      { headers: orgHeaders(organizationId) },
+      { headers: orgHeaders(organizationId), signal },
     )
     return res.data
   }
@@ -420,10 +458,11 @@ export function useShiftBudgetApi() {
   async function retryFailedEvent(
     organizationId: number,
     id: number,
+    signal?: AbortSignal,
   ): Promise<FailedEventResponse> {
     const res = await api<{ data: FailedEventResponse }>(
       `${BASE}/failed-events/${id}/retry`,
-      { method: 'POST', headers: orgHeaders(organizationId) },
+      { method: 'POST', headers: orgHeaders(organizationId), signal },
     )
     return res.data
   }
@@ -434,10 +473,11 @@ export function useShiftBudgetApi() {
   async function resolveFailedEvent(
     organizationId: number,
     id: number,
+    signal?: AbortSignal,
   ): Promise<FailedEventResponse> {
     const res = await api<{ data: FailedEventResponse }>(
       `${BASE}/failed-events/${id}/resolve`,
-      { method: 'POST', headers: orgHeaders(organizationId) },
+      { method: 'POST', headers: orgHeaders(organizationId), signal },
     )
     return res.data
   }
@@ -471,6 +511,8 @@ export function useShiftBudgetApi() {
     // 月次締め後の訂正
     listUncountedShifts,
     createMonthlyCloseCorrection,
+    listMonthlyCloseCorrections,
+    reverseMonthlyCloseCorrection,
     // 失敗イベント
     listFailedEvents,
     retryFailedEvent,

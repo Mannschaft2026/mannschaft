@@ -19,6 +19,7 @@ import com.mannschaft.app.membership.dto.MemberPositionDto;
 import com.mannschaft.app.membership.dto.MembershipCreateRequest;
 import com.mannschaft.app.membership.dto.MembershipDto;
 import com.mannschaft.app.membership.dto.MembershipLeaveRequest;
+import com.mannschaft.app.membership.dto.MembershipUserRoleKind;
 import com.mannschaft.app.membership.entity.MemberPositionEntity;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.entity.PositionEntity;
@@ -770,6 +771,25 @@ public class MembershipService {
         MembershipEntity entity = locked.get();
         entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
         return entity.isActive() ? Optional.of(entity) : Optional.empty();
+    }
+
+    /**
+     * 指定スコープでの複数ユーザーのアクティブ在籍の所属ロール種別を 1 本の問い合わせで返す（CMP-261010-1128）。
+     *
+     * <p>サポーター申請の承認・一括承認が、申請者の在籍の分岐（SUPPORTER 在籍なら在籍を作らず承認・正規在籍なら 409）を
+     * 件数によらず 1 本で判定するための窓口。呼び出し側の取引の中で読む（READ COMMITTED なら users のロック後のコミット済みの在籍）。</p>
+     *
+     * @param scopeType スコープ種別
+     * @param scopeId   スコープ ID
+     * @param userIds   ユーザー ID（空なら問い合わせない）
+     * @return ユーザー ID → 所属ロール種別（在籍の無いユーザーは含まない）
+     */
+    public Map<Long, RoleKind> findActiveRoleKinds(ScopeType scopeType, Long scopeId, Collection<Long> userIds) {
+        if (userIds.isEmpty()) {
+            return Map.of();
+        }
+        return membershipRepository.findActiveUserRoleKindsByScopeAndUsers(scopeType, scopeId, userIds).stream()
+                .collect(Collectors.toMap(MembershipUserRoleKind::userId, MembershipUserRoleKind::roleKind));
     }
 
     /** authz統合用にactive direct membershipのrole_kindだけを返す。 */

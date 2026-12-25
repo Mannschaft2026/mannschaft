@@ -94,7 +94,7 @@ class BlogPostScheduledPublishServiceTest {
      */
     @org.junit.jupiter.api.BeforeEach
     void 作者はスコープ管理者() {
-        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrDelegatedPermissionInScope(
                 org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
                 .thenReturn(true);
     }
@@ -205,7 +205,7 @@ class BlogPostScheduledPublishServiceTest {
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             // 投稿者本人でもスコープ ADMIN でもないため、書込の門で弾かれる
             // （閲覧判定 canView は既定 false＝閲覧不可なので不存在と同一の 404。CMP-261125-2033）
-            given(accessControlService.hasAdminOrPermissionInScope(OTHER_USER_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(OTHER_USER_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             PublishRequest request =
                     new PublishRequest("PUBLISHED", LocalDateTime.now().plusDays(3), null);
 

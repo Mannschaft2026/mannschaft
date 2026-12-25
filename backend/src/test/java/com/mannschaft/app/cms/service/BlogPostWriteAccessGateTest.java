@@ -89,7 +89,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("チーム記事のチーム ADMIN は通る。閲覧不可（他人の下書き）でも閲覧判定を呼ばない")
         void チームADMINは閲覧判定なしで通る() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(true);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(true);
 
             assertThatCode(() -> BlogPostViewAccessGuard.assertWritableOrHide(
                     checker, accessControlService, teamPost(), ACTOR_ID)).doesNotThrowAnyException();
@@ -99,7 +99,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("組織記事の組織 ADMIN は通る（ORGANIZATION スコープで判定）")
         void 組織ADMINは通る() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT")).willReturn(true);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT")).willReturn(true);
 
             assertThatCode(() -> BlogPostViewAccessGuard.assertWritableOrHide(
                     checker, accessControlService, post(null, ORG_ID, null), ACTOR_ID)).doesNotThrowAnyException();
@@ -109,7 +109,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("canWrite: 個人記事の作者・スコープ管理者は true、個人記事の他人は管理者判定を呼ばず false")
         void canWriteの真偽() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
 
             assertThat(BlogPostViewAccessGuard.canWrite(accessControlService, post(null, null, AUTHOR_ID), AUTHOR_ID))
                     .isTrue();
@@ -127,7 +127,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("チーム記事で管理者でない者が閲覧不可なら 404 CMS_001（監査を書く assertCanView は使わない）")
         void 閲覧不可は404() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             hidden();
 
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
@@ -147,13 +147,13 @@ class BlogPostWriteAccessGateTest {
                     checker, accessControlService, post(null, null, AUTHOR_ID), ACTOR_ID))
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(CmsErrorCode.POST_NOT_FOUND);
-            verify(accessControlService, never()).hasAdminOrPermissionInScope(any(), any(), any(), any());
+            verify(accessControlService, never()).hasAdminOrDelegatedPermissionInScope(any(), any(), any(), any());
         }
 
         @Test
         @DisplayName("記事は閲覧できてもチームが閲覧できない（論理削除・アーカイブ・不存在・非公開）なら 404 CMS_001（読取の詳細経路と揃える）")
         void チームが閲覧不可なら404() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             given(checker.canView(ReferenceType.TEAM, TEAM_ID, ACTOR_ID)).willReturn(false);
 
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
@@ -166,7 +166,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("組織記事は組織が閲覧できないなら 404 CMS_001")
         void 組織が閲覧不可なら404() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT")).willReturn(false);
             given(checker.canView(ReferenceType.ORGANIZATION, ORG_ID, ACTOR_ID)).willReturn(false);
 
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
@@ -179,7 +179,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("一括操作版もチームが閲覧できないなら skip（false）")
         void 一括操作もチームが閲覧不可ならskip() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             given(checker.canView(ReferenceType.TEAM, TEAM_ID, ACTOR_ID)).willReturn(false);
 
             assertThat(BlogPostViewAccessGuard.writableOrSkipHidden(
@@ -189,7 +189,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("閲覧判定の障害（例外）は 404 に畳まずそのまま伝播する（fail-closed・握りつぶさない）")
         void 閲覧判定の障害は伝播() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             IllegalStateException failure = new IllegalStateException("DB 障害");
             teamVisible();
             given(checker.canView(ReferenceType.BLOG_POST, POST_ID, ACTOR_ID)).willThrow(failure);
@@ -207,7 +207,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("チーム記事を閲覧できる一般メンバーは 403 COMMON_002")
         void 閲覧可は403() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             visible();
 
             assertThatThrownBy(() -> BlogPostViewAccessGuard.assertWritableOrHide(
@@ -235,7 +235,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("チーム記事の作者本人でもスコープ管理者でなければ書込不可（閲覧できる自分の記事なら 403 COMMON_002）")
         void チーム記事の作者でも管理者でなければ403() {
-            given(accessControlService.hasAdminOrPermissionInScope(AUTHOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT"))
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(AUTHOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT"))
                     .willReturn(false);
             given(checker.canView(ReferenceType.TEAM, TEAM_ID, AUTHOR_ID)).willReturn(true);
             given(checker.canView(ReferenceType.BLOG_POST, POST_ID, AUTHOR_ID)).willReturn(true);
@@ -250,7 +250,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("組織記事の作者本人でもスコープ管理者でなければ書込不可")
         void 組織記事の作者でも管理者でなければ書込不可() {
-            given(accessControlService.hasAdminOrPermissionInScope(AUTHOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT"))
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(AUTHOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT"))
                     .willReturn(false);
 
             assertThat(BlogPostViewAccessGuard.canWrite(accessControlService, post(null, ORG_ID, null), AUTHOR_ID))
@@ -258,9 +258,9 @@ class BlogPostWriteAccessGateTest {
         }
 
         @Test
-        @DisplayName("判定は ADMIN または MANAGE_CONTENT を持つ DEPUTY_ADMIN（hasAdminOrPermissionInScope）で、isAdminOrAbove は使わない")
+        @DisplayName("判定は ADMIN または MANAGE_CONTENT を持つ DEPUTY_ADMIN（hasAdminOrDelegatedPermissionInScope）で、isAdminOrAbove は使わない")
         void 管理者判定はMANAGE_CONTENT付き() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT"))
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT"))
                     .willReturn(true);
 
             assertThat(BlogPostViewAccessGuard.canWrite(accessControlService, teamPost(), ACTOR_ID)).isTrue();
@@ -270,13 +270,13 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("チームと組織の両方を持つ記事はチームで判定する（組織の管理者では書けない）")
         void チーム優先() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT"))
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT"))
                     .willReturn(false);
 
             assertThat(BlogPostViewAccessGuard.canWrite(accessControlService, post(TEAM_ID, ORG_ID, null), ACTOR_ID))
                     .isFalse();
             verify(accessControlService, never())
-                    .hasAdminOrPermissionInScope(ACTOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT");
+                    .hasAdminOrDelegatedPermissionInScope(ACTOR_ID, ORG_ID, "ORGANIZATION", "MANAGE_CONTENT");
         }
     }
 
@@ -322,7 +322,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("書込可なら true（閲覧判定なし）")
         void 書込可はtrue() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(true);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(true);
 
             assertThat(BlogPostViewAccessGuard.writableOrSkipHidden(
                     checker, accessControlService, teamPost(), ACTOR_ID)).isTrue();
@@ -332,7 +332,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("書込不可で閲覧不可なら false（skip）。例外を投げる assertCanView は使わない")
         void 閲覧不可はfalse() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             hidden();
 
             assertThat(BlogPostViewAccessGuard.writableOrSkipHidden(
@@ -343,7 +343,7 @@ class BlogPostWriteAccessGateTest {
         @Test
         @DisplayName("書込不可で閲覧可なら 403 COMMON_002（全体中断）")
         void 閲覧可は403() {
-            given(accessControlService.hasAdminOrPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(ACTOR_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             visible();
 
             assertThatThrownBy(() -> BlogPostViewAccessGuard.writableOrSkipHidden(

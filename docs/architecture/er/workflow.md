@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 8
+- テーブル数: 9
 - ビュー数: 0
 
 ## ER 図
@@ -25,6 +25,9 @@ erDiagram
         bigint id PK
         bigint request_id FK
         bigint user_id "ID参照"
+    }
+    workflow_request_source_locks {
+        binary id PK
     }
     workflow_request_steps {
         bigint id PK
@@ -81,6 +84,7 @@ erDiagram
 
 | テーブル | 種別列 | ID列 |
 | --- | --- | --- |
+| `workflow_request_source_locks` | `source_type` | `source_id` |
 | `workflow_requests` | `scope_type` | `scope_id` |
 | `workflow_requests` | `source_type` | `source_id` |
 | `workflow_templates` | `scope_type` | `scope_id` |
@@ -131,6 +135,15 @@ erDiagram
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `deleted_at` | `datetime` | YES | NULL |  |
+
+### `workflow_request_source_locks`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `source_type` | `varchar(30)` | NO | （なし） | 連携元種別（workflow_requests.source_type と同じ語彙） |
+| `source_id` | `bigint unsigned` | NO | （なし） | 連携元 ID（他ドメインの ID のため FK なし） |
+| `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 
 ### `workflow_request_steps`
 
