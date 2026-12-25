@@ -23,13 +23,15 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * 副管理者（DEPUTY_ADMIN）によるロール変更の権限範囲を管理者（ADMIN）に限定する契約テスト。
  *
  * <p>「ADMIN への昇格」と「ADMIN のロールを別ロールへ変える操作」は、そのスコープの ADMIN だけができる。
- * DEPUTY_ADMIN は 403（COMMON_002）。DEPUTY_ADMIN による ADMIN 以外のロール変更は従来どおり許可する。</p>
+ * DEPUTY_ADMIN は 403（昇格は COMMON_002、ADMIN・別の DEPUTY_ADMIN の降格は ROLE_022。CMP-261225-1332）。
+ * DEPUTY_ADMIN による一般メンバーの ADMIN 以外へのロール変更は従来どおり許可する。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
@@ -94,7 +96,7 @@ class RoleAdminGrantAuthzContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("チーム: 副管理者が ADMIN を別ロールにすると403でロール不変")
     void team_deputy_demote_admin_forbidden() throws Exception {
-        assertForbidden(teamDeputy, teamUrl(teamAdmin), "MEMBER");
+        assertForbidden(teamDeputy, teamUrl(teamAdmin), "MEMBER", "ROLE_022");
         assertThat(roleOf(teamAdmin, "team_id", teamId)).isEqualTo("ADMIN");
     }
 
@@ -107,12 +109,26 @@ class RoleAdminGrantAuthzContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("チーム: 副管理者による ADMIN 以外へのロール変更は従来どおり200")
+    @DisplayName("チーム: 副管理者による一般メンバーの ADMIN 以外へのロール変更は従来どおり200（GUEST→DEPUTY_ADMIN→GUEST）")
     void team_deputy_non_admin_change_ok() throws Exception {
         setAuth(teamDeputy);
         perform(teamUrl(teamMember), "DEPUTY_ADMIN").andExpect(status().isOk());
         assertThat(roleOf(teamMember, "team_id", teamId)).isEqualTo("DEPUTY_ADMIN");
-        perform(teamUrl(teamDeputy2), "GUEST").andExpect(status().isOk());
+        // CMP-261225-1332（規則 B）: 別の副管理者の降格は 403 ROLE_022 になったため、成功の例は自分が昇格させた直後でなく
+        // 一般メンバー（GUEST）を対象にした別の利用者で確かめる。別の副管理者の降格の拒否は下の独立したテストで固定する。
+        Long another = seed("rga-t-guest2@example.com", ScopeType.TEAM, teamId, "GUEST");
+        em.flush();
+        em.clear();
+        perform(teamUrl(another), "MEMBER").andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("チーム: 副管理者が別の副管理者を降格すると403 ROLE_022 でロール不変（CMP-261225-1332 規則 B）")
+    void team_deputy_demote_peer_deputy_forbidden() throws Exception {
+        setAuth(teamDeputy);
+        perform(teamUrl(teamDeputy2), "GUEST").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("ROLE_022"));
+        assertThat(roleOf(teamDeputy2, "team_id", teamId)).isEqualTo("DEPUTY_ADMIN");
     }
 
     @Test
@@ -125,7 +141,7 @@ class RoleAdminGrantAuthzContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("組織: 副管理者が ADMIN を別ロールにすると403でロール不変")
     void org_deputy_demote_admin_forbidden() throws Exception {
-        assertForbidden(orgDeputy, orgUrl(orgAdmin), "MEMBER");
+        assertForbidden(orgDeputy, orgUrl(orgAdmin), "MEMBER", "ROLE_022");
         assertThat(roleOf(orgAdmin, "organization_id", orgId)).isEqualTo("ADMIN");
     }
 
@@ -142,6 +158,11 @@ class RoleAdminGrantAuthzContractIT extends AbstractMySqlIntegrationTest {
     private void assertForbidden(Long actor, String url, String roleName) throws Exception {
         setAuth(actor);
         perform(url, roleName).andExpect(status().isForbidden());
+    }
+
+    private void assertForbidden(Long actor, String url, String roleName, String code) throws Exception {
+        setAuth(actor);
+        perform(url, roleName).andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value(code));
     }
 
     private ResultActions perform(String url, String roleName) throws Exception {

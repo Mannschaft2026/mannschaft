@@ -10,6 +10,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.role.RoleErrorCode;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
 import com.mannschaft.app.role.service.RolePermissionCacheGenerationService;
 import com.mannschaft.app.role.service.RoleService;
@@ -217,15 +218,15 @@ class RoleChangeSupporterGateIT extends AbstractGlobalSearchIT {
     @ParameterizedTest
     @ValueSource(strings = {"TEAM", "ORGANIZATION"})
     @ExtendedScopeClosed
-    @DisplayName("T9 閉鎖中: DEPUTY_ADMIN が ADMIN を SUPPORTER へ降格しようとすると従来どおり COMMON_002（ADMIN の降格は ADMIN だけ。閉鎖より先）")
-    void 副管理者によるADMINの降格は閉鎖中でもCOMMON_002(String type) throws Exception {
+    @DisplayName("T9 閉鎖中: DEPUTY_ADMIN が ADMIN を SUPPORTER へ降格しようとすると ROLE_022（ADMIN の降格は ADMIN だけ。閉鎖より先。CMP-261225-1332 で COMMON_002 から変更）")
+    void 副管理者によるADMINの降格は閉鎖中でもROLE_022(String type) throws Exception {
         Scope s = scope(type);
         Map<String, List<String>> before = snapshot(s, s.adminId);
 
         MockHttpServletResponse res = changeViaScopeApi(s, s.adminId, "SUPPORTER", s.deputyId);
 
         assertThat(res.getStatus()).as(res.getContentAsString()).isEqualTo(403);
-        assertThat(code(res)).isEqualTo(FORBIDDEN);
+        assertThat(code(res)).isEqualTo(RoleErrorCode.ROLE_022.getCode());
         assertThat(snapshot(s, s.adminId)).isEqualTo(before);
     }
 
