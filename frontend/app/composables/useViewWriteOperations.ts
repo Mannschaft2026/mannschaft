@@ -15,6 +15,8 @@
  * - 対象キーのロック: 書き込みが終わり、最新の値を取り直すまで、同じ対象を開いたダイアログは保存させない
  *   （`isLocked` の間は `settle`／`written` で待ち、取り直した値で初期化する）。ロックはダイアログや画面を作り直しても
  *   残るよう、モジュールで持つ。別の対象は妨げない。
+ * - ロックには持ち主(取り直しを担う実体)があり、持ち主が破棄されれば、どの段階でも解除する(`sweep`)。持ち主の無い印
+ *   (割当画面・`foreign`)は、値を持つ画面が取り直すまで残す。
  * - ロックは、書き込みより後に取った最新の値が得られた時点で解除する（`settle`・`fetchLatest`）。取れなければ残して次に
  *   もう一度取り直す。取り直しの間に同じ対象の次の書き込みが始まっていれば、解除せず完了を待って取り直す。
  * - 書き込み・取り直しは開始時の文脈（スコープ・対象）だけで行う。待っている間に切り替わったら、今の画面も
@@ -162,7 +164,17 @@ export function useSavingDialog(flight: PageFlight, open: Ref<boolean>) {
  */
 export type ReloadResult = 'applied' | 'discarded' | 'failed'
 
+/** ロックの持ち主(取り直しを担う画面・部品の実体)。 */
+interface LockOwner {
+  disposed: boolean
+}
+
 interface WriteLock {
+  /**
+   * このロックを取り直して解く持ち主。取り直す者が別にいる印(割当画面・`foreign`)には無い。持ち主が破棄されたら残さない
+   * (`sweep`)。
+   */
+  owner: LockOwner | null
   /** 書き込みが終わると解決する。 */
   written: Promise<void>
   release: () => void
@@ -185,6 +197,13 @@ const unsettledKeys = shallowReactive(new Set<string>())
 function unlock(key: string): void {
   locks.delete(key)
   unsettledKeys.delete(key)
+}
+/**
+ * ロックの後始末の唯一の規則: 持ち主が破棄されていて、応答も待っていなければ解除する。書き込み・取り直しがどの段階で
+ * 終わっても、ロックを書き換えた後と持ち主の破棄の時にこれを通す(段階ごとの分岐を持たない)。
+ */
+function sweep(key: string): void {
+  if (locks.get(key)?.owner?.disposed && !writingKeys.has(key)) unlock(key)
 }
 /** 同じスコープの一覧を変える書き込み（作成・複製など）が進行中なら、その完了を返す。無ければ null。 */
 export function pendingScopeWrites(scopes: string[]): Promise<unknown> | null {
@@ -340,6 +359,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   let session = 0
   let disposed = false
+  const self: LockOwner = { disposed: false }
 
   function invalidate(): void {
     session++
@@ -394,7 +414,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const keep = () => {
       if (!held || held.aborted || locks.has(key)) return
       held.stale = true
+      // 取り直せる画面が、持ち主のいなくなった印を引き継ぐ。
+      if (held.owner?.disposed && reloadOnSuccess) held.owner = self
       locks.set(key, held)
+      sweep(key)
     }
     for (;;) {
       await written(key)
@@ -440,7 +463,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const previous = locks.get(key)
 
     let release = () => {}
+    const ownsReload = hold === 'refetch' && reloadOnSuccess
     const lock: WriteLock = {
+      owner: ownsReload ? self : null,
       written: new Promise<void>((resolve) => { release = resolve }),
       release: () => release(),
       mark: 0,
@@ -452,15 +477,14 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     writingKeys.add(key)
 
     let mark = 0
-    const ownsReload = hold === 'refetch' && reloadOnSuccess
     function finish(stale: boolean): void {
       lock.mark = mark
       lock.stale ||= (stale && hold === 'refetch') || hold === 'foreign'
       if (locks.get(key) === lock) {
         writingKeys.delete(key)
-        // 残ったロックは、書き込んだ画面が取り直すための印。画面が無ければ残さない
-        // （値を持つ画面が別にある `reloadOnSuccess: false`・`foreign` の印は残す）。
-        if (!lock.stale || (disposed && ownsReload)) unlock(key)
+        // 残ったロックは、持ち主(無ければ値を持つ画面)が取り直すための印。
+        if (!lock.stale) unlock(key)
+        sweep(key)
       }
       lock.release()
     }
@@ -482,12 +506,14 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         lock.mark = loadTick
         lock.stale = true
         lock.release()
+        sweep(key)
         return
       }
       lock.aborted = true
       if (locks.get(key) === lock) {
         if (previous) locks.set(key, previous)
         else unlock(key)
+        sweep(key)
       }
       lock.release()
     }
@@ -616,7 +642,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   onScopeDispose(() => {
     disposed = true
+    self.disposed = true
     session++
+    for (const key of [...locks.keys()]) sweep(key)
   })
 
   return { run, invalidate, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }

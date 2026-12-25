@@ -2162,6 +2162,100 @@ describe('管理の権限グループ画面の一覧の 403', () => {
   })
 })
 
+describe('画面を離れる時期にかかわらず、持ち主がいないロックは残らない', () => {
+  const operations = {
+    更新: async (w: Page) => {
+      ;(w.vm as unknown as AdminVm).openEdit({ id: 3 })
+      await settle()
+      await w.find('[data-testid="pf-submit"]').trigger('click')
+    },
+    削除: async (w: Page) => { void (w.vm as unknown as AdminVm).deleteGroup({ id: 3, name: '予定' }) },
+    複製: async (w: Page) => { void (w.vm as unknown as AdminVm).duplicateGroup({ id: 3 }) },
+    割当: async (w: Page) => {
+      const vm = w.vm as unknown as AdminVm
+      vm.openAssign({ id: 3 })
+      vm.assignUserId = 42
+      await settle()
+      await w.find('#admin-pg-assign-submit').trigger('click')
+    },
+  }
+  const gate = () => {
+    let release!: () => void
+    const promise = new Promise<void>((resolve) => { release = resolve })
+    return { promise, release }
+  }
+  /** 各段階で画面を離れる。 */
+  const stages = {
+    送信前: async (w: Page, start: () => Promise<void>) => {
+      const list = gate()
+      server.holdGroups = list.promise
+      await start()
+      await settle()
+      w.unmount()
+      list.release()
+    },
+    '送信前(照合が不一致)': async (w: Page, start: () => Promise<void>) => {
+      const list = gate()
+      server.stored[2]!.name = '別の場所で改名'
+      server.holdGroups = list.promise
+      await start()
+      await settle()
+      w.unmount()
+      list.release()
+    },
+    送信中: async (w: Page, start: () => Promise<void>) => {
+      const release = holdNextWrite()
+      await start()
+      await settle()
+      w.unmount()
+      await release()
+    },
+    応答後の再取得中: async (w: Page, start: () => Promise<void>) => {
+      const release = holdNextWrite()
+      await start()
+      await settle()
+      const list = gate()
+      server.holdGroups = list.promise
+      await release()
+      w.unmount()
+      list.release()
+    },
+    再取得の失敗後: async (w: Page, start: () => Promise<void>) => {
+      const release = holdNextWrite()
+      await start()
+      await settle()
+      server.failGroups = true
+      await release()
+      w.unmount()
+    },
+    '送信の失敗後(閉じた後)': async (w: Page, start: () => Promise<void>) => {
+      const release = holdNextWrite()
+      await start()
+      await settle()
+      await closeForm(w)
+      arrange('failure')
+      await release()
+      w.unmount()
+    },
+  }
+  const cases = Object.keys(stages).flatMap(stage => Object.keys(operations).map(op => [stage, op] as const))
+
+  it.each(cases)('%s × %s', async (stage, op) => {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const w = await mountPage(AdminPermissionGroupsPage)
+    await stages[stage as keyof typeof stages](w, () => operations[op as keyof typeof operations](w))
+    await settle()
+    // 割当を送った後の印は、値を持つ側(メンバーの割当を開く画面)への引き継ぎなので残し、開いた時点で解ける。
+    const handedOver = op === '割当' && !stage.startsWith('送信前')
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: handedOver ? 1 : 0, writing: 0, unsettled: 0 })
+    if (!handedOver) return
+    server.failGroups = false
+    await mountMember(42, [])
+    expect(viewWriteRegistrySizes()).toMatchObject({ locks: 0 })
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')
