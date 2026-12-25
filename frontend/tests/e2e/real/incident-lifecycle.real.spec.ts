@@ -281,8 +281,11 @@ test('「変更」を連打しても、状態は1段階しか進まない', asyn
     })
     const dialog = page.getByRole('dialog')
     await named(page, detail.change_status!).click()
-    // 報告済みから選べる遷移は1つなので、選択済みで開く
+    // 管理者は受付済みとクローズを選べるので、選ぶまで送れない
     const submit = dialog.getByRole('button', { name: detail.change!, exact: true })
+    await expect(submit).toBeDisabled()
+    await dialog.locator('.p-select').click()
+    await page.getByRole('option', { name: common.status_acknowledged!, exact: true }).click()
     await expect(submit).toBeEnabled()
     // 応答の前後と、閉じる途中のダイアログにクリックを送り続ける
     await submit.evaluate((button: HTMLElement) => new Promise<void>((resolve) => {
