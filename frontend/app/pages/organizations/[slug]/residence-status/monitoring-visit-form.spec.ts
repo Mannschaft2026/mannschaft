@@ -10,6 +10,7 @@ import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualI
 import MonitoringVisitForm from './monitoring-visit-form.vue'
 
 const mocks = vi.hoisted(() => ({
+  getPermissions: vi.fn(),
   createVisit: vi.fn(),
   getUnits: vi.fn(),
   getResidents: vi.fn(),
@@ -21,6 +22,9 @@ const mocks = vi.hoisted(() => ({
 mockNuxtImport('useMonitoringVisitApi', () => () => ({ createVisit: mocks.createVisit }))
 mockNuxtImport('useResidentApi', () => () => ({ getUnits: mocks.getUnits, getResidents: mocks.getResidents }))
 mockNuxtImport('useCommitteeApi', () => () => ({ listCommittees: mocks.listCommittees }))
+// 権限の判定（useRoleAccess）は本物を使い、権限 API の応答だけを差し替える
+mockNuxtImport('useApi', () => () => (path: string) =>
+  path === '/api/v1/organizations/test-org/me/permissions' ? mocks.getPermissions() : Promise.reject(new Error(`想定外の API: ${path}`)))
 mockNuxtImport('useNotification', () => () => ({ success: mocks.success, error: vi.fn(), info: vi.fn(), warn: vi.fn() }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: mocks.captureQuiet }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'test-org' } }))
@@ -33,6 +37,8 @@ const resident = (id: number, lastName: string, firstName: string, moveOutDate: 
   id, lastName, firstName, moveOutDate, phone: '090-0000-0000', email: 'secret@example.com', userId: null,
 })
 const committee = (id: number, name: string, viewLevel: 'FULL' | 'LIMITED' = 'FULL') => ({ id, name, viewLevel })
+const access = (roleName: string | null, scopeAdminOrDeputy: boolean) =>
+  ({ data: { roleName, permissions: [], scopeAdmin: roleName === 'ADMIN', scopeAdminOrDeputy } })
 const apiError = (status: number, code?: string) => ({ status, data: code ? { error: { code, message: 'BEの文言' } } : undefined })
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -64,6 +70,7 @@ beforeEach(async () => {
   vi.resetAllMocks()
   // ボタン名と文言を日本語で探すため、表示言語を固定する
   await useNuxtApp().$i18n.setLocale('ja')
+  mocks.getPermissions.mockResolvedValue(access('ADMIN', true))
   mocks.getUnits.mockResolvedValue({ data: [unit(201, '101'), unit(202, '102')], meta: meta() })
   mocks.getResidents.mockResolvedValue({ data: [resident(1001, '山田', '太郎'), resident(1002, '佐藤', '花子', '2026-01-31')] })
   mocks.listCommittees.mockResolvedValue({ data: [committee(5, '見守り委員会'), committee(6, '防災委員会', 'LIMITED')], meta: meta() })
@@ -124,6 +131,28 @@ describe('CMP-261224-1541 登録する内容', () => {
     }])
     expect(mocks.success).toHaveBeenCalledExactlyOnceWith('訪問記録を登録しました')
     expect(mocks.navigateTo).toHaveBeenCalledExactlyOnceWith('/organizations/test-org/residence-status/dashboard')
+  })
+
+  it('初期値も選び直した値も、訪問日時は秒・ミリ秒を切り捨てて送る（画面は分まで。重複判定をすり抜けさせない）', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 8, 30, 17, 30, 45, 678) })
+    try {
+      mocks.createVisit.mockRejectedValueOnce(apiError(500))
+      await mountForm()
+      await fillRequired()
+      await submitButton().trigger('click')
+      await flushPromises()
+      wrapper.findAllComponents(DatePicker)[0]!.vm.$emit('update:modelValue', new Date(2026, 8, 29, 9, 5, 59, 999))
+      await flushPromises()
+      await submitButton().trigger('click')
+      await flushPromises()
+
+      expect(mocks.createVisit.mock.calls.map(c => c[1].visitedAt)).toEqual([
+        new Date(2026, 8, 30, 17, 30).toISOString(),
+        new Date(2026, 8, 29, 9, 5).toISOString(),
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('番号の手入力欄が無く、選び終えるまで登録できない', async () => {
@@ -283,6 +312,75 @@ describe('CMP-261224-1541 選べないときの案内', () => {
     try {
       await mountForm()
       expect(useScopeNotFound().notFound.value).toBe(true)
+    } finally {
+      useScopeNotFound().reset()
+    }
+  })
+})
+
+describe('CMP-261224-1541 登録できる人にだけ一覧を読み込む', () => {
+  const listCalls = () => [mocks.getUnits, mocks.getResidents, mocks.listCommittees].flatMap(m => m.mock.calls)
+
+  it('管理者と確かめるまでは読み込み中にし、一覧の API を呼ばない', async () => {
+    const pending = deferred<unknown>()
+    mocks.getPermissions.mockReturnValue(pending.promise)
+    await mountForm()
+    expect(wrapper.find('[data-testid="visit-access-loading"]').exists()).toBe(true)
+    expect(wrapper.findComponent(Select).exists()).toBe(false)
+    expect(listCalls()).toEqual([])
+
+    pending.resolve(access('ADMIN', true))
+    await flushPromises()
+    expect(wrapper.find('[data-testid="visit-access-loading"]').exists()).toBe(false)
+    expect(mocks.getUnits).toHaveBeenCalledTimes(1)
+    expect(mocks.listCommittees).toHaveBeenCalledTimes(1)
+  })
+
+  it('副管理者は選んで登録できる', async () => {
+    mocks.getPermissions.mockResolvedValue(access('DEPUTY_ADMIN', true))
+    await mountForm()
+    await fillRequired()
+    await submitButton().trigger('click')
+    await flushPromises()
+    expect(mocks.createVisit).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['MEMBER', 'SUPPORTER'])('%s には権限が無い旨と戻る手段だけを出し、一覧の API を呼ばない', async (roleName) => {
+    mocks.getPermissions.mockResolvedValue(access(roleName, false))
+    await mountForm()
+
+    expect(wrapper.get('[data-testid="visit-access-denied"]').text()).toContain('訪問記録を登録する権限がありません')
+    expect(wrapper.find('[data-testid="visit-access-error"]').exists()).toBe(false)
+    expect(wrapper.find('input, textarea, [role="combobox"]').exists()).toBe(false)
+    expect(submitButton()).toBeUndefined()
+    expect(listCalls()).toEqual([])
+    await wrapper.get('[data-testid="visit-access-back"]').trigger('click')
+    expect(mocks.navigateTo).toHaveBeenCalledExactlyOnceWith('/organizations/test-org')
+  })
+
+  it('権限の取得に失敗したら権限なしと区別し、再試行で使えるようになる', async () => {
+    mocks.getPermissions.mockRejectedValueOnce(apiError(500))
+    await mountForm()
+    expect(wrapper.find('[data-testid="visit-access-denied"]').exists()).toBe(false)
+    expect(listCalls()).toEqual([])
+
+    await wrapper.get('[data-testid="visit-access-error-retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="visit-access-error"]').exists()).toBe(false)
+    expect(options('unit')).toHaveLength(2)
+  })
+
+  it.each([
+    ['所属が無い（SYSTEM_ADMIN だけの人も同じ応答）', () => Promise.resolve(access(null, false))],
+    ['権限の取得が403', () => Promise.reject(apiError(403, 'COMMON_002'))],
+    ['組織が存在しない（404）', () => Promise.reject(apiError(404, 'ORG_001'))],
+  ])('%s なら共通の「見つかりません」にし、一覧の API を呼ばない', async (_name, respond) => {
+    mocks.getPermissions.mockImplementation(respond)
+    try {
+      await mountForm()
+      expect(useScopeNotFound().notFound.value).toBe(true)
+      expect(wrapper.find('[data-testid="visit-access-denied"]').exists()).toBe(false)
+      expect(listCalls()).toEqual([])
     } finally {
       useScopeNotFound().reset()
     }

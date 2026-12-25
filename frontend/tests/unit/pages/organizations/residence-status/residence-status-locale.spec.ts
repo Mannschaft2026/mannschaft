@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import type { Slot } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
@@ -45,6 +45,7 @@ const api = vi.hoisted(() => ({
   getResidents: vi.fn(),
   listCommittees: vi.fn(),
   success: vi.fn(),
+  access: { canManage: true },
 }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {} }))
 mockNuxtImport('useActivitySnapshotApi', () => () => ({ getDashboard: api.getDashboard }))
@@ -54,7 +55,21 @@ mockNuxtImport('useResidentApi', () => () => ({ getUnits: api.getUnits, getResid
 mockNuxtImport('useCommitteeApi', () => () => ({ listCommittees: api.listCommittees }))
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 mockNuxtImport('useNotification', () => () => ({ success: api.success }))
-mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: vi.fn() }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: vi.fn(), markDenied: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => {
+  const roleResolved = ref(false)
+  return {
+    roleName: ref(api.access.canManage ? 'ADMIN' : 'MEMBER'),
+    roleResolved,
+    roleLoadFailed: ref(false),
+    loading: ref(false),
+    canManageScope: ref(api.access.canManage),
+    loadPermissions: async () => {
+      roleResolved.value = true
+      return { ok: true }
+    },
+  }
+})
 mockNuxtImport('navigateTo', () => vi.fn())
 mockNuxtImport('useOrgWideSafetyCheckApi', () => () => ({ triggerSafetyCheck: vi.fn() }))
 
@@ -127,6 +142,7 @@ const visits = [...contactResults, 'UNKNOWN_CODE'].map((contactResult, id) => ({
 
 beforeEach(() => {
   vi.resetAllMocks()
+  api.access.canManage = true
   api.getDashboard.mockResolvedValue({ data: {
     highRiskCount: 1, midRiskCount: 2, lowRiskCount: 3, unresponsiveCount: 4, totalResidents: 10, openAnnualReviewCount: 1, generatedAt: '2026-12-01T00:00:00Z',
   } })
@@ -224,6 +240,16 @@ describe.each(locales)('居住実態の画面（%s）', (locale) => {
     expect(api.success).toHaveBeenCalledExactlyOnceWith(form.submitted)
   })
 
+  it('訪問記録の登録: 登録の権限が無い', async () => {
+    api.access.canManage = false
+    const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages })
+    const wrapper = mount(VisitForm, { global: { plugins: [i18n, createPinia()], stubs: { Button: passthrough } } })
+    await flushPromises()
+    expect(wrapper.text()).toContain(text.visit_form.error_forbidden)
+    expect(api.getUnits).not.toHaveBeenCalled()
+    expectTranslated(wrapper.html(), locale)
+  })
+
   it('訪問記録の登録: 住戸・居住者・委員会が0件', async () => {
     const empty = { data: [], meta: { page: 0, size: 100, total: 0, totalPages: 0 } }
     api.getResidents.mockResolvedValue({ data: [] })
@@ -258,6 +284,7 @@ describe.each(locales)('居住実態の画面（%s）', (locale) => {
 
 it('訪問記録の登録: 表示中に言語を切り替えると選択肢も追従する', async () => {
   const { wrapper, i18n } = render(VisitForm, 'ja')
+  await flushPromises()
   expect(wrapper.text()).toContain('対面確認')
   i18n.global.locale.value = 'en'
   await flushPromises()

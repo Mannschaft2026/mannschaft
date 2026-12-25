@@ -351,6 +351,11 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
       await page.getByRole('option', { name: longName }).click()
       await noOverflow()
 
+      const visitedAt = page.getByLabel('訪問日時')
+      await visitedAt.fill('12/01/2026 10:30')
+      await visitedAt.press('Tab')
+      await expect(visitedAt).toHaveValue('12/01/2026 10:30')
+
       const submitButton = page.getByRole('button', { name: '登録する' })
       await submitButton.click()
       await expect(page.getByRole('alert').filter({ hasText: '見守りの同意を撤回しています' })).toBeVisible()
@@ -364,11 +369,34 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
       expect(bodies[1]).toEqual({
         committeeId: 5,
         residentRegistryId: 1001,
-        visitedAt: expect.any(String),
+        visitedAt: await page.evaluate(() => new Date(2026, 11, 1, 10, 30).toISOString()),
         contactResult: 'MET',
         considerationMemo: null,
         nextVisitRecommendedAt: null,
       })
+    })
+
+    // ------------------------------------------------------------------------
+    // RS-022: 一般メンバーには住戸・居住者を読み込まず、権限が無い旨だけを出す
+    // ------------------------------------------------------------------------
+    test('RS-022: 一般メンバーには権限が無い旨を出し、住戸・居住者・委員会を読み込まない', async ({ page }) => {
+      const member = { userId: 2, displayName: 'E2E Member', role: 'MEMBER' } as const
+      await page.setViewportSize({ width: 360, height: 800 })
+      await setupAuth(page, member)
+      await setupLayoutMocks(page, member)
+      await setupResidenceStatusMocks(page, ORG_ID)
+      const loaded: string[] = []
+      page.on('request', (r) => { if (/\/api\/.*\/(dwelling-units|residents|committees)(\/|\?|$)/.test(r.url())) loaded.push(r.url()) })
+
+      await page.goto(`/organizations/${ORG_ID}/residence-status/monitoring-visit-form`)
+      await waitForHydration(page)
+      await expect(page.getByTestId('visit-access-denied')).toContainText('訪問記録を登録する権限がありません')
+      await expect(page.getByRole('combobox', { name: '住戸 *', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '登録する' })).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+      expect(loaded).toEqual([])
+      await page.getByTestId('visit-access-back').click()
+      await expect(page).toHaveURL(new RegExp(`/organizations/${ORG_ID}/?$`))
     })
   })
 

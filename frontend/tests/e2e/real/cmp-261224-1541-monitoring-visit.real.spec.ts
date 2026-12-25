@@ -8,12 +8,13 @@ import { waitForHydration } from '../helpers/wait'
  * モックなし。実 BE・実 FE・実ブラウザで次を確かめる。
  *   - 管理者が住戸 → 居住者 → 委員会を一覧から選んで登録でき、対象者・住戸・訪問者をサーバーが正しく決めている
  *   - アカウントの無い居住者（対象者は null）も登録できる
- *   - 登録をダブルクリックしても1件だけ。同じ訪問の送り直しは 409
+ *   - 登録をダブルクリックしても1件だけ。画面を開き直して同じ分・同じ内容で登録しても 409 で1件のまま
+ *   - 副管理者も登録できる
  *   - 別組織の居住者・委員会の番号を API へ直接送ると 404
- *   - 一般メンバー・別組織の管理者・未ログインは登録できない（一般メンバーには画面に理由が出る）
+ *   - 一般メンバー・別組織の管理者・未ログインは登録できない（一般メンバーには権限が無い旨だけを出し、住戸・居住者を読み込まない）
  *
  * 前提データは API で RUN 付きに作る（自前の組織・住戸・居住者・委員会）。共有 DB への直接 DML は行わない。
- *   組織A（非公開）: e2e-user（ADMIN）、e2e-dummy-3（MEMBER。住戸の居住者でもある）
+ *   組織A（非公開）: e2e-user（ADMIN）、e2e-dummy-3（MEMBER。住戸の居住者でもある）、e2e-dummy-2（DEPUTY_ADMIN）
  *   組織B（非公開）: e2e-outsider（ADMIN。組織A とは無関係）
  * 後始末: 居住者・住戸・組織を消し、委員会は ARCHIVE する（自分が作った分だけ）。訪問記録は削除 API が無いため残る。
  *
@@ -32,6 +33,7 @@ test.setTimeout(180_000)
 const ACCOUNTS = {
   admin: 'e2e-user@test.mannschaft.local',
   member: 'e2e-dummy-3@test.mannschaft.local',
+  deputy: 'e2e-dummy-2@test.mannschaft.local',
   otherAdmin: 'e2e-outsider@test.mannschaft.local',
 }
 type Who = keyof typeof ACCOUNTS
@@ -71,7 +73,7 @@ async function openSession(browser: Browser, who: Who): Promise<Session> {
 }
 
 interface Reply<T> { status: number, data: T, code: string | undefined, text: string }
-async function api<T>(who: Who, method: 'get' | 'post' | 'delete', path: string, data?: unknown): Promise<Reply<T>> {
+async function api<T>(who: Who, method: 'get' | 'post' | 'patch' | 'delete', path: string, data?: unknown): Promise<Reply<T>> {
   const { page, token } = sessions[who]
   const res = await page.request[method](`${API}/api/v1${path}`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -147,6 +149,13 @@ async function fillForm(page: Page, lastName: string, memo: string) {
   await pick(page, '委員会', `見守りa-${RUN}`)
   await page.getByLabel('考慮メモ').fill(memo)
 }
+/** 訪問日時を固定値で手入力する（分をまたいで結果が揺れないようにする）。 */
+async function fillVisitedAt(page: Page) {
+  const input = page.getByLabel('訪問日時')
+  await input.fill('12/01/2026 10:30')
+  await input.press('Tab')
+  await expect(input).toHaveValue('12/01/2026 10:30')
+}
 const submit = (page: Page) => page.getByRole('button', { name: '登録する', exact: true })
 /** 利用者と同じく、ホイールで下端まで動かし、止まってから押す。滑らかなスクロールの途中で押すと、画面が動いてクリックがボタンから外れる。 */
 async function scrollToSubmit(page: Page) {
@@ -170,11 +179,15 @@ test.describe.serial('CMP-261224-1541 見守りの訪問記録の登録', () => 
     for (const who of Object.keys(ACCOUNTS) as Who[]) sessions[who] = await openSession(browser, who)
     const a = await buildWorld('a', 'admin')
     await buildWorld('b', 'otherAdmin')
-    const invite = await create<{ token: string }>('admin', `/organizations/${a.slug}/invite-tokens`, { roleId: 4, maxUses: 1, expiresIn: '1d' })
-    const join = await api('member', 'post', `/invite/${invite.token}/join`)
-    expect(join.status, join.text).toBe(200)
+    for (const who of ['member', 'deputy'] as const) {
+      const invite = await create<{ token: string }>('admin', `/organizations/${a.slug}/invite-tokens`, { roleId: 4, maxUses: 1, expiresIn: '1d' })
+      const join = await api(who, 'post', `/invite/${invite.token}/join`)
+      expect(join.status, join.text).toBe(200)
+    }
+    const promoted = await api('admin', 'patch', `/organizations/${a.slug}/members/${sessions.deputy.userId}/role`, { roleId: 3 }) // 3 = DEPUTY_ADMIN
+    expect(promoted.status, promoted.text).toBe(200)
     await addResident('a', 'admin', '会員', sessions.member.userId)
-    for (const lastName of ['未登録', '二度', '拒否']) await addResident('a', 'admin', lastName)
+    for (const lastName of ['未登録', '二度', '副管理', '拒否']) await addResident('a', 'admin', lastName)
     await addResident('b', 'otherAdmin', '他組織')
   })
 
@@ -191,7 +204,9 @@ test.describe.serial('CMP-261224-1541 見守りの訪問記録の登録', () => 
         for (const id of Object.values(w.residents)) await clean(`居住者${id}`, () => api(who, 'delete', `/organizations/${w.id}/residents/${id}`))
         if (w.unitId) await clean('住戸', () => api(who, 'delete', `/organizations/${w.id}/dwelling-units/${w.unitId}`))
         if (w.committeeId) await clean('委員会', () => api(who, 'post', `/committees/${w.committeeId}/status`, { action: 'ARCHIVE' }))
-        if (key === 'a') await clean('組織aの脱退', () => api('member', 'delete', `/organizations/${w.slug}/me`))
+        if (key === 'a') {
+          for (const member of ['member', 'deputy'] as const) await clean(`組織aの脱退(${member})`, () => api(member, 'delete', `/organizations/${w.slug}/me`))
+        }
         await clean(`組織${key}`, () => api(who, 'delete', `/organizations/${w.slug}`))
       }
     }
@@ -228,10 +243,21 @@ test.describe.serial('CMP-261224-1541 見守りの訪問記録の登録', () => 
     })
   }
 
-  test('登録をダブルクリックしても1件だけ登録され、同じ訪問の送り直しは409になる', async () => {
+  test('副管理者も画面から登録できる', async () => {
+    const { page, userId } = sessions.deputy
+    await fillForm(page, '副管理', `deputy-${RUN}`)
+    const [request] = await Promise.all([page.waitForRequest(isCreate), submit(page).click()])
+    expect((await request.response())!.status()).toBe(201)
+    const visits = await visitsOf('副管理')
+    expect(visits).toHaveLength(1)
+    expect(visits[0]).toMatchObject({ visitorUserId: userId, considerationMemo: `deputy-${RUN}` })
+  })
+
+  test('登録をダブルクリックしても、画面を開き直して同じ訪問を登録しても、1件だけになる', async () => {
     const { page } = sessions.admin
     await fillForm(page, '二度', `double-${RUN}`)
-    const sent: unknown[] = []
+    await fillVisitedAt(page)
+    const sent: { visitedAt: string }[] = []
     page.on('request', (r) => { if (isCreate(r)) sent.push(r.postDataJSON()) })
     await scrollToSubmit(page)
     await submit(page).dblclick({ delay: 50 })
@@ -239,8 +265,14 @@ test.describe.serial('CMP-261224-1541 見守りの訪問記録の登録', () => 
     expect(sent).toHaveLength(1)
     expect(await visitsOf('二度')).toHaveLength(1)
 
-    const again = await api('admin', 'post', visitsPath(), sent[0])
-    expect([again.status, again.code], again.text).toEqual([409, 'RESIDENCE_STATUS_019'])
+    // 画面を開き直し、同じ分・同じ内容で登録する
+    await fillForm(page, '二度', `double-${RUN}`)
+    await fillVisitedAt(page)
+    await scrollToSubmit(page)
+    const [response] = await Promise.all([page.waitForResponse(r => isCreate(r.request())), submit(page).click()])
+    expect(response.status()).toBe(409)
+    await expect(page.getByTestId('visit-submit-error')).toContainText('同じ訪問がすでに登録されています')
+    expect(sent.map(s => s.visitedAt)).toEqual(['2026-12-01T01:30:00.000Z', '2026-12-01T01:30:00.000Z'])
     expect(await visitsOf('二度')).toHaveLength(1)
   })
 
@@ -253,18 +285,23 @@ test.describe.serial('CMP-261224-1541 見守りの訪問記録の登録', () => 
     expect(await visitsOf('拒否')).toEqual([])
   })
 
-  test('一般メンバーは登録できず、理由が画面に出て入力が残る', async () => {
+  test('一般メンバーには権限が無い旨だけを出し、住戸・居住者を読み込まない。APIへ直接送っても403になる', async () => {
     const { page } = sessions.member
-    await fillForm(page, '拒否', `member-${RUN}`)
-    const [response] = await Promise.all([
-      page.waitForResponse(r => isCreate(r.request())),
-      submit(page).click(),
-    ])
-    expect(response.status()).toBe(403)
-    await expect(page.getByTestId('visit-submit-error')).toContainText('訪問記録を登録する権限がありません')
-    await expect(page.getByLabel('考慮メモ')).toHaveValue(`member-${RUN}`)
-    await expect(combobox(page, '居住者')).toHaveText('拒否 試験')
+    const loaded: string[] = []
+    page.on('request', (r) => { if (/\/(dwelling-units|residents)(\/|\?|$)/.test(r.url().replace(/^https?:\/\/[^/]+/, ''))) loaded.push(r.url()) })
+    await page.goto(formPath(), { waitUntil: 'domcontentloaded' })
+    await waitForHydration(page)
+    await expect(page.getByTestId('visit-access-denied')).toContainText('訪問記録を登録する権限がありません', { timeout: 60_000 })
+    await page.waitForTimeout(2_000) // 遅れて読み込みが始まらないことも見る
+    expect(loaded).toEqual([])
+    await expect(combobox(page, '住戸')).toHaveCount(0)
+    await expect(submit(page)).toHaveCount(0)
+
+    const direct = await api('member', 'post', visitsPath(), body())
+    expect(direct.status, direct.text).toBe(403)
     expect(await visitsOf('拒否')).toEqual([])
+    await page.getByTestId('visit-access-back').click()
+    await expect(page).toHaveURL(new RegExp(`/organizations/${worlds.a!.slug}/?$`), { timeout: 60_000 })
   })
 
   test('別組織の管理者は画面で住戸を見られず、APIでも登録できない', async () => {
