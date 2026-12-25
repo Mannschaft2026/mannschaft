@@ -565,7 +565,7 @@ public class BroadcastAudienceResolver {
             return false;
         }
         return accessControlService.isSystemAdmin(callerUserId)
-                || accessControlService.hasAdminOrPermissionInScope(
+                || accessControlService.hasAdminOrDelegatedPermissionInScope(
                         callerUserId, organizationId, ORGANIZATION, PUSH_PERMISSION);
     }
 }

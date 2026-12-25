@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-1751",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6214,
+    "sha": "23262c39f32e9678f1611195b72de26dff789662"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "Gradle を上げた直後で、版の差分だけが足りないときは modules-2 を捨てず、online で不足分だけを取得して通る",
+      "tests": [
+        { "name": "test_版の差分が無いだけならキャッシュを残して不足分だけ取得する", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_完全なキャッシュは_offline_だけで通る", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "online 解決が 429・5xx だけで落ちず、指数とゆらぎの間隔を空けてやり直す。やり直しても続けば失敗させる（握りつぶさない）",
+      "tests": [
+        { "name": "test_429_だけで落ちず_間隔を空けてやり直す（2026-12-23 の再現）", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_build_logic_側の_5xx_もやり直す", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_429_がやり直しても続けば失敗させ_キャッシュは捨てない", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_捨てた後の取り直しの_429_もやり直す", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "429・5xx 以外で online 解決が落ちたときだけ modules-2 を捨てて取り直し、それでも落ちればジョブを失敗させる",
+      "tests": [
+        { "name": "test_壊れたキャッシュは_modules_2_を捨てて取り直す", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_429_5xx_以外の_HTTP_失敗はやり直さず失敗させる", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "スクリプトのテストを Backend CI の detect ジョブで毎回実行し、手順と事故の経緯を CI 文書に記す",
+      "tests": [
+        { "name": "Gradle 依存キャッシュ検証スクリプトのテスト（detect ジョブの step）", "evidence": ".github/workflows/backend-ci.yml" },
+        { "name": "CI の Gradle 依存キャッシュと、その検証・取り直し", "evidence": "docs/development/ci_gradle_dependency_cache.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51323726138 },
+    { "runId": 51323726322 },
+    { "runId": 51323726141 },
+    { "runId": 51323726127 },
+    { "runId": 51323726151 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1751/review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI ワークフロー・補助スクリプト・文書だけの変更で、アプリの画面・API・導線を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI ワークフロー・補助スクリプト・文書だけの変更で、アプリの画面・API・導線を変えない"
+    }
+  },
+  "regressions": []
+}

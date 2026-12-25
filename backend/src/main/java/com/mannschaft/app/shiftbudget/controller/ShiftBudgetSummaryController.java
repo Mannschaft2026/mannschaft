@@ -34,7 +34,8 @@ import java.util.Map;
  * <p>権限による View 解決:</p>
  * <ul>
  *   <li>{@code BUDGET_ADMIN} 保有 → {@link BudgetView.BudgetAdmin}（全フィールド公開、{@code by_user} 含む）</li>
- *   <li>{@code BUDGET_VIEW} のみ → {@link BudgetView.BudgetViewer}（人別・勤務日別の時間と金額）</li>
+ *   <li>{@code BUDGET_VIEW} のみ → {@link BudgetView.BudgetViewer}（合計と警告。{@code by_user} は空で
+ *       {@code BY_USER_HIDDEN}）</li>
  *   <li>組織の閲覧権限なし → Facade の Policy が 403 を返す</li>
  * </ul>
  *
@@ -55,8 +56,8 @@ public class ShiftBudgetSummaryController {
      * 指定 allocation の消化サマリを返す。
      *
      * <p>{@link MappingJacksonValue} で {@link BudgetView} を切替えることでフィールド単位のマスキングを行う。
-     * 表示直前に実組織の所属と {@code BUDGET_VIEW} を再確認し、記録時給別の内訳を
-     * {@code BudgetAdmin} View で保護する。</p>
+     * 表示直前に実組織の所属と {@code BUDGET_VIEW} / {@code BUDGET_ADMIN} を再確認し、計算の途中で
+     * ADMIN を失っていた場合は人別内訳を外した閲覧者用の応答にする。</p>
      *
      * <p>レスポンス形式は他 API と整合させるため {@code Map.of("data", ...)} で {@code data} ラップ。
      * {@link com.mannschaft.app.common.ApiResponse} は {@code @JsonView} を持たないため
@@ -65,7 +66,7 @@ public class ShiftBudgetSummaryController {
      * Map ベースの簡易 wrap で同等のレスポンス形状を維持する。</p>
      */
     @GetMapping("/{id}/consumption-summary")
-    @Operation(summary = "シフト予算消化サマリの人別・勤務日別の内訳を取得")
+    @Operation(summary = "シフト予算消化サマリを取得（人別の内訳は予算管理者のみ）")
     @ApiResponse(responseCode = "200", description = "消化サマリ",
             content = @Content(mediaType = "application/json", schema = @Schema(type = "object"),
                     schemaProperties = @SchemaProperty(name = "data",
@@ -75,8 +76,11 @@ public class ShiftBudgetSummaryController {
             @PathVariable("id") Long id) {
         ConsumptionSummaryResponse response = summaryFacade.getConsumptionSummary(organizationId, id);
         // 表示直前もFacadeのPolicyで実所属・VIEW・ADMINを再確認する。
-        Class<?> view = summaryFacade.requireViewAndDetectAdmin(organizationId)
-                ? BudgetView.BudgetAdmin.class : BudgetView.BudgetViewer.class;
+        boolean budgetAdmin = summaryFacade.requireViewAndDetectAdmin(organizationId);
+        Class<?> view = budgetAdmin ? BudgetView.BudgetAdmin.class : BudgetView.BudgetViewer.class;
+        if (!budgetAdmin) {
+            response = response.withByUserHidden();
+        }
 
         // ApiResponse 互換の {"data": {...}} 形状を保ちつつ @JsonView を効かせるため Map で wrap
         MappingJacksonValue jacksonValue = new MappingJacksonValue(Map.of("data", response));

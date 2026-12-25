@@ -59,7 +59,7 @@ class BlogPostShareServiceTest {
      */
     @org.junit.jupiter.api.BeforeEach
     void 作者はスコープ管理者() {
-        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrDelegatedPermissionInScope(
                 org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
                 .thenReturn(true);
     }
@@ -157,7 +157,7 @@ class BlogPostShareServiceTest {
             BlogPostEntity entity = createTeamPostEntity(PostStatus.DRAFT);
             given(postRepository.findById(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            given(accessControlService.hasAdminOrPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
                     org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
