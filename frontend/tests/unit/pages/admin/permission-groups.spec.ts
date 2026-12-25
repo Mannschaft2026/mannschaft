@@ -58,7 +58,9 @@ const CATALOG = [
 /** 変更系（POST・PUT・PATCH・DELETE）の応答を差し替える（undefined なら成功）。 */
 let mutationImpl: ((url: string, method: string) => Promise<unknown>) | undefined
 
-function routeApi(url: string, opts?: { method?: string }) {
+function routeApi(url: string, opts?: { method?: string, onResponse?: (ctx: unknown) => void }) {
+  // この spec は範囲外機能を開放した状態で確かめる（閉鎖中の出し分けは permission-groups.closure.spec.ts。陣 A4-7 T8a）。
+  opts?.onResponse?.({ response: { headers: new Headers({ 'X-Extended-Scope-View': 'OPEN' }) } })
   if (mutationImpl && opts?.method && opts.method !== 'GET') {
     return mutationImpl(url, opts.method)
   }
@@ -97,6 +99,7 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     listFailure = undefined
     catalogImpl = undefined
     mutationImpl = undefined
+    useFeatureFlagStore().closureState = 'open'
   })
 
   it('AC-FE1: 副管理者には一覧だけを出し、作成・編集・複製・割当・削除の操作は出さず、閲覧専用の注記を出す', async () => {
@@ -167,6 +170,59 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     for (const op of ['edit', 'duplicate', 'assign', 'delete']) {
       expect(w.find(`[data-testid="permission-group-${op}-5"]`).exists(), op).toBe(false)
     }
+  })
+
+  /** 同じスコープのまま一覧を取り直す。 */
+  async function reload(w: Awaited<ReturnType<typeof mountPage>>) {
+    await (w.vm as unknown as { load: () => Promise<void> }).load()
+    await flushPromises()
+  }
+  const OPERATIONS = ['edit', 'duplicate', 'assign', 'delete']
+
+  it('一覧の取り直しで ADMIN でなくなっていれば、操作を消す（開いていたダイアログも閉じる）', async () => {
+    canGrant = true
+    const w = await mountPage()
+    await w.get('[data-testid="permission-group-edit-5"]').trigger('click')
+    await flushPromises()
+    canGrant = false
+    await reload(w)
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    for (const op of OPERATIONS) expect(w.find(`[data-testid="permission-group-${op}-5"]`).exists(), op).toBe(false)
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(true)
+    expect(document.body.querySelector('[data-testid="pf-submit"]')).toBeNull()
+    expect(w.find('[data-testid="pf-submit"]').exists()).toBe(false)
+  })
+
+  it('複製の後の取り直しでも、操作可否を取り直す', async () => {
+    canGrant = true
+    const w = await mountPage()
+    mutationImpl = () => {
+      canGrant = false
+      return Promise.resolve({ data: {} })
+    }
+    await w.get('[data-testid="permission-group-duplicate-5"]').trigger('click')
+    await flushPromises()
+    await flushPromises()
+    expect(w.find('[data-testid="permission-group-edit-5"]').exists()).toBe(false)
+  })
+
+  it('一覧の取り直しで ADMIN になっていれば、操作を出す', async () => {
+    canGrant = false
+    const w = await mountPage()
+    canGrant = true
+    await reload(w)
+    for (const op of OPERATIONS) expect(w.find(`[data-testid="permission-group-${op}-5"]`).exists(), op).toBe(true)
+    expect(w.find('[data-testid="permission-groups-admin-only-notice"]').exists()).toBe(false)
+  })
+
+  it('取り直しで操作可否の確認に失敗したら、操作を出さず取得失敗を示す', async () => {
+    canGrant = true
+    const w = await mountPage()
+    mePermissionsFailure = () => Promise.reject(Object.assign(new Error('Server Error'), { statusCode: 500 }))
+    await reload(w)
+    expect(w.find('[data-testid="permission-group-create"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-group-edit-5"]').exists()).toBe(false)
+    expect(w.find('[data-testid="permission-groups-editable-error"]').exists()).toBe(true)
   })
 
   it('Codex指摘2: 再試行で確認できたら操作を出し、取得失敗の表示を消す', async () => {
@@ -306,7 +362,7 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     await flushPromises()
   }
 
-  it('Codex4回目2: 保存の応答待ちにスコープを切り替えたら、切替前の応答で切替先の作成フォームを閉じず一覧も取り直さない', async () => {
+  it('Codex4回目2: 保存の応答待ちにスコープを切り替えたら、切替先は単一進行により作成を開始できず、切替前の応答で一覧を取り直さない', async () => {
     canGrant = true
     let resolveSave: (v: unknown) => void = () => {}
     const w = await mountPage()
@@ -317,24 +373,21 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     document.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click()
     await flushPromises()
     await switchToOrg()
+    // 切替先でも、単一進行により作成を開始できない。
     await w.get('[data-testid="permission-group-create"]').trigger('click')
     await flushPromises()
     await flushPromises()
-    const name = document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')!
-    name.value = '切替先の入力'
-    name.dispatchEvent(new Event('input'))
-    await flushPromises()
+    expect(document.querySelector('[data-testid="admin-pg-name"]')).toBeNull()
     const listsBefore = listCalls()
     resolveSave({ data: GROUP })
     await flushPromises()
     await flushPromises()
-    expect(document.querySelector<HTMLInputElement>('[data-testid="admin-pg-name"]')?.value, '切替先のフォームが開いたまま').toBe('切替先の入力')
     expect(listCalls(), '切替前の応答で一覧を取り直さない').toBe(listsBefore)
     expect(notificationMock.success).not.toHaveBeenCalled()
     w.unmount()
   })
 
-  it('Codex4回目2: 割当の応答待ちにスコープを切り替えたら、切替前の応答で切替先の割当ダイアログを閉じない', async () => {
+  it('Codex4回目2: 割当の応答待ちにスコープを切り替えたら、切替先は単一進行により割当を開始できない', async () => {
     canGrant = true
     let resolveAssign: (v: unknown) => void = () => {}
     const w = await mountPage()
@@ -349,13 +402,13 @@ describe('pages/admin/permission-groups.vue — ADMIN 専用の操作と権限�
     assignButton()!.click()
     await flushPromises()
     await switchToOrg()
+    // 切替先でも、単一進行により割当を開始できない。
     await w.get('[data-testid="permission-group-assign-5"]').trigger('click')
     await flushPromises()
-    expect(document.querySelector('#admin-pg-assign-user'), '前提: 切替先の割当ダイアログが開いている').not.toBeNull()
+    expect(document.querySelector('#admin-pg-assign-user')).toBeNull()
     resolveAssign({})
     await flushPromises()
     await flushPromises()
-    expect(document.querySelector('#admin-pg-assign-user'), '切替先の割当ダイアログが開いたまま').not.toBeNull()
     expect(notificationMock.success).not.toHaveBeenCalled()
     w.unmount()
   })

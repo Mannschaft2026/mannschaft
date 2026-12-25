@@ -1,6 +1,5 @@
 import type {
   OrgTeam,
-  OrgPermissionGroup,
   OrgBasicInfoDto,
   OrgHierarchyDto,
   OrgLocationDto,
@@ -54,7 +53,6 @@ export function useOrgDetail(orgId: Ref<string>) {
   const orgTeams = ref<OrgTeam[]>([])
   const orgTeamsError = ref(false)
   const orgTeamsLoading = ref(false)
-  const permissionGroups = ref<OrgPermissionGroup[]>([])
   const loading = ref(false)
   /**
    * 詳細取得が 403/404（非所属・権限なし）だった。シェルは共通の「見つかりません」を出す
@@ -154,15 +152,6 @@ export function useOrgDetail(orgId: Ref<string>) {
     }
   }
 
-  async function fetchPermissionGroups() {
-    try {
-      const result = await orgApi.getPermissionGroups(orgId.value)
-      permissionGroups.value = result.data
-    } catch {
-      permissionGroups.value = []
-    }
-  }
-
   async function fetchJoinRequestStatus(roleName: Ref<string | null>) {
     if (roleName.value) return
     if (org.value?.visibility?.visibility !== 'PUBLIC') return
@@ -197,7 +186,6 @@ export function useOrgDetail(orgId: Ref<string>) {
     orgTeams,
     orgTeamsError,
     orgTeamsLoading,
-    permissionGroups,
     loading,
     detailDenied,
     joinRequestStatus,
@@ -206,7 +194,6 @@ export function useOrgDetail(orgId: Ref<string>) {
     showLeaveConfirm,
     fetchOrg,
     fetchOrgTeams,
-    fetchPermissionGroups,
     fetchJoinRequestStatus,
     applyJoinRequest,
     withdrawJoinRequest,

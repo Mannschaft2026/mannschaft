@@ -2,7 +2,11 @@
 import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
+import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
+import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
+import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
 import { permissionLabel } from '~/utils/permissionLabel'
+import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
 /**
  * F01.2.1 8-D — チーム・組織の権限グループ 作成・編集ダイアログ（設計書 §3.2・AC-P03/P04/P10）。
@@ -12,26 +16,73 @@ import { permissionLabel } from '~/utils/permissionLabel'
  * （SYSTEM_ADMIN 不可）だけに許す（CMP-261211-1354）。操作できない操作者（副管理者・SYSTEM_ADMIN 兼任者）には
  * 全体を読み取り専用にして保存させない（理由を表示）。
  * 保存後は成功表示に切り替え、メンバー一覧（割当の入口）への案内を出す（作成→割当の導線）。
+ *
+ * 陣 A4-7 T8a（表示版）: カタログは表示版と一緒に取得し、保存に添える。一覧の表示版（`groupsView`）と食い違えば
+ * `reload` で両方を 1 回だけ取り直す（それでも食い違えばエラー）。保存が開閉に由来して拒否されたら `reload` し、
+ * 親の取得の世代（`generation`）が進むと入力と選択を初期化する。
+ *
+ * 範囲外の機能の権限（BE の分類表から生成した `OUT_OF_SCOPE_PERMISSION_NAMES`）は、開放が確認できたとき以外は
+ * 新しく選ばせない（カタログが返しても出さない）。グループが保持している分だけを、外せない形で出して送る。
+ *
+ * /admin/permission-groups も本ダイアログを使う。保存先は `submit`（admin API）に差し替え、slug が無いので
+ * メンバー一覧への案内は出さない。
  */
+/** 照合で比べる、グループの保存対象の値。 */
+type GroupSnapshot = { id: number, name: string, targetRole?: string, permissions?: string[] }
+const snapshotOf = ({ name, targetRole, permissions }: GroupSnapshot) =>
+  JSON.stringify([name, targetRole ?? null, [...(permissions ?? [])].sort()])
+
 const props = defineProps<{
   teamSlug: string
   scopeType?: 'team' | 'organization'
   /** 対象スコープの数値 ID（権限カタログの問い合わせ用）。 */
   teamId: number | null
   /** 編集対象。null なら新規作成。 */
-  group: { id: number, name: string, targetRole?: string, permissions: string[], retainedByExtendedScope?: string[] } | null
+  group: {
+    id: number
+    name: string
+    targetRole?: string
+    permissions: string[]
+    retainedByExtendedScope?: string[]
+    restrictedByExtendedScope?: boolean
+  } | null
   /** ADMIN 専用権限を含む権限グループを作成・更新できる操作者か（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
+  /** 親の一覧の表示版。 */
+  groupsView?: ExtendedScopeView | null
+  /** 親が一覧を取り直している間は保存させない。 */
+  groupsLoading?: boolean
+  /** 親の一覧の取得の世代。 */
+  generation?: number
+  /** 親の一覧の取り直し（書き込みの後に使う）。 */
+  reloadSince?: (mark: number) => Promise<ReloadResult>
+  /** 送信直前の照合に使う一覧の取得（管理画面の API）。無ければ `scopeType`・`teamSlug` の一覧。 */
+  fetchGroups?: () => Promise<Viewed<{ data: GroupSnapshot[] }>>
+  /** 名前の入力欄の data-testid（管理画面は画面固有の名前にする）。 */
+  nameTestid?: string
+  /** 保存先の差し替え（admin API）。無ければ slug の API（チーム・組織）へ保存する。 */
+  submit?: (
+    groupId: number | null,
+    body: { name: string, targetRole: string, permissionIds: number[] },
+    view: ExtendedScopeView | null,
+  ) => Promise<unknown>
+  /** ファイルの権限の選択肢を出さない（選択済み＝保持している分は、送る内容に残す）。 */
+  hideFileOptions?: boolean
 }>()
 
 const visible = defineModel<boolean>('visible', { default: false })
 
 const emit = defineEmits<{
   saved: []
+  reload: []
 }>()
 
 const { t } = useI18n()
-const { listPermissionCatalog } = usePermissionCatalogApi()
+const { listPermissionCatalogWithView } = usePermissionCatalogApi()
+const { isStale } = useConsistentViewFetch()
+const { syncClosure } = useExtendedScopeView()
+const { error: notifyError } = useNotification()
+const featureFlags = useFeatureFlagStore()
 const teamApi = useTeamMembers()
 const orgApi = useOrganizationApi()
 
@@ -41,8 +92,11 @@ const loadFailed = ref(false)
 const name = ref('')
 const targetRole = ref<string>('MEMBER')
 const selected = ref<Set<number>>(new Set())
-const saving = ref(false)
 const saveFailed = ref(false)
+/** 別の場所で変わっていて送らなかった（読み直すまで保存させない）。 */
+const outdated = ref(false)
+/** 編集を始めた時点の値（`snapshotOf`）。 */
+let baseline: string | null = null
 const savedOk = ref(false)
 
 const roleOptions = computed(() => [
@@ -51,32 +105,90 @@ const roleOptions = computed(() => [
 ])
 
 let requestSeq = 0
+const flight = usePageFlight()
+const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
+const writes = useViewWriteOperations({
+  flight,
+  reloadSince: async (mark) => {
+    if (props.reloadSince) return props.reloadSince(mark)
+    emit('reload')
+    return 'applied'
+  },
+  scope: () => scope(),
+  listScopes: () => groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug),
+})
+useInputRegistration(() => visible.value)
+function scope(): ViewScope | null {
+  return props.teamId === null ? null : { type: props.scopeType ?? 'team', id: props.teamId }
+}
+/** 同一対象ロックのキー（スコープが分からなければ null）。新規作成はスコープで 1 件（作成中に開き直しても二重に作らない）。 */
+const lockKey = () => {
+  const current = scope()
+  if (current === null) return null
+  return props.group ? viewTargetKeys.group(current, props.group.id) : viewTargetKeys.groupCreate(current)
+}
+/** 表示版の食い違いで取り直しを頼んだか（取り直しは 1 回）。 */
+let viewRetried = false
+/** 表示中のカタログの表示版。保存に添える。 */
+const catalogView = ref<ExtendedScopeView | null>(null)
 
 async function init() {
   const seq = ++requestSeq
-  saveFailed.value = false
   savedOk.value = false
   loadFailed.value = false
   loading.value = false
   catalog.value = []
-  name.value = props.group?.name ?? ''
-  targetRole.value = props.group?.targetRole ?? 'MEMBER'
+  catalogView.value = null
   selected.value = new Set()
+  outdated.value = false
+  baseline = null
+  // この対象の保存がまだ終わっていなければ、終わって最新の一覧を取り直すまで読み込み中にする。
+  const key = lockKey()
+  if (key !== null && writes.isLocked(key)) {
+    loading.value = true
+    // 待つ間に閉じた・対象が変わった初期化は、取り直しを始めない。取り直せた親の値（`props.group`）で初期化する。
+    const reloaded = await writes.settle(key, () => seq !== requestSeq)
+    await nextTick()
+    if (seq !== requestSeq) return
+    loading.value = false
+    if (!reloaded) {
+      loadFailed.value = true
+      return
+    }
+  }
+  name.value = props.group?.name ?? ''
+  baseline = props.group ? snapshotOf(props.group) : null
+  targetRole.value = props.group?.targetRole ?? 'MEMBER'
   if (props.teamId === null) {
     loadFailed.value = true
     return
   }
   loading.value = true
   try {
-    const items = await listPermissionCatalog(props.scopeType === 'organization' ? 'ORGANIZATION' : 'TEAM', props.teamId)
+    const before = featureFlags.closureState
+    const { data: items, view } = await listPermissionCatalogWithView(
+      props.scopeType === 'organization' ? 'ORGANIZATION' : 'TEAM', props.teamId)
     if (seq !== requestSeq) return
+    const mismatched = view !== null && !!props.groupsView && view !== props.groupsView
+    // 食い違うときは親の取り直しが開閉もそろえる（ここでそろえると一覧の取り直しが二重になる）。
+    if (!mismatched) await syncClosure(view)
+    if (seq !== requestSeq) return
+    if (mismatched || isStale(view, before)) {
+      if (viewRetried) throw new Error('permission catalog view mismatch')
+      viewRetried = true
+      emit('reload')
+      return
+    }
+    viewRetried = false
+    catalogView.value = view
     catalog.value = items
     // 既存グループの権限は名前で返るので、カタログの ID に写像する。
     const names = new Set(props.group?.permissions ?? [])
     selected.value = new Set(items.filter(i => names.has(i.name)).map(i => i.id))
   }
-  catch {
+  catch (error) {
     if (seq !== requestSeq) return
+    console.error('[permission-groups] 権限カタログの取得に失敗しました', error)
     // 取得失敗は「選べる権限なし」に見せず、エラー表示にして保存させない。
     catalog.value = []
     loadFailed.value = true
@@ -87,11 +199,21 @@ async function init() {
 watch(
   [visible, () => props.group?.id, () => props.teamSlug, () => props.scopeType, () => props.teamId],
   () => {
+    viewRetried = false
+    // 保存の失敗の表示は、同じ対象の取り直し（`generation`）では消さない。
+    saveFailed.value = false
+    writes.invalidate()
     if (visible.value) void init()
     else requestSeq++
   },
-  { immediate: true, flush: 'sync' },
+  // 既定の pre で、visible と group の反映がそろってから初期化する（sync だと直前の group で始まる）。
+  { immediate: true },
 )
+
+// 親が一覧を取り直したら、カタログも取り直して選択を初期化する（保存済みの成功表示は残す）。
+watch(() => props.generation, () => {
+  if (visible.value && !savedOk.value) void init()
+})
 
 onBeforeUnmount(() => {
   requestSeq++
@@ -103,6 +225,11 @@ function toggle(id: number, checked: boolean) {
   else next.delete(id)
   selected.value = next
 }
+
+/** 開放が確認できたか（カタログの表示版と公開フラグの両方が開放）。未確定・取得失敗は閉鎖側。 */
+const extendedScopeConfirmedOpen = computed(() =>
+  catalogView.value === 'OPEN' && featureFlags.closureState === 'open')
+const isOutOfScopeName = (permissionName: string) => OUT_OF_SCOPE_PERMISSION_NAMES.includes(permissionName)
 
 /**
  * 権限グループを操作できない操作者（副管理者・SYSTEM_ADMIN 兼任者）。BE は作成・更新を権限名を問わずスコープの ADMIN 本人だけに
@@ -122,7 +249,10 @@ const isItemDisabled = (item: PermissionCatalogItem) =>
  * 陣 A4-7 T3a: 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限（BE の retainedByExtendedScope）。
  * 閉鎖中は外す保存を BE が 409 ROLE_020 で拒否するため、チェックを外せないようにして理由を出す（開放中は空）。
  */
-const retainedNames = computed(() => new Set(props.group?.retainedByExtendedScope ?? []))
+const retainedNames = computed(() => new Set([
+  ...(props.group?.retainedByExtendedScope ?? []),
+  ...(extendedScopeConfirmedOpen.value ? [] : (props.group?.permissions ?? []).filter(isOutOfScopeName)),
+]))
 const isRetainedByExtendedScope = (item: PermissionCatalogItem) =>
   retainedNames.value.has(item.name) && selected.value.has(item.id)
 const hasRetainedItems = computed(() => catalog.value.some(isRetainedByExtendedScope))
@@ -131,6 +261,9 @@ const hasRetainedItems = computed(() => catalog.value.some(isRetainedByExtendedS
  * 変えられると下の watch が保持対象を選択から外し、保存が 409 ROLE_020 になるため、Select ごと止めて理由を出す。
  */
 const roleLockedByRetained = computed(() => retainedNames.value.size > 0)
+
+/** 閉鎖中の範囲外を含むグループ。対象ロールを変えられない（名前が応答から隠れていても BE の印で分かる）。 */
+const restrictedByExtendedScope = computed(() => props.group?.restrictedByExtendedScope === true)
 
 /** 選択中の対象ロールに付与できない権限か（課金権限は DEPUTY_ADMIN 向けのみ等。BE が 400 にする組合せ）。 */
 const roleAllows = (item: PermissionCatalogItem) =>
@@ -182,171 +315,237 @@ const staffDeputyNotice = computed(() =>
 /** 担当スタッフの権限を組織のグループに含めたとき。担当者の判定はチームの権限グループだけを見る（保存は止めない）。 */
 const staffOrgNotice = computed(() => props.scopeType === 'organization' && staffSelected.value)
 
+/** 管理画面で閉鎖中に 1 件も出さない、ファイル共有の権限（保持している分も出さず、送る内容には残る）。 */
+const FILE_PERMISSION_NAMES = ['MANAGE_FILES']
+const visibleCatalog = computed(() => catalog.value.filter(item =>
+  (extendedScopeConfirmedOpen.value || !isOutOfScopeName(item.name) || retainedNames.value.has(item.name))
+  && !(props.hideFileOptions && FILE_PERMISSION_NAMES.includes(item.name))))
+
 const valid = computed(() => name.value.trim().length > 0 && selected.value.size > 0 && !roleConflict.value)
 
 async function save() {
-  if (loading.value || loadFailed.value || saving.value || !valid.value || lockedByAdminOnly.value) return
-  saving.value = true
+  const target = lockKey()
+  if (target === null || props.groupsLoading || loading.value || loadFailed.value || saving.value || flight.busy || outdated.value || !valid.value || lockedByAdminOnly.value) return
   saveFailed.value = false
+  // 送り先と内容は開始時の値で固定する。
+  const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
+  const { teamSlug, submit } = props
+  const groupId = props.group?.id ?? null
+  const view = catalogView.value
   const body = {
     name: name.value.trim(),
     targetRole: targetRole.value,
     permissionIds: [...selected.value].sort((a, b) => a - b),
   }
-  try {
-    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
-    if (props.group) await scopeApi.updatePermissionGroup(props.teamSlug, props.group.id, body)
-    else await scopeApi.createPermissionGroup(props.teamSlug, body)
-    savedOk.value = true
-    emit('saved')
+  const started = baseline
+  const fetchGroups = props.fetchGroups ?? (() => scopeApi.getPermissionGroupsWithView(teamSlug))
+  /** 更新は権限を全置換するので、編集を始めた値のままであることを送る直前に確かめる。 */
+  async function verifyUnchanged(id: number) {
+    const latest = await fetchGroups()
+    // 表示版が違えば内容を比べられない。送るまでに開閉が戻ると BE の照合を通ってしまうので、ここで止める。
+    if (latest.view !== view) throw new ViewMismatchError()
+    const found = latest.data.data.find(group => group.id === id)
+    if (!found || snapshotOf(found) !== started) throw new StaleBaselineError()
   }
-  catch {
-    // 失敗はダイアログ内に表示して残す（作成・更新できたように見せない）。
-    saveFailed.value = true
-  }
-  finally {
-    saving.value = false
-  }
+  await whileSaving(() => writes.run({
+    target,
+    hold: 'refetch',
+    sendable: () => visible.value && props.canGrantAdminOnly && (props.group?.id ?? null) === groupId
+      ? `${props.scopeType ?? 'team'}:${props.teamId}:${props.teamSlug}:${groupId ?? 'create'}`
+      : null,
+    verify: groupId === null ? undefined : () => verifyUnchanged(groupId),
+    write: async () => {
+      if (submit) return submit(groupId, body, view)
+      return groupId === null
+        ? scopeApi.createPermissionGroup(teamSlug, body, view)
+        : scopeApi.updatePermissionGroup(teamSlug, groupId, body, view)
+    },
+    onSuccess: (current) => {
+      // 閉じた・対象を切り替えた後の成功は、今の入力を書き換えず一覧にだけ反映する。
+      if (!current) return
+      savedOk.value = true
+      emit('saved')
+    },
+    onFailure: (current, error) => {
+      // 失敗は残して示す（作成・更新できたように見せない）。閉じた後は、今のフォームではなく通知で知らせる。
+      const stale = error instanceof StaleBaselineError
+      if (!current) notifyError(t(stale ? 'teamAffiliations.group_form.changed_elsewhere' : 'teamAffiliations.group_form.save_error'))
+      else if (stale) outdated.value = true
+      else saveFailed.value = true
+    },
+  }))
+}
+
+/** 保存ボタンは form の送信ボタンでもあるので、押したときは既定の送信を止めて 1 回だけ保存する（Enter はフォームの submit）。 */
+function submitByClick(event?: Event) {
+  event?.preventDefault()
+  void save()
 }
 </script>
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    v-model:visible="dialogVisible"
     modal
+    :closable="!saving"
+    :close-on-escape="!saving"
+    :dismissable-mask="false"
     :header="group ? t('teamAffiliations.group_form.edit_title') : t('teamAffiliations.group_form.create_title')"
     class="w-full max-w-lg"
   >
-    <div v-if="savedOk" class="space-y-3 text-sm" data-testid="pf-saved">
-      <Message severity="success">
-        {{ t('teamAffiliations.group_form.saved') }}
-      </Message>
-      <p>{{ t('teamAffiliations.group_form.saved_hint') }}</p>
-      <NuxtLink
-        :to="`/${scopeType === 'organization' ? 'organizations' : 'teams'}/${teamSlug}/members`"
-        class="text-primary-600 hover:underline"
-        data-testid="pf-go-members"
-      >
-        {{ t('teamAffiliations.group_form.go_members') }}
-      </NuxtLink>
-    </div>
-
-    <div v-else class="space-y-3 text-sm">
-      <div v-if="loading" class="flex justify-center py-4">
-        <ProgressSpinner style="width: 2rem; height: 2rem" />
+    <form @submit.prevent="save">
+      <div v-if="savedOk" class="space-y-3 text-sm" data-testid="pf-saved">
+        <Message severity="success">
+          {{ t('teamAffiliations.group_form.saved') }}
+        </Message>
+        <p v-if="teamSlug">
+          {{ t('teamAffiliations.group_form.saved_hint') }}
+        </p>
+        <NuxtLink
+          v-if="teamSlug"
+          :to="`/${scopeType === 'organization' ? 'organizations' : 'teams'}/${teamSlug}/members`"
+          class="text-primary-600 hover:underline"
+          data-testid="pf-go-members"
+        >
+          {{ t('teamAffiliations.group_form.go_members') }}
+        </NuxtLink>
       </div>
 
-      <Message v-else-if="loadFailed" severity="error" data-testid="pf-load-error">
-        {{ t('teamAffiliations.group_form.load_error') }}
-      </Message>
+      <div v-else class="space-y-3 text-sm">
+        <div v-if="loading || groupsLoading" class="flex justify-center py-4">
+          <ProgressSpinner style="width: 2rem; height: 2rem" />
+        </div>
 
-      <template v-else>
-        <label class="block space-y-1">
-          <span class="font-medium">{{ t('teamAffiliations.group_form.name') }}</span>
-          <InputText
-            v-model="name"
-            class="w-full"
-            maxlength="100"
-            :disabled="lockedByAdminOnly"
-            data-testid="pf-name"
-          />
-        </label>
+        <Message v-else-if="loadFailed" severity="error" data-testid="pf-load-error">
+          {{ t('teamAffiliations.group_form.load_error') }}
+        </Message>
 
-        <label class="block space-y-1">
-          <span class="font-medium">{{ t('teamAffiliations.group_form.target_role') }}</span>
-          <Select
-            v-model="targetRole"
-            :options="roleOptions"
-            option-label="label"
-            option-value="value"
-            class="w-full"
-            :disabled="lockedByAdminOnly || roleLockedByRetained"
-            data-testid="pf-target-role"
-          />
-          <span class="block text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</span>
-          <span
-            v-if="roleLockedByRetained"
-            class="block text-xs text-amber-600"
-            data-testid="pf-retained-role-reason"
-          >{{ t('teamAffiliations.group_form.retained_role_reason') }}</span>
-        </label>
-
-        <fieldset class="space-y-2">
-          <legend class="font-medium">
-            {{ t('teamAffiliations.group_form.permissions') }}
-          </legend>
-          <label v-for="item in catalog" :key="item.id" class="flex items-start gap-2">
-            <Checkbox
-              binary
-              :model-value="selected.has(item.id)"
-              :disabled="isItemDisabled(item)"
-              :data-testid="`pf-perm-${item.id}`"
-              @update:model-value="(v: boolean) => toggle(item.id, v)"
+        <template v-else>
+          <label class="block space-y-1">
+            <span class="font-medium">{{ t('teamAffiliations.group_form.name') }}</span>
+            <InputText
+              v-model="name"
+              class="w-full"
+              maxlength="100"
+              :disabled="lockedByAdminOnly || inputsLocked"
+              :data-testid="nameTestid ?? 'pf-name'"
             />
-            <span class="min-w-0">
-              <span>{{ permissionLabel(t, item.name) }}</span>
-              <span
-                v-if="!roleAllows(item)"
-                class="ml-2 text-xs text-amber-600"
-                :data-testid="`pf-role-reason-${item.id}`"
-              >{{ t('teamAffiliations.group_form.role_reason') }}</span>
-              <span
-                v-if="isRetainedByExtendedScope(item)"
-                class="ml-2 text-xs text-amber-600"
-                :data-testid="`pf-retained-reason-${item.id}`"
-              >{{ t('teamAffiliations.group_form.retained_reason') }}</span>
-            </span>
           </label>
-        </fieldset>
 
-        <Message v-if="hasRetainedItems" severity="info" data-testid="pf-retained-notice">
-          {{ t('teamAffiliations.group_form.retained_notice') }}
-        </Message>
+          <label class="block space-y-1">
+            <span class="font-medium">{{ t('teamAffiliations.group_form.target_role') }}</span>
+            <Select
+              v-model="targetRole"
+              :options="roleOptions"
+              option-label="label"
+              option-value="value"
+              class="w-full"
+              :disabled="inputsLocked || lockedByAdminOnly || roleLockedByRetained || restrictedByExtendedScope"
+              data-testid="pf-target-role"
+            />
+            <span class="block text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</span>
+            <span
+              v-if="roleLockedByRetained"
+              class="block text-xs text-amber-600"
+              data-testid="pf-retained-role-reason"
+            >{{ t('teamAffiliations.group_form.retained_role_reason') }}</span>
+          </label>
 
-        <Message v-if="roleConflict" severity="warn" data-testid="pf-role-conflict">
-          {{ t('teamAffiliations.group_form.role_conflict') }}
-        </Message>
+          <fieldset class="space-y-2">
+            <legend class="font-medium">
+              {{ t('teamAffiliations.group_form.permissions') }}
+            </legend>
+            <label
+              v-for="item in visibleCatalog"
+              :key="item.id"
+              class="flex items-start gap-2"
+              :data-testid="`permission-option-${item.id}`"
+            >
+              <Checkbox
+                binary
+                :model-value="selected.has(item.id)"
+                :disabled="inputsLocked || isItemDisabled(item)"
+                :data-testid="`pf-perm-${item.id}`"
+                @update:model-value="(v: boolean) => toggle(item.id, v)"
+              />
+              <span class="min-w-0">
+                <span>{{ permissionLabel(t, item.name) }}</span>
+                <span
+                  v-if="!roleAllows(item)"
+                  class="ml-2 text-xs text-amber-600"
+                  :data-testid="`pf-role-reason-${item.id}`"
+                >{{ t('teamAffiliations.group_form.role_reason') }}</span>
+                <span
+                  v-if="isRetainedByExtendedScope(item)"
+                  class="ml-2 text-xs text-amber-600"
+                  :data-testid="`pf-retained-reason-${item.id}`"
+                >{{ t('teamAffiliations.group_form.retained_reason') }}</span>
+              </span>
+            </label>
+          </fieldset>
 
-        <Message v-if="shiftRoleNotice" severity="warn" data-testid="pf-shift-role-notice">
-          {{ t('teamAffiliations.group_form.shift_role_notice') }}
-        </Message>
+          <Message v-if="restrictedByExtendedScope" severity="warn" data-testid="pf-extended-scope-restricted">
+            {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
+          </Message>
 
-        <Message v-if="chartRoleNotice" severity="warn" data-testid="pf-chart-role-notice">
-          {{ t('teamAffiliations.group_form.chart_role_notice') }}
-        </Message>
+          <Message v-if="hasRetainedItems" severity="info" data-testid="pf-retained-notice">
+            {{ t('teamAffiliations.group_form.retained_notice') }}
+          </Message>
 
-        <Message v-if="memberGroupNotice" severity="info" data-testid="pf-member-group-notice">
-          {{ t('teamAffiliations.group_form.member_group_notice') }}
-        </Message>
+          <Message v-if="roleConflict" severity="warn" data-testid="pf-role-conflict">
+            {{ t('teamAffiliations.group_form.role_conflict') }}
+          </Message>
 
-        <Message v-if="staffDeputyNotice" severity="info" data-testid="pf-staff-deputy-notice">
-          {{ t('teamAffiliations.group_form.staff_deputy_notice') }}
-        </Message>
+          <Message v-if="shiftRoleNotice" severity="warn" data-testid="pf-shift-role-notice">
+            {{ t('teamAffiliations.group_form.shift_role_notice') }}
+          </Message>
 
-        <Message v-if="staffOrgNotice" severity="warn" data-testid="pf-staff-org-notice">
-          {{ t('teamAffiliations.group_form.staff_org_notice') }}
-        </Message>
+          <Message v-if="chartRoleNotice" severity="warn" data-testid="pf-chart-role-notice">
+            {{ t('teamAffiliations.group_form.chart_role_notice') }}
+          </Message>
 
-        <Message v-if="lockedByAdminOnly" severity="info" data-testid="pf-admin-only-locked">
-          {{ t('teamAffiliations.group_form.admin_only_locked') }}
-        </Message>
+          <Message v-if="memberGroupNotice" severity="info" data-testid="pf-member-group-notice">
+            {{ t('teamAffiliations.group_form.member_group_notice') }}
+          </Message>
 
-        <Message v-if="saveFailed" severity="error" data-testid="pf-error">
-          {{ t('teamAffiliations.group_form.save_error') }}
-        </Message>
-      </template>
-    </div>
+          <Message v-if="staffDeputyNotice" severity="info" data-testid="pf-staff-deputy-notice">
+            {{ t('teamAffiliations.group_form.staff_deputy_notice') }}
+          </Message>
 
-    <template #footer>
-      <Button :label="savedOk ? t('button.close') : t('button.cancel')" text @click="visible = false" />
-      <Button
-        v-if="!savedOk && !loading && !loadFailed && !lockedByAdminOnly"
-        :label="t('teamAffiliations.group_form.save')"
-        :loading="saving"
-        :disabled="saving || !valid"
-        data-testid="pf-submit"
-        @click="save"
-      />
-    </template>
+          <Message v-if="staffOrgNotice" severity="warn" data-testid="pf-staff-org-notice">
+            {{ t('teamAffiliations.group_form.staff_org_notice') }}
+          </Message>
+
+          <Message v-if="lockedByAdminOnly" severity="info" data-testid="pf-admin-only-locked">
+            {{ t('teamAffiliations.group_form.admin_only_locked') }}
+          </Message>
+
+          <div v-if="outdated" class="space-y-2">
+            <Message severity="warn" data-testid="pf-changed">
+              {{ t('teamAffiliations.group_form.changed_elsewhere') }}
+            </Message>
+            <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pf-reload" @click="emit('reload')" />
+          </div>
+
+          <Message v-if="saveFailed" severity="error" data-testid="pf-error">
+            {{ t('teamAffiliations.group_form.save_error') }}
+          </Message>
+        </template>
+      </div>
+
+      <!-- 保存ボタンは form の中に置く（Enter でも保存でき、送信ボタンとフォームが対応する） -->
+      <div class="mt-4 flex justify-end gap-2">
+        <Button :label="savedOk ? t('button.close') : t('button.cancel')" text :disabled="saving" data-testid="pf-cancel" @click="visible = false" />
+        <Button
+          v-if="!savedOk && !loading && !groupsLoading && !loadFailed && !lockedByAdminOnly"
+          :label="t('teamAffiliations.group_form.save')"
+          :loading="saving"
+          :disabled="saving || flight.busy || outdated || !valid"
+          data-testid="pf-submit"
+          type="submit"
+          @click="submitByClick"
+        />
+      </div>
+    </form>
   </Dialog>
 </template>

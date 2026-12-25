@@ -6,7 +6,6 @@ import type {
   AncestorOrganization,
   ChildOrganization,
   OrgTeam,
-  OrgPermissionGroup,
 } from '~/types/organization'
 
 /**
@@ -89,7 +88,6 @@ export interface OrgShellContext {
   /** 子組織を読み込む（reset=false で追加読み込み）。 */
   fetchChildren: (reset?: boolean) => Promise<void>
   /** 権限グループ一覧（権限グループタブ用）。 */
-  permissionGroups: Ref<OrgPermissionGroup[]>
   /** 下位組織タブを表示するか（子 0 件かつ非 ADMIN なら隠す）。 */
   showChildrenTab: ComputedRef<boolean>
   /** 組織内チーム検索ページへの導線を表示するか。 */

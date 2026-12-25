@@ -15,6 +15,8 @@ import { permissionLabel, targetRoleLabel } from '~/utils/permissionLabel'
 defineProps<{
   groups: PermissionGroupListItem[]
   editable?: boolean
+  /** ページの書き込みが進行中（編集を始めさせない）。 */
+  busy?: boolean
 }>()
 
 const { t } = useI18n()
@@ -65,6 +67,7 @@ const emit = defineEmits<{
               text
               rounded
               size="small"
+              :disabled="busy"
               :aria-label="$t('teamAffiliations.permission_group_list.edit', { name: group.name })"
               :data-testid="`group-edit-${group.id}`"
               @click="emit('edit', group)"
@@ -72,6 +75,13 @@ const emit = defineEmits<{
             <span class="text-sm text-gray-500" :data-testid="`group-count-${group.id}`">{{ $t('teamAffiliations.permission_group_list.count', { count: group.permissions.length }) }}</span>
           </div>
         </div>
+        <p
+          v-if="group.restrictedByExtendedScope"
+          class="mb-2 text-xs text-amber-600"
+          :data-testid="`group-restricted-${group.id}`"
+        >
+          {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
+        </p>
         <p v-if="group.description" class="mb-2 text-sm text-gray-600">
           {{ group.description }}
         </p>

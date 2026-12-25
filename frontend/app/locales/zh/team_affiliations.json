@@ -108,13 +108,16 @@
       "save_error": "无法保存，请稍后再试",
       "diff_add": "添加：{groups}",
       "diff_remove": "移除：{groups}",
+      "assigned_changed": "该成员的分配已更新。请重新加载后再次操作",
+      "removed_groups": "已删除的群组已从所选项中移除：{groups}",
       "current_unknown": "无法获取当前分配，为避免删除现有分配，无法保存。请重新加载成员列表后再试。",
       "admin_only_locked": "权限组的分配与解除只能由团队管理员本人进行（副管理员仅可查看）",
       "role_mismatch": "对象角色不匹配（该成员为 {role}）",
       "role_mismatch_remove": "仍分配着对象角色已不匹配的权限组（{groups}）。请先取消勾选再保存（无法再次勾选）",
       "assigned_admin_only": "该成员已分配权限组，只有管理员可以将其移除或更改角色",
       "assigned_admin_only_short": "仅管理员可更改",
-      "assigned_admin_only_forbidden": "只有管理员可以执行此操作。对已分配权限组的成员进行移除、更改角色或屏蔽，仅限管理员本人"
+      "assigned_admin_only_forbidden": "只有管理员可以执行此操作。对已分配权限组的成员进行移除、更改角色或屏蔽，仅限管理员本人",
+      "target_missing": "该对象已不在列表中。"
     },
     "group_form": {
       "create_title": "创建权限组",
@@ -134,6 +137,7 @@
       "admin_only_locked": "权限组的创建与更改只能由团队管理员本人进行（副管理员仅可查看）",
       "role_reason": "无法授予该对象角色（计费权限仅限副管理员）",
       "role_conflict": "该权限组包含无法授予所选对象角色的权限，因此无法分配给任何人。请检查对象角色或权限",
+      "extended_scope_restricted": "该组包含当前未提供功能的权限。无法新分配，也无法更改目标角色（已有的分配仍可移除）。",
       "retained_reason": "此权限属于当前未提供的功能，暂时无法移除",
       "retained_notice": "当前未提供的功能的权限会保留在此权限组中，暂时无法移除。功能开始提供后即可移除。",
       "retained_role_reason": "此权限组包含当前未提供的功能的权限，暂时无法更改目标角色",
@@ -141,7 +145,9 @@
       "chart_role_notice": "“管理病历”是面向副管理员的权限。即使加入目标角色为成员的权限组，也无法处理病历，仅在副管理员的权限组中有效。",
       "member_group_notice": "为成员分配面向成员的权限组后，该成员将不再拥有成员的默认权限，只拥有所分配权限组的权限。如仍需默认权限（如管理日程、文件、帖子等），请将其加入此权限组。",
       "staff_deputy_notice": "副管理员即使没有此权限也可被指定为负责人员。",
-      "staff_org_notice": "负责人员权限仅在团队的权限组中有效。"
+      "staff_org_notice": "负责人员权限仅在团队的权限组中有效。",
+      "changed_elsewhere": "此权限组已在其他位置更改。请重新加载后再试。",
+      "reload": "重新加载"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "变更成员角色",

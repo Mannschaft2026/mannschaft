@@ -12,6 +12,8 @@ const props = defineProps<{
   canRemove: boolean
   /** 権限グループ割当の入口を操作列に出す。対象スコープの管理画面で親が制御する。 */
   canAssignPermissionGroups?: boolean
+  /** 権限グループの書き込みが進行中（割当を始めさせない）。 */
+  permissionGroupsBusy?: boolean
   /**
    * 権限グループの割当を持つメンバーの除名・ロール変更ができる操作者か（スコープの ADMIN 本人。BE の checkScopeAdminOnly と同じ
    * canGrantAdminOnlyPermissions）。false のとき、割当（permissionGroups）が分かっている行は操作を出さず理由を出す
@@ -24,7 +26,7 @@ const emit = defineEmits<{
   roleChanged: []
   memberRemoved: []
   /** 「権限グループ」ボタンが押された。ダイアログは親が開く。 */
-  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null }]
+  assignPermissionGroups: [member: { userId: number, displayName: string, roleName: string, permissionGroups?: { id: number, name: string }[] | null, listPage: { page: number, size: number } }]
 }>()
 
 interface Member {
@@ -130,6 +132,8 @@ const loading = ref(false)
 const removingMemberId = ref<number | null>(null)
 const page = ref(0)
 const rows = ref(20)
+/** 表示中の行を取ったページ（ページ切替の取得中は、表示中の行と `page` がずれる）。 */
+const loadedPage = ref({ page: 0, size: 20 })
 const returnStayApi = useReturnStayPlanTeamApi()
 const returnStayPlans = ref<Map<number, TeamReturnStayPlan[]>>(new Map())
 const returnStayLoadError = ref(false)
@@ -190,14 +194,16 @@ async function fetchMembers() {
   memberController?.abort()
   memberController = new AbortController()
   loading.value = true
+  const requested = { page: page.value, size: rows.value }
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     const response = await api<PagedMembers>(
-      `/api/v1/${base}/${props.scopeId}/members?page=${page.value}&size=${rows.value}`,
+      `/api/v1/${base}/${props.scopeId}/members?page=${requested.page}&size=${requested.size}`,
       { signal: memberController.signal },
     )
     if (sequence !== memberRequestSequence) return
     members.value = response.data
+    loadedPage.value = requested
     totalRecords.value = response.meta.total
     await loadReturnStayPlans()
   }
@@ -354,7 +360,14 @@ watch(scopeOpen, (open) => {
 })
 onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
-defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
+/** 一覧の今の行から、権限グループの割当の対象を作る（この一覧に居なければ null）。呼んだ computed は一覧の変化を追う。 */
+function permissionGroupTargetOf(userId: number) {
+  const member = members.value.find(item => item.userId === userId)
+  if (!member) return null
+  return { userId, displayName: member.displayName, roleName: member.roleName, permissionGroups: member.permissionGroups, listPage: loadedPage.value }
+}
+
+defineExpose({ refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
 </script>
 
 <template>
@@ -484,7 +497,8 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             :aria-label="t('teamAffiliations.member_menu.permission_groups_aria', { name: data.displayName })"
             :title="t('teamAffiliations.member_menu.permission_groups')"
             :data-testid="`member-permission-groups-${data.userId}`"
-            @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups })"
+            :disabled="permissionGroupsBusy"
+            @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups, listPage: loadedPage })"
           />
           <Button
             v-if="canRemove && !lockedByAssignment(data)"

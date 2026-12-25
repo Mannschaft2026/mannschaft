@@ -14,6 +14,8 @@
  */
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
+import { fetchGroupsWithGrant, usePermissionGroupList, type ScopeGrant } from '~/composables/usePermissionGroupList'
+import { groupListScopes, providePageFlight } from '~/composables/useViewWriteOperations'
 
 definePageMeta({
   middleware: 'auth',
@@ -26,54 +28,59 @@ const teamSlug = computed(() => String(route.params.slug))
 
 const { canViewPermissionGroups, canManagePermissionGroups, canGrantAdminOnlyPermissions, team } = useTeamShellContext()
 
-/** 作成・編集を出してよいか（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者・副管理者は読み取り専用）。 */
-const editable = computed(() => canManagePermissionGroups.value && canGrantAdminOnlyPermissions.value)
-const { getPermissionGroups } = useTeamMembers()
+/** 画面の外枠が示す操作可否。一覧の取り直しでは更新されないので、下の `grant` と両方で判定する。 */
+const shellEditable = computed(() => canManagePermissionGroups.value && canGrantAdminOnlyPermissions.value)
+const api = useApi()
+const { getPermissionGroupsWithView } = useTeamMembers()
 
-const groups = ref<TeamPermissionGroup[]>([])
+const { groups, extra, view, loading, loadFailed, generation, load, reloadSince } = usePermissionGroupList<TeamPermissionGroup, ScopeGrant>(
+  () => fetchGroupsWithGrant(api, 'teams', teamSlug.value, () => getPermissionGroupsWithView(teamSlug.value)),
+  () => canViewPermissionGroups.value,
+  () => groupListScopes('team', team.value?.numericId, teamSlug.value),
+)
+
+/** 表示中の一覧と同じ取得で確かめた操作可否（確認前・別のチームの値は使わない）。 */
+const grant = computed(() => extra.value?.slug === teamSlug.value ? extra.value.state : undefined)
+/** 作成・編集を出してよいか（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者・副管理者は読み取り専用）。 */
+const editable = computed(() => shellEditable.value && grant.value === 'editable')
+
+/** このページの単一進行（書き込むのは作成・編集ダイアログ）。 */
+const flight = providePageFlight()
 const showForm = ref(false)
-const editingGroup = ref<TeamPermissionGroup | null>(null)
+const editingId = ref<number | null>(null)
+const editingGroup = computed(() => groups.value.find(g => g.id === editingId.value) ?? null)
 
 function openCreate() {
-  if (!editable.value) return
-  editingGroup.value = null
+  if (!editable.value || flight.busy) return
+  editingId.value = null
   showForm.value = true
 }
 
 function openEdit(group: { id: number }) {
-  if (!editable.value) return
-  editingGroup.value = groups.value.find(g => g.id === group.id) ?? null
+  if (!editable.value || flight.busy) return
+  editingId.value = group.id
   showForm.value = true
 }
-const loading = ref(false)
-const loadFailed = ref(false)
 
-/** 最後の要求の応答だけを反映する（チーム切替・再試行で古い応答が新しい表示を上書きしない）。 */
-let requestSeq = 0
-
-async function load() {
-  if (!canViewPermissionGroups.value) return
-  const seq = ++requestSeq
-  loading.value = true
-  loadFailed.value = false
-  try {
-    const res = await getPermissionGroups(teamSlug.value)
-    if (seq !== requestSeq) return
-    groups.value = res.data
-  }
-  catch {
-    if (seq !== requestSeq) return
-    // 取得失敗は「グループなし」に見せず、エラー表示にする（症状を隠さない）。
-    groups.value = []
-    loadFailed.value = true
-  }
-  if (seq === requestSeq) loading.value = false
+function closeForm() {
+  showForm.value = false
+  editingId.value = null
 }
 
+// 操作できなくなったら、開いているダイアログと入力を捨てる。
+watch(editable, (now) => {
+  if (!now) closeForm()
+})
+
+// 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
+watch([loadFailed, generation], () => {
+  if (loadFailed.value || (editingId.value !== null && !editingGroup.value)) closeForm()
+})
+
 onMounted(() => void load())
-watch([canViewPermissionGroups, teamSlug], () => void load())
-onBeforeUnmount(() => {
-  requestSeq++
+watch([canViewPermissionGroups, teamSlug], () => {
+  closeForm()
+  void load()
 })
 </script>
 
@@ -88,8 +95,14 @@ onBeforeUnmount(() => {
       <p class="mb-2 text-sm text-surface-500">
         {{ t('teamAffiliations.permission_groups.hint') }}
       </p>
+      <div v-if="grant === 'failed'" class="mb-2 space-y-2">
+        <Message severity="error" data-testid="permission-groups-editable-error">
+          {{ t('adminConsole.permissionGroups.editableLoadError') }}
+        </Message>
+        <Button :label="t('adminConsole.permissionGroups.editableRetry')" size="small" outlined data-testid="permission-groups-editable-retry" @click="load" />
+      </div>
       <Message
-        v-if="!editable"
+        v-else-if="!shellEditable || grant === 'readonly'"
         severity="info"
         class="mb-2"
         data-testid="permission-groups-admin-only-notice"
@@ -111,6 +124,7 @@ onBeforeUnmount(() => {
           :label="t('teamAffiliations.permission_groups.create')"
           icon="pi pi-plus"
           size="small"
+          :disabled="flight.busy"
           data-testid="permission-group-create"
           @click="openCreate"
         />
@@ -131,7 +145,7 @@ onBeforeUnmount(() => {
           @click="load"
         />
       </div>
-      <OrgPermissionGroupList v-else :groups="groups" :editable="editable" @edit="openEdit" />
+      <OrgPermissionGroupList v-else :groups="groups" :editable="editable" :busy="flight.busy" @edit="openEdit" />
     </SectionCard>
     <TeamPermissionGroupFormDialog
       v-if="editable"
@@ -139,8 +153,13 @@ onBeforeUnmount(() => {
       :team-slug="teamSlug"
       :team-id="team?.numericId ?? null"
       :group="editingGroup"
-      :can-grant-admin-only="canGrantAdminOnlyPermissions"
+      :can-grant-admin-only="editable"
+      :groups-view="view"
+      :groups-loading="loading"
+      :generation="generation"
+      :reload-since="reloadSince"
       @saved="load"
+      @reload="load"
     />
   </div>
 </template>

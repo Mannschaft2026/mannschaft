@@ -1,0 +1,595 @@
+/**
+ * 表示版を添える書き込みの、応答の受け取り方（陣 A4-7 T8a。CMP-261217-2355）。権限グループの 3 画面と割当で共有する。
+ *
+ * - 画面の書き込みはすべて `run` で行う（開始・成功・拒否・失敗の後始末をここにまとめ、呼び忘れをなくす）。同じ対象の
+ *   応答を待つ間は、もう一度送らない（ボタンは `isWriting` で止める）。
+ * - 対象キーは `viewTargetKeys` だけで作る（型 `ViewTargetKey`。文字列の手組みは番人 spec が禁止する）。メンバーの割当は、
+ *   どの画面からの書き換え（置き換え・1 件の追加）も `memberAssignment`（スコープ種別・スコープ ID・userId）で直列化する。
+ * - 書き込みの間にスコープが切り替わったら、成功も失敗も切替先に出さない（`run` がまとめて判定する）。ダイアログを
+ *   閉じただけ・対象を切り替えただけの失敗は知らせる。
+ * - 全置換する書き込み（メンバーの割当・グループの更新）は、送る直前に対象の今の値を取り直し、利用者が編集を始めた値と
+ *   違えば `StaleBaselineError` を投げて送らない。古い画面の状態による上書きは、出どころを問わずここで止める
+ *   （ロックは書き込み中の再送と、書き込み後の古い値の表示を防ぐためのもの）。
+ * - ダイアログの開閉・対象の切替で `invalidate()` する。応答が届いた時点で操作が古ければ、呼び出し側は今のフォーム・
+ *   選択を書き換えない（FRONTEND_CODING_CONVENTION.md §5）。
+ * - 対象キーのロック: 書き込みが終わり、最新の値を取り直すまで、同じ対象を開いたダイアログは保存させない
+ *   （`isLocked` の間は `settle`／`written` で待ち、取り直した値で初期化する）。ロックはダイアログや画面を作り直しても
+ *   残るよう、モジュールで持つ。別の対象は妨げない。
+ * - ロックは、書き込みより後に取った最新の値が得られた時点で解除する（`settle`・`fetchLatest`）。取れなければ残して次に
+ *   もう一度取り直す。取り直しの間に同じ対象の次の書き込みが始まっていれば、解除せず完了を待って取り直す。
+ * - 書き込み・取り直しは開始時の文脈（スコープ・対象）だけで行う。待っている間に切り替わったら、今の画面も
+ *   そのロックも書き換えない（切替先の値で旧い対象のロックを解除しない）。
+ * - 一覧の取り直しは、画面のどれかの入力ダイアログが開いている間（`useInputRegistration`）は閉じた後に回す。
+ * - 一覧を書き換える書き込みの完了は、同じスコープでマウント中の一覧へ知らせる（`subscribeScopeWrites`）。保存中に画面を
+ *   離れて戻ると、古い画面は取り直せず、新しい画面の初回取得は完了前の内容でありうるため。
+ * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
+ *   先に取り直していれば、同じ GET を重ねない。
+ */
+import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
+import { extendedScopeRejection, useExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { isClientRuntime } from '~/utils/isClientRuntime'
+
+/** 取得と書き込みの前後を比べる通し番号。 */
+let loadTick = 0
+export const nextLoadTick = (): number => ++loadTick
+
+export interface ViewScope {
+  type: 'team' | 'organization'
+  id: number
+}
+
+/** 同一対象ロックのキー。`viewTargetKeys` で作る。 */
+export type ViewTargetKey = string & { readonly viewTargetKey: unique symbol }
+
+const viewScopeKey = ({ type, id }: ViewScope): string => `${type}:${id}`
+const targetKey = (scope: ViewScope, ...parts: (string | number)[]) =>
+  [viewScopeKey(scope), ...parts].join(':') as ViewTargetKey
+
+export const viewTargetKeys = {
+  group: (scope: ViewScope, groupId: number) => targetKey(scope, 'group', groupId),
+  /** 新規作成はスコープで 1 件。 */
+  groupCreate: (scope: ViewScope) => targetKey(scope, 'create'),
+  duplicate: (scope: ViewScope, groupId: number) => targetKey(scope, 'duplicate', groupId),
+  /** あるスコープのあるメンバーの割当。 */
+  memberAssignment: (scope: ViewScope, userId: number) => targetKey(scope, 'member', userId),
+}
+
+/** 送る直前の照合で、対象が編集を始めた値から変わっていた（送っていない）。 */
+/** 照合の間に画面が破棄された・対象が無効になったので、送らなかった。 */
+class AbandonedWriteError extends Error {}
+
+export class StaleBaselineError extends Error {
+  constructor() {
+    super('the target changed since editing started')
+    this.name = 'StaleBaselineError'
+  }
+}
+
+/**
+ * 送る直前の照合で、表示版が編集を始めたときと違った（送っていない）。BE の表示版の拒否と同じ扱い
+ * （知らせて取り直し、入力を初期化する）にするため、同じコードを持たせる。
+ */
+export class ViewMismatchError extends Error {
+  readonly data = { error: { code: 'FEATURE_GATE_002' } }
+  constructor() {
+    super('the view changed since editing started')
+    this.name = 'ViewMismatchError'
+  }
+}
+
+/**
+ * 利用者が今いるスコープ（URL のチーム・組織、管理画面の選択、どちらでもないページ）。定義は plugins/view-scope.client の 1 か所。
+ * `run` は開始時と完了時の値が違えば、結果を移った先に出さない。
+ */
+let pageScope: () => string = () => ''
+export function setPageScopeResolver(resolver: () => string): void {
+  pageScope = resolver
+}
+
+/**
+ * ページ単位の単一進行。ページの中でどれか 1 つの書き込み（照合・取り直しを含む）が進行中の間は、ほかの書き込みを
+ * 始めさせない（開始ボタンを無効にし、保存中のダイアログは閉じさせない）。同一対象のロック・照合・文脈の固定は、
+ * 画面をまたぐ場合の安全網として別に持つ。
+ */
+export interface PageFlight {
+  readonly busy: boolean
+  /** 進行を始める。ほかが進行中なら null。返した関数で終える。 */
+  start: () => (() => void) | null
+}
+const PAGE_FLIGHT: InjectionKey<PageFlight> = Symbol('page-flight')
+
+function createPageFlight(): PageFlight {
+  const running = ref(false)
+  return {
+    get busy() {
+      return running.value
+    },
+    start() {
+      if (running.value) return null
+      running.value = true
+      return () => {
+        running.value = false
+      }
+    },
+  }
+}
+
+/** ページが呼ぶ。配下のダイアログは同じ進行を使う。 */
+export function providePageFlight(): PageFlight {
+  const flight = createPageFlight()
+  provide(PAGE_FLIGHT, flight)
+  return flight
+}
+
+/** 配下の部品が呼ぶ。ページが無ければ（単体で使う場合）自分だけの進行になる。 */
+export function usePageFlight(): PageFlight {
+  return inject(PAGE_FLIGHT, createPageFlight, true)
+}
+
+/**
+ * 書き込みを持つダイアログの保存状態。保存中は入力欄を無効にし、利用者の操作（× ボタン・Esc・外側クリック）で閉じさせない。
+ * 保存状態を解くのは書き込みの完了（成功・拒否・失敗）だけで、入力や監視対象の変化では解かない。
+ * 親が `open` を直接閉じる場合（対象や権限が無くなった等）は別。
+ */
+export function useSavingDialog(flight: PageFlight, open: Ref<boolean>) {
+  const saving = ref(false)
+  return {
+    saving,
+    /** 入力欄を無効にする間（このページの書き込みの進行中を含む）。 */
+    inputsLocked: computed(() => saving.value || flight.busy),
+    dialogVisible: computed({
+      get: () => open.value,
+      set: (value: boolean) => {
+        if (value || !saving.value) open.value = value
+      },
+    }),
+    /** 保存を進行として扱う。画面の操作でなくなった書き込みも、完了すれば解ける。 */
+    async whileSaving(write: () => Promise<void>): Promise<void> {
+      saving.value = true
+      try {
+        await write()
+      }
+      finally {
+        saving.value = false
+      }
+    },
+  }
+}
+
+/**
+ * 一覧・対象の取り直しの結果。`applied` は画面に反映できた。`discarded` は画面の破棄・スコープの切替などで応答を捨てた
+ * （画面の値は古いまま）。`applied` 以外を最新とみなして、照合・ロックの解除・書き込みをしない。
+ */
+export type ReloadResult = 'applied' | 'discarded' | 'failed'
+
+interface WriteLock {
+  /** 書き込みが終わると解決する。 */
+  written: Promise<void>
+  release: () => void
+  /** 書き込みが終わった時点の通し番号。これより後に始まった取得が最新。 */
+  mark: number
+  /** 画面の手元の値が、保存後の値より古いかもしれない。 */
+  stale: boolean
+  /** 値を持たない画面からの書き換え（`foreign`）があり、まだ取り直していない。 */
+  foreign: boolean
+  /** この書き込みが内容を変える一覧のスコープ（`groupListScopes`）。 */
+  lists: string[]
+}
+const locks = shallowReactive(new Map<string, WriteLock>())
+/** 応答を待っている対象（ボタンの可否に使うのでリアクティブにする）。 */
+const writingKeys = shallowReactive(new Set<string>())
+/** 書き込みに成功し、一覧の取り直し（入力中なら保留）がまだの対象。 */
+const unsettledKeys = shallowReactive(new Set<string>())
+function unlock(key: string): void {
+  locks.delete(key)
+  unsettledKeys.delete(key)
+}
+/**
+ * 書き込みで古くなった親の値（参照）→ 取り直した最新の値。ロックを解除した後も、親の一覧がまだ更新されず
+ * 同じ古い値を渡してきたら、最新の値を使う。
+ */
+let latestValues = new WeakMap<object, unknown>()
+
+/** 同じスコープの一覧を変える書き込み（作成・複製など）が進行中なら、その完了を返す。無ければ null。 */
+export function pendingScopeWrites(scopes: string[]): Promise<unknown> | null {
+  const pending = [...locks]
+    .filter(([key, lock]) => writingKeys.has(key) && lock.lists.some(scope => scopes.includes(scope)))
+    .map(([, lock]) => lock.written)
+  return pending.length > 0 ? Promise.all(pending) : null
+}
+
+/** 入力中のダイアログ。画面の中のどれかが入力中なら、一覧の取り直しは閉じるまで待つ。 */
+const openInputs = new Set<symbol>()
+const idleTasks: (() => void)[] = []
+
+function flushIdle(): void {
+  if (openInputs.size > 0) return
+  for (const task of idleTasks.splice(0)) task()
+}
+
+/** 入力中でなければ実行し、入力中ならすべて閉じた後に実行する。 */
+function whenInputIdle(task: () => void): void {
+  idleTasks.push(task)
+  flushIdle()
+}
+
+/** 一覧のスコープの呼び名。画面によって数値 ID と slug の持ち方が違うので、分かるものをすべて挙げる。 */
+export function groupListScopes(scopeType: 'team' | 'organization', id: number | null | undefined, slug?: string): string[] {
+  return [
+    ...(id === null || id === undefined ? [] : [`${scopeType}#${id}:groups`]),
+    ...(slug ? [`${scopeType}@${slug}:groups`] : []),
+  ]
+}
+
+interface ScopeWriteSubscriber {
+  scopes: () => string[]
+  written: (mark: number) => void
+}
+const subscribers = new Set<ScopeWriteSubscriber>()
+
+/**
+ * 同じスコープの一覧として、書き込みの完了を受け取る。`written` の `mark` より後に始まった取得が最新。
+ * 既定では入力中のダイアログがあれば閉じるまで待つ。`whileInput` は入力中でもすぐ知らせる（入力を保って反映できる側だけが使う）。
+ */
+export function subscribeScopeWrites(
+  scopes: () => string[],
+  written: (mark: number) => void,
+  { whileInput = false }: { whileInput?: boolean } = {},
+): void {
+  // SSR では破棄が走らないので、モジュールで持つ状態へ登録しない。
+  if (!isClientRuntime()) return
+  let disposed = false
+  const subscriber: ScopeWriteSubscriber = {
+    scopes,
+    written: (mark) => {
+      const deliver = () => {
+        if (!disposed) written(mark)
+      }
+      if (whileInput) deliver()
+      else whenInputIdle(deliver)
+    },
+  }
+  subscribers.add(subscriber)
+  onScopeDispose(() => {
+    disposed = true
+    subscribers.delete(subscriber)
+  })
+}
+
+function notifyScopeWritten(scopes: string[], mark: number): void {
+  for (const subscriber of [...subscribers]) {
+    if (subscriber.scopes().some(scope => scopes.includes(scope))) subscriber.written(mark)
+  }
+}
+
+/** 入力を持つダイアログを「入力中」として登録する（作成編集・割当など、すべての入力ダイアログで呼ぶ）。 */
+export function useInputRegistration(isOpen: () => boolean): void {
+  if (!isClientRuntime()) return
+  const id = Symbol('input')
+  function set(open: boolean): void {
+    if (open) openInputs.add(id)
+    else if (openInputs.delete(id)) flushIdle()
+  }
+  watch(isOpen, set, { immediate: true, flush: 'sync' })
+  onScopeDispose(() => set(false))
+}
+
+/** テストで、前の試行のロックと入力中の登録を持ち越さないためのもの。 */
+export function resetViewWriteLocks(): void {
+  locks.clear()
+  writingKeys.clear()
+  unsettledKeys.clear()
+  latestValues = new WeakMap()
+  openInputs.clear()
+  idleTasks.length = 0
+  subscribers.clear()
+}
+
+export interface ViewWriteOptions {
+  /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。 */
+  reloadSince: (mark: number) => Promise<ReloadResult>
+  /** このページの単一進行。`providePageFlight` を呼んだページ自身は渡す（配下の部品は省略する）。 */
+  flight?: PageFlight
+  /**
+   * 今の画面のスコープ（分からなければ null）。一覧の取り直しは今のスコープを読むので、別のスコープの対象は
+   * 取り直さず、ロックも解除しない。
+   */
+  scope: () => ViewScope | null
+  /** この書き込みが内容を変える一覧のスコープ（`groupListScopes`）。成功の完了を知らせる。 */
+  listScopes?: () => string[]
+  /**
+   * 成功の後に一覧を取り直すか。false の画面（割当）は一覧に割当が無いので、ロックを残して次に開いたときに
+   * 最新の値を取りに行かせる。
+   */
+  reloadOnSuccess?: boolean
+}
+
+export interface ViewWriteRequest {
+  /** 同一対象ロックのキー（`viewTargetKeys`）。 */
+  target: ViewTargetKey
+  /**
+   * `refetch`: 画面が対象の値を持つ（編集・割当の置き換え・削除）。応答の後、最新の値を取り直すまで同じ対象を保存させない。
+   * `write`: 対象の値がどこにも無い追加の操作（複製）。応答までの二重送信だけを止める。
+   * `foreign`: この画面が値を持たない対象を書き換える（グループ側からのメンバーへの割当追加）。結果にかかわらず、値を持つ
+   * 画面が取り直す（`fetchLatest`）までロックを残す。
+   */
+  hold: 'refetch' | 'write' | 'foreign'
+  /**
+   * 送信可能条件。画面の生存のほかの前提（対象の行がある・同じ対象・操作権限がある）を満たす間は対象を表す文字列、
+   * 満たさなければ null。`run` だけが監視し、送るまでに値が変われば操作を無効にして送らない。画面は条件を渡すだけにする。
+   */
+  sendable: () => string | null
+  /** 送る直前の照合（不一致は `StaleBaselineError` などを投げる）。終わった時点で画面の破棄か `invalidate` があれば送らない。 */
+  verify?: () => Promise<void>
+  /** 送る内容は呼び出し時の文脈で固定する（待った後の画面の値を読まない）。 */
+  write: () => Promise<unknown>
+  /** 成功。`current` が false なら、今の入力・選択は書き換えない。 */
+  onSuccess: (current: boolean) => void
+  /** 開閉に由来せず示すべき失敗（古い操作の拒否を含む）。照合の不一致は `StaleBaselineError`。 */
+  onFailure: (current: boolean, error: unknown) => void
+  /** 操作が今も有効なときだけ、最後に呼ぶ（送信中の表示を戻す）。 */
+  onFinish?: () => void
+}
+
+export function useViewWriteOperations(options: ViewWriteOptions) {
+  const { refreshClosure } = useExtendedScopeView()
+  const { warn } = useNotification()
+  const { t } = useI18n()
+  const reloadOnSuccess = options.reloadOnSuccess !== false
+  const flight = options.flight ?? usePageFlight()
+
+  let session = 0
+  let disposed = false
+
+  function invalidate(): void {
+    session++
+  }
+
+  /** 古い操作の成功を反映する。どれかの入力中は、入力を消さないよう閉じた後に回す。 */
+  function applyWhenIdle(apply: () => unknown, skipped: () => void): void {
+    whenInputIdle(() => {
+      if (disposed) skipped()
+      else void apply()
+    })
+  }
+
+  const currentScope = (): string | null => {
+    const scope = options.scope()
+    return scope === null ? null : viewScopeKey(scope)
+  }
+  const inCurrentScope = (key: string): boolean => {
+    const scope = currentScope()
+    return scope !== null && key.startsWith(`${scope}:`)
+  }
+
+  const isLocked = (key: string): boolean => locks.has(key)
+  const isWriting = (key: string): boolean => writingKeys.has(key)
+  /** 応答待ちか、成功後の取り直しがまだ。対象の内容を使う別の操作を始めさせない。 */
+  const isBusy = (key: string): boolean => writingKeys.has(key) || unsettledKeys.has(key)
+  const rewrittenElsewhere = (key: string): boolean => locks.get(key)?.foreign ?? false
+
+  /** 対象の書き込みが終わるまで待つ。 */
+  async function written(key: string): Promise<void> {
+    for (let lock = locks.get(key); lock; lock = locks.get(key)) {
+      await lock.written
+      if (locks.get(key) === lock) return
+    }
+  }
+
+  /**
+   * ロックのある対象の値を使う操作（作成・編集・複製・削除・割当）が、使う前に通す唯一の入口。書き込みの完了を待って
+   * 最新の値を取り、取れたらロックを解除する。呼んだ時点のロックは、待つ間に書き込んだ画面が後始末して消えても引き継ぎ、
+   * 「ロックが無い」を「親の値が最新」とはみなさない。取れない（null）・失敗はロックを残し、次の操作が取り直す。
+   * `source` は親が持つ書き込み前の値。`fetcher` は呼び出し側が固定した文脈だけを読み、`mark` より後の内容を返す。
+   * `isSuperseded`（対象の切替・閉じた）なら undefined を返し、取りに行かず、取った値も反映しない。
+   */
+  async function fetchLatest<T extends object>(
+    key: string,
+    source: object | null,
+    fetcher: (mark: number) => Promise<T | null>,
+    isSuperseded: () => boolean,
+  ): Promise<T | null | undefined> {
+    let held = locks.get(key)
+    let resolved = false
+    try {
+      for (;;) {
+        await written(key)
+        const lock = locks.get(key)
+        held = lock ?? held
+        if (isSuperseded()) return undefined
+        const value = await fetcher(held?.mark ?? 0)
+        if (isSuperseded()) return undefined
+        // 取得の間に次の書き込みが始まった（または別の取り直しが解除した）なら、取り直す。
+        if (locks.get(key) !== lock) continue
+        if (value !== null) {
+          resolved = true
+          unlock(key)
+          if (source) latestValues.set(source, value)
+        }
+        return value
+      }
+    }
+    finally {
+      if (!resolved && held && !locks.has(key)) {
+        held.stale = true
+        locks.set(key, held)
+      }
+    }
+  }
+
+  /** 親の値が書き込み前の古いものなら、取り直した最新の値を返す。 */
+  const latestOf = <T extends object>(source: T): T => (latestValues.get(source) as T | undefined) ?? source
+
+  /**
+   * `fetchLatest` を、画面の一覧の取り直し（`reloadSince`）で通す。反映できなければ false。画面の破棄・別のスコープへの
+   * 切替の後は取り直さない。
+   */
+  async function settle(key: string, isSuperseded: () => boolean = () => false): Promise<boolean> {
+    const done = await fetchLatest<ReloadResult[]>(
+      key,
+      null,
+      async mark => await options.reloadSince(mark) === 'applied' ? [] : null,
+      () => isSuperseded() || disposed || !inCurrentScope(key),
+    )
+    return Array.isArray(done)
+  }
+
+  function begin(key: string, hold: ViewWriteRequest['hold']) {
+    const started = session
+    const isCurrent = () => started === session
+    const scope = currentScope()
+    const listScopes = options.listScopes?.() ?? []
+
+    let release = () => {}
+    const lock: WriteLock = {
+      written: new Promise<void>((resolve) => { release = resolve }),
+      release: () => release(),
+      mark: 0,
+      stale: hold !== 'write' && (locks.get(key)?.stale ?? false),
+      foreign: hold === 'foreign' || (locks.get(key)?.foreign ?? false),
+      lists: listScopes,
+    }
+    locks.set(key, lock)
+    writingKeys.add(key)
+
+    let mark = 0
+    const ownsReload = hold === 'refetch' && reloadOnSuccess
+    function finish(stale: boolean): void {
+      lock.mark = mark
+      lock.stale ||= (stale && hold === 'refetch') || hold === 'foreign'
+      if (locks.get(key) === lock) {
+        writingKeys.delete(key)
+        // 残ったロックは、書き込んだ画面が取り直すための印。画面が無ければ残さない
+        // （値を持つ画面が別にある `reloadOnSuccess: false`・`foreign` の印は残す）。
+        if (!lock.stale || (disposed && ownsReload)) unlock(key)
+      }
+      lock.release()
+    }
+    // ロックを残す画面（割当）と値を持たない書き込みは、ロックの解除を介さず取り直す。
+    const refresh = () => {
+      if (hold === 'refetch' && reloadOnSuccess) return settle(key)
+      // 別のスコープへ切り替えた後は、今の一覧を取り直す理由が無い。
+      if (currentScope() !== scope) return Promise.resolve()
+      return options.reloadSince(mark)
+    }
+
+    return {
+      isCurrent,
+      /** `notify` は親への成功の通知。親がそこで取り直しを始めれば、重ねて取り直さない。 */
+      succeeded(notify: () => void): Promise<unknown> | undefined {
+        let refreshing: Promise<unknown> | undefined
+        const current = isCurrent()
+        mark = loadTick
+        notify()
+        if (reloadOnSuccess && hold === 'refetch') unsettledKeys.add(key)
+        finish(true)
+        if (reloadOnSuccess) {
+          // 取り直せなかった・見送った場合も止めたままにしない（ロックは残り、次に使う画面が取り直す）。
+          const settled = () => {
+            unsettledKeys.delete(key)
+          }
+          const apply = () => refresh().finally(settled)
+          if (current) refreshing = apply()
+          else applyWhenIdle(apply, settled)
+        }
+        notifyScopeWritten(listScopes, mark)
+        return refreshing
+      },
+      /**
+       * 失敗が開閉に由来すれば、公開フラグを取り直す。操作が今も有効なら知らせて取り直し true を返す。
+       * 古い操作・開閉に由来しない失敗は false（呼び出し側が失敗を示す）。
+       */
+      async failed(error: unknown): Promise<boolean> {
+        mark = loadTick
+        if (!extendedScopeRejection(error)) {
+          // 今の操作は入力を残して再試行する。閉じた後・照合の不一致は、次の読み込みで最新を取り直す。
+          finish(!isCurrent() || error instanceof StaleBaselineError)
+          // 画面が無ければ取り直す者がいないので、同じ一覧を表示している画面へ知らせる（結果は分からない）。
+          if (disposed) notifyScopeWritten(listScopes, mark)
+          return false
+        }
+        await refreshClosure()
+        // 監視（pre）と親から子への反映を待つ。
+        await nextTick()
+        const current = isCurrent()
+        finish(!current || reloadOnSuccess)
+        if (disposed) notifyScopeWritten(listScopes, mark)
+        if (!current) return false
+        warn(t('extended_scope.reloaded'))
+        await refresh()
+        return true
+      },
+    }
+  }
+
+  /** 書き込みの唯一の入口。同じ対象の応答を待っている間と、画面の破棄の後は送らない。 */
+  async function run(request: ViewWriteRequest): Promise<void> {
+    // サーバーでは利用者の操作が無いので、ロックを持たない。
+    const sending = request.sendable()
+    const done = !isClientRuntime() || disposed || sending === null || isWriting(request.target) ? null : flight.start()
+    if (!done) {
+      request.onFinish?.()
+      return
+    }
+    try {
+      await perform(request, sending!)
+    }
+    finally {
+      done()
+    }
+  }
+
+  async function perform(request: ViewWriteRequest, sending: string): Promise<void> {
+    const operation = begin(request.target, request.hold)
+    const startedPage = pageScope()
+    const startedView = currentScope()
+    /** スコープを切り替えた後の結果は、切替先の通知・入力に出さない。 */
+    const sameScope = () => {
+      const view = currentScope()
+      return startedPage === pageScope() && (view === null || view === startedView)
+    }
+    // 一度でも前提が崩れたら、元に戻っても送らない。送った後の応答の扱いは変えないので、監視は送るまで。
+    const stop = watch(request.sendable, (value) => {
+      if (value !== sending) invalidate()
+    }, { flush: 'sync' })
+    try {
+      if (request.verify) await request.verify().finally(stop)
+      stop()
+      // 送る直前の唯一の判定。照合の間に画面の破棄・`invalidate`・前提の変化があれば送らない
+      // （送らなかったことは失敗として知らせる）。
+      if (disposed || !operation.isCurrent() || request.sendable() !== sending) throw new AbandonedWriteError()
+      await request.write()
+    }
+    catch (error) {
+      if (!await operation.failed(error) && sameScope()) request.onFailure(operation.isCurrent(), error)
+      if (operation.isCurrent()) request.onFinish?.()
+      return
+    }
+    const current = operation.isCurrent()
+    const refreshing = operation.succeeded(() => {
+      if (sameScope()) request.onSuccess(current)
+    })
+    if (operation.isCurrent()) request.onFinish?.()
+    // 取り直しが終わるまでを 1 つの進行とする。
+    await refreshing
+  }
+
+  onScopeDispose(() => {
+    disposed = true
+    session++
+  })
+
+  return { run, invalidate, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest, latestOf }
+}
+
+/** テストで、モジュール共有の状態に溜まっている件数を確かめる。 */
+export function viewWriteRegistrySizes() {
+  return {
+    subscribers: subscribers.size,
+    inputs: openInputs.size,
+    idleTasks: idleTasks.length,
+    locks: locks.size,
+    writing: writingKeys.size,
+    unsettled: unsettledKeys.size,
+  }
+}

@@ -1,0 +1,214 @@
+/**
+ * 陣 A4-7 T8a（CMP-261217-2355）の spec 用の偽の BE（権限グループ）。表示版の契約（応答ヘッダ・要求ヘッダの照合）と、
+ * 閉鎖中の応答（`restrictedByExtendedScope`・`retainedByExtendedScope`、T3b＋T11 後の名前の絞り込み）だけを再現する。
+ */
+import { apiError, requireMatch, respond, type FakeRequest, type ServerView } from './extendedScopeApi'
+
+const OUT_OF_SCOPE = 'MANAGE_FILES'
+const ALL_CATALOG = [
+  { id: 2, name: 'MANAGE_SCHEDULES' },
+  { id: 4, name: 'MANAGE_POSTS' },
+  { id: 5, name: OUT_OF_SCOPE },
+  // 現行の BE カタログは、閉鎖中もファイル以外の範囲外の権限を返す。
+  { id: 6, name: 'MANAGE_SHIFTS' },
+  { id: 7, name: 'MANAGE_RESERVATIONS' },
+].map(item => ({ ...item, displayName: item.name, scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN', 'MEMBER'] }))
+
+interface StoredGroup {
+  id: number
+  name: string
+  targetRole: string
+  permissions: string[]
+}
+
+export interface GroupWrite {
+  url: string
+  method: string
+  body: unknown
+  headers?: Record<string, string>
+}
+
+/**
+ * BE の Bean Validation（`role/dto/PermissionGroupRequest`）の再現。name・targetRole は `@NotBlank`、permissionIds は
+ * `@NotEmpty List<Long>`。targetRole は `PermissionGroupEntity.TargetRole`（DEPUTY_ADMIN / MEMBER）以外を Service が 400 にする。
+ * 本文の形は BE の結合テスト（`AdminScopeControllersAuthzContractIT` の JSON_GROUP、`AdminControllerTest` の作成）と同じ。
+ * Bean Validation は表示版の照合より先に働くので、不正な本文は照合に届かず 400 になる。
+ */
+function validatePermissionGroupBody(body: unknown): void {
+  const { name, targetRole, permissionIds } = (body ?? {}) as Record<string, unknown>
+  const valid = typeof name === 'string' && name.trim().length > 0
+    && (targetRole === 'DEPUTY_ADMIN' || targetRole === 'MEMBER')
+    && Array.isArray(permissionIds) && permissionIds.length > 0 && permissionIds.every(id => Number.isInteger(id))
+  if (!valid) throw apiError(400, 'COMMON_001')
+}
+
+/** 権限グループの作成（POST）・更新（PATCH／PUT）。本文が PermissionGroupRequest の要求。 */
+function takesGroupBody(url: string, method: string): boolean {
+  if (method === 'POST') return /\/permission-groups$/.test(url)
+  return (method === 'PUT' || method === 'PATCH') && /\/permission-groups\/\d+$/.test(url) && !url.includes('/members/')
+}
+
+export function createPermissionGroupServer() {
+  const server = {
+    view: 'CLOSED' as ServerView,
+    /** T3b＋T11 後（閉鎖中は範囲外の名前を GET・カタログから消す）か。 */
+    namesHidden: false,
+    stored: [] as StoredGroup[],
+    writes: [] as GroupWrite[],
+    gets: { groups: 0, catalog: 0, members: 0 },
+    /** 次の書き込みだけ失敗させる。 */
+    rejectOnce: null as null | [number, string],
+    /** GET の失敗（取り直しの失敗の再現）。 */
+    failGroups: false,
+    /** 書き込みが届いた後の一覧 GET を失敗させる（送る直前の照合は成功させる）。 */
+    failGroupsAfterWrite: false,
+    /** `/me/permissions` が返す操作可否。 */
+    canGrant: true,
+    /** `/me/permissions` の失敗。 */
+    failGrant: false,
+    /** 公開フラグの取得の失敗。 */
+    failFlags: false,
+    /** カタログだけが返し続ける表示版（食い違いの再現）。 */
+    catalogView: null as ServerView | null,
+    /** 次の一覧 GET の応答を、この Promise が解決するまで保留する（表示版は要求時点）。 */
+    holdGroups: null as null | Promise<void>,
+    /** 次の書き込みの応答を、この Promise が解決するまで保留する（照合・拒否は解決後）。 */
+    holdWrite: null as null | Promise<void>,
+    /** メンバーの割当（userId → グループ ID）。割当の PUT が書き換え、メンバー一覧が返す。 */
+    assignments: {} as Record<number, number[]>,
+    /** 次のメンバー一覧 GET の応答を、この Promise が解決するまで保留する（内容は要求時点）。 */
+    holdMembers: null as null | Promise<void>,
+    /** メンバー一覧 GET の失敗。 */
+    failMembers: false,
+    /** 削除の要求を保存内容と割当に反映する（既定は反映しない）。 */
+    applyDeletes: false,
+    /** メンバー一覧の総ページ数（1 ページ分だけを返す偽の BE）。 */
+    memberTotalPages: 1,
+    reset() {
+      server.view = 'CLOSED'
+      server.namesHidden = false
+      server.stored = [
+        { id: 1, name: '混在', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES', OUT_OF_SCOPE] },
+        { id: 2, name: '範囲外だけ', targetRole: 'MEMBER', permissions: [OUT_OF_SCOPE] },
+        { id: 3, name: '予定', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] },
+      ]
+      server.writes = []
+      server.gets = { groups: 0, catalog: 0, members: 0 }
+      server.rejectOnce = null
+      server.failGroups = false
+      server.failGroupsAfterWrite = false
+      server.failFlags = false
+      server.canGrant = true
+      server.failGrant = false
+      server.catalogView = null
+      server.holdGroups = null
+      server.holdWrite = null
+      server.assignments = {}
+      server.holdMembers = null
+      server.failMembers = false
+      server.applyDeletes = false
+      server.memberTotalPages = 1
+    },
+    flags() {
+      if (server.failFlags) throw new Error('flags unavailable')
+      return [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: server.view === 'OPEN' }]
+    },
+    async api(url: string, options?: FakeRequest) {
+      const method = options?.method ?? 'GET'
+      if (method !== 'GET') {
+        if (server.failGroupsAfterWrite) server.failGroups = true
+        if (takesGroupBody(url, method)) validatePermissionGroupBody(options?.body)
+        if (server.holdWrite) {
+          const hold = server.holdWrite
+          server.holdWrite = null
+          await hold
+        }
+        if (server.rejectOnce) {
+          const [status, code] = server.rejectOnce
+          server.rejectOnce = null
+          throw apiError(status, code)
+        }
+        requireMatch(server.view, options)
+        server.writes.push({ url, method, body: options?.body, headers: options?.headers })
+        // 更新と割当は保存内容に反映する（取り直した最新値で初期化することを確かめるため）。
+        const assigned = url.match(/\/members\/(\d+)\/permission-groups$/)
+        if (assigned) server.assignments[Number(assigned[1])] = (options?.body as { groupIds: number[] }).groupIds
+        // 管理画面の割当追加は、ほかの割当を残して 1 件足す（BE の addUserPermissionGroup と同じ）。
+        const added = url.match(/\/permission-groups\/(\d+)\/assign\/(\d+)$/)
+        if (added) {
+          const [, groupId, userId] = added.map(Number)
+          server.assignments[userId!] = [...new Set([...(server.assignments[userId!] ?? []), groupId!])].sort((a, b) => a - b)
+        }
+        if (method === 'POST' && /\/permission-groups$/.test(url)) {
+          const body = options?.body as { name: string, targetRole: string, permissionIds: number[] }
+          server.stored.push({
+            id: server.stored.length + 1,
+            name: body.name,
+            targetRole: body.targetRole,
+            permissions: ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name),
+          })
+        }
+        // 削除は保存内容と割当から外す。
+        const removed = server.applyDeletes && method === 'DELETE' && url.match(/\/permission-groups\/(\d+)$/)
+        if (removed) {
+          const id = Number(removed[1])
+          server.stored = server.stored.filter(g => g.id !== id)
+          for (const [userId, ids] of Object.entries(server.assignments)) server.assignments[Number(userId)] = ids.filter(g => g !== id)
+        }
+        const updated = !assigned && server.stored.find(g => url.endsWith(`/permission-groups/${g.id}`))
+        if (updated && (method === 'PATCH' || method === 'PUT')) {
+          const body = options?.body as { name: string, targetRole: string, permissionIds: number[] }
+          updated.name = body.name
+          updated.targetRole = body.targetRole
+          updated.permissions = ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name)
+        }
+        return { data: null }
+      }
+      // 管理画面の操作可否の確認（CMP-261211-1354）。一覧の GET には数えない。
+      if (url.endsWith('/me/permissions')) {
+        if (server.failGrant) throw apiError(500, 'COMMON_999')
+        return { data: { canGrantAdminOnlyPermissions: server.canGrant } }
+      }
+      if (url.startsWith('/api/v1/permissions')) {
+        server.gets.catalog++
+        const view = server.catalogView ?? server.view
+        const hidden = server.namesHidden && view === 'CLOSED'
+        return respond(view, options, { data: ALL_CATALOG.filter(c => !hidden || c.name !== OUT_OF_SCOPE) })
+      }
+      if (/\/members(\/all)?(\?|$)/.test(url)) {
+        server.gets.members++
+        if (server.failMembers) throw apiError(500, 'COMMON_999')
+        const data = Object.entries(server.assignments).map(([userId, ids]) => ({
+          userId: Number(userId), displayName: `利用者${userId}`, roleName: 'MEMBER', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, permissionGroups: ids.map(id => ({ id, name: String(id) })),
+        }))
+        if (server.holdMembers) {
+          const hold = server.holdMembers
+          server.holdMembers = null
+          await hold
+        }
+        return { data, meta: { page: 0, size: 20, total: data.length, totalPages: server.memberTotalPages } }
+      }
+      server.gets.groups++
+      if (server.failGroups) throw apiError(500, 'COMMON_999')
+      const view = server.view
+      const closed = view === 'CLOSED'
+      const hidden = closed && server.namesHidden
+      const data = server.stored.map(group => ({
+        ...group,
+        createdAt: '2026-01-01T00:00:00',
+        memberCount: 0,
+        permissions: group.permissions.filter(name => !hidden || name !== OUT_OF_SCOPE),
+        restrictedByExtendedScope: closed && group.permissions.includes(OUT_OF_SCOPE),
+        retainedByExtendedScope: closed && !hidden ? group.permissions.filter(name => name === OUT_OF_SCOPE) : [],
+      }))
+      if (server.holdGroups) {
+        const hold = server.holdGroups
+        server.holdGroups = null
+        await hold
+      }
+      return respond(view, options, { data })
+    },
+  }
+  server.reset()
+  return server
+}

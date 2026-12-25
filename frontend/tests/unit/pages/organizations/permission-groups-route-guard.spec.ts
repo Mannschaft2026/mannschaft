@@ -48,6 +48,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
 }))
 
 const shell = vi.hoisted(() => ({ canGrant: false, roleName: 'DEPUTY_ADMIN', canView: true }))
+// 一覧と一緒に確かめる操作可否（/me/permissions）。外枠の値と同じものを返す。
+mockNuxtImport('useApi', () => () => async () => ({ data: { canGrantAdminOnlyPermissions: shell.canGrant } }))
 vi.mock('~/composables/useOrgShellContext', () => ({
   useOrgShellContext: () => ({
     isAdmin: computed(() => shell.roleName === 'ADMIN'),
@@ -60,7 +62,7 @@ vi.mock('~/composables/useOrgShellContext', () => ({
 const navigateToMock = vi.hoisted(() => vi.fn())
 const getPermissionGroupsMock = vi.hoisted(() => vi.fn())
 mockNuxtImport('navigateTo', () => navigateToMock)
-mockNuxtImport('useOrganizationApi', () => () => ({ getPermissionGroups: getPermissionGroupsMock }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getPermissionGroupsWithView: getPermissionGroupsMock }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {}, path: pagePath }))
 
 function route(path: string, meta: RouteLocationNormalized['meta']): RouteLocationNormalized {
@@ -79,7 +81,7 @@ beforeEach(() => {
   Object.assign(shell, { canGrant: false, roleName: 'DEPUTY_ADMIN', canView: true })
   navigateToMock.mockReset()
   getPermissionGroupsMock.mockReset()
-  getPermissionGroupsMock.mockResolvedValue({ data: [{ id: 11, name: '会計の係', description: '', permissions: ['BUDGET_VIEW'], createdAt: '2026-01-01T00:00:00Z' }] })
+  getPermissionGroupsMock.mockResolvedValue({ view: null, data: { data: [{ id: 11, name: '会計の係', description: '', permissions: ['BUDGET_VIEW'], createdAt: '2026-01-01T00:00:00Z' }] } })
 })
 
 describe('組織の権限グループ画面: ミドルウェア → ページの通し（CMP-261211-1354 実機E2E 不合格の根治）', () => {

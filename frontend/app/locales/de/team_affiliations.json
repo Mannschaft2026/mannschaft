@@ -108,13 +108,16 @@
       "save_error": "Speichern nicht möglich. Bitte später erneut versuchen.",
       "diff_add": "Hinzufügen: {groups}",
       "diff_remove": "Entfernen: {groups}",
+      "assigned_changed": "Die Zuweisung dieses Mitglieds wurde aktualisiert. Bitte neu laden und die Änderungen erneut vornehmen",
+      "removed_groups": "Gelöschte Gruppen wurden aus der Auswahl entfernt: {groups}",
       "current_unknown": "Die aktuelle Zuweisung konnte nicht geladen werden; Speichern ist deaktiviert, damit keine bestehenden Zuweisungen gelöscht werden. Laden Sie die Mitgliederliste neu und versuchen Sie es erneut.",
       "admin_only_locked": "Berechtigungsgruppen zuweisen oder entfernen kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen)",
       "role_mismatch": "Zielrolle stimmt nicht überein (dieses Mitglied ist {role})",
       "role_mismatch_remove": "Es sind noch Gruppen zugewiesen, deren Zielrolle nicht mehr passt ({groups}). Entfernen Sie die Markierung vor dem Speichern (sie kann nicht erneut gesetzt werden)",
       "assigned_admin_only": "Diesem Mitglied sind Berechtigungsgruppen zugewiesen, daher kann nur ein Administrator es entfernen oder seine Rolle ändern",
       "assigned_admin_only_short": "Nur Admin",
-      "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten"
+      "assigned_admin_only_forbidden": "Nur ein Administrator kann dies tun. Das Entfernen, die Rollenänderung oder das Blockieren eines Mitglieds mit zugewiesenen Berechtigungsgruppen ist dem Administrator selbst vorbehalten",
+      "target_missing": "Dieser Eintrag ist nicht mehr in der Liste."
     },
     "group_form": {
       "create_title": "Berechtigungsgruppe erstellen",
@@ -134,6 +137,7 @@
       "admin_only_locked": "Berechtigungsgruppen erstellen oder ändern kann nur der Team-Admin selbst (stellvertretende Admins können sie nur ansehen)",
       "role_reason": "Für diese Zielrolle nicht vergebbar (Abrechnungsberechtigungen nur für stellvertretende Leitung)",
       "role_conflict": "Diese Gruppe enthält Berechtigungen, die der gewählten Zielrolle nicht zugewiesen werden können, und wäre daher niemandem zuweisbar. Prüfen Sie Zielrolle oder Berechtigungen",
+      "extended_scope_restricted": "Diese Gruppe enthält Berechtigungen für derzeit nicht angebotene Funktionen. Sie kann nicht neu zugewiesen und ihre Zielrolle nicht geändert werden (bestehende Zuweisungen können entfernt werden).",
       "retained_reason": "Diese Berechtigung gehört zu einer derzeit nicht angebotenen Funktion und kann momentan nicht entfernt werden",
       "retained_notice": "Berechtigungen für derzeit nicht angebotene Funktionen bleiben in dieser Gruppe und können momentan nicht entfernt werden. Sie können sie entfernen, sobald die Funktion verfügbar ist.",
       "retained_role_reason": "Diese Gruppe enthält Berechtigungen für derzeit nicht angebotene Funktionen, daher kann ihre Zielrolle momentan nicht geändert werden",
@@ -141,7 +145,9 @@
       "chart_role_notice": "„Karteikarten verwalten“ ist eine Berechtigung für stellvertretende Administratoren. In einer Gruppe mit der Zielrolle Mitglied ermöglicht sie keine Karteiverwaltung; sie wirkt nur in Gruppen für Stellvertreter.",
       "member_group_notice": "Wenn Sie eine Gruppe für Mitglieder zuweisen, gelten für dieses Mitglied statt der Standardberechtigungen für Mitglieder nur die Berechtigungen der zugewiesenen Gruppen. Werden auch die Standardberechtigungen (z. B. Verwaltung von Terminen, Dateien und Beiträgen) benötigt, nehmen Sie sie in diese Gruppe auf.",
       "staff_deputy_notice": "Stellvertretende Admins können auch ohne diese Berechtigung als zuständige Person zugewiesen werden.",
-      "staff_org_notice": "Die Berechtigung für zuständige Personen gilt nur in Berechtigungsgruppen des Teams."
+      "staff_org_notice": "Die Berechtigung für zuständige Personen gilt nur in Berechtigungsgruppen des Teams.",
+      "changed_elsewhere": "Diese Berechtigungsgruppe wurde an anderer Stelle geändert. Bitte neu laden und erneut versuchen.",
+      "reload": "Neu laden"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Mitgliederrollen ändern",

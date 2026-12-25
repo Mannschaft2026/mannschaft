@@ -108,13 +108,16 @@
       "save_error": "No se pudo guardar. Inténtalo de nuevo más tarde.",
       "diff_add": "Añadir: {groups}",
       "diff_remove": "Quitar: {groups}",
+      "assigned_changed": "La asignación de este miembro se ha actualizado. Vuelve a cargar y repite los cambios",
+      "removed_groups": "Los grupos eliminados se han quitado de la selección: {groups}",
       "current_unknown": "No se pudo obtener la asignación actual, así que no se puede guardar para no borrar las existentes. Recarga la lista de miembros e inténtalo de nuevo.",
       "admin_only_locked": "Solo el propio administrador del equipo puede asignar o quitar grupos de permisos (los administradores adjuntos solo pueden verlos)",
       "role_mismatch": "El rol de destino no coincide (este miembro es {role})",
       "role_mismatch_remove": "Siguen asignados grupos cuyo rol de destino ya no coincide ({groups}). Desmárcalos antes de guardar (no se podrán volver a marcar)",
       "assigned_admin_only": "Este miembro tiene grupos de permisos asignados, por lo que solo un administrador puede expulsarlo o cambiar su rol",
       "assigned_admin_only_short": "Solo administrador",
-      "assigned_admin_only_forbidden": "Solo un administrador puede hacer esto. Expulsar, cambiar el rol o bloquear a un miembro con grupos de permisos asignados está reservado al propio administrador"
+      "assigned_admin_only_forbidden": "Solo un administrador puede hacer esto. Expulsar, cambiar el rol o bloquear a un miembro con grupos de permisos asignados está reservado al propio administrador",
+      "target_missing": "Este elemento ya no está en la lista."
     },
     "group_form": {
       "create_title": "Crear grupo de permisos",
@@ -134,6 +137,7 @@
       "admin_only_locked": "Solo el propio administrador del equipo puede crear o cambiar grupos de permisos (los administradores adjuntos solo pueden verlos)",
       "role_reason": "No se puede conceder a este rol de destino (los permisos de facturación son solo para administradores adjuntos)",
       "role_conflict": "Este grupo incluye permisos que no se pueden conceder al rol de destino elegido, así que no se podría asignar a nadie. Revisa el rol de destino o los permisos",
+      "extended_scope_restricted": "Este grupo incluye permisos de funciones que no se ofrecen actualmente. No se puede asignar de nuevo ni cambiar su rol de destino (las asignaciones existentes sí se pueden quitar).",
       "retained_reason": "Este permiso es de una función que no se ofrece actualmente, por lo que no se puede quitar por ahora",
       "retained_notice": "Los permisos de funciones que no se ofrecen actualmente permanecen en este grupo y no se pueden quitar por ahora. Podrás quitarlos cuando la función esté disponible.",
       "retained_role_reason": "Este grupo incluye permisos de funciones que no se ofrecen actualmente, por lo que no se puede cambiar su rol de destino por ahora",
@@ -141,7 +145,9 @@
       "chart_role_notice": "\"Gestionar fichas\" es un permiso para administradores adjuntos. Incluirlo en un grupo cuyo rol de destino es miembro no permite gestionar fichas; solo surte efecto en grupos de adjuntos.",
       "member_group_notice": "Al asignar un grupo para miembros, ese miembro solo tendrá los permisos de los grupos asignados en lugar de los permisos predeterminados de miembro. Si también necesita los permisos predeterminados (como gestionar calendarios, archivos y publicaciones), inclúyalos en este grupo.",
       "staff_deputy_notice": "Los administradores adjuntos pueden asignarse como personal a cargo aunque no tengan este permiso.",
-      "staff_org_notice": "El permiso de personal a cargo solo es válido en los grupos de permisos del equipo."
+      "staff_org_notice": "El permiso de personal a cargo solo es válido en los grupos de permisos del equipo.",
+      "changed_elsewhere": "Este grupo de permisos se ha modificado en otro lugar. Vuelva a cargarlo e inténtelo de nuevo.",
+      "reload": "Volver a cargar"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Cambiar roles de miembros",

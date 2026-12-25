@@ -2,6 +2,9 @@
 import { useOrganizationApi } from '~/composables/useOrganizationApi'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
+import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
+import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -15,16 +18,29 @@ import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
  * BE は割当の追加・外し・差し替えを、権限名を問わずスコープの ADMIN 本人（SYSTEM_ADMIN 不可）だけに許す
  * （CMP-261211-1354）。割当できない操作者には、全グループを読み取り専用で出して理由を表示し、保存させない。
  * 権限名の一覧は持たない（新しい権限で判定が漏れないように）。
+ *
+ * 陣 A4-7 T8a: 閉鎖中の範囲外を含むグループ（`restrictedByExtendedScope`）は新しく付けられない（付いている分は外せる）。
+ * 一覧は表示版と一緒に持ち、保存に添える。開閉が変わった・保存が拒否されたときは取り直して選択を初期化する。
+ *
+ * 開くときの文脈は、props（visible・member・スコープ）の反映がすべて終わってから固定する（監視は既定の pre。
+ * sync だと visible だけが先に変わり、古い member の割当を固定してしまう）。開いている間に親が渡す割当が変わったら、
+ * 未操作なら初期化し直し、操作済みなら保存を止めて読み込み直しを促す。
  */
 const props = defineProps<{
   teamSlug: string
+  /** スコープの数値 ID（同じメンバーの割当を書き換える画面と直列化するキーに使う）。分からないうちは保存させない。 */
+  scopeId: number | null
   scopeType?: 'team' | 'organization'
   member: {
     userId: number
     displayName: string
     roleName: string
     permissionGroups?: { id: number, name: string }[] | null
+    /** 親の一覧でこのメンバーが載っていたページ。割当を取り直すときはこのページだけを取る。 */
+    listPage?: { page: number, size: number }
   } | null
+  /** 開いている対象の行が、親の一覧から消えた（`member` は null）。操作させず、読み込み直しだけを出す。 */
+  targetMissing?: boolean
   /** 権限グループを割り当てられる操作者か（スコープの ADMIN 本人。副管理者・SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
 }>()
@@ -33,6 +49,8 @@ const visible = defineModel<boolean>('visible', { default: false })
 
 const emit = defineEmits<{
   assigned: []
+  /** 親の一覧の読み込み直し（対象の行が消えたとき）。 */
+  reloadTarget: []
 }>()
 
 const { t, te } = useI18n()
@@ -43,6 +61,9 @@ function roleLabel(role: string | null | undefined): string {
   return te(`role.${role}`) ? t(`role.${role}`) : role
 }
 const toast = useToast()
+const { error: notifyError } = useNotification()
+const featureFlags = useFeatureFlagStore()
+const { fetchConsistent, disagrees } = useConsistentViewFetch()
 const teamApi = useTeamMembers()
 const orgApi = useOrganizationApi()
 
@@ -52,14 +73,101 @@ const loadFailed = ref(false)
 const selected = ref<Set<number>>(new Set())
 /** ダイアログを開いた時点の割当（差分の基準）。 */
 const current = ref<Set<number>>(new Set())
-const currentKnown = computed(() => Array.isArray(props.member?.permissionGroups) && !unknownIds.value)
+const currentKnown = computed(() => Array.isArray(assigned.value) && !unknownIds.value)
 const unknownIds = ref(false)
-const saving = ref(false)
 const saveFailed = ref(false)
 
 let requestSeq = 0
+/** 最後に始めた取得の通し番号と、その完了。 */
+let startedTick = 0
+let latest: Promise<ReloadResult> = Promise.resolve('discarded')
+const flight = usePageFlight()
+const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
+const writes = useViewWriteOperations({
+  flight,
+  reloadSince: async (mark) => {
+    if (startedTick <= mark) void load()
+    for (;;) {
+      const awaited = latest
+      const result = await awaited
+      if (awaited === latest) return result
+    }
+  },
+  scope: () => scope(),
+  // メンバー一覧（親）は古いことがあるので、保存した相手を開き直すときはここで最新の割当を取りに行く。
+  reloadOnSuccess: false,
+})
+useInputRegistration(() => visible.value)
+/**
+ * 取得・保存の文脈。開始時に固定し、待った後やページ送りの途中で props を読み直さない
+ * （切り替わった後の値で、別のスコープの相手を読まないため）。
+ */
+interface MemberContext {
+  readonly scopeType: 'team' | 'organization'
+  readonly teamSlug: string
+  readonly userId: number
+  readonly listPage: { readonly page: number, readonly size: number }
+  /** 親が渡した割当（無い・分からないときは null）。 */
+  readonly source: { id: number, name: string }[] | null
+  readonly lockKey: ViewTargetKey
+  readonly viewScope: ViewScope
+}
+function scope(): ViewScope | null {
+  return props.scopeId === null ? null : { type: props.scopeType ?? 'team', id: props.scopeId }
+}
+function currentContext(member: NonNullable<typeof props.member>, current: ViewScope): MemberContext {
+  const scopeType = current.type
+  return Object.freeze({
+    scopeType,
+    teamSlug: props.teamSlug,
+    userId: member.userId,
+    // 指定が無ければ一覧の最初のページ（MemberTable の初期の件数）。
+    listPage: Object.freeze({ ...(member.listPage ?? { page: 0, size: 20 }) }),
+    source: member.permissionGroups ?? null,
+    lockKey: viewTargetKeys.memberAssignment(current, member.userId),
+    viewScope: current,
+  })
+}
+/** 表示中の一覧・割当を取った文脈。保存はこれで行う。 */
+let loaded: MemberContext | null = null
+/** このダイアログで基準にする割当（通常は親が渡した値。保存した後は取り直した最新）。 */
+const assigned = ref<{ id: number, name: string }[] | null>(null)
 
-async function load() {
+/**
+ * メンバーの現在の割当を取り直す。割当だけを取る API は無いので、親の一覧で載っていたページを 1 回だけ取る
+ * （BE はページごとに所属を全件走査するので、全ページは順に取らない）。そのページに居ない・返らないときは null
+ * （置き換え保存をさせない。親の一覧が更新されれば、開き直しで新しいページを取る）。
+ */
+async function fetchAssigned({ scopeType, teamSlug, userId, listPage }: MemberContext): Promise<{ id: number, name: string }[] | null> {
+  const scopeApi = scopeType === 'organization' ? orgApi : teamApi
+  const res = await scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size })
+  return res.data.find(m => m.userId === userId)?.permissionGroups ?? null
+}
+/** 表示中の一覧の表示版。保存に添える。 */
+const view = ref<ExtendedScopeView | null>(null)
+
+/** グループ一覧の GET を最後に始めた通し番号。書き込みの完了より後なら、その結果で足りる。 */
+let listTick = 0
+function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
+  listTick = nextLoadTick()
+  return api.getPermissionGroupsWithView(teamSlug)
+}
+
+function load(): Promise<ReloadResult> {
+  startedTick = nextLoadTick()
+  latest = fetchGroups()
+  return latest
+}
+
+/** 親の一覧の更新と比べる、割当の中身。分からないときは null。 */
+const assignedKey = (groupsOfMember: { id: number }[] | null | undefined) =>
+  groupsOfMember ? groupsOfMember.map(g => g.id).sort((a, b) => a - b).join(',') : null
+/** いま基準にしている割当の中身（読み込み中は、開いたときに親が渡した値）。 */
+let baselineKey: string | null = null
+/** 操作した後で親の割当が変わった（保存を止める）。 */
+const outdated = ref(false)
+
+async function fetchGroups(): Promise<ReloadResult> {
   const seq = ++requestSeq
   loading.value = true
   loadFailed.value = false
@@ -67,35 +175,157 @@ async function load() {
   selected.value = new Set()
   current.value = new Set()
   unknownIds.value = false
+  view.value = null
+  groups.value = []
+  assigned.value = null
+  loaded = null
+  outdated.value = false
+  removedNames.value = []
+  listStale.value = false
+  const viewScope = scope()
+  if (viewScope === null) {
+    // スコープが分からないうちは、対象キーが作れないので保存させない。
+    loadFailed.value = true
+    loading.value = false
+    return 'failed'
+  }
   try {
-    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
-    const res = await scopeApi.getPermissionGroups(props.teamSlug)
-    if (seq !== requestSeq) return
+    const context = currentContext(props.member!, viewScope)
+    baselineKey = assignedKey(context.source && writes.latestOf(context.source))
+    let fresh: { id: number, name: string }[] | null | undefined
+    // この相手の保存がまだ終わっていなければ終わりを待ち、保存した後は割当を取り直す（取れたらロックを解除する）。
+    if (writes.isLocked(context.lockKey)) {
+      fresh = await writes.fetchLatest(
+        context.lockKey, context.source, () => fetchAssigned(context), () => seq !== requestSeq)
+      if (seq !== requestSeq) return 'discarded'
+    }
+    const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
+    const fetchGroupList = () => fetchConsistent<{ data: TeamPermissionGroup[] }>(
+      () => getGroupList(scopeApi, context.teamSlug), () => seq !== requestSeq)
+    // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
+    const writing = pendingScopeWrites(listScopes())
+    if (writing) {
+      await writing
+      if (seq !== requestSeq) return 'discarded'
+    }
+    // この取得を始めた後に終わる書き込みは、完了の通知（`refreshGroupList`）が取り直す。
+    const response = await fetchGroupList()
+    if (!response) return 'discarded'
+    const res = response.data
+    view.value = response.view
     groups.value = res.data
     // 現在の割当を全て保持し、一覧に無いIDがあれば全置換を禁止する。
     const existing = new Set(res.data.map(g => g.id))
-    const initial = new Set((props.member?.permissionGroups ?? []).map(g => g.id))
+    assigned.value = fresh !== undefined ? fresh : (context.source && writes.latestOf(context.source))
+    loaded = context
+    baselineKey = assignedKey(assigned.value)
+    const initial = new Set((assigned.value ?? []).map(g => g.id))
     unknownIds.value = [...initial].some(id => !existing.has(id))
     current.value = initial
     selected.value = new Set(initial)
   }
-  catch {
-    if (seq !== requestSeq) return
+  catch (error) {
+    if (seq !== requestSeq) return 'discarded'
+    console.error('[permission-groups] 権限グループの取得に失敗しました', error)
     // 取得失敗は「グループなし」に見せず、エラー表示にして保存させない。
     groups.value = []
     loadFailed.value = true
   }
-  if (seq === requestSeq) loading.value = false
+  if (seq !== requestSeq) return 'discarded'
+  loading.value = false
+  return loadFailed.value ? 'failed' : 'applied'
 }
 
+const listScopes = () => groupListScopes(props.scopeType ?? 'team', props.scopeId, props.teamSlug)
+/** 開いている間に削除され、選択から外したグループの名前。 */
+const removedNames = ref<string[]>([])
+let listSeq = 0
+/** 後の取り直しに失敗し、表示中の一覧が古いかもしれない。 */
+const listStale = ref(false)
+
+/**
+ * 開いている間に同じスコープの書き込み（作成・複製・削除・更新）が終わったら、グループの一覧だけを取り直す。
+ * 選択は残っているグループの分を保ち、消えたグループは選択と現在の割当から外して知らせる。
+ */
+async function refreshGroupList(mark: number) {
+  if (!visible.value || !props.member) return
+  // 読み込み中なら終わりを待つ。
+  if (loading.value && await latest !== 'applied') return
+  // 書き込みの完了より後に始めた取得があれば、その結果を共有して取り直さない。
+  if (listTick > mark) return
+  const tick = ++listSeq
+  const seq = requestSeq
+  const context = loaded
+  const superseded = () => seq !== requestSeq || tick !== listSeq
+  if (!context || superseded()) return
+  // 現在の割当に一覧に無いグループがあった場合は、守る入力が無いので最初から読み直す。
+  if (!currentKnown.value) {
+    void load()
+    return
+  }
+  const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
+  try {
+    const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(
+      () => getGroupList(scopeApi, context.teamSlug), superseded)
+    if (!response) return
+    listStale.value = false
+    const existing = new Set(response.data.data.map(g => g.id))
+    const gone = [...selected.value].filter(id => !existing.has(id)).map(groupName)
+    view.value = response.view
+    groups.value = response.data.data
+    const keep = (ids: Set<number>) => new Set([...ids].filter(id => existing.has(id)))
+    selected.value = keep(selected.value)
+    current.value = keep(current.value)
+    assigned.value = assigned.value?.filter(g => existing.has(g.id)) ?? null
+    baselineKey = assignedKey(assigned.value)
+    removedNames.value = [...removedNames.value, ...gone]
+  }
+  catch (error) {
+    if (superseded()) return
+    console.error('[permission-groups] 権限グループの取り直しに失敗しました', error)
+    // 取れている一覧と選択は消さず、読み込み直すまで保存させない。
+    listStale.value = true
+  }
+}
+// 入力中でも反映する（このダイアログは選択を保って取り直せる）。
+subscribeScopeWrites(listScopes, mark => void refreshGroupList(mark), { whileInput: true })
+
 watch(
-  [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType],
+  [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType, () => props.scopeId],
   () => {
+    writes.invalidate()
     if (visible.value && props.member) void load()
     else requestSeq++
   },
-  { immediate: true, flush: 'sync' },
+  { immediate: true },
 )
+
+/**
+ * 固定ページに行が無いとき（別ページへ移った等）の復旧。親の一覧を取り直せば、行が移っていれば `targetMissing` になり、
+ * 同じページにあれば新しい値で初期化される。割当・グループの取り直しも行う。
+ */
+function reloadBoth() {
+  emit('reloadTarget')
+  void load()
+}
+
+/** 親が渡す割当が基準と違えば、未操作なら初期化し直し、操作済みなら保存を止める。 */
+function reconcileMember() {
+  if (!visible.value || !props.member) return
+  const source = props.member.permissionGroups
+  if (assignedKey(source && writes.latestOf(source)) === baselineKey) return
+  if (!loading.value && !loadFailed.value && changed.value) outdated.value = true
+  else void load()
+}
+
+// 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中の分は失敗後に照合する。
+watch(() => props.member, (member, previous) => {
+  if (member && member.userId === previous?.userId && !saving.value) reconcileMember()
+})
+
+watch(() => featureFlags.closureState, () => {
+  if (visible.value && props.member && disagrees(view.value)) void load()
+})
 
 onBeforeUnmount(() => {
   requestSeq++
@@ -121,6 +351,8 @@ const mismatchedSelected = computed(() => groups.value.filter(g => selected.valu
 const isDisabled = (g: TeamPermissionGroup) =>
   lockedByAssignedAdminOnly.value
   || (!selected.value.has(g.id) && isRoleMismatch(g))
+  // 閉鎖中の範囲外を含むグループは、開いた時点で付いていなければ付けられない（BE は既存の割当を残すのは許す）。
+  || (g.restrictedByExtendedScope === true && !current.value.has(g.id) && !selected.value.has(g.id))
 const changed = computed(() => added.value.length > 0 || removed.value.length > 0)
 
 function toggle(groupId: number, checked: boolean) {
@@ -130,52 +362,104 @@ function toggle(groupId: number, checked: boolean) {
   selected.value = next
 }
 
+/** 割当の送信可能条件（操作権限・対象の行・同じメンバーとロール）。 */
+function assignmentSendable(): string | null {
+  const { member } = props
+  const currentScope = scope()
+  if (!visible.value || !props.canGrantAdminOnly || props.targetMissing || !member || currentScope === null) return null
+  return `${viewTargetKeys.memberAssignment(currentScope, member.userId)}:${props.teamSlug}:${member.roleName}`
+}
+
 async function save() {
-  if (!props.member || loading.value || loadFailed.value || saving.value || !currentKnown.value || !changed.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
-  saving.value = true
+  if (!props.member || loading.value || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  const context = loaded
+  if (!context) return
+  // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
+  if (writes.rewrittenElsewhere(context.lockKey)) {
+    void load()
+    return
+  }
   saveFailed.value = false
-  try {
-    const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
-    await scopeApi.assignPermissionGroups(props.teamSlug, props.member.userId, [...selected.value].sort((a, b) => a - b))
-    toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
-    emit('assigned')
-    visible.value = false
-  }
-  catch {
-    // 失敗はダイアログ内に表示して残す（付与・剥奪できたように見せない）。
-    saveFailed.value = true
-  }
-  finally {
-    saving.value = false
-  }
+  const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
+  const groupIds = [...selected.value].sort((a, b) => a - b)
+  const savedView = view.value
+  const started = baselineKey
+  await whileSaving(() => writes.run({
+    target: context.lockKey,
+    hold: 'refetch',
+    sendable: assignmentSendable,
+    // 全置換なので、編集を始めた割当のままであることを送る直前に確かめる（読めなければ送らない）。
+    verify: async () => {
+      const latest = await fetchAssigned(context)
+      if (latest === null || assignedKey(latest) !== started) throw new StaleBaselineError()
+    },
+    write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
+    onSuccess: (current) => {
+      toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
+      emit('assigned')
+      if (current) visible.value = false
+    },
+    onFailure: (current, error) => {
+      // 失敗は残して示す（付与・剥奪できたように見せない）。閉じた後は、今の選択ではなく通知で知らせる。
+      const stale = error instanceof StaleBaselineError
+      if (!current) {
+        notifyError(t(stale ? 'teamAffiliations.member_menu.assigned_changed' : 'teamAffiliations.member_menu.save_error'))
+        return
+      }
+      if (stale) {
+        outdated.value = true
+        return
+      }
+      saveFailed.value = true
+      // 保存中に親の割当が変わっていれば、古い選択のまま送り直させない。
+      saving.value = false
+      reconcileMember()
+    },
+  }))
 }
 </script>
 
 <template>
   <Dialog
-    v-model:visible="visible"
+    v-model:visible="dialogVisible"
     modal
+    :closable="!saving"
+    :close-on-escape="!saving"
+    :dismissable-mask="false"
     :header="t('teamAffiliations.member_menu.title', { name: member?.displayName ?? '' })"
     class="w-full max-w-lg"
   >
     <div class="space-y-3 text-sm">
       <p>{{ t('teamAffiliations.member_menu.hint') }}</p>
 
-      <div v-if="loading" class="flex justify-center py-4">
+      <div v-if="targetMissing" class="space-y-2">
+        <Message severity="warn" data-testid="pg-target-missing">
+          {{ t('teamAffiliations.member_menu.target_missing') }}
+        </Message>
+        <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pg-target-reload" @click="emit('reloadTarget')" />
+      </div>
+
+      <div v-else-if="loading" class="flex justify-center py-4">
         <ProgressSpinner style="width: 2rem; height: 2rem" />
       </div>
 
-      <Message v-else-if="loadFailed" severity="error" data-testid="pg-load-error">
-        {{ t('teamAffiliations.member_menu.load_error') }}
-      </Message>
+      <div v-else-if="loadFailed" class="space-y-2">
+        <Message severity="error" data-testid="pg-load-error">
+          {{ t('teamAffiliations.member_menu.load_error') }}
+        </Message>
+        <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-retry" @click="load" />
+      </div>
 
       <p v-else-if="groups.length === 0" class="text-surface-500" data-testid="pg-empty">
         {{ t('teamAffiliations.member_menu.empty') }}
       </p>
 
-      <Message v-else-if="!currentKnown" severity="warn" data-testid="pg-current-unknown">
-        {{ t('teamAffiliations.member_menu.current_unknown') }}
-      </Message>
+      <div v-else-if="!currentKnown" class="space-y-2">
+        <Message severity="warn" data-testid="pg-current-unknown">
+          {{ t('teamAffiliations.member_menu.current_unknown') }}
+        </Message>
+        <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pg-unknown-reload" @click="reloadBoth" />
+      </div>
 
       <ul v-else class="space-y-2">
         <li v-for="group in groups" :key="group.id">
@@ -183,7 +467,7 @@ async function save() {
             <Checkbox
               binary
               :model-value="selected.has(group.id)"
-              :disabled="isDisabled(group)"
+              :disabled="inputsLocked || isDisabled(group)"
               :data-testid="`pg-check-${group.id}`"
               @update:model-value="(v: boolean) => toggle(group.id, v)"
             />
@@ -195,6 +479,11 @@ async function save() {
                 class="ml-2 text-xs text-amber-600"
                 :data-testid="`pg-role-mismatch-${group.id}`"
               >{{ t('teamAffiliations.member_menu.role_mismatch', { role: roleLabel(member?.roleName) }) }}</span>
+              <span
+                v-if="group.restrictedByExtendedScope"
+                class="block text-xs text-amber-600"
+                :data-testid="`pg-restricted-${group.id}`"
+              >{{ t('teamAffiliations.group_form.extended_scope_restricted') }}</span>
               <Tag
                 v-if="group.permissions.includes(MANAGE_ORG_AFFILIATION)"
                 :value="t('teamAffiliations.permission_group_list.affiliation_mark')"
@@ -207,34 +496,54 @@ async function save() {
         </li>
       </ul>
 
-      <Message v-if="mismatchedSelected.length > 0" severity="warn" data-testid="pg-role-mismatch-remove">
-        {{ t('teamAffiliations.member_menu.role_mismatch_remove', { groups: mismatchedSelected.map(g => g.name).join(', ') }) }}
-      </Message>
+      <template v-if="!targetMissing">
+        <Message v-if="mismatchedSelected.length > 0" severity="warn" data-testid="pg-role-mismatch-remove">
+          {{ t('teamAffiliations.member_menu.role_mismatch_remove', { groups: mismatchedSelected.map(g => g.name).join(', ') }) }}
+        </Message>
 
-      <Message v-if="lockedByAssignedAdminOnly" severity="info" data-testid="pg-admin-only-locked">
-        {{ t('teamAffiliations.member_menu.admin_only_locked') }}
-      </Message>
+        <Message v-if="lockedByAssignedAdminOnly" severity="info" data-testid="pg-admin-only-locked">
+          {{ t('teamAffiliations.member_menu.admin_only_locked') }}
+        </Message>
 
-      <div v-if="changed" class="space-y-1 rounded-lg bg-surface-50 p-2 dark:bg-surface-800" data-testid="pg-diff">
-        <p v-if="added.length > 0" class="text-green-700 dark:text-green-400" data-testid="pg-diff-add">
-          {{ t('teamAffiliations.member_menu.diff_add', { groups: added.map(groupName).join(', ') }) }}
-        </p>
-        <p v-if="removed.length > 0" class="text-red-700 dark:text-red-400" data-testid="pg-diff-remove">
-          {{ t('teamAffiliations.member_menu.diff_remove', { groups: removed.map(groupName).join(', ') }) }}
-        </p>
-      </div>
+        <Message v-if="removedNames.length > 0" severity="warn" data-testid="pg-groups-removed">
+          {{ t('teamAffiliations.member_menu.removed_groups', { groups: removedNames.join(', ') }) }}
+        </Message>
 
-      <Message v-if="saveFailed" severity="error" data-testid="pg-assign-error">
-        {{ t('teamAffiliations.member_menu.save_error') }}
-      </Message>
+        <div v-if="changed" class="space-y-1 rounded-lg bg-surface-50 p-2 dark:bg-surface-800" data-testid="pg-diff">
+          <p v-if="added.length > 0" class="text-green-700 dark:text-green-400" data-testid="pg-diff-add">
+            {{ t('teamAffiliations.member_menu.diff_add', { groups: added.map(groupName).join(', ') }) }}
+          </p>
+          <p v-if="removed.length > 0" class="text-red-700 dark:text-red-400" data-testid="pg-diff-remove">
+            {{ t('teamAffiliations.member_menu.diff_remove', { groups: removed.map(groupName).join(', ') }) }}
+          </p>
+        </div>
+
+        <div v-if="listStale" class="space-y-2">
+          <Message severity="warn" data-testid="pg-list-stale">
+            {{ t('teamAffiliations.member_menu.load_error') }}
+          </Message>
+          <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-list-reload" @click="refreshGroupList(nextLoadTick())" />
+        </div>
+
+        <div v-if="outdated" class="space-y-2">
+          <Message severity="warn" data-testid="pg-assigned-changed">
+            {{ t('teamAffiliations.member_menu.assigned_changed') }}
+          </Message>
+          <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load" />
+        </div>
+
+        <Message v-if="saveFailed" severity="error" data-testid="pg-assign-error">
+          {{ t('teamAffiliations.member_menu.save_error') }}
+        </Message>
+      </template>
     </div>
     <template #footer>
-      <Button :label="t('button.cancel')" text @click="visible = false" />
+      <Button :label="t('button.cancel')" text :disabled="saving" data-testid="pg-assign-cancel" @click="visible = false" />
       <Button
-        v-if="!loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
+        v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="saving || !changed || mismatchedSelected.length > 0"
+        :disabled="saving || flight.busy || !changed || outdated || listStale || mismatchedSelected.length > 0"
         data-testid="pg-assign-submit"
         @click="save"
       />

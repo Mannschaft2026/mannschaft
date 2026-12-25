@@ -1,6 +1,21 @@
 <script setup lang="ts">
-import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
-import { permissionLabel } from '~/utils/permissionLabel'
+import {
+  useAdminPermissionGroupApi,
+  type AdminPermissionGroup,
+  type AdminPermissionGroupBody,
+} from '~/composables/useAdminPermissionGroupApi'
+import type { ExtendedScopeView } from '~/composables/useExtendedScopeView'
+import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
+import {
+  groupListScopes,
+  providePageFlight,
+  useInputRegistration,
+  useSavingDialog,
+  type ReloadResult,
+  useViewWriteOperations,
+  viewTargetKeys,
+  type ViewScope,
+} from '~/composables/useViewWriteOperations'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /**
@@ -15,34 +30,21 @@ import { getLoadErrorHttpStatus } from '~/utils/loadError'
  * （切替前のグループへ保存したり、古い入力のまま切替先へ作成したりしない）。保存・割当・複製・削除の応答が切替後に
  * 届いても、切替先のダイアログ・一覧・通知には触れない。
  * 選べる権限は権限カタログ API（GET /api/v1/permissions）由来で、保存は BE の PermissionGroupRequest
- * （name・targetRole・permissionIds）で送る。
+ * （name・targetRole・permissionIds）で送る。作成・編集ダイアログはチーム・組織の画面と共通。
+ *
+ * 陣 A4-7 T8a: 一覧は表示版と一緒に持ち、書き込みに添える。書き込みはすべて `useViewWriteOperations` の `run` で行う
+ * （同じ対象の応答を待つ間は再送しない）。閉鎖中の範囲外を含むグループは複製・割当できない。
  */
 definePageMeta({ middleware: 'auth' })
 
 const api = useApi()
+const groupApi = useAdminPermissionGroupApi()
 const scopeStore = useScopeStore()
 const { success, error: showError } = useNotification()
+const featureFlags = useFeatureFlagStore()
 const { formatDate } = useDatetime()
 const { t } = useI18n()
 const { findMyAffiliation } = useMyAffiliationLookup()
-const { listPermissionCatalog } = usePermissionCatalogApi()
-
-interface PermissionGroup {
-  id: number
-  name: string
-  targetRole: string
-  permissions: string[]
-  createdAt: string
-}
-
-/** BE の PermissionGroupResponse。 */
-interface PermissionGroupWire {
-  id: number
-  name: string
-  targetRole?: string
-  permissions?: string[]
-  createdAt: string
-}
 
 // admin API は scopeType・scopeId が必須（欠落は 400）。チーム／組織スコープのときだけ呼ぶ（CMP-261123-2129）。
 const apiScopeType = computed<'TEAM' | 'ORGANIZATION' | null>(() => {
@@ -61,52 +63,57 @@ const scopeLabel = computed(() => {
   const key = apiScopeType.value === 'TEAM' ? 'adminConsole.permissionGroups.scopeTeam' : 'adminConsole.permissionGroups.scopeOrganization'
   return t(key, { name: scopeStore.current.name })
 })
-const scopeQuery = computed(() => ({ scopeType: apiScopeType.value, scopeId: apiScopeId.value }))
+/** hasValidScope のときだけ使う。 */
+const apiScope = computed(() => ({ scopeType: apiScopeType.value!, scopeId: apiScopeId.value! }))
 
 // 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
 const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
 
-const groups = ref<PermissionGroup[]>([])
-const loading = ref(false)
-/** 一覧の取得に失敗したか（表の代わりに取得失敗と再試行を出す）。 */
-const listFailed = ref(false)
+function listScopes(): string[] {
+  if (!apiScopeType.value) return []
+  return groupListScopes(apiScopeType.value === 'TEAM' ? 'team' : 'organization', apiScopeId.value)
+}
+
 /**
  * 操作可否の確認状態。editable: スコープの ADMIN 本人／readonly: 未所属・権限なし／failed: 確認の取得に失敗／
  * checking: 確認中。操作は editable のときだけ出す。
  */
 type EditableState = 'checking' | 'editable' | 'readonly' | 'failed'
-const editableState = ref<EditableState>('checking')
+type ResolvedEditable = { scope: string, state: Exclude<EditableState, 'checking'> }
+const scopeKey = () => `${apiScopeType.value}:${apiScopeId.value}`
+
+/** 一覧と操作可否は、同じ取り直しで揃える（権限が変わった後に古い操作を出し続けない）。 */
+async function fetchGroupsWithEditable() {
+  const scope = scopeKey()
+  const [response, state] = await Promise.all([
+    groupApi.getPermissionGroupsWithView(apiScope.value),
+    resolveEditable(),
+  ])
+  return { view: response.view, data: { data: response.data.data, extra: { scope, state } } }
+}
+
+const {
+  groups,
+  extra: resolvedEditable,
+  view,
+  loading,
+  loadFailed,
+  generation,
+  load,
+  refresh,
+  reloadSince,
+} = usePermissionGroupList<AdminPermissionGroup, ResolvedEditable>(
+  fetchGroupsWithEditable,
+  // 入口ガードの判定が通るまで admin API を呼ばない。
+  () => ready.value && hasValidScope.value,
+  () => listScopes(),
+)
+
+const editableState = computed<EditableState>(() =>
+  resolvedEditable.value?.scope === scopeKey() ? resolvedEditable.value.state : 'checking')
 /** 作成・編集・複製・割当・削除を出してよいか（スコープの ADMIN 本人と確認できたときだけ true）。 */
 const editable = computed(() => editableState.value === 'editable')
 const retryingEditable = ref(false)
-
-const showForm = ref(false)
-const editingGroup = ref<PermissionGroup | null>(null)
-const formName = ref('')
-const formTargetRole = ref<'DEPUTY_ADMIN' | 'MEMBER'>('MEMBER')
-const selected = ref<Set<number>>(new Set())
-const catalog = ref<PermissionCatalogItem[]>([])
-const catalogLoading = ref(false)
-const catalogFailed = ref(false)
-const showAssignDialog = ref(false)
-const assignTarget = ref<PermissionGroup | null>(null)
-const assignUserId = ref<number | null>(null)
-const saving = ref(false)
-
-const roleOptions = computed(() => [
-  { value: 'DEPUTY_ADMIN', label: t('teamAffiliations.group_form.target_role_deputy') },
-  { value: 'MEMBER', label: t('teamAffiliations.group_form.target_role_member') },
-])
-
-let loadSeq = 0
-/** カタログ取得の世代。スコープ切替・取り直しで進め、古い取得の応答を捨てる。 */
-let catalogSeq = 0
-/**
- * スコープの世代。切替で進める。保存・割当・複製・削除は開始時の世代を持ち、切替後に届いた応答では
- * 切替先のダイアログ・一覧・通知に触れない（切替前の操作の結果で切替先の状態を変えない）。
- */
-let scopeGen = 0
-
 /**
  * 操作者が権限グループを操作できるかを BE に問い合わせる。未所属・403/404 は閲覧専用（readonly）。
  * 所属一覧・/me/permissions の取得が通信断・5xx 等で失敗したときは権限なしと区別して failed にする（握りつぶさない）。
@@ -131,212 +138,289 @@ async function resolveEditable(): Promise<Exclude<EditableState, 'checking'>> {
 
 /** 操作可否の確認だけを取り直す（取得失敗の表示の再試行ボタン）。 */
 async function retryEditable() {
-  if (!hasValidScope.value) return
-  const seq = loadSeq
   // 再試行中も取得失敗の表示（と再試行ボタンの読み込み中表示）を残し、確認できるまで操作は出さない。
   retryingEditable.value = true
   try {
+    const scope = scopeKey()
+    const listed = generation.value
     const state = await resolveEditable()
-    if (seq === loadSeq) editableState.value = state
+    // 待つ間に一覧の取り直し（スコープ切替を含む）が始まっていれば、そちらの結果に任せる。
+    if (!loading.value && listed === generation.value && scope === scopeKey()) resolvedEditable.value = { scope, state }
   }
   finally {
     retryingEditable.value = false
   }
 }
 
-async function load() {
-  // 入口ガードの判定が通るまで admin API を呼ばない。
-  if (!ready.value || !hasValidScope.value) return
-  const seq = ++loadSeq
-  loading.value = true
-  listFailed.value = false
-  editableState.value = 'checking'
-  try {
-    const [res, state] = await Promise.all([
-      api<{ data: PermissionGroupWire[] }>('/api/v1/admin/permission-groups', { query: scopeQuery.value }),
-      resolveEditable(),
-    ])
-    if (seq !== loadSeq) return
-    groups.value = res.data.map(g => ({
-      id: g.id,
-      name: g.name,
-      targetRole: g.targetRole ?? 'MEMBER',
-      permissions: g.permissions ?? [],
-      createdAt: g.createdAt,
-    }))
-    editableState.value = state
-  }
-  catch {
-    // 取得失敗は空の一覧と区別する（前のスコープの一覧も残さない）。表の代わりに理由と再試行を出す。
-    if (seq === loadSeq) {
-      groups.value = []
-      listFailed.value = true
-    }
-  }
-  finally {
-    if (seq === loadSeq) loading.value = false
-  }
-}
+/** ファイル共有は範囲外。閉鎖中・開閉が未取得や取得失敗のときは選択肢を出さない。 */
+const fileOptionsAvailable = computed(() => featureFlags.closureState === 'open' && view.value === 'OPEN')
 
-async function loadCatalog() {
-  if (apiScopeType.value === null || apiScopeId.value === null) return
-  const seq = ++catalogSeq
-  catalogLoading.value = true
-  catalogFailed.value = false
-  try {
-    const items = await listPermissionCatalog(apiScopeType.value, apiScopeId.value)
-    if (seq !== catalogSeq) return
-    catalog.value = items
-    const names = new Set(editingGroup.value?.permissions ?? [])
-    selected.value = new Set(catalog.value.filter(i => names.has(i.name)).map(i => i.id))
-  }
-  catch {
-    if (seq !== catalogSeq) return
-    catalog.value = []
-    catalogFailed.value = true
-  }
-  finally {
-    if (seq === catalogSeq) catalogLoading.value = false
-  }
-}
+const showForm = ref(false)
+const editingId = ref<number | null>(null)
+const editingGroup = computed(() => {
+  const group = groups.value.find(g => g.id === editingId.value)
+  return group ? { ...group, permissions: group.permissions ?? [] } : null
+})
 
-/** スコープ切替時に、切替前のスコープに結びついた編集・割当の状態と一覧を捨てる。 */
-function resetScopedState() {
-  scopeGen++
-  catalogSeq++
-  saving.value = false
+function closeForm() {
   showForm.value = false
-  editingGroup.value = null
-  formName.value = ''
-  formTargetRole.value = 'MEMBER'
-  selected.value = new Set()
-  catalog.value = []
-  catalogLoading.value = false
-  catalogFailed.value = false
-  showAssignDialog.value = false
-  assignTarget.value = null
-  assignUserId.value = null
-  groups.value = []
-  listFailed.value = false
+  editingId.value = null
 }
-
-function openForm(group: PermissionGroup | null) {
-  if (!editable.value) return
-  editingGroup.value = group
-  formName.value = group?.name ?? ''
-  formTargetRole.value = group?.targetRole === 'DEPUTY_ADMIN' ? 'DEPUTY_ADMIN' : 'MEMBER'
-  selected.value = new Set()
+function openCreate() {
+  if (!editable.value || flight.busy) return
+  editingId.value = null
   showForm.value = true
-  void loadCatalog()
+}
+function openEdit(group: { id: number }) {
+  if (!editable.value || flight.busy) return
+  editingId.value = group.id
+  if (editingGroup.value) showForm.value = true
+}
+function submitForm(groupId: number | null, body: AdminPermissionGroupBody, formView: ExtendedScopeView | null) {
+  return groupId === null
+    ? groupApi.createPermissionGroup(apiScope.value, body, formView)
+    : groupApi.updatePermissionGroup(groupId, body, formView)
+}
+// 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
+watch([loadFailed, generation], () => {
+  if (loadFailed.value || (editingId.value !== null && !editingGroup.value)) closeForm()
+})
+
+const showAssignDialog = ref(false)
+const selectedGroup = ref<AdminPermissionGroup | null>(null)
+const assignUserId = ref<number | null>(null)
+
+/** 保存の成功。閉じた・スコープを切り替えた後は、ダイアログが知らせないので呼ばれない。 */
+function onSaved() {
+  success(t('adminConsole.permissionGroups.saved'))
+  void load()
 }
 
-function openAssign(group: PermissionGroup) {
-  if (!editable.value) return
-  assignTarget.value = group
+function openAssign(group: AdminPermissionGroup) {
+  if (!editable.value || flight.busy) return
+  selectedGroup.value = group
   assignUserId.value = null
   showAssignDialog.value = true
 }
 
-/** 選択中の対象ロールに付与できる権限か（課金権限は DEPUTY_ADMIN 向けのみ等。BE が 400 にする組合せ）。 */
-const roleAllows = (item: PermissionCatalogItem) =>
-  item.assignableTargetRoles === undefined || item.assignableTargetRoles.includes(formTargetRole.value)
+/** 一覧を取り直すときは、割当の対象と入力を捨てる（古い内容を保存させない）。 */
+let closingForReload = false
+watch(loading, (now) => {
+  if (!now) return
+  closingForReload = true
+  showAssignDialog.value = false
+  selectedGroup.value = null
+  assignUserId.value = null
+  closingForReload = false
+})
 
-function toggle(id: number, checked: boolean) {
-  const next = new Set(selected.value)
-  if (checked) next.add(id)
-  else next.delete(id)
-  selected.value = next
+/** このページの単一進行。進行中は、ほかの書き込みの開始を止める。 */
+const flight = providePageFlight()
+/** 割当ダイアログの保存状態。 */
+const { saving, inputsLocked, dialogVisible: assignDialogVisible, whileSaving } = useSavingDialog(flight, showAssignDialog)
+const writes = useViewWriteOperations({
+  flight,
+  reloadSince,
+  scope: () => currentScope(),
+  listScopes,
+})
+/** hasValidScope でなければ null。 */
+function currentScope(): ViewScope | null {
+  if (apiScopeType.value === null || apiScopeId.value === null) return null
+  return { type: apiScopeType.value === 'TEAM' ? 'team' : 'organization', id: apiScopeId.value }
 }
-
-/** 選択中でカタログにある権限（BE の permissionIds は @NotEmpty のため 1 件以上必要）。 */
-const selectedCatalogItems = computed(() => catalog.value.filter(i => selected.value.has(i.id)))
-
-const canSave = computed(() => formName.value.trim().length > 0 && formName.value.length <= 100
-  && !catalogFailed.value && !catalogLoading.value
-  && selected.value.size > 0
-  && selectedCatalogItems.value.length > 0
-  && selectedCatalogItems.value.every(roleAllows))
-
-async function save() {
-  if (!editable.value || !canSave.value) return
-  saving.value = true
-  const gen = scopeGen
-  const body = { name: formName.value.trim(), targetRole: formTargetRole.value, permissionIds: [...selected.value] }
-  try {
-    if (editingGroup.value) {
-      await api(`/api/v1/admin/permission-groups/${editingGroup.value.id}`, { method: 'PUT', body })
-    }
-    else {
-      await api('/api/v1/admin/permission-groups', { method: 'POST', query: scopeQuery.value, body })
-    }
-    if (gen !== scopeGen) return
-    success(t('adminConsole.permissionGroups.saved'))
-    showForm.value = false
-    await load()
+/** 表示中のスコープのキー。操作ボタンは hasValidScope のときだけ出る。 */
+const keyOf = {
+  group: (groupId: number) => viewTargetKeys.group(currentScope()!, groupId),
+  duplicate: (groupId: number) => viewTargetKeys.duplicate(currentScope()!, groupId),
+  member: (userId: number) => viewTargetKeys.memberAssignment(currentScope()!, userId),
+}
+/** 同じメンバーの割当を書き換える応答を待っているか（どの画面からでも）。 */
+const assignWriting = computed(() =>
+  !!currentScope() && !!assignUserId.value && writes.isWriting(keyOf.member(assignUserId.value)))
+/** 複製の前の取り直し中のグループ（二重の複製を防ぐ）。 */
+const resolving = reactive(new Set<number>())
+/** グループ本体の書き込み中・取り直し待ちは、そのグループの割当・複製を始めさせない。 */
+const groupBusy = (groupId: number) => writes.isBusy(keyOf.group(groupId)) || resolving.has(groupId)
+/** 割当ダイアログの対象の内容が、まだ最新と確かめられていない。 */
+const assignGroupPending = computed(() =>
+  !!currentScope() && !!selectedGroup.value && writes.isLocked(keyOf.group(selectedGroup.value.id)))
+/**
+ * 書き込みの完了を待って一覧を取り直す（入力中は保留される取り直しを、ここで揃える）。一覧と同じ取得なので、
+ * 表示版・制限・操作可否も一緒に新しくなる。
+ */
+async function syncAssignGroup(groupId: number) {
+  const superseded = () => !showAssignDialog.value || selectedGroup.value?.id !== groupId
+  // 取り直しで入力中の別の作業が消えないよう、待つ間はほかの書き込みを始めさせない。
+  const done = flight.start()
+  let result: ReloadResult = 'discarded'
+  const latest = await writes.fetchLatest(keyOf.group(groupId), null,
+    async () => (result = await refresh()) === 'applied' ? groups.value : null, superseded).finally(() => done?.())
+  // 反映できなかった取り直し（画面の破棄など）の後は、何もしない。
+  if (latest === undefined || result === 'discarded') return
+  const found = latest?.find(group => group.id === groupId)
+  if (found) {
+    selectedGroup.value = found
+    return
   }
-  catch {
-    if (gen === scopeGen) showError(t('adminConsole.permissionGroups.saveError'))
+  if (latest === null) showError(t('adminConsole.permissionGroups.loadError'))
+  showAssignDialog.value = false
+}
+/** 一覧の行の操作の送信可能条件（操作権限・対象の行がある。`allowed` は行の追加の条件）。 */
+function rowSendable(groupId: number, allowed: (group: AdminPermissionGroup) => boolean = () => true): string | null {
+  const row = groups.value.find(group => group.id === groupId)
+  return editable.value && row && allowed(row) ? `${scopeKey()}:${groupId}` : null
+}
+const unrestricted = (group: AdminPermissionGroup) => !group.restrictedByExtendedScope
+/** 割当ダイアログの対象が、今の一覧で閉鎖中の割当禁止になっている。 */
+const assignRestricted = computed(() =>
+  groups.value.find(group => group.id === selectedGroup.value?.id)?.restrictedByExtendedScope === true)
+watch(() => showAssignDialog.value && assignGroupPending.value ? selectedGroup.value!.id : null, (groupId) => {
+  if (groupId !== null) void syncAssignGroup(groupId)
+})
+// 作成・編集ダイアログは自分で登録する。割当ダイアログは画面が持つので、ここで登録する。
+useInputRegistration(() => showAssignDialog.value)
+// ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
+// 取り直しのために割当を閉じるのは利用者の操作ではないので、数えない（拒否を知らせられるようにする）。
+watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiScopeType, apiScopeId], () => {
+  if (closingForReload) return
+  writes.invalidate()
+}, { flush: 'sync' })
+
+/** 保存対象の内容（見ていたものと同じかの比較用）。 */
+const contentOf = ({ name, targetRole, permissions }: AdminPermissionGroup) =>
+  JSON.stringify([name, targetRole, [...(permissions ?? [])].sort()])
+
+/** 一覧を取り直してロックを解消する。見ていた内容のままなら true。違えば知らせて、見直してもらう。 */
+async function resolveGroup(
+  group: AdminPermissionGroup,
+  rejectionOf?: (latest: AdminPermissionGroup) => string | null,
+): Promise<boolean> {
+  const scope = scopeKey()
+  const seen = contentOf(group)
+  resolving.add(group.id)
+  try {
+    let result: ReloadResult = 'discarded'
+    const latest = await writes.fetchLatest(keyOf.group(group.id), null,
+      async () => (result = await refresh()) === 'applied' ? groups.value : null, () => scope !== scopeKey() || !editable.value)
+    if (latest === undefined || result === 'discarded') return false
+    if (latest === null) {
+      showError(t('adminConsole.permissionGroups.loadError'))
+      return false
+    }
+    const found = latest.find(item => item.id === group.id)
+    const rejection = found && rejectionOf?.(found)
+    if (rejection) {
+      showError(rejection)
+      return false
+    }
+    if (found && contentOf(found) === seen) return true
+    showError(t('teamAffiliations.group_form.changed_elsewhere'))
+    return false
   }
   finally {
-    if (gen === scopeGen) saving.value = false
+    resolving.delete(group.id)
   }
 }
 
-async function duplicateGroup(group: PermissionGroup) {
-  if (!editable.value) return
-  const gen = scopeGen
-  try {
-    await api(`/api/v1/admin/permission-groups/${group.id}/duplicate`, { method: 'POST' })
-    if (gen !== scopeGen) return
-    success(t('adminConsole.permissionGroups.duplicated'))
-    await load()
+/**
+ * 一覧の行の内容を使う操作（複製・削除）の入口。失敗や照合の不一致の後で未解消のロックがあれば、画面の内容が古いかも
+ * しれないので、取り直して同じ内容のときだけ `operate` へ進む。
+ */
+async function withResolvedGroup(
+  group: AdminPermissionGroup,
+  operate: () => Promise<void>,
+  rejectionOf?: (latest: AdminPermissionGroup) => string | null,
+) {
+  if (!editable.value || flight.busy) return
+  if (writes.isLocked(keyOf.group(group.id))) {
+    // 取り直しも進行に含める（待つ間に作成・編集を始めると、取り直しで入力が消える）。
+    const done = flight.start()
+    if (!done) return
+    const resolved = await resolveGroup(group, rejectionOf).finally(done)
+    if (!resolved) return
   }
-  catch {
-    if (gen === scopeGen) showError(t('adminConsole.permissionGroups.duplicateError'))
-  }
+  await operate()
 }
 
-async function deleteGroup(group: PermissionGroup) {
-  if (!editable.value) return
+async function duplicateGroup(group: AdminPermissionGroup) {
+  if (groupBusy(group.id)) return
+  // 閉鎖中の割当禁止のグループは複製できない（BE は拒否する）。削除はできる。
+  await withResolvedGroup(group, () => duplicate(group),
+    latest => latest.restrictedByExtendedScope ? t('teamAffiliations.group_form.extended_scope_restricted') : null)
+}
+
+async function duplicate(group: AdminPermissionGroup) {
+  const formView = view.value
+  await writes.run({
+    target: keyOf.duplicate(group.id),
+    hold: 'write',
+    sendable: () => rowSendable(group.id, unrestricted),
+    write: () => groupApi.duplicatePermissionGroup(group.id, formView),
+    onSuccess: () => success(t('adminConsole.permissionGroups.duplicated')),
+    onFailure: () => showError(t('adminConsole.permissionGroups.duplicateError')),
+  })
+}
+
+async function deleteGroup(group: AdminPermissionGroup) {
+  await withResolvedGroup(group, () => confirmAndDelete(group))
+}
+
+async function confirmAndDelete(group: AdminPermissionGroup) {
   if (!confirm(t('adminConsole.permissionGroups.deleteConfirm', { name: group.name }))) return
-  const gen = scopeGen
-  try {
-    await api(`/api/v1/admin/permission-groups/${group.id}`, { method: 'DELETE' })
-    if (gen !== scopeGen) return
-    success(t('adminConsole.permissionGroups.deleted'))
-    await load()
-  }
-  catch {
-    if (gen === scopeGen) showError(t('adminConsole.permissionGroups.deleteError'))
-  }
+  await writes.run({
+    target: keyOf.group(group.id),
+    hold: 'refetch',
+    sendable: () => rowSendable(group.id),
+    write: () => groupApi.deletePermissionGroup(group.id),
+    onSuccess: () => success(t('adminConsole.permissionGroups.deleted')),
+    onFailure: () => showError(t('adminConsole.permissionGroups.deleteError')),
+  })
 }
 
 async function assignToUser() {
-  if (!editable.value || !assignTarget.value || !assignUserId.value) return
-  saving.value = true
-  const gen = scopeGen
-  try {
-    await api(
-      `/api/v1/admin/permission-groups/${assignTarget.value.id}/assign/${assignUserId.value}`,
-      { method: 'PATCH', query: scopeQuery.value },
-    )
-    if (gen !== scopeGen) return
-    success(t('adminConsole.permissionGroups.assigned'))
-    showAssignDialog.value = false
-  }
-  catch {
-    if (gen === scopeGen) showError(t('adminConsole.permissionGroups.assignError'))
-  }
-  finally {
-    if (gen === scopeGen) saving.value = false
-  }
+  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value || flight.busy) return
+  const groupId = selectedGroup.value.id
+  const userId = assignUserId.value
+  const scope = apiScope.value
+  const formView = view.value
+  await whileSaving(() => writes.run({
+    target: keyOf.member(userId),
+    hold: 'foreign',
+    sendable: () => {
+      const row = rowSendable(groupId, unrestricted)
+      return row !== null && showAssignDialog.value && selectedGroup.value?.id === groupId && assignUserId.value === userId
+        ? `${row}:${userId}`
+        : null
+    },
+    write: () => groupApi.assignPermissionGroup(scope, groupId, userId, formView),
+    onSuccess: (current) => {
+      success(t('adminConsole.permissionGroups.assigned'))
+      if (current) showAssignDialog.value = false
+    },
+    onFailure: () => showError(t('adminConsole.permissionGroups.assignError')),
+  }))
 }
 
+// 操作できなくなったら、開いているダイアログと入力を捨てる。
+watch(editable, (now) => {
+  if (now) return
+  closeForm()
+  showAssignDialog.value = false
+  selectedGroup.value = null
+  assignUserId.value = null
+})
+
 watch([apiScopeType, apiScopeId], () => {
-  resetScopedState()
+  closeForm()
+  showAssignDialog.value = false
+  selectedGroup.value = null
+  assignUserId.value = null
   void load()
 })
-whenAdminGuardReady(ready, load)
+whenAdminGuardReady(ready, () => {
+  void load()
+})
 </script>
 
 <template>
@@ -348,12 +432,12 @@ whenAdminGuardReady(ready, load)
         </template>
       </PageHeader>
       <Button
-        v-if="editable"
+        v-if="editable && !loadFailed"
         :label="t('adminConsole.permissionGroups.create')"
         icon="pi pi-plus"
-        :disabled="!hasValidScope"
+        :disabled="!hasValidScope || loading || flight.busy"
         data-testid="permission-group-create"
-        @click="openForm(null)"
+        @click="openCreate()"
       />
     </div>
 
@@ -362,7 +446,7 @@ whenAdminGuardReady(ready, load)
     <PageLoading v-else-if="loading" />
 
     <Message
-      v-else-if="listFailed"
+      v-else-if="loadFailed"
       severity="error"
       class="mb-4"
       data-testid="permission-groups-load-error"
@@ -414,10 +498,19 @@ whenAdminGuardReady(ready, load)
         <template #empty>
           <div class="py-8 text-center text-surface-500">{{ t('adminConsole.permissionGroups.empty') }}</div>
         </template>
-        <Column field="name" :header="t('adminConsole.permissionGroups.colName')" />
+        <Column field="name" :header="t('adminConsole.permissionGroups.colName')">
+          <template #body="{ data }">
+            <span>{{ data.name }}</span>
+            <span
+              v-if="data.restrictedByExtendedScope"
+              class="block text-xs text-amber-600"
+              :data-testid="`group-restricted-${data.id}`"
+            >{{ t('teamAffiliations.group_form.extended_scope_restricted') }}</span>
+          </template>
+        </Column>
         <Column :header="t('adminConsole.permissionGroups.colPermissions')" style="width: 140px">
           <template #body="{ data }">
-            <Tag :value="t('adminConsole.permissionGroups.permissionCount', { count: data.permissions.length })" severity="info" />
+            <Tag :value="t('adminConsole.permissionGroups.permissionCount', { count: data.permissions?.length ?? 0 })" severity="info" />
           </template>
         </Column>
         <Column :header="t('adminConsole.permissionGroups.colCreatedAt')" style="width: 140px">
@@ -428,81 +521,59 @@ whenAdminGuardReady(ready, load)
         <Column v-if="editable" :header="t('adminConsole.permissionGroups.colActions')" style="width: 260px">
           <template #body="{ data }">
             <div class="flex flex-wrap gap-1">
-              <Button :label="t('adminConsole.permissionGroups.edit')" size="small" class="shrink-0 whitespace-nowrap" severity="info" text :data-testid="`permission-group-edit-${data.id}`" @click="openForm(data)" />
-              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
-              <Button :label="t('adminConsole.permissionGroups.assign')" size="small" class="shrink-0 whitespace-nowrap" severity="success" text :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
-              <Button :label="t('adminConsole.permissionGroups.delete')" size="small" class="shrink-0 whitespace-nowrap" severity="danger" text :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
+              <Button :label="t('adminConsole.permissionGroups.edit')" size="small" class="shrink-0 whitespace-nowrap" severity="info" text :disabled="flight.busy" :data-testid="`permission-group-edit-${data.id}`" @click="openEdit(data)" />
+              <Button :label="t('adminConsole.permissionGroups.duplicate')" size="small" class="shrink-0 whitespace-nowrap" severity="secondary" text :loading="groupBusy(data.id)" :disabled="flight.busy || data.restrictedByExtendedScope || groupBusy(data.id) || writes.isWriting(keyOf.duplicate(data.id))" :data-testid="`permission-group-duplicate-${data.id}`" @click="duplicateGroup(data)" />
+              <Button :label="t('adminConsole.permissionGroups.assign')" size="small" class="shrink-0 whitespace-nowrap" severity="success" text :loading="groupBusy(data.id)" :disabled="flight.busy || data.restrictedByExtendedScope || groupBusy(data.id)" :data-testid="`permission-group-assign-${data.id}`" @click="openAssign(data)" />
+              <Button :label="t('adminConsole.permissionGroups.delete')" size="small" class="shrink-0 whitespace-nowrap" severity="danger" text :disabled="flight.busy || writes.isWriting(keyOf.group(data.id))" :data-testid="`permission-group-delete-${data.id}`" @click="deleteGroup(data)" />
             </div>
           </template>
         </Column>
       </DataTable>
     </template>
 
-    <!-- 作成・編集ダイアログ（スコープの ADMIN 本人だけ） -->
-    <Dialog
+    <!-- 作成・編集ダイアログ（スコープの ADMIN 本人だけ。チーム・組織の画面と共通） -->
+    <TeamPermissionGroupFormDialog
       v-if="editable"
       v-model:visible="showForm"
-      :header="editingGroup ? t('teamAffiliations.group_form.edit_title') : t('teamAffiliations.group_form.create_title')"
-      :style="{ width: '560px' }"
-      modal
-    >
-      <form class="flex flex-col gap-4" @submit.prevent="save">
-        <div>
-          <label for="admin-pg-name" class="mb-1 block text-sm font-medium">{{ t('teamAffiliations.group_form.name') }}</label>
-          <InputText id="admin-pg-name" v-model="formName" class="w-full" maxlength="100" data-testid="admin-pg-name" />
-        </div>
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ t('teamAffiliations.group_form.target_role') }}</label>
-          <Select v-model="formTargetRole" :options="roleOptions" option-label="label" option-value="value" class="w-full" />
-          <p class="mt-1 text-xs text-surface-500">{{ t('teamAffiliations.group_form.target_role_hint') }}</p>
-        </div>
-        <div>
-          <span class="mb-2 block text-sm font-medium">{{ t('teamAffiliations.group_form.permissions') }}</span>
-          <div v-if="catalogLoading" class="flex justify-center py-4">
-            <ProgressSpinner style="width: 2rem; height: 2rem" />
-          </div>
-          <Message v-else-if="catalogFailed" severity="error">{{ t('teamAffiliations.group_form.load_error') }}</Message>
-          <div v-else class="grid grid-cols-1 gap-2 rounded-lg border border-surface-300 p-3 sm:grid-cols-2">
-            <label
-              v-for="item in catalog"
-              :key="item.id"
-              class="flex items-center gap-2 text-sm"
-              :data-testid="`permission-option-${item.id}`"
-            >
-              <Checkbox
-                :model-value="selected.has(item.id)"
-                :binary="true"
-                :disabled="!selected.has(item.id) && !roleAllows(item)"
-                @update:model-value="(v: boolean) => toggle(item.id, v)"
-              />
-              <span>{{ permissionLabel(t, item.name) }}</span>
-              <span v-if="!roleAllows(item)" class="text-xs text-amber-600">{{ t('teamAffiliations.group_form.role_reason') }}</span>
-            </label>
-          </div>
-        </div>
-        <div class="flex justify-end gap-2">
-          <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text @click="showForm = false" />
-          <Button :label="t('teamAffiliations.group_form.save')" type="submit" :loading="saving" :disabled="!canSave" />
-        </div>
-      </form>
-    </Dialog>
+      :scope-type="apiScopeType === 'ORGANIZATION' ? 'organization' : 'team'"
+      team-slug=""
+      :team-id="apiScopeId"
+      :group="editingGroup"
+      :can-grant-admin-only="editable"
+      :groups-view="view"
+      :groups-loading="loading"
+      :generation="generation"
+      :reload-since="reloadSince"
+      :submit="submitForm"
+      :fetch-groups="() => groupApi.getPermissionGroupsWithView(apiScope)"
+      :hide-file-options="!fileOptionsAvailable"
+      name-testid="admin-pg-name"
+      @saved="onSaved"
+      @reload="load"
+    />
 
     <!-- ユーザー割り当てダイアログ（スコープの ADMIN 本人だけ） -->
     <Dialog
       v-if="editable"
-      v-model:visible="showAssignDialog"
-      :header="t('adminConsole.permissionGroups.assignTitle', { name: assignTarget?.name ?? '' })"
+      v-model:visible="assignDialogVisible"
+      :closable="!saving"
+      :close-on-escape="!saving"
+      :dismissable-mask="false"
+      :header="t('adminConsole.permissionGroups.assignTitle', { name: selectedGroup?.name ?? '' })"
       :style="{ width: '400px' }"
       modal
     >
       <div class="flex flex-col gap-4">
         <div>
           <label for="admin-pg-assign-user" class="mb-1 block text-sm font-medium">{{ t('adminConsole.permissionGroups.userId') }}</label>
-          <InputNumber v-model="assignUserId" input-id="admin-pg-assign-user" class="w-full" />
+          <InputNumber v-model="assignUserId" input-id="admin-pg-assign-user" class="w-full" :disabled="inputsLocked" />
         </div>
+        <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">
+          {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
+        </Message>
         <div class="flex justify-end gap-2">
-          <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text @click="showAssignDialog = false" />
-          <Button :label="t('adminConsole.permissionGroups.assign')" :loading="saving" :disabled="!assignUserId" @click="assignToUser" />
+          <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text :disabled="saving" data-testid="admin-pg-assign-cancel" @click="showAssignDialog = false" />
+          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || assignWriting || assignGroupPending || assignRestricted || flight.busy" @click="assignToUser" />
         </div>
       </div>
     </Dialog>

@@ -1,3 +1,4 @@
+import { extendedScopeViewHeaders, fetchWithView, type ExtendedScopeView } from '~/constants/extendedScopeView'
 import type { components } from '~/types/generated'
 import type { MemberResponse } from '~/types/member'
 import type { OrganizationResponse } from '~/types/organization'
@@ -47,6 +48,8 @@ interface PermissionGroupResponse {
   createdAt: string
   /** 範囲外機能の閉鎖中に、このグループが保持している範囲外の権限名（外せない。開放中は空。陣 A4-7 T3a）。 */
   retainedByExtendedScope?: string[]
+  /** 範囲外機能の閉鎖中に、範囲外の権限を含むグループか（新しく付けられず、対象ロールも変えられない）。 */
+  restrictedByExtendedScope?: boolean
 }
 
 interface BlockResponse {
@@ -326,19 +329,19 @@ export function useOrganizationApi() {
   }
 
   // === 権限グループ管理 ===
-  async function getPermissionGroups(orgSlug: string) {
-    return api<{ data: PermissionGroupResponse[] }>(
-      `/api/v1/organizations/${orgSlug}/permission-groups`,
-    )
+  /** 版付き（陣 A4-7 T8a）。表示版は一覧と一緒に持ち、割当・更新の保存に添える。 */
+  async function getPermissionGroupsWithView(orgSlug: string) {
+    return fetchWithView<{ data: PermissionGroupResponse[] }>(api, `/api/v1/organizations/${orgSlug}/permission-groups`)
   }
 
   async function createPermissionGroup(
     orgSlug: string,
     body: { name: string; targetRole: string; permissionIds: number[] },
+    view: ExtendedScopeView | null = null,
   ) {
     return api<{ data: PermissionGroupResponse }>(
       `/api/v1/organizations/${orgSlug}/permission-groups`,
-      { method: 'POST', body },
+      { method: 'POST', body, ...extendedScopeViewHeaders(view) },
     )
   }
 
@@ -346,10 +349,11 @@ export function useOrganizationApi() {
     orgSlug: string,
     groupId: number,
     body: { name: string; targetRole: string; permissionIds: number[] },
+    view: ExtendedScopeView | null = null,
   ) {
     return api<{ data: PermissionGroupResponse }>(
       `/api/v1/organizations/${orgSlug}/permission-groups/${groupId}`,
-      { method: 'PATCH', body },
+      { method: 'PATCH', body, ...extendedScopeViewHeaders(view) },
     )
   }
 
@@ -357,10 +361,16 @@ export function useOrganizationApi() {
     return api(`/api/v1/organizations/${orgSlug}/permission-groups/${groupId}`, { method: 'DELETE' })
   }
 
-  async function assignPermissionGroups(orgSlug: string, userId: number, groupIds: number[]) {
+  async function assignPermissionGroups(
+    orgSlug: string,
+    userId: number,
+    groupIds: number[],
+    view: ExtendedScopeView | null = null,
+  ) {
     return api(`/api/v1/organizations/${orgSlug}/members/${userId}/permission-groups`, {
       method: 'PUT',
       body: { groupIds },
+      ...extendedScopeViewHeaders(view),
     })
   }
 
@@ -484,7 +494,7 @@ export function useOrganizationApi() {
     bulkApproveSupporterApplications,
     getSupporterSettings,
     updateSupporterSettings,
-    getPermissionGroups,
+    getPermissionGroupsWithView,
     createPermissionGroup,
     updatePermissionGroup,
     deletePermissionGroup,

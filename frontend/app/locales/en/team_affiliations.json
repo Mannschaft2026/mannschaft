@@ -108,13 +108,16 @@
       "save_error": "Could not save. Please try again later.",
       "diff_add": "Add: {groups}",
       "diff_remove": "Remove: {groups}",
+      "assigned_changed": "This member's assignment has been updated. Reload and make your changes again",
+      "removed_groups": "Deleted groups were removed from the selection: {groups}",
       "current_unknown": "The current assignment could not be loaded, so saving is disabled to avoid removing existing groups. Reload the member list and try again.",
       "admin_only_locked": "Only the team admin themselves can assign or remove permission groups (deputy admins can only view them)",
       "role_mismatch": "Target role mismatch (this member is {role})",
       "role_mismatch_remove": "Groups whose target role no longer matches are still assigned ({groups}). Uncheck them before saving (they cannot be checked again)",
       "assigned_admin_only": "This member has permission groups assigned, so only an admin can remove them or change their role",
       "assigned_admin_only_short": "Admin only",
-      "assigned_admin_only_forbidden": "Only an admin can do this. Removing, changing the role of, or blocking a member who has permission groups assigned is limited to the admin themselves"
+      "assigned_admin_only_forbidden": "Only an admin can do this. Removing, changing the role of, or blocking a member who has permission groups assigned is limited to the admin themselves",
+      "target_missing": "This member is no longer in the list."
     },
     "group_form": {
       "create_title": "Create permission group",
@@ -134,6 +137,7 @@
       "admin_only_locked": "Only the team admin themselves can create or change permission groups (deputy admins can only view them)",
       "role_reason": "Cannot be granted to this target role (billing permissions are for deputy admins only)",
       "role_conflict": "This group includes permissions that cannot be granted to the selected target role, so it could not be assigned to anyone. Review the target role or the permissions",
+      "extended_scope_restricted": "This group includes permissions for features that are not currently offered. It cannot be newly assigned and its target role cannot be changed (existing assignments can still be removed).",
       "retained_reason": "This permission is for a feature not currently offered, so it cannot be removed right now",
       "retained_notice": "Permissions for features not currently offered stay in this group and cannot be removed right now. You can remove them once the feature becomes available.",
       "retained_role_reason": "This group includes permissions for features not currently offered, so its target role cannot be changed right now",
@@ -141,7 +145,9 @@
       "chart_role_notice": "\"Manage charts\" is a permission for deputy administrators. Including it in a group whose target role is member does not allow handling charts; it only takes effect in groups for deputy administrators.",
       "member_group_notice": "When you assign a member-role group, that member gets only the permissions of the assigned groups instead of the default member permissions. If they also need the default permissions (such as managing schedules, files and posts), include them in this group.",
       "staff_deputy_notice": "Deputy admins can be assigned as staff even without this permission.",
-      "staff_org_notice": "The staff assignment permission only takes effect in team permission groups."
+      "staff_org_notice": "The staff assignment permission only takes effect in team permission groups.",
+      "changed_elsewhere": "This permission group was changed elsewhere. Reload it and try again.",
+      "reload": "Reload"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Change member roles",

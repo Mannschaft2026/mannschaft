@@ -1,4 +1,5 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
@@ -25,17 +26,25 @@ import { expectedPermissionLabel } from '../../helpers/permissionLabelExpectatio
 
 const orgCreate = vi.fn()
 const orgUpdate = vi.fn()
-vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ createPermissionGroup: orgCreate, updatePermissionGroup: orgUpdate }) }))
+vi.mock('~/composables/useOrganizationApi', () => ({ useOrganizationApi: () => ({ getPermissionGroupsWithView: () => Promise.resolve({ data: { data: editing.group ? [editing.group] : [] }, view: 'OPEN' }), createPermissionGroup: orgCreate, updatePermissionGroup: orgUpdate }) }))
 
 const listPermissionCatalog = vi.fn()
+const editing = vi.hoisted(() => ({ group: null as unknown }))
 const createPermissionGroup = vi.fn()
 const updatePermissionGroup = vi.fn()
 
 vi.mock('~/composables/usePermissionCatalogApi', () => ({
-  usePermissionCatalogApi: () => ({ listPermissionCatalog }),
+  usePermissionCatalogApi: () => ({
+    listPermissionCatalogWithView: (...args: unknown[]) => Promise.resolve(listPermissionCatalog(...args)).then(data => ({ data, view: 'OPEN' })),
+  }),
 }))
 vi.mock('~/composables/team/useTeamMembers', () => ({
-  useTeamMembers: () => ({ createPermissionGroup, updatePermissionGroup }),
+  useTeamMembers: () => ({
+    createPermissionGroup,
+    updatePermissionGroup,
+    // 更新は送る直前に一覧を取り直して照合する。編集中のグループは変わっていないものとする。
+    getPermissionGroupsWithView: () => Promise.resolve({ data: { data: editing.group ? [editing.group] : [] }, view: 'OPEN' }),
+  }),
 }))
 
 const BOTH = ['DEPUTY_ADMIN', 'MEMBER']
@@ -49,6 +58,7 @@ const catalog = [
 const stubs = { ...primeStubs, NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } }
 
 async function mountDialog(props: Record<string, unknown> = {}) {
+  editing.group = props.group ?? null
   const w = await mountSuspended(TeamPermissionGroupFormDialog, {
     props: { visible: true, teamSlug: 'team-1', teamId: 77, group: null, canGrantAdminOnly: true, ...props },
     global: { stubs },
@@ -56,6 +66,14 @@ async function mountDialog(props: Record<string, unknown> = {}) {
   await flushPromises()
   return w
 }
+
+// 範囲外の権限（MANAGE_SHIFTS 等）は開放が確認できたときだけ新しく選べる（陣 A4-7 T8a）。本 spec は開放を前提にする。
+beforeEach(() => {
+  useFeatureFlagStore().closureState = 'open'
+})
+
+// 保存中のロックはモジュールで持つので、前の試行の分を持ち越さない。
+beforeEach(() => resetViewWriteLocks())
 
 describe('TeamPermissionGroupFormDialog', () => {
   beforeEach(() => {
@@ -86,7 +104,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '加盟担当',
       targetRole: 'MEMBER',
       permissionIds: [1],
-    })
+    }, 'OPEN')
     expect(w.emitted('saved')).toHaveLength(1)
   })
 
@@ -113,7 +131,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '予定担当',
       targetRole: 'DEPUTY_ADMIN',
       permissionIds: [1, 2],
-    })
+    }, 'OPEN')
     expect(createPermissionGroup).not.toHaveBeenCalled()
   })
 
@@ -212,7 +230,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '予定+課金',
       targetRole: 'MEMBER',
       permissionIds: [2],
-    })
+    }, 'OPEN')
   })
 
   it('PF-15（A4-7 T3a）: 閉鎖中に保持される範囲外の権限（retainedByExtendedScope）はチェックを外せず、理由が出て、保存に含めて送る', async () => {
@@ -235,7 +253,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '予定+シフト改',
       targetRole: 'DEPUTY_ADMIN',
       permissionIds: [2, 4],
-    })
+    }, 'OPEN')
   })
 
   it('PF-17（A4-7 T3a）: 保持される範囲外の権限があるグループは対象ロールを変えられず理由が出る。保持対象は自動で外れない', async () => {
@@ -279,7 +297,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       name: '予定+シフト',
       targetRole: 'DEPUTY_ADMIN',
       permissionIds: [2],
-    })
+    }, 'OPEN')
   })
 
   it('PF-07: 保存後に「メンバー一覧で割り当てる」案内が出る', async () => {
@@ -341,7 +359,7 @@ describe('TeamPermissionGroupFormDialog', () => {
       await w.find('[data-testid="pf-perm-6"]').setValue(true)
       await w.find('[data-testid="pf-submit"]').trigger('click')
       await flushPromises()
-      expect(createPermissionGroup).toHaveBeenCalledWith('team-1', { name: '担当スタッフ', targetRole: 'MEMBER', permissionIds: [6] })
+      expect(createPermissionGroup).toHaveBeenCalledWith('team-1', { name: '担当スタッフ', targetRole: 'MEMBER', permissionIds: [6] }, 'OPEN')
     })
 
     it('PF-16: 担当スタッフの権限を副管理者向けに含めると「副管理者は権限が無くても担当になれる」注記が出る（メンバー向けでは出ない）', async () => {
@@ -435,7 +453,7 @@ describe('組織の権限グループ', () => {
     await w.find('[data-testid="pf-perm-1"]').setValue(true)
     await w.find('[data-testid="pf-submit"]').trigger('click')
     await flushPromises()
-    expect(orgCreate).toHaveBeenCalledWith('org-1', { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] })
+    expect(orgCreate).toHaveBeenCalledWith('org-1', { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] }, 'OPEN')
   })
   it('組織の既存グループをPATCHする', async () => {
     listPermissionCatalog.mockResolvedValue(catalog)
@@ -443,7 +461,7 @@ describe('組織の権限グループ', () => {
     const w = await mountDialog({ scopeType: 'organization', teamSlug: 'org-1', group: { id: 5, name: '担当', targetRole: 'DEPUTY_ADMIN', permissions: ['MANAGE_ORG_AFFILIATION'] } })
     await w.find('[data-testid="pf-submit"]').trigger('click')
     await flushPromises()
-    expect(orgUpdate).toHaveBeenCalledWith('org-1', 5, { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] })
+    expect(orgUpdate).toHaveBeenCalledWith('org-1', 5, { name: '担当', targetRole: 'DEPUTY_ADMIN', permissionIds: [1] }, 'OPEN')
   })
   it('操作できない場合はどの項目も選べず保存できない', async () => {
     listPermissionCatalog.mockResolvedValue(catalog)
