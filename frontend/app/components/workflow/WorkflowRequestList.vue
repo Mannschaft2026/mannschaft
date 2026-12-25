@@ -10,6 +10,7 @@ const emit = defineEmits<{
   select: [requestId: number]
 }>()
 
+const { t } = useI18n()
 const workflowApi = useWorkflowApi()
 const { formatDate } = useDatetime()
 
@@ -21,14 +22,14 @@ const rows = ref(20)
 
 const statusFilter = ref('')
 
-const statusOptions = [
-  { label: '全て', value: '' },
-  { label: '下書き', value: 'DRAFT' },
-  { label: '申請中', value: 'SUBMITTED' },
-  { label: '承認済', value: 'APPROVED' },
-  { label: '却下', value: 'REJECTED' },
-  { label: '取下げ', value: 'WITHDRAWN' },
-]
+const statusOptions = computed(() => [
+  { label: t('workflow.list.all'), value: '' },
+  { label: t('workflow.common.status_draft'), value: 'DRAFT' },
+  { label: t('workflow.common.status_submitted'), value: 'SUBMITTED' },
+  { label: t('workflow.common.status_approved'), value: 'APPROVED' },
+  { label: t('workflow.common.status_rejected'), value: 'REJECTED' },
+  { label: t('workflow.common.status_withdrawn'), value: 'WITHDRAWN' },
+])
 
 function statusSeverity(status: string) {
   switch (status) {
@@ -50,15 +51,15 @@ function statusSeverity(status: string) {
 function statusLabel(status: string) {
   switch (status) {
     case 'DRAFT':
-      return '下書き'
+      return t('workflow.common.status_draft')
     case 'SUBMITTED':
-      return '申請中'
+      return t('workflow.common.status_submitted')
     case 'APPROVED':
-      return '承認済'
+      return t('workflow.common.status_approved')
     case 'REJECTED':
-      return '却下'
+      return t('workflow.common.status_rejected')
     case 'WITHDRAWN':
-      return '取下げ'
+      return t('workflow.common.status_withdrawn')
     default:
       return status
   }
@@ -107,7 +108,7 @@ defineExpose({ refresh: loadRequests })
     <!-- フィルター -->
     <div class="mb-4 flex flex-wrap items-end gap-3">
       <div class="w-40">
-        <label class="mb-1 block text-xs font-medium">ステータス</label>
+        <label class="mb-1 block text-xs font-medium">{{ $t('label.status') }}</label>
         <Select
           v-model="statusFilter"
           :options="statusOptions"
@@ -130,44 +131,44 @@ defineExpose({ refresh: loadRequests })
       row-hover
       @page="onPage"
     >
-      <Column header="タイトル" field="title" style="min-width: 200px">
+      <Column :header="$t('workflow.common.title')" field="title" style="min-width: 200px">
         <template #body="{ data }">
           <NuxtLink
             :to="`/${props.scopeType === 'team' ? 'teams' : 'organizations'}/${props.scopeId}/workflows/${data.id}`"
             class="font-medium hover:text-primary"
             @click.prevent="emit('select', data.id)"
           >
-            {{ data.title || `申請 #${data.id}` }}
+            {{ data.title || $t('workflow.common.request_fallback', { id: data.id }) }}
           </NuxtLink>
         </template>
       </Column>
-      <Column header="ステータス" field="status" style="width: 120px">
+      <Column :header="$t('label.status')" field="status" style="width: 120px">
         <template #body="{ data }">
           <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column header="ステップ" style="width: 100px">
+      <Column :header="$t('workflow.list.step')" style="width: 100px">
         <template #body="{ data }">
           {{ data.currentStepOrder ?? '—' }}
         </template>
       </Column>
-      <Column header="申請日" style="width: 120px">
+      <Column :header="$t('workflow.list.requested_at')" style="width: 120px">
         <template #body="{ data }">
           {{ formatRequestDate(data.requestedAt) }}
         </template>
       </Column>
-      <Column header="作成日" style="width: 120px">
+      <Column :header="$t('workflow.list.created_at')" style="width: 120px">
         <template #body="{ data }">
           {{ formatRequestDate(data.createdAt) }}
         </template>
       </Column>
-      <Column header="操作" style="width: 80px">
+      <Column :header="$t('label.actions')" style="width: 80px">
         <template #body="{ data }">
           <Button icon="pi pi-eye" text rounded size="small" @click="emit('select', data.id)" />
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState icon="pi pi-file" message="申請はありません" />
+        <DashboardEmptyState icon="pi pi-file" :message="$t('workflow.list.empty')" />
       </template>
     </DataTable>
   </div>
