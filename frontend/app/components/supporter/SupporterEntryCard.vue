@@ -15,6 +15,15 @@ defineProps<{
 defineEmits<{ apply: [], cancel: [], refresh: [] }>()
 
 const { t } = useI18n()
+
+const heading = ref<HTMLElement | null>(null)
+const statusText = ref<HTMLElement | null>(null)
+
+/** 操作で押したボタンが消えた後のフォーカス先（出し分けの ScopeDeniedEntry が呼ぶ）。 */
+defineExpose({
+  focusHeading: () => heading.value?.focus(),
+  focusStatus: () => statusText.value?.focus(),
+})
 </script>
 
 <template>
@@ -23,7 +32,7 @@ const { t } = useI18n()
     data-testid="supporter-entry-card"
   >
     <i class="pi pi-heart text-4xl text-primary-500" aria-hidden="true" />
-    <h2 class="mt-4 break-words text-xl font-bold text-surface-800 dark:text-surface-100">
+    <h2 ref="heading" tabindex="-1" class="mt-4 break-words text-xl font-bold text-surface-800 dark:text-surface-100">
       {{ name }}
     </h2>
     <p class="mt-2 text-lg font-medium text-surface-700 dark:text-surface-200">
@@ -53,14 +62,21 @@ const { t } = useI18n()
         data-testid="supporter-entry-apply"
         @click="$emit('apply')"
       />
-      <template v-else>
+
+      <!-- live region は文言の差し込みより前から置く（一緒に差し込むと読み上げない支援技術がある） -->
+      <div role="status">
         <p
           v-if="followStatus === 'PENDING'"
+          ref="statusText"
+          tabindex="-1"
           class="text-sm font-medium text-surface-600 dark:text-surface-300"
           data-testid="supporter-entry-status"
         >
           {{ t('common.supporterEntry.statusPending') }}
         </p>
+      </div>
+
+      <template v-if="followStatus !== 'NONE'">
         <div class="flex flex-wrap justify-center gap-2">
           <Button
             v-if="followStatus === 'PENDING'"

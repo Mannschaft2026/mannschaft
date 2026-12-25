@@ -10,6 +10,8 @@ export type SupporterEntryView = 'idle' | 'loading' | 'entry' | 'pendingCancel' 
 
 type EntryResponse = components['schemas']['ApiResponseSupporterEntryResponse']
 type FollowStatusResponse = { data?: { status?: string } }
+/** 入口と本人の状態から決まる表示（入口カードのときだけ名前を持つ）。 */
+type Judgement = { view: 'entry' | 'pendingCancel' | 'notFound', name: string, followStatus: SupporterFollowStatus }
 
 const MESSAGE = {
   alreadyApplied: 'common.supporterEntry.alreadyApplied',
@@ -30,6 +32,7 @@ function toFollowStatus(value: string | undefined): SupporterFollowStatus {
  *   この除外は抽出スクリプトの `CLOSURE_GUARDED_SOURCES` に登録してあり、useSupporterEntry.closure.spec.ts が固定する。
  * - verifyDetail（親の childNotFound 経由）は先に詳細を 1 回取り、200 なら 'notFound'（閲覧できる所属者）。
  * - 入口 200 は 'entry'。入口 404 は本人の状態が PENDING なら 'pendingCancel'、それ以外は 'notFound'。
+ * - 申請が 409 SUPPORTER_001（古いタブなどで申請済み）なら、入口と本人の状態を取り直して表示を合わせる。
  * - slug 等が変わった後に届く旧い応答は捨てる。
  */
 export function useSupporterEntry(options: {
@@ -101,39 +104,56 @@ export function useSupporterEntry(options: {
     }
 
     try {
-      const res = await api<EntryResponse>(`/api/v1/${base}/${slug}/supporter-entry`)
-      if (!current()) return
-      name.value = res.data?.name ?? ''
-      followStatus.value = toFollowStatus(res.data?.followStatus)
-      view.value = 'entry'
-      return
+      const judgement = await judge(base, slug, current)
+      if (judgement) adopt(judgement)
     }
     catch (e) {
-      if (!current()) return
+      if (current()) fail(e)
+    }
+  }
+
+  /**
+   * 入口 GET（404 なら本人の状態）から表示を決める。`load()` と 409 後の取り直しで共通。
+   * 途中で `current()` が偽になったら以後の要求を出さず null を返す。判定できない失敗は投げる。
+   *
+   * @param confirmStatus 入口 200 でも状態 GET で本人の状態を確かめる（409 後の取り直し）
+   */
+  async function judge(base: string, slug: string, current: () => boolean, confirmStatus = false): Promise<Judgement | null> {
+    let entry: EntryResponse | null = null
+    try {
+      entry = await http()<EntryResponse>(`/api/v1/${base}/${slug}/supporter-entry`)
+    }
+    catch (e) {
+      if (!current()) return null
       const status = getLoadErrorHttpStatus(e)
       // 403（画面を開いた後の閉鎖など）も入口は出さない
-      if (status === 403) {
-        view.value = 'notFound'
-        return
-      }
-      if (status !== 404) {
-        fail(e)
-        return
-      }
+      if (status === 403) return { view: 'notFound', name: '', followStatus: 'NONE' }
+      if (status !== 404) throw e
+    }
+    if (!current()) return null
+
+    if (entry) {
+      const followStatus = confirmStatus ? await fetchStatus(base, slug) : toFollowStatus(entry.data?.followStatus)
+      return current() ? { view: 'entry', name: entry.data?.name ?? '', followStatus } : null
     }
 
     // 入口の資格が無くても、本人の承認待ちは取り消せるようにする（受け入れ OFF の後など）
     try {
-      const status = await fetchStatus(base, slug)
-      if (!current()) return
-      followStatus.value = status
-      view.value = status === 'PENDING' ? 'pendingCancel' : 'notFound'
+      const followStatus = await fetchStatus(base, slug)
+      if (!current()) return null
+      return { view: followStatus === 'PENDING' ? 'pendingCancel' : 'notFound', name: '', followStatus }
     }
     catch (e) {
-      if (!current()) return
-      if (isScopeNotFound(e)) view.value = 'notFound'
-      else fail(e)
+      if (!current()) return null
+      if (isScopeNotFound(e)) return { view: 'notFound', name: '', followStatus: 'NONE' }
+      throw e
     }
+  }
+
+  function adopt(judgement: Judgement) {
+    name.value = judgement.name
+    followStatus.value = judgement.followStatus
+    view.value = judgement.view
   }
 
   /**
@@ -143,6 +163,32 @@ export function useSupporterEntry(options: {
   function reportUnexpected(error: unknown) {
     const status = getLoadErrorHttpStatus(error)
     if (status === undefined || status >= 500) useErrorReport().captureQuiet(error, { context: 'supporter-entry' })
+  }
+
+  /** 入口カードを出したまま、状態の取り直しに失敗した理由を出す。 */
+  function showReloadFailure(error: unknown) {
+    messageKey.value = getLoadErrorHttpStatus(error) === 429 ? MESSAGE.rateLimited : MESSAGE.loadFailed
+    reportUnexpected(error)
+  }
+
+  /**
+   * 申請が 409（申請済み）だったときに表示を実態へ合わせる。閉鎖・slug 切替の後は何も呼ばない。
+   * 戻り値は承認済みだったか。
+   */
+  async function resyncAfterConflict(base: string, slug: string, mySeq: number): Promise<boolean> {
+    const current = () => mySeq === seq && enabled()
+    if (!current()) return false
+    messageKey.value = MESSAGE.alreadyApplied
+    try {
+      const judgement = await judge(base, slug, current, true)
+      if (!judgement) return false
+      adopt(judgement)
+      return judgement.followStatus === 'APPROVED'
+    }
+    catch (e) {
+      if (current()) showReloadFailure(e)
+      return false
+    }
   }
 
   /** 申請する。戻り値は申請後に承認済みになったか（呼び出し側が詳細を取り直す）。 */
@@ -172,7 +218,8 @@ export function useSupporterEntry(options: {
     catch (e) {
       if (mySeq !== seq) return false
       if (getLoadErrorHttpStatus(e) === 429) messageKey.value = MESSAGE.rateLimited
-      else if (getApiErrorCode(e) === 'SUPPORTER_001') messageKey.value = MESSAGE.alreadyApplied
+      // 取り直しが終わるまで送信中のままにする（finally は await の後）
+      else if (getApiErrorCode(e) === 'SUPPORTER_001') return await resyncAfterConflict(base, slug, mySeq)
       else messageKey.value = MESSAGE.applyFailed
       reportUnexpected(e)
       return false
@@ -221,8 +268,7 @@ export function useSupporterEntry(options: {
     }
     catch (e) {
       if (mySeq !== seq) return false
-      messageKey.value = getLoadErrorHttpStatus(e) === 429 ? MESSAGE.rateLimited : MESSAGE.loadFailed
-      reportUnexpected(e)
+      showReloadFailure(e)
       return false
     }
     finally {

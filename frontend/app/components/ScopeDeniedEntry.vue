@@ -40,8 +40,34 @@ async function onApproved() {
   if (!unmounted) await load()
 }
 
+const entryCard = ref<InstanceType<typeof SupporterEntryCard> | null>(null)
+const pendingCancelCard = ref<InstanceType<typeof SupporterPendingCancelCard> | null>(null)
+const scopeNotFound = ref<InstanceType<typeof ScopeNotFound> | null>(null)
+
+/**
+ * 申請・取消で表示が変わったら、新しい状態を表す要素へフォーカスを移す（押したボタンが消えて BODY に落ちないように）。
+ * 表示が変わらない失敗、応答待ちの間の slug 切替では動かさない。
+ */
+async function keepFocus<T>(operation: () => Promise<T>): Promise<T> {
+  const snapshot = () => `${view.value}:${followStatus.value}`
+  const slug = props.slug
+  const before = snapshot()
+  const result = await operation()
+  if (unmounted || props.slug !== slug || snapshot() === before) return result
+  await nextTick()
+  if (view.value === 'notFound') scopeNotFound.value?.focusHeading?.()
+  else if (view.value === 'pendingCancel') pendingCancelCard.value?.focusStatus()
+  else if (followStatus.value === 'PENDING') entryCard.value?.focusStatus()
+  else if (followStatus.value === 'NONE') entryCard.value?.focusHeading()
+  return result
+}
+
 async function onApply() {
-  if (await apply()) await onApproved()
+  if (await keepFocus(apply)) await onApproved()
+}
+
+async function onCancel() {
+  await keepFocus(cancel)
 }
 
 async function onRefresh() {
@@ -51,43 +77,48 @@ async function onRefresh() {
 
 <template>
   <div>
-    <div v-if="view === 'loading'" class="flex justify-center py-12">
-      <LoadingBounce />
-    </div>
-    <SupporterEntryCard
-      v-else-if="view === 'entry'"
-      :name="name"
-      :follow-status="followStatus"
-      :submitting="submitting"
-      :message-key="messageKey"
-      @apply="onApply"
-      @cancel="cancel"
-      @refresh="onRefresh"
-    />
-    <SupporterPendingCancelCard
-      v-else-if="view === 'pendingCancel'"
-      :submitting="submitting"
-      :message-key="messageKey"
-      @cancel="cancel"
-    />
-    <div
-      v-else-if="view === 'error'"
-      class="mx-auto max-w-2xl p-6 text-center"
-      role="alert"
-      data-testid="scope-denied-entry-error"
-    >
-      <p class="text-sm text-surface-700 dark:text-surface-200">
-        {{ $t(errorKey ?? 'common.supporterEntry.loadFailed') }}
-      </p>
-      <Button
-        class="mt-3 min-h-11"
-        outlined
-        :label="$t('common.supporterEntry.retry')"
-        data-testid="scope-denied-entry-retry"
-        @click="load"
+    <!-- 表示の切り替わりを読み上げる（この要素は差し替えず、中身だけが変わる） -->
+    <div aria-live="polite">
+      <div v-if="view === 'loading'" class="flex justify-center py-12">
+        <LoadingBounce />
+      </div>
+      <SupporterEntryCard
+        v-else-if="view === 'entry'"
+        ref="entryCard"
+        :name="name"
+        :follow-status="followStatus"
+        :submitting="submitting"
+        :message-key="messageKey"
+        @apply="onApply"
+        @cancel="onCancel"
+        @refresh="onRefresh"
       />
+      <SupporterPendingCancelCard
+        v-else-if="view === 'pendingCancel'"
+        ref="pendingCancelCard"
+        :submitting="submitting"
+        :message-key="messageKey"
+        @cancel="onCancel"
+      />
+      <div
+        v-else-if="view === 'error'"
+        class="mx-auto max-w-2xl p-6 text-center"
+        role="alert"
+        data-testid="scope-denied-entry-error"
+      >
+        <p class="text-sm text-surface-700 dark:text-surface-200">
+          {{ $t(errorKey ?? 'common.supporterEntry.loadFailed') }}
+        </p>
+        <Button
+          class="mt-3 min-h-11"
+          outlined
+          :label="$t('common.supporterEntry.retry')"
+          data-testid="scope-denied-entry-retry"
+          @click="load"
+        />
+      </div>
+      <ScopeNotFound v-else ref="scopeNotFound" />
     </div>
-    <ScopeNotFound v-else />
 
     <!-- カードの下の戻り導線（「見つかりません」は自前で持つ） -->
     <div v-if="view === 'entry' || view === 'pendingCancel'" class="text-center">
