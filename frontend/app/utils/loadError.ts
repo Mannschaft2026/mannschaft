@@ -39,6 +39,32 @@ export function isAssignedMemberAdminOnlyError(error: unknown): boolean {
   return getLoadErrorHttpStatus(error) === 403 && getApiErrorCode(error) === ASSIGNED_MEMBER_ADMIN_ONLY_CODE
 }
 
+/**
+ * 副管理者が、管理者・自分以外の副管理者を除名・降格しようとしたときに BE が返す業務エラーコード（403。CMP-261225-1332）。
+ */
+export const PEER_ADMIN_ONLY_CODE = 'ROLE_022'
+
+/** 管理者・副管理者の除名・降格が管理者だけに限られるための拒否（403 ROLE_022）か。 */
+export function isPeerAdminOnlyError(error: unknown): boolean {
+  return getLoadErrorHttpStatus(error) === 403 && getApiErrorCode(error) === PEER_ADMIN_ONLY_CODE
+}
+
+/** 最後の管理者を除名・変更しようとしたときに BE が返す業務エラーコード（409）。 */
+export const LAST_ADMIN_CODE = 'ROLE_004'
+
+/** 最後の管理者を外せないための拒否（409 ROLE_004）か。 */
+export function isLastAdminError(error: unknown): boolean {
+  return getLoadErrorHttpStatus(error) === 409 && getApiErrorCode(error) === LAST_ADMIN_CODE
+}
+
+/** 同じ立場以上の人をブロックしようとしたときに BE が返す業務エラーコード（403）。 */
+export const HIGHER_ROLE_BLOCK_CODE = 'ROLE_005'
+
+/** 同じ立場以上の人をブロックできないための拒否（403 ROLE_005）か。 */
+export function isHigherRoleBlockError(error: unknown): boolean {
+  return getLoadErrorHttpStatus(error) === 403 && getApiErrorCode(error) === HIGHER_ROLE_BLOCK_CODE
+}
+
 /** 範囲外機能の閉鎖キーが閉じているときに BE が返す業務エラーコード（403）。 */
 export const FEATURE_GATE_CLOSED_CODE = 'FEATURE_GATE_001'
 
