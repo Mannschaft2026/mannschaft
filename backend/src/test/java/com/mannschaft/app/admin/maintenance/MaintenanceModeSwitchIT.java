@@ -166,6 +166,35 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
         assertThat(live.getExpire(KEY, TimeUnit.SECONDS)).isBetween(1L, 30L);
     }
 
+    @Test
+    @DisplayName("AC-13: 予定の実施中に別のモードへ即時切替しても、「完了」で通常に戻る")
+    void AC13_実施中の別モードへの切替は完了で戻る() throws Exception {
+        MaintenanceScheduleEntity schedule = mode.schedule(MaintenanceMode.MAINTENANCE, MaintenanceStatus.SCHEDULED,
+                Duration.ofMinutes(5), Duration.ofMinutes(65));
+        assertThat(statusOf(activate(schedule))).isEqualTo(200);
+
+        assertThat(statusOf(put("{\"mode\":\"READ_ONLY\"}"))).isEqualTo(200);
+        assertThat(mode.modeInDb()).isEqualTo("READ_ONLY");
+        assertThat(statusOf(complete(schedule))).isEqualTo(200);
+
+        assertThat(mode.modeInDb()).isEqualTo("NORMAL");
+    }
+
+    @Test
+    @DisplayName("AC-13: 予定に由来しない即時切替は、その予定の「完了」で解除されない")
+    void AC13_由来しない予定の完了では戻さない() throws Exception {
+        MaintenanceScheduleEntity schedule = mode.schedule(MaintenanceMode.MAINTENANCE, MaintenanceStatus.SCHEDULED,
+                Duration.ofMinutes(5), Duration.ofMinutes(65));
+        assertThat(statusOf(activate(schedule))).isEqualTo(200);
+        assertThat(statusOf(put("{\"mode\":\"NORMAL\"}"))).as("いったん通常へ").isEqualTo(200);
+        assertThat(statusOf(put("{\"mode\":\"READ_ONLY\"}"))).as("予定と無関係の切替").isEqualTo(200);
+
+        assertThat(statusOf(complete(schedule))).isEqualTo(200);
+
+        assertThat(mode.statusInDb(schedule.getId())).isEqualTo("COMPLETED");
+        assertThat(mode.modeInDb()).as("即時切替は PUT NORMAL でしか戻らない").isEqualTo("READ_ONLY");
+    }
+
     // ===== AC-18 入力の検査と同じモード =====
 
     @ParameterizedTest(name = "{0}")
@@ -320,6 +349,8 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
         assertThat(data.path("message").asText()).isEqualTo("索引を作り直します");
         assertThat(data.path("changedBy").asLong()).isEqualTo(operatorId);
         assertThat(data.path("changedAt").asText()).isNotBlank();
+        assertThat(jdbc.queryForObject("SELECT ABS(TIMESTAMPDIFF(SECOND, changed_at, UTC_TIMESTAMP(6))) "
+                + "FROM maintenance_mode_state", Long.class)).as("変更日時は UTC で保存する").isLessThan(60L);
         assertThat(data.path("scheduleId").isNull() || data.path("scheduleId").isMissingNode())
                 .as("即時切替は予定に由来しない").isTrue();
     }

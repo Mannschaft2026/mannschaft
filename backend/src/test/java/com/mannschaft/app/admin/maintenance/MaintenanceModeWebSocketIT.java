@@ -74,8 +74,7 @@ class MaintenanceModeWebSocketIT extends AbstractMySqlIntegrationTest {
     private static final Duration WAIT = Duration.ofSeconds(10);
 
     /**
-     * 送信者へエラーを届ける宛先（本人だけが購読できるユーザー宛て）。設計書は届け方を定めていないため、この試練で
-     * 仮に置いた。変えるときはここだけ直す。
+     * 送信者へエラーを届ける宛先（本人だけが購読できるユーザー宛て。{@code /user/queue/errors} で購読する）。
      */
     private static final String ERROR_QUEUE = "/queue/errors";
 
@@ -173,6 +172,32 @@ class MaintenanceModeWebSocketIT extends AbstractMySqlIntegrationTest {
         await().atMost(WAIT).untilAsserted(() -> assertThat(errors.contains(MaintenanceModeFixture.codeOf(target)))
                 .as("送信者へ届いた内容: %s", errors.texts).isTrue());
         assertThat(sender.isConnected()).as("エラーの後も接続は切れない").isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SystemOperationMode.class, names = {"READ_ONLY", "MAINTENANCE"})
+    @DisplayName("AC-10: エラーは送信したセッションだけに届き、同じ利用者の別のセッション（別タブ）には届かない")
+    void AC10_エラーは同じ利用者の別セッションに届かない(SystemOperationMode target) throws Exception {
+        StompSession sender = connect(senderId);
+        StompSession otherTab = connect(senderId);
+        Inbox senderErrors = new Inbox();
+        Inbox otherErrors = new Inbox();
+        sender.subscribe("/user" + ERROR_QUEUE, senderErrors);
+        otherTab.subscribe("/user" + ERROR_QUEUE, otherErrors);
+        // 対照: 利用者宛てなら両方のセッションに届く（別タブの購読も成立している）。
+        await().atMost(WAIT).pollInterval(Duration.ofMillis(200)).until(() ->
+                canaryArrives(senderErrors) && otherErrors.contains("CANARY"));
+
+        mode.enter(target);
+        sendChat(sender, "blocked-" + UUID.randomUUID());
+
+        String code = MaintenanceModeFixture.codeOf(target);
+        await().atMost(WAIT).until(() -> senderErrors.contains(code));
+        // 別タブへも配信が続いていることを後続の合図で確かめてから、エラーが届いていないことを見る。
+        messaging.convertAndSendToUser(String.valueOf(senderId), ERROR_QUEUE, Map.of("text", "AFTER"));
+        await().atMost(WAIT).until(() -> otherErrors.contains("AFTER"));
+        awaitIdle();
+        assertThat(otherErrors.contains(code)).as("別タブへ届いた内容: %s", otherErrors.texts).isFalse();
     }
 
     @ParameterizedTest(name = "{0}")

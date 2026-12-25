@@ -19,12 +19,14 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.method.HandlerMethod;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -125,13 +127,48 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
     // ===== AC-3 書き込みを伴う GET =====
 
     @ParameterizedTest(name = "{0}")
-    @CsvSource({"/billing/checkout/success", "/billing/checkout/cancel", "/billing/portal/return",
-            "/billing/payment-action/return", "/api/v1/auth/oauth/google/callback", "/api/v1/auth/oauth/line/callback"})
-    @DisplayName("AC-3: 閲覧のみの間、書き込みを伴う GET は 503")
+    @ValueSource(strings = {"/billing/checkout/success", "/billing/checkout/cancel", "/billing/portal/return",
+            "/billing/payment-action/return", "/api/v1/auth/oauth/link/google/callback",
+            "/api/v1/auth/oauth/google/auth-url", "/api/v1/ads/unsubscribe", "/api/v1/ads/pixels/open"})
+    @DisplayName("AC-3: 閲覧のみの間、書き込みを伴う GET は 503（同じ処理が動く HEAD も）")
     void AC3_書き込みを伴うGETは止まる(String path) throws Exception {
         mode.enter(SystemOperationMode.READ_ONLY);
 
-        assertBlocked(get(path, null), SystemOperationMode.READ_ONLY, "GET " + path);
+        for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.HEAD)) {
+            MvcResult result = send(method, path, null, null);
+            assertBlocked(result, SystemOperationMode.READ_ONLY, method + " " + path);
+            assertThat(result.getHandler()).as("ハンドラに到達していない").isNull();
+        }
+
+        // 対照: 通常時は実在のハンドラへ届く（実在しないパスを並べても気付けないため）。
+        mode.enter(SystemOperationMode.NORMAL);
+        assertThat(get(path, null).getHandler()).as("%s は実在する", path).isInstanceOf(HandlerMethod.class);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"/billing/checkout/%73uccess", "/api/v1/auth/%6Fauth/google/auth-url",
+            "/api/v1/ads/%75nsubscribe", "/api/v1/ads/pixels/ope%6E"})
+    @DisplayName("AC-3: 閲覧のみの間、文字をエンコードしても書き込みを伴う GET を動かせない")
+    void AC3_エンコードしてもすり抜けられない(String rawPath) throws Exception {
+        enterAndProve(SystemOperationMode.READ_ONLY);
+
+        MvcResult result = mockMvc.perform(request(HttpMethod.GET, URI.create("http://localhost" + rawPath)))
+                .andReturn();
+
+        assertBlocked(result, SystemOperationMode.READ_ONLY, "GET " + rawPath);
+        assertThat(result.getHandler()).as("ハンドラに到達していない").isNull();
+    }
+
+    // ===== HEAD =====
+
+    @Test
+    @DisplayName("AC-1・2: HEAD は GET と同じ扱い（閲覧のみなら通り、全面停止なら 503）")
+    void AC2_HEADはGETと同じ扱い() throws Exception {
+        enterAndProve(SystemOperationMode.READ_ONLY);
+        assertThat(statusOf(send(HttpMethod.HEAD, MY_TODOS, memberToken, null))).as("閲覧のみ").isEqualTo(200);
+
+        mode.enter(SystemOperationMode.MAINTENANCE);
+        assertBlocked(send(HttpMethod.HEAD, MY_TODOS, memberToken, null), SystemOperationMode.MAINTENANCE, "HEAD");
     }
 
     // ===== AC-4・5 運営 API =====

@@ -11,15 +11,18 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -91,6 +94,22 @@ class PublicMaintenanceStatusIT extends AbstractMaintenanceModeIT {
         assertThat(data.path("mode").asText()).isEqualTo("MAINTENANCE");
         assertThat(data.path("endsAt").asText(null)).as("終了予定").isNotBlank();
         assertThat(data.path("upcoming")).as("実施中の予定は予告に載せない").isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC-27: 即時切替のメッセージは公開 API に出ない（運営 API では読める）")
+    void AC27_切替のメッセージは公開しない() throws Exception {
+        String message = "内部向けの覚え書き-" + UUID.randomUUID();
+        assertThat(statusOf(send(HttpMethod.PUT, MODE_API, operatorToken,
+                "{\"mode\":\"READ_ONLY\",\"message\":\"" + message + "\"}"))).isEqualTo(200);
+
+        MvcResult result = get(STATUS_API, null);
+
+        assertThat(statusOf(result)).isEqualTo(200);
+        assertThat(json(result).path("data").path("mode").asText()).isEqualTo("READ_ONLY");
+        assertThat(fields(json(result).path("data"))).containsExactlyInAnyOrder("mode", "endsAt", "upcoming");
+        assertThat(result.getResponse().getContentAsString(StandardCharsets.UTF_8)).doesNotContain(message);
+        assertThat(json(get(MODE_API, operatorToken)).path("data").path("message").asText()).isEqualTo(message);
     }
 
     /** 壁時計を固定して HTTP で読む（境界を1秒単位で見るため）。読み終えたら元の時計へ戻す。 */
