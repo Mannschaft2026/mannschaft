@@ -2,6 +2,7 @@
   "incident": {
     "page": {
       "title": "Gestión de incidentes",
+      "team_load_failed": "No se pudo cargar la información del equipo.",
       "org_load_failed": "No se pudo cargar la información de la organización.",
       "retry": "Reintentar",
       "status_open": "Abierto",

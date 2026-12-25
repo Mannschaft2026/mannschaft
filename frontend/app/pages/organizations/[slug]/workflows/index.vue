@@ -24,12 +24,12 @@ onMounted(() => loadPermissions())
 <template>
   <div>
     <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="ワークフロー申請" />
+      <PageHeader :title="$t('workflow.list.heading')" />
       <div class="flex gap-2">
         <NuxtLink :to="`/organizations/${orgSlug}/workflows/templates`">
-          <Button label="テンプレート管理" icon="pi pi-cog" outlined />
+          <Button :label="$t('workflow.list.manage_templates')" icon="pi pi-cog" outlined />
         </NuxtLink>
-        <Button label="新規申請" icon="pi pi-plus" @click="showCreateDialog = true" />
+        <Button :label="$t('workflow.common.new_request')" icon="pi pi-plus" @click="showCreateDialog = true" />
       </div>
     </div>
 
