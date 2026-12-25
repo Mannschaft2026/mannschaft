@@ -1,0 +1,16 @@
+{
+  "id": "C-e0e1f621-4708-4ef9-861f-23b608ce22f0",
+  "cmp": "CMP-261224-1541",
+  "owner": "412445e3-a860-4010-ae05-673ff5036900",
+  "paths": [
+    "frontend/app/pages/organizations/[slug]/residence-status/monitoring-visit-form.vue",
+    "frontend/app/pages/organizations/[slug]/residence-status/monitoring-visit-form.spec.ts",
+    "frontend/app/composables/useMonitoringVisitApi.ts",
+    "backend/src/main/java/com/mannschaft/app/residencestatus/controller/MonitoringCommitteeVisitController.java",
+    "backend/src/main/java/com/mannschaft/app/residencestatus/service/MonitoringCommitteeVisitService.java",
+    "backend/src/main/java/com/mannschaft/app/residencestatus/entity/MonitoringCommitteeVisit.java"
+  ],
+  "summary": "居住実態の訪問記録で対象者と訪問者が0になる不具合の修正（設計の承認待ち）",
+  "claimedAt": "2026-12-25T12:14:30.269Z",
+  "reviewAt": "2026-12-26T12:14:30.269Z"
+}
