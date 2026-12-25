@@ -13,15 +13,16 @@ import org.springframework.data.jpa.repository.Query;
 public interface FeedbackSubmissionRepository extends JpaRepository<FeedbackSubmissionEntity, Long> {
 
     /**
-     * スコープとステータスでフィードバック一覧を取得する。
+     * スコープとステータスでフィードバック一覧を新しい順に取得する。
+     * 同時刻の行がページ間で重複・欠落しないよう id で全順序にする。
      */
-    Page<FeedbackSubmissionEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+    Page<FeedbackSubmissionEntity> findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
             String scopeType, Long scopeId, FeedbackStatus status, Pageable pageable);
 
     /**
-     * スコープでフィードバック一覧を取得する。
+     * スコープでフィードバック一覧を新しい順に取得する。同時刻の行は id の降順。
      */
-    Page<FeedbackSubmissionEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+    Page<FeedbackSubmissionEntity> findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
             String scopeType, Long scopeId, Pageable pageable);
 
     /**
