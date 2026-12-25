@@ -398,6 +398,7 @@
       "reverse": "Diese Korrektur zurücknehmen",
       "historyTitle": "Korrekturverlauf",
       "historyEmpty": "Keine Korrekturen seit dem Abschluss",
+      "valuesHidden": "Stunden, Stundensatz und Betrag der einzelnen Einträge sind aufgrund fehlender Berechtigungen nicht verfügbar",
       "kind": {
         "ADD": "Hinzugefügt",
         "MODIFY": "Korrigiert",
