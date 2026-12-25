@@ -41,13 +41,18 @@ const busy = computed(() => running.get(props.checkId) ?? null)
 /** 最後の要求だけを反映する。選択を切り替えたあとに届いた古い応答は捨てる。 */
 let requestSeq = 0
 
+/**
+ * 詳細を先に取り、成功してから結果と未回答者を取る。見られない ID では詳細が 404・結果が 403 になるので、
+ * 同時に呼ぶと先に届いた方で案内が変わってしまう。
+ */
 async function fetchDetail(checkId: number): Promise<Detail> {
-  const [check, results, unresponded] = await Promise.all([
-    safetyApi.getSafetyCheck(checkId),
-    props.canManage ? safetyApi.getSafetyCheckResults(checkId) : null,
-    props.canManage ? safetyApi.getUnresponded(checkId) : null,
+  const { data: check } = await safetyApi.getSafetyCheck(checkId)
+  if (!props.canManage) return { check, results: null, unresponded: [] }
+  const [results, unresponded] = await Promise.all([
+    safetyApi.getSafetyCheckResults(checkId),
+    safetyApi.getUnresponded(checkId),
   ])
-  return { check: check.data, results: results?.data ?? null, unresponded: unresponded?.data ?? [] }
+  return { check, results: results.data, unresponded: unresponded.data }
 }
 
 /** 表示中の内容は残したまま取り直す（選択の切替では先に reset して読み込み表示にする）。 */

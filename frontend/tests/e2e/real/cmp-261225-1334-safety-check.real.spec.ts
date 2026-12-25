@@ -617,8 +617,6 @@ test('直リンク・再読込・戻るで同じ安否確認が出て、無い I
 
     // 存在しない・他チーム・同じ人が見られる別スコープの ID
     for (const [name, id] of [['missing', 999_999_999], ['foreign', foreign], ['org', orgCheck]] as const) {
-      // 管理者が他チームの ID を開く場合は応答の順で案内が変わるので、順を固定した下の検査で見る
-      if (name === 'foreign' && actor === world.admin) continue
       await openPage(page, checkUrl(world.team, id))
       await expect(page.getByTestId('safety-check-detail-error')).toContainText('お探しの情報を表示できませんでした', { timeout: 30_000 })
       await expect(detail(page)).toHaveCount(0)
@@ -628,7 +626,7 @@ test('直リンク・再読込・戻るで同じ安否確認が出て、無い I
       await expect(page.getByText(`${title}-${name}`)).toHaveCount(0)
       await expect(item(page, first)).toBeVisible()
       expect.soft(session.errors, `${name} のコンソールエラー`).toEqual([])
-      expect.soft(session.failures.filter((f) => !new RegExp(`^404 GET ${API_PATH}/${id}(/|$)|^403 GET ${API_PATH}/${id}/`).test(f)), name).toEqual([])
+      expect.soft(session.failures.filter((f) => !new RegExp(`^404 GET ${API_PATH}/${id}$`).test(f)), name).toEqual([])
       expect.soft(session.reports.filter((r) => !/: 40[34]\b/.test(r)), `${name} の内部報告`).toEqual([])
       session.failures.length = 0
       session.reports.length = 0
@@ -673,12 +671,11 @@ test('記録 0 件と管理者 1 人だけのチームで崩れず、発動か�
 })
 
 test('管理者が他チームの ID を開いたとき、詳細の応答が結果より遅くても「見つからない」と案内する', async ({ browser }) => {
-  // 既知の不具合: 他スコープの ID では詳細が 404、結果・未回答者が 403 を返し、画面は先に届いた失敗だけを使う。
-  // 403 が先だと「この画面をご利用いただけません」になり、案内が応答の順で変わる。直ったらこの行を外す。
-  test.fail()
+  // 他スコープの ID では詳細が 404、結果・未回答者が 403 を返す。403 に引きずられて案内が変わらないこと
   const title = `Foreign-${RUN}`
   const id = await seedCheck(world.outsider, world.otherTeam, title)
-  const { page } = await signIn(browser, world.admin)
+  const session = await signIn(browser, world.admin)
+  const { page } = session
   // 応答の中身は変えず、詳細だけを遅らせる
   await page.route((url) => url.pathname === `${API_PATH}/${id}`, async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1_000))
@@ -689,6 +686,10 @@ test('管理者が他チームの ID を開いたとき、詳細の応答が結�
   await expect(page.getByText(title)).toHaveCount(0)
   await shot(page, 'TEAM-11-foreign-admin-late')
   await expect(page.getByTestId('safety-check-detail-error')).toContainText('お探しの情報を表示できませんでした')
+  await expectSingleToast(page, ja('error.not_found'), 'foreign-late')
+  // 見られない ID の結果・未回答者は取りに行かない
+  expectProblems(session, [`404 GET ${API_PATH}/${id}`])
+  expect(session.calls.filter((c) => c.startsWith(`GET ${API_PATH}/${id}/`))).toEqual([])
 })
 
 test('英語で使う人には、無い ID を開いたときも英語だけで知らせる', async ({ browser }) => {
