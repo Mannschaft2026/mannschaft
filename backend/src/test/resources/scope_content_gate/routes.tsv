@@ -520,7 +520,7 @@ R-workflow-3	HTTP	GET /api/v1/{scopeType}/{scopeId}/workflow-templates/{template
 R-workflow-4	HTTP	GET /api/v1/{scopeType}/{scopeId}/workflow-templates	com.mannschaft.app.workflow.controller.WorkflowTemplateController#listTemplates	門	PR-W8	WorkflowScopeContentAccessMatrixIT#表に全読み取り経路が載っている	移行済み
 R-ws-1	WS	convertAndSend	com.mannschaft.app.chat.controller.ChatTypingController#handleTyping	WS	PR-WS	TeamContentWebSocketRevocationIT#除名退会メンバー行削除の直後から届かない	移行済み
 R-ws-2	WS	convertAndSend	com.mannschaft.app.chat.service.ChatChannelEventPublisher#send	WS	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
-R-ws-3	WS	convertAndSend	com.mannschaft.app.chat.service.ChatMessagePublisher#send	WS	PR-WS	TeamContentWebSocketRevocationIT#非公開化の直後から外したサポーターへ届かない	移行済み
+R-ws-3	WS	convertAndSend	com.mannschaft.app.chat.service.ChatMessagePublisher#sendNow	WS	PR-WS	TeamContentWebSocketRevocationIT#非公開化の直後から外したサポーターへ届かない	移行済み
 R-ws-4	WS	convertAndSend	com.mannschaft.app.corkboard.event.CorkboardEventListener#onCorkboardEvent	WS	PR-WS	TeamContentWebSocketRevocationIT#共有先から外したボードだけ止まる	移行済み
 R-ws-5	WS	convertAndSend	com.mannschaft.app.match.live.MatchLiveBroadcastListener#onMatchLiveUpdate	WS	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
 R-ws-6	WS	convertAndSendToUser	com.mannschaft.app.notification.service.NotificationDispatchService#sendViaWebSocket	WS	PR-WS	NotificationDispatchTeamContentCapTest	移行済み
