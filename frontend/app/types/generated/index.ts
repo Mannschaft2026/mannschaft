@@ -83605,8 +83605,50 @@ export interface components {
         ApiResponseListBatchJobLogResponse: {
             data?: components["schemas"]["BatchJobLogResponse"][];
         };
-        PagedResponseAppealResponse: {
-            data?: components["schemas"]["AppealResponse"][];
+        AdminAppealResponse: {
+            /**
+             * Format: int64
+             * @description 対象の対応（措置）ID
+             */
+            actionId: number;
+            /** @description 申立て理由。未送信（INVITED）のときは null */
+            appealReason: string | null;
+            /**
+             * Format: date-time
+             * @description 作成日時
+             */
+            createdAt: string;
+            /** @description 申請者の表示名。退会・削除済みで解決できないときは null */
+            displayName: string | null;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description 対象の通報ID
+             */
+            reportId: number;
+            /** @description 判定メモ。無いときは null */
+            reviewNote: string | null;
+            /**
+             * Format: date-time
+             * @description 判定日時。未判定のときは null
+             */
+            reviewedAt: string | null;
+            /**
+             * Format: int64
+             * @description 判定者のユーザーID。未判定のときは null
+             */
+            reviewedBy: number | null;
+            /** @enum {string} */
+            status: "INVITED" | "PENDING" | "ACCEPTED" | "REJECTED";
+            /**
+             * Format: int64
+             * @description 申請者のユーザーID
+             */
+            userId: number;
+        };
+        PagedResponseAdminAppealResponse: {
+            data?: components["schemas"]["AdminAppealResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
         PagedResponseAnnouncementResponse: {
@@ -171000,6 +171042,7 @@ export interface operations {
     getAppeals: {
         parameters: {
             query?: {
+                status?: "INVITED" | "PENDING" | "ACCEPTED" | "REJECTED";
                 page?: number;
                 size?: number;
             };
@@ -171015,7 +171058,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseAppealResponse"];
+                    "*/*": components["schemas"]["PagedResponseAdminAppealResponse"];
                 };
             };
         };
