@@ -1,18 +1,20 @@
 package com.mannschaft.app.onboarding.dto;
 
 import com.mannschaft.app.onboarding.OnboardingPresetCategory;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
 
 /**
  * システムプリセット更新リクエスト。
  */
 public record UpdatePresetRequest(
-        @Size(max = 200) String name,
-        @Size(max = 2000) String description,
+        @Size(max = 100) String name,
+        @Size(max = 500) String description,
         OnboardingPresetCategory category,
-        @Size(max = 5000) String welcomeMessage,
+        @Size(max = 1000) String welcomeMessage,
         Boolean isOrderEnforced,
-        Integer deadlineDays,
+        @Min(0) @Max(365) Integer deadlineDays,
         String stepsJson,
         Boolean isActive,
         Integer sortOrder
