@@ -13,6 +13,7 @@ import com.mannschaft.app.survey.entity.SurveyResponseEntity;
 import com.mannschaft.app.survey.repository.SurveyQuestionRepository;
 import com.mannschaft.app.survey.repository.SurveyRepository;
 import com.mannschaft.app.survey.repository.SurveyResponseRepository;
+import com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator;
 import com.mannschaft.app.survey.service.SurveyResultService;
 import com.mannschaft.app.survey.service.SurveySeriesService;
 import com.mannschaft.app.survey.service.SurveyService;
@@ -60,6 +61,9 @@ class SurveyPublishTargetCountSnapshotIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private SurveyResultService surveyResultService;
+
+    @Autowired
+    private SurveyRespondentAuthorDecorator authorDecorator;
 
     @Autowired
     private SurveySeriesService surveySeriesService;
@@ -357,7 +361,8 @@ class SurveyPublishTargetCountSnapshotIT extends AbstractMySqlIntegrationTest {
         surveyService.publishSurvey("ORGANIZATION", orgId, surveyId, false);
 
         // 公開直後・メンバー増減なしの同一データで突き合わせる。
-        List<RespondentResponse> respondents = surveyResultService.getRespondents(surveyId, creatorId);
+        List<RespondentResponse> respondents = authorDecorator.respondents(
+                surveyResultService.getRespondents(surveyId, creatorId));
 
         assertThat(reloadTargetCount(surveyId))
                 .as("公開時カウント（分母）と結果閲覧時の母集団件数が一致すること")
@@ -436,7 +441,8 @@ class SurveyPublishTargetCountSnapshotIT extends AbstractMySqlIntegrationTest {
         txTemplate.executeWithoutResult(s ->
                 MembershipTestHelper.insertMembership(em, latecomerId, ScopeType.TEAM, teamId, RoleKind.MEMBER));
 
-        List<RespondentResponse> respondents = surveyResultService.getRespondents(surveyId, creatorId);
+        List<RespondentResponse> respondents = authorDecorator.respondents(
+                surveyResultService.getRespondents(surveyId, creatorId));
 
         assertThat(respondents).extracting(RespondentResponse::getUserId)
                 .as("公開後に加入した人も未回答者一覧に現れること（都度算出・御裁可2）")

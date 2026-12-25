@@ -25,6 +25,23 @@ public interface TeamRecipientAccessQuery {
      */
     Set<Long> findActiveExplicitAdmins(Long teamId, Collection<Long> userIds);
 
+    /**
+     * {@link #findCurrentMembers} の複数チーム版（名無しさん第1弾 CMP-261222-2300 AC8: 招待カードの招待先が一覧に何チーム
+     * 並んでも照会を増やさない）。{@code teamIds × userIds} の直積のうち在籍のある組だけを、チーム ID → (ユーザー ID →
+     * 正規メンバー行の有無) で返す。条件は {@link #findCurrentMembers} と同一。余分な組は呼び出し側が捨てる。
+     */
+    Map<Long, Map<Long, Boolean>> findCurrentMembersByTeam(Collection<Long> teamIds, Collection<Long> userIds);
+
+    /** {@link #findActiveExplicitAdmins} の複数チーム版（チーム ID → ユーザー ID 集合。条件は同一）。 */
+    Map<Long, Set<Long>> findActiveExplicitAdminsByTeam(Collection<Long> teamIds, Collection<Long> userIds);
+
+    /**
+     * 複数組織について、組織に在籍する（{@code memberships} の {@code left_at IS NULL}。単体の {@code isMember}・
+     * {@code AccessControlService#listActiveMemberIds} と同じ条件）ユーザーを、組織 ID → ユーザー ID 集合で返す
+     * （名無しさん第1弾 CMP-261222-2300 AC8。招待カードの招待先の組織の数に比例して照会しない）。
+     */
+    Map<Long, Set<Long>> findCurrentOrganizationMembers(Collection<Long> organizationIds, Collection<Long> userIds);
+
     /** 担当スタッフになれる権限の名前（V308 でカタログへ登録。チームの MEMBER 向け権限グループ経由で MEMBER に付与する）。 */
     String SERVE_AS_STAFF_PERMISSION = "SERVE_AS_STAFF";
 

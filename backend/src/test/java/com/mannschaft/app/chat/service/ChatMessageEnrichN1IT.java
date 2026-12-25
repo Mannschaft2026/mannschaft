@@ -44,8 +44,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class ChatMessageEnrichN1IT extends AbstractMySqlIntegrationTest {
 
+    /**
+     * 名無しさん第1弾（CMP-261222-2300）で送信者の解決が tx 本体の外（{@link ChatMessagePresenter}）へ移ったため、
+     * 送信者まで含めた一覧全体の SQL 数を Facade の入口で数える（認可・送信者解決・閲覧者別の印を含めて件数に依存しない）。
+     */
     @Autowired
-    private ChatMessageService service;
+    private ChatMessageFacade service;
     @Autowired
     private ChatChannelRepository channelRepository;
     @Autowired

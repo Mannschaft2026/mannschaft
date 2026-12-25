@@ -1,10 +1,10 @@
 package com.mannschaft.app.survey.service;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.membership.authorship.AuthorScope;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.entity.ProxyInputRecordEntity;
 import com.mannschaft.app.proxy.repository.ProxyInputRecordRepository;
@@ -16,7 +16,6 @@ import com.mannschaft.app.survey.SurveyMapper;
 import com.mannschaft.app.survey.dto.SubmitResponseRequest;
 import com.mannschaft.app.survey.dto.SurveyResponseEntry;
 import com.mannschaft.app.survey.dto.UserResponseAnswerEntry;
-import com.mannschaft.app.survey.dto.UserResponseDetailResponse;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.entity.SurveyOptionEntity;
 import com.mannschaft.app.survey.entity.SurveyQuestionEntity;
@@ -61,7 +60,6 @@ public class SurveyResponseService {
     private final ProxyInputContext proxyInputContext;
     private final ProxyInputRecordRepository proxyInputRecordRepository;
     private final AccessControlService accessControlService;
-    private final UserRepository userRepository;
 
     /**
      * アンケートに回答を送信する。
@@ -195,21 +193,33 @@ public class SurveyResponseService {
     }
 
     /**
-     * 指定ユーザーの回答詳細を取得する（F05.4 §4.8 /responses/{userId}）。
+     * 個別回答の素材。回答者名の解決前なので、応答にはそのまま使わない。
+     * {@link SurveyRespondentAuthorDecorator} がトランザクションの外で名前を決める。
+     */
+    public record ResponseByUserMaterial(AuthorScope scope, Long surveyId, Long userId,
+                                         java.time.LocalDateTime respondedAt,
+                                         List<UserResponseAnswerEntry> answers) {
+    }
+
+    /**
+     * 指定ユーザーの回答詳細の素材を取得する（F05.4 §4.8 /responses/{userId}）。
      *
      * <p>認可:
      * <ul>
      *   <li>匿名アンケート（{@code is_anonymous=true}）の場合は無条件で 403</li>
      *   <li>ADMIN+ / 作成者 / {@code survey_result_viewers} 登録者のみ閲覧可</li>
      *   <li>指定ユーザーが未回答の場合 404</li>
+     *   <li>指定ユーザーが名無しの対象（スコープに在籍していない・退会受付中など）の場合も、
+     *       未回答と同じ 404（回答の有無と身元を結び付けさせない・CMP-261222-2300。
+     *       この判定は {@link SurveyRespondentAuthorDecorator#responseByUser} が行う）</li>
      * </ul>
      *
      * @param surveyId      対象アンケート ID
      * @param userId        回答取得対象ユーザー ID
      * @param currentUserId 操作実行者ユーザー ID
-     * @return 個別回答詳細
+     * @return 個別回答の素材
      */
-    public UserResponseDetailResponse getResponseByUser(Long surveyId, Long userId, Long currentUserId) {
+    public ResponseByUserMaterial getResponseByUser(Long surveyId, Long userId, Long currentUserId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
         requireNotHiddenDraft(survey, currentUserId);
 
@@ -231,7 +241,6 @@ public class SurveyResponseService {
         if (responses.isEmpty()) {
             throw new BusinessException(SurveyErrorCode.USER_RESPONSE_NOT_FOUND);
         }
-
         List<SurveyQuestionEntity> questions =
                 questionRepository.findBySurveyIdOrderByDisplayOrderAsc(surveyId);
         Map<Long, SurveyQuestionEntity> questionMap = questions.stream()
@@ -270,19 +279,14 @@ public class SurveyResponseService {
                     answerText));
         }
 
-        UserEntity user = userRepository.findById(userId).orElse(null);
-        String displayName = user != null
-                ? (user.getLastName() != null ? user.getLastName() : "") + " "
-                  + (user.getFirstName() != null ? user.getFirstName() : "")
-                : null;
-        UserResponseDetailResponse.UserSummary summary =
-                new UserResponseDetailResponse.UserSummary(userId, displayName != null ? displayName.trim() : null);
         // 未使用変数を黙らせるためのフィールド参照（questionMap は将来拡張用に保持）
         if (questionMap.isEmpty()) {
             log.debug("questionMap empty for surveyId={}", surveyId);
         }
 
-        return new UserResponseDetailResponse(surveyId, summary, respondedAt, answers);
+        // 判定スコープはアンケート実体から取る
+        AuthorScope scope = new AuthorScope(ScopeType.valueOf(survey.getScopeType()), survey.getScopeId());
+        return new ResponseByUserMaterial(scope, surveyId, userId, respondedAt, answers);
     }
 
     /**

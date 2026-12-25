@@ -220,7 +220,6 @@
       "delete": "Eliminar",
       "deleteConfirm": "¿Eliminar este comentario?",
       "deleted": "Este comentario fue eliminado",
-      "deletedAuthor": "Usuario eliminado",
       "closed": "Los comentarios de este evento están cerrados",
       "cancelled": "No puedes comentar en un evento cancelado",
       "updateSuccess": "Comentario actualizado",

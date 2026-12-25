@@ -325,5 +325,17 @@ class ChatMapperTest {
             assertThat(response.getSenderId()).isEqualTo(7L);
             assertThat(response.getContent().body()).isEqualTo("詳細");
         }
+
+        @Test
+        @DisplayName("名無しの送信者を渡すと senderId も null（名無しさん第1弾 CMP-261222-2300）")
+        void 名無しの送信者はsenderIdもnull() {
+            ChatMessageEntity entity = ChatMessageEntity.builder()
+                    .channelId(10L).senderId(7L).body("詳細").build();
+            MessageResponse response = mapper.toMessageResponseWithDetails(
+                    entity, List.of(), List.of(), MessageResponse.SenderDto.ANONYMOUS);
+            assertThat(response.getSenderId()).isNull();
+            assertThat(response.getSender().anonymous()).isTrue();
+            assertThat(response.getSender().id()).isNull();
+        }
     }
 }

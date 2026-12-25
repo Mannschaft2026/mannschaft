@@ -1,5 +1,6 @@
 package com.mannschaft.app.timeline.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.mannschaft.app.effortrecord.dto.EffortSharedRecord;
 import com.mannschaft.app.timeline.TimelinePostSourceType;
 import com.mannschaft.app.village.entity.enums.VillageEventNotificationType;
@@ -37,6 +38,22 @@ public class PostResponse {
     /** 投稿のみたよ実件数（閲覧者以外のリアクションも含む）。 */
     @Schema(description = "みたよ実件数", requiredMode = Schema.RequiredMode.REQUIRED)
     private final int mitayoCount;
+
+    /**
+     * 閲覧者自身の投稿か（名無しさん第1弾 CMP-261222-2300。サーバーが生の投稿者 ID と閲覧者を比べて判定する）。
+     * 名無しの行は {@code user.id}・{@code author.userId} を返さないため、FE は ID を比べずにこの値で本人判定する。
+     */
+    @JsonProperty("isMine")
+    @Schema(description = "閲覧者自身の投稿か（サーバー判定）", requiredMode = Schema.RequiredMode.REQUIRED)
+    private final boolean mine;
+
+    /** 閲覧者が本文を編集できるか（{@code TimelinePostAccessGuard} の編集資格と同じ判定）。 */
+    @Schema(description = "閲覧者が編集できるか（サーバー判定）", requiredMode = Schema.RequiredMode.REQUIRED)
+    private final boolean canEdit;
+
+    /** 閲覧者が削除できるか（本人、または在籍する ADMIN・MANAGE_POSTS 付き DEPUTY_ADMIN）。 */
+    @Schema(description = "閲覧者が削除できるか（サーバー判定）", requiredMode = Schema.RequiredMode.REQUIRED)
+    private final boolean canDelete;
 
     /**
      * 著者ユーザー（表示名・アバター）。個人集約タイムラインで enrich される。
@@ -119,8 +136,28 @@ public class PostResponse {
 
     public record PostAuditDto(LocalDateTime createdAt, LocalDateTime updatedAt) {}
 
-    /** 著者ユーザーの表示情報。FE の {@code TimelineUser} と 1:1 対応する。 */
-    public record PostUserDto(Long id, String displayName, String avatarUrl) {}
+    /**
+     * 著者ユーザーの表示情報。FE の {@code TimelineUser} と 1:1 対応する。
+     *
+     * <p>名無しさん第1弾（CMP-261222-2300）: TEAM/ORGANIZATION の投稿で投稿者がそのスコープに在籍しない行は
+     * {@code anonymous=true} で、{@code id}・{@code displayName}・{@code avatarUrl} はすべて null（文言は FE が持つ）。
+     * 在籍の行と第1弾の外（PERSONAL・PUBLIC 等）は {@code anonymous=false} で今と同じ値。</p>
+     */
+    public record PostUserDto(
+            @Schema(types = {"integer", "null"}) Long id,
+            @Schema(types = {"string", "null"}) String displayName,
+            @Schema(types = {"string", "null"}) String avatarUrl,
+            @Schema(description = "名無しさん（スコープに在籍しない投稿者）か", requiredMode = Schema.RequiredMode.REQUIRED)
+            boolean anonymous) {
+
+        /** 名無しの著者。 */
+        public static final PostUserDto ANONYMOUS = new PostUserDto(null, null, null, true);
+
+        /** 在籍している（または第1弾の外の）著者。 */
+        public PostUserDto(Long id, String displayName, String avatarUrl) {
+            this(id, displayName, avatarUrl, false);
+        }
+    }
 
     /** 代理投稿主体（team/org）の表示情報。FE の {@code PostedAs} と 1:1 対応する。 */
     public record PostPostedAsDto(String type, Long id, String name, String displayName,

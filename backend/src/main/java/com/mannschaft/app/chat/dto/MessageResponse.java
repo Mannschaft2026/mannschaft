@@ -1,5 +1,6 @@
 package com.mannschaft.app.chat.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
@@ -48,16 +49,57 @@ public class MessageResponse {
     private MessageAuditDto audit;
 
     /**
+     * 閲覧者が送信者本人か（名無しさん第1弾 CMP-261222-2300）。REST の応答にだけ載せ、WebSocket の配信には載せない
+     * （配信は全員同一内容。受け手は通知を受けたら単件取得で取り直す）。未設定（配信）のときは JSON に出さない。
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean isMine;
+
+    /** 閲覧者が編集できるか（送信者本人のみ）。REST の応答にだけ載せる。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean canEdit;
+
+    /** 閲覧者が削除できるか（送信者本人・チャンネル OWNER/ADMIN・スコープ ADMIN・SYSTEM_ADMIN）。REST の応答にだけ載せる。 */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean canDelete;
+
+    /**
+     * 閲覧者本人が付けたリアクションの絵文字（重複なし・付けた順。名無しさん第1弾 CMP-261222-2300 Codex 検分4回目 P2-2）。
+     *
+     * <p>チーム・組織のチャンネルでは、在籍していない人のリアクションの {@code userId} を null にする。閲覧者本人が
+     * 名無しの対象でも自分のリアクションを見分けて取り消せるよう、生の userId と閲覧者の比較で決めた本人の分をここに載せる。
+     * REST の応答にだけ載せ、WebSocket の配信には載せない（配信は全員同一内容。AC15）。未設定（配信）のときは JSON に
+     * 出さない。</p>
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<String> myReactions;
+
+    /**
      * 送信者の表示情報。
      *
-     * @param id          送信者ユーザーID
-     * @param displayName 表示名（{@link com.mannschaft.app.auth.entity.UserEntity#getDisplayName()}。null 時は "ユーザー"）
-     * @param avatarUrl   アバターURL（無い場合は null）
+     * <p>チーム・組織のチャンネル（{@code TEAM_*} / {@code ORG_*}）では、送信者がそのスコープに在籍していなければ
+     * 名無し（{@code anonymous=true}、{@code id / displayName / avatarUrl} はすべて null）。文言「名無しさん」は FE が持つ
+     * （名無しさん第1弾 CMP-261222-2300）。それ以外の種別（DM 等）は従来どおり（表示名が引けなければ "ユーザー"）。</p>
+     *
+     * @param id          送信者ユーザーID（名無しなら null）
+     * @param displayName 表示名（名無しなら null）
+     * @param avatarUrl   アバターURL（無い場合・名無しなら null）
+     * @param anonymous   名無しなら true
      */
     public record SenderDto(
             Long id,
             String displayName,
-            String avatarUrl) {}
+            String avatarUrl,
+            boolean anonymous) {
+
+        /** 名無しの送信者。 */
+        public static final SenderDto ANONYMOUS = new SenderDto(null, null, null, true);
+
+        /** 名前の出る送信者（{@code anonymous=false}）。 */
+        public SenderDto(Long id, String displayName, String avatarUrl) {
+            this(id, displayName, avatarUrl, false);
+        }
+    }
 
     public record MessageThreadDto(
             Long parentId,

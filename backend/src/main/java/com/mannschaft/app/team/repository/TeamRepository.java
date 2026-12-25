@@ -249,6 +249,13 @@ public interface TeamRepository
     Optional<TeamEntity> findByIdIncludingDeleted(@Param("id") Long id);
 
     /**
+     * 論理削除済みを含めて ID 集合で検索する（名無しさん第1弾 CMP-261222-2300 AC8: 招待カードの招待先の閉鎖状態を
+     * 一覧まとめて 1 回で読む。{@link #findByIdIncludingDeleted} の集合版）。
+     */
+    @Query(value = "SELECT * FROM teams WHERE id IN (:ids)", nativeQuery = true)
+    List<TeamEntity> findAllByIdInIncludingDeleted(@Param("ids") Collection<Long> ids);
+
+    /**
      * 復元専用: 削除済み・PROVISIONEDを含め、現行slugの一意索引でIDだけを取得する。
      * SYSTEM_ADMIN認可を済ませた復元経路だけで使い、通常のslug解決には流用しない。
      */

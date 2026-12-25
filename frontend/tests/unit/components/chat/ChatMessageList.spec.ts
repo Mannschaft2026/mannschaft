@@ -1,17 +1,13 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import ChatMessageList from '~/components/chat/message-panel/ChatMessageList.vue'
 import ChatMessageBubble from '~/components/chat/ChatMessageBubble.vue'
 import type { ChatMessageResponse } from '~/types/chat'
 
 /**
- * CMP-261105-1507 欠陥2: 一覧が各メッセージに「本人の投稿か」を渡していなかったため、
- * 本人にも編集・削除が出なかった。送信者 ID とログイン中ユーザー ID の一致で isMine を渡すことを固定する。
+ * CMP-261105-1507 欠陥2: 本人にも編集・削除が出なかった。CMP-261222-2300 で、本人・権限の判定は
+ * メッセージごとのサーバー判定（isMine / canEdit / canDelete）を吹き出しへ渡す形に変わった。
  */
-
-vi.mock('~/stores/useAuthStore', () => ({
-  useAuthStore: () => ({ user: { id: 42 }, isAuthenticated: false, loadFromStorage: vi.fn() }),
-}))
 
 function makeMessage(id: number, senderId: number | null): ChatMessageResponse {
   return {
@@ -38,11 +34,14 @@ function makeMessage(id: number, senderId: number | null): ChatMessageResponse {
     suggestBoardMigration: false,
     messageType: 'TEXT',
     inviteData: null,
+    isMine: senderId === 42,
+    canEdit: senderId === 42,
+    canDelete: senderId === 42,
   }
 }
 
-describe('ChatMessageList.vue（isMine の受け渡し）', () => {
-  it('ログイン中ユーザーの投稿にだけ isMine=true を渡す', async () => {
+describe('ChatMessageList.vue（サーバー判定の受け渡し）', () => {
+  it('各吹き出しにメッセージのフラグがそのまま渡る', async () => {
     const wrapper = await mountSuspended(ChatMessageList, {
       props: {
         messages: [makeMessage(1, 42), makeMessage(2, 7), makeMessage(3, null)],
@@ -53,7 +52,7 @@ describe('ChatMessageList.vue（isMine の受け渡し）', () => {
     })
     const bubbles = wrapper.findAllComponents(ChatMessageBubble)
     expect(bubbles).toHaveLength(3)
-    expect(bubbles.map((b) => b.props('isMine'))).toEqual([true, false, false])
+    expect(bubbles.map((b) => b.props('message').canEdit)).toEqual([true, false, false])
   })
 
   it('子の edit イベントを親へ中継する', async () => {

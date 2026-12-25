@@ -1,5 +1,6 @@
 package com.mannschaft.app.bulletin.controller;
 
+import com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.bulletin.ScopeType;
@@ -83,6 +84,7 @@ public class GlobalBulletinThreadController {
 
     private final BulletinThreadService threadService;
     private final BulletinReadFacade readFacade;
+    private final BulletinViewerResponseEnricher viewerEnricher;
     private final BulletinReadStatusService readStatusService;
     private final ObjectMapper objectMapper;
     private final BulletinScopeIdResolver scopeIdResolver;
@@ -119,15 +121,18 @@ public class GlobalBulletinThreadController {
             if (scopeVillageId == null) {
                 throw new BusinessException(CommonErrorCode.COMMON_001);
             }
-            result = threadService.listVillageThreads(scopeVillageId, categoryId, currentUserId, pageable);
+            result = viewerEnricher.threads(
+                    threadService.listVillageThreads(scopeVillageId, categoryId, currentUserId, pageable), currentUserId);
         } else {
             Long resolvedScopeId = scopeIdResolver.resolveGlobal(type, scopeId);
             // 大会/ディビジョンの閲覧認可は取引外（D-3T）。サービス呼び出しの前に通す。
             tournamentScopeAccessGuard.checkListView(type, resolvedScopeId, currentUserId);
             if (categoryId != null) {
-                result = threadService.listThreadsByCategory(type, resolvedScopeId, categoryId, currentUserId, pageable);
+                result = viewerEnricher.threads(
+                    threadService.listThreadsByCategory(type, resolvedScopeId, categoryId, currentUserId, pageable), currentUserId);
             } else {
-                result = threadService.listThreads(type, resolvedScopeId, currentUserId, pageable);
+                result = viewerEnricher.threads(
+                    threadService.listThreads(type, resolvedScopeId, currentUserId, pageable), currentUserId);
             }
         }
 
@@ -234,8 +239,8 @@ public class GlobalBulletinThreadController {
         // 大会/ディビジョンの投稿認可（閲覧権なし・スペース不在は 404 TOUR_029、閲覧可・投稿不可は 403 TOUR_031）。
         // 取引外（D-3T）でサービス呼び出しの前に通す。大会以外のスコープは何もしない。
         tournamentScopeAccessGuard.checkScopePost(type, scopeId, currentUserId);
-        ThreadResponse response = threadService.createThreadGlobal(
-                type, scopeId, currentUserId, request.toCreateThreadRequest());
+        ThreadResponse response = viewerEnricher.thread(threadService.createThreadGlobal(
+                type, scopeId, currentUserId, request.toCreateThreadRequest()), SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -254,7 +259,7 @@ public class GlobalBulletinThreadController {
             @Valid @RequestBody UpdateThreadRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadAuthorOrPost(threadId, currentUserId);
-        ThreadResponse response = threadService.updateThreadGlobal(threadId, currentUserId, request);
+        ThreadResponse response = viewerEnricher.thread(threadService.updateThreadGlobal(threadId, currentUserId, request), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -289,7 +294,7 @@ public class GlobalBulletinThreadController {
             @Valid @RequestBody ChangePriorityRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
-        ThreadResponse response = threadService.changePriorityGlobal(threadId, currentUserId, request.getPriority());
+        ThreadResponse response = viewerEnricher.thread(threadService.changePriorityGlobal(threadId, currentUserId, request.getPriority()), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -308,7 +313,7 @@ public class GlobalBulletinThreadController {
             @RequestBody SetPinRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
-        ThreadResponse response = threadService.setPinGlobal(threadId, currentUserId, request.resolvePinned());
+        ThreadResponse response = viewerEnricher.thread(threadService.setPinGlobal(threadId, currentUserId, request.resolvePinned()), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -327,7 +332,7 @@ public class GlobalBulletinThreadController {
             @RequestBody SetLockRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
-        ThreadResponse response = threadService.setLockGlobal(threadId, currentUserId, request.resolveLocked());
+        ThreadResponse response = viewerEnricher.thread(threadService.setLockGlobal(threadId, currentUserId, request.resolveLocked()), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -350,7 +355,7 @@ public class GlobalBulletinThreadController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         boolean isArchived = request == null || request.resolveArchived();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
-        ThreadResponse response = threadService.archiveGlobal(threadId, currentUserId, isArchived);
+        ThreadResponse response = viewerEnricher.thread(threadService.archiveGlobal(threadId, currentUserId, isArchived), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

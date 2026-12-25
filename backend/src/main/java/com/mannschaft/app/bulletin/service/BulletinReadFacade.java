@@ -27,6 +27,7 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class BulletinReadFacade {
     private final BulletinThreadService threadService;
+    private final BulletinViewerResponseEnricher viewerEnricher;
     private final BulletinAttachmentService attachmentService;
     private final BulletinAccessGuard accessGuard;
     private final ContentVisibilityChecker visibilityChecker;
@@ -43,14 +44,14 @@ public class BulletinReadFacade {
         var metadata = threadService.getReadMetadata(threadId);
         if (!metadata.scopeType().equals(type.name()) || !Objects.equals(metadata.scopeId(), scopeId)) throw notFound();
         assertReadable(metadata, viewer);
-        return threadService.getThread(type, scopeId, threadId, viewer);
+        return viewerEnricher.thread(threadService.getThread(type, scopeId, threadId, viewer), viewer);
     }
 
     public ThreadResponse getThreadGlobal(Long threadId, Long viewer) {
         var metadata = threadService.getReadMetadata(threadId);
         assertTournamentReadable(metadata, viewer, BulletinErrorCode.THREAD_NOT_FOUND);
         assertReadable(metadata, viewer);
-        return threadService.getThreadGlobal(threadId, viewer);
+        return viewerEnricher.thread(threadService.getThreadGlobal(threadId, viewer), viewer);
     }
 
     public BulletinThreadService.PreviewMetadata getPreviewMetadata(Long threadId, Long viewer) {
@@ -87,14 +88,14 @@ public class BulletinReadFacade {
         var metadata = threadService.getReadMetadata(threadId);
         assertTournamentReadable(metadata, viewer, BulletinErrorCode.THREAD_NOT_FOUND);
         assertReadable(metadata, viewer);
-        return attachmentService.listThreadAttachments(threadId, viewer);
+        return viewerEnricher.attachments(attachmentService.listThreadAttachments(threadId, viewer), viewer);
     }
 
     public List<AttachmentResponse> listReplyAttachments(Long replyId, Long viewer) {
         var metadata = attachmentService.getReplyReadMetadata(replyId);
         assertTournamentReadable(metadata, viewer, BulletinErrorCode.ATTACHMENT_TARGET_NOT_FOUND);
         assertReadable(metadata, viewer);
-        return attachmentService.listReplyAttachments(replyId, viewer);
+        return viewerEnricher.attachments(attachmentService.listReplyAttachments(replyId, viewer), viewer);
     }
 
     public AttachmentDownloadUrlResponse generateDownloadUrl(Long attachmentId, Long viewer) {

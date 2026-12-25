@@ -48,8 +48,8 @@ mockNuxtImport('useNotification', () => () => ({
 }))
 
 const RESPONDENTS: RespondentItem[] = [
-  { userId: 1, fullName: '回答 太郎', avatarUrl: null, hasResponded: true, respondedAt: null },
-  { userId: 2, fullName: '未回答 花子', avatarUrl: null, hasResponded: false, respondedAt: null },
+  { rowKey: '1', userId: 1, fullName: '回答 太郎', avatarUrl: null, hasResponded: true, respondedAt: null },
+  { rowKey: '2', userId: 2, fullName: '未回答 花子', avatarUrl: null, hasResponded: false, respondedAt: null },
 ]
 
 interface RemindDistribution {

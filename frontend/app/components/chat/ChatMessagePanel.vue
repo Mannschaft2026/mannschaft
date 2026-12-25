@@ -4,6 +4,7 @@ import type { ChatChannelResponse, ChatMessageResponse } from '~/types/chat'
 import {
   mapBeMessage,
   aggregateReactions,
+  mergeMyReactions,
   type BeMessageResponse,
   type BeReaction,
 } from '~/composables/chat/chatMessageMapper'
@@ -39,6 +40,7 @@ const { t } = useI18n()
 
 const {
   getMessages,
+  getMessage,
   sendTyping,
   addReaction,
   removeReaction,
@@ -140,10 +142,23 @@ function onActiveThreadSelected(threadId: number) {
   showActiveThreadsDrawer.value = false
 }
 
+/** チャンネルを切り替えるたびに進める世代。切り替え前に始めた取得の結果は、同じチャンネルへ戻っても使わない。 */
+let channelGeneration = 0
+
+/**
+ * 一覧を取得する。開始時のチャンネルと世代を覚えておき、応答が返るまでにチャンネルを切り替えていたら
+ * （A→B も A→B→A も）その応答は捨てる（一覧・カーソル・既読・読み込み中の表示を古い応答で書き換えない。CMP-261222-2300）。
+ */
 async function loadMessages(cursor?: string) {
+  const channelId = props.channel.id
+  const generation = channelGeneration
+  const stale = () => channelGeneration !== generation || props.channel.id !== channelId
   loading.value = true
   try {
-    const res = await getMessages(props.channel.id, cursor)
+    const res = await getMessages(channelId, cursor)
+    if (stale()) return
+    nextCursor.value = res.meta.nextCursor
+    hasMore.value = res.meta.hasMore
     if (!cursor) {
       messages.value = res.data.reverse()
       await nextTick()
@@ -156,14 +171,14 @@ async function loadMessages(cursor?: string) {
         scrollContainer.value.scrollTop = scrollContainer.value.scrollHeight - prevHeight
       }
     }
-    nextCursor.value = res.meta.nextCursor
-    hasMore.value = res.meta.hasMore
   } catch {
+    if (stale()) return
     showError(t('chat.message.loadFailed'))
     return
   } finally {
-    loading.value = false
+    if (!stale()) loading.value = false
   }
+  if (stale()) return
   await markCurrentChannelRead()
 }
 
@@ -189,27 +204,55 @@ function scrollToBottom() {
   }
 }
 
+/**
+ * 自分のリアクションの追加・取り消し（CMP-261222-2300 Codex 検分5回目 P2-2）。
+ *
+ * BE は REST の応答より前に REACTION_UPDATED を配信するので、API の応答を待つ間に行が配信で新しいオブジェクトへ
+ * 置き換わることがある。操作を始めたときの行を応答の後に書き換えると、表示中の行に本人の状態が載らない。
+ * そこで応答の後に現在の行を ID で引き直して当てる（applyOwnReaction）。
+ */
 async function onReaction(messageId: number, emoji: string) {
-  const msg = messages.value.find((m) => m.id === messageId)
-  if (!msg) return
+  const before = messages.value.find((m) => m.id === messageId)
+  if (!before) return
+  const removing = before.myReactions.includes(emoji)
   try {
-    if (msg.myReactions.includes(emoji)) {
-      await removeReaction(messageId, emoji)
-      msg.myReactions = msg.myReactions.filter((e) => e !== emoji)
-      msg.reactionSummary[emoji] = (msg.reactionSummary[emoji] || 1) - 1
-      if (msg.reactionSummary[emoji] <= 0) {
-        msg.reactionSummary = Object.fromEntries(
-          Object.entries(msg.reactionSummary).filter(([k]) => k !== emoji),
-        )
-      }
-    } else {
-      await addReaction(messageId, emoji)
-      msg.myReactions.push(emoji)
-      msg.reactionSummary[emoji] = (msg.reactionSummary[emoji] || 0) + 1
-    }
+    if (removing) await removeReaction(messageId, emoji)
+    else await addReaction(messageId, emoji)
   } catch {
     showError(t('chat.message.reactionFailed'))
+    return
   }
+  applyOwnReaction(messageId, emoji, removing, before)
+}
+
+/**
+ * 成功した自分のリアクション操作を、表示中の行（ID で引き直した現在の行）に当てる。
+ *
+ * - 本人の状態（myReactions）: 操作の結果をそのまま当てる。名無しの対象の本人は配信の userId が null なので、
+ *   配信からは見分けられない（mergeMyReactions は手元の状態を保つだけ）。
+ * - 件数（reactionSummary・reactionCount）: 正はサーバーの状態とする。配信（REACTION_UPDATED）・単件取得は件数を
+ *   絶対値で置き換え、そのたびに行を新しいオブジェクトにする。操作を始めてから行が置き換わっていれば、サーバーの
+ *   状態が既に届いている（この操作を含むかどうかに関わらず、この操作の配信は絶対値で届く）ので、件数には手を
+ *   付けない。置き換わっていなければ、この操作の配信はまだ届いていないので手元で 1 件だけ加減し、後から届く配信の
+ *   絶対値で置き換わる。どちらの順序でも、サーバーが数えた件数に手元の加減を重ねることはない。
+ */
+function applyOwnReaction(messageId: number, emoji: string, removed: boolean, before: ChatMessageResponse) {
+  const idx = messages.value.findIndex((m) => m.id === messageId)
+  if (idx === -1) return
+  const current = messages.value[idx]!
+  const myReactions = removed
+    ? current.myReactions.filter((e) => e !== emoji)
+    : mergeMyReactions(current.myReactions, [emoji])
+  let { reactionSummary, reactionCount } = current
+  if (current === before) {
+    const delta = removed ? -1 : 1
+    const next = (reactionSummary[emoji] ?? 0) + delta
+    reactionSummary = next > 0
+      ? { ...reactionSummary, [emoji]: next }
+      : Object.fromEntries(Object.entries(reactionSummary).filter(([k]) => k !== emoji))
+    reactionCount = Math.max(0, reactionCount + delta)
+  }
+  messages.value[idx] = { ...current, myReactions, reactionSummary, reactionCount }
 }
 
 async function onPin(messageId: number) {
@@ -232,6 +275,9 @@ async function onDelete(messageId: number) {
       msg.isDeleted = true
       msg.body = null
       msg.sender = null
+      msg.isMine = false
+      msg.canEdit = false
+      msg.canDelete = false
     }
     notifyChannelContentChanged(props.channel.id)
     showSuccess(t('chat.message.deleteSuccess'))
@@ -367,49 +413,169 @@ const debouncedSendTyping = useDebounceFn(() => {
 // ============================================================
 
 /** WebSocket イベント受信ハンドラ（MESSAGE_CREATED / UPDATED / DELETED / REACTION_UPDATED） */
-const wsEventBus = useEventBus<{ type: string; data: unknown }>('chat:ws:event')
+const wsEventBus = useEventBus<{ type: string; data: unknown; fromRest?: boolean }>('chat:ws:event')
+
+/**
+ * 新規・更新の通知は内容を信用せず、単件取得で取り直す（CMP-261222-2300）。
+ * 共通配信には閲覧者ごとの判定が載らないため。取得の追い越しは messageId ごとの通番で捨てる。
+ * 通番はコンポーネントの生存期間を通して増やし続け、チャンネルを行き来しても再利用しない
+ * （A→B→A と戻ったとき、最初に A で始めた古い取得が、戻った後の新しい取得と同じ番号にならないため）。
+ */
+const fetchTokens = new Map<number, number>()
+let fetchSequence = 0
+/** 新規の通知を受けて、まだ一覧に出していないメッセージ */
+const pendingCreates = new Set<number>()
+/** 新規の通知を受けた順。取得の完了順ではなく、この順で並べる。 */
+const arrivalOrder = new Map<number, number>()
+let arrivalSequence = 0
+/** 単件取得の最中のメッセージ */
+const inFlight = new Set<number>()
+type ReactionPatch = Pick<ChatMessageResponse, 'reactionSummary' | 'reactionCount'> & {
+  /** 配信のうち userId が自分と一致した分。自分のリアクションは手元の状態に足すだけにする（mergeMyReactions） */
+  visibleMine: string[]
+}
+
+/** リアクション更新を行に当てる。自分のリアクションは手元の状態を保つ（名無しの対象の本人は配信で見分けられない）。 */
+function applyReactionPatch(message: ChatMessageResponse, patch: ReactionPatch): ChatMessageResponse {
+  return {
+    ...message,
+    reactionSummary: patch.reactionSummary,
+    reactionCount: patch.reactionCount,
+    myReactions: mergeMyReactions(message.myReactions, patch.visibleMine),
+  }
+}
+/**
+ * 単件取得の最中に届いたリアクション更新（取得結果より新しい）。messageId ごとに最後の1件だけ持ち、
+ * 取得結果を出すときに上から当てる（後から返った取得結果で新しいリアクションを古い値に戻さない。
+ * 新規メッセージの取得中に届いたリアクションも捨てない）。新しい取得を始めたら、その取得が
+ * それまでのリアクションを含むので捨てる。
+ */
+const reactionPatches = new Map<number, ReactionPatch>()
+
+function nextFetchToken(messageId: number): number {
+  const token = ++fetchSequence
+  fetchTokens.set(messageId, token)
+  return token
+}
+
+function upsertMessage(fetched: ChatMessageResponse) {
+  const patch = fetched.loadFailed ? undefined : reactionPatches.get(fetched.id)
+  reactionPatches.delete(fetched.id)
+  const message = patch ? applyReactionPatch(fetched, patch) : fetched
+  const isCreate = pendingCreates.delete(message.id)
+  const idx = messages.value.findIndex((m) => m.id === message.id)
+  if (idx !== -1) {
+    messages.value[idx] = message
+    return
+  }
+  if (!isCreate) return
+  const order = arrivalOrder.get(message.id) ?? 0
+  const later = messages.value.findIndex((m) => (arrivalOrder.get(m.id) ?? 0) > order)
+  if (later === -1) messages.value.push(message)
+  else messages.value.splice(later, 0, message)
+  nextTick(() => scrollToBottom())
+}
+
+function markDeleted(messageId: number) {
+  nextFetchToken(messageId)
+  pendingCreates.delete(messageId)
+  inFlight.delete(messageId)
+  reactionPatches.delete(messageId)
+  const idx = messages.value.findIndex((m) => m.id === messageId)
+  if (idx === -1) return
+  messages.value[idx] = {
+    ...messages.value[idx]!,
+    isDeleted: true,
+    loadFailed: false,
+    body: null,
+    sender: null,
+    isMine: false,
+    canEdit: false,
+    canDelete: false,
+  }
+}
+
+/** 取り直せなかった行。通知に載っていた内容は使わない（本名を推測して出さない）。 */
+function failedMessage(messageId: number): ChatMessageResponse {
+  const current = messages.value.find((m) => m.id === messageId)
+  const blank = mapBeMessage({
+    id: messageId,
+    channelId: props.channel.id,
+    senderId: null,
+    thread: null,
+    content: null,
+    engagement: null,
+    audit: null,
+  })
+  return {
+    ...blank,
+    parentId: current?.parentId ?? null,
+    createdAt: current?.createdAt ?? '',
+    loadFailed: true,
+  }
+}
+
+async function refetchMessage(messageId: number) {
+  const channelId = props.channel.id
+  const generation = channelGeneration
+  const token = nextFetchToken(messageId)
+  const stale = () =>
+    fetchTokens.get(messageId) !== token || channelGeneration !== generation || props.channel.id !== channelId
+  // この取得はここまでのリアクションを含むので、それより前に届いた保留分は当てない
+  reactionPatches.delete(messageId)
+  inFlight.add(messageId)
+  try {
+    const res = await getMessage(channelId, messageId)
+    if (stale()) return
+    inFlight.delete(messageId)
+    upsertMessage(res.data)
+  } catch (error) {
+    if (stale()) return
+    inFlight.delete(messageId)
+    const status = (error as { statusCode?: number }).statusCode
+    if (status === 404) markDeleted(messageId)
+    // 403 などの拒否は内容を出さない。ネットワーク断・5xx は再読込の案内を出す。
+    else if (status === undefined || status >= 500) upsertMessage(failedMessage(messageId))
+    else reactionPatches.delete(messageId)
+  }
+}
 
 const offWsEvent = wsEventBus.on((event) => {
   const currentUserId = authStore.user?.id
-  if (event.type === 'MESSAGE_CREATED') {
-    // WS の data は BE ネスト生形状のため、マッパーで FE フラット型へ変換する
-    const newMsg = mapBeMessage(event.data as BeMessageResponse, currentUserId)
-    // 重複チェック: REST API で送信した直後にバックエンドが WS でも同一メッセージを返すことがあるため
-    if (!messages.value.some((m) => m.id === newMsg.id)) {
-      messages.value.push(newMsg)
-      nextTick(() => scrollToBottom())
+  if (event.type === 'MESSAGE_CREATED' || event.type === 'MESSAGE_UPDATED') {
+    const notified = event.data as { id: number; channelId?: number }
+    if (notified.channelId != null && notified.channelId !== props.channel.id) return
+    if (event.type === 'MESSAGE_CREATED' && !arrivalOrder.has(notified.id)) {
+      arrivalOrder.set(notified.id, ++arrivalSequence)
+    }
+    if (event.fromRest) {
+      // 再接続のキャッチアップ（REST の応答そのもの）。重複は足さない。
+      if (!messages.value.some((m) => m.id === notified.id)) {
+        messages.value.push(mapBeMessage(event.data as BeMessageResponse, currentUserId))
+        nextTick(() => scrollToBottom())
+      }
+    } else {
+      if (event.type === 'MESSAGE_CREATED') pendingCreates.add(notified.id)
+      void refetchMessage(notified.id)
     }
     // 他者の新着・自分の送信の WS 反射でも、一覧のプレビューを最新にする
     notifyChannelContentChanged(props.channel.id)
-  } else if (event.type === 'MESSAGE_UPDATED') {
-    const updated = mapBeMessage(event.data as BeMessageResponse, currentUserId)
-    const idx = messages.value.findIndex((m) => m.id === updated.id)
-    if (idx !== -1) {
-      messages.value[idx] = updated
-    }
-    notifyChannelContentChanged(props.channel.id)
   } else if (event.type === 'MESSAGE_DELETED') {
-    const deleted = event.data as { id: number }
-    const idx = messages.value.findIndex((m) => m.id === deleted.id)
-    if (idx !== -1) {
-      messages.value[idx] = { ...messages.value[idx]!, isDeleted: true, body: null, sender: null }
-    }
+    markDeleted((event.data as { id: number }).id)
     notifyChannelContentChanged(props.channel.id)
   } else if (event.type === 'REACTION_UPDATED') {
     // BE は { messageId, reactions[] }（生）を送るため、ここで集計形へ変換する
     const reaction = event.data as { messageId: number; reactions: BeReaction[] }
+    const { reactionSummary, myReactions: visibleMine } = aggregateReactions(
+      reaction.reactions ?? [],
+      currentUserId,
+    )
+    const patch: ReactionPatch = { reactionSummary, visibleMine, reactionCount: (reaction.reactions ?? []).length }
+    // 取得中なら、取得結果を出すときにこの値を当てる（取得結果の古いリアクションで上書きさせない）
+    if (inFlight.has(reaction.messageId)) reactionPatches.set(reaction.messageId, patch)
     const idx = messages.value.findIndex((m) => m.id === reaction.messageId)
     if (idx !== -1) {
-      const { reactionSummary, myReactions } = aggregateReactions(
-        reaction.reactions ?? [],
-        currentUserId,
-      )
-      messages.value[idx] = {
-        ...messages.value[idx]!,
-        reactionSummary,
-        myReactions,
-        reactionCount: (reaction.reactions ?? []).length,
-      }
+      messages.value[idx] = applyReactionPatch(messages.value[idx]!, patch)
     }
   } else if (event.type === 'TYPING') {
     const typing = event.data as { userId: number; displayName: string }
@@ -429,6 +595,12 @@ watch(
     if (oldId !== undefined) {
       unsubscribeChannel(oldId)
     }
+    channelGeneration++
+    fetchTokens.clear()
+    pendingCreates.clear()
+    arrivalOrder.clear()
+    inFlight.clear()
+    reactionPatches.clear()
     closeThread()
     loadMessages()
     // アクティブスレッド数をリセット
@@ -502,6 +674,7 @@ onUnmounted(() => {
           :can-delete="canDeleteOthers"
           :pending-invite-token="pendingInviteToken"
           @load-more="(cursor: string) => loadMessages(cursor)"
+          @reload="refetchMessage"
           @reaction="onReaction"
           @pin="onPin"
           @delete="onDelete"

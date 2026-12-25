@@ -438,6 +438,52 @@ public class OrganizationMembershipService {
     }
 
     /**
+     * 複数組織について、配信母集団の<b>スコープ集合</b>（根を含む全子孫組織と、その配下 ACTIVE チーム）を
+     * <b>1 クエリ</b>で返す（名無しさん第1弾 CMP-261222-2300 / マスター裁定 R5）。
+     *
+     * <p>{@link #resolveOrgDistributionUserIds(Long, boolean)} と同じ org_tree・配下チームの定義を使う
+     * （定義の正本を 1 つにする）。投稿者名の判定（{@code membership.authorship.ScopedAuthorResolver}）は、
+     * 返ったスコープ集合のいずれかに memberships で在籍しているかを、まとめて 1 本で確かめる。</p>
+     *
+     * <p>削除済みの根組織は org_tree に入らないため、結果に現れない（呼び出し側は空集合として扱う）。</p>
+     *
+     * @param orgIds 根となる組織 ID 集合（空なら SQL を発行せず空マップを返す）
+     * @return 根組織 ID → 配下スコープ集合（根自身を含む）
+     */
+    public java.util.Map<Long, OrgDistributionScopes> resolveOrgDistributionScopes(
+            java.util.Collection<Long> orgIds) {
+        if (orgIds == null || orgIds.isEmpty()) {
+            return java.util.Map.of();
+        }
+        java.util.Map<Long, java.util.Set<Long>> orgs = new java.util.HashMap<>();
+        java.util.Map<Long, java.util.Set<Long>> teams = new java.util.HashMap<>();
+        for (OrganizationRepository.OrgDistributionScopeRow row
+                : organizationRepository.findOrgDistributionScopesByRoots(orgIds, MAX_ORG_DESCENDANT_DEPTH)) {
+            java.util.Map<Long, java.util.Set<Long>> target =
+                    "TEAM".equals(row.getScopeType()) ? teams : orgs;
+            target.computeIfAbsent(row.getRootOrgId(), k -> new java.util.HashSet<>()).add(row.getScopeId());
+        }
+        java.util.Map<Long, OrgDistributionScopes> result = new java.util.HashMap<>();
+        java.util.Set<Long> roots = new java.util.HashSet<>(orgs.keySet());
+        roots.addAll(teams.keySet());
+        for (Long root : roots) {
+            result.put(root, new OrgDistributionScopes(
+                    java.util.Set.copyOf(orgs.getOrDefault(root, java.util.Set.of())),
+                    java.util.Set.copyOf(teams.getOrDefault(root, java.util.Set.of()))));
+        }
+        return java.util.Map.copyOf(result);
+    }
+
+    /**
+     * 組織配信母集団のスコープ集合（{@link #resolveOrgDistributionScopes(java.util.Collection)} の値）。
+     *
+     * @param organizationIds 根を含む全子孫組織の ID
+     * @param teamIds         それらの組織の配下に ACTIVE で参加しているチームの ID
+     */
+    public record OrgDistributionScopes(java.util.Set<Long> organizationIds, java.util.Set<Long> teamIds) {
+    }
+
+    /**
      * 組織配信母集団を「ユーザーID → 所属配下チーム（複数）」の対応で返す
      * （出欠のチーム別内訳 by_team・組織→参加チーム配信 案C フェーズB 公開ラッパー）。
      *

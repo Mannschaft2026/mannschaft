@@ -18,6 +18,9 @@ import java.util.List;
 
 /**
  * チャットリアクションサービス。メッセージへの絵文字リアクションの追加・削除を担当する。
+ *
+ * <p>WebSocket の再配信（REACTION_UPDATED）は本クラスのトランザクションの外（コミットの後）で
+ * {@link ChatReactionBroadcaster} が行う。Controller が本クラスの後に呼ぶ（名無しさん第1弾 CMP-261222-2300）。</p>
  */
 @Slf4j
 @Service
@@ -30,8 +33,6 @@ public class ChatReactionService {
     private final ChatMessageService messageService;
     private final ChatChannelAccessGuard channelAccessGuard;
     private final ChatMapper chatMapper;
-    /** F04.2: WebSocket STOMP でリアクションイベントをチャンネル参加者に配信する。 */
-    private final ChatMessagePublisher chatMessagePublisher;
 
     /**
      * リアクションを追加する。
@@ -64,13 +65,8 @@ public class ChatReactionService {
         messageRepository.save(message);
 
         log.info("リアクション追加完了: messageId={}, emoji={}, userId={}", messageId, request.getEmoji(), userId);
-        ReactionResponse result = chatMapper.toReactionResponse(saved);
-        // F04.2: WebSocket でチャンネル参加者全員にリアクション更新を配信
-        List<ChatMessageReactionEntity> allReactions =
-                reactionRepository.findByMessageId(messageId);
-        chatMessagePublisher.publishReactionUpdated(
-                message.getChannelId(), messageId, chatMapper.toReactionResponseList(allReactions));
-        return result;
+        // F04.2 の REACTION_UPDATED 再配信は、コミットの後に ChatReactionBroadcaster が行う（名無しさん第1弾 CMP-261222-2300 N9）。
+        return chatMapper.toReactionResponse(saved);
     }
 
     /**
@@ -96,11 +92,7 @@ public class ChatReactionService {
         messageRepository.save(message);
 
         log.info("リアクション削除完了: messageId={}, emoji={}, userId={}", messageId, emoji, userId);
-        // F04.2: WebSocket でチャンネル参加者全員にリアクション更新を配信
-        List<ChatMessageReactionEntity> allReactions =
-                reactionRepository.findByMessageId(messageId);
-        chatMessagePublisher.publishReactionUpdated(
-                message.getChannelId(), messageId, chatMapper.toReactionResponseList(allReactions));
+        // REACTION_UPDATED の再配信はコミットの後に ChatReactionBroadcaster が行う（N9）。
     }
 
     /**

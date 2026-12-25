@@ -54,7 +54,7 @@ const titleSegments = computed<TitleSegment[]>(() => {
   ].filter(seg => seg.text.length > 0)
 })
 
-/** 作者が退会者（作者の枠はあるが id・displayName が null）。他画面と同じく「退会済みユーザー」と出し、リンクは張らない */
+/** 作者が名無し（作者の枠はあるが id・displayName が null）。「名無しさん」と出し、リンクは張らない */
 const authorWithdrawn = computed(() => {
   const a = props.result.author
   return !!a && a.id == null && !a.displayName
@@ -127,7 +127,7 @@ const NuxtLinkComponent = resolveComponent('NuxtLink')
             class="min-w-0 max-w-full truncate"
             data-testid="global-search-result-author-withdrawn"
           >
-            <i class="pi pi-user mr-1" />{{ t('confirmable.withdrawn_user') }}
+            <i class="pi pi-user mr-1" />{{ t('common.anonymousAuthor') }}
           </span>
           <span
             v-if="result.createdAt"

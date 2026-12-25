@@ -35,6 +35,9 @@ class SurveyThreadControllerTest {
     @Mock
     private SurveyBulletinThreadService surveyBulletinThreadService;
 
+    @org.mockito.Mock
+    private com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher viewerEnricher;
+
     @InjectMocks
     private SurveyThreadController surveyThreadController;
 
@@ -75,6 +78,7 @@ class SurveyThreadControllerTest {
                 security.when(SecurityUtils::getCurrentUserId).thenReturn(CURRENT_USER_ID);
                 given(surveyBulletinThreadService.findThreadResponseBySurveyId(eq(SURVEY_ID), eq(CURRENT_USER_ID)))
                         .willReturn(Optional.of(threadResponse));
+                given(viewerEnricher.thread(threadResponse, CURRENT_USER_ID)).willReturn(threadResponse);
 
                 // when
                 ResponseEntity<ApiResponse<ThreadResponse>> response =

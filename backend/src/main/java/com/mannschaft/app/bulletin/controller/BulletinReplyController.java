@@ -57,7 +57,8 @@ public class BulletinReplyController {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         Page<ReplyResponse> result = responseEnricher.enrich(replyService.listReplies(
-                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), PageRequest.of(page, size)));
+                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), PageRequest.of(page, size)),
+                SecurityUtils.getCurrentUserId());
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -77,7 +78,8 @@ public class BulletinReplyController {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ReplyResponse response = responseEnricher.enrich(replyService.createReply(
-                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), request));
+                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), request),
+                SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -96,7 +98,8 @@ public class BulletinReplyController {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         ReplyResponse response = responseEnricher.enrich(replyService.updateReply(
-                type, resolvedScopeId, threadId, replyId, SecurityUtils.getCurrentUserId(), request));
+                type, resolvedScopeId, threadId, replyId, SecurityUtils.getCurrentUserId(), request),
+                SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

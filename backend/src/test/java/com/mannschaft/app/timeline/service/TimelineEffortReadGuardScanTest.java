@@ -74,7 +74,9 @@ class TimelineEffortReadGuardScanTest {
             List<PostResponse> out = new ArrayList<>();
             long from = position == null ? TOTAL : position - 1;
             for (long id = from; id >= 1 && out.size() < count + 1; id--) {
-                out.add(PostResponse.builder().id(id).build());
+                // ユーザー別一覧は投稿者の識別子を返す行だけを残すので、投稿者を持たせる（名無しさん第1弾 AC7）
+                out.add(PostResponse.builder().id(id)
+                        .author(new PostResponse.PostAuthorDto(2L, null, "USER", null)).build());
             }
             rows.addAndGet(out.size());
             return out;
@@ -144,7 +146,9 @@ class TimelineEffortReadGuardScanTest {
             calls.incrementAndGet();
             List<PostResponse> out = new ArrayList<>();
             for (long id = TOTAL; id >= 1 && out.size() < limit; id--) {
-                out.add(PostResponse.builder().id(id).build());
+                // ユーザー別一覧は投稿者の識別子を返す行だけを残すので、投稿者を持たせる（名無しさん第1弾 AC7）
+                out.add(PostResponse.builder().id(id)
+                        .author(new PostResponse.PostAuthorDto(2L, null, "USER", null)).build());
             }
             rows.addAndGet(out.size());
             return out;

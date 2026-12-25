@@ -61,6 +61,7 @@ final class PatrolResourceValues {
             r("/blog/posts/{id}", "id", PatrolResourceKind.BLOG_POST),
             // チャット
             r("/chat/channels/{channelId}", "channelId", PatrolResourceKind.CHAT_CHANNEL),
+            r("/chat/channels/{channelId}/messages/{messageId}", "messageId", PatrolResourceKind.CHAT_MESSAGE),
             r("/chat/messages/{messageId}", "messageId", PatrolResourceKind.CHAT_MESSAGE),
             // 公開ページ（PUBLIC 区分の行は公開テナント D の資源を引く）
             new Rule("/public/blog-posts/preview/{token}", "token", PatrolResourceKind.BLOG_POST_PREVIEW, "token", Holder.TEAM),

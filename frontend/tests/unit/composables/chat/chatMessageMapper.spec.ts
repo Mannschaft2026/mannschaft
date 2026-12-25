@@ -4,6 +4,7 @@ import {
   mapBeMessageList,
   mapBeThread,
   aggregateReactions,
+  mergeMyReactions,
   type BeMessageResponse,
   type BeMessageListResponse,
   type BeThreadResponse,
@@ -156,6 +157,30 @@ describe('mapBeMessage', () => {
     expect(result.myReactions).toEqual([])
     expect(result.attachments).toEqual([])
     expect(result.createdAt).toBe('')
+  })
+})
+
+describe('CMP-261222-2300 P2-2（Codex 検分4回目）: 名無しの対象の本人のリアクション', () => {
+  it('REST の myReactions を正とする（userId が null で届く本人の分も見分ける）', () => {
+    const raw = {
+      id: 1, channelId: 2, senderId: 3, thread: null, content: null, audit: null,
+      engagement: {
+        replyCount: 0, reactionCount: 2, isPinned: false, attachments: [],
+        reactions: [
+          { id: 1, messageId: 1, userId: null, emoji: '👍', createdAt: '' },
+          { id: 2, messageId: 1, userId: 7, emoji: '🎉', createdAt: '' },
+        ],
+      },
+      myReactions: ['👍'],
+    } as BeMessageResponse
+    expect(mapBeMessage(raw, 42).myReactions).toEqual(['👍'])
+    expect(mapBeMessage(raw, 42).reactionSummary).toEqual({ '👍': 1, '🎉': 1 })
+  })
+
+  it('配信の再集計では手元の自分の分を保ち、見えた自分の分だけ足す', () => {
+    expect(mergeMyReactions(['👍'], [])).toEqual(['👍'])
+    expect(mergeMyReactions(['👍'], ['🎉', '👍'])).toEqual(['👍', '🎉'])
+    expect(mergeMyReactions([], [])).toEqual([])
   })
 })
 

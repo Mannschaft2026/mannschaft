@@ -7,6 +7,12 @@ import com.mannschaft.app.bulletin.repository.BulletinThreadKeywordSearchReposit
 import com.mannschaft.app.bulletin.repository.BulletinThreadKeywordSearchRepository.ScoredThread;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.membership.authorship.AuthorDirectory;
+import com.mannschaft.app.membership.authorship.AuthorRef;
+import com.mannschaft.app.membership.authorship.AuthorScope;
+import com.mannschaft.app.membership.authorship.AuthorView;
+import com.mannschaft.app.membership.authorship.NameStyle;
+import com.mannschaft.app.membership.authorship.ScopedAuthorResolver;
 import com.mannschaft.app.search.SearchContributor;
 import com.mannschaft.app.search.SearchCriteria;
 import com.mannschaft.app.search.SearchHit;
@@ -57,6 +63,9 @@ public class BulletinThreadSearchContributor implements SearchContributor {
     /** 親アンケートが下書きのスレッドを管理権限者には見せるための権限判定（CMP-261126-2258）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
 
+    /** 名無しさん第1弾（CMP-261222-2300・AC23）: TEAM / ORGANIZATION のスレッド作成者を在籍で名無しにする正準の入口。 */
+    private final ScopedAuthorResolver scopedAuthorResolver;
+
     @Override
     public SearchType type() {
         return SearchType.THREAD;
@@ -81,12 +90,13 @@ public class BulletinThreadSearchContributor implements SearchContributor {
         if (scored.isEmpty()) {
             return List.of();
         }
-        Set<Long> authorIds = new HashSet<>();
+        Set<AuthorRef> scopedAuthors = new HashSet<>();
         Set<Long> teamIds = new HashSet<>();
         Set<Long> orgIds = new HashSet<>();
         for (ScoredThread s : scored) {
-            if (s.authorId() != null) {
-                authorIds.add(s.authorId());
+            AuthorScope scope = authorScope(s);
+            if (scope != null && s.authorId() != null) {
+                scopedAuthors.add(new AuthorRef(scope, s.authorId()));
             }
             if (SearchViewer.TEAM.equals(s.scopeType())) {
                 teamIds.add(s.scopeId());
@@ -94,8 +104,8 @@ public class BulletinThreadSearchContributor implements SearchContributor {
                 orgIds.add(s.scopeId());
             }
         }
-        Map<Long, String> displayNames = nameResolverService.resolveUserDisplayNames(authorIds);
-        Map<Long, String> avatarUrls = nameResolverService.resolveUserAvatarUrls(authorIds);
+        // スレッドはすべて TEAM / ORGANIZATION なので、作成者は在籍で名無しを決める（一覧につき 1 回だけ解決）
+        AuthorDirectory directory = scopedAuthorResolver.resolve(scopedAuthors, NameStyle.DISPLAY_NAME);
         Map<Long, String> teamNames = nameResolverService.resolveTeamNames(teamIds);
         Map<Long, String> orgNames = nameResolverService.resolveOrganizationNames(orgIds);
         Map<Long, String> teamSlugs = nameResolverService.resolveTeamSlugs(teamIds);
@@ -110,9 +120,13 @@ public class BulletinThreadSearchContributor implements SearchContributor {
                 // 遷移先を組み立てられない（スコープが取得時点で消えた等）結果は出さない
                 continue;
             }
-            Long authorId = s.authorId();
-            SearchHit.Author author = authorId == null ? null
-                    : new SearchHit.Author(authorId, displayNames.get(authorId), avatarUrls.get(authorId));
+            SearchHit.Author author = null;
+            if (s.authorId() != null) {
+                AuthorView view = directory.get(authorScope(s), s.authorId());
+                // 名無しの行は id・名前・アバターとも null（文言は FE が持つ）
+                author = view.anonymous() ? new SearchHit.Author(null, null, null)
+                        : new SearchHit.Author(view.userId(), view.displayName(), view.avatarUrl());
+            }
             Map<String, List<Integer>> highlights = new HashMap<>();
             List<Integer> range = SearchTextHighlighter.titleRange(s.title(), criteria.terms());
             if (range != null) {
@@ -142,14 +156,58 @@ public class BulletinThreadSearchContributor implements SearchContributor {
         if (teamIds.isEmpty() && orgIds.isEmpty()) {
             return null;
         }
+        // 名無しさん第1弾（AC23）: 作成者で絞るときは、作成者が在籍する TEAM / ORGANIZATION のスレッドだけを残す
+        AuthorScopes authorScopes = criteria.authorId() == null ? AuthorScopes.NONE
+                : authorScopes(scopedAuthorResolver, criteria.authorId(), teamIds, orgIds);
         ZoneId zone = criteria.viewerZone();
         return new Condition(booleanQuery, safe(teamIds), safe(orgIds), criteria.authorId(),
+                safe(authorScopes.teamIds()), safe(authorScopes.orgIds()),
                 startOf(criteria.dateFrom(), zone),
                 criteria.dateTo() == null ? null : startOf(criteria.dateTo().plusDays(1), zone),
                 BulletinSurveyDraftGate.viewerParam(viewer.userId()),
                 BulletinSurveyDraftGate.manageScopeIds(scopeContentAccessGate, viewer.userId(), ScopeType.TEAM, teamIds),
                 BulletinSurveyDraftGate.manageScopeIds(scopeContentAccessGate, viewer.userId(),
                         ScopeType.ORGANIZATION, orgIds));
+    }
+
+    /** 第1弾の場（TEAM / ORGANIZATION）のスレッドなら判定のスコープ、それ以外は null。 */
+    private static AuthorScope authorScope(ScoredThread s) {
+        if (s.scopeId() == null) {
+            return null;
+        }
+        if (SearchViewer.TEAM.equals(s.scopeType())) {
+            return AuthorScope.team(s.scopeId());
+        }
+        if (SearchViewer.ORGANIZATION.equals(s.scopeType())) {
+            return AuthorScope.organization(s.scopeId());
+        }
+        return null;
+    }
+
+    /** 作成者が在籍するスコープ（母集団のうち）。 */
+    record AuthorScopes(List<Long> teamIds, List<Long> orgIds) {
+        static final AuthorScopes NONE = new AuthorScopes(List.of(), List.of());
+    }
+
+    /**
+     * 母集団のチーム・組織のうち、作成者が在籍するものを 1 回の解決で求める（スコープ数に依らない SQL 本数）。
+     * 在籍しないスコープの行は名無しの行なので、旧 userId から辿らせない。
+     */
+    static AuthorScopes authorScopes(ScopedAuthorResolver resolver, Long authorId, List<Long> teamIds,
+                                     List<Long> orgIds) {
+        Set<AuthorRef> refs = new HashSet<>();
+        teamIds.forEach(id -> refs.add(new AuthorRef(AuthorScope.team(id), authorId)));
+        orgIds.forEach(id -> refs.add(new AuthorRef(AuthorScope.organization(id), authorId)));
+        AuthorDirectory directory = resolver.resolve(refs, NameStyle.DISPLAY_NAME);
+        List<Long> teams = new ArrayList<>();
+        List<Long> orgs = new ArrayList<>();
+        for (AuthorRef ref : refs) {
+            if (!directory.get(ref).anonymous()) {
+                (ref.scope().type() == com.mannschaft.app.membership.domain.ScopeType.TEAM ? teams : orgs)
+                        .add(ref.scope().id());
+            }
+        }
+        return new AuthorScopes(teams, orgs);
     }
 
     private static List<Long> safe(List<Long> ids) {

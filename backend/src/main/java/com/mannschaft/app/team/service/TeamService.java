@@ -372,6 +372,24 @@ public class TeamService {
     }
 
     /**
+     * {@link #findTeamSummary(Long)} の集合版（名無しさん第1弾 CMP-261222-2300 AC8: 招待カードの一覧で招待先の数に比例して
+     * 照会しない）。照会は 1 本。存在しない／論理削除済みの ID は含めない。
+     *
+     * @param teamIds チーム ID 集合
+     * @return チーム ID → チームサマリ
+     */
+    @Transactional(readOnly = true)
+    public Map<Long, TeamSummary> findTeamSummaries(Collection<Long> teamIds) {
+        Map<Long, TeamSummary> result = new HashMap<>();
+        if (teamIds == null || teamIds.isEmpty()) {
+            return result;
+        }
+        teamRepository.findAllById(teamIds.stream().filter(java.util.Objects::nonNull).distinct().toList())
+                .forEach(team -> result.put(team.getId(), new TeamSummary(team.getName(), team.getArchivedAt() != null)));
+        return result;
+    }
+
+    /**
      * 論理削除済みを含めて、チーム名と「終了しているか（アーカイブ済みまたは論理削除済み）」を返す。
      *
      * <p>会費の通知（CMP-261203-1520）が、チーム削除をきっかけにした通知でも団体名を出すために使う

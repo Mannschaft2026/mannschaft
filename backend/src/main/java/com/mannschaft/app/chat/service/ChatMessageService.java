@@ -30,10 +30,8 @@ import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAclDownloadRequest;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
-import com.mannschaft.app.role.dto.InviteCardData;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.role.repository.UserRoleRepository;
-import com.mannschaft.app.role.service.MembershipInviteService;
 import com.mannschaft.app.tournament.service.TournamentContactAccessService;
 import com.mannschaft.app.village.entity.enums.VillageSubjectType;
 import com.mannschaft.app.village.service.PostingIdentityService;
@@ -47,15 +45,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -78,8 +72,6 @@ public class ChatMessageService {
     private static final int DEFAULT_MESSAGE_LIMIT = 50;
     private static final int MAX_MESSAGE_LIMIT = 100;
     private static final int PREVIEW_LENGTH = 100;
-    /** 送信者の表示名が取得できない場合のフォールバック（既存規約に準拠）。 */
-    private static final String DEFAULT_SENDER_DISPLAY_NAME = "ユーザー";
 
     private final ChatMessageRepository messageRepository;
     private final ChatMessageAttachmentRepository attachmentRepository;
@@ -92,16 +84,15 @@ public class ChatMessageService {
     private final ChatChannelAccessGuard channelAccessGuard;
     private final ChatChannelMemberRepository memberRepository;
     private final ChatChannelRepository channelRepository;
-    /** F04.2: WebSocket STOMP でメッセージイベントをチャンネル参加者に配信する。 */
-    private final ChatMessagePublisher chatMessagePublisher;
     /** F17.1 Phase 3: VILLAGE_LOBBY での postedAs 検証用。 */
     private final PostingIdentityService postingIdentityService;
     /** F10.7: 問い合わせ通知イベント発行用。 */
     private final ApplicationEventPublisher eventPublisher;
     private final DomainEventPublisher domainEventPublisher;
     /**
-     * 送信者の表示名・アバター解決（クロスドメイン・原則1）。auth ドメインの UserEntity/UserRepository を
-     * 直接参照せず、common の {@link NameResolverService}（プリミティブ Map 返却・署名付きアバターURL解決）に委譲する。
+     * 問い合わせ通知（F10.7）に載せる送信者の表示名の解決に使う（通知の名前は名無しさん第2弾の範囲）。
+     * メッセージ応答の送信者名は、スコープの在籍で名無しを決める {@link ChatMessagePresenter} がトランザクションの外で付ける
+     * （名無しさん第1弾 CMP-261222-2300。本クラスから本名の一括解決を呼ばない: 番人 {@code NanashiChatSenderNameArchTest}）。
      */
     private final NameResolverService nameResolver;
     /** F10.7: 送信者の ADMIN / DEPUTY_ADMIN ロール確認用。 */
@@ -113,11 +104,6 @@ public class ChatMessageService {
      */
     @SuppressWarnings("unused")
     private final TournamentContactAccessService tournamentContactAccessService;
-    /**
-     * F04.12: 招待カード（{@code message_type = 'INVITE_CARD'}）の描画契約 inviteData を role ドメインから
-     * 解決する（ドメイン間 Service 呼び出し・原則1/原則5）。Entity は漏らさず {@link InviteCardData} で受け取る。
-     */
-    private final MembershipInviteService membershipInviteService;
     /**
      * 未使用（CMP-261105-1507 で認可を {@link ChatMessageFacade} へ移した）。ただしコンストラクタの引数並びが凍結ストア
      * （D-3 / D-5）の照合キーに含まれており、ここで外すと既存の越境依存が新規違反として再計上されるため残している。
@@ -163,7 +149,7 @@ public class ChatMessageService {
             messages = messages.subList(0, effectiveLimit);
         }
 
-        List<MessageResponse> responses = enrichMessages(messages, viewerId);
+        List<MessageResponse> responses = enrichMessages(messages);
 
         String nextCursor = hasNext && !messages.isEmpty()
                 ? String.valueOf(messages.get(messages.size() - 1).getId())
@@ -245,6 +231,13 @@ public class ChatMessageService {
                 .build();
 
         ChatMessageEntity saved = messageRepository.save(message);
+        // 予約日時が到来済み（または過去）の予約はこの送信で配信する。送信済みの印を付け、予約配信バッチが二重に配らない
+        // ようにする（名無しさん第1弾 CMP-261222-2300 AC22。未来の予約は配信せず、バッチが確定させたときに一度だけ配る）。
+        // 送信済みの印はエンティティの保存では書かない列なので、条件付き UPDATE で確定させ、応答用にメモリへも写す。
+        if (saved.getScheduledAt() != null && !isPendingSchedule(saved.getScheduledAt(), saved.getCreatedAt())
+                && messageRepository.markScheduledSentIfDue(saved.getId(), saved.getCreatedAt()) == 1) {
+            saved.reflectScheduledSent(saved.getCreatedAt());
+        }
 
         // 親メッセージの返信数をインクリメント + active_thread_count 管理
         if (parentMessage != null) {
@@ -269,19 +262,16 @@ public class ChatMessageService {
         memberRepository.incrementUnreadCountForOthers(channelId, senderId);
 
         log.info("メッセージ送信完了: messageId={}, channelId={}, senderId={}", saved.getId(), channelId, senderId);
-        // 送信者情報を 1 回だけ解決し、レスポンスの sender 付与と問い合わせ通知の displayName に共用する。
-        MessageResponse.SenderDto senderDto = senderDtoOf(senderId, resolveSenders(List.of(senderId)));
+        // 送信者は生の ID のまま返す。表示の送信者名と WebSocket の配信（コミット後）は ChatMessageFacade が付ける。
         MessageResponse response = chatMapper.toMessageResponseWithDetails(
-                saved, attachmentResponses, List.of(), senderDto);
-        // F04.2: WebSocket でチャンネル参加者全員に配信（@Transactional 内だが配信タイミングは送信後で許容）
-        chatMessagePublisher.publishCreated(channelId, response);
+                saved, attachmentResponses, List.of(), null);
 
         // F10.7: 問い合わせチャンネルへのメッセージ送信時に InquiryReceivedEvent を発行する。
         // 送信者が ADMIN / DEPUTY_ADMIN の場合は通知しない（スタッフ間の返信は通知不要）。
         if (Boolean.TRUE.equals(channel.getIsInquiryChannel()) && channel.getTeamId() != null) {
             boolean isSenderAdmin = userRoleRepository.countTeamAdminByUserIdAndTeamId(senderId, channel.getTeamId()) > 0;
             if (!isSenderAdmin) {
-                String senderDisplayName = senderDto != null ? senderDto.displayName() : DEFAULT_SENDER_DISPLAY_NAME;
+                String senderDisplayName = nameResolver.resolveUserDisplayName(senderId);
                 eventPublisher.publishEvent(new InquiryReceivedEvent(
                         channel.getTeamId(),
                         channelId,
@@ -302,12 +292,14 @@ public class ChatMessageService {
      * @param messageId メッセージID
      * @param request   編集リクエスト
      * @param userId    操作ユーザーID
-     * @return 編集されたメッセージレスポンス
+     * @return 編集されたメッセージレスポンスと、行ロック時点で送信前の予約だったか
      */
     @Transactional
-    public MessageResponse editMessage(Long messageId, EditMessageRequest request, Long userId) {
+    public EditResult editMessage(Long messageId, EditMessageRequest request, Long userId) {
         // 送信者本人であることは ChatMessageFacade#editMessage がトランザクションの外で保証する。
-        ChatMessageEntity message = findMessageOrThrow(messageId);
+        // 予約送信の確定と同じ行をロックして読む（確定済みの印を未送信へ書き戻さない。名無しさん第1弾 CMP-261222-2300 AC22）。
+        ChatMessageEntity message = findMessageForUpdateOrThrow(messageId);
+        boolean unsentSchedule = message.isUnsentSchedule();
 
         message.editBody(request.getBody());
         ChatMessageEntity saved = messageRepository.save(message);
@@ -316,10 +308,18 @@ public class ChatMessageService {
         refreshPreviewAfterEdit(message);
 
         log.info("メッセージ編集完了: messageId={}", messageId);
-        MessageResponse response = enrichMessage(saved, userId);
-        // F04.2: WebSocket でチャンネル参加者全員に配信
-        chatMessagePublisher.publishUpdated(saved.getChannelId(), response);
-        return response;
+        // WebSocket の配信はコミットの後に ChatMessageFacade が行う（名無しさん第1弾 CMP-261222-2300 AC17）。
+        return new EditResult(enrichMessage(saved), unsentSchedule);
+    }
+
+    /**
+     * 編集の結果（名無しさん第1弾 CMP-261222-2300 AC22）。
+     *
+     * @param message        編集後のメッセージ
+     * @param unsentSchedule 行ロックを取った時点で送信前の予約だったか（真なら更新通知を配らない。確定のときに
+     *                       予約配信バッチが編集後の本文を一度だけ配る）
+     */
+    public record EditResult(MessageResponse message, boolean unsentSchedule) {
     }
 
     /**
@@ -327,12 +327,16 @@ public class ChatMessageService {
      *
      * @param messageId メッセージID
      * @param userId    操作ユーザーID
+     * @return 行ロックを取った時点で送信前の予約だったか（真なら削除通知を配らない。受け手はその発言を知らない）
      */
     @Transactional
-    public void deleteMessage(Long messageId, Long userId) {
+    public boolean deleteMessage(Long messageId, Long userId) {
         // F04.2 §5 の削除権限（投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN / SYSTEM_ADMIN）と
         // 監査ログ（CHAT_MESSAGE_DELETED_BY_ADMIN）は ChatMessageFacade#deleteMessage が担う。
-        ChatMessageEntity message = findMessageOrThrow(messageId);
+        // 予約送信の確定と同じ行をロックして読み、確定済みかどうかをこのトランザクションの中で決める
+        // （確定の後の削除は通知し、送信前の予約の削除は通知しない。名無しさん第1弾 CMP-261222-2300 AC22）。
+        ChatMessageEntity message = findMessageForUpdateOrThrow(messageId);
+        boolean unsentSchedule = message.isUnsentSchedule();
         ChatChannelEntity channel = findChannelOfMessage(message);
 
         // F13 Phase 4-β: 論理削除前に添付ファイル一覧を取得し、各添付の使用量を減算
@@ -373,9 +377,43 @@ public class ChatMessageService {
         }
 
         log.info("メッセージ削除完了: messageId={}", messageId);
-        // F04.2: WebSocket でチャンネル参加者全員に配信
-        String deletedAtStr = LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
-        chatMessagePublisher.publishDeleted(message.getChannelId(), messageId, deletedAtStr);
+        // WebSocket の配信（MESSAGE_DELETED）はコミットの後に ChatMessageFacade が行う（N9）。
+        return unsentSchedule;
+    }
+
+    /**
+     * チャンネル内のメッセージを 1 件取得する（名無しさん第1弾 CMP-261222-2300 AC19・AC22）。
+     *
+     * <p>WebSocket の新規・更新の通知を受けた画面が、閲覧者別の印を得るために取り直す入口。応答の組立ては一覧と同じ。
+     * チャンネルの閲覧認可は {@link ChatMessageFacade#getMessage} がトランザクションの外で済ませる。
+     * 不在・削除済み・別チャンネル所属・送信前の予約（作成者本人以外）は、すべて同じ不在
+     * （{@link ChatErrorCode#MESSAGE_NOT_FOUND}）にする（{@link #sendMessage} の親メッセージの先例と同じ）。</p>
+     *
+     * @param channelId チャンネルID（パスの値。メッセージの所属と一致しなければ不在）
+     * @param messageId メッセージID
+     * @param viewerId  閲覧ユーザーID（送信前の予約を見てよいのは作成者本人だけ）
+     * @return メッセージレスポンス（送信者は生の ID。表示は {@link ChatMessagePresenter} が仕上げる）
+     */
+    public MessageResponse getMessage(Long channelId, Long messageId, Long viewerId) {
+        ChatMessageEntity message = findMessageOrThrow(messageId);
+        if (!message.getChannelId().equals(channelId)) {
+            throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
+        }
+        if (message.isUnsentSchedule() && (viewerId == null || !viewerId.equals(message.getSenderId()))) {
+            throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
+        }
+        return enrichMessage(message);
+    }
+
+    /**
+     * 予約日時が登録時点より後か（＝送信の時点では配信せず、予約配信バッチが確定させるべき予約か）。
+     * 送信（{@link #sendMessage}）とその配信（{@link ChatMessageFacade#sendMessage}）が同じ基準で判定するための窓口。
+     *
+     * @param scheduledAt 予約日時（null なら予約ではない）
+     * @param createdAt   登録日時
+     */
+    static boolean isPendingSchedule(LocalDateTime scheduledAt, LocalDateTime createdAt) {
+        return scheduledAt != null && createdAt != null && scheduledAt.isAfter(createdAt);
     }
 
     /**
@@ -390,7 +428,7 @@ public class ChatMessageService {
         // 本メソッドは Controller から呼ばれない後方互換の入口のため、認可を自身で持つ。
         channelAccessGuard.checkMessageViewAccess(parent, userId);
         List<ChatMessageEntity> replies = messageRepository.findByParentIdOrderByCreatedAtAscIdAsc(parentId);
-        return enrichMessages(replies, userId);
+        return enrichMessages(replies);
     }
 
     /**
@@ -413,12 +451,12 @@ public class ChatMessageService {
         Page<ChatMessageEntity> replyPage = messageRepository
                 .findByRootIdAndDeletedAtIsNullOrderByCreatedAtAscIdAsc(messageId, pageable);
 
-        List<MessageResponse> messages = enrichMessages(replyPage.getContent(), userId);
+        List<MessageResponse> messages = enrichMessages(replyPage.getContent());
 
         boolean hasMore = replyPage.hasNext();
         String nextCursor = hasMore ? "page_" + (page + 1) : null;
 
-        MessageResponse rootResponse = enrichMessage(root, userId);
+        MessageResponse rootResponse = enrichMessage(root);
         return new ThreadResponse(
                 rootResponse,
                 messages,
@@ -514,7 +552,7 @@ public class ChatMessageService {
         }
         ChatMessageEntity saved = messageRepository.save(message);
         log.info("メッセージピン留め変更: messageId={}, pinned={}", messageId, pinned);
-        return enrichMessage(saved, userId);
+        return enrichMessage(saved);
     }
 
     /**
@@ -545,7 +583,7 @@ public class ChatMessageService {
         ChatMessageEntity saved = messageRepository.save(forwarded);
         log.info("メッセージ転送完了: originalId={}, forwardedId={}, targetChannelId={}",
                 messageId, saved.getId(), request.getTargetChannelId());
-        return enrichMessage(saved, userId);
+        return enrichMessage(saved);
     }
 
     /**
@@ -561,7 +599,7 @@ public class ChatMessageService {
         int effectiveLimit = resolveLimit(limit);
         Pageable pageable = PageRequest.of(0, effectiveLimit);
         List<ChatMessageEntity> messages = messageRepository.searchByKeyword(channelId, keyword, pageable);
-        return enrichMessages(messages, userId);
+        return enrichMessages(messages);
     }
 
     /**
@@ -717,6 +755,12 @@ public class ChatMessageService {
                 .orElseThrow(() -> new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND));
     }
 
+    /** メッセージを行ロック付きで取得する（編集・削除のトランザクション用。予約送信の確定と排他する）。 */
+    private ChatMessageEntity findMessageForUpdateOrThrow(Long messageId) {
+        return messageRepository.findByIdForUpdate(messageId)
+                .orElseThrow(() -> new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND));
+    }
+
     private List<AttachmentResponse> saveAttachments(Long messageId,
                                                      List<AttachmentRequest> attachments,
                                                      ChatChannelEntity channel,
@@ -745,24 +789,24 @@ public class ChatMessageService {
         return responses;
     }
 
-    private MessageResponse enrichMessage(ChatMessageEntity message, Long viewerUserId) {
+    /**
+     * メッセージ 1 件の応答を組み立てる（チャット内の情報だけ。送信者・リアクションの userId は生の値のまま）。
+     * 送信者名・名無しの判定・閲覧者別の印・招待カードの inviteData は、トランザクションの外で
+     * {@link ChatMessagePresenter} が付ける（名無しさん第1弾 CMP-261222-2300。在籍判定が読む他ドメインを
+     * このトランザクションに巻き込まない: CLAUDE.md DB 設計の原則 #5）。
+     */
+    private MessageResponse enrichMessage(ChatMessageEntity message) {
         List<ChatMessageAttachmentEntity> attachments = attachmentRepository.findByMessageId(message.getId());
         List<ChatMessageReactionEntity> reactions = reactionRepository.findByMessageId(message.getId());
-        Map<Long, MessageResponse.SenderDto> resolved = resolveSenders(
-                message.getSenderId() != null ? List.of(message.getSenderId()) : List.of());
-        MessageResponse response = chatMapper.toMessageResponseWithDetails(
+        return chatMapper.toMessageResponseWithDetails(
                 message,
                 chatMapper.toAttachmentResponseList(attachments),
                 chatMapper.toReactionResponseList(reactions),
-                senderDtoOf(message.getSenderId(), resolved)
-        );
-        return withInviteData(response, message, viewerUserId);
+                null);
     }
 
-    private List<MessageResponse> enrichMessages(List<ChatMessageEntity> messages, Long viewerUserId) {
-        // N+1 回避: 全メッセージの senderId を集め、表示名・アバターを各 1 クエリで一括解決してから Map で引く
-        Map<Long, MessageResponse.SenderDto> resolved = resolveSenders(
-                messages.stream().map(ChatMessageEntity::getSenderId).collect(Collectors.toList()));
+    /** {@link #enrichMessage} の一覧版（添付・リアクションは messageId の IN 句で各 1 クエリ）。 */
+    private List<MessageResponse> enrichMessages(List<ChatMessageEntity> messages) {
         // CMP-261103-1225: メッセージごとの添付・リアクション取得（N+1）を、それぞれ messageId の IN 句 1 クエリへまとめる。
         // IN の件数は呼び出し元の取得件数（一覧・検索は最大 MAX_MESSAGE_LIMIT、返信一覧は親 1 件分）と同じで分割しない。
         // 各メッセージ内の並びは ID 昇順（修正前の findByMessageId の実際の返却順と同じ）。
@@ -779,86 +823,15 @@ public class ChatMessageService {
         }
         List<MessageResponse> responses = new ArrayList<>();
         for (ChatMessageEntity message : messages) {
-            List<ChatMessageAttachmentEntity> attachments =
-                    attachmentsByMessage.getOrDefault(message.getId(), List.of());
-            List<ChatMessageReactionEntity> reactions =
-                    reactionsByMessage.getOrDefault(message.getId(), List.of());
-            MessageResponse response = chatMapper.toMessageResponseWithDetails(
+            responses.add(chatMapper.toMessageResponseWithDetails(
                     message,
-                    chatMapper.toAttachmentResponseList(attachments),
-                    chatMapper.toReactionResponseList(reactions),
-                    senderDtoOf(message.getSenderId(), resolved)
-            );
-            responses.add(withInviteData(response, message, viewerUserId));
+                    chatMapper.toAttachmentResponseList(
+                            attachmentsByMessage.getOrDefault(message.getId(), List.of())),
+                    chatMapper.toReactionResponseList(
+                            reactionsByMessage.getOrDefault(message.getId(), List.of())),
+                    null));
         }
         return responses;
-    }
-
-    /**
-     * F04.12: 招待カード（{@code message_type = 'INVITE_CARD'} かつ {@code invite_token_id} 非 NULL）の
-     * メッセージに inviteData を付与する（設計書 §5・A-4）。それ以外のメッセージは無変更で返す
-     * （{@code messageType} は既に mapper がトップレベル付与済み・inviteData は null）。
-     *
-     * <p>inviteData の解決は role ドメインの {@link MembershipInviteService#resolveInviteCardData(Long, Long)}
-     * にドメイン間 Service 呼び出しで委譲する（chat から role の Repository/Entity を直接触らない・原則1/D-1）。
-     * {@code viewerUserId} は宛先本人判定（isTarget）に用いる。</p>
-     */
-    private MessageResponse withInviteData(
-            MessageResponse response, ChatMessageEntity message, Long viewerUserId) {
-        if (!"INVITE_CARD".equals(message.getMessageType()) || message.getInviteTokenId() == null) {
-            return response;
-        }
-        InviteCardData data = membershipInviteService.resolveInviteCardData(
-                message.getInviteTokenId(), viewerUserId);
-        if (data == null) {
-            return response;
-        }
-        MessageResponse.InviteCardDto inviteData = new MessageResponse.InviteCardDto(
-                data.tokenId(), data.scopeType(), data.scopeId(),
-                data.scopeName(), data.status(), data.isTarget(), data.expiresAt());
-        return response.toBuilder().inviteData(inviteData).build();
-    }
-
-    /**
-     * 送信者 ID 群から表示情報を一括解決する（N+1 回避の肝）。
-     * <p>auth ドメインの UserEntity を直接参照せず、common の {@link NameResolverService} に委譲する。
-     * 重複・null を除いた一意 ID 群で表示名・アバターをそれぞれ 1 クエリ取得し、
-     * {@link MessageResponse.SenderDto} の Map を構築する。displayName が解決できない ID は
-     * "ユーザー" にフォールバックする。avatarUrl は署名付き表示 URL（未設定は null）。</p>
-     */
-    private Map<Long, MessageResponse.SenderDto> resolveSenders(Collection<Long> senderIds) {
-        Set<Long> ids = new LinkedHashSet<>();
-        for (Long id : senderIds) {
-            if (id != null) {
-                ids.add(id);
-            }
-        }
-        if (ids.isEmpty()) {
-            return Map.of();
-        }
-        Map<Long, String> displayNames = nameResolver.resolveUserDisplayNames(ids);
-        Map<Long, String> avatarUrls = nameResolver.resolveUserAvatarUrls(ids);
-        Map<Long, MessageResponse.SenderDto> result = new HashMap<>();
-        for (Long id : ids) {
-            String displayName = displayNames.get(id);
-            if (displayName == null) {
-                displayName = DEFAULT_SENDER_DISPLAY_NAME;
-            }
-            result.put(id, new MessageResponse.SenderDto(id, displayName, avatarUrls.get(id)));
-        }
-        return result;
-    }
-
-    /**
-     * 解決済み Map から senderId に対応する {@link MessageResponse.SenderDto} を引く。
-     * senderId が null なら null、Map に無ければ "ユーザー" フォールバックの DTO を返す。
-     */
-    private MessageResponse.SenderDto senderDtoOf(Long senderId, Map<Long, MessageResponse.SenderDto> resolved) {
-        if (senderId == null) {
-            return null;
-        }
-        MessageResponse.SenderDto dto = resolved.get(senderId);
-        return dto != null ? dto : new MessageResponse.SenderDto(senderId, DEFAULT_SENDER_DISPLAY_NAME, null);
     }
 
     private int resolveLimit(Integer limit) {

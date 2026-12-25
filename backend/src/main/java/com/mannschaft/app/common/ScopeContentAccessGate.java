@@ -247,6 +247,101 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * {@link #filterAccessibleUserIdsInTeam} の複数チーム版（名無しさん第1弾 CMP-261222-2300 AC8。招待カードの招待先のように、
+     * チームごとに判定したいユーザーが分かれている一覧で、チームの数に比例して照会しない）。
+     *
+     * <p>判定はチームごとに {@link #filterAccessibleUserIdsInTeam} と同一（区分 (b)・SYSTEM_ADMIN の免除なし）。照会はチーム数・
+     * 人数に依らず最大 3 本（在籍と正規メンバー行 1 本、正規メンバー行を持たない在籍者がいるときだけ非公開チームの判定 1 本、
+     * そのうち非公開チームがあるときだけ管理者ロール 1 本）。</p>
+     *
+     * @param usersByTeam チーム ID → 判定したいユーザー ID
+     * @return チーム ID → 中身を読めるユーザー ID（該当者のいないチームは含めない）
+     */
+    public Map<Long, Set<Long>> filterAccessibleUserIdsByTeam(Map<Long, ? extends Collection<Long>> usersByTeam) {
+        Map<Long, Set<Long>> wanted = normalizeByScope(usersByTeam);
+        if (wanted.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> allUsers = wanted.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
+        Map<Long, Map<Long, Boolean>> members =
+                teamRecipientAccessQuery.findCurrentMembersByTeam(wanted.keySet(), allUsers);
+        // 直積で引いた余分な組（そのチームで判定を頼まれていない人）を捨て、正規メンバー行を持たない在籍者を集める
+        Map<Long, Set<Long>> nonRegular = new java.util.HashMap<>();
+        wanted.forEach((teamId, users) -> members.getOrDefault(teamId, Map.of()).forEach((userId, regular) -> {
+            if (users.contains(userId) && !regular) {
+                nonRegular.computeIfAbsent(teamId, k -> new java.util.HashSet<>()).add(userId);
+            }
+        }));
+        Set<Long> capped = nonRegular.isEmpty() ? Set.of() : membersOnlyTeamQuery.findMembersOnlyTeamIds(nonRegular.keySet());
+        Set<Long> cappedNonRegularUsers = nonRegular.entrySet().stream().filter(en -> capped.contains(en.getKey()))
+                .flatMap(en -> en.getValue().stream()).collect(Collectors.toSet());
+        Map<Long, Set<Long>> admins = cappedNonRegularUsers.isEmpty() ? Map.of()
+                : teamRecipientAccessQuery.findActiveExplicitAdminsByTeam(capped, cappedNonRegularUsers);
+        Map<Long, Set<Long>> result = new java.util.HashMap<>();
+        wanted.forEach((teamId, users) -> {
+            Map<Long, Boolean> inTeam = members.getOrDefault(teamId, Map.of());
+            Set<Long> teamAdmins = admins.getOrDefault(teamId, Set.of());
+            boolean teamCapped = capped.contains(teamId);
+            Set<Long> accessible = new LinkedHashSet<>();
+            for (Long userId : users) {
+                Boolean regular = inTeam.get(userId);
+                if (regular != null && (!teamCapped || regular || teamAdmins.contains(userId))) {
+                    accessible.add(userId);
+                }
+            }
+            if (!accessible.isEmpty()) {
+                result.put(teamId, accessible);
+            }
+        });
+        return result;
+    }
+
+    /**
+     * {@link #filterOrganizationMembersWithoutExemption} の複数組織版（名無しさん第1弾 CMP-261222-2300 AC8）。判定は組織ごとに
+     * 同一（在籍だけ。区分 (b)）。照会は組織数・人数に依らず 1 本。
+     *
+     * @param usersByOrganization 組織 ID → 判定したいユーザー ID
+     * @return 組織 ID → 在籍するユーザー ID（該当者のいない組織は含めない）
+     */
+    public Map<Long, Set<Long>> filterOrganizationMembersByOrganizationWithoutExemption(
+            Map<Long, ? extends Collection<Long>> usersByOrganization) {
+        Map<Long, Set<Long>> wanted = normalizeByScope(usersByOrganization);
+        if (wanted.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> allUsers = wanted.values().stream().flatMap(Set::stream).collect(Collectors.toSet());
+        Map<Long, Set<Long>> members = teamRecipientAccessQuery.findCurrentOrganizationMembers(wanted.keySet(), allUsers);
+        Map<Long, Set<Long>> result = new java.util.HashMap<>();
+        wanted.forEach((orgId, users) -> {
+            Set<Long> inOrg = members.getOrDefault(orgId, Set.of());
+            Set<Long> joined = users.stream().filter(inOrg::contains)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (!joined.isEmpty()) {
+                result.put(orgId, joined);
+            }
+        });
+        return result;
+    }
+
+    /** スコープ ID → ユーザー ID の null・空を除いた写し（スコープ ID が null のもの・ユーザーが空のものは捨てる）。 */
+    private static Map<Long, Set<Long>> normalizeByScope(Map<Long, ? extends Collection<Long>> usersByScope) {
+        if (usersByScope == null || usersByScope.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, Set<Long>> result = new java.util.HashMap<>();
+        usersByScope.forEach((scopeId, users) -> {
+            if (scopeId == null || users == null) {
+                return;
+            }
+            Set<Long> ids = users.stream().filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+            if (!ids.isEmpty()) {
+                result.put(scopeId, ids);
+            }
+        });
+        return result;
+    }
+
+    /**
      * 1 チームの宛先候補のうち、親チーム上限を越える（非公開チームで正式メンバー以上でない）ユーザー ID を返す
      * （CMP-261124-0159 PR-N・F00 §20.3.1 / §20.5.5 の送出抑止）。
      *

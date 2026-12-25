@@ -224,8 +224,12 @@ export interface SubmitResponseRequest {
 }
 
 export interface RespondentItem {
-  userId: number
-  fullName: string
+  /** userId に依存しない行キー（CMP-261222-2300。BE が全行に付ける応答内の連番） */
+  rowKey: string
+  /** 名無しの行（`anonymous: true`）は userId・氏名・アバターが null */
+  userId: number | null
+  fullName: string | null
+  anonymous?: boolean
   avatarUrl: string | null
   hasResponded: boolean
   respondedAt: string | null

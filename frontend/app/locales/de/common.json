@@ -203,6 +203,8 @@
     "message": {
       "deleted": "Diese Nachricht wurde gelöscht",
       "unknownSender": "Unbekannt",
+      "itemLoadFailed": "Die Nachricht konnte nicht geladen werden",
+      "reload": "Neu laden",
       "edited": "(bearbeitet)",
       "loadOlder": "Ältere Nachrichten laden",
       "empty": "Noch keine Nachrichten",
@@ -2166,6 +2168,7 @@
     },
     "moreActions": "Weitere Aktionen",
     "openNavigation": "Navigation öffnen",
+    "anonymousAuthor": "Anonym",
     "supporterEntry": {
       "title": "Unterstützer gesucht",
       "description": "Werde Unterstützer, um diese Seite zu sehen. Ein Administrator muss den Antrag genehmigen.",

@@ -13,6 +13,7 @@ import com.mannschaft.app.survey.dto.SurveyResponse;
 import com.mannschaft.app.survey.dto.SurveyStatsResponse;
 import com.mannschaft.app.survey.dto.UpdateSurveyRequest;
 import com.mannschaft.app.survey.service.SurveyAccessGuard;
+import com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator;
 import com.mannschaft.app.survey.service.SurveyResultService;
 import com.mannschaft.app.survey.service.SurveyService;
 import com.mannschaft.app.team.service.TeamService;
@@ -56,6 +57,7 @@ public class SurveyController {
 
     private final SurveyService surveyService;
     private final SurveyResultService surveyResultService;
+    private final SurveyRespondentAuthorDecorator authorDecorator;
     private final SurveyAccessGuard surveyAccessGuard;
     private final OrganizationService organizationService;
     private final TeamService teamService;
@@ -218,8 +220,9 @@ public class SurveyController {
             @PathVariable String scopeType,
             @PathVariable String scopeId,
             @PathVariable Long surveyId) {
-        List<RespondentResponse> respondents = surveyResultService.getRespondents(
-                surveyId, SecurityUtils.getCurrentUserId());
+        // 素材の取得（TX 内）→ 回答者名の解決（TX 外）
+        List<RespondentResponse> respondents = authorDecorator.respondents(
+                surveyResultService.getRespondents(surveyId, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(respondents));
     }
 
@@ -239,8 +242,8 @@ public class SurveyController {
             @PathVariable Long surveyId) {
         String canonicalScopeType = resolveScopeType(scopeType);
         Long resolvedScopeId = resolveScopeId(scopeType, scopeId);
-        byte[] csv = surveyResultService.exportResultsCsv(
-                canonicalScopeType, resolvedScopeId, surveyId, SecurityUtils.getCurrentUserId());
+        byte[] csv = authorDecorator.resultsCsv(surveyResultService.exportResultsCsv(
+                canonicalScopeType, resolvedScopeId, surveyId, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"survey_" + surveyId + ".csv\"")
                 .contentType(MediaType.parseMediaType("text/csv; charset=UTF-8"))

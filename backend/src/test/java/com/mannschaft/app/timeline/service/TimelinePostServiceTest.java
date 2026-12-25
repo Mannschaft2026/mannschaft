@@ -300,8 +300,6 @@ class TimelinePostServiceTest {
         org.mockito.Mockito.lenient().when(organizationService.getSlugsByIds(anySet())).thenReturn(Map.of());
         org.mockito.Mockito.lenient().when(nameResolverService.resolveTeamIconUrls(anySet())).thenReturn(Map.of());
         org.mockito.Mockito.lenient().when(nameResolverService.resolveOrganizationIconUrls(anySet())).thenReturn(Map.of());
-        org.mockito.Mockito.lenient().when(nameResolverService.resolveUserDisplayNames(anySet())).thenReturn(Map.of());
-        org.mockito.Mockito.lenient().when(nameResolverService.resolveUserAvatarUrls(anySet())).thenReturn(Map.of());
     }
 
     @Test
@@ -1848,8 +1846,6 @@ class TimelinePostServiceTest {
             given(organizationService.getSlugsByIds(anySet())).willReturn(Map.of(ORG_ID, "org-b"));
             given(nameResolverService.resolveTeamIconUrls(anySet())).willReturn(Map.of());
             given(nameResolverService.resolveOrganizationIconUrls(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserDisplayNames(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserAvatarUrls(anySet())).willReturn(Map.of());
 
             // when
             List<PostResponse> result = timelinePostService.getMyFeed(USER_ID, null, 20);
@@ -1875,19 +1871,16 @@ class TimelinePostServiceTest {
             given(organizationService.getSlugsByIds(anySet())).willReturn(Map.of());
             given(nameResolverService.resolveTeamIconUrls(anySet())).willReturn(Map.of());
             given(nameResolverService.resolveOrganizationIconUrls(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserDisplayNames(anySet())).willReturn(Map.of(100L, "山田太郎"));
-            given(nameResolverService.resolveUserAvatarUrls(anySet()))
-                    .willReturn(Map.of(100L, "https://cdn/avatar.png"));
 
             // when
             List<PostResponse> result = timelinePostService.getMyFeed(USER_ID, null, 20);
 
             // then
+            // 名無しさん第1弾（CMP-261222-2300）: 著者は read TX の外（TimelinePostAuthorDecorator）で付ける。
+            // Service は生の author を返し、user は付けない
             assertThat(result).hasSize(1);
-            assertThat(result.get(0).getUser()).isNotNull();
-            assertThat(result.get(0).getUser().id()).isEqualTo(100L);
-            assertThat(result.get(0).getUser().displayName()).isEqualTo("山田太郎");
-            assertThat(result.get(0).getUser().avatarUrl()).isEqualTo("https://cdn/avatar.png");
+            assertThat(result.get(0).getUser()).isNull();
+            assertThat(result.get(0).getAuthor().userId()).isEqualTo(100L);
         }
 
         @Test
@@ -1907,8 +1900,6 @@ class TimelinePostServiceTest {
             given(nameResolverService.resolveTeamIconUrls(anySet()))
                     .willReturn(Map.of(proxyTeamId, "https://cdn/logo.png"));
             given(nameResolverService.resolveOrganizationIconUrls(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserDisplayNames(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserAvatarUrls(anySet())).willReturn(Map.of());
 
             // when
             List<PostResponse> result = timelinePostService.getMyFeed(USER_ID, null, 20);
@@ -1940,8 +1931,6 @@ class TimelinePostServiceTest {
             given(organizationService.getSlugsByIds(anySet())).willReturn(Map.of());
             given(nameResolverService.resolveTeamIconUrls(anySet())).willReturn(Map.of());
             given(nameResolverService.resolveOrganizationIconUrls(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserDisplayNames(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserAvatarUrls(anySet())).willReturn(Map.of());
 
             // when
             timelinePostService.getMyFeed(USER_ID, null, 20);
@@ -1953,12 +1942,8 @@ class TimelinePostServiceTest {
             verify(organizationService, org.mockito.Mockito.times(1)).getSlugsByIds(anySet());
             verify(nameResolverService, org.mockito.Mockito.times(1)).resolveTeamIconUrls(anySet());
             verify(nameResolverService, org.mockito.Mockito.times(1)).resolveOrganizationIconUrls(anySet());
-            verify(nameResolverService, org.mockito.Mockito.times(1)).resolveUserDisplayNames(anySet());
-            verify(nameResolverService, org.mockito.Mockito.times(1)).resolveUserAvatarUrls(anySet());
-            // 著者IDの和集合（100/101/102）が 1 回で渡ること
-            ArgumentCaptor<Set<Long>> cap = ArgumentCaptor.forClass(Set.class);
-            verify(nameResolverService).resolveUserDisplayNames(cap.capture());
-            assertThat(cap.getValue()).containsExactlyInAnyOrder(100L, 101L, 102L);
+            // 著者の表示は read TX の外（TimelinePostAuthorDecorator）で付ける。ここでは本名解決を呼ばない
+            verify(nameResolverService, org.mockito.Mockito.never()).resolveUserDisplayNames(anySet());
         }
 
         @Test
@@ -1974,8 +1959,6 @@ class TimelinePostServiceTest {
             given(organizationService.getSlugsByIds(anySet())).willReturn(Map.of());
             given(nameResolverService.resolveTeamIconUrls(anySet())).willReturn(Map.of());
             given(nameResolverService.resolveOrganizationIconUrls(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserDisplayNames(anySet())).willReturn(Map.of());
-            given(nameResolverService.resolveUserAvatarUrls(anySet())).willReturn(Map.of());
 
             // when
             List<PostResponse> result = timelinePostService.getMyFeed(USER_ID, null, 20);
@@ -1984,8 +1967,7 @@ class TimelinePostServiceTest {
             assertThat(result).hasSize(1);
             assertThat(result.get(0).getScope().name()).isEqualTo("不明なチーム");
             assertThat(result.get(0).getScope().slug()).isNull();
-            assertThat(result.get(0).getUser().displayName()).isEqualTo("不明なユーザー");
-            assertThat(result.get(0).getUser().avatarUrl()).isNull();
+            assertThat(result.get(0).getUser()).as("著者は TimelinePostAuthorDecorator が付ける").isNull();
         }
 
         @Test
@@ -2203,8 +2185,6 @@ class TimelinePostServiceTest {
                     rawFeedPost(14L, "TEAM", 50L, 103L, "USER", null),
                     rawFeedPost(15L, "TEAM", 50L, 104L, "USER", null)));
             stubAllResolversEmpty();
-            given(nameResolverService.resolveUserDisplayNames(anySet()))
-                    .willReturn(Map.of(100L, "返信者A"));
 
             // when
             PostDetailResponse result = timelinePostService.getPostDetail(POST_ID, USER_ID);
@@ -2217,9 +2197,9 @@ class TimelinePostServiceTest {
             // 会話の古い順（createdAt昇順＝id 11→15）で並ぶこと（順序が保たれる）
             assertThat(result.getRecentReplies()).extracting(PostResponse::getId)
                     .containsExactly(11L, 12L, 13L, 14L, 15L);
-            // enrich が適用されている（著者名の付与）
-            assertThat(result.getRecentReplies().get(0).getUser()).isNotNull();
-            assertThat(result.getRecentReplies().get(0).getUser().displayName()).isEqualTo("返信者A");
+            // 著者は read TX の外（TimelinePostAuthorDecorator）で付ける（名無しさん第1弾）。生の author を返す
+            assertThat(result.getRecentReplies().get(0).getUser()).isNull();
+            assertThat(result.getRecentReplies().get(0).getAuthor().userId()).isEqualTo(100L);
             // 先頭5件に制限するため PageRequest(0,5) で取得すること（DB 側 LIMIT が上限の実体）
             verify(postRepository).findRepliesByParentId(eq(POST_ID), eq(PageRequest.of(0, 5)));
         }
@@ -2566,8 +2546,6 @@ class TimelinePostServiceTest {
             given(timelineMapper.toPostResponseList(any()))
                     .willReturn(List.of(rawFeedPost(1L, "TEAM", TEAM_ID, 100L, "USER", null)));
             stubAllResolversEmpty();
-            given(nameResolverService.resolveUserDisplayNames(anySet())).willReturn(Map.of(100L, "山田太郎"));
-            given(nameResolverService.resolveUserAvatarUrls(anySet())).willReturn(Map.of(100L, "https://cdn/a.png"));
             given(nameResolverService.resolveTeamNames(anySet())).willReturn(Map.of(TEAM_ID, "チームA"));
             given(teamService.getSlugsByIds(anySet())).willReturn(Map.of(TEAM_ID, "team-a"));
 
@@ -2575,11 +2553,10 @@ class TimelinePostServiceTest {
             List<PostResponse> result = timelinePostService.getFeed("TEAM", TEAM_ID, null, 20, USER_ID);
 
             // then
+            // 名無しさん第1弾: 著者は read TX の外（TimelinePostAuthorDecorator）で付ける。生の author を返す
             assertThat(result).hasSize(1);
-            assertThat(result.get(0).getUser()).isNotNull();
-            assertThat(result.get(0).getUser().id()).isEqualTo(100L);
-            assertThat(result.get(0).getUser().displayName()).isEqualTo("山田太郎");
-            assertThat(result.get(0).getUser().avatarUrl()).isEqualTo("https://cdn/a.png");
+            assertThat(result.get(0).getUser()).isNull();
+            assertThat(result.get(0).getAuthor().userId()).isEqualTo(100L);
         }
 
         @Test
@@ -2658,8 +2635,6 @@ class TimelinePostServiceTest {
             verify(organizationService, org.mockito.Mockito.times(1)).getSlugsByIds(anySet());
             verify(nameResolverService, org.mockito.Mockito.times(1)).resolveTeamIconUrls(anySet());
             verify(nameResolverService, org.mockito.Mockito.times(1)).resolveOrganizationIconUrls(anySet());
-            verify(nameResolverService, org.mockito.Mockito.times(1)).resolveUserDisplayNames(anySet());
-            verify(nameResolverService, org.mockito.Mockito.times(1)).resolveUserAvatarUrls(anySet());
         }
 
         @Test
@@ -2701,7 +2676,6 @@ class TimelinePostServiceTest {
             stubAllResolversEmpty();
             given(nameResolverService.resolveTeamNames(anySet())).willReturn(Map.of(TEAM_ID, "チームA"));
             given(teamService.getSlugsByIds(anySet())).willReturn(Map.of(TEAM_ID, "team-a"));
-            given(nameResolverService.resolveUserDisplayNames(anySet())).willReturn(Map.of(100L, "山田太郎"));
 
             // when
             List<PostResponse> result = timelinePostService.getPinnedPosts("TEAM", TEAM_ID, USER_ID);
@@ -2710,8 +2684,7 @@ class TimelinePostServiceTest {
             assertThat(result).hasSize(1);
             assertThat(result.get(0).getScope().name()).isEqualTo("チームA");
             assertThat(result.get(0).getScope().slug()).isEqualTo("team-a");
-            assertThat(result.get(0).getUser()).isNotNull();
-            assertThat(result.get(0).getUser().displayName()).isEqualTo("山田太郎");
+            assertThat(result.get(0).getUser()).as("著者は TimelinePostAuthorDecorator が付ける").isNull();
         }
     }
 

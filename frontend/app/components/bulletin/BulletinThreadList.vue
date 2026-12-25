@@ -174,7 +174,7 @@ defineExpose({ refresh: () => loadThreads() })
 
           <p data-testid="bulletin-thread-preview" class="mt-2 break-words text-sm leading-relaxed text-surface-600 [overflow-wrap:anywhere] dark:text-surface-300">{{ bodyPreview(thread.body) }}</p>
           <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-400">
-            <span>{{ thread.author.displayName || t('bulletin.unknownAuthor') }}</span>
+            <AuthorIdentity :anonymous="thread.author.anonymous || !thread.author.displayName" :name="thread.author.displayName" :show-avatar="false" name-class="" />
             <span>{{ relativeTime(thread.createdAt) }}</span>
             <span v-if="thread.replyCount"><i class="pi pi-comment" /> {{ thread.replyCount }}</span>
             <span v-if="thread.readTrackingMode !== 'NONE'"><i class="pi pi-eye" /> {{ thread.readCount }}</span>

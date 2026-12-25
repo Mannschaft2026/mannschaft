@@ -1,18 +1,16 @@
 package com.mannschaft.app.survey.service;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.common.storage.MediaUrlResolver;
+import com.mannschaft.app.membership.authorship.AuthorScope;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.survey.DistributionMode;
 import com.mannschaft.app.survey.QuestionType;
 import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.UnrespondedVisibility;
-import com.mannschaft.app.survey.dto.RespondentResponse;
 import com.mannschaft.app.survey.dto.SurveyResultResponse;
 import com.mannschaft.app.survey.dto.SurveyResultResponse.OptionResultResponse;
 import com.mannschaft.app.survey.dto.SurveyResultResponse.QuestionResultResponse;
@@ -64,14 +62,33 @@ public class SurveyResultService {
     private final SurveyResultViewerRepository resultViewerRepository;
     private final SurveyService surveyService;
     private final AccessControlService accessControlService;
-    private final UserRepository userRepository;
     /** 結果閲覧可否の唯一の判定点（詳細応答の viewerCanViewResults と共用）。 */
     private final SurveyResultAccessGuard resultAccessGuard;
     private final OrganizationMembershipService organizationMembershipService;
 
     /** 母集団解決の唯一の窓口（公開時の target_count スナップショットと同一定義）。 */
     private final SurveyUniverseResolver universeResolver;
-    private final MediaUrlResolver mediaUrlResolver;
+
+    /**
+     * 回答者一覧の素材。回答者名の解決前なので、応答にはそのまま使わない。
+     * {@link SurveyRespondentAuthorDecorator} がトランザクションの外で名前を決める。
+     */
+    public record RespondentMaterial(AuthorScope scope, List<RespondentRow> rows) {
+    }
+
+    /** 回答者一覧の 1 行分の素材（userId は応答へ出す前の生の値）。 */
+    public record RespondentRow(Long userId, boolean hasResponded, java.time.LocalDateTime respondedAt) {
+    }
+
+    /**
+     * 結果 CSV の素材。{@code head} は回答者行より前の本文（5名未満のマスク時はこれが全文で {@code rows} は空）。
+     */
+    public record CsvMaterial(AuthorScope scope, boolean anonymousSurvey, String head, List<CsvRow> rows) {
+    }
+
+    /** CSV の回答者行の素材。回答者名のセルを {@code beforeName} と {@code afterName} の間に入れる。 */
+    public record CsvRow(Long userId, String beforeName, String afterName) {
+    }
 
     /**
      * アンケート結果を取得する。閲覧権限チェックを行う。
@@ -123,7 +140,7 @@ public class SurveyResultService {
     }
 
     /**
-     * 回答者一覧（未回答者を含む）を取得する。F05.4 §7.2「未回答者一覧の可視化」。
+     * 回答者一覧（未回答者を含む）の素材を取得する。F05.4 §7.2「未回答者一覧の可視化」。
      *
      * <p>認可:
      * <ul>
@@ -139,11 +156,16 @@ public class SurveyResultService {
      *   <li>{@link DistributionMode#TARGETED} → {@code survey_targets} 登録ユーザー</li>
      * </ul>
      *
+     * <p><b>名無し（CMP-261222-2300）</b>: 行数は閲覧者の権限と母集団で決まる。スコープに在籍していない人
+     * （脱退・除名・退会受付中・物理削除済みなど）の行も落とさず、userId・姓名・アバターを持たない
+     * 名無しの行として返す。回答状態はユーザー情報の有無と切り離して判定する
+     * （名前の解決は {@link SurveyRespondentAuthorDecorator#respondents}）。</p>
+     *
      * @param surveyId 対象アンケートID
      * @param userId   閲覧者ユーザーID
-     * @return 回答者一覧
+     * @return 回答者一覧の素材
      */
-    public List<RespondentResponse> getRespondents(Long surveyId, Long userId) {
+    public RespondentMaterial getRespondents(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
         requireNotHiddenDraft(survey, userId);
 
@@ -180,51 +202,44 @@ public class SurveyResultService {
 
         List<Long> universeUserIds = resolveUniverseUserIds(survey);
 
-        List<UserEntity> users = userRepository.findAllById(universeUserIds);
-        Map<Long, UserEntity> userById = users.stream()
-                .collect(Collectors.toMap(UserEntity::getId, u -> u));
-
-        List<RespondentResponse> result = new ArrayList<>();
+        List<RespondentRow> rows = new ArrayList<>();
         for (Long uid : universeUserIds) {
-            UserEntity u = userById.get(uid);
-            if (u == null) {
+            boolean hasResponded = respondedUserIds.contains(uid);
+            // MEMBER 経路: 未回答者のみ（respondedAt は null）
+            if (!fullAccess && hasResponded) {
                 continue;
             }
-            boolean hasResponded = respondedUserIds.contains(uid);
-
-            if (!fullAccess) {
-                // MEMBER 経路: 未回答者のみ・respondedAt は null
-                if (hasResponded) {
-                    continue;
-                }
-                result.add(new RespondentResponse(u.getId(), u.getLastName() + " " + u.getFirstName(), mediaUrlResolver.resolve(u.getAvatarUrl()), false, null));
-            } else {
-                java.time.LocalDateTime respondedAt = hasResponded
-                        ? firstResponseByUser.get(uid).getCreatedAt()
-                        : null;
-                result.add(new RespondentResponse(u.getId(), u.getLastName() + " " + u.getFirstName(), mediaUrlResolver.resolve(u.getAvatarUrl()),
-                        hasResponded, respondedAt));
-            }
+            java.time.LocalDateTime respondedAt = hasResponded
+                    ? firstResponseByUser.get(uid).getCreatedAt()
+                    : null;
+            rows.add(new RespondentRow(uid, hasResponded, respondedAt));
         }
-        return result;
+        return new RespondentMaterial(authorScopeOf(survey), rows);
+    }
+
+    /** 回答者名を判定するスコープは、リクエスト値ではなくアンケート実体から取る。 */
+    private static AuthorScope authorScopeOf(SurveyEntity survey) {
+        return new AuthorScope(ScopeType.valueOf(survey.getScopeType()), survey.getScopeId());
     }
 
     /**
-     * 集計結果と全回答の生データを CSV として返す（F05.4 §4.5 results/export）。
+     * 集計結果と全回答の生データを CSV にする素材を返す（F05.4 §4.5 results/export）。
      *
      * <p>認可: ADMIN+ / 作成者 / {@code survey_result_viewers} 登録者。
      * 匿名アンケート（{@code is_anonymous=true}）の場合は「回答者」列を「匿名」と表示する。
+     * 非匿名でも、スコープに在籍していない回答者は「名無しさん」と表示する（CMP-261222-2300）。
      * 5名未満の場合は匿名性保証のため詳細データをマスクし、集計サマリのみ返す。</p>
      *
-     * <p>BOM 付き UTF-8 で出力し、Excel での文字化けを防ぐ。</p>
+     * <p>回答者名のセルは {@link SurveyRespondentAuthorDecorator#resultsCsv} がトランザクションの外で埋める。
+     * BOM 付き UTF-8 で出力し、Excel での文字化けを防ぐ。</p>
      *
      * @param scopeType     スコープ種別
      * @param scopeId       スコープ ID
      * @param surveyId      対象アンケート ID
      * @param currentUserId 操作実行者ユーザー ID
-     * @return CSV バイト列（BOM 付き UTF-8）
+     * @return CSV の素材
      */
-    public byte[] exportResultsCsv(String scopeType, Long scopeId, Long surveyId, Long currentUserId) {
+    public CsvMaterial exportResultsCsv(String scopeType, Long scopeId, Long surveyId, Long currentUserId) {
         SurveyEntity survey = surveyRepository.findByIdAndScopeTypeAndScopeId(surveyId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(SurveyErrorCode.SURVEY_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答（認可判定より前）
@@ -260,7 +275,7 @@ public class SurveyResultService {
             sb.append("アンケート名,").append(escape(survey.getTitle())).append('\n');
             sb.append("回答者数,").append(uniqueRespondents).append('\n');
             sb.append("注記,匿名性保証のため5名未満の場合は集計詳細を表示していません\n");
-            return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            return new CsvMaterial(authorScopeOf(survey), isAnonymous, sb.toString(), List.of());
         }
 
         // ヘッダー行: 回答日時, 回答者, Q1_..., Q2_..., ...
@@ -278,38 +293,29 @@ public class SurveyResultService {
 
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
+        List<CsvRow> rows = new ArrayList<>();
         for (Map.Entry<Long, List<SurveyResponseEntity>> entry : byUser.entrySet()) {
             Long uid = entry.getKey();
             List<SurveyResponseEntity> userResponses = entry.getValue();
             java.time.LocalDateTime respondedAt = userResponses.get(0).getCreatedAt();
-            sb.append(respondedAt != null ? respondedAt.format(fmt) : "").append(',');
-
-            // 回答者カラム
-            if (isAnonymous) {
-                sb.append("匿名");
-            } else {
-                UserEntity u = userRepository.findById(uid).orElse(null);
-                String name = u != null
-                        ? ((u.getLastName() != null ? u.getLastName() : "") + " "
-                           + (u.getFirstName() != null ? u.getFirstName() : "")).trim()
-                        : "";
-                sb.append(escape(name));
-            }
+            String beforeName = (respondedAt != null ? respondedAt.format(fmt) : "") + ",";
 
             // 設問ごとの回答
+            StringBuilder cells = new StringBuilder();
             Map<Long, List<SurveyResponseEntity>> byQuestion = userResponses.stream()
                     .collect(Collectors.groupingBy(SurveyResponseEntity::getQuestionId));
             for (SurveyQuestionEntity q : questions) {
-                sb.append(',');
+                cells.append(',');
                 List<SurveyResponseEntity> qResponses = byQuestion.getOrDefault(q.getId(), List.of());
-                sb.append(escape(formatAnswerForCsv(q, qResponses)));
+                cells.append(escape(formatAnswerForCsv(q, qResponses)));
             }
-            sb.append('\n');
+            cells.append('\n');
+            rows.add(new CsvRow(uid, beforeName, cells.toString()));
         }
 
         log.info("アンケート結果 CSV エクスポート: surveyId={}, rows={}, by={}",
                 surveyId, byUser.size(), currentUserId);
-        return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return new CsvMaterial(authorScopeOf(survey), isAnonymous, sb.toString(), rows);
     }
 
     /**
@@ -337,7 +343,7 @@ public class SurveyResultService {
     /**
      * CSV セルとしてエスケープする（カンマ・改行・ダブルクォート対応）。
      */
-    private String escape(String input) {
+    static String escape(String input) {
         if (input == null) {
             return "";
         }

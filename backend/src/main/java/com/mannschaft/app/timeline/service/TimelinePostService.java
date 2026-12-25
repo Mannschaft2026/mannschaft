@@ -182,7 +182,6 @@ public class TimelinePostService {
     }
 
     /** 名前解決フォールバック（退会・削除・匿名化で Map に存在しない場合）。 */
-    private static final String UNKNOWN_USER_NAME = "不明なユーザー";
     private static final String UNKNOWN_TEAM_NAME = "不明なチーム";
     private static final String UNKNOWN_ORG_NAME = "不明な組織";
 
@@ -1182,8 +1181,11 @@ public class TimelinePostService {
     }
 
     /**
-     * 投稿群に「投稿元（team/org 名・slug）」「著者（表示名・アバター）」
-     * 「代理投稿主体（team/org 名・ロゴ）」をバッチ enrich して付与する。
+     * 投稿群に「投稿元（team/org 名・slug）」「代理投稿主体（team/org 名・ロゴ）」をバッチ enrich して付与する。
+     *
+     * <p><b>著者（表示名・アバター）はここでは付けない</b>（名無しさん第1弾 CMP-261222-2300）。投稿者の在籍で名無しを決める
+     * 判定は他ドメインの Repository を読むため、このトランザクションの外で {@link TimelinePostAuthorDecorator} が
+     * Controller から付ける（番人 D-3T）。ここでは {@code author} を生の値のまま返す。</p>
      *
      * <p>マイフィード・スコープ別フィード・ピン留め一覧・リプライ一覧・投稿詳細の直近リプライの
      * すべてから共通で呼ばれる（myFeed 固有依存は無い）。</p>
@@ -1193,7 +1195,7 @@ public class TimelinePostService {
      * 「代理主体」の ID を和集合にして 1 回ずつ解決する。</p>
      *
      * <p><b>null 安全</b>: 退会・匿名化ユーザー／論理削除された team/org は各 Map に含まれないため、
-     * 表示名は既定文言（{@value #UNKNOWN_USER_NAME} 等）へフォールバックする（例外を投げない）。
+     * 表示名は既定文言（{@value #UNKNOWN_TEAM_NAME} 等）へフォールバックする（例外を投げない）。
      * postedAsType=USER/SOCIAL_PROFILE の場合は {@code postedAs} を付与せず {@code null} のままとする。
      * 投稿が空（enrich 対象 ID が無い）の場合は解決を一切呼ばずそのまま返す。</p>
      *
@@ -1217,7 +1219,6 @@ public class TimelinePostService {
         // 1. ID 集合の収集（投稿元スコープ / 著者 / 代理主体を種別ごとに分ける）
         Set<Long> scopeTeamIds = new HashSet<>();
         Set<Long> scopeOrgIds = new HashSet<>();
-        Set<Long> authorUserIds = new HashSet<>();
         Set<Long> postedAsTeamIds = new HashSet<>();
         Set<Long> postedAsOrgIds = new HashSet<>();
         for (PostResponse p : posts) {
@@ -1231,9 +1232,6 @@ public class TimelinePostService {
                 }
             }
             if (p.getAuthor() != null) {
-                if (p.getAuthor().userId() != null) {
-                    authorUserIds.add(p.getAuthor().userId());
-                }
                 Long paId = p.getAuthor().postedAsId();
                 if (paId != null) {
                     if (PostedAsType.TEAM.name().equals(p.getAuthor().postedAsType())) {
@@ -1258,17 +1256,14 @@ public class TimelinePostService {
         Map<Long, String> orgSlugs = organizationService.getSlugsByIds(scopeOrgIds);
         Map<Long, String> teamIcons = nameResolverService.resolveTeamIconUrls(postedAsTeamIds);
         Map<Long, String> orgIcons = nameResolverService.resolveOrganizationIconUrls(postedAsOrgIds);
-        Map<Long, String> authorNames = nameResolverService.resolveUserDisplayNames(authorUserIds);
-        Map<Long, String> authorAvatars = nameResolverService.resolveUserAvatarUrls(authorUserIds);
 
         // 3. 各投稿へ enrich（toBuilder で不変 DTO を再構築）
         // F17.2 Wave2 ①: システム投稿（systemPostType 非 null）は投稿主体・投稿者が存在しないため
         // postedAs を組み立てず null で返す（設計書 §3.9(a)）。system_post_type 非 null 投稿では
-        // user_id も NULL なので enrichUser も自然に null を返す。
+        // user_id も NULL なので著者も付かない（TimelinePostAuthorDecorator）。
         List<PostResponse> enriched = posts.stream()
                 .map(p -> p.toBuilder()
                         .scope(enrichScope(p.getScope(), teamNames, orgNames, teamSlugs, orgSlugs, villagesById))
-                        .user(enrichUser(p.getAuthor(), authorNames, authorAvatars))
                         .postedAs(p.getSystemPostType() != null
                                 ? null
                                 : enrichPostedAs(p.getAuthor(), teamNames, orgNames, teamIcons, orgIcons))
@@ -1445,19 +1440,6 @@ public class TimelinePostService {
             }
         }
         return scope;
-    }
-
-    /** 著者ユーザー（表示名・アバター）を付与する。userId が無ければ null。 */
-    private PostResponse.PostUserDto enrichUser(PostResponse.PostAuthorDto author,
-                                                Map<Long, String> authorNames, Map<Long, String> authorAvatars) {
-        if (author == null || author.userId() == null) {
-            return null;
-        }
-        Long uid = author.userId();
-        return new PostResponse.PostUserDto(
-                uid,
-                authorNames.getOrDefault(uid, UNKNOWN_USER_NAME),
-                authorAvatars.get(uid));
     }
 
     /** 代理投稿主体（team/org 名・ロゴ）を付与する。postedAsType=USER/SOCIAL_PROFILE は null。 */

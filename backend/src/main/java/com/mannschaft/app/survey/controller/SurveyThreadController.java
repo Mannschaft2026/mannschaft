@@ -1,5 +1,6 @@
 package com.mannschaft.app.survey.controller;
 
+import com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher;
 import com.mannschaft.app.bulletin.dto.ThreadResponse;
 import com.mannschaft.app.bulletin.service.SurveyBulletinThreadService;
 import com.mannschaft.app.common.ApiResponse;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class SurveyThreadController {
 
     private final SurveyBulletinThreadService surveyBulletinThreadService;
+    private final BulletinViewerResponseEnricher viewerEnricher;
 
     /**
      * アンケートに紐付いた掲示板スレッドを取得する。
@@ -44,6 +46,7 @@ public class SurveyThreadController {
             @PathVariable Long surveyId) {
         return surveyBulletinThreadService
                 .findThreadResponseBySurveyId(surveyId, SecurityUtils.getCurrentUserId())
+                .map(thread -> viewerEnricher.thread(thread, SecurityUtils.getCurrentUserId()))
                 .map(thread -> ResponseEntity.ok(ApiResponse.of(thread)))
                 .orElse(ResponseEntity.notFound().build());
     }

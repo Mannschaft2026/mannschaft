@@ -1,5 +1,6 @@
 package com.mannschaft.app.bulletin.controller;
 
+import com.mannschaft.app.bulletin.service.BulletinViewerResponseEnricher;
 import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.dto.ArchiveThreadRequest;
 import com.mannschaft.app.bulletin.dto.CreateThreadRequest;
@@ -41,6 +42,7 @@ public class BulletinThreadController {
 
     private final BulletinThreadService threadService;
     private final BulletinReadFacade readFacade;
+    private final BulletinViewerResponseEnricher viewerEnricher;
     private final BulletinScopeIdResolver scopeIdResolver;
 
 
@@ -61,9 +63,11 @@ public class BulletinThreadController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         Page<ThreadResponse> result;
         if (categoryId != null) {
-            result = threadService.listThreadsByCategory(type, resolvedScopeId, categoryId, currentUserId, PageRequest.of(page, size));
+            result = viewerEnricher.threads(threadService.listThreadsByCategory(
+                    type, resolvedScopeId, categoryId, currentUserId, PageRequest.of(page, size)), currentUserId);
         } else {
-            result = threadService.listThreads(type, resolvedScopeId, currentUserId, PageRequest.of(page, size));
+            result = viewerEnricher.threads(threadService.listThreads(
+                    type, resolvedScopeId, currentUserId, PageRequest.of(page, size)), currentUserId);
         }
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
@@ -102,7 +106,9 @@ public class BulletinThreadController {
             @RequestParam(defaultValue = "20") int size) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        Page<ThreadResponse> result = threadService.searchThreads(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), keyword, PageRequest.of(page, size));
+        Page<ThreadResponse> result = viewerEnricher.threads(threadService.searchThreads(
+                type, resolvedScopeId, SecurityUtils.getCurrentUserId(), keyword, PageRequest.of(page, size)),
+                SecurityUtils.getCurrentUserId());
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -120,7 +126,7 @@ public class BulletinThreadController {
             @Valid @RequestBody CreateThreadRequest request) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ThreadResponse response = threadService.createThread(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request);
+        ThreadResponse response = viewerEnricher.thread(threadService.createThread(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request), SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -137,7 +143,7 @@ public class BulletinThreadController {
             @Valid @RequestBody UpdateThreadRequest request) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ThreadResponse response = threadService.updateThread(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), request);
+        ThreadResponse response = viewerEnricher.thread(threadService.updateThread(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), request), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -169,7 +175,7 @@ public class BulletinThreadController {
             @PathVariable Long threadId) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ThreadResponse response = threadService.togglePin(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
+        ThreadResponse response = viewerEnricher.thread(threadService.togglePin(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId()), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -185,7 +191,7 @@ public class BulletinThreadController {
             @PathVariable Long threadId) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ThreadResponse response = threadService.toggleLock(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
+        ThreadResponse response = viewerEnricher.thread(threadService.toggleLock(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId()), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -211,8 +217,8 @@ public class BulletinThreadController {
                 : request.getIsArchived();
         // 保管庫フォルダ振り分け（任意。null = 保管庫直下。is_archived=false 時はサービス層で無視）
         java.util.UUID archiveFolderId = request == null ? null : request.getArchiveFolderId();
-        ThreadResponse response = threadService.archive(
-                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), isArchived, archiveFolderId);
+        ThreadResponse response = viewerEnricher.thread(threadService.archive(
+                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), isArchived, archiveFolderId), SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

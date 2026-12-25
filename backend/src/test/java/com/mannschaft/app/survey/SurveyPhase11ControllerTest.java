@@ -28,6 +28,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import com.mannschaft.app.membership.authorship.AuthorScope;
+import com.mannschaft.app.survey.service.SurveyRespondentAuthorDecorator;
 import com.mannschaft.app.team.service.TeamService;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -73,6 +75,9 @@ class SurveyPhase11ControllerTest {
         @Mock
         private TeamService teamService;
 
+        @Mock
+        private SurveyRespondentAuthorDecorator authorDecorator;
+
         @InjectMocks
         private SurveyController controller;
 
@@ -83,9 +88,12 @@ class SurveyPhase11ControllerTest {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
                 given(teamService.resolveTeamId(SCOPE_ID)).willReturn(SCOPE_ID_LONG);
                 byte[] csv = "回答日時,回答者\n2026-01-01,田中".getBytes();
+                SurveyResultService.CsvMaterial material = new SurveyResultService.CsvMaterial(
+                        AuthorScope.team(SCOPE_ID_LONG), false, "", List.of());
                 // Controller が resolveScopeType で "teams" → "TEAM" に正準化してから Service を呼ぶ
                 given(surveyResultService.exportResultsCsv(CANONICAL_SCOPE_TYPE, SCOPE_ID_LONG, SURVEY_ID, USER_ID))
-                        .willReturn(csv);
+                        .willReturn(material);
+                given(authorDecorator.resultsCsv(material)).willReturn(csv);
 
                 ResponseEntity<byte[]> result = controller.exportResults(SCOPE_TYPE, SCOPE_ID, SURVEY_ID);
 
@@ -217,6 +225,9 @@ class SurveyPhase11ControllerTest {
         @Mock
         private SurveyResponseService responseService;
 
+        @Mock
+        private SurveyRespondentAuthorDecorator authorDecorator;
+
         @InjectMocks
         private SurveyResponseController controller;
 
@@ -231,8 +242,12 @@ class SurveyPhase11ControllerTest {
                         new UserResponseDetailResponse.UserSummary(targetUser, "田中 太郎"),
                         LocalDateTime.now(),
                         List.<UserResponseAnswerEntry>of());
+                SurveyResponseService.ResponseByUserMaterial material =
+                        new SurveyResponseService.ResponseByUserMaterial(
+                                AuthorScope.team(SCOPE_ID_LONG), SURVEY_ID, targetUser, detail.respondedAt(), List.of());
                 given(responseService.getResponseByUser(SURVEY_ID, targetUser, USER_ID))
-                        .willReturn(detail);
+                        .willReturn(material);
+                given(authorDecorator.responseByUser(material)).willReturn(detail);
 
                 ResponseEntity<ApiResponse<UserResponseDetailResponse>> result =
                         controller.getResponseByUser(SURVEY_ID, targetUser);

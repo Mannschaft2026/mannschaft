@@ -203,6 +203,8 @@
     "message": {
       "deleted": "此消息已被删除",
       "unknownSender": "未知",
+      "itemLoadFailed": "无法加载该消息",
+      "reload": "重新加载",
       "edited": "（已编辑）",
       "loadOlder": "加载更早的消息",
       "empty": "还没有消息",
@@ -2166,6 +2168,7 @@
     },
     "moreActions": "更多操作",
     "openNavigation": "打开导航",
+    "anonymousAuthor": "无名氏",
     "supporterEntry": {
       "title": "正在招募支持者",
       "description": "成为支持者后即可查看此页面。申请需经管理员批准。",

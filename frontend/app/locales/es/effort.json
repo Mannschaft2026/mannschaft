@@ -206,6 +206,7 @@
       "fromTimeline": "Ver en el historial de actividad",
       "notFound": "No se encontró este registro compartido",
       "sharedBy": "{name} compartió un registro de esfuerzo",
+      "sharedByAnonymous": "{name} compartió un registro de esfuerzo",
       "continueHint": "Aún no se han encontrado registros. Es posible que aparezcan al cargar más."
     },
     "moderate": {

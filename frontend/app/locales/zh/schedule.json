@@ -220,7 +220,6 @@
       "delete": "删除",
       "deleteConfirm": "要删除这条评论吗？",
       "deleted": "此评论已被删除",
-      "deletedAuthor": "已注销的用户",
       "closed": "此日程的评论已关闭",
       "cancelled": "无法对已取消的日程发表评论",
       "updateSuccess": "评论已更新",

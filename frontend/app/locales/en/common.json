@@ -203,6 +203,8 @@
     "message": {
       "deleted": "This message was deleted",
       "unknownSender": "Unknown",
+      "itemLoadFailed": "Could not load this message",
+      "reload": "Reload",
       "edited": "(edited)",
       "loadOlder": "Load earlier messages",
       "empty": "No messages yet",
@@ -2166,6 +2168,7 @@
       "title": "Unsaved changes",
       "confirmLeave": "You have unsaved changes. If you leave this page, your input will be lost. Continue?"
     },
+    "anonymousAuthor": "Anonymous",
     "supporterEntry": {
       "title": "Supporters welcome",
       "description": "Become a supporter to view this page. An administrator must approve your request.",

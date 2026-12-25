@@ -51,11 +51,15 @@ public class TimelinePostKeywordSearchRepository {
      * @param farOrgIds       距離 2 以上の配信元組織 ID（空ならダミー値）
      * @param scopeRestricted スコープ指定あり（true なら所属 TEAM / ORGANIZATION の句だけを使う）
      * @param authorId        投稿者（null なら絞らない。個人として投稿したものだけが対象）
+     * @param authorTeamIds   {@code authorId} 指定時、投稿者が在籍するチーム ID（空ならダミー値。名無しさん第1弾
+     *                        CMP-261222-2300: 在籍しないチームの投稿は名無しの行なので、旧 userId から辿らせない）
+     * @param authorOrgIds    {@code authorId} 指定時、投稿者が在籍する組織 ID（同上。配下チーム経由の在籍を含む）
      * @param from            期間開始（null なら絞らない）
      * @param toExclusive     期間終了の翌日開始（null なら絞らない）
      */
     public record Condition(String booleanQuery, Long viewerUserId, List<Long> teamIds, List<Long> orgIds,
                             List<Long> nearOrgIds, List<Long> farOrgIds, boolean scopeRestricted, Long authorId,
+                            List<Long> authorTeamIds, List<Long> authorOrgIds,
                             DateBound from, DateBound toExclusive) {
     }
 
@@ -160,8 +164,14 @@ public class TimelinePostKeywordSearchRepository {
         sb.append(')');
         if (c.authorId() != null) {
             // チーム／組織として投稿したものは個人の投稿として扱わない（投稿者個人を推定させない）
-            sb.append(" AND p.user_id = :authorId AND p.posted_as_type = 'USER'");
+            sb.append(" AND p.user_id = :authorId AND p.posted_as_type = 'USER'")
+                    // 名無しさん第1弾（AC23）: TEAM / ORGANIZATION の投稿は、投稿者がそのスコープに在籍する行だけ
+                    .append(" AND (p.scope_type NOT IN ('TEAM', 'ORGANIZATION')")
+                    .append(" OR (p.scope_type = 'TEAM' AND p.scope_id IN (:authorTeamIds))")
+                    .append(" OR (p.scope_type = 'ORGANIZATION' AND p.scope_id IN (:authorOrgIds)))");
             params.put("authorId", c.authorId());
+            params.put("authorTeamIds", c.authorTeamIds());
+            params.put("authorOrgIds", c.authorOrgIds());
         }
         if (c.from() != null) {
             sb.append(" AND p.created_at >= CONVERT_TZ(CAST(:fromLocal AS DATETIME), :fromOffset, '+00:00')");

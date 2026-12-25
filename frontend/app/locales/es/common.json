@@ -203,6 +203,8 @@
     "message": {
       "deleted": "Este mensaje fue eliminado",
       "unknownSender": "Desconocido",
+      "itemLoadFailed": "No se pudo cargar el mensaje",
+      "reload": "Recargar",
       "edited": "(editado)",
       "loadOlder": "Cargar mensajes anteriores",
       "empty": "Todavía no hay mensajes",
@@ -2166,6 +2168,7 @@
     },
     "moreActions": "Más acciones",
     "openNavigation": "Abrir navegación",
+    "anonymousAuthor": "Anónimo",
     "supporterEntry": {
       "title": "Se buscan simpatizantes",
       "description": "Hazte simpatizante para ver esta página. Un administrador debe aprobar la solicitud.",

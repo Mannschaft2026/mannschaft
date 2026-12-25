@@ -2,6 +2,8 @@ package com.mannschaft.app.role.service;
 
 import com.mannschaft.app.role.dto.InviteScopeState;
 
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -14,6 +16,12 @@ public interface InviteScopeStatePort {
     String scopeType();
 
     Optional<InviteScopeState> readCommittedStateForInviteDecision(Long scopeId);
+
+    /**
+     * {@link #readCommittedStateForInviteDecision} の集合版（名無しさん第1弾 CMP-261222-2300 AC8: 招待カードの一覧で、
+     * 招待先の数に比例して照会しない）。読み方（新しい TX の nonlocking read）は単件と同じ。行の無い ID は含めない。
+     */
+    Map<Long, InviteScopeState> readCommittedStatesForInviteDecision(Collection<Long> scopeIds);
 
     Optional<InviteScopeState> recheckCommittedStateAfterInviteIssue(Long scopeId);
 }

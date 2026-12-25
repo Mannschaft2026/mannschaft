@@ -86,7 +86,15 @@ public class ChatMessageEntity extends BaseEntity {
 
     private LocalDateTime scheduledAt;
 
-    /** 予約送信バッチが配信を実行した日時。NULL の場合は未配信（または通常送信メッセージ）。 */
+    /**
+     * 予約送信バッチが配信を実行した日時。NULL の場合は未配信（または通常送信メッセージ）。
+     *
+     * <p>エンティティの保存（UPDATE）では書かない（{@code updatable = false}）。送信済みの確定は
+     * {@link com.mannschaft.app.chat.repository.ChatMessageRepository#markScheduledSentIfDue} の条件付き UPDATE
+     * だけが行う。ピン留め・返信数・リアクション数・本文の編集など、確定より前に読んだ古いエンティティを保存しても、
+     * 確定済みの印を未送信へ書き戻さないため（名無しさん第1弾 CMP-261222-2300 AC16・AC22・N8）。</p>
+     */
+    @Column(updatable = false)
     private LocalDateTime scheduledSentAt;
 
     private Long rootId;
@@ -200,11 +208,23 @@ public class ChatMessageEntity extends BaseEntity {
     }
 
     /**
-     * 予約送信バッチによる配信完了をマークする。
+     * 送信済みの印を、メモリ上のエンティティ（応答の組み立て用）にだけ写す。
      *
-     * @param sentAt 配信実行日時
+     * <p>DB には書かない（列が {@code updatable = false}）。DB の確定は
+     * {@link com.mannschaft.app.chat.repository.ChatMessageRepository#markScheduledSentIfDue} で行い、
+     * その更新件数が 1 だったときにだけ本メソッドで写す。</p>
+     *
+     * @param sentAt 確定した送信日時
      */
-    public void markScheduledSent(LocalDateTime sentAt) {
+    public void reflectScheduledSent(LocalDateTime sentAt) {
         this.scheduledSentAt = sentAt;
+    }
+
+    /**
+     * 送信前の予約メッセージか（予約日時があり、まだ送信済みの印が無い）。送信前の予約は作成者本人以外には存在しない
+     * ものとして扱い、編集・削除の通知も配らない（名無しさん第1弾 CMP-261222-2300 AC22）。
+     */
+    public boolean isUnsentSchedule() {
+        return scheduledAt != null && scheduledSentAt == null;
     }
 }

@@ -5,6 +5,13 @@ import com.mannschaft.app.chat.repository.ChatMessageKeywordSearchRepository.Con
 import com.mannschaft.app.chat.repository.ChatMessageKeywordSearchRepository.DateBound;
 import com.mannschaft.app.chat.repository.ChatMessageKeywordSearchRepository.ScoredMessage;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.membership.authorship.AuthorDirectory;
+import com.mannschaft.app.membership.authorship.AuthorRef;
+import com.mannschaft.app.membership.authorship.AuthorScope;
+import com.mannschaft.app.membership.authorship.AuthorView;
+import com.mannschaft.app.membership.authorship.NameStyle;
+import com.mannschaft.app.membership.authorship.ScopedAuthorResolver;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.search.SearchContributor;
 import com.mannschaft.app.search.SearchCriteria;
 import com.mannschaft.app.search.SearchHit;
@@ -60,6 +67,8 @@ public class ChatMessageSearchContributor implements SearchContributor {
 
     private final ChatMessageKeywordSearchRepository keywordSearchRepository;
     private final NameResolverService nameResolverService;
+    /** 名無しさん第1弾（CMP-261222-2300・AC23）: チーム・組織チャンネルの送信者を在籍で名無しにする正準の入口。 */
+    private final ScopedAuthorResolver scopedAuthorResolver;
 
     @Override
     public SearchType type() {
@@ -85,12 +94,13 @@ public class ChatMessageSearchContributor implements SearchContributor {
         if (scored.isEmpty()) {
             return List.of();
         }
-        Set<Long> authorIds = new HashSet<>();
+        Set<AuthorRef> scopedAuthors = new HashSet<>();
         Set<Long> teamIds = new HashSet<>();
         Set<Long> orgIds = new HashSet<>();
         for (ScoredMessage s : scored) {
-            if (s.senderId() != null) {
-                authorIds.add(s.senderId());
+            AuthorScope scope = authorScope(s);
+            if (scope != null && s.senderId() != null) {
+                scopedAuthors.add(new AuthorRef(scope, s.senderId()));
             }
             if (s.teamId() != null && s.channelType().startsWith("TEAM_")) {
                 teamIds.add(s.teamId());
@@ -98,17 +108,21 @@ public class ChatMessageSearchContributor implements SearchContributor {
                 orgIds.add(s.organizationId());
             }
         }
-        Map<Long, String> displayNames = nameResolverService.resolveUserDisplayNames(authorIds);
-        Map<Long, String> avatarUrls = nameResolverService.resolveUserAvatarUrls(authorIds);
+        // 対象はチーム・組織チャンネルだけなので、送信者は在籍で名無しを決める（一覧につき 1 回だけ解決）
+        AuthorDirectory directory = scopedAuthorResolver.resolve(scopedAuthors, NameStyle.DISPLAY_NAME);
         Map<Long, String> teamNames = nameResolverService.resolveTeamNames(teamIds);
         Map<Long, String> orgNames = nameResolverService.resolveOrganizationNames(orgIds);
 
         List<SearchHit> hits = new ArrayList<>(scored.size());
         for (ScoredMessage s : scored) {
             // 返却列はすべて可視性を判定した同じ SQL の行の値（ID で読み直さない。PR-6 検分 P1 の横展開）
-            Long senderId = s.senderId();
-            SearchHit.Author author = senderId == null ? null
-                    : new SearchHit.Author(senderId, displayNames.get(senderId), avatarUrls.get(senderId));
+            SearchHit.Author author = null;
+            if (s.senderId() != null) {
+                // スコープが判定できない行は directory が名無しを返す（本名へ倒さない）
+                AuthorView view = directory.get(authorScope(s), s.senderId());
+                author = view.anonymous() ? new SearchHit.Author(null, null, null)
+                        : new SearchHit.Author(view.userId(), view.displayName(), view.avatarUrl());
+            }
             hits.add(new SearchHit(SearchType.MESSAGE, s.id(), null,
                     SearchTextHighlighter.snippet(s.body(), criteria.terms()), Map.of(), s.relevance(),
                     author, scopeRef(s, teamNames, orgNames),
@@ -134,9 +148,24 @@ public class ChatMessageSearchContributor implements SearchContributor {
             // スコープチャンネルはいずれかの所属スコープに属するものだけが対象なので、所属が無ければ 0 件
             return null;
         }
+        // 名無しさん第1弾（AC23）: 送信者で絞るときは、送信者が在籍するチーム・組織のチャンネルだけを残す
+        List<Long> authorTeamIds = new ArrayList<>();
+        List<Long> authorOrgIds = new ArrayList<>();
+        if (criteria.authorId() != null) {
+            Set<AuthorRef> refs = new HashSet<>();
+            teamIds.forEach(id -> refs.add(new AuthorRef(AuthorScope.team(id), criteria.authorId())));
+            orgIds.forEach(id -> refs.add(new AuthorRef(AuthorScope.organization(id), criteria.authorId())));
+            AuthorDirectory directory = scopedAuthorResolver.resolve(refs, NameStyle.DISPLAY_NAME);
+            for (AuthorRef ref : refs) {
+                if (!directory.get(ref).anonymous()) {
+                    (ref.scope().type() == ScopeType.TEAM ? authorTeamIds : authorOrgIds).add(ref.scope().id());
+                }
+            }
+        }
         // 日付境界は閲覧者 TZ で作る（リクエストスレッドで解決済みの値。本メソッドは別スレッドで動く）
         ZoneId zone = criteria.viewerZone();
         return new Condition(booleanQuery, viewer.userId(), safe(teamIds), safe(orgIds), criteria.authorId(),
+                safe(authorTeamIds), safe(authorOrgIds),
                 startOf(criteria.dateFrom(), zone),
                 criteria.dateTo() == null ? null : startOf(criteria.dateTo().plusDays(1), zone));
     }
@@ -163,6 +192,17 @@ public class ChatMessageSearchContributor implements SearchContributor {
         int abs = Math.abs(totalMinutes);
         return new DateBound(start.toLocalDateTime().format(BOUND_FORMAT),
                 String.format("%s%02d:%02d", sign, abs / 60, abs % 60));
+    }
+
+    /** チーム・組織チャンネルなら判定のスコープ、スコープ ID が欠けた行は null（＝名無し）。 */
+    private static AuthorScope authorScope(ScoredMessage s) {
+        if (s.channelType().startsWith("TEAM_")) {
+            return s.teamId() == null ? null : AuthorScope.team(s.teamId());
+        }
+        if (s.channelType().startsWith("ORG_")) {
+            return s.organizationId() == null ? null : AuthorScope.organization(s.organizationId());
+        }
+        return null;
     }
 
     private static SearchHit.ScopeRef scopeRef(ScoredMessage s, Map<Long, String> teamNames,

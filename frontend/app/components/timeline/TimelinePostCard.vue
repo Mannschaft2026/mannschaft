@@ -162,9 +162,13 @@ const muteTarget = computed<{ mutedType: TimelineMutedType, mutedId: number, nam
   return { mutedType: scope.scopeType, mutedId, name: scope.name ?? '' }
 })
 
-/** TEAM・ORG の自分の投稿は、権限によらず本人が削除できる（所属を外れた後も同じ）。 */
-const isOwnScopedPost = computed(() => ['TEAM', 'ORGANIZATION'].includes(props.post.scope?.scopeType ?? '')
-  && auth.currentUser?.id != null && auth.currentUser.id === props.post.author?.userId)
+/** 名無しの投稿者か。団体名義・システム投稿は投稿者個人を出さないので対象外。 */
+const isAnonymousAuthor = computed(() => !isSystemPost.value && !props.post.postedAs && !!props.post.user?.anonymous)
+
+/** TEAM・ORG の投稿の削除可否はサーバー判定（本人は所属を外れた後も削除できる）。 */
+const canDeleteByServer = computed(() => ['TEAM', 'ORGANIZATION'].includes(props.post.scope?.scopeType ?? '')
+  && ownershipFlag(props.post.canDelete,
+    () => auth.currentUser?.id != null && auth.currentUser.id === props.post.author?.userId))
 
 const menuItems = computed(() => {
   const items = []
@@ -175,7 +179,7 @@ const menuItems = computed(() => {
       command: () => emit('pin', props.post.id),
     })
   }
-  if (props.canDeleteOthers || isOwnScopedPost.value) {
+  if (props.canDeleteOthers || canDeleteByServer.value) {
     items.push({
       label: t('timelineDashboard.delete'),
       icon: 'pi pi-trash',
@@ -331,6 +335,10 @@ function replyAvatar(r: TimelinePostResponse): string | null {
   return r.user?.avatarUrl || null
 }
 
+function replyIsAnonymous(r: TimelinePostResponse): boolean {
+  return !r.systemPostType && !r.postedAs && !!r.user?.anonymous
+}
+
 function replyIsSystemPost(r: TimelinePostResponse): boolean {
   return !!r.systemPostType
 }
@@ -376,42 +384,38 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
 
     <!-- ヘッダー -->
     <div class="mb-2 flex items-start justify-between">
-      <div class="flex items-center gap-3">
-        <Avatar
-          :image="avatarUrl || undefined"
-          :icon="!avatarUrl && isSystemPost ? systemPostIcon(post.systemPostType) : undefined"
-          :label="!avatarUrl && !isSystemPost ? displayName.charAt(0) : undefined"
-          shape="circle"
-          size="normal"
-          data-testid="timeline-system-post-avatar"
-        />
-        <div>
-          <div class="flex items-center gap-2">
-            <span class="text-sm font-semibold" data-testid="timeline-post-author-name">{{ displayName }}</span>
-            <span v-if="post.postedAs?.handle" class="text-xs text-surface-400 dark:text-surface-300">
-              {{ post.postedAs.handle }}
-            </span>
-            <span
-              v-if="systemPostBadgeLabel"
-              class="inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-950 dark:text-primary-300"
-              data-testid="timeline-system-post-badge"
-            >
-              {{ systemPostBadgeLabel }}
-            </span>
-          </div>
-          <div class="flex items-center gap-1 text-xs text-surface-400 dark:text-surface-300">
-            <NuxtLink
-              :to="`/timeline/${post.id}`"
-              class="hover:underline"
-              data-testid="timeline-post-permalink"
-              @click.stop
-            >
-              {{ relativeTime(post.audit?.createdAt) }}
-            </NuxtLink>
-            <span v-if="post.isEdited" class="text-surface-300">{{ t('timelineDashboard.edited') }}</span>
-          </div>
+      <AuthorIdentity
+        :anonymous="isAnonymousAuthor"
+        :name="displayName"
+        :avatar-url="avatarUrl"
+        :icon="isSystemPost ? systemPostIcon(post.systemPostType) : undefined"
+        name-testid="timeline-post-author-name"
+        avatar-testid="timeline-system-post-avatar"
+      >
+        <template #suffix>
+          <span v-if="post.postedAs?.handle" class="text-xs text-surface-400 dark:text-surface-300">
+            {{ post.postedAs.handle }}
+          </span>
+          <span
+            v-if="systemPostBadgeLabel"
+            class="inline-flex items-center rounded-full bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-700 dark:bg-primary-950 dark:text-primary-300"
+            data-testid="timeline-system-post-badge"
+          >
+            {{ systemPostBadgeLabel }}
+          </span>
+        </template>
+        <div class="flex items-center gap-1 text-xs text-surface-400 dark:text-surface-300">
+          <NuxtLink
+            :to="`/timeline/${post.id}`"
+            class="hover:underline"
+            data-testid="timeline-post-permalink"
+            @click.stop
+          >
+            {{ relativeTime(post.audit?.createdAt) }}
+          </NuxtLink>
+          <span v-if="post.isEdited" class="text-surface-300">{{ t('timelineDashboard.edited') }}</span>
         </div>
-      </div>
+      </AuthorIdentity>
       <Button
         v-if="menuItems.length > 0"
         icon="pi pi-ellipsis-h"
@@ -441,7 +445,12 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
       <template v-else>
         <div class="mb-1 flex items-center gap-2 text-xs text-surface-400 dark:text-surface-300">
           <i class="pi pi-replay" />
-          <span>{{ post.repostOf.user?.displayName }}</span>
+          <AuthorIdentity
+            :anonymous="post.repostOf.user?.anonymous"
+            :name="post.repostOf.user?.displayName"
+            :show-avatar="false"
+            name-class=""
+          />
         </div>
         <p class="text-surface-600 dark:text-surface-300">{{ post.repostOf.contentPreview }}</p>
       </template>
@@ -626,26 +635,24 @@ function replyIsSystemPost(r: TimelinePostResponse): boolean {
 
       <!-- 返信一覧（1段のみ・簡易行） -->
       <div v-else class="flex flex-col gap-3">
-        <div v-for="reply in replies" :key="reply.id" class="flex gap-2">
-          <Avatar
-            :image="replyAvatar(reply) || undefined"
-            :icon="!replyAvatar(reply) && replyIsSystemPost(reply) ? systemPostIcon(reply.systemPostType) : undefined"
-            :label="!replyAvatar(reply) && !replyIsSystemPost(reply) ? replyDisplayName(reply).charAt(0) : undefined"
-            shape="circle"
-            size="normal"
-          />
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-semibold">{{ replyDisplayName(reply) }}</span>
-              <span class="text-xs text-surface-400 dark:text-surface-300">
-                {{ relativeTime(reply.audit?.createdAt) }}
-              </span>
-            </div>
-            <p class="whitespace-pre-wrap text-sm leading-relaxed text-surface-700 dark:text-surface-100">
-              {{ reply.content?.content }}
-            </p>
-          </div>
-        </div>
+        <AuthorIdentity
+          v-for="reply in replies"
+          :key="reply.id"
+          :anonymous="replyIsAnonymous(reply)"
+          :name="replyDisplayName(reply)"
+          :avatar-url="replyAvatar(reply)"
+          :icon="replyIsSystemPost(reply) ? systemPostIcon(reply.systemPostType) : undefined"
+          align-start
+        >
+          <template #suffix>
+            <span class="text-xs text-surface-400 dark:text-surface-300">
+              {{ relativeTime(reply.audit?.createdAt) }}
+            </span>
+          </template>
+          <p class="whitespace-pre-wrap text-sm leading-relaxed text-surface-700 dark:text-surface-100">
+            {{ reply.content?.content }}
+          </p>
+        </AuthorIdentity>
         <Button
           v-if="repliesHasNext"
           :label="t('timeline.loadMoreReplies')"
