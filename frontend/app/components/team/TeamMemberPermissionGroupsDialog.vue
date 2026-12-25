@@ -83,7 +83,7 @@ const saveFailed = ref(false)
  * 一覧の取り直しでは書き換えない(書き換えるのは読み込み直しと利用者の操作だけ)。
  */
 const agreed = new Map<number, string>()
-/** 取り直しで内容が変わり、選び直しを待っているグループ。 */
+/** 取り直しで内容が変わり、選んだ変更を戻したグループ。 */
 const unconfirmed = ref<Set<number>>(new Set())
 
 let requestSeq = 0
@@ -472,6 +472,15 @@ const isDisabled = (g: TeamPermissionGroup) =>
   || (!selected.value.has(g.id) && isRoleMismatch(g))
   // 閉鎖中の範囲外を含むグループは、開いた時点で付いていなければ付けられない（BE は既存の割当を残すのは許す）。
   || (g.restrictedByExtendedScope === true && !current.value.has(g.id) && !selected.value.has(g.id))
+/** 利用者がいま操作できるグループか。 */
+const operable = (id: number) => groups.value.some(g => g.id === id && !isDisabled(g))
+/**
+ * 内容が変わったグループのうち、選び直しを待って保存を止めるもの。操作して確かめられるものだけにする
+ * (解消する操作が無い状態で保存を止めない)。
+ */
+const awaitingReconfirm = computed(() => [...unconfirmed.value].filter(operable))
+/** 内容が変わって付けられなくなったグループ。戻したことを知らせるだけで、保存は止めない。 */
+const droppedUnassignable = computed(() => [...unconfirmed.value].filter(id => !operable(id)))
 const changed = computed(() => added.value.length > 0 || removed.value.length > 0)
 
 /**
@@ -520,7 +529,7 @@ function adoptVerifiedRow(context: MemberContext, row: TargetRow) {
 }
 
 async function save() {
-  if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || unconfirmed.value.size > 0 || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || awaitingReconfirm.value.length > 0 || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   const context = listed.value?.context
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
@@ -669,8 +678,11 @@ async function save() {
           {{ t('teamAffiliations.member_menu.admin_only_locked') }}
         </Message>
 
-        <Message v-if="unconfirmed.size > 0" severity="warn" data-testid="pg-reconfirm">
-          {{ t('teamAffiliations.member_menu.changed_groups', { groups: [...unconfirmed].map(groupName).join(', ') }) }}
+        <Message v-if="awaitingReconfirm.length > 0" severity="warn" data-testid="pg-reconfirm">
+          {{ t('teamAffiliations.member_menu.changed_groups', { groups: awaitingReconfirm.map(groupName).join(', ') }) }}
+        </Message>
+        <Message v-if="droppedUnassignable.length > 0" severity="warn" data-testid="pg-unassignable">
+          {{ t('teamAffiliations.member_menu.unassignable_groups', { groups: droppedUnassignable.map(groupName).join(', ') }) }}
         </Message>
 
         <Message v-if="removedNames.length > 0" severity="warn" data-testid="pg-groups-removed">
@@ -711,7 +723,7 @@ async function save() {
         v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || unconfirmed.size > 0 || mismatchedSelected.length > 0"
+        :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || awaitingReconfirm.length > 0 || mismatchedSelected.length > 0"
         data-testid="pg-assign-submit"
         @click="save"
       />

@@ -2066,6 +2066,35 @@ describe('同意の基準は利用者が選んだ時点の内容(取り直しで
     expect(assignSent()).toHaveLength(1)
   })
 
+  it.each([
+    ['対象ロール不一致', 'OPEN', () => { server.stored[2]!.targetRole = 'DEPUTY_ADMIN' }],
+    ['範囲外の割当禁止', 'CLOSED', () => { server.stored[2]!.permissions = ['MANAGE_SCHEDULES', 'MANAGE_FILES'] }],
+  ] as const)('選んだグループが%sになったら、選択を取り消して知らせ、ほかの変更は保存できる', async (_name, view, change) => {
+    server.view = view
+    server.assignments = { 42: [] }
+    const admin = await mountPage(AdminPermissionGroupsPage)
+    const w = await mountMember(42, [])
+    await box(w, 3).setValue(true)
+    const other = view === 'OPEN' ? 1 : undefined
+    if (other) await box(w, other).setValue(true)
+    change()
+    await admin.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    await admin.find('[data-testid="admin-pg-name"]').setValue('別の画面の作成')
+    await admin.find('[data-testid="pf-perm-2"]').setValue(true)
+    await admin.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(isChecked(w, 3)).toBe(false)
+    expect((box(w, 3).element as HTMLInputElement).disabled).toBe(true)
+    expect(w.find('[data-testid="pg-unassignable"]').text()).toContain('予定')
+    expect(w.find(reconfirm).exists()).toBe(false)
+    // 閉鎖中は「混在」も付けられないので、作成されたグループ(4)を選ぶ。
+    if (!other) await box(w, 4).setValue(true)
+    await submit(w)
+    expect(assignSent()).toHaveLength(1)
+    expect((server.writes.at(-1)!.body as { groupIds: number[] }).groupIds).toEqual([other ?? 4])
+  })
+
   it('管理の割当ダイアログ: 開いた後の確認で内容が変わっていたら、閉じて知らせる', async () => {
     server.view = 'OPEN'
     const w = await mountPage(AdminPermissionGroupsPage)
