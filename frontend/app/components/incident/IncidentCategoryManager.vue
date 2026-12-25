@@ -12,13 +12,14 @@ const { t } = useI18n()
 const { listCategories, createCategory, updateCategory, deleteCategory } = useIncidentApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const { success: showSuccess, error: showError } = useNotification()
-const { confirmAction } = useConfirmDialog()
+const { confirmAction, closeConfirm } = useConfirmDialog()
 
 const categories = ref<IncidentCategoryResponse[]>([])
 const loading = ref(false)
 const showForm = ref(false)
 const editTarget = ref<IncidentCategoryResponse | null>(null)
 const submitting = ref(false)
+let unmounted = false
 
 // フォームフィールド
 const formName = ref('')
@@ -118,7 +119,7 @@ async function removeCategory(cat: IncidentCategoryResponse) {
   try {
     await deleteCategory(cat.id)
     showSuccess(t('incident.category.deleted'))
-    loadCategories()
+    if (visible.value && !unmounted) loadCategories()
   } catch {
     showError(t('incident.page.delete_failed'))
   }
@@ -126,6 +127,11 @@ async function removeCategory(cat: IncidentCategoryResponse) {
 
 watch(visible, (v) => {
   if (v) loadCategories()
+  else closeConfirm()
+})
+onBeforeUnmount(() => {
+  unmounted = true
+  closeConfirm()
 })
 </script>
 

@@ -38,7 +38,11 @@ const {
 } = useIncidentLabels()
 const statusOptions = computed(() => [{ label: t('incident.list.all'), value: '' }, ...statusValues.value])
 
+/** 一覧の取得は「最後の要求が勝つ」。絞り込みを切り替えた後に届く古い応答は捨てる。 */
+let loadSeq = 0
+
 async function loadItems() {
+  const seq = ++loadSeq
   loading.value = true
   loadError.value = false
   try {
@@ -47,16 +51,18 @@ async function loadItems() {
       page: page.value,
       size: size.value,
     })
+    if (seq !== loadSeq) return
     items.value = res.data
     totalElements.value = res.meta.total
     totalPages.value = res.meta.totalPages
   } catch {
+    if (seq !== loadSeq) return
     items.value = []
     totalElements.value = 0
     totalPages.value = 0
     loadError.value = true
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

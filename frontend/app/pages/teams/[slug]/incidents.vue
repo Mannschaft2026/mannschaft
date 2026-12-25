@@ -49,6 +49,8 @@ async function onSelect(incidentId: number) {
 }
 
 async function onBack() {
+  // 次のページの準備中はこのページがまだ残っている。移った先から引き戻さない
+  if (router.currentRoute.value.path !== route.path) return
   const query = { ...route.query }
   delete query.incidentId
   await router.replace({ path: route.path, query })

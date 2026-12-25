@@ -4,6 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
+import { PageRouteSymbol } from '#app/components/injections'
 import IncidentCategoryManager from '~/components/incident/IncidentCategoryManager.vue'
 import IncidentDetail from '~/components/incident/IncidentDetail.vue'
 import IncidentForm from '~/components/incident/IncidentForm.vue'
@@ -12,7 +13,7 @@ import OrganizationIncidentsPage from '~/pages/organizations/[slug]/incidents.vu
 import TeamIncidentsPage from '~/pages/teams/[slug]/incidents.vue'
 
 /** インシデントの既存不備の修正（CMP-261225-2346）。実 BE を通す確認は実機 spec で行う。 */
-const { api, notice, confirmAction, role } = vi.hoisted(() => {
+const { api, notice, confirmAction, closeConfirm, role } = vi.hoisted(() => {
   const names = [
     'listIncidents', 'getIncident', 'reportIncident', 'updateIncident', 'deleteIncident', 'changeStatus',
     'assignIncident', 'listAssigneeCandidates', 'getComments', 'listCategories', 'createCategory',
@@ -22,12 +23,13 @@ const { api, notice, confirmAction, role } = vi.hoisted(() => {
     api: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>,
     notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
     confirmAction: vi.fn(),
+    closeConfirm: vi.fn(),
     role: { isAdminOrDeputy: false, isMember: false },
   }
 })
 mockNuxtImport('useIncidentApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
-mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction }))
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction, closeConfirm }))
 mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async () => 42 }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: async () => ({ data: { numericId: 42 } }) }))
 mockNuxtImport('useOrganizationNumericId', () => () => ({ resolveOrganizationNumericId: async () => '42' }))
@@ -56,8 +58,8 @@ const Overlay = {
   template: '<div v-if="visible" role="dialog"><h2>{{ header }}</h2><slot /><slot name="footer" /></div>',
 }
 let wrapper: VueWrapper | undefined
-async function mount(component: Component, props: Record<string, unknown> = {}) {
-  wrapper = await mountSuspended(component, { props, global: { stubs: { Dialog: Overlay } } })
+async function mount(component: Component, props: Record<string, unknown> = {}, provide: Record<symbol, unknown> = {}) {
+  wrapper = await mountSuspended(component, { props, global: { stubs: { Dialog: Overlay }, provide } })
   await flushPromises()
 }
 const scope = { scopeType: 'TEAM', scopeId: '42' }
@@ -154,6 +156,53 @@ describe('状態', () => {
     await mount(IncidentList, scope)
     await choose('REPORTED')
     expect(api.listIncidents).toHaveBeenLastCalledWith('TEAM', 42, { status: 'REPORTED', page: 0, size: 20 })
+  })
+})
+
+/** 応答の順番を試験から決められる約束。 */
+function deferred() {
+  let resolve!: (value?: unknown) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+describe('絞り込みを素早く切り替えたとき', () => {
+  const pageOf = (title: string) => ({
+    data: [{ ...incident, title }], meta: { page: 0, size: 20, total: 1, totalPages: 1 },
+  })
+  async function chooseTwice() {
+    await mount(IncidentList, scope)
+    const older = deferred()
+    const newer = deferred()
+    api.listIncidents.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    await choose('REPORTED')
+    await choose('CLOSED')
+    return { older, newer }
+  }
+
+  it.each(['成功', '失敗'])('先の要求が後から%sしても、最後に選んだ状態の一覧を保つ', async (outcome) => {
+    const { older, newer } = await chooseTwice()
+    newer.resolve(pageOf('最後の選択'))
+    await flushPromises()
+    if (outcome === '成功') older.resolve(pageOf('先の選択'))
+    else older.reject(new Error('x'))
+    await flushPromises()
+    expect(text()).toContain('最後の選択')
+    expect(text()).not.toContain('先の選択')
+    expect(text()).not.toContain('インシデント一覧を表示できませんでした')
+  })
+
+  it('先の要求が先に終わっても、最後の要求が終わるまで読み込み中のまま', async () => {
+    const { older, newer } = await chooseTwice()
+    older.resolve(pageOf('先の選択'))
+    await flushPromises()
+    expect(wrapper!.findComponent({ name: 'LoadingBounce' }).exists()).toBe(true)
+    expect(text()).not.toContain('先の選択')
+    newer.resolve(pageOf('最後の選択'))
+    await flushPromises()
+    expect(wrapper!.findComponent({ name: 'LoadingBounce' }).exists()).toBe(false)
+    expect(text()).toContain('最後の選択')
   })
 })
 
@@ -339,5 +388,119 @@ describe('削除の確認', () => {
     expect(options.message).toContain('設備')
     await options.onAccept()
     expect(api.deleteCategory).toHaveBeenCalledWith(5)
+  })
+})
+
+describe('削除の確認を出したまま画面を離れたとき', () => {
+  async function openCategoryConfirm() {
+    api.listCategories.mockResolvedValue({ data: [{ id: 5, name: '設備', isActive: true }] })
+    await mount(IncidentCategoryManager, { ...scope, visible: false })
+    await wrapper!.setProps({ visible: true })
+    await flushPromises()
+    await wrapper!.get('button .pi-trash').trigger('click')
+    expect(closeConfirm).not.toHaveBeenCalled()
+  }
+
+  it('インシデントの詳細が消えたら、確認を閉じる', async () => {
+    await mount(IncidentDetail, { incidentId: 1, canManage: true })
+    await click('削除')
+    expect(closeConfirm).not.toHaveBeenCalled()
+    wrapper!.unmount()
+    expect(closeConfirm).toHaveBeenCalledTimes(1)
+  })
+
+  it('別のインシデントに切り替わったら、確認を閉じる', async () => {
+    await mount(IncidentDetail, { incidentId: 1, canManage: true })
+    await click('削除')
+    await wrapper!.setProps({ incidentId: 2 })
+    expect(closeConfirm).toHaveBeenCalledTimes(1)
+  })
+
+  it('カテゴリ管理が消えたら、確認を閉じる', async () => {
+    await openCategoryConfirm()
+    wrapper!.unmount()
+    expect(closeConfirm).toHaveBeenCalledTimes(1)
+  })
+
+  it('カテゴリ管理のダイアログを閉じたら、確認を閉じる', async () => {
+    await openCategoryConfirm()
+    await wrapper!.setProps({ visible: false })
+    expect(closeConfirm).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('削除を承諾し、処理中に画面を離れたとき', () => {
+  async function acceptDelete() {
+    const response = deferred()
+    api.deleteIncident.mockReturnValueOnce(response.promise)
+    await mount(IncidentDetail, { incidentId: 1, canManage: true })
+    await click('削除')
+    const done = confirmAction.mock.lastCall![0].onAccept() as Promise<void>
+    return { response, done }
+  }
+
+  it('そのまま待てば、件名を付けずに知らせて一覧へ戻る', async () => {
+    const { response, done } = await acceptDelete()
+    response.resolve()
+    await done
+    expect(notice.success).toHaveBeenLastCalledWith('インシデントを削除しました')
+    expect(wrapper!.emitted('back')).toHaveLength(1)
+  })
+
+  it.each(['成功', '失敗'])('別のインシデントを開いていたら、%sを元の件名付きで知らせ、一覧へは戻さない', async (outcome) => {
+    const { response, done } = await acceptDelete()
+    api.getIncident.mockResolvedValue({ data: { ...incident, id: 2, title: '漏水' } })
+    await wrapper!.setProps({ incidentId: 2 })
+    await flushPromises()
+    if (outcome === '成功') response.resolve()
+    else response.reject(new Error('x'))
+    await done
+    if (outcome === '成功') expect(notice.success).toHaveBeenLastCalledWith('インシデントを削除しました', '停電')
+    else expect(notice.error).toHaveBeenLastCalledWith('削除に失敗しました', '停電')
+    expect(wrapper!.emitted('back')).toBeUndefined()
+    expect(text()).toContain('漏水')
+  })
+
+  it('詳細が消えた後の結果は、件名付きで知らせる', async () => {
+    const { response, done } = await acceptDelete()
+    wrapper!.unmount()
+    response.resolve()
+    await done
+    expect(notice.success).toHaveBeenLastCalledWith('インシデントを削除しました', '停電')
+  })
+
+  it.each([
+    ['チーム', TeamIncidentsPage, 'teams'],
+    ['組織', OrganizationIncidentsPage, 'organizations'],
+  ])('%sのページ: 次のページへ移った後に「戻る」が届いても、一覧へ引き戻さない', async (_, page, kind) => {
+    const router = useRouter()
+    await router.push('/')
+    // 次のページの準備中は、まだ表示中の古いページが元の route を持ち続ける
+    const route = { path: `/${kind}/x/incidents`, params: { slug: 'x' }, query: { incidentId: '1' } }
+    await mount(page, {}, { [PageRouteSymbol]: route })
+    const replace = vi.spyOn(router, 'replace').mockResolvedValue(undefined)
+    try {
+      wrapper!.getComponent(IncidentDetail).vm.$emit('back')
+      await flushPromises()
+      expect(replace).not.toHaveBeenCalled()
+    } finally {
+      replace.mockRestore()
+    }
+  })
+
+  it('カテゴリ管理を閉じた後は、削除の結果だけを知らせ、カテゴリを読み直さない', async () => {
+    const response = deferred()
+    api.deleteCategory.mockReturnValueOnce(response.promise)
+    api.listCategories.mockResolvedValue({ data: [{ id: 5, name: '設備', isActive: true }] })
+    await mount(IncidentCategoryManager, { ...scope, visible: false })
+    await wrapper!.setProps({ visible: true })
+    await flushPromises()
+    await wrapper!.get('button .pi-trash').trigger('click')
+    const done = confirmAction.mock.lastCall![0].onAccept() as Promise<void>
+    await wrapper!.setProps({ visible: false })
+    response.resolve()
+    await done
+    expect(notice.success).toHaveBeenCalledWith('カテゴリを削除しました')
+    expect(api.listCategories).toHaveBeenCalledTimes(1)
   })
 })

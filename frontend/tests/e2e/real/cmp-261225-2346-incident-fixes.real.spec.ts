@@ -1,13 +1,16 @@
 /**
  * インシデント（F07.6）の既存不備の修正 — 実機 E2E（CMP-261225-2346）
  *
- * API モックなし。実 BE・実 FE・実 MySQL・実ブラウザで次を確かめる。対象の操作は画面から行う。
+ * API モックなし（絞り込みの追い越しだけは、page.route で実 BE への要求を遅らせる）。実 BE・実 FE・実 MySQL・実ブラウザで次を確かめる。対象の操作は画面から行う。
  *   - チームと組織の一般メンバーが画面から報告でき、「報告済み」と表示され、「報告済み」の絞り込みで出る。カテゴリ管理は出ない
  *   - チームと組織の管理者が候補から名前（姓 名）で担当者を割り当て、再読込後も残る。7つの状態のどれにも変えられる
  *   - インシデントとカテゴリの削除は、確認ダイアログでキャンセルすると消えず、承諾すると消える
  *   - 他テナント・SYSTEM_ADMIN・未ログインは URL を直打ちしても情報を得られない（一覧 403・詳細 404）
  *   - チームと組織の SUPPORTER には報告もカテゴリ管理も出ない
  *   - 空白の無い200字の件名でも、一覧・詳細・削除の確認ダイアログが 390px と 1280px の画面からはみ出さない
+ *   - 絞り込みを続けて切り替え、先の応答が後から届いても、一覧は最後の選択と一致する
+ *   - 削除の確認を出したままブラウザの「戻る」で一覧へ戻ると、確認も消え、削除されない
+ *   - 削除の承諾をダブルクリックしても、削除の要求は1回で、失敗の通知は出ない
  *
  * API はログイン・前提データ・後始末と、拒否の応答コードの確認にだけ使う。
  *
@@ -246,6 +249,71 @@ async function operateDetail(page: Page, title: string, assigneeName: string): P
   await expect(page.getByRole('button').filter({ hasText: title })).toHaveCount(0)
 }
 
+/** 先に選んだ「クローズ」の応答だけを遅らせ、後から届いても、最後に選んだ「報告済み」の一覧のまま。 */
+async function expectLastFilterWins(page: Page, base: string, title: string): Promise<void> {
+  const filter = page.getByRole('main').last().locator('.p-select').first()
+  const row = page.getByRole('button').filter({ hasText: title })
+  const isList = (url: string, status: string) => url.includes('/api/v1/incidents?') && url.includes(`status=${status}`)
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
+  await openWithPermissions(page, base)
+  await expect(row).toBeVisible({ timeout: 60_000 })
+  await page.route((url) => isList(url.href, 'CLOSED'), async (route) => {
+    await held
+    await route.continue()
+  })
+  try {
+    const olderRequest = page.waitForRequest((r) => isList(r.url(), 'CLOSED'))
+    const olderResponse = page.waitForResponse((r) => isList(r.url(), 'CLOSED'))
+    await choose(page, filter, 'クローズ')
+    await olderRequest
+    await choose(page, filter, '報告済み')
+    await expect(row).toBeVisible()
+    release()
+    const response = await olderResponse
+    expect(response.status()).toBe(200)
+    await response.finished()
+    // 古い応答が画面に反映されるならされ終わるだけの間を置く
+    await page.waitForTimeout(1_000)
+    await expect(filter).toContainText('報告済み')
+    await expect(row).toBeVisible()
+  } finally {
+    release()
+    await page.unrouteAll({ behavior: 'wait' })
+  }
+}
+
+/** 削除の確認を出したまま「戻る」と確認も消えて案件が残り、承諾をダブルクリックしても削除は1回だけ。 */
+async function expectConfirmIsSafe(page: Page, base: string, title: string): Promise<void> {
+  const row = page.getByRole('button').filter({ hasText: title })
+  const heading = page.getByRole('heading', { name: title, exact: true })
+  const confirm = page.locator('.p-confirmdialog')
+  const deletes: string[] = []
+  page.on('request', (r) => { if (r.method() === 'DELETE' && r.url().includes('/api/v1/incidents/')) deletes.push(r.url()) })
+  await openWithPermissions(page, base)
+  await row.click()
+  await expect(heading).toBeVisible({ timeout: 60_000 })
+  await button(page, '削除').click()
+  await expect(confirm).toBeVisible()
+  await page.goBack()
+  await expect(row).toBeVisible({ timeout: 60_000 })
+  await expect(confirm).toHaveCount(0)
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await waitForHydration(page)
+  await expect(row, '戻っただけでは削除されない').toBeVisible({ timeout: 60_000 })
+  expect(deletes).toEqual([])
+
+  await row.click()
+  await expect(heading).toBeVisible({ timeout: 60_000 })
+  await button(page, '削除').click()
+  await button(confirm, '削除').dblclick()
+  await toast(page, 'インシデントを削除しました')
+  await expect(row).toHaveCount(0)
+  await page.waitForTimeout(1_000)
+  expect(deletes, 'DELETE は1回だけ').toHaveLength(1)
+  await expect(page.locator('.p-toast').getByText('削除に失敗しました', { exact: true })).toHaveCount(0)
+}
+
 test('CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロール横断の秘匿', async ({ browser }) => {
   const api = await pwRequest.newContext()
   const insertedMemberships: Membership[] = []
@@ -311,6 +379,11 @@ test('CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロー
       scopeType: 'TEAM', scopeId: team!.id, title: longTitle, priority: 'MEDIUM',
     })
 
+    const confirmTitle = `${RUN_TAG} confirm`
+    await create(api, admin.token, '/incidents', {
+      scopeType: 'TEAM', scopeId: team!.id, title: confirmTitle, priority: 'MEDIUM',
+    })
+
     // 他テナント・SYSTEM_ADMIN・未ログイン: URL を直打ちしても情報を得られない
     for (const [email, session] of [[OUTSIDER, outsider], [SYSTEM_ADMIN, operator], [null, null]] as const) {
       for (const target of [teamTarget, orgTarget]) {
@@ -347,6 +420,10 @@ test('CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロー
     })
 
     await withPage(browser, ADMIN, (page) => expectLongTitleFits(page, teamTarget.base, longTitle))
+    await withPage(browser, ADMIN, async (page) => {
+      await expectLastFilterWins(page, teamTarget.base, confirmTitle)
+      await expectConfirmIsSafe(page, teamTarget.base, confirmTitle)
+    })
 
     // 管理者: 担当者の割当・状態の変更・削除の確認（チーム・組織）、カテゴリの削除の確認
     await withPage(browser, ADMIN, async (page) => {

@@ -29,7 +29,7 @@ const {
 const { success: showSuccess, error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { formatDateTime } = useDatetime()
-const { confirmAction } = useConfirmDialog()
+const { confirmAction, closeConfirm } = useConfirmDialog()
 const { statusOptions, getStatusClass, getStatusLabel, getPriorityClass, getPriorityLabel } = useIncidentLabels()
 
 const incident = ref<IncidentResponse | null>(null)
@@ -49,6 +49,7 @@ const candidateOptions = computed(() => candidates.value.map((c) => ({ ...c, dis
 /** 候補の取得は「最後の要求が勝つ」。閉じた後や開き直した後に届く古い応答は捨てる。 */
 let candidatesSeq = 0
 const submitting = ref(false)
+let unmounted = false
 const loadError = ref<'forbidden' | 'unexpected' | null>(null)
 
 async function loadIncident() {
@@ -169,17 +170,24 @@ function onDelete() {
     message: t('incident.detail.delete_confirm', { title }),
     acceptLabel: t('button.delete'),
     rejectLabel: t('button.cancel'),
-    onAccept: () => removeIncident(id),
+    onAccept: () => removeIncident(id, title),
   })
 }
 
-async function removeIncident(id: number) {
+/** 処理中に画面を離れていたら、今見ているものの結果と取り違えないよう件名を添え、画面は動かさない。 */
+async function removeIncident(id: number, title: string) {
+  const hasLeft = () => unmounted || id !== props.incidentId
   try {
     await deleteIncident(id)
+    if (hasLeft()) {
+      showSuccess(t('incident.detail.deleted'), title)
+      return
+    }
     showSuccess(t('incident.detail.deleted'))
     emit('back')
   } catch {
-    showError(t('incident.page.delete_failed'))
+    if (hasLeft()) showError(t('incident.page.delete_failed'), title)
+    else showError(t('incident.page.delete_failed'))
   }
 }
 
@@ -187,7 +195,12 @@ watch(showAssignDialog, (open) => {
   if (!open) candidatesSeq++
 })
 onMounted(() => loadIncident())
+onBeforeUnmount(() => {
+  unmounted = true
+  closeConfirm()
+})
 watch(() => props.incidentId, () => {
+  closeConfirm()
   showAssignDialog.value = false
   showStatusDialog.value = false
   loadIncident()

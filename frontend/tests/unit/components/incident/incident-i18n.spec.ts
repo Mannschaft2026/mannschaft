@@ -25,7 +25,7 @@ const { api, notice, getTeam, confirmAction } = vi.hoisted(() => {
   }
 })
 mockNuxtImport('useIncidentApi', () => () => api)
-mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction }))
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction, closeConfirm: vi.fn() }))
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async () => 42 }))
 
