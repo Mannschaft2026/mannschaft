@@ -141,38 +141,38 @@ defineExpose({ refresh: loadTemplates })
       row-hover
       @page="onPage"
     >
-      <Column :header="$t('forms.column.name')" style="min-width: 200px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.name')" style="min-width: 200px">
         <template #body="{ data }">
           {{ data.content?.name || '—' }}
         </template>
       </Column>
-      <Column :header="$t('forms.column.description')" style="min-width: 200px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.description')" style="min-width: 200px">
         <template #body="{ data }">
           {{ data.content?.description || '—' }}
         </template>
       </Column>
-      <Column :header="$t('forms.column.status')" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.status')" style="width: 120px">
         <template #body="{ data }">
           <Tag class="whitespace-nowrap" :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column :header="$t('forms.column.submissions')" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.submissions')" style="width: 120px">
         <template #body="{ data }">
           {{ data.stats?.submissionCount
           }}<span v-if="data.stats?.targetCount" class="text-surface-400"> / {{ data.stats?.targetCount }}</span>
         </template>
       </Column>
-      <Column :header="$t('forms.column.deadline')" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.deadline')" style="width: 120px">
         <template #body="{ data }">
           {{ formatDateOrDash(data.timeline?.deadline ?? null) }}
         </template>
       </Column>
-      <Column :header="$t('forms.column.created')" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.created')" style="width: 120px">
         <template #body="{ data }">
           {{ formatDateOrDash(data.createdAt) }}
         </template>
       </Column>
-      <Column v-if="canEdit" :header="$t('forms.column.actions')" style="width: 160px">
+      <Column v-if="canEdit" header-class="whitespace-nowrap" :header="$t('forms.column.actions')" style="width: 160px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button

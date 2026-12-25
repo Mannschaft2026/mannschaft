@@ -12,7 +12,7 @@
     "create_template": "Crear plantilla",
     "load_template_failed": "No se pudo cargar la plantilla",
     "delete_failed": "No se pudo eliminar",
-    "signature_clear": "Borrar",
+    "signature_clear": "Limpiar",
     "column": {
       "name": "Nombre del formulario",
       "description": "Descripción",

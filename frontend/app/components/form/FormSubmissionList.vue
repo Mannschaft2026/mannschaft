@@ -144,26 +144,26 @@ defineExpose({ refresh: loadSubmissions })
       @page="onPage"
     >
       <Column header="ID" field="id" style="width: 80px" />
-      <Column :header="$t('forms.column.submitter')" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.submitter')" style="width: 120px">
         <template #body="{ data }"> {{ $t('forms.submission.user', { id: data.submittedBy }) }} </template>
       </Column>
-      <Column :header="$t('forms.column.status')" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.status')" style="width: 120px">
         <template #body="{ data }">
           <Tag class="whitespace-nowrap" :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
-      <Column :header="$t('forms.column.attempts')" field="submissionCountForUser" style="width: 100px" />
-      <Column :header="$t('forms.column.created')" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.attempts')" field="submissionCountForUser" style="width: 100px" />
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.created')" style="width: 120px">
         <template #body="{ data }">
           {{ formatSubmissionDate(data.createdAt) }}
         </template>
       </Column>
-      <Column :header="$t('forms.column.updated')" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('forms.column.updated')" style="width: 120px">
         <template #body="{ data }">
           {{ formatSubmissionDate(data.updatedAt) }}
         </template>
       </Column>
-      <Column v-if="canManage" :header="$t('forms.column.actions')" style="width: 160px">
+      <Column v-if="canManage" header-class="whitespace-nowrap" :header="$t('forms.column.actions')" style="width: 160px">
         <template #body="{ data }">
           <div v-if="data.status === 'SUBMITTED'" class="flex gap-1">
             <Button
