@@ -30,6 +30,7 @@
     },
     "appeals": {
       "all": "All",
+      "invited": "Awaiting appeal",
       "pending": "Pending",
       "accepted": "Accepted",
       "rejected": "Rejected",
@@ -40,7 +41,7 @@
       "title": "Appeal management",
       "empty": "No appeals",
       "column_target": "Reported item",
-      "violation_ref": "Violation #{id}",
+      "report_ref": "Report #{id}",
       "column_applicant": "Appellant",
       "column_reason": "Reason",
       "column_created_at": "Created on",
@@ -57,7 +58,7 @@
     },
     "feedbacks": {
       "all": "All",
-      "status_new": "New",
+      "status_open": "Open",
       "status_in_progress": "In progress",
       "status_responded": "Responded",
       "status_closed": "Closed",
