@@ -172,7 +172,6 @@ interface WriteLock {
   stale: boolean
   /** 値を持たない画面からの書き換え（`foreign`）があり、まだ取り直していない。 */
   foreign: boolean
-  settling?: Promise<ReloadResult>
   /** この書き込みが内容を変える一覧のスコープ（`groupListScopes`）。 */
   lists: string[]
 }
@@ -378,51 +377,61 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   }
 
   /**
-   * 書き込んだ対象の最新の値を取り、取れたらロックを解除する。`source` は親が持つ書き込み前の値。
-   * `fetcher` は呼び出し側が固定した文脈だけを読む。取れない（null）・失敗はロックを残す。
+   * ロックのある対象の値を使う操作（作成・編集・複製・削除・割当）が、使う前に通す唯一の入口。書き込みの完了を待って
+   * 最新の値を取り、取れたらロックを解除する。呼んだ時点のロックは、待つ間に書き込んだ画面が後始末して消えても引き継ぎ、
+   * 「ロックが無い」を「親の値が最新」とはみなさない。取れない（null）・失敗はロックを残し、次の操作が取り直す。
+   * `source` は親が持つ書き込み前の値。`fetcher` は呼び出し側が固定した文脈だけを読み、`mark` より後の内容を返す。
    * `isSuperseded`（対象の切替・閉じた）なら undefined を返し、取りに行かず、取った値も反映しない。
    */
   async function fetchLatest<T extends object>(
     key: string,
     source: object | null,
-    fetcher: () => Promise<T | null>,
+    fetcher: (mark: number) => Promise<T | null>,
     isSuperseded: () => boolean,
   ): Promise<T | null | undefined> {
-    for (;;) {
-      await written(key)
-      if (isSuperseded()) return undefined
-      const lock = locks.get(key)
-      const value = await fetcher()
-      if (isSuperseded()) return undefined
-      if (locks.get(key) !== lock) continue
-      if (value !== null) {
-        unlock(key)
-        if (source) latestValues.set(source, value)
+    let held = locks.get(key)
+    let resolved = false
+    try {
+      for (;;) {
+        await written(key)
+        const lock = locks.get(key)
+        held = lock ?? held
+        if (isSuperseded()) return undefined
+        const value = await fetcher(held?.mark ?? 0)
+        if (isSuperseded()) return undefined
+        // 取得の間に次の書き込みが始まった（または別の取り直しが解除した）なら、取り直す。
+        if (locks.get(key) !== lock) continue
+        if (value !== null) {
+          resolved = true
+          unlock(key)
+          if (source) latestValues.set(source, value)
+        }
+        return value
       }
-      return value
+    }
+    finally {
+      if (!resolved && held && !locks.has(key)) {
+        held.stale = true
+        locks.set(key, held)
+      }
     }
   }
 
   /** 親の値が書き込み前の古いものなら、取り直した最新の値を返す。 */
   const latestOf = <T extends object>(source: T): T => (latestValues.get(source) as T | undefined) ?? source
 
-  /** 書き込みの完了を待ち、一覧を取り直してロックを外す。取り直せなければ false（次に開いたときにもう一度取り直す）。 */
-  async function settle(key: string): Promise<boolean> {
-    for (;;) {
-      await written(key)
-      const lock = locks.get(key)
-      if (!lock) return true
-      if (disposed || !inCurrentScope(key)) return false
-      lock.settling ??= options.reloadSince(lock.mark).finally(() => {
-        lock.settling = undefined
-      })
-      if (await lock.settling !== 'applied' || !inCurrentScope(key)) return false
-      // 取り直しの間に次の書き込みが始まっていれば、その完了を待ってもう一度取り直す。
-      const next = locks.get(key)
-      if (next && next !== lock) continue
-      unlock(key)
-      return true
-    }
+  /**
+   * `fetchLatest` を、画面の一覧の取り直し（`reloadSince`）で通す。反映できなければ false。画面の破棄・別のスコープへの
+   * 切替の後は取り直さない。
+   */
+  async function settle(key: string, isSuperseded: () => boolean = () => false): Promise<boolean> {
+    const done = await fetchLatest<ReloadResult[]>(
+      key,
+      null,
+      async mark => await options.reloadSince(mark) === 'applied' ? [] : null,
+      () => isSuperseded() || disposed || !inCurrentScope(key),
+    )
+    return Array.isArray(done)
   }
 
   function begin(key: string, hold: ViewWriteRequest['hold']) {
@@ -445,10 +454,6 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
     let mark = 0
     const ownsReload = hold === 'refetch' && reloadOnSuccess
-    /** 取り直しを担う画面が無くなった後に残る印を消す。 */
-    const forget = () => {
-      if (ownsReload && locks.get(key) === lock) unlock(key)
-    }
     function finish(stale: boolean): void {
       lock.mark = mark
       lock.stale ||= (stale && hold === 'refetch') || hold === 'foreign'
@@ -485,10 +490,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
           }
           const apply = () => refresh().finally(settled)
           if (current) refreshing = apply()
-          else applyWhenIdle(apply, () => {
-            settled()
-            forget()
-          })
+          else applyWhenIdle(apply, settled)
         }
         notifyScopeWritten(listScopes, mark)
         return refreshing

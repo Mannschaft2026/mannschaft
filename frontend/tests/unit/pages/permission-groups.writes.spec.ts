@@ -1598,6 +1598,72 @@ describe('更新元の画面がなくなった後: ロックは書き込みの�
   })
 })
 
+describe('更新元の画面がなくなった後、完了前に開いた編集', () => {
+  async function reopenWhileSaving() {
+    server.view = 'OPEN'
+    const source = await mountPage(TeamPermissionGroupsPage)
+    await source.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    await source.find('[data-testid="pf-name"]').setValue('改名後')
+    const release = holdNextWrite()
+    await source.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    source.unmount()
+    const page = await mountPage(TeamPermissionGroupsPage)
+    await page.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    return { page, release }
+  }
+  const nameOf = (page: Page) => (page.find('[data-testid="pf-name"]').element as HTMLInputElement).value
+
+  it('取り直した最新の値で初期化される', async () => {
+    const { page, release } = await reopenWhileSaving()
+    await release()
+    expect(nameOf(page)).toBe('改名後')
+  })
+
+  it('取り直しに失敗したら初期化せず、読み込み直しを案内する', async () => {
+    const { page, release } = await reopenWhileSaving()
+    server.failGroups = true
+    await release()
+    expect(page.find('[data-testid="pf-name"]').exists()).toBe(false)
+    expect(page.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
+  })
+
+  it('ダイアログの取り直しに失敗したら、開き直しても取り直せるまで初期化しない', async () => {
+    server.view = 'OPEN'
+    const source = await mountPage(TeamPermissionGroupsPage)
+    await source.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    await source.find('[data-testid="pf-name"]').setValue('改名後')
+    const release = holdNextWrite()
+    await source.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    source.unmount()
+    let result: 'failed' | 'applied' = 'failed'
+    const reloadSince = vi.fn(async () => result)
+    const group = { id: 3, name: '予定', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] }
+    const form = await mountSuspended(TeamPermissionGroupFormDialog, {
+      props: { visible: true, teamSlug: 'team-1', teamId: 77, group, canGrantAdminOnly: true, reloadSince },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    await release()
+    expect(form.find('[data-testid="pf-load-error"]').exists()).toBe(true)
+    expect(form.find('[data-testid="pf-name"]').exists()).toBe(false)
+    await form.setProps({ visible: false })
+    await form.setProps({ visible: true })
+    await settle()
+    expect(form.find('[data-testid="pf-name"]').exists()).toBe(false)
+    result = 'applied'
+    await form.setProps({ visible: false, group: { ...group, name: '改名後' } })
+    await form.setProps({ visible: true })
+    await settle()
+    expect((form.find('[data-testid="pf-name"]').element as HTMLInputElement).value).toBe('改名後')
+    expect(reloadSince).toHaveBeenCalledTimes(3)
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

@@ -134,7 +134,6 @@ const catalogView = ref<ExtendedScopeView | null>(null)
 
 async function init() {
   const seq = ++requestSeq
-  saveFailed.value = false
   savedOk.value = false
   loadFailed.value = false
   loading.value = false
@@ -147,10 +146,8 @@ async function init() {
   const key = lockKey()
   if (key !== null && writes.isLocked(key)) {
     loading.value = true
-    await writes.written(key)
-    // 待つ間に閉じた・対象が変わった初期化は、ここで打ち切って取り直しを始めない。
-    if (seq !== requestSeq) return
-    const reloaded = await writes.settle(key)
+    // 待つ間に閉じた・対象が変わった初期化は、取り直しを始めない。取り直せた親の値（`props.group`）で初期化する。
+    const reloaded = await writes.settle(key, () => seq !== requestSeq)
     await nextTick()
     if (seq !== requestSeq) return
     loading.value = false
@@ -203,6 +200,8 @@ watch(
   [visible, () => props.group?.id, () => props.teamSlug, () => props.scopeType, () => props.teamId],
   () => {
     viewRetried = false
+    // 保存の失敗の表示は、同じ対象の取り直し（`generation`）では消さない。
+    saveFailed.value = false
     writes.invalidate()
     if (visible.value) void init()
     else requestSeq++
