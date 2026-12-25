@@ -1,39 +1,14 @@
-export interface WebhookEndpoint {
-  id: number
-  teamId: number
-  name: string
-  url: string
-  description: string | null
-  timeoutMs: number
-  events: string[]
-  eventTypes: string[]
-  secret: string
-  isActive: boolean
-  lastDeliveredAt: string | null
-  failureCount: number
-  createdAt: string
-}
-
+/** 配信ログ1件（BE の DeliveryLogResponse）。 */
 export interface WebhookDelivery {
   id: number
   endpointId: number
-  event: string
-  requestBody: string
-  responseStatus: number | null
-  responseBody: string | null
-  deliveredAt: string
-  success: boolean
-}
-
-export interface WebhookLog {
-  id: number
-  endpointId: number
-  event: string
-  requestBody: string
-  responseStatus: number | null
-  responseBody: string | null
-  deliveredAt: string
-  success: boolean
+  eventType: string
+  /** 宛先が応答しなかったとき（タイムアウト・接続失敗）は null。 */
+  statusCode: number | null
+  /** RETRYING は送信中（結果がまだ出ていない）。 */
+  status: 'SUCCESS' | 'FAILED' | 'RETRYING'
+  durationMs: number | null
+  sentAt: string
 }
 
 export interface IncomingWebhook {
@@ -48,13 +23,15 @@ export interface IncomingWebhook {
   createdAt: string
 }
 
+/** API キー一覧の1件（BE の ApiKeyResponse）。 */
 export interface ApiKeyResponse {
   id: number
-  teamId: number
+  scopeType: string
+  scopeId: number
   name: string
   description: string | null
   keyPrefix: string
-  scopes: string[]
+  /** 発行時に選んだ権限。記録を始める前に発行したキーは空。 */
   permissions: string[]
   expiresAt: string | null
   lastUsedAt: string | null
@@ -62,14 +39,15 @@ export interface ApiKeyResponse {
   createdAt: string
 }
 
-export interface ApiKeyIssueResult {
-  apiKey: ApiKeyResponse
-  fullKey: string
+/** 発行直後の応答（BE の ApiKeyIssuedResponse）。rawKey はこの1回しか返らない。 */
+export interface ApiKeyIssueResult extends Omit<ApiKeyResponse, 'isActive' | 'lastUsedAt'> {
+  rawKey: string
 }
 
+/** 作成・発行の本文の scopeId は BE が Long で受ける。slug は useScopeNumericId で数値 ID にしてから渡す。 */
 export interface CreateEndpointBody {
   scopeType: string
-  scopeId: string
+  scopeId: number
   name: string
   url: string
   description?: string
@@ -88,7 +66,7 @@ export interface UpdateEndpointBody {
 
 export interface CreateIncomingWebhookBody {
   scopeType: string
-  scopeId: string
+  scopeId: number
   name: string
   description?: string
   allowedIps?: string[]
@@ -96,7 +74,7 @@ export interface CreateIncomingWebhookBody {
 
 export interface IssueApiKeyBody {
   scopeType: string
-  scopeId: string
+  scopeId: number
   name: string
   description?: string
   permissions: string[]

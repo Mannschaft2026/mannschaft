@@ -98,6 +98,7 @@
       "delivery_log_title": "Zustellprotokoll: {name}",
       "deliveries_empty": "Keine Zustellungen protokolliert",
       "succeeded": "Erfolgreich",
+      "sending": "Wird gesendet",
       "timed_out": "Zeitüberschreitung",
       "retry": "Erneut versuchen",
       "edit_title": "Webhook-Endpunkt bearbeiten",

@@ -69,6 +69,8 @@ public class ApiKeyService {
             String description,
             List<String> permissions,
             LocalDate expiresAt,
+            LocalDateTime lastUsedAt,
+            boolean isActive,
             LocalDateTime createdAt
     ) {}
 
@@ -146,6 +148,7 @@ public class ApiKeyService {
                 .name(req.name())
                 .keyPrefix(keyPrefix)
                 .keyHash(keyHash)
+                .permissions(req.permissions() != null ? req.permissions() : List.of())
                 .expiresAt(expiresAtDt)
                 .createdBy(createdBy)
                 .build();
@@ -155,7 +158,7 @@ public class ApiKeyService {
         log.info("APIキー発行: id={}, scope={}/{}, prefix={}", saved.getId(), req.scopeType(), req.scopeId(), keyPrefix);
 
         // rawKeyはレスポンスに1回のみ含める
-        ApiKeyIssuedResponse response = toIssuedResponse(saved, req.permissions(), req.description(), rawKey);
+        ApiKeyIssuedResponse response = toIssuedResponse(saved, req.description(), rawKey);
         return ApiResponse.of(response);
     }
 
@@ -174,7 +177,7 @@ public class ApiKeyService {
         // スコープに紐づくAPIキー一覧を直接取得（論理削除済みを除く）
         List<ApiKeyEntity> entities = apiKeyRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId);
         List<ApiKeyResponse> responses = entities.stream()
-                .map(e -> toResponse(e, null, null))
+                .map(e -> toResponse(e, null))
                 .collect(Collectors.toList());
         return ApiResponse.of(responses);
     }
@@ -265,7 +268,7 @@ public class ApiKeyService {
     /**
      * エンティティをレスポンスDTOに変換する（keyHashは除外）。
      */
-    private ApiKeyResponse toResponse(ApiKeyEntity e, List<String> permissions, String description) {
+    private ApiKeyResponse toResponse(ApiKeyEntity e, String description) {
         LocalDate expiresAt = e.getExpiresAt() != null ? e.getExpiresAt().toLocalDate() : null;
         return new ApiKeyResponse(
                 e.getId(),
@@ -274,8 +277,10 @@ public class ApiKeyService {
                 e.getName(),
                 e.getKeyPrefix(),
                 description,
-                permissions,
+                e.getPermissions(),
                 expiresAt,
+                e.getLastUsedAt(),
+                e.isActive(),
                 e.getCreatedAt()
         );
     }
@@ -283,7 +288,7 @@ public class ApiKeyService {
     /**
      * エンティティを発行レスポンスDTOに変換する（rawKey含む）。
      */
-    private ApiKeyIssuedResponse toIssuedResponse(ApiKeyEntity e, List<String> permissions, String description, String rawKey) {
+    private ApiKeyIssuedResponse toIssuedResponse(ApiKeyEntity e, String description, String rawKey) {
         LocalDate expiresAt = e.getExpiresAt() != null ? e.getExpiresAt().toLocalDate() : null;
         return new ApiKeyIssuedResponse(
                 e.getId(),
@@ -292,7 +297,7 @@ public class ApiKeyService {
                 e.getName(),
                 e.getKeyPrefix(),
                 description,
-                permissions,
+                e.getPermissions(),
                 expiresAt,
                 e.getCreatedAt(),
                 rawKey

@@ -68,6 +68,7 @@ erDiagram
 | `key_prefix` | `varchar(8)` | NO | （なし） | 先頭8文字（プレフィックス検索用） |
 | `key_hash` | `varchar(255)` | NO | （なし） | パスワードハッシュ（DelegatingPasswordEncoder: 既定argon2 / 旧bcrypt互換） |
 | `scope_permission` | `varchar(20)` | NO | `READ_WRITE` | READ_ONLY/READ_WRITE |
+| `permissions` | `json` | YES | NULL | 発行時に選んだ権限の配列（表示用。NULLまたは空=記録なし） |
 | `rate_limit_per_hour` | `int` | NO | `1000` |  |
 | `expires_at` | `datetime` | YES | NULL | NULL=無期限 |
 | `last_used_at` | `datetime` | YES | NULL |  |

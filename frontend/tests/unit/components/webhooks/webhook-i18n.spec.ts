@@ -29,7 +29,7 @@ const endpoint = {
   description: null, timeoutMs: 5000, eventTypes: ['team.member.joined', 'team.member.left'], createdAt: '2026-12-01T00:00:00',
 }
 const incoming = { id: 2, name: '受け口', token: 'dummy-token', isActive: false, createdAt: '2026-12-01T00:00:00' }
-const apiKey = { id: 3, name: '連携キー', keyPrefix: 'mk_1', scopes: [], isActive: true, expiresAt: null, lastUsedAt: null }
+const apiKey = { id: 3, name: '連携キー', keyPrefix: 'mk_1', permissions: [], isActive: true, expiresAt: null, lastUsedAt: null }
 
 const Overlay = {
   props: ['visible', 'header'],
@@ -75,10 +75,10 @@ afterEach(() => {
 
 describe('送信Webhook', () => {
   it('配信ログの成功・失敗・タイムアウトとリトライの結果を日本語で出す', async () => {
-    const delivery = { endpointId: 1, event: 'team.member.joined', requestBody: '', responseBody: null, deliveredAt: '2026-12-01T00:00:00' }
+    const delivery = { endpointId: 1, eventType: 'team.member.joined', durationMs: null, sentAt: '2026-12-01T00:00:00' }
     api.getDeliveries.mockResolvedValue({ data: [
-      { ...delivery, id: 1, responseStatus: 200, success: true },
-      { ...delivery, id: 2, responseStatus: null, success: false },
+      { ...delivery, id: 1, statusCode: 200, status: 'SUCCESS' },
+      { ...delivery, id: 2, statusCode: null, status: 'FAILED' },
     ] })
     await mount(WebhookOutgoingTab)
     expect(text()).toContain('2件')
@@ -216,7 +216,7 @@ describe('APIキー', () => {
     await submit()
     await vi.waitFor(() => expect(notice.error).toHaveBeenLastCalledWith('APIキーの発行に失敗しました'))
 
-    api.issueApiKey.mockResolvedValueOnce({ apiKey, fullKey: 'mk_1_secret' })
+    api.issueApiKey.mockResolvedValueOnce({ data: { ...apiKey, rawKey: 'mk_1_secret' } })
     await submit()
     await vi.waitFor(() => expect(text()).toContain('APIキーが発行されました'))
     await wrapper!.get('button .pi-copy').trigger('click')

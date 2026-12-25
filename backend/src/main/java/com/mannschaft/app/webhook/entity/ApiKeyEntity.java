@@ -1,8 +1,10 @@
 package com.mannschaft.app.webhook.entity;
 
 import com.mannschaft.app.common.BaseEntity;
+import com.mannschaft.app.common.StringListConverter;
 import com.mannschaft.app.webhook.ApiKeyScopePermission;
 import jakarta.persistence.Column;
+import jakarta.persistence.Convert;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -16,6 +18,7 @@ import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * APIキーエンティティ。
@@ -52,6 +55,15 @@ public class ApiKeyEntity extends BaseEntity {
     @Column(nullable = false, length = 20)
     @Builder.Default
     private ApiKeyScopePermission scopePermission = ApiKeyScopePermission.READ_WRITE;
+
+    /**
+     * 発行時に選んだ権限（例: ["read:members"]。DBにはJSON形式で保存）。管理画面での表示用で、認証時の判定には使わない。
+     * 列を追加する前に発行したキーは DB 上 NULL で、空のリストとして読む。
+     */
+    @Convert(converter = StringListConverter.class)
+    @Column(columnDefinition = "JSON")
+    @Builder.Default
+    private List<String> permissions = List.of();
 
     @Column(nullable = false)
     @Builder.Default

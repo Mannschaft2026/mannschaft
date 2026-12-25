@@ -98,6 +98,7 @@
       "delivery_log_title": "전송 로그: {name}",
       "deliveries_empty": "전송 로그가 없습니다",
       "succeeded": "성공",
+      "sending": "전송 중",
       "timed_out": "타임아웃",
       "retry": "재시도",
       "edit_title": "Webhook 엔드포인트 편집",

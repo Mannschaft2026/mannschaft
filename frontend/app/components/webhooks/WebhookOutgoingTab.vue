@@ -68,6 +68,11 @@ const [epDescription, epDescriptionAttrs] = defineEndpointField('description')
 const [epTimeoutMs, epTimeoutMsAttrs] = defineEndpointField('timeoutMs')
 
 // 配信ログパネル
+const DELIVERY_STATUS = {
+  SUCCESS: { label: 'webhook.outgoing.succeeded', severity: 'success' },
+  FAILED: { label: 'webhook.outgoing.failed', severity: 'danger' },
+  RETRYING: { label: 'webhook.outgoing.sending', severity: 'info' },
+} as const satisfies Record<WebhookDelivery['status'], { label: string; severity: string }>
 const showDeliveryPanel = ref(false)
 const selectedEndpoint = ref<WebhookEndpointResponse | null>(null)
 const deliveries = ref<WebhookDelivery[]>([])
@@ -131,7 +136,7 @@ const onSaveEndpoint = handleEndpointSubmit(async (values) => {
     } else {
       await webhookApi.createEndpoint({
         scopeType: props.scopeType,
-        scopeId: props.scopeId,
+        scopeId: await resolveScopeNumericId(props.scopeType, props.scopeId),
         name: values.name,
         url: values.url,
         description: values.description,
@@ -275,18 +280,20 @@ onMounted(async () => {
           class="rounded-lg border border-surface-200 p-3 dark:border-surface-700"
         >
           <div class="mb-2 flex items-center justify-between">
-            <span class="font-medium text-sm">{{ d.event }}</span>
+            <span class="font-medium text-sm">{{ d.eventType }}</span>
             <Tag
-              :value="d.success ? $t('webhook.outgoing.succeeded') : $t('webhook.outgoing.failed')"
-              :severity="d.success ? 'success' : 'danger'"
+              :value="$t(DELIVERY_STATUS[d.status].label)"
+              :severity="DELIVERY_STATUS[d.status].severity"
             />
           </div>
           <div class="mb-1 flex items-center gap-2 text-xs text-surface-500">
-            <span>{{ d.responseStatus ? `HTTP ${d.responseStatus}` : $t('webhook.outgoing.timed_out') }}</span>
-            <span>•</span>
-            <span>{{ formatDateTime(d.deliveredAt) }}</span>
+            <template v-if="d.status !== 'RETRYING'">
+              <span>{{ d.statusCode ? `HTTP ${d.statusCode}` : $t('webhook.outgoing.timed_out') }}</span>
+              <span>•</span>
+            </template>
+            <span>{{ formatDateTime(d.sentAt) }}</span>
           </div>
-          <div v-if="!d.success" class="mt-2">
+          <div v-if="d.status === 'FAILED'" class="mt-2">
             <Button
               :label="$t('webhook.outgoing.retry')"
               size="small"

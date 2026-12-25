@@ -98,6 +98,7 @@
       "delivery_log_title": "配信ログ: {name}",
       "deliveries_empty": "配信ログがありません",
       "succeeded": "成功",
+      "sending": "送信中",
       "timed_out": "タイムアウト",
       "retry": "リトライ",
       "edit_title": "Webhookエンドポイント編集",

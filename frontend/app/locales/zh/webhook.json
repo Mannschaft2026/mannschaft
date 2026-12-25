@@ -98,6 +98,7 @@
       "delivery_log_title": "投递日志：{name}",
       "deliveries_empty": "暂无投递日志",
       "succeeded": "成功",
+      "sending": "发送中",
       "timed_out": "超时",
       "retry": "重试",
       "edit_title": "编辑 Webhook 端点",

@@ -19,6 +19,7 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import com.mannschaft.app.common.token.PlaintextSecretRequired;
 
@@ -206,7 +207,7 @@ public class WebhookEndpointService {
      * Webhookエンドポイントを更新する。
      * <ul>
      *   <li>URL変更時はSSRFガードで再検証</li>
-     *   <li>eventTypesが渡された場合は既存購読を削除して再登録</li>
+     *   <li>eventTypesが渡された場合は、外したものを削除し、増えたものだけを登録（残したものは触らない）</li>
      * </ul>
      *
      * @param actorUserId 操作者ユーザーID（認可検証用）
@@ -245,15 +246,9 @@ public class WebhookEndpointService {
             saved = endpointRepository.save(saved);
         }
 
-        // eventTypesが渡された場合は購読を再登録
+        // eventTypesが渡された場合は購読をその内容に揃える
         if (req.eventTypes() != null) {
-            // 既存購読を全削除
-            List<WebhookEventSubscriptionEntity> existing = subscriptionRepository.findByEndpointId(id);
-            subscriptionRepository.deleteAll(existing);
-            // 新規購読を登録
-            if (!req.eventTypes().isEmpty()) {
-                saveSubscriptions(id, req.eventTypes());
-            }
+            syncSubscriptions(id, req.eventTypes());
         }
 
         log.info("Webhookエンドポイント更新: id={}", id);
@@ -291,7 +286,7 @@ public class WebhookEndpointService {
     }
 
     /**
-     * URLをSSRFガードで検証する。UnknownHostExceptionはビジネス例外に変換しない（ホスト不明は許容）。
+     * URLをSSRFガードで検証する。ホスト名を解決できない場合は WEBHOOK_015（400）にする。
      */
     private void validateUrl(String url) {
         try {
@@ -299,8 +294,8 @@ public class WebhookEndpointService {
         } catch (BusinessException e) {
             throw e;
         } catch (UnknownHostException e) {
-            // ホスト名解決不能はそのままスロー（接続不可判断はしない）
-            throw new RuntimeException("ホスト名解決エラー: " + e.getMessage(), e);
+            // 宛先の書き誤りなど入力側の問題なので、500 ではなく 400 で返す
+            throw new BusinessException(WebhookErrorCode.WEBHOOK_015, e);
         }
     }
 
@@ -312,6 +307,21 @@ public class WebhookEndpointService {
                 .stream()
                 .map(WebhookEventSubscriptionEntity::getEventType)
                 .collect(Collectors.toList());
+    }
+
+    /**
+     * 購読を指定のイベント種別に揃える。残る購読には触れず、差分だけを削除・追加する。
+     * （全削除してから挿入し直すと、flush の順序で挿入が先に走り uq_wes_endpoint_event に当たる）
+     */
+    private void syncSubscriptions(Long endpointId, List<String> eventTypes) {
+        List<WebhookEventSubscriptionEntity> existing = subscriptionRepository.findByEndpointId(endpointId);
+        subscriptionRepository.deleteAll(existing.stream()
+                .filter(s -> !eventTypes.contains(s.getEventType()))
+                .toList());
+        Set<String> subscribed = existing.stream()
+                .map(WebhookEventSubscriptionEntity::getEventType)
+                .collect(Collectors.toSet());
+        saveSubscriptions(endpointId, eventTypes.stream().filter(type -> !subscribed.contains(type)).toList());
     }
 
     /**

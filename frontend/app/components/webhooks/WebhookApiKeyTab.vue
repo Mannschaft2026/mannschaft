@@ -99,16 +99,16 @@ const submitApiKey = handleApiKeySubmit(async (values) => {
   if (expiresAtInvalid.value || apiKeySaving.value) return
   apiKeySaving.value = true
   try {
-    const result = await webhookApi.issueApiKey({
+    const res = await webhookApi.issueApiKey({
       scopeType: props.scopeType,
-      scopeId: props.scopeId,
+      scopeId: await resolveScopeNumericId(props.scopeType, props.scopeId),
       name: values.name,
       description: values.description,
       permissions: selectedPermissions.value,
       // BE の IssueApiKeyRequest.expiresAt は LocalDate。UTC 基準の toISOString() では日付が 1 日ずれる
       expiresAt: values.expiresAt ? toLocalDateString(values.expiresAt) : undefined,
     })
-    issuedApiKey.value = result
+    issuedApiKey.value = res.data
     showApiKeyDialog.value = false
     showApiKeyResult.value = true
     await loadApiKeys()
@@ -183,9 +183,10 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
       </Column>
       <Column :header="$t('webhook.api_key.permission_scope')">
         <template #body="{ data }">
-          <div class="flex flex-wrap gap-1">
+          <span v-if="data.permissions.length === 0" class="text-sm text-surface-400">—</span>
+          <div v-else class="flex flex-wrap gap-1">
             <Tag
-              v-for="scope in data.scopes"
+              v-for="scope in data.permissions"
               :key="scope"
               :value="scope"
               severity="secondary"
@@ -302,12 +303,12 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
           <label class="mb-1 block text-sm font-medium">{{ $t('webhook.api_key.api_key') }}</label>
           <div class="flex items-center gap-2">
             <code class="flex-1 break-all rounded bg-surface-100 px-3 py-2 text-sm dark:bg-surface-800">
-              {{ issuedApiKey?.fullKey }}
+              {{ issuedApiKey?.rawKey }}
             </code>
             <Button
               icon="pi pi-copy"
               severity="secondary"
-              @click="copyToClipboard(issuedApiKey?.fullKey ?? '')"
+              @click="copyToClipboard(issuedApiKey?.rawKey ?? '')"
             />
           </div>
         </div>

@@ -5,11 +5,11 @@
  *   - 6言語それぞれで、3つのタブの一覧・ダイアログ・確認文が訳で出る。ja 以外に日本語が残らず、どの言語でも
  *     未解決のキーが出ない
  *   - 組織の画面で、送信 Webhook・受信 Webhook・API キーを画面から作成・編集・削除し、通知が訳で出る
+ *   - チームの画面（URL は slug）からも作成・発行・削除できる
+ *   - 発行した API キーの値が出て、一覧に権限・最終使用・状態が出る
  *   - ロール横断: 管理者でない利用者・SYSTEM_ADMIN・未ログインは、URL を直打ちしても Webhook の情報を得られない
  *
- * チームの画面からの作成は、画面が slug を送り BE が 400 を返す（i18n とは別の既存の不具合）。表示だけを見る。
- * 送信 Webhook の編集は、購読中のイベントを残すと BE が 500 を返す（同上）ため、イベントを選び替えて確かめる。
- * 配信ログの行と失敗の通知は、単体テスト（webhook-i18n.spec.ts）で確かめる。
+ * 配信ログの行と失敗の通知は、単体テスト（webhook-i18n.spec.ts・webhook-contract.spec.ts）で確かめる。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
@@ -39,6 +39,9 @@ const toast = (page: Page, text: string) =>
   expect(page.locator('.p-toast').getByText(text, { exact: true }).first()).toBeVisible({ timeout: 30_000 })
 const named = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
 const panel = (page: Page) => page.getByRole('tabpanel')
+
+/** 発行した API キーの値（ApiKeyService の生成形式）。 */
+const API_KEY = /^\s*mft_[0-9a-f]{32}\s*$/
 
 type Scope = { slug: string; role: string }
 /** ログイン中の利用者が ADMIN を務めるチーム・組織の slug。 */
@@ -113,11 +116,11 @@ test('チーム・組織の ADMIN: 6言語で3つのタブと操作の文言が�
 
       await named(row(), b.edit!).click()
       await expect(dialog()).toContainText(outgoing.edit_title!)
-      // 購読中のイベントを残したまま更新すると BE が 500 を返す（既存の不具合）ので、選び替える
-      await dialog().getByText(outgoing.event_member_joined!, { exact: true }).click()
+      // 購読中のイベント（メンバー参加）を残したまま、1つ足す
       await dialog().getByText(outgoing.event_member_left!, { exact: true }).click()
       await named(dialog(), b.update!).click()
       await toast(page, outgoing.updated!)
+      await expect(row()).toContainText(outgoing.event_count_value!.replace('{count}', '2'))
       const asked = page.waitForEvent('dialog').then(async (d) => {
         await d.accept()
         return d.message()
@@ -162,10 +165,13 @@ test('チーム・組織の ADMIN: 6言語で3つのタブと操作の文言が�
       const issued = dialog().filter({ hasText: apiKey.issued_title! })
       await expect(issued).toBeVisible()
       await expect(issued).toContainText(apiKey.issued_warning!)
+      await expect(issued.locator('code')).toHaveText(API_KEY)
       await expectTranslated(page, issued, lang)
       await shot(page, info, `${lang}-api-key-issued`)
       await named(issued, b.close!).click()
-      await expect(row()).toContainText(apiKey.no_expiry!)
+      for (const shown of ['read:members', apiKey.no_expiry!, apiKey.never_used!, common.active!]) {
+        await expect(row()).toContainText(shown)
+      }
       await expectTranslated(page, panel(page), lang)
       await shot(page, info, `${lang}-api-keys`)
       await named(row(), b.delete!).click()
@@ -179,6 +185,62 @@ test('チーム・組織の ADMIN: 6言語で3つのタブと操作の文言が�
   }
 })
 
+test('チームの ADMIN: slug の画面から作成・発行・削除でき、解決できない宛先は 400 で断られる', async ({ page }) => {
+  await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+  const slug = await adminSlug(page, 'teams')
+  expect(slug, '数値ではなく slug で開く').not.toMatch(/^\d+$/)
+  const { common, outgoing, incoming, api_key: apiKey } = messages('ja', 'webhook') as Record<string, Record<string, string>>
+  const b = button('ja')
+  const name = `team ${Date.now()}`
+  const row = () => panel(page).getByRole('row').filter({ hasText: name })
+  const dialog = () => page.getByRole('dialog')
+  await open(page, `/teams/${slug}/webhooks`, 'ja')
+
+  // 送信 Webhook: 宛先のホスト名を解決できない間は断られ、直せばそのまま作成できる
+  await named(panel(page), common!.add!).click()
+  await dialog().getByPlaceholder(outgoing!.name_placeholder!, { exact: true }).fill(name)
+  await dialog().getByText(outgoing!.event_member_joined!, { exact: true }).click()
+  const url = dialog().locator('input[placeholder="https://example.com/webhook"]')
+  await url.fill('https://webhook-receiver.invalid/webhook')
+  const [refused] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/api/webhooks/endpoints') && r.request().method() === 'POST'),
+    named(dialog(), b.create!).click(),
+  ])
+  expect(refused.status()).toBe(400)
+  await toast(page, common!.create_failed!)
+  await url.fill(ENDPOINT_URL)
+  await named(dialog(), b.create!).click()
+  await toast(page, outgoing!.created!)
+  await expect(row()).toContainText(ENDPOINT_URL)
+  page.once('dialog', (d) => d.accept())
+  await named(row(), b.delete!).click()
+  await expect(row()).toHaveCount(0)
+
+  // 受信 Webhook
+  await page.getByRole('tab', { name: common!.tab_incoming!, exact: true }).click()
+  await named(panel(page), common!.add!).click()
+  await dialog().getByPlaceholder(incoming!.name_placeholder!, { exact: true }).fill(name)
+  await named(dialog(), b.create!).click()
+  await toast(page, incoming!.created!)
+  await named(row(), b.delete!).click()
+  await named(dialog(), b.delete!).click()
+  await expect(row()).toHaveCount(0)
+
+  // API キー
+  await page.getByRole('tab', { name: common!.tab_api_keys!, exact: true }).click()
+  await named(panel(page), apiKey!.issue!).click()
+  await dialog().getByPlaceholder(apiKey!.name_placeholder!, { exact: true }).fill(name)
+  await dialog().getByText(apiKey!.read_members!, { exact: true }).click()
+  await named(dialog(), apiKey!.issue!).click()
+  const issued = dialog().filter({ hasText: apiKey!.issued_title! })
+  await expect(issued.locator('code')).toHaveText(API_KEY)
+  await named(issued, b.close!).click()
+  await expect(row()).toContainText('read:members')
+  await named(row(), b.delete!).click()
+  await named(dialog(), b.delete!).click()
+  await expect(row()).toHaveCount(0)
+})
+
 test('管理者でない利用者・SYSTEM_ADMIN・未ログイン: URL を直打ちしても Webhook の情報を得られない', async ({ page, browser }) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
   const team = `/teams/${await adminSlug(page, 'teams')}/webhooks`
@@ -188,27 +250,24 @@ test('管理者でない利用者・SYSTEM_ADMIN・未ログイン: URL を直�
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
     const other = await context.newPage()
     if (email) await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
-    const allowed: string[] = []
-    other.on('response', (r) => {
-      if (/\/api\/(webhooks|api-keys)/.test(r.url()) && r.ok()) allowed.push(r.url())
+    const requested: string[] = []
+    other.on('request', (r) => {
+      if (/\/api\/(webhooks|api-keys)/.test(r.url())) requested.push(r.url())
     })
     const visit = (path: string) => other.goto(path, { waitUntil: 'domcontentloaded', timeout: 180_000 })
     if (email) {
-      // チームの画面は管理者かどうかを見ないため枠は表示される（既存の不具合）。一覧はどれも BE が拒む
-      const lists = ['/api/webhooks/endpoints?', '/api/webhooks/incoming?', '/api/api-keys?'].map((api) =>
-        other.waitForResponse((r) => r.url().includes(api) && r.request().method() === 'GET', { timeout: 60_000 }),
-      )
-      await visit(team)
-      expect((await Promise.all(lists)).map((r) => r.status())).toEqual([403, 403, 403])
-      await visit(org)
-      await expect(other.getByTestId('scope-not-found')).toBeVisible({ timeout: 60_000 })
+      for (const path of [team, org]) {
+        await visit(path)
+        await expect(other.getByTestId('scope-not-found')).toBeVisible({ timeout: 60_000 })
+        await expect(other.getByRole('tab', { name: messages('ja', 'webhook').common!.tab_api_keys!, exact: true })).toHaveCount(0)
+      }
     } else {
       for (const path of [team, org]) {
         await visit(path)
         await other.waitForURL(/\/login/, { timeout: 60_000 })
       }
     }
-    expect(allowed).toEqual([])
+    expect(requested).toEqual([])
     await context.close()
   }
 })

@@ -99,7 +99,7 @@ export function useWebhookApi() {
   }
 
   async function issueApiKey(body: IssueApiKeyBody) {
-    return api<ApiKeyIssueResult>('/api/api-keys', {
+    return api<{ data: ApiKeyIssueResult }>('/api/api-keys', {
       method: 'POST',
       body,
     })

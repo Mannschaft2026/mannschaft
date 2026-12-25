@@ -66,7 +66,10 @@ public enum WebhookErrorCode implements ErrorCode {
     WEBHOOK_013("WEBHOOK_013", "Incomingトークンが見つかりません", Severity.WARN),
 
     /** 管理系CRUDで対象のAPIキーが存在しない（404） */
-    WEBHOOK_014("WEBHOOK_014", "APIキーが見つかりません", Severity.WARN);
+    WEBHOOK_014("WEBHOOK_014", "APIキーが見つかりません", Severity.WARN),
+
+    /** 宛先URLのホスト名を解決できない（入力の誤り） */
+    WEBHOOK_015("WEBHOOK_015", "URLのホスト名を解決できません", Severity.WARN);
 
     private final String code;
     private final String message;

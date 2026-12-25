@@ -268227,8 +268227,15 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"

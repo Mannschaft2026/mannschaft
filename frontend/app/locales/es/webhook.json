@@ -98,6 +98,7 @@
       "delivery_log_title": "Registro de entregas: {name}",
       "deliveries_empty": "No hay entregas registradas",
       "succeeded": "Correcta",
+      "sending": "Enviando",
       "timed_out": "Tiempo agotado",
       "retry": "Reintentar",
       "edit_title": "Editar endpoint de webhook",

@@ -46,11 +46,11 @@ public interface WebhookMapper {
 
     /**
      * ApiKeyEntity を ApiKeyResponse に変換する。
-     * permissions・description はエンティティに個別フィールドとして保持されていないため null になる。
+     * description はエンティティに保持されていないため null になる。
      * expiresAt は LocalDateTime から LocalDate に変換する。
      */
-    @Mapping(target = "permissions", ignore = true)
     @Mapping(target = "description", ignore = true)
+    @Mapping(target = "isActive", source = "active")
     @Mapping(target = "expiresAt",
             expression = "java(entity.getExpiresAt() != null ? entity.getExpiresAt().toLocalDate() : null)")
     ApiKeyResponse toApiKeyResponse(ApiKeyEntity entity);

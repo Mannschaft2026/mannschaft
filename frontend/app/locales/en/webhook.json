@@ -98,6 +98,7 @@
       "delivery_log_title": "Delivery log: {name}",
       "deliveries_empty": "No deliveries logged",
       "succeeded": "Succeeded",
+      "sending": "Sending",
       "timed_out": "Timed out",
       "retry": "Retry",
       "edit_title": "Edit webhook endpoint",
