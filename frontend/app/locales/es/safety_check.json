@@ -1,0 +1,45 @@
+{
+  "safetyCheck": {
+    "title": "Verificación de seguridad",
+    "load_failed": "No se pudieron cargar las verificaciones de seguridad",
+    "start": "Iniciar verificación de seguridad",
+    "drill": "[Simulacro]",
+    "active": "Abierta",
+    "closed": "Finalizada",
+    "list_rate": "Tasa de respuesta: {rate} %",
+    "empty": "No hay verificaciones de seguridad",
+    "select": "Selecciona una verificación de seguridad",
+    "trigger": {
+      "started": "Verificación de seguridad iniciada",
+      "started_drill": "[Simulacro] Verificación de seguridad iniciada",
+      "failed": "No se pudo iniciar la verificación de seguridad",
+      "warning": "Esta acción envía una notificación a todos los miembros",
+      "name": "Título",
+      "name_placeholder": "Ej.: Verificación de seguridad tras un terremoto",
+      "details": "Detalles",
+      "details_placeholder": "Describe la situación (opcional)",
+      "drill_mode": "Modo simulacro (se añade «[Simulacro]»)",
+      "submit": "Iniciar",
+      "submit_drill": "[Simulacro] Iniciar"
+    },
+    "results": {
+      "load_failed": "No se pudieron cargar los resultados",
+      "ended": "Verificación de seguridad finalizada",
+      "end_failed": "No se pudo finalizar",
+      "reminded": "Recordatorio enviado",
+      "remind_failed": "No se pudo enviar",
+      "remind": "Enviar recordatorio",
+      "end": "Finalizar",
+      "rate": "Tasa de respuesta",
+      "unresponded": "Sin respuesta",
+      "responses": "Respuestas",
+      "unresponded_count": "Sin respuesta ({count})",
+      "end_confirm": "¿Finalizar esta verificación de seguridad?"
+    },
+    "response": {
+      "SAFE": "A salvo",
+      "NEED_SUPPORT": "Necesita ayuda",
+      "OTHER": "Otro"
+    }
+  }
+}

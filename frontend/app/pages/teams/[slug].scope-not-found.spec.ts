@@ -137,6 +137,24 @@ const Shell = defineComponent({
 })
 const ChildPage = { template: '<div data-testid="child-page" />' }
 const NotFoundStub = { template: '<div data-testid="scope-not-found" />' }
+/**
+ * CMP-261010-1128 AC-1128-30・40: 詳細の拒否（シェルの 403/404＝経路 (a)）と、組織の非シェルルートの子の拒否（経路 (b)）では、
+ * シェルは ScopeNotFound の代わりに入口判定の部品 ScopeDeniedEntry を描く。渡す props を属性に写して確かめる
+ * （部品の実描画は app/components/ScopeDeniedEntry.spec.ts、シェル結合は ./[slug].cmp1128-entry.spec.ts）。
+ * シェルルートで詳細が見えている人の子の拒否・チームの非シェルルートの子の拒否は、従来どおり ScopeNotFound。
+ */
+const DeniedEntryStub = defineComponent({
+  props: { scopeType: { type: String, default: undefined }, slug: { type: String, default: undefined }, verifyDetail: { type: Boolean, default: false } },
+  setup: p => () => h('div', { 'data-testid': 'scope-denied-entry', 'data-scope-type': p.scopeType, 'data-slug': p.slug, 'data-verify-detail': String(p.verifyDetail) }),
+})
+function expectDeniedEntry(wrapper: ReturnType<typeof mount>, scope: 'organizations' | 'teams', slug: string, verifyDetail: boolean) {
+  const entry = wrapper.find('[data-testid="scope-denied-entry"]')
+  expect(entry.exists(), 'ScopeDeniedEntry を描いていない').toBe(true)
+  expect(entry.attributes('data-scope-type')).toBe(scope === 'teams' ? 'TEAM' : 'ORGANIZATION')
+  expect(entry.attributes('data-slug')).toBe(slug)
+  expect(entry.attributes('data-verify-detail')).toBe(String(verifyDetail))
+  expect(wrapper.find('[data-testid="scope-not-found"]').exists(), 'ScopeNotFound を直接描いている').toBe(false)
+}
 const ButtonStub = {
   props: ['label'],
   template: '<button type="button" data-testid="button">{{ label }}</button>',
@@ -173,6 +191,7 @@ function mountShell(scope: 'organizations' | 'teams') {
         MemberPermissionSetupDialog: true,
         DashboardErrorState: { template: '<div data-testid="dashboard-error" />' },
         ScopeNotFound: NotFoundStub,
+        ScopeDeniedEntry: DeniedEntryStub,
       },
     },
   })
@@ -192,13 +211,13 @@ beforeEach(() => {
 for (const scope of ['organizations', 'teams'] as const) {
   describe(`${scope} シェル: 403/404 は共通の「見つかりません」（CMP-261125-1108）`, () => {
     for (const status of [403, 404] as const) {
-      it(`SNF-S${status === 403 ? 1 : 2}: 詳細取得が ${status} なら ScopeNotFound を出し、トースト・再試行・汎用エラーを出さない`, async () => {
+      it(`SNF-S${status === 403 ? 1 : 2}: 詳細取得が ${status} なら入口判定の部品（ScopeDeniedEntry）を出し、トースト・再試行・汎用エラーを出さない（CMP-261010-1128）`, async () => {
         setRoute(scope, 'secret')
         mocks.getDetail.mockRejectedValueOnce({ response: { status }, statusCode: status })
         const wrapper = mountShell(scope)
         await settle()
 
-        expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+        expectDeniedEntry(wrapper, scope, 'secret', false)
         expect(mocks.error).not.toHaveBeenCalled()
         expect(mocks.notifyError).not.toHaveBeenCalled()
         expect(wrapper.text()).not.toContain('common.scopeShell.retry')
@@ -252,7 +271,8 @@ for (const scope of ['organizations', 'teams'] as const) {
       state.markIfDenied({ response: { status: 404 } })
       await settle()
 
-      expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+      if (scope === 'organizations') expectDeniedEntry(wrapper, scope, 'a', true)
+      else expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
       state.reset()
       wrapper.unmount()
@@ -419,7 +439,9 @@ for (const scope of ['organizations', 'teams'] as const) {
       expect(child.markIfDenied({ statusCode: 403 })).toBe(true)
       await settle()
 
-      expect(newShell.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+      // CMP-261010-1128 AC-1128-30 (b): 組織の非シェル（timetable）の子の拒否は入口判定の部品（詳細を確かめる）。チームは従来どおり
+      if (scope === 'organizations') expectDeniedEntry(newShell, scope, 'other', true)
+      else expect(newShell.find('[data-testid="scope-not-found"]').exists()).toBe(true)
       expect(newShell.find('[data-testid="child-page"]').exists()).toBe(false)
       expect(mocks.error).not.toHaveBeenCalled()
       expect(mocks.notifyError).not.toHaveBeenCalled()
@@ -432,7 +454,7 @@ for (const scope of ['organizations', 'teams'] as const) {
       const wrapper = mountShell(scope)
       await settle()
 
-      expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+      expectDeniedEntry(wrapper, scope, 'secret', false)
       expect(mocks.aux).not.toHaveBeenCalled()
       expect(mocks.error).not.toHaveBeenCalled()
       wrapper.unmount()
@@ -448,7 +470,8 @@ for (const scope of ['organizations', 'teams'] as const) {
         const wrapper = mountShell(scope)
         await settle()
 
-        expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+        if (scope === 'organizations' && tail === 'analytics') expectDeniedEntry(wrapper, scope, 'secret', true)
+        else expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
         expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
 
         // 拒否されていない別ページへ移ると通常表示
