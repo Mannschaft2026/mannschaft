@@ -29,7 +29,6 @@
     "submitter": "Einreicher",
     "votes": "Stimmen",
     "status": {
-      "NEW": "Neu",
       "OPEN": "Offen",
       "IN_PROGRESS": "In Bearbeitung",
       "RESPONDED": "Beantwortet",

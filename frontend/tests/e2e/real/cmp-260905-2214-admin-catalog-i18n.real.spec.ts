@@ -1,14 +1,14 @@
 /**
- * 管理画面の季節壁紙・ストレージプラン・消費税・テンプレートの i18n（直書きの解消）— 実機 E2E（CMP-260905-2214）
+ * 管理画面の季節壁紙・ストレージプラン・テンプレートの i18n（直書きの解消）— 実機 E2E（CMP-260905-2214）
  *
  * API モックなし。実 BE・実 FE・実ブラウザで次を確かめる。
- *   - 6言語それぞれで、4画面の見出し・一覧・ダイアログが訳で出る。ja 以外に日本語の文言が残らず、
+ *   - 6言語それぞれで、3画面の見出し・一覧・ダイアログが訳で出る。ja 以外に日本語の文言が残らず、
  *     どの言語でも未解決のキーが出ない
  *   - 壁紙を画面で作成・プレビュー・削除し、通知が訳で出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
  * 次は i18n とは別の既存の不具合で画面から動かせないため、文言を単体テスト（catalog-i18n.spec.ts）で確かめる。
- *   - ストレージプラン・消費税: 画面が呼ぶ API が BE に無い（一覧の取得から失敗する）
+ *   - ストレージプラン: 画面が呼ぶ API が BE に無い（一覧の取得から失敗する）
  *   - テンプレート: 作成に必須の項目を画面が送らず、一覧も取得しない
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
@@ -109,13 +109,6 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await expect(page.getByText(s.usage_empty!, { exact: true })).toBeVisible()
       await expectTranslated(page, 'main', lang)
 
-      const x = m.tax_settings!
-      await open(page, '/admin/tax-settings', lang)
-      await heading(page, x.title!)
-      await expect(page.getByTestId('tax-settings-error-state')).toBeVisible({ timeout: 60_000 })
-      await expectTranslated(page, 'main', lang)
-      await checkDialog(page, x.add!, x.add!, b.cancel!, lang, () => shot(page, info, `tax-dialog-${lang}`))
-
       const p = m.templates!
       await open(page, '/admin/templates', lang)
       await heading(page, p.title!)
@@ -136,6 +129,5 @@ const ja = messages('ja', 'admin_catalog')
 denyDirectAccess({
   '/admin/seasonal-wallpapers': ja.seasonal_wallpapers!.title!,
   '/admin/storage-plans': ja.storage_plans!.title!,
-  '/admin/tax-settings': ja.tax_settings!.title!,
   '/admin/templates': ja.templates!.title!,
 })

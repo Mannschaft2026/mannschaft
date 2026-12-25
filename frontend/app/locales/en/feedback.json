@@ -29,7 +29,6 @@
     "submitter": "Submitter",
     "votes": "Votes",
     "status": {
-      "NEW": "New",
       "OPEN": "Open",
       "IN_PROGRESS": "In Progress",
       "RESPONDED": "Responded",

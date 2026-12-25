@@ -131,7 +131,6 @@ ROUTE_RULES = [
     ("/admin/packages", OUT, "マスター裁可 2026-12-06: 範囲外で確定。販売パッケージ（課金）。照合する BE API が無い"),
     ("/admin/module-pricing", OUT, "マスター裁可 2026-12-06: 範囲外で確定。モジュール価格（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
     ("/admin/storage-plans", OUT, "マスター裁可 2026-12-06: 範囲外で確定。ストレージプラン（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
-    ("/admin/tax-settings", OUT, "マスター裁可 2026-12-06: 範囲外で確定。税設定（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）"),
     ("/admin/feedbacks", IN, "フィードバック（admin）"),
     ("/admin/announcements", IN, "運営のお知らせ（admin）。useSystemAdminApi の巻き込みで範囲外 API が混ざる"),
     ("/admin/feature-flags", IN, "機能フラグ（admin）。閉鎖キーの操作画面"),

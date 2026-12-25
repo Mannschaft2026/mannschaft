@@ -29,7 +29,6 @@
     "submitter": "提交者",
     "votes": "赞同数",
     "status": {
-      "NEW": "新规",
       "OPEN": "未处理",
       "IN_PROGRESS": "处理中",
       "RESPONDED": "已回复",
