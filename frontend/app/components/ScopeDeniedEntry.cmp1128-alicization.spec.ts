@@ -499,3 +499,252 @@ describe.each(['TEAM', 'ORGANIZATION'] as const)('検分 低-3: 失効した操�
     expect(document.activeElement).toBe(elsewhere)
   })
 })
+
+// ───────── 検分（Codex 第2回）低-2・低-3: 操作の完了時に今のフォーカスを見て決める ─────────
+//
+// 殿の裁定（フォーカスの契約）: 失効していない操作が完了したら、nextTick の後に document.activeElement を見る。
+// BODY・null・外れた要素（DOM から消えた・disabled）なら契約上の先へ移し、利用者がほかの有効な要素に置いていれば動かさない。
+// 契約上の先: 入口カード NONE → カードの h2／PENDING → supporter-entry-status／取消カード → 取消カードの文言（tabindex="-1"）／
+// 見つかりません → ScopeNotFound の h2。verifyDetail で判定し直した後も同じ規則。
+
+const entryHeading = (w: VueWrapper) => w.find(`${q('supporter-entry-card')} h2`).element
+const pendingCancelText = (w: VueWrapper) => w.find(`${q('supporter-pending-cancel-card')} p[tabindex="-1"]`).element
+const notFoundHeading = (w: VueWrapper) => w.find(`${q('scope-not-found')} h2`).element
+
+/**
+ * 送信中にボタンが disabled になり、フォーカスが外れた（BODY に落ちた）状態を作る（実ブラウザの挙動を再現）。
+ * happy-dom は disabled のボタンの blur() を無視し、disabled にしてもフォーカスを外さないので、
+ * 一時的な要素へフォーカスを移してからその要素を取り除き、activeElement を BODY に落とす。
+ */
+function dropFocusWhileSubmitting(w: VueWrapper, id: string) {
+  const button = w.find(q(id))
+  expect(button.attributes('disabled'), `前提: 送信中の ${id} は disabled`).toBeDefined()
+  const temp = document.createElement('div')
+  temp.tabIndex = -1
+  document.body.appendChild(temp)
+  temp.focus()
+  temp.remove()
+  expect(document.activeElement).toBe(document.body)
+}
+
+async function settleAll() {
+  await flushPromises()
+  await nextTick()
+  await flushPromises()
+  await nextTick()
+}
+
+describe.each(['TEAM', 'ORGANIZATION'] as const)('検分2 低-2: 送信中にフォーカスが外れ、失敗した後は契約上の先へ戻す（%s）', (scope) => {
+  type Case = {
+    label: string
+    arrange: (post: ReturnType<typeof deferred>) => void
+    settle: (post: ReturnType<typeof deferred>) => void
+    target: (w: VueWrapper) => Element
+  }
+  const cases: Case[] = [
+    {
+      label: '申請の 429',
+      arrange: post => on('POST', `${base(scope)}/follow`, post.handler),
+      settle: post => post.reject(apiError(429)),
+      target: entryHeading,
+    },
+    {
+      label: '申請の 403',
+      arrange: post => on('POST', `${base(scope)}/follow`, post.handler),
+      settle: post => post.reject(apiError(403, 'MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN')),
+      target: entryHeading,
+    },
+    {
+      label: '409 の後の取り直しの 500',
+      arrange: (post) => {
+        on('POST', `${base(scope)}/follow`, post.handler)
+        on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), entryOk(scope, 'PENDING'))
+        on('GET', `${base(scope)}/follow/status`, fail(500))
+      },
+      settle: post => post.reject(apiError(409, 'SUPPORTER_001')),
+      target: entryHeading,
+    },
+    {
+      label: '409 の後の取り直しの 429',
+      arrange: (post) => {
+        on('POST', `${base(scope)}/follow`, post.handler)
+        on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), fail(429))
+      },
+      settle: post => post.reject(apiError(409, 'SUPPORTER_001')),
+      target: entryHeading,
+    },
+    {
+      label: '409 の後に入口 200・本人 NONE（申請前のまま）',
+      arrange: (post) => {
+        on('POST', `${base(scope)}/follow`, post.handler)
+        on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), entryOk(scope, 'NONE'))
+        on('GET', `${base(scope)}/follow/status`, ok({ status: 'NONE' }))
+      },
+      settle: post => post.reject(apiError(409, 'SUPPORTER_001')),
+      target: entryHeading,
+    },
+    {
+      label: '409 の後に入口 404・本人 NONE（見つかりません）',
+      arrange: (post) => {
+        on('POST', `${base(scope)}/follow`, post.handler)
+        on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'), fail(404))
+        on('GET', `${base(scope)}/follow/status`, ok({ status: 'NONE' }))
+      },
+      settle: post => post.reject(apiError(409, 'SUPPORTER_001')),
+      target: notFoundHeading,
+    },
+  ]
+
+  it.each(cases)('$label: 失敗の後、フォーカスは BODY のままにせず契約上の先へ', async ({ arrange, settle, target }) => {
+    const post = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'))
+    arrange(post)
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    dropFocusWhileSubmitting(w, 'supporter-entry-apply')
+
+    settle(post)
+    await settleAll()
+
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(target(w))
+    expect((document.activeElement as Element).isConnected).toBe(true)
+  })
+
+  it('入口カードの取消の失敗（500）: 承認待ちのまま、フォーカスは「承認待ちです」へ', async () => {
+    const del = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'PENDING'))
+    on('DELETE', `${base(scope)}/follow`, del.handler)
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-cancel')
+    dropFocusWhileSubmitting(w, 'supporter-entry-cancel')
+    del.reject(apiError(500))
+    await settleAll()
+
+    expect(w.find(q('supporter-entry-cancel')).exists(), '前提: 取消ボタンは残る').toBe(true)
+    expect(document.activeElement).toBe(w.find(q('supporter-entry-status')).element)
+  })
+
+  it('取消カードの取消の失敗（429）: 取消カードのまま、フォーカスは取消カードの文言へ', async () => {
+    const del = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, fail(404))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'PENDING' }))
+    on('DELETE', `${base(scope)}/follow`, del.handler)
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-pending-cancel')
+    dropFocusWhileSubmitting(w, 'supporter-pending-cancel')
+    del.reject(apiError(429))
+    await settleAll()
+
+    expect(w.find(q('supporter-pending-cancel')).exists(), '前提: 取消ボタンは残る').toBe(true)
+    expect(document.activeElement).toBe(pendingCancelText(w))
+  })
+
+  it('回帰の固定: 失敗の後にボタンへフォーカスが残っている（外れていない）なら動かさない', async () => {
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'))
+    on('POST', `${base(scope)}/follow`, fail(429))
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    await settleAll()
+
+    expect(document.activeElement).toBe(w.find(q('supporter-entry-apply')).element)
+  })
+})
+
+describe.each(['TEAM', 'ORGANIZATION'] as const)('検分2 低-3: 有効な操作の応答待ちに利用者が移したフォーカスを奪わない（%s）', (scope) => {
+  it('申請の成功（PENDING）: 申請ボタンが消えても、利用者が移した先のまま', async () => {
+    const post = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'))
+    on('POST', `${base(scope)}/follow`, post.handler)
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'PENDING' }))
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    const elsewhere = focusOutside()
+    post.resolve({})
+    await settleAll()
+
+    expect(w.find(q('supporter-entry-status')).exists(), '前提: 承認待ちに移った').toBe(true)
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('入口カードの取消の成功（NONE）: 取消ボタンが消えても、利用者が移した先のまま', async () => {
+    const del = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'PENDING'))
+    on('DELETE', `${base(scope)}/follow`, del.handler)
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-entry-cancel')
+    const elsewhere = focusOutside()
+    del.resolve(undefined)
+    await settleAll()
+
+    expect(w.find(q('supporter-entry-apply')).exists(), '前提: 申請前に戻った').toBe(true)
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('取消カードの取消の成功（見つかりません）: 利用者が移した先のまま', async () => {
+    const del = deferred()
+    on('GET', `${base(scope)}/supporter-entry`, fail(404))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'PENDING' }))
+    on('DELETE', `${base(scope)}/follow`, del.handler)
+    const w = mountEntry(scope)
+    await flushPromises()
+
+    await press(w, 'supporter-pending-cancel')
+    const elsewhere = focusOutside()
+    del.resolve(undefined)
+    await settleAll()
+
+    expect(w.find(q('scope-not-found')).exists(), '前提: 見つかりませんに移った').toBe(true)
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('verifyDetail: 申請の応答待ちに利用者が移した後、APPROVED → 判定し直して見つかりませんになっても、利用者が移した先のまま', async () => {
+    const post = deferred()
+    on('GET', base(scope), fail(404), ok({ id: 1 }))
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'))
+    on('POST', `${base(scope)}/follow`, post.handler)
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'APPROVED' }))
+    const w = mountEntry(scope, { verifyDetail: true })
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    const elsewhere = focusOutside()
+    post.resolve({})
+    await settleAll()
+
+    expect(w.emitted('approved')).toHaveLength(1)
+    expect(w.find(q('scope-not-found')).exists(), '前提: 判定し直して見つかりませんに移った').toBe(true)
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('verifyDetail: 判定し直しの詳細 GET の保留中に利用者が移したら、その後に見つかりませんになっても動かさない', async () => {
+    const detail = deferred()
+    on('GET', base(scope), fail(404), detail.handler)
+    on('GET', `${base(scope)}/supporter-entry`, entryOk(scope, 'NONE'))
+    on('POST', `${base(scope)}/follow`, ok({}))
+    on('GET', `${base(scope)}/follow/status`, ok({ status: 'APPROVED' }))
+    const w = mountEntry(scope, { verifyDetail: true })
+    await flushPromises()
+
+    await press(w, 'supporter-entry-apply')
+    await settleAll()
+    const elsewhere = focusOutside()
+    detail.resolve({ data: { id: 1 } })
+    await settleAll()
+
+    expect(w.find(q('scope-not-found')).exists(), '前提: 判定し直して見つかりませんに移った').toBe(true)
+    expect(document.activeElement).toBe(elsewhere)
+  })
+})
