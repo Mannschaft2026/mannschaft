@@ -49,8 +49,11 @@ public class MaintenanceModeFilter extends OncePerRequestFilter {
             "/api/v1/auth/webauthn/login/begin",
             "/api/v1/auth/webauthn/login/complete");
 
-    /** 画面がモードと予告を知るための公開 API。 */
-    private static final String STATUS_PATH = "/api/v1/public/maintenance-status";
+    /**
+     * 両モードで通す GET。画面がモードと予告を知るための公開 API と、画面が運営者かどうかを知る唯一の応答である本人情報
+     * （止めると、入り直した運営者が切替の画面へ進めない）。
+     */
+    private static final Set<String> OPEN_GETS = Set.of("/api/v1/public/maintenance-status", "/api/v1/users/me");
 
     /** 閲覧のみの間も通すメソッド。 */
     private static final Set<String> READ_METHODS = Set.of("GET", "HEAD", "OPTIONS");
@@ -106,7 +109,7 @@ public class MaintenanceModeFilter extends OncePerRequestFilter {
         return switch (request.getMethod()) {
             case "OPTIONS" -> true;
             case "POST" -> RECOVERY_POSTS.contains(path) || isUnderOpenPrefix(path);
-            case "GET" -> STATUS_PATH.equals(path) || isUnderOpenPrefix(path);
+            case "GET" -> OPEN_GETS.contains(path) || isUnderOpenPrefix(path);
             default -> isUnderOpenPrefix(path);
         };
     }

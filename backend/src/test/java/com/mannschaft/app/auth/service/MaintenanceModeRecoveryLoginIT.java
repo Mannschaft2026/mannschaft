@@ -144,6 +144,10 @@ class MaintenanceModeRecoveryLoginIT extends MfaItSupport {
 
     private void recoverWith(String accessToken) throws Exception {
         assertThat(accessToken).as("ログインで得たアクセストークン").isNotBlank();
+        // 画面は、運営者かどうかをこの応答だけから知る。止めると、入り直しても切替の画面へ進めない。
+        MvcResult me = send(HttpMethod.GET, "/api/v1/users/me", accessToken, null);
+        assertThat(me.getResponse().getStatus()).as("GET /users/me: %s", body(me)).isEqualTo(200);
+        assertThat(json(me).path("data").path("systemRole").asText()).isEqualTo("SYSTEM_ADMIN");
         MvcResult recovered = send(HttpMethod.PUT, MODE_API, accessToken, "{\"mode\":\"NORMAL\"}");
         assertThat(recovered.getResponse().getStatus()).as("PUT NORMAL: %s", body(recovered)).isEqualTo(200);
         assertThat(mode.modeInDb()).isEqualTo("NORMAL");

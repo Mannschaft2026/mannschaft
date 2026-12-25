@@ -68,6 +68,8 @@ class PublicApiRateLimitFilterTest {
 
     private static final String TARGET_PATH = "/api/v1/organizations/100/teams/search";
 
+    private static final String MAINTENANCE_STATUS_PATH = "/api/v1/public/maintenance-status";
+
     private static final long RESET_EPOCH = 1_750_000_020L;
     private static final long RETRY_AFTER = 20L;
 
@@ -1115,6 +1117,72 @@ class PublicApiRateLimitFilterTest {
     @DisplayName("(是正) アクティブ障害情報 GET /active-incidents はレート対象（MISC_LOW zone）")
     void gap_activeIncidents_isRateLimited() throws Exception {
         assertRateLimited("/api/v1/active-incidents", "198.51.100.233", "public-api:MISC_LOW", 30);
+    }
+
+    @Test
+    @DisplayName("F10.1 公開のメンテナンス状態は専用の枠で、未ログインは 300 回まで通り、301 回目で 429（標準ヘッダーと本文付き）")
+    void maintenanceStatus_anonymous_300PerMinute_then429() throws Exception {
+        String ip = "198.51.100.236";
+        for (int i = 0; i < 300; i++) {
+            assertThat(getMaintenanceStatus(ip).getStatus()).as("未ログイン %d 回目", i + 1).isEqualTo(200);
+        }
+
+        MockHttpServletResponse rejected = getMaintenanceStatus(ip);
+        assertThat(rejected.getStatus()).isEqualTo(429);
+        assertThat(rejected.getHeader("Retry-After")).isEqualTo(String.valueOf(RETRY_AFTER));
+        assertThat(rejected.getHeader("X-RateLimit-Limit")).isEqualTo("300");
+        assertThat(rejected.getHeader("X-RateLimit-Remaining")).isEqualTo("0");
+        assertThat(rejected.getContentAsString()).isNotBlank();
+        verify(rateLimiter, times(301)).tryConsume(
+                eq("public-api:MAINTENANCE_STATUS"), eq("ip:" + ip), eq(300), eq(Duration.ofMinutes(1)));
+        assertThat(getMaintenanceStatus("198.51.100.237").getStatus()).as("別の IP は影響を受けない").isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("F10.1 公開のメンテナンス状態を使い切っても、障害情報（MISC_LOW）の枠は減らない")
+    void maintenanceStatus_exhausted_doesNotConsumeMiscLow() throws Exception {
+        String ip = "198.51.100.238";
+        for (int i = 0; i < 300; i++) {
+            getMaintenanceStatus(ip);
+        }
+        assertThat(getMaintenanceStatus(ip).getStatus()).as("前提: 使い切っている").isEqualTo(429);
+
+        assertMisc30PerMinute("/api/v1/active-incidents", ip);
+    }
+
+    @Test
+    @DisplayName("F10.1 障害情報（MISC_LOW）を使い切っても、公開のメンテナンス状態の枠は減らない")
+    void miscLow_exhausted_doesNotConsumeMaintenanceStatus() throws Exception {
+        String ip = "198.51.100.240";
+        assertMisc30PerMinute("/api/v1/active-incidents", ip);
+
+        MockHttpServletResponse first = getMaintenanceStatus(ip);
+        assertThat(first.getStatus()).isEqualTo(200);
+        assertThat(first.getHeader("X-RateLimit-Remaining")).isEqualTo("299");
+    }
+
+    @Test
+    @DisplayName("F10.1 公開のメンテナンス状態は、ログイン済みなら同じ IP でも利用者ごとに数え、121 回目で 429")
+    void maintenanceStatus_authenticated_120PerMinutePerUser_then429() throws Exception {
+        String ip = "198.51.100.239";
+        setAuthenticated("1");
+        for (int i = 0; i < 120; i++) {
+            assertThat(getMaintenanceStatus(ip).getStatus()).as("利用者1の %d 回目", i + 1).isEqualTo(200);
+        }
+        assertThat(getMaintenanceStatus(ip).getStatus()).isEqualTo(429);
+        verify(rateLimiter, times(121)).tryConsume(
+                eq("public-api:MAINTENANCE_STATUS"), eq("u:1"), eq(120), eq(Duration.ofMinutes(1)));
+
+        setAuthenticated("2");
+        assertThat(getMaintenanceStatus(ip).getStatus()).as("同じ IP の別の利用者").isEqualTo(200);
+    }
+
+    private MockHttpServletResponse getMaintenanceStatus(String ip) throws Exception {
+        MockHttpServletRequest request = buildRequest(MAINTENANCE_STATUS_PATH, "GET");
+        request.setRemoteAddr(ip);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, mock(FilterChain.class));
+        return response;
     }
 
     @Test

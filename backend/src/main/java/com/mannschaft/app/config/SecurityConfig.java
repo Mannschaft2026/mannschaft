@@ -396,6 +396,7 @@ public class SecurityConfig {
                 // 返すのは匿名許可リストのキーの開閉のみ（PublicFeatureFlagController）。
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/feature-flags").permitAll()
                 // F10.1 メンテナンスの状態と予告（未ログイン・SSR を含む画面が読む exact GET。内部 ID・作成者は返さない）。
+                // PublicApiRateLimitFilter の MAINTENANCE_STATUS zone（300/min/IP・120/min/user）でレート制限あり。
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/maintenance-status").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts").permitAll()

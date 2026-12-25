@@ -26,9 +26,14 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -144,6 +149,84 @@ class MaintenanceModeFilterTest {
             release.countDown();
         }
         assertThat(slow.get(5, TimeUnit.SECONDS)).isEqualTo(SystemOperationMode.NORMAL);
+    }
+
+    @Test
+    @Timeout(40)
+    @DisplayName("AC-13: 要求が途切れて値が古くなった後の同時要求は、読み直しを待ち、切替前のモードで通らない")
+    void AC13_古くなった値では通さない() throws Exception {
+        givenDb(SystemOperationMode.NORMAL);
+        assertPassed("GET", "/api/v1/todos/my");
+        leaveIdle();
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        MaintenanceModeStateEntity switched = mock(MaintenanceModeStateEntity.class);
+        given(switched.getMode()).willReturn(SystemOperationMode.MAINTENANCE);
+        given(states.findSingleton()).willAnswer(call -> {
+            reading.countDown();
+            release.await(15, TimeUnit.SECONDS);
+            return Optional.of(switched);
+        });
+        try (ExecutorService pool = Executors.newFixedThreadPool(9)) {
+            Future<SystemOperationMode> reader = pool.submit(() -> holder.current().mode());
+            assertThat(reading.await(5, TimeUnit.SECONDS)).as("1スレッドが読みに行っている").isTrue();
+            List<Future<SystemOperationMode>> others = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                others.add(pool.submit(() -> holder.current().mode()));
+            }
+            // 読み直しが数百ミリ秒かかっても、その間の要求は古い値で先に進まない。
+            TimeUnit.MILLISECONDS.sleep(300);
+            release.countDown();
+
+            assertThat(reader.get(5, TimeUnit.SECONDS)).isEqualTo(SystemOperationMode.MAINTENANCE);
+            for (Future<SystemOperationMode> other : others) {
+                assertThat(other.get(5, TimeUnit.SECONDS)).isEqualTo(SystemOperationMode.MAINTENANCE);
+            }
+            assertThat(holder.current().mode()).isEqualTo(SystemOperationMode.MAINTENANCE);
+        } finally {
+            release.countDown();
+        }
+        verify(states, times(2)).findSingleton();
+    }
+
+    @Test
+    @Timeout(40)
+    @DisplayName("AC-20: 値が古くなった後に読めない障害が続いても、待つのは読み直しの開始から最大1秒で、その後の要求は待たない")
+    void AC20_障害が続く間は要求が並ばない() throws Exception {
+        givenDb(SystemOperationMode.NORMAL);
+        assertPassed("GET", "/api/v1/todos/my");
+        leaveIdle();
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        given(valkey.get(anyString())).willAnswer(call -> {
+            reading.countDown();
+            release.await(15, TimeUnit.SECONDS);
+            throw new QueryTimeoutException("Valkey が応答しない");
+        });
+        given(states.findSingleton()).willThrow(new DataAccessResourceFailureException("DB 停止中"));
+        CompletableFuture<SystemOperationMode> slow = CompletableFuture.supplyAsync(() -> holder.current().mode());
+        try {
+            assertThat(reading.await(5, TimeUnit.SECONDS)).as("1スレッドが読みに行っている").isTrue();
+
+            assertThat(CompletableFuture.supplyAsync(() -> holder.current().mode()).get(3, TimeUnit.SECONDS))
+                    .as("待っても読めなければ、直前の状態で進む").isEqualTo(SystemOperationMode.NORMAL);
+            TimeUnit.MILLISECONDS.sleep(1_100);
+            long startedAt = System.nanoTime();
+            for (int i = 0; i < 20; i++) {
+                assertThat(holder.current().mode()).isEqualTo(SystemOperationMode.NORMAL);
+            }
+            assertThat(Duration.ofNanos(System.nanoTime() - startedAt)).as("後から来た20要求の合計")
+                    .isLessThan(Duration.ofMillis(500));
+            assertThat(slow).as("読みに行ったスレッドはまだ待っている").isNotDone();
+        } finally {
+            release.countDown();
+        }
+        assertThat(slow.get(5, TimeUnit.SECONDS)).isEqualTo(SystemOperationMode.NORMAL);
+    }
+
+    /** 要求が途切れていた状態にする（値の期限から、さらに同じ長さだけ過ぎるまで待つ）。 */
+    private static void leaveIdle() throws InterruptedException {
+        TimeUnit.MILLISECONDS.sleep(MaintenanceModeStateHolder.MEMORY_TTL.multipliedBy(2).toMillis() + 300);
     }
 
     @Test

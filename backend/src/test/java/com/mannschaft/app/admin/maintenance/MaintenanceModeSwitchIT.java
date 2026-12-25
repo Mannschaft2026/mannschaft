@@ -21,6 +21,7 @@ import org.mockito.Mockito;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.GenericContainer;
@@ -35,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -80,6 +82,7 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
     @AfterEach
     void clearValkey() {
         live.delete(KEY);
+        live.delete(live.keys("mannschaft:rate:*"));
     }
 
     @AfterAll
@@ -303,6 +306,44 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
         });
     }
 
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(value = SystemOperationMode.class, names = {"NORMAL", "MAINTENANCE"})
+    @DisplayName("AC-20・27: Valkey・状態の表・予定の表がどれも読めない間も、公開 API は 200 で直前のモードと空の予告を返す")
+    void AC27_何も読めなくても公開APIは直前のモードを返す(SystemOperationMode last) throws Exception {
+        MaintenanceModeStateHolder holder = context.getBean(MaintenanceModeStateHolder.class);
+        mode.schedule(MaintenanceMode.READ_ONLY, MaintenanceStatus.SCHEDULED, Duration.ofHours(2), Duration.ofHours(3));
+        mode.enter(last);
+        assertPublicStatus(last, 1, "障害前");
+
+        whileStateIsUnreadable(() -> {
+            jdbc.execute("RENAME TABLE maintenance_schedules TO maintenance_schedules_hidden");
+            try {
+                holder.expire();
+                assertPublicStatus(last, 0, "障害中");
+            } finally {
+                jdbc.execute("RENAME TABLE maintenance_schedules_hidden TO maintenance_schedules");
+            }
+        });
+
+        assertPublicStatus(last, 1, "復旧後");
+    }
+
+    @Test
+    @DisplayName("AC-20・27: 公開 API のレート制限は実際に効く構成で、Valkey 停止中は数えられなくても通す")
+    void AC27_Valkey停止中もレート制限で止まらない() throws Exception {
+        rateLimitUses(live);
+        MvcResult counted = get(STATUS_API, null);
+        assertThat(statusOf(counted)).isEqualTo(200);
+        assertThat(counted.getResponse().getHeader("X-RateLimit-Limit")).as("レート制限の対象").isEqualTo("300");
+        assertThat(live.keys("mannschaft:rate:public-api:MAINTENANCE_STATUS:*")).as("実 Valkey で数えている").isNotEmpty();
+
+        valkeyIsDown();
+        rateLimitUses(new StringRedisTemplate(deadConnection));
+        for (int i = 0; i < 305; i++) {
+            assertThat(statusOf(get(STATUS_API, null))).as("Valkey 停止中の %d 回目（上限は300）", i + 1).isEqualTo(200);
+        }
+    }
+
     // ===== AC-21 性能 =====
 
     @Test
@@ -374,6 +415,25 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
     }
 
     // ===== 補助 =====
+
+    /** レート制限の計数（Lua）を実接続につなぐ。既定ではつながず、他のテストの要求を数えない。 */
+    @SuppressWarnings("unchecked")
+    private void rateLimitUses(StringRedisTemplate target) {
+        given(redisTemplate.execute(any(RedisScript.class), anyList(), any(Object[].class))).willAnswer(call -> {
+            Object[] all = call.getArguments();
+            return target.execute((RedisScript<Object>) all[0], (List<String>) all[1],
+                    Arrays.copyOfRange(all, 2, all.length));
+        });
+    }
+
+    private void assertPublicStatus(SystemOperationMode expected, int notices, String when) throws Exception {
+        MvcResult result = get(STATUS_API, null);
+        assertThat(statusOf(result)).as("%s の公開 API", when).isEqualTo(200);
+        JsonNode data = json(result).path("data");
+        assertThat(data.path("mode").asText()).as("%s のモード", when).isEqualTo(expected.name());
+        assertThat(data.path("upcoming").isArray()).as("%s の予告は配列", when).isTrue();
+        assertThat(data.path("upcoming")).as("%s の予告", when).hasSize(notices);
+    }
 
     private MvcResult put(String body) throws Exception {
         return send(HttpMethod.PUT, MODE_API, operatorToken, body);
