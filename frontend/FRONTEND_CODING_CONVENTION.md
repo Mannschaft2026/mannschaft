@@ -210,6 +210,16 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **機能別 Composable への分散**: 具体的・機能的なAPI呼び出し（例：`fetchOrders`, `updateProfile` 等）は、各機能ごとの `composables/use[Feature].ts` に定義する。
 - **理由**: `useApi.ts` が巨大な一枚岩（モノリス）になるのを防ぎ、機能単位でのテストやメンテナンスを容易にするため。
 
+### 表示版（`X-Extended-Scope-View`）を持つ API **【必須】**（CMP-261217-2355）
+
+BE が範囲外の内容を隠して返す GET は、応答ヘッダで取得時の開閉（`OPEN`／`CLOSED`）を示す。部品は `composables/useExtendedScopeView.ts`。
+
+- 版付きの関数は API composable に足し（`fetchWithView` で `{ data, view }` を返す。例: `getModuleCatalogWithView`）、既存の関数の返却型は変えない。
+- 表示版はデータと同じ単位で持ち、保存に `extendedScopeViewHeaders(view)` で添える。古い要求の応答は捨てる。
+- 受け取った表示版は `syncClosure(view)` に渡す（公開フラグと食い違えば強制で取り直す）。
+- 保存の失敗は `extendedScopeRejection(error)` で判定し、開閉由来（409 `FEATURE_GATE_002`・400 `FEATURE_GATE_003`・403 `FEATURE_GATE_001`）なら `refreshClosure()` の後に取り直して知らせる。
+- 画面の出し分けは、BE が絞る一覧では応答の表示版に、FE だけで隠す要素では `useExtendedScopeOpen()`（未取得・失敗は閉鎖側）に従う。
+
 ### API へ渡すスコープ ID は数値 **【必須】**（CMP-261126-1100）
 - BE は slug（URL 識別子）を解決するのを、パスの **`/teams/{x}` `/organizations/{x}` 直後**だけに限る。クエリ（`?scopeId=` `?teamId=` `?organizationId=` `?scope_id=`）・ヘッダ（`X-Organization-Id`）・種類が変数のパス（`/scopes/${scopeType}/${scopeId}`、`/${scope}/${scopeId}`）に slug を送ると 400 になる（別テナントの同名スコープへ誤解決する越境を防ぐため）。
 - API 関数のスコープ ID 引数は `number` にし、呼び出し側が画面の slug を数値 ID へ解決して渡す。解決は `useScopeNumericId()`（`resolveTeamNumericId` / `resolveOrgNumericId`。同一 slug は 1 回だけ解決。数値はそのまま返す）か、ページが既に持つ数値 ID を使う。解決失敗は握りつぶさずエラー表示にする。
