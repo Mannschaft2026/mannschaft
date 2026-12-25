@@ -187,12 +187,20 @@ public class AdminLensSummaryFacade {
     /**
      * チームパネル ① {@code ADMIN_TEAM_RESERVATIONS} の予約サマリ（承認待ち件数 / 本日の予約数）を取得する。
      *
+     * <p>ADMIN / DEPUTY_ADMIN でなければ 403。予約を管理できない人（{@code ReservationManageAccessGate#canManage} が偽）には
+     * 件数を null で返し、集計もしない（CMP-261225-0240）。</p>
+     *
      * @param userId 閲覧ユーザー ID
      * @param teamId チーム ID（slug 解決済み内部 ID）
      */
     public AdminReservationSummaryResponse getTeamReservationSummary(Long userId, Long teamId) {
         requireExtendedScopeOpen();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
+        // CMP-261225-0240: 予約の件数は予約を管理できる人（門の canManage）にだけ見せる。業務アラートの
+        // newReservations（Q4）と同じく、見せない人には項目ごと出さない（ウィジェットは 403 にせず枠を保つ）。
+        if (!reservationManageAccessGate.canManage(userId, teamId)) {
+            return AdminReservationSummaryResponse.builder().build();
+        }
         ReservationAdminQueryService.TeamReservationSummary summary =
                 reservationAdminQueryService.summaryForTeam(teamId);
         return AdminReservationSummaryResponse.builder()

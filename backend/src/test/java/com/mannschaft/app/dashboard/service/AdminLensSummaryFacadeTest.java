@@ -267,8 +267,23 @@ class AdminLensSummaryFacadeTest {
         AdminReservationSummaryResponse result = facade.getTeamReservationSummary(USER_ID, TEAM_ID);
 
         verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+        verify(reservationManageAccessGate).canManage(USER_ID, TEAM_ID);
         assertThat(result.pendingCount()).isEqualTo(6L);
         assertThat(result.todayCount()).isEqualTo(9L);
+    }
+
+    @Test
+    @DisplayName("getTeamReservationSummary → 予約を管理できない副管理者には件数を出さず（null）集計もしない（CMP-261225-0240）")
+    void teamReservationSummaryHiddenWithoutManagePermission() {
+        given(reservationManageAccessGate.canManage(USER_ID, TEAM_ID)).willReturn(false);
+
+        AdminReservationSummaryResponse result = facade.getTeamReservationSummary(USER_ID, TEAM_ID);
+
+        verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+        verify(reservationManageAccessGate).canManage(USER_ID, TEAM_ID);
+        assertThat(result.pendingCount()).isNull();
+        assertThat(result.todayCount()).isNull();
+        verifyNoInteractions(reservationAdminQueryService);
     }
 
     @Test

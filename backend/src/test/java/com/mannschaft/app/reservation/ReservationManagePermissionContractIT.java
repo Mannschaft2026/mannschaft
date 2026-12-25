@@ -908,6 +908,24 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
                         .as("新規予約数を見せない: " + body(r)).isFalse();
             }
         }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = Actor.class, names = {"ADMIN", "DEPUTY_WITH_PERMISSION", "DEPUTY_WITHOUT_PERMISSION"})
+        @DisplayName("管理者レンズの予約サマリ（承認待ち・本日の件数）は canManage が偽の人には出さない（Q4 と同じ扱い）")
+        void adminLensReservationSummary(Actor actor) throws Exception {
+            MvcResult r = perform(actor, get("/api/v1/dashboard/team/" + teamSlug + "/admin-reservation-summary"));
+
+            assertThat(r.getResponse().getStatus()).as(body(r)).isEqualTo(200);
+            JsonNode data = json(r).path("data");
+            for (String key : List.of("pending_count", "today_count")) {
+                if (actor.canManage) {
+                    assertThat(data.path(key).isNumber()).as(key + ": " + body(r)).isTrue();
+                } else {
+                    assertThat(data.has(key) && !data.path(key).isNull())
+                            .as(key + " を見せない: " + body(r)).isFalse();
+                }
+            }
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════

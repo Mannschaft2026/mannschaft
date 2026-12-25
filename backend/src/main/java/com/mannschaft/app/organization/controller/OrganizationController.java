@@ -710,7 +710,8 @@ public class OrganizationController {
         boolean scopeAdminOrDeputy = accessControlService.isAdminOrAbove(userId, id, SCOPE_TYPE);
         return ResponseEntity.ok(ApiResponse.of(
                 new EffectivePermissionsResponse(roleName, permissions, scopeAdmin, canGrantAdminOnly,
-                        canCreateVoteSession, scopeAdminOrDeputy)));
+                        // 予約はチームの機能なので、組織では予約管理の可否を常に false で返す（CMP-261225-0240）
+                        canCreateVoteSession, scopeAdminOrDeputy, false)));
     }
 
     /**

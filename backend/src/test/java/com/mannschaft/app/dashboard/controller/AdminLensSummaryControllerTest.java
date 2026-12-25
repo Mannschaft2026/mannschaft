@@ -187,13 +187,13 @@ class AdminLensSummaryControllerTest {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
         given(adminLensSummaryFacade.getTeamReservationSummary(USER_ID, TEAM_ID))
                 .willReturn(AdminReservationSummaryResponse.builder()
-                        .pendingCount(6).todayCount(9).build());
+                        .pendingCount(6L).todayCount(9L).build());
 
         ResponseEntity<ApiResponse<AdminReservationSummaryResponse>> res =
                 controller.getTeamReservationSummary(TEAM_SLUG);
 
-        assertThat(res.getBody().getData().pendingCount()).isEqualTo(6);
-        assertThat(res.getBody().getData().todayCount()).isEqualTo(9);
+        assertThat(res.getBody().getData().pendingCount()).isEqualTo(6L);
+        assertThat(res.getBody().getData().todayCount()).isEqualTo(9L);
         verify(adminLensSummaryFacade).getTeamReservationSummary(USER_ID, TEAM_ID);
     }
 
