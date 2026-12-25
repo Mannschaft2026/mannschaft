@@ -7,6 +7,7 @@ const props = defineProps<{
   requestId: number
 }>()
 
+const { t } = useI18n()
 const workflowApi = useWorkflowApi()
 const notification = useNotification()
 const { statusLabel, statusSeverity, formatDateTime } = useWorkflowStatus()
@@ -27,7 +28,7 @@ async function loadRequest() {
     const res = await workflowApi.getRequest(props.scopeType, props.scopeId, props.requestId)
     request.value = res.data
   } catch {
-    notification.error('申請情報の取得に失敗しました')
+    notification.error(t('workflow.detail.load_failed'))
   } finally {
     loading.value = false
   }
@@ -43,24 +44,24 @@ async function loadComments() {
 }
 
 async function onSubmitRequest() {
-  if (!confirm('この申請を提出しますか？')) return
+  if (!confirm(t('workflow.detail.submit_confirm'))) return
   try {
     await workflowApi.submitRequest(props.scopeType, props.scopeId, props.requestId)
-    notification.success('申請を提出しました')
+    notification.success(t('workflow.detail.submitted'))
     await loadRequest()
   } catch {
-    notification.error('提出に失敗しました')
+    notification.error(t('workflow.detail.submit_failed'))
   }
 }
 
 async function onWithdraw() {
-  if (!confirm('この申請を取り下げますか？')) return
+  if (!confirm(t('workflow.detail.withdraw_confirm'))) return
   try {
     await workflowApi.withdrawRequest(props.scopeType, props.scopeId, props.requestId)
-    notification.success('申請を取り下げました')
+    notification.success(t('workflow.detail.withdrawn'))
     await loadRequest()
   } catch {
-    notification.error('取下げに失敗しました')
+    notification.error(t('workflow.detail.withdraw_failed'))
   }
 }
 
@@ -77,11 +78,11 @@ async function submitDecision(comment: string, sealId: number | undefined) {
       comment: comment || undefined,
       sealId: sealId,
     })
-    notification.success(decisionType.value === 'APPROVED' ? '承認しました' : '却下しました')
+    notification.success(decisionType.value === 'APPROVED' ? t('workflow.detail.approved') : t('workflow.detail.rejected'))
     showDecideDialog.value = false
     await loadRequest()
   } catch {
-    notification.error('処理に失敗しました')
+    notification.error(t('workflow.detail.process_failed'))
   } finally {
     submittingDecision.value = false
   }
@@ -91,10 +92,10 @@ async function addComment(body: string) {
   submittingComment.value = true
   try {
     await workflowApi.addComment(props.requestId, { body })
-    notification.success('コメントを追加しました')
+    notification.success(t('workflow.detail.comment_added'))
     await loadComments()
   } catch {
-    notification.error('コメント追加に失敗しました')
+    notification.error(t('workflow.detail.comment_add_failed'))
   } finally {
     submittingComment.value = false
   }
@@ -103,10 +104,10 @@ async function addComment(body: string) {
 async function deleteComment(commentId: number) {
   try {
     await workflowApi.deleteComment(props.requestId, commentId)
-    notification.success('コメントを削除しました')
+    notification.success(t('workflow.detail.comment_deleted'))
     await loadComments()
   } catch {
-    notification.error('削除に失敗しました')
+    notification.error(t('workflow.common.delete_failed'))
   }
 }
 
@@ -126,25 +127,25 @@ onMounted(async () => {
       <!-- ヘッダー -->
       <div class="mb-6 flex items-start justify-between">
         <div>
-          <h1 class="text-2xl font-bold">{{ request.title || `申請 #${request.id}` }}</h1>
+          <h1 class="text-2xl font-bold">{{ request.title || $t('workflow.common.request_fallback', { id: request.id }) }}</h1>
           <div class="mt-2 flex items-center gap-3">
             <Tag :value="statusLabel(request.status)" :severity="statusSeverity(request.status)" />
             <span v-if="request.requestedAt" class="text-sm text-surface-500"
-              >申請日: {{ formatDateTime(request.requestedAt) }}</span
+              >{{ $t('workflow.detail.requested_at', { date: formatDateTime(request.requestedAt) }) }}</span
             >
           </div>
         </div>
         <div class="flex gap-2">
           <Button
             v-if="request.status === 'DRAFT'"
-            label="提出"
+            :label="$t('workflow.detail.submit')"
             icon="pi pi-send"
             severity="success"
             @click="onSubmitRequest"
           />
           <Button
             v-if="request.status === 'SUBMITTED'"
-            label="取下げ"
+            :label="$t('workflow.detail.withdraw')"
             icon="pi pi-undo"
             severity="warn"
             outlined
@@ -152,14 +153,14 @@ onMounted(async () => {
           />
           <Button
             v-if="request.status === 'SUBMITTED'"
-            label="承認"
+            :label="$t('workflow.common.approve')"
             icon="pi pi-check"
             severity="success"
             @click="openDecide('APPROVED')"
           />
           <Button
             v-if="request.status === 'SUBMITTED'"
-            label="却下"
+            :label="$t('workflow.common.reject')"
             icon="pi pi-times"
             severity="danger"
             outlined
@@ -172,7 +173,7 @@ onMounted(async () => {
 
       <!-- フィールド値 -->
       <Card v-if="request.fieldValues" class="mb-4">
-        <template #title>入力内容</template>
+        <template #title>{{ $t('workflow.detail.values') }}</template>
         <template #content>
           <pre class="overflow-auto rounded bg-surface-100 p-3 text-sm dark:bg-surface-800">{{
             request.fieldValues
