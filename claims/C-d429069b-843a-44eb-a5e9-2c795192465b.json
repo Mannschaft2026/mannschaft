@@ -1,0 +1,11 @@
+{
+  "id": "C-d429069b-843a-44eb-a5e9-2c795192465b",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/pages/organizations/[slug]/incidents.vue"
+  ],
+  "summary": "組織のインシデント画面を6言語に対応する",
+  "claimedAt": "2026-12-25T01:58:01.788Z",
+  "reviewAt": "2026-12-26T01:58:01.788Z"
+}
