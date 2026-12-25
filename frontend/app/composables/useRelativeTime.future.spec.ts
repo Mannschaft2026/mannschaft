@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 // V2（CMP-261110-0426）: 未来時刻を「たった今」と出さない。過去側は従来どおり。
 import { useRelativeTime } from './useRelativeTime'
@@ -13,6 +13,14 @@ const DAY = 24 * HOUR
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
 const ahead = (ms: number) => new Date(Date.now() + ms).toISOString()
 const JAPANESE = /[ぁ-んァ-ヶ一-龥]/
+
+// 言語の辞書は初回の読み込みに数秒かかる。1件で zh と ko を続けて読むと、検証と関係なく
+// テストの制限時間（5秒）を超えるので、使う言語を先に読み込んでおく。
+beforeAll(async () => {
+  for (const locale of ['ja', 'en', 'de', 'es', 'zh', 'ko'] as const) {
+    await useNuxtApp().$i18n.loadLocaleMessages(locale)
+  }
+})
 
 describe('useRelativeTime 未来時刻', () => {
   it('ja: 未来は「あと n 分/時間/日」を出す', async () => {
