@@ -224792,7 +224792,10 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "approvalStatus": {
             "type": "string"
@@ -266960,7 +266963,10 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "approvalStatus": {
             "type": "string"
