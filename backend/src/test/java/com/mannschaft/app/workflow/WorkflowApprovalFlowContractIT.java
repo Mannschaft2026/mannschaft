@@ -338,12 +338,52 @@ class WorkflowApprovalFlowContractIT extends AbstractMySqlIntegrationTest {
             assertThat(reloadFields(id)).containsExactly("reason");
 
             body.put("fields", List.of(field("amount"), field("reason")));
+            body.put("version", templateVersion(id));
             ok(call(admin, json(put(templates() + "/" + id), body)));
             assertThat(reloadFields(id)).containsExactlyInAnyOrder("amount", "reason");
 
             body.put("fields", List.of());
+            body.put("version", templateVersion(id));
             ok(call(admin, json(put(templates() + "/" + id), body)));
             assertThat(reloadFields(id)).isEmpty();
+        }
+
+        @Test
+        void 古いversionでの更新は409で先に保存した内容を残す() throws Exception {
+            long id = template(false, step(1, "ALL", approverA));
+            ok(call(admin, json(put(templates() + "/" + id), templateBody(false, List.of(step(1, "ANY", approverB))))));
+            assertError(call(admin, json(put(templates() + "/" + id),
+                    templateBody(false, List.of(step(1, "ALL", requester))))), 409, "WORKFLOW_015");
+            JsonNode reloaded = data(ok(call(admin, get(templates() + "/" + id))));
+            assertThat(reloaded.path("steps").path(0).path("approverUserIds").asText()).isEqualTo("[" + approverB + "]");
+        }
+
+        @Test
+        void ステップや入力項目だけの変更でもversionが進み応答のversionで続けて更新できる() throws Exception {
+            long id = template(false, step(1, "ALL", approverA));
+            Map<String, Object> body = templateBody(false, List.of(step(1, "ANY", approverB)));
+            long afterSteps = data(ok(call(admin, json(put(templates() + "/" + id), body)))).path("version").asLong();
+            assertThat(afterSteps).isEqualTo(1L).isEqualTo(templateVersion(id));
+
+            body.put("version", afterSteps);
+            body.put("fields", List.of(field("reason")));
+            long afterFields = data(ok(call(admin, json(put(templates() + "/" + id), body)))).path("version").asLong();
+            assertThat(afterFields).isEqualTo(2L).isEqualTo(templateVersion(id));
+        }
+
+        @Test
+        void 有効化と無効化の応答のversionで続けて更新できる() throws Exception {
+            long id = template(false, step(1, "ALL", approverA));
+            Map<String, Object> body = templateBody(false, List.of(step(1, "ALL", approverA)));
+            for (String operation : List.of("deactivate", "activate")) {
+                JsonNode changed = data(ok(call(admin, post(templates() + "/" + id + "/" + operation))));
+                body.put("version", changed.path("version").asLong());
+                ok(call(admin, json(put(templates() + "/" + id), body)));
+            }
+        }
+
+        private long templateVersion(long id) throws Exception {
+            return data(ok(call(admin, get(templates() + "/" + id)))).path("version").asLong();
         }
 
         private List<String> reloadFields(long id) throws Exception {
@@ -438,6 +478,57 @@ class WorkflowApprovalFlowContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    // ═══════════════ 申請の入力値（fieldValues） ═══════════════
+
+    @Nested
+    @DisplayName("申請の入力値は JSON だけを受け付ける")
+    class FieldValues {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"出張のため", "", " ", "{", "{\"a\":1} x", "{} {}", "{'a':1}", "NaN", "{\"a\":1e999}"})
+        void JSONでなければ作成も更新も400(String value) throws Exception {
+            assertInvalid(value);
+        }
+
+        @Test
+        void MySQLが受け付けない深さの入れ子も400() throws Exception {
+            assertInvalid("[".repeat(101) + "]".repeat(101));
+        }
+
+        @Test
+        void 未指定と正しいJSONは従来どおり保存できる() throws Exception {
+            long templateId = template(false, step(1, "ALL", approverA));
+            for (String value : Arrays.asList(null, "{\"amount\": 15000, \"reason\": \"出張のため\"}", "{}", "[1, 2]",
+                    "[".repeat(100) + "]".repeat(100))) {
+                Map<String, Object> body = body(value);
+                body.put("templateId", templateId);
+                long id = data(assertStatus(call(requester, json(post(requests()), body)), 201)).path("id").asLong();
+                ok(call(requester, json(put(requests() + "/" + id), body(value))));
+                JsonNode saved = detail(requester, id).path("fieldValues");
+                assertThat(saved.isNull() ? null : objectMapper.readTree(saved.asText()))
+                        .isEqualTo(value == null ? null : objectMapper.readTree(value));
+            }
+        }
+
+        private void assertInvalid(String value) throws Exception {
+            long templateId = template(false, step(1, "ALL", approverA));
+            long id = draft(templateId);
+            assertFieldError(call(requester, json(put(requests() + "/" + id), body(value))), "fieldValues");
+            Map<String, Object> body = body(value);
+            body.put("templateId", templateId);
+            assertFieldError(call(requester, json(post(requests()), body)), "fieldValues");
+            assertStatus(call(outsider, json(post(requests()), body)), 403);
+        }
+
+        private Map<String, Object> body(String value) {
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("title", "申請");
+            body.put("version", 0);
+            body.put("fieldValues", value);
+            return body;
+        }
+    }
+
     // ═══════════════ AC-6 / AC-7: 提出後のテンプレートの変更・削除 ═══════════════
 
     @Nested
@@ -479,22 +570,13 @@ class WorkflowApprovalFlowContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        void 方式が未保存の行はテンプレートの方式で判定しそれも無ければALLで判定する() throws Exception {
+        void 方式が未保存の行はテンプレートを見ずに常にALLで判定する() throws Exception {
             long templateId = template(false, step(1, "ANY", approverA, approverB));
-            long byTemplate = submitted(templateId);
-            long byDefault = submitted(templateId);
-            sql("UPDATE workflow_request_steps SET approval_type = NULL WHERE request_id IN ("
-                    + byTemplate + "," + byDefault + ")");
-            assertThat(detail(requester, byTemplate).path("steps").path(0).path("approvalType").asText()).isEqualTo("ANY");
-            assertThat(data(ok(decide(approverA, byTemplate, "APPROVED", null))).path("status").asText())
-                    .isEqualTo("APPROVED");
-
-            sql("DELETE FROM workflow_template_steps WHERE template_id = " + templateId);
-            assertThat(detail(requester, byDefault).path("steps").path(0).path("approvalType").asText()).isEqualTo("ALL");
-            assertThat(data(ok(decide(approverA, byDefault, "APPROVED", null))).path("status").asText())
-                    .isEqualTo("IN_PROGRESS");
-            assertThat(data(ok(decide(approverB, byDefault, "APPROVED", null))).path("status").asText())
-                    .isEqualTo("APPROVED");
+            long id = submitted(templateId);
+            sql("UPDATE workflow_request_steps SET approval_type = NULL WHERE request_id = " + id);
+            assertThat(detail(requester, id).path("steps").path(0).path("approvalType").asText()).isEqualTo("ALL");
+            assertThat(data(ok(decide(approverA, id, "APPROVED", null))).path("status").asText()).isEqualTo("IN_PROGRESS");
+            assertThat(data(ok(decide(approverB, id, "APPROVED", null))).path("status").asText()).isEqualTo("APPROVED");
         }
 
         @Test
