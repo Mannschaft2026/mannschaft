@@ -288,7 +288,7 @@ HTTP|com.mannschaft.app.gamification.controller.GamificationSettingController|0|
 HTTP|com.mannschaft.app.gdpr.controller.GdprController|0|4
 HTTP|com.mannschaft.app.inbox.controller.InboxController|14|14
 HTTP|com.mannschaft.app.incident.controller.IncidentCategoryController|0|4
-HTTP|com.mannschaft.app.incident.controller.IncidentController|0|8
+HTTP|com.mannschaft.app.incident.controller.IncidentController|0|9
 HTTP|com.mannschaft.app.incident.controller.MaintenanceScheduleController|0|5
 HTTP|com.mannschaft.app.incidentbanner.controller.SystemAdminIncidentBannerController|0|8
 HTTP|com.mannschaft.app.jobmatching.controller.JobApplicationController|0|7
