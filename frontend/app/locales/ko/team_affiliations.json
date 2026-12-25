@@ -110,6 +110,7 @@
       "diff_remove": "삭제: {groups}",
       "assigned_changed": "이 멤버의 할당이 변경되었습니다. 다시 불러온 후 다시 조작해 주세요",
       "removed_groups": "삭제된 그룹을 선택에서 제외했습니다: {groups}",
+      "changed_groups": "내용이 변경된 그룹이 있습니다: {groups}. 내용을 확인한 후 다시 선택해 주세요",
       "current_unknown": "현재 할당을 가져오지 못해 기존 할당이 지워지지 않도록 저장할 수 없습니다. 멤버 목록을 다시 불러온 뒤 시도해 주세요.",
       "admin_only_locked": "권한 그룹의 할당·해제는 팀 관리자 본인만 할 수 있습니다(부관리자는 열람만 가능)",
       "role_mismatch": "대상 역할이 일치하지 않습니다(이 멤버는 {role})",

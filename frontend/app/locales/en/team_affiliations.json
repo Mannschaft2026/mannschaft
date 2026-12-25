@@ -110,6 +110,7 @@
       "diff_remove": "Remove: {groups}",
       "assigned_changed": "This member's assignment has been updated. Reload and make your changes again",
       "removed_groups": "Deleted groups were removed from the selection: {groups}",
+      "changed_groups": "These groups have changed: {groups}. Check them and select again",
       "current_unknown": "The current assignment could not be loaded, so saving is disabled to avoid removing existing groups. Reload the member list and try again.",
       "admin_only_locked": "Only the team admin themselves can assign or remove permission groups (deputy admins can only view them)",
       "role_mismatch": "Target role mismatch (this member is {role})",

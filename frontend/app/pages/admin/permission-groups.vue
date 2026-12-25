@@ -268,8 +268,15 @@ async function syncAssignGroup(groupId: number) {
   // 反映できなかった取り直し（画面の破棄など）の後は、何もしない。
   if (latest === undefined || result === 'discarded') return
   const found = latest?.find(group => group.id === groupId)
-  if (found) {
-    selectedGroup.value = found
+  const seen = selectedGroup.value
+  if (found && seen) {
+    // 開いたときに見ていた内容が同意の基準。変わっていたら差し替えて進めず、選び直してもらう。
+    // 割当禁止になった場合は、差し替えて理由を出す(送れない)。
+    if (found.restrictedByExtendedScope) selectedGroup.value = found
+    else if (permissionGroupFingerprint(found) !== permissionGroupFingerprint(seen)) {
+      showError(t('teamAffiliations.group_form.changed_elsewhere'))
+      showAssignDialog.value = false
+    }
     return
   }
   if (latest === null) showError(t('adminConsole.permissionGroups.loadError'))

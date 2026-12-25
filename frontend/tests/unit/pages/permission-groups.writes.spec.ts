@@ -734,6 +734,11 @@ describe('管理の画面: グループの更新中の割当・複製', () => {
     await release()
     expect(rowDisabled(w, 'assign')).toBe(false)
     server.stored[2]!.name = '別の場所で改名'
+    boundary.error.mockReset()
+    await openAssign(w)
+    // 開いた後の確認で、見ていた内容と違えば閉じて知らせる。開き直す(選び直す)と操作できる。
+    expect((w.vm as unknown as AdminVm).showAssignDialog).toBe(false)
+    expect(boundary.error).toHaveBeenCalledWith(useNuxtApp().$i18n.t('teamAffiliations.group_form.changed_elsewhere'))
     await openAssign(w)
     expect(assignDisabled(w)).toBe(false)
     expect((w.vm as unknown as { selectedGroup: { name: string } }).selectedGroup.name).toBe('別の場所で改名')
@@ -1989,6 +1994,142 @@ describe('送信前の照合で開閉の違いが分かった場合の取り直�
     expect(sent()).toEqual([])
     // 照合 1 回と、一覧の取り直し 1 回。
     expect(server.gets.groups - before).toBe(2)
+  })
+})
+
+describe('同意の基準は利用者が選んだ時点の内容(取り直しで上書きしない)', () => {
+  const reconfirm = '[data-testid="pg-reconfirm"]'
+  const assignSent = () => sent().filter(line => /members|assign/.test(line))
+  async function open(assigned: number[] = []) {
+    server.view = 'OPEN'
+    server.assignments = { 42: assigned }
+    const admin = await mountPage(AdminPermissionGroupsPage)
+    const w = await mountMember(42, assigned)
+    return { admin, w }
+  }
+  type Member = Awaited<ReturnType<typeof mountMember>>
+  const box = (w: Member, id: number) => w.find(`[data-testid="pg-check-${id}"]`)
+  const isChecked = (w: Member, id: number) => (box(w, id).element as HTMLInputElement).checked
+  const submit = async (w: Member) => {
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+  }
+  /** 別の画面でグループの権限が足され、割当ダイアログが一覧を取り直す。 */
+  async function changeElsewhere(admin: Page) {
+    server.stored[2]!.permissions = ['MANAGE_SCHEDULES', 'MANAGE_POSTS']
+    await admin.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    await admin.find('[data-testid="admin-pg-name"]').setValue('別の画面の作成')
+    await admin.find('[data-testid="pf-perm-2"]').setValue(true)
+    await admin.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+  }
+
+  it('付けようと選んだグループが変わったら、選択を外して知らせ、選び直すまで送らない', async () => {
+    const { admin, w } = await open()
+    await box(w, 3).setValue(true)
+    await box(w, 1).setValue(true)
+    await changeElsewhere(admin)
+    expect(isChecked(w, 3)).toBe(false)
+    expect(isChecked(w, 1)).toBe(true)
+    expect(w.find(reconfirm).text()).toContain('予定')
+    await submit(w)
+    expect(assignSent()).toEqual([])
+    await box(w, 3).setValue(true)
+    expect(w.find(reconfirm).exists()).toBe(false)
+    await submit(w)
+    expect(assignSent()).toHaveLength(1)
+  })
+
+  it('外そうと選んだグループが変わったら、割当を残す側に戻して知らせる', async () => {
+    const { admin, w } = await open([3])
+    await box(w, 3).setValue(false)
+    await box(w, 1).setValue(true)
+    await changeElsewhere(admin)
+    expect(isChecked(w, 3)).toBe(true)
+    expect(w.find(reconfirm).exists()).toBe(true)
+    await submit(w)
+    expect(assignSent()).toEqual([])
+  })
+
+  it('付いたままのグループが変わったら、外さずに知らせ、確かめ直すまで送らない', async () => {
+    const { admin, w } = await open([3])
+    await box(w, 1).setValue(true)
+    await changeElsewhere(admin)
+    expect(isChecked(w, 3)).toBe(true)
+    expect(w.find(reconfirm).exists()).toBe(true)
+    await submit(w)
+    expect(assignSent()).toEqual([])
+    await box(w, 3).setValue(false)
+    await box(w, 3).setValue(true)
+    await submit(w)
+    expect(assignSent()).toHaveLength(1)
+  })
+
+  it('管理の割当ダイアログ: 開いた後の確認で内容が変わっていたら、閉じて知らせる', async () => {
+    server.view = 'OPEN'
+    const w = await mountPage(AdminPermissionGroupsPage)
+    const vm = w.vm as unknown as AdminVm
+    // 編集の保存が閉じた後に失敗し、ロックが残る。
+    vm.openEdit({ id: 3 })
+    await settle()
+    const release = holdNextWrite()
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await closeForm(w)
+    server.rejectOnce = [500, 'COMMON_999']
+    await release()
+    server.stored[2]!.permissions = ['MANAGE_SCHEDULES', 'MANAGE_POSTS']
+    boundary.error.mockReset()
+    vm.openAssign({ id: 3 })
+    vm.assignUserId = 42
+    await settle()
+    expect(vm.showAssignDialog).toBe(false)
+    expect(boundary.error).toHaveBeenCalledWith(useNuxtApp().$i18n.t('teamAffiliations.group_form.changed_elsewhere'))
+    await vm.assignToUser()
+    expect(sent()).toHaveLength(1)
+  })
+})
+
+describe.each([
+  ['チーム', TeamPermissionGroupsPage],
+  ['組織', OrgPermissionGroupsPage],
+] as const)('%sの権限グループ画面: 一覧の 403/404 は「見つかりません」に寄せる', (_, page) => {
+  const failWith = (status: number, pattern: RegExp) => {
+    boundary.api.mockImplementation(async (url: string, o) => {
+      if (pattern.test(url)) throw Object.assign(new Error(String(status)), { statusCode: status, status })
+      return server.api(url, o)
+    })
+  }
+  const list = /\/permission-groups(\?[^/]*)?$/
+  beforeEach(() => useScopeNotFound().reset())
+
+  it.each([403, 404])('%i は notFound を立てる', async (status) => {
+    failWith(status, list)
+    await mountPage(page)
+    expect(useScopeNotFound().notFound.value).toBe(true)
+  })
+
+  it.each([
+    ['一覧の 500', 500, list],
+    ['操作可否の 403', 403, /\/me\/permissions$/],
+  ] as const)('%s は立てない', async (_name, status, pattern) => {
+    failWith(status, pattern)
+    await mountPage(page)
+    expect(useScopeNotFound().notFound.value).toBe(false)
+  })
+})
+
+describe('管理の権限グループ画面の一覧の 403', () => {
+  it('「見つかりません」にせず、取得失敗として扱う', async () => {
+    useScopeNotFound().reset()
+    boundary.api.mockImplementation(async (url: string, o) => {
+      if (/\/permission-groups(\?[^/]*)?$/.test(url)) throw Object.assign(new Error('403'), { statusCode: 403, status: 403 })
+      return server.api(url, o)
+    })
+    const w = await mountPage(AdminPermissionGroupsPage)
+    expect(useScopeNotFound().notFound.value).toBe(false)
+    expect(w.find('[data-testid="permission-groups-load-error"]').exists()).toBe(true)
   })
 })
 

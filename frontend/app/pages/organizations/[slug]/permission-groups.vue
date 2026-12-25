@@ -29,11 +29,17 @@ const { t } = useI18n()
 const api = useOrganizationApi()
 const rawApi = useApi()
 type GroupRow = Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>['data']['data'][number]
-const { groups, extra, view, loading, reloading, loadFailed, generation, load, reloadSince } = usePermissionGroupList<GroupRow, ScopeGrant>(
+const { groups, extra, view, loading, reloading, loadFailed, generation, loadError, load, reloadSince } = usePermissionGroupList<GroupRow, ScopeGrant>(
   () => fetchGroupsWithGrant(rawApi, 'organizations', orgSlug.value, () => api.getPermissionGroupsWithView(orgSlug.value)),
   () => canViewPermissionGroups.value,
   () => groupListScopes('organization', org.value?.numericId, orgSlug.value),
 )
+/** 主 API(一覧)の 403/404 は、ほかの子ページと同じく「見つかりません」に寄せる(操作可否の確認は補助取得なので対象外)。 */
+const { markIfDenied } = useScopeNotFound()
+watch(loadError, (error) => {
+  if (error) markIfDenied(error)
+})
+
 /** 表示中の一覧と同じ取得で確かめた操作可否（確認前・別の組織の値は使わない）。 */
 const grant = computed(() => extra.value?.slug === orgSlug.value ? extra.value.state : undefined)
 /** 作成・編集を出してよいか（組織 ADMIN 本人。SYSTEM_ADMIN 兼任者は読み取り専用）。外枠の値は取り直されないので両方で判定する。 */

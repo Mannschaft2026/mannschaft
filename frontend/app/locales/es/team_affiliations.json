@@ -110,6 +110,7 @@
       "diff_remove": "Quitar: {groups}",
       "assigned_changed": "La asignación de este miembro se ha actualizado. Vuelve a cargar y repite los cambios",
       "removed_groups": "Los grupos eliminados se han quitado de la selección: {groups}",
+      "changed_groups": "Estos grupos han cambiado: {groups}. Revísalos y vuelve a seleccionarlos",
       "current_unknown": "No se pudo obtener la asignación actual, así que no se puede guardar para no borrar las existentes. Recarga la lista de miembros e inténtalo de nuevo.",
       "admin_only_locked": "Solo el propio administrador del equipo puede asignar o quitar grupos de permisos (los administradores adjuntos solo pueden verlos)",
       "role_mismatch": "El rol de destino no coincide (este miembro es {role})",

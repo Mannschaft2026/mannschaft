@@ -78,6 +78,13 @@ const current = ref<Set<number>>(new Set())
 const currentKnown = computed(() => Array.isArray(assigned.value) && !unknownIds.value)
 const unknownIds = ref(false)
 const saveFailed = ref(false)
+/**
+ * 同意の基準。利用者がグループを選んだ(外した)時点、または開いて確定した時点に見ていた内容の指紋。
+ * 一覧の取り直しでは書き換えない(書き換えるのは読み込み直しと利用者の操作だけ)。
+ */
+const agreed = new Map<number, string>()
+/** 取り直しで内容が変わり、選び直しを待っているグループ。 */
+const unconfirmed = ref<Set<number>>(new Set())
 
 let requestSeq = 0
 /** 最後に始めた取得の通し番号と、その完了。 */
@@ -261,6 +268,8 @@ async function fetchGroups(parentNotified: boolean): Promise<ReloadResult> {
   selected.value = new Set()
   current.value = new Set()
   unknownIds.value = false
+  agreed.clear()
+  unconfirmed.value = new Set()
   outdated.value = false
   removedNames.value = []
   listStale.value = false
@@ -315,6 +324,9 @@ async function fetchGroups(parentNotified: boolean): Promise<ReloadResult> {
     unknownIds.value = [...initial].some(id => !existing.has(id))
     current.value = initial
     selected.value = new Set(initial)
+    for (const group of fetchedGroups) {
+      if (initial.has(group.id)) agreed.set(group.id, permissionGroupFingerprint(group))
+    }
   }
   catch (error) {
     if (seq !== requestSeq) return 'discarded'
@@ -378,6 +390,8 @@ async function applyGroupList(mark: number) {
     const keep = (ids: Set<number>) => new Set([...ids].filter(id => existing.has(id)))
     selected.value = keep(selected.value)
     current.value = keep(current.value)
+    unconfirmed.value = keep(unconfirmed.value)
+    invalidateChanged(response.data.data)
     const previous = snapshot.value
     if (!previous) return
     const kept = previous.assigned?.filter(g => existing.has(g.id)) ?? null
@@ -460,7 +474,28 @@ const isDisabled = (g: TeamPermissionGroup) =>
   || (g.restrictedByExtendedScope === true && !current.value.has(g.id) && !selected.value.has(g.id))
 const changed = computed(() => added.value.length > 0 || removed.value.length > 0)
 
+/**
+ * 選んでいる(付けたまま・付ける・外す)グループの内容が、同意した時点から変わっていたら、選んだ変更を取り消して
+ * (今の割当に戻して)選び直してもらう。付けたままの分は外さない。
+ */
+function invalidateChanged(latestGroups: TeamPermissionGroup[]) {
+  const changedGroups = latestGroups.filter(g => (selected.value.has(g.id) || current.value.has(g.id))
+    && agreed.get(g.id) !== permissionGroupFingerprint(g))
+  if (changedGroups.length === 0) return
+  const next = new Set(selected.value)
+  for (const { id } of changedGroups) {
+    if (current.value.has(id)) next.add(id)
+    else next.delete(id)
+  }
+  selected.value = next
+  unconfirmed.value = new Set([...unconfirmed.value, ...changedGroups.map(g => g.id)])
+}
+
 function toggle(groupId: number, checked: boolean) {
+  const group = groups.value.find(g => g.id === groupId)
+  if (!group) return
+  agreed.set(groupId, permissionGroupFingerprint(group))
+  unconfirmed.value = new Set([...unconfirmed.value].filter(id => id !== groupId))
   const next = new Set(selected.value)
   if (checked) next.add(groupId)
   else next.delete(groupId)
@@ -485,7 +520,7 @@ function adoptVerifiedRow(context: MemberContext, row: TargetRow) {
 }
 
 async function save() {
-  if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || unconfirmed.value.size > 0 || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   const context = listed.value?.context
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
@@ -498,8 +533,8 @@ async function save() {
   const groupIds = [...selected.value].sort((a, b) => a - b)
   const savedView = view.value
   const started = baselineKey
-  // 付ける・外すグループの、画面で見た内容。
-  const shown = groups.value.filter(g => selected.value.has(g.id) || current.value.has(g.id))
+  // 付ける・外すグループの、同意した内容。
+  const consented = [...new Set([...selected.value, ...current.value])].map(id => [id, agreed.get(id)] as const)
   /** 照合で取り直した行のロールが違った（送らずに、その行を正にする）。 */
   let roleChanged: TargetRow | null = null
   await whileSaving(() => writes.run({
@@ -516,11 +551,11 @@ async function save() {
       if (list.view !== savedView) throw new ViewMismatchError()
       roleChanged = row && row.roleName !== context.roleName ? row : null
       const latestGroups = list.data.data as TeamPermissionGroup[]
-      const unchanged = (before: TeamPermissionGroup) => {
-        const now = latestGroups.find(g => g.id === before.id)
-        return !!now && permissionGroupFingerprint(now) === permissionGroupFingerprint(before)
+      const unchanged = ([id, seen]: readonly [number, string | undefined]) => {
+        const now = latestGroups.find(g => g.id === id)
+        return !!now && permissionGroupFingerprint(now) === seen
       }
-      if (!row?.permissionGroups || baselineOf(row.roleName, row.permissionGroups) !== started || !shown.every(unchanged)) {
+      if (!row?.permissionGroups || baselineOf(row.roleName, row.permissionGroups) !== started || !consented.every(unchanged)) {
         throw new StaleBaselineError()
       }
     },
@@ -634,6 +669,10 @@ async function save() {
           {{ t('teamAffiliations.member_menu.admin_only_locked') }}
         </Message>
 
+        <Message v-if="unconfirmed.size > 0" severity="warn" data-testid="pg-reconfirm">
+          {{ t('teamAffiliations.member_menu.changed_groups', { groups: [...unconfirmed].map(groupName).join(', ') }) }}
+        </Message>
+
         <Message v-if="removedNames.length > 0" severity="warn" data-testid="pg-groups-removed">
           {{ t('teamAffiliations.member_menu.removed_groups', { groups: removedNames.join(', ') }) }}
         </Message>
@@ -672,7 +711,7 @@ async function save() {
         v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || mismatchedSelected.length > 0"
+        :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || unconfirmed.size > 0 || mismatchedSelected.length > 0"
         data-testid="pg-assign-submit"
         @click="save"
       />

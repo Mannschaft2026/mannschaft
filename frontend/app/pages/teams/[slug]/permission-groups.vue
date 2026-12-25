@@ -33,11 +33,17 @@ const shellEditable = computed(() => canManagePermissionGroups.value && canGrant
 const api = useApi()
 const { getPermissionGroupsWithView } = useTeamMembers()
 
-const { groups, extra, view, loading, reloading, loadFailed, generation, load, reloadSince } = usePermissionGroupList<TeamPermissionGroup, ScopeGrant>(
+const { groups, extra, view, loading, reloading, loadFailed, generation, loadError, load, reloadSince } = usePermissionGroupList<TeamPermissionGroup, ScopeGrant>(
   () => fetchGroupsWithGrant(api, 'teams', teamSlug.value, () => getPermissionGroupsWithView(teamSlug.value)),
   () => canViewPermissionGroups.value,
   () => groupListScopes('team', team.value?.numericId, teamSlug.value),
 )
+
+/** 主 API(一覧)の 403/404 は、ほかの子ページと同じく「見つかりません」に寄せる(操作可否の確認は補助取得なので対象外)。 */
+const { markIfDenied } = useScopeNotFound()
+watch(loadError, (error) => {
+  if (error) markIfDenied(error)
+})
 
 /** 表示中の一覧と同じ取得で確かめた操作可否（確認前・別のチームの値は使わない）。 */
 const grant = computed(() => extra.value?.slug === teamSlug.value ? extra.value.state : undefined)
