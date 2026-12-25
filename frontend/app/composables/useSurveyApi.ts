@@ -415,19 +415,6 @@ export function useSurveyApi() {
     return s
   }
 
-  /**
-   * 設問 API の基底パスを組み立てる。
-   *
-   * BE は同じ `/api/v1/{scopeType}/{scopeId}/surveys…` でも受け方が違う。設問の追加・削除
-   * （SurveyQuestionController）は scopeId を Long で受けるため数値 ID しか通らない（slug は 400）。
-   * それ以外（SurveyController）は String で受けて slug で引くため、数値を送ると 404 になる。
-   * よって数値へ解決するのは設問の 2 つだけ。解決失敗は呼び出し元へ投げる。
-   */
-  async function questionsPath(scopeType: string, scopeId: string, surveyId: number) {
-    const numericId = await resolveScopeNumericId(scopeType, scopeId)
-    return `/api/v1/${toPathSegment(scopeType)}/${numericId}/surveys/${surveyId}/questions`
-  }
-
   // === Surveys CRUD ===
   async function getSurveys(
     scopeType: string,
@@ -536,6 +523,9 @@ export function useSurveyApi() {
    * {@link toWireQuestion} に寄せる。FE ドメイン形（`questionType: 'TEXT'`・`sortOrder`）を
    * そのまま送ると `questionType` は 400、`sortOrder` は BE が読まず
    * displayOrder が全設問 0 になって並び順が失われる。
+   *
+   * スコープ ID は、設問の追加・削除（SurveyQuestionController）だけ BE が Long で受けるため、
+   * 数値へ解決して送る（slug は 400）。ほかの API（SurveyController）は slug で引き、数値は 404 になる。
    */
   async function addQuestion(
     scopeType: string,
@@ -543,7 +533,8 @@ export function useSurveyApi() {
     surveyId: number,
     body: SurveyQuestionInput,
   ) {
-    return api(await questionsPath(scopeType, scopeId, surveyId), {
+    const numericId = await resolveScopeNumericId(scopeType, scopeId)
+    return api(`/api/v1/${toPathSegment(scopeType)}/${numericId}/surveys/${surveyId}/questions`, {
       method: 'POST',
       body: toWireQuestion(body),
     })
@@ -555,9 +546,11 @@ export function useSurveyApi() {
     surveyId: number,
     questionId: number,
   ) {
-    return api(`${await questionsPath(scopeType, scopeId, surveyId)}/${questionId}`, {
-      method: 'DELETE',
-    })
+    const numericId = await resolveScopeNumericId(scopeType, scopeId)
+    return api(
+      `/api/v1/${toPathSegment(scopeType)}/${numericId}/surveys/${surveyId}/questions/${questionId}`,
+      { method: 'DELETE' },
+    )
   }
 
   // === Responses ===
