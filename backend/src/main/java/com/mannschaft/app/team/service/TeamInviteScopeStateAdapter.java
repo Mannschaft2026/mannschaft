@@ -8,6 +8,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /** 個人招待が読むチーム自身の閉鎖状態。親組織の休止には連動しない。 */
@@ -28,6 +31,20 @@ public class TeamInviteScopeStateAdapter implements InviteScopeStatePort {
         return teamRepository.findByIdIncludingDeleted(scopeId)
                 .map(team -> new InviteScopeState(team.getArchivedAt() != null, team.getDeletedAt() != null,
                         team.isProvisioned(), team.getClosureGeneration()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Map<Long, InviteScopeState> readCommittedStatesForInviteDecision(Collection<Long> scopeIds) {
+        // 単件版と同じ読み方（新TXの単独SELECT）を集合で 1 本にしたもの（招待カードの一覧用）
+        Map<Long, InviteScopeState> result = new HashMap<>();
+        if (scopeIds == null || scopeIds.isEmpty()) {
+            return result;
+        }
+        teamRepository.findAllByIdInIncludingDeleted(scopeIds).forEach(team -> result.put(team.getId(), new InviteScopeState(
+                team.getArchivedAt() != null, team.getDeletedAt() != null, team.isProvisioned(),
+                team.getClosureGeneration())));
+        return result;
     }
 
     @Override

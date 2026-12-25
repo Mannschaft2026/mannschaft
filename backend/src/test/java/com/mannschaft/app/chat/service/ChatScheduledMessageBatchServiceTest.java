@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyMap;
@@ -86,5 +87,34 @@ class ChatScheduledMessageBatchServiceTest {
 
         assertThat(service.dispatchDue(NOW)).isEqualTo(new ChatScheduledMessageBatchService.DispatchResult(0, 0));
         verify(channelRepository, never()).findAllById(anyList());
+    }
+
+    @Test
+    @DisplayName("P2-1: 配信失敗が 1 件でもあれば、集計の後に送出してバッチ管理に失敗として記録させる（確定はコミット済み）")
+    void 配信失敗はバッチの失敗として送出する() {
+        List<MessageResponse> confirmed = messages(2);
+        given(claimService.claimDue(any())).willReturn(confirmed);
+        given(channelRepository.findAllById(anyList())).willReturn(List.of());
+        given(presenter.forBroadcast(anyMap(), anyList())).willReturn(confirmed);
+        given(publisher.publishCreated(eq(7L), eq(confirmed.get(0)))).willReturn(true);
+        given(publisher.publishCreated(eq(7L), eq(confirmed.get(1)))).willReturn(false);
+
+        assertThatThrownBy(service::processScheduledMessages)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("確定=2件").hasMessageContaining("配信失敗=1件");
+        // 送出は集計の後: 失敗した件の後も残りを配り終えている
+        verify(publisher).publishCreated(eq(7L), eq(confirmed.get(1)));
+    }
+
+    @Test
+    @DisplayName("P2-1: 配信失敗が無ければ確定件数を返す（バッチ管理の処理件数になる）")
+    void 正常時は確定件数を返す() {
+        List<MessageResponse> confirmed = messages(3);
+        given(claimService.claimDue(any())).willReturn(confirmed);
+        given(channelRepository.findAllById(anyList())).willReturn(List.of());
+        given(presenter.forBroadcast(anyMap(), anyList())).willReturn(confirmed);
+        given(publisher.publishCreated(eq(7L), any())).willReturn(true);
+
+        assertThat(service.processScheduledMessages()).isEqualTo(3);
     }
 }

@@ -376,8 +376,13 @@ const wsEventBus = useEventBus<{ type: string; data: unknown; fromRest?: boolean
 /**
  * 新規・更新の通知は内容を信用せず、単件取得で取り直す（CMP-261222-2300）。
  * 共通配信には閲覧者ごとの判定が載らないため。取得の追い越しは messageId ごとの通番で捨てる。
+ * 通番はコンポーネントの生存期間を通して増やし続け、チャンネルを行き来しても再利用しない
+ * （A→B→A と戻ったとき、最初に A で始めた古い取得が、戻った後の新しい取得と同じ番号にならないため）。
  */
 const fetchTokens = new Map<number, number>()
+let fetchSequence = 0
+/** チャンネルを切り替えるたびに進める世代。切り替え前に始めた取得の結果は、同じチャンネルへ戻っても使わない。 */
+let channelGeneration = 0
 /** 新規の通知を受けて、まだ一覧に出していないメッセージ */
 const pendingCreates = new Set<number>()
 /** 新規の通知を受けた順。取得の完了順ではなく、この順で並べる。 */
@@ -395,7 +400,7 @@ type ReactionPatch = Pick<ChatMessageResponse, 'reactionSummary' | 'myReactions'
 const reactionPatches = new Map<number, ReactionPatch>()
 
 function nextFetchToken(messageId: number): number {
-  const token = (fetchTokens.get(messageId) ?? 0) + 1
+  const token = ++fetchSequence
   fetchTokens.set(messageId, token)
   return token
 }
@@ -459,8 +464,10 @@ function failedMessage(messageId: number): ChatMessageResponse {
 
 async function refetchMessage(messageId: number) {
   const channelId = props.channel.id
+  const generation = channelGeneration
   const token = nextFetchToken(messageId)
-  const stale = () => fetchTokens.get(messageId) !== token || props.channel.id !== channelId
+  const stale = () =>
+    fetchTokens.get(messageId) !== token || channelGeneration !== generation || props.channel.id !== channelId
   // この取得はここまでのリアクションを含むので、それより前に届いた保留分は当てない
   reactionPatches.delete(messageId)
   inFlight.add(messageId)
@@ -535,6 +542,7 @@ watch(
     if (oldId !== undefined) {
       unsubscribeChannel(oldId)
     }
+    channelGeneration++
     fetchTokens.clear()
     pendingCreates.clear()
     arrivalOrder.clear()

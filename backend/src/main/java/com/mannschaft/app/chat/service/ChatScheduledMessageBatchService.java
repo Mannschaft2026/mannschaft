@@ -30,6 +30,8 @@ import java.util.Map;
  *       済ませた同一内容を配る。</li>
  *   <li>配信が失敗しても送信済みの印は取り消さず、再配信もしない（次回のバッチは拾わない）。失敗はメッセージ ID つきで
  *       記録し、「配信失敗件数」として確定件数とは別に数える。利用者は次の一覧取得で受け取る。</li>
+ *   <li>配信失敗が 1 件でもあれば、集計の後に例外を送出してバッチ管理（{@code BatchExecutionAspect}）に失敗として記録させる。
+ *       失敗が無ければ確定件数を返し、処理件数として記録させる。</li>
  * </ol>
  *
  * <p>本メソッドに {@code @Transactional} を付けないこと（配信と在籍判定をトランザクションの外に置くため）。</p>
@@ -53,8 +55,18 @@ public class ChatScheduledMessageBatchService {
     // 配信時刻が集中した場合を見込み間隔の 5 倍を上限とする（間隔と同値にすると 1 回の超過で即座に二重配信になるため）
     // 。
     @SchedulerLock(name = "chatScheduledMessageDispatch", lockAtLeastFor = "PT10S", lockAtMostFor = "PT5M")
-    public void processScheduledMessages() {
-        dispatchDue(LocalDateTime.now());
+    // 戻り値は参照型（ShedLock はプリミティブ戻り値のメソッドをロックできない）。BatchExecutionAspect が処理件数に採る。
+    public Integer processScheduledMessages() {
+        DispatchResult result = dispatchDue(LocalDateTime.now());
+        if (result.deliveryFailed() > 0) {
+            // 配れなかった件があるのに正常終了に化けると、運用が気付けない（Codex 検分2回目 P2-1）。集計の後に送出し、
+            // BatchExecutionAspect に失敗として記録させる。送信済みの確定は dispatchDue の中でコミット済みなので取り消されず、
+            // 次回のバッチも拾わない（N8: 二重配信しない）。
+            throw new IllegalStateException("[ChatScheduledMessageBatch] 配信できなかった予約メッセージがある: 確定="
+                    + result.confirmed() + "件, 配信失敗=" + result.deliveryFailed()
+                    + "件（送信済みの記録は維持し、再配信しない。利用者は次の一覧取得で受け取る）");
+        }
+        return result.confirmed();
     }
 
     /** 1 回のバッチの集計（確定件数と、そのうち配信できなかった件数）。 */

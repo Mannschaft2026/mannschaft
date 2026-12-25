@@ -65,6 +65,87 @@ public class TeamRecipientAccessQueryService implements TeamRecipientAccessQuery
         return rows.stream().map(row -> ((Number) row).longValue()).collect(Collectors.toUnmodifiableSet());
     }
 
+    @Override
+    public Map<Long, Map<Long, Boolean>> findCurrentMembersByTeam(Collection<Long> teamIds, Collection<Long> userIds) {
+        List<Long> teams = distinct(teamIds);
+        List<Long> ids = distinct(userIds);
+        if (teams.isEmpty() || ids.isEmpty()) {
+            return Map.of();
+        }
+        // 条件は findCurrentMembers と同一（スコープ ID を集合にしただけ）
+        List<?> rows = entityManager.createNativeQuery(
+                        "SELECT scope_id, user_id, MAX(CASE WHEN role_kind = 'MEMBER' THEN 1 ELSE 0 END) FROM memberships"
+                                + " WHERE scope_type = 'TEAM' AND scope_id IN (:teamIds) AND left_at IS NULL"
+                                + " AND user_id IN (:ids) GROUP BY scope_id, user_id")
+                .setParameter("teamIds", teams)
+                .setParameter("ids", ids)
+                .getResultList();
+        Map<Long, Map<Long, Boolean>> result = new HashMap<>();
+        for (Object row : rows) {
+            Object[] cols = (Object[]) row;
+            result.computeIfAbsent(((Number) cols[0]).longValue(), k -> new HashMap<>())
+                    .put(((Number) cols[1]).longValue(), ((Number) cols[2]).intValue() > 0);
+        }
+        return result;
+    }
+
+    @Override
+    public Map<Long, Set<Long>> findActiveExplicitAdminsByTeam(Collection<Long> teamIds, Collection<Long> userIds) {
+        List<Long> teams = distinct(teamIds);
+        List<Long> ids = distinct(userIds);
+        if (teams.isEmpty() || ids.isEmpty()) {
+            return Map.of();
+        }
+        // 条件は findActiveExplicitAdmins と同一（チーム ID を集合にしただけ）
+        List<?> rows = entityManager.createNativeQuery(
+                        "SELECT DISTINCT ur.team_id, ur.user_id FROM user_roles ur"
+                                + " JOIN roles r ON r.id = ur.role_id"
+                                + " JOIN users u ON u.id = ur.user_id"
+                                + " WHERE ur.team_id IN (:teamIds) AND ur.organization_id IS NULL"
+                                + " AND r.name IN ('ADMIN', 'DEPUTY_ADMIN')"
+                                + " AND u.deleted_at IS NULL AND u.status = 'ACTIVE' AND ur.user_id IN (:ids)")
+                .setParameter("teamIds", teams)
+                .setParameter("ids", ids)
+                .getResultList();
+        return toPairMap(rows);
+    }
+
+    @Override
+    public Map<Long, Set<Long>> findCurrentOrganizationMembers(Collection<Long> organizationIds,
+                                                               Collection<Long> userIds) {
+        List<Long> orgs = distinct(organizationIds);
+        List<Long> ids = distinct(userIds);
+        if (orgs.isEmpty() || ids.isEmpty()) {
+            return Map.of();
+        }
+        // 在籍の定義は AccessControlService#listActiveMemberIds（MembershipRepository#findActiveDistinctUserIdsByScope）と同一
+        List<?> rows = entityManager.createNativeQuery(
+                        "SELECT DISTINCT scope_id, user_id FROM memberships"
+                                + " WHERE scope_type = 'ORGANIZATION' AND scope_id IN (:orgIds) AND left_at IS NULL"
+                                + " AND user_id IN (:ids)")
+                .setParameter("orgIds", orgs)
+                .setParameter("ids", ids)
+                .getResultList();
+        return toPairMap(rows);
+    }
+
+    private static Map<Long, Set<Long>> toPairMap(List<?> rows) {
+        Map<Long, Set<Long>> result = new HashMap<>();
+        for (Object row : rows) {
+            Object[] cols = (Object[]) row;
+            result.computeIfAbsent(((Number) cols[0]).longValue(), k -> new java.util.HashSet<>())
+                    .add(((Number) cols[1]).longValue());
+        }
+        return result;
+    }
+
+    private static List<Long> distinct(Collection<Long> values) {
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        return values.stream().filter(Objects::nonNull).distinct().toList();
+    }
+
     /**
      * 在籍条件の FROM・WHERE（{@link #findActiveTeamStaff} と {@link #findActiveMemberKindMembers} で共有する）。
      * 在籍（{@code left_at IS NULL} の行）を持ち、本人が有効（未削除かつ ACTIVE）な利用者に絞る。

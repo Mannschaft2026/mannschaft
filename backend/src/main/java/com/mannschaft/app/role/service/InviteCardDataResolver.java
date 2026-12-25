@@ -5,6 +5,7 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.role.dto.InviteCardData;
+import com.mannschaft.app.role.dto.InviteScopeState;
 import com.mannschaft.app.role.entity.InviteTokenEntity;
 import com.mannschaft.app.role.repository.InviteTokenRepository;
 import com.mannschaft.app.team.service.TeamService;
@@ -27,8 +28,8 @@ import java.util.Set;
  * 招待カードの描画契約データ（{@link InviteCardData}）を、複数のカードについてまとめて解決する（F04.12・設計書 §5・A-4。
  * 名無しさん第1弾 CMP-261222-2300 AC8: チャットの一覧でカードの件数に比例して照会しない）。
  *
- * <p>トークンは 1 回でまとめて取り、スコープ名・スコープの世代・宛先の在籍はスコープごとに 1 回だけ引いて
- * 同じスコープのカードで使い回す（件数ではなく、一覧に出るスコープの種類の数で決まる）。</p>
+ * <p>トークンは 1 回でまとめて取り、招待先の名前・閉鎖の世代・宛先の在籍は、招待先 ID の集合で種別（TEAM・ORGANIZATION）
+ * ごとに 1 回ずつ引く（カードの件数・招待先の数に比例しない。Codex 検分2回目 P2-2）。</p>
  *
  * <p><strong>{@code isTarget}（IDOR 核心・設計書 §5）:</strong> {@code viewerUserId == token.targetUserId}。</p>
  *
@@ -73,9 +74,21 @@ public class InviteCardDataResolver {
         for (InviteTokenEntity token : inviteTokenRepository.findAllById(ids)) {
             tokens.put(token.getId(), token);
         }
-        Map<String, String> scopeNames = new HashMap<>();
+        Set<Long> teamIds = new HashSet<>();
+        Set<Long> orgIds = new HashSet<>();
+        for (InviteTokenEntity token : tokens.values()) {
+            if (token.getTeamId() != null) {
+                teamIds.add(token.getTeamId());
+            } else if (token.getOrganizationId() != null) {
+                orgIds.add(token.getOrganizationId());
+            }
+        }
+        // 招待先の名前・宛先の在籍・閉鎖の世代は、招待先 ID の集合で種別ごとに 1 回ずつ引く（招待先の数に比例しない。AC8）
+        Map<Long, TeamService.TeamSummary> teams = teamIds.isEmpty() ? Map.of() : teamService.findTeamSummaries(teamIds);
+        Map<Long, OrganizationService.OrganizationSummary> orgs =
+                orgIds.isEmpty() ? Map.of() : organizationService.findOrganizationSummaries(orgIds);
         Map<String, Set<Long>> joined = joinedTargets(tokens.values());
-        Map<String, Boolean> current = new HashMap<>();
+        Map<String, InviteScopeState> states = scopeStatesToCheck(tokens.values(), joined);
         LocalDateTime now = utcNow().atZoneSameInstant(UserZoneLocalDateTimeParser.SERVER_ZONE).toLocalDateTime();
         Map<Long, InviteCardData> result = new HashMap<>();
         for (Long id : ids) {
@@ -90,9 +103,12 @@ public class InviteCardDataResolver {
             String scopeType = isTeam ? TEAM : ORGANIZATION;
             Long scopeId = isTeam ? token.getTeamId() : token.getOrganizationId();
             String scopeKey = scopeType + ":" + scopeId;
-            String scopeName = scopeNames.computeIfAbsent(scopeKey, k -> resolveScopeName(scopeType, scopeId));
+            String scopeName = isTeam
+                    ? java.util.Optional.ofNullable(teams.get(scopeId)).map(TeamService.TeamSummary::name).orElse(null)
+                    : java.util.Optional.ofNullable(orgs.get(scopeId))
+                            .map(OrganizationService.OrganizationSummary::name).orElse(null);
             boolean isTarget = viewerUserId != null && viewerUserId.equals(token.getTargetUserId());
-            String status = status(token, scopeType, scopeId, scopeKey, joined, current, now);
+            String status = status(token, scopeKey, joined, states, now);
             // 平文トークンはどこにも出さない（DB にはハッシュしか無い）。宛先本人は tokenId で承諾・辞退する。
             result.put(id, new InviteCardData(token.getId(), scopeType, scopeId, scopeName, status, isTarget,
                     toApiTimestamp(token.getExpiresAt())));
@@ -100,15 +116,14 @@ public class InviteCardDataResolver {
         return result;
     }
 
-    private String status(InviteTokenEntity token, String scopeType, Long scopeId, String scopeKey,
-                          Map<String, Set<Long>> joined, Map<String, Boolean> current, LocalDateTime now) {
-        Long targetUserId = token.getTargetUserId();
-        if (targetUserId != null && joined.getOrDefault(scopeKey, Set.of()).contains(targetUserId)) {
+    private static String status(InviteTokenEntity token, String scopeKey, Map<String, Set<Long>> joined,
+                                 Map<String, InviteScopeState> states, LocalDateTime now) {
+        if (isJoined(token, scopeKey, joined)) {
             return "JOINED";
         }
-        if (token.getRevokedAt() != null || !current.computeIfAbsent(
-                scopeKey + "#" + token.getScopeClosureGeneration(),
-                k -> scopeStates.isCurrent(scopeType, scopeId, token.getScopeClosureGeneration()))) {
+        InviteScopeState state = states.get(scopeKey);
+        // 世代の判定は InviteScopeStateService#isCurrent と同じ（state.accepts）。行が無ければ失効扱い。
+        if (token.getRevokedAt() != null || state == null || !state.accepts(token.getScopeClosureGeneration())) {
             return "REVOKED";
         }
         // M-1: 既存 isValid() は expiresAt.isBefore(now) で判定するため、ちょうど（==）は有効（PENDING）。
@@ -119,42 +134,70 @@ public class InviteCardDataResolver {
         return "PENDING";
     }
 
+    private static boolean isJoined(InviteTokenEntity token, String scopeKey, Map<String, Set<Long>> joined) {
+        Long targetUserId = token.getTargetUserId();
+        return targetUserId != null && joined.getOrDefault(scopeKey, Set.of()).contains(targetUserId);
+    }
+
     /**
-     * スコープごとに、宛先のうち既に在籍している人を 1 回で引く（宛先の人数に依らない）。
-     * TEAM は {@link ScopeContentAccessGate#filterAccessibleUserIdsInTeam}（在籍 {@code left_at IS NULL}。非公開チームでは
+     * 世代の確認が要るカード（JOINED でも取消済みでもないもの）の招待先について、閉鎖の状態を種別ごとに 1 回で読む
+     * （{@link InviteScopeStateService#readAll}）。キーは「種別:ID」。
+     */
+    private Map<String, InviteScopeState> scopeStatesToCheck(Collection<InviteTokenEntity> tokens,
+                                                            Map<String, Set<Long>> joined) {
+        Set<Long> teamIds = new HashSet<>();
+        Set<Long> orgIds = new HashSet<>();
+        for (InviteTokenEntity token : tokens) {
+            boolean isTeam = token.getTeamId() != null;
+            Long scopeId = isTeam ? token.getTeamId() : token.getOrganizationId();
+            String scopeKey = (isTeam ? TEAM : ORGANIZATION) + ":" + scopeId;
+            if (scopeId == null || token.getRevokedAt() != null || isJoined(token, scopeKey, joined)) {
+                continue;
+            }
+            (isTeam ? teamIds : orgIds).add(scopeId);
+        }
+        Map<String, InviteScopeState> states = new HashMap<>();
+        if (!teamIds.isEmpty()) {
+            scopeStates.readAll(TEAM, teamIds).forEach((id, state) -> states.put(TEAM + ":" + id, state));
+        }
+        if (!orgIds.isEmpty()) {
+            scopeStates.readAll(ORGANIZATION, orgIds).forEach((id, state) -> states.put(ORGANIZATION + ":" + id, state));
+        }
+        return states;
+    }
+
+    /**
+     * 宛先のうち既に在籍している人を、招待先の種別ごとに 1 回で引く（宛先の人数・招待先の数に依らない）。
+     * TEAM は {@link ScopeContentAccessGate#filterAccessibleUserIdsByTeam}（在籍 {@code left_at IS NULL}。非公開チームでは
      * 正規メンバー行か管理者ロールも要るが、非公開チームにはサポーター・ゲストが在籍しない不変条件があるため、単件の
      * {@link AccessControlService#isMember} と同じ結果になる）、ORGANIZATION は
-     * {@link ScopeContentAccessGate#filterOrganizationMembersWithoutExemption}（在籍だけ。isMember と同一）。
+     * {@link ScopeContentAccessGate#filterOrganizationMembersByOrganizationWithoutExemption}（在籍だけ。isMember と同一）。
+     * キーは「種別:ID」。
      */
     private Map<String, Set<Long>> joinedTargets(Collection<InviteTokenEntity> tokens) {
-        Map<String, Set<Long>> targetsByScope = new HashMap<>();
-        Map<String, Long> scopeIds = new HashMap<>();
+        Map<Long, Set<Long>> targetsByTeam = new HashMap<>();
+        Map<Long, Set<Long>> targetsByOrg = new HashMap<>();
         for (InviteTokenEntity token : tokens) {
             if (token.getTargetUserId() == null) {
                 continue;
             }
-            boolean isTeam = token.getTeamId() != null;
-            Long scopeId = isTeam ? token.getTeamId() : token.getOrganizationId();
-            String key = (isTeam ? TEAM : ORGANIZATION) + ":" + scopeId;
-            targetsByScope.computeIfAbsent(key, k -> new HashSet<>()).add(token.getTargetUserId());
-            scopeIds.put(key, scopeId);
+            if (token.getTeamId() != null) {
+                targetsByTeam.computeIfAbsent(token.getTeamId(), k -> new HashSet<>()).add(token.getTargetUserId());
+            } else if (token.getOrganizationId() != null) {
+                targetsByOrg.computeIfAbsent(token.getOrganizationId(), k -> new HashSet<>())
+                        .add(token.getTargetUserId());
+            }
         }
         Map<String, Set<Long>> joined = new HashMap<>();
-        targetsByScope.forEach((key, targets) -> {
-            Long scopeId = scopeIds.get(key);
-            joined.put(key, key.startsWith(TEAM + ":")
-                    ? scopeContentAccessGate.filterAccessibleUserIdsInTeam(scopeId, targets)
-                    : scopeContentAccessGate.filterOrganizationMembersWithoutExemption(scopeId, targets));
-        });
-        return joined;
-    }
-
-    private String resolveScopeName(String scopeType, Long scopeId) {
-        if (TEAM.equals(scopeType)) {
-            return teamService.findTeamSummary(scopeId).map(TeamService.TeamSummary::name).orElse(null);
+        if (!targetsByTeam.isEmpty()) {
+            scopeContentAccessGate.filterAccessibleUserIdsByTeam(targetsByTeam)
+                    .forEach((id, users) -> joined.put(TEAM + ":" + id, users));
         }
-        return organizationService.findOrganizationSummary(scopeId)
-                .map(OrganizationService.OrganizationSummary::name).orElse(null);
+        if (!targetsByOrg.isEmpty()) {
+            scopeContentAccessGate.filterOrganizationMembersByOrganizationWithoutExemption(targetsByOrg)
+                    .forEach((id, users) -> joined.put(ORGANIZATION + ":" + id, users));
+        }
+        return joined;
     }
 
     private static OffsetDateTime utcNow() {

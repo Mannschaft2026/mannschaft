@@ -246,6 +246,18 @@ class NanashiAuthorQueryCountIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
+    @DisplayName("AC8: 同一 DM・同一宛先で招待先のチームが異なる招待カードは、カード 1 件と 50 件で SQL 本数が同じ（招待先ごとに照会しない）")
+    void AC8_チャット招待カード_異なる招待先チーム() throws Exception {
+        assertConstant(n -> inviteCardsInDm(n, true), "data");
+    }
+
+    @Test
+    @DisplayName("AC8: 同一 DM・同一宛先で招待先の組織が異なる招待カードは、カード 1 件と 50 件で SQL 本数が同じ（招待先ごとに照会しない）")
+    void AC8_チャット招待カード_異なる招待先組織() throws Exception {
+        assertConstant(n -> inviteCardsInDm(n, false), "data");
+    }
+
+    @Test
     @DisplayName("AC8: アンケートの回答者一覧（TARGETED）は 1 件と 50 件で SQL 本数が同じ")
     void AC8_アンケート() throws Exception {
         assertConstant(n -> {
@@ -421,6 +433,44 @@ class NanashiAuthorQueryCountIT extends AbstractMySqlIntegrationTest {
                     .senderId(author(scopeType, scope, i)).body("件数試験" + i).build());
         }
         return "/api/v1/chat/channels/" + channel.getId() + "/messages?limit=50";
+    }
+
+    /**
+     * 招待カードの実運用の形（2 人の DM に、発行者から同じ宛先への招待カードが並ぶ）で、招待先だけを n 個に分ける。
+     * 奇数番の招待先には宛先が既に在籍（JOINED）、偶数番は承諾待ち（PENDING）。招待先の数に比例して照会すれば 50 件側だけ増える。
+     *
+     * @param n    カード（＝招待先）の数
+     * @param team true なら招待先はチーム、false なら組織
+     */
+    private String inviteCardsInDm(int n, boolean team) {
+        Long target = user();
+        ChatChannelEntity dm = ChatChannelEntity.builder().channelType(ChannelType.DM).isPrivate(true)
+                .createdBy(viewerId).build();
+        em.persist(dm);
+        em.persist(ChatChannelMemberEntity.builder().channelId(dm.getId()).userId(viewerId)
+                .role(ChannelMemberRole.MEMBER).build());
+        em.persist(ChatChannelMemberEntity.builder().channelId(dm.getId()).userId(target)
+                .role(ChannelMemberRole.MEMBER).build());
+        for (int i = 0; i < n; i++) {
+            Long scope = team ? team() : organization();
+            ScopeType scopeType = team ? ScopeType.TEAM : ScopeType.ORGANIZATION;
+            viewerIn(scopeType, scope);
+            if (i % 2 == 1) {
+                MembershipTestHelper.insertMembership(em, target, scopeType, scope, RoleKind.MEMBER);
+            }
+            // roles は統合テスト環境では空で、所属の INSERT（MembershipTestHelper）が冪等に seed する。その後で引く
+            Long roleId = ((Number) em.createNativeQuery("SELECT id FROM roles WHERE name = 'MEMBER'")
+                    .getSingleResult()).longValue();
+            InviteTokenEntity token = InviteTokenEntity.builder()
+                    .tokenHash((UUID.randomUUID().toString() + UUID.randomUUID()).replace("-", ""))
+                    .teamId(team ? scope : null).organizationId(team ? null : scope).roleId(roleId)
+                    .expiresAt(LocalDateTime.now().plusDays(7)).usedCount(0)
+                    .createdBy(viewerId).targetUserId(target).build();
+            em.persist(token);
+            em.persist(ChatMessageEntity.builder().channelId(dm.getId()).senderId(viewerId)
+                    .messageType("INVITE_CARD").inviteTokenId(token.getId()).body("[招待カード]").build());
+        }
+        return "/api/v1/chat/channels/" + dm.getId() + "/messages?limit=50";
     }
 
     /** 投稿者を 1 人作る。偶数番は在籍のまま、奇数番は脱退済み（名無しの行になる）。 */

@@ -207,4 +207,12 @@ public class ChatMessageEntity extends BaseEntity {
     public void markScheduledSent(LocalDateTime sentAt) {
         this.scheduledSentAt = sentAt;
     }
+
+    /**
+     * 送信前の予約メッセージか（予約日時があり、まだ送信済みの印が無い）。送信前の予約は作成者本人以外には存在しない
+     * ものとして扱い、編集・削除の通知も配らない（名無しさん第1弾 CMP-261222-2300 AC22）。
+     */
+    public boolean isUnsentSchedule() {
+        return scheduledAt != null && scheduledSentAt == null;
+    }
 }

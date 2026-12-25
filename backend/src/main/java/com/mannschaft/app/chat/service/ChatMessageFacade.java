@@ -34,7 +34,7 @@ import java.util.List;
  * （{@code isMine / canEdit / canDelete}）を付けて REST に返し、WebSocket へは閲覧者別の印を載せない同一内容を配る
  * （{@link ChatMessagePublisher}。ロールバックしたら tx 本体が例外で戻るので配らない）。受け手は新規・更新の通知を受けたら
  * {@link #getMessage} で取り直す。削除の通知は取り直さない。未来日時の予約の登録では配らず、予約配信バッチが確定させたときに
- * 一度だけ配る。</p>
+ * 一度だけ配る。送信前の予約の編集・削除も配らない（編集後の本文は確定のときに配る）。</p>
  */
 @Slf4j
 @Service
@@ -120,7 +120,9 @@ public class ChatMessageFacade {
         channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         channelAccessGuard.requireMessageOwner(channel, message, userId);
         MessageResponse raw = messageService.editMessage(messageId, request, userId);
-        if (raw != null) {
+        // 送信前の予約の編集は配らない（予約時刻まで本文を流さない。AC22）。確定の後に予約配信バッチが編集後の本文を
+        // 一度だけ配る。読み込みの後に確定が割り込んだときだけ配るよう、送信前だった場合はコミットの後に取り直して確かめる。
+        if (raw != null && !stillUnsentSchedule(message)) {
             publisher.publishUpdated(channel.getId(), presenter.forBroadcast(channel, raw));
         }
         inviteCardPreviewRefresher.refresh(channel.getId());
@@ -137,8 +139,11 @@ public class ChatMessageFacade {
         channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         boolean moderation = channelAccessGuard.requireMessageDeletable(channel, message, userId);
         messageService.deleteMessage(messageId, userId);
-        publisher.publishDeleted(channel.getId(), messageId,
-                LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+        // 送信前の予約の削除は配らない（受け手はその発言を知らない。削除済みは予約配信バッチも拾わない。AC22）
+        if (!message.isUnsentSchedule()) {
+            publisher.publishDeleted(channel.getId(), messageId,
+                    LocalDateTime.now().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME));
+        }
         inviteCardPreviewRefresher.refresh(channel.getId());
         if (moderation) {
             // F04.2 §6 監査: CHAT_MESSAGE_DELETED_BY_ADMIN（投稿者本人以外による削除）
@@ -189,6 +194,15 @@ public class ChatMessageFacade {
     /** 閲覧者（削除の印に使うモデレーション権限は、チャンネル実体のスコープとメンバー行だけで決める）。 */
     private ChatMessagePresenter.Viewer viewer(ChatChannelEntity channel, Long userId) {
         return new ChatMessagePresenter.Viewer(userId, channelAccessGuard.canModerateMessages(channel, userId));
+    }
+
+    /**
+     * 編集の前に読んだ時点で送信前の予約だったメッセージが、編集のコミットの後も送信前のままか。送信前でなかったものは
+     * 取り直さない（通常の編集で照会を増やさない）。
+     */
+    private boolean stillUnsentSchedule(ChatMessageEntity loadedBeforeEdit) {
+        return loadedBeforeEdit.isUnsentSchedule()
+                && messageService.findMessageOrThrow(loadedBeforeEdit.getId()).isUnsentSchedule();
     }
 
     private static boolean isPendingSchedule(MessageResponse raw) {

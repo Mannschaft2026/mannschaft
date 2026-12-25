@@ -168,6 +168,34 @@ describe('チャットの受信', () => {
     expect(rows()[0]).toMatchObject({ id: 14, reactionCount: 0 })
   })
 
+  it('P2-3: A→B→A と戻った後、A で最初に始めた古い取得の結果は使わず、戻った後の取得中に届いたリアクションを失わない', async () => {
+    await mountPanel([mapBeMessage(makeBeMessage(15), 42)])
+    let stale: (v: { data: ChatMessageResponse }) => void = () => {}
+    let fresh: (v: { data: ChatMessageResponse }) => void = () => {}
+    api.getMessage
+      .mockReturnValueOnce(new Promise((r) => { stale = r }))
+      .mockReturnValueOnce(new Promise((r) => { fresh = r }))
+    // A（77）で X（15）の取得を始める
+    await emit('MESSAGE_UPDATED', { id: 15, channelId: 77 })
+    // B（88）へ移って A へ戻る（同じコンポーネントのまま channel だけ変わる）
+    api.getMessages.mockResolvedValue({ data: [mapBeMessage(makeBeMessage(15), 42)], meta: { nextCursor: null, hasMore: false } })
+    await wrapper!.setProps({ channel: { ...CHANNEL, id: 88 } })
+    await flushPromises()
+    await wrapper!.setProps({ channel: CHANNEL })
+    await flushPromises()
+    // 戻った A で X の新しい取得を始め、その最中にリアクションが届く
+    await emit('MESSAGE_UPDATED', { id: 15, channelId: 77 })
+    await emit('REACTION_UPDATED', { messageId: 15, reactions: [{ emoji: '👍', userId: 42 }, { emoji: '👍', userId: 7 }] })
+    // 最初の（古い）取得が先に返る。保留中のリアクションを消費してはならない
+    stale({ data: mapBeMessage(makeBeMessage(15), 42) })
+    await flushPromises()
+    // 戻った後の取得（リアクション前の状態）が返る。保留分を当てて最新のリアクションを保つ
+    fresh({ data: mapBeMessage(makeBeMessage(15), 42) })
+    await flushPromises()
+    expect(api.getMessage).toHaveBeenCalledTimes(2)
+    expect(rows()[0]).toMatchObject({ id: 15, reactionCount: 2, reactionSummary: { '👍': 2 }, myReactions: ['👍'] })
+  })
+
   it('別チャンネルの通知は取り直さない', async () => {
     await mountPanel()
     await emit('MESSAGE_CREATED', { id: 11, channelId: 999 })

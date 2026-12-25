@@ -269,6 +269,25 @@ public class OrganizationService {
     }
 
     /**
+     * {@link #findOrganizationSummary(Long)} の集合版（名無しさん第1弾 CMP-261222-2300 AC8: 招待カードの一覧で招待先の数に
+     * 比例して照会しない）。照会は 1 本。存在しない／論理削除済みの ID は含めない。
+     *
+     * @param organizationIds 組織 ID 集合
+     * @return 組織 ID → 組織サマリ
+     */
+    @Transactional(readOnly = true)
+    public java.util.Map<Long, OrganizationSummary> findOrganizationSummaries(java.util.Collection<Long> organizationIds) {
+        java.util.Map<Long, OrganizationSummary> result = new java.util.HashMap<>();
+        if (organizationIds == null || organizationIds.isEmpty()) {
+            return result;
+        }
+        organizationRepository.findAllById(organizationIds.stream().filter(java.util.Objects::nonNull).distinct().toList())
+                .forEach(org -> result.put(org.getId(),
+                        new OrganizationSummary(org.getName(), org.getArchivedAt() != null)));
+        return result;
+    }
+
+    /**
      * 論理削除済みを含めて、組織名と「終了しているか（アーカイブ済みまたは論理削除済み）」を返す。
      *
      * <p>会費の通知（CMP-261203-1520）が、組織削除をきっかけにした通知でも団体名を出すために使う

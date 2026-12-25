@@ -6,6 +6,7 @@ import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.entity.ChatMessageEntity;
+import com.mannschaft.app.chat.repository.ChatMessageRepository;
 import com.mannschaft.app.chat.service.ChatScheduledMessageBatchService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -14,6 +15,9 @@ import com.mannschaft.app.support.test.CommitSaboteurConfig;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.aspectj.lang.JoinPoint;
+import org.aspectj.lang.annotation.AfterReturning;
+import org.aspectj.lang.annotation.Aspect;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +26,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -35,6 +41,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
@@ -47,9 +55,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongPredicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -70,7 +81,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 送信は同じトランザクション内で {@code InquiryReceivedEvent} を発行するため、そこを注入点にする。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
-@Import(CommitSaboteurConfig.class)
+@Import({CommitSaboteurConfig.class, ChatNanashiDeliveryTransactionIT.CommitFailureConfig.class})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("名無しさん第1弾 試練: チャット配信はコミット後・ロールバックで配信しない（CMP-261222-2300）")
 class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
@@ -82,6 +93,7 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private ChatScheduledMessageBatchService scheduledBatch;
     @Autowired private CommitSaboteurConfig.CommitSaboteur saboteur;
+    @Autowired private CommitFailureInjector commitFailure;
     @Autowired @Qualifier("brokerChannel") private SubscribableChannel brokerChannel;
     @Autowired private PlatformTransactionManager txManager;
     @PersistenceContext private EntityManager em;
@@ -90,7 +102,11 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
     private final AtomicBoolean failNextDelivery = new AtomicBoolean(false);
     private MessageHandler recorder;
 
+    private static final String BATCH_NAME = "chat-scheduled-message-dispatch";
+
     private String nonce;
+    /** この試験が書いたバッチ管理の行を見分ける（setUp 時点の最大 ID）。 */
+    private long batchLogWatermark;
     private Long teamId;
     private Long ownerId;
     private Long memberId;
@@ -117,6 +133,8 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         membership(memberId);
         membership(leftId);
         channelId = channel(false);
+        Long maxLog = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM batch_job_logs", Long.class);
+        batchLogWatermark = maxLog == null ? 0 : maxLog;
 
         recorder = message -> {
             String destination = SimpMessageHeaderAccessor.getDestination(message.getHeaders());
@@ -139,6 +157,7 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
     void tearDown() {
         brokerChannel.unsubscribe(recorder);
         saboteur.disarm();
+        commitFailure.disarm();
         SecurityContextHolder.clearContext();
         for (Long c : channelIds) {
             jdbc.update("DELETE FROM chat_message_reactions WHERE message_id IN "
@@ -154,6 +173,7 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM users WHERE id = ?", u);
         }
         jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
+        jdbc.update("DELETE FROM batch_job_logs WHERE id > ? AND job_name = ?", batchLogWatermark, BATCH_NAME);
     }
 
     @Test
@@ -305,6 +325,171 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         assertThat(of("MESSAGE_CREATED")).as("配信の試行は最初の 1 回だけ（次回バッチで二重配信しない）").hasSize(1);
     }
 
+
+    @Test
+    @DisplayName("AC22/P1-1: 送信前の予約を編集しても更新通知は届かず、確定のときに編集後の本文で一度だけ届く")
+    void AC22_送信前の予約の編集は配らず確定で編集後の本文を配る() throws Exception {
+        String future = LocalDateTime.now().plusDays(1).format(ISO);
+        Long messageId = send(channelId, memberId,
+                "{\"body\":\"予約の編集前\",\"scheduledAt\":\"" + future + "\"}", 201).path("id").asLong();
+        perform(patch("/api/v1/chat/messages/" + messageId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"body\":\"予約の編集後\"}"), memberId, 200);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND body = '予約の編集後'", messageId))
+                .as("編集そのものはコミットされている").isEqualTo(1);
+        assertThat(deliveriesTo(channelId)).as("送信前の予約の登録・編集では何も配らない（本文を予約時刻前に流さない）")
+                .isEmpty();
+
+        jdbc.update("UPDATE chat_messages SET scheduled_at = ? WHERE id = ?",
+                LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(1), messageId);
+        committedProbe = id -> count(
+                "SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL", id) == 1;
+        assertThat(scheduledBatch.processScheduledMessages()).as("確定件数").isGreaterThanOrEqualTo(1);
+
+        assertThat(of("MESSAGE_UPDATED")).as("確定の前後を通じて更新通知は 0 件").isEmpty();
+        List<Delivery> created = of("MESSAGE_CREATED");
+        assertThat(created).as("確定で一度だけ届く").hasSize(1);
+        assertThat(created.get(0).data().path("id").asLong()).isEqualTo(messageId);
+        assertThat(created.get(0).data().path("content").path("body").asText())
+                .as("確定の配信は編集後の本文").isEqualTo("予約の編集後");
+    }
+
+    @Test
+    @DisplayName("AC22/P1-1: 送信前の予約を削除しても削除通知は届かず、予約時刻が来ても配らない")
+    void AC22_送信前の予約の削除は配らない() throws Exception {
+        String future = LocalDateTime.now().plusDays(1).format(ISO);
+        Long messageId = send(channelId, memberId,
+                "{\"body\":\"消す予約\",\"scheduledAt\":\"" + future + "\"}", 201).path("id").asLong();
+        perform(delete("/api/v1/chat/messages/" + messageId), memberId, 204);
+        jdbc.update("UPDATE chat_messages SET scheduled_at = ? WHERE id = ?",
+                LocalDateTime.now(java.time.ZoneOffset.UTC).minusMinutes(1), messageId);
+        scheduledBatch.processScheduledMessages();
+
+        assertThat(deliveriesTo(channelId)).as("送信前の予約の削除は配らず、削除済みは確定もしない").isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC18/N9: 編集のコミット直前に失敗したら、本文は戻り、通知は 0 件")
+    void AC18_編集のロールバック() throws Exception {
+        Long messageId = sendTwoAndPickFirst();
+        commitFailure.arm(messageId);
+        int status = status(patch("/api/v1/chat/messages/" + messageId).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"body\":\"巻き戻る編集\"}"), memberId);
+        assertThat(commitFailure.tripped()).as("コミット直前の注入点に到達した").isPositive();
+        assertThat(status).as("ロールバックした編集は成功にならない").isGreaterThanOrEqualTo(400);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND body = '一通目'", messageId))
+                .as("本文は編集前に戻る").isEqualTo(1);
+        assertThat(deliveriesTo(channelId)).as("ロールバックした編集の通知は 0 件").isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC18/N9: 削除のコミット直前に失敗したら、削除は戻り、通知は 0 件")
+    void AC18_削除のロールバック() throws Exception {
+        Long messageId = sendTwoAndPickFirst();
+        commitFailure.arm(messageId);
+        int status = status(delete("/api/v1/chat/messages/" + messageId), memberId);
+        assertThat(commitFailure.tripped()).as("コミット直前の注入点に到達した").isPositive();
+        assertThat(status).as("ロールバックした削除は成功にならない").isGreaterThanOrEqualTo(400);
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND deleted_at IS NULL", messageId))
+                .as("削除は戻る").isEqualTo(1);
+        assertThat(deliveriesTo(channelId)).as("ロールバックした削除の通知は 0 件").isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC18/N9: リアクション追加のコミット直前に失敗したら、リアクションは残らず、通知は 0 件")
+    void AC18_リアクション追加のロールバック() throws Exception {
+        Long messageId = sendTwoAndPickFirst();
+        commitFailure.arm(messageId);
+        int status = status(post("/api/v1/chat/messages/" + messageId + "/reactions")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"emoji\":\"👍\"}"), ownerId);
+        assertThat(commitFailure.tripped()).as("コミット直前の注入点に到達した").isPositive();
+        assertThat(status).as("ロールバックした追加は成功にならない").isGreaterThanOrEqualTo(400);
+        assertThat(count("SELECT COUNT(*) FROM chat_message_reactions WHERE message_id = ?", messageId))
+                .as("リアクションは残らない").isZero();
+        assertThat(count("SELECT reaction_count FROM chat_messages WHERE id = ?", messageId))
+                .as("件数も戻る").isZero();
+        assertThat(deliveriesTo(channelId)).as("ロールバックした追加の通知は 0 件").isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC18/N9: リアクション削除のコミット直前に失敗したら、リアクションは残り、通知は 0 件")
+    void AC18_リアクション削除のロールバック() throws Exception {
+        Long messageId = sendTwoAndPickFirst();
+        perform(post("/api/v1/chat/messages/" + messageId + "/reactions").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"emoji\":\"👍\"}"), ownerId, -1);
+        deliveries.clear();
+        commitFailure.arm(messageId);
+        int status = status(delete("/api/v1/chat/messages/" + messageId + "/reactions").param("emoji", "👍"), ownerId);
+        assertThat(commitFailure.tripped()).as("コミット直前の注入点に到達した").isPositive();
+        assertThat(status).as("ロールバックした削除は成功にならない").isGreaterThanOrEqualTo(400);
+        assertThat(count("SELECT COUNT(*) FROM chat_message_reactions WHERE message_id = ? AND user_id = ?",
+                messageId, ownerId)).as("リアクションは残る").isEqualTo(1);
+        assertThat(count("SELECT reaction_count FROM chat_messages WHERE id = ?", messageId))
+                .as("件数も戻る").isEqualTo(1);
+        assertThat(deliveriesTo(channelId)).as("ロールバックした削除の通知は 0 件").isEmpty();
+    }
+
+    @Test
+    @DisplayName("AC14: 第三者のリアクション削除の再配信にも、名無しの人のリアクションの userId が載らない")
+    void AC14_リアクション削除の再配信に名無しのuserIdが載らない() throws Exception {
+        Long messageId = send(channelId, memberId, "{\"body\":\"リアクション削除\"}", 201).path("id").asLong();
+        perform(post("/api/v1/chat/messages/" + messageId + "/reactions").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"emoji\":\"👍\"}"), ownerId, -1);
+        jdbc.update("INSERT INTO chat_message_reactions (message_id, user_id, emoji, created_at) "
+                + "VALUES (?, ?, '👀', NOW())", messageId, leftId);
+        jdbc.update("UPDATE memberships SET left_at = NOW() WHERE user_id = ? AND scope_type = 'TEAM' "
+                + "AND scope_id = ?", leftId, teamId);
+        deliveries.clear();
+
+        perform(delete("/api/v1/chat/messages/" + messageId + "/reactions").param("emoji", "👍"), ownerId, 204);
+
+        List<Delivery> updated = of("REACTION_UPDATED");
+        assertThat(updated).as("削除の再配信は 1 回").hasSize(1);
+        JsonNode reactions = updated.get(0).data().path("reactions");
+        assertThat(reactions.size()).as("残るのは名無しの人のリアクションだけ").isEqualTo(1);
+        assertThat(reactions.get(0).path("emoji").asText()).isEqualTo("👀");
+        assertThat(absent(reactions.get(0).path("userId"))).as("名無しの人のリアクションの userId は null: %s",
+                reactions.get(0)).isTrue();
+        assertThat(updated.get(0).data().toString()).doesNotContain(String.valueOf(leftId));
+    }
+
+    @Test
+    @DisplayName("AC16/P2-1: 予約配信に失敗があれば、バッチ管理（BatchExecutionAspect）に失敗として記録され、送信済みは残り二重配信しない")
+    void AC16_配信失敗はバッチ管理に失敗として記録される() throws Exception {
+        Long messageId = insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+        failNextDelivery.set(true);
+
+        assertThatThrownBy(() -> scheduledBatch.processScheduledMessages())
+                .as("集計の後に送出する").isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("配信失敗=1件");
+
+        List<java.util.Map<String, Object>> logs = batchLogs();
+        assertThat(logs).as("バッチ管理の記録は 1 行").hasSize(1);
+        assertThat(logs.get(0).get("status")).as("失敗として記録").isEqualTo("FAILED");
+        assertThat(String.valueOf(logs.get(0).get("error_message"))).contains("配信失敗=1件");
+        assertThat(count("SELECT COUNT(*) FROM chat_messages WHERE id = ? AND scheduled_sent_at IS NOT NULL",
+                messageId)).as("送信済みの記録は残る").isEqualTo(1);
+
+        assertThat(scheduledBatch.processScheduledMessages()).as("次回は確定済みを拾わない").isZero();
+        assertThat(of("MESSAGE_CREATED")).as("配信の試行は最初の 1 回だけ").hasSize(1);
+    }
+
+    @Test
+    @DisplayName("AC16/P2-1: 予約配信が正常に終われば、バッチ管理に成功と確定件数が記録される")
+    void AC16_正常時は確定件数がバッチ管理に記録される() throws Exception {
+        insertScheduled(memberId, LocalDateTime.now().minusMinutes(1));
+        insertScheduled(ownerId, LocalDateTime.now().minusMinutes(1));
+
+        Integer confirmed = scheduledBatch.processScheduledMessages();
+
+        assertThat(confirmed).as("確定件数（この試験の 2 件を含む）").isGreaterThanOrEqualTo(2);
+        List<java.util.Map<String, Object>> logs = batchLogs();
+        assertThat(logs).hasSize(1);
+        assertThat(logs.get(0).get("status")).isEqualTo("SUCCESS");
+        assertThat(((Number) logs.get(0).get("processed_count")).intValue()).as("処理件数は確定件数")
+                .isEqualTo(confirmed);
+        assertThat(of("MESSAGE_CREATED")).hasSize(2);
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
@@ -437,5 +622,74 @@ class ChatNanashiDeliveryTransactionIT extends AbstractMySqlIntegrationTest {
         jdbc.update("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, "
                 + "updated_at) VALUES ('名無し配信', 'PUBLIC', 1, 0, 0, ?, NOW(), NOW())", slug);
         return jdbc.queryForObject("SELECT id FROM teams WHERE slug = ?", Long.class, slug);
+    }
+
+    private List<java.util.Map<String, Object>> batchLogs() {
+        return jdbc.queryForList("SELECT status, processed_count, error_message FROM batch_job_logs "
+                + "WHERE id > ? AND job_name = ? ORDER BY id", batchLogWatermark, BATCH_NAME);
+    }
+
+    /** 2 件送って 1 件目を返す（最新でない発言にして、編集・削除の途中でプレビュー更新の照会を挟まない）。 */
+    private Long sendTwoAndPickFirst() throws Exception {
+        Long first = send(channelId, memberId, "{\"body\":\"一通目\"}", 201).path("id").asLong();
+        send(channelId, memberId, "{\"body\":\"二通目\"}", 201);
+        deliveries.clear();
+        return first;
+    }
+
+    private int status(MockHttpServletRequestBuilder request, Long actor) throws Exception {
+        as(actor);
+        return mockMvc.perform(request).andReturn().getResponse().getStatus();
+    }
+
+    /**
+     * コミット直前の失敗の注入（AC18/N9）。編集・削除・リアクションの追加・削除は、どれも同じトランザクションの中で
+     * 対象メッセージを {@link ChatMessageRepository#save} する（本文・削除日時・リアクション件数の更新）。その save の後に、
+     * 同じトランザクションへ beforeCommit で例外を投げる同期を登録し、サービスの処理を最後まで済ませた後のコミットだけを
+     * 失敗させる（{@link CommitSaboteurConfig} は送信のイベントを注入点にするので、イベントの無い編集・削除・リアクションに使えない）。
+     */
+    @Aspect
+    static class CommitFailureInjector {
+        private final AtomicReference<Long> armedMessageId = new AtomicReference<>();
+        private final AtomicInteger tripped = new AtomicInteger();
+
+        void arm(Long messageId) {
+            tripped.set(0);
+            armedMessageId.set(messageId);
+        }
+
+        void disarm() {
+            armedMessageId.set(null);
+        }
+
+        int tripped() {
+            return tripped.get();
+        }
+
+        @AfterReturning("execution(* org.springframework.data.repository.CrudRepository+.save(..)) "
+                + "&& this(com.mannschaft.app.chat.repository.ChatMessageRepository)")
+        public void afterSave(JoinPoint joinPoint) {
+            Long armed = armedMessageId.get();
+            Object entity = joinPoint.getArgs()[0];
+            if (armed == null || !(entity instanceof ChatMessageEntity message) || !armed.equals(message.getId())
+                    || !TransactionSynchronizationManager.isSynchronizationActive()) {
+                return;
+            }
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void beforeCommit(boolean readOnly) {
+                    tripped.incrementAndGet();
+                    throw new IllegalStateException("コミット直前の失敗の注入（AC18/N9 検証用）: messageId=" + armed);
+                }
+            });
+        }
+    }
+
+    @TestConfiguration
+    static class CommitFailureConfig {
+        @Bean
+        CommitFailureInjector commitFailureInjector() {
+            return new CommitFailureInjector();
+        }
     }
 }

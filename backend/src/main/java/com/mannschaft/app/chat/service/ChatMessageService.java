@@ -380,8 +380,7 @@ public class ChatMessageService {
         if (!message.getChannelId().equals(channelId)) {
             throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
         }
-        boolean unsentSchedule = message.getScheduledAt() != null && message.getScheduledSentAt() == null;
-        if (unsentSchedule && (viewerId == null || !viewerId.equals(message.getSenderId()))) {
+        if (message.isUnsentSchedule() && (viewerId == null || !viewerId.equals(message.getSenderId()))) {
             throw new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND);
         }
         return enrichMessage(message);

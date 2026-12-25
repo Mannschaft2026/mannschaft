@@ -483,6 +483,29 @@ class TimelineNanashiAuthorContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
+        @DisplayName("AC11: リポスト元（repostOfId で辿る元投稿）は元投稿のスコープで判定して名無し、リポストした在籍者の行は本名")
+        void AC11_リポスト元でも名無し() throws Exception {
+            Long originalId = teamPost(leftId, "脱退者の元投稿");
+            Long repostId = save(TimelinePostEntity.builder().scopeType(PostScopeType.TEAM).scopeId(teamId)
+                    .userId(memberId).postedAsType(PostedAsType.USER).repostOfId(originalId)
+                    .status(PostStatus.PUBLISHED).build());
+            flushClear();
+
+            JsonNode feed = feedPosts(adminId);
+            JsonNode repost = find(feed, repostId);
+            assertThat(repost.path("content").path("repostOfId").asLong()).as("リポストは元投稿を指す")
+                    .isEqualTo(originalId);
+            assertNamed(repost, memberId, name(memberId));
+            assertAnonymous(find(feed, originalId));
+
+            String detail = rawGet("/api/v1/timeline/posts/" + originalId, adminId);
+            JsonNode original = objectMapper.readTree(detail).path("data");
+            assertThat(absent(original.path("author").path("userId"))).as("リポスト元の詳細の author.userId").isTrue();
+            assertThat(absent(original.path("author").path("socialProfileId"))).isTrue();
+            assertNoSecretNames(detail, List.of(leftId));
+        }
+
+        @Test
         @DisplayName("AC11: ピン留め応答（POST /{id}/pin）と /pinned 一覧でも名無し")
         void AC11_ピン留めでも名無し() throws Exception {
             Long postId = teamPost(leftId, "脱退者の投稿");
