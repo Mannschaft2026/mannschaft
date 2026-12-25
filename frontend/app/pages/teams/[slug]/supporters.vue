@@ -19,6 +19,12 @@ const { canManageScope, roleName, team } = useTeamShellContext()
 // CMP-261010-1127 C1'': supporterEnabled は条件にしない。設定権限（ADMIN/DEPUTY_ADMIN。SYSTEM_ADMIN 単独は不可）のとき。
 const canView = computed(() => canManageScope.value)
 
+// CMP-261010-1128: 限定公開では申請が自動承認されない旨をパネルに出す
+const restrictedVisibility = computed(() => {
+  const visibility = team.value?.visibility?.visibility
+  return visibility === 'GUESTS_AND_ABOVE' || visibility === 'SUPPORTERS_AND_ABOVE'
+})
+
 // 直リンク防御: チーム/権限が確定した時点で条件を満たさなければ戻す。
 watch(
   [roleName, canManageScope],
@@ -38,6 +44,7 @@ watch(
       scope-type="team"
       scope-not-found-on-denied
       :scope-id="teamSlug"
+      :restricted-visibility="restrictedVisibility"
     />
   </div>
 </template>

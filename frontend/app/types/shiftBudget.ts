@@ -174,7 +174,7 @@ export interface WorkDateConsumption {
   amount: number
 }
 
-/** 予算閲覧権限で取得できる利用者別の消化内訳。 */
+/** 利用者別の消化内訳。予算管理者（BUDGET_ADMIN）への応答にだけ入る。 */
 export interface UserConsumption {
   user_id: number
   /** 内訳の通貨。内訳に複数の通貨が混在するときは null（異なる通貨の和に通貨を付けない） */
@@ -182,9 +182,9 @@ export interface UserConsumption {
   amount: number
   hours: number
   work_date_breakdown?: WorkDateConsumption[]
-  /** 記録時給別の内訳は BUDGET_ADMIN 保有時のみ返る。 */
+  /** 記録時給別の内訳。 */
   rate_breakdown?: HourlyRateConsumption[]
-  /** 締め後に追加した有効な明細の件数・金額（amount に含まれる。BUDGET_ADMIN 保有時のみ返る）。 */
+  /** 締め後に追加した有効な明細の件数・金額（amount に含まれる）。 */
   added_count?: number
   added_amount?: number
 }
@@ -218,7 +218,8 @@ export interface ConsumptionSummaryResponse {
   status: ConsumptionStatus
   flags: string[]
   alerts?: AlertResponse[]
-  by_user?: UserConsumption[]
+  /** 予算管理者でない閲覧者には空配列（flags に BY_USER_HIDDEN が付く）。 */
+  by_user: UserConsumption[]
 }
 
 // ===== TODO 紐付（§6.2.4 / Phase 9-γ） =====

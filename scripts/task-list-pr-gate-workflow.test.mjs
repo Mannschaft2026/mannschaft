@@ -142,6 +142,54 @@ test('PR #5193: Task-List PR Gate の workflow は、引用符なしの値に「
   assert.match(run[0], /^          echo "[^"]*PR #\$\{PR_NUMBER\}\."$/);
 });
 
+// PR #6190（2026-12-23）: 古い head の受付が新しい head の受付より後に完了し、古い head のゲート起動が
+// 新しい head の検査を取り消して、最新 head に必須チェックが付かなかった。group の式を実際に評価して挙動を固定する。
+function concurrencyGroup(github) {
+  const group = topLevelBlock(prWorkflow, 'concurrency').match(/^  group: (.+)$/m)?.[1];
+  assert.ok(group, 'concurrency.group が無い');
+  // `a || b || c` のプロパティ参照だけを解釈する。欠けた値は空扱いで次の項へ進む。
+  return group.replace(/\$\{\{(.+?)\}\}/g, (_, expression) => {
+    for (const term of expression.split('||').map((part) => part.trim())) {
+      assert.match(term, /^github(\.[A-Za-z_]+|\[\d+\])+$/, '評価できない式: ' + term);
+      const value = term.replace(/\[(\d+)\]/g, '.$1').split('.').slice(1).reduce((object, key) => object?.[key], github);
+      if (value) return String(value);
+    }
+    return '';
+  });
+}
+
+// cancel-in-progress: true の模擬。起動順に並べた列を受け取り、同じ group の先行起動を取り消して生き残りを返す。
+function survivingRuns(runs) {
+  const running = new Map();
+  for (const run of runs) running.set(concurrencyGroup(run.github), run);
+  return [...running.values()].map((run) => run.id);
+}
+
+const workflowRun = (id, headSha, pullNumbers) => ({
+  id,
+  github: { ref: 'refs/heads/main', event: { workflow_run: { head_sha: headSha, pull_requests: pullNumbers.map((number) => ({ number })) } } },
+});
+
+test('PR #6190: 古い head の受付が後に完了しても、新しい head の検査を取り消さない', () => {
+  const survivors = survivingRuns([
+    workflowRun('new-head', 'c86f0e96'.padEnd(40, '0'), [6190]),
+    workflowRun('old-head', 'd0f24871'.padEnd(40, '0'), [6190]),
+  ]);
+  assert.ok(survivors.includes('new-head'), '新しい head の起動が古い head の起動に取り消された: ' + survivors.join(','));
+});
+
+test('PR #6190: 同じ head の再評価は pull_requests の有無に依らず同じ group になり、後の起動だけが残る', () => {
+  const sha = 'c86f0e96'.padEnd(40, '0');
+  for (const [first, second] of [[[6190], []], [[], [6190]], [[6190], [6190]]]) {
+    assert.deepEqual(survivingRuns([workflowRun('first', sha, first), workflowRun('second', sha, second)]), ['second'],
+      `pull_requests=${JSON.stringify(first)} -> ${JSON.stringify(second)}`);
+  }
+});
+
+test('PR #6190: workflow_dispatch は head_sha が無いので github.ref の group になる', () => {
+  assert.equal(concurrencyGroup({ ref: 'refs/heads/main', event: {} }), 'task-list-pr-gate-refs/heads/main');
+});
+
 test('CMP-261203-1110: PR 側ゲートは workflow_run（受付の completed）と workflow_dispatch だけで起動し、pull_request_target と merge_group を持たない', () => {
   const on = topLevelBlock(prWorkflow, 'on');
   assert.doesNotMatch(prWorkflow, /merge_group/);
@@ -149,7 +197,7 @@ test('CMP-261203-1110: PR 側ゲートは workflow_run（受付の completed）�
   assert.equal(on, '  workflow_run:\n    workflows: ["Task-List PR Gate (trigger)"]\n    types: [completed]\n  workflow_dispatch:\n');
   assert.equal(topLevelBlock(prWorkflow, 'permissions'), '  contents: read\n  actions: read\n  checks: write\n  pull-requests: read\n');
   const concurrency = topLevelBlock(prWorkflow, 'concurrency');
-  assert.match(concurrency, /^  group: task-list-pr-gate-\$\{\{ github\.event\.workflow_run\.pull_requests\[0\]\.number \|\| github\.event\.workflow_run\.head_sha \|\| github\.ref \}\}$/m);
+  assert.match(concurrency, /^  group: task-list-pr-gate-\$\{\{ github\.event\.workflow_run\.head_sha \|\| github\.ref \}\}$/m);
   assert.match(concurrency, /^  cancel-in-progress: true$/m);
 });
 
