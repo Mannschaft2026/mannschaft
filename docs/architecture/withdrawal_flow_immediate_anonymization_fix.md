@@ -787,6 +787,8 @@ GDPR Art.17 Recital 65 は「データ主体の要求から **1 ヶ月以内（�
 
 退会者は退会受付の時点（`deleted_at` 設定）から `NameResolverService` で解決されなくなるため、上記の表示は猶予期間中から始まる。公開側（`IdentityVisibilityResolver` / `PublicPostCommentService`）は「退会済みユーザー」ラベルを返しており、画面によってラベルが不統一である。センチネルユーザー（`deleted@system.internal`、表示名「退会済みユーザー」）はあるが共有記録の著者解決には使われていない。**全面改修は別戦役**（`NameResolverService` 側で退会者を共通ラベルへ解決するのが根治）。
 
+**2026-12-25 追記（CMP-261222-2300）**: 上表の3面は、チーム・組織の場では §13.15 の表示に置き換わった。
+
 ### 13.14（マスター裁可 / 2026-12-18）— CMP-261218-1621: 退会者の作者 ID を API で返さない
 
 **決定事項（マスター裁可 2026-12-18「推奨案で出陣」）:**
@@ -799,6 +801,17 @@ GDPR Art.17 Recital 65 は「データ主体の要求から **1 ヶ月以内（�
 **実装（ブログ・お知らせ本文プレビュー・公開記事。PR2）:** ブログの記事応答は `BlogPostScopeSlugResolver`（Controller 層・cms の取引の外）と非取引の `BlogPostPreviewService` が、auth の窓口 `UserStatusLookupService#filterExisting` を返却ページ単位で1回呼んで `scope.authorId`・`scope.userId` を null にする（照会の例外は伝播）。個人ブログの持ち主の実在確認は `BlogScopeAccessGuard#assertPersonalBlogOwnerExists`。公開記事は作者のユーザー行が引けなければ退会者として扱う。公開コメント（PR1）・検索／版の履歴／シリーズ（PR3）は別 PR。詳細は F06.1「退会者の ID を API で返さない」。
 
 **実装（お知らせ。CMP-261218-1643）:** 上記の決定を `social/announcement` に適用した。対象は `AnnouncementFeedItemDto.authorId`（チーム・組織の一覧／作成／ピン留め、`/announcements/me`）、`TemplateResponseDto.createdBy`（チーム・組織の一覧／作成／更新）、お知らせ本文プレビューの掲示板投稿者 `bulletinThread.author.id`（通常・委任閲覧。掲示板本体の詳細 API は変えない）。照会は取引を持たない `AnnouncementWithdrawnAuthorIds` が `UserStatusLookupService#filterExisting` を返却ページ単位で1回呼ぶ。書き込み系は「権限・帰属などの事前判定（`AnnouncementWritePrecheck`・`AnnouncementRangeTemplatePrecheck`）→ 取引の外で作者照会 → 書き込み取引」の順にし、照会が失敗したら 500 で何も書かない。認可は変えていない。詳細は F02.6・F02.8。
+
+---
+
+### 13.15 CMP-261222-2300（名無しさん第1弾）: 共有記録の著者表示を在籍で決める
+
+§13.13 決定 3（本文は残し、書いた人の表示だけを匿名化する）を、チーム・組織の場の書いた物について次のように実装した。共通の規則の正本は [F00.5 §8.4](../features/F00.5_membership_basis.md)。
+
+- 対象はタイムライン・掲示板・予定コメント・アンケート回答者・チャット・全体検索の POST。退会者に限らず、**そのスコープに在籍していない人**は名無しになる。
+- 退会受付中（`deleted_at` あり）から名無し。退会を取り消せば名前が戻る。30日後の物理削除の後も名無しで、500 にしない。
+- データは書き換えない（`UserEntity#anonymize()` は呼ばない）。表示のたびに決め、名無しの行は userId を返さない。文言は FE の `common.anonymousAuthor`（名無しさん）。
+- **範囲外**: 名簿・大会・村・PDF・通知・予定の作成者・出欠のコメントは第2弾以降。努力記録の共有カードの退会者表示は既存契約（「退会済みユーザー」）のまま。全体検索の THREAD / MESSAGE は未適用（F04.6）。
 
 ---
 
