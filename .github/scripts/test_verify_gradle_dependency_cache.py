@@ -27,6 +27,15 @@ OUTPUTS = {
     ),
     "503": "   > Received status code 503 from server: Service Unavailable",
     "404": "   > Received status code 404 from server: Not Found",
+    # PR 側の依存宣言の誤り（座標ごと見つからない）。壊れたキャッシュではない。
+    "notfound": "   > Could not find com.example:no-such-lib:9.9.9.\n     Searched in the following locations:",
+    # 状態コードを出さないネットワーク失敗。
+    "timeout": "   > Could not GET 'https://repo.maven.apache.org/maven2/x.pom'.\n      > Read timed out",
+    "reset": "   > Could not GET 'https://plugins.gradle.org/m2/x.pom'.\n      > Connection reset",
+    # jar 欠落の印と 429 が同じログに混ざる。
+    "corrupt429": "> Could not find kotlin-stdlib-2.4.21.jar (org.jetbrains.kotlin:kotlin-stdlib:2.4.21).\n   > Received status code 429 from server: Too Many Requests",
+    # init script が見つけた jar の欠落。
+    "missingfile": "依存ファイルが実在しません: /home/runner/.gradle/caches/modules-2/files-2.1/x/x.jar (configuration :compileClasspath)",
 }
 
 FAKE_GRADLEW = r"""#!/usr/bin/env bash
@@ -49,7 +58,7 @@ esac
 
 
 class VerifyGradleDependencyCacheTest(unittest.TestCase):
-    def run_script(self, scenario):
+    def run_script(self, scenario, extra_env=None):
         """scenario: gradlew 呼び出しごとの結果の列。戻り値: (終了コード, 呼び出し記録, 待機秒の列, 出力)。"""
         tmp = Path(tempfile.mkdtemp())
         fake_dir = tmp / "fake"
@@ -77,6 +86,7 @@ class VerifyGradleDependencyCacheTest(unittest.TestCase):
             GRADLE_RESOLVE_MAX_ATTEMPTS="3",
             GRADLE_RESOLVE_BACKOFF_BASE_SECONDS="10",
         )
+        env.update(extra_env or {})
         env.pop("GITHUB_WORKSPACE", None)
         proc = subprocess.run(
             ["bash", str(SCRIPT)], cwd=tmp, env=env, capture_output=True, text=True, timeout=60
@@ -145,13 +155,78 @@ class VerifyGradleDependencyCacheTest(unittest.TestCase):
         self.assertEqual(len(sleeps), 1)
         self.assertEqual(calls[-1], "online build-logic absent")
 
-    def test_429_5xx_以外の_HTTP_失敗はやり直さず失敗させる(self):
-        # 404 は依存宣言の誤りなど本物の障害。待たずに、捨てて取り直しても落ちれば失敗。
-        rc, calls, sleeps, out = self.run_script(["missing", "404", "404"])
+    def test_429_5xx_以外の_HTTP_失敗はやり直さず_キャッシュも捨てずに失敗させる(self):
+        # CMP-261224-0936: 404 は依存宣言の誤りなど本物の障害。jar 欠落の印が無いので modules-2 を捨てない
+        # （全 shard が約 1.2GB を取り直す形を作らない）。
+        rc, calls, sleeps, out = self.run_script(["missing", "404"])
         self.assertEqual(rc, 1)
         self.assertEqual(sleeps, [])
+        self.assertEqual(calls, ["offline root present", "online root present"])
+        self.assertIn("Gradle 依存の解決に失敗", out)
+
+    def test_依存宣言の誤りはキャッシュを捨てずに失敗させる(self):
+        rc, calls, sleeps, out = self.run_script(["notfound", "notfound"])
+        self.assertEqual(rc, 1)
+        self.assertEqual(sleeps, [])
+        self.assertTrue(all(c.endswith("present") for c in calls), calls)
+        self.assertIn("Gradle 依存の解決に失敗", out)
+
+    def test_状態コードの無いネットワーク失敗もやり直す(self):
+        for kind in ("timeout", "reset"):
+            with self.subTest(kind=kind):
+                rc, calls, sleeps, _ = self.run_script(["missing", kind, "ok", "ok"])
+                self.assertEqual(rc, 0)
+                self.assertEqual(len(sleeps), 1)
+                self.assertTrue(all(c.endswith("present") for c in calls), calls)
+
+    def test_jar_欠落と_429_が混ざれば修復を優先する(self):
+        # 429 の行が 1 行混ざっても、jar 欠落の印があれば modules-2 を捨てて取り直す（やり直しで時間を使わない）。
+        rc, calls, sleeps, _ = self.run_script(["corrupt", "corrupt429", "ok", "ok"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(sleeps, [])
+        self.assertEqual(calls[-2:], ["online root absent", "online build-logic absent"])
+
+    def test_init_script_の実在検査で見つけた欠落も修復する(self):
+        rc, calls, _, _ = self.run_script(["missingfile", "missingfile", "ok", "ok"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(calls[-1], "online build-logic absent")
+
+    def test_捨てて取り直しても壊れていれば失敗させる(self):
+        rc, calls, _, out = self.run_script(["corrupt", "corrupt", "corrupt"])
+        self.assertEqual(rc, 1)
         self.assertEqual(calls[-1], "online root absent")
         self.assertIn("Gradle 依存の解決に失敗", out)
+
+    def test_試行回数と待ち時間の設定が不正なら_Gradle_を呼ばずに失敗させる(self):
+        for name, value in (
+            ("GRADLE_RESOLVE_MAX_ATTEMPTS", "abc"),
+            ("GRADLE_RESOLVE_MAX_ATTEMPTS", "0"),
+            ("GRADLE_RESOLVE_BACKOFF_BASE_SECONDS", "-1"),
+        ):
+            with self.subTest(name=name, value=value):
+                rc, calls, _, out = self.run_script(["missing", "429"], {name: value})
+                self.assertEqual(rc, 1)
+                self.assertEqual(calls, [])
+                self.assertIn(name, out)
+
+
+class MainCacheWriterConcurrencyTest(unittest.TestCase):
+    """CMP-261224-0936: main の Gradle キャッシュの唯一の書き手（ER drift-check の push）を取り消さない。"""
+
+    WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "er-diagram-drift-check.yml"
+
+    def test_push_の実行は取り消さない(self):
+        # main での workflow_dispatch も push と同じ group に入るので、取り消し側から除く。
+        text = self.WORKFLOW.read_text()
+        block = text.split("\nconcurrency:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn(
+            "cancel-in-progress: ${{ github.event_name != 'push' && github.event_name != 'workflow_dispatch' }}",
+            block,
+        )
+
+    def test_キャッシュを書くのは_push_のときだけ(self):
+        text = self.WORKFLOW.read_text()
+        self.assertIn("cache-read-only: ${{ github.event_name != 'push' }}", text)
 
 
 if __name__ == "__main__":

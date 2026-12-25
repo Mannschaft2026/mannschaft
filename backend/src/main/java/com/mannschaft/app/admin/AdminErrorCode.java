@@ -20,7 +20,7 @@ public enum AdminErrorCode implements ErrorCode {
     /** メンテナンススケジュールが見つからない */
     MAINTENANCE_NOT_FOUND("ADMIN_003", "メンテナンススケジュールが見つかりません", Severity.WARN),
 
-    /** メンテナンスステータス不正 */
+    /** メンテナンスのステータス遷移不正 */
     INVALID_MAINTENANCE_STATUS("ADMIN_004", "この操作は現在のステータスでは実行できません", Severity.WARN),
 
     /** メンテナンス期間不正 */
@@ -33,7 +33,10 @@ public enum AdminErrorCode implements ErrorCode {
     IMPERSONATION_SYSTEM_ADMIN_ONLY("ADMIN_007", "変身機能はシステム管理者のみ使用できます", Severity.WARN),
 
     /** 管理者変身ヘッダーの値が数値でない（AdminImpersonationFilter・400） */
-    IMPERSONATION_TARGET_INVALID("ADMIN_008", "X-Admin-Impersonate-User-Id の形式が不正です", Severity.WARN);
+    IMPERSONATION_TARGET_INVALID("ADMIN_008", "X-Admin-Impersonate-User-Id の形式が不正です", Severity.WARN),
+
+    /** メンテナンスモードが READ_ONLY / MAINTENANCE 以外（作成・更新・400） */
+    INVALID_MAINTENANCE_MODE("ADMIN_009", "メンテナンスモードの指定が正しくありません", Severity.WARN);
 
     private final String code;
     private final String message;
