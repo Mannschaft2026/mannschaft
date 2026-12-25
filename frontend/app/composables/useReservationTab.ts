@@ -3,11 +3,25 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, type RouteLocationNormalized }
 
 const RESERVATION_TABS: readonly string[] = ['book', 'list', 'manage', 'closure']
 
-/** 予約ページの選択だけをURLへ保持する。タブ切替はブラウザー履歴を増やさない。 */
+/**
+ * 予約ページの選択だけをURLへ保持する。タブ切替はブラウザー履歴を増やさない。
+ *
+ * @param managementAllowed 予約対象の管理タブ（manage）を開けるか
+ * @param permissionsResolved 権限が正常に確定したか
+ * @param closureAllowed 緊急休業タブ（closure）を開けるか。省略時は managementAllowed と同じ。
+ *   MANAGE_RESERVATIONS の無い副管理者は manage（呼び方の設定）だけ開ける（CMP-261225-0240）。
+ */
 export function useReservationTab(
   managementAllowed: Ref<boolean>,
   permissionsResolved: Ref<boolean>,
+  closureAllowed: Ref<boolean> = managementAllowed,
 ) {
+  /** 管理系タブ（2=manage / 3=closure）を開けるか。0=book / 1=list は常に開ける。 */
+  function tabAllowed(value: number): boolean {
+    if (value === 2) return managementAllowed.value
+    if (value === 3) return closureAllowed.value
+    return true
+  }
   const route = useRoute()
   const router = useRouter()
   const initialPath = route.path
@@ -62,11 +76,11 @@ export function useReservationTab(
   let queryUpdate = 0
 
   const activeTab = computed<number>({
-    get: () => (selectedTab.value > 1 && !managementAllowed.value ? 0 : selectedTab.value),
+    get: () => (tabAllowed(selectedTab.value) ? selectedTab.value : 0),
     set: (value) => {
       if (navigatingAway.value || !isCurrentPage.value || !Number.isInteger(value)) return
       const tab = RESERVATION_TABS[value]
-      if (!tab || (value > 1 && !managementAllowed.value)) return
+      if (!tab || !tabAllowed(value)) return
       const previous = selectedTab.value
       selectedTab.value = value
       if (
@@ -86,13 +100,12 @@ export function useReservationTab(
 
   // 権限取得の初期状態・失敗では管理queryを壊さず、正常に確定した権限だけで正規化する。
   watch(
-    [requestedTab, managementAllowed, permissionsResolved, navigatingAway],
+    [requestedTab, managementAllowed, closureAllowed, permissionsResolved, navigatingAway],
     () => {
       if (
         !navigatingAway.value &&
         permissionsResolved.value &&
-        !managementAllowed.value &&
-        requestedTab.value > 1
+        !tabAllowed(requestedTab.value)
       ) {
         activeTab.value = 0
       }
