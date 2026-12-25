@@ -158,7 +158,7 @@ class SafetyResponseServiceTest {
             SafetyResponseResponse responseDto = createResponseDto();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.empty());
             given(responseRepository.save(any(SafetyResponseEntity.class))).willReturn(savedEntity);
@@ -191,7 +191,7 @@ class SafetyResponseServiceTest {
             SafetyResponseResponse responseDto = createResponseDto();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.empty());
             given(responseRepository.save(any(SafetyResponseEntity.class))).willReturn(savedEntity);
@@ -213,7 +213,7 @@ class SafetyResponseServiceTest {
             SafetyResponseEntity existing = createResponseEntity();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.of(existing));
 
@@ -230,7 +230,7 @@ class SafetyResponseServiceTest {
             RespondRequest req = new RespondRequest("SAFE", null, null, null, null, null);
             SafetyCheckEntity check = createActiveCheck();
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.empty());
             given(responseRepository.save(any(SafetyResponseEntity.class)))
@@ -250,7 +250,7 @@ class SafetyResponseServiceTest {
             SafetyCheckEntity check = createClosedCheck();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
 
             // When & Then
             assertThatThrownBy(() -> safetyResponseService.respond(SAFETY_CHECK_ID, req, USER_ID))
@@ -264,7 +264,7 @@ class SafetyResponseServiceTest {
         void 安否回答_存在しない安否確認_BusinessException() {
             // Given
             RespondRequest req = new RespondRequest("SAFE", null, null, null, null, null);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.empty());
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.empty());
 
             // When & Then
             assertThatThrownBy(() -> safetyResponseService.respond(SAFETY_CHECK_ID, req, USER_ID))
@@ -284,7 +284,7 @@ class SafetyResponseServiceTest {
             RespondRequest req = new RespondRequest("SAFE", "無事です", null, null, null, null);
             SafetyCheckEntity check = createActiveCheck();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             stubMember(check, USER_ID, false);
 
             // When & Then
@@ -304,7 +304,7 @@ class SafetyResponseServiceTest {
             SafetyCheckEntity check = createActiveCheck();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.empty());
 
@@ -335,7 +335,7 @@ class SafetyResponseServiceTest {
             SafetyResponseEntity savedEntity = createResponseEntity();
             SafetyResponseResponse responseDto = createResponseDto();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, 1L)).willReturn(List.of(20L, 30L));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 20L))
                     .willReturn(Optional.empty());
@@ -363,7 +363,7 @@ class SafetyResponseServiceTest {
             SafetyResponseEntity savedEntity = createResponseEntity();
             SafetyResponseResponse responseDto = createResponseDto();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, 1L)).willReturn(List.of(20L, 30L));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 20L))
                     .willReturn(Optional.of(createResponseEntity())); // 既存
@@ -383,7 +383,7 @@ class SafetyResponseServiceTest {
         @Test
         @DisplayName("一括回答_対象者以外_登録も照会もしない")
         void 一括回答_対象者以外_登録しない() {
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(createActiveCheck()));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(createActiveCheck()));
             given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, 1L)).willReturn(List.of(30L));
             BulkRespondRequest req = new BulkRespondRequest(
                     List.of(new BulkRespondRequest.BulkRespondItem(20L, "SAFE", null)));
@@ -404,7 +404,7 @@ class SafetyResponseServiceTest {
             BulkRespondRequest req = new BulkRespondRequest(items);
             SafetyCheckEntity check = createActiveCheck();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
 
             // When & Then
             assertThatThrownBy(() -> safetyResponseService.bulkRespond(SAFETY_CHECK_ID, req, OPERATOR_ID))
@@ -422,7 +422,7 @@ class SafetyResponseServiceTest {
             BulkRespondRequest req = new BulkRespondRequest(List.of(item));
             SafetyCheckEntity check = createClosedCheck();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
 
             // When & Then
             assertThatThrownBy(() -> safetyResponseService.bulkRespond(SAFETY_CHECK_ID, req, OPERATOR_ID))
@@ -448,7 +448,7 @@ class SafetyResponseServiceTest {
             callOnCreate(savedEntity);
             SafetyResponseResponse responseDto = createResponseDto();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, 1L)).willReturn(List.of(20L, 30L));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 20L))
                     .willReturn(Optional.empty());

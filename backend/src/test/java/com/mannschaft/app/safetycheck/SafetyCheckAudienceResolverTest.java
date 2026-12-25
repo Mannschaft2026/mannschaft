@@ -10,6 +10,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -42,8 +43,11 @@ class SafetyCheckAudienceResolverTest {
         given(roleService.getUserIdsByTeamIdAndRoleName(SCOPE_ID, "GUEST")).willReturn(List.of(3L));
 
         assertThat(resolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID)).containsExactly(1L, 5L);
-        assertThat(resolver.resolveUnrespondedUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID, List.of(1L, 3L, 9L)))
-                .containsExactly(5L);
+        // 発動時点に在籍していた 1・3・5・7 のうち、今も対象者で未回答なのは 5 だけ
+        LocalDateTime activatedAt = LocalDateTime.of(2026, 12, 25, 9, 0);
+        given(roleService.listScopeMemberIdsAt("TEAM", SCOPE_ID, activatedAt)).willReturn(Set.of(1L, 3L, 5L, 7L));
+        assertThat(resolver.resolveUnrespondedUserIds(
+                SafetyCheckScopeType.TEAM, SCOPE_ID, activatedAt, List.of(1L, 3L, 9L))).containsExactly(5L);
         assertThat(resolver.isGuest(3L, SafetyCheckScopeType.TEAM, SCOPE_ID)).isTrue();
         assertThat(resolver.isGuest(1L, SafetyCheckScopeType.TEAM, SCOPE_ID)).isFalse();
     }

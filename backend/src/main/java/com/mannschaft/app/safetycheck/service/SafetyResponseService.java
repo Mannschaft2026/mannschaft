@@ -175,10 +175,11 @@ public class SafetyResponseService {
     // --- プライベートメソッド ---
 
     /**
-     * 安否確認を取得する。存在しない場合は例外をスローする。
+     * 安否確認を共有ロックで取得する（受付中かの検査から保存までのあいだに終了が確定しないようにする）。
+     * 存在しない場合は例外をスローする。
      */
     private SafetyCheckEntity findCheckOrThrow(Long id) {
-        return safetyCheckRepository.findById(id)
+        return safetyCheckRepository.findByIdForShare(id)
                 .orElseThrow(() -> new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND));
     }
 

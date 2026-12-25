@@ -23,6 +23,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -93,6 +95,8 @@ class SafetyCheckServiceTest {
     private static final Long USER_ID = 10L;
     private static final Long TEMPLATE_ID = 50L;
 
+    private static final LocalDateTime ACTIVATED_AT = LocalDateTime.of(2026, 12, 25, 9, 0);
+
     private SafetyCheckEntity createActiveCheck() {
         SafetyCheckEntity entity = SafetyCheckEntity.builder()
                 .scopeType(SafetyCheckScopeType.TEAM)
@@ -104,6 +108,7 @@ class SafetyCheckServiceTest {
                 .reminderIntervalMinutes(30)
                 .totalTargetCount(10)
                 .createdBy(USER_ID)
+                .createdAt(ACTIVATED_AT)
                 .build();
         return entity;
     }
@@ -372,7 +377,7 @@ class SafetyCheckServiceTest {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
             SafetyCheckResponse response = createCheckResponse();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             given(safetyCheckRepository.save(entity)).willReturn(entity);
             given(mapper.toSafetyCheckResponse(entity)).willReturn(response);
 
@@ -390,7 +395,7 @@ class SafetyCheckServiceTest {
         void 安否確認クローズ_既にクローズ済み_BusinessException() {
             // Given
             SafetyCheckEntity entity = createClosedCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
 
             // When & Then
             assertThatThrownBy(() -> safetyCheckService.closeSafetyCheck(SAFETY_CHECK_ID, USER_ID))
@@ -403,7 +408,7 @@ class SafetyCheckServiceTest {
         @DisplayName("安否確認クローズ_存在しない_BusinessException")
         void 安否確認クローズ_存在しない_BusinessException() {
             // Given
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.empty());
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.empty());
 
             // When & Then
             assertThatThrownBy(() -> safetyCheckService.closeSafetyCheck(SAFETY_CHECK_ID, USER_ID))
@@ -436,7 +441,8 @@ class SafetyCheckServiceTest {
             given(mapper.toSafetyResponseResponseList(responses))
                     .willReturn(List.of(responseDto));
             // 未回答は「発動時の総数 − 回答数」ではなく、未回答者一覧と同じ集合の件数
-            given(audienceResolver.resolveUnrespondedUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID, List.of(1L, 2L, 3L)))
+            given(audienceResolver.resolveUnrespondedUserIds(
+                    SafetyCheckScopeType.TEAM, SCOPE_ID, ACTIVATED_AT, List.of(1L, 2L, 3L)))
                     .willReturn(List.of(4L, 5L));
 
             // When
@@ -474,7 +480,8 @@ class SafetyCheckServiceTest {
             given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             given(safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(SAFETY_CHECK_ID))
                     .willReturn(List.of(1L, 2L));
-            given(audienceResolver.resolveUnrespondedUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID, List.of(1L, 2L)))
+            given(audienceResolver.resolveUnrespondedUserIds(
+                    SafetyCheckScopeType.TEAM, SCOPE_ID, ACTIVATED_AT, List.of(1L, 2L)))
                     .willReturn(List.of(3L));
             UnrespondedUserResponse expected = new UnrespondedUserResponse(3L, "未回答 花子", null);
             given(profileAssembler.toUnrespondedUsers(List.of(3L))).willReturn(List.of(expected));
@@ -540,7 +547,7 @@ class SafetyCheckServiceTest {
         void リマインド送信_正常_lastReminderAt更新() {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             given(safetyCheckRepository.save(entity)).willReturn(entity);
 
             // When
@@ -556,11 +563,12 @@ class SafetyCheckServiceTest {
         void リマインド送信_通知はイベントpublishに委ねられる() {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             given(safetyCheckRepository.save(entity)).willReturn(entity);
             given(safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(SAFETY_CHECK_ID))
                     .willReturn(List.of(1L));
-            given(audienceResolver.resolveUnrespondedUserIds(SafetyCheckScopeType.TEAM, SCOPE_ID, List.of(1L)))
+            given(audienceResolver.resolveUnrespondedUserIds(
+                    SafetyCheckScopeType.TEAM, SCOPE_ID, ACTIVATED_AT, List.of(1L)))
                     .willReturn(List.of(2L, 3L));
 
             // When
@@ -581,7 +589,7 @@ class SafetyCheckServiceTest {
         @DisplayName("AC-8: 未回答者が0人なら通知イベントを出さずに成功し、送信時刻は記録する")
         void リマインド送信_未回答0人_通知なしで成功() {
             SafetyCheckEntity entity = createActiveCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             given(safetyCheckRepository.save(entity)).willReturn(entity);
 
             safetyCheckService.sendReminder(SAFETY_CHECK_ID, USER_ID);
@@ -595,7 +603,7 @@ class SafetyCheckServiceTest {
         void リマインド送信_業務例外時はイベントがpublishされない() {
             // Given
             SafetyCheckEntity entity = createClosedCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
 
             // When & Then
             assertThatThrownBy(() -> safetyCheckService.sendReminder(SAFETY_CHECK_ID, USER_ID))
@@ -609,7 +617,7 @@ class SafetyCheckServiceTest {
         void リマインド送信_クローズ済み_BusinessException() {
             // Given
             SafetyCheckEntity entity = createClosedCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
 
             // When & Then
             assertThatThrownBy(() -> safetyCheckService.sendReminder(SAFETY_CHECK_ID, USER_ID))
@@ -624,13 +632,25 @@ class SafetyCheckServiceTest {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
             entity.updateLastReminderAt(); // 直前にリマインド送信済み
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
 
             // When & Then
             assertThatThrownBy(() -> safetyCheckService.sendReminder(SAFETY_CHECK_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(SafetyCheckErrorCode.REMIND_TOO_FREQUENT));
+        }
+
+        @ParameterizedTest(name = "設定間隔 {0} 分 → 最短 {1} 分")
+        @CsvSource(value = {"null, 5", "1, 5", "5, 5", "30, 30"}, nullValues = "null")
+        @DisplayName("リマインドの最短間隔は5分と設定間隔の長い方。ちょうど過ぎた時刻からは送れる")
+        void リマインドの最短間隔(Integer configured, int expectedMinutes) {
+            LocalDateTime last = LocalDateTime.of(2026, 12, 25, 10, 0);
+            SafetyCheckEntity entity = createActiveCheck().toBuilder()
+                    .reminderIntervalMinutes(configured).lastReminderAt(last).build();
+
+            assertThat(entity.isReminderTooSoon(last.plusMinutes(expectedMinutes).minusNanos(1))).isTrue();
+            assertThat(entity.isReminderTooSoon(last.plusMinutes(expectedMinutes))).isFalse();
         }
     }
 }

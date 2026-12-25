@@ -123,7 +123,7 @@ class SafetyCheckServiceAuthzTest {
         void クローズ_非ADMIN_403() {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkAdminOrAbove(NON_MEMBER_USER_ID, SCOPE_ID, "TEAM");
 
@@ -146,7 +146,7 @@ class SafetyCheckServiceAuthzTest {
         void リマインド送信_非ADMIN_403() {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkAdminOrAbove(NON_MEMBER_USER_ID, SCOPE_ID, "TEAM");
 

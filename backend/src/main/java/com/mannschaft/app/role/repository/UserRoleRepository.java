@@ -1,5 +1,6 @@
 package com.mannschaft.app.role.repository;
 
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.role.entity.UserRoleEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -3588,4 +3589,15 @@ public interface UserRoleRepository extends JpaRepository<UserRoleEntity, Long> 
             nativeQuery = true)
     List<Long> findDelegatedDeputyAdminUserIdsByOrganizationId(@Param("organizationId") Long organizationId,
             @Param("permissionName") String permissionName);
+
+    /**
+     * {@code [secondStart, secondEnd)} の1秒に、指定スコープに在籍していた利用者の ID（退会済みの在籍行も見る）。
+     * 時刻は JPA の変換（UTC 格納）に乗せるため、ネイティブ SQL にしない。
+     */
+    @Query("SELECT DISTINCT m.userId FROM MembershipEntity m "
+            + "WHERE m.scopeType = :scopeType AND m.scopeId = :scopeId "
+            + "AND m.joinedAt < :secondEnd AND (m.leftAt IS NULL OR m.leftAt >= :secondStart)")
+    Set<Long> findMemberUserIdsAt(@Param("scopeType") ScopeType scopeType, @Param("scopeId") Long scopeId,
+                                  @Param("secondStart") LocalDateTime secondStart,
+                                  @Param("secondEnd") LocalDateTime secondEnd);
 }

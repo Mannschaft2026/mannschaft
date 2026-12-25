@@ -182,7 +182,7 @@ public class SafetyCheckService {
      */
     @Transactional
     public SafetyCheckResponse closeSafetyCheck(Long safetyCheckId, Long userId) {
-        SafetyCheckEntity entity = findSafetyCheckOrThrow(safetyCheckId);
+        SafetyCheckEntity entity = findSafetyCheckForUpdateOrThrow(safetyCheckId);
         // 束3 AC-1-4: クローズはスコープの ADMIN/DEPUTY_ADMIN のみ許可
         accessControlService.checkAdminOrAbove(userId, entity.getScopeId(), entity.getScopeType().name());
         validateActive(entity);
@@ -212,7 +212,7 @@ public class SafetyCheckService {
         List<Long> respondedUserIds = responses.stream().map(SafetyResponseEntity::getUserId).toList();
         // 総数（発動時点）からの引き算ではなく、未回答者一覧・リマインドの宛先と同じ集合を数える
         long unrespondedCount = audienceResolver.resolveUnrespondedUserIds(
-                check.getScopeType(), check.getScopeId(), respondedUserIds).size();
+                check.getScopeType(), check.getScopeId(), check.getCreatedAt(), respondedUserIds).size();
 
         return new SafetyCheckResultsResponse(
                 safetyCheckId, check.getTotalTargetCount(), (long) responses.size(),
@@ -237,7 +237,7 @@ public class SafetyCheckService {
         // 束3 AC-1-4: 未回答者（安否不明者）の氏名一覧はスコープ管理者のみ閲覧可
         accessControlService.checkAdminOrAbove(actorUserId, safetyCheck.getScopeId(), safetyCheck.getScopeType().name());
         return profileAssembler.toUnrespondedUsers(audienceResolver.resolveUnrespondedUserIds(
-                safetyCheck.getScopeType(), safetyCheck.getScopeId(),
+                safetyCheck.getScopeType(), safetyCheck.getScopeId(), safetyCheck.getCreatedAt(),
                 safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(safetyCheckId)));
     }
 
@@ -264,31 +264,27 @@ public class SafetyCheckService {
 
     /**
      * 未回答の対象者だけにリマインドを送信する。未回答者がいなければ通知は送らず成功とする。
+     * 直前のリマインドから {@link SafetyCheckEntity#isReminderTooSoon 最短間隔} が過ぎるまでは送れない。
      *
      * @param safetyCheckId 安否確認ID
      * @param userId        操作者ID
      */
     @Transactional
     public void sendReminder(Long safetyCheckId, Long userId) {
-        SafetyCheckEntity entity = findSafetyCheckOrThrow(safetyCheckId);
+        SafetyCheckEntity entity = findSafetyCheckForUpdateOrThrow(safetyCheckId);
         // 束3 AC-1-4: リマインド送信はスコープの ADMIN/DEPUTY_ADMIN のみ許可
         accessControlService.checkAdminOrAbove(userId, entity.getScopeId(), entity.getScopeType().name());
         validateActive(entity);
 
-        // リマインド間隔チェック
-        if (entity.getLastReminderAt() != null && entity.getReminderIntervalMinutes() != null) {
-            LocalDateTime nextAllowed = entity.getLastReminderAt()
-                    .plusMinutes(entity.getReminderIntervalMinutes());
-            if (LocalDateTime.now().isBefore(nextAllowed)) {
-                throw new BusinessException(SafetyCheckErrorCode.REMIND_TOO_FREQUENT);
-            }
+        if (entity.isReminderTooSoon(LocalDateTime.now())) {
+            throw new BusinessException(SafetyCheckErrorCode.REMIND_TOO_FREQUENT);
         }
 
         entity.updateLastReminderAt();
         safetyCheckRepository.save(entity);
 
         List<Long> unrespondedUserIds = audienceResolver.resolveUnrespondedUserIds(
-                entity.getScopeType(), entity.getScopeId(),
+                entity.getScopeType(), entity.getScopeId(), entity.getCreatedAt(),
                 safetyResponseRepository.findRespondedUserIdsBySafetyCheckId(safetyCheckId));
         publishNotification(SafetyCheckNotificationKind.REMINDER, entity, userId, unrespondedUserIds);
 
@@ -355,6 +351,12 @@ public class SafetyCheckService {
      */
     SafetyCheckEntity findSafetyCheckOrThrow(Long id) {
         return safetyCheckRepository.findById(id)
+                .orElseThrow(() -> new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND));
+    }
+
+    /** 状態を変える操作のために、安否確認を排他ロックで取得する。存在しない場合は例外をスローする。 */
+    private SafetyCheckEntity findSafetyCheckForUpdateOrThrow(Long id) {
+        return safetyCheckRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND));
     }
 
