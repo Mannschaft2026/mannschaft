@@ -1,8 +1,10 @@
 package com.mannschaft.app.safetycheck;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.residencestatus.service.OrgWideSafetyCheckService;
+import com.mannschaft.app.safetycheck.entity.SafetyCheckTemplateEntity;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -24,6 +26,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -50,6 +53,7 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
     private static final Duration SETTLE = Duration.ofSeconds(1);
 
     private static final String FAIL_TRIGGER = "trg_cmp1334_fail_notification";
+    private static final String TEMPLATE_MESSAGE = "テンプレートの本文";
     private static final String FAIL_PROBE = "cmp1334_fail_probe";
 
     @Autowired
@@ -71,10 +75,12 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
     private EntityManager em;
 
     private SafetyCheckTestFixtures fixtures;
+    private final List<Long> templateIds = new ArrayList<>();
 
     @AfterEach
     void tearDown() {
         dropFailTrigger();
+        templateIds.forEach(id -> jdbcTemplate.update("DELETE FROM safety_check_templates WHERE id = ?", id));
         if (fixtures != null) {
             fixtures.deleteCommitted(jdbcTemplate);
         }
@@ -170,6 +176,35 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
         awaitRecipients(id, "SAFETY_CHECK_REMINDER", fixtures.expectedTargets());
     }
 
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
+    @DisplayName("発動に使えるテンプレートはシステム既定と発動先のものだけ。他スコープは不在と同じ 404 で、発動も通知も残らない")
+    void 他スコープのテンプレートでは発動できない(ScopeType scopeType) throws Exception {
+        setUpFixtures(scopeType);
+        SafetyCheckScopeType own = SafetyCheckScopeType.valueOf(scopeType.name());
+        SafetyCheckScopeType other = scopeType == ScopeType.TEAM
+                ? SafetyCheckScopeType.ORGANIZATION : SafetyCheckScopeType.TEAM;
+        Long scopeId = fixtures.scopeId();
+
+        JsonNode absent = triggerWithTemplate(Long.MAX_VALUE, 404);
+        assertThat(absent.path("error").path("code").asText()).isEqualTo("SAFETY_006");
+        // 同じ種別の別スコープと、ID の数値だけが同じ別種別
+        assertThat(triggerWithTemplate(insertTemplate(own, scopeId + 1_000_000), 404)).isEqualTo(absent);
+        assertThat(triggerWithTemplate(insertTemplate(other, scopeId), 404)).isEqualTo(absent);
+        await().during(SETTLE).atMost(TIMEOUT).until(() -> jdbcTemplate.queryForObject(
+                "SELECT (SELECT COUNT(*) FROM safety_checks WHERE scope_type = ? AND scope_id = ?) "
+                        + "+ (SELECT COUNT(*) FROM notifications WHERE source_type = 'SAFETY_CHECK' "
+                        + "AND scope_type = ? AND scope_id = ?)",
+                Integer.class, scopeType.name(), scopeId, scopeType.name(), scopeId) == 0);
+
+        for (Long usable : List.of(insertTemplate(own, scopeId), insertTemplate(null, null))) {
+            JsonNode created = triggerWithTemplate(usable, 201).path("data");
+            assertThat(created.path("message").asText()).isEqualTo(TEMPLATE_MESSAGE);
+            assertThat(created.path("reminderIntervalMinutes").asInt()).isEqualTo(45);
+            awaitRecipients(created.path("id").asLong(), "SAFETY_CHECK", fixtures.expectedTargets());
+        }
+    }
+
     @Test
     @DisplayName("居住実態の一斉安否確認も同じ発動を通り、組織の対象者全員に通知が届く")
     void 一斉安否確認でも通知が届く() {
@@ -211,6 +246,21 @@ class SafetyCheckNotificationCommittedIT extends AbstractMySqlIntegrationTest {
                 "title", "地震発生に伴う安否確認", "scopeType", fixtures.scopeType().name(),
                 "scopeId", fixtures.scopeId(), "isDrill", drill), 201);
         return objectMapper.readTree(body).path("data").path("id").asLong();
+    }
+
+    private JsonNode triggerWithTemplate(Long templateId, int expected) throws Exception {
+        return objectMapper.readTree(call(fixtures.adminId(), post(BASE), Map.of(
+                "title", "テンプレートから", "scopeType", fixtures.scopeType().name(),
+                "scopeId", fixtures.scopeId(), "templateId", templateId), expected));
+    }
+
+    private Long insertTemplate(SafetyCheckScopeType scopeType, Long scopeId) {
+        SafetyCheckTemplateEntity template = SafetyCheckTemplateEntity.builder()
+                .scopeType(scopeType).scopeId(scopeId).isSystemDefault(scopeId == null)
+                .templateName("1334").title("1334").message(TEMPLATE_MESSAGE).reminderIntervalMinutes(45).build();
+        transactionTemplate.executeWithoutResult(tx -> em.persist(template));
+        templateIds.add(template.getId());
+        return template.getId();
     }
 
     private void respond(Long userId, Long id) throws Exception {

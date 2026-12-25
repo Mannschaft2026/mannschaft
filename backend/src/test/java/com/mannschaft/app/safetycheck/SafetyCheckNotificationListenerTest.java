@@ -108,6 +108,19 @@ class SafetyCheckNotificationListenerTest {
                 eq(NotificationScopeType.TEAM), eq(SCOPE_ID), anyString(), eq(ACTOR_ID));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ja", "en", "de", "es", "ko", "zh", "fr"})
+    @DisplayName("リマインドの本文にも確認のタイトルがそのまま入る（受付中が複数あっても、どれへの催促か分かる）")
+    void リマインドの本文にタイトルが入る(String locale) {
+        given(userLocaleCache.getLocales(anyCollection())).willReturn(Map.of(1L, locale));
+
+        listener.onSafetyCheckNotification(event(SafetyCheckNotificationKind.REMINDER, false, "TEAM", 1L));
+
+        verify(notificationHelper).notifyAllPreAuthorized(eq(List.of(1L)), eq("SAFETY_CHECK_REMINDER"),
+                eq(NotificationPriority.URGENT), anyString(), contains(TITLE), eq("SAFETY_CHECK"), eq(CHECK_ID),
+                eq(NotificationScopeType.TEAM), eq(SCOPE_ID), anyString(), eq(ACTOR_ID));
+    }
+
     @Test
     @DisplayName("受信者を言語ごとにまとめ、1つの言語の失敗は他の言語の配送を止めず、呼び出し元にも伝わらない")
     void 言語ごとの失敗は隔離される() {

@@ -277,6 +277,35 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @EnumSource(ScopeType.class)
+    @DisplayName("在籍行が残る GUEST は、在籍の無い GUEST と同じく一覧・履歴が 403 SAFETY_010、詳細と回答が 404 SAFETY_001")
+    void 在籍行が残るGUESTは読めない(ScopeType scopeType) throws Exception {
+        SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
+        long id = create(f, false).path("id").asLong();
+
+        assertGuestRefused(f, id);
+        assertThat(executeOnMembership(f, f.guestId(), "SET m.left_at = c.created_at", id)).isEqualTo(1);
+        assertGuestRefused(f, id);
+
+        // 同じスコープの正規の在籍者は従来どおり読める
+        call(f.memberAId(), listRequest(f), 200);
+        call(f.memberAId(), historyRequest(f), 200);
+        call(f.memberAId(), get(BASE + "/{id}", id), 200);
+    }
+
+    private void assertGuestRefused(SafetyCheckTestFixtures f, long id) throws Exception {
+        assertCode(call(f.guestId(), listRequest(f), 403), "SAFETY_010");
+        assertCode(call(f.guestId(), historyRequest(f), 403), "SAFETY_010");
+        assertCode(call(f.guestId(), get(BASE + "/{id}", id), 404), "SAFETY_001");
+        assertCode(respond(f.guestId(), id, "SAFE", null, 404), "SAFETY_001");
+    }
+
+    private static MockHttpServletRequestBuilder historyRequest(SafetyCheckTestFixtures f) {
+        return get(BASE + "/history").param("scopeType", f.scopeType().name())
+                .param("scopeId", String.valueOf(f.scopeId()));
+    }
+
+    @ParameterizedTest
+    @EnumSource(ScopeType.class)
     @DisplayName("AC-7: 発動後・終了後に加入した人は未回答者に出ない（同じ秒の加入は落とさない）。受付中なら回答はできる")
     void 発動後の加入者は未回答者に出ない(ScopeType scopeType) throws Exception {
         SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
