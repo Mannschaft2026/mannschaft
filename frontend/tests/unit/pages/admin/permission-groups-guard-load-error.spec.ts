@@ -13,12 +13,17 @@ import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
  *   AP-F0-2 再試行が成功したら失敗の表示を消し、一覧を出す
  *   AP-F0-3 組織 O1 の一覧を表示中にスコープを T1 へ切り替え、ガードの取得が失敗したら、O1 の一覧を残さず
  *           失敗の表示と再試行を出す。再試行が成功したら T1 の一覧を出す
+ *   AP-F0-4 再試行の応答待ちに別スコープへ切り替えたら、切替先のガードと一覧が成功すれば一覧を出す
+ *           （切替前の再試行の状態で失敗の表示を残さない。Codex 検分 P2）
+ *   AP-F0-5 再試行の応答待ちに別スコープへ切り替え、切替先でも失敗したら、再試行ボタンを使える（読み込み中のまま止めない）
  */
 const apiMock = vi.fn()
 const { navigateToMock } = vi.hoisted(() => ({ navigateToMock: vi.fn() }))
 const scopeStoreStub = reactive({ current: { type: 'organization', id: '1', name: 'Org 1' } })
 /** 所属一覧の取得を失敗させるか（BE 停止の再現）。 */
 let affiliationDown = false
+/** 応答を返さない（待ち続ける）所属一覧の取得の対象（`${type}:${id}`）。 */
+const hangingScopes = new Set<string>()
 
 mockNuxtImport('useApi', () => () => apiMock)
 mockNuxtImport('useScopeStore', () => () => scopeStoreStub)
@@ -26,6 +31,7 @@ mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(
 mockNuxtImport('navigateTo', () => navigateToMock)
 mockNuxtImport('useMyAffiliationLookup', () => () => ({
   findMyAffiliation: vi.fn(async (type: 'team' | 'organization', id: string) => {
+    if (hangingScopes.has(`${type}:${id}`)) return new Promise<never>(() => {})
     if (affiliationDown) throw new TypeError('Failed to fetch')
     return { slug: `${type}-${id}`, role: 'ADMIN' }
   }),
@@ -66,6 +72,7 @@ describe('pages/admin/permission-groups.vue — 入口ガードの所属一覧�
     apiMock.mockImplementation(routeApi)
     navigateToMock.mockReset()
     affiliationDown = false
+    hangingScopes.clear()
     scopeStoreStub.current = { type: 'organization', id: '1', name: 'Org 1' }
     // ガードは取得失敗を console.error で残す（握りつぶさない）。テストの出力を汚さないよう受け止めて検める。
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -122,5 +129,40 @@ describe('pages/admin/permission-groups.vue — 入口ガードの所属一覧�
     expect(w.text()).toContain('TEAM-1 のグループ')
     expect(w.text()).not.toContain('ORGANIZATION-1 のグループ')
     expect(listCalls().at(-1)?.[1]?.query).toEqual({ scopeType: 'TEAM', scopeId: 1 })
+  })
+
+  it('AP-F0-4: 再試行の応答待ちに別スコープへ切り替え、切替先が成功したら一覧を出す（切替前の再試行の状態を残さない）', async () => {
+    affiliationDown = true
+    const w = await mountSuspended(AdminPermissionGroupsPage)
+    await settle()
+    // 再試行の応答が返らない間に、別スコープへ切り替える
+    affiliationDown = false
+    hangingScopes.add('organization:1')
+    await w.get('[data-testid="permission-groups-guard-retry"]').trigger('click')
+    await settle()
+    hangingScopes.clear()
+    scopeStoreStub.current = { type: 'organization', id: '2', name: 'Org 2' }
+    await settle()
+    expect(w.find('[data-testid="permission-groups-guard-error"]').exists()).toBe(false)
+    expect(w.text()).toContain('ORGANIZATION-2 のグループ')
+  })
+
+  it('AP-F0-5: 再試行の応答待ちに別スコープへ切り替え、切替先でも失敗したら、再試行ボタンを使える', async () => {
+    affiliationDown = true
+    const w = await mountSuspended(AdminPermissionGroupsPage)
+    await settle()
+    hangingScopes.add('organization:1')
+    await w.get('[data-testid="permission-groups-guard-retry"]').trigger('click')
+    await settle()
+    scopeStoreStub.current = { type: 'organization', id: '2', name: 'Org 2' }
+    await settle()
+    const retry = w.get('[data-testid="permission-groups-guard-retry"]')
+    expect(retry.attributes('disabled')).toBeUndefined()
+    // 押せば切替先で判定をやり直し、BE が戻っていれば一覧が出る
+    affiliationDown = false
+    await retry.trigger('click')
+    await settle()
+    expect(w.find('[data-testid="permission-groups-guard-error"]').exists()).toBe(false)
+    expect(w.text()).toContain('ORGANIZATION-2 のグループ')
   })
 })

@@ -70,14 +70,20 @@ const scopeQuery = computed(() => ({ scopeType: apiScopeType.value, scopeId: api
 const { ready, loadError: guardLoadError, retry: retryGuard } = useAdminScopeGuard('DEPUTY_ADMIN', undefined, { silentLoadError: true })
 const retryingGuard = ref(false)
 
-/** 入口ガードの判定をやり直す（所属一覧の取得失敗の表示の再試行ボタン）。通れば whenAdminGuardReady で一覧を読み込む。 */
+/**
+ * 入口ガードの判定をやり直す（所属一覧の取得失敗の表示の再試行ボタン）。通れば whenAdminGuardReady で一覧を読み込む。
+ * 応答待ちにスコープを切り替えたら、再試行中の表示は resetScopedState で解き、切替前の再試行の完了では触れない
+ * （切替先の一覧を失敗の表示で隠したり、切替先の再試行ボタンを読み込み中のまま止めたりしない）。
+ * ガード側は古い判定の結果を通し番号で捨てるため、切替前の再試行が切替先の ready・loadError を書き換えることはない。
+ */
 async function retryGuardCheck() {
+  const gen = scopeGen
   retryingGuard.value = true
   try {
     await retryGuard()
   }
   finally {
-    retryingGuard.value = false
+    if (gen === scopeGen) retryingGuard.value = false
   }
 }
 
@@ -223,6 +229,7 @@ function resetScopedState() {
   loadSeq++
   loading.value = false
   editableState.value = 'checking'
+  retryingGuard.value = false
   saving.value = false
   showForm.value = false
   editingGroup.value = null
