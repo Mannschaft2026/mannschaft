@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-1512",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6205,
+    "sha": "e72bc6dab2767aa2896b313cce36464819278886"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受付の完了順が逆転しても、古い head の起動が最新 head の検査を取り消さず、最新 head に Task-List PR Gate が付く",
+      "tests": [
+        {
+          "name": "PR #6190: 古い head の受付が後に完了しても、新しい head の検査を取り消さない",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        },
+        {
+          "name": "マージ後の run の履歴（異なる head の起動による取り消しが無いこと）",
+          "evidence": "docs/evidence/CMP-261223-1512.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同じ head の再評価（PR 本文の編集）では、後の起動の結果が残る",
+      "tests": [
+        {
+          "name": "PR #6190: 同じ head の再評価は pull_requests の有無に依らず同じ group になり、後の起動だけが残る",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        },
+        {
+          "name": "マージ後の実例3件（fc389de0・aebe5c56・c018e63e）",
+          "evidence": "docs/evidence/CMP-261223-1512.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51263804923 },
+    { "runId": 51263804757 },
+    { "runId": 51263804744 },
+    { "runId": 51263804943 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6205"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI の workflow・検査スクリプト・規約文書だけの変更で画面・APIの挙動を変えない。マージ後の実際の run は docs/evidence/CMP-261223-1512.md に記録した"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI の workflow・検査スクリプト・規約文書だけの変更で画面・導線を変えない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "concurrency の group が PR 番号単位だったため、古い head の起動が最新 head の検査を取り消した（PR #6190）",
+      "test": "scripts/task-list-pr-gate-workflow.test.mjs",
+      "redEvidence": "docs/evidence/CMP-261223-1512.md",
+      "greenEvidence": "docs/evidence/CMP-261223-1512.md"
+    }
+  ]
+}
