@@ -65,7 +65,7 @@ jobs:
             nvd-${{ runner.os }}-
 
       - name: OWASP CVE スキャン実行
-        run: ./gradlew dependencyCheckAnalyze --no-daemon --info 2>&1 | tee dc-info.log; ./gradlew dependencies --configuration runtimeClasspath --no-daemon -q | tail -40
+        run: ./gradlew dependencyCheckAnalyze --no-daemon
         env:
           NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
