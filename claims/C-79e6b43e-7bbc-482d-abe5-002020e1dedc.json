@@ -1,0 +1,13 @@
+{
+  "id": "C-79e6b43e-7bbc-482d-abe5-002020e1dedc",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/components/incident/",
+    "frontend/tests/unit/components/incident/",
+    "frontend/tests/e2e/real/cmp-260905-2214-incidents-i18n.real.spec.ts"
+  ],
+  "summary": "components/incident の4部品を6言語に対応する",
+  "claimedAt": "2026-12-25T01:56:35.538Z",
+  "reviewAt": "2026-12-26T01:56:35.538Z"
+}
