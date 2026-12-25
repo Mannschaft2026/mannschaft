@@ -11,6 +11,8 @@ import { getLoadErrorHttpStatus } from '~/utils/loadError'
  * 判定は BE の /me/permissions の canGrantAdminOnlyPermissions を使う。未所属・403/404（権限なし）は閲覧専用。
  * 確認の取得が通信断・5xx 等で失敗したときは権限なしに倒さず、取得失敗として理由と再試行を出し、確認できるまで操作は出さない。
  * 一覧の取得に失敗したときは空表示や切替前の一覧を出さず、表の代わりに取得失敗と再試行を出す。
+ * 入口ガードが所属一覧を取得できなかったとき（通信断・5xx。スコープ切替後を含む）も本文を空白にせず、取得失敗と
+ * 再試行（ガードの判定のやり直し）を出す。取れれば一覧を読み込む（ブラウザの再読み込みなしで回復する。CMP-261225-0902）。
  * スコープを切り替えたら、編集・割当ダイアログ・入力・対象・一覧を捨て、切替前に始めたカタログ取得の応答も捨てる
  * （切替前のグループへ保存したり、古い入力のまま切替先へ作成したりしない）。保存・割当・複製・削除の応答が切替後に
  * 届いても、切替先のダイアログ・一覧・通知には触れない。
@@ -64,7 +66,26 @@ const scopeLabel = computed(() => {
 const scopeQuery = computed(() => ({ scopeType: apiScopeType.value, scopeId: apiScopeId.value }))
 
 // 入口ガード: 対象スコープの ADMIN / DEPUTY_ADMIN（BE の checkAdminOrAbove と同じ。CMP-261121-2127）。
-const { ready } = useAdminScopeGuard('DEPUTY_ADMIN')
+// 所属一覧の取得失敗はページ内に失敗と再試行を出すので、ガードのトーストは重ねない（CMP-261225-0902）。
+const { ready, loadError: guardLoadError, retry: retryGuard } = useAdminScopeGuard('DEPUTY_ADMIN', undefined, { silentLoadError: true })
+const retryingGuard = ref(false)
+
+/**
+ * 入口ガードの判定をやり直す（所属一覧の取得失敗の表示の再試行ボタン）。通れば whenAdminGuardReady で一覧を読み込む。
+ * 応答待ちにスコープを切り替えたら、再試行中の表示は resetScopedState で解き、切替前の再試行の完了では触れない
+ * （切替先の一覧を失敗の表示で隠したり、切替先の再試行ボタンを読み込み中のまま止めたりしない）。
+ * ガード側は古い判定の結果を通し番号で捨てるため、切替前の再試行が切替先の ready・loadError を書き換えることはない。
+ */
+async function retryGuardCheck() {
+  const gen = scopeGen
+  retryingGuard.value = true
+  try {
+    await retryGuard()
+  }
+  finally {
+    if (gen === scopeGen) retryingGuard.value = false
+  }
+}
 
 const groups = ref<PermissionGroup[]>([])
 const loading = ref(false)
@@ -204,6 +225,11 @@ async function loadCatalog() {
 function resetScopedState() {
   scopeGen++
   catalogSeq++
+  // 切替前に始めた一覧・操作可否の取得の応答も捨てる（切替先のガードが通るまで load は走らないため、ここで世代を進める）。
+  loadSeq++
+  loading.value = false
+  editableState.value = 'checking'
+  retryingGuard.value = false
   saving.value = false
   showForm.value = false
   editingGroup.value = null
@@ -340,7 +366,7 @@ whenAdminGuardReady(ready, load)
 </script>
 
 <template>
-  <div v-if="ready" class="mx-auto max-w-6xl">
+  <div v-if="ready || guardLoadError || retryingGuard" class="mx-auto max-w-6xl">
     <div class="mb-6 flex items-center justify-between">
       <PageHeader :title="t('adminConsole.permissionGroups.title')">
         <template v-if="scopeLabel" #subtitle>
@@ -358,6 +384,27 @@ whenAdminGuardReady(ready, load)
     </div>
 
     <PersonalScopeUnsupportedNotice v-if="!hasValidScope" />
+
+    <Message
+      v-else-if="guardLoadError || retryingGuard"
+      severity="error"
+      class="mb-4"
+      data-testid="permission-groups-guard-error"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span>{{ t('adminConsole.permissionGroups.guardLoadError') }}</span>
+        <Button
+          :label="t('adminConsole.permissionGroups.editableRetry')"
+          icon="pi pi-refresh"
+          size="small"
+          severity="secondary"
+          class="shrink-0 whitespace-nowrap"
+          :loading="retryingGuard"
+          data-testid="permission-groups-guard-retry"
+          @click="retryGuardCheck"
+        />
+      </div>
+    </Message>
 
     <PageLoading v-else-if="loading" />
 

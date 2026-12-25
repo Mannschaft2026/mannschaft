@@ -58145,6 +58145,25 @@
       }
     },
     "/api/v1/system-admin/templates": {
+      "get": {
+        "tags": [
+          "システム管理 - テンプレート"
+        ],
+        "summary": "テンプレート管理一覧",
+        "operationId": "listSystemAdminTemplates",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListTemplateResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "システム管理 - テンプレート"
