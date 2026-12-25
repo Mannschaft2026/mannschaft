@@ -33,7 +33,7 @@ const shellEditable = computed(() => canManagePermissionGroups.value && canGrant
 const api = useApi()
 const { getPermissionGroupsWithView } = useTeamMembers()
 
-const { groups, extra, view, loading, loadFailed, generation, load, reloadSince } = usePermissionGroupList<TeamPermissionGroup, ScopeGrant>(
+const { groups, extra, view, loading, reloading, loadFailed, generation, load, reloadSince } = usePermissionGroupList<TeamPermissionGroup, ScopeGrant>(
   () => fetchGroupsWithGrant(api, 'teams', teamSlug.value, () => getPermissionGroupsWithView(teamSlug.value)),
   () => canViewPermissionGroups.value,
   () => groupListScopes('team', team.value?.numericId, teamSlug.value),
@@ -156,6 +156,7 @@ watch([canViewPermissionGroups, teamSlug], () => {
       :can-grant-admin-only="editable"
       :groups-view="view"
       :groups-loading="loading"
+      :groups-reloading="reloading"
       :generation="generation"
       :reload-since="reloadSince"
       @saved="load"

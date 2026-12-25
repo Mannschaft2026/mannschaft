@@ -286,6 +286,11 @@ export function resetViewWriteLocks(): void {
 }
 
 export interface ViewWriteOptions {
+  /**
+   * 画面が表示している情報（一覧・対象・権限）を取り直している間は true。全書き込みの送信可能条件に `run` が足すので、
+   * その間は送らず、照合の途中で取り直しが始まっても送らない。
+   */
+  reloading: () => boolean
   /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。 */
   reloadSince: (mark: number) => Promise<ReloadResult>
   /** このページの単一進行。`providePageFlight` を呼んだページ自身は渡す（配下の部品は省略する）。 */
@@ -524,15 +529,17 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   /** 書き込みの唯一の入口。同じ対象の応答を待っている間と、画面の破棄の後は送らない。 */
   async function run(request: ViewWriteRequest): Promise<void> {
+    // 表示中の情報を取り直している間は、どの書き込みも送らない。
+    const sendable = () => options.reloading() ? null : request.sendable()
     // サーバーでは利用者の操作が無いので、ロックを持たない。
-    const sending = request.sendable()
+    const sending = sendable()
     const done = !isClientRuntime() || disposed || sending === null || isWriting(request.target) ? null : flight.start()
     if (!done) {
       request.onFinish?.()
       return
     }
     try {
-      await perform(request, sending!)
+      await perform({ ...request, sendable }, sending!)
     }
     finally {
       done()

@@ -84,6 +84,7 @@ let latest: Promise<ReloadResult> = Promise.resolve('discarded')
 const flight = usePageFlight()
 const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
 const writes = useViewWriteOperations({
+  reloading: () => reloading(),
   flight,
   reloadSince: async (mark) => {
     if (startedTick <= mark) void load()
@@ -242,6 +243,10 @@ const removedNames = ref<string[]>([])
 let listSeq = 0
 /** 後の取り直しに失敗し、表示中の一覧が古いかもしれない。 */
 const listStale = ref(false)
+/** 進行中の一覧の取り直し（`refreshGroupList`）の数。 */
+const refreshing = ref(0)
+/** 表示中の一覧・対象を取り直している。 */
+const reloading = () => loading.value || refreshing.value > 0
 
 /**
  * 開いている間に同じスコープの書き込み（作成・複製・削除・更新）が終わったら、グループの一覧だけを取り直す。
@@ -249,6 +254,15 @@ const listStale = ref(false)
  */
 async function refreshGroupList(mark: number) {
   if (!visible.value || !props.member) return
+  refreshing.value++
+  try {
+    await applyGroupList(mark)
+  }
+  finally {
+    refreshing.value--
+  }
+}
+async function applyGroupList(mark: number) {
   // 読み込み中なら終わりを待つ。
   if (loading.value && await latest !== 'applied') return
   // 書き込みの完了より後に始めた取得があれば、その結果を共有して取り直さない。
@@ -371,7 +385,7 @@ function assignmentSendable(): string | null {
 }
 
 async function save() {
-  if (!props.member || loading.value || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
   const context = loaded
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
@@ -543,7 +557,7 @@ async function save() {
         v-if="!targetMissing && !loading && !loadFailed && groups.length > 0 && currentKnown && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="saving || flight.busy || !changed || outdated || listStale || mismatchedSelected.length > 0"
+        :disabled="refreshing > 0 || saving || flight.busy || !changed || outdated || listStale || mismatchedSelected.length > 0"
         data-testid="pg-assign-submit"
         @click="save"
       />

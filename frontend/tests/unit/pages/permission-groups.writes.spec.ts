@@ -1664,6 +1664,104 @@ describe('更新元の画面がなくなった後、完了前に開いた編集'
   })
 })
 
+describe('表示中の情報を取り直している間は送らない', () => {
+  /** 放すまで、すべての一覧 GET の応答を保留する（内容は要求時点）。 */
+  const holdList = () => {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    boundary.api.mockImplementation(async (url: string, o) => {
+      const response = server.api(url, o)
+      if ((o?.method ?? 'GET') === 'GET' && /permission-groups(\?[^/]*)?$/.test(url)) await gate
+      return response
+    })
+    return async () => {
+      release()
+      await settle()
+    }
+  }
+  const holdMemberRead = () => {
+    let release!: () => void
+    server.holdMembers = new Promise<void>((resolve) => { release = resolve })
+    return async () => {
+      release()
+      await settle()
+    }
+  }
+  /** 別の画面（管理画面）の作成が完了し、割当ダイアログが一覧を取り直す。 */
+  async function createElsewhere(admin: Page) {
+    await admin.find('[data-testid="permission-group-create"]').trigger('click')
+    await settle()
+    await admin.find('[data-testid="admin-pg-name"]').setValue('別の画面の作成')
+    await admin.find('[data-testid="pf-perm-2"]').setValue(true)
+    await admin.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+  }
+  async function openBoth() {
+    server.view = 'OPEN'
+    server.assignments = { 42: [] }
+    const admin = await mountPage(AdminPermissionGroupsPage)
+    const w = await mountMember(42, [])
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    return { admin, w }
+  }
+  const submitOf = (w: Awaited<ReturnType<typeof mountMember>>) => w.find('[data-testid="pg-assign-submit"]')
+  const assignSent = () => sent().filter(line => /members|assign/.test(line))
+
+  it('割当: 表示中の一覧を取り直している間は保存できない', async () => {
+    const { admin, w } = await openBoth()
+    const release = holdList()
+    await createElsewhere(admin)
+    expect((submitOf(w).element as HTMLButtonElement).disabled).toBe(true)
+    await submitOf(w).trigger('click')
+    await settle()
+    expect(assignSent()).toEqual([])
+    await release()
+    expect((submitOf(w).element as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('割当: 照合の途中で取り直しが始まったら送らない', async () => {
+    const { admin, w } = await openBoth()
+    const releaseVerify = holdMemberRead()
+    await submitOf(w).trigger('click')
+    const releaseList = holdList()
+    await createElsewhere(admin)
+    await releaseVerify()
+    await releaseList()
+    expect(assignSent()).toEqual([])
+    // 前提が崩れた操作は今の操作ではないので、失敗は通知で知らせる（`run` の既存の扱い）。
+    expect(boundary.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('作成編集: 照合の途中で取り直しが始まったら送らない', async () => {
+    const page = await mountPage(AdminPermissionGroupsPage)
+    await page.find('[data-testid="permission-group-edit-3"]').trigger('click')
+    await settle()
+    const release = holdList()
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    server.view = 'OPEN'
+    await useFeatureFlagStore().refreshClosureState()
+    await settle()
+    await release()
+    expect(sent()).toEqual([])
+  })
+
+  it('作成編集: 親が一覧を取り直している間は保存できない', async () => {
+    const group = { id: 3, name: '予定', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES'] }
+    const form = await mountSuspended(TeamPermissionGroupFormDialog, {
+      props: { visible: true, teamSlug: 'team-1', teamId: 7, group, canGrantAdminOnly: true },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    await form.setProps({ groupsReloading: true })
+    const submit = form.find('[data-testid="pf-submit"]')
+    expect((submit.element as HTMLButtonElement).disabled).toBe(true)
+    await form.find('form').trigger('submit')
+    await settle()
+    expect(sent()).toEqual([])
+  })
+})
+
 describe('対象キーの番人', () => {
   it('対象キーは viewTargetKeys だけで組み立てる（文字列の手組みと型の偽装が無い）', () => {
     const root = resolve(process.cwd(), 'app')

@@ -51,6 +51,8 @@ const props = defineProps<{
   /** 親の一覧の表示版。 */
   groupsView?: ExtendedScopeView | null
   /** 親が一覧を取り直している間は保存させない。 */
+  /** 親が一覧（と操作可否）を、表示を残したまま取り直している。 */
+  groupsReloading?: boolean
   groupsLoading?: boolean
   /** 親の一覧の取得の世代。 */
   generation?: number
@@ -109,6 +111,8 @@ const flight = usePageFlight()
 const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
 const writes = useViewWriteOperations({
   flight,
+  // 入力中の一覧・カタログ（対象と権限の選択肢）の取り直し。
+  reloading: () => loading.value || !!props.groupsLoading || !!props.groupsReloading,
   reloadSince: async (mark) => {
     if (props.reloadSince) return props.reloadSince(mark)
     emit('reload')
@@ -325,7 +329,7 @@ const valid = computed(() => name.value.trim().length > 0 && selected.value.size
 
 async function save() {
   const target = lockKey()
-  if (target === null || props.groupsLoading || loading.value || loadFailed.value || saving.value || flight.busy || outdated.value || !valid.value || lockedByAdminOnly.value) return
+  if (target === null || props.groupsLoading || props.groupsReloading || loading.value || loadFailed.value || saving.value || flight.busy || outdated.value || !valid.value || lockedByAdminOnly.value) return
   saveFailed.value = false
   // 送り先と内容は開始時の値で固定する。
   const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
@@ -540,7 +544,7 @@ function submitByClick(event?: Event) {
           v-if="!savedOk && !loading && !groupsLoading && !loadFailed && !lockedByAdminOnly"
           :label="t('teamAffiliations.group_form.save')"
           :loading="saving"
-          :disabled="saving || flight.busy || outdated || !valid"
+          :disabled="saving || flight.busy || groupsReloading || outdated || !valid"
           data-testid="pf-submit"
           type="submit"
           @click="submitByClick"

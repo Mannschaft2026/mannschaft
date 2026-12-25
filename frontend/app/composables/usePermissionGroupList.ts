@@ -56,6 +56,8 @@ export function usePermissionGroupList<T, E = never>(
   const view = ref<ExtendedScopeView | null>(null)
   const loading = ref(false)
   const loadFailed = ref(false)
+  /** `load`・`refresh` の取得中（`refresh` は `loading` を立てないので、書き込みの送信可否はこちらを見る）。 */
+  const reloading = ref(false)
   /** 失敗の原因（画面の案内の出し分けに使う。成功・取得中は undefined）。 */
   const loadError = shallowRef<unknown>(undefined)
   const generation = ref(0)
@@ -110,9 +112,11 @@ export function usePermissionGroupList<T, E = never>(
       groups.value = []
       extra.value = undefined
       loading.value = false
+      reloading.value = false
       return 'discarded'
     }
     if (!keepShown) loading.value = true
+    reloading.value = true
     try {
       const response = await fetchConsistent(fetcher, () => seq !== requestSeq)
       if (!response) return 'discarded'
@@ -131,6 +135,7 @@ export function usePermissionGroupList<T, E = never>(
     }
     if (seq !== requestSeq) return 'discarded'
     loading.value = false
+    reloading.value = false
     return loadFailed.value ? 'failed' : 'applied'
   }
 
@@ -149,5 +154,5 @@ export function usePermissionGroupList<T, E = never>(
     requestSeq++
   })
 
-  return { groups, extra, view, loading, loadFailed, loadError, generation, load, refresh, reloadSince }
+  return { groups, extra, view, loading, reloading, loadFailed, loadError, generation, load, refresh, reloadSince }
 }
