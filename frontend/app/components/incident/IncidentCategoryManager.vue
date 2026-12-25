@@ -12,6 +12,7 @@ const { t } = useI18n()
 const { listCategories, createCategory, updateCategory, deleteCategory } = useIncidentApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const { success: showSuccess, error: showError } = useNotification()
+const { confirmAction } = useConfirmDialog()
 
 const categories = ref<IncidentCategoryResponse[]>([])
 const loading = ref(false)
@@ -103,7 +104,17 @@ async function onSubmit() {
   }
 }
 
-async function onDelete(cat: IncidentCategoryResponse) {
+function onDelete(cat: IncidentCategoryResponse) {
+  confirmAction({
+    header: t('dialog.confirm_title'),
+    message: t('incident.category.delete_confirm', { name: cat.name }),
+    acceptLabel: t('button.delete'),
+    rejectLabel: t('button.cancel'),
+    onAccept: () => removeCategory(cat),
+  })
+}
+
+async function removeCategory(cat: IncidentCategoryResponse) {
   try {
     await deleteCategory(cat.id)
     showSuccess(t('incident.category.deleted'))
@@ -135,19 +146,19 @@ watch(visible, (v) => {
         <div
           v-for="cat in categories"
           :key="cat.id"
-          class="flex items-center justify-between rounded-lg border border-surface-200 p-3 dark:border-surface-600"
+          class="flex items-center justify-between gap-2 rounded-lg border border-surface-200 p-3 dark:border-surface-600"
         >
-          <div class="flex items-center gap-3">
+          <div class="flex min-w-0 items-center gap-3">
             <div
-              class="flex h-8 w-8 items-center justify-center rounded-lg text-sm"
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm"
               :style="cat.color ? { backgroundColor: cat.color + '20', color: cat.color } : {}"
               :class="!cat.color ? 'bg-surface-100 text-surface-500' : ''"
             >
               <i :class="cat.icon || 'pi pi-tag'" />
             </div>
-            <div>
+            <div class="min-w-0 [overflow-wrap:anywhere]">
               <div class="flex items-center gap-2">
-                <span class="text-sm font-medium">{{ cat.name }}</span>
+                <span class="min-w-0 text-sm font-medium">{{ cat.name }}</span>
                 <span
                   v-if="!cat.isActive"
                   class="rounded bg-surface-200 px-1 py-0.5 text-xs text-surface-500 dark:bg-surface-600"
@@ -161,7 +172,7 @@ watch(visible, (v) => {
               </div>
             </div>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex shrink-0 items-center gap-1">
             <Button icon="pi pi-pencil" text size="small" @click="openEdit(cat)" />
             <Button
               icon="pi pi-trash"

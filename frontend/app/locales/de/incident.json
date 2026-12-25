@@ -5,9 +5,12 @@
       "team_load_failed": "Die Teaminformationen konnten nicht geladen werden.",
       "org_load_failed": "Die Organisationsinformationen konnten nicht geladen werden.",
       "retry": "Erneut versuchen",
-      "status_open": "Offen",
+      "status_reported": "Gemeldet",
+      "status_acknowledged": "Angenommen",
       "status_in_progress": "In Bearbeitung",
       "status_resolved": "Gelöst",
+      "status_confirmed": "Bestätigt",
+      "status_reopened": "Wiedereröffnet",
       "status_closed": "Geschlossen",
       "priority_low": "Niedrig",
       "priority_medium": "Mittel",
@@ -63,10 +66,17 @@
       "comment_optional": "Kommentar (optional)",
       "status_reason": "Grund für die Statusänderung...",
       "change": "Ändern",
-      "user_id": "Benutzer-ID",
-      "user_id_placeholder": "Benutzer-ID der zuständigen Person",
       "assign_submit": "Zuweisen",
-      "not_found": "Nicht gefunden, oder Sie haben keine Berechtigung zum Ansehen"
+      "not_found": "Nicht gefunden, oder Sie haben keine Berechtigung zum Ansehen",
+      "assignees": "Zuständige",
+      "unassigned": "Nicht zugewiesen",
+      "assignee": "Zuständige Person",
+      "assignee_placeholder": "Zuständige Person auswählen",
+      "candidates_failed": "Die möglichen Zuständigen konnten nicht geladen werden",
+      "no_candidates": "Es steht niemand zur Zuweisung zur Verfügung",
+      "assign_not_eligible": "Diese Person kann nicht zugewiesen werden. Sie ist kein Mitglied oder hat keine geeignete Rolle",
+      "assign_duplicate": "Diese Person ist bereits zugewiesen",
+      "delete_confirm": "Den Vorfall „{title}“ löschen?"
     },
     "category": {
       "load_failed": "Die Kategorien konnten nicht geladen werden",
@@ -87,7 +97,8 @@
       "color": "Farbe",
       "sla_hours": "SLA (Stunden)",
       "sort_order": "Anzeigereihenfolge",
-      "active": "Aktiv"
+      "active": "Aktiv",
+      "delete_confirm": "Die Kategorie „{name}“ löschen?"
     }
   }
 }

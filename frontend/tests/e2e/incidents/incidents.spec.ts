@@ -18,7 +18,7 @@ const MOCK_INCIDENT_SUMMARY = {
   scopeType: 'TEAM',
   scopeId: TEAM_ID,
   title: 'サーバー障害 2026-04-10',
-  status: 'OPEN',
+  status: 'REPORTED',
   severity: 'HIGH',
   categoryId: null,
   categoryName: null,

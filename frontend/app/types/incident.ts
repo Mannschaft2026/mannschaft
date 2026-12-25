@@ -1,4 +1,11 @@
-export type IncidentStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED'
+export type IncidentStatus =
+  | 'REPORTED'
+  | 'ACKNOWLEDGED'
+  | 'IN_PROGRESS'
+  | 'RESOLVED'
+  | 'CONFIRMED'
+  | 'REOPENED'
+  | 'CLOSED'
 export type IncidentPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
 
 export interface IncidentSummaryResponse {
@@ -27,6 +34,12 @@ export interface IncidentResponse {
   workflowRequestId: number | null
   createdAt: string
   updatedAt: string
+  assignees: IncidentAssignee[]
+}
+
+export interface IncidentAssignee {
+  userId: number
+  displayName: string
 }
 
 export interface IncidentCategoryResponse {

@@ -26,12 +26,7 @@ const categories = ref<IncidentCategoryResponse[]>([])
 const submitting = ref(false)
 const isEdit = computed(() => !!props.editId)
 
-const priorityOptions = computed(() => [
-  { label: t('incident.page.priority_low'), value: 'LOW' },
-  { label: t('incident.page.priority_medium'), value: 'MEDIUM' },
-  { label: t('incident.page.priority_high'), value: 'HIGH' },
-  { label: t('incident.page.priority_critical'), value: 'CRITICAL' },
-])
+const { priorityOptions } = useIncidentLabels()
 
 async function loadCategories() {
   try {

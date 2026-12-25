@@ -5,7 +5,7 @@ const route = useRoute()
 const router = useRouter()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
+const { isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('team', teamSlug)
 const teamApi = useTeamApi()
 
 const scopeId = ref<string | null>(null)
@@ -98,6 +98,7 @@ onGateOk(async () => {
               scope-type="TEAM"
               :scope-id="scopeId"
               :can-manage="isAdminOrDeputy"
+              :can-report="isMember"
               @select="onSelect($event.id)"
               @create="showCreateDialog = true"
               @manage-categories="showCategoryManager = true"

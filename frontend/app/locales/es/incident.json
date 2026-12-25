@@ -5,9 +5,12 @@
       "team_load_failed": "No se pudo cargar la información del equipo.",
       "org_load_failed": "No se pudo cargar la información de la organización.",
       "retry": "Reintentar",
-      "status_open": "Abierto",
-      "status_in_progress": "En progreso",
+      "status_reported": "Notificado",
+      "status_acknowledged": "Recibido",
+      "status_in_progress": "En curso",
       "status_resolved": "Resuelto",
+      "status_confirmed": "Confirmado",
+      "status_reopened": "Reabierto",
       "status_closed": "Cerrado",
       "priority_low": "Baja",
       "priority_medium": "Media",
@@ -63,10 +66,17 @@
       "comment_optional": "Comentario (opcional)",
       "status_reason": "Motivo del cambio de estado...",
       "change": "Cambiar",
-      "user_id": "ID de usuario",
-      "user_id_placeholder": "ID de usuario del responsable",
       "assign_submit": "Asignar",
-      "not_found": "No se encontró o no tiene permiso para verlo"
+      "not_found": "No se encontró o no tiene permiso para verlo",
+      "assignees": "Responsables",
+      "unassigned": "Sin asignar",
+      "assignee": "Responsable",
+      "assignee_placeholder": "Seleccione un responsable",
+      "candidates_failed": "No se pudieron cargar los candidatos a responsable",
+      "no_candidates": "No hay nadie disponible para asignar",
+      "assign_not_eligible": "No se puede asignar a esta persona. No es miembro o no tiene un rol que pueda ser responsable",
+      "assign_duplicate": "Esta persona ya está asignada",
+      "delete_confirm": "¿Eliminar el incidente «{title}»?"
     },
     "category": {
       "load_failed": "No se pudieron cargar las categorías",
@@ -87,7 +97,8 @@
       "color": "Color",
       "sla_hours": "SLA (horas)",
       "sort_order": "Orden de visualización",
-      "active": "Activa"
+      "active": "Activa",
+      "delete_confirm": "¿Eliminar la categoría «{name}»?"
     }
   }
 }

@@ -40,6 +40,12 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* 確認文に利用者が付けた名前が入る。空白の無い長い名前でダイアログが画面外へ広がらないようにする（CMP-261225-1443）。 */
+.p-confirmdialog-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* mobileでは共通部品の実操作領域を確保し、md以上の既存密度は維持する。 */
 @media screen and (max-width: 767px) {
   .p-button.p-button,

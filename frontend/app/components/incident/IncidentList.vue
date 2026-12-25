@@ -5,6 +5,7 @@ const props = defineProps<{
   scopeType: string
   scopeId: string
   canManage?: boolean
+  canReport?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,58 +29,14 @@ const size = ref(20)
 const totalElements = ref(0)
 const totalPages = ref(0)
 
-const statusOptions = computed(() => [
-  { label: t('incident.list.all'), value: '' },
-  { label: t('incident.page.status_open'), value: 'OPEN' },
-  { label: t('incident.page.status_in_progress'), value: 'IN_PROGRESS' },
-  { label: t('incident.page.status_resolved'), value: 'RESOLVED' },
-  { label: t('incident.page.status_closed'), value: 'CLOSED' },
-])
-
-function getStatusClass(status: IncidentStatus): string {
-  switch (status) {
-    case 'OPEN':
-      return 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300'
-    case 'IN_PROGRESS':
-      return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300'
-    case 'RESOLVED':
-      return 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-    case 'CLOSED':
-      return 'bg-surface-100 text-surface-500 dark:bg-surface-700 dark:text-surface-400'
-    default:
-      return 'bg-surface-100'
-  }
-}
-
-function getStatusLabel(status: IncidentStatus): string {
-  const labels: Record<IncidentStatus, string> = {
-    OPEN: t('incident.page.status_open'),
-    IN_PROGRESS: t('incident.page.status_in_progress'),
-    RESOLVED: t('incident.page.status_resolved'),
-    CLOSED: t('incident.page.status_closed'),
-  }
-  return labels[status] || status
-}
-
-function getPriorityClass(priority: string): string {
-  switch (priority) {
-    case 'LOW':
-      return 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-    case 'MEDIUM':
-      return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300'
-    case 'HIGH':
-      return 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300'
-    case 'CRITICAL':
-      return 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300'
-    default:
-      return 'bg-surface-100'
-  }
-}
-
-function getPriorityLabel(priority: string): string {
-  const labels: Record<string, string> = { LOW: t('incident.page.priority_low'), MEDIUM: t('incident.page.priority_medium'), HIGH: t('incident.page.priority_high'), CRITICAL: t('incident.page.priority_critical') }
-  return labels[priority] || priority
-}
+const {
+  statusOptions: statusValues,
+  getStatusClass,
+  getStatusLabel,
+  getPriorityClass,
+  getPriorityLabel,
+} = useIncidentLabels()
+const statusOptions = computed(() => [{ label: t('incident.list.all'), value: '' }, ...statusValues.value])
 
 async function loadItems() {
   loading.value = true
@@ -144,7 +101,7 @@ defineExpose({ refresh: loadItems })
           @click="emit('manageCategories')"
         />
         <Button
-          v-if="canManage"
+          v-if="canReport"
           :label="$t('incident.list.report')"
           icon="pi pi-plus"
           size="small"
@@ -217,7 +174,7 @@ defineExpose({ refresh: loadItems })
               <i class="pi pi-clock mr-1" />{{ $t('incident.list.sla_approaching') }}
             </span>
           </div>
-          <h3 class="text-sm font-semibold">{{ item.title }}</h3>
+          <h3 class="text-sm font-semibold [overflow-wrap:anywhere]">{{ item.title }}</h3>
           <div class="mt-1 text-xs text-surface-400">
             <span>{{ relativeTime(item.createdAt) }}</span>
             <span v-if="item.slaDeadline"> / {{ $t('incident.list.deadline', { date: formatDateTime(item.slaDeadline) }) }}</span>

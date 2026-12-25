@@ -4,7 +4,7 @@ definePageMeta({ layout: 'organization', middleware: 'auth' })
 const route = useRoute()
 const router = useRouter()
 const orgSlug = String(route.params.slug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('organization', orgSlug)
 const { resolveOrganizationNumericId } = useOrganizationNumericId()
 
 const scopeId = ref<string | null>(null)
@@ -85,6 +85,7 @@ onMounted(async () => {
           scope-type="ORGANIZATION"
           :scope-id="scopeId"
           :can-manage="isAdminOrDeputy"
+          :can-report="isMember"
           @select="onSelect($event.id)"
           @create="showCreateDialog = true"
           @manage-categories="showCategoryManager = true"
