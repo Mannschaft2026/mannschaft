@@ -27,8 +27,11 @@ public interface WebhookMapper {
      * WebhookEndpointEntity を WebhookEndpointResponse に変換する。
      * eventTypes はエンティティに保持されていないため null になる（Service層で補完）。
      * description はエンティティに存在しないため null になる。
+     * lastDeliveredAt は配信ログの集計値のため null になる（Service層で補完）。
      */
     @Mapping(target = "eventTypes", ignore = true)
+    @Mapping(target = "lastDeliveredAt", ignore = true)
+    @Mapping(target = "failureCount", source = "consecutiveFailureCount")
     @Mapping(target = "description", ignore = true)
     @Mapping(target = "isActive", source = "active")
     WebhookEndpointResponse toEndpointResponse(WebhookEndpointEntity entity);
@@ -46,11 +49,11 @@ public interface WebhookMapper {
 
     /**
      * ApiKeyEntity を ApiKeyResponse に変換する。
-     * permissions・description はエンティティに個別フィールドとして保持されていないため null になる。
+     * description はエンティティに保持されていないため null になる。
      * expiresAt は LocalDateTime から LocalDate に変換する。
      */
-    @Mapping(target = "permissions", ignore = true)
     @Mapping(target = "description", ignore = true)
+    @Mapping(target = "isActive", source = "active")
     @Mapping(target = "expiresAt",
             expression = "java(entity.getExpiresAt() != null ? entity.getExpiresAt().toLocalDate() : null)")
     ApiKeyResponse toApiKeyResponse(ApiKeyEntity entity);
