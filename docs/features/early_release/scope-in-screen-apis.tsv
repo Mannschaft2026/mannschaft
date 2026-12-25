@@ -699,9 +699,12 @@ POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/accept	in	role	Own
 POST	/api/v1/teams/{slug}/transfer-ownership-offers/{offerId}/decline	in	role	OwnershipTransferOfferController		2
 GET	/api/v1/safety-checks	in	safetycheck	SafetyCheckController		2
 POST	/api/v1/safety-checks	in	safetycheck	SafetyCheckController		2
+GET	/api/v1/safety-checks/{safetyCheckId}	in	safetycheck	SafetyCheckController		2
 POST	/api/v1/safety-checks/{safetyCheckId}/close	in	safetycheck	SafetyCheckController		2
 POST	/api/v1/safety-checks/{safetyCheckId}/remind	in	safetycheck	SafetyCheckController		2
+POST	/api/v1/safety-checks/{safetyCheckId}/respond	in	safetycheck	SafetyCheckController		2
 GET	/api/v1/safety-checks/{safetyCheckId}/results	in	safetycheck	SafetyCheckController		2
+GET	/api/v1/safety-checks/{safetyCheckId}/unresponded	in	safetycheck	SafetyCheckController		2
 GET	/api/v1/system-admin/safety-checks/presets	in	safetycheck	SafetyAdminController		11
 POST	/api/v1/system-admin/safety-checks/presets	in	safetycheck	SafetyAdminController		11
 DELETE	/api/v1/system-admin/safety-checks/presets/{presetId}	in	safetycheck	SafetyAdminController		11
