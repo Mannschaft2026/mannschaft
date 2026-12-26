@@ -28,6 +28,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
 
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -107,11 +108,15 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     private Long scheduleAId;    // TEAM A のシフトスケジュール（PUBLISHED）
 
+    @BeforeTransaction
+    void createCommittedLifecycleParents() {
+        teamAId = insertTeam("WAVE3B6 チームA");
+        teamBId = insertTeam("WAVE3B6 チームB");
+    }
+
     @BeforeEach
     void setUp() {
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
-        teamAId = insertTeam("WAVE3B6 チームA");
-        teamBId = insertTeam("WAVE3B6 チームB");
 
         adminTeamAId = insertUser("wave3b6-shift-admin-team-a@example.com");
         adminTeamBId = insertUser("wave3b6-shift-admin-team-b@example.com");
@@ -587,11 +592,17 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
     @DisplayName("9. GET /shifts/schedules?teamId=（非メンバー応答の不変条件／CMP-260923-1642）")
     class ListNonMemberResponseInvariant extends CommittedParentCleanup {
 
+        private Long nonPublicTeamId;
+
+        @BeforeTransaction
+        void createCommittedNonPublicTeam() {
+            nonPublicTeamId = insertTeam("WAVE8 非公開チーム", "MEMBERS_AND_ABOVE");
+        }
+
         @Test
         @DisplayName("非公開チーム(実在)・公開チーム(実在)・存在しないteamIdのいずれも、"
                 + "非メンバーへの応答は同一の403（COMMON_002）になる")
         void 非メンバーへの応答は実在visibilityに関わらず同一() throws Exception {
-            Long nonPublicTeamId = insertTeam("WAVE8 非公開チーム", "MEMBERS_AND_ABOVE");
             Long nonExistentTeamId = teamAId + 999_999L;
 
             // outsiderId はどのチームにも所属しない（teamA/nonPublicTeam いずれにも非メンバー）。
@@ -674,7 +685,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     /** CMP-260923-1642: 非公開 visibility のチームを作るための拡張版。 */
     private Long insertTeam(String name, String visibility) {
-        String slug = "cmp1821-team-" + java.util.UUID.randomUUID();
+        String slug = "c1821-t-" + java.util.UUID.randomUUID().toString().substring(0, 22);
         Long id = committedLifecycleFixture().execute(status -> {
             em.createNativeQuery("""
                     INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
@@ -686,8 +697,13 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
         committedLifecycleTeams.put(id, slug);
         return id;
     }
-    /** Springの@AfterTransactionはenclosing classを探索しないため、Nestedへ継承させる。 */
+    /** Springのトランザクション前後のコールバックをNestedに継承させる。 */
     abstract class CommittedParentCleanup {
+        @BeforeTransaction
+        void createCommittedParentsBeforeNestedTransaction() {
+            ShiftScheduleScopeContractIT.this.createCommittedLifecycleParents();
+        }
+
         @AfterTransaction
         void cleanupCommittedParentsAfterNestedRollback() {
             ShiftScheduleScopeContractIT.this.cleanCommittedLifecycleParents();

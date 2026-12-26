@@ -57,6 +57,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -260,11 +261,15 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
     private Long recDeletedListingId;
     private Long recHiddenListingId;
 
-    @BeforeEach
-    void setUp() {
+    @BeforeTransaction
+    void createCommittedLifecycleParents() {
         teamAId = insertTeam("W4MONEY チームA");
         teamBId = insertTeam("W4MONEY チームB");
         orgId = insertOrganization("W4MONEY 組織");
+    }
+
+    @BeforeEach
+    void setUp() {
 
         adminAId = insertUser("w4m-admin-a@example.com");
         memberAId = insertUser("w4m-member-a@example.com");
@@ -1212,7 +1217,7 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
     }
 
     private Long insertTeam(String name) {
-        String slug = "cmp1821-team-" + java.util.UUID.randomUUID();
+        String slug = "c1821-t-" + java.util.UUID.randomUUID().toString().substring(0, 22);
         Long id = committedLifecycleFixture().execute(status -> {
             em.createNativeQuery("""
                     INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
@@ -1226,7 +1231,7 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
     }
 
     private Long insertOrganization(String name) {
-        String slug = "cmp1821-org-" + java.util.UUID.randomUUID();
+        String slug = "c1821-o-" + java.util.UUID.randomUUID().toString().substring(0, 22);
         Long id = committedLifecycleFixture().execute(status -> {
             em.createNativeQuery("""
                     INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility,
@@ -1239,8 +1244,13 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
         committedLifecycleOrganizations.put(id, slug);
         return id;
     }
-    /** Springの@AfterTransactionはenclosing classを探索しないため、Nestedへ継承させる。 */
+    /** Springのトランザクション前後のコールバックをNestedに継承させる。 */
     abstract class CommittedParentCleanup {
+        @BeforeTransaction
+        void createCommittedParentsBeforeNestedTransaction() {
+            RecruitmentMoneyPenaltyScopeContractIT.this.createCommittedLifecycleParents();
+        }
+
         @AfterTransaction
         void cleanupCommittedParentsAfterNestedRollback() {
             RecruitmentMoneyPenaltyScopeContractIT.this.cleanCommittedLifecycleParents();
