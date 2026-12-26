@@ -24,7 +24,7 @@
       "dialog_edit_title": "メンテナンス予定編集",
       "dialog_create_title": "メンテナンス予定作成",
       "mode_read_only": "読み取り専用",
-      "mode_maintenance": "全面停止",
+      "mode_maintenance": "完全メンテナンス",
       "status_scheduled": "予定",
       "status_active": "実施中",
       "status_completed": "完了",

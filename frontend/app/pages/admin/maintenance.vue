@@ -236,7 +236,7 @@ onMounted(load)
         frozen
         body-class="max-md:min-w-28 max-md:max-w-36 max-md:[overflow-wrap:anywhere]"
       />
-      <Column :header="$t('admin_platform.maintenance.field_mode')" style="width: 140px" class="max-md:whitespace-nowrap">
+      <Column :header="$t('admin_platform.maintenance.field_mode')" style="width: 140px" class="whitespace-nowrap">
         <template #body="{ data }">{{ modeLabel(data.mode) }}</template>
       </Column>
       <Column :header="$t('label.status')" style="width: 120px" class="max-md:whitespace-nowrap">

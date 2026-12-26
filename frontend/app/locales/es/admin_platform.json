@@ -24,7 +24,7 @@
       "dialog_edit_title": "Editar mantenimiento programado",
       "dialog_create_title": "Crear mantenimiento programado",
       "mode_read_only": "Solo lectura",
-      "mode_maintenance": "Interrupción total",
+      "mode_maintenance": "Mantenimiento total",
       "status_scheduled": "Programado",
       "status_active": "En curso",
       "status_completed": "Completado",
