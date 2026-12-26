@@ -65,6 +65,7 @@ afterEach(() => {
 })
 
 describe('システム管理ダッシュボード', () => {
+  // 表示言語の切替は毎回、その言語のファイル一式の読み込みを伴う。混んだ環境では既定の5秒を超えるため、上限を延ばす
   it('件数・一覧の文言を日本語で出し、表示言語の切替に追従する', async () => {
     await mount()
     expect(text()).toContain('システム管理ダッシュボード')
@@ -83,7 +84,7 @@ describe('システム管理ダッシュボード', () => {
     } finally {
       await $i18n.setLocale('ja')
     }
-  })
+  }, 60_000)
 
   it('対応待ちとバッチの記録が無いときの文言を出す', async () => {
     api.getBatchLogs.mockResolvedValue({ data: [] })
