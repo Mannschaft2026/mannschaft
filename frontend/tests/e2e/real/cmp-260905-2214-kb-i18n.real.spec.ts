@@ -501,7 +501,11 @@ test('チーム: 機能設定でオンにすると、一般メンバーがメニ
   const link = (other: Page) => other.locator(`nav a[href="/teams/${slug}/kb"]`)
   const openMenu = async (other: Page) => {
     await open(other, `/teams/${slug}`, 'ja')
-    await other.locator('nav').getByRole('button', { name: category, exact: true }).click({ timeout: 60_000 })
+    await other.getByTestId('scope-sidebar-toggle').click({ timeout: 60_000 })
+    const data = other.locator('.p-drawer nav button').filter({ hasText: new RegExp(`^\\s*${category}\\s*$`) })
+    await expect(data).toBeVisible()
+    // 分類の開閉は端末に保存される
+    if (await data.locator('.pi-chevron-right').count()) await data.click()
   }
   try {
     const shown = await createPage(page, base, `${mark} open`, 'ALL_MEMBERS', true)
@@ -510,6 +514,8 @@ test('チーム: 機能設定でオンにすると、一般メンバーがメニ
 
     await toggle(false)
     await openMenu(member)
+    // 同じ分類のほかの項目は出ているのに、ナレッジベースだけが無い
+    await expect(member.locator(`nav a[href="/teams/${slug}/league-transfers"]`)).toBeVisible()
     await expect(link(member)).toHaveCount(0)
 
     await toggle(true)
@@ -527,7 +533,7 @@ test('チーム: 機能設定でオンにすると、一般メンバーがメニ
     await expect(supporter.getByRole('button').filter({ hasText: `${mark} open` })).toBeVisible({ timeout: 60_000 })
     for (const title of [`${mark} draft`, `${mark} admin`]) await expect(supporter.getByText(title)).toHaveCount(0)
     await expect(named(supporter, messages('ja', 'kb').common!.new_page!)).toHaveCount(0)
-    await expect(link(supporter)).toHaveCount(0)
+    await expect(supporter.getByTestId('scope-sidebar-toggle')).toHaveCount(0)
     for (const id of hidden) expect((await supporter.request.get(`${base}/pages/${id}`)).status()).toBe(403)
     expect((await supporter.request.post(`${base}/pages`, { data: { title: `${mark} x` } })).status()).toBe(403)
     expect((await supporter.request.patch(`${base}/pages/${shown}`, { data: { title: `${mark} y`, version: 1 } })).status()).toBe(403)
