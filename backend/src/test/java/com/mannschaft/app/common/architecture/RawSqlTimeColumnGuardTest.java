@@ -298,7 +298,8 @@ class RawSqlTimeColumnGuardTest {
 
     /** 返済台帳のスナップショット（CMP-260909-1446 実装時点）。減ったら追随更新し、増やしてはならない。 */
     private static final int EXPECTED_FROZEN_SQL_LOCAL_TIME_FUNCTION = 32; // CMP-261124-0159 PR-N: NotificationRepository#markAllAsReadByUserId を UTC_TIMESTAMP() へ（返済 1 件）
-    private static final int EXPECTED_FROZEN_TIME_COLUMN_JAVA_BOUND = 50;
+    // CMP-261225-1649: 配信ログの掃除の境界を、ゾーンに依らない UTC の値で SQL に渡すようにして返済（1→0、50→49）。
+    private static final int EXPECTED_FROZEN_TIME_COLUMN_JAVA_BOUND = 49;
     private static final int EXPECTED_FROZEN_RAW_SQL_ENTITY_TIME_GETTER = 4;
 
     // ────────────────────────────────────────────────────────────

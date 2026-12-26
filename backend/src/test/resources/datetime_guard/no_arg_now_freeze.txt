@@ -886,7 +886,7 @@ NO_ARG_NOW|com.mannschaft.app.weather.service.GeonamesImportService|2
 NO_ARG_NOW|com.mannschaft.app.weather.service.WeatherLocationDeriver|2
 NO_ARG_NOW|com.mannschaft.app.webhook.entity.ApiKeyEntity|3
 NO_ARG_NOW|com.mannschaft.app.webhook.entity.IncomingWebhookTokenEntity|2
-NO_ARG_NOW|com.mannschaft.app.webhook.entity.WebhookEndpointEntity|2
+NO_ARG_NOW|com.mannschaft.app.webhook.entity.WebhookEndpointEntity|1
 NO_ARG_NOW|com.mannschaft.app.workflow.entity.WorkflowRequestApproverEntity|2
 NO_ARG_NOW|com.mannschaft.app.workflow.entity.WorkflowRequestCommentEntity|1
 NO_ARG_NOW|com.mannschaft.app.workflow.entity.WorkflowRequestEntity|2
