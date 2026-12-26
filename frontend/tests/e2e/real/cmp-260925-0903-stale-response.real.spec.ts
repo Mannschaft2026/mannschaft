@@ -138,7 +138,10 @@ const created = {
   scheduleId: 0,
   eventId: 0,
   teamId: 0,
+  orgId: 0,
   orgSlug: '',
+  unitId: 0,
+  residentId: 0,
   committeeA: 0,
   committeeB: 0,
 }
@@ -208,14 +211,23 @@ test.beforeAll(async ({ browser }) => {
   const org = orgs.find(o => o.role === 'ADMIN')
   if (!org) throw new Error('組織 ADMIN の所属が無い')
   created.orgSlug = org.slug
-  created.committeeA = 900_000_000 + Math.floor(Math.random() * 99_999_999)
-  created.committeeB = created.committeeA + 1
+  created.orgId = org.id
+  // 訪問記録は実在する委員会と居住者にしか登録できない（CMP-261224-1541）
+  for (const key of ['committeeA', 'committeeB'] as const) {
+    created[key] = (await must<{ id: number }>(await api(admin, 'post', `/organizations/${org.id}/committees`, {
+      name: `E2E委員会_${RUN_TAG}_${key}`, initialChairUserId: admin.userId,
+    }), `委員会作成(${key})`)).id
+    await must(await api(admin, 'post', `/committees/${created[key]}/status`, { action: 'ACTIVATE' }), `委員会の発足(${key})`)
+  }
+  created.unitId = (await must<{ id: number }>(await api(admin, 'post', `/organizations/${org.id}/dwelling-units`, {
+    unitNumber: `E2E-${RUN_TAG}`,
+  }), '住戸作成')).id
+  created.residentId = (await must<{ id: number }>(await api(admin, 'post', `/organizations/${org.id}/dwelling-units/${created.unitId}/residents`, {
+    residentType: 'TENANT', lastName: 'E2E', firstName: RUN_TAG, moveInDate: '2026-01-01',
+  }), '居住者作成')).id
   await must(await api(admin, 'post', `/organizations/${org.id}/residence-status/monitoring-visits`, {
     committeeId: created.committeeA,
-    residentRegistryId: created.committeeA,
-    dwellingUnitId: created.committeeA,
-    subjectUserId: sessions.user.userId,
-    visitorUserId: admin.userId,
+    residentRegistryId: created.residentId,
     visitedAt: jstIso(-3600_000),
     contactResult: 'MET',
     considerationMemo: `E2E_${RUN_TAG}`,
@@ -252,6 +264,11 @@ test.afterAll(async () => {
     const admin = sessions.teamAdmin
     for (const id of created.jobIds) log(`求人${id}`, await api(admin, 'delete', `/jobs/${id}`))
     for (const id of created.listingIds) log(`募集${id}`, await api(admin, 'post', `/recruitment-listings/${id}/cancel`, { reason: 'e2e cleanup' }))
+    if (created.residentId) log('居住者', await api(admin, 'delete', `/organizations/${created.orgId}/residents/${created.residentId}`))
+    if (created.unitId) log('住戸', await api(admin, 'delete', `/organizations/${created.orgId}/dwelling-units/${created.unitId}`))
+    for (const id of [created.committeeA, created.committeeB]) {
+      if (id) log(`委員会${id}`, await api(admin, 'post', `/committees/${id}/status`, { action: 'ARCHIVE' }))
+    }
     if (created.eventId) log('イベント', await api(admin, 'delete', `/teams/${created.teamId}/events/${created.eventId}`))
     if (created.scheduleId) log('スケジュール', await api(admin, 'delete', `/teams/${created.teamId}/schedules/${created.scheduleId}`))
   } finally {

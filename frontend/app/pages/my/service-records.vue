@@ -37,9 +37,7 @@ onMounted(() => load())
           <h3 class="text-sm font-semibold">{{ r.title }}</h3>
           <span class="text-xs text-surface-400">{{ r.serviceDate }}</span>
         </div>
-        <p v-if="r.recordedBy" class="mt-1 text-xs text-surface-500">担当: {{ r.recordedBy.displayName }}</p>
-        <p v-if="r.body" class="mt-1 text-sm text-surface-600">{{ r.body }}</p>
-        <p v-if="r.templateName" class="mt-1 text-xs text-surface-400">{{ r.templateName }}</p>
+        <p v-if="r.note" class="mt-1 text-sm text-surface-600">{{ r.note }}</p>
       </SectionCard>
       <DashboardEmptyState v-if="records.length === 0" icon="pi-list" message="サービス履歴がありません" />
     </div>
