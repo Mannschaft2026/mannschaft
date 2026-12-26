@@ -13,6 +13,7 @@ import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { groupListScopes, providePageFlight } from '~/composables/useViewWriteOperations'
 import { useOrgShellContext } from '~/composables/useOrgShellContext'
 import { fetchGroupsWithGrant, usePermissionGroupList, type ScopeGrant } from '~/composables/usePermissionGroupList'
+import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
 
 definePageMeta({
   middleware: ['auth', 'org-role-guard'],
@@ -49,7 +50,6 @@ const editable = computed(() => canGrantAdminOnlyPermissions.value && grant.valu
 const flight = providePageFlight()
 const showForm = ref(false)
 const editingId = ref<number | null>(null)
-const editingGroup = computed(() => groups.value.find(item => item.id === editingId.value) ?? null)
 
 function closeForm() {
   showForm.value = false
@@ -66,18 +66,23 @@ function openEdit(group: { id: number }) {
   if (editingGroup.value) showForm.value = true
 }
 const dismiss = useDialogDismissal()
-// 操作できなくなったら、開いているダイアログと入力を捨てる(取得の失敗は画面の表示が理由になる)。
-watch(editable, (now) => {
-  if (now) return
-  if (loadFailed.value) closeForm()
-  else dismiss('forbidden', showForm.value, closeForm)
+// 閉じるのは、操作できなくなった・対象が削除されたと確定したときだけ。取得の一時的な失敗の間は、隠して入力を保つ。
+const interrupted = useDialogRetention({
+  loadFailed,
+  loadError,
+  grant: () => grant.value,
+  revoked: () => !canGrantAdminOnlyPermissions.value,
+  generation,
+  onLost: (explained) => {
+    if (explained) closeForm()
+    else dismiss('forbidden', showForm.value, closeForm)
+  },
+  onConfirmed: () => {
+    if (editingId.value !== null && !groups.value.some(row => row.id === editingId.value)) dismiss('gone', showForm.value, closeForm)
+  },
 })
-// 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
-watch([loadFailed, generation], () => {
-  if (loadFailed.value) closeForm()
-  else if (editingId.value !== null && !editingGroup.value) dismiss('gone', showForm.value, closeForm)
-})
-// 別の組織への移動は利用者の操作なので、知らせずに閉じる(閲覧できなくなった場合は下で知らせる)。
+const editingGroup = useRetainedRow(() => groups.value, editingId, interrupted)
+
 watch(orgSlug, () => closeForm(), { flush: 'sync' })
 watch([orgSlug, canViewPermissionGroups], () => { dismiss('forbidden', showForm.value, closeForm); void load() }, { immediate: true, flush: 'sync' })
 
@@ -103,6 +108,6 @@ watch(
     <Message v-if="loadFailed" severity="error" data-testid="permission-groups-load-error">{{ t('teamAffiliations.permission_groups.load_error') }} <Button :label="t('loadErrorState.retry')" @click="load" /></Message>
     <LoadingBounce v-else-if="loading" />
     <OrgPermissionGroupList v-else :groups="groups" :editable="editable" :busy="flight.busy" @edit="openEdit" />
-    <TeamPermissionGroupFormDialog v-if="editable" v-model:visible="showForm" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="editable" :groups-view="view" :groups-loading="loading" :groups-reloading="!!(reloading || permissionsLoading)" :generation="generation" :reload-since="reloadSince" @saved="load" @reload="load" />
+    <TeamPermissionGroupFormDialog v-if="editable || interrupted" v-model:visible="showForm" :interrupted="interrupted" scope-type="organization" :team-slug="orgSlug" :team-id="org?.numericId ?? null" :group="editingGroup" :can-grant-admin-only="editable" :groups-view="view" :groups-loading="loading" :groups-reloading="!!(reloading || permissionsLoading)" :generation="generation" :reload-since="reloadSince" @saved="load" @reload="load" />
   </div>
 </template>

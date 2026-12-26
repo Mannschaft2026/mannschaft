@@ -73,6 +73,8 @@ const props = defineProps<{
   ) => Promise<unknown>
   /** ファイルの権限の選択肢を出さない（選択済み＝保持している分は、送る内容に残す）。 */
   hideFileOptions?: boolean
+  /** 親が一覧・操作可否を確かめられない間（一時的な失敗）。隠して入力を保ち、送らない。 */
+  interrupted?: boolean
 }>()
 
 const visible = defineModel<boolean>('visible', { default: false })
@@ -134,11 +136,18 @@ const roleOptions = computed(() => [
 let requestSeq = 0
 const flight = usePageFlight()
 const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
+/** 中断（`interrupted`）の間は隠す。閉じてはいないので、入力は残る。 */
+const shown = computed({
+  get: () => dialogVisible.value && !props.interrupted,
+  set: (next: boolean) => { dialogVisible.value = next },
+})
 const writes = useViewWriteOperations({
   flight,
   // 入力中の一覧・カタログ（対象と権限の選択肢）の取り直し。
   reloading: () => loading.value || !!props.groupsLoading || !!props.groupsReloading,
   reloadSince: async (mark) => {
+    // 中断の間は、画面の再試行に任せる（失敗した一覧を自動で取り直し直さない）。
+    if (props.interrupted) return 'failed'
     if (props.reloadSince) return props.reloadSince(mark)
     emit('reload')
     return 'applied'
@@ -146,7 +155,7 @@ const writes = useViewWriteOperations({
   scope: () => scope(),
   listScopes: () => groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug),
 })
-useInputRegistration(() => visible.value)
+useInputRegistration(() => visible.value && !props.interrupted)
 function scope(): ViewScope | null {
   return props.teamId === null ? null : { type: props.scopeType ?? 'team', id: props.teamId }
 }
@@ -495,7 +504,7 @@ function adjustInput(quiet: boolean) {
 // 取り直し・保存を伴わずに開閉の確認状態だけが変わった場合も、同じ調整を通す。
 watch([extendedScopeConfirmedOpen, loading, saving, () => !!props.groupsLoading, () => !!props.groupsReloading], () => {
   if (!visible.value || !entered || savedOk.value || loading.value || saving.value || outdated.value
-    || props.groupsLoading || props.groupsReloading) return
+    || props.interrupted || props.groupsLoading || props.groupsReloading) return
   adjustInput(false)
 })
 
@@ -516,7 +525,7 @@ const valid = computed(() => name.value.trim().length > 0 && selected.value.size
 
 async function save() {
   const target = lockKey()
-  if (target === null || props.groupsLoading || props.groupsReloading || loading.value || loadFailed.value || saving.value || flight.busy || outdated.value || !valid.value || lockedByAdminOnly.value) return
+  if (target === null || props.interrupted || props.groupsLoading || props.groupsReloading || loading.value || loadFailed.value || saving.value || flight.busy || outdated.value || !valid.value || lockedByAdminOnly.value) return
   saveFailed.value = false
   // 送り先と内容は開始時の値で固定する。
   const scopeApi = props.scopeType === 'organization' ? orgApi : teamApi
@@ -583,7 +592,7 @@ function submitByClick(event?: Event) {
 
 <template>
   <Dialog
-    v-model:visible="dialogVisible"
+    v-model:visible="shown"
     modal
     :closable="!saving"
     :close-on-escape="!saving"

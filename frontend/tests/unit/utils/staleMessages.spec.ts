@@ -47,3 +47,20 @@ describe('割当の照合: 根拠のグループが読めなければ、変わ�
     expect(classifyStaleness({ target, seenGroups, latestGroups: [latest] }).kind).toBe(kind)
   })
 })
+
+describe('根拠の必須属性が片側でも読めなければ、一致して見えても unknown', () => {
+  const full = { id: 1, name: 'A', targetRole: 'MEMBER', permissions: [] as string[] }
+  const noPermissions = { id: 1, name: 'A', targetRole: 'MEMBER' }
+  const noRole = { id: 1, name: 'A', permissions: [] as string[] }
+
+  it.each([
+    ['権限が両側とも無い', noPermissions, noPermissions],
+    ['対象ロールが両側とも無い', noRole, noRole],
+    ['見た側だけ権限が無い', noPermissions, full],
+    ['今の側だけ権限が無い', full, noPermissions],
+  ])('%s', (_, seen, latest) => {
+    const fingerprint = permissionGroupFingerprint(seen)
+    expect(classifyGroupStaleness(fingerprint, latest)).toBe('unknown')
+    expect(classifyStaleness({ target: () => ({ seen: 'x', latest: 'x' }), seenGroups: [[1, fingerprint]], latestGroups: [latest] }).kind).toBe('unknown')
+  })
+})

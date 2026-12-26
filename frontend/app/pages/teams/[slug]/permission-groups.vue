@@ -16,6 +16,7 @@ import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { useTeamShellContext } from '~/composables/useTeamShellContext'
 import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/useTeamMembers'
 import { fetchGroupsWithGrant, usePermissionGroupList, type ScopeGrant } from '~/composables/usePermissionGroupList'
+import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
 import { groupListScopes, providePageFlight } from '~/composables/useViewWriteOperations'
 
 definePageMeta({
@@ -55,7 +56,6 @@ const editable = computed(() => shellEditable.value && grant.value === 'editable
 const flight = providePageFlight()
 const showForm = ref(false)
 const editingId = ref<number | null>(null)
-const editingGroup = computed(() => groups.value.find(g => g.id === editingId.value) ?? null)
 
 function openCreate() {
   if (!editable.value || flight.busy) return
@@ -75,18 +75,22 @@ function closeForm() {
 }
 
 const dismiss = useDialogDismissal()
-// 操作できなくなったら、開いているダイアログと入力を捨てる(取得の失敗は画面の表示が理由になる)。
-watch(editable, (now) => {
-  if (now) return
-  if (loadFailed.value) closeForm()
-  else dismiss('forbidden', showForm.value, closeForm)
+// 閉じるのは、操作できなくなった・対象が削除されたと確定したときだけ。取得の一時的な失敗の間は、隠して入力を保つ。
+const interrupted = useDialogRetention({
+  loadFailed,
+  loadError,
+  grant: () => grant.value,
+  revoked: () => !shellEditable.value,
+  generation,
+  onLost: (explained) => {
+    if (explained) closeForm()
+    else dismiss('forbidden', showForm.value, closeForm)
+  },
+  onConfirmed: () => {
+    if (editingId.value !== null && !groups.value.some(row => row.id === editingId.value)) dismiss('gone', showForm.value, closeForm)
+  },
 })
-
-// 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
-watch([loadFailed, generation], () => {
-  if (loadFailed.value) closeForm()
-  else if (editingId.value !== null && !editingGroup.value) dismiss('gone', showForm.value, closeForm)
-})
+const editingGroup = useRetainedRow(() => groups.value, editingId, interrupted)
 
 onMounted(() => void load())
 // 別のチームへの移動は利用者の操作なので、知らせずに閉じる(下の操作可否の監視より先に閉じる)。
@@ -161,8 +165,9 @@ watch([canViewPermissionGroups, teamSlug], () => {
       <OrgPermissionGroupList v-else :groups="groups" :editable="editable" :busy="flight.busy" @edit="openEdit" />
     </SectionCard>
     <TeamPermissionGroupFormDialog
-      v-if="editable"
+      v-if="editable || interrupted"
       v-model:visible="showForm"
+      :interrupted="interrupted"
       :team-slug="teamSlug"
       :team-id="team?.numericId ?? null"
       :group="editingGroup"

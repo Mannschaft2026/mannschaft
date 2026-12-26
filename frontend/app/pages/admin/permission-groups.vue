@@ -19,10 +19,11 @@ import { ViewMismatchError, StaleBaselineError,
 } from '~/composables/useViewWriteOperations'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { captureScope } from '~/utils/captureScope'
+import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
 import { classifyGroupStaleness, STALE_MESSAGE_KEYS } from '~/utils/classifyStaleBaseline'
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
-import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+import { isReadableFingerprint, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /**
@@ -88,6 +89,8 @@ function listScopes(): string[] {
 type EditableState = 'checking' | 'editable' | 'readonly' | 'failed'
 type ResolvedEditable = { scope: string, state: Exclude<EditableState, 'checking'> }
 const scopeKey = () => `${apiScopeType.value}:${apiScopeId.value}`
+
+const dismiss = useDialogDismissal()
 
 /** 一覧と操作可否は、同じ取り直しで揃える（権限が変わった後に古い操作を出し続けない）。 */
 async function fetchGroupsWithEditable() {
@@ -180,9 +183,34 @@ async function retryEditable() {
 /** ファイル共有は範囲外。閉鎖中・開閉が未取得や取得失敗のときは選択肢を出さない。 */
 const fileOptionsAvailable = computed(() => featureFlags.closureState === 'open' && view.value === 'OPEN')
 
+const showAssignDialog = ref(false)
+const selectedGroup = ref<AdminPermissionGroup | null>(null)
+const assignUserId = ref<number | null>(null)
+/** 割当の対象の今の内容を確かめられていない（照合で判定できなかった）。 */
+const assignUnverified = ref(false)
+
 const showForm = ref(false)
 const editingId = ref<number | null>(null)
-const editingGroup = computed(() => groups.value.find(g => g.id === editingId.value) ?? null)
+/** 一覧や操作可否を一時的に確かめられない間は、ダイアログを隠して入力を保つ。 */
+const interrupted = useDialogRetention({
+  loadFailed,
+  grant: () => (editableState.value === 'checking' ? undefined : editableState.value),
+  generation,
+  // この画面は取得の失敗を「見つかりません」にしないので、403/404 の表示も一覧の失敗の区画が担う。
+  onLost: (explained) => {
+    if (!explained) {
+      dismiss('forbidden', showForm.value, closeForm)
+      dismiss('forbidden', showAssignDialog.value, closeAssign)
+    }
+    closeForm()
+    closeAssign()
+  },
+  onConfirmed: () => {
+    if (editingId.value !== null && !groups.value.some(row => row.id === editingId.value)) dismiss('gone', showForm.value, closeForm)
+    reconcileAssignGroup()
+  },
+})
+const editingGroup = useRetainedRow(() => groups.value, editingId, interrupted)
 
 function closeForm() {
   showForm.value = false
@@ -203,23 +231,6 @@ function submitForm(groupId: number | null, body: AdminPermissionGroupBody, form
     ? groupApi.createPermissionGroup(apiScope.value, body, formView)
     : groupApi.updatePermissionGroup(groupId, body, formView)
 }
-const dismiss = useDialogDismissal()
-// 取り直しに失敗した・編集中のグループが消えたときは、ダイアログを閉じる（新規作成に化けさせない）。
-watch([loadFailed, generation], () => {
-  if (loadFailed.value) {
-    closeForm()
-    // 取得失敗の表示が理由になる。
-    closeAssign()
-    return
-  }
-  if (editingId.value !== null && !editingGroup.value) dismiss('gone', showForm.value, closeForm)
-  reconcileAssignGroup()
-})
-
-const showAssignDialog = ref(false)
-const selectedGroup = ref<AdminPermissionGroup | null>(null)
-const assignUserId = ref<number | null>(null)
-
 /** 保存の成功。閉じた・スコープを切り替えた後は、ダイアログが知らせないので呼ばれない。 */
 function onSaved() {
   success(t('adminConsole.permissionGroups.saved'))
@@ -257,7 +268,7 @@ watch(loading, (now) => {
   if (saving.value) {
     if (writes.outcomeSettled()) closeAssign()
   }
-  else if (!assignUserId.value && !writes.announcingReload()) dismiss('reloaded', showAssignDialog.value, closeAssign)
+  else if (!interrupted.value && !assignUserId.value && !writes.announcingReload()) dismiss('reloaded', showAssignDialog.value, closeAssign)
   closingForReload = false
 })
 
@@ -266,15 +277,16 @@ const seenBefore = reactive(new Map<number, string>())
 function rememberSeen(group: AdminPermissionGroup) {
   if (!seenBefore.has(group.id)) seenBefore.set(group.id, permissionGroupFingerprint(group))
 }
-/**
- * 割当の対象の今の内容を確かめられていない。変わったとは扱わず、入力を残して送らせない。
- * 取り直して確定したら、一致なら送れるようにし、違えば閉じて知らせる。
- */
-const assignUnverified = ref(false)
 /** 見ていた内容と今の内容が違うと確定したら、閉じて知らせる。確かめられなければ送らせない。 */
 function dismissChanged(seen: AdminPermissionGroup, found: AdminPermissionGroup, isOpen: boolean) {
   const kind = classifyGroupStaleness(permissionGroupFingerprint(seen), found)
   if (!isOpen) return
+  // 開いた時点の内容が読めなかった場合は、比べる基準が無い。読めた内容を見てもらう基準にする。
+  if (!isReadableFingerprint(permissionGroupFingerprint(seen)) && isReadableFingerprint(permissionGroupFingerprint(found))) {
+    selectedGroup.value = found
+    assignUnverified.value = false
+    return
+  }
   assignUnverified.value = kind === 'unknown'
   if (kind !== 'target') return
   rememberSeen(seen)
@@ -292,10 +304,18 @@ function reconcileAssignGroup() {
   else dismissChanged(seen, found, true)
 }
 
+/** 割当の対象の内容を確かめられていない（照合で判定できない・開いた時点の内容が読めない）。入力は残して送らせない。 */
+const assignBlocked = computed(() => assignUnverified.value
+  || (!!selectedGroup.value && !isReadableFingerprint(permissionGroupFingerprint(selectedGroup.value))))
 /** このページの単一進行。進行中は、ほかの書き込みの開始を止める。 */
 const flight = providePageFlight()
 /** 割当ダイアログの保存状態。 */
 const { saving, inputsLocked, dialogVisible: assignDialogVisible, whileSaving } = useSavingDialog(flight, showAssignDialog)
+/** 中断の間は隠す。閉じてはいないので、入力は残る。 */
+const assignShown = computed({
+  get: () => assignDialogVisible.value && !interrupted.value,
+  set: (next: boolean) => { assignDialogVisible.value = next },
+})
 /** 表示中の一覧・操作可否を取り直している。 */
 const reloading = computed(() => listReloading.value || retryingEditable.value)
 const writes = useViewWriteOperations({
@@ -354,7 +374,6 @@ async function syncAssignGroup(groupId: number) {
     return
   }
   showError(t('adminConsole.permissionGroups.loadError'))
-  closeAssign()
 }
 /** 一覧の行の操作の送信可能条件（操作権限・対象の行がある。`allowed` は行の追加の条件）。 */
 function rowSendable(groupId: number, allowed: (group: AdminPermissionGroup) => boolean = () => true): string | null {
@@ -369,7 +388,7 @@ watch(() => showAssignDialog.value && assignGroupPending.value ? selectedGroup.v
   if (groupId !== null) void syncAssignGroup(groupId)
 })
 // 作成・編集ダイアログは自分で登録する。割当ダイアログは画面が持つので、ここで登録する。
-useInputRegistration(() => showAssignDialog.value)
+useInputRegistration(() => showAssignDialog.value && !interrupted.value)
 // ダイアログの開閉・対象の切替で、それより前の書き込みは今の画面の操作ではなくなる。
 // 取り直しのために割当を閉じるのは利用者の操作ではないので、数えない（拒否を知らせられるようにする）。
 watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiScopeType, apiScopeId], () => {
@@ -499,7 +518,7 @@ async function confirmAndDelete(group: AdminPermissionGroup) {
 }
 
 async function assignToUser() {
-  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value || assignUnverified.value || flight.busy) return
+  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value || assignBlocked.value || interrupted.value || flight.busy) return
   const groupId = selectedGroup.value.id
   const userId = assignUserId.value
   const scope = apiScope.value
@@ -537,15 +556,9 @@ function lapsePreparations() {
   assignSync.cancel()
 }
 onBeforeUnmount(lapsePreparations)
+// 操作できない間は、行の取り直しを待たない（ダイアログを閉じるかは `useDialogRetention` が決める）。
 watch(editable, (now) => {
-  if (now) return
-  resolving.cancel()
-  if (!loadFailed.value) {
-    dismiss('forbidden', showForm.value, closeForm)
-    dismiss('forbidden', showAssignDialog.value, closeAssign)
-  }
-  closeForm()
-  closeAssign()
+  if (!now) resolving.cancel()
 })
 
 watch([showAssignDialog, selectedGroup], () => assignSync.cancel(), { flush: 'sync' })
@@ -674,8 +687,9 @@ whenAdminGuardReady(ready, () => {
 
     <!-- 作成・編集ダイアログ（スコープの ADMIN 本人だけ。チーム・組織の画面と共通） -->
     <TeamPermissionGroupFormDialog
-      v-if="editable"
+      v-if="editable || interrupted"
       v-model:visible="showForm"
+      :interrupted="interrupted"
       :scope-type="apiScopeType === 'ORGANIZATION' ? 'organization' : 'team'"
       team-slug=""
       :team-id="apiScopeId"
@@ -696,8 +710,8 @@ whenAdminGuardReady(ready, () => {
 
     <!-- ユーザー割り当てダイアログ（スコープの ADMIN 本人だけ） -->
     <Dialog
-      v-if="editable"
-      v-model:visible="assignDialogVisible"
+      v-if="editable || interrupted"
+      v-model:visible="assignShown"
       :closable="!saving"
       :close-on-escape="!saving"
       :dismissable-mask="false"
@@ -720,7 +734,7 @@ whenAdminGuardReady(ready, () => {
         <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">
           {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
         </Message>
-        <div v-if="assignUnverified" class="space-y-2">
+        <div v-if="assignBlocked" class="space-y-2">
           <Message severity="warn" data-testid="admin-pg-assign-unverified">
             {{ t(STALE_MESSAGE_KEYS.group.unknown) }}
           </Message>
@@ -728,7 +742,7 @@ whenAdminGuardReady(ready, () => {
         </div>
         <div class="flex justify-end gap-2">
           <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text :disabled="saving" data-testid="admin-pg-assign-cancel" @click="showAssignDialog = false" />
-          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || reloading || assignWriting || assignGroupPending || assignRestricted || assignUnverified || flight.busy" @click="assignToUser" />
+          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || reloading || assignWriting || assignGroupPending || assignRestricted || assignBlocked || flight.busy" @click="assignToUser" />
         </div>
       </div>
     </Dialog>

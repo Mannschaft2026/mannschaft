@@ -141,7 +141,7 @@ describe.each(cases)(
 )
 
 describe('pages/admin permission-groups — 複製・割り当てのパラメータ', () => {
-  const group = { id: 3, name: 'G', description: null, permissions: [], memberCount: 0, createdAt: '2026-01-01T00:00:00' }
+  const group = { id: 3, name: 'G', description: null, targetRole: 'MEMBER', permissions: [], memberCount: 0, createdAt: '2026-01-01T00:00:00' }
   /** 一覧は group を返し、/me/permissions はスコープの ADMIN 本人（canGrantAdminOnlyPermissions=true）として返す。 */
   const asScopeAdmin = (url: string) => Promise.resolve(String(url).includes('/me/permissions')
     ? { data: { roleName: 'ADMIN', permissions: [], canGrantAdminOnlyPermissions: true } }

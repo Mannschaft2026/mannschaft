@@ -10,7 +10,7 @@ import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { useGenerationActivity } from '~/composables/useGenerationActivity'
-import { permissionGroupFingerprint, refreshedBaseline } from '~/utils/permissionGroupFingerprint'
+import { isReadableFingerprint, permissionGroupFingerprint, refreshedBaseline } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
 import { assignmentKey, classifyGroupStaleness, classifyStaleness, STALE_MESSAGE_KEYS, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
 
@@ -111,7 +111,9 @@ function stillAgreed(group: TeamPermissionGroup): boolean {
   if (seen === undefined) return false
   const kind = classifyGroupStaleness(seen, group)
   if (kind === 'none') agreed.set(group.id, refreshedBaseline(seen, now))
-  return kind !== 'target'
+  if (kind !== 'unknown') return kind === 'none'
+  // 内容を読めないまま選んだ分は、読めるようになったら見て選び直してもらう。今読めないだけなら判定を保留する。
+  return isReadableFingerprint(seen) || !isReadableFingerprint(now)
 }
 /** 前に同意した内容。`agreed` は反応性を持たないので、書き換わる契機（`unconfirmed` の更新）の後で読む。 */
 const agreedFingerprint = (id: number) => agreed.get(id)

@@ -109,6 +109,32 @@ describe('失効した要求の失敗は、親の画面を切り替えない', (
   })
 })
 
+describe('割当の照合: 並行取得の片方が失敗して終わったら、残りは副作用を起こさない', () => {
+  it.each([
+    ['対象の行が先に失敗し、グループ一覧が後から 403', /\/members(\?|$)/, /\/permission-groups$/, 403],
+    ['対象の行が先に失敗し、グループ一覧が後から 404', /\/members(\?|$)/, /\/permission-groups$/, 404],
+    ['グループ一覧が先に失敗し、対象の行が後から 403', /\/permission-groups$/, /\/members(\?|$)/, 403],
+  ] as const)('%s', async (_, first, later, status) => {
+    server.assignments = { 42: [] }
+    const w = await mountMember()
+    await w.find('[data-testid="pg-check-3"]').setValue(true)
+    let release = () => {}
+    const hold = new Promise<void>((resolve) => { release = resolve })
+    boundary.api.mockImplementation(async (url: string, o?: FakeRequest) => {
+      if (first.test(url)) throw apiError(500, 'COMMON_999')
+      if (!later.test(url)) return serve(url, o)
+      await hold
+      throw apiError(status, 'COMMON_999')
+    })
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    release()
+    await settle()
+    expect(useScopeNotFound().notFound.value).toBe(false)
+    expect(server.writes).toHaveLength(0)
+  })
+})
+
 describe('作成・編集: 判定できない照合は、入力を残して確定を待つ', () => {
   type Form = Awaited<ReturnType<typeof mountForm>>
   const nameInput = (w: Form) => w.find('[data-testid="pf-name"]').element as HTMLInputElement

@@ -30,15 +30,26 @@ export function permissionGroupFingerprint(group: object): string {
   const outOfScope = [...new Set([...permissions.filter(isOutOfScope), ...namesOf(source.retainedByExtendedScope)])].sort()
   const content: Array<readonly [string, unknown]> = SAVED_FIELDS
     .map(key => [key, source[key] ?? null] as const)
-  content.push(['permissions', inScope])
-  // 権限が未取得の応答は、空の権限とは区別する。
-  content.push(['permissionsKnown', Array.isArray(source.permissions)])
+  // 権限が未取得の応答（null）は、空の権限（[]）と区別する。
+  content.push(['permissions', Array.isArray(source.permissions) ? inScope : null])
   const hidden = source.restrictedByExtendedScope === true && outOfScope.length === 0
   return JSON.stringify({ content, outOfScope: hidden ? null : outOfScope } satisfies Fingerprint)
 }
 
 const parse = (fingerprint: string): Fingerprint | null =>
   fingerprint ? JSON.parse(fingerprint) as Fingerprint : null
+
+const contentValue = (fingerprint: Fingerprint, key: string): unknown =>
+  fingerprint.content.find(([name]) => name === key)?.[1]
+
+/**
+ * 照合の根拠に使える指紋か（必須属性の権限と対象ロールが読めた）。読めない指紋は、一致して見えても一致とは言えない。
+ */
+export function isReadableFingerprint(fingerprint: string): boolean {
+  const value = parse(fingerprint)
+  return value !== null && Array.isArray(contentValue(value, 'permissions'))
+    && typeof contentValue(value, 'targetRole') === 'string'
+}
 
 /** 2 つの指紋の保存内容が同じか。片方で範囲外が隠れていれば、範囲外は比べられないので違いにしない。 */
 export function sameGroupContent(seen: string, latest: string): boolean {
@@ -66,9 +77,6 @@ export interface GroupContentChange {
   readonly hidden: boolean
 }
 
-const contentValue = (fingerprint: Fingerprint, key: string): unknown =>
-  fingerprint.content.find(([name]) => name === key)?.[1]
-
 /**
  * 同意の根拠に見せる内容。`previous`（前に見た内容の指紋）があれば差分も返す。範囲外の権限は、前と今の両方で
  * 見えているときだけ差分にする（隠れていて分からなかったものを「追加」と言わない）。
@@ -83,7 +91,7 @@ export function groupContentChange(
   const shown = (names: readonly string[]) => names.filter(name => !hideNames.includes(name))
   const namesIn = (value: Fingerprint, both: boolean) =>
     [...namesOf(contentValue(value, 'permissions')), ...(both ? value.outOfScope ?? [] : [])]
-  const known = (value: Fingerprint) => contentValue(value, 'permissionsKnown') === true
+  const known = (value: Fingerprint) => Array.isArray(contentValue(value, 'permissions'))
   const current = known(after) ? namesIn(after, true) : null
   const changedText = (key: string): readonly [string, string] | undefined => {
     if (!before) return undefined

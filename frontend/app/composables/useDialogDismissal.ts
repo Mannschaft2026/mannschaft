@@ -13,16 +13,21 @@
  */
 export type DismissReason = 'gone' | 'changed' | 'refreshed' | 'reloaded' | 'forbidden' | 'pruned' | 'roleReverted' | 'inputRestored' | 'heldShown'
 
-const MESSAGES: Record<DismissReason, { key: string, severity: 'error' | 'warn' }> = {
-  gone: { key: 'teamAffiliations.group_form.closed_deleted', severity: 'error' },
-  changed: { key: 'teamAffiliations.group_form.changed_elsewhere', severity: 'error' },
-  refreshed: { key: 'teamAffiliations.group_form.refreshed_changed', severity: 'warn' },
-  reloaded: { key: 'teamAffiliations.group_form.closed_reloaded', severity: 'warn' },
-  forbidden: { key: 'teamAffiliations.group_form.closed_not_editable', severity: 'warn' },
-  pruned: { key: 'teamAffiliations.group_form.pruned_selection', severity: 'warn' },
-  roleReverted: { key: 'teamAffiliations.group_form.role_reverted', severity: 'warn' },
-  inputRestored: { key: 'teamAffiliations.group_form.input_restored', severity: 'warn' },
-  heldShown: { key: 'teamAffiliations.group_form.held_shown', severity: 'warn' },
+/**
+ * 閉じる・初期化する理由の対応表（この 1 か所だけ）。入力を捨ててよい根拠（`discards`）は、対象が変わった（`target`）か
+ * 操作権限を失った（`permission`）の確定だけ。`nothing` は入力を捨てない（空の入力で閉じる・一部を直して残す）。
+ * 取得の一時的な失敗・判定できない照合は理由にならないので、表に無い（`useDialogRetention` が入力を保つ）。
+ */
+export const DISMISSALS: Record<DismissReason, { key: string, severity: 'error' | 'warn', discards: 'target' | 'permission' | 'nothing' }> = {
+  gone: { key: 'teamAffiliations.group_form.closed_deleted', severity: 'error', discards: 'target' },
+  changed: { key: 'teamAffiliations.group_form.changed_elsewhere', severity: 'error', discards: 'target' },
+  refreshed: { key: 'teamAffiliations.group_form.refreshed_changed', severity: 'warn', discards: 'target' },
+  forbidden: { key: 'teamAffiliations.group_form.closed_not_editable', severity: 'warn', discards: 'permission' },
+  reloaded: { key: 'teamAffiliations.group_form.closed_reloaded', severity: 'warn', discards: 'nothing' },
+  pruned: { key: 'teamAffiliations.group_form.pruned_selection', severity: 'warn', discards: 'nothing' },
+  roleReverted: { key: 'teamAffiliations.group_form.role_reverted', severity: 'warn', discards: 'nothing' },
+  inputRestored: { key: 'teamAffiliations.group_form.input_restored', severity: 'warn', discards: 'nothing' },
+  heldShown: { key: 'teamAffiliations.group_form.held_shown', severity: 'warn', discards: 'nothing' },
 }
 
 export function useDialogDismissal() {
@@ -32,7 +37,7 @@ export function useDialogDismissal() {
   return (reason: DismissReason, isOpen: boolean, close?: () => void): void => {
     if (!isOpen) return
     close?.()
-    const { key, severity } = MESSAGES[reason]
+    const { key, severity } = DISMISSALS[reason]
     notification[severity](t(key))
   }
 }

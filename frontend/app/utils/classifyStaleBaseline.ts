@@ -8,7 +8,7 @@
  *   （`gone`）。入力を持ち越し、変わった分だけを選び直し、消えた分だけを外す。
  * - `unknown`: 対象の今の値が読めず判別できない。入力を持ち越し、読めた時点で全体を見直してもらう。
  */
-import { permissionGroupFingerprint, sameGroupContent } from '~/utils/permissionGroupFingerprint'
+import { isReadableFingerprint, permissionGroupFingerprint, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 
 export type Staleness =
   | { readonly kind: 'none' | 'target' | 'unknown' }
@@ -63,10 +63,10 @@ export function classifyStaleness(input: {
 /** 同意の対象がグループそのものの照合（編集・管理画面の割当・複製・削除）。`latest` は今の一覧の行（無ければ消えた）。 */
 export function classifyGroupStaleness(seen: string, latest: object | undefined): 'none' | 'target' | 'unknown' {
   if (!latest) return 'target'
-  if (sameGroupContent(seen, permissionGroupFingerprint(latest))) return 'none'
-  // 違いがあっても、権限・対象ロールが読めない応答では「変わった」と言えない。
-  const { permissions, targetRole } = latest as { permissions?: unknown, targetRole?: unknown }
-  return Array.isArray(permissions) && typeof targetRole === 'string' ? 'target' : 'unknown'
+  // 必須属性が片側でも読めなければ、一致・不一致を言わない（欠落同士は指紋が一致するので、先に確かめる）。
+  const now = permissionGroupFingerprint(latest)
+  if (!isReadableFingerprint(seen) || !isReadableFingerprint(now)) return 'unknown'
+  return sameGroupContent(seen, now) ? 'none' : 'target'
 }
 
 export type StaleKind = Exclude<Staleness['kind'], 'none'>

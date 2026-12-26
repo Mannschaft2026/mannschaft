@@ -377,7 +377,10 @@ export interface ViewWriteRequest {
    */
   sendable: () => string | null
   /** 送る直前の照合（不一致は `StaleBaselineError` などを投げる）。終わった時点で画面の破棄か `invalidate` があれば送らない。 */
-  /** `isLapsed` は、対象の切り替えでこの操作をやめた後か。やめた後は画面の状態を書き換えない。 */
+  /**
+   * `isLapsed` は、この照合の結果を使わなくなったか（対象の切り替えでやめた・照合が成功か失敗で終わった）。
+   * その後は画面の状態を書き換えない。並行して取る場合、片方の失敗で照合が終われば、残りの失敗は副作用を起こさない。
+   */
   verify?: (isLapsed: () => boolean) => Promise<void>
   /** 送る内容は呼び出し時の文脈で固定する（待った後の画面の値を読まない）。 */
   write: () => Promise<unknown>
@@ -787,9 +790,15 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     try {
       if (request.verify) {
         const verifying = session
+        /** この照合 1 回が終わった（成功・失敗・中断）。 */
+        let over = false
         // 待ち受けを先に始める（照合の開始と同時に失効しても取りこぼさない）。
-        const verified = beforeSend.until(Promise.resolve().then(() => request.verify!(() => session !== verifying)))
-        if (await verified.finally(stop) === LAPSED) throw new AbandonedWriteError()
+        const verified = beforeSend.until(Promise.resolve().then(() => request.verify!(() => over || session !== verifying)))
+        const outcome = await verified.finally(() => {
+          over = true
+          stop()
+        })
+        if (outcome === LAPSED) throw new AbandonedWriteError()
       }
       stop()
       // 送る直前の唯一の判定。照合の間に画面の破棄・`invalidate`・前提の変化があれば送らない
