@@ -204,7 +204,12 @@ watch(visible, (v) => {
           option-value="value"
           :placeholder="$t('kb.form.no_parent')"
           class="w-full"
-        />
+          overlay-class="w-min max-w-[calc(100vw-2rem)]"
+        >
+          <template #option="{ option }">
+            <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.label }}</span>
+          </template>
+        </Select>
       </div>
 
       <div>

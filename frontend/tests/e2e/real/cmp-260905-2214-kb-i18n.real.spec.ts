@@ -344,3 +344,86 @@ for (const kind of ['teams', 'organizations'] as const) {
     }
   })
 }
+
+/** ページ全体が横にはみ出さず、指定した要素の矩形が画面の中に収まる。 */
+async function expectNoOverflow(page: Page, state: string, ...boxes: Locator[]) {
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), { message: `${state}: 横のはみ出し(px)` })
+    .toBeLessThanOrEqual(0)
+  for (const box of boxes) {
+    await expect
+      .poll(async () => {
+        const rect = (await box.boundingBox())!
+        return Math.max(-rect.x, rect.x + rect.width - page.viewportSize()!.width)
+      }, { message: `${state}: 画面の外へ出た量(px)` })
+      .toBeLessThanOrEqual(0)
+  }
+}
+
+test('チームの ADMIN: 390px 幅で、空白のない長い題名とアイコンが横にはみ出さない', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+  const slug = await adminSlug(page, 'teams')
+  const base = kbUrl('teams', slug)
+  const { common, tree, detail } = messages('ja', 'kb') as Record<string, Record<string, string>>
+  const main = page.getByRole('main').last()
+  const mark = `kbwide${Date.now()}`
+  const long = mark.padEnd(100, 'x')
+  try {
+    const id = await createPage(page, base, long, 'ALL_MEMBERS', true)
+
+    // 詳細と削除の確認
+    await open(page, `/teams/${slug}/kb?page=${id}`, 'ja')
+    const heading = page.getByRole('heading', { name: long, exact: true })
+    await expect(heading).toBeVisible({ timeout: 60_000 })
+    await shot(page, info, 'wide-detail')
+    await expectNoOverflow(page, '詳細', heading)
+    await named(main, button('ja').delete!).click()
+    const confirm = page.getByRole('alertdialog')
+    await expect(confirm).toContainText(detail!.delete_confirm_message!)
+    await expectNoOverflow(page, '削除の確認', confirm)
+    await shot(page, info, 'wide-delete')
+    await confirm.locator('.p-confirmdialog-reject-button').click()
+    await expect(confirm).toHaveCount(0)
+
+    // 木の一覧と検索結果
+    await named(main, detail!.back_to_list!).click()
+    const item = main.getByRole('button').filter({ hasText: long })
+    await expect(item).toBeVisible()
+    await expectNoOverflow(page, '一覧')
+    await main.getByPlaceholder(tree!.search_placeholder!, { exact: true }).fill(mark)
+    await expect(item.getByRole('heading')).toBeVisible()
+    await shot(page, info, 'wide-search')
+    await expectNoOverflow(page, '検索結果', item.getByRole('heading'))
+
+    // 親ページの候補リスト
+    await named(page, common!.new_page!).click()
+    const form$ = page.getByRole('dialog').filter({ has: page.locator('textarea') })
+    await form$.locator('.p-select').last().click()
+    const option = page.getByRole('option').filter({ hasText: long })
+    await expect(option).toBeVisible()
+    await shot(page, info, 'wide-parent')
+    await expectNoOverflow(page, '親ページの候補', page.locator('.p-select-overlay'), option)
+    await option.click()
+    await expectNoOverflow(page, '親ページを選んだ後', form$)
+
+    // 長いアイコン（上限50字）でも、題名が潰れない
+    const title = `${mark} icon`
+    const res = await page.request.post(`${base}/pages`, { data: { title, icon: 'i'.repeat(50), accessLevel: 'ALL_MEMBERS' } })
+    expect(res.status(), '作成').toBe(201)
+    const iconId = ((await res.json()) as { data: KbPage }).data.id
+    await open(page, `/teams/${slug}/kb?page=${iconId}`, 'ja')
+    const titled = page.getByRole('heading', { name: title, exact: true })
+    await expect(titled).toBeVisible({ timeout: 60_000 })
+    await expectNoOverflow(page, '長いアイコンの詳細', titled)
+    expect((await titled.boundingBox())!.width, '詳細の題名の幅').toBeGreaterThan(150)
+    await named(main, detail!.back_to_list!).click()
+    const row = main.getByRole('button').filter({ hasText: title })
+    const rowTitle = row.getByText(title, { exact: true })
+    await expect(row).toBeVisible()
+    await expectNoOverflow(page, '長いアイコンの一覧')
+    expect((await rowTitle.boundingBox())!.width, '一覧の題名の幅').toBeGreaterThan(50)
+  } finally {
+    await cleanUp(page, base, mark)
+  }
+})

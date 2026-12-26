@@ -253,7 +253,7 @@ defineExpose({ refresh: () => loadPages() })
         class="flex items-start gap-3 rounded-xl border border-surface-300 bg-surface-0 p-4 text-left transition-shadow hover:shadow-sm dark:border-surface-600 dark:bg-surface-800"
         @click="emit('select', page)"
       >
-        <span v-if="page.icon" class="mt-0.5 text-lg">{{ page.icon }}</span>
+        <span v-if="page.icon" class="mt-0.5 max-w-[30%] shrink-0 text-lg [overflow-wrap:anywhere]">{{ page.icon }}</span>
         <i v-else class="pi pi-file mt-1 text-surface-400" />
 
         <div class="min-w-0 flex-1">
@@ -270,7 +270,7 @@ defineExpose({ refresh: () => loadPages() })
           </div>
 
           <!-- eslint-disable-next-line vue/no-v-html -->
-          <h3 class="text-sm font-semibold" v-html="highlightText(page.title, shownKeyword)" />
+          <h3 class="text-sm font-semibold [overflow-wrap:anywhere]" v-html="highlightText(page.title, shownKeyword)" />
 
           <div class="mt-1 flex items-center gap-3 text-xs text-surface-400">
             <span>{{ relativeTime(page.updatedAt) }}</span>

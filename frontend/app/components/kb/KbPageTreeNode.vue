@@ -57,7 +57,7 @@ function getStatusLabel(status: string): string {
         class="flex min-w-0 flex-1 items-center gap-2 text-left"
         @click="emit('select', node.page)"
       >
-        <span v-if="node.page.icon" class="text-base">{{ node.page.icon }}</span>
+        <span v-if="node.page.icon" class="max-w-[30%] shrink-0 truncate text-base">{{ node.page.icon }}</span>
         <i v-else class="pi pi-file text-sm text-surface-400" />
 
         <span class="truncate text-sm font-medium">{{ node.page.title }}</span>

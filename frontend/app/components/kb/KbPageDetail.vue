@@ -302,8 +302,8 @@ defineExpose({
       <!-- Title & Meta -->
       <div class="mb-4">
         <div class="mb-2 flex items-center gap-2">
-          <span v-if="page.icon" class="text-2xl">{{ page.icon }}</span>
-          <h2 class="text-xl font-bold">{{ page.title }}</h2>
+          <span v-if="page.icon" class="max-w-[30%] shrink-0 text-2xl [overflow-wrap:anywhere]">{{ page.icon }}</span>
+          <h2 class="min-w-0 text-xl font-bold [overflow-wrap:anywhere]">{{ page.title }}</h2>
         </div>
         <div class="flex flex-wrap items-center gap-3 text-sm text-surface-400">
           <span
@@ -325,7 +325,7 @@ defineExpose({
       <!-- eslint-disable vue/no-v-html -->
       <div
         v-if="page.body"
-        class="article-body text-sm leading-relaxed"
+        class="article-body break-words text-sm leading-relaxed"
         v-html="sanitizeHtml(page.body)"
       />
       <!-- eslint-enable vue/no-v-html -->
