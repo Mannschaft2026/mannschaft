@@ -27,6 +27,7 @@ import { ORG_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/us
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { canViewPermissionGroups as resolveCanViewPermissionGroups } from '~/utils/teamAffiliationAccess'
 import { useDetailReloadLock } from '~/utils/detailReloadLock'
+import { focusPageHeadingWhenReady, isFocusLost } from '~/utils/focusHandover'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -438,22 +439,46 @@ async function loadShellData() {
  * （無条件には解除しない）。資格が無ければ拒否のまま、入口判定の部品が詳細を取り直して「見つかりません」になる。
  */
 async function reevaluateChildAfterApproval() {
+  const handover = cancelChildFocusHandover()
   resetChildNotFound()
-  if (!isRouteDenied(route.path)) return
-  await navigateTo({ path: route.path, query: route.query, hash: route.hash, force: true }, { replace: true })
+  if (isRouteDenied(route.path)) {
+    await navigateTo({ path: route.path, query: route.query, hash: route.hash, force: true }, { replace: true })
+  }
+  await nextTick()
+  // 拒否が続くなら入口部品が残る（フォーカスはその部品が扱う）。子ページが出たら本文の見出しへ引き継ぐ
+  if (handover !== childFocusHandoverSeq || childNotFound.value) return
+  stopChildFocusHandover = focusPageHeadingWhenReady()
 }
 
-/** サポーターの承認後: 拒否で読み込みを打ち切ったシェルを最初からやり直す（CMP-261010-1128 AC-1128-33）。 */
-function reloadShellAfterApproval() {
+let childFocusHandoverSeq = 0
+let stopChildFocusHandover: (() => void) | undefined
+/** 子ページへのフォーカスの引き継ぎをやめる（次の承認・遷移・破棄）。戻り値は新しい世代。 */
+function cancelChildFocusHandover(): number {
+  stopChildFocusHandover?.()
+  stopChildFocusHandover = undefined
+  return ++childFocusHandoverSeq
+}
+
+const shellHeader = ref<{ focusHeading: () => void } | null>(null)
+
+/**
+ * サポーターの承認後: 拒否で読み込みを打ち切ったシェルを最初からやり直す（CMP-261010-1128 AC-1128-33）。
+ * 入口部品は取り外されるので、描いた後にヘッダの見出しへフォーカスを引き継ぐ（利用者が移した先は奪わない）。
+ */
+async function reloadShellAfterApproval() {
+  const slug = orgSlug.value
   detailDenied.value = false
   orgLoaded.value = false
   org.value = null
-  void loadShellData()
+  await loadShellData()
+  await nextTick()
+  if (orgSlug.value === slug && isFocusLost()) shellHeader.value?.focusHeading?.()
 }
 
 // 破棄されたインスタンスの解決待ち応答を失効させる。
 onBeforeUnmount(() => {
   ++loadShellDataSeq
+  cancelChildFocusHandover()
   // 無条件の reset にしない。スコープ切替・ブラウザバックでは新しいシェルと子ページの setup が
   // 本インスタンスの破棄より先に走るため、reset すると新しい子ページの 403 を捨ててしまう（AC-8）
   releaseChildNotFound()
@@ -478,6 +503,7 @@ watch(isShellRoute, (shell) => {
 //   取り直しの 403 を現世代のまま立てられるようにする（同一ページ・同一スコープなので誤置換にならない）
 let lastNotFoundPath = route.path
 watch(() => route.fullPath, () => {
+  cancelChildFocusHandover()
   if (route.path !== lastNotFoundPath) {
     lastNotFoundPath = route.path
     resetChildNotFound()
@@ -763,6 +789,7 @@ provideOrgShellContext({
       >
         <template #header>
           <OrgPageHeader
+            ref="shellHeader"
             :org="org"
             :org-id="orgSlug"
             :role-name="roleName"

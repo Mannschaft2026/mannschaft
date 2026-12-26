@@ -25,10 +25,10 @@ POST	/api/v1/activity-templates/{id}/duplicate	in	activity	ActivityTemplateContr
 GET	/api/v1/public/activities/{id}	in	activity	ActivityPublicController		1
 GET	/api/v1/public/organizations/{slug}/activities	in	activity	ActivityPublicController		1
 GET	/api/v1/public/teams/{teamId}/activities	in	activity	ActivityPublicController		1
-GET	/api/v1/system-admin/activity-template-presets	in	activity	SystemActivityPresetController		11
-POST	/api/v1/system-admin/activity-template-presets	in	activity	SystemActivityPresetController		11
-DELETE	/api/v1/system-admin/activity-template-presets/{id}	in	activity	SystemActivityPresetController		11
-PUT	/api/v1/system-admin/activity-template-presets/{id}	in	activity	SystemActivityPresetController		11
+GET	/api/v1/system-admin/activity-template-presets	in	activity	SystemActivityPresetController		10
+POST	/api/v1/system-admin/activity-template-presets	in	activity	SystemActivityPresetController		10
+DELETE	/api/v1/system-admin/activity-template-presets/{id}	in	activity	SystemActivityPresetController		10
+PUT	/api/v1/system-admin/activity-template-presets/{id}	in	activity	SystemActivityPresetController		10
 GET	/api/v1/admin/business-alerts/summary	in	admin	AdminBusinessAlertController		1
 GET	/api/v1/admin/dashboard	in	admin	AdminDashboardController		1
 GET	/api/v1/admin/feedbacks	in	admin	AdminFeedbackController		1
@@ -45,31 +45,31 @@ POST	/api/v1/admin/permission-groups/{id}/duplicate	in	admin	AdminPermissionGrou
 GET	/api/v1/feature-flags	in	admin	FeatureFlagController		6
 POST	/api/v1/feedbacks	in	admin	FeedbackController		1
 GET	/api/v1/public/feature-flags	in	admin	PublicFeatureFlagController		22
-GET	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
-POST	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		11
-DELETE	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		11
-PUT	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		11
-PATCH	/api/v1/system-admin/announcements/{id}/publish	in	admin	SystemAdminAnnouncementController		11
+GET	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		10
+POST	/api/v1/system-admin/announcements	in	admin	SystemAdminAnnouncementController		10
+DELETE	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		10
+PUT	/api/v1/system-admin/announcements/{id}	in	admin	SystemAdminAnnouncementController		10
+PATCH	/api/v1/system-admin/announcements/{id}/publish	in	admin	SystemAdminAnnouncementController		10
 GET	/api/v1/system-admin/batch	in	admin	SystemAdminBatchController		2
-GET	/api/v1/system-admin/batch-logs	in	admin	SystemAdminBatchLogController		11
+GET	/api/v1/system-admin/batch-logs	in	admin	SystemAdminBatchLogController		10
 GET	/api/v1/system-admin/batch/{name}/history	in	admin	SystemAdminBatchController		1
 GET	/api/v1/system-admin/batch/{name}/status	in	admin	SystemAdminBatchController		1
 POST	/api/v1/system-admin/batch/{name}/trigger	in	admin	SystemAdminBatchController		1
-GET	/api/v1/system-admin/beta-restriction	in	admin	SystemAdminBetaRestrictionController		11
-PUT	/api/v1/system-admin/beta-restriction	in	admin	SystemAdminBetaRestrictionController		11
-GET	/api/v1/system-admin/dashboard/organizations	in	admin	SystemAdminDashboardController		11
-PATCH	/api/v1/system-admin/dashboard/organizations/{organizationId}/freeze	in	admin	SystemAdminDashboardController		11
-PATCH	/api/v1/system-admin/dashboard/organizations/{organizationId}/unfreeze	in	admin	SystemAdminDashboardController		11
-GET	/api/v1/system-admin/dashboard/teams	in	admin	SystemAdminDashboardController		11
-GET	/api/v1/system-admin/dashboard/teams/deleted	in	admin	SystemAdminDashboardController		11
-GET	/api/v1/system-admin/dashboard/users	in	admin	SystemAdminDashboardController		11
+GET	/api/v1/system-admin/beta-restriction	in	admin	SystemAdminBetaRestrictionController		10
+PUT	/api/v1/system-admin/beta-restriction	in	admin	SystemAdminBetaRestrictionController		10
+GET	/api/v1/system-admin/dashboard/organizations	in	admin	SystemAdminDashboardController		10
+PATCH	/api/v1/system-admin/dashboard/organizations/{organizationId}/freeze	in	admin	SystemAdminDashboardController		10
+PATCH	/api/v1/system-admin/dashboard/organizations/{organizationId}/unfreeze	in	admin	SystemAdminDashboardController		10
+GET	/api/v1/system-admin/dashboard/teams	in	admin	SystemAdminDashboardController		10
+GET	/api/v1/system-admin/dashboard/teams/deleted	in	admin	SystemAdminDashboardController		10
+GET	/api/v1/system-admin/dashboard/users	in	admin	SystemAdminDashboardController		10
 GET	/api/v1/system-admin/email-outbox	in	admin	SystemAdminEmailOutboxController		1
 GET	/api/v1/system-admin/email-outbox/metrics	in	admin	SystemAdminEmailOutboxController		2
 GET	/api/v1/system-admin/email-outbox/{id}	in	admin	SystemAdminEmailOutboxController		2
 POST	/api/v1/system-admin/email-outbox/{id}/cancel	in	admin	SystemAdminEmailOutboxController		2
 POST	/api/v1/system-admin/email-outbox/{id}/retry	in	admin	SystemAdminEmailOutboxController		2
-GET	/api/v1/system-admin/feature-flags	in	admin	SystemAdminFeatureFlagController		11
-PUT	/api/v1/system-admin/feature-flags/{flagKey}	in	admin	SystemAdminFeatureFlagController		11
+GET	/api/v1/system-admin/feature-flags	in	admin	SystemAdminFeatureFlagController		10
+PUT	/api/v1/system-admin/feature-flags/{flagKey}	in	admin	SystemAdminFeatureFlagController		10
 GET	/api/v1/system-admin/feedbacks	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/respond	in	admin	SystemAdminFeedbackController		1
 PATCH	/api/v1/system-admin/feedbacks/{id}/status	in	admin	SystemAdminFeedbackController		1
@@ -78,14 +78,14 @@ GET	/api/v1/system-admin/gdpr/purge-status/export.csv	in	admin	SystemAdminGdprPu
 GET	/api/v1/system-admin/gdpr/purge-status/summary	in	admin	SystemAdminGdprPurgeController		1
 GET	/api/v1/system-admin/gdpr/purge-status/{userId}	in	admin	SystemAdminGdprPurgeController		1
 POST	/api/v1/system-admin/gdpr/purge-status/{userId}/retry/{domainName}	in	admin	SystemAdminGdprPurgeController		1
-GET	/api/v1/system-admin/maintenance-schedules	in	admin	SystemAdminMaintenanceController		11
-POST	/api/v1/system-admin/maintenance-schedules	in	admin	SystemAdminMaintenanceController		11
-DELETE	/api/v1/system-admin/maintenance-schedules/{id}	in	admin	SystemAdminMaintenanceController		11
-GET	/api/v1/system-admin/maintenance-schedules/{id}	in	admin	SystemAdminMaintenanceController		11
-PUT	/api/v1/system-admin/maintenance-schedules/{id}	in	admin	SystemAdminMaintenanceController		11
-POST	/api/v1/system-admin/maintenance-schedules/{id}/activate	in	admin	SystemAdminMaintenanceController		11
-PATCH	/api/v1/system-admin/maintenance-schedules/{id}/complete	in	admin	SystemAdminMaintenanceController		11
-GET	/api/v1/system-admin/notification-stats	in	admin	SystemAdminNotificationStatsController		11
+GET	/api/v1/system-admin/maintenance-schedules	in	admin	SystemAdminMaintenanceController		10
+POST	/api/v1/system-admin/maintenance-schedules	in	admin	SystemAdminMaintenanceController		10
+DELETE	/api/v1/system-admin/maintenance-schedules/{id}	in	admin	SystemAdminMaintenanceController		10
+GET	/api/v1/system-admin/maintenance-schedules/{id}	in	admin	SystemAdminMaintenanceController		10
+PUT	/api/v1/system-admin/maintenance-schedules/{id}	in	admin	SystemAdminMaintenanceController		10
+POST	/api/v1/system-admin/maintenance-schedules/{id}/activate	in	admin	SystemAdminMaintenanceController		10
+PATCH	/api/v1/system-admin/maintenance-schedules/{id}/complete	in	admin	SystemAdminMaintenanceController		10
+GET	/api/v1/system-admin/notification-stats	in	admin	SystemAdminNotificationStatsController		10
 GET	/api/v1/system-admin/security-scan/status	in	admin	SystemAdminSecurityScanController		1
 GET	/api/v1/system-admin/system-logs	in	admin	SystemAdminSystemLogController		1
 GET	/api/v1/settings/appearance	in	appearance	AppearanceSettingsController		6
@@ -346,7 +346,7 @@ GET	/api/v1/dashboard/unread-threads	in	dashboard	DashboardController		1
 GET	/api/v1/dashboard/upcoming-events	in	dashboard	DashboardController		1
 GET	/api/v1/dashboard/widgets	in	dashboard	DashboardController		4
 PUT	/api/v1/dashboard/widgets	in	dashboard	DashboardController		4
-GET	/api/v1/system-admin/timeline-digest/usage	in	digest	DigestAdminController		11
+GET	/api/v1/system-admin/timeline-digest/usage	in	digest	DigestAdminController		10
 GET	/api/v1/timeline-digest	in	digest	DigestController		2
 GET	/api/v1/timeline-digest/config	in	digest	DigestConfigController		2
 PUT	/api/v1/timeline-digest/config	in	digest	DigestConfigController		2
@@ -373,14 +373,14 @@ PUT	/api/v1/teams/{teamId}/effort-records/template-settings/{templateId}	in	effo
 DELETE	/api/v1/teams/{teamId}/effort-records/{shareId}	in	effortrecord	EffortTeamRecordController		1
 GET	/api/v1/teams/{teamId}/effort-records/{shareId}	in	effortrecord	EffortTeamRecordController		1
 GET	/api/v1/active-incidents	in	errorreport	ErrorReportController		1
-GET	/api/v1/system-admin/error-reports	in	errorreport	SystemAdminErrorReportController		13
+GET	/api/v1/system-admin/error-reports	in	errorreport	SystemAdminErrorReportController		12
 GET	/api/v1/system-admin/error-reports/assignable-users	in	errorreport	SystemAdminErrorReportController		1
-PATCH	/api/v1/system-admin/error-reports/bulk	in	errorreport	SystemAdminErrorReportController		11
+PATCH	/api/v1/system-admin/error-reports/bulk	in	errorreport	SystemAdminErrorReportController		10
 GET	/api/v1/system-admin/error-reports/config	in	errorreport	SystemAdminErrorReportController		1
 GET	/api/v1/system-admin/error-reports/kanban	in	errorreport	SystemAdminErrorReportController		1
-GET	/api/v1/system-admin/error-reports/stats	in	errorreport	SystemAdminErrorReportController		11
-GET	/api/v1/system-admin/error-reports/{id}	in	errorreport	SystemAdminErrorReportController		13
-PATCH	/api/v1/system-admin/error-reports/{id}	in	errorreport	SystemAdminErrorReportController		11
+GET	/api/v1/system-admin/error-reports/stats	in	errorreport	SystemAdminErrorReportController		10
+GET	/api/v1/system-admin/error-reports/{id}	in	errorreport	SystemAdminErrorReportController		12
+PATCH	/api/v1/system-admin/error-reports/{id}	in	errorreport	SystemAdminErrorReportController		10
 GET	/api/v1/system-admin/error-reports/{id}/ai-analyses	in	errorreport	SystemAdminErrorReportController		1
 POST	/api/v1/system-admin/error-reports/{id}/ai-analyses	in	errorreport	SystemAdminErrorReportController		1
 PATCH	/api/v1/system-admin/error-reports/{id}/assignee	in	errorreport	SystemAdminErrorReportController		1
@@ -406,7 +406,7 @@ POST	/api/v1/files/multipart/{uploadId}/complete	in	files	MultipartUploadControl
 POST	/api/v1/files/multipart/{uploadId}/part-url	in	files	MultipartUploadController		1
 GET	/api/v1/gallery/albums	in	gallery	PhotoAlbumController		2
 POST	/api/v1/gallery/albums	in	gallery	PhotoAlbumController		2
-POST	/api/v1/system-admin/gallery/regenerate-thumbnails	in	gallery	GalleryAdminController		11
+POST	/api/v1/system-admin/gallery/regenerate-thumbnails	in	gallery	GalleryAdminController		10
 POST	/api/v1/account/data-export	in	gdpr	GdprController		1
 GET	/api/v1/account/data-export/download	in	gdpr	GdprController		1
 GET	/api/v1/account/data-export/status	in	gdpr	GdprController		1
@@ -563,7 +563,7 @@ POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		1
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		7
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		14
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		57
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		61
 PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		3
@@ -579,7 +579,7 @@ DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		74
 GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
-DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
+DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		8
 PUT	/api/v1/organizations/{slug}/members/{userId}/permission-groups	in	organization	OrganizationController		2
 PATCH	/api/v1/organizations/{slug}/members/{userId}/role	in	organization	OrganizationController		2
 GET	/api/v1/organizations/{slug}/officers	in	organization	OrganizationExtendedProfileController		2
@@ -703,14 +703,14 @@ POST	/api/v1/safety-checks	in	safetycheck	SafetyCheckController		2
 POST	/api/v1/safety-checks/{safetyCheckId}/close	in	safetycheck	SafetyCheckController		2
 POST	/api/v1/safety-checks/{safetyCheckId}/remind	in	safetycheck	SafetyCheckController		2
 GET	/api/v1/safety-checks/{safetyCheckId}/results	in	safetycheck	SafetyCheckController		2
-GET	/api/v1/system-admin/safety-checks/presets	in	safetycheck	SafetyAdminController		11
-POST	/api/v1/system-admin/safety-checks/presets	in	safetycheck	SafetyAdminController		11
-DELETE	/api/v1/system-admin/safety-checks/presets/{presetId}	in	safetycheck	SafetyAdminController		11
-PATCH	/api/v1/system-admin/safety-checks/presets/{presetId}	in	safetycheck	SafetyAdminController		11
-GET	/api/v1/system-admin/safety-checks/templates	in	safetycheck	SafetyAdminController		11
-POST	/api/v1/system-admin/safety-checks/templates	in	safetycheck	SafetyAdminController		11
-DELETE	/api/v1/system-admin/safety-checks/templates/{templateId}	in	safetycheck	SafetyAdminController		11
-PATCH	/api/v1/system-admin/safety-checks/templates/{templateId}	in	safetycheck	SafetyAdminController		11
+GET	/api/v1/system-admin/safety-checks/presets	in	safetycheck	SafetyAdminController		10
+POST	/api/v1/system-admin/safety-checks/presets	in	safetycheck	SafetyAdminController		10
+DELETE	/api/v1/system-admin/safety-checks/presets/{presetId}	in	safetycheck	SafetyAdminController		10
+PATCH	/api/v1/system-admin/safety-checks/presets/{presetId}	in	safetycheck	SafetyAdminController		10
+GET	/api/v1/system-admin/safety-checks/templates	in	safetycheck	SafetyAdminController		10
+POST	/api/v1/system-admin/safety-checks/templates	in	safetycheck	SafetyAdminController		10
+DELETE	/api/v1/system-admin/safety-checks/templates/{templateId}	in	safetycheck	SafetyAdminController		10
+PATCH	/api/v1/system-admin/safety-checks/templates/{templateId}	in	safetycheck	SafetyAdminController		10
 DELETE	/api/v1/event-categories/{categoryId}	in	schedule	EventCategoryCommonController		11
 PATCH	/api/v1/event-categories/{categoryId}	in	schedule	EventCategoryCommonController		11
 GET	/api/v1/me/attendance-stats	in	schedule	ScheduleCommonController		11
@@ -872,7 +872,7 @@ POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		4
 GET	/api/v1/teams/slug-available	in	team	TeamController		7
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		14
-GET	/api/v1/teams/{slug}	in	team	TeamController		54
+GET	/api/v1/teams/{slug}	in	team	TeamController		58
 PATCH	/api/v1/teams/{slug}	in	team	TeamController		15
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
@@ -887,7 +887,7 @@ DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
 GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		72
 GET	/api/v1/teams/{slug}/members	in	team	TeamController		26
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
-DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7
+DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		8
 PUT	/api/v1/teams/{slug}/members/{userId}/permission-groups	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/members/{userId}/role	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/officers	in	team	TeamExtendedProfileController		2
@@ -916,15 +916,15 @@ POST	/api/v1/teams/{teamSlug}/org-invites/{membershipId}/accept	in	team	TeamOrgI
 POST	/api/v1/teams/{teamSlug}/org-invites/{membershipId}/reject	in	team	TeamOrgInviteController		1
 DELETE	/api/v1/teams/{teamSlug}/organizations/{orgSlug}	in	team	TeamOrgMembershipLeaveController		2
 GET	/api/v1/organizations/{slug}/modules	in	template	OrganizationModuleController		6
-GET	/api/v1/system-admin/modules	in	template	SystemAdminModuleController		11
-GET	/api/v1/system-admin/modules/{id}	in	template	SystemAdminModuleController		11
-PATCH	/api/v1/system-admin/modules/{id}/active	in	template	SystemAdminModuleController		11
-PATCH	/api/v1/system-admin/modules/{id}/level-availability	in	template	SystemAdminModuleController		11
-PATCH	/api/v1/system-admin/modules/{id}/paid-plan	in	template	SystemAdminModuleController		11
-GET	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		11
-POST	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		11
-DELETE	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		11
-PATCH	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		11
+GET	/api/v1/system-admin/modules	in	template	SystemAdminModuleController		10
+GET	/api/v1/system-admin/modules/{id}	in	template	SystemAdminModuleController		10
+PATCH	/api/v1/system-admin/modules/{id}/active	in	template	SystemAdminModuleController		10
+PATCH	/api/v1/system-admin/modules/{id}/level-availability	in	template	SystemAdminModuleController		10
+PATCH	/api/v1/system-admin/modules/{id}/paid-plan	in	template	SystemAdminModuleController		10
+GET	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		10
+POST	/api/v1/system-admin/templates	in	template	SystemAdminTemplateController		10
+DELETE	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		10
+PATCH	/api/v1/system-admin/templates/{id}	in	template	SystemAdminTemplateController		10
 GET	/api/v1/teams/{slug}/modules	in	template	TeamModuleController		7
 POST	/api/v1/timeline/attachments/upload-image-url	in	timeline	TimelineAttachmentController		2
 POST	/api/v1/timeline/attachments/upload-url	in	timeline	TimelineAttachmentController		2
@@ -993,44 +993,41 @@ PUT	/api/v1/me/ad-preferences	out	advertising	UserAdPreferencesController	A4	4
 POST	/api/v1/me/ad-reports	out	advertising	MeAdReportController	A4	4
 POST	/api/v1/spotlight/{creativeId}/view	out	advertising	SpotlightController	A4	4
 POST	/api/v1/spotlight/{creativeId}/visit	out	advertising	SpotlightController	A4	4
-GET	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdminController	A4	11
-POST	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdminController	A4	11
-DELETE	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	11
-PUT	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	11
-PATCH	/api/v1/system-admin/affiliate-configs/{id}/toggle	out	advertising	AffiliateConfigAdminController	A4	11
+GET	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdminController	A4	10
+POST	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdminController	A4	10
+DELETE	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	10
+PUT	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	10
+PATCH	/api/v1/system-admin/affiliate-configs/{id}/toggle	out	advertising	AffiliateConfigAdminController	A4	10
 POST	/api/v1/me/billing/contracts	out	billing	BillingContractController	A3-2	1
 POST	/api/v1/organizations/{orgId}/billing/contracts	out	billing	BillingContractController	A3-2	1
 GET	/api/v1/system-admin/billing/price-revisions	out	billing	PriceRevisionController	A3-2	1
 POST	/api/v1/system-admin/billing/price-revisions	out	billing	PriceRevisionController	A3-2	1
 POST	/api/v1/teams/{teamId}/billing/contracts	out	billing	BillingContractController	A3-2	1
 GET	/api/v1/committees/{committeeId}/members	out	committee	CommitteeController	A3-1	2
-GET	/api/v1/system-admin/template-wallpapers	out	family	SystemAdminWallpaperController	A4	11
-POST	/api/v1/system-admin/template-wallpapers	out	family	SystemAdminWallpaperController	A4	11
-DELETE	/api/v1/system-admin/template-wallpapers/{id}	out	family	SystemAdminWallpaperController	A4	11
-GET	/api/v1/system-admin/moderation/dashboard	out	moderation	SystemAdminModerationController	A4	11
-GET	/api/v1/system-admin/moderation/settings	out	moderation	SystemAdminModerationController	A4	11
-GET	/api/v1/system-admin/moderation/settings/history	out	moderation	SystemAdminModerationController	A4	11
-PUT	/api/v1/system-admin/moderation/settings/{key}	out	moderation	SystemAdminModerationController	A4	11
-POST	/api/v1/system-admin/moderation/templates	out	moderation	SystemAdminModerationController	A4	11
-DELETE	/api/v1/system-admin/moderation/templates/{id}	out	moderation	SystemAdminModerationController	A4	11
-PUT	/api/v1/system-admin/moderation/templates/{id}	out	moderation	SystemAdminModerationController	A4	11
-GET	/api/v1/system-admin/reports	out	moderation	SystemAdminReportController	A4	11
-GET	/api/v1/system-admin/users/{id}/violations	out	moderation	SystemAdminModerationController	A4	11
-PATCH	/api/v1/system-admin/users/{id}/yabai/unflag	out	moderation	SystemAdminModerationController	A4	11
-GET	/api/v1/system-admin/warning-re-reviews	out	moderation	SystemAdminModerationController	A4	11
-PATCH	/api/v1/system-admin/warning-re-reviews/{id}/review	out	moderation	SystemAdminModerationController	A4	11
-PATCH	/api/v1/system-admin/warnings/re-reviews/{id}/escalate	out	moderation	SystemAdminModerationController	A4	11
-GET	/api/v1/system-admin/yabai/unflag-requests	out	moderation	SystemAdminModerationController	A4	11
-PATCH	/api/v1/system-admin/yabai/unflag-requests/{id}/review	out	moderation	SystemAdminModerationController	A4	11
+GET	/api/v1/system-admin/moderation/dashboard	out	moderation	SystemAdminModerationController	A4	10
+GET	/api/v1/system-admin/moderation/settings	out	moderation	SystemAdminModerationController	A4	10
+GET	/api/v1/system-admin/moderation/settings/history	out	moderation	SystemAdminModerationController	A4	10
+PUT	/api/v1/system-admin/moderation/settings/{key}	out	moderation	SystemAdminModerationController	A4	10
+POST	/api/v1/system-admin/moderation/templates	out	moderation	SystemAdminModerationController	A4	10
+DELETE	/api/v1/system-admin/moderation/templates/{id}	out	moderation	SystemAdminModerationController	A4	10
+PUT	/api/v1/system-admin/moderation/templates/{id}	out	moderation	SystemAdminModerationController	A4	10
+GET	/api/v1/system-admin/reports	out	moderation	SystemAdminReportController	A4	10
+GET	/api/v1/system-admin/users/{id}/violations	out	moderation	SystemAdminModerationController	A4	10
+PATCH	/api/v1/system-admin/users/{id}/yabai/unflag	out	moderation	SystemAdminModerationController	A4	10
+GET	/api/v1/system-admin/warning-re-reviews	out	moderation	SystemAdminModerationController	A4	10
+PATCH	/api/v1/system-admin/warning-re-reviews/{id}/review	out	moderation	SystemAdminModerationController	A4	10
+PATCH	/api/v1/system-admin/warnings/re-reviews/{id}/escalate	out	moderation	SystemAdminModerationController	A4	10
+GET	/api/v1/system-admin/yabai/unflag-requests	out	moderation	SystemAdminModerationController	A4	10
+PATCH	/api/v1/system-admin/yabai/unflag-requests/{id}/review	out	moderation	SystemAdminModerationController	A4	10
 POST	/api/v1/organizations/{orgId}/notification-credits/payment-intents	out	notification	NotificationCreditPaymentIntentController	A4	1
 GET	/api/v1/organizations/{orgId}/notification-credits/saved-cards	out	notification	NotificationCreditSavedCardController	A4	1
-POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentController	A3-2	11
-GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	11
+POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentController	A3-2	10
+GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	10
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
 GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	2
 POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
-GET	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	11
-POST	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	11
-DELETE	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	11
-GET	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	11
-PATCH	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	11
+GET	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	10
+POST	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	10
+DELETE	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	10
+GET	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	10
+PATCH	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	10

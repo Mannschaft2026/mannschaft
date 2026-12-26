@@ -12,6 +12,7 @@ import com.mannschaft.app.resident.entity.ResidentRegistryEntity;
 import com.mannschaft.app.resident.repository.DwellingUnitRepository;
 import com.mannschaft.app.resident.repository.ResidentRegistryRepository;
 import com.mannschaft.app.succession.SuccessionErrorCode;
+import com.mannschaft.app.succession.dto.MonitoringConsentState;
 import com.mannschaft.app.succession.dto.SignCovenantRequest;
 import com.mannschaft.app.succession.dto.SuccessionCovenantResponse;
 import com.mannschaft.app.succession.entity.SuccessionCovenantEntity;
@@ -103,6 +104,52 @@ class SuccessionCovenantServiceTest {
                 .unitType("STANDARD")
                 .build();
         setField(unit, "id", DWELLING_ID);
+    }
+
+    // ─── 見守り同意の状態（訪問記録からの読み取り）─────────────────
+
+    @Nested
+    @DisplayName("getMonitoringConsentState")
+    class GetMonitoringConsentState {
+
+        private SuccessionCovenantEntity covenant(String type, int signedMonth, boolean revoked) {
+            SuccessionCovenantEntity entity = SuccessionCovenantEntity.builder()
+                    .residentRegistryId(RESIDENT_ID).covenantType(type)
+                    .signedAt(LocalDateTime.of(2026, signedMonth, 1, 0, 0))
+                    .revokedAt(revoked ? LocalDateTime.of(2026, signedMonth, 2, 0, 0) : null)
+                    .build();
+            setField(entity, "id", UUID.randomUUID());
+            return entity;
+        }
+
+        private MonitoringConsentState stateOf(SuccessionCovenantEntity... covenants) {
+            when(covenantRepository.findByResidentRegistryIdAndDeletedAtIsNull(RESIDENT_ID))
+                    .thenReturn(List.of(covenants));
+            return service.getMonitoringConsentState(RESIDENT_ID);
+        }
+
+        @Test
+        @DisplayName("見守り同意の記録が無ければ、他の誓約があっても「有効なし・撤回なし」")
+        void none() {
+            assertThat(stateOf(covenant("PRIVACY_CONSENT", 1, false), covenant("PRIVACY_CONSENT", 2, true)))
+                    .isEqualTo(new MonitoringConsentState(null, false));
+        }
+
+        @Test
+        @DisplayName("撤回済みだけなら revoked")
+        void revokedOnly() {
+            assertThat(stateOf(covenant("MONITORING_CONSENT", 1, true), covenant("PRIVACY_CONSENT", 2, false)))
+                    .isEqualTo(new MonitoringConsentState(null, true));
+        }
+
+        @Test
+        @DisplayName("有効な同意があれば、撤回済みがあっても最新の有効な ID を返す")
+        void active() {
+            SuccessionCovenantEntity newest = covenant("MONITORING_CONSENT", 3, false);
+            assertThat(stateOf(covenant("MONITORING_CONSENT", 4, true), newest,
+                    covenant("MONITORING_CONSENT", 2, false)))
+                    .isEqualTo(new MonitoringConsentState(newest.getId(), false));
+        }
     }
 
     // ─── 署名（発行+署名一括）─────────────────────────────────
