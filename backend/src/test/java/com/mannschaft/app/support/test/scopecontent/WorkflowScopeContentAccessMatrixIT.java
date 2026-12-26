@@ -6,9 +6,13 @@ import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import com.mannschaft.app.support.test.scopecontent.ScopeContentMatrixTable.Route;
+import com.mannschaft.app.workflow.entity.WorkflowRequestApproverEntity;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
+import com.mannschaft.app.workflow.entity.WorkflowRequestStepEntity;
 import com.mannschaft.app.workflow.entity.WorkflowTemplateEntity;
+import com.mannschaft.app.workflow.repository.WorkflowRequestApproverRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
+import com.mannschaft.app.workflow.repository.WorkflowRequestStepRepository;
 import com.mannschaft.app.workflow.repository.WorkflowTemplateRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -37,7 +41,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 本戦役前どおり 2xx、在籍サポーター・GUEST・部外者・他チーム・他組織は部外者と同一応答（status・error.code・error.message）。</p>
  *
  * <p>申請は<b>在籍のない GUEST</b>が申請者の申請を seed する。申請者本人の「高速パス」にも上限が AND されること
- * （非公開チームでは申請者でも在籍が無ければ部外者と同一応答）を表の GUEST の行で固定する。</p>
+ * （非公開チームでは申請者でも在籍が無ければ部外者と同一応答）を表の GUEST の行で固定する。申請の詳細は申請者本人・承認者・
+ * 管理者にしか見えないため、MEMBER と SUPPORTER を承認者にし、承認者の経路にも上限が AND されることを SUPPORTER の行で固定する。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("V-0159-W8-2: ワークフローの閲覧上限 Matrix（AC-25 への寄与）")
@@ -47,6 +52,8 @@ class WorkflowScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
 
     @Autowired private WorkflowTemplateRepository templateRepository;
     @Autowired private WorkflowRequestRepository requestRepository;
+    @Autowired private WorkflowRequestStepRepository stepRepository;
+    @Autowired private WorkflowRequestApproverRepository approverRepository;
     @Autowired private FeatureFlagRepository featureFlagRepository;
     @Autowired private CacheManager cacheManager;
     @Autowired private PlatformTransactionManager tm;
@@ -86,6 +93,12 @@ class WorkflowScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
         requestId = requestRepository.save(WorkflowRequestEntity.builder()
                 .templateId(templateId).scopeType("teams").scopeId(fx.teamId).title("上限試練の申請")
                 .requestedBy(fx.user(Actor.GUEST)).build()).getId();
+        Long stepId = stepRepository.save(WorkflowRequestStepEntity.builder()
+                .requestId(requestId).stepOrder(1).build()).getId();
+        for (Actor approver : new Actor[]{Actor.MEMBER, Actor.SUPPORTER}) {
+            approverRepository.save(WorkflowRequestApproverEntity.builder()
+                    .requestStepId(stepId).approverUserId(fx.user(approver)).build());
+        }
         otherTeamRequestId = requestRepository.save(WorkflowRequestEntity.builder()
                 .templateId(otherTemplate).scopeType("teams").scopeId(fx.otherTeamId).title("上限試練の他チーム申請")
                 .requestedBy(fx.user(Actor.OTHER_TEAM_MEMBER)).build()).getId();
