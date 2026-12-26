@@ -303,7 +303,7 @@ class ShiftBudgetAllocationRepositoryTest extends AbstractMySqlIntegrationTest {
     }
 
     @Nested
-    @DisplayName("findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc — 一覧取得")
+    @DisplayName("findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDescIdDesc — 一覧取得")
     class ListByOrganization {
 
         @Test
@@ -325,7 +325,7 @@ class ShiftBudgetAllocationRepositoryTest extends AbstractMySqlIntegrationTest {
 
             Pageable page = PageRequest.of(0, 10);
             List<ShiftBudgetAllocationEntity> result =
-                    repository.findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc(ORG_A, page);
+                    repository.findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDescIdDesc(ORG_A, page);
 
             assertThat(result).hasSize(3);
             assertThat(result.get(0).getPeriodStart()).isEqualTo(LocalDate.of(2026, 6, 1));
