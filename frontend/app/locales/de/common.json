@@ -4067,7 +4067,8 @@
     "banner": {
       "read_only": "Der Dienst ist nur lesbar. Speichern und Ändern sind derzeit nicht möglich.",
       "upcoming": "Angekündigte Wartung",
-      "period": "{start} – {end}"
+      "period": "{start} – {end}",
+      "stopped": "Der Dienst ist derzeit nicht verfügbar, ausgenommen Betreiberaufgaben."
     },
     "mode": {
       "read_only": "Nur lesen",

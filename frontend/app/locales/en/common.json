@@ -4067,7 +4067,8 @@
     "banner": {
       "read_only": "The service is read-only. You cannot save or change anything right now.",
       "upcoming": "Scheduled maintenance",
-      "period": "{start} – {end}"
+      "period": "{start} – {end}",
+      "stopped": "The service is currently unavailable except for operator tasks."
     },
     "mode": {
       "read_only": "Read-only",

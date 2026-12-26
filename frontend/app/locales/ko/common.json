@@ -4067,7 +4067,8 @@
     "banner": {
       "read_only": "현재는 열람만 가능합니다. 저장이나 변경은 할 수 없습니다.",
       "upcoming": "점검 예고",
-      "period": "{start} ~ {end}"
+      "period": "{start} ~ {end}",
+      "stopped": "운영 작업을 제외하고 현재 서비스를 이용할 수 없습니다."
     },
     "mode": {
       "read_only": "열람만 가능",

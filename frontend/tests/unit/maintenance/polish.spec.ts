@@ -75,7 +75,10 @@ describe('覆わない画面の停止中バナー', () => {
     external.route.current!.path = '/admin/maintenance'
     respond(status('MAINTENANCE'))
     await mount()
-    expect(q('maintenance-stopped-banner')?.textContent).toContain(useNuxtApp().$i18n.t('maintenance_mode.screen.title'))
+    const banner = q('maintenance-stopped-banner')!.textContent
+    expect(banner).toContain(useNuxtApp().$i18n.t('maintenance_mode.screen.title'))
+    expect(banner).toContain('運営の操作を除き、現在サービスを利用できません。')
+    expect(banner).not.toContain('自動で元に戻ります')
     external.route.current!.path = '/dashboard'
     await flushPromises()
     expect(q('maintenance-screen')).not.toBeNull()

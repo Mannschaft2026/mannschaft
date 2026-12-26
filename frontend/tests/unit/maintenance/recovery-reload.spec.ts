@@ -106,6 +106,23 @@ describe('復旧時の読み直し', () => {
     expect(external.reload).not.toHaveBeenCalled()
   })
 
+  it('開いて60秒後の定期取得が断られても、画面の読み込みの失敗とはみなさない', async () => {
+    await mount()
+    await advance(60_000)
+    apiStopped()
+    await get()
+    await stopAndRecover()
+    expect(external.reload).not.toHaveBeenCalled()
+  })
+
+  it('開いた直後の GET が断られたら、復旧で読み直す', async () => {
+    await mount()
+    apiStopped()
+    await get()
+    await stopAndRecover()
+    expect(external.reload).toHaveBeenCalledTimes(1)
+  })
+
   it('GET をしていない画面は読み直さない', async () => {
     await mount()
     await stopAndRecover()

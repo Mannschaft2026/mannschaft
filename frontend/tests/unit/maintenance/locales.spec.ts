@@ -14,6 +14,7 @@ const KEYS: Record<string, string[]> = {
     'maintenance_mode.banner.read_only',
     'maintenance_mode.banner.upcoming',
     'maintenance_mode.banner.period',
+    'maintenance_mode.banner.stopped',
     'maintenance_mode.screen.admin_link',
     'maintenance_mode.screen.operator_login',
     'maintenance_mode.mode.read_only',

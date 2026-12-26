@@ -14,7 +14,9 @@ const MAX_RETRY_AFTER_SECONDS = 3600
 export function maintenancePagePath(method: string, rawPath: string): string | null {
   const url = new URL(rawPath.startsWith('/') ? `http://page.invalid${rawPath}` : rawPath)
   if (url.pathname === ERROR_RENDER_PATH) {
-    return new URL(`http://page.invalid${url.searchParams.get('url') || '/'}`).pathname
+    // 外から直接要求されると url は任意の値になる。解釈できなければトップとみなす
+    const original = `http://page.invalid${url.searchParams.get('url') || '/'}`
+    return URL.canParse(original) ? new URL(original).pathname : '/'
   }
   return isPageRequest(method, rawPath) ? url.pathname : null
 }

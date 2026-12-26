@@ -4067,7 +4067,8 @@
     "banner": {
       "read_only": "現在は閲覧のみ可能です。保存や変更はできません",
       "upcoming": "メンテナンス予告",
-      "period": "{start} 〜 {end}"
+      "period": "{start} 〜 {end}",
+      "stopped": "運営の操作を除き、現在サービスを利用できません。"
     },
     "mode": {
       "read_only": "閲覧のみ",

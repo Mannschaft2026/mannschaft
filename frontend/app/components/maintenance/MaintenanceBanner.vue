@@ -53,7 +53,7 @@ function modeLabel(mode: string | undefined) {
     <Message v-if="stoppedNotice" severity="warn" icon="pi pi-wrench" data-testid="maintenance-stopped-banner">
       <div class="min-w-0 [overflow-wrap:anywhere]">
         <p class="font-semibold">{{ $t('maintenance_mode.screen.title') }}</p>
-        <p class="text-sm">{{ $t('maintenance_mode.screen.description') }}</p>
+        <p class="text-sm">{{ $t('maintenance_mode.banner.stopped') }}</p>
         <p v-if="endsAtLabel" class="text-sm" data-allow-mismatch="text">
           {{ $t('maintenance_mode.screen.ends_at', { time: endsAtLabel }) }}
         </p>

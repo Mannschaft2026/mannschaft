@@ -327,15 +327,16 @@ export function useApi() {
     retryStatusCodes: [401],
 
     onResponse({ options, response }) {
-      const meta = options as typeof options & { _maintenancePage?: number }
+      const meta = options as typeof options & { _maintenancePage?: number | null }
       if (response.ok && isRead(options.method) && meta._maintenancePage !== undefined) {
         notePageReadSucceeded(meta._maintenancePage)
       }
     },
 
     onRequest({ options }) {
-      const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot, _maintenancePage?: number }
-      meta._maintenancePage ??= currentMaintenancePage()
+      const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot, _maintenancePage?: number | null }
+      // 再試行でも最初に始めた時点の扱いを保つ
+      if (meta._maintenancePage === undefined) meta._maintenancePage = currentMaintenancePage()
       meta._authSessionSnapshot ??= session.capture()
       if (!session.current(meta._authSessionSnapshot) || options.signal?.aborted) throw new Error('AUTH_SESSION_CHANGED')
       // CMP-261113-1507: BE は未ログイン時に Accept-Language でエラー文言の言語を決める（ログイン済みは users.locale 優先）。
@@ -503,7 +504,7 @@ export function useApi() {
         : undefined
       if (stopped && isMaintenanceErrorCode(stopped.code)) {
         requestMaintenanceStatusRefresh()
-        const meta = options as typeof options & { userInitiated?: boolean, _maintenancePage?: number }
+        const meta = options as typeof options & { userInitiated?: boolean, _maintenancePage?: number | null }
         if (stopped.code === SERVICE_UNDER_MAINTENANCE_CODE && isRead(options.method) && meta._maintenancePage !== undefined) {
           notePageReadRefused(meta._maintenancePage)
           if (import.meta.server) {

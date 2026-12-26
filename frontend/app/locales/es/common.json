@@ -4067,7 +4067,8 @@
     "banner": {
       "read_only": "El servicio está en modo de solo lectura. No se puede guardar ni modificar.",
       "upcoming": "Aviso de mantenimiento",
-      "period": "{start} – {end}"
+      "period": "{start} – {end}",
+      "stopped": "El servicio no está disponible en este momento, salvo para las tareas del operador."
     },
     "mode": {
       "read_only": "Solo lectura",

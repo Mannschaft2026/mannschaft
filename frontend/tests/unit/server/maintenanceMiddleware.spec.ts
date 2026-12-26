@@ -70,6 +70,10 @@ describe('停止中のページ要求の応答', () => {
     expect(res.retryAfter).toBeUndefined()
   })
 
+  it('/__nuxt_error の url が解釈できない値でも落ちず、/ とみなす', async () => {
+    expect((await request(errorRender(':x'), stopped())).status).toBe(503)
+  })
+
   it('API の要求は何もしない', async () => {
     await request('/api/v1/things', stopped())
     expect(fetchStatus).not.toHaveBeenCalled()

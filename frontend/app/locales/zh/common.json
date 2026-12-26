@@ -4067,7 +4067,8 @@
     "banner": {
       "read_only": "当前仅可浏览，无法保存或修改。",
       "upcoming": "维护预告",
-      "period": "{start} 至 {end}"
+      "period": "{start} 至 {end}",
+      "stopped": "除运营操作外，当前无法使用本服务。"
     },
     "mode": {
       "read_only": "仅可浏览",
