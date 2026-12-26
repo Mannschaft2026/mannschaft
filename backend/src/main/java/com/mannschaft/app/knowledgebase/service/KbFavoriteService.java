@@ -79,15 +79,14 @@ public class KbFavoriteService {
 
     /**
      * お気に入りを削除する（物理削除）。登録後に見えなくなった・削除されたページも、自分の登録は外せる。
-     * 別スコープのページは KB_001。
+     *
+     * <p>別スコープのページ（論理削除済みを含む）の登録は消さない。ページ番号の有無を推測させないため、
+     * 別スコープ・不在・未登録のいずれもエラーにせず何もしない（応答は常に同じ）。</p>
      */
     @Transactional
     public void removeFavorite(Long pageId, String scopeType, Long scopeId, Long userId) {
-        boolean inOtherScope = pageRepository.findById(pageId)
-                .filter(p -> !p.getScopeType().equals(scopeType) || !p.getScopeId().equals(scopeId))
-                .isPresent();
-        if (inOtherScope) {
-            throw new BusinessException(KnowledgeBaseErrorCode.KB_001);
+        if (pageRepository.countInOtherScope(pageId, scopeType, scopeId) > 0) {
+            return;
         }
 
         favoriteRepository.findByKbPageIdAndUserId(pageId, userId)

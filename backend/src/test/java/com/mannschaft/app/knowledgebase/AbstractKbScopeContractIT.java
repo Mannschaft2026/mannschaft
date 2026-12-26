@@ -105,6 +105,10 @@ abstract class AbstractKbScopeContractIT extends AbstractMySqlIntegrationTest {
                 + scopeId + "/knowledge-base";
     }
 
+    private String scopeTable() {
+        return scopeType() == ScopeType.TEAM ? "teams" : "organizations";
+    }
+
     private Long insertScope(String name, String slug) {
         return scopeType() == ScopeType.TEAM ? TeamOrgFixtureHelper.insertTeam(em, name, slug)
                 : TeamOrgFixtureHelper.insertOrganization(em, name, slug);
@@ -332,7 +336,7 @@ abstract class AbstractKbScopeContractIT extends AbstractMySqlIntegrationTest {
     // ───────── AC-8 取り違え ─────────
 
     @Test
-    @DisplayName("AC-8: 別スコープ・別種別のページ ID を渡した要求は全操作で 404")
+    @DisplayName("AC-8: 別スコープ・別種別のページ ID を渡した要求は、ブックマーク解除を除く全操作で 404")
     void 取り違えは404() throws Exception {
         for (Long foreign : foreignPages()) {
             Long revision = revision(foreign, 1, "本文", users.get(Actor.ADMIN));
@@ -347,7 +351,6 @@ abstract class AbstractKbScopeContractIT extends AbstractMySqlIntegrationTest {
                     call(Actor.ADMIN, HttpMethod.POST, page + "/pin", null),
                     call(Actor.ADMIN, HttpMethod.DELETE, page + "/pin", null),
                     call(Actor.ADMIN, HttpMethod.POST, page + "/favorite", null),
-                    call(Actor.ADMIN, HttpMethod.DELETE, page + "/favorite", null),
                     call(Actor.ADMIN, HttpMethod.GET, page + "/revisions", null),
                     call(Actor.ADMIN, HttpMethod.GET, page + "/revisions/" + revision, null),
                     call(Actor.ADMIN, HttpMethod.POST, page + "/revisions/" + revision + "/restore", null));
@@ -356,6 +359,30 @@ abstract class AbstractKbScopeContractIT extends AbstractMySqlIntegrationTest {
                 assertThat(results.get(i).code()).as("操作 " + i).isEqualTo("KB_001");
             }
         }
+    }
+
+    @Test
+    @DisplayName("AC-8: ブックマーク解除はスコープ違い・不存在・未登録のどれも同じ 204 で、スコープ違いの登録は残る")
+    void ブックマーク解除の応答は存在を漏らさない() throws Exception {
+        Res unregistered = unfavorite(page("未登録", null, PageAccessLevel.ALL_MEMBERS, PageStatus.PUBLISHED));
+        assertThat(unregistered.status()).isEqualTo(204);
+        assertThat(unfavorite(Long.MAX_VALUE)).as("不存在").isEqualTo(unregistered);
+        for (Long foreign : foreignPages()) {
+            jdbc.update("INSERT INTO kb_page_favorites (kb_page_id, user_id, created_at) VALUES (?, ?, NOW())",
+                    foreign, users.get(Actor.MEMBER));
+            assertThat(unfavorite(foreign)).as("スコープ違い").isEqualTo(unregistered);
+            jdbc.update("UPDATE kb_pages SET deleted_at = NOW() WHERE id = ?", foreign);
+            assertThat(unfavorite(foreign)).as("スコープ違い（削除済み）").isEqualTo(unregistered);
+            assertThat(favoriteCount(foreign)).as("別スコープの登録は残る").isEqualTo(1);
+        }
+    }
+
+    private Res unfavorite(Long pageId) throws Exception {
+        return call(Actor.MEMBER, HttpMethod.DELETE, "/pages/" + pageId + "/favorite", null);
+    }
+
+    private Integer favoriteCount(Long pageId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM kb_page_favorites WHERE kb_page_id = ?", Integer.class, pageId);
     }
 
     // ───────── AC-9 / AC-15 / AC-21 / AC-22 認可 ─────────
@@ -625,7 +652,8 @@ abstract class AbstractKbScopeContractIT extends AbstractMySqlIntegrationTest {
         String segment = scopeType() == ScopeType.TEAM ? "/teams/" : "/organizations/";
         assertThat(item.path("available").asBoolean()).isTrue();
         assertThat(item.path("displayName").asText()).isEqualTo("題名");
-        assertThat(item.path("pageUrl").asText()).isEqualTo(segment + scopeId + "/kb?page=" + id);
+        String slug = jdbc.queryForObject("SELECT slug FROM " + scopeTable() + " WHERE id = ?", String.class, scopeId);
+        assertThat(item.path("pageUrl").asText()).isEqualTo(segment + slug + "/kb?page=" + id);
         assertThat(item.path("canEdit").asBoolean()).isFalse();
         assertThat(widget(Actor.ADMIN).get(0).path("canEdit").asBoolean()).isTrue();
 
