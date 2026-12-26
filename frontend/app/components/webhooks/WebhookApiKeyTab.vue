@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
 import { datePickerInputDescription, useDatePickerManualValidation } from '~/composables/useDatePickerManualValidation'
-import type { ApiKeyResponse, ApiKeyIssueResult } from '~/types/webhook'
+import type { ApiKeyIssuedResponse, ApiKeyResponse, ApiKeyScopePermission } from '~/types/webhook'
 
 const props = defineProps<{
   scopeType: 'ORGANIZATION' | 'TEAM'
@@ -16,28 +16,25 @@ const { resolveScopeNumericId } = useScopeNumericId()
 const { success, error: showError } = useNotification()
 const { formatDate } = useDatetime()
 
-const API_KEY_PERMISSIONS = computed(() => [
-  { key: 'read:members', label: t('webhook.api_key.read_members') },
-  { key: 'write:members', label: t('webhook.api_key.write_members') },
-  { key: 'read:schedule', label: t('webhook.api_key.read_schedule') },
-  { key: 'write:schedule', label: t('webhook.api_key.write_schedule') },
-  { key: 'read:posts', label: t('webhook.api_key.read_posts') },
-  { key: 'write:posts', label: t('webhook.api_key.write_posts') },
-  { key: 'read:payments', label: t('webhook.api_key.read_payments') },
-  { key: 'write:payments', label: t('webhook.api_key.write_payments') },
+const SCOPE_PERMISSIONS = computed<{ value: ApiKeyScopePermission; label: string }[]>(() => [
+  { value: 'READ_ONLY', label: t('webhook.api_key.read_only') },
+  { value: 'READ_WRITE', label: t('webhook.api_key.read_write') },
 ])
+function scopePermissionLabel(value: ApiKeyScopePermission) {
+  return SCOPE_PERMISSIONS.value.find((p) => p.value === value)?.label
+}
 
 // ===== API キー =====
 const apiKeys = ref<ApiKeyResponse[]>([])
 const apiKeysLoading = ref(false)
 const showApiKeyDialog = ref(false)
 const showApiKeyResult = ref(false)
-const issuedApiKey = ref<ApiKeyIssueResult | null>(null)
+const issuedApiKey = ref<ApiKeyIssuedResponse | null>(null)
 const apiKeySaving = ref(false)
 const apiKeyDeleting = ref<number | null>(null)
 const showDeleteApiKeyConfirm = ref(false)
 const deletingApiKey = ref<ApiKeyResponse | null>(null)
-const selectedPermissions = ref<string[]>([])
+const selectedPermission = ref<ApiKeyScopePermission>('READ_ONLY')
 
 const apiKeySchema = z.object({
   name: z
@@ -80,35 +77,26 @@ async function loadApiKeys() {
 }
 
 function openIssueApiKey() {
-  selectedPermissions.value = []
+  selectedPermission.value = 'READ_ONLY'
   resetApiKeyForm()
   resetExpiresAtValidation()
   showApiKeyDialog.value = true
-}
-
-function togglePermission(key: string) {
-  const idx = selectedPermissions.value.indexOf(key)
-  if (idx >= 0) {
-    selectedPermissions.value.splice(idx, 1)
-  } else {
-    selectedPermissions.value.push(key)
-  }
 }
 
 const submitApiKey = handleApiKeySubmit(async (values) => {
   if (expiresAtInvalid.value || apiKeySaving.value) return
   apiKeySaving.value = true
   try {
-    const result = await webhookApi.issueApiKey({
+    const { data } = await webhookApi.issueApiKey({
       scopeType: props.scopeType,
-      scopeId: props.scopeId,
+      scopeId: await resolveScopeNumericId(props.scopeType, props.scopeId),
       name: values.name,
       description: values.description,
-      permissions: selectedPermissions.value,
+      scopePermission: selectedPermission.value,
       // BE の IssueApiKeyRequest.expiresAt は LocalDate。UTC 基準の toISOString() では日付が 1 日ずれる
       expiresAt: values.expiresAt ? toLocalDateString(values.expiresAt) : undefined,
     })
-    issuedApiKey.value = result
+    issuedApiKey.value = data
     showApiKeyDialog.value = false
     showApiKeyResult.value = true
     await loadApiKeys()
@@ -123,6 +111,11 @@ function onIssueApiKey(event: SubmitEvent) {
   if (expiresAtInvalid.value || apiKeySaving.value) return
   return submitApiKey(event)
 }
+
+// 閉じ方（ボタン・Escape）を問わず、閉じたらキーの値を画面に残さない
+watch(showApiKeyResult, (visible) => {
+  if (!visible) issuedApiKey.value = null
+})
 
 function confirmDeleteApiKey(key: ApiKeyResponse) {
   deletingApiKey.value = key
@@ -183,15 +176,7 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
       </Column>
       <Column :header="$t('webhook.api_key.permission_scope')">
         <template #body="{ data }">
-          <div class="flex flex-wrap gap-1">
-            <Tag
-              v-for="scope in data.scopes"
-              :key="scope"
-              :value="scope"
-              severity="secondary"
-              class="text-xs"
-            />
-          </div>
+          <Tag :value="scopePermissionLabel(data.scopePermission)" severity="secondary" class="text-xs" />
         </template>
       </Column>
       <Column :header="$t('webhook.api_key.expires_at')" style="width: 130px">
@@ -245,20 +230,26 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
           <p v-if="apiKeyErrors.description" class="mt-1 text-xs text-red-500">{{ apiKeyErrors.description }}</p>
         </div>
         <div>
-          <label class="mb-2 block text-sm font-medium">{{ $t('webhook.api_key.permission_scope') }}</label>
-          <div class="grid grid-cols-2 gap-2 rounded-lg border border-surface-300 p-3 dark:border-surface-700">
+          <p id="api-key-permission-label" class="mb-2 text-sm font-medium">
+            {{ $t('webhook.api_key.permission_scope') }} <span class="text-red-500">*</span>
+          </p>
+          <div
+            role="radiogroup"
+            aria-labelledby="api-key-permission-label"
+            class="flex flex-wrap gap-4 rounded-lg border border-surface-300 p-3 dark:border-surface-700"
+          >
             <div
-              v-for="perm in API_KEY_PERMISSIONS"
-              :key="perm.key"
+              v-for="perm in SCOPE_PERMISSIONS"
+              :key="perm.value"
               class="flex items-center gap-2"
             >
-              <Checkbox
-                :input-id="`perm-${perm.key}`"
-                :model-value="selectedPermissions.includes(perm.key)"
-                :binary="true"
-                @update:model-value="togglePermission(perm.key)"
+              <RadioButton
+                v-model="selectedPermission"
+                :input-id="`perm-${perm.value}`"
+                name="api-key-scope-permission"
+                :value="perm.value"
               />
-              <label :for="`perm-${perm.key}`" class="cursor-pointer text-sm">{{ perm.label }}</label>
+              <label :for="`perm-${perm.value}`" class="cursor-pointer text-sm">{{ perm.label }}</label>
             </div>
           </div>
         </div>
@@ -302,18 +293,18 @@ const webhookKeyExpiryDescription = datePickerInputDescription('webhook-key-expi
           <label class="mb-1 block text-sm font-medium">{{ $t('webhook.api_key.api_key') }}</label>
           <div class="flex items-center gap-2">
             <code class="flex-1 break-all rounded bg-surface-100 px-3 py-2 text-sm dark:bg-surface-800">
-              {{ issuedApiKey?.fullKey }}
+              {{ issuedApiKey?.rawKey }}
             </code>
             <Button
               icon="pi pi-copy"
               severity="secondary"
-              @click="copyToClipboard(issuedApiKey?.fullKey ?? '')"
+              @click="copyToClipboard(issuedApiKey?.rawKey ?? '')"
             />
           </div>
         </div>
       </div>
       <template #footer>
-        <Button :label="$t('button.close')" @click="showApiKeyResult = false; issuedApiKey = null" />
+        <Button :label="$t('button.close')" @click="showApiKeyResult = false" />
       </template>
     </Dialog>
 

@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
 }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a' } }))
+// この試験は Nuxt を立てない（happy-dom）ので、useScopeNotFound の共有状態（useState）は ref で代える
+mockNuxtImport('useState', () => <T>(_key: string, init?: () => T) => ref(init?.()))
 mockNuxtImport('useBudgetApi', () => () => ({
   getFiscalYears: mocks.list,
   getSummary: mocks.summary,

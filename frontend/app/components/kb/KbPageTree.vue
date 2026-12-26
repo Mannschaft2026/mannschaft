@@ -20,6 +20,7 @@ const {
   getPinnedPages,
   getFavoritePages,
 } = useKnowledgeBaseApi(props.scopeType)
+const { t } = useI18n()
 const { error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 
@@ -36,12 +37,12 @@ const filterStatus = ref<string | null>(null)
 const filterDateFrom = ref<Date | null>(null)
 const filterDateTo = ref<Date | null>(null)
 
-const statusOptions = [
-  { label: '全て', value: null },
-  { label: '下書き', value: 'DRAFT' },
-  { label: '公開中', value: 'PUBLISHED' },
-  { label: 'アーカイブ', value: 'ARCHIVED' },
-]
+const statusOptions = computed(() => [
+  { label: t('kb.tree.all'), value: null },
+  { label: t('kb.common.status_draft'), value: 'DRAFT' },
+  { label: t('kb.tree.status_public'), value: 'PUBLISHED' },
+  { label: t('kb.common.status_archived'), value: 'ARCHIVED' },
+])
 
 function clearFilter() {
   filterAuthor.value = ''
@@ -105,7 +106,7 @@ async function loadPages() {
     }
     pages.value = res.data
   } catch {
-    showError('ページの取得に失敗しました')
+    showError(t('kb.tree.load_failed'))
   } finally {
     loading.value = false
   }
@@ -129,12 +130,12 @@ function getStatusClass(status: string): string {
 }
 
 function getStatusLabel(status: string): string {
-  const labels: Record<string, string> = { DRAFT: '下書き', PUBLISHED: '公開', ARCHIVED: 'アーカイブ' }
+  const labels: Record<string, string> = { DRAFT: t('kb.common.status_draft'), PUBLISHED: t('kb.common.status_published'), ARCHIVED: t('kb.common.status_archived') }
   return labels[status] || status
 }
 
 function getAccessLabel(level: string): string {
-  const labels: Record<string, string> = { ALL_MEMBERS: '全員', ADMIN_ONLY: '管理者のみ', CUSTOM: 'カスタム' }
+  const labels: Record<string, string> = { ALL_MEMBERS: t('kb.tree.access_everyone'), ADMIN_ONLY: t('kb.common.access_admin_only'), CUSTOM: t('kb.common.access_custom') }
   return labels[level] || level
 }
 
@@ -148,9 +149,9 @@ defineExpose({ refresh: () => loadPages() })
   <div>
     <!-- Header -->
     <div class="mb-2 flex flex-wrap items-center gap-3">
-      <InputText v-model="searchQuery" placeholder="ページを検索..." class="w-48" />
+      <InputText v-model="searchQuery" :placeholder="$t('kb.tree.search_placeholder')" class="w-48" />
       <Button
-        :label="showFilter ? 'フィルタ▲' : 'フィルタ▼'"
+        :label="showFilter ? $t('kb.tree.filter_open') : $t('kb.tree.filter_closed')"
         text
         size="small"
         @click="showFilter = !showFilter"
@@ -158,7 +159,7 @@ defineExpose({ refresh: () => loadPages() })
       <div class="ml-auto flex items-center gap-2">
         <Button
           v-if="canManage"
-          label="新規ページ"
+          :label="$t('kb.common.new_page')"
           icon="pi pi-plus"
           @click="emit('create')"
         />
@@ -169,16 +170,16 @@ defineExpose({ refresh: () => loadPages() })
     <div v-if="showFilter" class="mb-4 rounded-xl border border-surface-300 bg-surface-50 p-4 dark:border-surface-600 dark:bg-surface-800">
       <div class="flex flex-wrap gap-4">
         <div class="min-w-40 flex-1">
-          <label class="mb-1 block text-xs font-medium text-surface-500">作成者</label>
+          <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('kb.tree.author') }}</label>
           <InputText
             v-model="filterAuthor"
-            placeholder="ユーザー名で絞り込み"
+            :placeholder="$t('kb.tree.author_placeholder')"
             class="w-full"
             size="small"
           />
         </div>
         <div class="min-w-40 flex-1">
-          <label class="mb-1 block text-xs font-medium text-surface-500">ステータス</label>
+          <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('label.status') }}</label>
           <Select
             v-model="filterStatus"
             :options="statusOptions"
@@ -188,7 +189,7 @@ defineExpose({ refresh: () => loadPages() })
           />
         </div>
         <div class="min-w-36 flex-1">
-          <label class="mb-1 block text-xs font-medium text-surface-500">期間 From</label>
+          <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('kb.tree.period_from') }}</label>
           <DatePicker
             v-model="filterDateFrom"
             date-format="yy/mm/dd"
@@ -198,7 +199,7 @@ defineExpose({ refresh: () => loadPages() })
           />
         </div>
         <div class="min-w-36 flex-1">
-          <label class="mb-1 block text-xs font-medium text-surface-500">期間 To</label>
+          <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('kb.tree.period_to') }}</label>
           <DatePicker
             v-model="filterDateTo"
             date-format="yy/mm/dd"
@@ -210,7 +211,7 @@ defineExpose({ refresh: () => loadPages() })
       </div>
       <div class="mt-3 flex justify-end">
         <Button
-          label="フィルタをクリア"
+          :label="$t('kb.tree.clear_filter')"
           text
           size="small"
           icon="pi pi-times"
@@ -223,10 +224,10 @@ defineExpose({ refresh: () => loadPages() })
     <div class="mb-4 flex gap-1 rounded-lg bg-surface-100 p-1 dark:bg-surface-800">
       <button
         v-for="tab in ([
-          { key: 'tree', label: 'ページツリー', icon: 'pi pi-sitemap' },
-          { key: 'recent', label: '最近', icon: 'pi pi-clock' },
-          { key: 'pinned', label: 'ピン留め', icon: 'pi pi-thumbtack' },
-          { key: 'favorites', label: 'お気に入り', icon: 'pi pi-star' },
+          { key: 'tree', label: $t('kb.tree.tab_tree'), icon: 'pi pi-sitemap' },
+          { key: 'recent', label: $t('kb.tree.tab_recent'), icon: 'pi pi-clock' },
+          { key: 'pinned', label: $t('kb.tree.tab_pinned'), icon: 'pi pi-thumbtack' },
+          { key: 'favorites', label: $t('kb.tree.tab_favorites'), icon: 'pi pi-star' },
         ] as const)"
         :key="tab.key"
         class="flex-1 rounded-md px-3 py-1.5 text-sm font-medium transition-colors"
@@ -259,7 +260,7 @@ defineExpose({ refresh: () => loadPages() })
       </template>
       <div v-else class="py-12 text-center">
         <i class="pi pi-book mb-3 text-4xl text-surface-300" />
-        <p class="text-surface-400">ページがありません</p>
+        <p class="text-surface-400">{{ $t('kb.tree.empty') }}</p>
       </div>
     </div>
 
@@ -299,7 +300,7 @@ defineExpose({ refresh: () => loadPages() })
 
       <div v-if="pages.length === 0" class="py-12 text-center">
         <i class="pi pi-book mb-3 text-4xl text-surface-300" />
-        <p class="text-surface-400">ページがありません</p>
+        <p class="text-surface-400">{{ $t('kb.tree.empty') }}</p>
       </div>
     </div>
   </div>

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-0936",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6322,
+    "sha": "887d0cac554c4c5b7fbf076823fff108902bc3d2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "根本原因を特定する: 2026-12-24 の 429（run 51454074871）は、依存を上げる #6137 の直後に旧スクリプトが modules-2 を丸ごと捨てて全依存を取り直したことによる。#6214 のマージ後、429/5xx による失敗ジョブは 0 件",
+      "tests": [
+        { "name": "CI の Gradle 依存キャッシュと、その検証・取り直し（2026-12-24 の事故）", "evidence": "docs/development/ci_gradle_dependency_cache.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "modules-2 を捨てるのは jar 欠落の印があるときだけにし、依存宣言の誤り・404 では捨てずに失敗させる（全 shard の一斉取り直しを作らない）",
+      "tests": [
+        { "name": "test_429_5xx_以外の_HTTP_失敗はやり直さず_キャッシュも捨てずに失敗させる", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_依存宣言の誤りはキャッシュを捨てずに失敗させる", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_jar_欠落と_429_が混ざれば修復を優先する", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_init_script_の実在検査で見つけた欠落も修復する", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_捨てて取り直しても壊れていれば失敗させる", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "状態コードを伴わない接続断・タイムアウトも一時的な障害として間隔を空けてやり直し、設定値が不正なら Gradle を呼ばずに失敗させる",
+      "tests": [
+        { "name": "test_状態コードの無いネットワーク失敗もやり直す", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_試行回数と待ち時間の設定が不正なら_Gradle_を呼ばずに失敗させる", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "main の Gradle キャッシュの唯一の書き手（ER drift-check の push・main での workflow_dispatch）を concurrency で取り消さない",
+      "tests": [
+        { "name": "test_push_の実行は取り消さない", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "test_キャッシュを書くのは_push_のときだけ", "evidence": ".github/scripts/test_verify_gradle_dependency_cache.py" },
+        { "name": "concurrency.cancel-in-progress", "evidence": ".github/workflows/er-diagram-drift-check.yml" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "ミラーを公式化するかを決める: CI・ローカルとも公式にしない（2026-12-25 マスター判断）。ローカルでの一時回避の扱いを文書に記す",
+      "tests": [
+        { "name": "ミラーの扱い（2026-12-25 マスター判断）", "evidence": "docs/development/ci_gradle_dependency_cache.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51761119704 },
+    { "runId": 51761119816 },
+    { "runId": 51761119693 },
+    { "runId": 51761119755 },
+    { "runId": 51761119811 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0936/review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI ワークフロー・補助スクリプト・文書だけの変更で、アプリの画面・API・導線を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI ワークフロー・補助スクリプト・文書だけの変更で、アプリの画面・API・導線を変えない"
+    }
+  },
+  "regressions": []
+}

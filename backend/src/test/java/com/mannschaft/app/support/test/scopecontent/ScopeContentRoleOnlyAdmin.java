@@ -54,6 +54,12 @@ public final class ScopeContentRoleOnlyAdmin {
         return send(mvc, objectMapper, HttpMethod.POST, path, json, userId);
     }
 
+    /** 指定した利用者として JSON 本文付きで PUT する（保存済みの値を応答に返す更新の検証に使う）。 */
+    public static Response put(MockMvc mvc, ObjectMapper objectMapper, String path, String json, Long userId)
+            throws Exception {
+        return send(mvc, objectMapper, HttpMethod.PUT, path, json, userId);
+    }
+
     private static Response send(MockMvc mvc, ObjectMapper objectMapper, HttpMethod method, String path, String json,
                                  Long userId) throws Exception {
         var builder = request(method, path).with(user(String.valueOf(userId)));

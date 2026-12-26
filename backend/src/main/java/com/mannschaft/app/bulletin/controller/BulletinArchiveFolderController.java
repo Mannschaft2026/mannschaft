@@ -53,6 +53,9 @@ public class BulletinArchiveFolderController {
 
     private final BulletinArchiveFolderService folderService;
     private final BulletinThreadService threadService;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor writeAuthor;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker authorMasker;
     private final BulletinScopeIdResolver scopeIdResolver;
 
     /**
@@ -163,7 +166,7 @@ public class BulletinArchiveFolderController {
                 folderUuid, allFolders, PageRequest.of(Math.max(page, 0), pageSize));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
-        return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
+        return ResponseEntity.ok(PagedResponse.of(authorMasker.mask(result.getContent()), meta));
     }
 
     /**
@@ -180,8 +183,10 @@ public class BulletinArchiveFolderController {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         UUID archiveFolderId = request == null ? null : request.getArchiveFolderId();
+        Long userId = SecurityUtils.getCurrentUserId();
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.scoped(type, resolvedScopeId, threadId, userId, com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck.Operation.MOVE, true, archiveFolderId));
         ThreadResponse response = threadService.moveThreadToFolder(
-                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), archiveFolderId);
-        return ResponseEntity.ok(ApiResponse.of(response));
+                type, resolvedScopeId, threadId, userId, archiveFolderId);
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 }

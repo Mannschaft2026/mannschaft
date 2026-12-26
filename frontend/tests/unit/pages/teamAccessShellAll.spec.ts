@@ -83,6 +83,14 @@ const Shell = defineComponent({
 })
 const ChildPage = { template: '<div data-testid="child-page" />' }
 const NotFoundStub = { template: '<div data-testid="scope-not-found" />' }
+/**
+ * CMP-261010-1128 AC-1128-30 (a)・40: シェルの詳細取得が 403/404 のとき、シェルは ScopeNotFound の代わりに入口判定の部品
+ * ScopeDeniedEntry（チーム・slug・詳細の取り直しなし）を描く。部品の実描画は app/components/ScopeDeniedEntry.spec.ts。
+ */
+const DeniedEntryStub = defineComponent({
+  props: { scopeType: { type: String, default: undefined }, slug: { type: String, default: undefined }, verifyDetail: { type: Boolean, default: false } },
+  setup: p => () => h('div', { 'data-testid': 'scope-denied-entry', 'data-scope-type': p.scopeType, 'data-slug': p.slug, 'data-verify-detail': String(p.verifyDetail) }),
+})
 const ButtonStub = { props: ['label'], template: '<button type="button" data-testid="button">{{ label }}</button>' }
 
 function setRoute(tail: string) {
@@ -114,6 +122,7 @@ function mountShell() {
         MemberPermissionSetupDialog: true,
         DashboardErrorState: { template: '<div data-testid="dashboard-error" />' },
         ScopeNotFound: NotFoundStub,
+        ScopeDeniedEntry: DeniedEntryStub,
       },
     },
   })
@@ -139,13 +148,18 @@ describe.each(SHELL_ENTRIES.map(e => e.file))('%s（AC-0159-88・親シェル）
   const tail = file.replace(/\.vue$/, '').replace(/\/index$/, '').replace(/\[[^\]]+\]/g, '1')
 
   for (const status of [403, 404] as const) {
-    it(`${status}: 「見つかりません」を出し、子ページ（本文）を描かない・トーストを出さない`, async () => {
+    it(`${status}: 入口判定の部品（ScopeDeniedEntry）を出し、子ページ（本文）を描かない・トーストを出さない（CMP-261010-1128）`, async () => {
       setRoute(tail)
       mocks.getDetail.mockRejectedValueOnce({ response: { status }, statusCode: status })
       const wrapper = mountShell()
       await settle()
 
-      expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+      const entry = wrapper.find('[data-testid="scope-denied-entry"]')
+      expect(entry.exists(), 'シェルの詳細拒否で ScopeDeniedEntry を描いていない').toBe(true)
+      expect(entry.attributes('data-scope-type')).toBe('TEAM')
+      expect(entry.attributes('data-slug')).toBe('a')
+      expect(entry.attributes('data-verify-detail')).toBe('false')
+      expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
       expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
       expect(mocks.error).not.toHaveBeenCalled()
       expect(mocks.notifyError).not.toHaveBeenCalled()
@@ -160,6 +174,7 @@ describe.each(SHELL_ENTRIES.map(e => e.file))('%s（AC-0159-88・親シェル）
     await settle()
 
     expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(true)
     wrapper.unmount()
   })

@@ -53056,6 +53056,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoinTossShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "共有成功",
@@ -54724,7 +54734,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "コンテンツをお知らせ化",
-        "description": "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
+        "description": "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。それ以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
         "operationId": "createAnnouncement",
         "parameters": [
           {
@@ -58145,6 +58155,25 @@
       }
     },
     "/api/v1/system-admin/templates": {
+      "get": {
+        "tags": [
+          "システム管理 - テンプレート"
+        ],
+        "summary": "テンプレート管理一覧",
+        "operationId": "listSystemAdminTemplates",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListTemplateResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "システム管理 - テンプレート"
@@ -58218,6 +58247,37 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseWallpaperResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+      "post": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙画像のアップロードURL発行",
+        "operationId": "generateSystemAdminWallpaperUploadUrl",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WallpaperUploadUrlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWallpaperUploadUrlResponse"
                 }
               }
             }
@@ -80431,7 +80491,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "コンテンツをお知らせ化（組織）",
-        "description": "指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
+        "description": "指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。それ以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
         "operationId": "createAnnouncement_2",
         "parameters": [
           {
@@ -104645,7 +104705,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "ピン留めトグル",
-        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN/DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
+        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
         "operationId": "togglePin_3",
         "parameters": [
           {
@@ -106244,6 +106304,71 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTemplateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+      "delete": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙削除",
+        "operationId": "deleteWallpaper",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "削除成功"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙の公開状態切替",
+        "operationId": "updateWallpaperStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWallpaperStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "切替成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWallpaperResponse"
                 }
               }
             }
@@ -113515,7 +113640,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "ピン留めトグル（組織）",
-        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN/DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
+        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
         "operationId": "togglePin_4",
         "parameters": [
           {
@@ -128242,7 +128367,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListBadgeResponse"
+                  "$ref": "#/components/schemas/ApiResponseListMyBadgeResponse"
                 }
               }
             }
@@ -135110,6 +135235,20 @@
         "operationId": "getAppeals",
         "parameters": [
           {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "INVITED",
+                "PENDING",
+                "ACCEPTED",
+                "REJECTED"
+              ]
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -135136,7 +135275,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResponseAppealResponse"
+                  "$ref": "#/components/schemas/PagedResponseAdminAppealResponse"
                 }
               }
             }
@@ -137796,7 +137935,7 @@
         "tags": [
           "シフト予算 集計 (F08.7)"
         ],
-        "summary": "シフト予算消化サマリの人別・勤務日別の内訳を取得",
+        "summary": "シフト予算消化サマリを取得（人別の内訳は予算管理者のみ）",
         "operationId": "getConsumptionSummary",
         "parameters": [
           {
@@ -148678,7 +148817,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListOnboardingProgressResponse"
+                  "$ref": "#/components/schemas/ApiResponseListOnboardingProgressDetailResponse"
                 }
               }
             }
@@ -161157,7 +161296,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "お知らせ解除",
-        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人または ADMIN/DEPUTY_ADMIN のみ可。",
+        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。",
         "operationId": "deleteAnnouncement_1",
         "parameters": [
           {
@@ -161514,31 +161653,6 @@
         "responses": {
           "200": {
             "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-      "delete": {
-        "tags": [
-          "壁紙管理（SYSTEM_ADMIN）"
-        ],
-        "summary": "壁紙削除",
-        "operationId": "deleteWallpaper",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "削除成功"
           }
         }
       }
@@ -162861,7 +162975,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "お知らせ解除（組織）",
-        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人または ADMIN/DEPUTY_ADMIN のみ可。",
+        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。",
         "operationId": "deleteAnnouncement_2",
         "parameters": [
           {
@@ -163777,12 +163891,20 @@
               "type": "string"
             }
           },
+          "failureCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
           },
           "isActive": {
             "type": "boolean"
+          },
+          "lastDeliveredAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"
@@ -164442,7 +164564,9 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           },
           "version": {
             "type": "integer",
@@ -164451,6 +164575,7 @@
         },
         "required": [
           "isSealRequired",
+          "steps",
           "version"
         ]
       },
@@ -164627,6 +164752,9 @@
       "ApproverResponse": {
         "type": "object",
         "properties": {
+          "approverDisplayName": {
+            "type": "string"
+          },
           "approverUserId": {
             "type": "integer",
             "format": "int64"
@@ -164662,6 +164790,9 @@
       "RequestStepResponse": {
         "type": "object",
         "properties": {
+          "approvalType": {
+            "type": "string"
+          },
           "approvers": {
             "type": "array",
             "items": {
@@ -164710,6 +164841,9 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "isSealRequired": {
+            "type": "boolean"
           },
           "requestedAt": {
             "type": "string",
@@ -165277,7 +165411,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null"
+            "description": "投稿者のユーザー ID。退会した作者やシステム投稿では null"
           }
         },
         "required": [
@@ -165426,7 +165560,10 @@
             "$ref": "#/components/schemas/ReplyAuthorResponse"
           },
           "authorId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "body": {
@@ -169455,6 +169592,9 @@
           "isReactionEnabled": {
             "type": "boolean"
           },
+          "memberName": {
+            "type": "string"
+          },
           "memberUserId": {
             "type": "integer",
             "format": "int64"
@@ -171570,8 +171710,7 @@
             "minLength": 0
           },
           "channelAccessToken": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "channelId": {
             "type": "string",
@@ -171579,16 +171718,10 @@
             "minLength": 0
           },
           "channelSecret": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -171638,7 +171771,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "webhookSecret": {
+          "webhookUrl": {
             "type": "string"
           }
         }
@@ -180542,11 +180675,14 @@
         "type": "object",
         "properties": {
           "considerationMemo": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 0
           },
           "contactResult": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "MET|NO_RESPONSE|MAILBOX_ABNORMAL|METER_ABNORMAL|NEIGHBOR_INFO|REFUSED|OTHER"
           },
           "nextVisitRecommendedAt": {
             "type": "string",
@@ -181171,11 +181307,13 @@
         "properties": {
           "deadlineOffsetDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 1000,
             "minLength": 0
           },
           "referenceId": {
@@ -181184,7 +181322,7 @@
           },
           "referenceUrl": {
             "type": "string",
-            "maxLength": 2048,
+            "maxLength": 500,
             "minLength": 0
           },
           "sortOrder": {
@@ -181203,7 +181341,7 @@
           },
           "title": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           }
         },
@@ -181217,11 +181355,13 @@
         "properties": {
           "deadlineDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 500,
             "minLength": 0
           },
           "isAdminNotifiedOnComplete": {
@@ -181235,12 +181375,14 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           },
           "reminderDaysBefore": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "steps": {
             "type": "array",
@@ -181250,7 +181392,7 @@
           },
           "welcomeMessage": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 1000,
             "minLength": 0
           }
         }
@@ -185718,11 +185860,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           }
         },
         "required": [
-          "isSealRequired"
+          "isSealRequired",
+          "steps"
         ]
       },
       "CreateWorkflowRequestRequest": {
@@ -191250,18 +191395,27 @@
         "type": "object",
         "properties": {
           "postedAsId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "postedAsType": {
             "type": "string"
           },
           "socialProfileId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "userId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           }
         }
@@ -191446,7 +191600,10 @@
             "type": "string"
           },
           "id": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           }
         }
@@ -198420,11 +198577,13 @@
         "properties": {
           "deadlineDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 500,
             "minLength": 0
           },
           "isAdminNotifiedOnComplete": {
@@ -198438,7 +198597,7 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           },
           "presetId": {
@@ -198447,7 +198606,9 @@
           },
           "reminderDaysBefore": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "steps": {
             "type": "array",
@@ -198457,7 +198618,7 @@
           },
           "welcomeMessage": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 1000,
             "minLength": 0
           }
         }
@@ -199429,11 +199590,6 @@
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -201562,6 +201718,18 @@
             "type": "boolean"
           }
         }
+      },
+      "CoinTossShareRequest": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "channelId"
+        ]
       },
       "CreateDocumentRequest": {
         "type": "object",
@@ -205463,6 +205631,45 @@
             "type": "string"
           },
           "thumbnailUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "WallpaperUploadUrlRequest": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "fileSize"
+        ]
+      },
+      "ApiResponseWallpaperUploadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WallpaperUploadUrlResponse"
+          }
+        }
+      },
+      "WallpaperUploadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "r2Key": {
+            "type": "string"
+          },
+          "uploadUrl": {
             "type": "string"
           }
         }
@@ -210443,8 +210650,12 @@
             "type": "string"
           },
           "userId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "退会した作者は null"
           }
         }
       },
@@ -210453,7 +210664,7 @@
         "properties": {
           "author": {
             "$ref": "#/components/schemas/CommentAuthorResponse",
-            "description": "投稿者。削除済み・退会/匿名化済みユーザーは null"
+            "description": "投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null"
           },
           "body": {
             "type": "string",
@@ -211112,7 +211323,7 @@
         "properties": {
           "authorDisplayName": {
             "type": "string",
-            "description": "投稿者の表示名（退会者は「退会済みユーザー」）"
+            "description": "投稿者の表示名（退会者は閲覧言語に応じた匿名表示）"
           },
           "commentId": {
             "type": "string",
@@ -214226,20 +214437,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "consentCovenantId": {
-            "type": "string",
-            "format": "uuid"
-          },
           "considerationMemo": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 0
           },
           "contactResult": {
             "type": "string",
-            "minLength": 1
-          },
-          "dwellingUnitId": {
-            "type": "integer",
-            "format": "int64"
+            "minLength": 1,
+            "pattern": "MET|NO_RESPONSE|MAILBOX_ABNORMAL|METER_ABNORMAL|NEIGHBOR_INFO|REFUSED|OTHER"
           },
           "nextVisitRecommendedAt": {
             "type": "string",
@@ -214249,26 +214455,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "subjectUserId": {
-            "type": "integer",
-            "format": "int64"
-          },
           "visitedAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "visitorUserId": {
-            "type": "integer",
-            "format": "int64"
           }
         },
         "required": [
           "committeeId",
-          "dwellingUnitId",
           "residentRegistryId",
-          "subjectUserId",
-          "visitedAt",
-          "visitorUserId"
+          "visitedAt"
         ]
       },
       "CreateAnnualReviewRequest": {
@@ -224072,7 +224267,10 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "approvalStatus": {
             "type": "string"
@@ -226833,20 +227031,24 @@
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
           },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
+          },
           "scopeType": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "scopePermission"
+        ]
       },
       "ApiKeyIssuedResponse": {
         "type": "object",
@@ -226866,17 +227068,18 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
           },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "name": {
             "type": "string"
-          },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "rawKey": {
             "type": "string"
@@ -226884,6 +227087,13 @@
           "scopeId": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
           },
           "scopeType": {
             "type": "string"
@@ -230294,6 +230504,17 @@
             "minLength": 1
           }
         }
+      },
+      "UpdateWallpaperStatusRequest": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ]
       },
       "SecurityIncidentUpdateRequest": {
         "type": "object",
@@ -237639,6 +237860,10 @@
           },
           "stats": {
             "$ref": "#/components/schemas/PostStatsDto"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PostUserDto",
+            "description": "退会した作者の匿名表示。通常の詳細には含めない"
           }
         }
       },
@@ -240269,10 +240494,17 @@
               "$ref": "#/components/schemas/RankingEntry"
             }
           },
+          "recordCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "targetValue": {
             "type": "number"
           },
           "teamAvg": {
+            "type": "number"
+          },
+          "teamBest": {
             "type": "number"
           },
           "teamTotal": {
@@ -240815,7 +241047,22 @@
             "format": "int32"
           },
           "user": {
-            "$ref": "#/components/schemas/UserSummary"
+            "$ref": "#/components/schemas/OnboardingUserSummary"
+          }
+        }
+      },
+      "OnboardingUserSummary": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -242066,6 +242313,10 @@
       "PointSummaryResponse": {
         "type": "object",
         "properties": {
+          "badgeCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "monthlyPoints": {
             "type": "integer",
             "format": "int32"
@@ -242165,6 +242416,77 @@
             "items": {
               "$ref": "#/components/schemas/BadgeResponse"
             }
+          }
+        }
+      },
+      "ApiResponseListMyBadgeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyBadgeResponse"
+            }
+          }
+        }
+      },
+      "MyBadgeResponse": {
+        "type": "object",
+        "properties": {
+          "badgeType": {
+            "type": "string",
+            "enum": [
+              "STANDARD",
+              "MILESTONE",
+              "SPECIAL"
+            ]
+          },
+          "conditionPeriod": {
+            "type": "string"
+          },
+          "conditionType": {
+            "type": "string",
+            "enum": [
+              "ATTENDANCE_RATE",
+              "MONTHLY_RANK",
+              "CUMULATIVE_COUNT",
+              "CONSECUTIVE_DAYS",
+              "MANUAL"
+            ]
+          },
+          "conditionValue": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "earnedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "iconEmoji": {
+            "type": "string"
+          },
+          "iconKey": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isRepeatable": {
+            "type": "boolean"
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -249712,13 +250034,101 @@
           }
         }
       },
-      "PagedResponseAppealResponse": {
+      "AdminAppealResponse": {
+        "type": "object",
+        "properties": {
+          "actionId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "対象の対応（措置）ID"
+          },
+          "appealReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "申立て理由。未送信（INVITED）のときは null"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "作成日時"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "申請者の表示名。退会・削除済みで解決できないときは null"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reportId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "対象の通報ID"
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "判定メモ。無いときは null"
+          },
+          "reviewedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "判定日時。未判定のときは null"
+          },
+          "reviewedBy": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "判定者のユーザーID。未判定のときは null"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "INVITED",
+              "PENDING",
+              "ACCEPTED",
+              "REJECTED"
+            ]
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "申請者のユーザーID"
+          }
+        },
+        "required": [
+          "actionId",
+          "appealReason",
+          "createdAt",
+          "displayName",
+          "id",
+          "reportId",
+          "reviewNote",
+          "reviewedAt",
+          "reviewedBy",
+          "status",
+          "userId"
+        ]
+      },
+      "PagedResponseAdminAppealResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AppealResponse"
+              "$ref": "#/components/schemas/AdminAppealResponse"
             }
           },
           "meta": {
@@ -252052,7 +252462,7 @@
           },
           "by_user": {
             "type": "array",
-            "description": "人別および勤務日・通貨別の消化。記録時給別の内訳は予算管理権限を持つ場合に返す。",
+            "description": "人別・勤務日別・記録時給別の消化。予算管理権限を持たない閲覧者には空配列を返し、flags に BY_USER_HIDDEN を入れる。",
             "items": {
               "$ref": "#/components/schemas/UserConsumptionDto"
             }
@@ -258380,6 +258790,10 @@
       "OnboardingProgressDetailResponse": {
         "type": "object",
         "properties": {
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "completedSteps": {
             "type": "integer",
             "format": "int32"
@@ -258438,6 +258852,9 @@
       "StepProgressResponse": {
         "type": "object",
         "properties": {
+          "canComplete": {
+            "type": "boolean"
+          },
           "completedAt": {
             "type": "string",
             "format": "date-time"
@@ -258460,6 +258877,9 @@
             "type": "string"
           },
           "isCompleted": {
+            "type": "boolean"
+          },
+          "isLocked": {
             "type": "boolean"
           },
           "referenceId": {
@@ -258488,13 +258908,13 @@
           }
         }
       },
-      "ApiResponseListOnboardingProgressResponse": {
+      "ApiResponseListOnboardingProgressDetailResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/OnboardingProgressResponse"
+              "$ref": "#/components/schemas/OnboardingProgressDetailResponse"
             }
           }
         }
@@ -258541,10 +258961,45 @@
           "name": {
             "type": "string"
           },
-          "stepsJson": {
-            "type": "string"
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetStepResponse"
+            }
           },
           "welcomeMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "PresetStepResponse": {
+        "type": "object",
+        "properties": {
+          "deadlineOffsetDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": {
+            "type": "string"
+          },
+          "referenceUrl": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stepType": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "URL",
+              "FORM",
+              "KNOWLEDGE_BASE",
+              "PROFILE_COMPLETION"
+            ]
+          },
+          "title": {
             "type": "string"
           }
         }
@@ -265962,7 +266417,10 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "approvalStatus": {
             "type": "string"
@@ -268227,21 +268685,29 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
           },
           "scopeType": {
             "type": "string"

@@ -19,6 +19,7 @@ export function useEventDetail({ scopeType, scopeId, eventId }: UseEventDetailOp
   const rsvpApi = useEventRsvpApi()
   const notification = useNotification()
   const authStore = useAuthStore()
+  const { t } = useI18n()
 
   const event = ref<EventDetailResponse | null>(null)
   const registrations = ref<RegistrationResponse[]>([])
@@ -41,7 +42,7 @@ export function useEventDetail({ scopeType, scopeId, eventId }: UseEventDetailOp
       const res = await eventApi.getEvent(scopeType.value, scopeId.value, eventId.value)
       event.value = res.data
     } catch {
-      notification.error('イベント情報の取得に失敗しました')
+      notification.error(t('event.page.load_failed'))
     } finally {
       loading.value = false
     }
@@ -90,64 +91,64 @@ export function useEventDetail({ scopeType, scopeId, eventId }: UseEventDetailOp
   }
 
   async function publishEvent() {
-    if (!confirm('このイベントを公開しますか？')) return
+    if (!confirm(t('event.page.notice.publish_confirm'))) return
     try {
       await eventApi.publishEvent(scopeType.value, scopeId.value, eventId.value)
-      notification.success('イベントを公開しました')
+      notification.success(t('event.page.notice.published'))
       await loadEvent()
     } catch {
-      notification.error('公開に失敗しました')
+      notification.error(t('event.page.notice.publish_failed'))
     }
   }
 
   async function cancelEvent() {
-    if (!confirm('このイベントをキャンセルしますか？')) return
+    if (!confirm(t('event.page.notice.cancel_confirm'))) return
     try {
       await eventApi.cancelEvent(scopeType.value, scopeId.value, eventId.value)
-      notification.success('イベントをキャンセルしました')
+      notification.success(t('event.page.notice.cancelled'))
       await loadEvent()
     } catch {
-      notification.error('キャンセルに失敗しました')
+      notification.error(t('event.page.notice.cancel_failed'))
     }
   }
 
   async function closeRegistration() {
     try {
       await eventApi.closeRegistration(scopeType.value, scopeId.value, eventId.value)
-      notification.success('受付を終了しました')
+      notification.success(t('event.page.notice.registration_closed'))
       await loadEvent()
     } catch {
-      notification.error('受付終了に失敗しました')
+      notification.error(t('event.page.notice.close_failed'))
     }
   }
 
   async function openRegistration() {
     try {
       await eventApi.openRegistration(scopeType.value, scopeId.value, eventId.value)
-      notification.success('受付を再開しました')
+      notification.success(t('event.page.notice.registration_reopened'))
       await loadEvent()
     } catch {
-      notification.error('受付再開に失敗しました')
+      notification.error(t('event.page.notice.reopen_failed'))
     }
   }
 
   async function approveRegistration(regId: number) {
     try {
       await eventApi.approveRegistration(eventId.value, regId)
-      notification.success('参加を承認しました')
+      notification.success(t('event.page.notice.approved'))
       await loadRegistrations()
     } catch {
-      notification.error('承認に失敗しました')
+      notification.error(t('event.page.notice.approve_failed'))
     }
   }
 
   async function rejectRegistration(regId: number) {
     try {
       await eventApi.rejectRegistration(eventId.value, regId)
-      notification.success('参加を拒否しました')
+      notification.success(t('event.page.notice.rejected'))
       await loadRegistrations()
     } catch {
-      notification.error('拒否に失敗しました')
+      notification.error(t('event.page.notice.reject_failed'))
     }
   }
 

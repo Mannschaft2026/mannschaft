@@ -93,7 +93,7 @@ test('SYSTEM_ADMIN: 6言語でお知らせ・異議申立て・ユーザーの�
       await open(page, '/admin/appeals', lang)
       await heading(page, ap.title!)
       await expectTranslated(page, 'main', lang)
-      await expectOptions(page, 0, 'main', [ap.all!, ap.pending!, ap.accepted!, ap.rejected!], lang)
+      await expectOptions(page, 0, 'main', [ap.all!, ap.invited!, ap.pending!, ap.accepted!, ap.rejected!], lang)
       await shot(page, info, `appeals-${lang}`)
 
       // ユーザー: 一覧と違反履歴ダイアログ
@@ -136,7 +136,7 @@ test('チーム ADMIN: 6言語でフィードバックの文言が訳で出る',
       await expect(page.locator('main th')).toHaveCount(7)
       await expectTranslated(page, 'main', lang)
       await expectOptions(
-        page, 0, 'main', [f.all!, f.status_new!, f.status_in_progress!, f.status_responded!, f.status_closed!], lang,
+        page, 0, 'main', [f.all!, f.status_open!, f.status_in_progress!, f.status_responded!, f.status_closed!], lang,
       )
       await shot(page, info, `feedbacks-${lang}`)
     }

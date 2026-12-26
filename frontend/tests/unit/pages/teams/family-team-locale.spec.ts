@@ -26,15 +26,18 @@ const api = vi.hoisted(() => ({
   presenceStatus: vi.fn(), presenceHistory: vi.fn(), presenceStats: vi.fn(), goingOut: vi.fn(), goHome: vi.fn(),
   create: vi.fn(), toss: vi.fn(), coinHistory: vi.fn(), share: vi.fn(),
   anniversaries: vi.fn(), upcoming: vi.fn(), deleteAnniversary: vi.fn(),
-  duties: vi.fn(), todayDuties: vi.fn(), deleteDuty: vi.fn(),
+  duties: vi.fn(), todayDuties: vi.fn(), deleteDuty: vi.fn(), updateDuty: vi.fn(), members: vi.fn(), channels: vi.fn(),
   lists: vi.fn(), items: vi.fn(), createItem: vi.fn(), checkItem: vi.fn(), deleteItem: vi.fn(), deleteChecked: vi.fn(), deleteList: vi.fn(),
 }))
 const showError = vi.hoisted(() => vi.fn())
+const showSuccess = vi.hoisted(() => vi.fn())
+const showWarn = vi.hoisted(() => vi.fn())
 const confirmMock = vi.fn()
 
+mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path: '/' }))
-mockNuxtImport('useNotification', () => () => ({ showError }))
-mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
+mockNuxtImport('useNotification', () => () => ({ showError, showSuccess, showWarn }))
+mockNuxtImport('useTeamAccessGate', () => () => ({ team: ref({ numericId: 7 }), state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (v: string) => v, userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('usePresenceApi', () => () => ({
@@ -42,7 +45,9 @@ mockNuxtImport('usePresenceApi', () => () => ({
 }))
 mockNuxtImport('useCoinTossApi', () => () => ({ toss: api.toss, getHistory: api.coinHistory, shareToChat: api.share }))
 mockNuxtImport('useAnniversaryApi', () => () => ({ listAnniversaries: api.anniversaries, getUpcoming: api.upcoming, createAnniversary: api.create, deleteAnniversary: api.deleteAnniversary }))
-mockNuxtImport('useDutyApi', () => () => ({ listDuties: api.duties, getTodayDuties: api.todayDuties, createDuty: api.create, deleteDuty: api.deleteDuty }))
+mockNuxtImport('useDutyApi', () => () => ({ listDuties: api.duties, getTodayDuties: api.todayDuties, createDuty: api.create, updateDuty: api.updateDuty, deleteDuty: api.deleteDuty }))
+mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: api.members }))
+mockNuxtImport('useChatApi', () => () => ({ getChannels: api.channels }))
 mockNuxtImport('useShoppingListApi', () => () => ({
   createShoppingList: api.create, listShoppingLists: api.lists, listItems: api.items, createItem: api.createItem, checkItem: api.checkItem,
   deleteItem: api.deleteItem, deleteCheckedItems: api.deleteChecked, deleteShoppingList: api.deleteList,
@@ -66,8 +71,9 @@ function text(locale: Locale, key: string, values: Record<string, string | numbe
 const passthrough = (name: string) => defineComponent({
   name, inheritAttrs: false, emits: ['update:modelValue'],
   setup: (_, { attrs, slots }) => () => h('div', {
-    ...Object.fromEntries(['label', 'header', 'title', 'placeholder', 'message', 'value', 'icon'].filter(k => typeof attrs[k] === 'string').map(k => [`data-${k}`, attrs[k]])),
+    ...Object.fromEntries(['label', 'header', 'title', 'placeholder', 'message', 'value', 'icon', 'aria-label'].filter(k => typeof attrs[k] === 'string').map(k => [`data-${k}`, attrs[k]])),
     ...(Array.isArray(attrs.options) ? { 'data-options': JSON.stringify(attrs.options) } : {}),
+    'data-testid': attrs['data-testid'],
     onClick: attrs.onClick,
   }, [slots.header?.(), slots.default?.(), slots.footer?.()]),
 })
@@ -80,7 +86,7 @@ const modelStub = (name: string, attr: string) => defineComponent({
 async function render(component: Parameters<typeof mount>[0], locale: Locale) {
   const i18n = createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages: messages as never })
   const names = ['PageHeader', 'SectionCard', 'Button', 'Select', 'Column', 'Dialog', 'InputText', 'InputNumber', 'Checkbox', 'TabList', 'Tab', 'TabPanels', 'TabPanel', 'PageLoading', 'LoadingBounce', 'Tag', 'DataTable', 'DashboardEmptyState', 'DashboardErrorState', 'ScopeNotFound']
-  const stubs = { ...Object.fromEntries(names.map(n => [n, passthrough(n)])), Tabs: modelStub('Tabs', 'data-tabs'), SelectButton: modelStub('SelectButton', 'data-select-button') }
+  const stubs = { ...Object.fromEntries(names.map(n => [n, passthrough(n)])), Tabs: modelStub('Tabs', 'data-tabs'), SelectButton: modelStub('SelectButton', 'data-select-button'), NuxtLink: passthrough('NuxtLink') }
   const wrapper = mount(component, { global: { plugins: [i18n], stubs } })
   await flushPromises()
   return { wrapper, i18n }
@@ -135,8 +141,13 @@ beforeEach(() => {
   const anniversary = { id: 1, name: 'N', date: '2026-05-01', repeatAnnually: true, notifyDaysBefore: 9 }
   api.anniversaries.mockResolvedValue({ data: [anniversary] })
   api.upcoming.mockResolvedValue({ data: [anniversary] })
-  api.duties.mockResolvedValue({ data: ['DAILY', 'WEEKLY', 'NEW_TYPE'].map((rotationType, id) => ({ id, dutyName: 'N', rotationType, memberOrder: [], startDate: '2026-05-01', icon: '*', enabled: id !== 0 })) })
+  api.duties.mockResolvedValue({ data: ['DAILY', 'WEEKLY', 'NEW_TYPE'].map((rotationType, id) => ({ id, dutyName: 'N', rotationType, memberOrder: [1], startDate: '2026-05-01', icon: '*', enabled: id !== 0 })) })
   api.todayDuties.mockResolvedValue({ data: [{ dutyId: 1, dutyName: 'N', icon: '*', assigneeUserId: 42 }] })
+  api.members.mockResolvedValue({ data: [{ userId: 1, displayName: 'A', roleName: 'MEMBER' }] })
+  api.channels.mockResolvedValue({ data: [{
+    id: 30, identity: { channelType: 'TEAM_PUBLIC', teamId: 7 }, meta: { name: 'general' },
+    settings: { isArchived: false, isInquiryChannel: false }, dmPartner: null, derivedName: null,
+  }] })
   api.lists.mockResolvedValue({ data: [{ id: 1, name: 'N', template: true, status: 'ARCHIVED' }] })
   api.items.mockResolvedValue({ data: [{ id: 1, name: 'I', checked: true }] })
 })
@@ -191,13 +202,18 @@ describe.each(locales)('在席・コイントス・記念日・当番・買い�
   })
 
   it('保存・共有・品物の操作の失敗と、空の表示', async () => {
-    for (const fn of [api.create, api.share, api.createItem, api.checkItem, api.deleteItem, api.deleteList]) fn.mockRejectedValue(new Error('x'))
+    for (const fn of [api.create, api.updateDuty, api.share, api.createItem, api.checkItem, api.deleteItem, api.deleteList]) fn.mockRejectedValue(new Error('x'))
     const last = () => showError.mock.lastCall?.[0]
-    for (const page of [Anniversaries, Duties, ShoppingLists]) {
+    for (const page of [Anniversaries, ShoppingLists]) {
       showError.mockClear()
       await footer((await render(page, locale)).wrapper, common(locale, 'create'))
       expect(last()).toBe(text(locale, 'common.save_failed'))
     }
+    showError.mockClear()
+    const duties = (await render(Duties, locale)).wrapper
+    await clickIcon(duties, 'pi-pencil')
+    await footer(duties, common(locale, 'update'))
+    expect(last()).toBe(text(locale, 'common.save_failed'))
     const { wrapper } = await render(ShoppingLists, locale)
     wrapper.findComponent({ name: 'InputText' }).vm.$emit('update:modelValue', 'I')
     await wrapper.findAll('[data-icon="pi pi-plus"]')[1]!.trigger('click')
@@ -225,6 +241,8 @@ describe.each(locales)('在席・コイントス・記念日・当番・買い�
       await coin.find(`[data-label="${text(locale, 'coin_toss.action.COIN')}"]`).trigger('click')
       await vi.advanceTimersByTimeAsync(1100)
       await coin.find('[data-icon="pi pi-share-alt"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(10)
+      await coin.find(`[data-label="${text(locale, 'coin_toss.share_submit')}"]`).trigger('click')
       await vi.advanceTimersByTimeAsync(10)
     }
     finally {
@@ -308,13 +326,106 @@ describe.each(locales)('在席・コイントス・記念日・当番・買い�
     expect(tags(wrapper)).toEqual([text(locale, 'duty.rotation.DAILY'), text(locale, 'duty.disabled'), text(locale, 'duty.rotation.WEEKLY'), 'NEW_TYPE'])
     expect(wrapper.text()).toContain(text(locale, 'duty.assignee_id', { id: 42 }))
     expect(wrapper.text()).toContain(text(locale, 'duty.start_date_value', { date: '2026-05-01' }))
-    expect((JSON.parse(wrapper.find('[data-options]').attributes('data-options')!) as { label: string }[]).map(o => o.label)).toEqual(['DAILY', 'WEEKLY', 'MONTHLY'].map(k => text(locale, `duty.rotation.${k}`)))
+    expect((JSON.parse(wrapper.find('[data-options]').attributes('data-options')!) as { label: string }[]).map(o => o.label)).toEqual(['DAILY', 'WEEKLY'].map(k => text(locale, `duty.rotation.${k}`)))
     expectTexts(wrapper, locale, ['title', 'add', 'today', 'form.name', 'form.name_placeholder', 'form.rotation_type', 'form.start_date', 'form.icon', 'form.enabled'].map(k => `duty.${k}`))
     await clickIcon(wrapper, 'pi-pencil')
     expectTexts(wrapper, locale, ['duty.edit'])
     await clickIcon(wrapper, 'pi-trash')
     expect(confirmMock).toHaveBeenCalledWith(text(locale, 'common.delete_confirm', { name: 'N' }))
     expect(showError).toHaveBeenCalledWith(text(locale, 'common.delete_failed'))
+  })
+
+  it('当番: 担当メンバーの選択と保存の失敗', async () => {
+    const members = (...names: string[]) => ({ data: names.map((displayName, i) => ({ userId: i + 1, displayName, roleName: 'MEMBER' })) })
+    const openCreate = async () => {
+      const { wrapper } = await render(Duties, locale)
+      await clickIcon(wrapper, 'pi-plus')
+      return wrapper
+    }
+    const form = (...keys: string[]) => keys.map(k => `duty.form.${k}`)
+
+    api.members.mockResolvedValue(members('A', 'B'))
+    const picker = await openCreate()
+    expectTexts(picker, locale, form('members', 'members_required'))
+    await picker.find('[data-testid="duty-add-1"]').trigger('click')
+    for (const [key, name] of [['member_add', 'B'], ['member_up', 'A'], ['member_down', 'A'], ['member_remove', 'A']] as const) {
+      expect(picker.html(), key).toContain(text(locale, `duty.form.${key}`, { name }))
+    }
+    expectTranslated(picker, locale)
+
+    // 候補に居ない担当者
+    api.duties.mockResolvedValue({ data: [{ id: 9, dutyName: 'N', rotationType: 'DAILY', memberOrder: [99], startDate: '2026-05-01', icon: '*', enabled: true }] })
+    const unavailable = (await render(Duties, locale)).wrapper
+    await clickIcon(unavailable, 'pi-pencil')
+    expectTexts(unavailable, locale, form('member_unavailable', 'member_unavailable_remove'))
+    expectTranslated(unavailable, locale)
+
+    api.create.mockRejectedValue(Object.assign(new Error('x'), { statusCode: 400, data: { error: { code: 'FAMILY_033' } } }))
+    const rejected = await openCreate()
+    rejected.findComponent({ name: 'InputText' }).vm.$emit('update:modelValue', 'N')
+    await rejected.find('[data-testid="duty-add-1"]').trigger('click')
+    await rejected.find('[data-testid="duty-save"]').trigger('click')
+    await flushPromises()
+    expect(showWarn).toHaveBeenLastCalledWith(text(locale, 'duty.form.member_reselect'))
+
+    api.members.mockReturnValue(new Promise(() => {}))
+    expectTexts(await openCreate(), locale, form('members_loading'))
+    api.members.mockResolvedValue({ data: [] })
+    expectTexts(await openCreate(), locale, form('members_empty'))
+    api.members.mockRejectedValue(new Error('x'))
+    const failed = await openCreate()
+    expectTexts(failed, locale, [...form('members_load_failed'), 'common.retry'])
+    expectTranslated(failed, locale)
+  })
+
+  it('コイントス: 共有ダイアログと共有後の表示', async () => {
+    // 共有に成功すると画面が結果を書き換えるので、開くたびに新しい結果を返す
+    api.toss.mockImplementation(async () => ({ data: { id: 1, mode: 'COIN', resultIndex: 1, result: '裏', question: null, sharedToChat: false } }))
+    const open = async () => {
+      const { wrapper } = await render(CoinToss, locale)
+      vi.useFakeTimers({ toFake: ['setTimeout'] })
+      try {
+        await wrapper.find(`[data-label="${text(locale, 'coin_toss.action.COIN')}"]`).trigger('click')
+        await vi.advanceTimersByTimeAsync(1100)
+      }
+      finally {
+        vi.useRealTimers()
+      }
+      await clickIcon(wrapper, 'pi-share-alt')
+      return wrapper
+    }
+    const keys = (...names: string[]) => names.map(k => `coin_toss.${k}`)
+    const submit = async (wrapper: Wrapper) => {
+      await wrapper.find('[data-testid="coin-share-submit"]').trigger('click')
+      await flushPromises()
+    }
+    const apiError = (status: number, code: string) => Object.assign(new Error(code), { statusCode: status, data: { error: { code } } })
+
+    const ready = await open()
+    expectTexts(ready, locale, keys('share_dialog_title', 'share_channel_label', 'share_submit'))
+    expectTranslated(ready, locale)
+    api.share.mockRejectedValueOnce(apiError(404, 'FAMILY_034'))
+    await submit(ready)
+    expect(showWarn).toHaveBeenLastCalledWith(text(locale, 'coin_toss.share_channel_not_found'))
+    api.share.mockResolvedValueOnce({})
+    await submit(ready)
+    expect(showSuccess).toHaveBeenLastCalledWith(text(locale, 'coin_toss.share_succeeded'))
+    expectTexts(ready, locale, keys('shared', 'share_view_chat'))
+
+    api.share.mockRejectedValueOnce(apiError(409, 'FAMILY_009'))
+    await submit(await open())
+    expect(showWarn).toHaveBeenLastCalledWith(text(locale, 'coin_toss.share_already'))
+
+    api.channels.mockReturnValue(new Promise(() => {}))
+    expectTexts(await open(), locale, keys('share_channels_loading'))
+    api.channels.mockResolvedValue({ data: [] })
+    const empty = await open()
+    expectTexts(empty, locale, keys('share_no_channel', 'share_open_chat'))
+    expectTranslated(empty, locale)
+    api.channels.mockRejectedValue(new Error('x'))
+    const failed = await open()
+    expectTexts(failed, locale, [...keys('share_channels_load_failed'), 'common.retry'])
+    expectTranslated(failed, locale)
   })
 
   it('買い物リスト: 一覧・入力欄・チェック済みの削除', async () => {
@@ -361,9 +472,9 @@ it('日本語の文言は直書きだったときのまま', () => {
 
 it('表示中に言語を変えると選択肢も変わる', async () => {
   const { wrapper, i18n } = await render(Duties, 'ja')
-  expect(wrapper.html()).toContain(text('ja', 'duty.rotation.MONTHLY'))
+  expect(wrapper.html()).toContain(text('ja', 'duty.rotation.WEEKLY'))
   i18n.global.locale.value = 'de'
   await flushPromises()
-  expect(wrapper.html()).toContain(text('de', 'duty.rotation.MONTHLY'))
+  expect(wrapper.html()).toContain(text('de', 'duty.rotation.WEEKLY'))
   expectTranslated(wrapper, 'de')
 })

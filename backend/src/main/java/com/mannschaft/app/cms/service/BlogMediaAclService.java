@@ -185,7 +185,7 @@ public class BlogMediaAclService implements MultipartContentTargetResolver {
             }
         } else if (scope.scopeType() == StorageScopeType.TEAM
                 || scope.scopeType() == StorageScopeType.ORGANIZATION) {
-            if (actorId == null || !scopeContentAccessGate.hasScopeAdminOrPermission(actorId, scope.scopeId(),
+            if (actorId == null || !scopeContentAccessGate.hasScopeAdminOrDelegatedPermission(actorId, scope.scopeId(),
                     scope.scopeType().name(), BlogPostViewAccessGuard.MANAGE_CONTENT)) {
                 throw new BusinessException(CommonErrorCode.COMMON_002);
             }

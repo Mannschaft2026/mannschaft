@@ -1,3 +1,4 @@
+import { computed } from 'vue'
 import { describe, it, expect, beforeAll, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import TeamAdminConsolePage from '~/pages/teams/[slug]/admin/index.vue'
@@ -19,6 +20,13 @@ import { useFeatureFlagStore } from '~/stores/featureFlags'
  */
 
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
+/** 管理者ダッシュボードのカードは数値スコープ ID が確定してから出す。 */
+const scope = vi.hoisted(() => ({ numericId: null as number | null }))
+mockNuxtImport('useAlignedScopeNumericId', () => () => ({
+  alignedNumericScopeId: computed(() => scope.numericId),
+  loadError: computed(() => null),
+  ensureLoaded: vi.fn(async () => ({ ok: true })),
+}))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-000001' } }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 
@@ -90,3 +98,25 @@ describe('pages/teams/[slug]/admin/index.vue — 閉鎖中の範囲外カード'
 async function flushMicrotasks() {
   await new Promise(resolve => setTimeout(resolve, 0))
 }
+
+describe('管理者ダッシュボードのカード', () => {
+  const link = 'a[href^="/admin/dashboard"]'
+
+  it('TAC-DASH-1: 数値スコープ ID を運ぶリンクと表示名を出す', async () => {
+    scope.numericId = 42
+    try {
+      const wrapper = await mountSuspended(TeamAdminConsolePage)
+      await flushMicrotasks()
+      expect(wrapper.find(link).attributes('href')).toBe('/admin/dashboard?scope=teams&scopeId=42')
+      expect(wrapper.find(link).text()).toContain('adminConsole.cards.dashboard.title')
+    } finally {
+      scope.numericId = null
+    }
+  })
+
+  it('TAC-DASH-2: 数値スコープ ID が未確定の間はカードを出さない', async () => {
+    const wrapper = await mountSuspended(TeamAdminConsolePage)
+    await flushMicrotasks()
+    expect(wrapper.find(link).exists()).toBe(false)
+  })
+})

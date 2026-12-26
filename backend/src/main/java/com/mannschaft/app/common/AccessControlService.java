@@ -155,6 +155,20 @@ public interface AccessControlService {
     Set<Long> findAdminOrAboveScopeIds(Long userId, String scopeType);
 
     /**
+     * ADMIN、または指定 permission を<b>権限グループで委任された</b> DEPUTY_ADMIN か（CMP-261224-1218）。
+     *
+     * <p>{@link #hasAdminOrPermissionInScope} との違いは、DEPUTY_ADMIN の経路が {@code role_permissions} の既定付与を
+     * 数えないことだけ（F01.2: 副管理者は委任された権限だけ）。MEMBER は権限グループがあっても通さない。
+     * {@code MANAGE_CONTENT} の判定はこちらを使う。</p>
+     *
+     * @throws IllegalArgumentException scopeType が TEAM / ORGANIZATION 以外の場合
+     */
+    boolean hasAdminOrDelegatedPermissionInScope(Long userId, Long scopeId, String scopeType, String permissionName);
+
+    /** {@link #hasAdminOrDelegatedPermissionInScope} の例外版。違反時は 403（COMMON_002）。 */
+    void checkAdminOrHasDelegatedPermissionInScope(Long userId, Long scopeId, String scopeType, String permissionName);
+
+    /**
      * チームの在籍中の ADMIN と、指定した権限を持つ在籍中の DEPUTY_ADMIN のユーザー ID（通知の宛先の候補。CMP-261216-1048 PR-3）。
      * {@code RoleService#getAdminAndPermittedDeputyUserIdsByTeamId} と同じ定義。在籍のアーカイブ・SUPPORTER 行は見ないので、
      * 宛先には {@code ScopeContentAccessGate#listActiveTeamAdminRecipients} を使う。

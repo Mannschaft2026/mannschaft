@@ -548,7 +548,7 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
         body.put("scopeId", scopeId);
         body.put("name", "W2Webhook APIキー");
         body.put("description", "契約テスト用");
-        body.put("permissions", List.of("READ"));
+        body.put("scopePermission", "READ_ONLY");
         return body;
     }
 
@@ -566,7 +566,8 @@ class WebhookAuthzContractIT extends AbstractMySqlIntegrationTest {
         body.put("scopeType", "TEAM");
         body.put("scopeId", scopeId);
         body.put("name", "W2Webhook エンドポイント");
-        body.put("url", "https://example.com/w2webhook/receive");
+        // 文書用アドレス（RFC 5737）。外部 DNS の有無で結果が変わらないようにする
+        body.put("url", "https://203.0.113.10/w2webhook/receive");
         body.put("description", "契約テスト用");
         // retryDelivery のentity由来scope認可テストで実HTTP呼び出しが発生しうるため、
         // Service内自己呼び出し（@Async self-invocation）で同期実行された場合の待ち時間を短く抑える

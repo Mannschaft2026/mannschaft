@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-1443",
+  "scope": "app",
+  "implementation": {
+    "pr": 6198,
+    "sha": "8aaf0946993200ed5a75e0a550f303de6e48c52d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "backend/Dockerfile（マルチステージ）が included build の build-logic/ を含めて docker build で完走し、Dockerfile.deploy も事前ビルド済み JAR を取り込んで完走する",
+      "tests": [
+        {
+          "name": "Backend Docker image build: Dockerfile（マルチステージ）をビルド・Dockerfile.deploy（runtime-only）をビルド",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51263166999"
+        },
+        {
+          "name": "実機 結果1（イメージ2種のビルド）",
+          "evidence": "docs/evidence/CMP-261223-1443-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "lombok.config がイメージ内のコンパイルに効き、@RequiredArgsConstructor のコンストラクタ引数へ @Qualifier が写る",
+      "tests": [
+        {
+          "name": "Backend Docker image build: lombok.config の効き目を検査（javap でコンストラクタ引数の @Qualifier を確認）",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51503391831/job/159169578607"
+        },
+        {
+          "name": "実機 結果2（lombok.config の効き目）",
+          "evidence": "docs/evidence/CMP-261223-1443-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "AWS 資格情報に依存しない PR CI のジョブが両イメージを push せずにビルドし、その結果が必須チェック「Compile & Test」に集約されて退行を検出する",
+      "tests": [
+        {
+          "name": "GateJudgementExecutionTest（DOCKER_IMAGE_RESULT が success 以外なら gate が失敗）",
+          "evidence": "backend/scripts/test_regen_shard_weights.py"
+        },
+        {
+          "name": "探索: 3通りの退行がいずれも docker-image を赤にし、Compile & Test も赤になる",
+          "evidence": "docs/evidence/CMP-261223-1443-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51263166999 },
+    { "runId": 51263166846 },
+    { "runId": 51263166917 },
+    { "runId": 51263166947 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6296"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1443-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1443-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "Dockerfile が build-logic/ を COPY しないと設定フェーズで失敗する",
+      "test": "Backend Docker image build: Dockerfile（マルチステージ）をビルド",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51585978339/job/159441610538",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51503391831/job/159169578607"
+    },
+    {
+      "description": "Dockerfile が lombok.config を COPY しないとビルドは通るがコンストラクタ引数の @Qualifier が欠ける",
+      "test": "Backend Docker image build: lombok.config の効き目を検査",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51586918673/job/159444798451",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51503391831/job/159169578607"
+    },
+    {
+      "description": ".dockerignore の !build/libs/ に行内コメントがあると Dockerfile.deploy が JAR を取り込めない",
+      "test": "Backend Docker image build: Dockerfile.deploy（runtime-only）をビルド",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51589096778/job/159451901672",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51503391831/job/159169578607"
+    }
+  ]
+}

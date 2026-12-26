@@ -127,13 +127,6 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
 
     @BeforeEach
     void setUpCast() {
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            // DEPUTY_ADMIN の MANAGE_CONTENT の既定付与を外す（テストのトランザクション内だけ。BlogScopeSettingsIT と同じ型）。
-            em.createNativeQuery("UPDATE role_permissions rp JOIN roles r ON r.id = rp.role_id "
-                            + "JOIN permissions p ON p.id = rp.permission_id SET rp.is_default = 0 "
-                            + "WHERE r.name = 'DEPUTY_ADMIN' AND p.name = :pn")
-                    .setParameter("pn", MANAGE_CONTENT).executeUpdate();
-        }
         c = inTx(this::buildCast);
     }
 

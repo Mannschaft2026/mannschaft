@@ -1,6 +1,5 @@
 package com.mannschaft.app.filesharing.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.filesharing.FileScopeType;
@@ -24,7 +23,8 @@ import java.util.List;
  *
  * <p><b>認可（認可根治 Wave7 — F05.5 フラット認可の是正）:</b> {@link FolderScopeAccessGuard} は
  * 大会／ディビジョンスコープ専用のガードであり、TEAM / ORGANIZATION / PERSONAL スコープの認可は
- * 本サービスが {@link AccessControlService} を用いて自前で当てる。</p>
+ * 本サービスが当てる（閲覧・作成は {@link ScopeContentAccessGate}、更新・削除は {@link SharedFolderAccessGuard}。
+ * CMP-261224-2206 で {@code AccessControlService} の直接呼び出しをなくした）。</p>
  *
  * <p>本改修で、同一ドメインで既に根治済みの
  * {@code SharedFolderQueryService#authorizeView} / {@code #authorizeDelete}（および
@@ -32,8 +32,10 @@ import java.util.List;
  * 本サービスにも敷設した:</p>
  * <ul>
  *   <li><b>PERSONAL</b>: 所有者本人のみ。他人は {@code FOLDER_NOT_FOUND}（404・存在秘匿）</li>
- *   <li><b>TEAM / ORGANIZATION</b>: 閲覧＝{@code checkMembership}（非メンバー 403）、
- *       更新・削除＝{@code checkAdminOrAbove}（一般メンバー 403）</li>
+ *   <li><b>TEAM / ORGANIZATION</b>: 閲覧＝中身を見られない者（非メンバー・親チーム上限を越える在籍者・非公開チームの元管理者）は
+ *       不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}、更新・削除＝管理者のみで、中身を見られる一般メンバーは 403
+ *       {@code COMMON_002}・見られない者は 404 {@code FOLDER_NOT_FOUND}（CMP-261222-1959）。チーム ID 起点のルート一覧・作成は
+ *       従来どおり非メンバー 403</li>
  *   <li><b>TOURNAMENT / TOURNAMENT_DIVISION</b>: 従来どおり {@link FolderScopeAccessGuard} に委譲</li>
  * </ul>
  *
@@ -52,11 +54,9 @@ public class SharedFolderService {
     /**
      * F08.7.1 / 04: 大会・ディビジョンスコープのフォルダに対する横断認可ゲート。
      * Wave7 以降、本ガードは<b>大会／ディビジョンスコープの分岐からのみ</b>呼ぶ
-     * （TEAM / ORGANIZATION / PERSONAL は下記 {@link AccessControlService} 経路で認可する）。
+     * （TEAM / ORGANIZATION / PERSONAL は下記 {@link ScopeContentAccessGate}・{@link SharedFolderAccessGuard} 経路で認可する）。
      */
     private final FolderScopeAccessGuard folderScopeAccessGuard;
-    /** 認可根治 Wave7: TEAM / ORGANIZATION スコープの per-scope 認可（メンバー / 管理者）。 */
-    private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final SharedFolderAccessGuard folderAccessGuard;
 
@@ -405,9 +405,13 @@ public class SharedFolderService {
     // ========================================
 
     /**
-     * フォルダ実体のスコープに応じた<b>閲覧認可</b>（{@code SharedFolderQueryService#authorizeBaseView} と同一方針）。
+     * フォルダ実体のスコープに応じた<b>閲覧認可</b>（{@code SharedFolderAccessGuard#authorizeBaseView} と同じく、中身を見られない者は
+     * 不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}。CMP-261222-1959 マスター裁定 Q1）。
      *
-     * <p>ArchUnit 認可番人の委譲追跡は 2 ホップまでのため、{@link AccessControlService} は
+     * <p>TEAM / ORGANIZATION は {@link ScopeContentAccessGate#canAccessScopeContent}（親チーム上限つき）だけで判定し、管理者を
+     * 先に見ない（ロールだけの管理者もチーム指定の入口では開かない。CMP-261223-1725 Q3）。最低可視ロールはここでは当てない。</p>
+     *
+     * <p>ArchUnit 認可番人の委譲追跡は 2 ホップまでのため、{@link ScopeContentAccessGate} は
      * 本メソッドから<b>直接</b>呼ぶ（{@code SharedFolderQueryService} へ委譲すると番人から見えなくなる）。
      * 大会／ディビジョンのみ従来どおり {@link FolderScopeAccessGuard}（tournament ドメイン実装）へ委譲する。</p>
      *
@@ -417,9 +421,12 @@ public class SharedFolderService {
     private void checkFolderViewAccess(SharedFolderEntity folder, Long userId) {
         switch (folder.getScopeType()) {
             case PERSONAL -> checkPersonalOwner(folder, userId);
-            case TEAM -> scopeContentAccessGate.checkScopeContentAccess(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION ->
-                    scopeContentAccessGate.checkScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
+            case TEAM, ORGANIZATION -> {
+                Long scopeId = folder.getScopeType() == FileScopeType.TEAM ? folder.getTeamId() : folder.getOrganizationId();
+                if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, folder.getScopeType().name())) {
+                    throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
+                }
+            }
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFolderId(folder.getId(), userId);
         }
@@ -428,8 +435,11 @@ public class SharedFolderService {
     /**
      * フォルダ実体のスコープに応じた<b>管理認可</b>（更新・削除）。閲覧より強い権限を要求する。
      *
-     * <p>{@code SharedFolderQueryService#authorizeDelete} と同一方針（TEAM/ORG は
-     * {@code checkAdminOrAbove}＝ADMIN/DEPUTY_ADMIN のみ、一般 MEMBER は 403）。</p>
+     * <p>TEAM / ORGANIZATION は {@link SharedFolderAccessGuard#authorizeFolderManage} に委ねる（配下ごとの削除・公開リンク管理と
+     * 同じ判定を 1 か所に置き、写しを持たない。CMP-261224-2206）: ADMIN / DEPUTY_ADMIN だけ（中身を見られる一般 MEMBER は 403）、中身を見られない者
+     * （部外者・非公開チームで在籍を失ってロールだけが残った元管理者）は不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}
+     * にする（F00 §20.2 規則 9・CMP-261222-1959）。
+     * 個人・大会の分岐は従来どおり。</p>
      *
      * @param folder 対象フォルダ
      * @param userId 操作ユーザー ID
@@ -437,9 +447,7 @@ public class SharedFolderService {
     private void checkFolderManageAccess(SharedFolderEntity folder, Long userId) {
         switch (folder.getScopeType()) {
             case PERSONAL -> checkPersonalOwner(folder, userId);
-            case TEAM -> accessControlService.checkAdminOrAbove(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION ->
-                    accessControlService.checkAdminOrAbove(userId, folder.getOrganizationId(), "ORGANIZATION");
+            case TEAM, ORGANIZATION -> folderAccessGuard.authorizeFolderManage(folder, userId);
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderPostByFolderId(folder.getId(), userId);
         }

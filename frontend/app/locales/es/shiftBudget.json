@@ -398,6 +398,7 @@
       "reverse": "Revertir esta corrección",
       "historyTitle": "Historial de correcciones",
       "historyEmpty": "No hay correcciones desde el cierre",
+      "valuesHidden": "Las horas, la tarifa por hora y el importe de cada registro no están disponibles por falta de permisos",
       "kind": {
         "ADD": "Alta",
         "MODIFY": "Corrección",

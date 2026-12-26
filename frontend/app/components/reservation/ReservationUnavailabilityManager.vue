@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 予約不可枠（機能B・F03.4 §4.B/§5.B）管理UI（ADMIN限定）
+ * 予約不可枠（機能B・F03.4 §4.B/§5.B）管理UI（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ）
  *
  * - 対象スコープ（チーム全体=TEAM / 担当者=STAFF）を選択
  *   STAFF は「予約対象（ライン）」の default_staff_user_id を resource_id として保存する

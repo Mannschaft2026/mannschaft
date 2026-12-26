@@ -26,6 +26,8 @@ const confirm = useConfirm()
 const tokens = ref<InviteToken[]>([])
 const loading = ref(false)
 const showCreateDialog = ref(false)
+/** 先行リリースの範囲外（閉鎖・未取得・取得失敗）ではサポーター招待を出さない（BE は 403 FEATURE_GATE_001）。 */
+const extendedScopeOpen = useExtendedScopeOpen()
 
 // 発行直後にだけ保持する平文。画面のメモリ上だけで扱い、ダイアログを閉じたら破棄する（保存領域には書かない）。
 const issuedToken = ref<string | null>(null)
@@ -59,10 +61,16 @@ const expiresOptions = computed(() => [
 
 // 共有招待で付与できるのは MEMBER / SUPPORTER だけ（BE は他のロールを 422 ROLE_009 で拒否する。CMP-261124-0157）
 // メンバー限定のチームでは SUPPORTER を出さない（BE は 403 TEAM_073 で拒否する）。
+const supporterSelectable = computed(() => !props.membersOnly && extendedScopeOpen.value)
 const roleOptions = computed(() => [
   { label: t('role.MEMBER'), value: 4 },
-  ...(props.membersOnly ? [] : [{ label: t('role.SUPPORTER'), value: 5 }]),
+  ...(supporterSelectable.value ? [{ label: t('role.SUPPORTER'), value: 5 }] : []),
 ])
+
+// 選んだ後に選べなくなった（閉鎖・メンバー限定化）ら、既定の MEMBER に戻す（作成要求に載せない）
+watch(supporterSelectable, (selectable) => {
+  if (!selectable && newToken.value.roleId === 5) newToken.value.roleId = 4
+})
 
 async function loadTokens() {
   loading.value = true

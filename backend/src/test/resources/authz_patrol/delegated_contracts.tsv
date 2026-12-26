@@ -1,5 +1,5 @@
 # 委譲（DELEGATED）区分の契約（主体隊・AC-16）。生成元: docs/security/authz_matrix_patrol_stage2_contracts.md §1.2〜§1.4（PR #5970）。
-# 列: method / path / 判定 API の種類（A・B・MIXED）/ 権限名（;区切り）/ 権限なし DEPUTY_ADMIN の期待（DENY＝拒否・ROLE＝ロールだけで許可〔§1.2〕・DEFAULT＝本番 seed の DEPUTY is_default=1 で許可〔B 型の MANAGE_CONTENT・SEND_NOTIFICATION〕）/ 権限以外の許可経路（NONE・AUTHOR＝作成者本人）/ 根拠
+# 列: method / path / 判定 API の種類（A・B・MIXED）/ 権限名（;区切り）/ 権限なし DEPUTY_ADMIN の期待（DENY＝拒否・ROLE＝ロールだけで許可〔§1.2〕・DEFAULT＝本番 seed の DEPUTY is_default=1 で許可〔B 型の SEND_NOTIFICATION〕。MANAGE_CONTENT は CMP-261224-1218 で権限グループの委任だけを見る A にした）/ 権限以外の許可経路（NONE・AUTHOR＝作成者本人）/ 根拠
 #method	path	type	permissions	plainDeputy	altPath	basis
 DELETE	/api/v1/bulletin/attachments/{id}	A	MANAGE_CONTENT	DENY	AUTHOR	bulletin/service/BulletinAccessGuard.java:212；common/ScopeContentAccessGate.java:350
 POST	/api/v1/bulletin/categories	A	MANAGE_CONTENT	DENY	NONE	bulletin/service/BulletinAccessGuard.java:191；bulletin/service/BulletinAccessGuard.java:65(定数)
@@ -24,21 +24,21 @@ POST	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/lock	A	MANAGE_CON
 POST	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/pin	A	MANAGE_CONTENT;MANAGE_SURVEYS	DENY	NONE	bulletin/service/BulletinAccessGuard.java:191；bulletin/service/BulletinAccessGuard.java:65(定数)
 DELETE	/api/v1/{scopeType}/{scopeId}/bulletin/threads/{threadId}/replies/{replyId}	A	MANAGE_SURVEYS;MANAGE_CONTENT	DENY	AUTHOR	common/ScopeContentAccessGate.java:316；bulletin/service/BulletinSurveyDraftGate.java:157
 POST	/api/v1/chat/channels/{channelId}/membership-invite	A	INVITE_MEMBERS	DENY	NONE	role/service/InviteIssuerPolicy.java:34；role/service/InviteIssuerPolicy.java:18(定数)
-POST	/api/v1/blog/media/upload-url	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-POST	/api/v1/blog/media/{mediaId}/complete	B	MANAGE_CONTENT	DEFAULT	NONE	common/ScopeContentAccessGate.java:316；cms/service/BlogMediaAclService.java:188
-POST	/api/v1/blog/posts	B	MANAGE_CONTENT	DEFAULT	NONE	common/ScopeContentAccessGate.java:316；cms/service/BlogPostService.java:488
-DELETE	/api/v1/blog/posts/{id}	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-PUT	/api/v1/blog/posts/{id}	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-PATCH	/api/v1/blog/posts/{id}/auto-save	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-POST	/api/v1/blog/posts/{id}/duplicate	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-GET	/api/v1/blog/posts/{id}/edit-source	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-DELETE	/api/v1/blog/posts/{id}/preview-token	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-POST	/api/v1/blog/posts/{id}/preview-token	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-PATCH	/api/v1/blog/posts/{id}/public-visible	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
-PATCH	/api/v1/blog/posts/{id}/publish	B	MANAGE_CONTENT	DEFAULT	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+POST	/api/v1/blog/media/upload-url	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+POST	/api/v1/blog/media/{mediaId}/complete	A	MANAGE_CONTENT	DENY	NONE	common/ScopeContentAccessGate.java:316；cms/service/BlogMediaAclService.java:188
+POST	/api/v1/blog/posts	A	MANAGE_CONTENT	DENY	NONE	common/ScopeContentAccessGate.java:316；cms/service/BlogPostService.java:488
+DELETE	/api/v1/blog/posts/{id}	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+PUT	/api/v1/blog/posts/{id}	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+PATCH	/api/v1/blog/posts/{id}/auto-save	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+POST	/api/v1/blog/posts/{id}/duplicate	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+GET	/api/v1/blog/posts/{id}/edit-source	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+DELETE	/api/v1/blog/posts/{id}/preview-token	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+POST	/api/v1/blog/posts/{id}/preview-token	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+PATCH	/api/v1/blog/posts/{id}/public-visible	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
+PATCH	/api/v1/blog/posts/{id}/publish	A	MANAGE_CONTENT	DENY	NONE	cms/service/BlogPostViewAccessGuard.java:119；cms/service/BlogPostViewAccessGuard.java:56(定数)
 PUT	/api/v1/dashboard/organization/{orgPublicId}/widget-visibility	A	DASHBOARD_WIDGET_VISIBILITY_MANAGE	DENY	NONE	dashboard/service/DashboardWidgetVisibilityService.java:369；dashboard/service/DashboardWidgetVisibilityService.java:69(定数)
 PUT	/api/v1/dashboard/team/{teamPublicId}/widget-visibility	A	DASHBOARD_WIDGET_VISIBILITY_MANAGE	DENY	NONE	dashboard/service/DashboardWidgetVisibilityService.java:369；dashboard/service/DashboardWidgetVisibilityService.java:69(定数)
-POST	/api/v1/timeline-digest/{id}/publish	B	MANAGE_CONTENT	DEFAULT	NONE	digest/service/DigestGenerationService.java:185；digest/service/DigestGenerationService.java:68(定数)
+POST	/api/v1/timeline-digest/{id}/publish	A	MANAGE_CONTENT	DENY	NONE	digest/service/DigestGenerationService.java:185；digest/service/DigestGenerationService.java:68(定数)
 DELETE	/api/v1/team/members/{id}	B	MANAGE_CONTENT	ROLE	NONE	member/service/TeamPageService.java:529
 PUT	/api/v1/organizations/{orgId}/confirmable-notification-settings	B	SEND_NOTIFICATION	DEFAULT	NONE	notification/confirmable/controller/OrgConfirmableNotificationSettingsController.java:80；notification/confirmable/controller/OrgConfirmableNotificationSettingsController.java:47(定数)
 POST	/api/v1/organizations/{orgId}/confirmable-notification-templates	B	SEND_NOTIFICATION	DEFAULT	NONE	notification/confirmable/controller/OrgConfirmableNotificationTemplateController.java:90；notification/confirmable/controller/OrgConfirmableNotificationTemplateController.java:58(定数)

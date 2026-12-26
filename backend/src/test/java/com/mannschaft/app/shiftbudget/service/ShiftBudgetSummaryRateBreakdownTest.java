@@ -96,7 +96,7 @@ class ShiftBudgetSummaryRateBreakdownTest {
     }
 
     @Test
-    void 閲覧権限では人別の勤務日と金額を返し記録時給を出さない() throws Exception {
+    void 閲覧者Viewの直列化は人別の勤務日と金額を含み記録時給を含まない() throws Exception {
         LocalDate firstDay = LocalDate.of(2026, 6, 1);
         LocalDate secondDay = firstDay.plusDays(1);
         given(consumptionRepository.findByAllocationIdAndStatusInAndDeletedAtIsNull(42L,
@@ -107,10 +107,11 @@ class ShiftBudgetSummaryRateBreakdownTest {
                         row(6L, "1200", "1", "JPY", firstDay),
                         row(6L, "10", "1", "USD", firstDay)));
 
+        // API は閲覧者の by_user を空にする（AC-D05）。ここは管理者の集計結果に View を掛けたときの項目の制限だけを見る。
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
                 .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         JsonNode users = mapper.readTree(mapper.writerWithView(BudgetView.BudgetViewer.class)
-                .writeValueAsString(service.getConsumptionSummary(1L, 42L, false))).path("by_user");
+                .writeValueAsString(service.getConsumptionSummary(1L, 42L, true))).path("by_user");
         assertThat(users.size()).isEqualTo(2);
         assertThat(users.get(0).path("user_id").longValue()).isEqualTo(6L);
         assertThat(users.get(0).path("currency").isNull()).isTrue();

@@ -189,7 +189,7 @@ watch(() => [teamSlug.value, teamAccess.value, requestId.value, proposalId.value
 <template>
   <div class="space-y-6 p-4 md:p-6" data-testid="team-admin-matching-received">
     <PageHeader :title="t('matching.received.title')" :back-to="`/teams/${teamSlug}/admin`" :back-label="t('adminConsole.team.title')" />
-    <ScopeNotFound v-if="teamAccess === 'notFound'" />
+    <ScopeDeniedEntry v-if="teamAccess === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <DashboardErrorState v-else-if="teamAccess === 'error'" :error="teamAccessError" @retry="loadTeam" />
     <PageLoading v-else-if="teamAccess === 'loading' || loading" />
     <DashboardErrorState v-else-if="loadFailed" @retry="loadRequestPage(requestsMeta.page)" />

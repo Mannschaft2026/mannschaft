@@ -1,7 +1,6 @@
 package com.mannschaft.app.onboarding.service;
 
 import com.mannschaft.app.common.DomainEventPublisher;
-import com.mannschaft.app.onboarding.OnboardingMapper;
 import com.mannschaft.app.onboarding.OnboardingProgressStatus;
 import com.mannschaft.app.onboarding.dto.RemindResponse;
 import com.mannschaft.app.onboarding.entity.OnboardingProgressEntity;
@@ -52,9 +51,6 @@ class OnboardingProgressServiceRemindersTest {
 
     @Mock
     private OnboardingTemplateStepRepository stepRepository;
-
-    @Mock
-    private OnboardingMapper mapper;
 
     @Mock
     private DomainEventPublisher domainEventPublisher;

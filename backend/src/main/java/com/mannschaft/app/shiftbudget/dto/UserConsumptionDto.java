@@ -14,8 +14,8 @@ import java.util.List;
  *
  * <p>設計書 F08.7-shift_budget_team_owned §6.7 の人別・勤務日別内訳。</p>
  *
- * <p>組織の {@code BUDGET_VIEW} で人別の時間と金額、勤務日別の内訳を返す。
- * 記録時給別の内訳は {@link BudgetView.BudgetAdmin} で公開する。</p>
+ * <p>消化サマリでは組織の {@code BUDGET_ADMIN} にだけ返す（仕様 AC-D05。閲覧者の {@code by_user} は空配列）。
+ * 記録時給別の内訳は {@link BudgetView.BudgetAdmin} でも保護する。</p>
  *
  * @param userId ユーザーID
  * @param currency 内訳の通貨（消化記録の通貨）。内訳に複数の通貨が混在するときは null

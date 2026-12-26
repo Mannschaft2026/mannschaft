@@ -4,6 +4,7 @@ import com.mannschaft.app.common.entity.UuidV7Entity;
 import jakarta.persistence.*;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 
@@ -11,9 +12,15 @@ import java.time.LocalDateTime;
  * スケジュールメディアアップロード管理エンティティ。
  * 画像・動画の両方を扱う。
  * テーブル: schedule_media_uploads
+ *
+ * <p>{@code @DynamicUpdate} は CMP-261224-1301: 保存先のキーを付け替えるストレージパス移行と、キャプション・
+ * カバー写真などの編集が重なる。全列を書き戻す UPDATE だと、移行前に読んだ {@code r2_key} を編集側が
+ * 書き戻し（ACL だけが新キーになって一覧から消える）、逆に移行側が同時の編集を古い値へ戻しうる。
+ * 変更した列だけを書くことで互いに上書きしない。</p>
  */
 @Entity
 @Table(name = "schedule_media_uploads")
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)

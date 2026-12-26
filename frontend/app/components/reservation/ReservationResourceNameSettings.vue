@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 予約対象の呼称設定UI（F03.4.5 §5.1・ADMIN/DEPUTY_ADMIN限定・編集）
+ * 予約対象の呼称設定UI（F03.4.5 §5.1・ADMIN と DEPUTY_ADMIN が編集。DEPUTY_ADMIN は MANAGE_RESERVATIONS が無くても可・CMP-261225-0240 Q1）
  *
  * ②予約対象セクションの先頭（LineManager上部）に配置する（§5.1確定）。
  * プリセット6種（DEFAULT/STAFF/SEAT/COURT/BED/LANE）＋自由入力（CUSTOM）を Select で切り替え、

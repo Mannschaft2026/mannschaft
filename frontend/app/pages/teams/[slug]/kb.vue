@@ -47,7 +47,7 @@ onGateOk(() => loadPermissions())
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -55,7 +55,7 @@ onGateOk(() => loadPermissions())
     <template v-else>
       <div>
         <div class="mb-4">
-          <PageHeader title="ナレッジベース" />
+          <PageHeader :title="$t('kb.common.title')" />
         </div>
 
         <div v-if="selectedPageId" class="mx-auto max-w-3xl">

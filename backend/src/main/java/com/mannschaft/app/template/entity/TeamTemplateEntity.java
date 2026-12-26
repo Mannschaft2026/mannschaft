@@ -4,6 +4,7 @@ import com.mannschaft.app.common.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -16,7 +17,8 @@ import java.time.LocalDateTime;
  * チームテンプレートエンティティ。テンプレートの基本情報を管理する。
  */
 @Entity
-@Table(name = "team_templates")
+@Table(name = "team_templates",
+        uniqueConstraints = @UniqueConstraint(name = "uq_team_templates_slug", columnNames = "slug"))
 @SQLRestriction("deleted_at IS NULL")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

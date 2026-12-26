@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CMP-261120-1042 / CMP-261223-1751: 復元した Gradle 依存キャッシュを検証し、足りなければ取得する。
+# CMP-261120-1042 / CMP-261223-1751 / CMP-261224-0936: 復元した Gradle 依存キャッシュを検証し、足りなければ取得する。
 #
 # 背景（CMP-261120-1042）: setup-gradle の cache cleanup や、別ジョブが書いた部分集合のキャッシュを restore-key で
 # 復元すると、modules-2 に POM（メタデータ）はあるのに jar（files-2.1）が無い状態が生じ、
@@ -12,9 +12,13 @@
 # 手順:
 #   1. offline で検証する。通れば終わり。
 #   2. modules-2 を残したまま online で解決する（足りない版の差分だけを取得する）。
-#   3. 2 が 429/5xx 以外で落ちたときだけ「壊れたキャッシュ」と見なし、modules-2 を捨てて online で取り直す。
-#   2・3 の online 解決は、429/5xx を受けたときだけ間隔（指数＋ゆらぎ）を空けてやり直す。
-#   やり直しても解決できないとき、および 429/5xx 以外で落ちたときは本物の障害なのでジョブを失敗させる。
+#   3. 2 が jar 欠落の印（Could not find xxx.jar / 依存ファイルが実在しません）で落ちたときだけ
+#      「壊れたキャッシュ」と見なし、modules-2 を捨てて online で取り直す（CMP-261224-0936）。
+#      依存宣言の誤り（座標ごと見つからない）や 404 などでは捨てない。捨てても直らず、全 shard が
+#      約 1.2GB を取り直してレート制限を招くだけだからである。
+#   2・3 の online 解決は、一時的な障害（429/5xx、状態コードを伴わない接続断・タイムアウト）のときだけ
+#   間隔（指数＋ゆらぎ）を空けてやり直す。jar 欠落の印があればそちらを優先する（修復で直るため）。
+#   やり直しても解決できないとき、およびそれ以外で落ちたときは本物の障害なのでジョブを失敗させる。
 #
 # 使い方: backend/ をカレントにして  bash ../.github/scripts/verify-gradle-dependency-cache.sh
 #
@@ -34,9 +38,25 @@ SLEEP_CMD="${SLEEP_CMD:-sleep}"
 MAX_ATTEMPTS="${GRADLE_RESOLVE_MAX_ATTEMPTS:-4}"
 BACKOFF_BASE="${GRADLE_RESOLVE_BACKOFF_BASE_SECONDS:-20}"
 
-# 429（Too Many Requests）と 5xx だけを一時的な障害として扱う。
-# Gradle は HTTP 応答を「Received status code NNN from server」と出力する。
-TRANSIENT_PATTERN='Received status code (429|5[0-9][0-9]) from server'
+# 設定値の検査。数字でないと試行回数の比較が壊れ、やり直しが止まらなくなる（CMP-261224-0936）。
+is_positive_int() { [[ "$1" =~ ^[1-9][0-9]*$ ]]; }
+is_non_negative_int() { [[ "$1" =~ ^(0|[1-9][0-9]*)$ ]]; }
+if ! is_positive_int "$MAX_ATTEMPTS"; then
+  echo "::error title=設定が不正::GRADLE_RESOLVE_MAX_ATTEMPTS は 1 以上の整数にしてください（値: ${MAX_ATTEMPTS}）"
+  exit 1
+fi
+if ! is_non_negative_int "$BACKOFF_BASE"; then
+  echo "::error title=設定が不正::GRADLE_RESOLVE_BACKOFF_BASE_SECONDS は 0 以上の整数にしてください（値: ${BACKOFF_BASE}）"
+  exit 1
+fi
+
+# 一時的な障害: 429（Too Many Requests）・5xx（Gradle は「Received status code NNN from server」と出力する）と、
+# 状態コードを伴わない接続断・タイムアウト。
+TRANSIENT_PATTERN='Received status code (429|5[0-9][0-9]) from server|Read timed out|Connect timed out|Connection reset|Remote host terminated the handshake'
+# 壊れたキャッシュの印: メタデータはあるのに jar が無い（Gradle の Could not find xxx.jar）、
+# または init script の実在検査（gradle-resolve-all.init.gradle）が見つけた欠落。
+# 「Could not find g:a:v.」（座標ごと見つからない＝依存宣言の誤り）は含めない。
+CORRUPT_PATTERN='Could not find [^ ]+\.(jar|aar|klib)[ .(]|依存ファイルが実在しません'
 
 LAST_LOG="$(mktemp)"
 trap 'rm -f "$LAST_LOG"' EXIT
@@ -52,30 +72,38 @@ verify() {
   return "${PIPESTATUS[0]}"
 }
 
-# online 解決を、429/5xx のときだけ間隔を空けてやり直す。
-# 戻り値: 0=成功 / 1=429/5xx 以外の失敗 / 2=429/5xx がやり直しても解消しない
+# online 解決を、一時的な障害のときだけ間隔を空けてやり直す。
+# 戻り値: 0=成功 / 1=jar 欠落（壊れたキャッシュ） / 2=一時的な障害がやり直しても解消しない / 3=それ以外の失敗
 verify_online_with_retry() {
   local attempt=1 delay
   while :; do
     if verify ""; then
       return 0
     fi
-    if ! grep -Eq "$TRANSIENT_PATTERN" "$LAST_LOG"; then
+    if grep -Eq "$CORRUPT_PATTERN" "$LAST_LOG"; then
       return 1
+    fi
+    if ! grep -Eq "$TRANSIENT_PATTERN" "$LAST_LOG"; then
+      return 3
     fi
     if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
       return 2
     fi
     # shard ごとに待ち時間をずらし、やり直しが同時に集中しないようにする。
     delay=$(( BACKOFF_BASE * (1 << (attempt - 1)) + RANDOM % (BACKOFF_BASE + 1) ))
-    echo "::warning title=依存の取得で 429/5xx::リポジトリが一時的に応答できません。${delay} 秒後にやり直します（${attempt}/${MAX_ATTEMPTS} 回目が失敗。CMP-261223-1751）"
+    echo "::warning title=依存の取得で一時的な障害::リポジトリが一時的に応答できません（429/5xx・接続断）。${delay} 秒後にやり直します（${attempt}/${MAX_ATTEMPTS} 回目が失敗。CMP-261223-1751）"
     "$SLEEP_CMD" "$delay"
     attempt=$(( attempt + 1 ))
   done
 }
 
 fail_transient() {
-  echo "::error title=Gradle 依存の取得が 429/5xx で失敗::${MAX_ATTEMPTS} 回やり直してもリポジトリが 429/5xx を返しました。時間を置いて再実行してください（CMP-261223-1751）"
+  echo "::error title=Gradle 依存の取得が一時的な障害で失敗::${MAX_ATTEMPTS} 回試してもリポジトリが 429/5xx・接続断を返しました。時間を置いて再実行してください（CMP-261223-1751）"
+  exit 1
+}
+
+fail_resolution() {
+  echo "::error title=Gradle 依存の解決に失敗::$1 リポジトリ側の依存宣言（座標・版）またはネットワークを確認してください"
   exit 1
 }
 
@@ -95,9 +123,10 @@ echo "::endgroup::"
 case "$rc" in
   0) echo "不足分の取得後の依存解決に成功しました。"; exit 0 ;;
   2) fail_transient ;;
+  3) fail_resolution "キャッシュの破損（jar 欠落）ではない理由で解決できません。キャッシュは捨てずに止めます（CMP-261224-0936）。" ;;
 esac
 
-echo "::warning title=Gradle 依存キャッシュが不完全::online でも解決できません（jar の欠落など）。modules-2 を破棄して再取得します（CMP-261120-1042）"
+echo "::warning title=Gradle 依存キャッシュが不完全::jar の欠落があります。modules-2 を破棄して再取得します（CMP-261120-1042）"
 rm -rf "$GRADLE_HOME_DIR/caches/modules-2"
 
 echo "::group::Gradle 依存の再取得と検証（online）"
@@ -108,5 +137,4 @@ case "$rc" in
   0) echo "再取得後の依存解決に成功しました。"; exit 0 ;;
   2) fail_transient ;;
 esac
-echo "::error title=Gradle 依存の解決に失敗::キャッシュを破棄して再取得しても解決できません。リポジトリ側の依存宣言またはネットワークを確認してください"
-exit 1
+fail_resolution "キャッシュを破棄して再取得しても解決できません。"

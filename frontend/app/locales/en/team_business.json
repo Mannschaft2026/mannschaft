@@ -40,11 +40,21 @@
       "confirmed": "Confirmed",
       "draft": "Draft",
       "empty": "No service records",
+      "permission_load_failed": "Could not check your permissions. Please reload the page later",
+      "member_unknown": "Unknown member",
       "form": {
         "title": "Add service record",
+        "member": "Member",
+        "member_placeholder": "Select a member",
+        "member_required": "Select a member",
+        "member_ineligible": "This person is not a full member of the team and cannot be selected",
+        "members_load_failed": "Could not load the member list",
         "name": "Title",
         "name_placeholder": "e.g. Cut and color",
+        "name_required": "Enter a title",
         "date": "Service date",
+        "date_required": "Enter the service date",
+        "status": "Status",
         "memo": "Detailed notes"
       }
     },

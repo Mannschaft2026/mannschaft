@@ -2,14 +2,19 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ScopeGuideContent from './ScopeGuideContent.vue'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 const catalogMock = vi.fn()
 const storageMock = vi.fn()
 
-mockNuxtImport('useAdminDashboardApi', () => () => ({ getModuleCatalog: catalogMock }))
+mockNuxtImport('useAdminDashboardApi', () => () => ({ getModuleCatalogWithView: catalogMock }))
 mockNuxtImport('useStorageUsageApi', () => () => ({ getMyStorageUsage: storageMock }))
 
+/** 開放中の BE の応答（版付き）。このファイルは開放時の機能カタログの表示を扱う。閉鎖側は closure.spec。 */
+const openCatalog = (data: object) => ({ data, view: 'OPEN' as const })
+
 async function mountGuide(scopeType: 'team' | 'organization') {
+  useFeatureFlagStore().closureState = 'open'
   const wrapper = await mountSuspended(ScopeGuideContent, {
     props: { scopeType, slug: scopeType === 'team' ? 'team-a' : 'org-a' },
     global: {
@@ -35,11 +40,11 @@ describe('ScopeGuideContent', () => {
   })
 
   it('チーム固有の機能カタログとQ&Aを表示する', async () => {
-    catalogMock.mockResolvedValue({
+    catalogMock.mockResolvedValue(openCatalog({
       planLimit: 10,
       enabledCount: 1,
       modules: [{ moduleId: 1, name: '試合分析', description: '試合を分析', isEnabled: true }],
-    })
+    }))
     const wrapper = await mountGuide('team')
 
     expect(catalogMock).toHaveBeenCalledWith('team', 'team-a')
@@ -58,11 +63,11 @@ describe('ScopeGuideContent', () => {
   })
 
   it('組織ではチームと異なる機能カタログとQ&Aを表示する', async () => {
-    catalogMock.mockResolvedValue({
+    catalogMock.mockResolvedValue(openCatalog({
       planLimit: 10,
       enabledCount: 1,
       modules: [{ moduleId: 2, name: '組織向け機能', description: '組織で使う', isEnabled: true }],
-    })
+    }))
     const wrapper = await mountGuide('organization')
 
     expect(catalogMock).toHaveBeenCalledWith('organization', 'org-a')
@@ -88,7 +93,7 @@ describe('機能カタログの言語表示', () => {
 
   beforeEach(() => {
     catalogMock.mockReset()
-    catalogMock.mockResolvedValue({ planLimit: 10, enabledCount: 0, modules })
+    catalogMock.mockResolvedValue(openCatalog({ planLimit: 10, enabledCount: 0, modules }))
     storageMock.mockReset()
     storageMock.mockResolvedValue([])
   })

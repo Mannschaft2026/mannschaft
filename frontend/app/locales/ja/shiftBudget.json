@@ -398,6 +398,7 @@
       "reverse": "この訂正を取り消す",
       "historyTitle": "訂正の履歴",
       "historyEmpty": "締め後の訂正はありません",
+      "valuesHidden": "1件ごとの時間・時給・金額は、権限がないため表示できません",
       "kind": {
         "ADD": "追加",
         "MODIFY": "訂正",

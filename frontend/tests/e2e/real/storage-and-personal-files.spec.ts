@@ -27,6 +27,9 @@
  *   E2E-A4: 未認証でAPI呼び出し→401
  *   E2E-D1: ストレージ画面の詳細表示（ゲージ・%・formatBytes・無制限表記）
  *
+ * ダッシュボードの容量カード（DASHBOARD-STORAGE-001/002）は、閉鎖キーを切り替えるため
+ * cmp-261217-2355-dashboard-storage.real.spec.ts（専用設定）にある。
+ *
  * 認証戦略:
  *   beforeEach で clearCookies + loginViaApi による毎回フレッシュログイン。
  *   (memory: feedback_e2e_real_single_session_token_rotation)
@@ -255,40 +258,6 @@ test('STORAGE-002: 設定メニュー(/settings) → 「ストレージ」クリ
   await expect(storageLink).toBeVisible({ timeout: 10_000 })
 
   await storageLink.click()
-  await page.waitForURL(/\/settings\/storage/, { timeout: 15_000 })
-  expect(page.url()).toContain('/settings/storage')
-})
-
-// ── DASHBOARD-STORAGE-001: ダッシュボード容量カードからの導線 ─────────────
-
-test('DASHBOARD-STORAGE-001: 実APIの容量カードからストレージへ遷移', async ({ page }) => {
-  const storageRes = await page.request.get(`${API_BASE_URL}/api/v1/me/storage/usage`)
-  expect(storageRes.status()).toBe(200)
-  const storageData = await storageRes.json() as Array<{
-    scopeType: string
-    includedBytes: number
-    usagePercent: number
-  }>
-  const personalUsage = storageData.find(usage => usage.scopeType === 'PERSONAL')
-  const shouldWarn = Boolean(personalUsage && personalUsage.includedBytes > 0 && personalUsage.usagePercent >= 90)
-  console.log(`DASHBOARD-STORAGE-001: PERSONAL usage=${personalUsage?.usagePercent ?? 'none'}%, warning=${shouldWarn}`)
-
-  const usageResponse = page.waitForResponse(response =>
-    response.url().includes('/api/v1/me/storage/usage'),
-  )
-  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
-  await waitForHydration(page)
-  expect((await usageResponse).status()).toBe(200)
-
-  const personalCard = page.getByTestId('storage-card-0')
-  await expect(personalCard).toBeVisible({ timeout: 15_000 })
-  await personalCard.click()
-
-  if (shouldWarn) {
-    await expect(page.getByRole('dialog')).toBeVisible()
-    await page.getByRole('button', { name: 'ストレージを確認' }).click()
-  }
-
   await page.waitForURL(/\/settings\/storage/, { timeout: 15_000 })
   expect(page.url()).toContain('/settings/storage')
 })

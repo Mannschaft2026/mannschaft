@@ -5,7 +5,7 @@
  * SlotMatrixPicker / SlotGridPicker の満席（BOOKED）セルクリックから開く。
  * - 未登録: 「キャンセル待ちに登録」ボタン → POST
  * - 登録済み（親が渡す registeredSlotIds に slotId が含まれる）: 「キャンセル待ちを取消」ボタン → DELETE
- * - ADMIN: 開いたタイミングで枠別件数（ADMIN専用API）を取得して表示する（グリッド全セル分の
+ * - ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN: 開いたタイミングで枠別件数（予約を管理できる人専用の API）を取得して表示する（グリッド全セル分の
  *   N+1呼び出しを避けるため、ダイアログを開いたときのみ1回だけ呼ぶ）
  *
  * 文言の禁止事項（設計確定・裏目付済み）: 「優先的に確保」「自動で予約されます」等の独占確保／自動繰り上げの
@@ -23,7 +23,7 @@ export interface WaitlistDialogContext {
 const props = defineProps<{
   visible: boolean
   teamId: string
-  isAdmin: boolean
+  canManageReservation: boolean
   resourceName: string
   context: WaitlistDialogContext | null
   /** このチームで自分が WAITING 登録済みの slotId 集合（親が listMyWaitlist から算出）。 */
@@ -51,9 +51,9 @@ function fmt(time: string): string {
   return time.length >= 5 ? time.slice(0, 5) : time
 }
 
-/** ダイアログを開いたときのみ1回呼ぶ（ADMIN専用API・グリッド全セル分のN+1回避）。 */
+/** ダイアログを開いたときのみ1回呼ぶ（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN 専用の API・グリッド全セル分のN+1回避）。 */
 async function loadAdminCount() {
-  if (!props.isAdmin || !props.context) return
+  if (!props.canManageReservation || !props.context) return
   adminCountLoading.value = true
   try {
     const res = await reservationApi.getWaitlistCount(props.teamId, props.context.slotId)
@@ -176,7 +176,7 @@ async function cancelWaiting() {
       <p class="text-xs text-surface-600 dark:text-surface-300">
         {{ t('reservation.waitlist.notice') }}
       </p>
-      <p v-if="isAdmin" class="text-xs text-surface-500" data-testid="waitlist-admin-count">
+      <p v-if="canManageReservation" class="text-xs text-surface-500" data-testid="waitlist-admin-count">
         <template v-if="adminCountLoading">…</template>
         <template v-else-if="adminCount != null">{{ t('reservation.waitlist.admin_count', { n: adminCount }) }}</template>
       </p>

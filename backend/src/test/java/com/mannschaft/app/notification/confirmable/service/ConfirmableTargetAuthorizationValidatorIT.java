@@ -194,17 +194,22 @@ class ConfirmableTargetAuthorizationValidatorIT extends VisibilityCheckerPerform
             childTeams.add(team);
         }
 
-        SqlIntentCounter.reset();
-        validator.validateForSend(ScopeType.ORGANIZATION, org,
-                List.of(new ConfirmableTargetSpec(ConfirmableTargetType.TEAM, childTeams.get(0))));
-        long oneTargetQueries = SqlIntentCounter.totalCount();
+        // 全スレッド共通の totalCount() には先行 IT の非同期処理の SQL が混ざりうるため、呼び出しスレッドだけを数える。
+        long oneTargetQueries;
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            validator.validateForSend(ScopeType.ORGANIZATION, org,
+                    List.of(new ConfirmableTargetSpec(ConfirmableTargetType.TEAM, childTeams.get(0))));
+            oneTargetQueries = capture.totalCount();
+        }
 
-        SqlIntentCounter.reset();
         List<ConfirmableTargetSpec> fiftyTargets = childTeams.stream()
                 .map(id -> new ConfirmableTargetSpec(ConfirmableTargetType.TEAM, id))
                 .toList();
-        validator.validateForSend(ScopeType.ORGANIZATION, org, fiftyTargets);
-        long fiftyTargetQueries = SqlIntentCounter.totalCount();
+        long fiftyTargetQueries;
+        try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+            validator.validateForSend(ScopeType.ORGANIZATION, org, fiftyTargets);
+            fiftyTargetQueries = capture.totalCount();
+        }
 
         log.info("[AC-35] 1件={} 50件={}", oneTargetQueries, fiftyTargetQueries);
         assertThat(fiftyTargetQueries)

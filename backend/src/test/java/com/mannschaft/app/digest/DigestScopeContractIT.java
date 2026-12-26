@@ -281,10 +281,7 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
         void ブログ書き出しはDEPUTYにMANAGE_CONTENTを求める() throws Exception {
             Long deputyNoContent = insertUser("dg-authz-deputy-nc@example.com");
             Long deputy = insertUser("dg-authz-deputy@example.com");
-            // DEPUTY_ADMIN の MANAGE_CONTENT の既定付与を外し（トランザクション内）、片方にだけ権限グループで付ける
-            em.createNativeQuery("UPDATE role_permissions rp JOIN roles r ON r.id = rp.role_id "
-                            + "JOIN permissions p ON p.id = rp.permission_id SET rp.is_default = 0 "
-                            + "WHERE r.name = 'DEPUTY_ADMIN' AND p.name = 'MANAGE_CONTENT'").executeUpdate();
+            // 片方にだけ権限グループで MANAGE_CONTENT を付ける
             for (Long user : java.util.List.of(deputyNoContent, deputy)) {
                 MembershipTestHelper.insertUserRole(em, user, "DEPUTY_ADMIN", teamAId, null);
                 MembershipTestHelper.insertMembership(em, user, ScopeType.TEAM, teamAId, RoleKind.MEMBER);

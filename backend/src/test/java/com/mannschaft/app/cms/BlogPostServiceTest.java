@@ -150,10 +150,10 @@ class BlogPostServiceTest {
      */
     @org.junit.jupiter.api.BeforeEach
     void 作者はスコープ管理者() {
-        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrDelegatedPermissionInScope(
                 org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
                 .thenReturn(true);
-        org.mockito.Mockito.lenient().when(scopeContentAccessGate.hasScopeAdminOrPermission(
+        org.mockito.Mockito.lenient().when(scopeContentAccessGate.hasScopeAdminOrDelegatedPermission(
                 org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
                 .thenReturn(true);
     }
@@ -585,7 +585,7 @@ class BlogPostServiceTest {
                     org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
             verify(postRepository).saveAndFlush(captor.capture());
             assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_ONLY);
-            verify(scopeContentAccessGate).hasScopeAdminOrPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT");
+            verify(scopeContentAccessGate).hasScopeAdminOrDelegatedPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_CONTENT");
         }
 
         @Test
@@ -643,7 +643,7 @@ class BlogPostServiceTest {
                     org.mockito.ArgumentCaptor.forClass(BlogPostEntity.class);
             verify(postRepository).saveAndFlush(captor.capture());
             assertThat(captor.getValue().getVisibility()).isEqualTo(Visibility.MEMBERS_ONLY);
-            verify(scopeContentAccessGate).hasScopeAdminOrPermission(USER_ID, 2L, "ORGANIZATION", "MANAGE_CONTENT");
+            verify(scopeContentAccessGate).hasScopeAdminOrDelegatedPermission(USER_ID, 2L, "ORGANIZATION", "MANAGE_CONTENT");
         }
 
         @Test
@@ -758,7 +758,7 @@ class BlogPostServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            given(accessControlService.hasAdminOrPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             org.mockito.BDDMockito.given(contentVisibilityChecker.canView(
                     org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq(otherUserId))).willReturn(true);
@@ -779,7 +779,7 @@ class BlogPostServiceTest {
             BlogPostEntity entity = createPostEntity(PostStatus.DRAFT);
             given(postRepository.findForPublicationUpdate(POST_ID)).willReturn(Optional.of(entity));
             Long otherUserId = 999L;
-            given(accessControlService.hasAdminOrPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
+            given(accessControlService.hasAdminOrDelegatedPermissionInScope(otherUserId, TEAM_ID, "TEAM", "MANAGE_CONTENT")).willReturn(false);
             // 閲覧判定（canView）は既定で false＝閲覧不可。
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "乗っ取りタイトル", null, "本文", null, null, null, null, null, null, null, null, null, 1);

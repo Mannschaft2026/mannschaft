@@ -1,0 +1,18 @@
+{
+  "directMail": {
+    "title": "Direct mail",
+    "create": "New email",
+    "load_failed": "Failed to load the emails",
+    "empty": "No emails",
+    "sent_count": "Sent {sent}/{total}",
+    "open_count": "Opened {count}",
+    "status": {
+      "DRAFT": "Draft",
+      "SCHEDULED": "Scheduled",
+      "SENDING": "Sending",
+      "SENT": "Sent",
+      "FAILED": "Failed",
+      "CANCELLED": "Cancelled"
+    }
+  }
+}
