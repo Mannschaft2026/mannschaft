@@ -733,3 +733,151 @@ describe('古い応答は新しい状態を上書きしない', () => {
     expect(notify.error).not.toHaveBeenCalled()
   })
 })
+
+const spinning = (w: Wrapper) => w.find('i.pi-spinner.text-xl').exists()
+
+describe('候補の応答順（A→B→A と素早く切り替える）', () => {
+  const stale = { data: [{ teamId: 99, direction: 'PROMOTION' }] }
+  const fresh = (i: number) => ({ data: i === 0 ? candidates.PROMOTION : candidates.RELEGATION })
+
+  /** 1回の取得は昇格・降格の2要求。返す配列は [A(1回目), B, A(2回目)] の順の組。 */
+  async function switchABA() {
+    const w = await mountPage()
+    const requests: ReturnType<typeof deferred>[] = []
+    api.getCandidates.mockImplementation(() => {
+      const d = deferred()
+      requests.push(d)
+      return d.promise
+    })
+    await selectTournament(w, 1)
+    await selectTournament(w, 2)
+    await selectTournament(w, 1)
+    return { w, oldA: requests.slice(0, 2), latest: requests.slice(4, 6) }
+  }
+  async function succeed(pair: ReturnType<typeof deferred>[], value: (i: number) => unknown) {
+    pair.forEach((d, i) => d.resolve(value(i)))
+    await flushPromises()
+  }
+  async function fail(pair: ReturnType<typeof deferred>[]) {
+    pair.forEach(d => d.reject())
+    await flushPromises()
+  }
+
+  it('最初の A の成功が後から届いても、最新の一覧を上書きしない', async () => {
+    const { w, oldA, latest } = await switchABA()
+    await succeed(latest, fresh)
+    await succeed(oldA, () => stale)
+
+    expect(boxes(w)).toHaveLength(4)
+    expect(w.text()).not.toContain('#99')
+  })
+
+  it('最初の A の失敗が後から届いても、エラーにも通知にもしない', async () => {
+    const { w, oldA, latest } = await switchABA()
+    await succeed(latest, fresh)
+    await fail(oldA)
+
+    expect(has(w, 'league-transfer-candidates-error-state')).toBe(false)
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(boxes(w)).toHaveLength(4)
+  })
+
+  it.each(['成功', '失敗'])('最初の A の%sが先に届いても、最新の応答までは読み込み中のまま', async (result) => {
+    const { w, oldA, latest } = await switchABA()
+    if (result === '成功') await succeed(oldA, () => stale)
+    else await fail(oldA)
+
+    expect(spinning(w)).toBe(true)
+    expect(notify.error).not.toHaveBeenCalled()
+
+    await succeed(latest, fresh)
+    expect(spinning(w)).toBe(false)
+    expect(boxes(w)).toHaveLength(4)
+  })
+
+  it('大会未選択に戻したら読み込み中を解除し、古い応答を反映しない', async () => {
+    const { w, latest } = await switchABA()
+    selects(w)[0]!.vm.$emit('update:modelValue', null)
+    await flushPromises()
+    expect(spinning(w)).toBe(false)
+
+    await fail(latest)
+    expect(spinning(w)).toBe(false)
+    expect(boxes(w)).toHaveLength(0)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+})
+
+describe('受信箱の再取得の応答順（2件を並行して却下する）', () => {
+  const second = { ...pending, id: 'tr-2', teamId: 31 }
+  const declinedFirst = { ...pending, status: 'DECLINED' }
+  /** 1件目の却下後の一覧（2件目はまだ審査中） */
+  const afterFirst = { data: [declinedFirst, second] }
+  const afterBoth = { data: [declinedFirst, { ...second, status: 'DECLINED' }] }
+
+  async function declineBoth() {
+    api.getInboundTransfers.mockResolvedValue({ data: [pending, second] })
+    const w = await mountPage()
+    await w.findAll('button')[1]!.trigger('click')
+    const older = deferred()
+    const latest = deferred()
+    api.getInboundTransfers
+      .mockImplementationOnce(() => older.promise)
+      .mockImplementationOnce(() => latest.promise)
+    const [first, other] = buttons(w, 'pi-times')
+    await first!.trigger('click')
+    await other!.trigger('click')
+    await flushPromises()
+    expect(api.getInboundTransfers).toHaveBeenCalledTimes(3)
+    return { w, older, latest }
+  }
+  const errorShown = (w: Wrapper) => has(w, 'league-transfer-inbound-error-state')
+
+  it('古い再取得の成功が後から届いても、却下済みを審査中に戻さない', async () => {
+    const { w, older, latest } = await declineBoth()
+    latest.resolve(afterBoth)
+    await flushPromises()
+    older.resolve(afterFirst)
+    await flushPromises()
+
+    expect(buttons(w, 'pi-times')).toHaveLength(0)
+  })
+
+  it('古い再取得の失敗が後から届いても、エラーにも通知にもしない', async () => {
+    const { w, older, latest } = await declineBoth()
+    latest.resolve(afterBoth)
+    await flushPromises()
+    older.reject()
+    await flushPromises()
+
+    expect(errorShown(w)).toBe(false)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('最新の再取得が失敗した後に古い成功が届いても、エラー状態のまま', async () => {
+    const { w, older, latest } = await declineBoth()
+    latest.reject()
+    await flushPromises()
+    older.resolve(afterFirst)
+    await flushPromises()
+
+    expect(errorShown(w)).toBe(true)
+    // タブの審査中件数にも古い一覧を出さない
+    expect(w.find('.bg-red-500').exists()).toBe(false)
+  })
+
+  it.each(['成功', '失敗'])('古い再取得の%sが先に届いても、最新の応答までは読み込み中のまま', async (result) => {
+    const { w, older, latest } = await declineBoth()
+    if (result === '成功') older.resolve(afterFirst)
+    else older.reject()
+    await flushPromises()
+
+    expect(spinning(w)).toBe(true)
+    expect(notify.error).not.toHaveBeenCalled()
+
+    latest.resolve(afterBoth)
+    await flushPromises()
+    expect(spinning(w)).toBe(false)
+    expect(buttons(w, 'pi-times')).toHaveLength(0)
+  })
+})
