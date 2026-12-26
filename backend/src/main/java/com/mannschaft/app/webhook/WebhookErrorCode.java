@@ -69,7 +69,16 @@ public enum WebhookErrorCode implements ErrorCode {
     WEBHOOK_014("WEBHOOK_014", "APIキーが見つかりません", Severity.WARN),
 
     /** 送信 Webhook の宛先ホスト名を解決できない（400） */
-    WEBHOOK_015("WEBHOOK_015", "宛先のホスト名を解決できません", Severity.WARN);
+    WEBHOOK_015("WEBHOOK_015", "宛先のホスト名を解決できません", Severity.WARN),
+
+    /** 購読に指定できない通知の種別（廃止した種別・scope と接頭辞が違う種別・未知の値）（400） */
+    WEBHOOK_016("WEBHOOK_016", "指定できない通知の種別が含まれています", Severity.WARN),
+
+    /** 失敗（FAILED）以外の配信ログを手動で再送しようとした（409） */
+    WEBHOOK_017("WEBHOOK_017", "再送できるのは失敗した配信だけです", Severity.WARN),
+
+    /** 無効または削除済みの宛先へ手動で再送しようとした（409） */
+    WEBHOOK_018("WEBHOOK_018", "無効または削除済みの宛先には再送できません", Severity.WARN);
 
     private final String code;
     private final String message;

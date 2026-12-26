@@ -7,6 +7,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.RoleSeedSupport;
+import com.mannschaft.app.webhook.entity.WebhookDeliveryLogEntity;
 import com.mannschaft.app.webhook.service.ApiKeyService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -17,6 +18,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
@@ -27,15 +32,18 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -209,27 +217,27 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("購読更新: 残すイベントの行は同じまま、外したものを消し、新しいものを足す")
     void 購読は差分だけ更新される() throws Exception {
-        long id = createEndpoint("差分", List.of("INCIDENT_CREATED", "SCHEDULE_CREATED"));
+        long id = createEndpoint("差分", List.of("team.event.created", "team.schedule.updated"));
         Map<String, Long> before = subscriptionIds(id);
 
-        updateEndpoint(id, Map.of("eventTypes", List.of("SCHEDULE_CREATED", "MEMBER_JOINED")))
+        updateEndpoint(id, Map.of("eventTypes", List.of("team.schedule.updated", "team.member.joined")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.eventTypes",
-                        containsInAnyOrder("SCHEDULE_CREATED", "MEMBER_JOINED")));
+                        containsInAnyOrder("team.schedule.updated", "team.member.joined")));
         flushAndClear();
 
         Map<String, Long> after = subscriptionIds(id);
-        assertThat(after).containsOnlyKeys("SCHEDULE_CREATED", "MEMBER_JOINED")
-                .containsEntry("SCHEDULE_CREATED", before.get("SCHEDULE_CREATED"));
+        assertThat(after).containsOnlyKeys("team.schedule.updated", "team.member.joined")
+                .containsEntry("team.schedule.updated", before.get("team.schedule.updated"));
     }
 
     @Test
     @DisplayName("購読更新: 同じ一覧をそのまま送り直しても成功し、行は変わらない")
     void 同じ購読を送り直しても成功する() throws Exception {
-        long id = createEndpoint("同一", List.of("INCIDENT_CREATED", "SCHEDULE_CREATED"));
+        long id = createEndpoint("同一", List.of("team.event.created", "team.schedule.updated"));
         Map<String, Long> before = subscriptionIds(id);
 
-        updateEndpoint(id, Map.of("eventTypes", List.of("INCIDENT_CREATED", "SCHEDULE_CREATED")))
+        updateEndpoint(id, Map.of("eventTypes", List.of("team.event.created", "team.schedule.updated")))
                 .andExpect(status().isOk());
         flushAndClear();
 
@@ -239,27 +247,27 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("購読更新: 入力の重複は1件にまとめる")
     void 入力の重複は1件になる() throws Exception {
-        long id = createEndpoint("重複", List.of("INCIDENT_CREATED"));
+        long id = createEndpoint("重複", List.of("team.event.created"));
 
         updateEndpoint(id, Map.of("eventTypes",
-                List.of("INCIDENT_CREATED", "INCIDENT_CREATED", "MEMBER_JOINED", "MEMBER_JOINED")))
+                List.of("team.event.created", "team.event.created", "team.member.joined", "team.member.joined")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.eventTypes",
-                        containsInAnyOrder("INCIDENT_CREATED", "MEMBER_JOINED")));
+                        containsInAnyOrder("team.event.created", "team.member.joined")));
         flushAndClear();
 
-        assertThat(subscriptionIds(id)).containsOnlyKeys("INCIDENT_CREATED", "MEMBER_JOINED");
+        assertThat(subscriptionIds(id)).containsOnlyKeys("team.event.created", "team.member.joined");
     }
 
     @Test
     @DisplayName("購読更新: 空配列は全解除、eventTypes なし（null）は変更なし")
     void 空配列は全解除でnullは変更なし() throws Exception {
-        long id = createEndpoint("解除", List.of("INCIDENT_CREATED"));
+        long id = createEndpoint("解除", List.of("team.event.created"));
         Map<String, Long> before = subscriptionIds(id);
 
         updateEndpoint(id, Map.of("name", "名前だけ変更"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.eventTypes", containsInAnyOrder("INCIDENT_CREATED")));
+                .andExpect(jsonPath("$.data.eventTypes", containsInAnyOrder("team.event.created")));
         flushAndClear();
         assertThat(subscriptionIds(id)).isEqualTo(before);
 
@@ -277,8 +285,8 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("一覧・取得・更新の応答に、最新の配信日時と連続失敗回数が載る")
     void 最終配信日時と連続失敗回数が載る() throws Exception {
-        long delivered = createEndpoint("配信済み", List.of("INCIDENT_CREATED", "MEMBER_JOINED"));
-        long untouched = createEndpoint("未配信", List.of("SCHEDULE_CREATED"));
+        long delivered = createEndpoint("配信済み", List.of("team.event.created", "team.member.joined"));
+        long untouched = createEndpoint("未配信", List.of("team.schedule.updated"));
         insertDeliveryLog(delivered, "2026-01-03 10:20:30");
         insertDeliveryLog(delivered, "2026-01-01 00:00:00");
         em.createNativeQuery("UPDATE webhook_endpoints SET consecutive_failure_count = 3 WHERE id = :id")
@@ -295,12 +303,12 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
             if (isDelivered) {
                 assertThat(e.path("lastDeliveredAt").asText()).isEqualTo("2026-01-03T10:20:30Z");
                 assertThat(e.path("eventTypes")).extracting(JsonNode::asText)
-                        .containsExactlyInAnyOrder("INCIDENT_CREATED", "MEMBER_JOINED");
+                        .containsExactlyInAnyOrder("team.event.created", "team.member.joined");
             } else {
                 assertThat(e.path("id").asLong()).isEqualTo(untouched);
                 assertThat(e.path("lastDeliveredAt").isNull()).isTrue();
                 assertThat(e.path("eventTypes")).extracting(JsonNode::asText)
-                        .containsExactly("SCHEDULE_CREATED");
+                        .containsExactly("team.schedule.updated");
             }
         }
 
@@ -317,7 +325,7 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("配信ログの応答は、画面が読む項目名で種別・応答コード・状態・送信日時を返す")
     void 配信ログの項目名が画面と合う() throws Exception {
-        long endpointId = createEndpoint("配信ログ", List.of("INCIDENT_CREATED"));
+        long endpointId = createEndpoint("配信ログ", List.of("team.event.created"));
         insertDeliveryLog(endpointId, "2026-01-01 00:00:00");
         insertDeliveryLog(endpointId, "2026-01-03 10:20:30");
         em.createNativeQuery("UPDATE webhook_delivery_logs SET delivery_status = 'SUCCESS', response_status = 204 "
@@ -331,7 +339,7 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
         assertThat(logs).hasSize(2);
         JsonNode succeeded = logs.get(0);
         assertThat(succeeded.path("endpointId").asLong()).isEqualTo(endpointId);
-        assertThat(succeeded.path("eventType").asText()).isEqualTo("INCIDENT_CREATED");
+        assertThat(succeeded.path("eventType").asText()).isEqualTo("team.event.created");
         assertThat(succeeded.path("status").asText()).isEqualTo("SUCCESS");
         assertThat(succeeded.path("statusCode").asInt()).isEqualTo(204);
         assertThat(succeeded.path("sentAt").asText()).startsWith("2026-01-03T10:20:30");
@@ -348,17 +356,328 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
         boolean wasEnabled = stats.isStatisticsEnabled();
         stats.setStatisticsEnabled(true);
         try {
-            createEndpoint("1件目", List.of("INCIDENT_CREATED"));
+            createEndpoint("1件目", List.of("team.event.created"));
             data(listEndpoints()); // 機能フラグ等のキャッシュを温める
             long one = listStatementCount(stats, 1);
-            createEndpoint("2件目", List.of("SCHEDULE_CREATED"));
-            createEndpoint("3件目", List.of("MEMBER_JOINED"));
+            createEndpoint("2件目", List.of("team.schedule.updated"));
+            createEndpoint("3件目", List.of("team.member.joined"));
             long three = listStatementCount(stats, 3);
 
             assertThat(three).isEqualTo(one);
         } finally {
             stats.setStatisticsEnabled(wasEnabled);
         }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 種別の検査（CMP-261225-1649）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "team.post.published", "team.payment.received", "team.form.submitted",
+            "organization.member.joined", "member.joined", "MEMBER_JOINED", "team.unknown", ""})
+    @DisplayName("廃止した種別・別 scope の種別・未知の種別は、作成でも更新でも400 WEBHOOK_016 で、購読は変わらない")
+    void 使えない種別は400(String eventType) throws Exception {
+        postJson("/api/webhooks/endpoints", endpointBody("不正", List.of("team.member.joined", eventType)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_016"));
+        assertThat(count("SELECT COUNT(*) FROM webhook_endpoints WHERE scope_id = :id", teamId)).isZero();
+
+        long id = createEndpoint("更新対象", List.of("team.member.joined"));
+        updateEndpoint(id, Map.of("name", "変わらない", "eventTypes", List.of(eventType)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_016"));
+        em.clear();
+        assertThat(subscriptionIds(id)).containsOnlyKeys("team.member.joined");
+    }
+
+    @Test
+    @DisplayName("種別の一覧に null が混ざっていれば400 WEBHOOK_016")
+    void nullの種別は400() throws Exception {
+        postJson("/api/webhooks/endpoints", endpointBody("null", Arrays.asList("team.member.joined", null)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_016"));
+    }
+
+    @Test
+    @DisplayName("組織の宛先は organization. の4種類を購読でき、team. の種別は400")
+    void 組織は組織の種別だけを購読できる() throws Exception {
+        Long orgId = insertOrganizationWithAdmin();
+        List<String> keys = List.of("organization.member.joined", "organization.member.left",
+                "organization.event.created", "organization.schedule.updated");
+        Map<String, Object> body = endpointBody("組織", keys);
+        body.put("scopeType", "ORGANIZATION");
+        body.put("scopeId", orgId);
+
+        postJson("/api/webhooks/endpoints", body)
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.eventTypes", containsInAnyOrder(keys.toArray())));
+
+        body.put("eventTypes", List.of("team.member.joined"));
+        postJson("/api/webhooks/endpoints", body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_016"));
+    }
+
+    @Test
+    @DisplayName("廃止種別の既存の購読は応答に出ず、古い画面が送り返してもエラーにならず、その保存で消える")
+    void 既存の廃止種別は隠れて次の保存で消える() throws Exception {
+        long id = createEndpoint("既存", List.of("team.member.joined"));
+        insertSubscription(id, "team.post.published");
+        insertSubscription(id, "team.payment.received");
+
+        assertThat(data(listEndpoints()).get(0).path("eventTypes")).extracting(JsonNode::asText)
+                .containsExactly("team.member.joined");
+        mockMvc.perform(get("/api/webhooks/endpoints/{id}", id))
+                .andExpect(jsonPath("$.data.eventTypes", contains("team.member.joined")));
+        updateEndpoint(id, Map.of("name", "名前だけ"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.eventTypes", contains("team.member.joined")));
+        flushAndClear();
+        assertThat(subscriptionIds(id)).as("種別を送らない保存では消さない").hasSize(3);
+
+        // 購読していない廃止種別は、既存の廃止種別と一緒に送っても新規指定として拒否する
+        updateEndpoint(id, Map.of("eventTypes", List.of("team.post.published", "team.form.submitted")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_016"));
+
+        updateEndpoint(id, Map.of("eventTypes", List.of("team.member.left", "team.post.published")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.eventTypes", contains("team.member.left")));
+        flushAndClear();
+        assertThat(subscriptionIds(id)).containsOnlyKeys("team.member.left");
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // タイムアウト・自動停止・再開
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest
+    @CsvSource({"999,false", "1000,true", "30000,true", "30001,false"})
+    @DisplayName("timeoutMs は 1000〜30000 だけを受け付ける（作成・更新とも）")
+    void timeoutMsの範囲(int timeoutMs, boolean accepted) throws Exception {
+        Map<String, Object> body = endpointBody("範囲", List.of());
+        body.put("timeoutMs", timeoutMs);
+        ResultActions created = postJson("/api/webhooks/endpoints", body);
+        long id = createEndpoint("更新対象", List.of());
+        ResultActions updated = updateEndpoint(id, Map.of("timeoutMs", timeoutMs));
+
+        if (accepted) {
+            created.andExpect(status().isCreated()).andExpect(jsonPath("$.data.timeoutMs").value(timeoutMs));
+            updated.andExpect(status().isOk()).andExpect(jsonPath("$.data.timeoutMs").value(timeoutMs));
+        } else {
+            for (ResultActions rejected : List.of(created, updated)) {
+                rejected.andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                        .andExpect(jsonPath("$.error.fieldErrors[0].field").value("timeoutMs"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("timeoutMs を省略した作成は、これまでどおり 10000 になる")
+    void timeoutMsの既定値は変わらない() throws Exception {
+        postJson("/api/webhooks/endpoints", endpointBody("既定", List.of()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.timeoutMs").value(10000));
+    }
+
+    @Test
+    @DisplayName("自動停止・手動で無効にした宛先も一覧に残り、削除済みは出ない。応答に署名鍵は無い")
+    void 無効な宛先も一覧に残る() throws Exception {
+        long active = createEndpoint("有効", List.of());
+        long autoDisabled = createEndpoint("自動停止", List.of());
+        long manual = createEndpoint("手動で無効", List.of());
+        long deleted = createEndpoint("削除", List.of());
+        autoDisable(autoDisabled);
+        updateEndpoint(manual, Map.of("isActive", false)).andExpect(status().isOk());
+        mockMvc.perform(delete("/api/webhooks/endpoints/{id}", deleted)).andExpect(status().isNoContent());
+        flushAndClear();
+
+        JsonNode list = data(listEndpoints());
+
+        assertThat(list).extracting(e -> e.path("id").asLong()).containsExactly(active, autoDisabled, manual);
+        assertThat(list).extracting(e -> e.path("isActive").asBoolean()).containsExactly(true, false, false);
+        assertThat(list).allSatisfy(e -> {
+            assertThat(e.has("autoDisabledAt")).isTrue();
+            assertThat(e.has("signingSecret")).isFalse();
+        });
+        assertThat(list.get(0).path("autoDisabledAt").isNull()).isTrue();
+        assertThat(list.get(1).path("autoDisabledAt").asText()).isEqualTo("2026-01-03T10:20:30.123456Z");
+        assertThat(list.get(1).path("failureCount").asInt()).isEqualTo(10);
+        assertThat(list.get(2).path("autoDisabledAt").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("再開すると失敗回数と停止時刻が消える。有効な宛先に isActive=true を送っても失敗回数は残る")
+    void 再開で失敗回数と停止時刻が消える() throws Exception {
+        long id = createEndpoint("再開", List.of());
+        autoDisable(id);
+
+        updateEndpoint(id, Map.of("isActive", true))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(true))
+                .andExpect(jsonPath("$.data.failureCount").value(0))
+                .andExpect(jsonPath("$.data.autoDisabledAt").value(nullValue()))
+                .andExpect(jsonPath("$.data", not(hasKey("signingSecret"))));
+        flushAndClear();
+        assertThat(count("SELECT COUNT(*) FROM webhook_endpoints WHERE id = :id AND is_active = 1 "
+                + "AND consecutive_failure_count = 0 AND auto_disabled_at IS NULL", id)).isEqualTo(1);
+
+        em.createNativeQuery("UPDATE webhook_endpoints SET consecutive_failure_count = 3 WHERE id = :id")
+                .setParameter("id", id).executeUpdate();
+        em.clear();
+        updateEndpoint(id, Map.of("isActive", true, "name", "改名"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.failureCount").value(3));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 配信ログのページング・手動再送
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("配信ログは新しい順（同時刻は ID の新しい順）に DB 側で切り出し、再送の項目と全体件数を返す")
+    void 配信ログはDB側でページングする() throws Exception {
+        long id = createEndpoint("ページング", List.of());
+        long other = createEndpoint("別の宛先", List.of());
+        insertDeliveryLog(other, "2026-02-01 00:00:00");
+        insertDeliveryLog(id, "2026-01-02 00:00:00");
+        insertDeliveryLog(id, "2026-01-01 00:00:00");
+        insertDeliveryLog(id, "2026-01-02 00:00:00");
+        List<Long> ids = deliveryLogIds(id);
+        em.createNativeQuery("UPDATE webhook_delivery_logs SET delivery_status = 'RETRYING', retry_count = 2, "
+                        + "next_attempt_at = '2026-01-02 00:05:00.5' WHERE id = :id")
+                .setParameter("id", ids.get(2)).executeUpdate();
+        em.clear();
+
+        JsonNode first = deliveries(id, "0", "2");
+        assertThat(first.path("data")).extracting(e -> e.path("id").asLong())
+                .containsExactly(ids.get(2), ids.get(0));
+        JsonNode retrying = first.path("data").get(0);
+        assertThat(retrying.path("retryCount").asInt()).isEqualTo(2);
+        assertThat(retrying.path("nextAttemptAt").asText()).isEqualTo("2026-01-02T00:05:00.500Z");
+        assertThat(first.path("data").get(1).path("nextAttemptAt").isNull()).isTrue();
+        assertThat(first.path("data").get(1).has("nextAttemptAt")).isTrue();
+        assertThat(first.path("meta").path("total").asLong()).isEqualTo(3);
+        assertThat(first.path("meta").path("totalPages").asInt()).isEqualTo(2);
+
+        assertThat(deliveries(id, "1", "2").path("data")).extracting(e -> e.path("id").asLong())
+                .containsExactly(ids.get(1));
+        assertThat(deliveries(id, "2", "2").path("data")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("配信ログの SQL 本数と読み込む行数は、総件数ではなく size で決まる")
+    void 配信ログの読み込みは総件数に比例しない() throws Exception {
+        long id = createEndpoint("件数", List.of());
+        for (int i = 0; i < 12; i++) {
+            insertDeliveryLog(id, "2026-01-01 00:00:" + (10 + i));
+        }
+        deliveries(id, "0", "2"); // 機能フラグ等のキャッシュを温める
+        Statistics stats = em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        boolean wasEnabled = stats.isStatisticsEnabled();
+        stats.setStatisticsEnabled(true);
+        try {
+            em.clear();
+            stats.clear();
+            assertThat(deliveries(id, "0", "2").path("data")).hasSize(2);
+            assertThat(stats.getEntityStatistics(WebhookDeliveryLogEntity.class.getName()).getLoadCount())
+                    .isEqualTo(2);
+            long small = stats.getPrepareStatementCount();
+            em.clear();
+            stats.clear();
+            assertThat(deliveries(id, "0", "5").path("data")).hasSize(5);
+            assertThat(stats.getPrepareStatementCount()).isEqualTo(small);
+        } finally {
+            stats.setStatisticsEnabled(wasEnabled);
+        }
+    }
+
+    @Test
+    @DisplayName("size は100件に丸め、負の page と 0 以下の size は400")
+    void 配信ログのページ指定の境界() throws Exception {
+        long id = createEndpoint("境界", List.of());
+
+        assertThat(deliveries(id, "0", "100000").path("meta").path("size").asInt()).isEqualTo(100);
+        for (String[] invalid : new String[][] {{"-1", "20"}, {"0", "0"}, {"2147483647", "100"}}) {
+            mockMvc.perform(get("/api/webhooks/endpoints/{id}/deliveries", id)
+                            .param("page", invalid[0]).param("size", invalid[1]))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_001"));
+        }
+    }
+
+    @Test
+    @DisplayName("手動再送は同じ行・同じ event_id を送信待ちに戻し、続けて押した2回目は409")
+    void 手動再送は同じ行を送信待ちに戻す() throws Exception {
+        long id = createEndpoint("再送", List.of());
+        insertDeliveryLog(id, "2026-01-01 00:00:00");
+        long logId = deliveryLogIds(id).getFirst();
+        em.createNativeQuery("UPDATE webhook_delivery_logs SET retry_count = 3, response_status = 500, "
+                        + "error_message = '失敗' WHERE id = :id")
+                .setParameter("id", logId).executeUpdate();
+        Object eventId = em.createNativeQuery("SELECT event_id FROM webhook_delivery_logs WHERE id = :id")
+                .setParameter("id", logId).getSingleResult();
+        em.clear();
+
+        retry(logId).andExpect(status().isOk());
+        flushAndClear();
+        Object[] row = (Object[]) em.createNativeQuery("SELECT event_id, delivery_status, retry_count, "
+                        + "next_attempt_at IS NOT NULL, response_status, error_message "
+                        + "FROM webhook_delivery_logs WHERE endpoint_id = :id")
+                .setParameter("id", id).getSingleResult();
+        assertThat(row[0]).isEqualTo(eventId);
+        assertThat(row[1]).isEqualTo("PENDING");
+        assertThat(((Number) row[2]).intValue()).isZero();
+        assertThat(((Number) row[3]).intValue()).isEqualTo(1);
+        assertThat(row[4]).isNull();
+        assertThat(row[5]).isNull();
+
+        retry(logId).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_017"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = DeliveryStatus.class, mode = EnumSource.Mode.EXCLUDE, names = "FAILED")
+    @DisplayName("FAILED 以外の手動再送は409 WEBHOOK_017 で、行は変わらない")
+    void FAILED以外の再送は409(DeliveryStatus status) throws Exception {
+        long id = createEndpoint("状態", List.of());
+        insertDeliveryLog(id, "2026-01-01 00:00:00");
+        long logId = deliveryLogIds(id).getFirst();
+        em.createNativeQuery("UPDATE webhook_delivery_logs SET delivery_status = :status, retry_count = 1 "
+                        + "WHERE id = :id")
+                .setParameter("status", status.name()).setParameter("id", logId).executeUpdate();
+
+        retry(logId).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_017"));
+
+        assertThat(count("SELECT COUNT(*) FROM webhook_delivery_logs WHERE id = :id AND retry_count = 1 "
+                + "AND next_attempt_at IS NULL", logId)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("無効・削除済みの宛先の再送は409 WEBHOOK_018、存在しない配信ログは404")
+    void 無効と削除済みの宛先の再送は409() throws Exception {
+        long id = createEndpoint("無効", List.of());
+        insertDeliveryLog(id, "2026-01-01 00:00:00");
+        long logId = deliveryLogIds(id).getFirst();
+
+        updateEndpoint(id, Map.of("isActive", false)).andExpect(status().isOk());
+        flushAndClear();
+        retry(logId).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_018"));
+
+        mockMvc.perform(delete("/api/webhooks/endpoints/{id}", id)).andExpect(status().isNoContent());
+        flushAndClear();
+        retry(logId).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_018"));
+        assertThat(count("SELECT COUNT(*) FROM webhook_delivery_logs WHERE id = :id "
+                + "AND delivery_status = 'FAILED'", logId)).isEqualTo(1);
+
+        retry(Long.MAX_VALUE).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_001"));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -455,10 +774,43 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
                         "INSERT INTO webhook_delivery_logs "
                                 + "(endpoint_id, event_type, event_id, request_payload, delivery_status, "
                                 + "retry_count, created_at, updated_at) "
-                                + "VALUES (:eid, 'INCIDENT_CREATED', UUID(), '{}', 'FAILED', 0, :at, :at)")
+                                + "VALUES (:eid, 'team.event.created', UUID(), '{}', 'FAILED', 0, :at, :at)")
                 .setParameter("eid", endpointId)
                 .setParameter("at", createdAt)
                 .executeUpdate();
+    }
+
+    private JsonNode deliveries(long endpointId, String page, String size) throws Exception {
+        return objectMapper.readTree(mockMvc.perform(get("/api/webhooks/endpoints/{id}/deliveries", endpointId)
+                        .param("page", page).param("size", size))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+    }
+
+    private ResultActions retry(long deliveryLogId) throws Exception {
+        return mockMvc.perform(post("/api/webhooks/deliveries/{id}/retry", deliveryLogId));
+    }
+
+    /** 作成順の配信ログ ID。 */
+    private List<Long> deliveryLogIds(long endpointId) {
+        List<?> ids = em.createNativeQuery(
+                        "SELECT id FROM webhook_delivery_logs WHERE endpoint_id = :id ORDER BY id")
+                .setParameter("id", endpointId).getResultList();
+        return ids.stream().map(id -> ((Number) id).longValue()).toList();
+    }
+
+    /** 今の API では作れない購読行（廃止種別）を直接入れる。 */
+    private void insertSubscription(long endpointId, String eventType) {
+        em.createNativeQuery("INSERT INTO webhook_event_subscriptions "
+                        + "(endpoint_id, event_type, created_at, updated_at) VALUES (:id, :type, NOW(), NOW())")
+                .setParameter("id", endpointId).setParameter("type", eventType).executeUpdate();
+    }
+
+    private void autoDisable(long endpointId) {
+        em.createNativeQuery("UPDATE webhook_endpoints SET is_active = 0, consecutive_failure_count = 10, "
+                        + "auto_disabled_at = '2026-01-03 10:20:30.123456' WHERE id = :id")
+                .setParameter("id", endpointId).executeUpdate();
+        em.clear();
     }
 
     private void flushAndClear() {
@@ -514,6 +866,20 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
                 .setParameter("name", name)
                 .getSingleResult()).longValue();
+    }
+
+    /** 今の認証ユーザーが管理者の組織を作る。 */
+    private Long insertOrganizationWithAdmin() {
+        em.createNativeQuery("INSERT INTO organizations (name, slug, org_type, visibility, hierarchy_visibility, "
+                        + "supporter_enabled, version, created_at, updated_at) VALUES ('WebhookContract 組織', "
+                        + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), 'OTHER', 'PUBLIC', 'NONE', 1, 0, NOW(), NOW())")
+                .executeUpdate();
+        Long orgId = ((Number) em.createNativeQuery(
+                "SELECT id FROM organizations WHERE name = 'WebhookContract 組織'").getSingleResult()).longValue();
+        Long adminId = Long.valueOf(SecurityContextHolder.getContext().getAuthentication().getName());
+        MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", null, orgId);
+        flushAndClear();
+        return orgId;
     }
 
     private void insertUserRole(Long uid, Long roleIdParam, Long teamIdParam) {
