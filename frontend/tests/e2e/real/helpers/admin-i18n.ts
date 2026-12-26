@@ -51,9 +51,9 @@ const DATA_CELLS = 'tbody tr:not(.p-datatable-empty-message) td:not(:has(button,
 
 /**
  * 画面の文言に未解決のキーが無く、ja 以外では日本語も無い（zh は漢字を使うため仮名だけを見る）。
- * DATA_CELLS の値は翻訳の対象ではないので除く。
+ * DATA_CELLS の値は翻訳の対象ではないので除く。names は表の外に出る利用者名などの登録された値で、その文字列だけを除いて残りを判定する。
  */
-export async function expectTranslated(page: Page, target: string | Locator, lang: Lang): Promise<void> {
+export async function expectTranslated(page: Page, target: string | Locator, lang: Lang, names: string[] = []): Promise<void> {
   const region = typeof target === 'string' ? page.locator(target).first() : target
   const placeholders = await region
     .locator('input, textarea')
@@ -61,6 +61,7 @@ export async function expectTranslated(page: Page, target: string | Locator, lan
   const toLines = (texts: string[]) => texts.flatMap((t) => t.split(/[\n\t]/)).map((l) => l.trim()).filter(Boolean)
   const data = new Set(toLines(await region.locator(DATA_CELLS).allInnerTexts()))
   const lines = toLines([await region.innerText(), ...placeholders]).filter((l) => !data.has(l))
+    .map((l) => names.reduce((rest, name) => rest.replaceAll(name, ''), l))
   expect(lines.filter((l) => /admin_[a-z]+\.|^(button|label)\.\w+$/.test(l))).toEqual([])
   if (lang !== 'ja') expect(lines.filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l))).toEqual([])
 }

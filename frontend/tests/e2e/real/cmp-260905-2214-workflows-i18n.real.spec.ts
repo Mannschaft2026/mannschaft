@@ -37,9 +37,12 @@ test.setTimeout(1_800_000)
 
 const MEMBER = 'e2e-user@test.mannschaft.local'
 
+/** ログイン中の利用者の名前（myself が入れる）。登録された値なので、翻訳の検査では名前の文字列だけを除く。 */
+const userNames = new Set<string>()
+
 /** 日本語が残っていないことに加えて、生のキー（例: workflow.list.heading）が出ていないことを確かめる。 */
 async function expectTranslated(page: Page, target: Locator, lang: Lang) {
-  await expectNoJapanese(page, target, lang)
+  await expectNoJapanese(page, target, lang, [...userNames])
   const rawKey = /(workflow|incident)\.(common|list|form|detail|comment|decision|template|step|page)\./
   await expect(target).not.toContainText(rawKey)
   const placeholders = await target.locator('input, textarea').evaluateAll((n) => n.map((e) => e.getAttribute('placeholder') ?? ''))
@@ -79,7 +82,11 @@ async function myself(page: Page, scope: Target) {
     expect(list.ok(), `メンバー一覧 ${list.status()}`).toBe(true)
     const body = (await list.json()) as { data: { userId: number; displayName: string }[]; meta: { totalPages: number } }
     const found = body.data.find((m) => m.userId === id)
-    if (found) return { id, displayName: found.displayName, fullName: `${lastName} ${firstName}` }
+    if (found) {
+      const names = { displayName: found.displayName, fullName: `${lastName} ${firstName}` }
+      for (const name of Object.values(names)) userNames.add(name)
+      return { id, ...names }
+    }
     expect(index + 1, `${scope.page} のメンバーに自分がいる`).toBeLessThan(body.meta.totalPages)
   }
 }
