@@ -111,13 +111,15 @@ class BulletinReplyAuthorContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void 不明と匿名投稿者にも表示可能なauthorを返す() throws Exception {
+    void 退会済み作者の旧IDを伏せて作者nullの表示を保つ() throws Exception {
         saveReply(null, 999999991L, "不明返信");
         saveReply(null, null, "匿名返信");
         em.flush();
         JsonNode replies = data(get(listUrl(true)));
         assertThat(replies.size()).isEqualTo(3);
-        assertAuthor(replies.get(1), 999999991L, "不明なユーザー");
+        assertThat(replies.get(1).path("authorId").isNull()).isTrue();
+        assertThat(replies.get(1).path("author").path("id").isNull()).isTrue();
+        assertThat(replies.get(1).path("author").path("displayName").asText()).isEqualTo("名無しさん");
         assertThat(replies.get(2).path("author").path("displayName").asText()).isEqualTo("不明なユーザー");
         assertThat(replies.get(2).path("author").path("id").isNull()).isTrue();
     }

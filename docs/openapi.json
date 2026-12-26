@@ -165540,7 +165540,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null"
+            "description": "投稿者のユーザー ID。退会した作者やシステム投稿では null"
           }
         },
         "required": [
@@ -165689,7 +165689,10 @@
             "$ref": "#/components/schemas/ReplyAuthorResponse"
           },
           "authorId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "body": {
@@ -191592,18 +191595,27 @@
         "type": "object",
         "properties": {
           "postedAsId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "postedAsType": {
             "type": "string"
           },
           "socialProfileId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "userId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           }
         }
@@ -191788,7 +191800,10 @@
             "type": "string"
           },
           "id": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           }
         }
@@ -210835,8 +210850,12 @@
             "type": "string"
           },
           "userId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "退会した作者は null"
           }
         }
       },
@@ -210845,7 +210864,7 @@
         "properties": {
           "author": {
             "$ref": "#/components/schemas/CommentAuthorResponse",
-            "description": "投稿者。削除済み・退会/匿名化済みユーザーは null"
+            "description": "投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null"
           },
           "body": {
             "type": "string",
@@ -211504,7 +211523,7 @@
         "properties": {
           "authorDisplayName": {
             "type": "string",
-            "description": "投稿者の表示名（退会者は「退会済みユーザー」）"
+            "description": "投稿者の表示名（退会者は閲覧言語に応じた匿名表示）"
           },
           "commentId": {
             "type": "string",
@@ -238041,6 +238060,10 @@
           },
           "stats": {
             "$ref": "#/components/schemas/PostStatsDto"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PostUserDto",
+            "description": "退会した作者の匿名表示。通常の詳細には含めない"
           }
         }
       },

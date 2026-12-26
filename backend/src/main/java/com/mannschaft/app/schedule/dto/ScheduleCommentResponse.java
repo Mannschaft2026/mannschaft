@@ -46,7 +46,7 @@ public class ScheduleCommentResponse {
 
     private final int replyCount;
 
-    @Schema(nullable = true, description = "投稿者。削除済み・退会/匿名化済みユーザーは null")
+    @Schema(nullable = true, description = "投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null")
     private final CommentAuthorResponse author;
 
     private final boolean canEdit;

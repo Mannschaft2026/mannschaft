@@ -16,27 +16,35 @@ const scopeTypeUpper = computed(() =>
 
 const surveys = ref<SurveyResponse[]>([])
 const loading = ref(false)
+/** 一覧取得の失敗。受付中・締切の片方でも失敗したら保持し、0件と区別して表示する。 */
+const loadError = ref<unknown>(null)
 const expandedId = ref<number | null>(null)
 const resultsMap = ref<Record<number, SurveyResultSummary[]>>({})
 const resultsLoading = ref<Record<number, boolean>>({})
 
 async function load() {
   loading.value = true
+  loadError.value = null
   surveys.value = []
   try {
-    const [pubRes, closedRes] = await Promise.allSettled([
+    const results = await Promise.allSettled([
       getSurveys(scopeTypeUpper.value, props.scopeId, { status: 'PUBLISHED', size: 20 }),
       getSurveys(scopeTypeUpper.value, props.scopeId, { status: 'CLOSED', size: 20 }),
     ])
-    const pub = pubRes.status === 'fulfilled' ? pubRes.value.data : []
-    const closed = closedRes.status === 'fulfilled' ? closedRes.value.data : []
-    // 受付中を先頭、次に締切（作成日降順）
-    surveys.value = [
-      ...pub.sort((a, b) => new Date(b.audit?.createdAt ?? 0).getTime() - new Date(a.audit?.createdAt ?? 0).getTime()),
-      ...closed.sort((a, b) => new Date(b.audit?.createdAt ?? 0).getTime() - new Date(a.audit?.createdAt ?? 0).getTime()),
-    ]
-  } catch (err) {
-    captureQuiet(err, { context: 'WidgetSurveyResults: アンケート取得' })
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        loadError.value = result.reason
+        captureQuiet(result.reason, { context: 'WidgetSurveyResults: アンケート取得' })
+      }
+    }
+    // 受付中を先頭、次に締切（それぞれ作成日降順）。取れた分は表示する
+    surveys.value = results.flatMap((result) =>
+      result.status === 'fulfilled'
+        ? [...result.value.data].sort(
+            (a, b) => new Date(b.audit?.createdAt ?? 0).getTime() - new Date(a.audit?.createdAt ?? 0).getTime(),
+          )
+        : [],
+    )
   } finally {
     loading.value = false
   }
@@ -80,7 +88,8 @@ onMounted(load)
   <div @click.stop>
     <!-- ヘッダー -->
     <div class="mb-3 flex items-center justify-between">
-      <span class="text-xs text-surface-400">{{ t('dashboard.widgets.surveyResults.count', { count: surveys.length }, surveys.length) }}</span>
+      <!-- 取得に失敗したときは件数が正しくないため出さない -->
+      <span class="text-xs text-surface-400">{{ loadError ? '' : t('dashboard.widgets.surveyResults.count', { count: surveys.length }, surveys.length) }}</span>
       <Button icon="pi pi-refresh" text rounded size="small" :loading="loading" @click="load" />
     </div>
 
@@ -89,8 +98,17 @@ onMounted(load)
       <Skeleton v-for="i in 3" :key="i" height="3.5rem" />
     </div>
 
-    <!-- 一覧 -->
-    <div v-else-if="surveys.length > 0" class="space-y-2">
+    <div v-else-if="surveys.length > 0 || loadError" class="space-y-2">
+      <!-- 取得失敗（一部だけ取れた場合も、欠けていることを示す） -->
+      <DashboardErrorState
+        v-if="loadError"
+        :error="loadError"
+        :message="surveys.length > 0 ? t('dashboard.commandCenter.partialLoadError') : undefined"
+        testid="widget-survey-load-error"
+        @retry="load"
+      />
+
+      <!-- 一覧 -->
       <div
         v-for="survey in surveys"
         :key="survey.id"
