@@ -40,6 +40,7 @@
       "updated": "インシデントを更新しました",
       "reported": "インシデントを報告しました",
       "report_failed": "報告に失敗しました",
+      "category_unavailable": "選んだカテゴリは使えなくなりました。選び直してから報告してください",
       "title": "タイトル",
       "title_placeholder": "インシデントのタイトル",
       "category": "カテゴリ",
@@ -70,10 +71,18 @@
       "status_placeholder": "ステータスを選んでください",
       "status_reason": "ステータス変更の理由...",
       "change": "変更",
-      "user_id": "ユーザーID",
-      "user_id_placeholder": "担当者のユーザーID",
       "assign_submit": "割当",
-      "not_found": "見つからないか閲覧権限がありません"
+      "not_found": "見つからないか閲覧権限がありません",
+      "assignees": "担当者",
+      "unassigned": "未割り当て",
+      "unknown_user": "不明なユーザー",
+      "assignee": "担当者",
+      "assignee_placeholder": "担当者を選択",
+      "candidates_failed": "担当者の候補を取得できませんでした",
+      "no_candidates": "割り当てられる担当者がいません",
+      "assign_not_eligible": "この人は担当者にできません。所属していないか、担当できる役割ではありません",
+      "assign_duplicate": "この人はすでに担当者です",
+      "delete_confirm": "インシデント「{title}」を削除します。よろしいですか？"
     },
     "category": {
       "load_failed": "カテゴリの取得に失敗しました",
@@ -95,7 +104,8 @@
       "color_invalid": "カラーは #RRGGBB の形式で入力してください",
       "sla_hours": "SLA（時間）",
       "sort_order": "表示順",
-      "active": "有効"
+      "active": "有効",
+      "delete_confirm": "カテゴリ「{name}」を削除します。よろしいですか？"
     }
   }
 }

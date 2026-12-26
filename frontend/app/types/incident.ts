@@ -37,6 +37,13 @@ export interface IncidentResponse {
   /** 閲覧者が今選べる状態遷移 */
   allowedTransitions: IncidentStatus[]
   canEdit: boolean
+  assignees: IncidentAssignee[]
+}
+
+export interface IncidentAssignee {
+  userId: number
+  /** 退会などで名前を引けないときは null */
+  displayName: string | null
 }
 
 export interface IncidentUser {

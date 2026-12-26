@@ -5,6 +5,7 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.incident.IncidentErrorCode;
+import com.mannschaft.app.incident.IncidentScopeType;
 import com.mannschaft.app.incident.entity.IncidentCategoryEntity;
 import com.mannschaft.app.incident.repository.IncidentCategoryRepository;
 import jakarta.validation.constraints.NotBlank;
@@ -122,6 +123,7 @@ public class IncidentCategoryService {
      */
     @Transactional
     public IncidentCategoryResponse createCategory(Long userId, CreateIncidentCategoryRequest req) {
+        IncidentScopeType.requireValid(req.scopeType());
         // 認可: ADMIN相当（scopeId/scopeTypeはリクエスト由来）
         accessControlService.checkAdminOrAbove(userId, req.scopeId(), req.scopeType());
 
@@ -160,6 +162,7 @@ public class IncidentCategoryService {
      */
     public List<IncidentCategoryResponse> listCategories(
             String scopeType, Long scopeId, boolean includeInactive, Long userId) {
+        IncidentScopeType.requireValid(scopeType);
         // SYSTEM_ADMIN も親チーム上限を免除しない（docs/security/03 §3.6）。
         if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);

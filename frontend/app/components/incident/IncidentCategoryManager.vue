@@ -12,12 +12,14 @@ const { t } = useI18n()
 const { listCategories, createCategory, updateCategory, deleteCategory } = useIncidentApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const { success: showSuccess, error: showError } = useNotification()
+const { confirmAction, closeConfirm } = useConfirmDialog()
 
 const categories = ref<IncidentCategoryResponse[]>([])
 const loading = ref(false)
 const showForm = ref(false)
 const editTarget = ref<IncidentCategoryResponse | null>(null)
 const submitting = ref(false)
+let unmounted = false
 
 // フォームフィールド
 const formName = ref('')
@@ -115,11 +117,21 @@ async function onSubmit() {
   }
 }
 
-async function onDelete(cat: IncidentCategoryResponse) {
+function onDelete(cat: IncidentCategoryResponse) {
+  confirmAction({
+    header: t('dialog.confirm_title'),
+    message: t('incident.category.delete_confirm', { name: cat.name }),
+    acceptLabel: t('button.delete'),
+    rejectLabel: t('button.cancel'),
+    onAccept: () => removeCategory(cat),
+  })
+}
+
+async function removeCategory(cat: IncidentCategoryResponse) {
   try {
     await deleteCategory(cat.id)
     showSuccess(t('incident.category.deleted'))
-    loadCategories()
+    if (visible.value && !unmounted) loadCategories()
   } catch {
     showError(t('incident.page.delete_failed'))
   }
@@ -129,10 +141,15 @@ watch(visible, (v) => {
   if (v) {
     loadCategories()
   } else {
+    closeConfirm()
     // 編集中に閉じても、次は一覧から始める
     showForm.value = false
     editTarget.value = null
   }
+})
+onBeforeUnmount(() => {
+  unmounted = true
+  closeConfirm()
 })
 </script>
 
@@ -153,9 +170,9 @@ watch(visible, (v) => {
         <div
           v-for="cat in categories"
           :key="cat.id"
-          class="flex items-center justify-between rounded-lg border border-surface-200 p-3 dark:border-surface-600"
+          class="flex items-center justify-between gap-2 rounded-lg border border-surface-200 p-3 dark:border-surface-600"
         >
-          <div class="flex min-w-0 items-center gap-3 [overflow-wrap:anywhere]">
+          <div class="flex min-w-0 items-center gap-3">
             <div
               class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sm"
               :style="cat.color ? { backgroundColor: cat.color + '20', color: cat.color } : {}"
@@ -165,9 +182,9 @@ watch(visible, (v) => {
               <i v-else-if="isIconClass(cat.icon)" :class="['pi', cat.icon]" />
               <span v-else class="overflow-hidden whitespace-nowrap">{{ cat.icon }}</span>
             </div>
-            <div class="min-w-0">
+            <div class="min-w-0 [overflow-wrap:anywhere]">
               <div class="flex items-center gap-2">
-                <span class="text-sm font-medium">{{ cat.name }}</span>
+                <span class="min-w-0 text-sm font-medium">{{ cat.name }}</span>
                 <span
                   v-if="!cat.isActive"
                   class="rounded bg-surface-200 px-1 py-0.5 text-xs text-surface-500 dark:bg-surface-600"
@@ -181,7 +198,7 @@ watch(visible, (v) => {
               </div>
             </div>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex shrink-0 items-center gap-1">
             <Button icon="pi pi-pencil" text size="small" @click="openEdit(cat)" />
             <Button
               icon="pi pi-trash"

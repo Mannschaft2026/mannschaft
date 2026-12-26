@@ -153531,6 +153531,37 @@
         }
       }
     },
+    "/api/v1/incidents/{id}/assignee-candidates": {
+      "get": {
+        "tags": [
+          "incident-controller"
+        ],
+        "operationId": "listAssigneeCandidates",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListIncidentAssigneeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inbox": {
       "get": {
         "tags": [
@@ -183443,6 +183474,18 @@
           }
         }
       },
+      "IncidentAssigneeResponse": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "IncidentResponse": {
         "type": "object",
         "properties": {
@@ -183450,6 +183493,12 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "assignees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentAssigneeResponse"
             }
           },
           "canEdit": {
@@ -263679,6 +263728,17 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ApiResponseListIncidentAssigneeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentAssigneeResponse"
+            }
           }
         }
       },

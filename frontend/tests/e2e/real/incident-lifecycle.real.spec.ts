@@ -10,8 +10,8 @@
  *   - 幅360pxで、長い URL を含む詳細・編集・報告・カテゴリのダイアログが横にはみ出さない
  *   - 管理者でない報告者は、チームの詳細で編集でき、解決済みの件は「確認済み」「再オープン」だけを選べる
  *
- * 一般メンバーには「報告」ボタンが無いため、画面から通す流れの報告者は管理者自身にし、
- * 管理者でない報告者の件は API で起票する。
+ * 画面から通す流れの報告者は管理者自身にし、管理者でない報告者の件は API で起票する
+ * （一般メンバーが画面から報告する流れは cmp-261225-2346-incident-fixes.real.spec.ts で確かめる）。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/incident-lifecycle.real.spec.ts -c playwright-real.config.ts --project chromium-real
@@ -132,6 +132,7 @@ for (const kind of ['organizations', 'teams'] as const) {
 
       // 片付けを兼ねて、画面から削除する
       await named(page, b.delete!).click()
+      await page.locator('.p-confirmdialog').getByRole('button', { name: b.delete!, exact: true }).click()
       await toast(page, detail.deleted!)
       await expect(row).toHaveCount(0)
       deleted = true

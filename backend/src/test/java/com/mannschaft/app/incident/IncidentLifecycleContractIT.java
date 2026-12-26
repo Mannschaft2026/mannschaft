@@ -365,9 +365,11 @@ class IncidentLifecycleContractIT extends AbstractMySqlIntegrationTest {
                             .content(objectMapper.writeValueAsString(
                                     Map.of("assigneeId", assigneeId, "assigneeType", "USER"))))
                     .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.assignees[*].userId", contains(assigneeId.intValue())))
                     .andExpect(jsonPath("$.data.allowedTransitions", contains("ACKNOWLEDGED", "CLOSED")))
                     .andExpect(jsonPath("$.data.canEdit").value(true));
             changeStatus(adminId, id, "ACKNOWLEDGED", null).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.assignees[*].userId", contains(assigneeId.intValue())))
                     .andExpect(jsonPath("$.data.allowedTransitions", contains("IN_PROGRESS", "CLOSED")))
                     .andExpect(jsonPath("$.data.canEdit").value(true));
         }

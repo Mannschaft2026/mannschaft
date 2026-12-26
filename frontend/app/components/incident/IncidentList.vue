@@ -5,6 +5,7 @@ const props = defineProps<{
   scopeType: string
   scopeId: string
   canManage?: boolean
+  canReport?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -28,33 +29,20 @@ const size = ref(20)
 const totalElements = ref(0)
 const totalPages = ref(0)
 
-const { getStatusLabel, getStatusClass } = useIncidentStatus()
-const statusOptions = computed(() => [
-  { label: t('incident.list.all'), value: '' },
-  ...INCIDENT_STATUSES.map((status) => ({ label: getStatusLabel(status), value: status })),
-])
+const {
+  statusOptions: statusValues,
+  getStatusClass,
+  getStatusLabel,
+  getPriorityClass,
+  getPriorityLabel,
+} = useIncidentLabels()
+const statusOptions = computed(() => [{ label: t('incident.list.all'), value: '' }, ...statusValues.value])
 
-function getPriorityClass(priority: string): string {
-  switch (priority) {
-    case 'LOW':
-      return 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-    case 'MEDIUM':
-      return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300'
-    case 'HIGH':
-      return 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300'
-    case 'CRITICAL':
-      return 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300'
-    default:
-      return 'bg-surface-100'
-  }
-}
-
-function getPriorityLabel(priority: string): string {
-  const labels: Record<string, string> = { LOW: t('incident.page.priority_low'), MEDIUM: t('incident.page.priority_medium'), HIGH: t('incident.page.priority_high'), CRITICAL: t('incident.page.priority_critical') }
-  return labels[priority] || priority
-}
+/** 一覧の取得は「最後の要求が勝つ」。絞り込みを切り替えた後に届く古い応答は捨てる。 */
+let loadSeq = 0
 
 async function loadItems() {
+  const seq = ++loadSeq
   loading.value = true
   loadError.value = false
   try {
@@ -63,16 +51,18 @@ async function loadItems() {
       page: page.value,
       size: size.value,
     })
+    if (seq !== loadSeq) return
     items.value = res.data
     totalElements.value = res.meta.total
     totalPages.value = res.meta.totalPages
   } catch {
+    if (seq !== loadSeq) return
     items.value = []
     totalElements.value = 0
     totalPages.value = 0
     loadError.value = true
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -117,7 +107,7 @@ defineExpose({ refresh: loadItems })
           @click="emit('manageCategories')"
         />
         <Button
-          v-if="canManage"
+          v-if="canReport"
           :label="$t('incident.list.report')"
           icon="pi pi-plus"
           size="small"

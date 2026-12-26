@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type {
+  IncidentAssignee,
   IncidentResponse,
   IncidentStatus,
   IncidentCommentResponse,
   IncidentStatusHistoryResponse,
 } from '~/types/incident'
+import { parseApiError } from '~/utils/apiError'
 
 const props = defineProps<{
   incidentId: number
@@ -22,14 +24,16 @@ const {
   getIncident,
   changeStatus,
   assignIncident,
+  listAssigneeCandidates,
   deleteIncident,
   getComments,
   getStatusHistories,
 } = useIncidentApi()
-const { getStatusLabel, getStatusClass } = useIncidentStatus()
 const { success: showSuccess, error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { formatDateTime } = useDatetime()
+const { confirmAction, closeConfirm } = useConfirmDialog()
+const { getStatusClass, getStatusLabel, getPriorityClass, getPriorityLabel } = useIncidentLabels()
 
 const incident = ref<IncidentResponse | null>(null)
 const comments = ref<IncidentCommentResponse[]>([])
@@ -40,32 +44,27 @@ const showStatusDialog = ref(false)
 const showAssignDialog = ref(false)
 const selectedStatus = ref<IncidentStatus | null>(null)
 const statusComment = ref('')
-const assigneeId = ref<number | undefined>(undefined)
+const assigneeId = ref<number | null>(null)
+const candidates = ref<IncidentAssignee[]>([])
+const candidatesLoading = ref(false)
+const candidatesFailed = ref(false)
+/** 名前を引けない利用者（退会など）は、BE が displayName を null で返す。 */
+const displayNameOf = (assignee: IncidentAssignee): string => assignee.displayName ?? t('incident.detail.unknown_user')
+const candidateOptions = computed(() => candidates.value.map((c) => ({ ...c, displayName: displayNameOf(c) })))
+/** 候補の取得は「最後の要求が勝つ」。閉じた後や開き直した後に届く古い応答は捨てる。 */
+let candidatesSeq = 0
 const submitting = ref(false)
+let unmounted = false
 const loadError = ref<'forbidden' | 'unexpected' | null>(null)
 
-const statusOptions = computed(() =>
+/** 選べる遷移だけを出す（可否は BE が決める）。 */
+const transitionOptions = computed(() =>
   (incident.value?.allowedTransitions ?? []).map((status) => ({ label: getStatusLabel(status), value: status })),
 )
 const commentRequired = computed(() => selectedStatus.value === 'REOPENED')
 const canSubmitStatus = computed(
   () => !!selectedStatus.value && (!commentRequired.value || !!statusComment.value.trim()),
 )
-
-function getPriorityClass(priority: string): string {
-  switch (priority) {
-    case 'LOW': return 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-    case 'MEDIUM': return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300'
-    case 'HIGH': return 'bg-orange-100 text-orange-700 dark:bg-orange-900 dark:text-orange-300'
-    case 'CRITICAL': return 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300'
-    default: return 'bg-surface-100'
-  }
-}
-
-function getPriorityLabel(priority: string): string {
-  const labels: Record<string, string> = { LOW: t('incident.page.priority_low'), MEDIUM: t('incident.page.priority_medium'), HIGH: t('incident.page.priority_high'), CRITICAL: t('incident.page.priority_critical') }
-  return labels[priority] || priority
-}
 
 function errorStatus(error: unknown): number | undefined {
   const e = error as { statusCode?: number; status?: number; response?: { status?: number } }
@@ -162,38 +161,111 @@ async function onChangeStatus() {
   }
 }
 
+async function loadCandidates() {
+  const seq = ++candidatesSeq
+  candidatesLoading.value = true
+  candidatesFailed.value = false
+  candidates.value = []
+  assigneeId.value = null
+  try {
+    const res = await listAssigneeCandidates(props.incidentId)
+    if (seq === candidatesSeq) candidates.value = res.data
+  } catch {
+    // 失敗はダイアログ内に出して再試行させる（「候補0件」と混同しない）
+    if (seq === candidatesSeq) candidatesFailed.value = true
+  } finally {
+    if (seq === candidatesSeq) candidatesLoading.value = false
+  }
+}
+
+function openAssignDialog() {
+  showAssignDialog.value = true
+  void loadCandidates()
+}
+
+async function reloadAssignees() {
+  const id = props.incidentId
+  try {
+    const res = await getIncident(id)
+    if (id === props.incidentId) incident.value = res.data
+  } catch {
+    showError(t('incident.page.load_failed'))
+  }
+}
+
 async function onAssign() {
-  if (!showAssignDialog.value || !assigneeId.value || submitting.value) return
+  // 閉じる途中のダイアログにもボタンは残るので、閉じ始めた後は送らない
+  if (!showAssignDialog.value || assigneeId.value === null || submitting.value) return
+  const id = props.incidentId
   submitting.value = true
   try {
-    const res = await assignIncident(props.incidentId, {
+    const res = await assignIncident(id, {
       assigneeId: assigneeId.value,
       assigneeType: 'USER',
     })
+    if (id !== props.incidentId) return
     incident.value = res.data
     showAssignDialog.value = false
-    assigneeId.value = undefined
     showSuccess(t('incident.detail.assigned'))
     emit('updated')
-  } catch {
-    showError(t('incident.detail.assign_failed'))
+  } catch (error) {
+    const { code } = parseApiError(error)
+    if (code === 'INCIDENT_008' || code === 'INCIDENT_011') {
+      showError(t(code === 'INCIDENT_008' ? 'incident.detail.assign_not_eligible' : 'incident.detail.assign_duplicate'))
+      // 画面の候補・担当者が古いので取り直す
+      void loadCandidates()
+      if (code === 'INCIDENT_011') void reloadAssignees()
+    } else {
+      showError(t('incident.detail.assign_failed'))
+    }
   } finally {
     submitting.value = false
   }
 }
 
-async function onDelete() {
+function onDelete() {
+  if (!incident.value) return
+  const { id, title } = incident.value
+  confirmAction({
+    header: t('dialog.confirm_title'),
+    message: t('incident.detail.delete_confirm', { title }),
+    acceptLabel: t('button.delete'),
+    rejectLabel: t('button.cancel'),
+    onAccept: () => removeIncident(id, title),
+  })
+}
+
+/** 処理中に画面を離れていたら、今見ているものの結果と取り違えないよう件名を添え、画面は動かさない。 */
+async function removeIncident(id: number, title: string) {
+  const hasLeft = () => unmounted || id !== props.incidentId
   try {
-    await deleteIncident(props.incidentId)
+    await deleteIncident(id)
+    if (hasLeft()) {
+      showSuccess(t('incident.detail.deleted'), title)
+      return
+    }
     showSuccess(t('incident.detail.deleted'))
     emit('back')
   } catch {
-    showError(t('incident.page.delete_failed'))
+    if (hasLeft()) showError(t('incident.page.delete_failed'), title)
+    else showError(t('incident.page.delete_failed'))
   }
 }
 
+watch(showAssignDialog, (open) => {
+  if (!open) candidatesSeq++
+})
 onMounted(() => loadIncident())
-watch(() => props.incidentId, () => loadIncident())
+onBeforeUnmount(() => {
+  unmounted = true
+  closeConfirm()
+})
+watch(() => props.incidentId, () => {
+  closeConfirm()
+  showAssignDialog.value = false
+  showStatusDialog.value = false
+  loadIncident()
+})
 </script>
 
 <template>
@@ -224,7 +296,7 @@ watch(() => props.incidentId, () => loadIncident())
           :label="$t('incident.detail.assign')"
           text
           size="small"
-          @click="showAssignDialog = true"
+          @click="openAssignDialog"
         />
         <Button
           v-if="canManage"
@@ -262,7 +334,7 @@ watch(() => props.incidentId, () => loadIncident())
         </span>
       </div>
 
-      <h2 class="mb-2 text-xl font-bold">{{ incident.title }}</h2>
+      <h2 class="mb-2 text-xl font-bold [overflow-wrap:anywhere]">{{ incident.title }}</h2>
 
       <div class="mb-4 flex flex-wrap items-center gap-3 text-sm text-surface-400">
         <span>{{ $t('incident.detail.reported_at', { time: relativeTime(incident.createdAt) }) }}</span>
@@ -272,7 +344,21 @@ watch(() => props.incidentId, () => loadIncident())
         </span>
       </div>
 
-      <div v-if="incident.description" class="whitespace-pre-wrap text-sm leading-relaxed">
+      <div class="mb-4 flex flex-wrap items-center gap-2 text-sm" data-testid="incident-assignees">
+        <span class="text-surface-500">{{ $t('incident.detail.assignees') }}</span>
+        <span
+          v-for="assignee in incident.assignees"
+          :key="assignee.userId"
+          class="min-w-0 rounded bg-surface-100 px-2 py-0.5 [overflow-wrap:anywhere] dark:bg-surface-700"
+        >
+          {{ displayNameOf(assignee) }}
+        </span>
+        <span v-if="incident.assignees.length === 0" class="text-surface-400">
+          {{ $t('incident.detail.unassigned') }}
+        </span>
+      </div>
+
+      <div v-if="incident.description" class="whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
         {{ incident.description }}
       </div>
       <div v-else class="text-sm text-surface-400">{{ $t('incident.detail.no_description') }}</div>
@@ -329,7 +415,7 @@ watch(() => props.incidentId, () => loadIncident())
             </span>
             <span>{{ relativeTime(comment.createdAt) }}</span>
           </div>
-          <p class="whitespace-pre-wrap text-sm">{{ comment.body }}</p>
+          <p class="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{{ comment.body }}</p>
         </div>
       </div>
       <div v-if="comments.length === 0" class="py-4 text-center text-sm text-surface-400">
@@ -349,7 +435,7 @@ watch(() => props.incidentId, () => loadIncident())
           <label class="mb-1 block text-sm font-medium">{{ $t('incident.detail.new_status') }}</label>
           <Select
             v-model="selectedStatus"
-            :options="statusOptions"
+            :options="transitionOptions"
             option-label="label"
             option-value="value"
             :placeholder="$t('incident.detail.status_placeholder')"
@@ -382,15 +468,35 @@ watch(() => props.incidentId, () => loadIncident())
       modal
       class="w-full max-w-md"
     >
-      <div class="flex flex-col gap-4">
-        <div>
-          <label class="mb-1 block text-sm font-medium">{{ $t('incident.detail.user_id') }}</label>
-          <InputNumber v-model="assigneeId" class="w-full" :placeholder="$t('incident.detail.user_id_placeholder')" />
-        </div>
+      <div v-if="candidatesLoading" class="flex justify-center py-4" data-testid="incident-candidates-loading">
+        <LoadingBounce />
+      </div>
+      <div v-else-if="candidatesFailed" class="py-2 text-center">
+        <p class="mb-3 text-sm text-surface-600 dark:text-surface-300">{{ $t('incident.detail.candidates_failed') }}</p>
+        <Button :label="$t('incident.page.retry')" size="small" @click="loadCandidates" />
+      </div>
+      <p v-else-if="candidates.length === 0" class="py-2 text-center text-sm text-surface-500">
+        {{ $t('incident.detail.no_candidates') }}
+      </p>
+      <div v-else>
+        <label id="incident-assignee-label" for="incident-assignee" class="mb-1 block text-sm font-medium">
+          {{ $t('incident.detail.assignee') }}
+        </label>
+        <Select
+          v-model="assigneeId"
+          :options="candidateOptions"
+          option-label="displayName"
+          option-value="userId"
+          label-id="incident-assignee"
+          aria-labelledby="incident-assignee-label"
+          filter
+          :placeholder="$t('incident.detail.assignee_placeholder')"
+          class="w-full"
+        />
       </div>
       <template #footer>
         <Button :label="$t('button.cancel')" text @click="showAssignDialog = false" />
-        <Button :label="$t('incident.detail.assign_submit')" :loading="submitting" :disabled="!assigneeId" @click="onAssign" />
+        <Button :label="$t('incident.detail.assign_submit')" :loading="submitting" :disabled="assigneeId === null" @click="onAssign" />
       </template>
     </Dialog>
   </div>

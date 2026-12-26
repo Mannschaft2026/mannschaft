@@ -12,23 +12,25 @@ import TeamIncidentsPage from '~/pages/teams/[slug]/incidents.vue'
  * インシデント画面のうち、実機では出しにくい文言（失敗の通知・SLA・コメント・編集）を確かめる（CMP-260905-2214）。
  * 画面の操作と6言語の表示は実機 spec（cmp-260905-2214-incidents-i18n.real.spec.ts）で確かめる。
  */
-const { api, notice, getTeam } = vi.hoisted(() => {
+const { api, notice, getTeam, confirmAction } = vi.hoisted(() => {
   const names = [
     'listIncidents', 'getIncident', 'reportIncident', 'updateIncident', 'deleteIncident', 'changeStatus',
-    'assignIncident', 'getComments', 'getStatusHistories', 'listCategories', 'createCategory', 'updateCategory', 'deleteCategory',
+    'assignIncident', 'listAssigneeCandidates', 'getComments', 'getStatusHistories', 'listCategories', 'createCategory', 'updateCategory', 'deleteCategory',
   ] as const
   return {
     api: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>,
     getTeam: vi.fn(),
+    confirmAction: vi.fn(),
     notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
   }
 })
 mockNuxtImport('useIncidentApi', () => () => api)
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction, closeConfirm: vi.fn() }))
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async () => 42 }))
 
 mockNuxtImport('useTeamApi', () => () => ({ getTeam }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: async () => ({ ok: true }) }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), isMember: ref(true), loadPermissions: async () => ({ ok: true }) }))
 mockNuxtImport('useTeamAccessGate', () => () => ({
   state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (run: () => unknown) => { onMounted(run) },
 }))
@@ -37,7 +39,7 @@ const HOUR = 3_600_000
 const incident = {
   id: 1, scopeType: 'ORGANIZATION', scopeId: '42', categoryId: null, title: '停電', description: null, status: 'REPORTED',
   priority: 'HIGH', slaDeadline: '2026-12-01T00:00:00', isSlaBreached: true, reportedBy: 1, workflowRequestId: null,
-  createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00', allowedTransitions: ['ACKNOWLEDGED'], canEdit: true,
+  createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00', allowedTransitions: ['ACKNOWLEDGED'], canEdit: true, assignees: [],
 }
 const category = {
   id: 5, scopeType: 'ORGANIZATION', scopeId: '42', name: '設備', description: '建物', icon: null, color: null,
@@ -81,7 +83,13 @@ beforeEach(() => {
   api.getComments.mockResolvedValue({ data: [] })
   api.getStatusHistories.mockResolvedValue({ data: [] })
   api.listCategories.mockResolvedValue({ data: [category] })
+  api.listAssigneeCandidates.mockResolvedValue({ data: [{ userId: 9, displayName: '佐藤' }] })
 })
+/** 直近の確認ダイアログを承諾する。 */
+async function accept() {
+  await confirmAction.mock.lastCall![0].onAccept()
+  await flushPromises()
+}
 afterEach(() => {
   wrapper?.unmount()
   wrapper = undefined
@@ -151,13 +159,14 @@ describe('詳細', () => {
 
     api.assignIncident.mockImplementation(failing)
     await click('担当者割当')
-    await wrapper!.getComponent({ name: 'InputNumber' }).vm.$emit('update:modelValue', 9)
+    await wrapper!.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 9)
     await click('割当')
     expect(notice.error).toHaveBeenLastCalledWith('担当者の割り当てに失敗しました')
     await click('キャンセル')
 
     api.deleteIncident.mockImplementation(failing)
     await click('削除')
+    await accept()
     expect(notice.error).toHaveBeenLastCalledWith('削除に失敗しました')
   })
 
@@ -211,6 +220,7 @@ describe('カテゴリ管理', () => {
     expect(text()).toMatch(/1件のカテゴリ.*設備 ?無効 ?SLA: 24時間 ?\/ 建物/)
     api.deleteCategory.mockImplementation(failing)
     await clickIcon('pi-trash')
+    await accept()
     expect(notice.error).toHaveBeenLastCalledWith('削除に失敗しました')
     api.updateCategory.mockImplementation(failing)
     await clickIcon('pi-pencil')

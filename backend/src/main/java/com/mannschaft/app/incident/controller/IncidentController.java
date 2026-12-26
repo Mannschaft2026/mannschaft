@@ -6,8 +6,10 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.incident.service.IncidentCommentService;
 import com.mannschaft.app.incident.service.IncidentCommentService.IncidentCommentResponse;
+import com.mannschaft.app.incident.service.IncidentAssigneeFacade;
 import com.mannschaft.app.incident.service.IncidentService;
 import com.mannschaft.app.incident.service.IncidentService.AssignIncidentRequest;
+import com.mannschaft.app.incident.service.IncidentService.IncidentAssigneeResponse;
 import com.mannschaft.app.incident.service.IncidentService.IncidentResponse;
 import com.mannschaft.app.incident.service.IncidentService.IncidentSummaryResponse;
 import com.mannschaft.app.incident.service.IncidentService.ReportIncidentRequest;
@@ -47,6 +49,7 @@ import java.util.List;
 public class IncidentController {
 
     private final IncidentService incidentService;
+    private final IncidentAssigneeFacade incidentAssigneeFacade;
     private final IncidentCommentService incidentCommentService;
     private final IncidentStatusHistoryService incidentStatusHistoryService;
 
@@ -85,7 +88,7 @@ public class IncidentController {
     public ApiResponse<IncidentResponse> getIncident(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response = incidentService.getIncident(id, userId);
-        return ApiResponse.of(response);
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
@@ -122,7 +125,7 @@ public class IncidentController {
             @Validated @RequestBody UpdateIncidentRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response = incidentService.updateIncident(id, userId, request);
-        return ApiResponse.of(response);
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
@@ -136,7 +139,7 @@ public class IncidentController {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response =
                 incidentService.changeStatus(id, userId, request.status(), request.comment());
-        return ApiResponse.of(response);
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
     }
 
     /**
@@ -150,7 +153,17 @@ public class IncidentController {
         Long userId = SecurityUtils.getCurrentUserId();
         IncidentResponse response =
                 incidentService.assignIncident(id, request.assigneeId(), request.assigneeType(), userId);
-        return ApiResponse.of(response);
+        return ApiResponse.of(incidentAssigneeFacade.withAssignees(response, userId));
+    }
+
+    /**
+     * インシデントの担当者候補（担当者になれる人から、既に担当の人を除いたもの）を取得する。
+     * 認可: ADMIN 相当
+     */
+    @GetMapping("/{id}/assignee-candidates")
+    public ApiResponse<List<IncidentAssigneeResponse>> listAssigneeCandidates(@PathVariable Long id) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        return ApiResponse.of(incidentAssigneeFacade.listCandidates(id, userId));
     }
 
     /**

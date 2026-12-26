@@ -4,7 +4,7 @@
  * API モックなし。実 BE・実 FE・実ブラウザで次を確かめる。
  *   - 組織の ADMIN が、カテゴリの作成・編集・削除と、インシデントの報告・状態の変更・担当者の割当・削除を画面から行い、
  *     6言語それぞれで文言と通知が訳で出る。ja 以外に日本語が残らず、どの言語でも未解決のキーが出ない
- *   - ロール横断: チームの一般メンバーには管理の操作が出ない。部外者・所属を持たない SYSTEM_ADMIN・未ログインは、
+ *   - ロール横断: チームの一般メンバーには「報告」だけが出て、管理の操作は出ない。部外者・所属を持たない SYSTEM_ADMIN・未ログインは、
  *     URL を直打ちしてもインシデントの情報を得られない
  *
  * チームの画面の見出しは、ワークフローの spec（cmp-260905-2214-workflows-i18n.real.spec.ts）で確かめる。
@@ -167,8 +167,13 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
       }
       await named(page, detail.assign!).click()
       await expectTranslated(page, dialog, lang)
-      await dialog.getByPlaceholder(detail.user_id_placeholder!, { exact: true }).pressSequentially(String(me.data.id))
-      await page.keyboard.press('Tab')
+      // 候補は「姓 名」で出る（/users/me の displayName はニックネーム）
+      const candidates = await page.request.get(`${BE}/api/v1/incidents/${incidentId}/assignee-candidates`)
+      expect(candidates.status()).toBe(200)
+      const assignee = ((await candidates.json()) as { data: { userId: number; displayName: string | null }[] }).data
+        .find((candidate) => candidate.userId === me.data.id)
+      expect(assignee?.displayName, '自分が候補に名前付きで出る').toBeTruthy()
+      await choose(page, dialog.locator('.p-select'), assignee!.displayName!)
       await named(dialog, detail.assign_submit!).click()
       await toast(page, detail.assigned!)
       await expect(dialog).toHaveCount(0)
@@ -183,10 +188,12 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
 
       // 片付けを兼ねて、画面から削除する
       await named(page, b.delete!).click()
+      await named(page.locator('.p-confirmdialog'), b.delete!).click()
       await toast(page, detail.deleted!)
       await expect(row).toHaveCount(0)
       await named(page, common.category_manage!).click()
       await card.locator('button:has(.pi-trash)').click()
+      await named(page.locator('.p-confirmdialog'), b.delete!).click()
       await toast(page, category.deleted!)
       await expect(card).toHaveCount(0)
       await page.keyboard.press('Escape')
@@ -196,7 +203,7 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
   }
 })
 
-test('一般メンバーに管理の操作は出ず、部外者・所属しない SYSTEM_ADMIN・未ログインはインシデントの情報を得られない', async ({ page, browser }) => {
+test('一般メンバーには報告だけが出て管理の操作は出ず、部外者・所属しない SYSTEM_ADMIN・未ログインはインシデントの情報を得られない', async ({ page, browser }) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
   const team = `/teams/${await adminSlug(page, 'teams')}/incidents`
   const org = `/organizations/${await adminSlug(page, 'organizations')}/incidents`
@@ -226,7 +233,7 @@ test('一般メンバーに管理の操作は出ず、部外者・所属しな�
       await expect(denied).toBeVisible({ timeout: 60_000 })
     }
     await permissions
-    await expect(named(other, list!.report!)).toHaveCount(0)
+    await expect(named(other, list!.report!)).toHaveCount(email === MEMBER && path === team ? 1 : 0)
     await expect(named(other, common!.category_manage!)).toHaveCount(0)
     if (!(email === MEMBER && path === team)) expect(allowed, `${email} ${path}`).toEqual([])
     await context.close()

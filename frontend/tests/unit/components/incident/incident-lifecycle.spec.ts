@@ -14,8 +14,8 @@ import TeamIncidentsPage from '~/pages/teams/[slug]/incidents.vue'
 const { api, notice } = vi.hoisted(() => {
   const names = [
     'listIncidents', 'getIncident', 'reportIncident', 'updateIncident', 'deleteIncident', 'changeStatus',
-    'assignIncident', 'getComments', 'getStatusHistories', 'listCategories', 'createCategory', 'updateCategory',
-    'deleteCategory',
+    'assignIncident', 'listAssigneeCandidates', 'getComments', 'getStatusHistories', 'listCategories', 'createCategory',
+    'updateCategory', 'deleteCategory',
   ] as const
   return {
     api: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>,
@@ -26,7 +26,7 @@ mockNuxtImport('useIncidentApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async () => 42 }))
 mockNuxtImport('useOrganizationNumericId', () => () => ({ resolveOrganizationNumericId: async () => '42' }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), loadPermissions: async () => {} }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), isMember: ref(true), loadPermissions: async () => {} }))
 // ページは詳細を開いた URL（?incidentId=1）で描く。実際の遷移は公開状態の確認が挟まるため、経路の情報だけを差し替える。
 const route = reactive({ path: '/incidents', params: { slug: 'abc' }, query: { incidentId: '1' } })
 mockNuxtImport('useRoute', () => () => route)
@@ -44,7 +44,7 @@ const incident = {
   id: 1, scopeType: 'ORGANIZATION', scopeId: '42', categoryId: null, title: '停電', description: '配電盤',
   status: 'RESOLVED', priority: 'HIGH', slaDeadline: null, isSlaBreached: false, reportedBy: 1,
   workflowRequestId: null, createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00',
-  allowedTransitions: ['CONFIRMED', 'REOPENED'], canEdit: true,
+  allowedTransitions: ['CONFIRMED', 'REOPENED'], canEdit: true, assignees: [],
 }
 const category = {
   id: 5, scopeType: 'ORGANIZATION', scopeId: '42', name: '設備', description: '建物', icon: 'pi pi-home',
@@ -100,6 +100,7 @@ beforeEach(() => {
   api.getComments.mockResolvedValue({ data: [] })
   api.getStatusHistories.mockResolvedValue({ data: [] })
   api.listCategories.mockResolvedValue({ data: [category] })
+  api.listAssigneeCandidates.mockResolvedValue({ data: [{ userId: 9, displayName: '佐藤' }] })
 })
 afterEach(() => {
   wrapper?.unmount()
@@ -419,9 +420,10 @@ describe('閉じ始めたダイアログからの再送信', () => {
   it('担当者割当は、キャンセル後に押しても送らない', async () => {
     await mountLingering(IncidentDetail, { incidentId: 1, canManage: true })
     await click('担当者割当')
-    await wrapper!.getComponent({ name: 'InputNumber' }).vm.$emit('update:modelValue', 9)
+    // 閉じた後も残るスタブでは状態変更側の部品も描かれるので、割当側（後ろ）を操作する
+    await wrapper!.findAllComponents({ name: 'Select' }).at(-1)!.vm.$emit('update:modelValue', 9)
     await flushPromises()
-    // 閉じた後も残るスタブでは状態変更側のボタンも描かれるので、割当側（後ろ）を押す
+    expect(buttons('割当')[0]!.attributes('disabled')).toBeUndefined()
     await buttons('キャンセル').at(-1)!.trigger('click')
     await click('割当')
     expect(api.assignIncident).not.toHaveBeenCalled()
