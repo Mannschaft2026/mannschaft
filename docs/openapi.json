@@ -15295,6 +15295,48 @@
         }
       }
     },
+    "/api/v1/system-admin/storage-plans/{id}": {
+      "put": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "ストレージプランの名前と容量の変更",
+        "operationId": "updateSystemAdminStoragePlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoragePlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStoragePlanAdminResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/receipt-settings": {
       "get": {
         "tags": [
@@ -54734,7 +54776,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "コンテンツをお知らせ化",
-        "description": "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
+        "description": "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。それ以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
         "operationId": "createAnnouncement",
         "parameters": [
           {
@@ -80491,7 +80533,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "コンテンツをお知らせ化（組織）",
-        "description": "指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
+        "description": "指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。それ以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
         "operationId": "createAnnouncement_2",
         "parameters": [
           {
@@ -104705,7 +104747,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "ピン留めトグル",
-        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN/DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
+        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
         "operationId": "togglePin_3",
         "parameters": [
           {
@@ -113640,7 +113682,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "ピン留めトグル（組織）",
-        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN/DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
+        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
         "operationId": "togglePin_4",
         "parameters": [
           {
@@ -133461,6 +133503,105 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListSystemLogFileResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-usage": {
+      "get": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "全スコープのストレージ使用状況",
+        "operationId": "getSystemAdminStorageUsage",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ORGANIZATION",
+                "TEAM",
+                "PERSONAL"
+              ]
+            }
+          },
+          {
+            "name": "overOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "USAGE_RATE",
+              "enum": [
+                "USAGE_RATE",
+                "USED_BYTES"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseSystemStorageUsageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-plans": {
+      "get": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "ストレージプラン一覧",
+        "operationId": "getPlans",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListStoragePlanAdminResponse"
                 }
               }
             }
@@ -154904,7 +155045,7 @@
           "ダッシュボード（管理者レンズサマリ）"
         ],
         "summary": "チーム 予約サマリ（管理者レンズ）",
-        "description": "ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す",
+        "description": "ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す。予約を管理できない人（MANAGE_RESERVATIONS を持たない DEPUTY 等）には両方の件数を省く",
         "operationId": "getTeamReservationSummary",
         "parameters": [
           {
@@ -161296,7 +161437,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "お知らせ解除",
-        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人または ADMIN/DEPUTY_ADMIN のみ可。",
+        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。",
         "operationId": "deleteAnnouncement_1",
         "parameters": [
           {
@@ -162975,7 +163116,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "お知らせ解除（組織）",
-        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人または ADMIN/DEPUTY_ADMIN のみ可。",
+        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。",
         "operationId": "deleteAnnouncement_2",
         "parameters": [
           {
@@ -164564,7 +164705,9 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           },
           "version": {
             "type": "integer",
@@ -164573,6 +164716,7 @@
         },
         "required": [
           "isSealRequired",
+          "steps",
           "version"
         ]
       },
@@ -164749,6 +164893,9 @@
       "ApproverResponse": {
         "type": "object",
         "properties": {
+          "approverDisplayName": {
+            "type": "string"
+          },
           "approverUserId": {
             "type": "integer",
             "format": "int64"
@@ -164784,6 +164931,9 @@
       "RequestStepResponse": {
         "type": "object",
         "properties": {
+          "approvalType": {
+            "type": "string"
+          },
           "approvers": {
             "type": "array",
             "items": {
@@ -164832,6 +164982,9 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "isSealRequired": {
+            "type": "boolean"
           },
           "requestedAt": {
             "type": "string",
@@ -176216,6 +176369,80 @@
           }
         }
       },
+      "UpdateStoragePlanRequest": {
+        "type": "object",
+        "properties": {
+          "expectedIncludedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedName": {
+            "type": "string"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "maximum": 1125899906842624,
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?Us).*\\S.*"
+          }
+        },
+        "required": [
+          "expectedIncludedBytes",
+          "expectedName",
+          "includedBytes",
+          "name"
+        ]
+      },
+      "ApiResponseStoragePlanAdminResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StoragePlanAdminResponse"
+          }
+        }
+      },
+      "StoragePlanAdminResponse": {
+        "type": "object",
+        "description": "運営向けストレージプラン",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopeLevel": {
+            "type": "string",
+            "enum": [
+              "ORGANIZATION",
+              "TEAM",
+              "PERSONAL"
+            ]
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "UpdateIssuerSettingsRequest": {
         "type": "object",
         "properties": {
@@ -185848,11 +186075,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           }
         },
         "required": [
-          "isSealRequired"
+          "isSealRequired",
+          "steps"
         ]
       },
       "CreateWorkflowRequestRequest": {
@@ -210762,6 +210992,21 @@
           }
         }
       },
+      "MySafetyResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "SafetyCheckResponse": {
         "type": "object",
         "properties": {
@@ -210791,9 +211036,16 @@
           "message": {
             "type": "string"
           },
+          "myResponse": {
+            "$ref": "#/components/schemas/MySafetyResponse"
+          },
           "reminderIntervalMinutes": {
             "type": "integer",
             "format": "int32"
+          },
+          "respondedCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "scopeId": {
             "type": "integer",
@@ -246445,6 +246697,9 @@
           "canGrantAdminOnlyPermissions": {
             "type": "boolean"
           },
+          "canManageReservations": {
+            "type": "boolean"
+          },
           "permissions": {
             "type": "array",
             "items": {
@@ -247471,6 +247726,75 @@
           },
           "type": {
             "type": "string"
+          }
+        }
+      },
+      "PagedResponseSystemStorageUsageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemStorageUsageResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "SystemStorageUsageResponse": {
+        "type": "object",
+        "description": "運営向けストレージ使用量",
+        "properties": {
+          "fileCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "planId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "PERSONAL",
+              "TEAM",
+              "ORGANIZATION"
+            ]
+          },
+          "usagePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiResponseListStoragePlanAdminResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoragePlanAdminResponse"
+            }
           }
         }
       },
@@ -253568,6 +253892,9 @@
       "UnrespondedUserResponse": {
         "type": "object",
         "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
           "displayName": {
             "type": "string"
           },
@@ -253582,6 +253909,51 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/SafetyCheckResultsResponse"
+          }
+        }
+      },
+      "SafetyCheckResultItemResponse": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "gpsLatitude": {
+            "type": "number"
+          },
+          "gpsLongitude": {
+            "type": "number"
+          },
+          "gpsShared": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          },
+          "messageSource": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "safetyCheckId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -253603,7 +253975,7 @@
           "responses": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SafetyResponseResponse"
+              "$ref": "#/components/schemas/SafetyCheckResultItemResponse"
             }
           },
           "safeCount": {
@@ -264611,11 +264983,13 @@
         "properties": {
           "pending_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "承認待ち件数（status\u003dPENDING）。予約を管理できない人には省略する（CMP-261225-0240）"
           },
           "today_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "本日の予約数（本日 JST に予約された CONFIRMED/PENDING）。予約を管理できない人には省略する（CMP-261225-0240）"
           }
         }
       },

@@ -8,6 +8,7 @@ import com.mannschaft.app.dashboard.dto.AdminActionRequiredResponse;
 import com.mannschaft.app.matching.service.MatchingAdminQueryService;
 import com.mannschaft.app.payment.service.PaymentAdminQueryService;
 import com.mannschaft.app.reservation.service.ReservationAdminQueryService;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import com.mannschaft.app.role.service.InviteIssuerPolicy;
 import com.mannschaft.app.shift.service.ShiftManageAccessGate;
 import com.mannschaft.app.shift.service.ShiftRequestAdminQueryService;
@@ -31,7 +32,7 @@ import java.util.function.Supplier;
  * <b>別 Bean・別クラス・別認可</b>。こちらは「ADMIN/DEPUTY が承認/処理すべき承認タスク」を
  * ドメイン横断で集約する。集約対象ドメインは<b>スコープ別に動的</b>に決まる（設計書 03 §3.2）:</p>
  * <ul>
- *   <li>team: 予約（RESERVATION）/シフト（SHIFT_REQUEST）/マッチング（MATCHING）</li>
+ *   <li>team: 予約（RESERVATION。予約を管理できる人だけ・CMP-261225-0240）/シフト（SHIFT_REQUEST）/マッチング（MATCHING）</li>
  *   <li>organization: 未収請求（PAYMENT）</li>
  *   <li>共通: 再招待依頼（INVITE_REISSUE）。招待権限者にだけ含める（CMP-261107-1833 PR3）</li>
  * </ul>
@@ -63,6 +64,8 @@ public class AdminActionRequiredFacade {
     private final ReservationAdminQueryService reservationAdminQueryService;
     private final ShiftRequestAdminQueryService shiftRequestAdminQueryService;
     private final ShiftManageAccessGate shiftManageAccessGate;
+    /** 予約の欄を出すかの判定（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN だけ。CMP-261225-0240）。 */
+    private final ReservationManageAccessGate reservationManageAccessGate;
     private final MatchingAdminQueryService matchingAdminQueryService;
     private final PaymentAdminQueryService paymentAdminQueryService;
     private final PendingInviteAdminQueryService pendingInviteAdminQueryService;
@@ -140,9 +143,14 @@ public class AdminActionRequiredFacade {
                                         int previewSize) {
         if ("TEAM".equals(scopeType)) {
             List<DomainTask> teamTasks = new ArrayList<>();
-            teamTasks.add(new DomainTask("RESERVATION",
-                    "/teams/" + scopeSlug + "/admin/reservations?status=PENDING",
-                    () -> reservationAdminQueryService.pendingForTeam(scopeId, scopeSlug, previewSize)));
+            // 予約の欄・件数は、予約を管理できる人（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN）にだけ出す
+            // （CMP-261225-0240。シフトの欄と同じく、できない人には欄も件数も出さず集計もしない）。
+            // 本クラスはトランザクションを持たないので、門をここで評価してよい（D-3T）。
+            if (reservationManageAccessGate.canManage(userId, scopeId)) {
+                teamTasks.add(new DomainTask("RESERVATION",
+                        "/teams/" + scopeSlug + "/admin/reservations?status=PENDING",
+                        () -> reservationAdminQueryService.pendingForTeam(scopeId, scopeSlug, previewSize)));
+            }
             // シフト希望の欄・件数は、シフトの閲覧を許された人（ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN、
             // または閲覧切替 ON の DEPUTY_ADMIN）にだけ出す。許されない DEPUTY には欄も件数も出さない
             // （CMP-261125-2114。ダッシュボードそのものは入口認可どおり見られる）。

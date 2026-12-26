@@ -16,6 +16,7 @@ import com.mannschaft.app.safetycheck.repository.SafetyCheckRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckTemplateRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseFollowupRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
+import com.mannschaft.app.safetycheck.service.SafetyCheckAudienceResolver;
 import com.mannschaft.app.safetycheck.service.SafetyCheckReadGate;
 import com.mannschaft.app.safetycheck.service.SafetyFollowupService;
 import com.mannschaft.app.safetycheck.service.SafetyResponseService;
@@ -73,10 +74,11 @@ class SafetyCheckScopeContentCapTest {
         followupRepository = mock(SafetyResponseFollowupRepository.class);
         templateRepository = mock(SafetyCheckTemplateRepository.class);
         SafetyCheckMapper mapper = mock(SafetyCheckMapper.class);
+        SafetyCheckAudienceResolver audienceResolver = mock(SafetyCheckAudienceResolver.class);
 
-        readGate = new SafetyCheckReadGate(checkRepository, gate);
+        readGate = new SafetyCheckReadGate(checkRepository, gate, audienceResolver);
         responseService = new SafetyResponseService(checkRepository, responseRepository, followupRepository, mapper,
-                access, gate);
+                access, gate, audienceResolver);
         followupService = new SafetyFollowupService(followupRepository, responseRepository, checkRepository, mapper,
                 access, gate);
         templateService = new SafetyTemplateService(templateRepository, mapper, access, gate);
@@ -93,6 +95,7 @@ class SafetyCheckScopeContentCapTest {
         SafetyCheckEntity check = SafetyCheckEntity.builder().scopeType(SafetyCheckScopeType.TEAM).scopeId(TEAM_ID)
                 .title("地震").status(SafetyCheckStatus.ACTIVE).totalTargetCount(3).createdBy(REGULAR_ADMIN).build();
         given(checkRepository.findById(CHECK_ID)).willReturn(Optional.of(check));
+        given(checkRepository.findByIdForShare(CHECK_ID)).willReturn(Optional.of(check));
     }
 
     private static void assertCode(Throwable t, com.mannschaft.app.common.ErrorCode expected) {

@@ -34,8 +34,8 @@ import java.util.UUID;
 /**
  * 定期予約不可枠コントローラー（F03.4.5 §4 W2-2）。
  *
- * <p>全 5 エンドポイントとも管理者（ADMIN / DEPUTY_ADMIN・role ベース）専用の self-gate
- * （{@code @PreAuthorize("@accessGuard.isScopeAdmin(...)")}・親 §6 方針・機能B/週間テンプレートと同一）。
+ * <p>全 5 エンドポイントとも予約を管理できる人（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN）専用の self-gate
+ * （{@code @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")}・親 §6 方針・機能B/週間テンプレートと同一・CMP-261225-0240）。
  * IDOR: {@code ruleId} は {@code findByIdAndTeamId} 解決・他チームは 404（RESERVATION_051）で秘匿する。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
@@ -53,7 +53,7 @@ public class ReservationRecurringBlockedTimeController {
     @GetMapping
     @Operation(summary = "定期予約不可枠一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<List<RecurringBlockedTimeResponse>>> listRules(
             @PathVariable Long teamId) {
         return ResponseEntity.ok(ApiResponse.of(ruleService.listRules(teamId)));
@@ -65,7 +65,7 @@ public class ReservationRecurringBlockedTimeController {
     @PostMapping
     @Operation(summary = "定期予約不可枠作成")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<RecurringBlockedTimeResponse>> createRule(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateRecurringBlockedTimeRequest request) {
@@ -80,7 +80,7 @@ public class ReservationRecurringBlockedTimeController {
     @PatchMapping("/{ruleId}")
     @Operation(summary = "定期予約不可枠更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<RecurringBlockedTimeResponse>> updateRule(
             @PathVariable Long teamId,
             @PathVariable UUID ruleId,
@@ -96,7 +96,7 @@ public class ReservationRecurringBlockedTimeController {
     @DeleteMapping("/{ruleId}")
     @Operation(summary = "定期予約不可枠削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<Void> deleteRule(
             @PathVariable Long teamId,
             @PathVariable UUID ruleId) {
@@ -110,7 +110,7 @@ public class ReservationRecurringBlockedTimeController {
     @GetMapping("/impact")
     @Operation(summary = "定期予約不可枠 登録前の影響プレビュー")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<RecurringBlockedTimeImpactResponse>> getImpact(
             @PathVariable Long teamId,
             @RequestParam ReservationDayOfWeek dayOfWeek,

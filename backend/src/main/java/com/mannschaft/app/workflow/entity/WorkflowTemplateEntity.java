@@ -79,7 +79,8 @@ public class WorkflowTemplateEntity extends BaseEntity {
     }
 
     /**
-     * テンプレート情報を更新する。
+     * テンプレート情報を更新する。別の表に持つステップ・入力項目だけの変更でも {@code version} が進むよう、
+     * 必ず更新扱いにする（後から保存した人が、先の人の変更を黙って上書きしないため）。
      *
      * @param name        テンプレート名
      * @param description 説明
@@ -96,6 +97,7 @@ public class WorkflowTemplateEntity extends BaseEntity {
         this.color = color;
         this.isSealRequired = isSealRequired;
         this.sortOrder = sortOrder;
+        markUpdated();
     }
 
     /**

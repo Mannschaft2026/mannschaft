@@ -254,7 +254,7 @@ onMounted(loadLabels)
             />
             <div class="flex-1">
               <p class="text-sm font-medium">
-                {{ label.name }}
+                {{ todoStatusLabelName(label, t) }}
                 <span class="ml-2 text-xs font-normal text-surface-400">
                   {{ t('todo.statusLabel.systemDefault') }}
                 </span>
