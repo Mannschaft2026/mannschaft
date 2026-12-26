@@ -591,11 +591,44 @@ public class AuthWebAuthnService {
             publishReauthFailed(userId, null);
             throw new BusinessException(AuthErrorCode.AUTH_087);
         }
-        ReauthPurpose purpose = verifyReauthentication(userId, reauthChallengeKey(userId, sessionHash), req, false);
+        // 1〜4. 所有者・チャレンジ・署名（UV・UP 必須）・sign_count の検証。F10.9 サポート閲覧用・支払承認用の
+        // チャレンジは再認証済みフラグを立てる用途ではないため、ここでは消費できない（AUTH_027。
+        // 専用は verifyReauthenticationAssertionOnly / completePaymentApproval）
+        ReauthPurpose purpose = verifyReauthentication(userId, reauthChallengeKey(userId, sessionHash), req,
+                p -> p != ReauthPurpose.SUPPORT_ACCESS_GRANT && p != ReauthPurpose.PAYMENT_APPROVAL);
+
+        // 5. 再認証済みフラグを 5 分 TTL で記録
         markReauthenticated(userId, sessionHash, purpose);
         OffsetDateTime verifiedUntil = OffsetDateTime
                 .ofInstant(clock.instant(), clock.getZone()).plusMinutes(REAUTH_VERIFIED_TTL_MINUTES);
         return ApiResponse.of(new WebAuthnReauthenticateCompleteResponse(verifiedUntil));
+    }
+
+    /**
+     * WebAuthn 再認証の署名検証だけを行う（再認証済みフラグは書かない）。<b>本人確認（UV）と在席（UP）を必須</b>にする。
+     *
+     * <p>F10.9 サポート閲覧の許可のように、再認証済みフラグ（F18 提示モード・パスキー管理）とは用途を分けたい
+     * 呼び出し元が使う。チャレンジは {@link #beginReauthenticate} が {@link ReauthPurpose#SUPPORT_ACCESS_GRANT} で
+     * 発行し、ログインセッションに束縛したものを1回限りで消費する。他用途のチャレンジでサポート閲覧を許可することも、
+     * サポート閲覧用のチャレンジで他用途の再認証済みフラグを立てることも起きない（チャレンジの値に束ねた用途で判定）。
+     * sign_count は署名検証済みの authenticatorData の値で判定し、カウンタを実装しない同期パスキーの 0/0 は許す。</p>
+     *
+     * <p>失敗は {@link BusinessException}（AUTH_024: 署名・UV/UP 不備 / AUTH_026: カウンタ不正 /
+     * AUTH_027: チャレンジ無し・別用途 / AUTH_087: セッション不明）。成功・失敗は監査イベントで記録する。</p>
+     *
+     * @param userId      現在のユーザー ID
+     * @param sessionHash 現在のログインセッションのハッシュ（チャレンジの束縛先）
+     * @param req         再認証完了リクエスト（署名検証の材料）
+     */
+    @Transactional
+    public void verifyReauthenticationAssertionOnly(
+            Long userId, String sessionHash, WebAuthnReauthenticateCompleteRequest req) {
+        if (sessionHash == null || sessionHash.isBlank()) {
+            publishReauthFailed(userId, null);
+            throw new BusinessException(AuthErrorCode.AUTH_087);
+        }
+        verifyReauthentication(userId, reauthChallengeKey(userId, sessionHash), req,
+                p -> p == ReauthPurpose.SUPPORT_ACCESS_GRANT);
     }
 
     /**
@@ -607,12 +640,22 @@ public class AuthWebAuthnService {
     public void completePaymentApproval(Long userId, String sessionHash, UUID transactionId,
                                         WebAuthnReauthenticateCompleteRequest req) {
         validatePaymentApprovalScope(userId, sessionHash, transactionId);
-        verifyReauthentication(userId, paymentApprovalChallengeKey(userId, sessionHash, transactionId), req, true);
+        verifyReauthentication(userId, paymentApprovalChallengeKey(userId, sessionHash, transactionId), req,
+                p -> p == ReauthPurpose.PAYMENT_APPROVAL);
     }
 
+    /**
+     * 再認証の署名検証（credential 所有者確認・チャレンジ消費・用途の照合・WebAuthn4J 検証・sign_count 更新）。
+     * {@link #completeReauthenticate}・{@link #verifyReauthenticationAssertionOnly}・
+     * {@link #completePaymentApproval} が共有する。成功・失敗は監査イベントで記録する。
+     *
+     * @param acceptedPurpose 受け付ける用途。チャレンジに束ねた用途が当てはまらなければ AUTH_027
+     * @return チャレンジに束ねられていた用途
+     */
     @SuppressWarnings("deprecation")
     private ReauthPurpose verifyReauthentication(Long userId, String challengeKey,
-                                                 WebAuthnReauthenticateCompleteRequest req, boolean payment) {
+                                                 WebAuthnReauthenticateCompleteRequest req,
+                                                 java.util.function.Predicate<ReauthPurpose> acceptedPurpose) {
         // 1. credential_id 検索 + 所有者確認。無関係な credential では challenge を消費させない。
         WebAuthnCredentialEntity credential = webAuthnCredentialRepository
                 .findByCredentialId(req.getCredentialId())
@@ -640,7 +683,8 @@ public class AuthWebAuthnService {
             publishReauthFailed(userId, null);
             throw new BusinessException(AuthErrorCode.AUTH_027, e);
         }
-        if (payment != (purpose == ReauthPurpose.PAYMENT_APPROVAL) || storedChallenge.isBlank()) {
+        if (!acceptedPurpose.test(purpose) || storedChallenge.isBlank()) {
+            // 別用途で発行されたチャレンジ（用途の取り違え・流用）は消費済みとして再認証をやり直させる
             publishReauthFailed(userId, purpose);
             throw new BusinessException(AuthErrorCode.AUTH_027);
         }

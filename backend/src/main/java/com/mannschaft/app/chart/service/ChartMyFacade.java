@@ -10,6 +10,7 @@ import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -53,9 +54,15 @@ public class ChartMyFacade {
 
         // 写真の署名は本人かつ共有済みのカルテを引けた後（認可後）にだけ行い、共有済みの写真だけを署名する
         // （CMP-260907-0001）。期限は署名より先に取り、応答の期限が実際の署名期限より後にならないようにする。
+        // F10.9 サポート閲覧（代理）中は署名 URL（写真の取得に使える資格情報）と期限だけをマスクし、本文は返す
+        // （ChartResponseBuilder#buildChartResponse と同じ扱い。credential_get_allowlist.txt に理由を記載）。
+        boolean maskPhotoUrl = SupportAccessContextHolder.isActive();
         List<MyChartPhotoResponse> photos = photoRepository
                 .findByChartRecordIdAndIsSharedToCustomerTrueOrderBySortOrder(entity.getId()).stream()
                 .map(p -> {
+                    if (maskPhotoUrl) {
+                        return new MyChartPhotoResponse(p.getId(), p.getPhotoType(), null, null);
+                    }
                     LocalDateTime expiresAt = photoUrlProvider.getExpiresAt();
                     return new MyChartPhotoResponse(
                             p.getId(),

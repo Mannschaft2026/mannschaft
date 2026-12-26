@@ -38,7 +38,8 @@ class LoyaltyRateLimitsTest {
         }).when(redis).execute(any(RedisScript.class), anyList(), anyString());
         var beans = new StaticListableBeanFactory(Map.of("redis", redis));
         var limiter = new ValkeyRateLimiter(beans.getBeanProvider(StringRedisTemplate.class),
-                new StaticListableBeanFactory().getBeanProvider(MeterRegistry.class));
+                new StaticListableBeanFactory().getBeanProvider(MeterRegistry.class),
+                new StaticListableBeanFactory().getBeanProvider(com.mannschaft.app.common.ratelimit.RateLimitSubjectOverride.class));
         ReflectionTestUtils.invokeMethod(limiter, "setClock", Clock.fixed(Instant.parse("2026-10-16T00:00:00Z"), ZoneOffset.UTC));
         limits = new LoyaltyRateLimits(limiter);
     }

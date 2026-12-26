@@ -254,6 +254,7 @@ public void withdrawUser(Long userId) {
 | AccountPurgedEvent | `com.mannschaft.app.publicview.event.PublicViewPurgeEventListener` | publicview | `public_post_comments.author_real_name_snapshot` を「退会済みユーザー」に置換し（論理削除行も対象）、`team/organization_name_disclosure_change_logs.changed_by` を NULL 化（履歴行は監査のため保持）。3表を同一TXで更新し、所有TXのcommit後に完了記録（CMP-261217-1530） |
 | AccountPurgedEvent | `com.mannschaft.app.event.listener.EventAuthorSnapshotPurgeEventListener` | event | `events.author_real_name_snapshot` を「退会済みユーザー」に置換（`created_by` は孤児IDのまま残す。version は変えない）し、所有TXのcommit後に完了記録（CMP-261217-1530） |
 | AccountPurgedEvent | `com.mannschaft.app.social.event.SocialAnonymizationEventListener` | social | 物理削除された利用者が絡む USER 型の `follows` を両方向とも物理削除し、所有TXのcommit後に完了記録。失敗時は PENDING から手動で再試行できる。削除前・失敗時も users 行が無いので FOLLOWERS_ONLY の読取判定とフォロー作成は相手を弾く（CMP-261008-1704） |
+| AccountPurgedEvent | `com.mannschaft.app.supportaccess.listener.SupportAccessPurgeEventListener` | supportaccess | 本人が target の `support_access_logs` は消さず `target_user_id`・`grant_id` を外して `request_path` の ID を伏せて残し（匿名化。マスター決定 2026-12-04）、その後 `support_access_grants` を物理削除し（FK 順）、監査 outbox は反映済みのみ削除・未反映は本人の userId を外して残し、通知 outbox と運営者の依頼ロックを削除。保護者としてだけの行は guardian_user_id を外す。commit後に完了記録（戦役Z-B・F10.9） |
 <!-- GDPR_EVENT_LISTENER_LEDGER_END -->
 
 番人は固定件数ではなく購読者の集合そのものを照合する。

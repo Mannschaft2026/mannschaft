@@ -44,7 +44,8 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3868);   // 3868 = 3867 + CMP-261224-1648 運営のテンプレート一覧 GET /system-admin/templates 1本
+                .isEqualTo(3880);   // 3880 = 3868 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3868 = 3867 + CMP-261224-1648 運営のテンプレート一覧 GET /system-admin/templates 1本
                                     //   （SystemAdminTemplateController。運営専用で同クラスの既存 API と同じく feature gate 未宣言。3|3 → 4|4）。
                                     // 3867 = 3865 + CMP-261010-1128 サポーター申請の入口 GET 2本
                                     //   （TeamController・OrganizationController の getSupporterEntry。メソッド単位の閉鎖キー
@@ -100,6 +101,7 @@ class ApiGateDeclarationGuardTest {
                                     // 3802 = 3800 (main) + CMP-261203-1211 PR-2 シフト表のアーカイブ解除 POST /{scheduleId}/unarchive と影響件数 GET /{scheduleId}/status-impact の2本
                                     //   （ShiftScheduleController。どちらもメソッドの @RequireFeature("FEATURE_SHIFT_ENABLED") で宣言済み、未宣言増加0。0|9 → 0|11）。
                                     // 3800 = 3795 (main) + CMP-260909-2152 α 5本（ShiftBudgetClosePeriodController 3本・ShiftBudgetClosingSettingController 2本）。main 取り込み（14回目）。3795 = 3794 + CMP-261204-2259 シフト希望の管理者入力 POST /api/v1/shifts/requests/admin-input 1本
+                                    // 3795 = 3794 + CMP-261204-2259 シフト希望の管理者入力 POST /api/v1/shifts/requests/admin-input 1本
                                     //   （ShiftRequestController。先行リリースの閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED のクラス単位
                                     //   @RequireFeature で既存6本と同じく閉じられ、未宣言増加0で 0|6 → 0|7。
                                     //   認可は ShiftRequestFacade → ShiftManageAccessGate）。

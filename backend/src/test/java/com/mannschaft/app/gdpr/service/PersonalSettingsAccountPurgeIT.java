@@ -113,7 +113,9 @@ class PersonalSettingsAccountPurgeIT extends AbstractMySqlIntegrationTest {
             // CMP-261217-1530: 本名スナップショットの匿名化（検証は各 *AuthorSnapshotPurgeIT）
             "publicview", "event",
             // CMP-261008-1704 高1: USER フォロー行の両方向削除（検証は UserFollow 系の purge 試験）
-            "social");
+            "social",
+            // 戦役Z-B（F10.9）: サポート閲覧の閲覧記録の匿名化・依頼の物理削除も 30 日後パージの完了状態を登録する
+            "supportaccess");
     private static final List<String> RETAINED_UNTIL_STRONG = Stream.concat(
             TABLES.stream().filter(table -> !table.equals("dashboard_scope_tab_order")),
             Stream.of("user_action_memo_settings", "action_memo_tags", "point_card_user_settings",

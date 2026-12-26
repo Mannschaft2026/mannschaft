@@ -9,7 +9,6 @@ com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSyst
 com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSystemAdmin( @ deleteTemplate	1
 com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSystemAdmin( @ getTemplates	1
 com/mannschaft/app/admin/controller/AdminActionTemplateController.java	checkSystemAdmin( @ updateTemplate	1
-com/mannschaft/app/admin/filter/AdminImpersonationFilter.java	"ROLE_SYSTEM_ADMIN" @ doFilterInternal	1
 com/mannschaft/app/advertising/event/OverdueInvoiceNotificationListener.java	systemAdminUserIds( @ onOverdueInvoiceNotification	2
 com/mannschaft/app/advertising/service/OverdueInvoiceMarkRunner.java	getSystemAdminUserIds( @ buildNotificationEvent	1
 com/mannschaft/app/analytics/service/AnalyticsBackfillRunner.java	findSystemAdminUserIds( @ executeAsync	1

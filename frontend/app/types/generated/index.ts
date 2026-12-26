@@ -13983,6 +13983,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/support-access/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分の依頼一覧
+         * @description 自分が出した依頼だけを新しい順に返す。cursor は直前ページ末尾の requestedAt。
+         */
+        get: operations["supportAccessAdminListGrants"];
+        put?: never;
+        /**
+         * サポート閲覧の依頼
+         * @description 対象・理由（10〜1000字）を指定して本人へ許可を依頼する。依頼は72時間で失効する。
+         */
+        post: operations["supportAccessAdminCreateGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/support-access/grants/{id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 代理閲覧の開始
+         * @description 承認済みで期限内の許可で閲覧を開始する。開始記録を残し、本人へ通知する。以後 X-Support-Access-Grant-Id ヘッダーで本人の視点を閲覧のみできる。
+         */
+        post: operations["supportAccessAdminStartSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/support-access/grants/{id}/sessions/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 代理閲覧の終了 */
+        post: operations["supportAccessAdminEndSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/support-access/grants/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 依頼・許可の撤回
+         * @description PENDING/APPROVED を CANCELLED にする。次のリクエストから代理閲覧は拒否される。
+         */
+        post: operations["supportAccessAdminCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/storage-migration/run": {
         parameters: {
             query?: never;
@@ -21473,6 +21554,63 @@ export interface paths {
         put?: never;
         /** 個人タグ作成 */
         post: operations["createPersonalTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/grants/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * サポート閲覧の許可の取消
+         * @description いつでも取り消せる。取消の次のリクエストから代理閲覧は拒否される。
+         */
+        post: operations["supportAccessMyRevoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/grants/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** サポート閲覧の拒否 */
+        post: operations["supportAccessMyDeny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/grants/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * サポート閲覧の許可
+         * @description 再認証（currentPassword か passkeyAssertionJson）が必須。期限は許可から24時間で固定・延長不可。未成年・後見下は本人と保護者の両方の許可で有効になる。
+         */
+        post: operations["supportAccessMyApprove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -39025,6 +39163,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/support-access/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 依頼の詳細 */
+        get: operations["supportAccessAdminGetGrant"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/support-access/grants/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 閲覧記録
+         * @description この依頼の代理閲覧の記録を新しい順に返す。cursor は直前ページ末尾の occurredAt。
+         */
+        get: operations["supportAccessAdminListLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/storage-migration/status": {
         parameters: {
             query?: never;
@@ -45547,6 +45722,46 @@ export interface paths {
         };
         /** 所属チームのプロジェクト集約 */
         get: operations["listMyTeamProjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分の画面が閲覧された記録
+         * @description 日時・運営者の表示名・画面（パス）・スコープを新しい順に返す。メールは含まない。
+         */
+        get: operations["supportAccessMyListLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/support-access/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 自分宛のサポート閲覧の依頼・許可の一覧
+         * @description 運営者は表示名のみ。依頼理由はプレーンテキストとして表示すること。
+         */
+        get: operations["supportAccessMyListGrants"];
         put?: never;
         post?: never;
         delete?: never;
@@ -67289,6 +67504,61 @@ export interface components {
             templateSlug?: string;
             thumbnailUrl?: string;
         };
+        CreateSupportAccessGrantRequest: {
+            reason?: string;
+            /** Format: int64 */
+            referenceId?: number;
+            referenceType?: string;
+            /** Format: int64 */
+            targetUserId: number;
+        };
+        ApiResponseSupportAccessGrantResponse: {
+            data?: components["schemas"]["SupportAccessGrantResponse"];
+        };
+        SupportAccessGrantResponse: {
+            /** Format: date-time */
+            decidedAt?: string;
+            endedReason?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            guardianApprovalRequired?: boolean;
+            /** Format: date-time */
+            guardianDecidedAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: int64 */
+            referenceId?: number;
+            referenceType?: string;
+            /** Format: date-time */
+            requestExpiresAt?: string;
+            requestReason?: string;
+            /** Format: date-time */
+            requestedAt?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            sessionActive?: boolean;
+            status?: string;
+            targetDisplayName?: string;
+            /** Format: int64 */
+            targetUserId?: number;
+        };
+        ApiResponseSupportAccessSessionResponse: {
+            data?: components["schemas"]["SupportAccessSessionResponse"];
+        };
+        SupportAccessSessionResponse: {
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: uuid */
+            grantId?: string;
+            /**
+             * Format: int64
+             * @description 応答時点での許可の残り秒数（BE の時刻基準）。FE はこの値を基準に残り時間を表示する
+             */
+            remainingSeconds?: number;
+            targetDisplayName?: string;
+            /** Format: int64 */
+            targetUserId?: number;
+        };
         SecurityIncidentCreateRequest: {
             description?: string;
             /** Format: date-time */
@@ -71491,6 +71761,41 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        ApiResponseMySupportAccessGrantResponse: {
+            data?: components["schemas"]["MySupportAccessGrantResponse"];
+        };
+        MySupportAccessGrantResponse: {
+            canApprove?: boolean;
+            /** Format: date-time */
+            decidedAt?: string;
+            endedReason?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            guardianApprovalRequired?: boolean;
+            guardianApproved?: boolean;
+            /** Format: uuid */
+            id?: string;
+            operatorDisplayName?: string;
+            referenceType?: string;
+            /** Format: date-time */
+            requestExpiresAt?: string;
+            requestReason?: string;
+            /** Format: date-time */
+            requestedAt?: string;
+            /** Format: date-time */
+            revokedAt?: string;
+            role?: string;
+            status?: string;
+            targetApproved?: boolean;
+            targetDisplayName?: string;
+        };
+        SupportAccessDenyRequest: {
+            comment?: string;
+        };
+        SupportAccessApproveRequest: {
+            currentPassword?: string;
+            passkeyAssertionJson?: string;
+        };
         AddFolderItemRequest: {
             /** Format: int64 */
             scopeId: number;
@@ -74183,7 +74488,7 @@ export interface components {
              * @description 再認証の用途（POINTCARD_PRESENT=ポイントカード提示モード / PASSKEY_MANAGE=パスキーの登録・削除）
              * @enum {string}
              */
-            purpose: "POINTCARD_PRESENT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER" | "PAYMENT_APPROVAL";
+            purpose: "POINTCARD_PRESENT" | "SUPPORT_ACCESS_GRANT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER" | "PAYMENT_APPROVAL";
         };
         WebAuthnLoginCompleteRequest: {
             authenticatorData?: string;
@@ -79380,10 +79685,28 @@ export interface components {
             items?: components["schemas"]["FeedItem"][];
             provider?: string;
         };
-        ApiResponseListMapStringObject: {
-            data?: {
-                [key: string]: Record<string, never>;
-            }[];
+        ApiResponseListSkillSearchItemResponse: {
+            data?: components["schemas"]["SkillSearchItemResponse"][];
+        };
+        SkillSearchItemResponse: {
+            /** Format: date */
+            acquiredOn?: string;
+            /** Format: int64 */
+            categoryId?: number;
+            displayName?: string;
+            /** Format: date */
+            expiresAt?: string;
+            expiringSoon?: boolean;
+            hasCertificate?: boolean;
+            issuer?: string;
+            /** Format: int64 */
+            memberSkillId?: number;
+            skillName?: string;
+            status?: string;
+            /** Format: int64 */
+            userId?: number;
+            /** Format: date-time */
+            verifiedAt?: string;
         };
         ApiResponseListMemberSkillResponse: {
             data?: components["schemas"]["MemberSkillResponse"][];
@@ -82518,6 +82841,26 @@ export interface components {
             /** Format: int64 */
             sizeBytes?: number;
             type?: string;
+        };
+        CursorPagedResponseSupportAccessGrantResponse: {
+            data?: components["schemas"]["SupportAccessGrantResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        CursorPagedResponseSupportAccessLogView: {
+            data?: components["schemas"]["SupportAccessLogView"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        SupportAccessLogView: {
+            eventKind?: string;
+            /** Format: uuid */
+            grantId?: string;
+            /** Format: date-time */
+            occurredAt?: string;
+            operatorDisplayName?: string;
+            requestPath?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeType?: string;
         };
         ApiResponseStorageMigrationStatus: {
             data?: components["schemas"]["StorageMigrationStatus"];
@@ -87292,6 +87635,10 @@ export interface components {
             /** Format: int32 */
             totalTodos?: number;
         };
+        CursorPagedResponseMySupportAccessGrantResponse: {
+            data?: components["schemas"]["MySupportAccessGrantResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
         ApiResponseListObject: {
             data?: Record<string, never>[];
         };
@@ -88040,8 +88387,15 @@ export interface components {
             items?: components["schemas"]["TimetableTodayItem"][];
             week_pattern?: string;
         };
+        TimetableTodayChange: {
+            change_type?: string;
+            reason?: string;
+            room_name?: string;
+            subject_name?: string;
+            teacher_name?: string;
+        };
         TimetableTodayItem: {
-            change?: Record<string, never>;
+            change?: components["schemas"]["TimetableTodayChange"];
             color?: string;
             course_code?: string;
             credits?: number;
@@ -89110,6 +89464,11 @@ export interface components {
             isStale?: boolean;
             placeName?: string;
         };
+        ApiResponseListMapStringObject: {
+            data?: {
+                [key: string]: Record<string, never>;
+            }[];
+        };
         AdminReservationSummaryResponse: {
             /** Format: int64 */
             pending_count?: number;
@@ -89505,7 +89864,7 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             /** @description 変更差分（SCHEDULE系のみ非null） */
-            detail?: Record<string, never>;
+            detail?: components["schemas"]["ScheduleFeedDetail"];
             /** Format: int64 */
             id?: number;
             /** Format: int64 */
@@ -89526,6 +89885,21 @@ export interface components {
         };
         ApiResponseActivityFeedPageResponse: {
             data?: components["schemas"]["ActivityFeedPageResponse"];
+        };
+        FieldDiff: {
+            after?: string;
+            before?: string;
+            changed?: boolean;
+            field?: string;
+        };
+        /** @description 変更差分（SCHEDULE系のみ非null） */
+        ScheduleFeedDetail: {
+            /** Format: int32 */
+            affectedCount?: number;
+            fields?: components["schemas"]["FieldDiff"][];
+            /** Format: int64 */
+            scheduleId?: number;
+            title?: string;
         };
         ActionItem: {
             /** Format: date-time */
@@ -90709,10 +91083,12 @@ export interface components {
             scopeName?: string;
             scopeType?: string;
         };
-        ApiResponseListMapStringString: {
-            data?: {
-                [key: string]: string;
-            }[];
+        ApiResponseListSupportedLocaleResponse: {
+            data?: components["schemas"]["SupportedLocaleResponse"][];
+        };
+        SupportedLocaleResponse: {
+            code?: string;
+            nativeName?: string;
         };
         ApiKeyResponse: {
             /** Format: date-time */
@@ -124389,6 +124765,119 @@ export interface operations {
             };
         };
     };
+    supportAccessAdminListGrants: {
+        parameters: {
+            query?: {
+                status?: string;
+                targetUserId?: number;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseSupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminCreateGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSupportAccessGrantRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminStartSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupportAccessSessionResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminEndSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    supportAccessAdminCancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
     runMigration: {
         parameters: {
             query?: never;
@@ -138657,6 +139146,80 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseTagResponse"];
+                };
+            };
+        };
+    };
+    supportAccessMyRevoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMySupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessMyDeny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessDenyRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMySupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessMyApprove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SupportAccessApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMySupportAccessGrantResponse"];
                 };
             };
         };
@@ -164765,7 +165328,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListMapStringObject"];
+                    "*/*": components["schemas"]["ApiResponseListSkillSearchItemResponse"];
                 };
             };
         };
@@ -169738,6 +170301,53 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListSystemLogFileResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminGetGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
+    supportAccessAdminListLogs: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseSupportAccessLogView"];
                 };
             };
         };
@@ -178832,6 +179442,54 @@ export interface operations {
             };
         };
     };
+    supportAccessMyListLogs: {
+        parameters: {
+            query?: {
+                grantId?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseSupportAccessLogView"];
+                };
+            };
+        };
+    };
+    supportAccessMyListGrants: {
+        parameters: {
+            query?: {
+                status?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseMySupportAccessGrantResponse"];
+                };
+            };
+        };
+    };
     listMySubscriptions: {
         parameters: {
             query?: never;
@@ -185048,7 +185706,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListMapStringString"];
+                    "*/*": components["schemas"]["ApiResponseListSupportedLocaleResponse"];
                 };
             };
         };

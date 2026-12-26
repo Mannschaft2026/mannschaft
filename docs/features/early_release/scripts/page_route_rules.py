@@ -115,6 +115,7 @@ ROUTE_RULES = [
     ("/teams/*/performance", OUT, "成績（performance）は範囲外"),
     ("/my/performance", OUT, "成績（performance）は範囲外"),
     ("/my/ranch/**", OUT, "牧場（ranch）は範囲外"),
+    ("/my/school-attendance/*", OUT, "児童別の学校出欠（school）は範囲外。児童の選択に使う family CareLink（範囲内の例外 Controller）は文脈取得で主機能ではない"),
     ("/system-admin/ranch", OUT, "牧場（ranch）は範囲外"),
     ("/system-admin/recruitment-waivers", OUT, "募集（recruitment）の免除操作は範囲外"),
     ("/villages/**", OUT, "村（village）は範囲外"),

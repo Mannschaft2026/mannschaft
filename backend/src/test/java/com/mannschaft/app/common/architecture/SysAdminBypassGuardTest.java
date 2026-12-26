@@ -87,8 +87,11 @@ import static org.junit.jupiter.api.Assertions.fail;
  *   <li>メソッド名の変更（リネーム）は消滅＋新規として赤になる（基準線の再生成が必要）。</li>
  * </ul>
  *
- * <p>注: DefaultAccessControlService / RoleService / AdminImpersonationFilter / SecurityConfig は共通の素通し点または
- * 拒否型・パス規則を含むため allowlist に入れず基準線で固定する（クラス全体を除外すると新規混入が見えなくなる）。</p>
+ * <p>注: DefaultAccessControlService / RoleService / SecurityConfig は共通の素通し点または
+ * 拒否型・パス規則を含むため allowlist に入れず基準線で固定する（クラス全体を除外すると新規混入が見えなくなる）。
+ * 旧 AdminImpersonationFilter は F10.9 サポート閲覧への置き換えで廃止した。後継の supportaccess 系 4 クラスは、
+ * 本人の明示許可を前提とする運営専用機能の入口確認・拒否型だけなので、理由付きで allowlist に載せている
+ * （docs/security/03_role_authority_model.md §3.6、2026-12-15 マスター承認）。</p>
  */
 class SysAdminBypassGuardTest {
 

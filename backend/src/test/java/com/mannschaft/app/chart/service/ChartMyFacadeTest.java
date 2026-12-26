@@ -9,6 +9,8 @@ import com.mannschaft.app.chart.repository.ChartRecordRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.supportaccess.context.SupportAccessContext;
+import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -98,5 +100,39 @@ class ChartMyFacadeTest {
         order.verify(photoUrlProvider).generateSignedUrl("charts/shared.jpg");
         // 共有していない写真は検索条件で除かれ、全件検索は使わない
         verify(photoRepository, never()).findByChartRecordIdOrderBySortOrder(any());
+    }
+
+    @Test
+    @DisplayName("F10.9 代理中_署名URLなし_本文あり: 共有済み写真は返すが署名せず、署名URLと期限は null")
+    void 代理中_署名URLなし_本文あり() {
+        ChartRecordEntity chart = ChartRecordEntity.builder().teamId(TEAM_ID).customerUserId(USER_ID)
+                .visitDate(LocalDate.of(2026, 12, 1)).isSharedToCustomer(true)
+                .chiefComplaint("肩こり").build();
+        ReflectionTestUtils.setField(chart, "id", CHART_ID);
+        ChartPhotoEntity shared = ChartPhotoEntity.builder().chartRecordId(CHART_ID).photoType("BEFORE")
+                .s3Key("charts/shared.jpg").isSharedToCustomer(true).build();
+        ReflectionTestUtils.setField(shared, "id", 5L);
+        given(recordRepository.findByIdAndCustomerUserIdAndIsSharedToCustomerTrue(CHART_ID, USER_ID))
+                .willReturn(Optional.of(chart));
+        given(photoRepository.findByChartRecordIdAndIsSharedToCustomerTrueOrderBySortOrder(CHART_ID))
+                .willReturn(List.of(shared));
+        given(nameResolverService.resolveTeamNames(List.of(TEAM_ID))).willReturn(Map.of(TEAM_ID, "チーム"));
+
+        SupportAccessContextHolder.set(new SupportAccessContext(
+                java.util.UUID.randomUUID(), 1L, USER_ID, java.time.Instant.now().plusSeconds(600)));
+        MyChartDetailResponse result;
+        try {
+            result = facade.getMyChart(USER_ID, CHART_ID);
+        } finally {
+            SupportAccessContextHolder.clear();
+        }
+
+        assertThat(result.getChiefComplaint()).isEqualTo("肩こり");
+        assertThat(result.getPhotos()).hasSize(1);
+        assertThat(result.getPhotos().get(0).getId()).isEqualTo(5L);
+        assertThat(result.getPhotos().get(0).getPhotoType()).isEqualTo("BEFORE");
+        assertThat(result.getPhotos().get(0).getSignedUrl()).isNull();
+        assertThat(result.getPhotos().get(0).getSignedUrlExpiresAt()).isNull();
+        verifyNoInteractions(photoUrlProvider);
     }
 }

@@ -23,6 +23,8 @@ import com.mannschaft.app.role.repository.RolePermissionRepository;
 import com.mannschaft.app.role.repository.RoleRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.supportaccess.SupportAccessErrorCode;
+import com.mannschaft.app.supportaccess.SupportAccessHeaders;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.entity.SurveyQuestionEntity;
 import com.mannschaft.app.survey.entity.SurveyResponseEntity;
@@ -678,6 +680,10 @@ class SurveyProxyIdentityHttpContractIT extends AbstractMySqlIntegrationTest {
         assertThat(snapshot()).isEqualTo(before);
     }
 
+    /**
+     * 旧・管理者変身ヘッダーで同意検証時の代理者をすり替える操作は、F10.9（戦役 Z-B）で旧変身を廃止したため
+     * 経路を問わず 400（{@code SUPPORT_ACCESS_012}）で止まり、代理回答・取得のどちらにも届かない。
+     */
     @ParameterizedTest
     @ValueSource(strings = {"POST", "GET"})
     void 変身で同意検証時の代理者が変わる操作は拒否する(String method) throws Exception {
@@ -687,10 +693,12 @@ class SurveyProxyIdentityHttpContractIT extends AbstractMySqlIntegrationTest {
         var req = request(HttpMethod.valueOf(method), "/api/v1/surveys/" + survey.getId() + "/responses"
                 + ("GET".equals(method) ? "/me" : ""))
                 .header("Authorization", "Bearer " + tokens.issueAccessToken(actor, List.of("SYSTEM_ADMIN")))
-                .header("X-Admin-Impersonate-User-Id", subject);
+                .header(SupportAccessHeaders.LEGACY_IMPERSONATE, subject);
         proxyHeaders(req, subject);
         if ("POST".equals(method)) req.contentType(MediaType.APPLICATION_JSON).content(body());
-        mvc.perform(req).andExpect(status().isForbidden());
+        mvc.perform(req).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value(SupportAccessErrorCode.LEGACY_HEADER.getCode()))
+                .andExpect(jsonPath("$.data").doesNotExist());
         assertThat(snapshot()).isEqualTo(before);
     }
 

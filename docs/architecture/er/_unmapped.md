@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 17
+- テーブル数: 18
 - ビュー数: 8
 
 ## ER 図
@@ -86,6 +86,9 @@ erDiagram
         bigint shift_schedule_id "ID参照"
         bigint user_id "ID参照"
     }
+    support_access_request_locks {
+        bigint operator_user_id PK "ID参照"
+    }
     user_email_key_metadata {
         tinyint singleton_key PK
     }
@@ -124,6 +127,7 @@ erDiagram
     shift_schedules ||..o{ shift_budget_publication_executions : "ID参照(FKなし) shift_schedule_id"
     shift_schedules ||..o{ shift_budget_publication_operations : "ID参照(FKなし) shift_schedule_id"
     users ||..o{ shift_budget_publication_operations : "ID参照(FKなし) user_id"
+    users ||..o| support_access_request_locks : "ID参照(FKなし) operator_user_id"
 ```
 
 ## 被参照（他ドメインから）
@@ -425,6 +429,14 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `touched_at` | `datetime(6)` | NO | （なし） | 試行開始または予約取得時刻（UTC） |
 | `released_at` | `datetime(6)` | YES | NULL |  |
 | `current_key` | `tinyint` | YES | NULL |  |
+
+### `support_access_request_locks`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `operator_user_id` | `bigint unsigned` | NO | （なし） | 依頼する運営者(users.id・FKなし) |
+| `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+| `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 
 ### `user_email_key_metadata`
 
