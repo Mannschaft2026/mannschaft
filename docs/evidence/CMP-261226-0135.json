@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0135",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6411,
+    "sha": "0cc961e3c3448ec3386803c84d700548def06812"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "説明文の更新で受付が同じ head に複数回動いても、合格したゲートが有効でマージ可能になる",
+      "tests": [
+        {
+          "name": "CMP-261226-0135 回帰（PR #6348）: 同じ head で受付が2回動いても（失敗 → 説明文の更新 → 成功）、最新の status が success になる",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        },
+        {
+          "name": "マージ後の確認（失敗 → 説明文の更新 → 成功で clean）",
+          "evidence": "docs/evidence/CMP-261226-0135-gate-commit-status.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "不合格・例外・PR を特定できない場合は success にしない",
+      "tests": [
+        {
+          "name": "CMP-261226-0135: 状態の対応表。success になるのは「取り消しでなく検査ステップが success」だけ",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        },
+        {
+          "name": "CMP-261203-1110: 検査ステップが走らなかった（PR の特定・checkout の失敗）場合も成功にせず failure を報告する",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "古い head には報告せず、開始と報告は同じ head・context・target_url に書く",
+      "tests": [
+        {
+          "name": "AC-10: ペイロードの head が古い run（ブランチ ref がさらに新しい commit）は判定せず notice で成功終了する",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        },
+        {
+          "name": "CMP-261226-0135: 開始と報告は同じ head・context・target_url に書き、開始は pending",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "受付の成功だけでは必須チェックを満たさず、PR のコードを権限付きで実行しない",
+      "tests": [
+        {
+          "name": "CMP-261203-1110: 受付 workflow は pull_request（main・従来と同じ types）で起動し、権限なし・checkout もコード実行もしない",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        },
+        {
+          "name": "CMP-261203-1110: 検査器は main（github.sha）だけから checkout し、ジョブ名は必須チェック名と重ねない",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        },
+        {
+          "name": "マージ後の確認（受付が success でも不合格の間は blocked）",
+          "evidence": "docs/evidence/CMP-261226-0135-gate-commit-status.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "説明が上限以内でも超過でも報告に成功し、理由の全文を job summary に残す",
+      "tests": [
+        {
+          "name": "CMP-261226-0135: description は140文字以内。改行は空白へ、超過は末尾を…で切り、サロゲートペアを割らない",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        },
+        {
+          "name": "CMP-261226-0135: job summary は理由の全文を HTML エスケープして書く。status の投稿が先で、summary の失敗でも status は残り、失敗は握りつぶさない",
+          "evidence": "scripts/task-list-pr-gate-workflow.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "完了証拠の検査が新旧どちらの記録も正しく判定し、本物の失敗は拒否する",
+      "tests": [
+        {
+          "name": "CMP-261226-0135: マージ時点で pending なら同じ target_url の後の終了 status で判定し、無ければ実行中の例外にする",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261226-0135: マージ前に終わっている最新の status は従来どおり（success は通し、failure / error は拒否）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "CMP-261226-0135: 旧方式の同名 check run の最新の完了も、取り消しの直前の success になれる（切り替えの前後が混ざった head）",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51843088178
+    },
+    {
+      "runId": 51843088015
+    },
+    {
+      "runId": 51843088253
+    },
+    {
+      "runId": 51843088199
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6411"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI の workflow・検査スクリプト・文書だけの変更で画面・APIの挙動を変えない。実際の PR での確認は docs/evidence/CMP-261226-0135-gate-commit-status.md に記録した"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "CI の workflow・検査スクリプト・文書だけの変更で画面・導線を変えない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "合格したゲートの check run が受付の古い suite ごと隠れ、PR 画面で Expected のまま blocked になった（PR #6348）",
+      "test": "scripts/task-list-pr-gate-workflow.test.mjs",
+      "redEvidence": "docs/evidence/CMP-261226-0135-gate-commit-status.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0135-gate-commit-status.md"
+    }
+  ]
+}
