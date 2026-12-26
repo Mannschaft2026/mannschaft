@@ -41,10 +41,21 @@ const stopped = (code: string, message?: string) =>
     status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '600' },
   })
 const tr = (key: string) => useNuxtApp().$i18n.t(key)
+/**
+ * エラー報告の回数。useApi がプラグインで先に読み込まれていると mockNuxtImport が効かないため、
+ * 実物の useErrorReport が残す console.error（'[ErrorReport' で始まる行。クールダウン中の抑止も含む）も数える。
+ */
+let consoleError: ReturnType<typeof vi.spyOn>
+const reports = () =>
+  external.capture.mock.calls.length
+  + consoleError.mock.calls.filter((c: unknown[]) => String(c[0]).startsWith('[ErrorReport')).length
 
 beforeEach(() => {
   setActivePinia(createPinia())
   for (const mock of Object.values(external)) mock.mockReset()
+  consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const report = useState<{ visible: boolean } | undefined>('errorReport').value
+  if (report) report.visible = false
   const toast = useNuxtApp().$toast as {
     add: (opts: Record<string, unknown>) => void
     remove: (opts: Record<string, unknown>) => void
@@ -70,7 +81,7 @@ async function send(method: 'GET' | 'POST' | 'DELETE', handle = true) {
 }
 const toasts = () => external.toastAdd.mock.calls.map(c => c[0])
 function expectQuiet() {
-  expect(external.capture).not.toHaveBeenCalled()
+  expect(reports()).toBe(0)
   expect(external.navigate).not.toHaveBeenCalled()
 }
 
@@ -107,7 +118,8 @@ describe('AC-29 useApi の 503（メンテナンス）', () => {
     const api = useApi()
     await Promise.all(Array.from({ length: 5 }, () => api('/api/v1/things', { method: 'POST' }).catch(() => 'failed')))
     await vi.advanceTimersByTimeAsync(600)
-    expect(toasts().length - external.toastRemove.mock.calls.length).toBe(1)
+    const removed = external.toastRemove.mock.calls.map(c => c[0])
+    expect(toasts().filter(m => !removed.includes(m))).toHaveLength(1)
     expect(toasts().every(m => m.detail === 'BE の閲覧のみの文言')).toBe(true)
   })
 
@@ -119,6 +131,6 @@ describe('AC-29 useApi の 503（メンテナンス）', () => {
     await vi.advanceTimersByTimeAsync(600)
     expect(toasts()).toHaveLength(1)
     expect(toasts()[0]!.detail).toBe(tr('error.server_retry'))
-    expect(external.capture).toHaveBeenCalledTimes(1)
+    expect(reports()).toBe(1)
   })
 })

@@ -18,6 +18,14 @@ const external = vi.hoisted(() => ({
   unsubscribe: vi.fn(),
   toastAdd: vi.fn(),
 }))
+// 周辺の部品の API 呼び出しが接続先なしで失敗すると無関係なトーストが混ざるため、空の成功を返す
+vi.mock('ofetch', async (importOriginal) => {
+  const original = await importOriginal<typeof import('ofetch')>()
+  const ok = async () => new Response(JSON.stringify({ data: [], incidents: [] }), {
+    status: 200, headers: { 'Content-Type': 'application/json' },
+  })
+  return { ...original, ofetch: original.ofetch.create({}, { fetch: ok }) }
+})
 mockNuxtImport('useMaintenanceStatusApi', () => () => ({ fetchStatus: external.fetchStatus }))
 vi.mock('~/composables/chat/useChatWebSocket', () => ({
   useChatWebSocket: () => ({ subscribeRaw: external.subscribeRaw, publishRaw: vi.fn() }),
@@ -58,6 +66,8 @@ async function mountApp() {
 }
 const q = (testid: string) => document.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
 const errorQueue = () => external.subscribeRaw.mock.calls.filter((c) => c[0] === '/user/queue/errors')
+const shown = (message: string) =>
+  external.toastAdd.mock.calls.filter((c) => JSON.stringify(c[0]).includes(message))
 const login = () => {
   useAuthStore().user = { id: 1, timezone: 'Asia/Tokyo' } as ReturnType<typeof useAuthStore>['user']
 }
@@ -120,8 +130,7 @@ describe('AC-29 止められた送信の通知（/user/queue/errors）', () => {
     const receive = errorQueue()[0]![1] as (body: string) => void
     receive(frame(code, message))
     await flushPromises()
-    expect(external.toastAdd).toHaveBeenCalledTimes(1)
-    expect(JSON.stringify(external.toastAdd.mock.calls[0]![0])).toContain(message)
+    expect(shown(message)).toHaveLength(1)
   })
 
   it('壊れたフレームは落ちずに捨て、次の通知は表示する', async () => {
@@ -131,10 +140,12 @@ describe('AC-29 止められた送信の通知（/user/queue/errors）', () => {
     const receive = errorQueue()[0]![1] as (body: string) => void
     for (const body of ['', 'not json', 'null', '{}', '{"error":null}']) expect(() => receive(body)).not.toThrow()
     await flushPromises()
+    external.toastAdd.mockClear()
+    for (const body of ['', 'not json', 'null', '{}', '{"error":null}']) receive(body)
     expect(external.toastAdd).not.toHaveBeenCalled()
     receive(frame('ADMIN_010', '現在は閲覧のみです'))
     await flushPromises()
-    expect(external.toastAdd).toHaveBeenCalledTimes(1)
+    expect(shown('現在は閲覧のみです')).toHaveLength(1)
   })
 
   it('ログインしている間だけ購読し、ログアウトで解除する', async () => {
