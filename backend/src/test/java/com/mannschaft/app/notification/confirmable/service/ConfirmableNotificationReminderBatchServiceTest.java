@@ -15,6 +15,8 @@ import com.mannschaft.app.notification.service.NotificationDispatchService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,6 +27,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.stream.LongStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -108,7 +111,7 @@ class ConfirmableNotificationReminderBatchServiceTest {
         given(reminderRunner.commitReminders(eq(100L), eq(List.of(3L)), eq(false), any()))
                 .willReturn(new ReminderCommit(List.of(3L), List.of(row)));
         org.mockito.Mockito.doThrow(new RejectedExecutionException("pool saturated"))
-                .when(dispatchService).dispatchBatch(anyList());
+                .when(dispatchService).dispatchReminderWebSocketBatch(anyList());
 
         assertThatCode(() -> service.runBatch()).doesNotThrowAnyException();
 
@@ -137,6 +140,28 @@ class ConfirmableNotificationReminderBatchServiceTest {
 
         verify(reminderRunner).commitReminders(eq(100L), eq(List.of(1L)), eq(true), any());
         verify(reminderRunner).commitReminders(eq(100L), eq(List.of(3L)), eq(true), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {499, 500, 501})
+    void 自動予約の取引を五百受信者ずつに分ける(int count) {
+        givenActiveNotification(100L);
+        List<Long> ids = LongStream.rangeClosed(1, count).boxed().toList();
+        var recipients = ids.stream().map(id -> recipient(id, true, false)).toList();
+        given(recipientRepository.findActiveUnconfirmedByNotificationId(100L)).willReturn(recipients);
+        given(reminderRunner.commitReminders(eq(100L), anyList(), eq(true), any()))
+                .willReturn(ReminderCommit.empty());
+
+        service.runBatch();
+
+        var order = org.mockito.Mockito.inOrder(reminderRunner);
+        int boundary = Math.min(count, 500);
+        order.verify(reminderRunner).commitReminders(eq(100L), eq(ids.subList(0, boundary)), eq(true), any());
+        if (count > boundary) {
+            order.verify(reminderRunner).commitReminders(eq(100L), eq(ids.subList(boundary, count)), eq(true), any());
+        }
+        order.verify(reminderRunner).evaluateSenderAlert(eq(100L), any());
+        order.verifyNoMoreInteractions();
     }
 
     @Test
