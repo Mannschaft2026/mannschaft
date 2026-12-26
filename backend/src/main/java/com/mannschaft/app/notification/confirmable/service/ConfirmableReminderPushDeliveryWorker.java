@@ -107,10 +107,6 @@ public class ConfirmableReminderPushDeliveryWorker {
             deliveries.markSkipped(claim, clock.instant(), "INELIGIBLE");
             return;
         }
-        if (notification.isAlreadyRead()) {
-            deliveries.markSkipped(claim, clock.instant(), "READ");
-            return;
-        }
 
         MyConfirmableNotificationResponse recipient;
         try {
@@ -140,23 +136,18 @@ public class ConfirmableReminderPushDeliveryWorker {
             return;
         }
 
-        // 認可や購読・予約の照合中に既読にされた通知も、HTTP を開始する直前に抑止する。
-        NotificationEntity latest = notifications.findById(claim.notificationId()).orElse(null);
-        Instant beforeSend = clock.instant();
-        if (latest == null || latest.isAlreadyRead()) {
-            deliveries.markSkipped(claim, beforeSend, latest == null ? "INELIGIBLE" : "READ");
-            return;
-        }
-        if (!beforeSend.isBefore(claim.expiresAt()) || beforeSend.plus(MIN_SEND_LEASE).isAfter(claim.leaseUntil())
-                || !isActiveRecipient(latest, recipient, beforeSend)) {
-            return;
-        }
-        // 参照用レプリカの遅延があっても、プライマリで既読・確認済みになった通知は送らない。
-        if (!deliveries.isEligibleOnPrimary(claim, beforeSend)) {
+        // 既読と未読のどちらへの変更も、レプリカの過去値では終了を決めない。
+        // 認可・購読の照合後、HTTP の直前にプライマリで現在値を確かめる。
+        if (!deliveries.isEligibleOnPrimary(claim, now)) {
             deliveries.markSkipped(claim, clock.instant(), "INELIGIBLE");
             return;
         }
-        PushAttempt result = dispatch.sendReminderPushOnce(latest, subscription);
+        Instant beforeSend = clock.instant();
+        if (!beforeSend.isBefore(claim.expiresAt()) || beforeSend.plus(MIN_SEND_LEASE).isAfter(claim.leaseUntil())
+                || !isActiveRecipient(notification, recipient, beforeSend)) {
+            return;
+        }
+        PushAttempt result = dispatch.sendReminderPushOnce(notification, subscription);
         recordResult(claim, result, clock.instant());
     }
 

@@ -69,17 +69,6 @@ class ConfirmableReminderPushDeliveryWorkerTest {
     }
 
     @Test
-    void notificationReadWhileCheckingAccessIsSkippedWithoutSending() {
-        NotificationEntity read = NotificationEntity.builder().id(1L).userId(3L).isRead(true).build();
-        when(notifications.findById(1L)).thenReturn(Optional.of(unread), Optional.of(read));
-
-        worker.process(claim);
-
-        verify(dispatch, never()).sendReminderPushOnce(any(), any());
-        verify(deliveries).markSkipped(claim, NOW, "READ");
-    }
-
-    @Test
     void currentRecipientAccessIsRequired() {
         when(reader.read(5L, 3L)).thenThrow(new BusinessException(ConfirmableNotificationErrorCode.NOT_FOUND));
 
@@ -206,6 +195,18 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
         verify(dispatch, never()).sendReminderPushOnce(any(), any());
         verify(deliveries).markSkipped(claim, NOW, "INELIGIBLE");
+    }
+
+    @Test
+    void primaryUnreadStateAllowsSendingIfReplicaStillShowsRead() {
+        NotificationEntity stale = unread.toBuilder().isRead(true).build();
+        when(notifications.findById(1L)).thenReturn(Optional.of(stale));
+        when(dispatch.sendReminderPushOnce(stale, subscription))
+                .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.ACCEPTED, null));
+
+        worker.process(claim);
+
+        verify(deliveries).markSent(claim, NOW);
     }
 
 }
