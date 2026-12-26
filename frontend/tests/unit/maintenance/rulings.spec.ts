@@ -4,6 +4,7 @@ import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { clearNuxtState } from '#imports'
 import MaintenanceBanner from '~/components/maintenance/MaintenanceBanner.vue'
+import { startMaintenancePage } from '~/composables/useMaintenancePageLoad'
 import MaintenanceGate from '~/components/maintenance/MaintenanceGate.vue'
 import { requestMaintenanceStatusRefresh } from '~/composables/useMaintenanceStatus'
 
@@ -50,6 +51,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-25T12:00:00Z'))
   external.fetchStatus.mockReset()
   external.reload.mockReset()
+  // BE の無いテスト環境では起動時の GET が通信断になる。画面の読み込みの数え直しから始める
+  startMaintenancePage()
   respond(status('NORMAL'))
   external.route.current = reactive({ path: '/dashboard', fullPath: '/dashboard', query: {}, meta: {} })
 })

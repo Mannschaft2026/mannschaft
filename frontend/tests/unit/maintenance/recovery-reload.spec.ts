@@ -2,8 +2,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { defineComponent, h } from 'vue'
 import { flushPromises } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import { clearNuxtState } from '#imports'
+import { clearNuxtState, useState } from '#imports'
 import MaintenanceGate from '~/components/maintenance/MaintenanceGate.vue'
+import pageLoadPlugin from '~/plugins/maintenance-page-load'
 
 /**
  * CMP-261224-2207 第3陣: 復旧したときに読み直すのは、いまの画面の読み込みが停止で失敗したときだけ
@@ -133,5 +134,80 @@ describe('復旧時の読み直し', () => {
     await mount(true)
     await stopAndRecover()
     expect(external.reload).toHaveBeenCalledTimes(1)
+  })
+})
+
+/** 停止中も通る GET・通信の失敗（裁定19・20）。 */
+describe('画面の読み込みの数え方', () => {
+  const offline = () => external.fetch.mockImplementation(async () => { throw new TypeError('Failed to fetch') })
+  const gatewayDown = (status: number) => external.fetch.mockImplementation(async () => json(status, {}))
+  async function read(url: string) {
+    await api(url).catch(() => 'failed')
+    await flushPromises()
+  }
+
+  it.each(['/api/v1/users/me', '/api/v1/public/maintenance-status'])(
+    '停止中も通る %s の成功は、画面を読み込めたことにしない', async (url) => {
+      await mount()
+      await read(url)
+      apiStopped()
+      await get()
+      await stopAndRecover()
+      expect(external.reload).toHaveBeenCalledTimes(1)
+    })
+
+  it.each([
+    ['通信断', offline],
+    ['502', () => gatewayDown(502)],
+    ['503', () => gatewayDown(503)],
+    ['504', () => gatewayDown(504)],
+  ])('開いた直後の GET が%sで失敗した画面は、全面停止からの復旧で読み直す', async (_label, fail) => {
+    await mount()
+    fail()
+    await get()
+    await stopAndRecover()
+    expect(external.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('通常時に通信断で失敗した画面は読み直さない', async () => {
+    await mount()
+    offline()
+    await get()
+    await advance(120_000)
+    expect(external.reload).not.toHaveBeenCalled()
+  })
+
+  it('通常時に一度でも読み込めた画面は、停止中に失敗しても読み直さない', async () => {
+    await mount()
+    await get()
+    offline()
+    await get()
+    gatewayDown(502)
+    await get()
+    await stopAndRecover()
+    expect(external.reload).not.toHaveBeenCalled()
+  })
+
+  it('呼び出し側が中断した GET は、失敗に数えない', async () => {
+    await mount()
+    const controller = new AbortController()
+    external.fetch.mockImplementation(async () => {
+      controller.abort()
+      throw new DOMException('aborted', 'AbortError')
+    })
+    await api('/api/v1/things', { signal: controller.signal }).catch(() => 'aborted')
+    await stopAndRecover()
+    expect(external.reload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['断られた', true, 1],
+    ['断られていない', false, 0],
+  ])('SSR で%s印は、クライアントの画面に引き継ぐ', async (_label, refused, reloads) => {
+    useState<boolean>('maintenance-ssr-failed').value = refused
+    await useNuxtApp().runWithContext(() => (pageLoadPlugin as unknown as (app: unknown) => void)(useNuxtApp()))
+    await mount()
+    await stopAndRecover()
+    expect(external.reload).toHaveBeenCalledTimes(reloads)
   })
 })

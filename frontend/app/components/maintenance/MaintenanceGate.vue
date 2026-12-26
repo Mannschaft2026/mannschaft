@@ -6,7 +6,7 @@
  * 読み直すのは、いまの画面の読み込みが停止で失敗したときだけ（エラーページと、開いてから GET が一度も
  * 成功しないうちに ADMIN_011 で断られた画面）。判定できないときは入力を残す。
  */
-import { hasPageFailedByStop } from '~/composables/useMaintenancePageLoad'
+import { hasPageReadFailed } from '~/composables/useMaintenancePageLoad'
 import { isMaintenanceExemptPath } from '~/utils/maintenance'
 
 const props = defineProps<{
@@ -24,7 +24,7 @@ watch(
   () => status.value?.mode,
   (mode, previous) => {
     if (previous !== 'MAINTENANCE' || mode === 'MAINTENANCE') return
-    const failed = props.errorPage || hasPageFailedByStop()
+    const failed = props.errorPage || hasPageReadFailed()
     if (import.meta.client && failed && !isMaintenanceExemptPath(route.path)) reloadNuxtApp()
   },
 )

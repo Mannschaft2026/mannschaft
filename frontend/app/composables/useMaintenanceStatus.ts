@@ -37,30 +37,46 @@ function stop(): void {
   lastMode = null
 }
 
-/** 直前の取得から最短間隔を空けて、1回だけ取り直す。 */
-function scheduleRefresh(): void {
+/** 取り直した状態が、求めていたもの（省略時は通常以外）になったか。 */
+function isSettled(expected?: MaintenanceStatus['mode']): boolean {
+  return expected === undefined ? lastMode !== 'NORMAL' : lastMode === expected
+}
+
+/**
+ * 直前の取得から最短間隔を空けて、1回だけ取り直す。待つ間に届いた依頼は、求める状態を新しいものに置き換える。
+ * 取り直しても求める状態にならなければ、`retries` 回まで重ねて取り直す。
+ */
+function scheduleRefresh(expected: MaintenanceStatus['mode'] | undefined, retries: number): void {
+  pending = { expected, retries }
   if (trailingTimer !== null) return
   const wait = Math.max(0, lastStartedAt + MAINTENANCE_REFRESH_MIN_INTERVAL_MS - Date.now())
   trailingTimer = setTimeout(() => {
     trailingTimer = null
-    void (inFlight ?? Promise.resolve()).then(() => refresh?.())
+    const current = pending
+    void (inFlight ?? Promise.resolve()).then(() => refresh?.()).then(() => {
+      if (refresh !== null && trailingTimer === null && current.retries > 0 && !isSettled(current.expected)) {
+        scheduleRefresh(current.expected, current.retries - 1)
+      }
+    })
   }, wait)
 }
 
+/** 後ろへまとめた取り直しが求める状態。 */
+let pending: { expected?: MaintenanceStatus['mode'], retries: number } = { retries: 0 }
+
 /**
  * API が 503 の ADMIN_010・ADMIN_011 を返したときや運営の切替後に、次の見直しを待たず状態を取り直す。
- * 取得中・直前の取得から間がないときは1回だけ後ろへまとめる。取り直しても `expected`（省略時は通常以外）に
+ * 取得中・直前の取得から間がないときは後ろへまとめる。取り直しても `expected`（省略時は通常以外）に
  * ならなければ、サーバー側の反映待ちとみて、もう一度だけ取り直す。
  */
 export function requestMaintenanceStatusRefresh(expected?: MaintenanceStatus['mode']): void {
-  if (refresh === null || trailingTimer !== null) return
-  if (inFlight !== null || lastStartedAt + MAINTENANCE_REFRESH_MIN_INTERVAL_MS > Date.now()) {
-    scheduleRefresh()
+  if (refresh === null) return
+  if (trailingTimer !== null || inFlight !== null || lastStartedAt + MAINTENANCE_REFRESH_MIN_INTERVAL_MS > Date.now()) {
+    scheduleRefresh(expected, 1)
     return
   }
   void refresh().then(() => {
-    const settled = expected === undefined ? lastMode !== 'NORMAL' : lastMode === expected
-    if (!settled) scheduleRefresh()
+    if (refresh !== null && trailingTimer === null && !isSettled(expected)) scheduleRefresh(expected, 0)
   })
 }
 

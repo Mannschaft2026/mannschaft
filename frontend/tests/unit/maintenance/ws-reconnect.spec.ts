@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { reactive } from 'vue'
 import { useChatWebSocket } from '~/composables/chat/useChatWebSocket'
 
 /**
@@ -11,6 +12,9 @@ const auth = vi.hoisted(() => ({
   store: { user: { id: 7 }, isAuthenticated: true, accessToken: 'token', loadFromStorage: () => {} },
 }))
 mockNuxtImport('useAuthStore', () => () => auth.store)
+
+// 利用者の切替を監視できるようにする。
+auth.store = reactive(auth.store)
 
 /** 接続を試みた時刻。 */
 const attempts: number[] = []
@@ -92,6 +96,37 @@ describe('共有 STOMP の再接続間隔', () => {
     sockets.at(-1)!.drop()
     await vi.advanceTimersByTimeAsync(1_100)
     expect(attempts.length).toBe(before + 1)
+    expect(sockets.at(-1)!.readyState).toBe(1)
+  })
+
+  /** 次の接続の試みが、延びた間隔の待ちに入るまで進める。 */
+  async function failUntilWaiting() {
+    server = 'down'
+    sockets.at(-1)!.drop()
+    await vi.advanceTimersByTimeAsync(60_000)
+    const last = attempts.length
+    while (attempts.length === last) await vi.advanceTimersByTimeAsync(100)
+    await vi.advanceTimersByTimeAsync(2_000)
+  }
+
+  it('延びた間隔の待ちの間にタブへ戻ったら、待たずに繋ぎ直す', async () => {
+    await failUntilWaiting()
+    server = 'up'
+    const before = attempts.length
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect(attempts.length).toBe(before + 1)
+    expect(sockets.at(-1)!.readyState).toBe(1)
+  })
+
+  it('延びた間隔の待ちの間に利用者が切り替わったら、次の利用者は待たずに繋がる', async () => {
+    await failUntilWaiting()
+    server = 'up'
+    const before = attempts.length
+    auth.store.user = { id: 8 }
+    useChatWebSocket().subscribeRaw('/user/queue/test', () => {})
+    await vi.advanceTimersByTimeAsync(1_100)
+    expect(attempts.length).toBeGreaterThan(before)
     expect(sockets.at(-1)!.readyState).toBe(1)
   })
 })

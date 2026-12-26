@@ -168,6 +168,37 @@ describe('503 の直後の取り直し', () => {
   })
 })
 
+describe('503 のコードに合う状態になるまでの取り直し（裁定21）', () => {
+  it('後ろへまとめた取り直しでも、期待と違えばもう一度だけ取り直す', async () => {
+    respond(status('READ_ONLY'))
+    await mount()
+    requestMaintenanceStatusRefresh('MAINTENANCE')
+    await advance(5_000)
+    expect(external.fetchStatus).toHaveBeenCalledTimes(2)
+    respond(status('MAINTENANCE'))
+    await advance(5_000)
+    expect(external.fetchStatus).toHaveBeenCalledTimes(3)
+    expect(q('maintenance-screen')).not.toBeNull()
+  })
+
+  it('期待と違い続けても、まとめた取り直しは2回で止める', async () => {
+    respond(status('READ_ONLY'))
+    await mount()
+    requestMaintenanceStatusRefresh('MAINTENANCE')
+    await advance(30_000)
+    expect(external.fetchStatus).toHaveBeenCalledTimes(3)
+  })
+
+  it('取り直しを待つ間に届いた別のコードは、期待するモードを置き換える', async () => {
+    respond(status('READ_ONLY'))
+    await mount()
+    requestMaintenanceStatusRefresh('READ_ONLY')
+    requestMaintenanceStatusRefresh('MAINTENANCE')
+    await advance(30_000)
+    expect(external.fetchStatus).toHaveBeenCalledTimes(3)
+  })
+})
+
 describe('案内の目印と終了予定', () => {
   it('main を持ち、読み上げは見出しと説明だけにする', async () => {
     respond(status('MAINTENANCE', '2026-12-25T12:00:30Z'))

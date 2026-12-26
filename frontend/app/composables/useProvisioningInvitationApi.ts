@@ -4,6 +4,7 @@
  * バックエンド: {@code /api/v1/provisioning/invitations} 配下。
  * トークンは URL パスへは載せず、POST ボディで渡す（BE 確定契約）。
  */
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type { components } from '~/types/generated/index'
 
 export type ProvisioningInvitationPreviewResponse =
@@ -21,6 +22,7 @@ export function useProvisioningInvitationApi() {
     return api<ProvisioningInvitationPreviewResponse>(`${BASE}/preview`, {
       method: 'POST',
       body: { token },
+      ...AUTOMATIC_WRITE,
     })
   }
 
