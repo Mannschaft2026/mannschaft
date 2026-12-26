@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type {
   EventCategory,
   AnnualEventViewResponse,
@@ -9,10 +10,6 @@ import type {
 
 export function useAnnualPlanApi() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   async function listCategories(scopeType: 'team' | 'organization', scopeId: string) {
     const base = buildBase(scopeType, scopeId)

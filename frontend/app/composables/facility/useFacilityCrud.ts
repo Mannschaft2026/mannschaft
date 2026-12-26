@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type {
   FacilityResponse,
   FacilityDetailResponse,
@@ -14,10 +15,6 @@ import type {
  */
 export function useFacilityCrud() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Facilities CRUD ===
   async function getFacilities(

@@ -15,6 +15,7 @@
  *   - 楽観的ロック競合（VILLAGE_018）は親に伝播。
  *   - 編集権限の出し分けは VillageHeader 側で既に制御済み。本 Dialog 側では再チェックしない。
  */
+import { extractVillageApiError } from '~/utils/villageApiError'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
@@ -177,7 +178,7 @@ async function onMonshoFileChange(e: Event) {
     await refreshMonshoUrl()
   }
   catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   }
   finally {
@@ -194,7 +195,7 @@ async function removeMonsho() {
     await refreshMonshoUrl()
   }
   catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   }
   finally {
@@ -283,32 +284,8 @@ const canSubmit = computed<boolean>(() => {
 })
 
 // =============================================================================
-// エラー抽出（FE3 / FE5 と同形）
+// 村エラーの表示文言
 // =============================================================================
-
-interface ApiErrorBody {
-  errorCode?: string
-  message?: string
-  code?: string
-}
-
-interface ApiErrorEnvelope {
-  data?: ApiErrorBody
-  status?: number
-  statusCode?: number
-  response?: { status?: number, _data?: ApiErrorBody }
-}
-
-function extractApiError(err: unknown): { code: string | null, status: number | null } {
-  if (typeof err !== 'object' || err === null) {
-    return { code: null, status: null }
-  }
-  const e = err as ApiErrorEnvelope
-  const body: ApiErrorBody | undefined = e.data ?? e.response?._data
-  const code = body?.errorCode ?? body?.code ?? null
-  const status = e.status ?? e.statusCode ?? e.response?.status ?? null
-  return { code, status }
-}
 
 function translateApiError(code: string | null, status: number | null): string {
   if (code && code.startsWith('VILLAGE_')) {
@@ -357,7 +334,7 @@ async function submit() {
     emit('update:visible', false)
   }
   catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   }
   finally {
