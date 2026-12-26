@@ -21,6 +21,7 @@ import com.mannschaft.app.service.dto.UpdateServiceRecordRequest;
 import com.mannschaft.app.service.dto.UploadUrlRequest;
 import com.mannschaft.app.service.dto.UploadUrlResponse;
 import com.mannschaft.app.service.service.ServiceRecordExportService;
+import com.mannschaft.app.service.service.ServiceRecordMemberNameResolver;
 import com.mannschaft.app.service.service.ServiceRecordService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -62,6 +63,7 @@ public class ServiceRecordController {
 
     private final ServiceRecordService recordService;
     private final ServiceRecordExportService exportService;
+    private final ServiceRecordMemberNameResolver memberNameResolver;
 
 
     // ==================== 1. サービス記録一覧 ====================
@@ -102,9 +104,9 @@ public class ServiceRecordController {
             }
         });
 
-        Page<ServiceRecordResponse> result = recordService.listRecords(
+        Page<ServiceRecordResponse> result = memberNameResolver.withMemberNames(recordService.listRecords(
                 teamId, SecurityUtils.getCurrentUserId(), memberUserId, staffUserId, serviceDateFrom, serviceDateTo,
-                titleLike, status, customFieldFilters, PageRequest.of(page, size, sortObj));
+                titleLike, status, customFieldFilters, PageRequest.of(page, size, sortObj)));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -121,7 +123,8 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<ServiceRecordResponse>> createRecord(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateServiceRecordRequest request) {
-        ServiceRecordResponse response = recordService.createRecord(teamId, SecurityUtils.getCurrentUserId(), request);
+        ServiceRecordResponse response = memberNameResolver.withMemberName(
+                recordService.createRecord(teamId, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -153,7 +156,8 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<ServiceRecordResponse>> getRecord(
             @PathVariable Long teamId,
             @PathVariable Long id) {
-        ServiceRecordResponse response = recordService.getRecord(teamId, id, SecurityUtils.getCurrentUserId());
+        ServiceRecordResponse response = memberNameResolver.withMemberName(
+                recordService.getRecord(teamId, id, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -169,8 +173,8 @@ public class ServiceRecordController {
             @PathVariable Long teamId,
             @PathVariable Long id,
             @Valid @RequestBody UpdateServiceRecordRequest request) {
-        ServiceRecordResponse response = recordService.updateRecord(
-                teamId, id, SecurityUtils.getCurrentUserId(), request);
+        ServiceRecordResponse response = memberNameResolver.withMemberName(recordService.updateRecord(
+                teamId, id, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -216,7 +220,8 @@ public class ServiceRecordController {
             @PathVariable Long teamId,
             @PathVariable Long id,
             @RequestBody(required = false) DuplicateServiceRecordRequest request) {
-        ServiceRecordResponse response = recordService.duplicateRecord(teamId, id, SecurityUtils.getCurrentUserId(), request);
+        ServiceRecordResponse response = memberNameResolver.withMemberName(
+                recordService.duplicateRecord(teamId, id, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -233,8 +238,8 @@ public class ServiceRecordController {
             @PathVariable Long userId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Page<ServiceRecordResponse> result = recordService.getMemberHistory(
-                teamId, userId, SecurityUtils.getCurrentUserId(), PageRequest.of(page, size));
+        Page<ServiceRecordResponse> result = memberNameResolver.withMemberNames(recordService.getMemberHistory(
+                teamId, userId, SecurityUtils.getCurrentUserId(), PageRequest.of(page, size)));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -282,8 +287,8 @@ public class ServiceRecordController {
             @RequestParam(required = false) Long teamId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Page<ServiceRecordResponse> result = recordService.getMyRecords(
-                SecurityUtils.getCurrentUserId(), teamId, PageRequest.of(page, size));
+        Page<ServiceRecordResponse> result = memberNameResolver.withMemberNames(recordService.getMyRecords(
+                SecurityUtils.getCurrentUserId(), teamId, PageRequest.of(page, size)));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
