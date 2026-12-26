@@ -40,6 +40,7 @@ import org.mockito.InjectMocks;
 import org.springframework.context.ApplicationEventPublisher;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Optional;
 
@@ -82,6 +83,11 @@ class TeamServiceTest {
     private static final Long USER_ID = 1L;
     private static final Long TEAM_ID = 10L;
     private static final String TEAM_SLUG = "test-team";
+
+    @BeforeEach
+    void injectScopeLifecycleLock() {
+        ReflectionTestUtils.setField(service, "scopeLifecycleLockService", scopeLifecycleLockService);
+    }
 
     /**
      * 検分 P1-2 是正: {@code checkForCreateAndRun} は「候補判定→createAction 実行」を一体で

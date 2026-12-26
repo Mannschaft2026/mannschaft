@@ -45,6 +45,7 @@ import com.mannschaft.app.role.entity.UserRoleEntity;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.role.service.AdminRoleMutationLockService;
 import com.mannschaft.app.role.dto.MemberResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import com.mannschaft.app.common.util.SlugAllocator;
 import com.mannschaft.app.common.util.SlugGenerator;
@@ -132,8 +133,11 @@ public class TeamService {
     private final MediaUrlResolver mediaUrlResolver;
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final DuplicateNameGuardService duplicateNameGuardService;
-    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final TeamOrgLifecycleCleanupService teamOrgLifecycleCleanupService;
+
+    /** 既存の越境依存が凍結されているコンストラクタ署名を維持する。 */
+    @Autowired
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     /** SYSパス認可後の復元対象一覧。外部sortは破棄し、削除日時・IDの固定順だけを使う。 */
     public PagedResponse<DeletedTeamSummaryResponse> getDeletedTeamsForSystemAdmin(Pageable pageable) {

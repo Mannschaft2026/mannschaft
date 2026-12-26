@@ -125,9 +125,10 @@ class OrganizationServiceTest {
     private OrganizationService organizationService;
 
     @BeforeEach
-    void injectClock() {
+    void injectClockAndScopeLifecycleLock() {
         // Clock は Mockito で作れない（abstract の JDK 型を spy しない）ので、実時計を差し込む
         ReflectionTestUtils.setField(organizationService, "clock", java.time.Clock.systemUTC());
+        ReflectionTestUtils.setField(organizationService, "scopeLifecycleLockService", scopeLifecycleLockService);
     }
 
     /**

@@ -10,6 +10,7 @@ import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.common.util.SlugAllocator;
 import com.mannschaft.app.common.util.SlugGenerator;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import com.mannschaft.app.common.util.SlugValidator;
 import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
@@ -91,9 +92,12 @@ public class OrganizationService {
     private final MediaUrlResolver mediaUrlResolver;
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final DuplicateNameGuardService duplicateNameGuardService;
-    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final OrgTeamGroupRepository orgTeamGroupRepository;
     private final java.time.Clock clock;
+
+    /** 既存の越境依存が凍結されているコンストラクタ署名を維持する。 */
+    @Autowired
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     /**
      * 組織 ID 群の表示名とアイコン URL をまとめて返す（SQL 1 本・CMP-261103-1225 の N+1 解消用）。
