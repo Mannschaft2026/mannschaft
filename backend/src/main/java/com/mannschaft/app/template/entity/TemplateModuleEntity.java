@@ -7,6 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -19,7 +20,8 @@ import java.time.LocalDateTime;
  * テンプレート×モジュール紐付けエンティティ。
  */
 @Entity
-@Table(name = "template_modules")
+@Table(name = "template_modules",
+        uniqueConstraints = @UniqueConstraint(name = "uq_template_modules", columnNames = {"template_id", "module_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)

@@ -23,10 +23,18 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * SYSTEM_ADMIN向けテンプレート・モジュール管理サービス。
@@ -38,10 +46,34 @@ import java.util.List;
 @Slf4j
 public class SystemAdminTemplateService {
 
+    /** slug の一意制約名（V2.017）。 */
+    private static final String SLUG_CONSTRAINT = "uq_team_templates_slug";
+
     private final TeamTemplateRepository teamTemplateRepository;
     private final TemplateModuleRepository templateModuleRepository;
     private final ModuleDefinitionRepository moduleDefinitionRepository;
     private final ModuleLevelAvailabilityRepository moduleLevelAvailabilityRepository;
+
+    /**
+     * テンプレート一覧を取得する。無効なものも含み、論理削除済みは含まない。
+     * テンプレート数によらず SQL は3回（テンプレート・紐付け・モジュール定義）。
+     *
+     * @return テンプレート一覧（ID 順）
+     */
+    public ApiResponse<List<TemplateResponse>> listTemplates() {
+        List<TeamTemplateEntity> templates = teamTemplateRepository.findAll(Sort.by("id"));
+        if (templates.isEmpty()) {
+            return ApiResponse.of(List.of());
+        }
+        List<TemplateModuleEntity> links = templateModuleRepository.findByTemplateIdIn(
+                templates.stream().map(TeamTemplateEntity::getId).toList());
+        Map<Long, ModuleDefinitionEntity> modules = findModules(links);
+        Map<Long, List<TemplateModuleEntity>> linksByTemplate = links.stream()
+                .collect(Collectors.groupingBy(TemplateModuleEntity::getTemplateId));
+        return ApiResponse.of(templates.stream()
+                .map(t -> toResponse(t, toSummaries(linksByTemplate.getOrDefault(t.getId(), List.of()), modules)))
+                .toList());
+    }
 
     /**
      * テンプレートを作成する。
@@ -57,6 +89,11 @@ public class SystemAdminTemplateService {
             @CacheEvict(value = "templateModules", allEntries = true)
     })
     public ApiResponse<TemplateResponse> createTemplate(CreateTemplateRequest request, Long userId) {
+        if (teamTemplateRepository.countBySlugIncludingDeleted(request.getSlug()) > 0) {
+            throw new BusinessException(TemplateErrorCode.TMPL_007);
+        }
+        LinkedHashSet<Long> moduleIds = verifiedModuleIds(request.getModuleIds());
+
         TeamTemplateEntity template = TeamTemplateEntity.builder()
                 .name(request.getName())
                 .slug(request.getSlug())
@@ -65,17 +102,8 @@ public class SystemAdminTemplateService {
                 .isActive(true)
                 .createdBy(userId)
                 .build();
-        teamTemplateRepository.save(template);
-
-        if (request.getModuleIds() != null) {
-            for (Long moduleId : request.getModuleIds()) {
-                TemplateModuleEntity tm = TemplateModuleEntity.builder()
-                        .templateId(template.getId())
-                        .moduleId(moduleId)
-                        .build();
-                templateModuleRepository.save(tm);
-            }
-        }
+        saveNewTemplate(template);
+        saveModuleLinks(template.getId(), moduleIds);
 
         log.info("テンプレート作成完了: templateId={}, userId={}", template.getId(), userId);
         List<ModuleSummaryResponse> modules = getModuleSummaries(template.getId());
@@ -97,6 +125,9 @@ public class SystemAdminTemplateService {
     })
     public ApiResponse<TemplateResponse> updateTemplate(Long id, UpdateTemplateRequest request) {
         TeamTemplateEntity template = findTemplateOrThrow(id);
+        LinkedHashSet<Long> moduleIds = request.getModuleIds() == null
+                ? null
+                : verifiedModuleIds(request.getModuleIds());
 
         template.applyUpdate(
                 request.getName(),
@@ -106,17 +137,12 @@ public class SystemAdminTemplateService {
                 request.getIsActive());
         teamTemplateRepository.save(template);
 
-        if (request.getModuleIds() != null) {
+        if (moduleIds != null) {
             // 既存紐付けを削除して再作成
-            List<TemplateModuleEntity> existing = templateModuleRepository.findByTemplateId(id);
-            templateModuleRepository.deleteAll(existing);
-            for (Long moduleId : request.getModuleIds()) {
-                TemplateModuleEntity tm = TemplateModuleEntity.builder()
-                        .templateId(id)
-                        .moduleId(moduleId)
-                        .build();
-                templateModuleRepository.save(tm);
-            }
+            templateModuleRepository.deleteAll(templateModuleRepository.findByTemplateId(id));
+            // Hibernate は INSERT を DELETE より先に流すため、同じモジュールを残すと一意制約に当たる
+            templateModuleRepository.flush();
+            saveModuleLinks(id, moduleIds);
         }
 
         log.info("テンプレート更新完了: templateId={}", id);
@@ -223,10 +249,60 @@ public class SystemAdminTemplateService {
                 .orElseThrow(() -> new BusinessException(TemplateErrorCode.TMPL_001));
     }
 
+    /** 指定されたモジュール ID を重複排除し、すべて存在することを確かめる（保存の前に呼ぶこと）。 */
+    private LinkedHashSet<Long> verifiedModuleIds(List<Long> requested) {
+        if (requested == null) {
+            return new LinkedHashSet<>();
+        }
+        LinkedHashSet<Long> ids = new LinkedHashSet<>(requested);
+        if (moduleDefinitionRepository.findAllById(ids).size() != ids.size()) {
+            throw new BusinessException(TemplateErrorCode.TMPL_002);
+        }
+        return ids;
+    }
+
+    /** 保存し、slug の一意制約違反（事前確認をすり抜けた同時作成）だけを 409 TMPL_007 に畳む。 */
+    private void saveNewTemplate(TeamTemplateEntity template) {
+        try {
+            teamTemplateRepository.saveAndFlush(template);
+        } catch (DataIntegrityViolationException e) {
+            for (Throwable t = e; t != null; t = t.getCause()) {
+                if (t.getMessage() != null && t.getMessage().contains(SLUG_CONSTRAINT)) {
+                    throw new BusinessException(TemplateErrorCode.TMPL_007, e);
+                }
+            }
+            throw e;
+        }
+    }
+
+    private void saveModuleLinks(Long templateId, LinkedHashSet<Long> moduleIds) {
+        for (Long moduleId : moduleIds) {
+            templateModuleRepository.save(TemplateModuleEntity.builder()
+                    .templateId(templateId)
+                    .moduleId(moduleId)
+                    .build());
+        }
+    }
+
     private List<ModuleSummaryResponse> getModuleSummaries(Long templateId) {
-        return templateModuleRepository.findByTemplateId(templateId).stream()
-                .map(tm -> moduleDefinitionRepository.findById(tm.getModuleId()).orElse(null))
-                .filter(m -> m != null)
+        List<TemplateModuleEntity> links = templateModuleRepository.findByTemplateId(templateId);
+        return toSummaries(links, findModules(links));
+    }
+
+    private Map<Long, ModuleDefinitionEntity> findModules(List<TemplateModuleEntity> links) {
+        List<Long> ids = links.stream().map(TemplateModuleEntity::getModuleId).distinct().toList();
+        return moduleDefinitionRepository.findAllById(ids).stream()
+                .collect(Collectors.toMap(ModuleDefinitionEntity::getId, Function.identity()));
+    }
+
+    /** 紐付けの登録順に並べる。論理削除されたモジュールは除く。 */
+    private List<ModuleSummaryResponse> toSummaries(
+            List<TemplateModuleEntity> links, Map<Long, ModuleDefinitionEntity> modules) {
+        return links.stream()
+                .sorted(Comparator.comparing(TemplateModuleEntity::getId,
+                        Comparator.nullsLast(Comparator.naturalOrder())))
+                .map(link -> modules.get(link.getModuleId()))
+                .filter(Objects::nonNull)
                 .map(m -> new ModuleSummaryResponse(
                         m.getId(), m.getName(), m.getSlug(), m.getModuleType().name()))
                 .toList();

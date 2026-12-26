@@ -1,1 +1,2 @@
 com.mannschaft.app.common.testing.SecurityContextClearExtension
+com.mannschaft.app.common.testing.RequestContextClearExtension

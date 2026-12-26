@@ -143,7 +143,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "timeline-digest.vue": { api: ["/timeline-digest"], ui: ["digest-generate-dialog-stub"] },
   "timetable.vue": { api: ["/teams/a/me/permissions","/teams/a/timetables"], ui: ["timetable-create-dialog-stub","timetable-change-dialog-stub"] },
   "voting.vue": { api: ["/proxy-votes"] },
-  "webhooks.vue": { ui: ["tabs-stub"] },
+  "webhooks.vue": { api: ["/teams/a/me/permissions"], ui: ["tabs-stub"] },
   "workflows/[requestId].vue": { ui: ["workflow-request-detail-stub"] },
   "workflows/index.vue": { api: ["/teams/a/me/permissions"], ui: ["workflow-request-list-stub","workflow-request-form-stub"] },
   "workflows/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["workflow-template-list-stub"] },
@@ -193,7 +193,8 @@ mockNuxtImport('useHead', () => () => undefined)
 mockNuxtImport('useScopeNotFound', () => () => ({
   notFound: { value: false }, markIfDenied: () => false, markDenied: () => undefined, reset: () => undefined,
 }))
-mockNuxtImport('useRouter', () => () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }))
+// currentRoute は管理コンソールの数値スコープ ID の同期（useAlignedScopeNumericId）が読む
+mockNuxtImport('useRouter', () => () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), currentRoute: { value: { path: '' } } }))
 mockNuxtImport('useRoute', () => () => mocks.route)
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: mocks.getTeam }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: mocks.handleApiError, getFieldErrors: () => ({}) }))

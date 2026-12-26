@@ -28,7 +28,11 @@
       "configured": "Die LINE-Integration ist konfiguriert (Channel ID: {id})",
       "api_settings": "API-Einstellungen",
       "only_when_changing": "(nur bei Änderung eingeben)",
-      "optional": "(optional)",
+      "webhook_url_copy": "Kopieren",
+      "webhook_url_copied": "Webhook-URL kopiert",
+      "webhook_url_copy_failed": "Kopieren fehlgeschlagen",
+      "webhook_url_hint": "Tragen Sie sie in LINE Developers als Webhook URL ein.",
+      "webhook_url_after_save": "Die Webhook-URL wird beim Speichern automatisch erstellt und hier angezeigt.",
       "notification_settings": "Benachrichtigungseinstellungen",
       "notification_enabled": "Benachrichtigungen aktivieren"
     },
@@ -49,10 +53,10 @@
       "dialog_edit_title": "Kategorie bearbeiten",
       "dialog_add_title": "Kategorie hinzufügen",
       "name_placeholder": "z. B. Training",
-      "color": "Farbe"
+      "color": "Farbe",
+      "organization_category_locked": "Dies ist eine Kategorie der Organisation. Sie kann in der Organisationsverwaltung geändert werden"
     },
     "sns_settings": {
-      "provider_x": "X (ehemals Twitter)",
       "load_failed": "SNS-Feeds konnten nicht geladen werden",
       "updated": "SNS-Feed aktualisiert",
       "created": "SNS-Feed hinzugefügt",
@@ -79,7 +83,6 @@
       "account_placeholder": "z. B. example_team (ohne {'@'})"
     },
     "dashboard": {
-      "load_failed": "Admin-Dashboard konnte nicht geladen werden",
       "module_enabled": "Modul aktiviert",
       "module_disabled": "Modul deaktiviert",
       "module_toggle_failed": "Modul konnte nicht umgeschaltet werden",
@@ -88,7 +91,17 @@
       "tab_modules": "Modulverwaltung",
       "tab_reports": "Meldungsverwaltung",
       "no_data": "Keine Daten verfügbar",
-      "to_reports": "Zu Meldungen und Moderation"
+      "to_reports": "Zu Meldungen und Moderation",
+      "summary_load_failed": "Die Übersicht konnte nicht geladen werden",
+      "modules_load_failed": "Die Modulliste konnte nicht geladen werden",
+      "module_toggle_admin_only": "Nur Administratoren können Module umschalten",
+      "summary": {
+        "totalMembers": "Mitglieder",
+        "activeMembers": "In den letzten 30 Tagen aktive Mitglieder",
+        "pendingFeedbacks": "Unbearbeitetes Feedback",
+        "openReports": "Offene Meldungen",
+        "upcomingSchedules": "Anstehende Termine"
+      }
     }
   }
 }
