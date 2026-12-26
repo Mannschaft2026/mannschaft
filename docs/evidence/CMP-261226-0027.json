@@ -214,7 +214,7 @@
       "description": "新しい文言が6言語でそろう",
       "tests": [
         {
-          "name": "nuxt.config.ts に ja と対象5言語が登録され、各言語に1件以上のファイルがある",
+          "name": "AC-1: en/de/es/ko の全文字列値に仮名・漢字が無い（許容リストを除く）",
           "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
         },
         {
