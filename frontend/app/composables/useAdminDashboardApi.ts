@@ -14,6 +14,9 @@ export type ModuleCatalogItem =
 /** 管理者ダッシュボードの集計（生成型）。openReports は通報機能の閉鎖中は項目ごと無い。 */
 export type AdminDashboardSummary = components['schemas']['AdminDashboardResponse']
 
+/** 運営ダッシュボードの集計（生成型）。openFeedbacks は運営宛ての目安箱の未対応件数。 */
+export type SystemAdminDashboardSummary = components['schemas']['SystemAdminDashboardResponse']
+
 type ModuleListEntry = { moduleId: number; moduleName: string; moduleSlug: string; isEnabled: boolean }
 
 function toModuleListItems(modules: ModuleListEntry[]) {
@@ -39,7 +42,7 @@ export function useAdminDashboardApi() {
   }
 
   async function getSystemDashboard() {
-    const res = await api<{ data: Record<string, unknown> }>('/api/v1/system-admin/dashboard')
+    const res = await api<{ data: SystemAdminDashboardSummary }>('/api/v1/system-admin/dashboard')
     return res.data
   }
 

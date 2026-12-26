@@ -6,10 +6,12 @@ import type {
   WarningReReviewResponse,
   YabaiUnflagResponse,
 } from '~/types/system-admin'
+import type { SystemAdminDashboardSummary } from '~/composables/useAdminDashboardApi'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
 const systemAdminApi = useSystemAdminApi()
+const adminDashboardApi = useAdminDashboardApi()
 const { isRouteAvailable } = useRouteAvailability()
 // モデレーション（先行リリースの範囲外）への「すべて表示」リンクは、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）。パネルのデータ表示は従来どおり
 const moderationLink = computed<string | null>(() => {
@@ -22,6 +24,7 @@ const notification = useNotification()
 
 const moderationStats = ref<ModerationDashboardResponse | null>(null)
 const errorStats = ref<ErrorReportStatsResponse | null>(null)
+const systemDashboard = ref<SystemAdminDashboardSummary | null>(null)
 const batchLogs = ref<BatchJobLogResponse[]>([])
 const pendingReReviews = ref<WarningReReviewResponse[]>([])
 const pendingUnflagRequests = ref<YabaiUnflagResponse[]>([])
@@ -31,6 +34,7 @@ const loading = ref(true)
 // 安全系（モデレーション/再審査/フラグ解除）は失敗を成功(0件)に見せてはならない。
 const moderationError = ref(false)
 const errorStatsError = ref(false)
+const systemDashboardError = ref(false)
 const batchError = ref(false)
 const reReviewError = ref(false)
 const unflagError = ref(false)
@@ -39,13 +43,14 @@ async function load() {
   loading.value = true
   moderationError.value = false
   errorStatsError.value = false
+  systemDashboardError.value = false
   batchError.value = false
   reReviewError.value = false
   unflagError.value = false
   try {
     // 1 API の不通で全体を白紙化しない部分描画パターン。ただし失敗は null(=0件) と区別し、
     // 該当エラー状態 ref を立ててセクションに「取得失敗」を表示する（症状を隠さない・根治原則）。
-    const [mod, err, batch, rereviews, unflag] = await Promise.all([
+    const [mod, err, batch, rereviews, unflag, dashboard] = await Promise.all([
       systemAdminApi.getModerationDashboard().catch((e) => {
         console.error('[system-admin] モデレーションダッシュボードの取得に失敗', e)
         moderationError.value = true
@@ -71,9 +76,15 @@ async function load() {
         unflagError.value = true
         return null
       }),
+      adminDashboardApi.getSystemDashboard().catch((e) => {
+        console.error('[system-admin] 運営ダッシュボードの集計の取得に失敗', e)
+        systemDashboardError.value = true
+        return null
+      }),
     ])
     moderationStats.value = mod?.data ?? null
     errorStats.value = err?.data ?? null
+    systemDashboard.value = dashboard
     batchLogs.value = batch?.data ?? []
     pendingReReviews.value = (rereviews?.data ?? []).filter((r) => r.status === 'PENDING')
     pendingUnflagRequests.value = (unflag?.data ?? []).filter((r) => r.status === 'PENDING')
@@ -133,6 +144,14 @@ onMounted(load)
         {{ $t('error.section_load_failed') }}
       </p>
       <SystemAdminErrorKpi v-else :stats="errorStats" />
+      <p
+        v-if="systemDashboardError"
+        class="mb-3 rounded border border-red-300 bg-red-50 p-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
+        role="alert"
+      >
+        {{ $t('error.section_load_failed') }}
+      </p>
+      <SystemAdminFeedbackKpi v-else :stats="systemDashboard" />
       <SystemAdminBatchSummary />
       <SystemAdminQuickLinks />
 
