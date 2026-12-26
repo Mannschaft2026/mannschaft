@@ -231,7 +231,7 @@ void props
                   />
                 </button>
               </div>
-              <div class="mt-1 flex items-center gap-3">
+              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span v-if="todo.startDate || todo.dueDate" class="text-xs text-surface-400">
                   <i class="pi pi-calendar mr-0.5" />
                   <span v-if="todo.startDate">{{ formatDate(todo.startDate) }}</span>
@@ -300,7 +300,7 @@ void props
             class="inline-block h-2.5 w-2.5 rounded-full"
             :style="{ backgroundColor: colorOfLabel(label) }"
           />
-          <span class="flex-1">{{ label.name }}</span>
+          <span class="flex-1">{{ todoStatusLabelName(label, t) }}</span>
           <i v-if="isCurrentLabel(label)" class="pi pi-check text-xs text-primary" />
         </button>
       </div>

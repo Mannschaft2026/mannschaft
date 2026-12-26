@@ -66,6 +66,7 @@ export interface KanbanCol {
 }
 
 export const priorityBorder: Record<string, string> = {
+  URGENT: 'border-l-4 border-l-red-600',
   HIGH: 'border-l-4 border-l-red-400',
   MEDIUM: 'border-l-4 border-l-yellow-400',
   LOW: 'border-l-4 border-l-green-400',
@@ -76,6 +77,7 @@ export function todoPriorityLabel(priority: string, t: (key: string) => string):
   return PRIORITIES.includes(priority) ? t(`todo.priorityValue.${priority}`) : priority
 }
 export const priorityClass: Record<string, string> = {
+  URGENT: 'bg-red-600 text-white',
   HIGH: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
   MEDIUM: 'bg-yellow-100 text-yellow-600 dark:bg-yellow-900/30 dark:text-yellow-400',
   LOW: 'bg-green-100 text-green-600 dark:bg-green-900/30 dark:text-green-400',

@@ -18,6 +18,8 @@ import TodoForm from '~/components/todos/TodoForm.vue'
 import TodoListTable from '~/components/todos/TodoListTable.vue'
 import TodoPriorityBadge from '~/components/todos/TodoPriorityBadge.vue'
 import TodoStatusBadge from '~/components/todos/TodoStatusBadge.vue'
+import TodoStatusLabelBadge from '~/components/todo/TodoStatusLabelBadge.vue'
+import TodoStatusLabelSelect from '~/components/todo/TodoStatusLabelSelect.vue'
 import { useTodoList, type MyTodo } from '~/composables/useTodoList'
 
 /**
@@ -204,6 +206,15 @@ describe.each(locales)('TODO（%s）', (locale) => {
     }
     expect(attr((await render(TodoStatusBadge, locale, { status: 'NEW_CODE' })).wrapper, 'value')).toEqual(['NEW_CODE'])
     expect(attr((await render(TodoPriorityBadge, locale, { priority: 'URGENT' })).wrapper, 'value')).toEqual([c('todo.priorityValue.URGENT')])
+  })
+
+  it('システム既定のラベルは訳し、利用者が作ったラベルは名前のまま出す', async () => {
+    const labels = [[1, 'OPEN', '未着手'], [2, 'IN_PROGRESS', '着手中'], [3, 'COMPLETED', '完了'], [40, 'OPEN', 'Mine']].map(([id, bucket, name]) => ({ id, bucket, name, color: null }))
+    const names = [...STATUSES.map(v => c(`todo.statusLabel.bucket.${v}`)), 'Mine']
+    for (const [i, label] of labels.entries()) expect((await render(TodoStatusLabelBadge, locale, { label })).wrapper.text()).toBe(names[i])
+    api.listLabels!.mockResolvedValue({ data: labels })
+    const { wrapper } = await render(TodoStatusLabelSelect, locale, { scopeType: 'TEAM', scopeId: 's', modelValue: 1 })
+    expect((wrapper.findComponent({ name: 'Select' }).vm.$attrs.options as { name: string }[]).map(o => o.name)).toEqual(names)
   })
 
   it('作成フォームの欄と通知', async () => {
