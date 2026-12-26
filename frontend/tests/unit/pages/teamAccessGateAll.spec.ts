@@ -95,7 +95,7 @@ const BODY_EXPECTATIONS: Record<string, BodyExpectation> = {
   "extended-profile.vue": { api: ["/teams/a/me/permissions","/teams/a/profile","/teams/a/officers","/teams/a/custom-fields"], ui: ["textarea-stub"] },
   "facilities.vue": { api: ["/teams/a/me/permissions", "/teams/42/facilities"] },
   "files.vue": { ui: ["file-browser-stub"] },
-  "forms/index.vue": { api: ["/teams/a/me/permissions","/teams/a/form-templates"], ui: ["form-submission-list-stub"] },
+  "forms/index.vue": { api: ["/teams/a/me/permissions","/teams/42/form-templates"], ui: ["form-submission-list-stub"] },
   "forms/templates.vue": { api: ["/teams/a/me/permissions"], ui: ["form-template-list-stub","form-template-editor-stub"] },
   "friend-feed.vue": { api: ["/teams/a/me/permissions"], ui: ["friend-feed-post-list-stub","friend-forward-modal-stub"] },
   "friend-folders.vue": { api: ["/teams/a/me/permissions"], ui: ["friend-folder-list-stub","friend-folder-form-dialog-stub"] },
