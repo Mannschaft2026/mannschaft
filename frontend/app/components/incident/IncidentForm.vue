@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IncidentCategoryResponse, IncidentPriority } from '~/types/incident'
+import { parseApiError } from '~/utils/apiError'
 
 const visible = defineModel<boolean>('visible', { default: false })
 
@@ -26,12 +27,7 @@ const categories = ref<IncidentCategoryResponse[]>([])
 const submitting = ref(false)
 const isEdit = computed(() => !!props.editId)
 
-const priorityOptions = computed(() => [
-  { label: t('incident.page.priority_low'), value: 'LOW' },
-  { label: t('incident.page.priority_medium'), value: 'MEDIUM' },
-  { label: t('incident.page.priority_high'), value: 'HIGH' },
-  { label: t('incident.page.priority_critical'), value: 'CRITICAL' },
-])
+const { priorityOptions } = useIncidentLabels()
 
 async function loadCategories() {
   try {
@@ -78,11 +74,20 @@ async function onSubmit() {
     visible.value = false
     resetForm()
     emit('saved')
-  } catch {
-    showError(isEdit.value ? t('incident.page.update_failed') : t('incident.form.report_failed'))
+  } catch (error) {
+    if (!isEdit.value && parseApiError(error).code === 'INCIDENT_001') onCategoryUnavailable()
+    else showError(isEdit.value ? t('incident.page.update_failed') : t('incident.form.report_failed'))
   } finally {
     submitting.value = false
   }
+}
+
+/** 開いている間にカテゴリが削除・無効化された。選択だけを外して候補を取り直し、入力済みの件名・本文は残す。 */
+function onCategoryUnavailable() {
+  showError(t('incident.form.category_unavailable'))
+  categories.value = categories.value.filter((c) => c.id !== categoryId.value)
+  categoryId.value = undefined
+  void loadCategories()
 }
 
 function resetForm() {
