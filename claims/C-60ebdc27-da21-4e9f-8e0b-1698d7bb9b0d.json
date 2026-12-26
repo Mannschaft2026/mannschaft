@@ -1,0 +1,12 @@
+{
+  "id": "C-60ebdc27-da21-4e9f-8e0b-1698d7bb9b0d",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/tests/e2e/real/cmp-260905-2214-blog-i18n.real.spec.ts",
+    "frontend/tests/e2e/real/cmp-260905-2214-system-admin-dashboard-i18n.real.spec.ts"
+  ],
+  "summary": "ブログ画面と管理メニュー見出しの実機 spec",
+  "claimedAt": "2026-12-26T21:28:46.570Z",
+  "reviewAt": "2026-12-27T21:28:46.570Z"
+}
