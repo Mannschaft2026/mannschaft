@@ -64,12 +64,13 @@ public class AdminDashboardService {
     }
 
     /**
-     * スコープ別のメンバー数を取得する。
+     * スコープ別のメンバー数を取得する。候補集合は {@link #countActiveMembers} と同じで、
+     * 権限ロール（user_roles）と在籍（memberships）の和集合を人数で数える。
      */
     private long countMembers(String scopeType, Long scopeId) {
-        return switch (scopeType.toUpperCase()) {
-            case "TEAM" -> userRoleRepository.countByTeamId(scopeId);
-            case "ORGANIZATION" -> userRoleRepository.countByOrganizationId(scopeId);
+        String normalizedScopeType = scopeType.toUpperCase();
+        return switch (normalizedScopeType) {
+            case "TEAM", "ORGANIZATION" -> userRoleRepository.countMembersByScope(normalizedScopeType, scopeId);
             default -> 0L;
         };
     }

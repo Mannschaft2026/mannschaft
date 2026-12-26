@@ -93,13 +93,14 @@ function isViewMismatched(value: ExtendedScopeView | null): boolean {
 /**
  * トグルを無効化する理由を返す（バッジ表示にも使う）。
  * enabledCount が変わると上限判定も変わるため、computed ではなく関数で都度評価する。
- * 優先順位: レベル制限 → 有料プラン → 上限到達。
+ * 判定と優先順位は moduleDisabledReason を参照。
  */
-function disabledReason(item: ModuleCatalogItem): 'level' | 'paid' | 'limit' | null {
-  if (item.levelAvailable === false) return 'level'
-  if (item.requiresPaidPlan && !hasPaidPlan.value) return 'paid'
-  if (!item.isEnabled && enabledCount.value >= planLimit.value) return 'limit'
-  return null
+function disabledReason(item: ModuleCatalogItem) {
+  return moduleDisabledReason(item, {
+    hasPaidPlan: hasPaidPlan.value,
+    enabledCount: enabledCount.value,
+    planLimit: planLimit.value,
+  })
 }
 
 function isToggling(item: ModuleCatalogItem): boolean {

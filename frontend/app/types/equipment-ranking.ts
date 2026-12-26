@@ -1,19 +1,21 @@
-export interface EquipmentTrendingItem {
-  rank: number
-  itemName: string
+import type { components } from '~/types/generated'
+
+type TrendingItemWire = components['schemas']['EquipmentTrendingItemResponse']
+type TrendingWire = components['schemas']['EquipmentTrendingResponse']
+
+export type EquipmentTrendingItem = Required<Omit<TrendingItemWire, 'category' | 'amazonAsin' | 'replenishUrl'>> & {
   category: string | null
-  teamCount: number
-  consumeEventCount: number
   amazonAsin: string | null
   replenishUrl: string | null
 }
 
-export interface EquipmentTrendingResponse {
-  teamTemplate: string
-  category: string | null  // null = 全カテゴリ横断
-  optOut: boolean
+export type EquipmentTrendingResponse = Required<Pick<TrendingWire, 'optOut' | 'totalTemplatesTeams'>> & {
+  /** チームのテンプレート。未設定、または機能が無効のときは null */
+  teamTemplate: string | null
+  /** null = 全カテゴリ横断 */
+  category: string | null
   ranking: EquipmentTrendingItem[]
-  totalTemplatesTeams: number
+  /** 最終集計日時。まだ集計していないときは null（teamTemplate があれば「準備中」） */
   calculatedAt: string | null
 }
 

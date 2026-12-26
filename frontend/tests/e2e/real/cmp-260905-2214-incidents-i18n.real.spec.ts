@@ -4,14 +4,14 @@
  * API モックなし。実 BE・実 FE・実ブラウザで次を確かめる。
  *   - 組織の ADMIN が、カテゴリの作成・編集・削除と、インシデントの報告・状態の変更・担当者の割当・削除を画面から行い、
  *     6言語それぞれで文言と通知が訳で出る。ja 以外に日本語が残らず、どの言語でも未解決のキーが出ない
- *   - ロール横断: チームの一般メンバーには管理の操作が出ない。部外者と未ログインは、URL を直打ちしても
- *     インシデントの情報を得られない
+ *   - ロール横断: チームの一般メンバーには管理の操作が出ない。部外者・所属を持たない SYSTEM_ADMIN・未ログインは、
+ *     URL を直打ちしてもインシデントの情報を得られない
  *
  * チームの画面の見出しは、ワークフローの spec（cmp-260905-2214-workflows-i18n.real.spec.ts）で確かめる。
  * 報告した直後の状態は、BE が返す REPORTED を画面が知らないため英字のまま出る（i18n とは別の既存の不具合）。
  * 状態の表示は「対応中」に変えてから確かめる。
- * SYSTEM_ADMIN は BE（IncidentAccessGuard）が無条件で通すため、所属しないチーム・組織の一覧も開ける（既存の問題。
- * docs/security/03_role_authority_model.md §3.6 の方針と異なる）。撤去されたら、下のロール横断に OPERATOR を足す。
+ * SYSTEM_ADMIN を無条件で通す分岐は CMP-261225-1240 で撤去済みで、所属しないチーム・組織では部外者と同じ応答になる
+ * （docs/security/03_role_authority_model.md §3.6）。
  * 失敗の通知・SLA超過・コメントの表示は、単体テスト（incident-i18n.spec.ts）で確かめる。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
@@ -20,7 +20,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
 import {
-  BE, LANGS, PASSWORD, TEAM_ADMIN, button, expectTranslated as expectNoJapanese, messages, open, shot,
+  BE, LANGS, OPERATOR, PASSWORD, TEAM_ADMIN, button, expectTranslated as expectNoJapanese, messages, open, shot,
   switchLanguage, type Lang,
 } from './helpers/admin-i18n'
 
@@ -161,13 +161,16 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
   }
 })
 
-test('一般メンバーに管理の操作は出ず、部外者と未ログインはインシデントの情報を得られない', async ({ page, browser }) => {
+test('一般メンバーに管理の操作は出ず、部外者・所属しない SYSTEM_ADMIN・未ログインはインシデントの情報を得られない', async ({ page, browser }) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
   const team = `/teams/${await adminSlug(page, 'teams')}/incidents`
   const org = `/organizations/${await adminSlug(page, 'organizations')}/incidents`
   const { page: common, list } = messages('ja', 'incident') as Record<string, Record<string, string>>
-  // e2e-user はこのチームの一般メンバーで、この組織には属さない
-  for (const [email, path] of [[MEMBER, team], [MEMBER, org], [null, team], [null, org]] as const) {
+  // e2e-user はこのチームの一般メンバーで、この組織には属さない。
+  // OPERATOR（SYSTEM_ADMIN）はどちらにも属さないので、部外者と同じ結果になる
+  for (const [email, path] of [
+    [MEMBER, team], [MEMBER, org], [OPERATOR, team], [OPERATOR, org], [null, team], [null, org],
+  ] as const) {
     const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
     const other = await context.newPage()
     if (email) await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
