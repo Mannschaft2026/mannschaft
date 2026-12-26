@@ -1,3 +1,4 @@
+import { buildVillageApiQuery } from './villageQuery'
 import type {
   VillageCreateRequest,
   VillageFeedResponse,
@@ -22,24 +23,13 @@ import type {
 export function useVillageApi() {
   const api = useApi()
 
-  // クエリ文字列ヘルパー
-  function qs(params?: object | null): string {
-    if (!params) return ''
-    const u = new URLSearchParams()
-    for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
-      if (v !== undefined && v !== null && v !== '') u.set(k, String(v))
-    }
-    const s = u.toString()
-    return s ? `?${s}` : ''
-  }
-
   // =====================================================================
   // 村本体 (VillageController) — /api/v1/villages
   // =====================================================================
 
   /** §4.2 村検索 */
   async function searchVillages(params?: VillageSearchParams) {
-    return api<VillageSearchResponse>(`/api/v1/villages/search${qs(params)}`)
+    return api<VillageSearchResponse>(`/api/v1/villages/search${buildVillageApiQuery(params)}`)
   }
 
   /** §4.1.2 村詳細 */
@@ -84,7 +74,7 @@ export function useVillageApi() {
   /** §4.10.2 日次スレッド一覧 */
   async function listDailyThreads(villageId: string, days?: number) {
     const res = await api<{ data: DailyThreadListResponse }>(
-      `/api/v1/villages/${villageId}/lobby/daily${qs({ days })}`,
+      `/api/v1/villages/${villageId}/lobby/daily${buildVillageApiQuery({ days })}`,
     )
     return res.data
   }
@@ -108,7 +98,7 @@ export function useVillageApi() {
   /** §4.13 村内検索（投稿/メッセージ/メンバー） */
   async function searchVillageInternal(villageId: string, params: VillageInternalSearchParams) {
     const res = await api<{ data: VillageInternalSearchResponse }>(
-      `/api/v1/villages/${villageId}/search${qs(params)}`,
+      `/api/v1/villages/${villageId}/search${buildVillageApiQuery(params)}`,
     )
     return res.data
   }

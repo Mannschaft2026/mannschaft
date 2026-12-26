@@ -2,8 +2,6 @@ package com.mannschaft.app.repairplan.controller;
 
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.repairplan.dto.RepairPlanTimelineResponse;
@@ -14,6 +12,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import static com.mannschaft.app.repairplan.controller.RepairPlanScopeNormalizer.normalizeScopePathSegment;
 
 /**
  * 地層タイムラインコントローラー（F08.8 Phase 3）。
@@ -58,14 +58,5 @@ public class RepairPlanTimelineController {
         RepairPlanTimelineResponse response =
                 timelineService.getTimeline(scopeType, scopeId, yearFrom, yearTo);
         return ResponseEntity.ok(ApiResponse.of(response));
-    }
-
-    private static String normalizeScopePathSegment(String pathSegment) {
-        if (pathSegment == null) throw new BusinessException(CommonErrorCode.COMMON_001);
-        return switch (pathSegment.toLowerCase()) {
-            case "teams", "team" -> "TEAM";
-            case "organizations", "organization" -> "ORGANIZATION";
-            default -> throw new BusinessException(CommonErrorCode.COMMON_001);
-        };
     }
 }
