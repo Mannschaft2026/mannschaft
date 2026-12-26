@@ -210,6 +210,10 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **機能別 Composable への分散**: 具体的・機能的なAPI呼び出し（例：`fetchOrders`, `updateProfile` 等）は、各機能ごとの `composables/use[Feature].ts` に定義する。
 - **理由**: `useApi.ts` が巨大な一枚岩（モノリス）になるのを防ぎ、機能単位でのテストやメンテナンスを容易にするため。
 
+### APIクエリ文字列の共通化
+
+通常APIのクエリは `utils/apiQuery.ts` の `buildApiQuery` を使う（`Record<string, unknown>`、null/undefinedのみ省略、空文字・0・falseを保持、`?`なし）。完成URLに空時の `?` を付けるかは各APIの既存契約を保つ。チャットの `chatQuery.buildQuery` は同関数の再公開。村APIは `composables/village/villageQuery.ts` の `buildVillageApiQuery` を使う（空文字も省略、引数省略/null可、非空時のみ `?` 付き）。配列は既存どおり `String` 変換し、変換失敗は伝搬する。異なる省略・配列規則のAPIへ一律適用しない。
+
 ### 表示版（`X-Extended-Scope-View`）を持つ API **【必須】**（CMP-261217-2355）
 
 BE が範囲外の内容を隠して返す GET は、応答ヘッダで取得時の開閉（`OPEN`／`CLOSED`）を示す。部品は `composables/useExtendedScopeView.ts`。

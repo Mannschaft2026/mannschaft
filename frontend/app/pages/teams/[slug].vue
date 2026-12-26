@@ -34,6 +34,7 @@ import {
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { isScopeNotFound } from '~/utils/loadError'
 import { useDetailReloadLock } from '~/utils/detailReloadLock'
+import { isFocusLost } from '~/utils/focusHandover'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -491,11 +492,24 @@ async function loadShellData() {
  * シェルデータ取得の再試行（team=null のエラー面 / watchdog から呼ぶ）。
  * teamLoaded を戻して番人を解除してから再ロードする。
  */
-function retryShellData() {
+function retryShellData(): Promise<void> {
   shellDenied.value = false
   teamLoaded.value = false
   team.value = null
-  void loadShellData()
+  return loadShellData()
+}
+
+const shellHeader = ref<{ focusHeading: () => void } | null>(null)
+
+/**
+ * サポーターの承認後: シェルを読み直す。入口部品は取り外されるので、
+ * 描いた後にヘッダの見出しへフォーカスを引き継ぐ（CMP-261010-1128。利用者が移した先は奪わない）。
+ */
+async function reloadShellAfterApproval() {
+  const slug = teamSlug.value
+  await retryShellData()
+  await nextTick()
+  if (teamSlug.value === slug && isFocusLost()) shellHeader.value?.focusHeading?.()
 }
 
 onBeforeUnmount(() => {
@@ -878,6 +892,7 @@ provideTeamShellContext({
       >
         <template #header>
           <TeamPageHeader
+            ref="shellHeader"
             :team="team"
             :display-name="displayName"
             :role-name="roleName"
@@ -928,7 +943,7 @@ provideTeamShellContext({
         v-else-if="shellDenied"
         scope-type="TEAM"
         :slug="teamSlug"
-        @approved="retryShellData"
+        @approved="reloadShellAfterApproval"
       />
 
       <ScopeNotFound v-else-if="showScopeNotFound" />

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import { daysUntilAnniversary } from '~/utils/anniversaryDays'
 import type { AnniversaryResponse, AnniversaryRequest } from '~/types/anniversary'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
@@ -88,12 +89,11 @@ async function remove(item: AnniversaryResponse) {
   }
 }
 
-function daysUntil(dateStr: string): number {
-  const today = new Date()
-  const target = new Date(dateStr)
-  target.setFullYear(today.getFullYear())
-  if (target < today) target.setFullYear(today.getFullYear() + 1)
-  return Math.ceil((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24))
+/** 近日の記念日の残り日数の表示。今日は利用者のタイムゾーンで決める */
+function daysLeftLabel(item: AnniversaryResponse): string {
+  const today = dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
+  const count = daysUntilAnniversary(item.date, item.repeatAnnually, today)
+  return count === 0 ? t('familyTeam.anniversary.today') : t('familyTeam.anniversary.days_left', { count })
 }
 
 onGateOk(async () => {
@@ -129,7 +129,7 @@ onGateOk(async () => {
               >
                 <div class="flex items-center justify-between">
                   <p class="font-semibold">{{ item.name }}</p>
-                  <Tag :value="$t('familyTeam.anniversary.days_left', { count: daysUntil(item.date) })" severity="warn" />
+                  <Tag :value="daysLeftLabel(item)" severity="warn" />
                 </div>
                 <p class="mt-1 text-sm text-surface-500">{{ item.date }}</p>
               </div>

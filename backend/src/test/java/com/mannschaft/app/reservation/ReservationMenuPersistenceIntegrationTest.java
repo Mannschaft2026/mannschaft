@@ -141,7 +141,7 @@ class ReservationMenuPersistenceIntegrationTest
         assertThat(menuLineRepository.findByMenuId(created.getId())).hasSize(2);
 
         // 非会員（公開閲覧）の一覧でも lineIds が組み立てられる
-        List<ReservationMenuResponse> listed = menuService.listMenus(teamId, 424242L);
+        List<ReservationMenuResponse> listed = menuService.listMenus(teamId, 424242L, false);
         assertThat(listed).hasSize(1);
         assertThat(listed.get(0).getLineIds()).containsExactlyInAnyOrder(line1, line2);
     }

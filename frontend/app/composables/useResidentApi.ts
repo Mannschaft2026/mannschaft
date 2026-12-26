@@ -1,11 +1,9 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
+import type { PagedResponse } from '~/types/api'
 import type { DwellingUnit, ResidentResponse, PropertyListing } from '~/types/resident'
 
 export function useResidentApi() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Dwelling Units ===
   async function getUnits(
@@ -18,7 +16,7 @@ export function useResidentApi() {
       for (const [k, v] of Object.entries(params)) {
         if (v != null) q.set(k, String(v))
       }
-    return api<{ data: DwellingUnit[] }>(`${buildBase(scopeType, scopeId)}/dwelling-units?${q}`)
+    return api<PagedResponse<DwellingUnit>>(`${buildBase(scopeType, scopeId)}/dwelling-units?${q}`)
   }
 
   async function getUnit(scopeType: 'team' | 'organization', scopeId: string, unitId: number) {

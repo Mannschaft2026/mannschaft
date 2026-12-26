@@ -69,7 +69,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @DisplayName("CMP-261218-1621 公開コメントの authorId 撤去と mine（試練）")
 class PublicPostCommentAuthorIdContractIT extends AbstractMySqlIntegrationTest {
 
-    private static final String WITHDRAWN_NAME = "退会済みユーザー";
+    private static final String WITHDRAWN_NAME = "名無しさん";
     /** users 表を読む文（FROM / JOIN users）。 */
     private static final Pattern USERS_STATEMENT =
             Pattern.compile("(?is)\\b(from|join)\\s+`?users`?\\b");
@@ -266,7 +266,7 @@ class PublicPostCommentAuthorIdContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-7/AC-9: 全作者が退会者（受付中・パージ済み・重複 ID・ID 0）のページも 200。全件 authorId キー無し・mine=false・パージ済みは「退会済みユーザー」")
+    @DisplayName("AC-7/AC-9: 全作者が退会者（受付中・パージ済み・重複 ID・ID 0）のページも 200。全件 authorId キー無し・mine=false・パージ済みは「名無しさん」")
     void 全作者退会者と重複ID() throws Exception {
         seedComment(postId, pendingW, marker + "-W1", 1);
         seedComment(postId, purgedP, marker + "-P1", 2);
@@ -458,12 +458,12 @@ class PublicPostCommentAuthorIdContractIT extends AbstractMySqlIntegrationTest {
         }
         SecurityContextHolder.clearContext();
         // 初回だけ走る閲覧者まわりのキャッシュ読込（ロケール等）を窓の外で済ませ、作者照会の差だけを比べる
-        mockMvc.perform(builder).andReturn();
+        mockMvc.perform(builder.locale(java.util.Locale.JAPANESE)).andReturn();
         SecurityContextHolder.clearContext();
         int status;
         List<String> statements;
         try (BoundSqlCapture.Window window = BoundSqlCapture.open()) {
-            status = mockMvc.perform(builder).andReturn().getResponse().getStatus();
+            status = mockMvc.perform(builder.locale(java.util.Locale.JAPANESE)).andReturn().getResponse().getStatus();
             statements = window.statements();
         }
         assertThat(status).as("前提: post=%d は 200", targetPostId).isEqualTo(200);
@@ -475,7 +475,7 @@ class PublicPostCommentAuthorIdContractIT extends AbstractMySqlIntegrationTest {
         if (authorization != null) {
             builder.header("Authorization", authorization);
         }
-        MvcResult result = mockMvc.perform(builder).andReturn();
+        MvcResult result = mockMvc.perform(builder.locale(java.util.Locale.JAPANESE)).andReturn();
         String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
         JsonNode json = body.isBlank() ? objectMapper.createObjectNode() : objectMapper.readTree(body);
         return new Resp(result.getResponse().getStatus(), body, json);

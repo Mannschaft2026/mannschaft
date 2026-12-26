@@ -37,9 +37,11 @@ public class UpdateWorkflowTemplateRequest {
     @NotNull
     private final Long version;
 
-    @Valid
-    private final List<TemplateStepRequest> steps;
+    /** 承認ステップ。1〜3 件が必須。 */
+    @NotNull
+    @Size(min = 1, max = 3)
+    private final List<@NotNull @Valid TemplateStepRequest> steps;
 
-    @Valid
-    private final List<TemplateFieldRequest> fields;
+    /** 入力項目。未指定（null）なら既存の項目を残し、空配列なら全て消す。 */
+    private final List<@NotNull @Valid TemplateFieldRequest> fields;
 }

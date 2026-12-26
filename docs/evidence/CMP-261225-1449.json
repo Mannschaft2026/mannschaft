@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1449",
+  "scope": "app",
+  "implementation": {
+    "pr": 6364,
+    "sha": "686c746014f75ae7596d17cc3c89c1bb7eeb9378"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "旧 writer のスレッドが 1 件でも PROCESSLIST に見えている間は通さない。待ち上限（既定 3 秒）を過ぎても残る生きた接続は「接続が残っています」で拒否し、移行の状態・補完は進まない",
+      "tests": [
+        {
+          "name": "UserEmailRotationFenceMySqlIT liveOldWriterSessionIsRejectedAfterDefaultGrace",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailRotationFenceMySqlIT.java"
+        },
+        {
+          "name": "UserEmailRotationFenceMySqlIT oldWriterMustBeExcludedBeforeDualState",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailRotationFenceMySqlIT.java"
+        },
+        {
+          "name": "実機 A（生きた接続が残っている → backfill を拒否、補完 0 行のまま）",
+          "evidence": "docs/evidence/CMP-261225-1449/real-cli-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "判定の開始時に見えていても、待ち上限内に切断・KILL で消える旧 writer の接続は残存接続として扱わず、待って通す",
+      "tests": [
+        {
+          "name": "UserEmailRotationFenceMySqlIT oldWriterSessionClosedDuringCheckIsAwaited",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailRotationFenceMySqlIT.java"
+        },
+        {
+          "name": "UserEmailRotationFenceMySqlIT killedOldWriterSessionIsAwaited",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailRotationFenceMySqlIT.java"
+        },
+        {
+          "name": "実機 B（判定中の KILL。修正前は 2 回とも失敗、修正後は 2 回とも通過）",
+          "evidence": "docs/evidence/CMP-261225-1449/real-cli-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "ロック済みの旧 writer のログインが拒否された直後に、片付け途中のスレッドを残存接続と誤判定しない（CI の merge_group で落ちた経路）",
+      "tests": [
+        {
+          "name": "UserEmailRotationFenceMySqlIT rejectedLoginsOfLockedPrincipalDoNotCountAsRemainingSessions",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailRotationFenceMySqlIT.java"
+        },
+        {
+          "name": "UserEmailRotationFenceMySqlIT selectOnlyOldPrincipalStillRequiresAccountLock",
+          "evidence": "backend/src/test/java/com/mannschaft/app/config/UserEmailRotationFenceMySqlIT.java"
+        },
+        {
+          "name": "実機 C（ログイン拒否の直後の backfill × 5 回すべて通過）",
+          "evidence": "docs/evidence/CMP-261225-1449/real-cli-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51783493279
+    },
+    {
+      "runId": 51783493215
+    },
+    {
+      "runId": 51783493146
+    },
+    {
+      "runId": 51783493200
+    },
+    {
+      "runId": 51783493190
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1449/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1449/real-cli-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1449/exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -82,6 +82,9 @@ import java.util.UUID;
 public class GlobalBulletinThreadController {
 
     private final BulletinThreadService threadService;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor writeAuthor;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker authorMasker;
     private final BulletinReadFacade readFacade;
     private final BulletinReadStatusService readStatusService;
     private final ObjectMapper objectMapper;
@@ -133,7 +136,7 @@ public class GlobalBulletinThreadController {
 
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
-        return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
+        return ResponseEntity.ok(PagedResponse.of(authorMasker.mask(result.getContent()), meta));
     }
 
     /**
@@ -254,8 +257,9 @@ public class GlobalBulletinThreadController {
             @Valid @RequestBody UpdateThreadRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadAuthorOrPost(threadId, currentUserId);
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.global(threadId, currentUserId, true));
         ThreadResponse response = threadService.updateThreadGlobal(threadId, currentUserId, request);
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 
     /**
@@ -289,8 +293,9 @@ public class GlobalBulletinThreadController {
             @Valid @RequestBody ChangePriorityRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.global(threadId, currentUserId, false));
         ThreadResponse response = threadService.changePriorityGlobal(threadId, currentUserId, request.getPriority());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 
     /**
@@ -308,8 +313,9 @@ public class GlobalBulletinThreadController {
             @RequestBody SetPinRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.global(threadId, currentUserId, false));
         ThreadResponse response = threadService.setPinGlobal(threadId, currentUserId, request.resolvePinned());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 
     /**
@@ -327,8 +333,9 @@ public class GlobalBulletinThreadController {
             @RequestBody SetLockRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.global(threadId, currentUserId, false));
         ThreadResponse response = threadService.setLockGlobal(threadId, currentUserId, request.resolveLocked());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 
     /**
@@ -350,8 +357,9 @@ public class GlobalBulletinThreadController {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         boolean isArchived = request == null || request.resolveArchived();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.global(threadId, currentUserId, false));
         ThreadResponse response = threadService.archiveGlobal(threadId, currentUserId, isArchived);
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 
     // ========================================================================

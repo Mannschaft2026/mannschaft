@@ -63,11 +63,4 @@ public class CoinTossResultEntity {
             this.sharedToChat = false;
         }
     }
-
-    /**
-     * チャット共有済みに更新する。
-     */
-    public void markShared() {
-        this.sharedToChat = true;
-    }
 }

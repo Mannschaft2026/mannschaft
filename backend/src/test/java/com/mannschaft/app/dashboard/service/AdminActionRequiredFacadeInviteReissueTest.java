@@ -58,6 +58,8 @@ class AdminActionRequiredFacadeInviteReissueTest {
     @Mock private InviteIssuerPolicy inviteIssuerPolicy;
     /** CMP-261125-2114: SHIFT_REQUEST を含めるかの判定（本テストの関心は INVITE_REISSUE なので既定は「閲覧可」）。 */
     @Mock private com.mannschaft.app.shift.service.ShiftManageAccessGate shiftManageAccessGate;
+    /** CMP-261225-0240: RESERVATION を含めるかの判定（本テストの関心は INVITE_REISSUE なので既定は「管理できる」）。 */
+    @Mock private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
 
     /** 先行リリース 陣 A3-3: 範囲外の開閉。既定は開（従来の振る舞い。閉鎖中は AdminFacadeExtendedScopeClosureTest で検証）。 */
     @Mock
@@ -74,6 +76,8 @@ class AdminActionRequiredFacadeInviteReissueTest {
     @org.junit.jupiter.api.BeforeEach
     void shiftViewAllowed() {
         given(shiftManageAccessGate.canView(any(), any())).willReturn(true);
+        org.mockito.Mockito.lenient().when(reservationManageAccessGate.canManage(any(Long.class), any(Long.class)))
+                .thenReturn(true);
     }
 
     private static PendingAggregate agg(long count, int items, String route) {

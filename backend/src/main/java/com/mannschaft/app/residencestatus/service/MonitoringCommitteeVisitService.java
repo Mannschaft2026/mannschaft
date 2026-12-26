@@ -1,20 +1,29 @@
 package com.mannschaft.app.residencestatus.service;
 
+import com.mannschaft.app.committee.service.CommitteeService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.residencestatus.ResidenceStatusErrorCode;
 import com.mannschaft.app.residencestatus.dto.MonitoringCommitteeVisitDto;
 import com.mannschaft.app.residencestatus.entity.MonitoringCommitteeVisit;
 import com.mannschaft.app.residencestatus.repository.MonitoringCommitteeVisitRepository;
+import com.mannschaft.app.resident.dto.ResidentDwellingRef;
+import com.mannschaft.app.resident.service.ResidentRegistryService;
+import com.mannschaft.app.succession.dto.MonitoringConsentState;
+import com.mannschaft.app.succession.service.SuccessionCovenantService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Supplier;
 
 /**
  * F09.16 S3-C 見守り委員訪問記録サービス。
@@ -23,19 +32,26 @@ import java.util.UUID;
  * {@code considerationMemoEncrypted} は {@link com.mannschaft.app.common.EncryptedStringConverter}
  * により透過的に AES-256-GCM 暗号化されるため、Service 層では平文で扱う。</p>
  *
- * <p>{@code @Transactional} は residencestatus ドメイン内に閉じている（CLAUDE.md 原則 5）。</p>
+ * <p>{@code @Transactional} はメソッドごとに付ける。{@link #createVisit} は他ドメインの Service（居住者・委員会・誓約）を
+ * 読むので取引を持たず、書き込みは {@link MonitoringCommitteeVisitWriter} の取引に閉じる（CLAUDE.md 原則 5）。</p>
  */
 @Service
 @Slf4j
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class MonitoringCommitteeVisitService {
 
     private final MonitoringCommitteeVisitRepository visitRepo;
+    private final MonitoringCommitteeVisitWriter visitWriter;
     private final AccessControlService accessControlService;
+    private final ResidentRegistryService residentRegistryService;
+    private final CommitteeService committeeService;
+    private final SuccessionCovenantService successionCovenantService;
 
     /** 訪問記録の更新可能期間（作成から 24 時間以内） */
     private static final long UPDATE_WINDOW_HOURS = 24;
+
+    /** 同時登録でデッドロックの犠牲になったときの最大試行回数（初回を含む） */
+    private static final int MAX_INSERT_ATTEMPTS = 5;
 
     // ─────────────────────────────────────────────
     // 訪問記録の作成
@@ -44,61 +60,99 @@ public class MonitoringCommitteeVisitService {
     /**
      * 訪問記録を作成する（ADMIN/DEPUTY_ADMIN のみ）。
      *
-     * <p>TODO: 将来は委員会 WATCHER ロール検証を実装予定（F04.10 委員会メンバー連携）。
+     * <p>対象者・住戸・同意はサーバーが台帳と誓約から決め、訪問者は操作した本人とする。
+     * TODO: 将来は委員会 WATCHER ロール検証を実装予定（F04.10 委員会メンバー連携）。
      * v1 では ADMIN/DEPUTY_ADMIN による代理入力で対応する。</p>
+     *
+     * <p>本メソッドは取引を持たない。他ドメインの読み取りを自ドメインの書き込みの取引に含めないためと、
+     * 同時登録でデッドロックの犠牲になった登録を取引の外からやり直すため。</p>
+     *
+     * <p>同意の記録が 1 件も無い居住者も登録できるのは暫定（必須化は CMP-261225-2115）。</p>
      *
      * @param organizationId       テナント ID
      * @param committeeId          委員会 ID（F04.10 弱参照）
      * @param residentRegistryId   居住者台帳 ID（F09.1 弱参照）
-     * @param dwellingUnitId       居室 ID（F09.1 弱参照）
-     * @param subjectUserId        訪問対象ユーザー ID（弱参照）
-     * @param visitorUserId        訪問者ユーザー ID（弱参照）
      * @param visitedAt            訪問日時
      * @param contactResult        訪問結果（enum name 文字列）
      * @param considerationMemo    配慮事項メモ（平文・暗号化は Entity 層で透過処理）
      * @param nextVisitRecommendedAt 次回訪問推奨日
-     * @param consentCovenantId    MONITORING_CONSENT 誓約 ID（F09.15 弱参照・nullable）
-     * @param requestUserId        操作ユーザー ID
+     * @param requestUserId        操作ユーザー ID（訪問者として記録する）
      * @return 作成された訪問記録 DTO
      */
-    @Transactional
     public MonitoringCommitteeVisitDto createVisit(
             Long organizationId,
             Long committeeId,
             Long residentRegistryId,
-            Long dwellingUnitId,
-            Long subjectUserId,
-            Long visitorUserId,
             LocalDateTime visitedAt,
             String contactResult,
             String considerationMemo,
             LocalDate nextVisitRecommendedAt,
-            UUID consentCovenantId,
             Long requestUserId) {
 
-        // 権限確認: ADMIN/DEPUTY_ADMIN のみ許可
-        // TODO: 将来は委員会 WATCHER ロール（F04.10）の検証を実装予定
+        // 権限確認: ADMIN/DEPUTY_ADMIN のみ許可（居住者・委員会の有無を権限の無い人に見せないため最初に行う）
         accessControlService.checkAdminOrAbove(requestUserId, organizationId, "ORGANIZATION");
 
-        MonitoringCommitteeVisit visit = MonitoringCommitteeVisit.builder()
+        ResidentDwellingRef resident = residentRegistryService
+                .findDwellingRefInOrganization(residentRegistryId, organizationId)
+                .orElseThrow(() -> new BusinessException(
+                        ResidenceStatusErrorCode.MONITORING_VISIT_RESIDENT_NOT_FOUND));
+        if (!committeeService.existsInOrganization(committeeId, organizationId)) {
+            throw new BusinessException(ResidenceStatusErrorCode.COMMITTEE_NOT_FOUND);
+        }
+        MonitoringConsentState consent = successionCovenantService.getMonitoringConsentState(residentRegistryId);
+        if (consent.revoked()) {
+            throw new BusinessException(ResidenceStatusErrorCode.MONITORING_CONSENT_REVOKED);
+        }
+
+        // 列の精度（マイクロ秒）に合わせ、重複の照合と保存で同じ値を使う
+        LocalDateTime visitedAtMicros = visitedAt.truncatedTo(ChronoUnit.MICROS);
+        // やり直しのたびに新しい Entity を作る（取り消された取引で採番された ID を持ち越さない）
+        MonitoringCommitteeVisit saved = insertWithRetry(() -> MonitoringCommitteeVisit.builder()
                 .organizationId(organizationId)
                 .committeeId(committeeId)
                 .residentRegistryId(residentRegistryId)
-                .dwellingUnitId(dwellingUnitId)
-                .subjectUserId(subjectUserId)
-                .visitorUserId(visitorUserId)
-                .visitedAt(visitedAt)
+                .dwellingUnitId(resident.dwellingUnitId())
+                .subjectUserId(resident.userId())
+                .visitorUserId(requestUserId)
+                .visitedAt(visitedAtMicros)
                 .contactResult(contactResult)
                 .considerationMemoEncrypted(considerationMemo)
                 .nextVisitRecommendedAt(nextVisitRecommendedAt)
-                .consentCovenantId(consentCovenantId)
-                .build();
-
-        MonitoringCommitteeVisit saved = visitRepo.save(visit);
+                .consentCovenantId(consent.activeCovenantId())
+                .build());
         log.info("訪問記録作成: organizationId={}, committeeId={}, residentRegistryId={}, id={}",
                 organizationId, committeeId, residentRegistryId, saved.getId());
 
         return toDto(saved);
+    }
+
+    /**
+     * 登録し、同時登録でデッドロックの犠牲になったら少し待ってやり直す。
+     *
+     * <p>やり直しでは先に確定した記録が見えるので、同じ登録なら重複（409）に収束する。同じ訪問者の別の登録と
+     * ぶつかっただけなら、そのまま登録できる。上限まで失敗したら例外をそのまま返す。</p>
+     */
+    private MonitoringCommitteeVisit insertWithRetry(Supplier<MonitoringCommitteeVisit> visit) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return visitWriter.insertIfAbsent(visit.get());
+            } catch (ConcurrencyFailureException e) {
+                if (attempt >= MAX_INSERT_ATTEMPTS) {
+                    throw e;
+                }
+                log.info("訪問記録の同時登録のためやり直す: attempt={}/{}", attempt, MAX_INSERT_ATTEMPTS);
+                waitBeforeRetry(attempt, e);
+            }
+        }
+    }
+
+    private static void waitBeforeRetry(int attempt, ConcurrencyFailureException cause) {
+        try {
+            Thread.sleep(ThreadLocalRandom.current().nextLong(20L, 60L * attempt + 1));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw cause;
+        }
     }
 
     // ─────────────────────────────────────────────
@@ -168,6 +222,7 @@ public class MonitoringCommitteeVisitService {
      * @param requestUserId  操作ユーザー ID
      * @return 訪問記録 DTO 一覧
      */
+    @Transactional(readOnly = true)
     public List<MonitoringCommitteeVisitDto> getVisitsByCommittee(
             Long organizationId, Long committeeId, Long requestUserId) {
 
@@ -191,6 +246,7 @@ public class MonitoringCommitteeVisitService {
      * @param requestUserId      操作ユーザー ID
      * @return 訪問記録 DTO 一覧
      */
+    @Transactional(readOnly = true)
     public List<MonitoringCommitteeVisitDto> getVisitsByResident(
             Long organizationId, Long residentRegistryId, Long requestUserId) {
 
@@ -222,6 +278,7 @@ public class MonitoringCommitteeVisitService {
      * @return 訪問履歴 DTO 一覧（直近順）
      * @throws BusinessException SNAPSHOT_ACCESS_FORBIDDEN: ADMIN でも本人でもない場合
      */
+    @Transactional(readOnly = true)
     public List<MonitoringCommitteeVisitDto> getVisitsByWatcher(
             Long organizationId,
             Long visitorUserId,

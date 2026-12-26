@@ -1,0 +1,40 @@
+{
+  "system_admin_dashboard": {
+    "page": {
+      "title": "System administration dashboard",
+      "description": "Manage the state of the entire platform",
+      "reload": "Reload",
+      "load_failed": "Failed to load data",
+      "re_reviews": "Awaiting re-review",
+      "re_reviews_empty": "No re-reviews to handle",
+      "unflag_requests": "Flag removal requests",
+      "unflag_requests_empty": "No requests to handle"
+    },
+    "moderation": {
+      "title": "Moderation status",
+      "pending_reports": "Open reports",
+      "appeals": "Appeals",
+      "escalated": "Escalations",
+      "active_violations": "Active violations",
+      "flagged_users": "High-risk users"
+    },
+    "errors": {
+      "title": "Error Reports",
+      "new": "New",
+      "investigating": "Investigating",
+      "reopened": "Reopened",
+      "today": "Today",
+      "top_errors": "Top {count} most frequent errors",
+      "count": "{count}"
+    },
+    "batch": {
+      "title": "Batch jobs (recent)",
+      "processed": "{count} processed",
+      "empty": "No batch logs"
+    },
+    "pending": {
+      "show_all": "View all",
+      "user": "User #{id}"
+    }
+  }
+}

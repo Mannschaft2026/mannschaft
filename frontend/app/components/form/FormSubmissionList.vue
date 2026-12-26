@@ -19,6 +19,8 @@ const totalRecords = ref(0)
 const loading = ref(true)
 const page = ref(0)
 const rows = ref(20)
+/** 取得失敗は「0件」ではない。空の表へ落とさずエラー状態を出す。 */
+const loadError = ref<unknown>(null)
 
 function statusSeverity(status: string) {
   switch (status) {
@@ -45,6 +47,7 @@ function statusLabel(status: string) {
 
 async function loadSubmissions() {
   loading.value = true
+  loadError.value = null
   try {
     if (props.myOnly) {
       const res = await formApi.listMySubmissions(props.scopeType, props.scopeId, {
@@ -63,8 +66,9 @@ async function loadSubmissions() {
       submissions.value = res.data
       totalRecords.value = res.meta.total
     }
-  } catch {
+  } catch (error) {
     submissions.value = []
+    loadError.value = error
   } finally {
     loading.value = false
   }
@@ -131,11 +135,21 @@ defineExpose({ refresh: loadSubmissions })
 
 <template>
   <div>
+    <DashboardErrorState
+      v-if="loadError"
+      :error="loadError"
+      :show-retry="true"
+      testid="form-submission-list-error-state"
+      @retry="loadSubmissions"
+    />
+
     <DataTable
+      v-else
       :value="submissions"
       :loading="loading"
       lazy
       paginator
+      :first="page * rows"
       :rows="rows"
       :total-records="totalRecords"
       :rows-per-page-options="[10, 20, 50]"

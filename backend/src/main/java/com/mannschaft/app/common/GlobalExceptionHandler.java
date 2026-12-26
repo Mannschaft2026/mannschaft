@@ -825,6 +825,8 @@ public class GlobalExceptionHandler {
             // F13 ストレージクォータ統合機構（Phase 4-α）
             Map.entry("STORAGE_QUOTA_001", HttpStatus.CONFLICT),             // QUOTA_EXCEEDED (容量超過)
             Map.entry("STORAGE_QUOTA_002", HttpStatus.INTERNAL_SERVER_ERROR), // SUBSCRIPTION_NOT_FOUND
+            Map.entry("STORAGE_QUOTA_003", HttpStatus.NOT_FOUND),             // PLAN_NOT_FOUND
+            Map.entry("STORAGE_QUOTA_004", HttpStatus.CONFLICT),              // PLAN_CONFLICT (編集の競合)
             // F04.2 チャット（認可根治 Wave6: 閲覧・参加・投稿の認可敷設に伴う status 明示。
             //   未マップだと Severity.WARN 既定の 400 になり、403/404 の秘匿が看板倒れになる）
             Map.entry("CHAT_001", HttpStatus.NOT_FOUND),                     // CHANNEL_NOT_FOUND（不在チャンネル → 404）
@@ -1630,6 +1632,10 @@ public class GlobalExceptionHandler {
             Map.entry("FAMILY_022", HttpStatus.CONFLICT),
             Map.entry("FAMILY_028", HttpStatus.CONFLICT),
             Map.entry("FAMILY_031", HttpStatus.CONFLICT),
+            // CMP-261224-0933: FAMILY_033（当番の担当者が正式メンバーでない）は入力検証 → 400。
+            // FAMILY_034（共有先のチャンネルが使えない）は、不在・他チーム・未参加などを区別しない存在秘匿 → 404。
+            Map.entry("FAMILY_033", HttpStatus.BAD_REQUEST),
+            Map.entry("FAMILY_034", HttpStatus.NOT_FOUND),
             // 認可根治戦役 第2波 ロットA: F04.8 contact の *_NOT_FOUND は、対象が自分のスコープ外
             // （他ユーザーの連絡先・招待トークン・事前拒否・申請）の場合にも同一コードを返す存在秘匿の要。
             // Severity.WARN 既定の 400 では存在秘匿の契約にならないため 404 へ上書きする。
@@ -1663,6 +1669,10 @@ public class GlobalExceptionHandler {
             Map.entry("WORKFLOW_006", HttpStatus.NOT_FOUND),             // ATTACHMENT_NOT_FOUND（IDOR 秘匿 → 404）
             // 承認判断は「指定承認者でない」という明確な認可拒否のため 403（Severity.WARN 既定の 400 を上書き）。
             Map.entry("WORKFLOW_009", HttpStatus.FORBIDDEN),             // NOT_APPROVER → 403
+            Map.entry("WORKFLOW_015", HttpStatus.CONFLICT),              // OPTIMISTIC_LOCK_CONFLICT（version の食い違い → 409）
+            Map.entry("WORKFLOW_016", HttpStatus.CONFLICT),              // TEMPLATE_STEPS_NOT_READY（提出時の状態の不備 → 409）
+            Map.entry("WORKFLOW_017", HttpStatus.CONFLICT),              // APPROVER_UNAVAILABLE（提出時の状態の不備 → 409）
+            Map.entry("WORKFLOW_018", HttpStatus.BAD_REQUEST),           // INVALID_SEAL（他人・不在・削除済みを畳む）
             // 認可監査(Wave6 ロットG): F05.6 ワークフローの残り未登録分。003(STEP_NOT_FOUND)は
             // 兄弟 TEMPLATE_NOT_FOUND/REQUEST_NOT_FOUND と同じ IDOR 秘匿の流儀 → 404。
             // 007(INVALID_STATUS_TRANSITION)/008(TEMPLATE_INACTIVE)/010(ALREADY_DECIDED)/
@@ -2122,8 +2132,12 @@ public class GlobalExceptionHandler {
             Map.entry("RESIDENCE_STATUS_007", HttpStatus.FORBIDDEN),     // SNAPSHOT_SELF_ACCESS_FORBIDDEN
             Map.entry("RESIDENCE_STATUS_008", HttpStatus.FORBIDDEN),     // DASHBOARD_ACCESS_FORBIDDEN
             Map.entry("RESIDENCE_STATUS_009", HttpStatus.FORBIDDEN),     // SNAPSHOT_ACCESS_FORBIDDEN
+            Map.entry("RESIDENCE_STATUS_011", HttpStatus.CONFLICT),      // MONITORING_CONSENT_REVOKED（同意撤回後の訪問記録）
             Map.entry("RESIDENCE_STATUS_012", HttpStatus.NOT_FOUND),     // MONITORING_VISIT_NOT_FOUND
             Map.entry("RESIDENCE_STATUS_013", HttpStatus.CONFLICT),      // MONITORING_VISIT_UPDATE_EXPIRED（訂正期限超過）
+            Map.entry("RESIDENCE_STATUS_016", HttpStatus.NOT_FOUND),     // COMMITTEE_NOT_FOUND（別組織の委員会も同じ応答）
+            Map.entry("RESIDENCE_STATUS_018", HttpStatus.NOT_FOUND),     // MONITORING_VISIT_RESIDENT_NOT_FOUND（別組織・チームの住戸も同じ応答）
+            Map.entry("RESIDENCE_STATUS_019", HttpStatus.CONFLICT),      // MONITORING_VISIT_DUPLICATED
 
             // F08.2 支払い管理: 二重支払い・二重返金・返金不可な状態・種別変更は状態競合のため 409
             Map.entry("PAYMENT_004", HttpStatus.CONFLICT),               // ALREADY_PAID

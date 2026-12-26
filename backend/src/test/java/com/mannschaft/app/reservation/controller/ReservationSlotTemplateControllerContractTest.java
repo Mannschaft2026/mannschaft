@@ -113,6 +113,23 @@ class ReservationSlotTemplateControllerContractTest {
             return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
         }
 
+        /**
+         * SpEL {@code @reservationManageAccessGate.canManage(...)} の解決に必要な実の予約管理の門（CMP-261225-0240）。
+         * 権限の判定は mock の {@link AccessControlService#hasAdminOrPermissionInScope} に委譲し、在籍の絞り込みは
+         * 最小 context では「候補を全員在籍とみなす」（在籍の判定は {@code ReservationManagePermissionContractIT} が実 DB で担う）。
+         */
+        @Bean
+        com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate(
+                AccessControlService accessControlService) {
+            com.mannschaft.app.common.ScopeContentAccessGate members =
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class);
+            org.mockito.Mockito.when(members.filterActiveMemberKindMembers(
+                            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                    .thenAnswer(inv -> new java.util.HashSet<Long>(inv.getArgument(1)));
+            return new com.mannschaft.app.reservation.service.ReservationManageAccessGate(
+                    accessControlService, members);
+        }
+
         // ── SecurityConfig のフィルタチェーンが要求する Filter 群（AuthorizationIntegrationTest と同一） ──
 
         @Bean
@@ -228,11 +245,15 @@ class ReservationSlotTemplateControllerContractTest {
     private void stubAsMember() {
         given(accessControlService.isSystemAdmin(MEMBER_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(MEMBER_USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(MEMBER_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS"))
+                .willReturn(false);
     }
 
     private void stubAsAdmin() {
         given(accessControlService.isSystemAdmin(ADMIN_USER_ID)).willReturn(false);
         given(accessControlService.isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(ADMIN_USER_ID, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS"))
+                .willReturn(true);
     }
 
     private SlotTemplateResponse sampleTemplateResponse() {
@@ -293,7 +314,7 @@ class ReservationSlotTemplateControllerContractTest {
 
     @Test
     @WithMockUser(username = "100", roles = "MEMBER")
-    @DisplayName("F-1/F-13: ADMIN（isScopeAdmin=true）が POST /reservation-slot-templates → 201（認可通過・保存＝自動生成）")
+    @DisplayName("F-1/F-13: ADMIN（予約管理の門=true）が POST /reservation-slot-templates → 201（認可通過・保存＝自動生成）")
     void admin_createTemplate_created() throws Exception {
         stubAsAdmin();
         given(templateService.createTemplate(eq(TEAM_ID), any(), any())).willReturn(sampleTemplateResponse());
