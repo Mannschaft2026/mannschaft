@@ -11,6 +11,11 @@ defineProps<{
 defineEmits<{ cancel: [] }>()
 
 const { t } = useI18n()
+
+const messageText = ref<HTMLElement | null>(null)
+
+/** 申請の操作からこのカードに切り替わったときのフォーカス先。 */
+defineExpose({ focusStatus: () => messageText.value?.focus() })
 </script>
 
 <template>
@@ -19,7 +24,7 @@ const { t } = useI18n()
     data-testid="supporter-pending-cancel-card"
   >
     <i class="pi pi-clock text-4xl text-surface-400" aria-hidden="true" />
-    <p class="mt-4 text-sm text-surface-700 dark:text-surface-200">
+    <p ref="messageText" tabindex="-1" class="mt-4 text-sm text-surface-700 dark:text-surface-200">
       {{ t('common.supporterEntry.pendingCancelMessage') }}
     </p>
 

@@ -132,6 +132,11 @@ const overflowMenuItems = computed(() => {
   }
   return items
 })
+
+const heading = ref<HTMLElement | null>(null)
+
+/** 画面が入れ替わった後にフォーカスを引き継ぐ呼び出し側のためのもの（表示しただけでは奪わない）。 */
+defineExpose({ focusHeading: () => heading.value?.focus() })
 </script>
 
 <template>
@@ -151,7 +156,7 @@ const overflowMenuItems = computed(() => {
       <div class="flex flex-col gap-1 min-w-0 md:flex-1">
         <div class="flex items-center gap-2 flex-wrap tag-on-light-band">
           <Button icon="pi pi-arrow-left" text rounded size="small" @click="emit('back')" />
-          <h1 class="min-w-0 max-w-full text-xl sm:text-2xl font-bold truncate text-surface-900">
+          <h1 ref="heading" tabindex="-1" class="min-w-0 max-w-full text-xl sm:text-2xl font-bold truncate text-surface-900">
             {{ displayName }}
           </h1>
           <RoleBadge v-if="roleName" :role="roleName" class="shrink-0 whitespace-nowrap" />
