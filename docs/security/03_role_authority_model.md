@@ -338,7 +338,7 @@ const isScopeAdmin = computed(
 |---|---|---|---|
 | フィードバック | `GET /admin/feedbacks`（scopeType・scopeId 指定） | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
 | フィードバック | `PATCH /admin/feedbacks/{id}/respond`・`/status`（ID のみ） | 同上（フィードバックの所属スコープで判定） | 404（存在を隠す） |
-| フィードバック（投票） | `POST /feedbacks/{id}/votes`（ID のみ） | その意見を見られる人。TEAM / ORGANIZATION 宛ては投稿者本人・対象スコープの ADMIN / DEPUTY_ADMIN・公開回答付きなら在籍メンバー（`isMember`）。GENERAL 宛ては投稿者本人・SYSTEM_ADMIN・公開回答付きなら認証済みの全員。SYSTEM_ADMIN は TEAM / ORGANIZATION 宛てでは部外者と同じ（§3.6） | 404 `ADMIN_FB_003`（不在と同一の本文。重複投票の 409 より先に判定する） |
+| フィードバック（投票） | `POST /feedbacks/{id}/votes`（ID のみ） | その意見を見られる人。TEAM / ORGANIZATION 宛ては投稿者本人・対象スコープの ADMIN / DEPUTY_ADMIN・公開回答付きなら在籍メンバー（SUPPORTER を含む。`memberships` 判定）。GENERAL 宛ては投稿者本人・SYSTEM_ADMIN・公開回答付きなら認証済みの全員。SYSTEM_ADMIN は TEAM / ORGANIZATION 宛てでは部外者と同じ（§3.6） | 404 `ADMIN_FB_003`（不在と同一の本文。重複投票の 409 より先に判定する） |
 | フィードバック（投票の取消） | `DELETE /feedbacks/{id}/votes`（ID のみ） | 自分の票を持つ本人（脱退後・見られなくなった後も可） | 404 `ADMIN_FB_006`（票が無ければ意見の有無によらず同一） |
 | フィードバック（運営宛て） | `PATCH /system-admin/feedbacks/{id}/respond`・`/status`（ID のみ） | SYSTEM_ADMIN。対象は GENERAL（`scope_id` が NULL）宛てだけ | SYSTEM_ADMIN 以外は 403。TEAM / ORGANIZATION 宛ての ID は 404 `ADMIN_FB_003`（不在と同一の本文） |
 | ダッシュボード | `GET /admin/dashboard`・`/users`、`PATCH /admin/dashboard/users/{userId}/role` | 対象スコープの ADMIN または DEPUTY_ADMIN | 403 |
