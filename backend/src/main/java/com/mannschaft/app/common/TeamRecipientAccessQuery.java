@@ -25,6 +25,12 @@ public interface TeamRecipientAccessQuery {
      */
     Set<Long> findActiveExplicitAdmins(Long teamId, Collection<Long> userIds);
 
+    /** {@link #findActiveExplicitAdmins} の組織版（当該組織の ADMIN / DEPUTY_ADMIN ロールを持つ ACTIVE・非削除の利用者）。 */
+    Set<Long> findActiveExplicitOrganizationAdmins(Long organizationId, Collection<Long> userIds);
+
+    /** 実在し、未削除かつ ACTIVE な利用者。 */
+    Set<Long> findActiveUsers(Collection<Long> userIds);
+
     /** 担当スタッフになれる権限の名前（V308 でカタログへ登録。チームの MEMBER 向け権限グループ経由で MEMBER に付与する）。 */
     String SERVE_AS_STAFF_PERMISSION = "SERVE_AS_STAFF";
 
