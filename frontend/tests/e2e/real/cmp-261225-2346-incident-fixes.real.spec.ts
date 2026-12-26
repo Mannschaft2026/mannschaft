@@ -354,7 +354,12 @@ test('CMP-261225-2346: 報告・担当者の割当・削除の確認と、ロー
       { session: member, target: orgTarget, roleKind: 'MEMBER' },
     ] as const) {
       const kind = target.type === 'TEAM' ? 'teams' : 'organizations'
-      expect((await scopes(api, session.token, kind)).some((s) => s.id === target.scope.id), `${roleKind} は事前に${target.type}へ未所属`).toBe(false)
+      const existing = (await scopes(api, session.token, kind)).find((s) => s.id === target.scope.id)
+      if (existing) {
+        // 見本データで既に同じ役割の在籍がある（SUPPORTER のチーム）。足さず、後始末でも消さない
+        expect(existing.role, `${target.type} の既存の在籍`).toBe(roleKind)
+        continue
+      }
       const row: Membership = { userId: session.userId, scopeType: target.type, scopeId: target.scope.id, roleKind }
       mysql(`INSERT INTO memberships (user_id,scope_type,scope_id,role_kind,joined_at,created_at,updated_at)
         VALUES (${row.userId},'${row.scopeType}',${row.scopeId},'${row.roleKind}',UTC_TIMESTAMP(),UTC_TIMESTAMP(),UTC_TIMESTAMP())`)
