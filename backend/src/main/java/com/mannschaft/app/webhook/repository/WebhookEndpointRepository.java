@@ -53,11 +53,6 @@ public interface WebhookEndpointRepository extends JpaRepository<WebhookEndpoint
      */
     int countByScopeTypeAndScopeIdAndDeletedAtIsNull(String scopeType, Long scopeId);
 
-    /** 宛先の行をロックして返す。失敗回数・停止の状態を変える前に使う。削除済みなら空。 */
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("SELECT e FROM WebhookEndpointEntity e WHERE e.id = :id")
-    Optional<WebhookEndpointEntity> findByIdForUpdate(@Param("id") Long id);
-
     /**
      * 指定 scope の宛先のうち、有効（未削除）で指定種別を購読しているものを返す。
      *

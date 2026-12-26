@@ -329,8 +329,8 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
             }
             assertThat(rows(endpoint)).extracting(row -> row.get("delivery_status")).containsOnly("FAILED");
             new TransactionTemplate(transactionManager).executeWithoutResult(s ->
-                    logRepository.findByEndpointIdOrderByCreatedAtDesc(endpoint)
-                            .forEach(log -> log.requeueManually(clock.now)));
+                    rows(endpoint).forEach(row -> logRepository.findByIdForUpdate((Long) row.get("id")).orElseThrow()
+                            .requeueManually(clock.now)));
         }
         int countBefore = failureCount(endpoint);
         sender.sent.clear();
