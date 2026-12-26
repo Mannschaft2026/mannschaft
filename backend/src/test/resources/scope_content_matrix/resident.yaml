@@ -1,5 +1,7 @@
 # CMP-261124-0159 PR-W1: 居住者・居室・物件掲示板（resident）の読み取り経路の Matrix 表（F00 §20.6・AC-0159-25）。
-# 権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。
+# 物件掲示の一覧・詳細（R-resident-3・4）は、権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は本戦役前の実挙動（2xx）のまま。
+# 居室・居住者・書類・問い合わせ（R-resident-1・2・5・6・7）は管理者だけ。フィクスチャの MEMBER は居住者でも投稿者でもないので
+# 403（CMP-261226-0545。自室の会員・投稿者本人の可否は ResidentDisclosureContractTest で固定）。
 # 権限なし（SUPPORTER・GUEST・部外者・他チーム・他組織）は部外者と同一応答（既定 OUTSIDER）。
 package: resident
 routes:
@@ -10,14 +12,14 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      MEMBER: OUTSIDER
   - id: R-resident-2
     method: GET
     path: /api/v1/teams/{teamId}/dwelling-units
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      MEMBER: OUTSIDER
   - id: R-resident-3
     method: GET
     path: /api/v1/teams/{teamId}/property-listings/{listingId}
@@ -40,7 +42,7 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      MEMBER: OUTSIDER
   - id: R-resident-6
     method: GET
     path: /api/v1/teams/{teamId}/dwelling-units/{unitId}/residents
@@ -48,7 +50,7 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      MEMBER: OUTSIDER
   - id: R-resident-7
     method: GET
     path: /api/v1/teams/{teamId}/residents/{residentId}/documents
@@ -56,4 +58,4 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      MEMBER: OUTSIDER
