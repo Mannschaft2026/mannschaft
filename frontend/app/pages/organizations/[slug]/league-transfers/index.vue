@@ -67,6 +67,8 @@ const approveTournamentsGuard = createLatestGuard()
 const approveDivisionsGuard = createLatestGuard()
 const candidatesGuard = createLatestGuard()
 const inboundGuard = createLatestGuard()
+/** 画面を離れた後は取得し直さない（操作の応答が後から届くと、再取得が新しい世代を作るため）。 */
+let disposed = false
 const approveSaving = ref(false)
 /** 承認が済んだ移籍 id。送信中に閉じて同じ移籍を開き直した場合の再送を防ぐ。 */
 const approvedIds = ref(new Set<string>())
@@ -192,6 +194,7 @@ function keepListed(selected: Ref<number[]>, listed: TransferCandidateResponse[]
 }
 
 async function loadCandidates() {
+  if (disposed) return
   // 大会 ID の比較だけでは A→B→A の最初の応答を弾けないため、世代で判定する
   const isLatest = candidatesGuard.next()
   const tId = selectedTournamentId.value
@@ -227,6 +230,7 @@ async function loadCandidates() {
 
 // --- 受信箱取得 ---
 async function loadInbound() {
+  if (disposed) return
   const isLatest = inboundGuard.next()
   inboundLoading.value = true
   inboundLoadFailed.value = false
@@ -459,10 +463,14 @@ const historyInbound = computed(() =>
   inboundTransfers.value.filter(t => t.status !== 'DISPATCHED'),
 )
 
-// 画面を離れたら、大会の残りのページを取らない
+// 画面を離れたら、取得中の応答は反映も通知もしない（大会の残りのページも取らない）
 onBeforeUnmount(() => {
+  disposed = true
   tournamentsGuard.next()
   approveTournamentsGuard.next()
+  approveDivisionsGuard.next()
+  candidatesGuard.next()
+  inboundGuard.next()
 })
 
 // 初期ロード
