@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { extractApiFieldErrors } from '~/utils/apiFieldErrors'
 import type { WorkflowTemplateResponse } from '~/types/workflow'
 
 const props = defineProps<{
@@ -15,7 +16,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const workflowApi = useWorkflowApi()
 const notification = useNotification()
-const { handleApiError, getFieldErrors } = useErrorHandler()
+const { handleApiError } = useErrorHandler()
 
 const templates = ref<WorkflowTemplateResponse[]>([])
 const submitting = ref(false)
@@ -26,6 +27,7 @@ const templateId = useId()
 const titleId = useId()
 const valuesId = useId()
 const TITLE_MAX = 200
+const FORM_FIELDS = ['templateId', 'title', 'fieldValues']
 
 const form = ref({
   templateId: null as number | null,
@@ -80,9 +82,10 @@ async function submit() {
     emit('saved')
     close()
   } catch (error) {
-    fieldErrors.value = getFieldErrors(error)
+    const errors = extractApiFieldErrors(error)
+    fieldErrors.value = Object.fromEntries(errors.map((e) => [e.field, e.message]))
     // 欄に出せないエラーは、共通のエラー処理で BE のメッセージを出す
-    if (!fieldErrors.value.templateId && !fieldErrors.value.title) {
+    if (errors.length === 0 || errors.some((e) => !FORM_FIELDS.includes(e.field))) {
       handleApiError(error, 'ワークフロー申請作成')
     }
   } finally {
@@ -154,7 +157,9 @@ function close() {
           rows="5"
           class="w-full"
           :placeholder="$t('workflow.form.values_placeholder')"
+          :invalid="!!fieldErrors.fieldValues"
         />
+        <small v-if="fieldErrors.fieldValues" class="text-red-500">{{ fieldErrors.fieldValues }}</small>
       </div>
     </div>
 

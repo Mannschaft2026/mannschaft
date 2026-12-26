@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { extractApiFieldErrors } from '~/utils/apiFieldErrors'
 import type { MemberResponse } from '~/types/member'
 import type { TemplateFieldRequest, WorkflowTemplateResponse } from '~/types/workflow'
 import { MAX_STEPS, newStepDraft, toStepDraft, toStepRequest, type StepDraft, type StepErrors } from '~/utils/workflowStepDraft'
@@ -12,7 +13,7 @@ const props = defineProps<{
   template: WorkflowTemplateResponse | null
 }>()
 
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: []; conflict: [] }>()
 
 const { t } = useI18n()
 const workflowApi = useWorkflowApi()
@@ -85,6 +86,36 @@ function validate(): boolean {
   return !nameError.value && !countError.value && Object.keys(errors).length === 0
 }
 
+/** BE の fieldErrors の項目名（steps[i].xxx の xxx）と、ステップの入力欄の対応。 */
+const STEP_FIELDS: Record<string, keyof StepErrors> = {
+  name: 'name',
+  approvalType: 'condition',
+  approverType: 'approvers',
+  approverUserIds: 'approvers',
+  approverRole: 'approvers',
+}
+
+/**
+ * BE の理由を対応する欄に出す。keys は送った順のステップ。
+ * @returns すべて欄に出せたら true（fieldErrors が無いときは false）
+ */
+function showFieldErrors(error: unknown, keys: number[]): boolean {
+  const fieldErrors = extractApiFieldErrors(error)
+  const join = (current: string | undefined, message: string) => (current ? `${current} ${message}` : message)
+  let allShown = fieldErrors.length > 0
+  for (const { field, message } of fieldErrors) {
+    const [, index, stepField] = /^steps\[(\d+)\]\.(\w+)$/.exec(field) ?? []
+    const key = keys[Number(index)]
+    const target = STEP_FIELDS[stepField ?? '']
+    if (field === 'name') nameError.value = join(nameError.value, message)
+    else if (field === 'steps') countError.value = join(countError.value, message)
+    else if (key !== undefined && target) {
+      stepErrors.value[key] = { ...stepErrors.value[key], [target]: join(stepErrors.value[key]?.[target], message) }
+    } else allShown = false
+  }
+  return allShown
+}
+
 /** 画面で編集しない項目欄は、そのまま送り返す（更新は全置換のため）。 */
 function keptFields(template: WorkflowTemplateResponse): TemplateFieldRequest[] {
   return template.fields.map((f) => ({
@@ -102,6 +133,7 @@ async function submit() {
   if (!members.value || !validate()) return
   submitting.value = true
   const template = props.template
+  const stepKeys = steps.value.map((s) => s.key)
   const body = {
     name: form.value.name.trim(),
     description: form.value.description.trim() || undefined,
@@ -126,11 +158,15 @@ async function submit() {
     visible.value = false
     emit('saved')
   } catch (error) {
-    handleApiError(
-      error,
-      template ? 'ワークフローテンプレート更新' : 'ワークフローテンプレート作成',
-      t(template ? 'workflow.template.update_failed' : 'workflow.template.create_failed'),
-    )
+    if (!showFieldErrors(error, stepKeys)) {
+      handleApiError(
+        error,
+        template ? 'ワークフローテンプレート更新' : 'ワークフローテンプレート作成',
+        t(template ? 'workflow.template.update_failed' : 'workflow.template.create_failed'),
+      )
+    }
+    // 他の人の更新と食い違った（409）。入力は残し、開き直せば最新になるように一覧を読み直す
+    if ((error as { statusCode?: number }).statusCode === 409) emit('conflict')
   } finally {
     submitting.value = false
   }

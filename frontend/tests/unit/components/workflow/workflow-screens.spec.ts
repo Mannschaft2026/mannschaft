@@ -321,6 +321,77 @@ describe('F-6 編集で既存の内容を保つ', () => {
   })
 })
 
+const apiError = (status: number, code: string, fieldErrors: { field: string; message: string }[] = []) =>
+  Object.assign(new Error(code), { statusCode: status, data: { error: { code, message: 'BEの文言', fieldErrors } } })
+
+describe('BE のエラーを欄に出す', () => {
+  const twoSteps = () => template({
+    steps: [1, 2].map((n) => ({
+      id: n, templateId: 1, stepOrder: n, name: `段${n}`, approvalType: 'ALL', approverType: 'USER',
+      approverUserIds: '[2]', approverRole: null, autoApproveDays: null,
+    })),
+  })
+  async function save(errors: { field: string; message: string }[], status = 400, code = 'COMMON_001') {
+    api.listTemplates.mockResolvedValue(page([twoSteps()]))
+    api.updateTemplate.mockRejectedValueOnce(apiError(status, code, errors))
+    await mount(WorkflowTemplateList, { canEdit: true })
+    await click('テンプレートを編集')
+    await click('更新')
+  }
+
+  it('ステップの項目の理由を該当の欄に、steps 全体の理由を欄の上に出し、通知は出さない', async () => {
+    await save([
+      { field: 'steps', message: '全体の理由' },
+      { field: 'steps[0].name', message: '名前の理由' },
+      { field: 'steps[1].approverType', message: '種類の理由' },
+      { field: 'steps[1].approverUserIds', message: '承認者の理由' },
+      { field: 'steps[1].approvalType', message: '条件の理由' },
+    ])
+    expect(steps()[0]!.text()).toContain('名前の理由')
+    expect(steps()[0]!.text()).not.toContain('承認者の理由')
+    for (const m of ['種類の理由', '承認者の理由', '条件の理由']) expect(steps()[1]!.text()).toContain(m)
+    expect(text()).toContain('全体の理由')
+    expect(handleApiError).not.toHaveBeenCalled()
+  })
+
+  it('欄の無い項目は共通の通知へ渡す', async () => {
+    await save([{ field: 'steps[0].autoApproveDays', message: '欄なし' }])
+    expect(handleApiError).toHaveBeenCalled()
+  })
+
+  it('version の食い違い（409）は通知し、入力を残したまま一覧を読み直す。送る version は一覧の最新', async () => {
+    api.updateTemplate.mockResolvedValue({ data: template() })
+    api.listTemplates.mockResolvedValue(page([template({ ...twoSteps(), version: 2 })]))
+    await mount(WorkflowTemplateList, { canEdit: true })
+    await click('テンプレートを編集')
+    // 保存が通ると一覧を読み直すので、次の編集は新しい version を送る
+    api.listTemplates.mockResolvedValue(page([template({ ...twoSteps(), version: 3 })]))
+    await click('更新')
+    await click('テンプレートを編集')
+    api.updateTemplate.mockRejectedValueOnce(apiError(409, 'COMMON_003'))
+    await wrapper!.get('[role="dialog"] input[maxlength="100"]').setValue('書き換え中')
+    api.listTemplates.mockClear()
+    await click('更新')
+    expect(api.updateTemplate.mock.calls.map((c) => (c[3] as { version: number }).version)).toEqual([2, 3])
+    expect(handleApiError).toHaveBeenCalled()
+    const input = wrapper!.get('[role="dialog"] input[maxlength="100"]').element as HTMLInputElement
+    expect(input.value).toBe('書き換え中')
+    expect(api.listTemplates).toHaveBeenCalledTimes(1)
+  })
+
+  it('入力値（JSON）の理由を欄に出し、通知は出さない', async () => {
+    await mount(WorkflowRequestForm, { visible: false })
+    await wrapper!.setProps({ visible: true })
+    await flushPromises()
+    wrapper!.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 1)
+    await wrapper!.get('input[maxlength="200"]').setValue('件名')
+    api.createRequest.mockRejectedValueOnce(apiError(400, 'COMMON_001', [{ field: 'fieldValues', message: 'JSONではありません' }]))
+    await click('作成')
+    expect(text()).toContain('JSONではありません')
+    expect(handleApiError).not.toHaveBeenCalled()
+  })
+})
+
 describe('F-7 承認者の表示', () => {
   it('表示名を出し、無いときは ID の文言にする。完了の条件も出す', async () => {
     api.getRequest.mockResolvedValue({ data: request({ steps: [

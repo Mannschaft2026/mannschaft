@@ -179,6 +179,7 @@ defineExpose({ refresh: loadTemplates })
       :scope-id="scopeId"
       :template="editTemplate"
       @saved="loadTemplates"
+      @conflict="loadTemplates"
     />
   </div>
 </template>
