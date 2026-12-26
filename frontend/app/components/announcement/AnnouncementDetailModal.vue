@@ -53,6 +53,9 @@ const title = computed(() => {
   return props.itemTitle || t('announcement.preview.title')
 })
 const cover = computed(() => props.state === 'FULL' ? props.preview?.blogPost?.content?.coverImageUrl : null)
+const bulletinAuthorName = computed(() => props.preview?.sourceType === 'BULLETIN_THREAD'
+  ? props.preview.bulletinThread?.author?.displayName?.trim()
+  : undefined)
 
 watch(() => props.preview, async (value) => {
   imageFailed.value = false
@@ -151,6 +154,13 @@ async function download(id: number | undefined): Promise<void> {
         <i class="pi pi-lock mr-2" aria-hidden="true" />{{ t('announcement.preview.locked') }}
       </div>
       <article v-else-if="state === 'FULL' && preview" class="min-w-0" @error.capture="onImageError">
+        <p
+          v-if="bulletinAuthorName"
+          class="mb-3 break-words text-sm text-surface-600 dark:text-surface-300"
+          data-testid="announcement-preview-author"
+        >
+          {{ bulletinAuthorName }}
+        </p>
         <img v-if="cover" :src="cover" :alt="title" class="mb-4 max-h-80 w-full rounded object-contain">
         <!-- 本文は既存 Markdown renderer/DOMPurify を通した client-only の取得結果。 -->
         <!-- eslint-disable-next-line vue/no-v-html -- サニタイズ済み本文のみ -->
