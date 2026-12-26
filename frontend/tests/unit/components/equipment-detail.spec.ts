@@ -85,10 +85,10 @@ describe('備品詳細', () => {
     const text = wrapper.find('[data-testid="equipment-history"]').text()
     expect(text).toContain('本人')
     // JST の 1 月 2 日 01:00 はロサンゼルスでは 1 月 1 日 08:00。
-    expect(text).toContain('2026/01/01 08:00')
-    expect(text).toContain('2026/01/01 09:00')
+    expect(text).toContain('01/01/2026 08:00')
+    expect(text).toContain('01/01/2026 09:00')
     // 予定日は暦日なので、プロフィール TZ によって 1 月 1 日にならない。
-    expect(text).toContain('2026/01/02')
+    expect(text).toContain('01/02/2026')
     expect(wrapper.find('[data-testid="equipment-next-page"]').exists()).toBe(false)
   })
   it('保存成功後の再取得失敗でも変更通知し、再送を抑止する', async () => {
