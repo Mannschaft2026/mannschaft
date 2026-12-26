@@ -4,12 +4,13 @@
  * API モックなし。実 BE・実 FE・実ブラウザ・実 MySQL で次を確かめる。
  *   - 匿名の投稿者 ID が、ブラウザが受け取る一覧・回答・状態変更の応答と、本人への応答に出ない（非匿名は従来どおり出る）
  *   - 投票は、その意見を見られる人だけができる。見られない人への応答は存在しない番号と本文まで同じ
+ *   - 同じ利用者の同時の投票は1件だけ入り、もう1件は 409 になる
  *   - 取消は、脱退した後も自分の票に対してできる
  *   - 運営用の回答・状態変更は運営宛てだけに効く。運営ダッシュボードの未対応件数は DB と一致する
  *   - 匿名の投稿と投票の BE ログに利用者 ID が出ない
  *
- * 回答・状態変更・運営宛ての投稿は画面で操作する。次は画面が無いので API を直接呼ぶ:
- * チーム・組織宛ての投稿、投票と取消、本人の投稿一覧、運営ダッシュボードの未対応件数。
+ * 回答・状態変更・運営宛ての投稿・未対応件数の確認は画面で行う。次は画面が無いので API を直接呼ぶ:
+ * チーム・組織宛ての投稿、投票と取消、本人の投稿一覧。
  *
  * 前提の在籍・ロールと後始末は検証用 DB へ SQL で行う。消すのは自分が足した行だけ。
  *
@@ -44,6 +45,8 @@ const ACCOUNTS = {
   submitter: 'e2e-user@test.mannschaft.local',
   deputy: 'e2e-dummy-2@test.mannschaft.local',
   member: 'e2e-dummy-3@test.mannschaft.local',
+  /** 対象のチームの SUPPORTER。組織の在籍は beforeAll で足す */
+  supporter: 'e2e-supporter@test.mannschaft.local',
   /** 別のチームだけの MEMBER。対象に在籍させてから、API で脱退する */
   leaver: 'e2e-dummy-20@test.mannschaft.local',
   /** 別のチームの ADMIN */
@@ -59,6 +62,7 @@ const general = messages('ja', 'feedback') as unknown as {
   submit: { title: string; success: string }
   anonymous: { label: string }
   status: Record<string, string>
+  kpi: { open: string }
   inbox: {
     title: string
     anonymous: string
@@ -91,9 +95,10 @@ const row = (id: number) => mysql(`SELECT * FROM feedback_submissions WHERE id =
 const votesOf = (id: number) => count(`feedback_votes WHERE feedback_id = ${id}`)
 const openGeneral = () => count(`feedback_submissions WHERE scope_type = 'GENERAL' AND scope_id IS NULL AND status = 'OPEN'`)
 
+const backendLog = () => readFileSync(env('E2E_BACKEND_LOG'), 'utf8')
 /** BE のログのうち、語句を含む行の本文（時刻・スレッド・クラス名を除く）。 */
 const logged = (text: RegExp) =>
-  readFileSync(env('E2E_BACKEND_LOG'), 'utf8').split('\n').filter((line) => text.test(line)).map((line) => line.replace(/^.*? - /, ''))
+  backendLog().split('\n').filter((line) => text.test(line)).map((line) => line.replace(/^.*? - /, ''))
 
 // ─── 前提 ───────────────────────────────────────────────────────────────────
 type ScopeType = 'TEAM' | 'ORGANIZATION'
@@ -113,10 +118,10 @@ function addRow(table: keyof typeof added, columns: string, values: string, exis
   if (inserted?.[0]) added[table].push(inserted[0])
 }
 
-function join(role: Role, scope: Scope): void {
+function join(role: Role, scope: Scope, kind: 'MEMBER' | 'SUPPORTER' = 'MEMBER'): void {
   const key = [['user_id', userIds[role]], ['scope_type', `'${scope.type}'`], ['scope_id', scope.id]] as const
   addRow('memberships', 'user_id, scope_type, scope_id, role_kind, joined_at',
-    `${key.map(([, v]) => v).join(', ')}, 'MEMBER', NOW()`,
+    `${key.map(([, v]) => v).join(', ')}, '${kind}', NOW()`,
     `${key.map(([c, v]) => `${c} = ${v}`).join(' AND ')} AND left_at IS NULL`)
 }
 
@@ -145,6 +150,7 @@ test.beforeAll(async ({ browser }) => {
     const mine = ((await res.json()) as { data: { id: number; name: string; role: string }[] }).data.find((s) => s.role === 'ADMIN')!
     scopes[type] = { type, id: mine.id, name: mine.name, slug: mysql(`SELECT slug FROM ${path} WHERE id = ${mine.id}`)[0]![0]! }
     for (const role of ['submitter', 'deputy', 'member', 'leaver'] as const) join(role, scopes[type])
+    join('supporter', scopes[type], 'SUPPORTER')
     appointDeputy('deputy', scopes[type])
   }
 })
@@ -402,7 +408,7 @@ async function votables(scope: Scope | null): Promise<Votable> {
 }
 
 for (const [type, label, segment] of [['TEAM', 'チーム', 'teams'], ['ORGANIZATION', '組織', 'organizations']] as const) {
-  test(`${label}宛ての投票: 管理者・投稿者と、公開の回答付きなら在籍メンバーだけができる。脱退後も自分の票は取り消せる`, async ({ browserName: _ }, info) => {
+  test(`${label}宛ての投票: 管理者・投稿者と、公開の回答付きなら在籍者（応援者を含む）だけができる。脱退後も自分の票は取り消せる`, async ({ browserName: _ }, info) => {
     const scope = scopes[type]
     const ids = await votables(scope)
 
@@ -421,9 +427,13 @@ for (const [type, label, segment] of [['TEAM', 'チーム', 'teams'], ['ORGANIZA
     for (const role of ['admin', 'deputy', 'submitter'] as const) {
       for (const id of Object.values(ids)) await expectVote(role, id, true)
     }
-    await expectVote('member', ids.open, false)
-    await expectVote('member', ids.privateResponse, false)
-    await expectVote('member', ids.publicResponse, true)
+    expect(mysql(`SELECT role_kind FROM memberships WHERE user_id = ${userIds.supporter}
+      AND scope_type = '${type}' AND scope_id = ${scope.id} AND left_at IS NULL`)).toEqual([['SUPPORTER']])
+    for (const role of ['member', 'supporter'] as const) {
+      await expectVote(role, ids.open, false)
+      await expectVote(role, ids.privateResponse, false)
+      await expectVote(role, ids.publicResponse, true)
+    }
     for (const role of ['leaver', 'otherAdmin', 'outsider', 'operator'] as const) {
       for (const id of Object.values(ids)) await expectVote(role, id, false)
     }
@@ -435,11 +445,11 @@ for (const [type, label, segment] of [['TEAM', 'チーム', 'teams'], ['ORGANIZA
     const page = await newScopedPage('admin', scope)
     await openScoped(page)
     await expect(rowOf(page, '投票 回答なし').locator('td').nth(3)).toHaveText('3')
-    await expect(rowOf(page, '投票 公開の回答').locator('td').nth(3)).toHaveText('4')
+    await expect(rowOf(page, '投票 公開の回答').locator('td').nth(3)).toHaveText('5')
     await shot(page, info, `${type}-votes`)
     expect((await unvote('member', ids.publicResponse)).status()).toBe(204)
     await openScoped(page)
-    await expect(rowOf(page, '投票 公開の回答').locator('td').nth(3)).toHaveText('3')
+    await expect(rowOf(page, '投票 公開の回答').locator('td').nth(3)).toHaveText('4')
     await page.close()
   })
 }
@@ -458,6 +468,25 @@ test('運営宛ての投票: 運営と投稿者と、公開の回答付きなら
   await expect(rowOf(page, '投票 公開の回答').locator('td').nth(3)).toHaveText(String(ROLES.length))
   await shot(page, info, 'general-votes')
   await page.close()
+})
+
+test('同じ利用者が同時に2回投票すると、201 と 409 が1つずつで票は1件。BE ログに利用者 ID も例外も出ない', async () => {
+  const id = await post(scopes.TEAM, '同時の投票', true)
+  const start = backendLog().length
+  for (let i = 0; i < 10; i++) {
+    const responses = await Promise.all([vote('submitter', id), vote('submitter', id)])
+    expect(responses.map((r) => r.status()).sort(), `${i + 1}回目`).toEqual([201, 409])
+    const rejected = responses.find((r) => r.status() === 409)!
+    expect(((await rejected.json()) as { error: { code: string } }).error.code).toBe('ADMIN_FB_005')
+    expect(votesOf(id)).toBe(1)
+    expect((await unvote('submitter', id)).status()).toBe(204)
+  }
+  const added = backendLog().slice(start)
+  expect(added.match(new RegExp(`フィードバック投票: feedbackId=${id}\\b`, 'g'))).toHaveLength(10)
+  // 一意制約違反まで進むと、MySQL の文言に「意見の番号-利用者 ID」が載る
+  expect(added.split('\n').filter((line) =>
+    line.includes(`${id}-${userIds.submitter}`) || /Duplicate entry|DataIntegrityViolation|uq_fv_feedback_user|Unhandled|userId=/i.test(line),
+  )).toEqual([])
 })
 
 test('未ログイン: 投稿・本人の一覧・投票・取消は 401', async () => {
@@ -492,28 +521,38 @@ test('運営用の回答・状態変更は、チーム・組織宛ての番号�
   }
 })
 
-test('運営ダッシュボードの未対応件数は DB の運営宛ての未対応と一致し、画面で1件対応すると1減る', async () => {
-  const dashboard = async () => {
-    const res = await contexts.operator.request.get(`${BE}/api/v1/system-admin/dashboard`)
-    expect(res.status()).toBe(200)
-    return ((await res.json()) as { data: { openFeedbacks: number } }).data.openFeedbacks
-  }
+test('運営ダッシュボードの未対応件数のカードは DB の運営宛ての未対応と一致し、画面で1件回答すると1減る', async ({ browserName: _ }, info) => {
   const id = await post(null, '件数の確認', false)
-  const before = await dashboard()
+  const before = openGeneral()
   expect(before).toBeGreaterThan(0)
-  expect(before).toBe(openGeneral())
 
   const page = await contexts.operator.newPage()
-  await openSystem(page)
+  /** 運営ダッシュボードを開き、カードの数字を DB・応答と突き合わせる。 */
+  const expectCard = async (expected: number) => {
+    const [res] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/system-admin/dashboard', { timeout: 60_000 }),
+      page.goto('/system-admin', { waitUntil: 'domcontentloaded', timeout: 180_000 }),
+    ])
+    expect(((await res.json()) as { data: { openFeedbacks: number } }).data.openFeedbacks).toBe(expected)
+    await expect(page.getByTestId('system-admin-feedback-kpi-count')).toHaveText(String(expected), { timeout: 60_000 })
+    expect(openGeneral()).toBe(expected)
+  }
+  await expectCard(before)
+  await page.getByTestId('system-admin-feedback-kpi').scrollIntoViewIfNeeded()
+  await shot(page, info, 'dashboard-card')
+
+  // カードから一覧へ移り、そのまま回答する
+  await page.getByTestId('system-admin-feedback-kpi').getByRole('link', { name: general.kpi.open }).click()
+  await page.waitForURL((url) => url.pathname === '/system-admin/feedbacks', { timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: general.inbox.title, exact: true })).toBeVisible({ timeout: 60_000 })
   await rowOf(page, '件数の確認').getByRole('button', { name: general.inbox.respond.title, exact: true }).click()
   const dialog = page.getByRole('dialog', { name: general.inbox.respond.title })
   await fillResponse(dialog, general.inbox.respond.publicResponse, false)
   await patched(page, id, 'respond', () => dialog.getByRole('button', { name: general.inbox.respond.submit, exact: true }).click())
   await toast(page, general.inbox.respond.success)
-  await page.close()
 
-  expect(await dashboard()).toBe(before - 1)
-  expect(openGeneral()).toBe(before - 1)
+  await expectCard(before - 1)
+  await page.close()
 })
 
 // ─── URL 直打ち ─────────────────────────────────────────────────────────────
