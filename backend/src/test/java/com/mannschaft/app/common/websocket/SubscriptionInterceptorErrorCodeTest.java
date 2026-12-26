@@ -76,18 +76,15 @@ class SubscriptionInterceptorErrorCodeTest {
     @DisplayName("緊急休業 確認状況トピック")
     class EmergencyClosure {
 
+        /** 予約管理の門（CMP-261225-0240）。 */
         @Mock
-        private AccessControlService accessControlService;
-
-        @Mock
-        private com.mannschaft.app.common.ScopeContentAccessGate emergencyScopeContentAccessGate;
+        private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
 
         private static final String DEST = "/topic/teams/7/emergency-closures/1/confirmations";
 
         private EmergencyClosureSubscriptionInterceptor newInterceptor() {
             return new EmergencyClosureSubscriptionInterceptor(
-                    new com.mannschaft.app.reservation.ws.EmergencyClosureStompAccess(
-                            accessControlService, emergencyScopeContentAccessGate));
+                    new com.mannschaft.app.reservation.ws.EmergencyClosureStompAccess(reservationManageAccessGate));
         }
 
         @Test
@@ -99,9 +96,9 @@ class SubscriptionInterceptorErrorCodeTest {
         }
 
         @Test
-        @DisplayName("認証済み・ADMIN でない → FORBIDDEN")
+        @DisplayName("認証済み・予約を管理できない → FORBIDDEN")
         void 権限なし() {
-            when(accessControlService.isAdminOrAbove(77L, 7L, "TEAM")).thenReturn(false);
+            when(reservationManageAccessGate.canManage(77L, 7L)).thenReturn(false);
             var interceptor = newInterceptor();
             assertRejected(() -> interceptor.preSend(subscribe(DEST, 77L), channel),
                     StompErrorCode.FORBIDDEN, "臨時休業確認状況の購読権限がありません");

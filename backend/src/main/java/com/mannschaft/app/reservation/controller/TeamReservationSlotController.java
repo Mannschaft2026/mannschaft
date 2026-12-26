@@ -85,7 +85,7 @@ public class TeamReservationSlotController {
      * ({@code from},{@code to})」の排他は Service 層で明示検証する（バインド段階の
      * {@code MissingServletRequestParameterException} に任せない — B3。検証位置・文言の一元管理）。</p>
      *
-     * <p>認可は {@code @PreAuthorize} では表現せず（会員/公開ユーザーが使うため {@code isScopeAdmin} を付けない）、
+     * <p>認可は {@code @PreAuthorize} では表現せず（会員/公開ユーザーが使うため予約管理の門を付けない）、
      * Service 層（{@link ReservationGridService}）で予約閲覧の view ゲート（会員 or 公開）を適用する。
      * 未認証は認証層で 401、非会員かつ非公開は 403（RESERVATION_021）。</p>
      */
@@ -131,7 +131,7 @@ public class TeamReservationSlotController {
             content = @io.swagger.v3.oas.annotations.media.Content(
                     schema = @io.swagger.v3.oas.annotations.media.Schema(
                             implementation = com.mannschaft.app.common.ErrorResponse.class)))
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationSlotResponse>> createSlot(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateSlotRequest request) {
@@ -150,7 +150,7 @@ public class TeamReservationSlotController {
             content = @io.swagger.v3.oas.annotations.media.Content(
                     schema = @io.swagger.v3.oas.annotations.media.Schema(
                             implementation = com.mannschaft.app.common.ErrorResponse.class)))
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationSlotResponse>> updateSlot(
             @PathVariable Long teamId,
             @PathVariable Long slotId,
@@ -165,7 +165,7 @@ public class TeamReservationSlotController {
     @DeleteMapping("/{slotId}")
     @Operation(summary = "スロット削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<Void> deleteSlot(
             @PathVariable Long teamId,
             @PathVariable Long slotId) {
@@ -179,7 +179,7 @@ public class TeamReservationSlotController {
     @PostMapping("/{slotId}/close")
     @Operation(summary = "スロットクローズ")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "クローズ成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationSlotResponse>> closeSlot(
             @PathVariable Long teamId,
             @PathVariable Long slotId,
@@ -194,7 +194,7 @@ public class TeamReservationSlotController {
     @PostMapping("/{slotId}/reopen")
     @Operation(summary = "スロット再開")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "再開成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationSlotResponse>> reopenSlot(
             @PathVariable Long teamId,
             @PathVariable Long slotId) {

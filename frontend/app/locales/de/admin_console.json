@@ -118,7 +118,8 @@
       "reservations": {
         "pending": "Genehmigung ausstehend",
         "today": "Heutige Reservierungen",
-        "fetchFailed": "Reservierungsübersicht konnte nicht geladen werden"
+        "fetchFailed": "Reservierungsübersicht konnte nicht geladen werden",
+        "noPermission": "Sie haben keine Berechtigung, die Anzahl der Reservierungen anzuzeigen"
       },
       "budget": {
         "allocation": "Zugewiesen",

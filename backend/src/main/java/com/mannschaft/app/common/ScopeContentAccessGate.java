@@ -661,6 +661,18 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * {@link #filterActiveMemberKindMembers} の向きを変えたもの: 指定したチーム群のうち、利用者が MEMBER 種別で在籍する有効なチーム
+     * （CMP-261225-0240。在籍条件は同じ）。{@link TeamRecipientAccessQuery#findActiveMemberKindTeams} へ 1 回で委譲する。
+     * 利用者が null・チームが空なら照会せずに空集合。トランザクションを開かない。
+     */
+    public Set<Long> filterTeamsWithActiveMemberKindMembership(Long userId, Collection<Long> teamIds) {
+        if (userId == null || teamIds == null || teamIds.isEmpty()) {
+            return Set.of();
+        }
+        return teamRecipientAccessQuery.findActiveMemberKindTeams(userId, teamIds);
+    }
+
+    /**
      * チームの管理者宛の通知の宛先: 在籍中の ADMIN と、指定した権限を持つ在籍中の DEPUTY_ADMIN を、
      * {@link #filterActiveMemberKindMembers} の在籍条件（MEMBER 種別・在籍のアーカイブなし・SUPPORTER 行なし・
      * 未削除かつ ACTIVE）で絞ったもの（CMP-261216-1048 PR-3。両ロールで条件を揃える）。

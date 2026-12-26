@@ -1,8 +1,7 @@
 package com.mannschaft.app.reservation.ws;
 
-import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import org.junit.jupiter.api.BeforeEach;
-import com.mannschaft.app.common.AccessControlService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +23,6 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -37,11 +35,11 @@ import static org.mockito.Mockito.when;
  *
  * <p>検証観点:</p>
  * <ul>
- *   <li>確認状況トピックの SUBSCRIBE で当該チーム ADMIN（{@code isAdminOrAbove=true}）→ 許可。</li>
- *   <li>確認状況トピックの SUBSCRIBE で当該チーム DEPUTY_ADMIN（{@code isAdminOrAbove=true}）→ 許可。</li>
- *   <li>非 ADMIN/DEPUTY（{@code isAdminOrAbove=false}）→ 拒否。他チーム管理者は teamId 違いで isAdminOrAbove=false に委譲され拒否（IDOR 遮断）。</li>
- *   <li>未認証（session userId=null）→ isAdminOrAbove を呼ばずに拒否（チーム管理者専用）。</li>
- *   <li>確認状況トピック以外（chat/lobby/match live）→ 素通し（isAdminOrAbove を呼ばない）。</li>
+ *   <li>確認状況トピックの SUBSCRIBE で予約を管理できる人（予約管理の門 {@code canManage=true}。CMP-261225-0240）→ 許可。</li>
+ *   <li>予約を管理できない人（{@code canManage=false}。MEMBER・権限のない DEPUTY_ADMIN 等）→ 拒否。他チーム管理者は teamId 違いで
+ *       canManage=false に委譲され拒否（IDOR 遮断）。</li>
+ *   <li>未認証（session userId=null）→ 門を呼ばずに拒否（チーム管理者専用）。</li>
+ *   <li>確認状況トピック以外（chat/lobby/match live）→ 素通し（門を呼ばない）。</li>
  *   <li>臨時休業の名前空間に入るのに確認状況の厳密形に一致しない宛先（confirm・非数値 ID・ワイルドカード）→ INVALID_DESTINATION で拒否（多重防御）。</li>
  *   <li>SUBSCRIBE 以外のコマンド（CONNECT/SEND）→ 素通し。</li>
  * </ul>
@@ -60,11 +58,9 @@ class EmergencyClosureSubscriptionInterceptorTest {
     private static final String CONFIRMATIONS_DESTINATION =
             "/topic/teams/" + TEAM_ID + "/emergency-closures/" + CLOSURE_ID + "/confirmations";
 
+    /** 予約管理の門（CMP-261225-0240。ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN）。 */
     @Mock
-    private AccessControlService accessControlService;
-
-    @Mock
-    private ScopeContentAccessGate scopeContentAccessGate;
+    private ReservationManageAccessGate reservationManageAccessGate;
 
     private EmergencyClosureSubscriptionInterceptor interceptor;
 
@@ -72,7 +68,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
     void setUpInterceptor() {
         // CMP-261124-0159 PR-WS: 判定は送出ガード・再認可と共有する EmergencyClosureStompAccess に置く
         interceptor = new EmergencyClosureSubscriptionInterceptor(
-                new EmergencyClosureStompAccess(accessControlService, scopeContentAccessGate));
+                new EmergencyClosureStompAccess(reservationManageAccessGate));
     }
 
     @Mock
@@ -104,55 +100,55 @@ class EmergencyClosureSubscriptionInterceptorTest {
     }
 
     // ─────────────────────────────────────────────
-    // 購読認可（isAdminOrAbove 委譲）
+    // 購読認可（予約管理の門へ委譲）
     // ─────────────────────────────────────────────
 
     @Test
     @DisplayName("当該チーム ADMIN → 購読許可（メッセージはそのまま通過）")
     void 当該チームADMINで許可() {
-        when(accessControlService.isAdminOrAbove(eq(ADMIN_USER_ID), eq(TEAM_ID), eq("TEAM"))).thenReturn(true);
+        when(reservationManageAccessGate.canManage(eq(ADMIN_USER_ID), eq(TEAM_ID))).thenReturn(true);
         Message<byte[]> msg = subscribeMessage(CONFIRMATIONS_DESTINATION, ADMIN_USER_ID);
 
         Message<?> result = interceptor.preSend(msg, channel);
 
         assertThat(result).isSameAs(msg);
-        verify(accessControlService).isAdminOrAbove(ADMIN_USER_ID, TEAM_ID, "TEAM");
+        verify(reservationManageAccessGate).canManage(ADMIN_USER_ID, TEAM_ID);
     }
 
     @Test
-    @DisplayName("当該チーム DEPUTY_ADMIN → 購読許可（予約一覧 canManage と権限基準統一）")
+    @DisplayName("当該チームの MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN（門が真）→ 購読許可")
     void 当該チームDEPUTY_ADMINで許可() {
-        when(accessControlService.isAdminOrAbove(eq(DEPUTY_USER_ID), eq(TEAM_ID), eq("TEAM"))).thenReturn(true);
+        when(reservationManageAccessGate.canManage(eq(DEPUTY_USER_ID), eq(TEAM_ID))).thenReturn(true);
         Message<byte[]> msg = subscribeMessage(CONFIRMATIONS_DESTINATION, DEPUTY_USER_ID);
 
         Message<?> result = interceptor.preSend(msg, channel);
 
         assertThat(result).isSameAs(msg);
-        verify(accessControlService).isAdminOrAbove(DEPUTY_USER_ID, TEAM_ID, "TEAM");
+        verify(reservationManageAccessGate).canManage(DEPUTY_USER_ID, TEAM_ID);
     }
 
     @Test
-    @DisplayName("MEMBER（isAdminOrAbove=false）→ 購読拒否（MessagingException）")
+    @DisplayName("MEMBER・権限のない DEPUTY_ADMIN（門が偽）→ 購読拒否（MessagingException）")
     void MEMBERで拒否() {
-        when(accessControlService.isAdminOrAbove(eq(MEMBER_USER_ID), eq(TEAM_ID), eq("TEAM"))).thenReturn(false);
+        when(reservationManageAccessGate.canManage(eq(MEMBER_USER_ID), eq(TEAM_ID))).thenReturn(false);
         Message<byte[]> msg = subscribeMessage(CONFIRMATIONS_DESTINATION, MEMBER_USER_ID);
 
         assertThatThrownBy(() -> interceptor.preSend(msg, channel))
                 .isInstanceOf(MessagingException.class);
-        verify(accessControlService).isAdminOrAbove(MEMBER_USER_ID, TEAM_ID, "TEAM");
+        verify(reservationManageAccessGate).canManage(MEMBER_USER_ID, TEAM_ID);
     }
 
     @Test
-    @DisplayName("他チーム ADMIN が別チームの closure を購読 → isAdminOrAbove(他teamId)=false に委譲され拒否（IDOR 遮断）")
+    @DisplayName("他チーム ADMIN が別チームの closure を購読 → 門(他teamId)=false に委譲され拒否（IDOR 遮断）")
     void 他チームADMINは別チームで拒否() {
         String otherDest = "/topic/teams/" + OTHER_TEAM_ID + "/emergency-closures/" + CLOSURE_ID + "/confirmations";
-        // 操作者は TEAM_ID の ADMIN だが、購読先は OTHER_TEAM_ID。OTHER_TEAM_ID に対しては isAdminOrAbove=false。
-        when(accessControlService.isAdminOrAbove(eq(ADMIN_USER_ID), eq(OTHER_TEAM_ID), eq("TEAM"))).thenReturn(false);
+        // 操作者は TEAM_ID の ADMIN だが、購読先は OTHER_TEAM_ID。OTHER_TEAM_ID に対しては門が false。
+        when(reservationManageAccessGate.canManage(eq(ADMIN_USER_ID), eq(OTHER_TEAM_ID))).thenReturn(false);
         Message<byte[]> msg = subscribeMessage(otherDest, ADMIN_USER_ID);
 
         assertThatThrownBy(() -> interceptor.preSend(msg, channel))
                 .isInstanceOf(MessagingException.class);
-        verify(accessControlService).isAdminOrAbove(ADMIN_USER_ID, OTHER_TEAM_ID, "TEAM");
+        verify(reservationManageAccessGate).canManage(ADMIN_USER_ID, OTHER_TEAM_ID);
     }
 
     @Test
@@ -162,7 +158,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
 
         assertThatThrownBy(() -> interceptor.preSend(msg, channel))
                 .isInstanceOf(MessagingException.class);
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     // ─────────────────────────────────────────────
@@ -177,7 +173,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
         Message<?> result = interceptor.preSend(msg, channel);
 
         assertThat(result).isSameAs(msg);
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     @Test
@@ -189,7 +185,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
         Message<?> result = interceptor.preSend(msg, channel);
 
         assertThat(result).isSameAs(msg);
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     @Test
@@ -201,7 +197,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(msg, channel))
                 .isInstanceOfSatisfying(StompRejectedException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     @Test
@@ -213,7 +209,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(msg, channel))
                 .isInstanceOfSatisfying(StompRejectedException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     @Test
@@ -225,7 +221,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
         assertThatThrownBy(() -> interceptor.preSend(msg, channel))
                 .isInstanceOfSatisfying(StompRejectedException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     // ─────────────────────────────────────────────
@@ -240,7 +236,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
         Message<?> result = interceptor.preSend(msg, channel);
 
         assertThat(result).isSameAs(msg);
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     @Test
@@ -251,7 +247,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
         Message<?> result = interceptor.preSend(msg, channel);
 
         assertThat(result).isSameAs(msg);
-        verify(accessControlService, never()).isAdminOrAbove(anyLong(), anyLong(), any());
+        verify(reservationManageAccessGate, never()).canManage(anyLong(), anyLong());
     }
 
     @Test
@@ -260,7 +256,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
         Message<byte[]> msg = subscribeMessage(null, ADMIN_USER_ID);
 
         assertThatCode(() -> interceptor.preSend(msg, channel)).doesNotThrowAnyException();
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     @Test
@@ -277,7 +273,7 @@ class EmergencyClosureSubscriptionInterceptorTest {
                     .isInstanceOfSatisfying(StompRejectedException.class,
                             e -> assertThat(e.getErrorCode()).isEqualTo(StompErrorCode.INVALID_DESTINATION));
         }
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 
     @Test
@@ -288,6 +284,6 @@ class EmergencyClosureSubscriptionInterceptorTest {
         Message<?> result = interceptor.preSend(msg, channel);
 
         assertThat(result).isSameAs(msg);
-        verifyNoInteractions(accessControlService);
+        verifyNoInteractions(reservationManageAccessGate);
     }
 }

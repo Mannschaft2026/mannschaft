@@ -47801,7 +47801,7 @@ export interface paths {
         };
         /**
          * チーム 予約サマリ（管理者レンズ）
-         * @description ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す
+         * @description ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す。予約を管理できない人（MANAGE_RESERVATIONS を持たない DEPUTY 等）には両方の件数を省く
          */
         get: operations["getTeamReservationSummary"];
         put?: never;
@@ -82164,6 +82164,7 @@ export interface components {
         EffectivePermissionsResponse: {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
+            canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;
             scopeAdmin?: boolean;
@@ -89111,9 +89112,15 @@ export interface components {
             placeName?: string;
         };
         AdminReservationSummaryResponse: {
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 承認待ち件数（status=PENDING）。予約を管理できない人には省略する（CMP-261225-0240）
+             */
             pending_count?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 本日の予約数（本日 JST に予約された CONFIRMED/PENDING）。予約を管理できない人には省略する（CMP-261225-0240）
+             */
             today_count?: number;
         };
         ApiResponseAdminReservationSummaryResponse: {

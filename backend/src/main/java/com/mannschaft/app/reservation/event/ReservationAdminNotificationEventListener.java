@@ -1,6 +1,7 @@
 package com.mannschaft.app.reservation.event;
 
 import com.mannschaft.app.admin.service.AdminBusinessAlertService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
@@ -8,7 +9,7 @@ import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationService;
 import com.mannschaft.app.reservation.ApprovalMode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,15 +19,16 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 /**
  * 予約関連イベントに対する管理者通知リスナー（F10.7 業務アラート用）。
  *
- * <p>予約作成・メンバーキャンセル時に ADMIN / MANAGE_RESERVATIONS 権限保有 DEPUTY_ADMIN へ
- * 非同期で通知を送信する。</p>
+ * <p>予約作成・メンバーキャンセル時に、予約を管理できる人（在籍中の ADMIN と MANAGE_RESERVATIONS を持つ在籍中の
+ * DEPUTY_ADMIN）へ非同期で通知を送信する。宛先は {@link ScopeContentAccessGate#listActiveTeamAdminRecipients} で選び、
+ * 予約管理の門（{@link ReservationManageAccessGate}）と同じ人になる（CMP-261225-0240 AC-7。脱退・在籍のアーカイブ・
+ * SUPPORTER 行・凍結・退会猶予・論理削除の人や、在籍を失ってロールだけ残った ADMIN には送らない）。</p>
  *
  * <p>遷移先は {@code /teams/{slug}/reservations}（CMP-261030-0648。FE のルートは slug しか受けない）。
  * slug は宛先ループの前に1回だけ解決し、宛先が0人なら解決しない。slug が null（削除済み・存在しない）
@@ -37,7 +39,8 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class ReservationAdminNotificationEventListener {
 
-    private final UserRoleRepository userRoleRepository;
+    /** 宛先の選定（予約管理の門と同じ基準の正本）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final UserLocaleCache userLocaleCache;
     private final NotificationService notificationService;
     private final AdminBusinessAlertService adminBusinessAlertService;
@@ -156,16 +159,14 @@ public class ReservationAdminNotificationEventListener {
     /**
      * 予約通知の受信者一覧を解決する。
      *
-     * <p>ADMIN 全員 + MANAGE_RESERVATIONS 権限を持つ DEPUTY_ADMIN を OR 集約して返す。</p>
+     * <p>在籍中の ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN（予約管理の門と同じ人。CMP-261225-0240）。</p>
      *
      * @param teamId チームID
      * @return 重複排除済みの受信者ユーザーIDリスト
      */
     private List<Long> resolveReservationRecipients(Long teamId) {
-        List<Long> recipients = new ArrayList<>();
-        recipients.addAll(userRoleRepository.findAdminUserIdsByTeamId(teamId));
-        recipients.addAll(userRoleRepository.findDeputyAdminUserIdsByTeamIdAndPermission(teamId, "MANAGE_RESERVATIONS"));
-        return recipients.stream().distinct().toList();
+        return scopeContentAccessGate.listActiveTeamAdminRecipients(teamId,
+                ReservationManageAccessGate.MANAGE_RESERVATIONS);
     }
 
     /** 自己通知を除いた宛先（操作した本人には送らない）。 */

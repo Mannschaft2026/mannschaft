@@ -57,4 +57,11 @@ public interface TeamRecipientAccessQuery {
      * 両者の在籍条件は同じ文面で、{@code TeamRecipientAccessQueryMembershipParityIT} が同じ状態表で固定する。</p>
      */
     Set<Long> findActiveMemberKindMembers(Long teamId, Collection<Long> userIds);
+
+    /**
+     * {@link #findActiveMemberKindMembers} の向きを変えたもの: 1 人の利用者について、指定チーム群のうち MEMBER 種別で在籍する
+     * チームを一括で判定する（CMP-261225-0240。業務アラートの予約の件数の対象を予約管理の門と同じ在籍条件で絞る）。
+     * native クエリ 1 本で、チーム数に比例しない。在籍条件は {@link #findActiveMemberKindMembers} と同じ定数で組む。
+     */
+    Set<Long> findActiveMemberKindTeams(Long userId, Collection<Long> teamIds);
 }

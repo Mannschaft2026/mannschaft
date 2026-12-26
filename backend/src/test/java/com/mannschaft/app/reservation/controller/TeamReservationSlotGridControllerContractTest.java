@@ -113,6 +113,23 @@ class TeamReservationSlotGridControllerContractTest {
         }
 
         /**
+         * SpEL {@code @reservationManageAccessGate.canManage(...)} の解決に必要な実の予約管理の門（CMP-261225-0240）。
+         * 権限の判定は mock の {@link AccessControlService#hasAdminOrPermissionInScope} に委譲し、在籍の絞り込みは
+         * 最小 context では「候補を全員在籍とみなす」（在籍の判定は {@code ReservationManagePermissionContractIT} が実 DB で担う）。
+         */
+        @Bean
+        com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate(
+                AccessControlService accessControlService) {
+            com.mannschaft.app.common.ScopeContentAccessGate members =
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class);
+            org.mockito.Mockito.when(members.filterActiveMemberKindMembers(
+                            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                    .thenAnswer(inv -> new java.util.HashSet<Long>(inv.getArgument(1)));
+            return new com.mannschaft.app.reservation.service.ReservationManageAccessGate(
+                    accessControlService, members);
+        }
+
+        /**
          * Service 層の BusinessException（COMMON_001＋fieldErrors）を契約どおり 400 の
          * ErrorResponse へ写像するために本体の advice を最小コンテキストへ載せる（B3 観測点）。
          */

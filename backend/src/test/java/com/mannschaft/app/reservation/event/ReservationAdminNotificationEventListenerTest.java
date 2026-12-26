@@ -10,7 +10,7 @@ import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.service.NotificationService;
 import com.mannschaft.app.reservation.ApprovalMode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,7 +66,7 @@ class ReservationAdminNotificationEventListenerTest {
     private static final String NUMERIC_TEAM_URL = ".*/teams/\\d+(/|\\?|$).*";
 
     @Mock
-    private UserRoleRepository userRoleRepository;
+    private ScopeContentAccessGate scopeContentAccessGate;
     @Mock
     private UserLocaleCache userLocaleCache;
     @Mock
@@ -88,7 +88,7 @@ class ReservationAdminNotificationEventListenerTest {
     void setUp() {
         // AC-5: TeamService はコンストラクタで受け取る（フィールド注入ではない）
         listener = new ReservationAdminNotificationEventListener(
-                userRoleRepository, userLocaleCache, notificationService,
+                scopeContentAccessGate, userLocaleCache, notificationService,
                 adminBusinessAlertService, messageSource, teamService);
         lenient().when(userLocaleCache.getLocale(anyLong())).thenReturn("ja");
         lenient().when(messageSource.getMessage(anyString(), any(), anyString(), any(Locale.class)))
@@ -108,16 +108,19 @@ class ReservationAdminNotificationEventListenerTest {
         listenerLogger.setLevel(originalLevel);
     }
 
+    /**
+     * 宛先の正本（{@link ScopeContentAccessGate#listActiveTeamAdminRecipients}。在籍中の ADMIN と MANAGE_RESERVATIONS を持つ
+     * 在籍中の DEPUTY_ADMIN。CMP-261225-0240）が返す人。順は候補の順（ADMIN → DEPUTY）で重複を除いたもの。
+     */
     private void stubRecipients(Long teamId, List<Long> admins, List<Long> deputies) {
+        List<Long> recipients = java.util.stream.Stream.concat(admins.stream(), deputies.stream()).distinct().toList();
         if (teamId == null) {
-            when(userRoleRepository.findAdminUserIdsByTeamId(isNull())).thenReturn(admins);
-            when(userRoleRepository.findDeputyAdminUserIdsByTeamIdAndPermission(isNull(), eq("MANAGE_RESERVATIONS")))
-                    .thenReturn(deputies);
+            when(scopeContentAccessGate.listActiveTeamAdminRecipients(isNull(), eq("MANAGE_RESERVATIONS")))
+                    .thenReturn(recipients);
             return;
         }
-        when(userRoleRepository.findAdminUserIdsByTeamId(teamId)).thenReturn(admins);
-        when(userRoleRepository.findDeputyAdminUserIdsByTeamIdAndPermission(teamId, "MANAGE_RESERVATIONS"))
-                .thenReturn(deputies);
+        when(scopeContentAccessGate.listActiveTeamAdminRecipients(teamId, "MANAGE_RESERVATIONS"))
+                .thenReturn(recipients);
     }
 
     private static ReservationCreatedEvent created(Long teamId, ApprovalMode mode) {

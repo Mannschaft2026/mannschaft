@@ -47,7 +47,7 @@ public class ReservationNotificationRecipientController {
     @GetMapping
     @Operation(summary = "予約通知メール宛先 一覧（フリーミアム状態付き）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<NotificationRecipientListResponse>> listRecipients(
             @PathVariable Long teamId) {
         return ResponseEntity.ok(ApiResponse.of(recipientService.listRecipients(teamId)));
@@ -59,7 +59,7 @@ public class ReservationNotificationRecipientController {
     @PostMapping
     @Operation(summary = "予約通知メール宛先 追加")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<NotificationRecipientResponse>> addRecipient(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateNotificationRecipientRequest request) {
@@ -74,7 +74,7 @@ public class ReservationNotificationRecipientController {
     @PatchMapping("/{recipientId}")
     @Operation(summary = "予約通知メール宛先 更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<NotificationRecipientResponse>> updateRecipient(
             @PathVariable Long teamId,
             @PathVariable UUID recipientId,
@@ -89,7 +89,7 @@ public class ReservationNotificationRecipientController {
     @DeleteMapping("/{recipientId}")
     @Operation(summary = "予約通知メール宛先 削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<Void> deleteRecipient(
             @PathVariable Long teamId,
             @PathVariable UUID recipientId) {

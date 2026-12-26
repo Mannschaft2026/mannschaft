@@ -8,6 +8,8 @@
  * - 表示: 承認待ち件数（導線）/ 本日の予約数。
  * - 導線: /teams/[slug]/admin/reservations（独立した管理画面・SPA遷移）。
  * - API 取得失敗は握りつぶさず注記で表示（症状を隠さない）。
+ * - 予約を管理できない人（CMP-261225-0240）には BE が件数を省略する。省略を 0 と表示せず、件数の行を出さずに
+ *   見る権限がない旨を出す（0 件と区別する）。
  */
 import type { AdminReservationSummary } from '~/types/admin-dashboard-widgets'
 
@@ -28,6 +30,11 @@ let observer: IntersectionObserver | null = null
 
 /** 管理コンソールから独立した予約管理画面へSPA遷移する。 */
 const reservationsRoute = computed(() => `/teams/${props.slug}/admin/reservations`)
+
+/** 件数が返ってきたか（省略＝予約を管理できない人。CMP-261225-0240）。 */
+const hasCounts = computed(
+  () => summary.value?.pendingCount !== undefined || summary.value?.todayCount !== undefined,
+)
 
 async function fetchSummary() {
   if (loaded.value || loading.value) return
@@ -87,6 +94,14 @@ onBeforeUnmount(() => {
       <Message v-else-if="fetchFailed" severity="warn" :closable="false">
         {{ $t('adminConsole.lens.reservations.fetchFailed') }}
       </Message>
+
+      <p
+        v-else-if="loaded && !hasCounts"
+        class="py-2 text-sm text-surface-500"
+        data-testid="admin-reservations-no-permission"
+      >
+        {{ $t('adminConsole.lens.reservations.noPermission') }}
+      </p>
 
       <div v-else-if="loaded" class="flex flex-col gap-3">
         <NuxtLink

@@ -1,9 +1,8 @@
 package com.mannschaft.app.reservation.ws;
 
-import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.websocket.StompAccessKeys;
 import com.mannschaft.app.common.websocket.StompDestinationAuthorizer;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -16,9 +15,10 @@ import java.util.regex.Pattern;
  * STOMP 経路で臨時休業の確認状況 {@code /topic/teams/{teamId}/emergency-closures/{closureId}/confirmations} を
  * 受信してよいかの判定（購読認可・送出直前の判定・既存購読の再認可で共有する述語。CMP-261124-0159 PR-WS・F00 §20.5.5）。
  *
- * <p>当該チームの ADMIN / DEPUTY_ADMIN（{@link AccessControlService#isAdminOrAbove}）であることに、チームの中身を読む
- * 共通の門の親チーム上限（{@link ScopeContentAccessGate#isBeyondTeamContentCap}。非公開チームでは正式メンバー以上）を AND する。
- * 上限で SYSTEM_ADMIN を免除しない。未ログインは受信しない。</p>
+ * <p>予約を管理できる人（{@link ReservationManageAccessGate#canManage}。ADMIN と MANAGE_RESERVATIONS を持つ在籍中の
+ * DEPUTY_ADMIN。CMP-261225-0240）だけが受信する。確認状況の一覧（{@code GET .../confirmations}）と同じ判定で、権限のない
+ * DEPUTY_ADMIN・在籍を失ってロールだけ残った ADMIN・SYSTEM_ADMIN は受信しない。在籍（MEMBER 種別）を要するので、
+ * 親チーム上限（非公開チームでは正式メンバー以上）も満たす。未ログインは受信しない。</p>
  */
 @Component
 @RequiredArgsConstructor
@@ -28,10 +28,7 @@ public class EmergencyClosureStompAccess implements StompDestinationAuthorizer {
     static final Pattern CONFIRMATIONS_DESTINATION = Pattern.compile(
             "^/topic/teams/(\\d+)/emergency-closures/(\\d+)/confirmations$");
 
-    private static final String SCOPE_TEAM = "TEAM";
-
-    private final AccessControlService accessControlService;
-    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ReservationManageAccessGate reservationManageAccessGate;
 
     @Override
     public boolean handles(String destination) {
@@ -56,9 +53,7 @@ public class EmergencyClosureStompAccess implements StompDestinationAuthorizer {
      * @return 受信してよければ true
      */
     boolean permitsTeam(Long userId, long teamId) {
-        return userId != null
-                && accessControlService.isAdminOrAbove(userId, teamId, SCOPE_TEAM)
-                && !scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, SCOPE_TEAM);
+        return userId != null && reservationManageAccessGate.canManage(userId, teamId);
     }
 
     /** 宛先のチーム ID（形に一致しない・数値範囲外は空）。 */

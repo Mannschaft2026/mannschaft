@@ -90,6 +90,10 @@ class AdminBusinessAlertServiceTest {
     @Mock
     private TeamService teamService;
 
+    /** 予約の件数の対象を在籍で絞る門（CMP-261225-0240）。既定は「渡したチームすべてに在籍」。在籍しない扱いは専用ケースで検証。 */
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
     @InjectMocks
     private AdminBusinessAlertService adminBusinessAlertService;
 
@@ -102,6 +106,34 @@ class AdminBusinessAlertServiceTest {
     void setUpWallClock() {
         lenient().when(wallClock.instant()).thenReturn(CURRENT_INSTANT);
         lenient().when(wallClock.getZone()).thenReturn(UserZoneLocalDateTimeParser.SERVER_ZONE);
+        lenient().when(scopeContentAccessGate.filterTeamsWithActiveMemberKindMembership(any(), any()))
+                .thenAnswer(inv -> new java.util.HashSet<Long>(inv.getArgument(1)));
+    }
+
+    @Test
+    @DisplayName("CMP-261225-0240: ADMIN ロールがあってもチームに在籍していなければ（ロールだけ残った ADMIN）予約の件数を数えず、予約の集計も呼ばない")
+    void getSummary_在籍のないADMINには予約の件数を数えない() throws Exception {
+        given(redisTemplate.opsForValue()).willReturn(valueOperations);
+        given(valueOperations.get(CACHE_KEY)).willReturn(null);
+        given(userRoleRepository.findAdminAndDeputyAdminTeamIds(USER_ID)).willReturn(List.of(TEAM_ID));
+        TeamEntity team = TeamEntity.builder().name("テストチーム").build();
+        ReflectionTestUtils.setField(team, "id", TEAM_ID);
+        given(teamRepository.findAllById(List.of(TEAM_ID))).willReturn(List.of(team));
+        given(moduleService.isModuleEnabledForTeams("reservation", List.of(TEAM_ID)))
+                .willReturn(java.util.Map.of(TEAM_ID, true));
+        given(permissionScopeQueryService.findAdminTeamIds(USER_ID, List.of(TEAM_ID)))
+                .willReturn(java.util.Set.of(TEAM_ID));
+        given(scopeContentAccessGate.filterTeamsWithActiveMemberKindMembership(USER_ID, java.util.Set.of(TEAM_ID)))
+                .willReturn(java.util.Set.of());
+        given(chatChannelRepository.findByTeamIdInAndIsInquiryChannelTrue(List.of(TEAM_ID))).willReturn(List.of());
+        given(objectMapper.writeValueAsString(any())).willReturn("{}");
+
+        AdminBusinessAlertSummaryResponse result = adminBusinessAlertService.getSummary(USER_ID);
+
+        AdminBusinessAlertSummaryResponse.TeamAlert teamAlert = result.getData().getTeams().get(0);
+        assertThat(teamAlert.getAlerts().getNewReservations()).isZero();
+        assertThat(teamAlert.getAlerts().getPendingApproval()).isZero();
+        org.mockito.Mockito.verifyNoInteractions(reservationRepository);
     }
 
     // ========================================

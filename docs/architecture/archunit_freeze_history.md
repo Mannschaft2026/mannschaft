@@ -1151,3 +1151,27 @@ D-3T の監査済み例外（`CrossDomainTransactionalTransitiveArchTest.MODULE_
 | D-3（f14374b1） | 同上 | 同上 | 同上 | 1141 → 1140 |
 
 上限定数は規約（返済 PR では変えず、締めレーン L-SHIME が引き下げる）に従い変更しない（実測が上限を下回るだけ）。D-1・D-1 API 境界・D-3T・D-2b・UUID・`stored.rules` は変更していない。ローカルの絞り込み無し `archUnitTest` が自動で消す D-3T の行は範囲外なので元に戻した。
+
+## 2026-12-25 CMP-261225-0240 予約管理の判定を取引の外へ出したことによる削除と署名の付け替え（要マスター裁可）
+
+CMP-261225-0240 PR-2（予約管理を `MANAGE_RESERVATIONS` を持つ副管理者に絞る）。グループの取消と、メニュー一覧で無効メニューを含めるかの判定を、Controller が取引の外で予約管理の門（`ReservationManageAccessGate#canManage`）を評価して引数で渡す形にした（取引の中で役割を判定しない）。予約通知の宛先は `ScopeContentAccessGate#listActiveTeamAdminRecipients` で選ぶようにし、リスナーが `UserRoleRepository` を直接引かなくなった。
+
+| ストア | 入口・クラス | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `ReservationGroupService.cancelGroup(Long, UUID, Long, String)` | `role.repository.RoleRepository`・`role.repository.UserRoleRepository`（2） | 削除（取引の中の管理者判定をなくした） |
+| D-3T（296295dd） | 同上 | `auth.repository.AuditLogRepository`・`team.repository.TeamRepository`（2） | 署名末尾に `boolean`（予約を管理できるか）を足した付け替え。到達先は従来と同じ |
+| D-3T（296295dd） | `ReservationMenuService.listMenus(Long, Long)` | `role.repository.RoleRepository`・`role.repository.UserRoleRepository`（2） | 削除（同上。新しい署名 `listMenus(Long, Long, boolean)` は他ドメインの Repository に到達しない） |
+| D-5（427c445d） | `ReservationAdminNotificationEventListener` | `role.repository.UserRoleRepository`（4） | 削除（宛先の選定を共通の門へ寄せた） |
+
+D-3T は 6 行削除・2 行追加（差し引き −4）、D-5 は 4 行削除。新しい依存先・入口は 0、refreeze はしない。D-1・D-3・D-1 API 境界・UUID・`stored.rules` は変更していない。`cancelGroup` の付け替え 2 行は従来から凍結されていた到達（監査ログ・チーム）のキー改名で、新規の違反ではない。付け替えはマスター裁可待ち。
+
+### 追記（PR #6399 検分指摘 3: 業務アラートの予約の件数の対象を在籍で絞る）
+
+`AdminBusinessAlertService` に、予約管理の門と同じ在籍条件でチーム群を絞るため `common.ScopeContentAccessGate`（越境読み取り専用の認可境界）を注入した。コンストラクタの引数が 1 つ増えたので、従来から凍結されていた同クラスのコンストラクタ由来の行が、署名の文字列だけ変わった。
+
+| ストア | クラス | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-5（427c445d） | `AdminBusinessAlertService.<init>` | `chat.ChatChannelRepository`・`reservation.ReservationRepository`・`role.UserRoleRepository`・`team.TeamRepository`（4） | 署名に `ScopeContentAccessGate` を足した付け替え。依存先は従来と同じ |
+| D-3（f14374b1） | 同上 | 同上（4） | 同上 |
+
+D-5・D-3 とも 4 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。D-3T は変わらない（門は D-3T の認可境界で、展開はそこで止まる）。付け替えはマスター裁可待ち。

@@ -109,14 +109,6 @@ class ReservationViewAccessGuardTest {
     }
 
     @Test
-    @DisplayName("PR-W2: 管理者として閲覧できるかは門の isScopeAdminOrAbove（PR-SA で上限 AND 済み）への委譲")
-    void 管理者判定は門に委譲() {
-        given(scopeContentAccessGate.isScopeAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-
-        assertThat(guard.isScopeAdminOrAbove(TEAM_ID, USER_ID)).isTrue();
-    }
-
-    @Test
     @DisplayName("エラーコードの HTTP マッピングは 403（GlobalExceptionHandler の個別上書き）")
     void エラーコードは403相当() {
         // RESERVATION_021 は Severity.WARN だが GlobalExceptionHandler で 403 に上書きされる契約。

@@ -6,6 +6,7 @@ import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.event.InquiryChannelChangedEvent;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.chat.service.ChatMemberBatchQueryService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.reservation.repository.ReservationRepository;
@@ -63,6 +64,8 @@ public class AdminBusinessAlertService {
     private final ChatChannelRepository chatChannelRepository;
     private final ChatMemberBatchQueryService chatMemberBatchQueryService;
     private final PermissionScopeQueryService permissionScopeQueryService;
+    /** 予約の件数の対象を、予約管理の門と同じ在籍条件で絞る（CMP-261225-0240）。 */
+    private final ScopeContentAccessGate scopeContentAccessGate;
     private final TeamRepository teamRepository;
     private final ModuleService moduleService;
     private final StringRedisTemplate redisTemplate;
@@ -157,10 +160,15 @@ public class AdminBusinessAlertService {
         //    CMP-261103-1225: チームごとの判定（N+1）を、チーム群まとめての 2 クエリへ置き換える
         //    判定条件は旧 isReservationTarget（チームごとに findAdminUserIdsByTeamId /
         //    findDeputyAdminUserIdsByTeamIdAndPermission を呼んでいた）と同一。role ドメインの照会 Service を経由する。
+        //    CMP-261225-0240: 予約管理の門（ReservationManageAccessGate#canManage）と同じく、チームに MEMBER 種別で在籍する
+        //    有効な人に限る（ロールだけ残った ADMIN・退会した DEPUTY_ADMIN には数えない）。在籍の判定は門と同じ正本
+        //    （ScopeContentAccessGate。越境読み取り専用の認可境界）を、チーム群まとめて 1 クエリで引く。
         Set<Long> reservationTargetTeamIds =
                 new HashSet<>(permissionScopeQueryService.findAdminTeamIds(userId, allAdminTeamIds));
         reservationTargetTeamIds.addAll(permissionScopeQueryService.findPermittedTeamIds(
                 userId, allAdminTeamIds, MANAGE_RESERVATIONS_PERMISSION));
+        reservationTargetTeamIds.retainAll(
+                scopeContentAccessGate.filterTeamsWithActiveMemberKindMembership(userId, reservationTargetTeamIds));
 
         // 3. チームエンティティ取得（名前の解決用）
         List<TeamEntity> teams = teamRepository.findAllById(allAdminTeamIds);

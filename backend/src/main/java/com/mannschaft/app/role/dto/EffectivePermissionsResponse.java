@@ -40,4 +40,12 @@ public class EffectivePermissionsResponse {
      * FE の {@code useRoleAccess().canManageScope} が管理者 UI の出し分けに使う（roleName は SYSTEM_ADMIN 優先のため判定に使えない）。
      */
     private final boolean scopeAdminOrDeputy;
+
+    /**
+     * 予約を管理できるか（CMP-261225-0240。{@code ReservationManageAccessGate#canManage} と同じ値）。
+     * ADMIN、または権限グループで MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN で、かつ在籍中の会員種別のときだけ true。
+     * 在籍を失ってロールだけ残った ADMIN は false。予約はチームの機能なので、組織の応答では常に false。
+     * FE の予約管理 UI の出し分けに使う（BE の門と食い違わせないため、FE でロールから組み立てない）。
+     */
+    private final boolean canManageReservations;
 }

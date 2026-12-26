@@ -1,7 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.timezone.TeamTimezoneResolver;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.reservation.CancelledBy;
@@ -111,8 +110,6 @@ class ReservationGroupServiceTest {
     @Mock
     private ReservationPolicyService reservationPolicyService;
     @Mock
-    private AccessControlService accessControlService;
-    @Mock
     private ApplicationEventPublisher eventPublisher;
     @Mock
     private AuditLogService auditLogService;
@@ -160,11 +157,11 @@ class ReservationGroupServiceTest {
                 .willReturn(ApprovalMode.AUTO);
         given(reservationPolicyService.getOrDefault(TEAM_ID))
                 .willReturn(ReservationPolicyEntity.builder().teamId(TEAM_ID).build());
-        given(accessControlService.isAdminOrAbove(anyLong(), eq(TEAM_ID), eq("TEAM"))).willReturn(false);
-        given(accessControlService.isAdminOrAbove(eq(ADMIN_USER_ID), eq(TEAM_ID), eq("TEAM"))).willReturn(true);
-        // 閲覧（getGroup）の管理者判定は PR-SA の門（上限 AND 済み）。既定では ADMIN_USER_ID だけが管理者として閲覧できる
-        org.mockito.Mockito.lenient().when(viewAccessGuard.isScopeAdminOrAbove(eq(TEAM_ID), anyLong())).thenReturn(false);
-        org.mockito.Mockito.lenient().when(viewAccessGuard.isScopeAdminOrAbove(TEAM_ID, ADMIN_USER_ID)).thenReturn(true);
+    }
+
+    /** 予約を管理できるか（Controller が tx の外で門を評価した結果の代わり）。既定では ADMIN_USER_ID だけが真。 */
+    private static boolean canManage(Long userId) {
+        return ADMIN_USER_ID.equals(userId);
     }
 
     /**
@@ -191,7 +188,7 @@ class ReservationGroupServiceTest {
                 reservationRepository, slotRepository, slotService, lineRepository, menuRepository,
                 menuLineRepository, blockedTimeRepository, recurringBlockedTimeRepository, reminderRepository,
                 viewAccessGuard,
-                reservationPolicyService, unavailabilityChecker, accessControlService, eventPublisher,
+                reservationPolicyService, unavailabilityChecker, eventPublisher,
                 auditLogService,
                 org.mockito.Mockito.mock(com.mannschaft.app.reservation.service.ReservationWaitlistService.class),
                 // F03.4.5 §6.4: レートリミットは本テストの対象外のため素通しの mock（判定は
@@ -797,7 +794,7 @@ class ReservationGroupServiceTest {
         void 本人は取得可() {
             stubGroupRows(ReservationStatus.CONFIRMED);
 
-            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID);
+            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID, canManage(USER_ID));
 
             assertThat(response.getGroupId()).isEqualTo(GROUP_ID);
             assertThat(response.getSlotCount()).isEqualTo(2);
@@ -809,7 +806,7 @@ class ReservationGroupServiceTest {
         void 管理者は取得可() {
             stubGroupRows(ReservationStatus.CONFIRMED);
 
-            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID);
+            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID, canManage(ADMIN_USER_ID));
 
             assertThat(response.getGroupId()).isEqualTo(GROUP_ID);
         }
@@ -819,7 +816,7 @@ class ReservationGroupServiceTest {
         void 他人非管理者は040() {
             stubGroupRows(ReservationStatus.CONFIRMED);
 
-            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, OTHER_USER_ID));
+            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, OTHER_USER_ID, canManage(OTHER_USER_ID)));
 
             assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
         }
@@ -829,20 +826,18 @@ class ReservationGroupServiceTest {
         void 上限を越える本人も取得可() {
             stubGroupRows(ReservationStatus.CONFIRMED);
 
-            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID);
+            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID, canManage(USER_ID));
 
             assertThat(response.getGroupId()).isEqualTo(GROUP_ID);
-            verify(viewAccessGuard, never()).isScopeAdminOrAbove(TEAM_ID, USER_ID);
         }
 
         @Test
-        @DisplayName("PR-W2: 在籍を失い ADMIN ロールだけ残った者も上限を越えれば 404=040（ロール単独では通さない）")
-        void 上限を越えるロール残存管理者は040() {
+        @DisplayName("CMP-261225-0240: 予約を管理できない者（権限のない DEPUTY_ADMIN・ロールだけ残った ADMIN 等）は 404=040")
+        void 予約を管理できない者は040() {
             stubGroupRows(ReservationStatus.CONFIRMED);
-            // PR-SA: 門の isScopeAdminOrAbove は上限を AND 済みなので、在籍を失ったロール残存者は偽になる
-            given(viewAccessGuard.isScopeAdminOrAbove(TEAM_ID, ADMIN_USER_ID)).willReturn(false);
 
-            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID));
+            // 門（tx の外）が偽を返した ADMIN ロールの人（在籍を失った等）は、管理者として扱わない
+            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID, false));
 
             assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
         }
@@ -852,7 +847,7 @@ class ReservationGroupServiceTest {
         void 不存在は040() {
             given(reservationRepository.findByGroupIdAndTeamIdOrderById(GROUP_ID, TEAM_ID)).willReturn(List.of());
 
-            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, USER_ID));
+            BusinessException e = catchBusiness(() -> service.getGroup(TEAM_ID, GROUP_ID, USER_ID, canManage(USER_ID)));
 
             assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
         }
@@ -865,7 +860,7 @@ class ReservationGroupServiceTest {
             deleted.softDelete();
             given(menuRepository.findByIdIncludingDeleted(MENU_ID)).willReturn(java.util.Optional.of(deleted));
 
-            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID);
+            ReservationGroupResponse response = service.getGroup(TEAM_ID, GROUP_ID, USER_ID, canManage(USER_ID));
 
             assertThat(response.getMenuName()).isEqualTo("カット");
         }
@@ -893,7 +888,7 @@ class ReservationGroupServiceTest {
                     .willReturn(List.of(pendingReminder, sentReminder));
 
             ReservationGroupCancelResponse response =
-                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, "予定が変わりました");
+                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, "予定が変わりました", canManage(USER_ID));
 
             assertThat(response.status()).isEqualTo("CANCELLED");
             assertThat(response.cancelledBy()).isEqualTo("USER");
@@ -922,7 +917,7 @@ class ReservationGroupServiceTest {
             stubGroupRowsForUpdate(ReservationStatus.CONFIRMED);
 
             BusinessException e = catchBusiness(() ->
-                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, null));
+                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, null, canManage(USER_ID)));
 
             assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.CANCEL_DEADLINE_PASSED);
         }
@@ -941,13 +936,13 @@ class ReservationGroupServiceTest {
             reinitServiceWithClock(Clock.fixed(sameInstant, ZoneOffset.UTC));
             stubGroupRowsForUpdate(ReservationStatus.CONFIRMED);
             ReservationGroupCancelResponse responseUtc =
-                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, "予定が変わりました");
+                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, "予定が変わりました", canManage(USER_ID));
             assertThat(responseUtc.status()).as("UTC Clock: 締切内のためキャンセル成功するはず").isEqualTo("CANCELLED");
 
             reinitServiceWithClock(Clock.fixed(sameInstant, ZoneId.of("Asia/Tokyo")));
             stubGroupRowsForUpdate(ReservationStatus.CONFIRMED);
             ReservationGroupCancelResponse responseTokyo =
-                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, "予定が変わりました");
+                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, "予定が変わりました", canManage(USER_ID));
             assertThat(responseTokyo.status())
                     .as("Clock のゾーン設定が判定結果に漏れ出してはならない（同一瞬間なら UTC と同じ『締切内』判定になるはず）")
                     .isEqualTo("CANCELLED");
@@ -960,7 +955,7 @@ class ReservationGroupServiceTest {
             stubGroupRowsForUpdate(ReservationStatus.CONFIRMED);
 
             ReservationGroupCancelResponse response =
-                    service.cancelGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID, "店都合");
+                    service.cancelGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID, "店都合", canManage(ADMIN_USER_ID));
 
             assertThat(response.cancelledBy()).isEqualTo("ADMIN");
             assertThat(response.cancelledCount()).isEqualTo(2);
@@ -970,12 +965,25 @@ class ReservationGroupServiceTest {
         }
 
         @Test
+        @DisplayName("CMP-261225-0240: 予約を管理できない者（門が偽）は締切内でも他人のグループを取り消せず 404=040")
+        void 予約を管理できない者のキャンセルは040() {
+            List<ReservationEntity> rows = groupRows(ReservationStatus.CONFIRMED);
+            given(reservationRepository.findByGroupIdAndTeamIdForUpdate(GROUP_ID, TEAM_ID)).willReturn(rows);
+
+            BusinessException e = catchBusiness(() ->
+                    service.cancelGroup(TEAM_ID, GROUP_ID, ADMIN_USER_ID, "店都合", false));
+
+            assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
+            assertThat(rows).allSatisfy(r -> assertThat(r.getStatus()).isEqualTo(ReservationStatus.CONFIRMED));
+        }
+
+        @Test
         @DisplayName("G-12: 非本人・非 ADMIN のキャンセルは 404=040（存在秘匿）")
         void 他人のキャンセルは040() {
             stubGroupRowsForUpdate(ReservationStatus.CONFIRMED);
 
             BusinessException e = catchBusiness(() ->
-                    service.cancelGroup(TEAM_ID, GROUP_ID, OTHER_USER_ID, null));
+                    service.cancelGroup(TEAM_ID, GROUP_ID, OTHER_USER_ID, null, canManage(OTHER_USER_ID)));
 
             assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.GROUP_NOT_FOUND);
         }
@@ -986,7 +994,7 @@ class ReservationGroupServiceTest {
             stubGroupRowsForUpdate(ReservationStatus.COMPLETED);
 
             BusinessException e = catchBusiness(() ->
-                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, null));
+                    service.cancelGroup(TEAM_ID, GROUP_ID, USER_ID, null, canManage(USER_ID)));
 
             assertThat(e.getErrorCode()).isEqualTo(ReservationErrorCode.INVALID_RESERVATION_STATUS);
         }

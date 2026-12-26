@@ -620,7 +620,7 @@ public class ReservationService {
      *
      * <p><b>認可</b>: 対象行は {@code findByRecurringSeriesIdAndTeamIdOrderById} で
      * <b>URL の {@code teamId} に属する行だけ</b>を引く。呼び出し元 EP の
-     * {@code @PreAuthorize isScopeAdmin(#teamId)} は {@code teamId} の管理者性しか見ないため、
+     * {@code @PreAuthorize reservationManageAccessGate.canManage(#teamId)} は {@code teamId} の管理者性しか見ないため、
      * 「その teamId の管理者が触れる行の集合」をクエリ側で閉じることで各行に認可を効かせる。</p>
      *
      * <p>PENDING 以外（既に確定・キャンセル済み）はスキップして明細に記録する。

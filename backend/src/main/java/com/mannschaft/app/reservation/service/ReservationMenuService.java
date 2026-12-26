@@ -1,7 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.security.HtmlSanitizer;
@@ -56,28 +55,29 @@ public class ReservationMenuService {
     private final ReservationMenuLineRepository menuLineRepository;
     private final ReservationLineRepository lineRepository;
     private final ReservationViewAccessGuard viewAccessGuard;
-    private final AccessControlService accessControlService;
     private final AuditLogService auditLogService;
 
     /**
      * メニュー一覧を取得する（E-7 可視性）。
      *
-     * <p>view ゲート通過後、ADMIN+ なら無効（is_active=FALSE）も含む全件、
-     * 会員/公開ユーザーは有効メニューのみ（ロールで自動決定・パラメータ改竄面を作らない — §4）。
+     * <p>view ゲート通過後、予約を管理できる人（{@link ReservationManageAccessGate#canManage}。ADMIN と
+     * MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN。CMP-261225-0240）なら無効（is_active=FALSE）も含む全件、
+     * それ以外の会員/公開ユーザーは有効メニューのみ（操作者の権限で自動決定・パラメータ改竄面を作らない — §4）。
+     * 権限の判定は tx の外（Controller）で行い、結果を {@code includeInactive} で受け取る（D-3T）。
      * {@code lineIds} は一括取得（N+1 回避）し、参照先ラインが削除済みの行は内部フィルタで
      * 除外して返す（論理削除ラインの ID を露出させない — §5）。</p>
      *
-     * @param teamId チームID
-     * @param userId 閲覧ユーザーID
+     * @param teamId          チームID
+     * @param userId          閲覧ユーザーID
+     * @param includeInactive 無効メニューも含めるか（操作者が予約を管理できるか。Controller が門で評価した結果）
      * @return メニューレスポンスリスト（display_order, created_at, id の三段ソート）
      */
-    public List<ReservationMenuResponse> listMenus(Long teamId, Long userId) {
+    public List<ReservationMenuResponse> listMenus(Long teamId, Long userId, boolean includeInactive) {
         viewAccessGuard.assertCanView(teamId, userId);
 
         List<ReservationMenuEntity> menus =
                 menuRepository.findByTeamIdAndDeletedAtIsNullOrderByDisplayOrderAscCreatedAtAscIdAsc(teamId);
-        boolean isAdmin = accessControlService.isAdminOrAbove(userId, teamId, "TEAM");
-        if (!isAdmin) {
+        if (!includeInactive) {
             menus = menus.stream().filter(ReservationMenuEntity::getIsActive).toList();
         }
         if (menus.isEmpty()) {
