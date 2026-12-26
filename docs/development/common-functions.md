@@ -15,7 +15,7 @@
 | 2 | FE村6・FE担当（AC2） | `useVillageApi`、`useVillageEventApi`、`useVillageFeatureApi`、`useVillageMatchApi`、`useVillageMembershipApi`、`useVillagePhase3Api`。空文字も省略し、非空時だけ`?`。引数null可。 | 実装: `buildVillageApiQuery`。`frontend/app/utils/apiQuery.spec.ts`で入力不変、null/空/値、代表URLを確認。上記FE検証を実施。 |
 | 3 | BE repairplan・BE担当（AC3） | Item/Scenario/QuoteKanban/BoardHandoverPack共通ヘルパ単体では大小混在の`team(s)`、`organization(s)`、`org(s)`を許可し`Locale.ROOT`を使う。`@RequireRepairPlanModule`のGuardが`org(s)`を先に拒否するAOP順を維持し、HTTP受理範囲を広げない。 | 実装: `RepairPlanScopeNormalizer.normalizeScope`。`RepairPlanScopeNormalizerTest`で`normalizeScope`と`normalizeScopePathSegment`の単体契約を確認。Guard/AOP・If-Match等は6 Controllerの既存25メソッドとクラス注釈のAST一致を確認。 |
 | 4 | BE Dashboard/Timeline・BE担当（AC4） | 別ヘルパで既定ロケール小文字化を維持し、単体では`org(s)`拒否。Guard/AOP順とHTTP受理範囲を維持。 | 実装: `RepairPlanScopeNormalizer.normalizeScopePathSegment`。`RepairPlanScopeNormalizerTest`で単体契約を確認。Guard/AOP・If-Match等は6 Controllerの既存25メソッドとクラス注釈のAST一致を確認。 |
-| 5 | 統合・殿（AC5） | 変更範囲、契約、試験結果を統合。 | FE/BE製品コード合計197行純減。BEと実機・CIの最終結果は実装PRに記録。 |
+| 5 | 統合・殿（AC5） | 変更範囲、契約、試験結果を統合。 | FE/BE製品コード合計197行純減。 |
 
 FE通常と村では省略・URL規則が異なり、BEのスコープ2系統も許容値・大小文字・エラー仕様が異なるため別関数とする。認可、DB、APIインターフェース、例外順序は維持し、I/Oを増やさない。途中失敗は純関数内に閉じ、既存例外を伝搬する。
 
@@ -29,4 +29,11 @@ FE通常と村では省略・URL規則が異なり、BEのスコープ2系統も
 
 ## 承認・依存順
 
-ユーザー承認により、着手台帳#6458の反映待ち中に隔離worktreeで実装・検証を先行。FEとBEは独立して進行可能。実装PRの作成は台帳反映後に行う。実機・CIの最終結果も各実装PRに記録する。
+ユーザー承認により、着手台帳#6458の反映待ち中に隔離worktreeで実装・検証を先行。FEとBEは独立して進行可能。実装PRの作成は台帳反映後に行う。実機・CIの結果は各実装PRに記録する。
+
+
+## 最終検証結果
+
+- BE: Gradle `bootJar` 成功。単体41件、既存関連25件、ArchUnit 40件、整合性2件、計108件すべて成功。実API 72要求（修繕6経路、権限・scope別）は期待値と一致。
+- 実機: クイックメモの作成・検索・削除、村のPC/スマホ検索、修繕タイムライン・カンバン・他チーム拒否・匿名ログイン誘導を確認。FE全20画面の網羅確認ではない。
+- 残件: 既存の組織ヘッダー欠落による400、任期パス違いによる404があり、全画面合格とは扱わない。別課題CMP-261226-1915（台帳PR #6461）。
