@@ -653,6 +653,11 @@ watch([() => props.member, saving], ([member], [previous]) => {
   if (member && member.userId === previous?.userId && !saving.value) reconcileMember()
 })
 
+// 親のメンバー一覧を取り直せたら、失敗したままの読み込み（残ったロックの取り直しを含む）をもう一度試す。
+watch(() => props.sourceReloading === true, (now) => {
+  if (!now && visible.value && props.member && !props.sourceFailed && loadFailed.value) void load()
+})
+
 watch(() => featureFlags.closureState, () => {
   if (visible.value && props.member && disagrees(view.value)) void load()
 })

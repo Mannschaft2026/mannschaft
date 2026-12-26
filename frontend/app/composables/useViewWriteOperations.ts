@@ -194,6 +194,10 @@ interface WriteLock {
   holdsValue: boolean
   /** 値を持たない画面からの書き換え（`foreign`）があり、まだ取り直していない。 */
   foreign: boolean
+  /** 対象の値を権限グループの一覧が持つ（グループの更新・削除・新規作成）。一覧の応答を採用すれば取り直せたことになる。 */
+  listHeld: boolean
+  /** 一覧の応答の採用で解消した（その間に待っていた取り直しは、取った値を採用してよい）。 */
+  adopted?: boolean
   /** 送信を始めずに中止した（待っていた取り直しは、このロックを残し直さない）。 */
   aborted?: boolean
   /** この書き込みが内容を変える一覧のスコープ（`groupListScopes`）。 */
@@ -224,13 +228,20 @@ function sweep(key: string): void {
 }
 /**
  * 画面が権限グループの一覧の応答を採用した（要求番号・世代・表示版の検査をすべて通して表示に反映した）ときにだけ呼ぶ。
- * 同じ一覧を変えた書き込みのうち、その応答の取得を始める（`started`。`nextLoadTick`）前に終わったものの結果待ちの印を
- * 解消する。取得に成功しただけの応答（捨てた応答・送る直前の照合）では呼ばない。
+ * 同じ一覧を変えた書き込みのうち、その応答の取得を始める（`started`。`nextLoadTick`）前に終わったものの、残っている印を
+ * すべて解消する。取得に成功しただけの応答（捨てた応答・送る直前の照合）では呼ばない。
+ *
+ * 一時的な失敗で残ったロックは、ここ（次の取得の成功）で必ず解ける。画面ごとの値の変化の監視に解消を頼らない。
+ * 一覧が値を持たないロック（メンバーの割当）と `foreign` のロックは、値を持つ画面の `fetchLatest` が解く（`hold` の契約）。
  */
 export function confirmAdopted(scopes: string[], started: number): void {
-  for (const key of [...unconfirmedKeys]) {
-    const lock = locks.get(key)
-    if (lock && !writingKeys.has(key) && started > lock.mark && lock.lists.some(scope => scopes.includes(scope))) confirmReloaded(key)
+  for (const [key, lock] of [...locks]) {
+    if (writingKeys.has(key) || started <= lock.mark || !lock.lists.some(scope => scopes.includes(scope))) continue
+    if (lock.listHeld && !lock.foreign) {
+      lock.adopted = true
+      unlock(key)
+    }
+    else if (unconfirmedKeys.has(key)) confirmReloaded(key)
   }
 }
 /** 書き込みより後の内容を読めた。結果待ちの印を外し、値を持たないロックは役目を終える。 */
@@ -521,8 +532,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         throw error
       }
       if (isSuperseded()) return undefined
-      // 取得の間に次の書き込みが始まった（または別の取り直しが解除した）なら、取り直す。
-      if (locks.get(key) !== lock) continue
+      // 取得の間に次の書き込みが始まった（または別の取り直しが解除した）なら、取り直す。一覧の応答の採用で解消した
+      // 場合は、取った値も書き込みより後のものなので採用する。
+      const now = locks.get(key)
+      if (now !== lock && !(now === undefined && lock?.adopted && value !== null)) continue
       if (value === null) keep()
       else unlock(key)
       return value
@@ -561,6 +574,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       mark: 0,
       stale: hold !== 'write' && (locks.get(key)?.stale ?? false),
       foreign: hold === 'foreign' || (locks.get(key)?.foreign ?? false),
+      listHeld: /:(group:\d+|create)$/.test(key),
       lists: listScopes,
     }
     locks.set(key, lock)
