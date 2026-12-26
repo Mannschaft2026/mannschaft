@@ -19,6 +19,10 @@
       "description": "F06.2 ページセクションCRUD"
     },
     {
+      "name": "システム管理 - 稼働モード",
+      "description": "F10.1 メンテナンスモードの参照と即時切替API"
+    },
+    {
       "name": "エラーレポート",
       "description": "F12.5 フロントエンドエラー追跡API"
     },
@@ -1713,6 +1717,10 @@
     {
       "name": "タイムラインミュート",
       "description": "F04.1 ユーザー・チーム等のミュート管理"
+    },
+    {
+      "name": "メンテナンス状態（公開）",
+      "description": "未ログインでも読めるメンテナンスの状態と予告"
     },
     {
       "name": "対戦カード・結果管理",
@@ -15666,6 +15674,56 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/maintenance-mode": {
+      "get": {
+        "tags": [
+          "システム管理 - 稼働モード"
+        ],
+        "summary": "稼働モード取得",
+        "operationId": "getMode",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMaintenanceModeResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "システム管理 - 稼働モード"
+        ],
+        "summary": "稼働モード即時切替",
+        "operationId": "updateMode",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMaintenanceModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "切替成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseMaintenanceModeResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -141193,6 +141251,27 @@
         }
       }
     },
+    "/api/v1/public/maintenance-status": {
+      "get": {
+        "tags": [
+          "メンテナンス状態（公開）"
+        ],
+        "summary": "メンテナンスの状態と予告の取得",
+        "operationId": "getPublicMaintenanceStatus",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePublicMaintenanceStatusResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/public/feature-flags": {
       "get": {
         "tags": [
@@ -176634,6 +176713,50 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "UpdateMaintenanceModeRequest": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
+          },
+          "mode": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiResponseMaintenanceModeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MaintenanceModeResponse"
+          }
+        }
+      },
+      "MaintenanceModeResponse": {
+        "type": "object",
+        "properties": {
+          "changedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changedBy": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "scheduleId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -255110,6 +255233,54 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/MarketListingResponse"
+          }
+        }
+      },
+      "ApiResponsePublicMaintenanceStatusResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PublicMaintenanceStatusResponse"
+          }
+        }
+      },
+      "PublicMaintenanceNoticeResponse": {
+        "type": "object",
+        "properties": {
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "message": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicMaintenanceStatusResponse": {
+        "type": "object",
+        "properties": {
+          "endsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicMaintenanceNoticeResponse"
+            }
           }
         }
       },

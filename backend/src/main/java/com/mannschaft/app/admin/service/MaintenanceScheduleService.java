@@ -4,12 +4,14 @@ import com.mannschaft.app.admin.AdminErrorCode;
 import com.mannschaft.app.admin.AdminMapper;
 import com.mannschaft.app.admin.MaintenanceMode;
 import com.mannschaft.app.admin.MaintenanceStatus;
+import com.mannschaft.app.admin.SystemOperationMode;
 import com.mannschaft.app.admin.dto.CreateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.dto.MaintenanceScheduleResponse;
 import com.mannschaft.app.admin.dto.UpdateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.entity.MaintenanceScheduleEntity;
 import com.mannschaft.app.admin.repository.AdminMaintenanceScheduleRepository;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.CacheEvict;
@@ -39,6 +41,7 @@ public class MaintenanceScheduleService {
 
     private final AdminMaintenanceScheduleRepository repository;
     private final AdminMapper adminMapper;
+    private final MaintenanceModeSwitchService modeSwitchService;
 
     /**
      * メンテナンススケジュール一覧を取得する。
@@ -142,7 +145,7 @@ public class MaintenanceScheduleService {
     }
 
     /**
-     * メンテナンスを手動で開始する。
+     * メンテナンスを手動で開始し、その予定のモードを利用者のアクセスへ反映する。
      *
      * @param id スケジュールID
      * @return 更新後のスケジュール
@@ -158,13 +161,15 @@ public class MaintenanceScheduleService {
 
         entity.changeStatus(MaintenanceStatus.ACTIVE);
         entity = repository.save(entity);
+        modeSwitchService.startSchedule(id, SystemOperationMode.valueOf(entity.getMode().name()),
+                SecurityUtils.getCurrentUserIdOrNull());
 
         log.info("メンテナンス手動開始: id={}", id);
         return adminMapper.toMaintenanceScheduleResponse(entity);
     }
 
     /**
-     * メンテナンスを完了にする。
+     * メンテナンスを完了にし、その予定に由来するモードを通常稼働へ戻す。
      *
      * @param id スケジュールID
      * @return 更新後のスケジュール
@@ -180,6 +185,7 @@ public class MaintenanceScheduleService {
 
         entity.changeStatus(MaintenanceStatus.COMPLETED);
         entity = repository.save(entity);
+        modeSwitchService.finishSchedule(id, SecurityUtils.getCurrentUserIdOrNull());
 
         log.info("メンテナンス完了: id={}", id);
         return adminMapper.toMaintenanceScheduleResponse(entity);

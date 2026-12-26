@@ -1,6 +1,7 @@
 package com.mannschaft.app.config;
 
 import com.mannschaft.app.admin.filter.AdminImpersonationFilter;
+import com.mannschaft.app.admin.filter.MaintenanceModeFilter;
 import com.mannschaft.app.activity.ActivityStatsRateLimitFilter;
 import com.mannschaft.app.advertising.campaign.filter.AdPublicEndpointRateLimitFilter;
 import com.mannschaft.app.analytics.filter.PageViewBeaconRateLimitFilter;
@@ -34,6 +35,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.web.filter.CorsFilter;
 
 /**
  * セキュリティ設定。JwtAuthenticationFilter を UsernamePasswordAuthenticationFilter の前に挿入し、
@@ -74,6 +76,8 @@ public class SecurityConfig {
     private final ObjectProvider<ActivityStatsRateLimitFilter> activityStatsRateLimitFilterProvider;
     /** 早期拒否（403 COMMON_002）の訳付き応答部品（CMP-261113-1507。縮小構成では不在になり得るため遅延解決）。 */
     private final ObjectProvider<EarlyErrorResponseWriter> earlyErrorResponseWriterProvider;
+    /** F10.1 メンテナンスモードの遮断。縮小構成では Bean が無いため遅延解決する。 */
+    private final ObjectProvider<MaintenanceModeFilter> maintenanceModeFilterProvider;
 
     /**
      * F10.1: AdminImpersonationFilter の @Component によるサーブレットフィルター自動登録を無効化。
@@ -261,6 +265,19 @@ public class SecurityConfig {
         return registration;
     }
 
+    /**
+     * F10.1: {@link MaintenanceModeFilter} の @Component によるサーブレットフィルター自動登録を無効化。
+     * Spring Security フィルターチェーン経由（CORS の直後）のみで動作させる。
+     */
+    @Bean
+    @ConditionalOnBean(MaintenanceModeFilter.class)
+    public FilterRegistrationBean<MaintenanceModeFilter> maintenanceModeFilterRegistration(
+            MaintenanceModeFilter filter) {
+        FilterRegistrationBean<MaintenanceModeFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
             VillageInvitationAcceptRateLimitFilter villageInvitationAcceptRateLimitFilter)
@@ -378,6 +395,9 @@ public class SecurityConfig {
                 // 先行リリース A4-1: 範囲外ページの閉鎖状態を未ログイン（SSR 含む）で読む exact GET。
                 // 返すのは匿名許可リストのキーの開閉のみ（PublicFeatureFlagController）。
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/feature-flags").permitAll()
+                // F10.1 メンテナンスの状態と予告（未ログイン・SSR を含む画面が読む exact GET。内部 ID・作成者は返さない）。
+                // PublicApiRateLimitFilter の MAINTENANCE_STATUS zone（300/min/IP・120/min/user）でレート制限あり。
+                .requestMatchers(HttpMethod.GET, "/api/v1/public/maintenance-status").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/public/teams/*/posts/*").permitAll()
@@ -617,6 +637,13 @@ public class SecurityConfig {
                     org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter
                         .ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
             .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+
+        // F10.1 メンテナンスモード: CORS の直後・JWT 認証より前に置く。期限切れトークンにも 401 でなく 503 を返し、
+        // 更新の連発を防ぐ。503 にも CORS ヘッダーが付く。
+        MaintenanceModeFilter maintenanceModeFilter = maintenanceModeFilterProvider.getIfAvailable();
+        if (maintenanceModeFilter != null) {
+            http.addFilterAfter(maintenanceModeFilter, CorsFilter.class);
+        }
 
         // F01.9 保護者同意ゲート: JWT 認証直後に動かし、確定した SecurityContext の ppc クレームを見て
         // 保護者同意待ちユーザーの許可リスト外 API を 403 AUTH_070 で遮断する（401 は返さない）。

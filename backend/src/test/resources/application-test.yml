@@ -69,6 +69,10 @@ management:
         enabled: true
 
 mannschaft:
+  # CMP-261224-2207: 稼働モードをメモリに持つ時間。本番は未設定＝5秒。テストでは期限切れの読み直し（DB 1本）が要求に重なって
+  # SQL の本数を数えるテストが時刻で揺れないよう長くする。状態を変えるメンテナンスの試練は holder.expire() で読み直させる。
+  maintenance:
+    memory-ttl: 1d
   # F09.18: テスト環境では実 SES を叩かない（simulate=true でログのみ送信）
   email:
     simulate: true

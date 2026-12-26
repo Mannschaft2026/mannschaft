@@ -2735,6 +2735,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/maintenance-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 稼働モード取得 */
+        get: operations["getMode"];
+        /** 稼働モード即時切替 */
+        put: operations["updateMode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/incident-banners/{id}": {
         parameters: {
             query?: never;
@@ -42219,6 +42237,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/maintenance-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** メンテナンスの状態と予告の取得 */
+        get: operations["getPublicMaintenanceStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/feature-flags": {
         parameters: {
             query?: never;
@@ -56745,6 +56780,23 @@ export interface components {
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
+        };
+        UpdateMaintenanceModeRequest: {
+            message?: string;
+            mode?: string;
+        };
+        ApiResponseMaintenanceModeResponse: {
+            data?: components["schemas"]["MaintenanceModeResponse"];
+        };
+        MaintenanceModeResponse: {
+            /** Format: date-time */
+            changedAt?: string;
+            /** Format: int64 */
+            changedBy?: number;
+            message?: string;
+            mode?: string;
+            /** Format: int64 */
+            scheduleId?: number;
         };
         IncidentBannerRequest: {
             /** Format: date-time */
@@ -85452,6 +85504,24 @@ export interface components {
         ApiResponseMarketListingResponse: {
             data?: components["schemas"]["MarketListingResponse"];
         };
+        ApiResponsePublicMaintenanceStatusResponse: {
+            data?: components["schemas"]["PublicMaintenanceStatusResponse"];
+        };
+        PublicMaintenanceNoticeResponse: {
+            /** Format: date-time */
+            endsAt?: string;
+            message?: string;
+            mode?: string;
+            /** Format: date-time */
+            startsAt?: string;
+            title?: string;
+        };
+        PublicMaintenanceStatusResponse: {
+            /** Format: date-time */
+            endsAt?: string;
+            mode?: string;
+            upcoming?: components["schemas"]["PublicMaintenanceNoticeResponse"][];
+        };
         ApiResponseListPublicFeatureFlagResponse: {
             data?: components["schemas"]["PublicFeatureFlagResponse"][];
         };
@@ -98944,6 +99014,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMaintenanceModeResponse"];
+                };
+            };
+        };
+    };
+    updateMode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMaintenanceModeRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseMaintenanceModeResponse"];
+                };
             };
         };
     };
@@ -174070,6 +174184,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListRecruitmentCategoryResponse"];
+                };
+            };
+        };
+    };
+    getPublicMaintenanceStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublicMaintenanceStatusResponse"];
                 };
             };
         };

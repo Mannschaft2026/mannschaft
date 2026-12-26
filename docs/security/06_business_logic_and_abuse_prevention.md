@@ -207,6 +207,8 @@ auth 系の既存 Valkey fail-open（`AuthService` / `AuthTokenService`）と同
 | #2494 | `AnnouncementReadRateLimitFilter` | 単件既読 `POST /api/v1/(teams\|organizations)/{id}/announcements/{id}/read` — **60 req/分・ユーザー**<br>一括既読 `POST .../announcements/read-all` — **5 req/分・ユーザー** | 単件は §4.2「認証済み WRITE 系」の標準値（設計書 F02.6 §6.4 の想定 100 req/分は標準の上限目安を超えるため 60 に丸めた）。一括は設計書 F02.6 §6.4 の想定値そのまま — 1 リクエストで最大 10,000 行の `INSERT` を伴う重い操作なので標準（送信系 10 req/分）より厳しい側を採る。zone を分けているのは単件の連打が一括の枠を食い潰さないため |
 | CMP-261010-1128 | `SupporterEntryRateLimitFilter` | サポーター申請の入口 `GET /api/v1/(teams\|organizations)/{slug}/supporter-entry` と申請 `POST /api/v1/(teams\|organizations)/{slug}/follow` — **30 回／1 時間・ユーザー（チーム・組織・入口 GET・申請 POST を合わせた 1 つの枠）** | 認証済みのみ数える（`u:{userId}`。未認証は消費せず 401。IP 枠に振り替えない）。閲覧できない人にも名前を返す入口なので、slug の総当たりによる名前の列挙を抑える。値は御裁可 E1（2026-12-23）: 入口は詳細が拒否されたページを開くたびに 1 回消費する（子ルートの移動でも消費しうる）ので、招待 URL や複数の限定公開チームを行き来する普通の利用を妨げない幅として、前例 `TeamOrgApplicationRateLimitFilter`（10 回／時。申請 POST だけ）の 3 倍。総当たりは 1 アカウント 1 日 720 件に抑えられる（時間をかけた列挙は残る。管理者が受け入れを ON にした範囲に限り、設定欄の注意書きで知らせる）。消費は存在・不在・資格の有無・閉鎖中で同じ。`DELETE …/follow`・`GET …/follow/status` は対象外（取消カードの判定で枠を減らさない）。超過は 429（`Retry-After`・`X-RateLimit-*`）で Controller を実行しない。上限ちょうど（30 回目）は通常の応答、次の 31 回目が 429。F01.2 の設計表に残っていた `POST …/follow` 単独の 10 req/min は実装が無く、この共通枠に統合した（follow 専用の別枠は設けない） |
 
+`PublicApiRateLimitFilter` の専用枠（CMP-261224-2207）: `MAINTENANCE_STATUS` — 公開のメンテナンス状態 `GET /api/v1/public/maintenance-status` は未ログイン **300 回/分/IP**、ログイン済み **120 回/分/利用者**。停止中の画面が定期的に読むため、低リスク系の枠（未ログイン 30 回/分）と共用しない。
+
 注: Bucket4j 依存自体は `ResumeExportService` / 天気 API クライアント等のフィルタ外用途で
 正当に使用が残るため build.gradle からは除去しない。
 
