@@ -1,23 +1,22 @@
-import type { CopyPreviewItem } from '~/types/annual-plan'
 import { formatCalendarWeekday } from '~/utils/localDate'
 
 type Translate = (key: string, named?: Record<string, unknown>) => string
 
-const nthOfMonth = (isoDateTime: string) => Math.ceil(Number(isoDateTime.slice(8, 10)) / 7)
+const WEEKDAYS = '月火水木金土日'
+const SAME_WEEKDAY_NOTE = /^第([1-5])([月火水木金土日])曜日(（最終\2曜日にフォールバック）)?$/
 
 /**
- * 前年度コピーの日付調整の説明（例: 第2月曜日）を、表示言語で組み立てる。
+ * 前年度コピーの日付調整の説明（例: 第2月曜日）を、表示言語にする。
  *
- * BE の dateShiftNote は日本語の固定文なので、同じ内容をコピー元とコピー先の日付から作る。
- * 「同じ第N曜日」以外の調整方法では、BE の文をそのまま返す。
+ * BE（ScheduleAnnualCopyService.calculateSameWeekdayShift）の dateShiftNote は日本語の固定文で、東京の日付から作られる。
+ * 応答の日時は利用者のタイムゾーンに変換済みで、日付がずれることがあるため、日時からは計算し直さず BE の文を読み取る。
+ * 読み取れない文は、そのまま返す。
  */
-export function annualPlanShiftNote(item: CopyPreviewItem, mode: string, locale: string, t: Translate): string {
-  if (!item.dateShiftNote || mode !== 'SAME_WEEKDAY') return item.dateShiftNote ?? ''
-  const nth = nthOfMonth(item.sourceStartAt)
-  const weekday = formatCalendarWeekday(item.sourceStartAt.slice(0, 10), locale)
-  const note = t(`scope_pages.annual_plan.nth_weekday.${nth}`, { weekday })
-  // コピー先の月に第5曜日が無いときは、BE がその月の最後の同じ曜日へ寄せている。
-  return nthOfMonth(item.suggestedStartAt) === nth
-    ? note
-    : t('scope_pages.annual_plan.moved_to_last', { note, weekday })
+export function annualPlanShiftNote(dateShiftNote: string, locale: string, t: Translate): string {
+  const matched = SAME_WEEKDAY_NOTE.exec(dateShiftNote)
+  if (!matched) return dateShiftNote
+  // 2024-01-01 は月曜日。曜日名だけを取り出すための基準日。
+  const weekday = formatCalendarWeekday(`2024-01-0${WEEKDAYS.indexOf(matched[2]!) + 1}`, locale)
+  const note = t(`scope_pages.annual_plan.nth_weekday.${matched[1]}`, { weekday })
+  return matched[3] ? t('scope_pages.annual_plan.moved_to_last', { note, weekday }) : note
 }

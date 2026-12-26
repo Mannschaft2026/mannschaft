@@ -27,7 +27,6 @@ const showPreviewDialog = ref(false)
 const copyLoading = ref(false)
 const previewLoading = ref(false)
 const previewItems = ref<CopyPreviewItem[]>([])
-const previewShiftMode = ref('')
 
 const yearOptions = computed(() => [selectedYear.value - 1, selectedYear.value, selectedYear.value + 1])
 
@@ -68,7 +67,6 @@ async function loadPreview() {
       selectedYear.value,
     )
     previewItems.value = preview.items
-    previewShiftMode.value = preview.dateShiftMode
     showCopyDialog.value = false
     showPreviewDialog.value = true
   } catch {
@@ -245,7 +243,7 @@ onGateOk(loadData)
                   <p class="text-sm font-medium truncate">{{ item.title }}</p>
                   <p class="text-xs text-surface-400">
                     {{ formatDate(item.suggestedStartAt) }}
-                    <span v-if="item.dateShiftNote" class="ml-1 text-surface-300">{{ $t('scope_pages.annual_plan.shift_note', { note: annualPlanShiftNote(item, previewShiftMode, locale, t) }) }}</span>
+                    <span v-if="item.dateShiftNote" class="ml-1 text-surface-300">{{ $t('scope_pages.annual_plan.shift_note', { note: annualPlanShiftNote(item.dateShiftNote, locale, t) }) }}</span>
                   </p>
                   <p v-if="item.conflict" class="text-xs text-red-500">
                     {{ $t('annual_plan.conflict_with', { title: item.conflict.existingTitle }) }}

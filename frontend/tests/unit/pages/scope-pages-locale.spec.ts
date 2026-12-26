@@ -19,6 +19,7 @@ import TeamTimeline from '~/pages/teams/[slug]/timeline.vue'
 import TeamTimetable from '~/pages/teams/[slug]/timetable.vue'
 import OrgTeamSearch from '~/pages/organizations/[slug]/teams/search.vue'
 import Statistics from '~/pages/teams/[slug]/school-attendance/statistics.vue'
+import { annualPlanShiftNote } from '~/utils/annualPlanShiftNote'
 import MonthlyAttendanceStatsChart from '~/components/school/MonthlyAttendanceStatsChart.vue'
 
 /**
@@ -115,7 +116,7 @@ const button = async (w: Wrapper, label: string, index = 0) => {
 }
 
 const previewItem = (over: Record<string, unknown> = {}) => ({
-  sourceScheduleId: 1, title: 'A', sourceStartAt: '2025-05-12T09:00:00', sourceEndAt: null, suggestedStartAt: '2026-05-11T09:00:00', suggestedEndAt: null,
+  sourceScheduleId: 1, title: 'A', sourceStartAt: '2025-05-12T00:00:00+09:00', sourceEndAt: null, suggestedStartAt: '2026-05-11T00:00:00+09:00', suggestedEndAt: null,
   dateShiftNote: '第2月曜日', eventCategory: null, allDay: false, conflict: null, ...over,
 })
 
@@ -129,6 +130,8 @@ beforeEach(() => {
       previewItem({ sourceScheduleId: 2, title: 'B', sourceStartAt: '2025-06-30T09:00:00', suggestedStartAt: '2026-06-29T09:00:00', dateShiftNote: '第5月曜日', conflict: { type: 'X', existingScheduleId: 3, existingTitle: 'Old' } }),
       previewItem({ sourceScheduleId: 3, title: 'C', sourceStartAt: '2025-03-31T09:00:00', suggestedStartAt: '2026-03-30T09:00:00', dateShiftNote: '第5月曜日' }),
       previewItem({ sourceScheduleId: 4, title: 'D', sourceStartAt: '2025-12-29T09:00:00', suggestedStartAt: '2026-12-28T09:00:00', dateShiftNote: '第5月曜日（最終月曜日にフォールバック）' }),
+      // 東京以外の利用者には、日付が1日ずれた日時が届く（東京では 2025-04-08 → 2026-04-14 の第2火曜日）。
+      previewItem({ sourceScheduleId: 5, title: 'E', sourceStartAt: '2025-04-07T11:00:00-04:00', suggestedStartAt: '2026-04-13T11:00:00-04:00', dateShiftNote: '第2火曜日' }),
     ],
   })
   api.getFiscalYears!.mockResolvedValue({ data: [{ id: 1 }] })
@@ -140,17 +143,17 @@ beforeEach(() => {
 
 describe.each(locales)('チームと組織の小さな画面（%s）', (locale) => {
   const mon = { ja: '月', en: 'Mon', zh: '周一', ko: '월', es: 'lun', de: 'Mo' }[locale]
+  const tue = { ja: '火', en: 'Tue', zh: '周二', ko: '화', es: 'mar', de: 'Di' }[locale]
 
   it.each([['組織', OrgAnnualPlan], ['チーム', TeamAnnualPlan]] as const)('%sの年間計画: コピー済みの札と、コピー前の注記・重複が表示言語で出る', async (_, page) => {
     const { wrapper } = await render(page, locale)
     expect(attr(wrapper, 'value')).toEqual([text(locale, 'scope_pages.annual_plan.copied_badge')])
-    const labels = attr(wrapper, 'label')
-    await button(wrapper, labels.includes(text(locale, 'annual_plan.copy_preview')) ? text(locale, 'annual_plan.copy_preview') : text(locale, 'annual_plan.copy_execute'))
+    await button(wrapper, text(locale, 'annual_plan.copy_preview'))
     assertClean(wrapper, locale)
-    const nth = (n: number) => text(locale, `scope_pages.annual_plan.nth_weekday.${n}`, { weekday: mon })
+    const nth = (n: number, weekday = mon) => text(locale, `scope_pages.annual_plan.nth_weekday.${n}`, { weekday })
     const wrap = (note: string) => text(locale, 'scope_pages.annual_plan.shift_note', { note })
     const moved = text(locale, 'scope_pages.annual_plan.moved_to_last', { note: nth(5), weekday: mon })
-    expect(wrapper.findAll('span.ml-1').map(e => squash(e.text()))).toEqual([wrap(nth(2)), wrap(nth(5)), wrap(nth(5)), wrap(moved)])
+    expect(wrapper.findAll('span.ml-1').map(e => squash(e.text()))).toEqual([wrap(nth(2)), wrap(nth(5)), wrap(nth(5)), wrap(moved), wrap(nth(2, tue))])
     expect(wrapper.findAll('p.text-red-500').map(e => squash(e.text()))).toEqual([text(locale, 'annual_plan.conflict_with', { title: 'Old' })])
   })
 
@@ -187,7 +190,7 @@ describe.each(locales)('チームと組織の小さな画面（%s）', (locale) 
     expect(labels()).toEqual(expected(other))
   })
 
-  it('店舗検索の業種の選択肢', async () => {
+  it('チーム検索の業種の選択肢', async () => {
     const { wrapper } = await render(OrgTeamSearch, locale)
     const list = wrapper.findAllComponents({ name: 'Select' }).at(-1)!.vm.$attrs.options as { label: string, value: string }[]
     const codes = ['CLUB', 'CLINIC', 'CLASS', 'COMMUNITY', 'COMPANY', 'FAMILY', 'RESTAURANT', 'BEAUTY', 'STORE', 'VOLUNTEER', 'NEIGHBORHOOD', 'CONDO', 'OTHER']
@@ -208,6 +211,17 @@ describe.each(locales)('チームと組織の小さな画面（%s）', (locale) 
 it('組織のファイル共有は、公開 ID ではなく数値 ID でフォルダを開く', async () => {
   const { wrapper } = await render(OrgFiles, 'ja')
   expect(wrapper.findComponent({ name: 'FileBrowser' }).vm.$attrs['scope-id']).toBe('7')
+})
+
+it('コピーの注記: 日本語は BE の文と同じになり、読み取れない文はそのまま出す', () => {
+  const t = (key: string, named: Record<string, unknown> = {}) => text('ja', key, named as Record<string, string>)
+  for (const note of ['第1月曜日', '第2火曜日', '第3水曜日', '第4木曜日', '第5金曜日', '第1土曜日', '第5日曜日（最終日曜日にフォールバック）', '+365日シフト'])
+    expect(annualPlanShiftNote(note, 'ja', t)).toBe(note)
+})
+
+it('新しい辞書は6言語とも nuxt.config.ts に登録されている', () => {
+  const config = readFileSync(resolve(process.cwd(), 'nuxt.config.ts'), 'utf8')
+  expect(locales.filter(l => !config.includes(`'${l}/scope_pages.json'`))).toEqual([])
 })
 
 it('日本語の表示は、これまでの文言のまま', () => {

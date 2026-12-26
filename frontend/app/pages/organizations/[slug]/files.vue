@@ -17,7 +17,7 @@ const { data: org, pending } = await useAsyncData(`org-files-${orgSlug}`, () =>
 <template>
   <div>
     <PageHeader :title="$t('file_sharing.teamPageTitle')" />
-    <template v-if="!pending && org">
+    <template v-if="!pending && org && org.numericId != null">
       <!-- scope-id には数値 ID が必要。org.id は公開 ID（slug）なので numericId を使う（チーム側の files.vue と同じ） -->
       <FileBrowser scope-type="ORGANIZATION" :scope-id="String(org.numericId)" />
     </template>

@@ -5,7 +5,7 @@ const route = useRoute()
 const orgSlug = String(route.params.slug)
 const { getSummary, getFiscalYears } = useBudgetApi()
 const { showError } = useNotification()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const summary = ref<BudgetSummary | null>(null)
 const loading = ref(false)
 async function load() {
@@ -34,19 +34,19 @@ onMounted(() => load())
         <SectionCard>
           <p class="text-sm text-surface-500">{{ $t('scope_pages.budget.total_income') }}</p>
           <p class="text-2xl font-bold text-primary">
-            ¥{{ summary.totalIncome.toLocaleString() }}
+            ¥{{ summary.totalIncome.toLocaleString(locale) }}
           </p>
         </SectionCard>
         <SectionCard>
           <p class="text-sm text-surface-500">{{ $t('scope_pages.budget.total_expense') }}</p>
           <p class="text-2xl font-bold text-red-600">
-            ¥{{ summary.totalExpense.toLocaleString() }}
+            ¥{{ summary.totalExpense.toLocaleString(locale) }}
           </p>
         </SectionCard>
         <SectionCard>
           <p class="text-sm text-surface-500">{{ $t('budget_accounting.balance') }}</p>
           <p class="text-2xl font-bold text-green-600">
-            ¥{{ summary.balance.toLocaleString() }}
+            ¥{{ summary.balance.toLocaleString(locale) }}
           </p>
         </SectionCard>
       </div>
