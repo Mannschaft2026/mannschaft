@@ -77,7 +77,17 @@ function roleLabel(role: string | null | undefined): string {
 const toast = useToast()
 const { error: notifyError } = useNotification()
 const dismiss = useDialogDismissal()
-const scopeFetch = useScopeFetch()
+/** 403・404 を親に知らせたか（親の取り直しのたびに読み直して知らせ直すと終わらないので、1 回にする）。 */
+let deniedNotified = false
+// 開いたまま取得失敗の表示にする（再試行できる）。見せていた内容と入力は捨てる。
+const scopeFetch = useScopeFetch(() => {
+  forgetInput()
+  snapshot.value = null
+  loadFailed.value = true
+  if (deniedNotified) return
+  deniedNotified = true
+  emit('reloadTarget')
+})
 /** 取得を始めたスコープを、もう表示していない。 */
 const leftScope = (type: 'team' | 'organization', slug: string) => () =>
   (props.scopeType ?? 'team') !== type || props.teamSlug !== slug
@@ -497,6 +507,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
         if (initial.has(group.id)) consent.initial(group)
       }
     }
+    deniedNotified = false
     screenSelection = initial !== null && !unknownIds.value
     if (carried) restoreIntent(carried, fetchedGroups, initial !== null)
     invalidateChanged(fetchedGroups)
@@ -513,10 +524,6 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
 }
 
 const listScopes = () => groupListScopes(props.scopeType ?? 'team', props.scopeId, props.teamSlug)
-// 破棄した後は、待っていた読み込みの続きを取りに行かない。
-onScopeDispose(() => {
-  requestSeq++
-})
 /** 開いている間に削除され、選択から外したグループの名前。 */
 const removedNames = ref<string[]>([])
 let listSeq = 0
@@ -567,7 +574,7 @@ async function adoptGroupList(context: MemberContext, seq: number, superseded: (
       started = pending.tick
       return pending.response
     }, superseded)
-    if (!response) return
+    if (!response || superseded()) return
     listStale.value = false
     const existing = new Set(response.data.data.map(g => g.id))
     const gone = [...selected.value].filter(id => !existing.has(id)).map(groupName)
@@ -604,6 +611,7 @@ watch(
   [visible, () => props.member?.userId, () => props.teamSlug, () => props.scopeType, () => props.scopeId],
   () => {
     writes.invalidate()
+    deniedNotified = false
     if (!visible.value) {
       forgetInput()
       consentedFor = null
@@ -645,6 +653,8 @@ function reconcileMember() {
 // 開いたまま親が同じメンバーの値を差し替えた場合（相手の切替・開閉は上の監視が扱う）。保存中に届いた分は、
 // 操作の結末（成功・失敗・失効）にかかわらず、保存が解けた時点で照合する。
 watch([() => props.member, saving], ([member], [previous]) => {
+  // 保存が解けただけ（親の行は同じ）なら、拒否された表示を読み直しで消さない。
+  if (deniedNotified && member === previous) return
   if (member && member.userId === previous?.userId && !saving.value) reconcileMember()
 })
 

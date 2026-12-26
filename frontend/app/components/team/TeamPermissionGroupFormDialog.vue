@@ -92,7 +92,13 @@ const { t } = useI18n()
 const { listPermissionCatalogWithView } = usePermissionCatalogApi()
 const { isStale } = useConsistentViewFetch()
 const { syncClosure } = useExtendedScopeView()
-const scopeFetch = useScopeFetch()
+const dismiss = useDialogDismissal()
+const scopeFetch = useScopeFetch(() => {
+  dismiss('forbidden', visible.value, () => {
+    visible.value = false
+  })
+  emit('reload')
+})
 /** 取得を始めたスコープを、もう表示していない。 */
 function leftScope() {
   const type = props.scopeType ?? 'team'
@@ -307,7 +313,6 @@ watch(
   { immediate: true },
 )
 
-const dismiss = useDialogDismissal()
 /** 別の場所で変わったと確定して、保存を止めている。 */
 const isKnownChanged = () => outdated.value && outdatedKind.value !== 'unknown'
 /**

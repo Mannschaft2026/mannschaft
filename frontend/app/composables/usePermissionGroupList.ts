@@ -124,7 +124,8 @@ export function usePermissionGroupList<T, E = never>(
         started = nextLoadTick()
         return fetcher(superseded)
       }, superseded)
-      if (!response) return 'discarded'
+      // 取得の中の確認からここまでに、後の取得や破棄が入りうる。反映の直前に同期して確かめる。
+      if (!response || superseded()) return 'discarded'
       groups.value = response.data.data
       extra.value = response.data.extra
       view.value = response.view

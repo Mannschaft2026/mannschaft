@@ -184,7 +184,7 @@ async function resolveEditable(isSuperseded: () => boolean): Promise<Exclude<Edi
     const affiliation = await live(() => findMyAffiliation(type, String(apiScopeId.value)))
     if (!affiliation) return 'readonly'
     // 切替前の応答の slug を、切替先のものとして登録しない。
-    if (isSameScope()) adminSlug.value = { scope, slug: affiliation.slug }
+    if (!isSuperseded() && isSameScope()) adminSlug.value = { scope, slug: affiliation.slug }
     const base = type === 'team' ? 'teams' : 'organizations'
     const res = await live(() => api<{ data: { canGrantAdminOnlyPermissions?: boolean } }>(
       `/api/v1/${base}/${affiliation.slug}/me/permissions`,
@@ -410,7 +410,7 @@ async function syncAssignGroup(groupId: number) {
   const latest = await assignSync.until(writes.fetchLatest(keyOf.group(groupId),
     async () => (result = await refresh()) === 'applied' ? groups.value : null, superseded)).finally(() => done?.())
   // 反映できなかった取り直し（画面の破棄など）の後は、何もしない。
-  if (latest === LAPSED || latest === undefined || result === 'discarded') return
+  if (latest === LAPSED || latest === undefined || result === 'discarded' || superseded()) return
   const found = latest?.find(group => group.id === groupId)
   const seen = selectedGroup.value
   if (found && seen) {
@@ -446,12 +446,19 @@ watch([showForm, editingId, showAssignDialog, selectedGroup, assignUserId, apiSc
   writes.invalidate()
 }, { flush: 'sync' })
 
+/** 照合の GET が 403・404。入力を捨てて、一覧と操作可否を取り直す。 */
+const scopeFetch = useScopeFetch(() => {
+  dismiss('forbidden', showForm.value, closeForm)
+  dismiss('forbidden', showAssignDialog.value, closeAssign)
+  void load()
+}, { markPage: false })
 /** 送る直前に、行・ダイアログで見た内容のままであることを確かめる（違えば送らない。読めなくても送らない）。 */
 function verifyShown(shown: AdminPermissionGroup, shownView: ExtendedScopeView | null) {
   const seen = permissionGroupFingerprint(shown)
   const scope = apiScope.value
-  return async () => {
-    const latest = await groupApi.getPermissionGroupsWithView(scope)
+  const isSameScope = captureScope(scopeKey)
+  return async (isLapsed: () => boolean) => {
+    const latest = await scopeFetch(() => groupApi.getPermissionGroupsWithView(scope), () => isLapsed() || !isSameScope())
     if (latest.view !== shownView) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === shown.id)
     const kind = classifyGroupStaleness(seen, found)
@@ -487,7 +494,7 @@ async function resolveGroup(
     let result: ReloadResult = 'discarded'
     const latest = await writes.fetchLatest(keyOf.group(group.id),
       async () => (result = await refresh()) === 'applied' ? groups.value : null, () => !isSameScope() || !editable.value)
-    if (latest === undefined || result === 'discarded') return false
+    if (latest === undefined || result === 'discarded' || !isSameScope()) return false
     if (latest === null) {
       showError(t('adminConsole.permissionGroups.loadError'))
       return false
