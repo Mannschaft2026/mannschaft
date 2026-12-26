@@ -248,9 +248,14 @@ export async function setupResidenceStatusMocks(
     }
   })
 
-  // 年次更新一覧
+  // 年次更新一覧・作成（/{id}/close はこの route にも一致するため先に分ける）
   await page.route(`**/api/v1/organizations/${orgId}/residence-status/annual-reviews**`, async (route) => {
-    if (route.request().method() === 'GET') {
+    if (route.request().url().endsWith('/close')) {
+      await route.fulfill({
+        status: 200,
+        json: { data: buildAnnualReview({ organizationId: orgId, closedAt: '2026-06-01T09:00:00+09:00' }) },
+      })
+    } else if (route.request().method() === 'GET') {
       await route.fulfill({ status: 200, json: { data: reviews } })
     } else if (route.request().method() === 'POST') {
       await route.fulfill({
@@ -330,13 +335,14 @@ export function buildAnnualReview(
   return {
     id: 'review-uuid-001',
     organizationId: DEFAULT_ORG_ID,
-    targetYear: 2026,
-    title: '2026年度 居住実態調査',
-    deadlineDate: '2026-06-30',
-    responseCount: 45,
-    status: 'OPEN',
+    reviewYear: 2026,
+    startedAt: '2026-05-01T09:00:00+09:00',
+    deadlineAt: '2026-06-30T23:59:59+09:00',
     closedAt: null,
-    createdAt: '2026-05-01T00:00:00Z',
+    targetCount: 100,
+    responseCount: 45,
+    createdBy: 1,
+    createdAt: '2026-05-01T09:00:00+09:00',
     ...overrides,
   }
 }

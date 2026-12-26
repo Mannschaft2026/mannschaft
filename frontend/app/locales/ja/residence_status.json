@@ -41,15 +41,17 @@
       "dialog_title": "年次更新を新規作成",
       "target_year": "対象年度",
       "target_year_placeholder": "例: 2026",
-      "name": "タイトル",
-      "name_placeholder": "例: 2026年度 居住実態調査",
       "deadline": "締切日",
       "response_count": "回答数",
       "status": "状態",
       "status_open": "受付中",
       "status_closed": "クローズ",
       "closed_at": "クローズ日時",
-      "close": "クローズ"
+      "close": "クローズ",
+      "create_failed": "年次更新を作成できませんでした",
+      "close_failed": "年次更新をクローズできませんでした",
+      "target_year_invalid": "2000〜2200の西暦で入力してください",
+      "deadline_invalid": "今日以降の日付を選んでください"
     },
     "visits": {
       "empty": "データがありません（委員会IDを入力して検索してください）",

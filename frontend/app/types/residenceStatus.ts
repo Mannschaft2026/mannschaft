@@ -1,34 +1,28 @@
-// 年次更新キャンペーン
-export type ResidenceState = 'SELF_RESIDING' | 'RENTED_OUT' | 'LONG_TERM_ABSENT' | 'VACANT' | 'UNRESPONDED'
+import type { components } from '~/types/generated'
 
-export interface AnnualReviewResponse {
-  id: string
-  organizationId: number
-  targetYear: number
-  title: string
-  deadlineDate: string
-  responseCount: number
-  status: string // 'OPEN' | 'CLOSED'
-  closedAt: string | null
-  createdAt: string
+// 年次更新キャンペーン（項目名は BE の DTO から自動生成した型に合わせる）
+/** BE の AnnualReviewResponseService.VALID_RESIDENCE_STATES と同じ値 */
+export type ResidenceState = 'OWNER_RESIDING' | 'RENTED_OUT' | 'LONG_ABSENCE' | 'VACANT' | 'OTHER'
+
+type AnnualReviewSchema = components['schemas']['AnnualReviewDto']
+type AnnualReviewResponseSchema = components['schemas']['AnnualReviewResponseDto']
+
+/** 年次更新キャンペーン。title と status は無い。closedAt が無ければ受付中 */
+export type AnnualReviewResponse = Required<Omit<AnnualReviewSchema, 'closedAt'>> & {
+  closedAt?: string | null
 }
 
-export interface AnnualReviewResponseItem {
-  id: string
-  annualReviewId: string
-  residentRegistryId: number
-  residenceState: ResidenceState
-  respondedAt: string
-  createdAt: string
+/** 年次更新への回答。未回答の行は residenceState が UNRESPONDED */
+export type AnnualReviewResponseItem = Omit<AnnualReviewResponseSchema, 'residenceState'> & {
+  residenceState?: ResidenceState | 'UNRESPONDED'
 }
 
-export interface AnnualReviewCreateRequest {
-  targetYear: number
-  title: string
-  deadlineDate: string
-}
+export type AnnualReviewCreateRequest = components['schemas']['CreateAnnualReviewRequest']
 
-export interface AnnualReviewResponseSubmitRequest {
+export type AnnualReviewResponseSubmitRequest = Omit<
+  components['schemas']['SubmitAnnualResponseRequest'],
+  'residenceState'
+> & {
   residenceState: ResidenceState
 }
 

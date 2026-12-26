@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import type {
-  AnnualReviewCreateRequest,
   AnnualReviewResponse,
   ContactResult,
   MonitoringVisitResponse,
   ResidenceStatusDashboard,
 } from '~/types/residenceStatus'
+import { isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -18,21 +18,58 @@ const { getDashboard } = useActivitySnapshotApi()
 const { listReviews, createReview, closeReview } = useAnnualReviewApi()
 const { listVisitsByCommittee } = useMonitoringVisitApi()
 const { triggerSafetyCheck } = useOrgWideSafetyCheckApi()
-const { formatDate, userTimezone } = useDatetime()
+const { formatDate, userTimezone, buildDayEndStr } = useDatetime()
+const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
+
+// 初回読込（主取得は集計と年次更新一覧の2つ）が終わるまで true。
+// 片方の失敗は、もう片方が 403/404 かで扱いが変わるため、それまでエラー表示を出さない
+const initialLoading = ref(true)
 
 // ダッシュボード
 const dashboard = ref<ResidenceStatusDashboard | null>(null)
 const loadingDashboard = ref(false)
+const dashboardError = ref<unknown>(null)
 
 // 年次更新
 const reviews = ref<AnnualReviewResponse[]>([])
 const loadingReviews = ref(false)
+const reviewsError = ref<unknown>(null)
 const showCreateDialog = ref(false)
-const targetYearInput = ref<string>(String(dayjs().tz(userTimezone.value).year()))
-const createForm = ref<Omit<AnnualReviewCreateRequest, 'targetYear'>>({
-  title: '',
-  deadlineDate: '',
-})
+const currentYear = () => String(dayjs().tz(userTimezone.value).year())
+const reviewYearInput = ref<string>(currentYear())
+const deadlineDateInput = ref<string>('')
+// 締切は過去にできないため、日付入力の下限はユーザーTZの今日。
+// 開いたまま日付をまたぐことがあるので、入力のたびと送信の直前に取り直す
+const todayInUserTz = () => dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
+const today = ref(todayInUserTz())
+function refreshToday() {
+  today.value = todayInUserTz()
+}
+watch([showCreateDialog, deadlineDateInput, userTimezone], refreshToday)
+
+// DB の CHECK 制約と同じ年度の範囲
+const MIN_REVIEW_YEAR = 2000
+const MAX_REVIEW_YEAR = 2200
+function isValidReviewYear(value: string): boolean {
+  return /^\d{4}$/.test(value) && Number(value) >= MIN_REVIEW_YEAR && Number(value) <= MAX_REVIEW_YEAR
+}
+// 実在する暦日（年は4桁）で、今日以降
+function isValidDeadline(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && dayjs(value).format('YYYY-MM-DD') === value
+    && value >= today.value
+}
+// 理由は入力があるときだけ出す。空欄は作成ボタンが無効になるだけ
+const reviewYearInvalid = computed(
+  () => reviewYearInput.value !== '' && !isValidReviewYear(reviewYearInput.value),
+)
+const deadlineInvalid = computed(
+  () => deadlineDateInput.value !== '' && !isValidDeadline(deadlineDateInput.value),
+)
+const canCreateReview = computed(
+  () => isValidReviewYear(reviewYearInput.value) && isValidDeadline(deadlineDateInput.value),
+)
 const submittingCreate = ref(false)
 const closingReviewId = ref<string | null>(null)
 
@@ -67,54 +104,58 @@ function contactResultLabel(result: ContactResult): string {
   return te(key) ? t(key) : result
 }
 
-// ダッシュボード取得
+// ダッシュボード取得。失敗は「データがありません」と区別して画面に出す
 async function fetchDashboard() {
   loadingDashboard.value = true
+  dashboardError.value = null
   try {
     const res = await getDashboard(orgSlug.value)
     dashboard.value = res.data
   }
   catch (e) {
-    console.error('ダッシュボード取得エラー:', e)
+    dashboardError.value = e
   }
   finally {
     loadingDashboard.value = false
   }
 }
 
-// 年次更新一覧取得
+// 年次更新一覧取得。失敗は空一覧と区別して画面に出す
 async function fetchReviews() {
   loadingReviews.value = true
+  reviewsError.value = null
   try {
     const res = await listReviews(orgSlug.value)
     reviews.value = res.data
   }
   catch (e) {
-    console.error('年次更新一覧取得エラー:', e)
+    reviewsError.value = e
   }
   finally {
     loadingReviews.value = false
   }
 }
 
-// 年次更新作成
+// 年次更新作成。失敗したときはダイアログと入力を残す
 async function handleCreateReview() {
+  // ボタンの loading は同じ tick の連打を止めないため、ここで二重送信を防ぐ
+  if (submittingCreate.value) return
+  refreshToday()
+  if (!canCreateReview.value) return
   submittingCreate.value = true
   try {
     await createReview(orgSlug.value, {
-      ...createForm.value,
-      targetYear: Number(targetYearInput.value),
+      reviewYear: Number(reviewYearInput.value),
+      deadlineAt: buildDayEndStr(deadlineDateInput.value),
     })
     showCreateDialog.value = false
-    targetYearInput.value = String(dayjs().tz(userTimezone.value).year())
-    createForm.value = {
-      title: '',
-      deadlineDate: '',
-    }
-    await fetchReviews()
+    reviewYearInput.value = currentYear()
+    deadlineDateInput.value = ''
+    // どちらも失敗を自分で扱うため、作成の失敗としては通知されない
+    await Promise.all([fetchReviews(), fetchDashboard()])
   }
   catch (e) {
-    console.error('年次更新作成エラー:', e)
+    handleApiError(e, 'residence-status:create-annual-review', t('residence_status.annual_review.create_failed'))
   }
   finally {
     submittingCreate.value = false
@@ -123,13 +164,14 @@ async function handleCreateReview() {
 
 // 年次更新クローズ
 async function handleCloseReview(reviewId: string) {
+  if (closingReviewId.value !== null) return
   closingReviewId.value = reviewId
   try {
     await closeReview(orgSlug.value, reviewId)
-    await fetchReviews()
+    await Promise.all([fetchReviews(), fetchDashboard()])
   }
   catch (e) {
-    console.error('年次更新クローズエラー:', e)
+    handleApiError(e, 'residence-status:close-annual-review', t('residence_status.annual_review.close_failed'))
   }
   finally {
     closingReviewId.value = null
@@ -175,8 +217,11 @@ function truncateMemo(memo: string | null): string {
 }
 
 onMounted(async () => {
-  await fetchDashboard()
-  await fetchReviews()
+  await Promise.all([fetchDashboard(), fetchReviews()])
+  // 両方とも 403/404 なら「見つかりません」に寄せる（本文はシェルが置き換える）。
+  // 片方だけなら部分表示。作成・締め切りの 403 は操作の失敗として通知する
+  if (isScopeNotFound(dashboardError.value) && markIfDenied(reviewsError.value)) return
+  initialLoading.value = false
 })
 </script>
 
@@ -189,9 +234,18 @@ onMounted(async () => {
     <TabView>
       <!-- ダッシュボードタブ -->
       <TabPanel value="dashboard" :header="$t('residence_status.dashboard.tab_dashboard')">
-        <div v-if="loadingDashboard" class="flex items-center justify-center py-12">
+        <div
+          v-if="loadingDashboard || (initialLoading && dashboardError)"
+          class="flex items-center justify-center py-12"
+        >
           <LoadingBounce />
         </div>
+        <DashboardErrorState
+          v-else-if="dashboardError"
+          :error="dashboardError"
+          testid="residence-dashboard-load-error"
+          @retry="fetchDashboard"
+        />
         <div v-else-if="dashboard" class="flex flex-col gap-6">
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div class="card p-4 text-center border rounded bg-white dark:bg-surface-800">
@@ -271,13 +325,22 @@ onMounted(async () => {
             />
           </div>
 
-          <div v-if="loadingReviews" class="flex items-center justify-center py-12">
+          <div
+            v-if="loadingReviews || (initialLoading && reviewsError)"
+            class="flex items-center justify-center py-12"
+          >
             <LoadingBounce />
           </div>
+          <DashboardErrorState
+            v-else-if="reviewsError"
+            :error="reviewsError"
+            testid="annual-review-load-error"
+            @retry="fetchReviews"
+          />
           <DataTable
             v-else
             :value="reviews"
-            class="w-full"
+            class="w-full whitespace-nowrap"
           >
             <template #empty>
               <div class="text-center py-8 text-gray-400">
@@ -285,21 +348,17 @@ onMounted(async () => {
               </div>
             </template>
             <Column
-              field="targetYear"
+              field="reviewYear"
               :header="$t('residence_status.annual_review.target_year')"
               style="width: 8rem"
             />
             <Column
-              field="title"
-              :header="$t('residence_status.annual_review.name')"
-            />
-            <Column
-              field="deadlineDate"
+              field="deadlineAt"
               :header="$t('residence_status.annual_review.deadline')"
               style="width: 10rem"
             >
               <template #body="{ data }">
-                {{ formatDate(data.deadlineDate) }}
+                {{ formatDate(data.deadlineAt) }}
               </template>
             </Column>
             <Column
@@ -308,14 +367,14 @@ onMounted(async () => {
               style="width: 7rem"
             />
             <Column
-              field="status"
+              field="closedAt"
               :header="$t('residence_status.annual_review.status')"
               style="width: 8rem"
             >
               <template #body="{ data }">
                 <Tag
-                  :value="data.status === 'OPEN' ? $t('residence_status.annual_review.status_open') : $t('residence_status.annual_review.status_closed')"
-                  :severity="data.status === 'OPEN' ? 'success' : 'secondary'"
+                  :value="data.closedAt ? $t('residence_status.annual_review.status_closed') : $t('residence_status.annual_review.status_open')"
+                  :severity="data.closedAt ? 'secondary' : 'success'"
                 />
               </template>
             </Column>
@@ -337,7 +396,8 @@ onMounted(async () => {
                   :label="$t('residence_status.annual_review.close')"
                   size="small"
                   severity="secondary"
-                  :disabled="data.status !== 'OPEN' || closingReviewId === data.id"
+                  class="[&_.p-button-label]:!whitespace-nowrap"
+                  :disabled="Boolean(data.closedAt) || closingReviewId !== null"
                   :loading="closingReviewId === data.id"
                   @click="handleCloseReview(data.id)"
                 />
@@ -357,24 +417,32 @@ onMounted(async () => {
             <div class="flex flex-col gap-1">
               <label class="text-sm font-medium">{{ $t('residence_status.annual_review.target_year') }}</label>
               <InputText
-                v-model="targetYearInput"
+                v-model="reviewYearInput"
                 type="number"
+                :min="MIN_REVIEW_YEAR"
+                :max="MAX_REVIEW_YEAR"
                 :placeholder="$t('residence_status.annual_review.target_year_placeholder')"
+                :invalid="reviewYearInvalid"
+                :aria-invalid="reviewYearInvalid || undefined"
+                :aria-describedby="reviewYearInvalid ? 'annual-review-year-error' : undefined"
               />
-            </div>
-            <div class="flex flex-col gap-1">
-              <label class="text-sm font-medium">{{ $t('residence_status.annual_review.name') }}</label>
-              <InputText
-                v-model="createForm.title"
-                :placeholder="$t('residence_status.annual_review.name_placeholder')"
-              />
+              <small v-if="reviewYearInvalid" id="annual-review-year-error" class="text-sm text-red-600" role="alert">
+                {{ $t('residence_status.annual_review.target_year_invalid') }}
+              </small>
             </div>
             <div class="flex flex-col gap-1">
               <label class="text-sm font-medium">{{ $t('residence_status.annual_review.deadline') }}</label>
               <InputText
-                v-model="createForm.deadlineDate"
+                v-model="deadlineDateInput"
                 type="date"
+                :min="today"
+                :invalid="deadlineInvalid"
+                :aria-invalid="deadlineInvalid || undefined"
+                :aria-describedby="deadlineInvalid ? 'annual-review-deadline-error' : undefined"
               />
+              <small v-if="deadlineInvalid" id="annual-review-deadline-error" class="text-sm text-red-600" role="alert">
+                {{ $t('residence_status.annual_review.deadline_invalid') }}
+              </small>
             </div>
           </div>
           <template #footer>
@@ -387,7 +455,7 @@ onMounted(async () => {
             <Button
               :label="$t('button.create')"
               :loading="submittingCreate"
-              :disabled="!createForm.title || !createForm.deadlineDate"
+              :disabled="!canCreateReview"
               @click="handleCreateReview"
             />
           </template>
