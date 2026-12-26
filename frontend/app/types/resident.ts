@@ -1,5 +1,3 @@
-export type ResidentStatus = 'ACTIVE' | 'MOVED_OUT' | 'PENDING_VERIFICATION'
-
 export interface DwellingUnit {
   id: number
   teamId: number | null
@@ -16,18 +14,27 @@ export interface DwellingUnit {
   updatedAt: string | null
 }
 
+/** 居住者（BE ResidentResponse）。転出済みかどうかは `moveOutDate` の有無で決まる。 */
 export interface ResidentResponse {
   id: number
   dwellingUnitId: number
   userId: number | null
-  displayName: string
-  relationship: string | null
-  status: ResidentStatus
+  residentType: string
+  lastName: string
+  firstName: string
+  lastNameKana: string | null
+  firstNameKana: string | null
+  phone: string | null
+  email: string | null
+  emergencyContact: string | null
   moveInDate: string
   moveOutDate: string | null
-  leaseStartDate: string | null
-  leaseEndDate: string | null
+  ownershipRatio: number | null
+  isPrimary: boolean
   isVerified: boolean
+  verifiedBy: number | null
+  verifiedAt: string | null
+  notes: string | null
   createdAt: string
 }
 

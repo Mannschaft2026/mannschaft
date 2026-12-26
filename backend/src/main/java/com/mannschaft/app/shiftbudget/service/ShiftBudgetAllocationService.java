@@ -75,6 +75,9 @@ public class ShiftBudgetAllocationService {
     /**
      * 組織配下の生存割当一覧をページング付きで取得する。
      *
+     * <p>並びは {@code period_start} の降順、同じ日は {@code id} の降順。{@code total} は組織の生存割当の実件数で、
+     * 一覧と同じ読み取り TX で数える。範囲外のページは {@code items} が空になる。</p>
+     *
      * <p>権限: {@code BUDGET_VIEW}</p>
      */
     @Transactional(readOnly = true)
@@ -87,7 +90,7 @@ public class ShiftBudgetAllocationService {
         Pageable pageable = PageRequest.of(safePage, safeSize);
 
         List<ShiftBudgetAllocationEntity> entities =
-                allocationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc(
+                allocationRepository.findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDescIdDesc(
                         organizationId, pageable);
 
         List<Long> ids = entities.stream().map(ShiftBudgetAllocationEntity::getId).toList();
@@ -97,13 +100,11 @@ public class ShiftBudgetAllocationService {
                 .map(entity -> toResponse(entity, entity.getId(), confirmed, confirmedYen))
                 .toList();
 
-        // 厳密な total は別 count クエリで取れるが、Phase 9-β では items.size() で簡易表示
-        // （ページングが進めば追加読込で 0 件返る形でフロント側にハンドリングを委譲）
         return AllocationListResponse.builder()
                 .items(items)
                 .page(safePage)
                 .size(safeSize)
-                .total(items.size())
+                .total(allocationRepository.countByOrganizationIdAndDeletedAtIsNull(organizationId))
                 .build();
     }
 

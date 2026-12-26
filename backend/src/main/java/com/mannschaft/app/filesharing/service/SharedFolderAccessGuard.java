@@ -98,30 +98,61 @@ public class SharedFolderAccessGuard {
      * フォルダ実体のスコープに応じて<b>削除・公開リンク管理</b>の認可を当てる（閲覧より強い権限）。
      *
      * <ul>
-     *   <li>PERSONAL: 所有者本人のみ。他人は {@code FOLDER_NOT_FOUND}（404・存在秘匿）。</li>
+     *   <li>PERSONAL: 所有者本人のみ。他人は {@code concealCode}（不在 ID と同一の 404・存在秘匿）。</li>
      *   <li>TEAM / ORGANIZATION: ADMIN / DEPUTY_ADMIN で、かつ非公開チームでは親チーム上限の内側
      *       （{@link ScopeContentAccessGate#isScopeAdminOrAboveWithoutExemption}。区分 (b): SYSTEM_ADMIN の免除を要求の種類によらず
-     *       効かせない）。満たさなければ {@link AccessControlService#checkAdminOrAbove} の拒否と同一の 403 {@code COMMON_002}。
-     *       在籍を失って {@code user_roles} のロールだけが残った非公開チームの元管理者は、部外者と同じ 403 になる
-     *       （F00 §20.2 規則 9・CMP-261224-2206 マスター裁定 Q1／Q3）。公開側のチーム・組織では在籍行を持たない管理者も従来どおり通す。</li>
-     *   <li>TOURNAMENT / TOURNAMENT_DIVISION: {@link FolderScopeAccessGuard#checkFolderPostByFolderId} へ委譲。</li>
+     *       効かせない）なら許可する。そうでなく、そのスコープの中身を見られる在籍者
+     *       （{@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption}。免除なし）は権限不足として
+     *       403 {@code COMMON_002}。中身を見られない者（非所属者・他チーム／他組織の利用者・チームロールの無い SYSTEM_ADMIN・
+     *       在籍を失ってロールだけ残った非公開チームの元管理者）は {@code concealCode}（不在 ID と同一の 404。CMP-261222-1959。
+     *       {@link #authorizeFileWrite} と同形）。公開側のチーム・組織では在籍行を持たない管理者も従来どおり通す
+     *       （F00 §20.2 規則 9・CMP-261224-2206 マスター裁定 Q1／Q3）。</li>
+     *   <li>TOURNAMENT / TOURNAMENT_DIVISION: {@link FolderScopeAccessGuard#checkFolderPostByFolderId} へ委譲（不変）。</li>
      * </ul>
      *
      * <p>配下ごとの削除（{@code SharedFolderQueryService#deleteFolder}）は部分木の収集・ロックの前に、公開リンク管理
-     * （{@code SharedFolderQueryService#authorizeLinkManageByFileId}）は一覧の取得・非公開チームの発行制限の前に本判定を当てる。</p>
+     * （{@code SharedFolderQueryService#authorizeLinkManageByFileId}・{@code SharedFileLinkService#deleteLink}）は一覧の取得・
+     * 非公開チームの発行制限の前に本判定を当てる。拒否の照会は許可判定の後に在籍判定が 1 段増えるだけで、配下の件数に依存しない。</p>
+     *
+     * <p>この 2 引数版はフォルダ ID 起点（配下ごとの削除）の入口で、見られない者への応答は不在フォルダと同一の
+     * {@code FOLDER_NOT_FOUND}。ファイル ID・リンク ID 起点の公開リンク管理は、応答を指定する同一パッケージ内の
+     * {@link #authorizeDelete(SharedFolderEntity, Long, FileSharingErrorCode)} を使う。</p>
+     *
+     * @param folder 対象フォルダ
+     * @param userId 操作者（未認証は {@code null}）
      */
     public void authorizeDelete(SharedFolderEntity folder, Long userId) {
+        authorizeDelete(folder, userId, FileSharingErrorCode.FOLDER_NOT_FOUND);
+    }
+
+    /**
+     * {@link #authorizeDelete(SharedFolderEntity, Long)} と同じ判定で、中身を見られない者・他人の個人フォルダへの応答を
+     * {@code concealCode} にする（CMP-261222-1959）。Entity を引数に取るため同一パッケージ内からのみ使う（D-1 API 境界）。
+     *
+     * @param folder      対象フォルダ（公開リンク管理ではファイルの属するフォルダ）
+     * @param userId      操作者（未認証は {@code null}）
+     * @param concealCode 中身を見られない者への応答。フォルダ ID 起点は {@code FOLDER_NOT_FOUND}、ファイル ID 起点は
+     *                    {@code FILE_NOT_FOUND}、リンク ID 起点は {@code LINK_NOT_FOUND}（それぞれ不在 ID への応答と同一）
+     */
+    void authorizeDelete(SharedFolderEntity folder, Long userId, FileSharingErrorCode concealCode) {
         switch (folder.getScopeType()) {
             case PERSONAL -> {
                 if (folder.getUserId() == null || !folder.getUserId().equals(userId)) {
-                    throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
+                    throw new BusinessException(concealCode);
                 }
             }
             case TEAM, ORGANIZATION -> {
-                if (!scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(
-                        userId, writeScopeId(folder), folder.getScopeType().name())) {
+                Long scopeId = writeScopeId(folder);
+                String scopeType = folder.getScopeType().name();
+                if (scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(userId, scopeId, scopeType)) {
+                    return;
+                }
+                // 中身を見られる在籍者の権限不足は同一スコープ内の拒否として 403、見られない者は不在と同一の 404
+                // （docs/security/01_authorization_baseline.md §3.3.2。CMP-261222-1959）
+                if (scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)) {
                     throw new BusinessException(CommonErrorCode.COMMON_002);
                 }
+                throw new BusinessException(concealCode);
             }
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderPostByFolderId(folder.getId(), userId);
@@ -129,14 +160,15 @@ public class SharedFolderAccessGuard {
     }
 
     /**
-     * フォルダの<b>管理</b>（更新・単体の論理削除）の認可（CMP-261224-2206）。判定は {@link #authorizeDelete} と同一。
+     * フォルダの<b>管理</b>（更新・単体の論理削除）の認可（CMP-261224-2206）。判定は {@link #authorizeDelete} と同一で、
+     * 中身を見られない者は不在フォルダと同一の {@code FOLDER_NOT_FOUND}（CMP-261222-1959）。
      *
      * <p>{@code SharedFolderService} のフォルダ管理（{@code PATCH} / {@code DELETE /teams/{teamId}/folders/{folderId}}）の
      * TEAM / ORGANIZATION 分岐が同じ判定の写しを持たないよう、ここへ委ねる（呼び出し箇所の意図を明示する別名）。
      * Entity を引数に取るため同一パッケージ内からのみ使う（D-1 API 境界）。</p>
      */
     void authorizeFolderManage(SharedFolderEntity folder, Long userId) {
-        authorizeDelete(folder, userId);
+        authorizeDelete(folder, userId, FileSharingErrorCode.FOLDER_NOT_FOUND);
     }
 
     /**
@@ -348,29 +380,20 @@ public class SharedFolderAccessGuard {
     /**
      * スコープ別の<b>基本認可</b>（個人所有 / メンバーシップ / 大会連絡スペース認可）を当てる。
      * B: 最低可視ロールは含まない。
+     *
+     * <p>フォルダ ID 起点の読み取り（フォルダ詳細・子フォルダ一覧・フォルダ内ファイル一覧）の前段。中身を見られない者
+     * （他人の個人フォルダ・非所属者・他チーム／他組織の利用者・チームロールの無い SYSTEM_ADMIN・親チーム上限を越える在籍者・
+     * 非公開チームの元管理者）は不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}（CMP-261222-1959。判定は
+     * {@link #authorizeFolderViewConcealed} の前段と同一で、変わるのは拒否の例外の種類だけ）。大会系は {@link FolderScopeAccessGuard}。</p>
      */
     public void authorizeBaseView(SharedFolderEntity folder, Long userId) {
         switch (folder.getScopeType()) {
-            case PERSONAL -> {
-                if (folder.getUserId() == null || !folder.getUserId().equals(userId)) {
-                    // 他人の個人フォルダは存在を漏らさず 404。
-                    throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
-                }
-            }
-            // 親チーム上限（CMP-261124-0159）: 非公開チームの中身は正式メンバー以上だけ。拒否は従来の非所属拒否と同一（403 COMMON_002）。
             // 管理者（user_roles だけの管理者を含む。非公開チームの元管理者は除く）は在籍判定より先に許可する（CMP-261223-1725）。
-            case TEAM -> checkScopeContentAccessUnlessAdmin(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION -> checkScopeContentAccessUnlessAdmin(userId, folder.getOrganizationId(), "ORGANIZATION");
+            // 親チーム上限（CMP-261124-0159）を越える者・越境者は不在と同一の 404（CMP-261222-1959）。
+            case PERSONAL, TEAM, ORGANIZATION -> concealUnlessBaseView(folder, userId, FileSharingErrorCode.FOLDER_NOT_FOUND);
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFolderId(folder.getId(), userId);
         }
-    }
-
-    private void checkScopeContentAccessUnlessAdmin(Long userId, Long scopeId, String scopeType) {
-        if (isScopeAdminWithinContentCap(userId, scopeId, scopeType)) {
-            return;
-        }
-        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
     }
 
     /**

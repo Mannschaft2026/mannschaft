@@ -11,6 +11,7 @@ const emit = defineEmits<{
   delete: [commentId: number]
 }>()
 
+const { t } = useI18n()
 const { formatDateTime } = useWorkflowStatus()
 
 const newComment = ref('')
@@ -22,19 +23,19 @@ function onAdd() {
 }
 
 function onDelete(commentId: number) {
-  if (!confirm('このコメントを削除しますか？')) return
+  if (!confirm(t('workflow.comment.delete_confirm'))) return
   emit('delete', commentId)
 }
 </script>
 
 <template>
   <Card>
-    <template #title>コメント ({{ comments.length }})</template>
+    <template #title>{{ $t('workflow.comment.heading', { count: comments.length }) }}</template>
     <template #content>
       <div class="space-y-3">
         <div v-for="comment in comments" :key="comment.id" class="rounded-lg border p-3">
           <div class="flex items-center justify-between">
-            <span class="text-sm font-medium">ユーザー #{{ comment.userId }}</span>
+            <span class="text-sm font-medium">{{ $t('workflow.comment.user', { id: comment.userId }) }}</span>
             <div class="flex items-center gap-2">
               <span class="text-xs text-surface-500">{{
                 formatDateTime(comment.createdAt)
@@ -57,11 +58,11 @@ function onDelete(commentId: number) {
         <InputText
           v-model="newComment"
           class="flex-1"
-          placeholder="コメントを入力..."
+          :placeholder="$t('workflow.comment.placeholder')"
           @keyup.enter="onAdd"
         />
         <Button
-          label="送信"
+          :label="$t('workflow.comment.send')"
           icon="pi pi-send"
           :loading="submitting"
           :disabled="!newComment.trim()"

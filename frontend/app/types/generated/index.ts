@@ -13954,7 +13954,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** テンプレート管理一覧 */
+        get: operations["listSystemAdminTemplates"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_7"];
@@ -51991,9 +51992,13 @@ export interface components {
             createdAt?: string;
             description?: string;
             eventTypes?: string[];
+            /** Format: int32 */
+            failureCount?: number;
             /** Format: int64 */
             id?: number;
             isActive?: boolean;
+            /** Format: date-time */
+            lastDeliveredAt?: string;
             name?: string;
             /** Format: int64 */
             scopeId?: number;
@@ -54174,6 +54179,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             isReactionEnabled?: boolean;
+            memberName?: string;
             /** Format: int64 */
             memberUserId?: number;
             myReaction?: string;
@@ -54910,7 +54916,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         ApiResponseLineBotConfigResponse: {
             data?: components["schemas"]["LineBotConfigResponse"];
@@ -54931,7 +54936,7 @@ export interface components {
             scopeType?: string;
             /** Format: date-time */
             updatedAt?: string;
-            webhookSecret?: string;
+            webhookUrl?: string;
         };
         UpdateGamificationUserSettingRequest: {
             showBadges?: boolean;
@@ -65133,7 +65138,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         KbUploadUrlRequest: {
             contentType?: string;
@@ -65877,6 +65881,10 @@ export interface components {
             /** Format: int32 */
             resultIndex?: number;
             sharedToChat?: boolean;
+        };
+        CoinTossShareRequest: {
+            /** Format: int64 */
+            channelId: number;
         };
         CreateDocumentRequest: {
             body?: string;
@@ -70601,22 +70609,14 @@ export interface components {
         MonitoringCommitteeVisitCreateRequest: {
             /** Format: int64 */
             committeeId: number;
-            /** Format: uuid */
-            consentCovenantId?: string;
             considerationMemo?: string;
             contactResult?: string;
-            /** Format: int64 */
-            dwellingUnitId: number;
             /** Format: date */
             nextVisitRecommendedAt?: string;
             /** Format: int64 */
             residentRegistryId: number;
-            /** Format: int64 */
-            subjectUserId: number;
             /** Format: date-time */
             visitedAt: string;
-            /** Format: int64 */
-            visitorUserId: number;
         };
         CreateAnnualReviewRequest: {
             /** Format: date-time */
@@ -74037,7 +74037,7 @@ export interface components {
             data?: components["schemas"]["TransactionResponse"];
         };
         TransactionResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             /** Format: int64 */
             categoryId?: number;
@@ -74982,9 +74982,10 @@ export interface components {
             /** Format: date */
             expiresAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiKeyIssuedResponse: {
@@ -74995,12 +74996,16 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             rawKey?: string;
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseApiKeyIssuedResponse: {
@@ -79884,8 +79889,11 @@ export interface components {
             metricId?: number;
             name?: string;
             ranking?: components["schemas"]["RankingEntry"][];
+            /** Format: int32 */
+            recordCount?: number;
             targetValue?: number;
             teamAvg?: number;
+            teamBest?: number;
             teamTotal?: number;
             unit?: string;
         };
@@ -80081,7 +80089,13 @@ export interface components {
             templateName?: string;
             /** Format: int32 */
             totalSteps?: number;
-            user?: components["schemas"]["UserSummary"];
+            user?: components["schemas"]["OnboardingUserSummary"];
+        };
+        OnboardingUserSummary: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
         };
         PagedResponseOnboardingProgressResponse: {
             data?: components["schemas"]["OnboardingProgressResponse"][];
@@ -80534,6 +80548,8 @@ export interface components {
         };
         PointSummaryResponse: {
             /** Format: int32 */
+            badgeCount?: number;
+            /** Format: int32 */
             monthlyPoints?: number;
             /** Format: int32 */
             totalPoints?: number;
@@ -80568,6 +80584,30 @@ export interface components {
         };
         ApiResponseListBadgeResponse: {
             data?: components["schemas"]["BadgeResponse"][];
+        };
+        ApiResponseListMyBadgeResponse: {
+            data?: components["schemas"]["MyBadgeResponse"][];
+        };
+        MyBadgeResponse: {
+            /** @enum {string} */
+            badgeType?: "STANDARD" | "MILESTONE" | "SPECIAL";
+            conditionPeriod?: string;
+            /** @enum {string} */
+            conditionType?: "ATTENDANCE_RATE" | "MONTHLY_RANK" | "CUMULATIVE_COUNT" | "CONSECUTIVE_DAYS" | "MANUAL";
+            /** Format: int32 */
+            conditionValue?: number;
+            /** Format: date */
+            earnedOn?: string;
+            iconEmoji?: string;
+            iconKey?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            isRepeatable?: boolean;
+            isSystem?: boolean;
+            name?: string;
+            /** Format: int64 */
+            version?: number;
         };
         Pagination: {
             hasNext: boolean;
@@ -83466,8 +83506,50 @@ export interface components {
         ApiResponseListBatchJobLogResponse: {
             data?: components["schemas"]["BatchJobLogResponse"][];
         };
-        PagedResponseAppealResponse: {
-            data?: components["schemas"]["AppealResponse"][];
+        AdminAppealResponse: {
+            /**
+             * Format: int64
+             * @description 対象の対応（措置）ID
+             */
+            actionId: number;
+            /** @description 申立て理由。未送信（INVITED）のときは null */
+            appealReason: string | null;
+            /**
+             * Format: date-time
+             * @description 作成日時
+             */
+            createdAt: string;
+            /** @description 申請者の表示名。退会・削除済みで解決できないときは null */
+            displayName: string | null;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description 対象の通報ID
+             */
+            reportId: number;
+            /** @description 判定メモ。無いときは null */
+            reviewNote: string | null;
+            /**
+             * Format: date-time
+             * @description 判定日時。未判定のときは null
+             */
+            reviewedAt: string | null;
+            /**
+             * Format: int64
+             * @description 判定者のユーザーID。未判定のときは null
+             */
+            reviewedBy: number | null;
+            /** @enum {string} */
+            status: "INVITED" | "PENDING" | "ACCEPTED" | "REJECTED";
+            /**
+             * Format: int64
+             * @description 申請者のユーザーID
+             */
+            userId: number;
+        };
+        PagedResponseAdminAppealResponse: {
+            data?: components["schemas"]["AdminAppealResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
         PagedResponseAnnouncementResponse: {
@@ -86730,6 +86812,8 @@ export interface components {
             data?: components["schemas"]["OnboardingProgressDetailResponse"];
         };
         OnboardingProgressDetailResponse: {
+            /** Format: date-time */
+            completedAt?: string;
             /** Format: int32 */
             completedSteps?: number;
             completionRate?: number;
@@ -86752,6 +86836,7 @@ export interface components {
             welcomeMessage?: string;
         };
         StepProgressResponse: {
+            canComplete?: boolean;
             /** Format: date-time */
             completedAt?: string;
             /** @enum {string} */
@@ -86760,6 +86845,7 @@ export interface components {
             deadlineAt?: string;
             description?: string;
             isCompleted?: boolean;
+            isLocked?: boolean;
             /** Format: int64 */
             referenceId?: number;
             referenceUrl?: string;
@@ -86769,8 +86855,8 @@ export interface components {
             stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
             title?: string;
         };
-        ApiResponseListOnboardingProgressResponse: {
-            data?: components["schemas"]["OnboardingProgressResponse"][];
+        ApiResponseListOnboardingProgressDetailResponse: {
+            data?: components["schemas"]["OnboardingProgressDetailResponse"][];
         };
         ApiResponseListPresetCatalogResponse: {
             data?: components["schemas"]["PresetCatalogResponse"][];
@@ -86785,8 +86871,19 @@ export interface components {
             id?: number;
             isOrderEnforced?: boolean;
             name?: string;
-            stepsJson?: string;
+            steps?: components["schemas"]["PresetStepResponse"][];
             welcomeMessage?: string;
+        };
+        PresetStepResponse: {
+            /** Format: int32 */
+            deadlineOffsetDays?: number;
+            description?: string;
+            referenceUrl?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+            /** @enum {string} */
+            stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
+            title?: string;
         };
         PagedResponseNotificationResponse: {
             data?: components["schemas"]["NotificationResponse"][];
@@ -89679,7 +89776,7 @@ export interface components {
             data?: components["schemas"]["TransactionDetailResponse"];
         };
         TransactionDetailResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             approvedBy?: components["schemas"]["UserSummary"];
             attachments?: components["schemas"]["AttachmentResponse"][];
@@ -90617,11 +90714,15 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseListApiKeyResponse: {
@@ -121162,7 +121263,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoinTossShareRequest"];
+            };
+        };
         responses: {
             /** @description 共有成功 */
             200: {
@@ -124184,6 +124289,26 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponsePresetResponse"];
+                };
+            };
+        };
+    };
+    listSystemAdminTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListTemplateResponse"];
                 };
             };
         };
@@ -166882,7 +167007,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListBadgeResponse"];
+                    "*/*": components["schemas"]["ApiResponseListMyBadgeResponse"];
                 };
             };
         };
@@ -170699,6 +170824,7 @@ export interface operations {
     getAppeals: {
         parameters: {
             query?: {
+                status?: "INVITED" | "PENDING" | "ACCEPTED" | "REJECTED";
                 page?: number;
                 size?: number;
             };
@@ -170714,7 +170840,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseAppealResponse"];
+                    "*/*": components["schemas"]["PagedResponseAdminAppealResponse"];
                 };
             };
         };
@@ -177958,7 +178084,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressResponse"];
+                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressDetailResponse"];
                 };
             };
         };

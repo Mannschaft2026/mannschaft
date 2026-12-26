@@ -21,8 +21,8 @@ export function useCoinTossApi() {
     )
   }
 
-  async function shareToChat(teamId: string, tossId: number) {
-    return api(`${buildBase(teamId)}/${tossId}/share`, { method: 'POST' })
+  async function shareToChat(teamId: string, tossId: number, channelId: number) {
+    return api(`${buildBase(teamId)}/${tossId}/share`, { method: 'POST', body: { channelId } })
   }
 
   return {

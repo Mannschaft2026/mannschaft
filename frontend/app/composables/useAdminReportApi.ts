@@ -3,6 +3,7 @@ import type {
   ReportStatsResponse,
   InternalNoteResponse,
   FeedbackResponse,
+  FeedbackStatus,
 } from '~/types/admin-report'
 import type { PageMeta, SpringPage } from '~/types/api'
 
@@ -85,11 +86,7 @@ export function useAdminReportApi() {
     })
   }
 
-  // === Admin Dashboard (F10.1) ===
-  async function getAdminDashboard(scope: AdminApiScope) {
-    return api<{ data: unknown }>('/api/v1/admin/dashboard', { query: scope })
-  }
-
+  // === Admin Dashboard (F10.1) ===（集計の取得は useAdminDashboardApi.getDashboard）
   /** スコープ内ユーザー一覧。BE は scopeType・scopeId 必須（欠落は 400）。 */
   async function getAdminDashboardUsers(
     scope: AdminApiScope,
@@ -102,20 +99,22 @@ export function useAdminReportApi() {
   }
 
   // === Admin Feedback (F10.1) ===
-  async function getFeedbacks(params?: Record<string, unknown>) {
+  /** page は0始まり。status を省くと全件。 */
+  async function getFeedbacks(
+    params: AdminApiScope & { status?: FeedbackStatus; page: number; size: number },
+  ) {
     const q = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v != null) q.set(k, String(v))
-      }
-    return api<{ data: FeedbackResponse[] }>(`/api/v1/admin/feedbacks?${q}`)
+    for (const [k, v] of Object.entries(params)) {
+      if (v != null) q.set(k, String(v))
+    }
+    return api<{ data: FeedbackResponse[]; meta: PageMeta }>(`/api/v1/admin/feedbacks?${q}`)
   }
 
   async function respondToFeedback(id: number, body: Record<string, unknown>) {
     return api(`/api/v1/admin/feedbacks/${id}/respond`, { method: 'PATCH', body })
   }
 
-  async function updateFeedbackStatus(id: number, body: { status: string }) {
+  async function updateFeedbackStatus(id: number, body: { status: FeedbackStatus }) {
     return api(`/api/v1/admin/feedbacks/${id}/status`, { method: 'PATCH', body })
   }
 
@@ -234,7 +233,6 @@ export function useAdminReportApi() {
     assignPermissionGroup,
     unassignPermissionGroup,
     duplicatePermissionGroup,
-    getAdminDashboard,
     getAdminDashboardUsers,
     getFeedbacks,
     respondToFeedback,

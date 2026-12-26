@@ -49,15 +49,15 @@ function buildValidationSchema(fields: FormFieldResponse[]) {
     const label = field.fieldLabel || field.fieldKey
     if (field.fieldType === 'NUMBER') {
       shape[field.fieldKey] = field.isRequired
-        ? z.number({ error: (issue) => issue.input === undefined ? `${label}は必須です` : undefined }).min(0, `${label}は必須です`)
+        ? z.number({ error: (issue) => issue.input == null ? t('forms.answer.required', { label }) : undefined }).min(0, t('forms.answer.required', { label }))
         : z.number().nullable()
     } else if (field.fieldType === 'DATE') {
       shape[field.fieldKey] = field.isRequired
-        ? z.date({ error: (issue) => issue.input === undefined ? `${label}は必須です` : undefined })
+        ? z.date({ error: (issue) => issue.input == null ? t('forms.answer.required', { label }) : undefined })
         : z.date().nullable()
     } else {
       shape[field.fieldKey] = field.isRequired
-        ? z.string().min(1, `${label}は必須です`)
+        ? z.string().min(1, t('forms.answer.required', { label }))
         : z.string()
     }
   }
@@ -100,37 +100,46 @@ function validateFields(): boolean {
   return true
 }
 
-watch(
-  () => [props.visible, props.templateId],
-  async ([visible]) => {
-    if (visible) {
-      loading.value = true
-      try {
-        const res = await formApi.getTemplate(props.scopeType, props.scopeId, props.templateId)
-        template.value = res.data
-        initFieldValues(res.data.fields ?? [])
+/** 後から始めた読み込みだけを反映する（閉じて別のテンプレートを開いた直後の、遅い応答の上書きを防ぐ）。 */
+let loadSeq = 0
 
-        if (props.submissionId) {
-          const subRes = await formApi.getSubmission(
-            props.scopeType,
-            props.scopeId,
-            props.submissionId,
-          )
-          for (const val of subRes.data.values) {
-            fieldValues.value[val.fieldKey] = {
-              textValue: val.textValue ?? '',
-              numberValue: val.numberValue ?? null,
-              dateValue: parseDatePickerDate(val.dateValue),
-            }
+watch(
+  () => [props.visible, props.templateId] as const,
+  async ([visible]) => {
+    if (!visible) return
+    const seq = ++loadSeq
+    // 取得に失敗しても前のテンプレートを出したままにしない
+    template.value = null
+    loading.value = true
+    try {
+      const res = await formApi.getTemplate(props.scopeType, props.scopeId, props.templateId)
+      if (seq !== loadSeq) return
+      template.value = res.data
+      initFieldValues(res.data.fields ?? [])
+
+      if (props.submissionId) {
+        const subRes = await formApi.getSubmission(
+          props.scopeType,
+          props.scopeId,
+          props.submissionId,
+        )
+        if (seq !== loadSeq) return
+        for (const val of subRes.data.values) {
+          fieldValues.value[val.fieldKey] = {
+            textValue: val.textValue ?? '',
+            numberValue: val.numberValue ?? null,
+            dateValue: parseDatePickerDate(val.dateValue),
           }
         }
-      } catch {
-        notification.error('テンプレート情報の取得に失敗しました')
-      } finally {
-        loading.value = false
       }
+    } catch {
+      if (seq === loadSeq) notification.error(t('forms.load_template_failed'))
+    } finally {
+      if (seq === loadSeq) loading.value = false
     }
   },
+  // 画面はカードを押した時点で visible=true のまま新規マウントするため、初回も読み込む
+  { immediate: true },
 )
 
 function initFieldValues(fields: FormFieldResponse[]) {
@@ -172,14 +181,14 @@ async function submit() {
         submitImmediately: submitImmediately.value,
         values,
       })
-      notification.success('回答を更新しました')
+      notification.success(t('forms.answer.updated'))
     } else {
       await formApi.createSubmission(props.scopeType, props.scopeId, {
         templateId: props.templateId,
         submitImmediately: submitImmediately.value,
         values,
       })
-      notification.success('回答を提出しました')
+      notification.success(t('forms.answer.submitted'))
     }
     emit('saved')
     close()
@@ -202,7 +211,7 @@ function close() {
 <template>
   <Dialog
     :visible="visible"
-    :header="isEdit ? '回答を編集' : '回答を提出'"
+    :header="isEdit ? $t('forms.answer.edit_title') : $t('forms.answer.submit_title')"
     :style="{ width: '600px' }"
     modal
     @update:visible="close"
@@ -273,7 +282,7 @@ function close() {
           :options="field.optionsJson ? JSON.parse(field.optionsJson) : []"
           class="w-full"
           :class="{ 'p-invalid': fieldErrors[field.fieldKey] }"
-          :placeholder="field.placeholder || '選択してください'"
+          :placeholder="field.placeholder || $t('forms.answer.select')"
         />
 
         <!-- チェックボックス -->
@@ -300,14 +309,14 @@ function close() {
 
       <div class="flex items-center gap-2">
         <Checkbox v-model="submitImmediately" :binary="true" input-id="submitNow" />
-        <label for="submitNow" class="text-sm">すぐに提出する</label>
+        <label for="submitNow" class="text-sm">{{ $t('forms.answer.submit_now') }}</label>
       </div>
     </div>
 
     <template #footer>
-      <Button label="キャンセル" text @click="close" />
+      <Button :label="$t('button.cancel')" text @click="close" />
       <Button
-        :label="isEdit ? '更新' : '提出'"
+        :label="isEdit ? $t('button.update') : $t('forms.answer.submit')"
         icon="pi pi-check"
         :loading="submitting"
         @click="submit"

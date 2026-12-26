@@ -290,11 +290,13 @@ class ServiceRecordScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは200")
-        void 非ADMINメンバーは200() throws Exception {
+        @DisplayName("非ADMINメンバーは、共有が有効なチームの本人の確定済みの記録なら200・下書きは404（F07.1 §5 メンバー閲覧制限）")
+        void 非ADMINメンバーは本人の確定済みだけ200() throws Exception {
             setAuth(memberAId);
-            mockMvc.perform(get("/api/v1/teams/{teamId}/service-records/{id}", teamAId, recordAId))
+            mockMvc.perform(get("/api/v1/teams/{teamId}/service-records/{id}", teamAId, confirmedRecordAId))
                     .andExpect(status().isOk());
+            mockMvc.perform(get("/api/v1/teams/{teamId}/service-records/{id}", teamAId, recordAId))
+                    .andExpect(status().isNotFound());
         }
 
         @Test
