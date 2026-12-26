@@ -3,7 +3,7 @@ import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
-import { classifyLoadError, isAssignedMemberAdminOnlyError } from '~/utils/loadError'
+import { classifyLoadError, isAssignedMemberAdminOnlyError, isTransientLoadError } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
@@ -132,13 +132,25 @@ const totalRecords = ref(0)
 const loading = ref(false)
 /** 直近の一覧取得が失敗した（空の一覧とは区別する）。 */
 const loadFailed = ref(false)
-/** `members` がどのスコープの行か。 */
-let listScope = ''
+/** `members` を取ったときのスコープ（取れた行が無ければ空）。ページと件数は `loadedPage`。 */
+const listScope = ref('')
+/** 失敗した取得が要求したページ（再試行はこれを取りに行く）。 */
+let failedPage: { page: number, size: number } | null = null
+const { markIfDenied } = useScopeNotFound()
 const removingMemberId = ref<number | null>(null)
 const page = ref(0)
 const rows = ref(20)
-/** 表示中の行を取ったページ（ページ切替の取得中は、表示中の行と `page` がずれる）。 */
+/** `members` を取ったページ。 */
 const loadedPage = ref({ page: 0, size: 20 })
+/**
+ * 画面に出し、操作させてよい行。行を取ったときの問い合わせ（スコープ・ページ・件数）が画面の表示条件と
+ * 一致するときだけ出す（ページ切替の応答待ちに、前のページの行を今のページの行として操作させない）。
+ */
+const shownMembers = computed(() =>
+  listScope.value === `${props.scopeType}:${props.scopeId}`
+  && loadedPage.value.page === page.value && loadedPage.value.size === rows.value
+    ? members.value
+    : [])
 const returnStayApi = useReturnStayPlanTeamApi()
 const returnStayPlans = ref<Map<number, TeamReturnStayPlan[]>>(new Map())
 const returnStayLoadError = ref(false)
@@ -210,8 +222,9 @@ async function fetchMembers() {
     )
     if (sequence !== memberRequestSequence) return
     members.value = response.data
-    listScope = scopeKey
+    listScope.value = scopeKey
     loadedPage.value = requested
+    failedPage = null
     totalRecords.value = response.meta.total
     await loadReturnStayPlans()
   }
@@ -219,10 +232,17 @@ async function fetchMembers() {
     if (sequence !== memberRequestSequence || memberController?.signal.aborted) return
     console.error('[MemberTable] failed to load members', error)
     loadFailed.value = true
-    // 同じスコープの通信エラーは前の一覧を保つ。権限が無くなった・別のスコープに切り替えた場合は出し続けない。
-    if (classifyLoadError(error) === 'forbidden' || listScope !== scopeKey) {
+    failedPage = requested
+    // 前の行を保つのは、同じスコープの一時的な失敗だけ。表示条件は行を取ったページへ戻して、表示と行を一致させる。
+    // 403/404 は保たず、共通の「見つかりません」に寄せる。
+    if (markIfDenied(error) || !isTransientLoadError(error) || listScope.value !== scopeKey) {
       members.value = []
+      listScope.value = ''
       totalRecords.value = 0
+    }
+    else {
+      page.value = loadedPage.value.page
+      rows.value = loadedPage.value.size
     }
   }
   finally {
@@ -251,7 +271,7 @@ function lockedByAssignment(member: Member): boolean {
 /** 除名・ロール変更の 403（COMMON_002）は、割当を持つメンバーの操作が ADMIN 専用であることを理由として示す。 */
 /** 割当のために除名・ロール変更を出さない行があるか（あれば理由の全文を表の上に 1 回だけ出す）。 */
 const hasAssignmentLockedRow = computed(() =>
-  (props.canChangeRole || props.canRemove) && members.value.some(member => lockedByAssignment(member)),
+  (props.canChangeRole || props.canRemove) && shownMembers.value.some(member => lockedByAssignment(member)),
 )
 
 function forbiddenReason(error: unknown): string | null {
@@ -357,6 +377,15 @@ function onPage(event: { page: number; rows: number }) {
   loadMembers()
 }
 
+/** 失敗した表示条件の取得をやり直す（表示条件は失敗時に戻してあるので、要求していた値を入れ直す）。 */
+function retryMembers() {
+  if (failedPage) {
+    page.value = failedPage.page
+    rows.value = failedPage.size
+  }
+  loadMembers()
+}
+
 function formatMemberDate(dateStr: string): string {
   return formatDate(dateStr)
 }
@@ -376,7 +405,7 @@ onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDet
 
 /** 一覧の今の行から、権限グループの割当の対象を作る（この一覧に居なければ null）。呼んだ computed は一覧の変化を追う。 */
 function permissionGroupTargetOf(userId: number) {
-  const member = members.value.find(item => item.userId === userId)
+  const member = shownMembers.value.find(item => item.userId === userId)
   if (!member) return null
   return { userId, displayName: member.displayName, roleName: member.roleName, permissionGroups: member.permissionGroups, listPage: loadedPage.value }
 }
@@ -398,13 +427,14 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
     :message="t('member.loadFailed')"
     testid="member-list-load-error"
     retry-testid="member-list-retry"
-    @retry="loadMembers"
+    @retry="retryMembers"
   />
   <DataTable
-    :value="members"
+    :value="shownMembers"
     :loading="loading"
     lazy
     paginator
+    :first="page * rows"
     :rows="rows"
     :total-records="totalRecords"
     :rows-per-page-options="[10, 20, 50]"
@@ -539,7 +569,7 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
       </template>
     </Column>
     <template #empty>
-      <div v-if="!loadFailed" class="p-4 text-center text-surface-500">
+      <div v-if="!loadFailed && !loading" class="p-4 text-center text-surface-500">
         {{ $t('member.empty') }}
       </div>
     </template>

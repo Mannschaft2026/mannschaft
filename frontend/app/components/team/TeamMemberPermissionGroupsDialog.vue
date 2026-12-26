@@ -8,6 +8,7 @@ import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+import { isTransientLoadError } from '~/utils/loadError'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -71,6 +72,7 @@ function roleLabel(role: string | null | undefined): string {
 const toast = useToast()
 const { error: notifyError } = useNotification()
 const dismiss = useDialogDismissal()
+const { markIfDenied } = useScopeNotFound()
 const featureFlags = useFeatureFlagStore()
 const { fetchConsistent, disagrees } = useConsistentViewFetch()
 const teamApi = useTeamMembers()
@@ -537,8 +539,12 @@ async function applyGroupList(mark: number) {
   catch (error) {
     if (superseded()) return
     console.error('[permission-groups] 権限グループの取り直しに失敗しました', error)
-    // 取れている一覧と選択は消さず、読み込み直すまで保存させない。
-    listStale.value = true
+    // 一覧を保つのは一時的な失敗だけ。選択は残し、読み込み直すまで保存させない。403/404 などは一覧を捨てる。
+    if (markIfDenied(error) || !isTransientLoadError(error)) {
+      snapshot.value = null
+      loadFailed.value = true
+    }
+    else listStale.value = true
   }
 }
 // 入力中でも反映する（このダイアログは選択を保って取り直せる）。

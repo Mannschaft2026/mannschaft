@@ -73,6 +73,15 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
 }
 
 /**
+ * 一時的な失敗（応答の無い通信エラー・タイムアウト・5xx）か。取得済みの内容を保ってよいのはこのときだけで、
+ * 4xx（権限・不存在・閉鎖など）は保たない。
+ */
+export function isTransientLoadError(error: unknown): boolean {
+  const status = getLoadErrorHttpStatus(error)
+  return status === undefined || status === 408 || status >= 500
+}
+
+/**
  * 主 API の失敗を共通の「見つかりません」表示へ置き換えるか（CMP-261125-1108）。
  * 403/404（非所属・権限なし・不存在）だけ true。ただし閉鎖の 403（FEATURE_GATE_001）は false。5xx・通信断・ステータス無しは従来の汎用エラーへ残す。
  */

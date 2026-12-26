@@ -14,6 +14,12 @@ const ALL_CATALOG = [
   { id: 7, name: 'MANAGE_RESERVATIONS' },
 ].map(item => ({ ...item, displayName: item.name, scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN', 'MEMBER'] }))
 
+function failure(status: number): Error {
+  return status === 0
+    ? Object.assign(new Error('fetch failed'), { name: 'FetchError' })
+    : apiError(status, 'COMMON_999')
+}
+
 interface StoredGroup {
   id: number
   name: string
@@ -91,6 +97,11 @@ export function createPermissionGroupServer() {
     roles: {} as Record<number, string>,
     /** メンバー一覧 GET の失敗。 */
     failMembers: false,
+    /** `failGroups`・`failMembers` のときの HTTP ステータス（0 は応答の無い通信エラー）。 */
+    groupsFailure: 500,
+    membersFailure: 500,
+    /** メンバー一覧の総件数（null は返す行の数）。 */
+    memberTotal: null as null | number,
     /** 削除の要求を保存内容と割当に反映する（既定は反映しない）。 */
     applyDeletes: false,
     /** メンバー一覧の総ページ数（1 ページ分だけを返す偽の BE）。 */
@@ -122,6 +133,9 @@ export function createPermissionGroupServer() {
       server.assignments = {}
       server.holdMembers = null
       server.failMembers = false
+      server.groupsFailure = 500
+      server.membersFailure = 500
+      server.memberTotal = null
       server.roles = {}
       server.applyDeletes = false
       server.memberTotalPages = 1
@@ -195,7 +209,7 @@ export function createPermissionGroupServer() {
       }
       if (/\/members(\/all)?(\?|$)/.test(url)) {
         server.gets.members++
-        if (server.failMembers) throw apiError(500, 'COMMON_999')
+        if (server.failMembers) throw failure(server.membersFailure)
         const data = Object.entries(server.assignments).map(([userId, ids]) => ({
           userId: Number(userId), displayName: `利用者${userId}`, roleName: server.roles[Number(userId)] ?? 'MEMBER', joinedAt: '2026-01-01T00:00:00Z', avatarUrl: null, permissionGroups: server.unknownAssignments.includes(Number(userId)) ? null : ids.map(id => ({ id, name: String(id) })),
         }))
@@ -204,10 +218,10 @@ export function createPermissionGroupServer() {
           server.holdMembers = null
           await hold
         }
-        return { data, meta: { page: 0, size: 20, total: data.length, totalPages: server.memberTotalPages } }
+        return { data, meta: { page: 0, size: 20, total: server.memberTotal ?? data.length, totalPages: server.memberTotalPages } }
       }
       server.gets.groups++
-      if (server.failGroups) throw apiError(500, 'COMMON_999')
+      if (server.failGroups) throw failure(server.groupsFailure)
       const view = server.view
       const closed = view === 'CLOSED'
       const hidden = closed && server.namesHidden

@@ -1497,6 +1497,19 @@ describe('割当ダイアログの一覧の取り直し: 重ねて取らず、�
     expect(w.find('[data-testid="pg-check-4"]').exists()).toBe(true)
   })
 
+  it.each([403, 404])('後の取り直しが %i なら、前の一覧を残さず「見つかりません」にする', async (status) => {
+    useScopeNotFound().reset()
+    const w = await mountMember(42, [])
+    const page = await adminCreate()
+    server.failGroupsAfterWrite = true
+    server.groupsFailure = status
+    await page.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(w.find('[data-testid="pg-check-3"]').exists()).toBe(false)
+    expect(w.find('[data-testid="pg-load-error"]').exists()).toBe(true)
+    expect(useScopeNotFound().notFound.value).toBe(true)
+  })
+
   it('後の取り直しが失敗しても一覧と選択を消さず、読み込み直すまで保存させない', async () => {
     const w = await mountMember(42, [])
     await w.find('[data-testid="pg-check-3"]').setValue(true)

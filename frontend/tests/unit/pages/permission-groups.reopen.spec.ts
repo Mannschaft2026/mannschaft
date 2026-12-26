@@ -19,6 +19,7 @@ import MemberTable from '~/components/MemberTable.vue'
 import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
 import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
 import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
+import Paginator from 'primevue/paginator'
 import { primeStubs } from '../components/organization/member-teams/stubs'
 import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
 
@@ -81,6 +82,7 @@ beforeEach(() => {
   permissionsLoading.value = false
   canManage.value = true
   warned.mockReset()
+  useScopeNotFound().reset()
   server.view = 'OPEN'
   server.assignments = { 42: [] }
   boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
@@ -118,6 +120,88 @@ describe.each([
     await submit(w).trigger('click')
     await settle()
   }
+
+  const rowButton = (w: Page) => w.find('[data-testid="member-permission-groups-42"]')
+  const paginator = (w: Page) => w.findComponent(Paginator)
+  async function changePage(w: Page, pageNumber: number, rows: number) {
+    paginator(w).vm.$emit('page', { page: pageNumber, rows, first: pageNumber * rows })
+    await settle()
+  }
+  async function retryList(w: Page) {
+    await w.find('[data-testid="member-list-retry"]').trigger('click')
+    await settle()
+  }
+  const lastMembersUrl = () => boundary.api.mock.calls.map(call => String(call[0])).filter(url => /\/members\?/.test(url)).at(-1)
+
+  it.each([403, 404])('取り直しが %i なら、前の行と操作ボタンを出さず「見つかりません」にする', async (status) => {
+    const w = await mountPage()
+    expect(rowButton(w).exists()).toBe(true)
+    server.failMembers = true
+    server.membersFailure = status
+    await refreshTable(w)
+    expect(rowButton(w).exists()).toBe(false)
+    expect(w.text()).not.toContain('利用者42')
+    expect(useScopeNotFound().notFound.value).toBe(true)
+  })
+
+  it.each([403, 404])('ページ移動が %i でも、前の行を残さない', async (status) => {
+    server.memberTotal = 60
+    const w = await mountPage()
+    server.failMembers = true
+    server.membersFailure = status
+    await changePage(w, 1, 20)
+    expect(rowButton(w).exists()).toBe(false)
+    expect(useScopeNotFound().notFound.value).toBe(true)
+  })
+
+  it.each([0, 500, 503])('ページ移動の失敗(%i)は、表示条件を行を取ったページへ戻し、再試行で移動する', async (status) => {
+    server.memberTotal = 60
+    const w = await mountPage()
+    server.failMembers = true
+    server.membersFailure = status
+    await changePage(w, 1, 20)
+    expect(lastMembersUrl()).toContain('page=1&size=20')
+    expect(paginator(w).props('first')).toBe(0)
+    expect(paginator(w).find('.p-paginator-page-selected').text()).toBe('1')
+    expect(rowButton(w).exists()).toBe(true)
+    expect(w.find('[data-testid="member-list-load-error"]').exists()).toBe(true)
+    expect(useScopeNotFound().notFound.value).toBe(false)
+    server.failMembers = false
+    await retryList(w)
+    expect(lastMembersUrl()).toContain('page=1&size=20')
+    expect(paginator(w).props('first')).toBe(20)
+    expect(paginator(w).find('.p-paginator-page-selected').text()).toBe('2')
+    expect(rowButton(w).exists()).toBe(true)
+    expect(w.find('[data-testid="member-list-load-error"]').exists()).toBe(false)
+  })
+
+  it.each([0, 500])('表示件数の変更の失敗(%i)は、件数を行を取った条件へ戻し、再試行で切り替える', async (status) => {
+    server.memberTotal = 60
+    const w = await mountPage()
+    server.failMembers = true
+    server.membersFailure = status
+    await changePage(w, 0, 50)
+    expect(lastMembersUrl()).toContain('page=0&size=50')
+    expect(paginator(w).props('rows')).toBe(20)
+    expect(rowButton(w).exists()).toBe(true)
+    server.failMembers = false
+    await retryList(w)
+    expect(lastMembersUrl()).toContain('page=0&size=50')
+    expect(paginator(w).props('rows')).toBe(50)
+    expect(rowButton(w).exists()).toBe(true)
+  })
+
+  it('ページ移動の応答待ちの間は、前のページの行を操作させない', async () => {
+    server.memberTotal = 60
+    const w = await mountPage()
+    let release!: () => void
+    server.holdMembers = new Promise<void>((resolve) => { release = resolve })
+    await changePage(w, 1, 20)
+    expect(rowButton(w).exists()).toBe(false)
+    release()
+    await settle()
+    expect(rowButton(w).exists()).toBe(true)
+  })
 
   it('ロックを解く取得が表の行と違っても、表の取り直しは 1 回', async () => {
     const w = await mountPage()
