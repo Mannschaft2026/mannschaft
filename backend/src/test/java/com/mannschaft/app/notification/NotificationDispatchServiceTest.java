@@ -85,7 +85,8 @@ class NotificationDispatchServiceTest {
     @Test
     void dispatchesReminderChunkOnlyToWebSocket() {
         NotificationEntity reminder = createNotification().toBuilder()
-                .sourceType("CONFIRMABLE_NOTIFICATION").notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1").build();
+                .sourceType("CONFIRMABLE_NOTIFICATION").notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1")
+                .createdAt(java.time.LocalDateTime.of(2026, 12, 26, 18, 0)).build();
         NotificationResponse response = mock(NotificationResponse.class);
         given(notificationMapper.toNotificationResponse(argThat(snapshot -> snapshot != null
                 && reminder.getUserId().equals(snapshot.getUserId())

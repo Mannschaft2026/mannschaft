@@ -147,8 +147,8 @@ class ConfirmableNotificationReminderBatchServiceTest {
     void 自動予約の取引を五百受信者ずつに分ける(int count) {
         givenActiveNotification(100L);
         List<Long> ids = LongStream.rangeClosed(1, count).boxed().toList();
-        given(recipientRepository.findActiveUnconfirmedByNotificationId(100L))
-                .willReturn(ids.stream().map(id -> recipient(id, true, false)).toList());
+        var recipients = ids.stream().map(id -> recipient(id, true, false)).toList();
+        given(recipientRepository.findActiveUnconfirmedByNotificationId(100L)).willReturn(recipients);
         given(reminderRunner.commitReminders(eq(100L), anyList(), eq(true), any()))
                 .willReturn(ReminderCommit.empty());
 
