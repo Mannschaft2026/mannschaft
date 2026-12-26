@@ -143,6 +143,8 @@ function keptFields(template: WorkflowTemplateResponse): TemplateFieldRequest[] 
 }
 
 async function submit() {
+  // 連打と、保存後に閉じるアニメーション中の再押下で二重に作らない
+  if (submitting.value || !visible.value) return
   // メンバーを取得できないと承認者が在籍しているか確かめられないため、保存しない
   if (!members.value || !validate()) return
   submitting.value = true

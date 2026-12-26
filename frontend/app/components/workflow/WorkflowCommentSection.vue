@@ -39,7 +39,7 @@ function onDelete(commentId: number) {
       <DashboardErrorState v-if="loadError" :error="loadError" show-retry @retry="emit('retry')" />
       <div class="space-y-3">
         <div v-for="comment in comments" :key="comment.id" class="rounded-lg border p-3">
-          <div class="flex items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-sm font-medium">{{ $t('workflow.comment.user', { id: comment.userId }) }}</span>
             <div class="flex items-center gap-2">
               <span class="text-xs text-surface-500">{{
@@ -56,14 +56,14 @@ function onDelete(commentId: number) {
               />
             </div>
           </div>
-          <p class="mt-1 whitespace-pre-wrap text-sm">{{ comment.body }}</p>
+          <p class="mt-1 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{{ comment.body }}</p>
         </div>
       </div>
 
-      <div class="mt-4 flex gap-2">
+      <div class="mt-4 flex flex-col gap-2 sm:flex-row">
         <InputText
           v-model="newComment"
-          class="flex-1"
+          class="w-full min-w-0 sm:w-auto sm:flex-1"
           :placeholder="$t('workflow.comment.placeholder')"
           @keyup.enter="onAdd"
         />

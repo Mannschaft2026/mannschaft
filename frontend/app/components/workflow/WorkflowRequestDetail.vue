@@ -23,6 +23,8 @@ const submittingComment = ref(false)
 const showDecideDialog = ref(false)
 const decisionType = ref<'APPROVED' | 'REJECTED'>('APPROVED')
 const submittingDecision = ref(false)
+/** 提出・取下げの送信中。 */
+const acting = ref(false)
 
 const loadError = ref<unknown>(null)
 const commentsError = ref<unknown>(null)
@@ -70,24 +72,30 @@ const canDecide = computed(() => {
 })
 
 async function onSubmitRequest() {
-  if (!confirm(t('workflow.detail.submit_confirm'))) return
+  if (acting.value || !confirm(t('workflow.detail.submit_confirm'))) return
+  acting.value = true
   try {
     await workflowApi.submitRequest(props.scopeType, props.scopeId, props.requestId)
     notification.success(t('workflow.detail.submitted'))
     await loadRequest()
   } catch (error) {
     handleApiError(error, 'ワークフロー申請の提出', t('workflow.detail.submit_failed'))
+  } finally {
+    acting.value = false
   }
 }
 
 async function onWithdraw() {
-  if (!confirm(t('workflow.detail.withdraw_confirm'))) return
+  if (acting.value || !confirm(t('workflow.detail.withdraw_confirm'))) return
+  acting.value = true
   try {
     await workflowApi.withdrawRequest(props.scopeType, props.scopeId, props.requestId)
     notification.success(t('workflow.detail.withdrawn'))
     await loadRequest()
   } catch (error) {
     handleApiError(error, 'ワークフロー申請の取下げ', t('workflow.detail.withdraw_failed'))
+  } finally {
+    acting.value = false
   }
 }
 
@@ -97,6 +105,8 @@ function openDecide(type: 'APPROVED' | 'REJECTED') {
 }
 
 async function submitDecision(comment: string, sealId: number | undefined) {
+  // 連打と、送信後に閉じるアニメーション中の再押下で二重に送らない
+  if (submittingDecision.value || !showDecideDialog.value) return
   submittingDecision.value = true
   try {
     await workflowApi.decideRequest(props.requestId, {
@@ -156,21 +166,22 @@ onMounted(async () => {
     <div v-else-if="request">
       <!-- ヘッダー -->
       <div class="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 class="text-2xl font-bold">{{ request.title || $t('workflow.common.request_fallback', { id: request.id }) }}</h1>
-          <div class="mt-2 flex items-center gap-3">
+        <div class="min-w-0 max-w-full">
+          <h1 class="text-2xl font-bold [overflow-wrap:anywhere]">{{ request.title || $t('workflow.common.request_fallback', { id: request.id }) }}</h1>
+          <div class="mt-2 flex flex-wrap items-center gap-3">
             <Tag :value="statusLabel(request.status)" :severity="statusSeverity(request.status)" />
             <span v-if="request.requestedAt" class="text-sm text-surface-500"
               >{{ $t('workflow.detail.requested_at', { date: formatDateTime(request.requestedAt) }) }}</span
             >
           </div>
         </div>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <Button
             v-if="canSubmit"
             :label="$t('workflow.detail.submit')"
             icon="pi pi-send"
             severity="success"
+            :loading="acting"
             @click="onSubmitRequest"
           />
           <Button
@@ -179,6 +190,7 @@ onMounted(async () => {
             icon="pi pi-undo"
             severity="warn"
             outlined
+            :loading="acting"
             @click="onWithdraw"
           />
           <Button

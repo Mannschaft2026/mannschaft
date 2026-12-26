@@ -61,6 +61,8 @@ async function loadTemplates() {
 }
 
 async function submit() {
+  // 連打と、保存後に閉じるアニメーション中の再押下で二重に作らない
+  if (submitting.value || !props.visible) return
   const errors: Record<string, string> = {}
   const title = form.value.title.trim()
   if (!form.value.templateId) errors.templateId = t('workflow.form.template_required')
@@ -123,11 +125,16 @@ function close() {
           :options="templates"
           option-label="name"
           option-value="id"
+          overlay-class="w-min max-w-[calc(100vw-2rem)]"
           class="w-full"
           :class="{ 'p-invalid': fieldErrors.templateId }"
           :placeholder="$t('workflow.form.template_placeholder')"
           :loading="loadingTemplates"
-        />
+        >
+          <template #option="{ option }">
+            <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.name }}</span>
+          </template>
+        </Select>
         <small v-if="fieldErrors.templateId" class="text-red-500">{{
           fieldErrors.templateId
         }}</small>

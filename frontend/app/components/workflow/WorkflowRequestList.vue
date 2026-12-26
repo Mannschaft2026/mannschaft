@@ -103,13 +103,14 @@ defineExpose({ refresh: loadRequests })
       :rows-per-page-options="[10, 20, 50]"
       data-key="id"
       row-hover
+      :pt="{ thead: { class: 'whitespace-nowrap' } }"
       @page="onPage"
     >
       <Column :header="$t('workflow.common.title')" field="title" style="min-width: 200px">
         <template #body="{ data }">
           <NuxtLink
             :to="`/${props.scopeType === 'team' ? 'teams' : 'organizations'}/${props.scopeId}/workflows/${data.id}`"
-            class="font-medium hover:text-primary"
+            class="block min-w-48 font-medium [overflow-wrap:anywhere] hover:text-primary"
             @click.prevent="emit('select', data.id)"
           >
             {{ data.title || $t('workflow.common.request_fallback', { id: data.id }) }}
@@ -118,7 +119,7 @@ defineExpose({ refresh: loadRequests })
       </Column>
       <Column :header="$t('label.status')" field="status" style="width: 120px">
         <template #body="{ data }">
-          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" class="whitespace-nowrap" />
         </template>
       </Column>
       <Column :header="$t('workflow.list.step')" style="width: 100px">

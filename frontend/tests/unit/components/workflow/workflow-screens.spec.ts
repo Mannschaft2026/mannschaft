@@ -66,10 +66,13 @@ const Overlay = {
 }
 let wrapper: VueWrapper | undefined
 
-async function mount(component: Component, props: Record<string, unknown> = {}) {
+// 閉じるアニメーション中を模す（visible が false になっても中身が残り、ボタンを押せる）
+const ClosingDialog = { template: '<div><slot /><slot name="footer" /></div>' }
+
+async function mount(component: Component, props: Record<string, unknown> = {}, dialog: object = Overlay) {
   wrapper = await mountSuspended(component, {
     props: { scopeType: 'team', scopeId: 'x', ...props },
-    global: { stubs: { Dialog: Overlay } },
+    global: { stubs: { Dialog: dialog } },
   })
   await flushPromises()
 }
@@ -465,5 +468,88 @@ describe('F-9 取得の失敗を空と見せない', () => {
     expect(handleApiError).toHaveBeenCalled()
     await click('再試行')
     expect(api[method]).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('F-11 連打しても二重に送らない', () => {
+  /** 応答を保留できる API のモック。 */
+  function hold(mock: ReturnType<typeof vi.fn>) {
+    let release = () => {}
+    mock.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ data: {} }) }))
+    return async () => {
+      release()
+      await flushPromises()
+    }
+  }
+  /** 再描画（ボタンの無効化）が挟まらない速さで3回押す。 */
+  async function mash(label: string, last = false) {
+    const found = buttons(label)
+    expect(found.length, label).toBeGreaterThan(0)
+    const element = found.at(last ? -1 : 0)!.element as HTMLButtonElement
+    element.click()
+    element.click()
+    element.click()
+    await flushPromises()
+  }
+
+  it('テンプレートの作成は1回だけ。保存後、閉じる途中に押しても作らない', async () => {
+    const release = hold(api.createTemplate)
+    await mount(WorkflowTemplateList, { canEdit: true }, ClosingDialog)
+    await click('テンプレート作成')
+    await wrapper!.get('input[maxlength="100"]').setValue('出張')
+    await wrapper!.get('[data-testid="workflow-step"] input[maxlength="100"]').setValue('上長')
+    await pick(0, [2])
+    await mash('作成')
+    expect(api.createTemplate).toHaveBeenCalledTimes(1)
+    await release()
+    await mash('作成')
+    expect(api.createTemplate).toHaveBeenCalledTimes(1)
+  })
+
+  it('申請の作成は1回だけ', async () => {
+    const release = hold(api.createRequest)
+    await mount(WorkflowRequestForm, {
+      visible: false,
+      'onUpdate:visible': (visible: boolean) => wrapper!.setProps({ visible }),
+    }, ClosingDialog)
+    await wrapper!.setProps({ visible: true })
+    await flushPromises()
+    wrapper!.getComponent({ name: 'Select' }).vm.$emit('update:modelValue', 1)
+    await wrapper!.get('input[maxlength="200"]').setValue('出張')
+    await mash('作成')
+    expect(api.createRequest).toHaveBeenCalledTimes(1)
+    await release()
+    await mash('作成')
+    expect(api.createRequest).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['提出', 'submitRequest', { status: 'DRAFT', requestedBy: ME, steps: [] }],
+    ['取下げ', 'withdrawRequest', { status: 'PENDING', requestedBy: ME, steps: [] }],
+  ] as const)('%sは1回だけ', async (label, name, over) => {
+    api.getRequest.mockResolvedValue({ data: request(over) })
+    const release = hold(api[name])
+    await mount(WorkflowRequestDetail, { requestId: 3 })
+    await mash(label)
+    expect(api[name]).toHaveBeenCalledTimes(1)
+    await release()
+  })
+
+  it.each(['承認', '却下'])('%sは1回だけ', async (label) => {
+    const release = hold(api.decideRequest)
+    await mount(WorkflowRequestDetail, { requestId: 3 })
+    await click(label)
+    await mash(label, true)
+    expect(api.decideRequest).toHaveBeenCalledTimes(1)
+    await release()
+  })
+
+  it('コメントの送信は1回だけ', async () => {
+    const release = hold(api.addComment)
+    await mount(WorkflowRequestDetail, { requestId: 3 })
+    await wrapper!.get('input').setValue('確認しました')
+    await mash('送信')
+    expect(api.addComment).toHaveBeenCalledTimes(1)
+    await release()
   })
 })

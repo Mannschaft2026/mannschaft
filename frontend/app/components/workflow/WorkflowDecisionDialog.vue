@@ -63,7 +63,7 @@ function onSubmit() {
   <Dialog
     v-model:visible="visible"
     :header="props.decisionType === 'APPROVED' ? $t('workflow.common.approve') : $t('workflow.common.reject')"
-    :style="{ width: '440px' }"
+    :style="{ width: 'min(440px, 95vw)' }"
     modal
   >
     <div class="flex flex-col gap-4">

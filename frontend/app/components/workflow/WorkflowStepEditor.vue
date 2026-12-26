@@ -137,9 +137,17 @@ function move(index: number, offset: -1 | 1) {
             :disabled="!members"
             :invalid="!!errors[step.key]?.approvers"
             :placeholder="$t('workflow.step.approvers_placeholder')"
+            overlay-class="w-min max-w-[calc(100vw-2rem)]"
             class="w-full min-w-0"
-            :pt="{ label: { class: 'flex-wrap' } }"
-          />
+            :pt="{
+              label: { class: 'flex-wrap' },
+              pcChip: { root: { class: 'max-w-full min-w-0' }, label: { class: 'min-w-0 [overflow-wrap:anywhere]' } },
+            }"
+          >
+            <template #option="{ option }">
+              <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.label }}</span>
+            </template>
+          </MultiSelect>
           <small v-if="step.roleBased && step.approverUserIds.length === 0" class="block text-orange-500">{{
             $t('workflow.step.role_based')
           }}</small>

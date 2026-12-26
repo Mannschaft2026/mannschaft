@@ -112,12 +112,17 @@ defineExpose({ refresh: loadTemplates })
       :rows-per-page-options="[10, 20, 50]"
       data-key="id"
       row-hover
+      :pt="{ thead: { class: 'whitespace-nowrap' } }"
       @page="onPage"
     >
-      <Column :header="$t('workflow.template.name')" field="name" style="min-width: 200px" />
+      <Column :header="$t('workflow.template.name')" field="name" style="min-width: 200px">
+        <template #body="{ data }">
+          <div class="min-w-48 [overflow-wrap:anywhere]">{{ data.name }}</div>
+        </template>
+      </Column>
       <Column :header="$t('workflow.template.description')" field="description" style="min-width: 200px">
         <template #body="{ data }">
-          {{ data.description || '—' }}
+          <div class="min-w-48 [overflow-wrap:anywhere]">{{ data.description || '—' }}</div>
         </template>
       </Column>
       <Column :header="$t('workflow.template.active')" style="width: 80px">
@@ -125,6 +130,7 @@ defineExpose({ refresh: loadTemplates })
           <Tag
             :value="data.isActive ? $t('workflow.template.active') : $t('workflow.template.inactive')"
             :severity="data.isActive ? 'success' : 'secondary'"
+            class="whitespace-nowrap"
           />
         </template>
       </Column>

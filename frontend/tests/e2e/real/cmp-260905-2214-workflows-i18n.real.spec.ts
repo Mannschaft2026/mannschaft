@@ -9,6 +9,7 @@
  *   - 2段の承認が順に進み、順番でない承認者と承認者でない管理者にはボタンが出ない（decide の API は 403）。
  *     押印必須の申請は印鑑を選んで承認でき、印鑑の無い人には作成画面への導線が出る
  *   - チーム側の3ページ（一覧・テンプレート・詳細）と /incidents の見出し・戻るリンクが、6言語で訳で出る
+ *   - 360px 幅で、長い1語の題名・テンプレート名・コメントの URL があっても、画面の横にはみ出さない
  *   - ロール横断: チームの一般メンバーは一覧を見られるがテンプレートの管理の操作は出ない。部外者・SYSTEM_ADMIN・
  *     未ログインは、URL を直打ちしても申請とテンプレートの情報を得られない
  *
@@ -463,6 +464,84 @@ test.describe('2段の承認と押印（専用の利用者とチーム）', () =
       await expect(mainOf(sealed.page)).toContainText(common.status_approved!)
     } finally {
       for (const opened of [admin, sealed, unsealed]) await opened.context.close()
+    }
+  })
+
+  test('360px 幅: 長い1語の題名・テンプレート名・コメントの URL があっても、画面の横にはみ出さない', async ({ browser }) => {
+    const { common, list, comment, template } = words('ja')
+    const stamp = Date.now()
+    const name = `T${stamp}${'n'.repeat(80)}`
+    const title = `R${stamp}${'t'.repeat(180)}`
+    const url = `https://example.com/${'u'.repeat(300)}`
+    const templateId = (await must(owner!, 'POST', `${teamApi()}/workflow-templates`, {
+      name,
+      isSealRequired: false,
+      // 2段目の承認者を owner にして、1段目の判定コメントと承認・却下ボタンが同じ画面に出るようにする
+      steps: [first!, owner!].map((actor, index) => ({
+        stepOrder: index + 1, name: `step ${index + 1}`, approvalType: 'ALL', approverType: 'USER',
+        approverUserIds: JSON.stringify([actor.id]),
+      })),
+    })).data.id as number
+    templates.push(templateId)
+    const id = (await must(owner!, 'POST', `${teamApi()}/workflow-requests`, { templateId, title })).data.id as number
+    requests.push(id)
+    await must(owner!, 'POST', `${teamApi()}/workflow-requests/${id}/submit`)
+    await must(first!, 'POST', `/api/v1/workflow-requests/${id}/decide`, { decision: 'APPROVED', comment: url })
+    await must(owner!, 'POST', `/api/v1/workflow-requests/${id}/comments`, { body: url })
+
+    const admin = await openAs(browser, owner!)
+    const page = admin.page
+    const width = 360
+    const noOverflow = async (where: string) => {
+      const size = await page.evaluate(() => ({
+        scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth,
+      }))
+      expect(size.scroll, `${where} の横幅`).toBeLessThanOrEqual(size.client)
+    }
+    const withinScreen = async (target: Locator, where: string) => {
+      await expect(target).toBeVisible({ timeout: 30_000 })
+      await expect(async () => {
+        const box = (await target.boundingBox())!
+        expect(box.x, `${where} の左端`).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width, `${where} の右端`).toBeLessThanOrEqual(width)
+      }).toPass({ timeout: 10_000 })
+    }
+    try {
+      await page.setViewportSize({ width, height: 800 })
+
+      // 申請詳細: 題名・判定コメント・コメント本文・操作ボタン・コメント入力欄・承認ダイアログ
+      await open(page, `${base()}/${id}`, 'ja')
+      await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible({ timeout: 60_000 })
+      await expect(mainOf(page).getByText(url)).toHaveCount(2)
+      await noOverflow('申請詳細')
+      for (const label of [common.approve!, common.reject!]) await withinScreen(named(mainOf(page), label), label)
+      const input = mainOf(page).getByPlaceholder(comment.placeholder!, { exact: true })
+      expect((await input.boundingBox())!.width, 'コメント入力欄の幅').toBeGreaterThanOrEqual(200)
+      await named(mainOf(page), common.approve!).click()
+      await withinScreen(page.getByRole('dialog'), '承認ダイアログ')
+
+      // 申請一覧と、新規申請のテンプレートの候補
+      await open(page, base(), 'ja')
+      await expect(page.getByRole('link', { name: title, exact: true })).toBeVisible({ timeout: 60_000 })
+      await noOverflow('申請一覧')
+      await named(page, common.new_request!).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.locator('.p-select').click()
+      const option = page.getByRole('option', { name, exact: true })
+      await withinScreen(option, 'テンプレートの候補')
+      await withinScreen(page.locator('.p-select-overlay'), '候補の一覧')
+      await option.click()
+      await withinScreen(dialog, '新規申請ダイアログ')
+      await noOverflow('新規申請')
+
+      // テンプレート一覧
+      await open(page, `${base()}/templates`, 'ja')
+      await expect(page.getByRole('heading', { name: template.heading!, exact: true })).toBeVisible({ timeout: 60_000 })
+      await expect(page.getByRole('row').filter({ hasText: name })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: template.name!, exact: true })).toBeVisible()
+      await noOverflow('テンプレート一覧')
+    } finally {
+      await admin.context.close()
     }
   })
 })

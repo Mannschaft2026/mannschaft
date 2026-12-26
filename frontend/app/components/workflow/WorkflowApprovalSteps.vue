@@ -23,7 +23,7 @@ const { statusLabel, statusSeverity, decisionLabel, formatDateTime } = useWorkfl
           >
             {{ step.stepOrder }}
           </div>
-          <div class="flex-1">
+          <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
               <Tag :value="statusLabel(step.status)" :severity="statusSeverity(step.status)" />
               <span v-if="step.approvalType" class="text-sm">{{
@@ -34,7 +34,7 @@ const { statusLabel, statusSeverity, decisionLabel, formatDateTime } = useWorkfl
               }}</span>
             </div>
             <div v-if="step.approvers && step.approvers.length > 0" class="mt-2 space-y-1">
-              <div v-for="approver in step.approvers" :key="approver.id" class="text-sm">
+              <div v-for="approver in step.approvers" :key="approver.id" class="text-sm [overflow-wrap:anywhere]">
                 <span class="text-surface-500">{{
                   approver.approverDisplayName
                     ? $t('workflow.detail.approver_named', { name: approver.approverDisplayName })
