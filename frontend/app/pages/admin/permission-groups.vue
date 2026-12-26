@@ -19,7 +19,7 @@ import { ViewMismatchError, StaleBaselineError,
 } from '~/composables/useViewWriteOperations'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { captureScope } from '~/utils/captureScope'
-import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+import { permissionGroupFingerprint, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /**
@@ -262,7 +262,7 @@ function reconcileAssignGroup() {
   if (!found) dismiss('gone', true, closeAssign)
   // 割当禁止になった場合は、開いたまま理由を出す(送れない)。見た内容の基準は差し替えない。
   else if (found.restrictedByExtendedScope) return
-  else if (permissionGroupFingerprint(found) !== permissionGroupFingerprint(seen)) dismiss('changed', true, closeAssign)
+  else if (!sameGroupContent(permissionGroupFingerprint(seen), permissionGroupFingerprint(found))) dismiss('changed', true, closeAssign)
 }
 
 /** このページの単一進行。進行中は、ほかの書き込みの開始を止める。 */
@@ -317,7 +317,7 @@ async function syncAssignGroup(groupId: number) {
   if (found && seen) {
     // 開いたときに見ていた内容が同意の基準。変わっていたら差し替えて進めず、選び直してもらう。
     // 割当禁止になった場合は、開いたまま理由を出す(送れない)。見た内容の基準は差し替えない。
-    if (!found.restrictedByExtendedScope && permissionGroupFingerprint(found) !== permissionGroupFingerprint(seen)) {
+    if (!found.restrictedByExtendedScope && !sameGroupContent(permissionGroupFingerprint(seen), permissionGroupFingerprint(found))) {
       dismiss('changed', showAssignDialog.value, closeAssign)
     }
     return
@@ -358,7 +358,7 @@ function verifyShown(shown: AdminPermissionGroup, shownView: ExtendedScopeView |
     const latest = await groupApi.getPermissionGroupsWithView(scope)
     if (latest.view !== shownView) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === shown.id)
-    if (!found || permissionGroupFingerprint(found) !== seen) throw new StaleBaselineError()
+    if (!found || !sameGroupContent(seen, permissionGroupFingerprint(found))) throw new StaleBaselineError()
   }
 }
 /** 見た内容と違って送らなかったことを知らせて、一覧を取り直す。それ以外の失敗は `message`。 */
@@ -396,7 +396,7 @@ async function resolveGroup(
       showError(rejection)
       return false
     }
-    if (found && permissionGroupFingerprint(found) === seen) return true
+    if (found && sameGroupContent(seen, permissionGroupFingerprint(found))) return true
     showError(t('teamAffiliations.group_form.changed_elsewhere'))
     return false
   }

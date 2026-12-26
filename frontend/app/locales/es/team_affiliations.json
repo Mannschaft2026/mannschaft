@@ -156,6 +156,7 @@
       "pruned_selection": "Se quitaron algunas de tus selecciones porque el contenido disponible cambió. Revísalas",
       "role_reverted": "Se restablecieron el rol de destino y la selección de permisos porque algunos permisos no se pueden quitar ahora. Revísalos",
       "input_restored": "Se restauraron tus cambios al confirmarse que la función está disponible",
+      "held_shown": "Ahora se muestran permisos que este grupo ya tiene, así que se añadieron a tu selección. Revísalos",
       "changed_elsewhere": "Este grupo de permisos se ha modificado en otro lugar. Vuelva a cargarlo e inténtelo de nuevo.",
       "reload": "Volver a cargar"
     },

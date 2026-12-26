@@ -156,6 +156,7 @@
       "pruned_selection": "Some of your selections were removed because the available content changed. Please check them",
       "role_reverted": "The target role and permission selection were reverted because some permissions cannot be removed right now. Please check them",
       "input_restored": "Your changes were restored now that the feature is confirmed to be available",
+      "held_shown": "Permissions this group already has are now shown, so they were added to your selection. Please check them",
       "changed_elsewhere": "This permission group was changed elsewhere. Reload it and try again.",
       "reload": "Reload"
     },

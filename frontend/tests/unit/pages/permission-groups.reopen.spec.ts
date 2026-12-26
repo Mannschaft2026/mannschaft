@@ -121,6 +121,23 @@ describe.each([
     await settle()
   }
 
+
+  it.each([true, false])('開いている間に閉鎖へ切り替わったら、付けようとしていた範囲外を含むグループの選択は外す(名前が隠れる: %s)', async (namesHidden) => {
+    server.namesHidden = namesHidden
+    server.assignments = { 42: [2] }
+    const w = await mountPage()
+    await open(w)
+    await checkbox(w, 1).setValue(true)
+    await checkbox(w, 3).setValue(true)
+    server.view = 'CLOSED'
+    useFeatureFlagStore().closureState = 'closed'
+    await settle()
+    // 付いている分(2)と範囲内だけのグループ(3)の選択は残る。
+    expect([checked(w, 1), checked(w, 2), checked(w, 3)]).toEqual([false, true, true])
+    await save(w)
+    expect(server.writes.map(write => write.body)).toEqual([{ groupIds: [2, 3] }])
+  })
+
   const rowButton = (w: Page) => w.find('[data-testid="member-permission-groups-42"]')
   const paginator = (w: Page) => w.findComponent(Paginator)
   async function changePage(w: Page, pageNumber: number, rows: number) {

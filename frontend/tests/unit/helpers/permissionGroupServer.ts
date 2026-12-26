@@ -61,6 +61,8 @@ export function createPermissionGroupServer() {
     view: 'CLOSED' as ServerView,
     /** T3b＋T11 後（閉鎖中は範囲外の名前を GET・カタログから消す）か。 */
     namesHidden: false,
+    /** 閉鎖の対象にする範囲外の権限（試練ごとに増やせる）。 */
+    closedPermissions: [OUT_OF_SCOPE] as string[],
     stored: [] as StoredGroup[],
     writes: [] as GroupWrite[],
     gets: { groups: 0, catalog: 0, members: 0 },
@@ -117,6 +119,7 @@ export function createPermissionGroupServer() {
     reset() {
       server.view = 'CLOSED'
       server.namesHidden = false
+      server.closedPermissions = [OUT_OF_SCOPE]
       server.stored = [
         { id: 1, name: '混在', targetRole: 'MEMBER', permissions: ['MANAGE_SCHEDULES', OUT_OF_SCOPE] },
         { id: 2, name: '範囲外だけ', targetRole: 'MEMBER', permissions: [OUT_OF_SCOPE] },
@@ -222,7 +225,7 @@ export function createPermissionGroupServer() {
         if (server.failCatalog) throw failure(server.catalogFailure)
         const view = server.catalogView ?? server.view
         const hidden = server.namesHidden && view === 'CLOSED'
-        return respond(view, options, { data: (server.emptyCatalog ? [] : [...ALL_CATALOG, ...server.extraCatalog]).filter(c => !hidden || c.name !== OUT_OF_SCOPE) })
+        return respond(view, options, { data: (server.emptyCatalog ? [] : [...ALL_CATALOG, ...server.extraCatalog]).filter(c => !hidden || !server.closedPermissions.includes(c.name)) })
       }
       if (/\/members(\/all)?(\?|$)/.test(url)) {
         server.gets.members++
@@ -246,9 +249,9 @@ export function createPermissionGroupServer() {
         ...group,
         createdAt: '2026-01-01T00:00:00',
         memberCount: 0,
-        permissions: server.omitPermissions ? undefined : group.permissions.filter(name => !hidden || name !== OUT_OF_SCOPE),
-        restrictedByExtendedScope: closed && group.permissions.includes(OUT_OF_SCOPE),
-        retainedByExtendedScope: closed && !hidden ? group.permissions.filter(name => name === OUT_OF_SCOPE) : [],
+        permissions: server.omitPermissions ? undefined : group.permissions.filter(name => !hidden || !server.closedPermissions.includes(name)),
+        restrictedByExtendedScope: closed && group.permissions.some(name => server.closedPermissions.includes(name)),
+        retainedByExtendedScope: closed && !hidden ? group.permissions.filter(name => server.closedPermissions.includes(name)) : [],
       }))
       if (server.holdGroups) {
         const hold = server.holdGroups

@@ -8,7 +8,7 @@ import { groupListScopes, confirmAdopted, pendingScopeWrites, subscribeScopeWrit
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
-import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+import { permissionGroupFingerprint, refreshedBaseline, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
 import { assignmentKey, classifyStaleness, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
 
@@ -101,6 +101,14 @@ function recordConsent(group: TeamPermissionGroup, { byUser }: { byUser: boolean
   if (!byUser && agreed.has(group.id)) return
   agreed.set(group.id, permissionGroupFingerprint(group))
   agreedNames.set(group.id, group.name)
+}
+/** 同意した内容のままか（同じなら、範囲外まで見えた値を基準に残す）。 */
+function stillAgreed(group: TeamPermissionGroup): boolean {
+  const seen = agreed.get(group.id)
+  const now = permissionGroupFingerprint(group)
+  if (seen === undefined || !sameGroupContent(seen, now)) return false
+  agreed.set(group.id, refreshedBaseline(seen, now))
+  return true
 }
 /** 取り直しで内容が変わり、選んだ変更を戻したグループ。 */
 const unconfirmed = ref<Set<number>>(new Set())
@@ -364,7 +372,7 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[], basi
     const group = latestGroups.find(g => g.id === id)
     const adding = intent.add.includes(id)
     if (!group) continue
-    if (agreed.get(id) !== permissionGroupFingerprint(group)) dropped = true
+    if (!stillAgreed(group)) dropped = true
     if (adding && isDisabled(group)) {
       reverted.add(id)
       dropped = true
@@ -682,10 +690,12 @@ const changed = computed(() => added.value.length > 0 || removed.value.length > 
 /**
  * 選んでいる(付けたまま・付ける・外す)グループの内容が、同意した時点から変わっていたら、選んだ変更を取り消して
  * (今の割当に戻して)選び直してもらう。付けたままの分は外さない。
+ * 付けようとしていたグループが閉鎖で新しく付けられなくなった場合も、内容が同じでも選択を外す。
  */
 function invalidateChanged(latestGroups: TeamPermissionGroup[]) {
   const changedGroups = latestGroups.filter(g => (selected.value.has(g.id) || current.value.has(g.id))
-    && agreed.get(g.id) !== permissionGroupFingerprint(g))
+    && (!stillAgreed(g)
+      || (g.restrictedByExtendedScope === true && selected.value.has(g.id) && !current.value.has(g.id))))
   if (changedGroups.length === 0) return
   const next = new Set(selected.value)
   for (const { id } of changedGroups) {

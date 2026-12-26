@@ -8,7 +8,7 @@
  *   （`gone`）。入力を持ち越し、変わった分だけを選び直し、消えた分だけを外す。
  * - `unknown`: 対象の今の値が読めず判別できない。入力を持ち越し、読めた時点で全体を見直してもらう。
  */
-import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+import { permissionGroupFingerprint, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 
 export type Staleness =
   | { readonly kind: 'none' | 'target' | 'unknown' }
@@ -30,6 +30,8 @@ export function withoutGroups(key: string, gone: ReadonlySet<number>): string {
 export function classifyStaleness(input: {
   /** 書き換える対象の、見た値と今の値（今の値が読めなければ null）。`gone` は消えたグループ。 */
   target: (gone: ReadonlySet<number>) => { seen: string | null, latest: string | null }
+  /** 対象の値が同じかの判定（対象がグループそのものなら `sameGroupContent`）。 */
+  sameTarget?: (seen: string, latest: string) => boolean
   /** 同意の根拠にしたグループ（ID と、見た内容の指紋）。 */
   seenGroups?: ReadonlyArray<readonly [number, string | undefined]>
   latestGroups?: ReadonlyArray<{ id: number }>
@@ -40,10 +42,12 @@ export function classifyStaleness(input: {
   for (const [id, seen] of input.seenGroups ?? []) {
     const now = latest.get(id)
     if (!now) gone.push(id)
-    else if (permissionGroupFingerprint(now) !== seen) changed.push(id)
+    else if (seen === undefined || !sameGroupContent(seen, permissionGroupFingerprint(now))) changed.push(id)
   }
   const target = input.target(new Set(gone))
   if (target.latest === null) return { kind: 'unknown' }
-  if (target.seen !== target.latest) return { kind: 'target' }
+  const same = target.seen === target.latest
+    || (target.seen !== null && !!input.sameTarget?.(target.seen, target.latest))
+  if (!same) return { kind: 'target' }
   return gone.length || changed.length ? { kind: 'groups', changed, gone } : { kind: 'none' }
 }

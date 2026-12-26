@@ -156,6 +156,7 @@
       "pruned_selection": "Einige Ihrer Auswahlen wurden entfernt, weil sich der verfügbare Inhalt geändert hat. Bitte prüfen Sie diese",
       "role_reverted": "Zielrolle und Berechtigungsauswahl wurden zurückgesetzt, da einige Berechtigungen derzeit nicht entfernt werden können. Bitte prüfen Sie diese",
       "input_restored": "Ihre Änderungen wurden wiederhergestellt, da die Funktion nun als verfügbar bestätigt ist",
+      "held_shown": "Berechtigungen, die diese Gruppe bereits hat, werden jetzt angezeigt und wurden Ihrer Auswahl hinzugefügt. Bitte prüfen Sie diese",
       "changed_elsewhere": "Diese Berechtigungsgruppe wurde an anderer Stelle geändert. Bitte neu laden und erneut versuchen.",
       "reload": "Neu laden"
     },

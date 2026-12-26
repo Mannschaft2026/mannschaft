@@ -8,7 +8,7 @@ import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWrite
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { permissionLabel } from '~/utils/permissionLabel'
-import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+import { permissionGroupFingerprint, refreshedBaseline, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 import { classifyStaleness } from '~/utils/classifyStaleBaseline'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
@@ -121,6 +121,8 @@ interface Suspended {
   applied: { role: string, ids: ReadonlySet<number> }
 }
 let suspended: Suspended | null = null
+/** 入力を始めてから、一度でもカタログに出た権限（利用者が付け外しを選べたもの）。 */
+let offeredIds = new Set<number>()
 
 const roleOptions = computed(() => [
   { value: 'DEPUTY_ADMIN', label: t('teamAffiliations.group_form.target_role_deputy') },
@@ -161,6 +163,27 @@ const catalogView = ref<ExtendedScopeView | null>(null)
  * `keep` は、同じ対象の取り直し。名前・対象ロール・選択を残してカタログだけを取り直し、
  * 選べなくなった分だけを選択から外す（`reconcileSelection`）。
  */
+/**
+ * 入力を持ち越す取り直しで、隠れていた持ち分が初めてカタログに出たら選択に加える（利用者はまだ外すかを選んで
+ * いない。加えないと、全置換の保存で消える）。加えたら true。
+ */
+function selectFirstShown(items: PermissionCatalogItem[]): boolean {
+  const held = new Set(props.group?.permissions ?? [])
+  const first = items.filter(i => !offeredIds.has(i.id))
+  offeredIds = new Set([...offeredIds, ...first.map(i => i.id)])
+  const added = first.filter(i => held.has(i.name) && !selected.value.has(i.id)).map(i => i.id)
+  if (added.length === 0) return false
+  if (suspended) {
+    suspended = {
+      role: suspended.role,
+      ids: new Set([...suspended.ids, ...added]),
+      applied: { role: suspended.applied.role, ids: new Set([...suspended.applied.ids, ...added]) },
+    }
+  }
+  selected.value = new Set([...selected.value, ...added])
+  return true
+}
+
 /** 編集対象の保存内容（対象ロールと権限）が分かっているか。新規作成は常に分かる。 */
 const targetKnown = () => !props.group
   || (Array.isArray(props.group.permissions) && typeof props.group.targetRole === 'string')
@@ -231,12 +254,15 @@ async function init(keep = false, quiet = false) {
     catalogView.value = view
     catalog.value = items
     if (keep) {
+      const added = selectFirstShown(items)
       adjustInput(quiet)
+      dismiss('heldShown', added && !quiet)
     }
     else {
       // 既存グループの権限は名前で返るので、カタログの ID に写像する。
       const names = new Set(props.group?.permissions ?? [])
       selected.value = new Set(items.filter(i => names.has(i.name)).map(i => i.id))
+      offeredIds = new Set(items.map(i => i.id))
     }
     entered = true
   }
@@ -280,8 +306,9 @@ function applyReload({ quiet = false } = {}) {
   }
   deferred = false
   // 分からない間は「変わった」とも判定しない（入力を残して、分かってから見比べる）。
-  const changedTarget = targetKnown() && !!props.group && baseline !== null
-    && permissionGroupFingerprint(props.group) !== baseline
+  const latest = targetKnown() && props.group ? permissionGroupFingerprint(props.group) : null
+  const changedTarget = latest !== null && baseline !== null && !sameGroupContent(baseline, latest)
+  if (latest !== null && baseline !== null && !changedTarget) baseline = refreshedBaseline(baseline, latest)
   // カタログを一度も取れていなければ、残す入力は無い。
   const keep = entered && !changedTarget && !settled && !outdated.value
   dismiss('refreshed', changedTarget && !outdated.value && !settled && !quiet)
@@ -502,7 +529,10 @@ async function save() {
     if (latest.view !== view) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === id)
     // 全置換する対象そのものなので、定義の変更も消失も `target`（入力を捨てて読み込み直す）。
-    const staleness = classifyStaleness({ target: () => ({ seen: started, latest: found ? permissionGroupFingerprint(found) : '' }) })
+    const staleness = classifyStaleness({
+      target: () => ({ seen: started, latest: found ? permissionGroupFingerprint(found) : '' }),
+      sameTarget: sameGroupContent,
+    })
     if (staleness.kind !== 'none') throw new StaleBaselineError()
   }
   await whileSaving(() => writes.run({
