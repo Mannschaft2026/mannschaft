@@ -503,7 +503,7 @@ function deferred() {
   let resolve: (v: unknown) => void = () => {}
   let reject: (e: unknown) => void = () => {}
   const promise = new Promise((res, rej) => { resolve = res; reject = rej })
-  return { promise, resolve: (v: unknown) => resolve(v), reject: () => reject(new Error('x')) }
+  return { promise, resolve: (v: unknown) => resolve(v), reject: (e: unknown = new Error('x')) => reject(e) }
 }
 const named = (id: number, status = 'COMPLETED') => ({ id, content: { name: `大会${id}` }, structure: { status } })
 
