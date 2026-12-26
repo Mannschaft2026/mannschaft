@@ -12,6 +12,8 @@
  * スコープは画面によって slug と数値 ID のどちらで持つかが違うので、分かる識別子をすべて渡す。1 つでも一致すれば
  * 同じ行とみなす。
  */
+import { isClientRuntime } from '~/utils/isClientRuntime'
+
 export type MemberScopeIds = readonly (string | number | null | undefined)[]
 export interface MemberRow {
   readonly scopeType: 'team' | 'organization'
@@ -78,6 +80,8 @@ export function registerMemberList(
   scope: () => { scopeType: MemberRow['scopeType'], scopeIds: MemberScopeIds },
   synced: () => number,
 ): { synced: () => void } {
+  // SSR では破棄が走らないので、モジュールで持つ状態へ登録しない。
+  if (!isClientRuntime()) return { synced: () => {} }
   const list = { scope, synced }
   lists.add(list)
   onScopeDispose(() => {
@@ -87,6 +91,11 @@ export function registerMemberList(
   return { synced: sweep }
 }
 
+/** テストで、モジュール共有の状態に溜まっている件数を確かめる。 */
+export function memberRowRegistrySizes() {
+  return { writing: writing.size, lists: lists.size, marks: memberRowMarkCount() }
+}
+
 /** テストで、持っている印の件数を確かめる。 */
 export function memberRowMarkCount(): number {
   return [...writtenAt.values()].reduce((count, rows) => count + rows.size, 0)
@@ -94,6 +103,8 @@ export function memberRowMarkCount(): number {
 
 /** 行の書き込みを始める。進行中なら null。返す関数で終える。`changed` は行が変わったか（結果が分からない場合を含む）。 */
 export function beginMemberRowWrite(row: MemberRow): ((changed: boolean) => void) | null {
+  // サーバーでは利用者の操作が無いので、何も持たない。
+  if (!isClientRuntime()) return () => {}
   if (isMemberRowWriting(row)) return null
   const keys = rowKeys(row)
   for (const key of keys) writing.add(key)

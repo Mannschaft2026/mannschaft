@@ -8,6 +8,7 @@ import { groupListScopes, confirmAdopted, pendingScopeWrites, subscribeScopeWrit
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
+import { useGenerationActivity } from '~/composables/useGenerationActivity'
 import { permissionGroupFingerprint, refreshedBaseline, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
 import { assignmentKey, classifyStaleness, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
@@ -267,27 +268,30 @@ interface Snapshot {
  * `fetchConsistent` が取り終えた後に 1 回だけ確かめ、合わなければ全体を取り直す（回数は上限つき）。
  * `needsRow` は、対象の行も取り直すとき(ロックの解除・前に行が無かった)。
  */
-async function readSnapshot(context: MemberContext, needsRow: boolean): Promise<Viewed<Snapshot>> {
+async function readSnapshot(context: MemberContext, needsRow: boolean, seq: number): Promise<Viewed<Snapshot>> {
   // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
   await pendingScopeWrites(listScopes())
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
   // この取得を始めた後に終わる書き込みは、完了の通知（`refreshGroupList`）が取り直す。
-  const pending = getGroupList(scopeApi, context.teamSlug)
-  const listStarted = listTick
-  const list = await pending as Viewed<{ data: TeamPermissionGroup[] }>
+  const pending = getGroupList(scopeApi, context.teamSlug, seq)
+  const listStarted = pending.tick
+  const list = await pending.response as Viewed<{ data: TeamPermissionGroup[] }>
   const groups = list.data.data
   // ロールの不一致で選べないグループがあるなら、親の行が古くないかを確かめる（古いままだと選び直せない）。
   const mismatched = groups.some(g => g.targetRole !== context.roleName)
   const target: TargetRead = needsRow || mismatched ? await readTarget(context) : { kind: 'unread' }
   return { view: list.view, data: { groups, target, listStarted } }
 }
-/** グループ一覧の GET を最後に始めた通し番号。書き込みの完了より後なら、その結果で足りる。 */
+/** 今の対象の読み込みで、グループ一覧の GET を最後に始めた通し番号。書き込みの完了より後なら、その結果で足りる。 */
 let listTick = 0
-function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
-  listTick = nextLoadTick()
+function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string, seq: number) {
+  const tick = nextLoadTick()
+  // 失効した読み込みが始めた取得は、今の対象の分として数えない。
+  if (seq === requestSeq) listTick = tick
   const type = api === orgApi ? 'organization' : 'team'
-  return scopeFetch<Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>>(
+  const response = scopeFetch<Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>>(
     () => api.getPermissionGroupsWithView(teamSlug), leftScope(type, teamSlug))
+  return { tick, response }
 }
 
 /**
@@ -418,6 +422,7 @@ const outdated = ref(false)
 
 async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<ReloadResult> {
   const seq = ++requestSeq
+  refreshing.cancel()
   const parentRowUnchanged = sinceParentRow()
   loading.value = true
   loadFailed.value = false
@@ -445,7 +450,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
     const needsRow = withRow || writes.isLocked(context.lockKey) || currentRead.value?.target.kind === 'absent'
     const result: { value: Viewed<Snapshot> | null } = { value: null }
     const fetchAll = async () => {
-      result.value = await fetchConsistent(() => readSnapshot(context, needsRow), superseded)
+      result.value = await fetchConsistent(() => readSnapshot(context, needsRow, seq), superseded)
       return result.value
     }
     if (writes.isLocked(context.lockKey)) {
@@ -513,10 +518,10 @@ const removedNames = ref<string[]>([])
 let listSeq = 0
 /** 後の取り直しに失敗し、表示中の一覧が古いかもしれない。 */
 const listStale = ref(false)
-/** 進行中の一覧の取り直し（`refreshGroupList`）の数。 */
-const refreshing = ref(0)
+/** 今の対象の一覧の取り直し（`refreshGroupList`）の進行。対象の読み込み直し・閉じたことで失効する。 */
+const refreshing = useGenerationActivity()
 /** 表示中の一覧・対象を取り直している。 */
-const reloading = () => loading.value || refreshing.value > 0 || !!props.sourceReloading
+const reloading = () => loading.value || refreshing.isActive() || !!props.sourceReloading
 
 /**
  * 開いている間に同じスコープの書き込み（作成・複製・削除・更新）が終わったら、グループの一覧だけを取り直す。
@@ -524,13 +529,7 @@ const reloading = () => loading.value || refreshing.value > 0 || !!props.sourceR
  */
 async function refreshGroupList(mark: number) {
   if (!visible.value || !props.member) return
-  refreshing.value++
-  try {
-    await applyGroupList(mark)
-  }
-  finally {
-    refreshing.value--
-  }
+  await applyGroupList(mark)
 }
 async function applyGroupList(mark: number) {
   // 読み込み中なら終わりを待つ。
@@ -542,6 +541,15 @@ async function applyGroupList(mark: number) {
   const context = listed.value?.context
   const superseded = () => seq !== requestSeq || tick !== listSeq
   if (!context || superseded()) return
+  const done = refreshing.begin()
+  try {
+    await adoptGroupList(context, seq, superseded)
+  }
+  finally {
+    done()
+  }
+}
+async function adoptGroupList(context: MemberContext, seq: number, superseded: () => boolean) {
   // 現在の割当に一覧に無いグループがあった場合は、守る入力が無いので最初から読み直す。
   if (!currentKnown.value) {
     void load()
@@ -551,9 +559,9 @@ async function applyGroupList(mark: number) {
   try {
     let started = 0
     const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(() => {
-      const pending = getGroupList(scopeApi, context.teamSlug)
-      started = listTick
-      return pending
+      const pending = getGroupList(scopeApi, context.teamSlug, seq)
+      started = pending.tick
+      return pending.response
     }, superseded)
     if (!response) return
     listStale.value = false
@@ -603,7 +611,10 @@ watch(
       consentedFor = key
       void load()
     }
-    else requestSeq++
+    else {
+      requestSeq++
+      refreshing.cancel()
+    }
   },
   { immediate: true },
 )
@@ -765,13 +776,15 @@ async function save() {
     sendable: () => groupIds.every(id => groups.value.some(g => g.id === id)) ? assignmentSendable() : null,
     // 全置換なので、選択の前提（ロール・割当・選んだグループの属性）が編集を始めたままであることを送る直前に確かめる
     // （読めなければ送らない）。
-    verify: async () => {
+    verify: async (isLapsed) => {
       const [row, list] = await Promise.all([
         fetchMemberRow(context),
         scopeFetch<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(
           () => scopeApi.getPermissionGroupsWithView(context.teamSlug),
           leftScope(context.scopeType, context.teamSlug)),
       ])
+      // 対象を切り替えた後は、今の対象の状態を書き換えない。
+      if (isLapsed()) return
       if (list.view !== savedView) throw new ViewMismatchError()
       roleChanged = row && row.roleName !== context.roleName ? row : null
       const latestGroups = list.data.data as TeamPermissionGroup[]
@@ -956,7 +969,7 @@ async function save() {
         v-if="body === 'list' && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || awaitingReconfirm.length > 0 || mismatchedSelected.length > 0 || rowWriting"
+        :disabled="refreshing.isActive() || sourceReloading || saving || flight.busy || !changed || outdated || listStale || awaitingReconfirm.length > 0 || mismatchedSelected.length > 0 || rowWriting"
         data-testid="pg-assign-submit"
         @click="save"
       />

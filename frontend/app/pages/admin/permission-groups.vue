@@ -19,6 +19,7 @@ import { ViewMismatchError, StaleBaselineError,
 } from '~/composables/useViewWriteOperations'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { captureScope } from '~/utils/captureScope'
+import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { permissionGroupFingerprint, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
@@ -118,7 +119,9 @@ const editableState = computed<EditableState>(() =>
   resolvedEditable.value?.scope === scopeKey() ? resolvedEditable.value.state : 'checking')
 /** 作成・編集・複製・割当・削除を出してよいか（スコープの ADMIN 本人と確認できたときだけ true）。 */
 const editable = computed(() => editableState.value === 'editable')
-const retryingEditable = ref(false)
+/** 操作可否の再確認の進行。スコープの切り替えで失効する。 */
+const editableRetry = useGenerationActivity()
+const retryingEditable = computed(() => editableRetry.isActive())
 /** 表示中のスコープの slug（メンバーの行の鍵に使う。一覧の画面は slug で持つ）。 */
 const adminSlug = ref<{ scope: string, slug: string } | null>(null)
 /** 表示中のスコープの、メンバー 1 人の行（`useMemberRowWrites`）。 */
@@ -158,7 +161,7 @@ async function resolveEditable(): Promise<Exclude<EditableState, 'checking'>> {
 /** 操作可否の確認だけを取り直す（取得失敗の表示の再試行ボタン）。 */
 async function retryEditable() {
   // 再試行中も取得失敗の表示（と再試行ボタンの読み込み中表示）を残し、確認できるまで操作は出さない。
-  retryingEditable.value = true
+  const done = editableRetry.begin()
   try {
     const scope = scopeKey()
     const isSameScope = captureScope(scopeKey)
@@ -168,7 +171,7 @@ async function retryEditable() {
     if (!loading.value && listed === generation.value && isSameScope()) resolvedEditable.value = { scope, state }
   }
   finally {
-    retryingEditable.value = false
+    done()
   }
 }
 
@@ -293,9 +296,11 @@ const keyOf = {
 const assignWriting = computed(() =>
   !!currentScope() && !!assignUserId.value && isMemberRowWriting(memberRow(assignUserId.value)))
 /** 複製の前の取り直し中のグループ（二重の複製を防ぐ）。 */
-const resolving = reactive(new Set<number>())
+const resolving = useGenerationActivity()
+/** 割当ダイアログの対象の取り直し。ダイアログを閉じた・対象が替わったら失効する。 */
+const assignSync = useGenerationActivity()
 /** グループ本体の書き込み中・取り直し待ちは、そのグループの割当・複製を始めさせない。 */
-const groupBusy = (groupId: number) => writes.isBusy(keyOf.group(groupId)) || resolving.has(groupId)
+const groupBusy = (groupId: number) => writes.isBusy(keyOf.group(groupId)) || resolving.isActive(groupId)
 /** 割当ダイアログの対象の内容が、まだ最新と確かめられていない。 */
 const assignGroupPending = computed(() =>
   !!currentScope() && !!selectedGroup.value && writes.isLocked(keyOf.group(selectedGroup.value.id)))
@@ -308,10 +313,10 @@ async function syncAssignGroup(groupId: number) {
   // 取り直しで入力中の別の作業が消えないよう、待つ間はほかの書き込みを始めさせない。
   const done = flight.start()
   let result: ReloadResult = 'discarded'
-  const latest = await writes.fetchLatest(keyOf.group(groupId),
-    async () => (result = await refresh()) === 'applied' ? groups.value : null, superseded).finally(() => done?.())
+  const latest = await assignSync.until(writes.fetchLatest(keyOf.group(groupId),
+    async () => (result = await refresh()) === 'applied' ? groups.value : null, superseded)).finally(() => done?.())
   // 反映できなかった取り直し（画面の破棄など）の後は、何もしない。
-  if (latest === undefined || result === 'discarded') return
+  if (latest === LAPSED || latest === undefined || result === 'discarded') return
   const found = latest?.find(group => group.id === groupId)
   const seen = selectedGroup.value
   if (found && seen) {
@@ -380,7 +385,7 @@ async function resolveGroup(
 ): Promise<boolean> {
   const isSameScope = captureScope(scopeKey)
   const seen = permissionGroupFingerprint(group)
-  resolving.add(group.id)
+  const resolved = resolving.begin(group.id)
   try {
     let result: ReloadResult = 'discarded'
     const latest = await writes.fetchLatest(keyOf.group(group.id),
@@ -401,7 +406,7 @@ async function resolveGroup(
     return false
   }
   finally {
-    resolving.delete(group.id)
+    resolved()
   }
 }
 
@@ -419,8 +424,8 @@ async function withResolvedGroup(
     // 取り直しも進行に含める（待つ間に作成・編集を始めると、取り直しで入力が消える）。
     const done = flight.start()
     if (!done) return
-    const resolved = await resolveGroup(group, rejectionOf).finally(done)
-    if (!resolved) return
+    const resolved = await resolving.until(resolveGroup(group, rejectionOf)).finally(done)
+    if (resolved !== true) return
   }
   await operate()
 }
@@ -502,8 +507,12 @@ watch(editable, (now) => {
   closeAssign()
 })
 
+watch([showAssignDialog, selectedGroup], () => assignSync.cancel(), { flush: 'sync' })
 // スコープの切替は利用者の操作なので、知らせずに閉じる(操作可否や取り直しの監視より先に閉じる)。
 watch([apiScopeType, apiScopeId], () => {
+  // 切替前のスコープの通信は、切替先の操作を止めない。
+  editableRetry.cancel()
+  resolving.cancel()
   closeForm()
   closeAssign()
 }, { flush: 'sync' })

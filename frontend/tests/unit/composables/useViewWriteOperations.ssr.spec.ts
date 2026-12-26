@@ -12,6 +12,7 @@ import {
   viewTargetKeys,
   viewWriteRegistrySizes,
 } from '~/composables/useViewWriteOperations'
+import { beginMemberRowWrite, memberRowRegistrySizes, registerMemberList } from '~/composables/useMemberRowWrites'
 
 vi.mock('~/utils/isClientRuntime', () => ({ isClientRuntime: () => false }))
 
@@ -37,5 +38,19 @@ describe('SSR 相当: モジュール共有の状態へ登録しない', () => {
     }
     expect(write).not.toHaveBeenCalled()
     expect(viewWriteRegistrySizes()).toEqual({ subscribers: 0, inputs: 0, idleTasks: 0, locks: 0, writing: 0, unsettled: 0 })
+  })
+
+  it('メンバーの行のストアにも、一覧・書き込み中・印を登録しない', async () => {
+    const row = { scopeType: 'team', scopeIds: [1, 'team-1'], userId: 42 } as const
+    const Probe = defineComponent({
+      setup() {
+        registerMemberList(() => ({ scopeType: 'team', scopeIds: [1] }), () => 0).synced()
+        beginMemberRowWrite(row)?.(true)
+        beginMemberRowWrite({ ...row, userId: 43 })
+        return () => h('div')
+      },
+    })
+    for (let i = 0; i < 3; i++) await mountSuspended(Probe)
+    expect(memberRowRegistrySizes()).toEqual({ writing: 0, lists: 0, marks: 0 })
   })
 })

@@ -27,6 +27,7 @@
  * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
  *   先に取り直していれば、同じ GET を重ねない。
  */
+import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { beginMemberRowWrite, resetMemberRowWrites, type MemberRow } from '~/composables/useMemberRowWrites'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
@@ -132,7 +133,8 @@ export function usePageFlight(): PageFlight {
 
 /**
  * 書き込みを持つダイアログの保存状態。保存中は入力欄を無効にし、利用者の操作（× ボタン・Esc・外側クリック）で閉じさせない。
- * 保存状態を解くのは書き込みの完了（成功・拒否・失敗）だけで、入力や監視対象の変化では解かない。
+ * 保存状態を解くのは書き込みの完了（成功・拒否・失敗）だけで、入力や監視対象の変化では解かない。送る前の照合と
+ * 書き込み後の別スコープの取り直しは、失効すれば `run` が待たずに終えるので、ここも解ける。
  * 親が `open` を直接閉じる場合（対象や権限が無くなった等）は別。
  */
 export function useSavingDialog(flight: PageFlight, open: Ref<boolean>) {
@@ -373,7 +375,8 @@ export interface ViewWriteRequest {
    */
   sendable: () => string | null
   /** 送る直前の照合（不一致は `StaleBaselineError` などを投げる）。終わった時点で画面の破棄か `invalidate` があれば送らない。 */
-  verify?: () => Promise<void>
+  /** `isLapsed` は、対象の切り替えでこの操作をやめた後か。やめた後は画面の状態を書き換えない。 */
+  verify?: (isLapsed: () => boolean) => Promise<void>
   /** 送る内容は呼び出し時の文脈で固定する（待った後の画面の値を読まない）。 */
   write: () => Promise<unknown>
   /** 成功。`current` が false なら、今の入力・選択は書き換えない。 */
@@ -400,8 +403,19 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   let disposed = false
   const self: LockOwner = { disposed: false, left: key => !inCurrentScope(key) }
 
-  function invalidate(): void {
+  /** 対象の切り替えで失効する、送る前の照合。 */
+  const target = useGenerationActivity()
+  /** スコープの切り替えで失効する、書き込みの後の取り直し。 */
+  const scopeGeneration = useGenerationActivity()
+
+  /** 操作を今の画面のものでなくする（送る前の判定・応答の反映に使う）。 */
+  const expire = (): void => {
     session++
+  }
+  /** 対象を切り替えた・閉じた。送る前の操作は、照合の応答を待たずにやめる。 */
+  function invalidate(): void {
+    expire()
+    target.cancel()
   }
 
   /**
@@ -434,6 +448,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   if (isClientRuntime()) {
     watch(currentScope, () => {
+      scopeGeneration.cancel()
       for (const key of [...locks.keys()]) sweep(key)
     })
   }
@@ -547,7 +562,12 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       lock.release()
     }
     // ロックを残す画面（割当）と値を持たない書き込みは、ロックの解除を介さず取り直す。
-    const refresh = () => {
+    // 切り替え前のスコープの取り直しは、遅れても進行を止めない（ロックの解除は取り直し側が続ける）。
+    const refresh = async (): Promise<ReloadResult> => {
+      const result = await scopeGeneration.until(reload())
+      return result === LAPSED ? 'discarded' : result
+    }
+    const reload = () => {
       if (hold === 'refetch' && reloadOnSuccess) return settle(key).then((done): ReloadResult => done ? 'applied' : 'failed')
       // 別のスコープへ切り替えた後は、今の一覧を取り直す理由が無い。
       if (currentScope() !== scope) return Promise.resolve<ReloadResult>('discarded')
@@ -628,7 +648,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         await nextTick()
         if (!isCurrent()) return false
         warn(t('extended_scope.reloaded'))
-        if (currentScope() === scope) await options.reloadSince(since)
+        if (currentScope() === scope) await scopeGeneration.until(options.reloadSince(since))
         return true
       },
       /**
@@ -721,14 +741,19 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }
     // 一度でも前提が崩れたら、元に戻っても送らない。送った後の応答の扱いは変えないので、監視は送るまで。
     const stop = watch(request.sendable, (value) => {
-      if (value !== sending) invalidate()
+      if (value !== sending) expire()
     }, { flush: 'sync' })
     /** 送信を始めたか。結末は「未送信・成功・失敗または不明」で、ロックと印を書き換えるのは送信した場合だけ。 */
     let sent = false
     phase = 'unsent'
     reloadNotified = false
     try {
-      if (request.verify) await request.verify().finally(stop)
+      if (request.verify) {
+        let lapsed = false
+        const verified = await target.until(request.verify(() => lapsed)).finally(stop)
+        lapsed = verified === LAPSED
+        if (lapsed) throw new AbandonedWriteError()
+      }
       stop()
       // 送る直前の唯一の判定。照合の間に画面の破棄・`invalidate`・前提の変化があれば送らない
       // （送らなかったことは失敗として知らせる）。
@@ -761,7 +786,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   onScopeDispose(() => {
     disposed = true
     self.disposed = true
-    session++
+    invalidate()
+    scopeGeneration.cancel()
     for (const key of [...locks.keys()]) sweep(key)
   })
 
