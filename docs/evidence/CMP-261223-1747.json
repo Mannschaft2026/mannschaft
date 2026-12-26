@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-1747",
+  "scope": "app",
+  "implementation": {
+    "pr": 6349,
+    "sha": "4e7e81a27b4e569a95b370783463dd51258d40ef"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ダッシュボードから年次更新を作成できる",
+      "tests": [
+        {
+          "name": "residence-status-annual-review.spec: 本文は CreateAnnualReviewRequest に一致し、締切は選んだ日の 23:59:59（ユーザーTZ）",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "residence-status-annual-review.spec: 「今日」は利用者のタイムゾーンで判定し、締切もそのオフセットで送る",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "実機 spec: 管理者: 作成・重複年度の失敗・締め切り・締め切りの失敗が画面で分かる",
+          "evidence": "frontend/tests/e2e/real/cmp-261223-1747-annual-review.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "作成・締め切りに失敗したとき、画面に理由が出る",
+      "tests": [
+        {
+          "name": "residence-status-annual-review.spec: 通信断では作成失敗の文言を通知する（6言語）",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "residence-status-annual-review.spec: 作成の 403 は寄せずに通知する／締め切りの 403 は寄せずに通知する",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "実機 spec: 管理者: 作成・重複年度の失敗・締め切り・締め切りの失敗が画面で分かる",
+          "evidence": "frontend/tests/e2e/real/cmp-261223-1747-annual-review.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "一覧に年度・締切・受付状態が正しく出る（タイトルは年度で代える）",
+      "tests": [
+        {
+          "name": "residence-status-annual-review.spec: 年度・締切日・回答数・状態を出す",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "residence-status-annual-review.spec: closedAt が null でも受付中",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "residence-status-annual-review.spec: タイトル欄は無く、締切日は今日より前を選べない",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "実機 spec: 管理者: 作成・重複年度の失敗・締め切り・締め切りの失敗が画面で分かる",
+          "evidence": "frontend/tests/e2e/real/cmp-261223-1747-annual-review.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "受付中の回を締め切れる",
+      "tests": [
+        {
+          "name": "residence-status-annual-review.spec: 受付中だけ締め切れて、close を呼ぶ",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "実機 spec: 管理者: 作成・重複年度の失敗・締め切り・締め切りの失敗が画面で分かる",
+          "evidence": "frontend/tests/e2e/real/cmp-261223-1747-annual-review.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "会員側の一覧・回答の型と URL が BE と一致する",
+      "tests": [
+        {
+          "name": "residence-status-annual-review.spec: 一覧系の取得 API",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "residence-status-annual-review.spec: PUT …/responses/me に SubmitAnnualResponseRequest を送る",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "FE と BE の契約の不一致を検出するテストがある",
+      "tests": [
+        {
+          "name": "residence-status-annual-review.spec: 応答の雛形は AnnualReviewDto の項目だけを持つ（docs/openapi.json と突き合わせ）",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "連打しても1回だけ送り、スマホ幅でも表が崩れない",
+      "tests": [
+        {
+          "name": "residence-status-annual-review.spec: 作成ボタンを続けて押しても POST は1回／締め切りボタンを続けて押しても POST は1回",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "実機 spec: 管理者（スマホ幅）: 作成ボタンを連打しても1件だけ作られ、表とページが崩れない",
+          "evidence": "frontend/tests/e2e/real/cmp-261223-1747-annual-review.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "権限なし・他テナント・部外者は「見つかりません」になる",
+      "tests": [
+        {
+          "name": "residence-status-annual-review.spec: 初回読込の 403/404（FE 規約: 「見つかりません」に寄せる）",
+          "evidence": "frontend/tests/unit/pages/organizations/residence-status/residence-status-annual-review.spec.ts"
+        },
+        {
+          "name": "実機 spec: 所属組織の一般メンバー／他テナントの管理者／部外者: URL 直打ちでも年次更新は見えない",
+          "evidence": "frontend/tests/e2e/real/cmp-261223-1747-annual-review.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51930429442
+    },
+    {
+      "runId": 51930429440
+    },
+    {
+      "runId": 51930429414
+    },
+    {
+      "runId": 51930429424
+    },
+    {
+      "runId": 51930429416
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1747/real.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1747/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1747/exploratory.md"
+    }
+  },
+  "regressions": []
+}
