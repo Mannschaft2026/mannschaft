@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -99,7 +100,7 @@ class WebhookDeliveryPersistenceIT extends AbstractMySqlIntegrationTest {
             return null;
         });
 
-        List<WebhookDeliveryLogEntity> rows = logRepository.findByEndpointIdOrderByCreatedAtDesc(endpointId);
+        List<WebhookDeliveryLogEntity> rows = logRepository.findByEndpointIdOrderByCreatedAtDescIdDesc(endpointId, Pageable.ofSize(10)).getContent();
         assertThat(rows).singleElement().satisfies(row -> {
             assertThat(row.getEventId()).isEqualTo(eventId.toString());
             assertThat(row.getEventType()).isEqualTo(JOINED);
@@ -111,7 +112,7 @@ class WebhookDeliveryPersistenceIT extends AbstractMySqlIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') "
                 + "FROM webhook_delivery_logs WHERE endpoint_id = ?", String.class, endpointId))
                 .as("作成日時は UTC で入る").isEqualTo("2001-02-03 04:05:06");
-        assertThat(logRepository.findByEndpointIdOrderByCreatedAtDesc(otherEndpointId)).hasSize(1);
+        assertThat(logRepository.findByEndpointIdOrderByCreatedAtDescIdDesc(otherEndpointId, Pageable.ofSize(10)).getContent()).hasSize(1);
     }
 
     // claim -----------------------------------------------------------------

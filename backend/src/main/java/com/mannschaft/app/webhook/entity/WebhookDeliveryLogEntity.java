@@ -77,17 +77,6 @@ public class WebhookDeliveryLogEntity extends BaseEntity {
     private Instant claimedAt;
 
     /**
-     * 配信結果を反映する。
-     * managed エンティティを直接ミューテートして id を保持したまま UPDATE を発行する。
-     * （toBuilder().build() は継承フィールド id を引き継がず INSERT 化するため使用しない）
-     */
-    public void applyDeliveryResult(Integer responseStatus, DeliveryStatus deliveryStatus, String errorMessage) {
-        this.responseStatus = responseStatus;
-        this.deliveryStatus = deliveryStatus;
-        this.errorMessage = errorMessage;
-    }
-
-    /**
      * 送信時刻の来た行（PENDING・RETRYING）を送信中にする。
      *
      * @param token この送信の世代。結果はこの値を示した者だけが書ける
