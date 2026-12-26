@@ -7,6 +7,7 @@
  *   - 削除は確認でキャンセルすると残り、承諾すると消える
  *   - 作成と削除の承諾をダブルクリックしても、要求は1回しか飛ばない
  *   - スマートフォンの幅で、日時欄が縦に並んで値が切れず、一覧のボタンなどが折れない
+ *   - 一覧が6言語とも、PC とスマートフォンの幅でモード名を1行に収め、PC の幅でタイトル列が潰れない
  *   - 入力が足りないと送られず、欄のそばに理由が出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
@@ -18,7 +19,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import {
-  BE, button, denyDirectAccess, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
+  BE, button, denyDirectAccess, LANGS, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
 } from './helpers/admin-i18n'
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -59,6 +60,14 @@ const settled = (dialog: Locator) =>
     el.getAnimations().length === 0
     && Math.abs(el.getBoundingClientRect().width - (el as HTMLElement).offsetWidth) < 1,
   )).toBe(true)
+
+/** 文言が何行に折り返して描かれているか。 */
+const lineCount = (text: Locator) =>
+  text.evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
+  })
 
 async function openCreate(page: Page) {
   await page.getByRole('button', { name: ja.create_new!, exact: true }).click()
@@ -225,6 +234,65 @@ test('SYSTEM_ADMIN: 作成と削除の承諾をダブルクリックしても1�
   }
 })
 
+test('SYSTEM_ADMIN: 一覧は6言語とも、モード名が1行に収まり、PC の幅でタイトルが読める', async ({ page }) => {
+  await loginAsOperator(page)
+  let current: Lang = 'ja'
+  try {
+    const title = `${RUN}-lines`
+    for (const mode of ['READ_ONLY', 'MAINTENANCE']) {
+      const created = await page.request.post(API, {
+        data: { title, message: '', mode, startsAt: STARTS_AT, endsAt: ENDS_AT },
+      })
+      expect(created.status()).toBe(201)
+    }
+    for (const lang of LANGS) {
+      await page.setViewportSize({ width: 1280, height: 720 })
+      await switchLanguage(page, current, lang)
+      current = lang
+      await open(page, '/admin/maintenance', lang)
+      const w = messages(lang, 'admin_platform').maintenance!
+      for (const [width, height] of [[1280, 720], [1024, 768], [390, 844]] as const) {
+        await page.setViewportSize({ width, height })
+        for (const mode of [w.mode_read_only!, w.mode_maintenance!]) {
+          const cell = rowOf(page, title).getByRole('cell', { name: mode, exact: true })
+          await expect(cell).toBeVisible({ timeout: 60_000 })
+          expect.soft(await lineCount(cell), `${lang} ${width}px ${mode}`).toBe(1)
+        }
+        const row = rowOf(page, title).first()
+        const start = row.getByRole('button', { name: w.start!, exact: true }).locator('.p-button-label')
+        expect.soft(await lineCount(start), `${lang} ${width}px ${w.start}`).toBe(1)
+        // 状態の列は、見出しも札も縦に割れない
+        for (const text of [
+          page.locator('.p-datatable-table-container thead th').nth(2).locator('.p-datatable-column-title'),
+          row.getByText(w.status_scheduled!, { exact: true }),
+        ]) {
+          expect.soft(await lineCount(text), `${lang} ${width}px 状態の列`).toBe(1)
+        }
+        if (width >= 1024) {
+          // ほかの列に押されてタイトル列が潰れない
+          const titleBox = (await row.locator('td').first().boundingBox())!
+          expect.soft(titleBox.width, `${lang} ${width}px タイトル列の幅`).toBeGreaterThanOrEqual(160)
+        }
+        if (width === 1280) {
+          // 操作列は横に送らなくても見えている
+          const wrapBox = (await page.locator('.p-datatable-table-container').boundingBox())!
+          const deleteBox = (await row.getByRole('button', { name: button(lang).delete!, exact: true }).boundingBox())!
+          expect.soft(deleteBox.x + deleteBox.width, `${lang} 削除ボタンの右端`).toBeLessThanOrEqual(wrapBox.x + wrapBox.width)
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+      }
+    }
+  } finally {
+    // 言語の戻しが失敗しても、作った予定は必ず消す
+    try {
+      await cleanUp(page)
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 })
+      if (current !== 'ja') await switchLanguage(page, current, 'ja')
+    }
+  }
+})
+
 test('SYSTEM_ADMIN: スマートフォンの幅で日時欄と一覧が読める', async ({ page }, info) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await loginAsOperator(page)
@@ -248,14 +316,7 @@ test('SYSTEM_ADMIN: スマートフォンの幅で日時欄と一覧が読める
         row.getByText(ja.mode_read_only!, { exact: true }),
         row.getByText(ja.status_scheduled!, { exact: true }),
       ]
-      for (const text of texts) {
-        const lines = await text.evaluate((el) => {
-          const range = document.createRange()
-          range.selectNodeContents(el)
-          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size
-        })
-        expect(lines, await text.innerText()).toBe(1)
-      }
+      for (const text of texts) expect(await lineCount(text), await text.innerText()).toBe(1)
       // 横に送り切ってもタイトルは見えている
       await row.getByRole('button', { name: jaButton.delete!, exact: true }).scrollIntoViewIfNeeded()
       const titleBox = (await row.locator('td').first().boundingBox())!
