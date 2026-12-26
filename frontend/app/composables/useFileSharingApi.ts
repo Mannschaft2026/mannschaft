@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   SharedFolder,
   SharedFile,
@@ -11,17 +12,9 @@ import type { components } from '~/types/generated'
 export function useFileSharingApi() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value))
-    }
-    return query.toString()
-  }
-
   // === Folders ===
   async function getFolders(scopeType: string, scopeId: string, parentId?: number) {
-    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId, parent_id: parentId })
+    const qs = buildApiQuery({ scope_type: scopeType, scope_id: scopeId, parent_id: parentId })
     return api<{ data: SharedFolder[] }>(`/api/v1/files/folders?${qs}`)
   }
 
@@ -43,7 +36,7 @@ export function useFileSharingApi() {
 
   // === Files ===
   async function getFiles(params: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params)
     return api<{
       data: SharedFile[]
       meta: { page: number; size: number; total: number; totalPages: number }

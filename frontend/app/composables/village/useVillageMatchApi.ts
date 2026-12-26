@@ -1,3 +1,4 @@
+import { buildVillageApiQuery } from './villageQuery'
 import type {
   VillageMatchApplicationCreateRequest,
   VillageMatchApplicationResponse,
@@ -18,17 +19,6 @@ import type {
 export function useVillageMatchApi() {
   const api = useApi()
 
-  // クエリ文字列ヘルパー
-  function qs(params?: object | null): string {
-    if (!params) return ''
-    const u = new URLSearchParams()
-    for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
-      if (v !== undefined && v !== null && v !== '') u.set(k, String(v))
-    }
-    const s = u.toString()
-    return s ? `?${s}` : ''
-  }
-
   // =====================================================================
   // Phase 2: 練習試合募集 (VillageMatchRecruitController)
   // /api/v1/villages/{villageId}/match-recruits
@@ -45,7 +35,7 @@ export function useVillageMatchApi() {
     params?: VillageMatchRecruitListParams,
   ) {
     const res = await api<{ data: VillageMatchRecruitListResponse }>(
-      `/api/v1/villages/${villageId}/match-recruits${qs(params)}`,
+      `/api/v1/villages/${villageId}/match-recruits${buildVillageApiQuery(params)}`,
     )
     return res.data
   }

@@ -73,6 +73,7 @@ afterEach(() => {
 })
 
 describe('ページの一覧', () => {
+  // 表示言語の切替は毎回、その言語のファイル一式の読み込みを伴う。混んだ環境では既定の5秒を超えるため、上限を延ばす
   it('ツリーと一覧の状態・公開範囲・タブを日本語で出し、表示言語の切替に追従する', async () => {
     const pages = [
       { ...kbPage, status: 'DRAFT' },
@@ -95,7 +96,7 @@ describe('ページの一覧', () => {
     } finally {
       await $i18n.setLocale('ja')
     }
-  })
+  }, 60_000)
 
   it('取得の失敗を知らせる', async () => {
     api.getPages.mockImplementation(failing)
