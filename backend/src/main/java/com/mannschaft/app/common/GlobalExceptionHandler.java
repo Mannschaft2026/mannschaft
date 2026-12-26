@@ -1701,13 +1701,16 @@ public class GlobalExceptionHandler {
             Map.entry("FORM_001", HttpStatus.NOT_FOUND),                 // TEMPLATE_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("FORM_002", HttpStatus.NOT_FOUND),                 // SUBMISSION_NOT_FOUND（IDOR 秘匿 → 404）
             Map.entry("FORM_003", HttpStatus.NOT_FOUND),                 // PRESET_NOT_FOUND → 404
+            Map.entry("FORM_023", HttpStatus.BAD_REQUEST),               // INVALID_FIELD_OPTIONS
             Map.entry("FORM_014", HttpStatus.FORBIDDEN),                 // PDF_ACCESS_DENIED → 403
             // ロットD追補: forms の残り未登録分。テンプレート/提出の状態競合系（ステータス不正・
             // 未公開・締切超過・提出後編集不可・PDF未生成/生成不可）は 409。
             Map.entry("FORM_004", HttpStatus.CONFLICT),                  // INVALID_TEMPLATE_STATUS
             Map.entry("FORM_005", HttpStatus.CONFLICT),                  // INVALID_SUBMISSION_STATUS
             Map.entry("FORM_006", HttpStatus.CONFLICT),                  // TEMPLATE_NOT_PUBLISHED
+            Map.entry("FORM_007", HttpStatus.CONFLICT),                  // MAX_SUBMISSIONS_EXCEEDED
             Map.entry("FORM_008", HttpStatus.CONFLICT),                  // EDIT_AFTER_SUBMIT_NOT_ALLOWED
+            Map.entry("FORM_010", HttpStatus.BAD_REQUEST),               // REQUIRED_FIELD_MISSING
             Map.entry("FORM_012", HttpStatus.CONFLICT),                  // TEMPLATE_DEADLINE_PASSED
             Map.entry("FORM_013", HttpStatus.CONFLICT),                  // PDF_NOT_GENERATED（前提未達 → 409）
             Map.entry("FORM_015", HttpStatus.CONFLICT),                  // PDF_GENERATION_NOT_ALLOWED（ステータス前提未達 → 409）

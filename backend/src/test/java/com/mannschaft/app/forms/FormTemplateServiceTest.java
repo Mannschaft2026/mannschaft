@@ -92,7 +92,7 @@ class FormTemplateServiceTest {
                     .fields(List.of())
                     .build();
 
-            given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
+            given(templateRepository.findInScopeForUpdate(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(fieldRepository.countByTemplateId(TEMPLATE_ID)).willReturn(3L);
             given(templateRepository.save(entity)).willReturn(entity);
@@ -112,7 +112,7 @@ class FormTemplateServiceTest {
             // Given
             FormTemplateEntity entity = createPublishedTemplate();
 
-            given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
+            given(templateRepository.findInScopeForUpdate(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
 
             // When & Then
@@ -128,7 +128,7 @@ class FormTemplateServiceTest {
             // Given
             FormTemplateEntity entity = createDraftTemplate();
 
-            given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
+            given(templateRepository.findInScopeForUpdate(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(fieldRepository.countByTemplateId(TEMPLATE_ID)).willReturn(0L);
 
@@ -223,7 +223,7 @@ class FormTemplateServiceTest {
             FormTemplateEntity entity = createDraftTemplate();
             ReflectionTestUtils.setField(entity, "id", TEMPLATE_ID);
             ReflectionTestUtils.setField(entity, "version", 3L);
-            given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
+            given(templateRepository.findInScopeForUpdate(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(templateRepository.save(any(FormTemplateEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
@@ -244,7 +244,7 @@ class FormTemplateServiceTest {
             // fields=null → 既存フィールド取得経路（deleteByTemplateId は呼ばれない）
             UpdateFormTemplateRequest request = new UpdateFormTemplateRequest(
                     "新名", null, null, null, null, null, null, null,
-                    null, null, null, null, null, null);
+                    null, null, null, null, null, null, null);
 
             // When
             formTemplateService.updateTemplate(SCOPE_TYPE, SCOPE_ID, USER_ID, TEMPLATE_ID, request);
@@ -280,9 +280,6 @@ class FormTemplateServiceTest {
             CreateFormTemplateRequest request = new CreateFormTemplateRequest(
                     "テスト", null, null, null, null, null, null, null,
                     null, null, null, null, null, null, List.of(field1, field2));
-
-            given(templateRepository.save(any(FormTemplateEntity.class)))
-                    .willReturn(createDraftTemplate());
 
             // When & Then
             assertThatThrownBy(() -> formTemplateService.createTemplate(SCOPE_TYPE, SCOPE_ID, USER_ID, request))
