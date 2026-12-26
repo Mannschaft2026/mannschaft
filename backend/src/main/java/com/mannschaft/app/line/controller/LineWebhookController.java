@@ -19,12 +19,10 @@ import org.springframework.web.bind.annotation.RestController;
  * LINE Webhook受信コントローラー（認証不要）。
  *
  * <p><b>認可根拠（{@link AuthorizedInService} クラス付与・全 1 EP が該当）</b>:
- * {@link #receiveWebhook} は {@code LineWebhookService.java:71} の
- * {@code verifySignature(config, signature, requestBody)} を通り、
- * {@code LineWebhookService.java:122} の {@code MessageDigest.isEqual(...)} で
- * channel secret による HMAC-SHA256 署名（{@code X-Line-Signature}）を<b>定数時間比較</b>する。
- * 検証失敗時はイベント処理を行わない（LINE の無限リトライ回避のため HTTP は常に 200 を返すが、
- * 副作用は発生しない）。認可根治戦役 Wave5 監査済。</p>
+ * {@link #receiveWebhook} は {@link LineWebhookService#handleWebhook} で、channel secret による
+ * HMAC-SHA256 署名（{@code X-Line-Signature}）を受信した生のバイト列から計算し、<b>定数時間比較</b>する。
+ * 検証は常に行い、正しくなければ 400（LINE_003）で拒否して副作用を残さない。
+ * 認可根治戦役 Wave5 監査済。</p>
  */
 @AuthorizedInService
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
@@ -38,9 +36,11 @@ public class LineWebhookController {
     /**
      * LINE Webhookイベントを受信する。
      *
-     * <p>{@code X-Line-Signature} は channel secret による HMAC-SHA256 署名であり、
-     * Service 層で検証する。LINE は 200 以外のレスポンスを無限にリトライするため、
-     * 署名不一致・ヘッダ欠落・設定不在のいずれの場合も常に 200 を返却する。</p>
+     * <p>署名の不一致・ヘッダの欠落・署名を計算できない場合・設定の不在は、どれも同じ 400（LINE_003）を返す。
+     * 無効な設定は、署名が正しければ 200 を返して何も処理しない。</p>
+     *
+     * <p>本文は {@code byte[]} で受ける。文字列で受けると Content-Type の charset で変換され、
+     * LINE が署名したバイト列と一致しなくなるため。</p>
      */
     @AlwaysReachable(category = AlwaysReachableCategory.PLATFORM_INFRA,
             reason = "LINEからの外部通知をGate状態にかかわらず受領するため")
