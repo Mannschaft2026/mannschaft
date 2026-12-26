@@ -77,6 +77,8 @@ public interface PerformanceRecordRepository extends JpaRepository<PerformanceRe
 
     /**
      * CSVエクスポート用: フィルタ付きで記録を取得する。
+     *
+     * @param includesHidden メンバー非公開の指標も含めるか（PerformanceMetricViewScope の判定を渡す）
      */
     @Query("SELECT r FROM PerformanceRecordEntity r JOIN PerformanceMetricEntity m ON r.metricId = m.id " +
             "WHERE m.teamId = :teamId " +
@@ -84,25 +86,29 @@ public interface PerformanceRecordRepository extends JpaRepository<PerformanceRe
             "AND (:userId IS NULL OR r.userId = :userId) " +
             "AND (:dateFrom IS NULL OR r.recordedDate >= :dateFrom) " +
             "AND (:dateTo IS NULL OR r.recordedDate <= :dateTo) " +
+            "AND (:includesHidden = TRUE OR m.isVisibleToMembers = TRUE) " +
             "ORDER BY r.recordedDate DESC, r.userId ASC")
     List<PerformanceRecordEntity> findForExport(
             @Param("teamId") Long teamId,
             @Param("metricId") Long metricId, @Param("userId") Long userId,
-            @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo);
+            @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo,
+            @Param("includesHidden") boolean includesHidden);
 
     /**
-     * CSVエクスポート用: フィルタ付きで記録件数をカウントする。
+     * CSVエクスポート用: フィルタ付きで記録件数をカウントする（条件は {@link #findForExport} と同じ）。
      */
     @Query("SELECT COUNT(r) FROM PerformanceRecordEntity r JOIN PerformanceMetricEntity m ON r.metricId = m.id " +
             "WHERE m.teamId = :teamId " +
             "AND (:metricId IS NULL OR r.metricId = :metricId) " +
             "AND (:userId IS NULL OR r.userId = :userId) " +
             "AND (:dateFrom IS NULL OR r.recordedDate >= :dateFrom) " +
-            "AND (:dateTo IS NULL OR r.recordedDate <= :dateTo)")
+            "AND (:dateTo IS NULL OR r.recordedDate <= :dateTo) " +
+            "AND (:includesHidden = TRUE OR m.isVisibleToMembers = TRUE)")
     long countForExport(
             @Param("teamId") Long teamId,
             @Param("metricId") Long metricId, @Param("userId") Long userId,
-            @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo);
+            @Param("dateFrom") LocalDate dateFrom, @Param("dateTo") LocalDate dateTo,
+            @Param("includesHidden") boolean includesHidden);
 
     /**
      * ユーザーの指標ごとの記録を期間フィルタ付きで取得する。
