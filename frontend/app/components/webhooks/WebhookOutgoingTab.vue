@@ -2,7 +2,8 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
-import type { WebhookDelivery, WebhookEndpointResponse } from '~/types/webhook'
+import type { WebhookDelivery, WebhookDeliveryStatus, WebhookEndpointResponse } from '~/types/webhook'
+import { getApiErrorCode } from '~/utils/loadError'
 
 const props = defineProps<{
   scopeType: 'ORGANIZATION' | 'TEAM'
@@ -22,9 +23,6 @@ const OUTGOING_EVENT_TYPES = computed(() => [
   { key: `${scopePrefix.value}.member.left`, label: t('webhook.outgoing.event_member_left') },
   { key: `${scopePrefix.value}.event.created`, label: t('webhook.outgoing.event_event_created') },
   { key: `${scopePrefix.value}.schedule.updated`, label: t('webhook.outgoing.event_schedule_updated') },
-  { key: `${scopePrefix.value}.payment.received`, label: t('webhook.outgoing.event_payment_received') },
-  { key: `${scopePrefix.value}.post.published`, label: t('webhook.outgoing.event_post_published') },
-  { key: `${scopePrefix.value}.form.submitted`, label: t('webhook.outgoing.event_form_submitted') },
 ])
 
 /** 配信ログの種別。画面が知らない種別は、生の値のまま出す。 */
@@ -32,15 +30,29 @@ function eventTypeLabel(eventType: string) {
   return OUTGOING_EVENT_TYPES.value.find((evt) => evt.key === eventType)?.label ?? eventType
 }
 
-const DELIVERY_STATUS = computed(() => ({
+const DELIVERY_STATUS = computed<Record<WebhookDeliveryStatus, { label: string; severity: string }>>(() => ({
+  PENDING: { label: t('webhook.outgoing.pending'), severity: 'secondary' },
+  SENDING: { label: t('webhook.outgoing.sending'), severity: 'info' },
   SUCCESS: { label: t('webhook.outgoing.succeeded'), severity: 'success' },
   FAILED: { label: t('webhook.outgoing.failed'), severity: 'danger' },
-  RETRYING: { label: t('webhook.outgoing.sending'), severity: 'info' },
+  RETRYING: { label: t('webhook.outgoing.retry_waiting'), severity: 'warn' },
 }))
+
+/** 配信の状態。BE が状態を増やしても描画を落とさないよう、画面が知らない状態は生の値のまま出す。 */
+function deliveryStatus(status: string) {
+  const known: Partial<Record<string, { label: string; severity: string }>> = DELIVERY_STATUS.value
+  return known[status] ?? { label: status, severity: 'secondary' }
+}
+
+/** 次に送る時刻。送信を待っている状態のときだけ意味を持つ。 */
+function nextAttemptAt(delivery: WebhookDelivery) {
+  return delivery.status === 'PENDING' || delivery.status === 'RETRYING' ? delivery.nextAttemptAt : null
+}
 
 // ===== 送信Webhook =====
 const endpoints = ref<WebhookEndpointResponse[]>([])
 const endpointsLoading = ref(false)
+const resumingEndpointId = ref<number | null>(null)
 
 const showEndpointDialog = ref(false)
 const editingEndpoint = ref<WebhookEndpointResponse | null>(null)
@@ -84,11 +96,22 @@ const deliveries = ref<WebhookDelivery[]>([])
 const deliveriesLoading = ref(false)
 const retryingDeliveryId = ref<number | null>(null)
 
+/** 失敗の連続で自動停止した宛先か（手動の無効と見分ける）。 */
+function isAutoDisabled(ep: WebhookEndpointResponse) {
+  return !ep.isActive && ep.autoDisabledAt !== null
+}
+
 async function loadEndpoints() {
   endpointsLoading.value = true
   try {
     const res = await webhookApi.getEndpoints(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     endpoints.value = res.data
+    // 配信ログを開いている宛先も最新にする。削除されていたら配信ログを閉じる
+    if (selectedEndpoint.value) {
+      const latest = res.data.find((ep) => ep.id === selectedEndpoint.value?.id)
+      if (latest) selectedEndpoint.value = latest
+      else showDeliveryPanel.value = false
+    }
   } catch {
     showError(t('webhook.outgoing.load_failed'))
   } finally {
@@ -170,18 +193,35 @@ async function deleteEndpoint(ep: WebhookEndpointResponse) {
   }
 }
 
+async function resumeEndpoint(ep: WebhookEndpointResponse) {
+  resumingEndpointId.value = ep.id
+  try {
+    await webhookApi.updateEndpoint(ep.id, { isActive: true })
+    success(t('webhook.outgoing.resumed'))
+    await loadEndpoints()
+  } catch {
+    showError(t('webhook.outgoing.resume_failed'))
+  } finally {
+    resumingEndpointId.value = null
+  }
+}
+
+async function loadDeliveries(endpointId: number) {
+  try {
+    const res = await webhookApi.getDeliveries(endpointId)
+    // 待っている間に別の宛先を開いていたら、古い応答で上書きしない
+    if (selectedEndpoint.value?.id === endpointId) deliveries.value = res.data
+  } catch {
+    showError(t('webhook.outgoing.deliveries_load_failed'))
+  }
+}
+
 async function openDeliveryPanel(ep: WebhookEndpointResponse) {
   selectedEndpoint.value = ep
   showDeliveryPanel.value = true
   deliveriesLoading.value = true
-  try {
-    const res = await webhookApi.getDeliveries(ep.id)
-    deliveries.value = res.data
-  } catch {
-    showError(t('webhook.outgoing.deliveries_load_failed'))
-  } finally {
-    deliveriesLoading.value = false
-  }
+  await loadDeliveries(ep.id)
+  deliveriesLoading.value = false
 }
 
 async function retryDelivery(delivery: WebhookDelivery) {
@@ -189,14 +229,26 @@ async function retryDelivery(delivery: WebhookDelivery) {
   try {
     await webhookApi.retryDelivery(delivery.id)
     success(t('webhook.outgoing.retried'))
-    if (selectedEndpoint.value) {
-      const res = await webhookApi.getDeliveries(selectedEndpoint.value.id)
-      deliveries.value = res.data
-    }
-  } catch {
-    showError(t('webhook.outgoing.retry_failed'))
+    await loadDeliveries(delivery.endpointId)
+  } catch (error) {
+    await handleRetryError(error, delivery.endpointId)
   } finally {
     retryingDeliveryId.value = null
+  }
+}
+
+/** 画面の表示が古くて断られたとき（409）は、理由を伝えて最新の状態に直す。 */
+async function handleRetryError(error: unknown, endpointId: number) {
+  const code = getApiErrorCode(error)
+  if (code === 'WEBHOOK_017') {
+    showError(t('webhook.outgoing.retry_not_failed'))
+    await loadDeliveries(endpointId)
+  } else if (code === 'WEBHOOK_018') {
+    showError(t('webhook.outgoing.retry_endpoint_inactive'))
+    await loadEndpoints()
+    if (showDeliveryPanel.value) await loadDeliveries(endpointId)
+  } else {
+    showError(t('webhook.outgoing.retry_failed'))
   }
 }
 
@@ -222,6 +274,9 @@ onMounted(async () => {
         <template #body="{ data }">
           <div class="font-medium">{{ data.name }}</div>
           <div class="text-xs text-surface-400">{{ data.url }}</div>
+          <div v-if="isAutoDisabled(data)" class="mt-1 text-xs text-red-500">
+            {{ $t('webhook.outgoing.auto_disabled_at', { date: formatDateTime(data.autoDisabledAt) }) }}
+          </div>
         </template>
       </Column>
       <Column :header="$t('webhook.outgoing.event_count')" style="width: 100px">
@@ -231,10 +286,23 @@ onMounted(async () => {
       </Column>
       <Column :header="$t('webhook.common.status')" style="width: 90px">
         <template #body="{ data }">
-          <Tag
-            :value="data.isActive ? $t('webhook.common.active') : $t('webhook.common.inactive')"
-            :severity="data.isActive ? 'success' : 'secondary'"
-          />
+          <div class="flex flex-col items-start gap-1 whitespace-nowrap">
+            <Tag v-if="isAutoDisabled(data)" :value="$t('webhook.outgoing.auto_disabled')" severity="danger" />
+            <Tag
+              v-else
+              :value="data.isActive ? $t('webhook.common.active') : $t('webhook.common.inactive')"
+              :severity="data.isActive ? 'success' : 'secondary'"
+            />
+            <Button
+              v-if="!data.isActive"
+              :label="$t('webhook.outgoing.resume')"
+              size="small"
+              severity="success"
+              outlined
+              :loading="resumingEndpointId === data.id"
+              @click="resumeEndpoint(data)"
+            />
+          </div>
         </template>
       </Column>
       <Column :header="$t('webhook.outgoing.last_delivery')" style="width: 160px">
@@ -258,7 +326,7 @@ onMounted(async () => {
       </Column>
       <Column :header="$t('label.actions')" style="width: 200px">
         <template #body="{ data }">
-          <div class="flex gap-1 whitespace-nowrap">
+          <div class="flex w-max gap-1 whitespace-nowrap">
             <Button :label="$t('button.edit')" size="small" severity="info" text @click="openEditEndpoint(data)" />
             <Button :label="$t('webhook.outgoing.delivery_log')" size="small" severity="secondary" text @click="openDeliveryPanel(data)" />
             <Button :label="$t('button.delete')" size="small" severity="danger" text @click="deleteEndpoint(data)" />
@@ -279,6 +347,9 @@ onMounted(async () => {
         {{ $t('webhook.outgoing.deliveries_empty') }}
       </div>
       <div v-else class="flex flex-col gap-3">
+        <Message v-if="selectedEndpoint && !selectedEndpoint.isActive" class="m-px" severity="warn" :closable="false">
+          {{ $t('webhook.outgoing.retry_disabled') }}
+        </Message>
         <div
           v-for="d in deliveries"
           :key="d.id"
@@ -288,17 +359,23 @@ onMounted(async () => {
           <div class="mb-2 flex items-center justify-between">
             <span class="font-medium text-sm">{{ eventTypeLabel(d.eventType) }}</span>
             <Tag
-              :value="DELIVERY_STATUS[d.status].label"
-              :severity="DELIVERY_STATUS[d.status].severity"
+              :value="deliveryStatus(d.status).label"
+              :severity="deliveryStatus(d.status).severity"
             />
           </div>
           <div class="mb-1 flex items-center gap-2 text-xs text-surface-500">
-            <!-- 送信中はまだ応答が無いのが普通なので、応答なしとは書かない -->
+            <!-- 送信待ち・送信中はまだ応答が無いのが普通なので、応答なしとは書かない -->
             <template v-if="d.statusCode !== null || d.status === 'FAILED'">
               <span>{{ d.statusCode !== null ? `HTTP ${d.statusCode}` : $t('webhook.outgoing.no_response') }}</span>
               <span>•</span>
             </template>
             <span>{{ formatDateTime(d.sentAt) }}</span>
+          </div>
+          <div class="flex flex-wrap gap-x-3 text-xs text-surface-500">
+            <span>{{ $t('webhook.outgoing.retry_count', { count: d.retryCount }) }}</span>
+            <span v-if="nextAttemptAt(d)">
+              {{ $t('webhook.outgoing.next_attempt', { date: formatDateTime(nextAttemptAt(d)) }) }}
+            </span>
           </div>
           <div v-if="d.status === 'FAILED'" class="mt-2">
             <Button
@@ -307,6 +384,7 @@ onMounted(async () => {
               severity="warning"
               icon="pi pi-refresh"
               :loading="retryingDeliveryId === d.id"
+              :disabled="!selectedEndpoint?.isActive"
               @click="retryDelivery(d)"
             />
           </div>

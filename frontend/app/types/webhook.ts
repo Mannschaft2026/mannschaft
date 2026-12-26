@@ -15,25 +15,32 @@ export interface WebhookEndpointResponse extends WebhookScoped {
   timeoutMs: number
   eventTypes: string[]
   lastDeliveredAt: string | null
+  /** 連続失敗回数。 */
   failureCount: number
+  /** 失敗の連続で自動停止した日時。自動停止していなければ null。 */
+  autoDisabledAt: string | null
 }
 
-/** 作成の応答。配信の実績（最終配信・失敗回数）は含まない。 */
+/** 作成の応答。配信の実績（最終配信・失敗回数・自動停止）は含まない。 */
 export interface WebhookEndpointCreatedResponse
-  extends Omit<WebhookEndpointResponse, 'lastDeliveredAt' | 'failureCount'> {
+  extends Omit<WebhookEndpointResponse, 'lastDeliveredAt' | 'failureCount' | 'autoDisabledAt'> {
   signingSecret: string
 }
 
-/** RETRYING は、BE では「送信中」の扱い。 */
-export type WebhookDeliveryStatus = 'SUCCESS' | 'FAILED' | 'RETRYING'
+/** PENDING は初回の送信待ち、RETRYING は失敗して再送待ち、FAILED は再送し尽くした失敗。 */
+export type WebhookDeliveryStatus = 'PENDING' | 'SENDING' | 'SUCCESS' | 'FAILED' | 'RETRYING'
 
 export interface WebhookDelivery {
   id: number
   endpointId: number
   eventType: string
-  /** 応答コード。応答を得られなかったとき・送信中は null。 */
+  /** 応答コード。応答を得られなかったとき・送信待ち・送信中は null。 */
   statusCode: number | null
   status: WebhookDeliveryStatus
+  /** これまでに予約した自動再送の回数（0〜3）。 */
+  retryCount: number
+  /** 次に送る時刻。PENDING・RETRYING のときだけ意味を持つ。 */
+  nextAttemptAt: string | null
   durationMs: number | null
   sentAt: string
 }
