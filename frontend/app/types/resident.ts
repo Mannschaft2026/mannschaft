@@ -14,7 +14,11 @@ export interface DwellingUnit {
   updatedAt: string | null
 }
 
-/** 居住者（BE ResidentResponse）。転出済みかどうかは `moveOutDate` の有無で決まる。 */
+/**
+ * 居住者（BE ResidentResponse）。転出済みかどうかは `moveOutDate` の有無で決まる。
+ * 管理者・副管理者以外が自室を見たときは、必ず入るのは id・dwellingUnitId・residentType・氏名だけで、見せない項目は null になる
+ * （CMP-261226-0545）。
+ */
 export interface ResidentResponse {
   id: number
   dwellingUnitId: number
@@ -27,15 +31,15 @@ export interface ResidentResponse {
   phone: string | null
   email: string | null
   emergencyContact: string | null
-  moveInDate: string
+  moveInDate: string | null
   moveOutDate: string | null
   ownershipRatio: number | null
-  isPrimary: boolean
-  isVerified: boolean
+  isPrimary: boolean | null
+  isVerified: boolean | null
   verifiedBy: number | null
   verifiedAt: string | null
   notes: string | null
-  createdAt: string
+  createdAt: string | null
 }
 
 export interface PropertyListing {
