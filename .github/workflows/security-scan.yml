@@ -56,13 +56,32 @@ jobs:
         id: date
         run: echo "week=$(date +%Y-W%V)" >> $GITHUB_OUTPUT
 
-      - name: NVD キャッシュ（スキャン高速化）
-        uses: actions/cache@v6
+      # 復元と保存を分ける。actions/cache の一体型はジョブが成功したときしか保存しないため、
+      # CVSS 7.0 の閾値でスキャンが失敗する週は NVD データが一度も保存されず、毎回全件を取り直していた
+      # （main の run 51846025940 で Cache not found → 約17分の全件取得を確認。CMP-261223-1441）。
+      # 取得（dependencyCheckUpdate）を解析より前の独立したステップにし、取得が成功した直後に保存する。
+      # 取得の途中で失敗した不完全なデータは保存しない。
+      - name: NVD キャッシュを復元
+        id: nvd-cache
+        uses: actions/cache/restore@v6
         with:
           path: backend/.gradle/dependency-check-data
           key: nvd-${{ runner.os }}-${{ steps.date.outputs.week }}
           restore-keys: |
             nvd-${{ runner.os }}-
+
+      - name: 脆弱性データを取得（NVD ほか）
+        run: ./gradlew dependencyCheckUpdate --no-daemon
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+      - name: NVD キャッシュを保存
+        # 同じ週のキーが既にあれば保存しない（同じキーへは上書き保存できない）
+        if: steps.nvd-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: backend/.gradle/dependency-check-data
+          key: nvd-${{ runner.os }}-${{ steps.date.outputs.week }}
 
       - name: OWASP CVE スキャン実行
         run: ./gradlew dependencyCheckAnalyze --no-daemon
