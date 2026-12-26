@@ -46,7 +46,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -80,8 +79,8 @@ import static org.mockito.Mockito.mock;
 
 /** 異なる所有TXを組み合わせ、公開変更と実際の清掃をMySQLで順序づける。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
+    @Autowired private ShiftBudgetProperties shiftBudgetProperties;
     private static final long GENERATION = 3;
     private static final long ACTOR = 94733L;
     private static final BigDecimal AMOUNT = new BigDecimal("800.00");
@@ -128,6 +127,9 @@ class ShiftBudgetPublicationProtocolIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void fixture() {
+        assertThat(shiftBudgetProperties.isEnabled())
+                .as("シフト予算機能は test プロファイルで有効")
+                .isTrue();
         // 共通MySQL基底はFlyway無効。制約と生成列がある製品DDLで置き換える。
         int reservationConstraint = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM information_schema.table_constraints
