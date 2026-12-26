@@ -1,7 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.committee.repository.CommitteeMemberRepository;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.proxy.ProxyInputContext;
@@ -44,7 +43,7 @@ public class AnnouncementCreationService {
 
     private final AnnouncementFeedRepository feedRepository;
     private final AnnouncementFeedGroupSnapshotRepository snapshotRepository;
-    private final AccessControlService accessControlService;
+    private final AnnouncementManageAuthority manageAuthority;
     private final ProxyInputContext proxyInputContext;
     private final ProxyInputRecordRepository proxyInputRecordRepository;
     private final AnnouncementSourceResolver sourceResolver;
@@ -65,7 +64,7 @@ public class AnnouncementCreationService {
      *   <li>source_type に応じて元コンテンツを取得（存在しなければ ANNOUNCE_006）</li>
      *   <li>個人ブログ・ソーシャルプロフィール投稿を拒否（ANNOUNCE_006。旧 ANNOUNCE_007）</li>
      *   <li>元コンテンツの scope が request の scopeId と一致するか検証（ANNOUNCE_006。旧 ANNOUNCE_005）</li>
-     *   <li>権限チェック：著者本人または ADMIN+（COMMITTEE はメンバー）。どちらでもなければ ANNOUNCE_006（旧 403 ANNOUNCE_002）</li>
+     *   <li>権限チェック：著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN（COMMITTEE はメンバー）。どちらでもなければ ANNOUNCE_006（旧 403 ANNOUNCE_002）</li>
      *   <li>重複登録を拒否（ANNOUNCE_003）。権限チェックの後に置き、作成資格がある者にだけ登録済みかを教える</li>
      * </ol>
      * </p>
@@ -89,14 +88,14 @@ public class AnnouncementCreationService {
         AnnouncementSourceResolver.SourceInfo sourceInfo =
                 sourceResolver.resolveSourceInfo(scopeType, scopeId, sourceType, sourceId, requestUserId);
 
-        // ── 権限チェック: 著者本人または ADMIN+（COMMITTEE スコープはメンバーチェック） ──
+        // ── 権限チェック: 著者本人、またはお知らせを管理できる者（COMMITTEE スコープはメンバーチェック） ──
         // 作成資格のない者には元コンテンツの実在・登録済みかを教えないため、重複判定より前に置き、
         // 拒否は不在と同一の ANNOUNCE_006 にする（CMP-261202-1137）
         boolean isAuthor = requestUserId.equals(sourceInfo.authorId());
-        boolean isAdmin = AnnouncementScopeType.COMMITTEE.equals(scopeType)
+        boolean canManage = AnnouncementScopeType.COMMITTEE.equals(scopeType)
                 ? committeeMemberRepository.existsByCommitteeIdAndUserIdAndLeftAtIsNull(scopeId, requestUserId)
-                : accessControlService.isAdminOrAbove(requestUserId, scopeId, scopeType.name());
-        if (!isAuthor && !isAdmin) {
+                : manageAuthority.canManage(requestUserId, scopeType, scopeId);
+        if (!isAuthor && !canManage) {
             log.debug("お知らせ化の元コンテンツを不在として拒否 reason=NOT_AUTHOR_OR_ADMIN, sourceType={}, sourceId={}, "
                     + "scopeType={}, scopeId={}", sourceType, sourceId, scopeType, scopeId);
             throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_006);
