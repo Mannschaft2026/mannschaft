@@ -1,0 +1,12 @@
+{
+  "id": "C-c7d33161-fa01-4a73-8e5d-ad98bea7eb0e",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/pages/teams/[slug]/annual-plan.vue",
+    "frontend/app/components/school/MonthlyAttendanceStatsChart.vue"
+  ],
+  "summary": "同じ画面の部品と、チームの年間計画のコピー注記の6言語化",
+  "claimedAt": "2026-12-26T21:23:34.648Z",
+  "reviewAt": "2026-12-27T21:23:34.648Z"
+}
