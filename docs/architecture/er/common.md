@@ -80,7 +80,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `id` | `binary(16)` | NO | （なし） |  |
 | `scope_kind` | `varchar(12)` | NO | （なし） | TEAM / ORGANIZATION |
-| `scope_id` | `bigint` | NO | （なし） | スコープID（業務ドメインへのFKなし） |
+| `scope_id` | `bigint unsigned` | NO | （なし） | スコープID（業務ドメインへのFKなし） |
 | `generation` | `bigint` | NO | `0` | 論理削除専用世代 |
 
 ### `storage_acls`
