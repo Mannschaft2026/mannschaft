@@ -11,6 +11,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,16 +25,19 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -435,6 +439,95 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(createSubmissionBody())))
                     .andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("自チームの公開テンプレートへの即時提出は201で、提出が1件増える")
+        void 自チームのテンプレートへの即時提出は201() throws Exception {
+            submit(templateAId).andExpect(status().isCreated());
+            assertSubmissions(templateAId, 2, 1);
+        }
+
+        @Test
+        @DisplayName("別チームのテンプレートは404で、提出は増えない")
+        void 別チームのテンプレートは404() throws Exception {
+            assertTemplateNotFound(publishedTemplate("teams", teamBId));
+        }
+
+        @Test
+        @DisplayName("組織のテンプレートは404で、提出は増えない")
+        void 組織のテンプレートは404() throws Exception {
+            Long orgId = TeamOrgFixtureHelper.insertOrganization(em, "FMAUTHZ 組織", "fmauthz-org");
+            assertTemplateNotFound(publishedTemplate("organizations", orgId));
+        }
+
+        @Test
+        @DisplayName("スコープIDの数値が同じでも、種類が違うテンプレートは404で、提出は増えない")
+        void 同じ数値IDで種類が違うテンプレートは404() throws Exception {
+            assertTemplateNotFound(publishedTemplate("organizations", teamAId));
+        }
+
+        @Test
+        @DisplayName("存在しないテンプレートも同一の404")
+        void 存在しないテンプレートは404() throws Exception {
+            submit(Long.MAX_VALUE).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FORM_001"));
+        }
+
+        @Test
+        @DisplayName("別スコープのテンプレートを指す既存の下書きは、提出も更新での即時提出も404で、提出数は増えない")
+        void 別スコープのテンプレートを指す下書きは提出できない() throws Exception {
+            Long templateId = publishedTemplate("teams", teamBId);
+            Long draftId = submissionRepository.save(FormSubmissionEntity.builder()
+                    .templateId(templateId).scopeType("teams").scopeId(teamAId).submittedBy(memberAId)
+                    .build()).getId();
+            em.flush();
+            em.clear();
+            setAuth(memberAId);
+
+            mockMvc.perform(post("/api/v1/teams/{teamId}/form-submissions/{id}/submit", teamAId, draftId))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("FORM_001"));
+            em.clear();
+            mockMvc.perform(put("/api/v1/teams/{teamId}/form-submissions/{id}", teamAId, draftId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"submitImmediately\": true}"))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("FORM_001"));
+
+            em.clear();
+            assertSubmissions(templateId, 1, 0);
+        }
+
+        private void assertTemplateNotFound(Long templateId) throws Exception {
+            submit(templateId).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FORM_001"));
+            assertSubmissions(templateId, 0, 0);
+        }
+
+        /** memberA が teamA の URL から即時提出する。 */
+        private ResultActions submit(Long templateId) throws Exception {
+            setAuth(memberAId);
+            return mockMvc.perform(post("/api/v1/teams/{teamId}/form-submissions", teamAId)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(
+                            Map.of("templateId", templateId, "submitImmediately", true))));
+        }
+
+        private void assertSubmissions(Long templateId, long rows, int submissionCount) {
+            em.flush();
+            em.clear();
+            assertThat(((Number) em.createNativeQuery("SELECT COUNT(*) FROM form_submissions WHERE template_id = :id")
+                    .setParameter("id", templateId).getSingleResult()).longValue()).isEqualTo(rows);
+            assertThat(templateRepository.findById(templateId).orElseThrow().getSubmissionCount())
+                    .isEqualTo(submissionCount);
+        }
+
+        private Long publishedTemplate(String scopeType, Long scopeId) {
+            FormTemplateEntity template = FormTemplateEntity.builder()
+                    .scopeType(scopeType).scopeId(scopeId).name("FMAUTHZ 別スコープ").createdBy(adminBId).build();
+            template.publish();
+            Long id = templateRepository.save(template).getId();
+            em.flush();
+            em.clear();
+            return id;
         }
 
         private Map<String, Object> createSubmissionBody() {
