@@ -3,6 +3,8 @@ package com.mannschaft.app.common.ranchsource.api;
 import com.mannschaft.app.ranch.reward.RanchRewardSourceType;
 
 /** pendingはPENDING/RETRY、deadはDEAD_LETTERの件数。待機0件のoldestAgeSecondsはnull。 */
+@com.mannschaft.app.common.annotation.TransitionalBridge(
+        reason = "既存の配送状態集計行の型と入力契約を維持するため", removalLane = "L5")
 public record SourceOutboxHealthRow(RanchRewardSourceType sourceType, String pendingCount,
         String deadCount, Long oldestAgeSeconds) {
     public SourceOutboxHealthRow {

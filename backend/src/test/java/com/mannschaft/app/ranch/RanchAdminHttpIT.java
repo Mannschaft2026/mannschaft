@@ -39,6 +39,7 @@ import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,7 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /**
  * AC72: 実フィルタ・実MySQL・fresh admissionを通す管理入口。
  * MockMvcの認証principalは合成するが、DB資格・ACTIVE・管理handlerはmockしない。
- * JWT署名／ブラウザ／四源health閉束の証明とは別の試験である。
+ * JWT署名・ブラウザは別途検証する。
  * AC45の追加試験は、未参加管理者の既存保存契約を固定する回帰防止柵である。
  */
 @AutoConfigureMockMvc
@@ -61,6 +62,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class RanchAdminHttpIT extends AbstractMySqlIntegrationTest {
     private static final String HISTORY = "/api/v1/system-admin/ranch/care-rules";
+    private static final String OUTBOX_HEALTH = "/api/v1/system-admin/ranch/outbox-health";
     @Autowired private MockMvc mvc;
     @Autowired private UserRepository users;
     @Autowired private RanchOwnerRepository owners;
@@ -149,6 +151,50 @@ class RanchAdminHttpIT extends AbstractMySqlIntegrationTest {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "private, no-store"))
                 .andExpect(jsonPath("$.data").isArray());
         assertThat(owners.findByUserId(administrator)).isEmpty();
+    }
+
+    @Test
+    void 現役管理者に実四源の集計を従来のHTTP契約で返す() throws Exception {
+        var result = mvc.perform(get(OUTBOX_HEALTH).with(user(administrator.toString()).roles("SYSTEM_ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "private, no-store"))
+                .andReturn();
+        JsonNode data = json.readTree(result.getResponse().getContentAsByteArray()).required("data");
+        assertThat(data.properties()).extracting(Map.Entry::getKey)
+                .containsExactlyInAnyOrder("sources", "observedAt");
+        Instant observedAt = Instant.parse(data.required("observedAt").asText());
+        assertThat(observedAt.getNano() % 1_000).isZero();
+
+        JsonNode sources = data.required("sources");
+        assertThat(sources.isArray()).isTrue();
+        assertThat(sources).extracting(row -> row.required("sourceType").asText())
+                .containsExactly(Arrays.stream(RanchRewardSourceType.values()).map(Enum::name).toArray(String[]::new));
+        for (var row : sources) {
+            assertThat(row.properties()).extracting(Map.Entry::getKey)
+                    .containsExactlyInAnyOrder("sourceType", "pendingCount", "deadCount", "oldestAgeSeconds");
+            JsonNode pending = row.required("pendingCount");
+            JsonNode dead = row.required("deadCount");
+            assertThat(pending.textValue()).matches("0|[1-9][0-9]{0,19}");
+            assertThat(dead.textValue()).matches("0|[1-9][0-9]{0,19}");
+            JsonNode age = row.required("oldestAgeSeconds");
+            if ("0".equals(pending.textValue())) {
+                assertThat(age.isNull()).isTrue();
+            } else {
+                assertThat(age.isIntegralNumber()).isTrue();
+                assertThat(age.longValue()).isNotNegative();
+            }
+        }
+        assertThat(owners.findByUserId(administrator)).isEmpty();
+    }
+
+    @Test
+    void 源配送の集計も匿名と現役資格のない利用者に公開しない() throws Exception {
+        mvc.perform(get(OUTBOX_HEALTH)).andExpect(status().isUnauthorized());
+        mvc.perform(get(OUTBOX_HEALTH).with(user(ordinary.toString()).roles("MEMBER")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(OUTBOX_HEALTH).with(user(ordinary.toString()).roles("SYSTEM_ADMIN")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("COMMON_002"));
     }
 
     @Test

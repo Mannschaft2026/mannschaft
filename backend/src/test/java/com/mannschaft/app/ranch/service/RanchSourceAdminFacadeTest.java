@@ -2,8 +2,11 @@ package com.mannschaft.app.ranch.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ranchsource.SourceOutboxAdminService;
 import com.mannschaft.app.common.ranchsource.SourceOutboxErrorCode;
 import com.mannschaft.app.common.ranchsource.api.SourceOutboxAdminFacade;
+import com.mannschaft.app.common.ranchsource.api.SourceOutboxAdminProvider;
+import com.mannschaft.app.common.ranchsource.api.SourceOutboxHealthRow;
 import com.mannschaft.app.ranch.RanchErrorCode;
 import com.mannschaft.app.ranch.reward.RanchRewardSourceType;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,11 +15,18 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -25,7 +35,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-/** 源の保存ACKが不明な境界だけを検証。fresh HTTP認可・源保存競合は実ITで別に検証する。 */
+/** 管理窓口と四源集計の契約を検証する。fresh HTTP認可と実際の源取得は実ITで検証する。 */
 @ExtendWith(MockitoExtension.class)
 class RanchSourceAdminFacadeTest {
     private static final Long ACTOR = 71L;
@@ -52,6 +62,49 @@ class RanchSourceAdminFacadeTest {
                 .hasFieldOrPropertyWithValue("errorCode", SourceOutboxErrorCode.SOURCEOUTBOX_001)
                 .hasFieldOrPropertyWithValue("httpStatusOverride", HttpStatus.SERVICE_UNAVAILABLE);
         verifyNoInteractions(source);
+    }
+
+    @Test
+    void 四源を列挙順に集計して従来の時刻と件数文字列を返す() {
+        var now = Instant.parse("2026-12-22T12:00:00.123456789Z");
+        var observedAt = Instant.parse("2026-12-22T12:00:00.123456Z");
+        var expected = List.of(
+                new SourceOutboxHealthRow(RanchRewardSourceType.ATTENDANCE_RESPONSE, "0", "0", null),
+                new SourceOutboxHealthRow(RanchRewardSourceType.TIMELINE_ORIGINAL, "1", "0", 0L),
+                new SourceOutboxHealthRow(RanchRewardSourceType.BLOG_FIRST_PUBLISH, "9007199254740993", "2", 3L),
+                new SourceOutboxHealthRow(RanchRewardSourceType.PERSONAL_RECALL_COMPLETE, "0", "4", null));
+        var providers = new ArrayList<SourceOutboxAdminProvider>();
+        for (var row : expected.reversed()) {
+            var outbox = mock(SourceOutboxAdminProvider.class);
+            when(outbox.sourceType()).thenReturn(row.sourceType());
+            when(outbox.health(observedAt)).thenReturn(row);
+            providers.add(outbox);
+        }
+        when(provider.getIfAvailable()).thenReturn(new SourceOutboxAdminService(providers,
+                Clock.fixed(now, ZoneOffset.UTC)));
+
+        var response = facade.health(ACTOR);
+
+        assertThat(response.observedAt()).isEqualTo(observedAt);
+        assertThat(response.sources()).containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void 四源の取得失敗は部分集計や正常ゼロを返さない() {
+        var now = Instant.parse("2026-12-22T12:00:00Z");
+        var providers = new ArrayList<SourceOutboxAdminProvider>();
+        for (var sourceType : RanchRewardSourceType.values()) {
+            var outbox = mock(SourceOutboxAdminProvider.class);
+            when(outbox.sourceType()).thenReturn(sourceType);
+            providers.add(outbox);
+        }
+        when(providers.getFirst().health(now)).thenThrow(new DataAccessResourceFailureException("fixture"));
+        when(provider.getIfAvailable()).thenReturn(new SourceOutboxAdminService(providers,
+                Clock.fixed(now, ZoneOffset.UTC)));
+
+        assertThatThrownBy(() -> facade.health(ACTOR))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", SourceOutboxErrorCode.SOURCEOUTBOX_001);
     }
 
     @Test
