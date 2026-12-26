@@ -201,8 +201,22 @@ class BulletinControllerTest {
 
         @Mock
         private BulletinThreadService threadService;
+        @Mock private com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
+
+        private final com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup writeLookup =
+                org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup.class);
+        @org.mockito.Spy
+        private com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor writeAuthor =
+                new com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor(
+                        writeLookup, org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
         @Mock
         private BulletinReadFacade readFacade;
+
+        @org.mockito.Spy
+        private com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker authorMasker =
+                new com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker(
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
 
         @Mock
         private BulletinScopeIdResolver scopeIdResolver;
@@ -230,6 +244,19 @@ class BulletinControllerTest {
                     .reactionSummary(java.util.Collections.emptyMap())
                     .myReactions(java.util.Collections.emptyList())
                     .build();
+        }
+
+        @Test
+        @DisplayName("退会照会の失敗時はピン変更を開始しない")
+        void togglePin_lookupFailureDoesNotWrite() {
+            given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
+            given(writePrecheck.scoped(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(USER_ID), any(), eq(false), isNull()))
+                    .willReturn(7L);
+            var failure = new IllegalStateException("照会失敗");
+            given(writeLookup.findWithdrawn(java.util.Set.of(7L))).willThrow(failure);
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> threadController.togglePin(SCOPE_TYPE, SCOPE_ID_STR, THREAD_ID)).isSameAs(failure);
+            org.mockito.Mockito.verify(threadService, org.mockito.Mockito.never()).togglePin(any(), any(), any(), any());
         }
 
         @Test
@@ -469,9 +496,14 @@ class BulletinControllerTest {
         @Mock
         private BulletinReplyService replyService;
 
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinReplyWritePrecheck replyPrecheck;
+
         @Spy
         private BulletinReplyResponseEnricher responseEnricher = new BulletinReplyResponseEnricher(
-                org.mockito.Mockito.mock(NameResolverService.class));
+                org.mockito.Mockito.mock(NameResolverService.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
 
         @Mock
         private BulletinScopeIdResolver scopeIdResolver;
@@ -509,6 +541,8 @@ class BulletinControllerTest {
             // Given
             CreateReplyRequest request = new CreateReplyRequest(null, "返信本文");
             given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
+            given(replyPrecheck.precheckCreate(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(USER_ID), eq(request.getParentId())))
+                    .willReturn(createReplyResponse());
             given(replyService.createReply(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(USER_ID), eq(request)))
                     .willReturn(createReplyResponse());
 
@@ -527,6 +561,8 @@ class BulletinControllerTest {
             // Given
             UpdateReplyRequest request = new UpdateReplyRequest("更新された返信");
             given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
+            given(replyPrecheck.precheckUpdate(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(REPLY_ID), eq(USER_ID)))
+                    .willReturn(createReplyResponse());
             given(replyService.updateReply(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(REPLY_ID), eq(USER_ID), eq(request)))
                     .willReturn(createReplyResponse());
 
@@ -563,6 +599,8 @@ class BulletinControllerTest {
                     201L, THREAD_ID, REPLY_ID, USER_ID,
                     "子返信本文", false, 0, null, null, 1, Collections.emptyList());
             given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
+            given(replyPrecheck.precheckCreate(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(USER_ID), eq(request.getParentId())))
+                    .willReturn(createReplyResponse());
             given(replyService.createReply(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(USER_ID), eq(request)))
                     .willReturn(childReply);
 

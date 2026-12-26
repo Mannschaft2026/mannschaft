@@ -32,7 +32,7 @@ onGateOk(async () => {
         <PageLoading v-if="loading" />
         <div v-else>
           <div class="mb-4">
-            <BackButton :to="`/teams/${teamSlug}/events`" label="イベント一覧に戻る" />
+            <BackButton :to="`/teams/${teamSlug}/events`" :label="$t('event.backToList')" />
           </div>
 
           <EventDetail

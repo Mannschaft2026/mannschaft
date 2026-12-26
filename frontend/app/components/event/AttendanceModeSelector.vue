@@ -12,32 +12,26 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
-const descriptions: Record<AttendanceMode, string> = {
-  NONE: t('event.attendanceMode.noneDesc', '参加登録なしで誰でも参加できます'),
-  RSVP: t('event.attendanceMode.rsvpDesc', '参加予定・不参加などの出欠確認を行います'),
-  REGISTRATION: t('event.attendanceMode.registrationDesc', '参加には事前登録が必要です'),
-}
-
-const options: { label: string; value: AttendanceMode; icon: string; description: string }[] = [
+const options = computed<{ label: string; value: AttendanceMode; icon: string; description: string }[]>(() => [
   {
     label: t('event.attendanceMode.none'),
     value: 'NONE',
     icon: 'pi pi-users',
-    description: descriptions.NONE,
+    description: t('event.attendanceMode.noneDesc'),
   },
   {
     label: t('event.attendanceMode.rsvp'),
     value: 'RSVP',
     icon: 'pi pi-check-circle',
-    description: descriptions.RSVP,
+    description: t('event.attendanceMode.rsvpDesc'),
   },
   {
     label: t('event.attendanceMode.registration'),
     value: 'REGISTRATION',
     icon: 'pi pi-user-plus',
-    description: descriptions.REGISTRATION,
+    description: t('event.attendanceMode.registrationDesc'),
   },
-]
+])
 
 function select(value: AttendanceMode) {
   if (!props.disabled) {

@@ -56,6 +56,9 @@ class TimelineFeedControllerTest {
     @Mock
     private com.mannschaft.app.timeline.service.TimelineEffortReadGuard effortReadGuard;
 
+    @Mock
+    private com.mannschaft.app.timeline.service.TimelineWithdrawnAuthor withdrawnAuthor;
+
     @InjectMocks
     private TimelineFeedController controller;
 
@@ -93,6 +96,9 @@ class TimelineFeedControllerTest {
                             invocation.getArgument(1);
                     return fetch.apply(invocation.getArgument(0));
                 });
+        Mockito.lenient().when(withdrawnAuthor.feed(Mockito.any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.lenient().when(withdrawnAuthor.posts(Mockito.any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.lenient().when(withdrawnAuthor.postsForUser(Mockito.any(), Mockito.any())).thenAnswer(invocation -> invocation.getArgument(1));
         mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
     }
 
