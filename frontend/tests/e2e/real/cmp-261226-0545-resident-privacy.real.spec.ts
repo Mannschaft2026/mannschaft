@@ -199,7 +199,8 @@ for (const [kind, label] of [['organizations', '組織'], ['teams', 'チーム']
 
       for (const unit of ['101', '102']) await addUnit('a', 'admin', unit)
       await addUnit('b', 'otherAdmin', 'B-1')
-      await addResident('101', '本人', { userId: sessions.member.userId, ownershipRatio: 50 })
+      // 持分は設計書では 50=50% だが、列が DECIMAL(5,4) で 10 以上を保存できない（既存の別の不具合）ため 0.5 を使う
+      await addResident('101', '本人', { userId: sessions.member.userId, ownershipRatio: 0.5 })
       await addResident('101', '同居', { residentType: 'FAMILY' })
       await addResident('101', '退去')
       await ok(200, 'admin', 'patch', `${scope()}/residents/${a().residents['退去']}/move-out`)
@@ -269,7 +270,7 @@ for (const [kind, label] of [['organizations', '組織'], ['teams', 'チーム']
       const unitId = a().units['101']
       expectOnly(res.data.find(r => r.lastName === '本人')!, {
         id: a().residents['本人'], dwellingUnitId: unitId, lastName: '本人', firstName: '試験',
-        residentType: 'TENANT', moveInDate: '2026-01-01', ownershipRatio: 50, isVerified: false,
+        residentType: 'TENANT', moveInDate: '2026-01-01', ownershipRatio: 0.5, isVerified: false,
       })
       expectOnly(res.data.find(r => r.lastName === '同居')!, {
         id: a().residents['同居'], dwellingUnitId: unitId, lastName: '同居', firstName: '試験', residentType: 'FAMILY',
