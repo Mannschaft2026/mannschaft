@@ -19,17 +19,19 @@ import { scopeRouteMountOptions, signOutFromScopeRoute, warmUpScopeRoute } from 
  *  P3-TEAM-001: DEPUTY_ADMIN + repair_longterm_plan 有効なら vendors がクエリ付きで出る
  *  P3-TEAM-002: repair_longterm_plan 無効なら vendors は出ない（moduleSlug 判定が効いている証明）
  *  P3-TEAM-003: MEMBER には vendors・line-settings 等の DEPUTY_ADMIN 限定リンクが出ない
- *  P3-TEAM-004: DEPUTY_ADMIN なら line/sns/schedule-settings・bulletin-categories が絶対パスで出る
+ *  P3-TEAM-004: DEPUTY_ADMIN なら line/sns/schedule-settings が絶対パスで出る（委任なしでは bulletin-categories を出さない）
+ *  P3-TEAM-005: MANAGE_CONTENT を委任された DEPUTY_ADMIN には bulletin-categories が出る
  *  P3-ORG-001: 組織サイドバーでも vendors がクエリ付きで出る（repair_longterm_plan は ORGANIZATION でも有効）
  *  P3-QL-001: SYSTEM_ADMIN 向け4枚が SystemAdminQuickLinks に出る
  */
 
 const roleName = ref<string | null>('ADMIN')
+const delegated = ref<string[]>([])
 vi.mock('~/composables/useRoleAccess', () => ({
   useRoleAccess: () => ({
     roleName,
     isScopeAdmin: computed(() => roleName.value === 'ADMIN'),
-    can: vi.fn(() => false),
+    can: (permission: string) => delegated.value.includes(permission),
     isAdmin: computed(() => roleName.value === 'ADMIN'),
     // スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。組織メニューの権限グループ。CMP-261211-1354）
     canManageScope: computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),
@@ -91,6 +93,7 @@ describe('Phase 3 運営管理ページ導線', () => {
     useTeamStore().myTeams = [{ id: 101, slug: 'team-1', name: 'T', nickname1: null, iconUrl: null, role: 'ADMIN', template: 'x', memberCount: 1 }]
     useOrganizationStore().myOrganizations = [{ id: 201, slug: 'org-1', name: 'O', nickname1: null, iconUrl: null, role: 'ADMIN', orgType: 'x', memberCount: 1 }]
     roleName.value = 'ADMIN'
+    delegated.value = []
     enabledModules.value = [{ moduleSlug: 'repair_longterm_plan', isEnabled: true }]
   })
 
@@ -119,7 +122,7 @@ describe('Phase 3 運営管理ページ導線', () => {
     expect(html).not.toContain('/admin/bulletin-categories')
   })
 
-  it('P3-TEAM-004: DEPUTY_ADMIN なら line/sns/schedule-settings・bulletin-categories が出る', async () => {
+  it('P3-TEAM-004: DEPUTY_ADMIN なら line/sns/schedule-settings が出る。委任なしでは bulletin-categories を出さない', async () => {
     roleName.value = 'DEPUTY_ADMIN'
     enabledModules.value = [
       { moduleSlug: 'repair_longterm_plan', isEnabled: true },
@@ -130,7 +133,15 @@ describe('Phase 3 運営管理ページ導線', () => {
     expect(html).toContain('href="/admin/line-settings?scope=teams&amp;scopeId=101"')
     expect(html).toContain('href="/admin/sns-settings?scope=teams&amp;scopeId=101"')
     expect(html).toContain('href="/admin/schedule-settings?scope=teams&amp;scopeId=101"')
-    expect(html).toContain('href="/admin/bulletin-categories?scope=teams&amp;scopeId=101"')
+    expect(html).not.toContain('/admin/bulletin-categories')
+  })
+
+  it('P3-TEAM-005: MANAGE_CONTENT を委任された DEPUTY_ADMIN には bulletin-categories が出る', async () => {
+    roleName.value = 'DEPUTY_ADMIN'
+    delegated.value = ['MANAGE_CONTENT']
+    enabledModules.value = [{ moduleSlug: 'bulletin', isEnabled: true }]
+    const wrapper = await mountTeamSidebar()
+    expect(wrapper.html()).toContain('href="/admin/bulletin-categories?scope=teams&amp;scopeId=101"')
   })
 
   it('P3-ORG-001: 組織サイドバーでも vendors がクエリ付きで出る', async () => {

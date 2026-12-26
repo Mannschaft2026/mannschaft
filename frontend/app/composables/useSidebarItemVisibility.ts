@@ -8,12 +8,16 @@ import { RECEIPT_MANAGE_PERMISSION, resolveReceiptManage } from '~/utils/receipt
  *
  * BaseSidebar.vue の isItemVisible を純関数として抽出したもの。サイドバーと管理メニュー（設定ハブ）が
  * 同じ判定を通ることで、「サイドバーには出るのにメニューには無い（またはその逆）」を構造的に防ぐ。
- * 判定の順序は従来の BaseSidebar と同一（閉鎖・機能ゲート → access 個別判定 → 運営素通し → ロール・モジュール）。
+ * 判定の順序: 閉鎖・機能ゲート → ロールの許可リスト → モジュール → access の個別判定 → レンズ・ロール段（CMP-261020-1531）。
  *
- * 運営（SYSTEM_ADMIN）の素通しは入力 operatorBypass として受け取り、このファイルは運営ロール名の文字列を持たない
- * （番人 sysadmin-bypass-guard の基準線を増やさない）。管理メニューは常に false を渡す
- * （docs/security/03_role_authority_model.md §3.6）。
+ * 運営（SYSTEM_ADMIN）の素通しは持たない。運営ロール単独は許可リストに無いので何も出さない
+ * （docs/security/03_role_authority_model.md §3.6）。このファイルは運営ロール名の文字列を持たない
+ * （番人 sysadmin-bypass-guard の基準線を増やさない）。
  */
+
+/** 項目を出しうるロール（許可リスト）。未知のロール・null・所属の無いロールは通さない。 */
+const SCOPE_MEMBER_ROLES: readonly string[] = ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER']
+
 export interface SidebarItemVisibilityContext {
   scopeType: 'team' | 'organization'
   /** /me/permissions の roleName（未取得・取得失敗は null） */
@@ -33,8 +37,6 @@ export interface SidebarItemVisibilityContext {
   can: (permission: string) => boolean
   enabledModuleSlugs: ReadonlySet<string>
   memberLensActive: boolean
-  /** 運営の素通し。サイドバーの既存挙動を保つためだけの入力。管理メニューは常に false。 */
-  operatorBypass: boolean
   deputyHourlyRateViewEnabled: boolean
   loyaltyAllowed: boolean
   /** featureForSidebar(item.path, scopeType) の結果を、表示ポリシーで見せてよいか */
@@ -48,17 +50,21 @@ export interface SidebarItemVisibilityContext {
 export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibilityContext): boolean {
   const feature = item.requiredRole === 'MEMBER' && !item.absolutePath ? featureForSidebar(item.path, ctx.scopeType) : undefined
   if (!ctx.isFeatureVisible(feature)) return false
-  // リンク先が閉鎖中（閉鎖状態が未取得を含む）・機能ゲートが閉じている（OFF・未取得）項目は運営にも出さない（fail-closed）。
+  // リンク先が閉鎖中（閉鎖状態が未取得を含む）・機能ゲートが閉じている（OFF・未取得）項目は誰にも出さない（fail-closed）。
   // route 層の middleware も同じ判定で弾くため、踏めない導線を作らない（先行リリース A4-2。CMP-261201-2347）。
   // access による個別判定より先に見る。先に access で確定させるとゲートが効かない（CMP-261014-1425）。
   const to = ctx.linkTo(item)
   if (to !== null && !ctx.isRouteAvailable(to)) return false
+  // MEMBER 以上の許可リスト。access の分岐より前で落とし、個別判定の材料がそろっていても他のロールには出さない。
+  if (ctx.roleName === null || !SCOPE_MEMBER_ROLES.includes(ctx.roleName)) return false
+  // モジュール判定も access の分岐より前（掲示板カテゴリのように access とモジュールの両方を持つ項目がある）。
+  if (item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false
   if (item.access === 'scope-admin') return !ctx.memberLensActive && ctx.isScopeAdmin
   // スコープの ADMIN・DEPUTY_ADMIN（BE の scopeAdminOrDeputy）。運営ロール単独には出さない（CMP-261211-1354 権限グループ）
   if (item.access === 'scope-admin-or-deputy') return !ctx.memberLensActive && ctx.canManageScope
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
   if (item.access === 'shift-manage') return !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('MANAGE_SHIFTS')))
-  // ブログ設定（CMP-261207-0833）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE の BlogScopeSettingsAccessGuard と同じ）。
+  // ブログ設定（CMP-261207-0833）・掲示板カテゴリ（CMP-261020-1531）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ。
   if (item.access === 'content-manage') return !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('MANAGE_CONTENT')))
   // 時給設定（CMP-261125-2114）: ADMIN・MANAGE_SHIFTS 付き副管理者・時給閲覧切替が ON の副管理者だけ。
   if (item.access === 'shift-hourly-rate') {
@@ -85,12 +91,6 @@ export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibili
       permissions: ctx.can(RECEIPT_MANAGE_PERMISSION) ? [RECEIPT_MANAGE_PERMISSION] : [],
     })
   }
-  // レンズが「メンバー」プレビュー中は素通しも効かせない（プレビューとして機能させる）。
-  if (ctx.operatorBypass && !ctx.memberLensActive) return true
-  // MEMBER 以上（SUPPORTER / GUEST / 未所属は除外）
-  const isMember = ctx.roleName !== null && ctx.roleName !== 'SUPPORTER' && ctx.roleName !== 'GUEST'
-  if (!isMember) return false
-  if (item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false
   if (ctx.memberLensActive) {
     // レンズ=メンバー: 実ロールに関わらず ADMIN/DEPUTY_ADMIN 項目は隠す（狭める方向のみ）。
     return item.requiredRole !== 'DEPUTY_ADMIN' && item.requiredRole !== 'ADMIN'

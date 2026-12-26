@@ -63,7 +63,8 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'teamSidebar.category.home',
     icon: 'pi pi-home',
     items: [
-      { labelKey: 'teamSidebar.item.dashboard', icon: 'pi pi-th-large', path: '', moduleSlug: null, requiredRole: 'MEMBER' },
+      // ダッシュボードはスコープのトップへのリンク（タブ遷移の emit は layouts/team.vue・ScopePageShell に受け手が無い。CMP-261020-1531）。
+      { labelKey: 'teamSidebar.item.dashboard', icon: 'pi pi-th-large', path: '', absolutePath: `/teams/${props.teamId}`, moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.announcements', icon: 'pi pi-megaphone', path: 'announcements', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.chat', icon: 'pi pi-comments', path: 'chat', moduleSlug: 'chat', requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.bulletin', icon: 'pi pi-clipboard', path: 'bulletin', moduleSlug: 'bulletin', requiredRole: 'MEMBER' },
@@ -215,8 +216,8 @@ const categories = computed<SidebarCategory[]>(() => [
       // カテゴリ管理自体はモジュール可否と無関係の設定画面なので他の設定項目と同じく null とする。
       ...adminItems('schedule-settings'),
       // BulletinCategoryService はカテゴリの作成・更新・削除で checkMembership に加えて
-      // requireManageContent を呼ぶ（BulletinAccessGuard:150）。この権限は DEPUTY_ADMIN 付与判定に
-      // 使われるものなので、一般 MEMBER に項目を出しても操作は 403 になる。
+      // requireManageContent を呼ぶ（BulletinAccessGuard）。共通定義の access 'content-manage' で、
+      // ADMIN と MANAGE_CONTENT を持つ DEPUTY_ADMIN にだけ出す（CMP-261020-1531）。
       ...adminItems('bulletin-categories'),
     ],
   },

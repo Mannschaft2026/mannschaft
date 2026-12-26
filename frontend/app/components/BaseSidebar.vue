@@ -63,7 +63,7 @@ const { getTeamModules } = useModuleApi()
 const { isRouteAvailable } = useRouteAvailability()
 
 // 項目表示判定。判定本体は管理メニュー（設定ハブ）と共有する純関数 isSidebarItemVisible（CMP-260902-1016）。
-// 運営の素通しはサイドバーでも持たない（operatorBypass は常に false。戦役 Z-A PR5）。
+// 運営の素通しは持たない（運営専用アカウントはテナントに所属しない。戦役 Z-A PR5、03_role_authority_model.md §3.6）。
 function isItemVisible(item: SidebarItem): boolean {
   return isSidebarItemVisible(item, {
     scopeType: props.scopeType,
@@ -75,8 +75,6 @@ function isItemVisible(item: SidebarItem): boolean {
     can,
     enabledModuleSlugs: enabledSlugs.value,
     memberLensActive: !!props.memberLensActive,
-    // 運営の素通しは持たない（運営専用アカウントはテナントに所属しない。戦役 Z-A PR5、03_role_authority_model.md §3.6）
-    operatorBypass: false,
     deputyHourlyRateViewEnabled: deputyHourlyRateViewEnabled.value,
     loyaltyAllowed: loyaltyAccess.allowed.value,
     isFeatureVisible: featureVisibility.isVisible,
@@ -200,7 +198,9 @@ function isLinkItem(item: SidebarItem): boolean {
 function isItemActive(item: SidebarItem): boolean {
   if (!isLinkItem(item)) return false
   // 管理メニューの /admin/* 項目は対象スコープをクエリで運ぶ（CMP-260902-1016 AC-7）。照合はパス部分で行う。
-  return route.path.startsWith(itemLinkTo(item).split('?')[0] ?? '')
+  const target = itemLinkTo(item).split('?')[0] ?? ''
+  // スコープのトップ（ダッシュボード）は配下の全ページの接頭辞になるので、完全一致で照合する。
+  return target === basePath.value ? route.path === target : route.path.startsWith(target)
 }
 </script>
 
