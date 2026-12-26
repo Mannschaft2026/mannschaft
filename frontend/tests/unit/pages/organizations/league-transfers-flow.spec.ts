@@ -29,6 +29,7 @@ const SelectStub = defineComponent({
   name: 'Select',
   props: {
     modelValue: { type: Number as PropType<number | null>, default: null },
+    loading: { type: Boolean, default: false },
     options: { type: Array as PropType<Option[]>, default: () => [] },
     optionLabel: { type: [String, Function] as PropType<string | ((o: Option) => string)>, default: 'label' },
   },
@@ -68,10 +69,15 @@ const candidates = {
 }
 const pending = { id: 'tr-1', teamId: 30, status: 'DISPATCHED', direction: 'PROMOTION' }
 
+/** BE の PagedResponse と同じ形（data と meta）。 */
+function paged<T>(data: T[], page = 0, totalPages = 1, size = 100) {
+  return { data, meta: { total: data.length, page, size, totalPages } }
+}
+
 function resetApi() {
   vi.resetAllMocks()
   api.getTournaments.mockImplementation(async (_org: string, params?: { status?: string }) =>
-    ({ data: params?.status === 'COMPLETED' ? completed : allTournaments }))
+    paged(params?.status === 'COMPLETED' ? completed : allTournaments))
   api.getCandidates.mockImplementation(async (_tId: number, direction?: 'PROMOTION' | 'RELEGATION') => {
     if (!direction) throw new Error('400 COMMON_001')
     return { data: candidates[direction] }
@@ -299,6 +305,7 @@ describe('通知の文言の辞書', () => {
   const keys = [
     ...['promote', 'relegate', 'approve', 'decline', 'cancel'].flatMap(a => [`${a}_success`, `${a}_error`]),
     'tournaments_load_error', 'candidates_load_error', 'inbound_load_error', 'divisions_load_error', 'history_load_error',
+    'empty_tournaments', 'empty_approve_tournaments', 'empty_divisions',
   ]
 
   it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('%s に全キーがあり、互いに別の文言', async (locale) => {
@@ -466,5 +473,263 @@ describe('二重送信の防止', () => {
     await flushPromises()
     await handlers(w).doCancel(pending)
     expect(api.cancel).toHaveBeenCalledTimes(3)
+  })
+})
+
+const ERROR_IDS = {
+  dispatch: 'league-transfer-tournaments-error-state',
+  approve: 'league-transfer-approve-tournaments-error-state',
+  divisions: 'league-transfer-approve-divisions-error-state',
+}
+const EMPTY_IDS = {
+  dispatch: 'league-transfer-tournaments-empty',
+  approve: 'league-transfer-approve-tournaments-empty',
+  divisions: 'league-transfer-approve-divisions-empty',
+}
+const has = (w: Wrapper, testid: string) => w.find(`[data-testid="${testid}"]`).exists()
+const optionTexts = (w: Wrapper, index = 0) => selects(w)[index]!.findAll('li').map(li => li.text())
+async function retry(w: Wrapper, testid: string) {
+  await w.find(`[data-testid="${testid}-retry"]`).trigger('click')
+  await flushPromises()
+}
+async function closeDialog(w: Wrapper) {
+  // 承認ダイアログのフッターは「キャンセル」「承認・配属」の順
+  await w.findAll('button').at(-2)!.trigger('click')
+  await flushPromises()
+}
+/** 応答を保留する。後から好きな順で成功・失敗させる。 */
+function deferred() {
+  let resolve: (v: unknown) => void = () => {}
+  let reject: (e: unknown) => void = () => {}
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve: (v: unknown) => resolve(v), reject: () => reject(new Error('x')) }
+}
+const named = (id: number, status = 'COMPLETED') => ({ id, content: { name: `大会${id}` }, structure: { status } })
+
+describe('大会一覧の全ページ取得', () => {
+  type Params = { status?: string; page?: number; size?: number }
+  // 3ページ。ページの境目で id=2 が重複する
+  const pages = [[named(1), named(2)], [named(2), named(3)], [named(4, 'CANCELLED'), named(21)]]
+  const servePages = async (_org: string, params?: Params) =>
+    paged(pages[params?.page ?? 0] ?? [], params?.page ?? 0, pages.length)
+
+  it('送り出しタブ: 全ページを状態 COMPLETED で取得し、重複は1件にする', async () => {
+    api.getTournaments.mockImplementation(servePages)
+    const w = await mountPage()
+
+    expect(optionTexts(w)).toEqual(['大会1', '大会2', '大会3', '大会4', '大会21'])
+    expect(api.getTournaments.mock.calls.map(c => (c[1] as Params).page)).toEqual([0, 1, 2])
+    expect(api.getTournaments.mock.calls.every(c => (c[1] as Params).status === 'COMPLETED')).toBe(true)
+  })
+
+  it('承認ダイアログ: 全ページを状態指定なしで取得し、後ろのページの中止も除く', async () => {
+    const w = await mountPage()
+    api.getTournaments.mockClear()
+    api.getTournaments.mockImplementation(servePages)
+    await openApproveDialog(w)
+
+    expect(optionTexts(w)).toEqual(['大会1', '大会2', '大会3', '大会21'])
+    expect(api.getTournaments.mock.calls.map(c => (c[1] as Params).page)).toEqual([0, 1, 2])
+    expect(api.getTournaments.mock.calls.every(c => (c[1] as Params).status === undefined)).toBe(true)
+  })
+
+  const failSecondPage = async (_org: string, params?: Params) => {
+    if (params?.page === 1) throw new Error('x')
+    return paged([named(1)], 0, 3)
+  }
+
+  it('送り出しタブ: 途中のページで失敗したら一部だけを出さず、全体を失敗にする', async () => {
+    api.getTournaments.mockImplementation(failSecondPage)
+    const w = await mountPage()
+
+    expect(optionTexts(w)).toEqual([])
+    expect(has(w, ERROR_IDS.dispatch)).toBe(true)
+  })
+
+  it('承認ダイアログ: 途中のページで失敗したら一部だけを出さず、全体を失敗にする', async () => {
+    const w = await mountPage()
+    api.getTournaments.mockImplementation(failSecondPage)
+    await openApproveDialog(w)
+
+    expect(optionTexts(w)).toEqual([])
+    expect(has(w, ERROR_IDS.approve)).toBe(true)
+  })
+
+  it('総ページ数が異常に大きくても打ち切り、一部だけを成功にしない', async () => {
+    api.getTournaments.mockImplementation(async (_org: string, params?: Params) =>
+      paged([named((params?.page ?? 0) + 1)], params?.page ?? 0, 100000))
+    const w = await mountPage()
+
+    expect(api.getTournaments.mock.calls.length).toBeGreaterThan(1)
+    expect(api.getTournaments.mock.calls.length).toBeLessThanOrEqual(100)
+    expect(optionTexts(w)).toEqual([])
+    expect(has(w, ERROR_IDS.dispatch)).toBe(true)
+  })
+})
+
+describe('大会・部の取得失敗と再試行', () => {
+  it('送り出しの大会: エラー状態を出し、再試行で選択肢が出る', async () => {
+    api.getTournaments.mockRejectedValueOnce(new Error('x'))
+    const w = await mountPage()
+    expect(has(w, ERROR_IDS.dispatch)).toBe(true)
+    expect(has(w, EMPTY_IDS.dispatch)).toBe(false)
+
+    await retry(w, ERROR_IDS.dispatch)
+    expect(has(w, ERROR_IDS.dispatch)).toBe(false)
+    expect(optionTexts(w)).toEqual(['春季リーグ', '#2'])
+  })
+
+  it('承認ダイアログの大会: 閉じずに再試行できる。送り出し側の状態とは独立', async () => {
+    const w = await mountPage()
+    api.getTournaments.mockRejectedValueOnce(new Error('x'))
+    await openApproveDialog(w)
+    expect(has(w, ERROR_IDS.approve)).toBe(true)
+    expect(has(w, ERROR_IDS.dispatch)).toBe(false)
+    expect(has(w, ERROR_IDS.divisions)).toBe(false)
+    expect(has(w, EMPTY_IDS.approve)).toBe(false)
+
+    await retry(w, ERROR_IDS.approve)
+    expect(has(w, ERROR_IDS.approve)).toBe(false)
+    expect(optionTexts(w)).toEqual(['春季リーグ', '#2', '来季リーグ'])
+  })
+
+  it('承認ダイアログの部: 大会を選び直さずに再試行できる', async () => {
+    const w = await mountPage()
+    await openApproveDialog(w)
+    api.getDivisions.mockRejectedValueOnce(new Error('x'))
+    await chooseApproveTournament(w, 3)
+    expect(has(w, ERROR_IDS.divisions)).toBe(true)
+    expect(has(w, ERROR_IDS.approve)).toBe(false)
+    expect(has(w, EMPTY_IDS.divisions)).toBe(false)
+
+    await retry(w, ERROR_IDS.divisions)
+    expect(has(w, ERROR_IDS.divisions)).toBe(false)
+    expect(api.getDivisions.mock.calls.map(c => c[1])).toEqual([3, 3])
+    expect(selects(w)[0]!.props('modelValue')).toBe(3)
+    expect(optionTexts(w, 1)).toEqual(['1部'])
+  })
+
+  it('大会を選び直すと、前の大会の部の失敗表示は消える', async () => {
+    const w = await mountPage()
+    await openApproveDialog(w)
+    api.getDivisions.mockRejectedValueOnce(new Error('x'))
+    await chooseApproveTournament(w, 1)
+    await chooseApproveTournament(w, 3)
+
+    expect(has(w, ERROR_IDS.divisions)).toBe(false)
+  })
+})
+
+describe('取得中と0件の区別', () => {
+  it('送り出しの大会: 取得中は0件と出さず、取得できて0件なら0件と出す', async () => {
+    const response = deferred()
+    api.getTournaments.mockImplementationOnce(() => response.promise)
+    const w = await mountPage()
+    expect(selects(w)[0]!.props('loading')).toBe(true)
+    expect(has(w, EMPTY_IDS.dispatch)).toBe(false)
+
+    response.resolve(paged([]))
+    await flushPromises()
+    expect(selects(w)[0]!.props('loading')).toBe(false)
+    expect(w.find(`[data-testid="${EMPTY_IDS.dispatch}"]`).text()).toBe('tournament.transfer.empty_tournaments')
+    expect(has(w, ERROR_IDS.dispatch)).toBe(false)
+  })
+
+  it('承認ダイアログの大会: 取得中と0件を区別する', async () => {
+    const w = await mountPage()
+    const response = deferred()
+    api.getTournaments.mockImplementationOnce(() => response.promise)
+    await openApproveDialog(w)
+    expect(selects(w)[0]!.props('loading')).toBe(true)
+    expect(has(w, EMPTY_IDS.approve)).toBe(false)
+
+    response.resolve(paged([named(4, 'CANCELLED')]))
+    await flushPromises()
+    expect(w.find(`[data-testid="${EMPTY_IDS.approve}"]`).text()).toBe('tournament.transfer.empty_approve_tournaments')
+  })
+
+  it('承認ダイアログの部: 未選択では何も出さず、取得中と0件を区別する', async () => {
+    const w = await mountPage()
+    await openApproveDialog(w)
+    expect(has(w, EMPTY_IDS.divisions)).toBe(false)
+    const response = deferred()
+    api.getDivisions.mockImplementationOnce(() => response.promise)
+    await chooseApproveTournament(w, 1)
+    expect(selects(w)[1]!.props('loading')).toBe(true)
+    expect(has(w, EMPTY_IDS.divisions)).toBe(false)
+
+    response.resolve({ data: [] })
+    await flushPromises()
+    expect(w.find(`[data-testid="${EMPTY_IDS.divisions}"]`).text()).toBe('tournament.transfer.empty_divisions')
+  })
+})
+
+describe('古い応答は新しい状態を上書きしない', () => {
+  it.each(['成功', '失敗'] as const)('開き直す前の大会の応答が遅れて%sしても無視する', async (outcome) => {
+    const w = await mountPage()
+    const old = deferred()
+    api.getTournaments.mockImplementationOnce(() => old.promise)
+    await openApproveDialog(w)
+    await closeDialog(w)
+    await buttons(w, 'pi-check')[0]!.trigger('click')
+    await flushPromises()
+    if (outcome === '成功') old.resolve(paged([named(9)]))
+    else old.reject()
+    await flushPromises()
+
+    expect(optionTexts(w)).toEqual(['春季リーグ', '#2', '来季リーグ'])
+    expect(has(w, ERROR_IDS.approve)).toBe(false)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('開き直す前の部の応答が遅れて届いても表示しない', async () => {
+    const w = await mountPage()
+    await openApproveDialog(w)
+    const old = deferred()
+    api.getDivisions.mockImplementationOnce(() => old.promise)
+    await chooseApproveTournament(w, 1)
+    await closeDialog(w)
+    await buttons(w, 'pi-check')[0]!.trigger('click')
+    await flushPromises()
+    old.resolve({ data: [{ id: 999, name: '旧' }] })
+    await flushPromises()
+
+    expect(optionTexts(w, 1)).toEqual([])
+    expect(selects(w)[1]!.props('loading')).toBe(false)
+  })
+
+  it('同じ大会に戻したとき、最初の要求の失敗が後から届いても無視する', async () => {
+    const w = await mountPage()
+    await openApproveDialog(w)
+    const old = deferred()
+    api.getDivisions.mockImplementationOnce(() => old.promise)
+    await chooseApproveTournament(w, 1)
+    await chooseApproveTournament(w, 3)
+    await chooseApproveTournament(w, 1)
+    old.reject()
+    await flushPromises()
+
+    expect(optionTexts(w, 1)).toEqual(['1部'])
+    expect(has(w, ERROR_IDS.divisions)).toBe(false)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('再試行を続けて呼んでも、最後の応答だけを反映する', async () => {
+    api.getTournaments.mockRejectedValueOnce(new Error('x'))
+    const w = await mountPage()
+    notify.error.mockClear()
+    const first = deferred()
+    api.getTournaments.mockImplementationOnce(() => first.promise)
+    const errorState = w.findComponent({ name: 'DashboardErrorState' })
+    expect(errorState.exists()).toBe(true)
+    errorState.vm.$emit('retry')
+    errorState.vm.$emit('retry')
+    await flushPromises()
+    first.reject()
+    await flushPromises()
+
+    expect(optionTexts(w)).toEqual(['春季リーグ', '#2'])
+    expect(has(w, ERROR_IDS.dispatch)).toBe(false)
+    expect(notify.error).not.toHaveBeenCalled()
   })
 })
