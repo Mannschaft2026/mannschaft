@@ -225,7 +225,7 @@ onMounted(load)
       @retry="load"
     />
 
-    <!-- 狭い画面で横に送っても、どの予定か分かるようタイトル列を固定する -->
+    <!-- 狭い画面で横に送っても、どの予定か分かるようタイトル列を固定する。最小幅は、ほかの列に押されて潰れるのを防ぐ -->
     <DataTable v-if="items" :value="items" striped-rows data-key="id" scrollable>
       <template #empty>
         <div class="py-8 text-center text-surface-500">{{ $t('admin_platform.maintenance.empty') }}</div>
@@ -234,12 +234,12 @@ onMounted(load)
         field="title"
         :header="$t('admin_platform.maintenance.field_title')"
         frozen
-        body-class="max-md:min-w-28 max-md:max-w-36 max-md:[overflow-wrap:anywhere]"
+        body-class="min-w-40 max-md:min-w-28 max-md:max-w-36 max-md:[overflow-wrap:anywhere]"
       />
       <Column :header="$t('admin_platform.maintenance.field_mode')" style="width: 140px" class="whitespace-nowrap">
         <template #body="{ data }">{{ modeLabel(data.mode) }}</template>
       </Column>
-      <Column :header="$t('label.status')" style="width: 120px" class="max-md:whitespace-nowrap">
+      <Column :header="$t('label.status')" style="width: 120px" class="whitespace-nowrap">
         <template #body="{ data }">
           <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
         </template>
@@ -254,13 +254,13 @@ onMounted(load)
           <span class="text-sm">{{ formatDateTime(data.endsAt) }}</span>
         </template>
       </Column>
-      <Column :header="$t('label.actions')" style="width: 280px">
+      <Column :header="$t('label.actions')" style="width: 184px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button
               v-if="data.status === 'SCHEDULED'"
               :label="$t('admin_platform.maintenance.start')"
-              class="max-md:shrink-0 max-md:[&_.p-button-label]:!whitespace-nowrap"
+              class="shrink-0 [&_.p-button-label]:!whitespace-nowrap"
               :loading="running.get(data.id) === 'activate'"
               :disabled="isLocked(data.id)"
               size="small"
@@ -270,7 +270,7 @@ onMounted(load)
             <Button
               v-if="data.status === 'ACTIVE'"
               :label="$t('admin_platform.maintenance.complete')"
-              class="max-md:shrink-0 max-md:[&_.p-button-label]:!whitespace-nowrap"
+              class="shrink-0 [&_.p-button-label]:!whitespace-nowrap"
               :loading="running.get(data.id) === 'complete'"
               :disabled="isLocked(data.id)"
               size="small"
@@ -281,7 +281,7 @@ onMounted(load)
               v-if="data.status === 'SCHEDULED'"
               icon="pi pi-pencil"
               :aria-label="$t('button.edit')"
-              class="max-md:shrink-0"
+              class="shrink-0"
               :disabled="isLocked(data.id)"
               size="small"
               severity="secondary"
@@ -292,7 +292,7 @@ onMounted(load)
               v-if="data.status === 'SCHEDULED'"
               icon="pi pi-trash"
               :aria-label="$t('button.delete')"
-              class="max-md:shrink-0"
+              class="shrink-0"
               :loading="running.get(data.id) === 'delete'"
               :disabled="isLocked(data.id)"
               size="small"
