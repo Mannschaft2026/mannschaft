@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
-import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { groupListScopes, observeGroupList, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
@@ -273,8 +273,9 @@ let listTick = 0
 function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
   listTick = nextLoadTick()
   const type = api === orgApi ? 'organization' : 'team'
+  const scopes = listScopes()
   return scopeFetch<Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>>(
-    () => api.getPermissionGroupsWithView(teamSlug), leftScope(type, teamSlug))
+    () => observeGroupList<Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>>(scopes, () => api.getPermissionGroupsWithView(teamSlug)), leftScope(type, teamSlug))
 }
 
 /**
@@ -741,7 +742,8 @@ async function save() {
       const [row, list] = await Promise.all([
         fetchMemberRow(context),
         scopeFetch<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(
-          () => scopeApi.getPermissionGroupsWithView(context.teamSlug), leftScope(context.scopeType, context.teamSlug)),
+          () => observeGroupList<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(listScopes(), () => scopeApi.getPermissionGroupsWithView(context.teamSlug)),
+          leftScope(context.scopeType, context.teamSlug)),
       ])
       if (list.view !== savedView) throw new ViewMismatchError()
       roleChanged = row && row.roleName !== context.roleName ? row : null

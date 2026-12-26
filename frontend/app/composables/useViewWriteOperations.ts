@@ -218,7 +218,20 @@ function sweep(key: string): void {
   if (!lock || writingKeys.has(key)) return
   if (!lock.stale || lock.owner?.disposed || (!lock.holdsValue && lock.owner?.left(key))) unlock(key)
 }
-/** 一覧の再取得を反映できた。結果待ちの印を外し、値を持たないロックは役目を終える。 */
+/**
+ * 権限グループの一覧の取得はすべてこれを通す（画面の読み込み・再試行・自動の取り直し・ダイアログ・送る直前の照合）。
+ * 取得に成功すれば、同じ一覧を変えた書き込みのうち、この取得を始める前に終わったものの結果待ちの印を解消する。
+ */
+export async function observeGroupList<T>(scopes: string[], fetch: () => Promise<T>): Promise<T> {
+  const started = nextLoadTick()
+  const result = await fetch()
+  for (const key of [...unconfirmedKeys]) {
+    const lock = locks.get(key)
+    if (lock && !writingKeys.has(key) && started > lock.mark && lock.lists.some(scope => scopes.includes(scope))) confirmReloaded(key)
+  }
+  return result
+}
+/** 書き込みより後の内容を読めた。結果待ちの印を外し、値を持たないロックは役目を終える。 */
 function confirmReloaded(key: string): void {
   unconfirmedKeys.delete(key)
   const lock = locks.get(key)
@@ -652,9 +665,15 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }
   }
 
-  /** 結果が分からなかった対象を取り直す。反映できたら次の書き込みを許す。 */
+  /**
+   * 結果が分からなかった対象を取り直す。反映できたら次の書き込みを許す。押した操作は送らないので、理由を知らせる
+   * （別のスコープへの切替・画面の破棄で反映しなかった場合を除く）。
+   */
   async function resync(key: string): Promise<void> {
-    if (await options.reloadSince(loadTick) === 'applied') confirmReloaded(key)
+    const result = await options.reloadSince(loadTick)
+    if (result === 'applied') confirmReloaded(key)
+    if (disposed || result === 'discarded') return
+    warn(t(result === 'applied' ? 'extended_scope.resynced_retry' : 'extended_scope.resync_failed'))
   }
 
   /** 書き込みの唯一の入口。同じ対象の応答を待っている間と、画面の破棄の後は送らない。 */

@@ -4034,6 +4034,8 @@
     }
   },
   "extended_scope": {
-    "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo."
+    "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo.",
+    "resynced_retry": "Se han vuelto a cargar los datos más recientes. Repita la operación.",
+    "resync_failed": "No se han podido volver a cargar los datos más recientes, así que no se ha enviado nada. Espere un momento e inténtelo de nuevo."
   }
 }

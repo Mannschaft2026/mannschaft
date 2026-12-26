@@ -4034,6 +4034,8 @@
     }
   },
   "extended_scope": {
-    "reloaded": "Die verfügbaren Funktionen haben sich geändert, daher wurde die Ansicht neu geladen. Bitte prüfen Sie den Inhalt und versuchen Sie es erneut."
+    "reloaded": "Die verfügbaren Funktionen haben sich geändert, daher wurde die Ansicht neu geladen. Bitte prüfen Sie den Inhalt und versuchen Sie es erneut.",
+    "resynced_retry": "Die neuesten Daten wurden neu geladen. Bitte führen Sie den Vorgang erneut aus.",
+    "resync_failed": "Die neuesten Daten konnten nicht neu geladen werden, daher wurde nichts gesendet. Bitte versuchen Sie es in Kürze erneut."
   }
 }

@@ -9,6 +9,7 @@ import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { usePermissionGroupList } from '~/composables/usePermissionGroupList'
 import { ViewMismatchError, StaleBaselineError,
   groupListScopes,
+  observeGroupList,
   providePageFlight,
   useInputRegistration,
   useSavingDialog,
@@ -355,7 +356,7 @@ function verifyShown(shown: AdminPermissionGroup, shownView: ExtendedScopeView |
   const seen = permissionGroupFingerprint(shown)
   const scope = apiScope.value
   return async () => {
-    const latest = await groupApi.getPermissionGroupsWithView(scope)
+    const latest = await observeGroupList(listScopes(), () => groupApi.getPermissionGroupsWithView(scope))
     if (latest.view !== shownView) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === shown.id)
     if (!found || permissionGroupFingerprint(found) !== seen) throw new StaleBaselineError()

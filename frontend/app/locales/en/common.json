@@ -4034,6 +4034,8 @@
     }
   },
   "extended_scope": {
-    "reloaded": "The available features have changed, so the screen was reloaded. Please check the content and try again."
+    "reloaded": "The available features have changed, so the screen was reloaded. Please check the content and try again.",
+    "resynced_retry": "The latest data has been reloaded. Please try the operation again.",
+    "resync_failed": "The latest data could not be reloaded, so nothing was sent. Please wait a moment and try again."
   }
 }

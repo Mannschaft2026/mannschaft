@@ -12,7 +12,7 @@
  */
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
-import { nextLoadTick, subscribeScopeWrites, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { nextLoadTick, observeGroupList, subscribeScopeWrites, type ReloadResult } from '~/composables/useViewWriteOperations'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 
 /** 操作可否。editable: ADMIN 本人／readonly: 権限なし／failed: 確認の取得に失敗（操作させない）。 */
@@ -118,7 +118,7 @@ export function usePermissionGroupList<T, E = never>(
     if (!keepShown) loading.value = true
     reloading.value = true
     try {
-      const response = await fetchConsistent(fetcher, () => seq !== requestSeq)
+      const response = await fetchConsistent(() => observeGroupList(scopes(), fetcher), () => seq !== requestSeq)
       if (!response) return 'discarded'
       groups.value = response.data.data
       extra.value = response.data.extra

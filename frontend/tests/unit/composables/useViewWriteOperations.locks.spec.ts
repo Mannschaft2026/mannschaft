@@ -10,6 +10,7 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import {
+  observeGroupList,
   resetViewWriteLocks,
   useViewWriteOperations,
   viewTargetKeys,
@@ -19,7 +20,8 @@ import {
 } from '~/composables/useViewWriteOperations'
 import { apiError } from '../helpers/extendedScopeApi'
 
-mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }))
+const warn = vi.hoisted(() => vi.fn())
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn(), warn, info: vi.fn() }))
 
 const scopeId = ref(1)
 const reload = { result: 'applied' as ReloadResult }
@@ -68,6 +70,7 @@ async function settle() {
 beforeEach(() => {
   resetViewWriteLocks()
   sent.mockReset()
+  warn.mockReset()
   scopeId.value = 1
   reload.result = 'applied'
 })
@@ -169,5 +172,65 @@ describe('値を持たない書き込み（write）の結果待ちのロック',
     await running
     await settle()
     expect(viewWriteRegistrySizes()).toMatchObject({ locks: 0, writing: 0 })
+  })
+})
+
+describe('再同期だけで終わる操作は、知らせる', () => {
+  it.each([
+    ['applied', 'extended_scope.resynced_retry'],
+    ['failed', 'extended_scope.resync_failed'],
+  ] as const)('再取得 %s: 送らずに理由を知らせる', async (result, key) => {
+    reload.result = 'failed'
+    const { writes } = await mountWrites(true)
+    await writes.run(request('write', 'unknown'))
+    await settle()
+    warn.mockReset()
+
+    reload.result = result
+    await writes.run(request('write', 'success'))
+    expect(sent).toHaveBeenCalledTimes(1)
+    const { t, te } = useNuxtApp().$i18n
+    expect(te(key)).toBe(true)
+    expect(warn).toHaveBeenCalledWith(t(key))
+  })
+})
+
+describe('結果待ちの印は、書き込みより後に始めた一覧の取得で解消する', () => {
+  const scopes = ['team#1:groups']
+  async function mountListed() {
+    let writes!: Writes
+    await mountSuspended(defineComponent({
+      setup() {
+        writes = useViewWriteOperations({
+          reloading: () => false,
+          reloadSince: async () => 'failed',
+          scope: () => ({ type: 'team', id: 1 }),
+          listScopes: () => scopes,
+        })
+        return () => h('div')
+      },
+    }))
+    return writes
+  }
+
+  it.each([
+    ['後に始めた同じ一覧の取得', scopes, false, 2],
+    ['後に始めた別の一覧の取得', ['team#2:groups'], false, 1],
+    ['書き込みの前に始めた取得', scopes, true, 1],
+  ] as const)('%s', async (_, fetched, startedBefore, writesSent) => {
+    const writes = await mountListed()
+    let answer!: () => void
+    const early = startedBefore ? observeGroupList([...fetched], () => new Promise<void>((resolve) => { answer = resolve })) : null
+    await writes.run(request('write', 'unknown'))
+    await settle()
+    if (early) {
+      answer()
+      await early
+    }
+    else {
+      await observeGroupList([...fetched], async () => {})
+    }
+    await writes.run(request('write', 'success'))
+    expect(sent).toHaveBeenCalledTimes(writesSent)
   })
 })
