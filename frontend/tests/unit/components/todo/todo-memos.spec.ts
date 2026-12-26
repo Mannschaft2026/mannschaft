@@ -419,6 +419,65 @@ describe('個人メモ', () => {
     expect(value(w)).toBe('2のメモ')
   })
 
+  /** 変換中の入力。ブラウザは未確定の文字を欄に出し、isComposing 付きの input を発火する。 */
+  const compose = async (w: VueWrapper, text: string) => {
+    const input = w.get(INPUT)
+    await input.trigger('compositionstart')
+    ;(input.element as HTMLTextAreaElement).value = text
+    input.element.dispatchEvent(new InputEvent('input', { isComposing: true, bubbles: true }))
+    await flushPromises()
+  }
+
+  it('AC-8: 変換中に手が止まっても「保存しました」を出さず、未確定の間は警告し、確定したら保存する', async () => {
+    personal = { 1: 'A' }
+    const w = await render(TodoPersonalMemo)
+    await compose(w, 'Aにほん')
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(callsOf('PUT')).toEqual([])
+    expect(w.text()).not.toContain('保存しました')
+    expect(warns()).toBe(true)
+    ;(w.get(INPUT).element as HTMLTextAreaElement).value = 'A日本'
+    await w.get(INPUT).trigger('compositionend')
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(personal).toEqual({ 1: 'A日本' })
+    expect(w.text()).toContain('保存しました')
+    expect(warns()).toBe(false)
+  })
+
+  it('AC-8: 変換を始める前に確定していた分は、変換中でも保存し、変換が残る間は「保存しました」を出さない', async () => {
+    const w = await render(TodoPersonalMemo)
+    await type(w, '確定', 10)
+    await compose(w, '確定みかくてい')
+    vi.advanceTimersByTime(1000)
+    await flushPromises()
+    expect(personal).toEqual({ 1: '確定' })
+    expect(w.text()).not.toContain('保存しました')
+    expect(value(w)).toBe('確定みかくてい')
+  })
+
+  it('AC-8: 変換中に離れても、確定済みの分は送る', async () => {
+    const w = await render(TodoPersonalMemo)
+    await type(w, '確定', 10)
+    await compose(w, '確定みかくてい')
+    w.unmount()
+    await flushPromises()
+    expect(personal).toEqual({ 1: '確定' })
+    expect(warns()).toBe(false)
+  })
+
+  it('AC-8: 入力を元に戻したときは何も送らず「保存しました」も出さず、その後の入力は保存する', async () => {
+    const w = await render(TodoPersonalMemo)
+    await type(w, 'A', 10)
+    await type(w, '')
+    expect(calls().map(c => c.method)).toEqual(['GET'])
+    expect(w.text()).not.toContain('保存しました')
+    await type(w, 'B')
+    expect(personal).toEqual({ 1: 'B' })
+    expect(w.text()).toContain('保存しました')
+  })
+
   it('AC-8: 未保存・保存中・保存失敗中だけ、再読込やタブ閉じで警告し、離れたら警告しない', async () => {
     const w = await render(TodoPersonalMemo)
     expect(warns()).toBe(false)

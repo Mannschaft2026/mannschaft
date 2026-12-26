@@ -24,6 +24,7 @@ const server = vi.hoisted(() => ({
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const captureQuiet = vi.hoisted(() => vi.fn())
 const push = vi.hoisted(() => vi.fn())
+const showUndoToast = vi.hoisted(() => vi.fn<(options: { onUndo: () => Promise<void> }) => void>())
 
 mockNuxtImport('useApi', () => () => async (url: string, options: { method?: string, body?: unknown } = {}) => {
   const method = options.method ?? 'GET'
@@ -34,7 +35,7 @@ mockNuxtImport('useRouter', () => () => ({ push, back: vi.fn() }))
 mockNuxtImport('useNotification', () => () => notify)
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, formatDateTime: (v: string) => v, userTimezone: ref('Asia/Tokyo') }))
-mockNuxtImport('useUndoToast', () => () => ({ showUndoToast: vi.fn() }))
+mockNuxtImport('useUndoToast', () => () => ({ showUndoToast }))
 mockNuxtImport('useHolidays', () => () => ({ getHoliday: () => null }))
 
 interface Scope { id: number, slug: string, name: string, nickname1: null }
@@ -75,6 +76,8 @@ const CUSTOM_DONE: Label = { id: 41, name: '納品済み', bucket: 'COMPLETED', 
 const LABELS = [...SYSTEM, CUSTOM, CUSTOM_DONE]
 
 let rows: Row[]
+/** 論理削除した行（restore で戻る）。 */
+let deleted: Row[]
 /** 応答を差し替える。undefined を返した要求は通常どおり処理する。 */
 let intercept: ((method: string, url: string) => unknown) | null
 
@@ -105,6 +108,14 @@ function respond(method: string, url: string, body?: Call['body']): unknown {
     }
     if (GANTT[path!]) return { data: GANTT[path!] }
     if (['/api/v1/users/me/todo-status-labels', '/api/v1/teams/reds/todo-status-labels', '/api/v1/organizations/club/todo-status-labels'].includes(path!)) return { data: LABELS }
+  }
+  const personal = /^\/api\/v1\/todos\/(\d+)(\/restore)?$/.exec(url)
+  if (personal && method === (personal[2] ? 'POST' : 'DELETE')) {
+    const [from, to] = personal[2] ? [deleted, rows] : [rows, deleted]
+    const index = from.findIndex(r => r.id === Number(personal[1]))
+    if (index < 0) throw httpError(404)
+    to.push(...from.splice(index, 1))
+    return undefined
   }
   const match = /^\/api\/v1\/(?:(teams\/reds|organizations\/club)\/)?todos\/(\d+)\/status$/.exec(url)
   const target = rows.find(r => r.id === Number(match?.[2]))
@@ -166,6 +177,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-12-26T03:00:00Z'), toFake: ['Date'] })
   server.calls = []
   rows = []
+  deleted = []
   intercept = null
   server.handle = (method, url, body) => intercept?.(method, url) ?? respond(method, url, body as Call['body'])
 })
@@ -241,6 +253,13 @@ describe('ガント', () => {
     await choose(w, 'team:11')
     await choose(w, 'personal')
     expect(w.text()).toContain('個人の課題')
+  })
+
+  it('AC-11: 選んだチームが選択肢に無いときは、0件でなく失敗と見せる', async () => {
+    const w = await openGantt()
+    await choose(w, 'team:99')
+    expect(has(w, 'my-todo-gantt-error')).toBe(true)
+    expect(w.text()).not.toContain('課題がありません')
   })
 
   it('AC-11: 所属チーム・組織を取得できないことを知らせ、再試行で選べるようになる', async () => {
@@ -325,9 +344,84 @@ describe('一覧', () => {
     await w.findAll('.popover button').find(b => b.text() === '確認待ち')!.trigger('click')
     await flushPromises()
     await toggle(w, 1)
+    intercept = null
     slow.release()
     await flushPromises()
     expect([badge(w, 1), checked(w, 1)]).toEqual(['完了', true])
+  })
+
+  const remove = (w: VueWrapper, id: number) => click(w, `[data-testid="todo-delete-${id}"]`)
+  const shown = (w: VueWrapper) => w.findAll('[role="link"]').map(c => c.attributes('aria-label')).sort()
+  const reads = () => calls().filter(c => c.url === '/api/v1/todos/my').length
+  /** 次の一覧の取得だけ、いまの内容を読んだまま応答を遅らせる。 */
+  const holdNextRead = () => {
+    const slow = deferred()
+    intercept = (method, url) => {
+      if (url !== '/api/v1/todos/my') return undefined
+      intercept = null
+      const stale = respond(method, url)
+      return slow.promise.then(() => stale)
+    }
+    return slow
+  }
+
+  it('AC-13: 削除を元に戻し、再取得が届く前に別の行をチェックしても、最後は両方が揃う', async () => {
+    rows = [row(1, 'PERSONAL'), row(2, 'PERSONAL')]
+    const w = await render()
+    await remove(w, 1)
+    expect(shown(w)).toEqual(['T2'])
+    const slow = holdNextRead()
+    const undo = showUndoToast.mock.calls[0]![0].onUndo()
+    await flushPromises()
+    await toggle(w, 2)
+    const before = reads()
+    slow.release()
+    await undo
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1', 'T2'])
+    expect([badge(w, 2), checked(w, 2)]).toEqual(['完了', true])
+    expect(reads()).toBe(before + 1)
+  })
+
+  it('AC-13: 重なった再取得は、新しい方の内容で揃える（古い方が後から届いても、失敗しても）', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    const choose = async (name: string) => {
+      await openLabels(w, 1)
+      await w.findAll('.popover button').find(b => b.text() === name)!.trigger('click')
+      await flushPromises()
+    }
+    for (const outcome of ['古い内容', '失敗']) {
+      await choose('未着手')
+      const slow = deferred()
+      const stale = respond('GET', '/api/v1/todos/my')
+      let first = true
+      intercept = (_, url) => {
+        if (url !== '/api/v1/todos/my' || !first) return undefined
+        first = false
+        return slow.promise.then(() => { if (outcome === '失敗') throw httpError(500); return stale })
+      }
+      await choose('確認待ち')
+      await choose('納品済み')
+      slow.release()
+      await flushPromises()
+      expect([badge(w, 1), checked(w, 1)]).toEqual(['納品済み', true])
+    }
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('AC-13: 削除する前に読まれた応答が後から届いても、消した行は復活しない', async () => {
+    rows = [row(1, 'PERSONAL'), row(2, 'PERSONAL')]
+    const w = await render()
+    await openLabels(w, 2)
+    const slow = holdNextRead()
+    await w.findAll('.popover button').find(b => b.text() === '確認待ち')!.trigger('click')
+    await flushPromises()
+    await remove(w, 1)
+    slow.release()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T2'])
+    expect(badge(w, 2)).toBe('確認待ち')
   })
 
   it('AC-13: 看板で別の列へ移すと、再取得を待たずに移り、札も揃う', async () => {
