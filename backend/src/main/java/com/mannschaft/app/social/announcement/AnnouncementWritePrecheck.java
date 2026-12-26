@@ -1,6 +1,5 @@
 package com.mannschaft.app.social.announcement;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -24,7 +23,7 @@ public class AnnouncementWritePrecheck {
 
     private final AnnouncementFeedRepository feedRepository;
     private final AnnouncementSourceResolver sourceResolver;
-    private final AccessControlService accessControlService;
+    private final AnnouncementManageAuthority manageAuthority;
 
     /**
      * ピン留めトグルできることを確かめ、応答に載る作者 ID を返す（可視性は呼び出し元の Guard が判定済みであること）。
@@ -34,8 +33,7 @@ public class AnnouncementWritePrecheck {
     public Long assertPinnable(Long announcementId, Long requestUserId) {
         AnnouncementFeedEntity entity = feedRepository.findById(announcementId)
                 .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_001));
-        if (!accessControlService.isAdminOrAbove(
-                requestUserId, entity.getScopeId(), entity.getScopeType().name())) {
+        if (!manageAuthority.canManage(requestUserId, entity.getScopeType(), entity.getScopeId())) {
             throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_002);
         }
         if (!Boolean.TRUE.equals(entity.getIsPinned())
@@ -52,7 +50,7 @@ public class AnnouncementWritePrecheck {
         AnnouncementSourceResolver.SourceInfo source =
                 sourceResolver.resolveSourceInfo(scopeType, scopeId, sourceType, sourceId, requestUserId);
         if (!requestUserId.equals(source.authorId())
-                && !accessControlService.isAdminOrAbove(requestUserId, scopeId, scopeType.name())) {
+                && !manageAuthority.canManage(requestUserId, scopeType, scopeId)) {
             throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_006);
         }
         if (feedRepository.findBySourceTypeAndSourceIdAndScopeTypeAndScopeId(sourceType, sourceId, scopeType, scopeId)

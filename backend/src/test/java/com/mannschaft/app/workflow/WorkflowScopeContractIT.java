@@ -306,7 +306,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(memberTeamAId);
             mockMvc.perform(post("/api/v1/teams/{teamId}/workflow-templates", teamAId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(createTemplateBody())))
+                            .content(objectMapper.writeValueAsString(createTemplateBody(adminTeamAId))))
                     .andExpect(status().isForbidden());
         }
 
@@ -316,7 +316,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminTeamBId);
             mockMvc.perform(post("/api/v1/teams/{teamId}/workflow-templates", teamAId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(createTemplateBody())))
+                            .content(objectMapper.writeValueAsString(createTemplateBody(adminTeamAId))))
                     .andExpect(status().isForbidden());
         }
 
@@ -326,7 +326,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminTeamAId);
             mockMvc.perform(post("/api/v1/teams/{teamId}/workflow-templates", teamAId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(createTemplateBody())))
+                            .content(objectMapper.writeValueAsString(createTemplateBody(adminTeamAId))))
                     .andExpect(status().isCreated());
         }
     }
@@ -369,7 +369,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(memberTeamAId);
             mockMvc.perform(put("/api/v1/teams/{teamId}/workflow-templates/{id}", teamAId, templateTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updateTemplateBody())))
+                            .content(objectMapper.writeValueAsString(updateTemplateBody(adminTeamAId))))
                     .andExpect(status().isForbidden());
         }
 
@@ -379,7 +379,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminTeamAId);
             mockMvc.perform(put("/api/v1/teams/{teamId}/workflow-templates/{id}", teamAId, templateTeamBId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updateTemplateBody())))
+                            .content(objectMapper.writeValueAsString(updateTemplateBody(adminTeamAId))))
                     .andExpect(status().isNotFound());
         }
 
@@ -389,7 +389,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminTeamAId);
             mockMvc.perform(put("/api/v1/teams/{teamId}/workflow-templates/{id}", teamAId, templateTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(updateTemplateBody())))
+                            .content(objectMapper.writeValueAsString(updateTemplateBody(adminTeamAId))))
                     .andExpect(status().isOk());
         }
 
@@ -510,7 +510,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(memberOrgAId);
             mockMvc.perform(post("/api/v1/organizations/{orgId}/workflow-templates", orgAId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(createTemplateBody())))
+                            .content(objectMapper.writeValueAsString(createTemplateBody(adminOrgAId))))
                     .andExpect(status().isForbidden());
         }
 
@@ -520,7 +520,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminOrgAId);
             mockMvc.perform(post("/api/v1/organizations/{orgId}/workflow-templates", orgAId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(createTemplateBody())))
+                            .content(objectMapper.writeValueAsString(createTemplateBody(adminOrgAId))))
                     .andExpect(status().isCreated());
         }
     }
@@ -1039,19 +1039,26 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
     }
 
-    private Map<String, Object> createTemplateBody() {
+    private Map<String, Object> createTemplateBody(Long approverUserId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", "新規テンプレート");
         body.put("isSealRequired", false);
+        body.put("steps", List.of(stepBody(approverUserId)));
         return body;
     }
 
-    private Map<String, Object> updateTemplateBody() {
+    private Map<String, Object> updateTemplateBody(Long approverUserId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("name", "更新後の名前");
         body.put("isSealRequired", false);
         body.put("version", 0);
+        body.put("steps", List.of(stepBody(approverUserId)));
         return body;
+    }
+
+    private Map<String, Object> stepBody(Long approverUserId) {
+        return Map.of("stepOrder", 1, "name", "一次承認", "approvalType", "ALL",
+                "approverType", "USER", "approverUserIds", "[" + approverUserId + "]");
     }
 
     private Map<String, Object> createRequestBody(Long templateId) {
