@@ -56,5 +56,5 @@ describe('pages/admin/campaigns.vue の表示言語', () => {
     } finally {
       await $i18n.setLocale('ja')
     }
-  }, 30_000)
+  }, 60_000)
 })

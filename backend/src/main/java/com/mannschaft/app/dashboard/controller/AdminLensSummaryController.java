@@ -154,7 +154,8 @@ public class AdminLensSummaryController {
      */
     @GetMapping("/team/{teamSlug}/admin-reservation-summary")
     @Operation(summary = "チーム 予約サマリ（管理者レンズ）",
-            description = "ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す")
+            description = "ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す。"
+                    + "予約を管理できない人（MANAGE_RESERVATIONS を持たない DEPUTY 等）には両方の件数を省く")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "予約サマリ")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
             description = "非 ADMIN/DEPUTY または他テナント（COMMON_002）")

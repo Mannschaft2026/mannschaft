@@ -152,6 +152,7 @@ erDiagram
 | `id` | `bigint unsigned` | NO | （なし） auto_increment |  |
 | `request_id` | `bigint unsigned` | NO | （なし） |  |
 | `step_order` | `tinyint` | NO | （なし） |  |
+| `approval_type` | `varchar(10)` | YES | NULL | 承認方式（ALL / ANY）。提出時にテンプレートから写す。NULL は補完できなかった旧行（ALL とみなす） |
 | `status` | `varchar(20)` | NO | `WAITING` |  |
 | `completed_at` | `datetime` | YES | NULL |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |

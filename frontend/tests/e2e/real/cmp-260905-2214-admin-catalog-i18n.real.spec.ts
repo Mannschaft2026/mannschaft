@@ -7,8 +7,6 @@
  *   - 壁紙を画面で作成・プレビュー・削除し、通知が訳で出る
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  *
- * 次は i18n とは別の既存の不具合で画面から動かせないため、文言を単体テスト（catalog-i18n.spec.ts）で確かめる。
- *   - ストレージプラン: 画面が呼ぶ API が BE に無い（一覧の取得から失敗する）
  * 壁紙の画面は先行リリースの範囲外なので、閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED を開にし、
  * R2 互換のストレージ（画面から直接 PUT する）を立てた環境で実行する。
  *
@@ -106,15 +104,22 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       const s = m.storage_plans!
       await open(page, '/admin/storage-plans', lang)
       await heading(page, s.title!)
-      for (const failed of [s.load_failed!, s.usage_load_failed!]) await toast(page, failed)
       await expect(page.getByRole('tab')).toHaveText([s.tab_plans!, s.tab_usage!])
-      await expect(page.getByText(s.empty!, { exact: true })).toBeVisible({ timeout: 60_000 })
-      await expectTranslated(page, 'main', lang)
-      await checkDialog(page, s.create_new!, s.dialog_create_title!, b.cancel!, lang, () => shot(page, info, `storage-dialog-${lang}`))
+      // 初期プランは V9.069 が 3 件入れる
+      await expect(page.locator('main tbody tr')).not.toHaveCount(0, { timeout: 60_000 })
+      for (const header of [s.name!, s.column_scope!, s.column_free_quota!, s.column_default!]) {
+        await expect(page.getByRole('columnheader', { name: header, exact: true })).toBeVisible()
+      }
+      await page.locator('[data-testid^="plan-edit-"]').first().click()
+      const edit = page.getByRole('dialog', { name: s.dialog_edit_title! })
+      await expect(edit).toBeVisible()
+      await shot(page, info, `storage-dialog-${lang}`)
+      await edit.getByRole('button', { name: b.cancel!, exact: true }).click()
+      await expect(edit).toBeHidden()
       await shot(page, info, `storage-${lang}`)
       await page.getByRole('tab', { name: s.tab_usage!, exact: true }).click()
-      await expect(page.getByText(s.usage_empty!, { exact: true })).toBeVisible()
-      await expectTranslated(page, 'main', lang)
+      await expect(page.getByText(s.usage_note!, { exact: true })).toBeVisible()
+      await expect(page.getByText(s.over_only!, { exact: true })).toBeVisible()
 
       const p = m.templates!
       await open(page, '/admin/templates', lang)
