@@ -1,6 +1,8 @@
 package com.mannschaft.app.workflow.controller;
 
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
+import com.mannschaft.app.workflow.service.WorkflowApproverNameEnricher;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,6 +35,9 @@ class WorkflowRequestMyControllerTest {
     @Mock
     private WorkflowRequestService requestService;
 
+    @Mock
+    private WorkflowApproverNameEnricher approverNameEnricher;
+
     @InjectMocks
     private WorkflowRequestMyController controller;
 
@@ -55,6 +60,8 @@ class WorkflowRequestMyControllerTest {
     @DisplayName("listMyRequests は SecurityUtils.getCurrentUserId() のみを検索条件に渡す")
     void listMyRequests_boundToCurrentUserOnly() {
         org.mockito.BDDMockito.given(requestService.listMyRequests(any(), any(), any()))
+            .willReturn(Page.empty());
+        org.mockito.BDDMockito.given(approverNameEnricher.enrich(Page.<WorkflowRequestResponse>empty()))
             .willReturn(Page.empty());
 
         controller.listMyRequests(null, 0, 20);

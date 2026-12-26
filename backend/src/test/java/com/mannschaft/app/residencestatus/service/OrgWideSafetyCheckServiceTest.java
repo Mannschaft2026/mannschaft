@@ -80,7 +80,7 @@ class OrgWideSafetyCheckServiceTest {
                 SAFETY_CHECK_ID, "ORGANIZATION", ORG_ID,
                 "居住実態管理 一斉安否確認",
                 "管理組合より一斉安否確認を実施しています。ご回答をお願いします。",
-                false, "ACTIVE", null, 0, ADMIN_USER, null, null, LocalDateTime.now()
+                false, "ACTIVE", null, 0, ADMIN_USER, null, null, LocalDateTime.now(), 0L, null
         );
     }
 

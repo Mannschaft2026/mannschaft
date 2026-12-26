@@ -248,8 +248,10 @@ interface RawAdminMemberStats {
 }
 
 interface RawAdminReservationSummary {
-  pending_count: number
-  today_count: number
+  /** 予約を管理できない人（CMP-261225-0240）には BE が省略する。 */
+  pending_count?: number
+  /** 同上。 */
+  today_count?: number
 }
 
 interface RawAdminBudgetSummary {
@@ -297,8 +299,9 @@ function toAdminMemberStats(r: RawAdminMemberStats): AdminMemberStats {
 
 function toAdminReservationSummary(r: RawAdminReservationSummary): AdminReservationSummary {
   return {
-    pendingCount: r.pending_count ?? 0,
-    todayCount: r.today_count ?? 0,
+    // 省略（予約を管理できない人）は 0 で埋めず undefined のまま渡す（0 件と区別する。CMP-261225-0240）
+    pendingCount: r.pending_count,
+    todayCount: r.today_count,
   }
 }
 
