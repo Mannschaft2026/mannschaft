@@ -212,9 +212,10 @@ describe('昇格と降格の選択', () => {
     await sendVia(w, 'pi-arrow-up')
     expect(api.promote).toHaveBeenCalledWith(1, expect.objectContaining({ teamIds: [11] }))
 
-    await boxes(w)[2]!.trigger('change') // 降格 10（再取得で選択は消えている）
+    // 昇格の送り出しは降格側の選択を消さない
+    expect(boxes(w).map(b => b.element.checked)).toEqual([false, false, false, true])
     await sendVia(w, 'pi-arrow-down')
-    expect(api.relegate).toHaveBeenCalledWith(1, expect.objectContaining({ teamIds: [10] }))
+    expect(api.relegate).toHaveBeenCalledWith(1, expect.objectContaining({ teamIds: [20] }))
   })
 
   it('大会を変えると両方の選択を解除する', async () => {
@@ -1084,5 +1085,124 @@ describe('送信中に閉じたダイアログの応答は、開き直したダ�
     expect(confirmButton(w, c).attributes('disabled')).toBeDefined()
     await invoke(w, c)
     expect(api[c.action]).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('送り出しの成功は、送信した大会・方向・チームの選択だけを外す', () => {
+  // boxes の並びは 昇格(10, 11) → 降格(10, 20)。box は送るチーム、sibling は同じ方向の別チーム
+  const cases = [
+    { action: 'promote', icon: 'pi-arrow-up', dialog: 0, direction: 'PROMOTION', box: 1, sent: 11, sibling: 0, siblingId: 10, otherBox: 3, otherIcon: 'pi-arrow-down', otherDialog: 1, otherAction: 'relegate', otherId: 20 },
+    { action: 'relegate', icon: 'pi-arrow-down', dialog: 1, direction: 'RELEGATION', box: 3, sent: 20, sibling: 2, siblingId: 10, otherBox: 1, otherIcon: 'pi-arrow-up', otherDialog: 0, otherAction: 'promote', otherId: 11 },
+  ] as const
+  type Case = (typeof cases)[number]
+
+  const dialogButton = (w: Wrapper, dialog: number, index: 0 | 1) =>
+    w.findAllComponents(stubs.Dialog)[dialog]!.findAll('button')[index]!
+  const isOpen = (w: Wrapper, dialog: number) => w.findAllComponents(stubs.Dialog)[dialog]!.props('visible')
+  const checked = (w: Wrapper) => boxes(w).map(b => b.element.checked)
+  const only = (...indexes: number[]) => [0, 1, 2, 3].map(i => indexes.includes(i))
+
+  async function openDialog(w: Wrapper, icon: string) {
+    await buttons(w, icon)[0]!.trigger('click')
+    await flushPromises()
+  }
+  /** 大会1で1チームを送り、応答を保留したままダイアログを閉じる。 */
+  async function sendAndClose(c: Case, preselect: number[] = []) {
+    const response = deferred()
+    api[c.action].mockImplementationOnce(() => response.promise)
+    const w = await mountPage()
+    await selectTournament(w, 1)
+    for (const i of [c.box, ...preselect]) await boxes(w)[i]!.trigger('change')
+    await openDialog(w, c.icon)
+    await dialogButton(w, c.dialog, 1).trigger('click')
+    await dialogButton(w, c.dialog, 0).trigger('click')
+    await flushPromises()
+    return { w, response }
+  }
+  async function succeed(response: ReturnType<typeof deferred>) {
+    response.resolve({ data: [] })
+    await flushPromises()
+  }
+
+  it.each(cases)('$action: 別の大会に移っていたら、選択も確認ダイアログも候補も触らない', async (c) => {
+    const { w, response } = await sendAndClose(c)
+    await selectTournament(w, 2)
+    await boxes(w)[c.box]!.trigger('change')
+    await openDialog(w, c.icon)
+    const reloads = api.getCandidates.mock.calls.length
+    await succeed(response)
+
+    expect(checked(w)).toEqual(only(c.box))
+    expect(api.getCandidates.mock.calls.length).toBe(reloads)
+    expect(isOpen(w, c.dialog)).toBe(true)
+    expect(dialogButton(w, c.dialog, 1).attributes('disabled')).toBeUndefined()
+    expect(notify.success).toHaveBeenCalledWith(`tournament.transfer.${c.action}_success`)
+  })
+
+  it.each(cases)('$action: 同じ大会の反対方向の選択と確認ダイアログは残る', async (c) => {
+    const { w, response } = await sendAndClose(c)
+    await boxes(w)[c.otherBox]!.trigger('change')
+    await openDialog(w, c.otherIcon)
+    await succeed(response)
+
+    expect(checked(w)).toEqual(only(c.otherBox))
+    expect(isOpen(w, c.otherDialog)).toBe(true)
+    await dialogButton(w, c.otherDialog, 1).trigger('click')
+    await flushPromises()
+    expect(api[c.otherAction]).toHaveBeenCalledWith(1, expect.objectContaining({ teamIds: [c.otherId] }))
+  })
+
+  it.each(cases)('$action: 同じ方向でも、送っていないチームの選択は残る', async (c) => {
+    const { w, response } = await sendAndClose(c)
+    await boxes(w)[c.sibling]!.trigger('change')
+    await succeed(response)
+
+    expect(checked(w)).toEqual(only(c.sibling))
+    // 送信した内容は、送信中の選択の変更に影響されない
+    expect(api[c.action].mock.calls[0]![1].teamIds).toEqual([c.sent])
+    await openDialog(w, c.icon)
+    await dialogButton(w, c.dialog, 1).trigger('click')
+    await flushPromises()
+    expect(api[c.action].mock.calls[1]![1].teamIds).toEqual([c.siblingId])
+  })
+
+  it.each(cases)('$action: 再取得の読み込み中も、確認ダイアログの選択は壊れない', async (c) => {
+    const { w, response } = await sendAndClose(c)
+    await boxes(w)[c.otherBox]!.trigger('change')
+    await openDialog(w, c.otherIcon)
+    const reload = deferred()
+    api.getCandidates.mockImplementation(async (_tId: number, direction: 'PROMOTION' | 'RELEGATION') => {
+      await reload.promise
+      return { data: candidates[direction] }
+    })
+    await succeed(response)
+
+    expect(spinning(w)).toBe(true)
+    expect(dialogButton(w, c.otherDialog, 1).attributes('disabled')).toBeUndefined()
+    reload.resolve(null)
+    await flushPromises()
+    expect(checked(w)).toEqual(only(c.otherBox))
+  })
+
+  it.each(cases)('$action: 再取得で候補から消えたチームは選択に残らない', async (c) => {
+    const { w, response } = await sendAndClose(c, [c.otherBox])
+    api.getCandidates.mockImplementation(async (_tId: number, direction: 'PROMOTION' | 'RELEGATION') => ({
+      data: candidates[direction].filter(x => x.direction === c.direction || x.teamId !== c.otherId),
+    }))
+    await succeed(response)
+
+    expect(boxes(w)).toHaveLength(3)
+    expect(buttons(w, c.otherIcon)[0]!.attributes('disabled')).toBeDefined()
+  })
+
+  it.each(cases)('$action: 再取得が失敗したらエラー状態にし、再試行後に見えない選択を残さない', async (c) => {
+    const { w, response } = await sendAndClose(c, [c.otherBox])
+    api.getCandidates.mockRejectedValueOnce(new Error('x'))
+    await succeed(response)
+
+    expect(has(w, 'league-transfer-candidates-error-state')).toBe(true)
+    expect(notify.error).toHaveBeenCalledWith('tournament.transfer.candidates_load_error')
+    await retry(w, 'league-transfer-candidates-error-state')
+    expect(checked(w)).toEqual(only())
   })
 })
