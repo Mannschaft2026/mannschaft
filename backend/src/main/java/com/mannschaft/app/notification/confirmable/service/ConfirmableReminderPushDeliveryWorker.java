@@ -53,6 +53,10 @@ public class ConfirmableReminderPushDeliveryWorker {
     private final MeterRegistry metrics;
     private final AtomicBoolean running = new AtomicBoolean();
 
+    /**
+     * 5秒ごとに配信予約を確認する。空振りの履歴を増やさず、配信結果は予約の状態と
+     * メトリクスから確認する。複数インスタンスはスケジュールロックと予約行の世代で調停する。
+     */
     @Scheduled(fixedDelay = 5_000)
     @SchedulerLock(name = "confirmableReminderPushDelivery", lockAtMostFor = "PT1M", lockAtLeastFor = "PT5S")
     @Async("notification-fanout-pool")
@@ -78,6 +82,10 @@ public class ConfirmableReminderPushDeliveryWorker {
         }
     }
 
+    /**
+     * 期限切れと保持期限超過の予約を小分けに整理する。毎分の空振りを実行履歴には載せず、
+     * 失効は予約の終了理由で確認する。スケジュールロックで同時実行を抑え、状態条件で再実行に備える。
+     */
     @Scheduled(fixedDelay = 60_000)
     @SchedulerLock(name = "confirmableReminderPushSweep", lockAtMostFor = "PT3M", lockAtLeastFor = "PT50S")
     @BatchEndpointExempt("プッシュ配信予約の期限切れと保持期限を処理する内部バッチ")
