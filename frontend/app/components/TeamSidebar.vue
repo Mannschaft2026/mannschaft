@@ -10,7 +10,6 @@ const props = defineProps<{
 }>()
 
 const { isRouteAvailable } = useRouteAvailability()
-const emit = defineEmits<{ tabNavigate: [item: SidebarItem] }>()
 const schoolId = computed(() => props.teamNumericId ? String(props.teamNumericId) : '')
 const schoolAccess = useAttendancePermissions(schoolId)
 const isSchool = computed(() => props.teamTemplate === 'SCHOOL' || props.teamTemplate === 'CLASS')
@@ -63,7 +62,7 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'teamSidebar.category.home',
     icon: 'pi pi-home',
     items: [
-      // ダッシュボードはスコープのトップへのリンク（タブ遷移の emit は layouts/team.vue・ScopePageShell に受け手が無い。CMP-261020-1531）。
+      // ダッシュボードはスコープのトップへのリンク（CMP-261020-1531）。
       { labelKey: 'teamSidebar.item.dashboard', icon: 'pi pi-th-large', path: '', absolutePath: `/teams/${props.teamId}`, moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.announcements', icon: 'pi pi-megaphone', path: 'announcements', moduleSlug: null, requiredRole: 'MEMBER' },
       { labelKey: 'teamSidebar.item.chat', icon: 'pi pi-comments', path: 'chat', moduleSlug: 'chat', requiredRole: 'MEMBER' },
@@ -240,7 +239,6 @@ const categories = computed<SidebarCategory[]>(() => [
       :scope-id="props.teamId"
       :categories="categories"
       :member-lens-active="props.memberLensActive"
-      @tab-navigate="emit('tabNavigate', $event)"
     >
       <template #notices>
         <DashboardErrorState

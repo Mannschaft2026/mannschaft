@@ -18,10 +18,6 @@ const props = defineProps<{
   memberLensActive?: boolean
 }>()
 
-const emit = defineEmits<{
-  tabNavigate: [item: SidebarItem]
-}>()
-
 // ロールアクセス
 const { roleName, isAdmin, isScopeAdmin, canManageScope, can, isAdminOrDeputy, loadPermissions } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
 
@@ -79,7 +75,7 @@ function isItemVisible(item: SidebarItem): boolean {
     loyaltyAllowed: loyaltyAccess.allowed.value,
     isFeatureVisible: featureVisibility.isVisible,
     isRouteAvailable: to => isRouteAvailable(to),
-    linkTo: item => (isLinkItem(item) ? itemLinkTo(item) : null),
+    linkTo: item => itemLinkTo(item),
   })
 }
 
@@ -190,17 +186,12 @@ function itemLinkTo(item: SidebarItem): string {
   return item.absolutePath ?? `${basePath.value}/${item.path}`
 }
 
-/** リンクとして描画する項目か（false ならタブ遷移ボタンとして描画する）。 */
-function isLinkItem(item: SidebarItem): boolean {
-  return item.absolutePath !== undefined || item.path !== ''
-}
-
 function isItemActive(item: SidebarItem): boolean {
-  if (!isLinkItem(item)) return false
   // 管理メニューの /admin/* 項目は対象スコープをクエリで運ぶ（CMP-260902-1016 AC-7）。照合はパス部分で行う。
   const target = itemLinkTo(item).split('?')[0] ?? ''
   // スコープのトップ（ダッシュボード）は配下の全ページの接頭辞になるので、完全一致で照合する。
-  return target === basePath.value ? route.path === target : route.path.startsWith(target)
+  // 末尾スラッシュ付き（`/teams/{slug}/`）も同じトップのルートに一致するので、落としてから比べる。
+  return target === basePath.value ? route.path.replace(/\/+$/, '') === target : route.path.startsWith(target)
 }
 </script>
 
@@ -235,7 +226,7 @@ function isItemActive(item: SidebarItem): boolean {
         <div v-show="openCategories.includes(category.key)" class="ml-2 flex flex-col gap-0.5">
           <template v-for="item in category.items" :key="item.labelKey">
             <NuxtLink
-              v-if="isItemVisible(item) && isLinkItem(item)"
+              v-if="isItemVisible(item)"
               :to="itemLinkTo(item)"
               class="flex min-h-11 items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition-colors hover:bg-surface-100 dark:hover:bg-surface-700"
               :class="isItemActive(item) ? 'bg-primary/10 text-primary font-medium' : 'text-surface-600 dark:text-surface-300'"
@@ -243,15 +234,6 @@ function isItemActive(item: SidebarItem): boolean {
               <i :class="item.icon" class="text-sm w-4" />
               {{ $t(item.labelKey) }}
             </NuxtLink>
-            <!-- タブ遷移アイテム（path === ''） -->
-            <button
-              v-else-if="isItemVisible(item) && !isLinkItem(item)"
-              class="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-surface-600 dark:text-surface-300 transition-colors hover:bg-surface-100 dark:hover:bg-surface-700 text-left"
-              @click="emit('tabNavigate', item)"
-            >
-              <i :class="item.icon" class="text-sm w-4" />
-              {{ $t(item.labelKey) }}
-            </button>
           </template>
         </div>
       </div>

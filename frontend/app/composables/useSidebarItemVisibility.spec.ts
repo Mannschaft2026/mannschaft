@@ -34,7 +34,7 @@
  *   isFeatureVisible: (feature: string | undefined) => boolean
  *   // useRouteAvailability().isRouteAvailable
  *   isRouteAvailable: (to: string) => boolean
- *   // 項目のリンク先（absolutePath ?? `${base}/${path}`）。タブ遷移項目（リンクでない）は null
+ *   // 項目のリンク先（absolutePath ?? `${base}/${path}`）。リンク先が無ければ null
  *   linkTo: (item: SidebarItem) => string | null
  * }
  *

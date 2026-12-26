@@ -43,7 +43,7 @@ export interface SidebarItemVisibilityContext {
   isFeatureVisible: (feature: string | undefined) => boolean
   /** useRouteAvailability().isRouteAvailable */
   isRouteAvailable: (to: string) => boolean
-  /** 項目のリンク先。タブ遷移項目（リンクでない）は null */
+  /** 項目のリンク先。リンク先が無ければ null（閉鎖判定をしない） */
   linkTo: (item: SidebarItem) => string | null
 }
 

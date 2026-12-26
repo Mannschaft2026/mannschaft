@@ -94,3 +94,21 @@ describe('AC-1531-14: サイドバーの「ダッシュボード」で /teams/{s
     await expectDashboardNavigatesToTeamTop(wrapper)
   })
 })
+
+describe('AC-1531-14: ダッシュボードの選択表示はスコープのトップだけ', () => {
+  it.each([
+    { path: '/teams/sample', selected: true },
+    { path: '/teams/sample/', selected: true },
+    { path: '/teams/sample/announcements', selected: false },
+  ])('AC-1531-14: $path では選択表示が $selected', async ({ path, selected }) => {
+    const wrapper = await mountSuspended(TeamSidebar, { route: START, props: { teamId: 'sample' } })
+    // mountSuspended の route は末尾スラッシュを落とすので、ルーターで移動する。
+    await useRouter().replace(path)
+    await settle()
+    expect(useRouter().currentRoute.value.path).toBe(path)
+    const label = useNuxtApp().$i18n.t('teamSidebar.item.dashboard')
+    const link = wrapper.findAll('nav a').find((element: DOMWrapper<Element>) => element.text().trim() === label)
+    expect(link, 'サイドバーにダッシュボードの項目が無い').toBeDefined()
+    expect(link!.classes().includes('text-primary')).toBe(selected)
+  })
+})

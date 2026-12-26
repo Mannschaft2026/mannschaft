@@ -321,7 +321,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
 
     /**
      * 機能ゲート・範囲外の閉鎖の分岐（先行リリース A4-2・CMP-261201-2347）。リンク項目はスコープの絶対パス（ctx.linkTo）を
-     * 組み立てて共通部品 isRouteAvailable で判定する（タブ遷移項目は linkTo が null）。
+     * 組み立てて共通部品 isRouteAvailable で判定する（全項目がリンク）。
      * 否定形で return false する分岐であること（ゲートが閉なら以降の分岐に進まず隠す）まで含めて固定する。
      */
     private static final String ROUTE_GATE_BRANCH = "if (to !== null && !ctx.isRouteAvailable(to)) return false";
@@ -380,7 +380,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         assertThat(compact).as("BaseSidebar は運営の素通し入力を持たない").doesNotContain("operatorBypass");
         assertThat(compact).contains("return isSidebarItemVisible(item, {",
                 "isFeatureVisible: featureVisibility.isVisible",
-                "linkTo: item => (isLinkItem(item) ? itemLinkTo(item) : null)",
+                "linkTo: item => itemLinkTo(item)",
                 "enabledModuleSlugs: enabledSlugs.value");
     }
 
