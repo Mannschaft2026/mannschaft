@@ -7,6 +7,9 @@ import { useSkillApi } from '../composables/useSkillApi'
 import { useMatchingApi } from '../composables/useMatchingApi'
 import { useVillageApi } from '../composables/village/useVillageApi'
 
+const { mockApi } = vi.hoisted(() => ({ mockApi: vi.fn() }))
+vi.mock('~/composables/useApi', () => ({ useApi: () => mockApi }))
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('APIクエリの既存契約', () => {
@@ -65,7 +68,7 @@ describe('APIクエリの既存契約', () => {
   })
 
   it('完成URLで通常APIの空時末尾疑問符を保持する', async () => {
-    const api = vi.fn().mockResolvedValue({ data: [] })
+    const api = mockApi.mockReset().mockResolvedValue({ data: [] })
     vi.stubGlobal('useApi', () => api)
     await useMatchingApi().getTeamRequests(42)
     expect(api).toHaveBeenCalledWith('/api/v1/teams/42/matching/requests?')
@@ -74,7 +77,7 @@ describe('APIクエリの既存契約', () => {
   })
 
   it('完成URLで通常APIの条件付き疑問符を保持する', async () => {
-    const api = vi.fn().mockResolvedValue({ data: [] })
+    const api = mockApi.mockReset().mockResolvedValue({ data: [] })
     vi.stubGlobal('useApi', () => api)
     await useSkillApi().searchSkills('42')
     expect(api).toHaveBeenCalledWith('/api/v1/teams/42/skills/search')
@@ -83,7 +86,7 @@ describe('APIクエリの既存契約', () => {
   })
 
   it('完成URLで村APIの空時末尾疑問符なしを保持する', async () => {
-    const api = vi.fn().mockResolvedValue({ data: [] })
+    const api = mockApi.mockReset().mockResolvedValue({ data: [] })
     vi.stubGlobal('useApi', () => api)
     await useVillageApi().searchVillages()
     expect(api).toHaveBeenCalledWith('/api/v1/villages/search')
