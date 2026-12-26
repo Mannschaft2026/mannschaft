@@ -28,7 +28,11 @@
       "configured": "LINE integration is configured (Channel ID: {id})",
       "api_settings": "API settings",
       "only_when_changing": "(enter only to change it)",
-      "optional": "(optional)",
+      "webhook_url_copy": "Copy",
+      "webhook_url_copied": "Webhook URL copied",
+      "webhook_url_copy_failed": "Could not copy",
+      "webhook_url_hint": "Set this as the Webhook URL in LINE Developers.",
+      "webhook_url_after_save": "The Webhook URL is created automatically when you save, and appears here.",
       "notification_settings": "Notification settings",
       "notification_enabled": "Enable notifications"
     },
@@ -49,10 +53,10 @@
       "dialog_edit_title": "Edit category",
       "dialog_add_title": "Add category",
       "name_placeholder": "e.g. Practice",
-      "color": "Color"
+      "color": "Color",
+      "organization_category_locked": "This is an organization category. You can change it in the organization's admin screens"
     },
     "sns_settings": {
-      "provider_x": "X (formerly Twitter)",
       "load_failed": "Failed to load SNS feeds",
       "updated": "SNS feed updated",
       "created": "SNS feed added",
@@ -79,7 +83,6 @@
       "account_placeholder": "e.g. example_team (without {'@'})"
     },
     "dashboard": {
-      "load_failed": "Failed to load the admin dashboard",
       "module_enabled": "Module enabled",
       "module_disabled": "Module disabled",
       "module_toggle_failed": "Failed to switch the module",
@@ -88,7 +91,17 @@
       "tab_modules": "Module management",
       "tab_reports": "Report management",
       "no_data": "No data available",
-      "to_reports": "Go to reports and moderation"
+      "to_reports": "Go to reports and moderation",
+      "summary_load_failed": "Failed to load the summary",
+      "modules_load_failed": "Failed to load the module list",
+      "module_toggle_admin_only": "Only administrators can switch modules",
+      "summary": {
+        "totalMembers": "Members",
+        "activeMembers": "Members active in the last 30 days",
+        "pendingFeedbacks": "Unanswered feedback",
+        "openReports": "Open reports",
+        "upcomingSchedules": "Upcoming events"
+      }
     }
   }
 }

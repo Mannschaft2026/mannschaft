@@ -53056,6 +53056,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoinTossShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "共有成功",
@@ -128261,7 +128271,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListBadgeResponse"
+                  "$ref": "#/components/schemas/ApiResponseListMyBadgeResponse"
                 }
               }
             }
@@ -163810,12 +163820,20 @@
               "type": "string"
             }
           },
+          "failureCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
           },
           "isActive": {
             "type": "boolean"
+          },
+          "lastDeliveredAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"
@@ -169488,6 +169506,9 @@
           "isReactionEnabled": {
             "type": "boolean"
           },
+          "memberName": {
+            "type": "string"
+          },
           "memberUserId": {
             "type": "integer",
             "format": "int64"
@@ -171603,8 +171624,7 @@
             "minLength": 0
           },
           "channelAccessToken": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "channelId": {
             "type": "string",
@@ -171612,16 +171632,10 @@
             "minLength": 0
           },
           "channelSecret": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -171671,7 +171685,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "webhookSecret": {
+          "webhookUrl": {
             "type": "string"
           }
         }
@@ -199472,11 +199486,6 @@
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -201605,6 +201614,18 @@
             "type": "boolean"
           }
         }
+      },
+      "CoinTossShareRequest": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "channelId"
+        ]
       },
       "CreateDocumentRequest": {
         "type": "object",
@@ -226879,20 +226900,24 @@
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
           },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
+          },
           "scopeType": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "scopePermission"
+        ]
       },
       "ApiKeyIssuedResponse": {
         "type": "object",
@@ -226912,17 +226937,18 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
           },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "name": {
             "type": "string"
-          },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "rawKey": {
             "type": "string"
@@ -226930,6 +226956,13 @@
           "scopeId": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
           },
           "scopeType": {
             "type": "string"
@@ -240315,10 +240348,17 @@
               "$ref": "#/components/schemas/RankingEntry"
             }
           },
+          "recordCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "targetValue": {
             "type": "number"
           },
           "teamAvg": {
+            "type": "number"
+          },
+          "teamBest": {
             "type": "number"
           },
           "teamTotal": {
@@ -242127,6 +242167,10 @@
       "PointSummaryResponse": {
         "type": "object",
         "properties": {
+          "badgeCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "monthlyPoints": {
             "type": "integer",
             "format": "int32"
@@ -242226,6 +242270,77 @@
             "items": {
               "$ref": "#/components/schemas/BadgeResponse"
             }
+          }
+        }
+      },
+      "ApiResponseListMyBadgeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyBadgeResponse"
+            }
+          }
+        }
+      },
+      "MyBadgeResponse": {
+        "type": "object",
+        "properties": {
+          "badgeType": {
+            "type": "string",
+            "enum": [
+              "STANDARD",
+              "MILESTONE",
+              "SPECIAL"
+            ]
+          },
+          "conditionPeriod": {
+            "type": "string"
+          },
+          "conditionType": {
+            "type": "string",
+            "enum": [
+              "ATTENDANCE_RATE",
+              "MONTHLY_RANK",
+              "CUMULATIVE_COUNT",
+              "CONSECUTIVE_DAYS",
+              "MANUAL"
+            ]
+          },
+          "conditionValue": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "earnedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "iconEmoji": {
+            "type": "string"
+          },
+          "iconKey": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isRepeatable": {
+            "type": "boolean"
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -268424,21 +268539,29 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
           },
           "scopeType": {
             "type": "string"

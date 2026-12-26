@@ -14,6 +14,7 @@ import com.mannschaft.app.performance.entity.PerformanceMetricTemplateEntity;
 import com.mannschaft.app.performance.repository.PerformanceMetricRepository;
 import com.mannschaft.app.performance.repository.PerformanceMetricTemplateRepository;
 import com.mannschaft.app.performance.service.PerformanceMetricService;
+import com.mannschaft.app.performance.service.PerformanceMetricViewScope;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -103,7 +104,7 @@ class PerformanceMetricServiceAdditionalTest {
             given(performanceMapper.toMetricResponseList(List.of(entity))).willReturn(List.of(response));
 
             // When
-            List<MetricResponse> result = service.listMetrics(TEAM_ID, ADMIN_USER_ID);
+            List<MetricResponse> result = service.listMetrics(TEAM_ID, new PerformanceMetricViewScope(true));
 
             // Then
             assertThat(result).hasSize(1);
@@ -118,7 +119,7 @@ class PerformanceMetricServiceAdditionalTest {
             given(performanceMapper.toMetricResponseList(List.of())).willReturn(List.of());
 
             // When
-            List<MetricResponse> result = service.listMetrics(TEAM_ID, ADMIN_USER_ID);
+            List<MetricResponse> result = service.listMetrics(TEAM_ID, new PerformanceMetricViewScope(true));
 
             // Then
             assertThat(result).isEmpty();

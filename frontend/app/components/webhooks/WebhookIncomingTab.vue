@@ -76,7 +76,7 @@ const onSaveIncoming = handleIncomingSubmit(async (values) => {
       : []
     await webhookApi.createIncomingWebhook({
       scopeType: props.scopeType,
-      scopeId: props.scopeId,
+      scopeId: await resolveScopeNumericId(props.scopeType, props.scopeId),
       name: values.name,
       description: values.description,
       allowedIps,

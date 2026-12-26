@@ -3,6 +3,7 @@ package com.mannschaft.app.incident.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.incident.IncidentErrorCode;
 import com.mannschaft.app.incident.entity.IncidentCategoryEntity;
 import com.mannschaft.app.incident.repository.IncidentCategoryRepository;
@@ -145,7 +146,10 @@ public class IncidentCategoryService {
      * @return カテゴリレスポンス一覧
      */
     public List<IncidentCategoryResponse> listCategories(String scopeType, Long scopeId, Long userId) {
-        scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType);
+        // SYSTEM_ADMIN も親チーム上限を免除しない（docs/security/03 §3.6）。
+        if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         return categoryRepository
                 .findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(scopeType, scopeId)

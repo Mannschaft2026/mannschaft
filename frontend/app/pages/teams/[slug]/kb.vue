@@ -55,7 +55,7 @@ onGateOk(() => loadPermissions())
     <template v-else>
       <div>
         <div class="mb-4">
-          <PageHeader title="ナレッジベース" />
+          <PageHeader :title="$t('kb.common.title')" />
         </div>
 
         <div v-if="selectedPageId" class="mx-auto max-w-3xl">

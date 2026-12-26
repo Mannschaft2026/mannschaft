@@ -16,6 +16,7 @@ const emit = defineEmits<{
 }>()
 
 const { createPage, updatePage } = useKnowledgeBaseApi(props.scopeType)
+const { t } = useI18n()
 const { success: showSuccess, error: showError } = useNotification()
 
 const title = ref('')
@@ -26,17 +27,17 @@ const parentId = ref<number | undefined>(undefined)
 const submitting = ref(false)
 
 const isEditing = computed(() => !!props.editPage)
-const dialogTitle = computed(() => isEditing.value ? 'ページを編集' : '新規ページ')
+const dialogTitle = computed(() => isEditing.value ? t('kb.form.edit_title') : t('kb.common.new_page'))
 
-const accessLevelOptions = [
-  { label: '全メンバー', value: 'ALL_MEMBERS' },
-  { label: '管理者のみ', value: 'ADMIN_ONLY' },
-  { label: 'カスタム', value: 'CUSTOM' },
-]
+const accessLevelOptions = computed(() => [
+  { label: t('kb.common.access_all_members'), value: 'ALL_MEMBERS' },
+  { label: t('kb.common.access_admin_only'), value: 'ADMIN_ONLY' },
+  { label: t('kb.common.access_custom'), value: 'CUSTOM' },
+])
 
 const parentOptions = computed(() => {
   const opts: { label: string; value: number | undefined }[] = [
-    { label: 'なし (ルート)', value: undefined },
+    { label: t('kb.form.no_parent'), value: undefined },
   ]
   if (props.pages) {
     for (const p of props.pages) {
@@ -84,7 +85,7 @@ async function onSubmit() {
         accessLevel: accessLevel.value,
         version: props.editPage.version,
       })
-      showSuccess('ページを更新しました')
+      showSuccess(t('kb.form.updated'))
     } else {
       await createPage(props.scopeId, {
         title: title.value.trim(),
@@ -93,13 +94,13 @@ async function onSubmit() {
         accessLevel: accessLevel.value,
         parentId: parentId.value,
       })
-      showSuccess('ページを作成しました')
+      showSuccess(t('kb.form.created'))
     }
     visible.value = false
     resetForm()
     emit('saved')
   } catch {
-    showError(isEditing.value ? '更新に失敗しました' : '作成に失敗しました')
+    showError(isEditing.value ? t('kb.form.update_failed') : t('kb.form.create_failed'))
   } finally {
     submitting.value = false
   }
@@ -120,17 +121,17 @@ watch(visible, (v) => {
   <Dialog v-model:visible="visible" :header="dialogTitle" modal class="w-full max-w-2xl">
     <div class="flex flex-col gap-4">
       <div>
-        <label class="mb-1 block text-sm font-medium">タイトル <span class="text-red-500">*</span></label>
-        <InputText v-model="title" class="w-full" placeholder="ページのタイトル" />
+        <label class="mb-1 block text-sm font-medium">{{ $t('kb.form.title') }} <span class="text-red-500">*</span></label>
+        <InputText v-model="title" class="w-full" :placeholder="$t('kb.form.title_placeholder')" />
       </div>
 
       <div class="flex gap-4">
         <div class="w-24">
-          <label class="mb-1 block text-sm font-medium">アイコン</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('kb.form.icon') }}</label>
           <InputText v-model="icon" class="w-full" placeholder="📄" />
         </div>
         <div class="flex-1">
-          <label class="mb-1 block text-sm font-medium">アクセスレベル</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('kb.form.access_level') }}</label>
           <Select
             v-model="accessLevel"
             :options="accessLevelOptions"
@@ -139,33 +140,33 @@ watch(visible, (v) => {
             class="w-full"
           />
           <Message v-if="accessLevel === 'CUSTOM'" severity="info" class="mt-2">
-            カスタムACLは現在準備中です。選択中は「管理者のみ」と同等の制限が適用されます。
+            {{ $t('kb.form.custom_notice') }}
           </Message>
         </div>
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">親ページ</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('kb.form.parent') }}</label>
         <Select
           v-model="parentId"
           :options="parentOptions"
           option-label="label"
           option-value="value"
-          placeholder="なし (ルート)"
+          :placeholder="$t('kb.form.no_parent')"
           class="w-full"
         />
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">本文</label>
-        <Textarea v-model="body" auto-resize rows="12" class="w-full" placeholder="ページの内容を入力..." />
+        <label class="mb-1 block text-sm font-medium">{{ $t('kb.form.body') }}</label>
+        <Textarea v-model="body" auto-resize rows="12" class="w-full" :placeholder="$t('kb.form.body_placeholder')" />
       </div>
     </div>
 
     <template #footer>
-      <Button label="キャンセル" text @click="visible = false" />
+      <Button :label="$t('button.cancel')" text @click="visible = false" />
       <Button
-        :label="isEditing ? '更新' : '作成'"
+        :label="isEditing ? $t('button.update') : $t('button.create')"
         :loading="submitting"
         :disabled="!title.trim()"
         @click="onSubmit"
