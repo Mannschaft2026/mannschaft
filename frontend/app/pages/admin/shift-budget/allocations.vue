@@ -171,6 +171,11 @@ async function load() {
   try {
     const res = await api.listAllocations(loadOrganizationId, page.value, pageSize.value)
     if (request !== loadRequest || organizationId.value !== loadOrganizationId) return
+    // 削除などで今のページが範囲外になったら、残っている最後のページを読み直す（ページ送りが消えて戻れなくなるため）
+    if (res.items.length === 0 && page.value > 0 && page.value * pageSize.value >= res.total) {
+      page.value = Math.max(Math.ceil(res.total / pageSize.value) - 1, 0)
+      return await load()
+    }
     allocations.value = res.items
     total.value = res.total
     await scrollToHighlighted()
@@ -700,6 +705,8 @@ watch(organizationId, () => {
   editingAllocation.value = null
   clearFormErrors()
   resetUncounted()
+  // 前の組織のページ番号を持ち越さない
+  page.value = 0
   load()
 })
 whenAdminGuardReady(ready, load)

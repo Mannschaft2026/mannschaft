@@ -781,11 +781,15 @@ Phase 8 でチーム・組織ごとの GB 課金を実施するには、ドリ�
   1. `storage_usage_logs` の `referenceType` + `referenceId` から各機能テーブルの `file_key` を取得
   2. `file_key` が旧パスパターンに一致するレコードを対象にする
   3. R2 `CopyObject`（S3互換）で同一バケット内に旧パス → 新パスのコピー
-  4. コピー成功後、各機能テーブルの `file_key` カラムを新パスに UPDATE
-  5. 旧オブジェクトを R2 から削除（ただし削除前に 30 日間保持後、R2 ライフサイクルルールで自動削除を推奨）
+  4. コピー成功後、各機能テーブルの `file_key` カラムを新パスに UPDATE。同じトランザクションで、閲覧の照合に使う版（共有ファイル）と `storage_acls` のキーも新パスに UPDATE
+  5. 旧オブジェクトはバッチでは削除せず、30 日間保持後に R2 ライフサイクルルールで自動削除することを推奨。ただし移行対象外のキー（下記）が残る間は旧オブジェクトを削除せず、ライフサイクルルールでの自動削除も設定しない
   6. 失敗行は `storage_migration_errors` テーブルに記録してスキップ（再試行可能）
 - **1件ごとの処理と失敗後始末**:
   - `REQUIRES_NEW` で対象行を行ロックしてから処理する。走査後に行が消えた・論理削除された・キーが変わった場合はコピーせず、件数にもエラーにも数えない
+  - 本体のキー更新と同じトランザクションで、次も新パスへ更新する。ロック順は 本体の行 → 版 → ACL。該当が 0 件でも失敗にしない
+    - 共有ファイル: 同じ `file_id` で `file_key` が旧パスと厳密一致（大文字小文字を区別）する `shared_file_versions`。別のキーを持つ過去の版は更新しない
+    - `storage_acls`（時間割メモは使わない）: `file_key` が旧パスと厳密一致し、`CONTENT_BOUND` でこの行（共有ファイルは更新した版）に束縛されている ACL の `file_key` と `updated_at`。状態（`REVOKED` を含む）・所有者・scope・親・期限は変えない。他の行に束縛された ACL と束縛の無い ACL は動かさない
+    - 移す ACL があり、新パスに別の ACL がすでにある場合は一意制約違反になり、取引全体が巻き戻る（下記の失敗後始末に従う）。移す ACL が無い行（移行前から開けない行）はこの検査の対象外
   - 移行できた行の未解決エラー（同じ `reference_type` と `reference_id` / `reference_uuid`）は、キー更新と同じトランザクションで `resolved_at` を埋める
   - 移行完了ログはコミット後に出す
   - 失敗のエラー記録は、別の `REQUIRES_NEW` で対象行を行ロックしてから保存する。行が消えた・論理削除された・キーが旧パスでなくなった場合（走査後の削除、別の実行による移行）は保存せず、失敗理由を WARN ログに残す。件数にも数えない
@@ -795,7 +799,8 @@ Phase 8 でチーム・組織ごとの GB 課金を実施するには、ドリ�
     - `storage_acls` が新パスを持つ
   - コピー自体が失敗した場合は掃除しない。掃除を見送った・失敗した場合は、その理由もエラー記録の `error_message` に残す
   - エラー記録の保存自体が失敗した場合は、元の失敗理由を ERROR ログに出して次の行へ進む
-- **`R2StorageService` への追加**: `copyObject(String srcKey, String destKey): void`（現在未実装）
+- **移行対象に入っていないキー（旧キーのオブジェクトを削除しないこと）**: 共有ファイルの過去の版（`shared_file_versions`）、`chat_channels.icon_key`、回覧の `export_file_key` は移行していない。これらの対処が済むまで、旧キーのオブジェクトは削除しない（ライフサイクルルールでの自動削除も設定しない）
+- **`R2StorageService` への追加**: `copyObject(String srcKey, String destKey): void`（実装済み）
 - **Flyway**: `V14.020__create_storage_migration_errors_table.sql`（移行エラー記録テーブル）
 - **監視 API**: `GET /api/v1/system-admin/storage-migration-status`（移行進捗の可視化、Phase 5 スコープ内）
 
@@ -881,3 +886,4 @@ V14.020__create_storage_migration_errors_table.sql  -- 移行エラー記録テ�
 | 2026-05-04 | **Phase 5 R2 スコープ別パス命名規則変更 設計完了**: R2 パスにスコープ情報を埋め込む新統一命名規則 `{feature}/{scopeType}/{scopeId}/{context}/{uuid}.{ext}` を確定。TIMELINE / GALLERY / CMS は既に適合済み。FILE_SHARING / CHAT / CIRCULATION / SCHEDULE_MEDIA / PERSONAL_TIMETABLE_NOTES / BULLETIN は新パターンへの変更対象。F05.5 fileKey 生成をサーバー側に移行（クライアント生成廃止）。3 段階実施計画: 5-a（新規アップロードのパス変更）→ 5-b（既存ファイル移行バッチ＋CopyObject 追加＋V14.020）→ 5-c（ドリフトバッチのスコープ別走査化）。全 8 OQ 決着済み。 |
 | 2026-05-05 | **Phase 5-b 実装完了**: 既存ファイル移行バッチ実装。`R2StorageService.copyObject`（CopyObjectRequest）を追加。`StorageMigrationErrorEntity` + `StorageMigrationErrorRepository` + Flyway `V14.020` を追加。`StoragePathMigrationBatchService`（CHAT / FILE_SHARING / CIRCULATION / SCHEDULE_MEDIA / PERSONAL_TIMETABLE_NOTES の5機能対応、ページング500件・REQUIRES_NEW トランザクション・エラー記録＆スキップ戦略）を実装。`StorageMigrationAdminController`（GET /status・POST /run）を追加。`StorageMigrationStatus` レスポンス型を追加。`StoragePathMigrationBatchServiceTest`（isOldPath判定・新パス生成・移行正常系・エラー時スキップ・Repository件数テスト）を追加。旧パス削除は行わず R2 ライフサイクルルールで 30 日後に自動削除。 |
 | 2026-12-24 | Phase 5-b 移行バッチの失敗後始末を追加（CMP-261021-0658）: 再実行成功時の未解決エラー解消、コミット失敗時の参照の無いコピー先の削除、移行完了ログをコミット後に出力 |
+| 2026-12-25 | Phase 5-b 移行バッチが、本体の行と同じトランザクションで共有ファイルの版と `storage_acls` のキーも移すように修正（CMP-261224-1301）。移行後も添付の閲覧・削除ができる。他の行に束縛された ACL は動かさない。移行対象外のキー（過去の版・チャンネルアイコン・回覧の書き出し）が残る間は旧キーのオブジェクトを削除しないことを明記。予定メディアの編集と時間割メモ添付の削除が移行と重なっても、変更した列だけを保存して旧キーを書き戻さないように修正 |

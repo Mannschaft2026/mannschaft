@@ -180875,11 +180875,14 @@
         "type": "object",
         "properties": {
           "considerationMemo": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 0
           },
           "contactResult": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "MET|NO_RESPONSE|MAILBOX_ABNORMAL|METER_ABNORMAL|NEIGHBOR_INFO|REFUSED|OTHER"
           },
           "nextVisitRecommendedAt": {
             "type": "string",
@@ -214615,20 +214618,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "consentCovenantId": {
-            "type": "string",
-            "format": "uuid"
-          },
           "considerationMemo": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 0
           },
           "contactResult": {
             "type": "string",
-            "minLength": 1
-          },
-          "dwellingUnitId": {
-            "type": "integer",
-            "format": "int64"
+            "minLength": 1,
+            "pattern": "MET|NO_RESPONSE|MAILBOX_ABNORMAL|METER_ABNORMAL|NEIGHBOR_INFO|REFUSED|OTHER"
           },
           "nextVisitRecommendedAt": {
             "type": "string",
@@ -214638,26 +214636,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "subjectUserId": {
-            "type": "integer",
-            "format": "int64"
-          },
           "visitedAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "visitorUserId": {
-            "type": "integer",
-            "format": "int64"
           }
         },
         "required": [
           "committeeId",
-          "dwellingUnitId",
           "residentRegistryId",
-          "subjectUserId",
-          "visitedAt",
-          "visitorUserId"
+          "visitedAt"
         ]
       },
       "CreateAnnualReviewRequest": {
