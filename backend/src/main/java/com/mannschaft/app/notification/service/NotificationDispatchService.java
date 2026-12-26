@@ -230,6 +230,45 @@ public class NotificationDispatchService {
     }
 
     /**
+     * 確定済みの自動リマインドを WebSocket へ通知する。
+     * プッシュは同じ取引で作成された送信予約から処理するため、ここでは購読を取得しない。
+     */
+    @Async("notification-fanout-pool")
+    public void dispatchReminderWebSocketBatch(List<NotificationEntity> chunk) {
+        if (chunk == null || chunk.isEmpty()) {
+            return;
+        }
+        NotificationEntity sample = chunk.getFirst();
+        Set<Long> beyondCap = sample.getScopeType() == NotificationScopeType.TEAM
+                ? scopeContentAccessGate.findUserIdsBeyondTeamContentCap(
+                        sample.getScopeId(), chunk.stream().map(NotificationEntity::getUserId).distinct().toList())
+                : Set.of();
+        for (NotificationEntity reminder : chunk) {
+            try {
+                if (!isOutsideChunkTeamCap(reminder, sample, beyondCap) && isAccessibleForRecipient(reminder)) {
+                    sendViaWebSocket(reminder);
+                }
+            } catch (RuntimeException failure) {
+                log.warn("リマインドのWebSocket配信判定に失敗: notificationId={}", reminder.getId(), failure);
+            }
+        }
+    }
+
+    /**
+     * 送信予約ワーカーが現在の受信資格と既読を照合したあとに、指定された一購読に送信する。
+     * 購読先の所有者は送出境界でも照合する。
+     */
+    public WebPushService.PushAttempt sendReminderPushOnce(
+            NotificationEntity notification, PushSubscriptionEntity subscription) {
+        if (notification.getUserId() == null || !notification.getUserId().equals(subscription.getUserId())) {
+            log.warn("購読先の所有者不一致でリマインドのWebPushを抑止: notificationId={}, subscriptionId={}",
+                    notification.getId(), subscription.getId());
+            return new WebPushService.PushAttempt(WebPushService.PushStatus.PERMANENT_FAILURE, null);
+        }
+        return webPushService.sendPushOnce(subscription, webPushPayloadFactory.build(notification));
+    }
+
+    /**
      * 先読み済みの設定/種別/購読 Map を用いて 1 件を配信する（{@link #dispatchBatch} のループ本体）。
      * 判定順序・分岐は {@link #dispatch} と同一（visibility → 確認通知強制 → スコープ → 種別）。
      *

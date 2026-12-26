@@ -1,5 +1,6 @@
 package com.mannschaft.app.notification.confirmable.service;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
@@ -21,6 +22,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,27 +43,29 @@ import java.util.Optional;
  * </ul>
  *
  * <h2>方針</h2>
- * <p>「送信済み日時の確定」と「通知行（{@code notifications}）の作成」を同一トランザクションで行う
- * （軍議第8版確定稿 §9.4・AC-57）。通知行は受信箱に残る永続データなので、非同期の配信プールの
- * 状態（飽和・拒否）に左右されてはならない。非同期にしてよいのは WebSocket / Push の配信だけであり、
- * それは本 Bean が返す {@link ReminderCommit} を使って、<b>commit 後</b>に非トランザクションの
- * オーケストレータが起動する。</p>
+ * <p>自動リマインドの送信済み日時、受信箱の通知行、購読先ごとのプッシュ予約は同じ取引で確定する。
+ * WebSocket はこの Bean の呼び出し元がコミット後に起動し、プッシュはワーカーが予約から配信する。
+ * 送信者アラートは通知行の保存後に従来の配信経路を使う。</p>
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class ConfirmableNotificationReminderRunner {
 
+    private static final Duration PUSH_DELIVERY_WINDOW = Duration.ofHours(24);
+
     private final ConfirmableNotificationRepository notificationRepository;
     private final ConfirmableNotificationRecipientRepository recipientRepository;
     private final ConfirmableNotificationSettingsRepository settingsRepository;
     private final JdbcTemplate jdbcTemplate;
+    private final ConfirmableReminderPushDeliveryRepository pushDeliveries;
+    private final Clock clock;
 
     /**
      * commit 済みのリマインド結果。
      *
      * @param userIds       送信を確定した受信者の user_id
-     * @param notifications 作成した通知行（採番 id 付き。commit 後の WebSocket / Push 配信に使う）
+     * @param notifications 作成した通知行（採番 id 付き。commit 後の WebSocket 配信に使う）
      */
     public record ReminderCommit(List<Long> userIds, List<NotificationEntity> notifications) {
         public static ReminderCommit empty() {
@@ -113,6 +119,16 @@ public class ConfirmableNotificationReminderRunner {
                         "リマインドバッチ: 確認通知が見つからない notificationId=" + notificationId));
         List<Long> confirmedUserIds = confirmed.stream().map(ConfirmableNotificationRecipientEntity::getRecipientUserId).toList();
         List<NotificationEntity> inserted = insertReminderNotifications(notification, confirmedUserIds, isFirstReminder, now);
+        Instant queuedAt = clock.instant();
+        Instant deliveryExpiresAt = queuedAt.plus(PUSH_DELIVERY_WINDOW);
+        if (notification.getDeadlineAt() != null) {
+            Instant deadline = notification.getDeadlineAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant();
+            if (deadline.isBefore(deliveryExpiresAt)) {
+                deliveryExpiresAt = deadline;
+            }
+        }
+        // 通知・受信者の更新とコミットを共有し、停止でプッシュ予約だけ失われる間隔を残さない。
+        pushDeliveries.enqueue(inserted, queuedAt, deliveryExpiresAt);
         return new ReminderCommit(confirmedUserIds, inserted);
     }
 

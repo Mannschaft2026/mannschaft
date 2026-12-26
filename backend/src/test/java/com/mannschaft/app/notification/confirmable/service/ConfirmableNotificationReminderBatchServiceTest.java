@@ -108,7 +108,7 @@ class ConfirmableNotificationReminderBatchServiceTest {
         given(reminderRunner.commitReminders(eq(100L), eq(List.of(3L)), eq(false), any()))
                 .willReturn(new ReminderCommit(List.of(3L), List.of(row)));
         org.mockito.Mockito.doThrow(new RejectedExecutionException("pool saturated"))
-                .when(dispatchService).dispatchBatch(anyList());
+                .when(dispatchService).dispatchReminderWebSocketBatch(anyList());
 
         assertThatCode(() -> service.runBatch()).doesNotThrowAnyException();
 

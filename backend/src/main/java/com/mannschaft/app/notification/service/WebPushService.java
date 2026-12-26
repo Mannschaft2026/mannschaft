@@ -10,10 +10,16 @@ import nl.martijndwars.webpush.Notification;
 import nl.martijndwars.webpush.PushService;
 import nl.martijndwars.webpush.Subscription;
 import nl.martijndwars.webpush.Subscription.Keys;
+import org.apache.http.Header;
 import org.apache.http.HttpResponse;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -185,11 +191,88 @@ public class WebPushService {
         }
     }
 
+    /** 購読先への単発送信の結果。ACCEPTED はプッシュサービスの受付成功を表す。 */
+    public enum PushStatus {
+        ACCEPTED,
+        RETRYABLE,
+        EXPIRED_SUBSCRIPTION,
+        PERMANENT_FAILURE
+    }
+
+    /** 再試行指示がない場合、retryAfter は null。 */
+    public record PushAttempt(PushStatus status, Duration retryAfter) {
+    }
+
+    /**
+     * 永続再送ワーカー向けに HTTP を一度だけ試行する。ワーカーが再試行するたびに
+     * 認可と既読を確認できるよう、この経路は待機や内部再試行を行わない。
+     */
+    public PushAttempt sendPushOnce(PushSubscriptionEntity subscription, String jsonPayload) {
+        if (pushService == null) {
+            log.warn("WebPush未設定のため配信保留: subscriptionId={}", subscription.getId());
+            return new PushAttempt(PushStatus.RETRYABLE, null);
+        }
+
+        HttpResponse response;
+        try {
+            response = doSendForResponse(subscription, jsonPayload);
+        } catch (Exception failure) {
+            if (failure instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            // 配信先 URL や資格情報を含み得る外部例外の詳細はログへ出さない。
+            log.warn("WebPush単発送信失敗: subscriptionId={}, errorType={}",
+                    subscription.getId(), failure.getClass().getSimpleName());
+            return new PushAttempt(PushStatus.RETRYABLE, null);
+        }
+
+        int status = response.getStatusLine().getStatusCode();
+        if (status == 201) {
+            return new PushAttempt(PushStatus.ACCEPTED, null);
+        }
+        if (status == 404 || status == 410) {
+            // 同じ endpoint に再登録された新しい購読を古い送信結果で削除しない。
+            pushSubscriptionRepository.deleteById(subscription.getId());
+            return new PushAttempt(PushStatus.EXPIRED_SUBSCRIPTION, null);
+        }
+        if (status == 429 || (status >= 500 && status <= 599)) {
+            return new PushAttempt(PushStatus.RETRYABLE, parseRetryAfter(response.getFirstHeader("Retry-After")));
+        }
+        log.warn("WebPush単発送信を終了: subscriptionId={}, status={}", subscription.getId(), status);
+        return new PushAttempt(PushStatus.PERMANENT_FAILURE, null);
+    }
+
+    private static Duration parseRetryAfter(Header header) {
+        if (header == null || header.getValue() == null) {
+            return null;
+        }
+        String value = header.getValue().trim();
+        if (!value.isEmpty() && value.chars().allMatch(digit -> digit >= '0' && digit <= '9')) {
+            try {
+                return Duration.ofSeconds(Long.parseLong(value));
+            } catch (NumberFormatException overflow) {
+                // 巨大な有効値でも、期限より前に再試行するきっかけに変えない。
+                return Duration.ofSeconds(Long.MAX_VALUE);
+            }
+        }
+        try {
+            Instant notBefore = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+            Duration wait = Duration.between(Instant.now(), notBefore);
+            return wait.isNegative() ? Duration.ZERO : wait;
+        } catch (DateTimeParseException invalidHeader) {
+            return null;
+        }
+    }
+
     /**
      * 実際の HTTP Push 送信を行い、レスポンスのステータスコードを返す。
      * package-private: テストで Mockito spy による差し替えを許容するために可視性を緩める。
      */
     int doSend(PushSubscriptionEntity subscription, String jsonPayload) throws Exception {
+        return doSendForResponse(subscription, jsonPayload).getStatusLine().getStatusCode();
+    }
+
+    HttpResponse doSendForResponse(PushSubscriptionEntity subscription, String jsonPayload) throws Exception {
         Keys keys = new Keys(subscription.getP256dhKey(), subscription.getAuthKey());
         Subscription webPushSubscription = new Subscription(subscription.getEndpoint(), keys);
         Notification notification = new Notification(webPushSubscription, jsonPayload);
@@ -197,12 +280,10 @@ public class WebPushService {
         // sendAsync + get(timeout) で 1 リクエストの所要時間を必ず有界にする。
         Future<HttpResponse> future = pushService.sendAsync(notification);
         try {
-            HttpResponse response = future.get(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-            return response.getStatusLine().getStatusCode();
-        } catch (TimeoutException te) {
+            return future.get(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException | InterruptedException failure) {
             future.cancel(true);
-            // 呼び出し元の catch(Exception) がバックオフ・リトライ経路として拾う。
-            throw te;
+            throw failure;
         }
     }
 

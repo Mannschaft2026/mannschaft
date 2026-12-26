@@ -23,7 +23,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -50,6 +53,9 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
     private ConfirmableNotificationReminderRunner reminderRunner;
 
     @Autowired
+    private ConfirmableReminderPushDeliveryRepository pushDeliveries;
+
+    @Autowired
     private ConfirmableNotificationRepository notificationRepository;
 
     @Autowired
@@ -70,6 +76,7 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
     private String emailPrefix;
     private Long notificationId;
     private Long senderId;
+    private List<Long> fixtureUserIds = List.of();
 
     @AfterEach
     void cleanUp() {
@@ -79,6 +86,9 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
             recipientRepository.deleteAll(recipientRepository.findByConfirmableNotificationId(notificationId));
             notificationRepository.deleteById(notificationId);
         }
+        for (Long userId : fixtureUserIds) {
+            jdbc.update("DELETE FROM push_subscriptions WHERE user_id = ?", userId);
+        }
         if (emailPrefix != null) {
             ConfirmableFanoutFixture.deleteUsers(transactionManager, em, emailPrefix);
         }
@@ -87,6 +97,7 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
     private List<Long> seed(int count, LocalDateTime recipientCreatedAt) {
         emailPrefix = EMAIL_PREFIX_BASE + "-" + UUID.randomUUID();
         List<Long> userIds = ConfirmableFanoutFixture.insertUsers(transactionManager, em, count, emailPrefix);
+        fixtureUserIds = userIds;
         senderId = userIds.get(0);
 
         ConfirmableNotificationEntity notification = notificationRepository.save(ConfirmableNotificationEntity.builder()
@@ -229,6 +240,125 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
                 .as("AC-57異常系: notifications INSERT失敗時は手順1の条件付きUPDATEもロールバックされ0件のまま"
                         + "（次回バッチで再送される）")
                 .isZero();
+    }
+
+    @Test
+    @DisplayName("CMP-261012-2345: 通知と購読先ごとの配信予約を同時に保存し、購読なしでも受信箱には保存する")
+    void commitsReminderAndOnePushReservationPerSubscription() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> users = seed(2, now.minusMinutes(10));
+        subscribe(users.getFirst());
+        subscribe(users.getFirst());
+
+        reminderRunner.commitReminders(notificationId, users, true, now);
+        reminderRunner.commitReminders(notificationId, users, true, now);
+
+        assertThat(countReminderNotifications()).isEqualTo(2);
+        assertThat(countSentRecipients()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM confirmable_reminder_push_deliveries delivery
+                  JOIN notifications n ON n.id = delivery.notification_id
+                  JOIN push_subscriptions p ON p.id = delivery.subscription_id
+                 WHERE n.source_id = ? AND n.source_type = 'CONFIRMABLE_NOTIFICATION'
+                   AND n.user_id = p.user_id AND n.user_id = ? AND delivery.status = 'PENDING'
+                """, Integer.class, notificationId, users.getFirst())).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("CMP-261012-2345: 配信予約が失敗すれば通知と送信済み記録もロールバックする")
+    void reservationFailureRollsBackReminderAndSentTimestamp() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> users = seed(1, now.minusMinutes(10));
+        subscribe(users.getFirst());
+
+        // 専用MySQLのトリガーで予約のINSERTだけ失敗させ、他の取引への影響を避ける。
+        jdbc.execute("""
+                CREATE TRIGGER cmp_2345_reject_reservation BEFORE INSERT
+                ON confirmable_reminder_push_deliveries FOR EACH ROW
+                BEGIN
+                    IF (SELECT source_id FROM notifications WHERE id = NEW.notification_id) = %d THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'CMP-261012-2345 reservation failure';
+                    END IF;
+                END
+                """.formatted(notificationId));
+        try {
+            assertThatThrownBy(() -> reminderRunner.commitReminders(notificationId, users, true, now))
+                    .hasStackTraceContaining("CMP-261012-2345 reservation failure");
+            assertThat(countReminderNotifications()).isZero();
+            assertThat(countSentRecipients()).isZero();
+        } finally {
+            jdbc.execute("DROP TRIGGER cmp_2345_reject_reservation");
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-261012-2345: 停止後は期限切れの取得を回収し、古いワーカーの結果と成功済みの再取得を拒む")
+    void recoversExpiredClaimWithoutOverwritingNewGeneration() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> users = seed(1, now.minusMinutes(10));
+        subscribe(users.getFirst());
+        Long reminderId = reminderRunner.commitReminders(notificationId, users, true, now)
+                .notifications().getFirst().getId();
+        Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
+
+        var original = pushDeliveries.claimNext(claimedAt).orElseThrow();
+        assertThat(original.notificationId()).isEqualTo(reminderId);
+        assertThat(original.id().version()).isEqualTo(7);
+        assertThat(pushDeliveries.isClaimActive(original, claimedAt)).isTrue();
+        assertThat(pushDeliveries.claimNext(original.leaseUntil().minusMillis(1))).isEmpty();
+
+        var recovered = pushDeliveries.claimNext(original.leaseUntil()).orElseThrow();
+        assertThat(recovered.id()).isEqualTo(original.id());
+        assertThat(recovered.claimToken()).isNotEqualTo(original.claimToken());
+        assertThat(pushDeliveries.markSent(original, original.leaseUntil())).isFalse();
+        assertThat(pushDeliveries.markSent(recovered, original.leaseUntil())).isTrue();
+        assertThat(pushDeliveries.claimNext(original.leaseUntil().plusSeconds(1))).isEmpty();
+
+        Instant retentionEnds = original.leaseUntil().plus(Duration.ofDays(7));
+        pushDeliveries.sweep(retentionEnds.minusMillis(1));
+        assertThat(countPushReservations()).isEqualTo(1);
+        pushDeliveries.sweep(retentionEnds);
+        assertThat(countPushReservations()).isZero();
+    }
+
+    @Test
+    @DisplayName("CMP-261012-2345: 一時失敗した購読先だけが再試行時刻から再取得できる")
+    void retriesOnlyTheFailedSubscription() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> users = seed(1, now.minusMinutes(10));
+        subscribe(users.getFirst());
+        subscribe(users.getFirst());
+        reminderRunner.commitReminders(notificationId, users, true, now);
+        Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
+
+        var first = pushDeliveries.claimNext(claimedAt).orElseThrow();
+        var second = pushDeliveries.claimNext(claimedAt).orElseThrow();
+        Instant retryAt = claimedAt.plusSeconds(30);
+        assertThat(pushDeliveries.markSent(first, claimedAt)).isTrue();
+        assertThat(pushDeliveries.reschedule(second, claimedAt, retryAt, "TRANSIENT")).isTrue();
+        assertThat(pushDeliveries.claimNext(retryAt.minusMillis(1))).isEmpty();
+
+        var retry = pushDeliveries.claimNext(retryAt).orElseThrow();
+        assertThat(retry.subscriptionId()).isEqualTo(second.subscriptionId()).isNotEqualTo(first.subscriptionId());
+        assertThat(retry.attemptCount()).isEqualTo(1);
+        assertThat(pushDeliveries.markSkipped(retry, retryAt, "READ")).isTrue();
+        assertThat(pushDeliveries.claimNext(retryAt.plusSeconds(30))).isEmpty();
+        assertThat(countReminderNotifications()).isEqualTo(1);
+    }
+
+    private int countPushReservations() {
+        return jdbc.queryForObject("""
+                SELECT count(*) FROM confirmable_reminder_push_deliveries delivery
+                  JOIN notifications n ON n.id = delivery.notification_id
+                 WHERE n.source_id = ? AND n.source_type = 'CONFIRMABLE_NOTIFICATION'
+                """, Integer.class, notificationId);
+    }
+
+    private void subscribe(Long userId) {
+        jdbc.update("""
+                INSERT INTO push_subscriptions (user_id, endpoint, p256dh_key, auth_key, created_at)
+                VALUES (?, ?, 'test-key', 'test-auth', UTC_TIMESTAMP())
+                """, userId, "https://push.example.invalid/" + UUID.randomUUID());
     }
 
     private int countReminderNotifications() {

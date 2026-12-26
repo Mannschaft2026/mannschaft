@@ -24,12 +24,17 @@ import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link NotificationDispatchService} の単体テスト。
@@ -73,6 +78,61 @@ class NotificationDispatchServiceTest {
 
     @InjectMocks
     private NotificationDispatchService dispatchService;
+
+    @Test
+    void dispatchesReminderChunkOnlyToWebSocket() {
+        NotificationEntity reminder = createNotification().toBuilder()
+                .sourceType("CONFIRMABLE_NOTIFICATION").notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1").build();
+        NotificationResponse response = mock(NotificationResponse.class);
+        given(notificationMapper.toNotificationResponse(reminder)).willReturn(response);
+
+        dispatchService.dispatchReminderWebSocketBatch(List.of(reminder));
+
+        verify(messagingTemplate).convertAndSendToUser(USER_ID.toString(), "/queue/notifications", response);
+        verifyNoInteractions(webPushService, webPushPayloadFactory, pushSubscriptionService, preferenceService);
+    }
+
+    @Test
+    void usesExistingPayloadToSendToOneSubscription() {
+        NotificationEntity reminder = createNotification().toBuilder()
+                .sourceType("CONFIRMABLE_NOTIFICATION").notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_2").build();
+        PushSubscriptionEntity subscription = PushSubscriptionEntity.builder().userId(USER_ID).build();
+        WebPushService.PushAttempt result =
+                new WebPushService.PushAttempt(WebPushService.PushStatus.ACCEPTED, null);
+        given(webPushPayloadFactory.build(reminder)).willReturn("{}");
+        given(webPushService.sendPushOnce(subscription, "{}")).willReturn(result);
+
+        assertSame(result, dispatchService.sendReminderPushOnce(reminder, subscription));
+
+        verify(webPushService).sendPushOnce(subscription, "{}");
+        verifyNoInteractions(messagingTemplate, pushSubscriptionService);
+    }
+
+    @Test
+    void rejectsSubscriptionOfAnotherUserBeforeBuildingPushPayload() {
+        NotificationEntity reminder = createNotification().toBuilder().id(19L)
+                .sourceType("CONFIRMABLE_NOTIFICATION")
+                .notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1").build();
+        PushSubscriptionEntity subscription = PushSubscriptionEntity.builder().id(31L).userId(2L).build();
+
+        var result = dispatchService.sendReminderPushOnce(reminder, subscription);
+
+        assertEquals(WebPushService.PushStatus.PERMANENT_FAILURE, result.status());
+        verifyNoInteractions(webPushService, webPushPayloadFactory, messagingTemplate);
+    }
+
+    @Test
+    void suppressesReminderWebSocketBeyondTeamContentCap() {
+        NotificationEntity reminder = createNotification().toBuilder()
+                .sourceType("CONFIRMABLE_NOTIFICATION")
+                .notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1").build();
+        given(scopeContentAccessGate.findUserIdsBeyondTeamContentCap(reminder.getScopeId(), List.of(USER_ID)))
+                .willReturn(Set.of(USER_ID));
+
+        dispatchService.dispatchReminderWebSocketBatch(List.of(reminder));
+
+        verifyNoInteractions(messagingTemplate, webPushService);
+    }
 
     @BeforeEach
     void setUpVisibilityCheckerDefaults() {
