@@ -1,18 +1,10 @@
 import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
+import { buildApiQuery } from '~/utils/apiQuery'
 import type { PromotionResponse, CouponResponse, SegmentPreset } from '~/types/promotion'
 import type { components } from '~/types/generated'
 
 export function usePromotionApi() {
   const api = useApi()
-
-  function buildQuery(params?: Record<string, unknown>): string {
-    const q = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v != null) q.set(k, String(v))
-      }
-    return q.toString()
-  }
 
   // === Promotions ===
   async function getPromotions(
@@ -20,7 +12,7 @@ export function usePromotionApi() {
     scopeId: string,
     params?: Record<string, unknown>,
   ) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api<components['schemas']['PagedResponsePromotionResponse']>(`${buildBase(scopeType, scopeId)}/promotions?${qs}`)
   }
 
@@ -101,7 +93,7 @@ export function usePromotionApi() {
     scopeId: string,
     params?: Record<string, unknown>,
   ) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api<{ data: CouponResponse[] }>(`${buildBase(scopeType, scopeId)}/coupons?${qs}`)
   }
 
