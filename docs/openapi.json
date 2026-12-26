@@ -172091,8 +172091,7 @@
             "minLength": 0
           },
           "channelAccessToken": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "channelId": {
             "type": "string",
@@ -172100,16 +172099,10 @@
             "minLength": 0
           },
           "channelSecret": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -172159,7 +172152,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "webhookSecret": {
+          "webhookUrl": {
             "type": "string"
           }
         }
@@ -199960,11 +199953,6 @@
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },

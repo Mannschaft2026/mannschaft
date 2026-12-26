@@ -3739,7 +3739,7 @@
   },
   "integrationSettings": {
     "lineSubtitle": "LINE Messaging API 연동 설정",
-    "snsSubtitle": "Instagram 및 X 피드 연동 관리"
+    "snsSubtitle": "Instagram 피드 연동 관리"
   },
   "secret_token": {
     "issued_dialog": {

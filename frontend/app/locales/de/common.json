@@ -3739,7 +3739,7 @@
   },
   "integrationSettings": {
     "lineSubtitle": "Integration mit der LINE Messaging API konfigurieren",
-    "snsSubtitle": "Feed-Integrationen für Instagram und X verwalten"
+    "snsSubtitle": "Instagram-Feed-Integration verwalten"
   },
   "secret_token": {
     "issued_dialog": {
