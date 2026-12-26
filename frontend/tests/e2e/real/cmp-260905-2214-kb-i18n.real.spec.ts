@@ -7,6 +7,7 @@
  *     どの言語でも未解決のキーが出ない
  *   - ロール横断: 一般メンバーには公開中かつ全メンバー向けのページだけが見え、管理の操作が出ず、API でも書き込めない。
  *     部外者・SYSTEM_ADMIN・未ログインは、URL を直打ちしてもページの情報を得られない
+ *   - チームのメニューの入口が、機能設定に従って出て、一般メンバーがそこからたどり着ける。サポーターには出ない
  *   - スマホ幅で長い題名が横にはみ出さず、ダッシュボードのお気に入りからページと編集画面を開ける
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
@@ -24,6 +25,8 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(600_000)
 
 const MEMBER = 'e2e-user@test.mannschaft.local'
+/** ADMIN のチームのサポーター（一般メンバーではない）。 */
+const SUPPORTER = 'e2e-supporter@test.mannschaft.local'
 /** 別のチーム・組織にだけ属する利用者（他テナント）。 */
 const OUTSIDER = 'e2e-dummy-10@test.mannschaft.local'
 
@@ -477,3 +480,61 @@ for (const kind of ['teams', 'organizations'] as const) {
     }
   })
 }
+
+test('チーム: 機能設定でオンにすると、一般メンバーがメニューからナレッジベースを開ける。サポーターには入口も非公開のページも出ない', async ({ page, browser }, info) => {
+  type Catalog = { data: { modules: { moduleId: number; slug: string; isEnabled: boolean }[] } }
+  await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+  const slug = await adminSlug(page, 'teams')
+  const base = kbUrl('teams', slug)
+  const modules = `${BE}/api/v1/teams/${slug}/modules`
+  const module = async () => ((await (await page.request.get(`${modules}/catalog`)).json()) as Catalog).data.modules.find((m) => m.slug === 'knowledge_base')!
+  const { moduleId, isEnabled: before } = await module()
+  const toggle = async (enabled: boolean) =>
+    expect((await page.request.patch(`${modules}/${moduleId}/toggle`, { data: { moduleId, enabled } })).ok(), '機能設定').toBe(true)
+  const mark = `kbmenu${Date.now()}`
+  const { kb, category } = { kb: messages('ja', 'org_sidebar', 'orgSidebar').kb as unknown as string, category: messages('ja', 'team_sidebar', 'teamSidebar').category!.data! }
+  const login = async (email: string) => {
+    const other = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage()
+    await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
+    return other
+  }
+  const link = (other: Page) => other.locator(`nav a[href="/teams/${slug}/kb"]`)
+  const openMenu = async (other: Page) => {
+    await open(other, `/teams/${slug}`, 'ja')
+    await other.locator('nav').getByRole('button', { name: category, exact: true }).click({ timeout: 60_000 })
+  }
+  try {
+    const shown = await createPage(page, base, `${mark} open`, 'ALL_MEMBERS', true)
+    const hidden = [await createPage(page, base, `${mark} draft`, 'ALL_MEMBERS', false), await createPage(page, base, `${mark} admin`, 'ADMIN_ONLY', true)]
+    const member = await login(MEMBER)
+
+    await toggle(false)
+    await openMenu(member)
+    await expect(link(member)).toHaveCount(0)
+
+    await toggle(true)
+    await openMenu(member)
+    await expect(link(member)).toBeVisible()
+    await expect(link(member)).toHaveText(new RegExp(`^\\s*${kb}\\s*$`))
+    await shot(member, info, 'teams-menu')
+    await link(member).click()
+    await member.waitForURL(`**/teams/${slug}/kb`)
+    await expect(member.getByRole('button').filter({ hasText: `${mark} open` })).toBeVisible({ timeout: 60_000 })
+    await member.context().close()
+
+    const supporter = await login(SUPPORTER)
+    await open(supporter, `/teams/${slug}/kb`, 'ja')
+    await expect(supporter.getByRole('button').filter({ hasText: `${mark} open` })).toBeVisible({ timeout: 60_000 })
+    for (const title of [`${mark} draft`, `${mark} admin`]) await expect(supporter.getByText(title)).toHaveCount(0)
+    await expect(named(supporter, messages('ja', 'kb').common!.new_page!)).toHaveCount(0)
+    await expect(link(supporter)).toHaveCount(0)
+    for (const id of hidden) expect((await supporter.request.get(`${base}/pages/${id}`)).status()).toBe(403)
+    expect((await supporter.request.post(`${base}/pages`, { data: { title: `${mark} x` } })).status()).toBe(403)
+    expect((await supporter.request.patch(`${base}/pages/${shown}`, { data: { title: `${mark} y`, version: 1 } })).status()).toBe(403)
+    expect((await supporter.request.delete(`${base}/pages/${shown}`)).status()).toBe(403)
+    await supporter.context().close()
+  } finally {
+    await toggle(before)
+    await cleanUp(page, base, mark)
+  }
+})
