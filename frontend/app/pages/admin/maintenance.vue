@@ -10,7 +10,7 @@ definePageMeta({ middleware: ['auth', 'system-admin'] })
 const { t, te } = useI18n()
 const systemAdminApi = useSystemAdminApi()
 const confirm = useConfirm()
-const { success } = useNotification()
+const { success, error: notifyError } = useNotification()
 const { handleApiError } = useErrorHandler()
 const { captureQuiet } = useErrorReport()
 const { formatDateTime, toLocalInputValue, buildOffsetDateTimeFromLocalInput } = useDatetime()
@@ -80,6 +80,82 @@ const shownErrors = computed(() => (submitted.value ? errors.value : {}))
 
 let loadSeq = 0
 
+// 現在の稼働モード。取得できるまで undefined にする（分からないのに「通常」と見せない）
+const currentMode = ref<string>()
+const modeError = shallowRef<unknown>()
+const switching = ref(false)
+const SWITCH_TARGETS = ['NORMAL', 'READ_ONLY', 'MAINTENANCE'] as const
+type SwitchTarget = (typeof SWITCH_TARGETS)[number]
+let modeSeq = 0
+
+async function loadMode() {
+  const seq = ++modeSeq
+  try {
+    const res = await systemAdminApi.getMaintenanceMode()
+    if (!res?.data?.mode) throw new Error('maintenance mode response is empty')
+    if (seq !== modeSeq) return
+    currentMode.value = res.data.mode
+    modeError.value = undefined
+  } catch (e) {
+    captureQuiet(e, { context: 'admin-maintenance-mode-load' })
+    if (seq === modeSeq) modeError.value = e
+  }
+}
+
+function impactOf(mode: string) {
+  return t(`admin_platform.maintenance.switch_confirm_${mode.toLowerCase()}`)
+}
+
+/** 即時切替は、通常へ戻すときも含めて必ず確認する。 */
+function requestSwitch(mode: SwitchTarget) {
+  let accepted = false
+  confirm.require({
+    header: t('dialog.confirm_title'),
+    message: impactOf(mode),
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: t(`admin_platform.maintenance.switch_${mode.toLowerCase()}`),
+    rejectLabel: t('button.cancel'),
+    acceptProps: { severity: 'danger' },
+    rejectProps: { severity: 'secondary', outlined: true },
+    accept: () => {
+      if (accepted) return
+      accepted = true
+      void switchMode(mode)
+    },
+  })
+}
+
+async function switchMode(mode: SwitchTarget) {
+  if (switching.value) return
+  switching.value = true
+  try {
+    await systemAdminApi.updateMaintenanceMode({ mode })
+    success(t('admin_platform.maintenance.switched'))
+    requestMaintenanceStatusRefresh()
+  } catch (e) {
+    handleApiError(e, 'admin-maintenance-switch', t('admin_platform.maintenance.switch_failed'))
+  }
+  // 通常へ戻すと実施中の予定も完了になるため、一覧も取り直す
+  await Promise.all([loadMode(), load()])
+  switching.value = false
+}
+
+/** 409 の理由は、画面の言語の文言で示す。 */
+const CONFLICT_KEYS: Record<string, string> = {
+  ADMIN_012: 'admin_platform.maintenance.error_overlap',
+  ADMIN_013: 'admin_platform.maintenance.error_start_conflict',
+}
+function showError(e: unknown, context: string, fallback: string) {
+  const code = (e as { data?: { error?: { code?: string } } } | null)?.data?.error?.code
+  const key = code ? CONFLICT_KEYS[code] : undefined
+  if (!key) {
+    handleApiError(e, context, fallback)
+    return
+  }
+  captureQuiet(e, { context })
+  notifyError(t('dialog.error'), t(key))
+}
+
 /** 一覧を取り直す。失敗しても手元の一覧は消さず、取得失敗として示す。 */
 async function load() {
   const seq = ++loadSeq
@@ -135,7 +211,7 @@ async function save() {
     }
     showDialog.value = false
   } catch (e) {
-    handleApiError(e, 'admin-maintenance-save', t('admin_platform.maintenance.save_failed'))
+    showError(e, 'admin-maintenance-save', t('admin_platform.maintenance.save_failed'))
     // 新規作成が断られても一覧は古くならない
     if (!editingItem.value) return
   } finally {
@@ -160,15 +236,34 @@ async function runRowAction(
     await send(id)
     success(t(`admin_platform.maintenance.${messages.done}`))
   } catch (e) {
-    handleApiError(e, `admin-maintenance-${action}`, t(`admin_platform.maintenance.${messages.failed}`))
+    showError(e, `admin-maintenance-${action}`, t(`admin_platform.maintenance.${messages.failed}`))
   }
   // 「開始」が済むと同じ位置に「完了」が出る。ダブルクリックの2回目で完了させないよう、少しのあいだ押せないままにする
-  await Promise.all([load(), new Promise<void>((resolve) => setTimeout(resolve, DOUBLE_CLICK_MS))])
+  // 開始・完了は稼働モードを変えるため、表示とバナーも取り直す
+  requestMaintenanceStatusRefresh()
+  await Promise.all([load(), loadMode(), new Promise<void>((resolve) => setTimeout(resolve, DOUBLE_CLICK_MS))])
   running.delete(id)
 }
 
 const activate = (id: number) =>
   runRowAction(id, 'activate', systemAdminApi.activateMaintenanceSchedule, { done: 'started', failed: 'start_failed' })
+
+function requestActivate(item: MaintenanceScheduleResponse) {
+  confirm.require({
+    header: t('dialog.confirm_title'),
+    message: t('admin_platform.maintenance.start_confirm', {
+      title: item.title,
+      mode: modeLabel(item.mode),
+      impact: impactOf(item.mode),
+    }),
+    icon: 'pi pi-exclamation-triangle',
+    acceptLabel: t('admin_platform.maintenance.start'),
+    rejectLabel: t('button.cancel'),
+    acceptProps: { severity: 'danger' },
+    rejectProps: { severity: 'secondary', outlined: true },
+    accept: () => activate(item.id),
+  })
+}
 const complete = (id: number) =>
   runRowAction(id, 'complete', systemAdminApi.completeMaintenanceSchedule, { done: 'completed', failed: 'complete_failed' })
 const remove = (id: number) =>
@@ -205,7 +300,10 @@ function statusSeverity(status: string) {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  void loadMode()
+})
 </script>
 
 <template>
@@ -214,6 +312,38 @@ onMounted(load)
       <PageHeader :title="$t('admin_platform.maintenance.title')" />
       <Button :label="$t('admin_platform.maintenance.create_new')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="openCreate" />
     </div>
+
+    <SectionCard class="mb-4" :title="$t('admin_platform.maintenance.current_mode')">
+      <DashboardErrorState
+        v-if="modeError"
+        :error="modeError"
+        :title="$t('admin_platform.maintenance.mode_load_failed')"
+        :show-retry="true"
+        testid="maintenance-mode-load-error"
+        @retry="loadMode"
+      />
+      <p v-else-if="currentMode" class="mb-3">
+        <Tag
+          data-testid="maintenance-current-mode"
+          :value="modeLabel(currentMode)"
+          :severity="currentMode === 'NORMAL' ? 'success' : currentMode === 'READ_ONLY' ? 'warn' : 'danger'"
+        />
+      </p>
+      <PageLoading v-else />
+      <div class="flex flex-wrap gap-2">
+        <Button
+          v-for="target in SWITCH_TARGETS"
+          :key="target"
+          :data-testid="`maintenance-mode-switch-${target}`"
+          :label="$t(`admin_platform.maintenance.switch_${target.toLowerCase()}`)"
+          :severity="target === 'NORMAL' ? 'success' : target === 'READ_ONLY' ? 'warn' : 'danger'"
+          :disabled="!currentMode || !!modeError || switching || currentMode === target"
+          outlined
+          class="min-h-11 max-sm:w-full"
+          @click="requestSwitch(target)"
+        />
+      </div>
+    </SectionCard>
 
     <PageLoading v-if="loading && !items" />
     <DashboardErrorState
@@ -265,7 +395,7 @@ onMounted(load)
               :disabled="isLocked(data.id)"
               size="small"
               severity="warn"
-              @click="activate(data.id)"
+              @click="requestActivate(data)"
             />
             <Button
               v-if="data.status === 'ACTIVE'"

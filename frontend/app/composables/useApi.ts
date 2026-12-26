@@ -2,6 +2,8 @@ import { ofetch } from 'ofetch'
 import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/authSessionContext'
 import { resolveApiBaseUrl } from '~/composables/useApiBaseUrl'
 import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
+import { requestMaintenanceStatusRefresh } from '~/composables/useMaintenanceStatus'
+import { isMaintenanceErrorCode, SERVICE_READ_ONLY_CODE } from '~/utils/maintenance'
 import type { PaywallDetails } from '~/stores/usePaywallStore'
 
 /**
@@ -286,6 +288,10 @@ let _shownServerToast: Record<string, unknown> | null = null
 let _shownServerToastTotal = 0
 let _shownServerToastTimer: ReturnType<typeof setTimeout> | null = null
 
+// 閲覧のみの 503（ADMIN_010）のトーストは、何本失敗しても画面上で1枚にする
+const READ_ONLY_TOAST_LIFE_MS = 5000
+let _shownReadOnlyToast: Record<string, unknown> | null = null
+
 export function useApi() {
   const config = useRuntimeConfig()
   const authStore = useAuthStore()
@@ -473,6 +479,31 @@ export function useApi() {
             life: 5000,
           })
         }
+      }
+
+      // 503 のメンテナンス（F10.1）: 不具合ではないので、汎用の 5xx トーストもエラー報告も出さず、
+      // ログアウトもさせない。閲覧のみ（ADMIN_010）は保存できなかった理由を知らせる。全面停止は案内画面が出る。
+      const stopped = response.status === 503
+        ? (response._data as { error?: { code?: unknown; message?: unknown } } | undefined)?.error
+        : undefined
+      if (stopped && isMaintenanceErrorCode(stopped.code)) {
+        requestMaintenanceStatusRefresh()
+        const toast = nuxtApp.$toast as
+          | { add: (opts: Record<string, unknown>) => void, remove: (opts: Record<string, unknown>) => void }
+          | undefined
+        if (toast && stopped.code === SERVICE_READ_ONLY_CODE) {
+          if (_shownReadOnlyToast) toast.remove(_shownReadOnlyToast)
+          _shownReadOnlyToast = {
+            severity: 'warn',
+            summary: t('maintenance_mode.toast.read_only'),
+            detail: typeof stopped.message === 'string' && stopped.message !== ''
+              ? stopped.message
+              : t('error.ADMIN_010'),
+            life: READ_ONLY_TOAST_LIFE_MS,
+          }
+          toast.add(_shownReadOnlyToast)
+        }
+        return
       }
 
       // 5xx: トースト集約 + エラー報告

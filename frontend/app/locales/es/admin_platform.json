@@ -32,7 +32,21 @@
       "delete_confirm": "¿Eliminar «{title}»? Esta acción no se puede deshacer.",
       "error_required": "Rellene el campo «{field}»",
       "error_period": "El fin debe ser posterior al inicio",
-      "error_nonexistent_time": "Esta fecha y hora no existe debido al cambio de horario de verano. Elija otra hora."
+      "error_nonexistent_time": "Esta fecha y hora no existe debido al cambio de horario de verano. Elija otra hora.",
+      "current_mode": "Modo de funcionamiento actual",
+      "mode_normal": "Normal",
+      "switch_normal": "Volver a normal",
+      "switch_read_only": "Pasar a solo lectura",
+      "switch_maintenance": "Detener el servicio",
+      "switch_confirm_normal": "El servicio vuelve a la normalidad y todos los usuarios podrán usarlo y hacer cambios. La programación en curso se marcará como completada. Compruebe que el trabajo ha terminado.",
+      "switch_confirm_read_only": "Todos los usuarios solo podrán consultar. No podrán crear, editar, eliminar ni enviar.",
+      "switch_confirm_maintenance": "Ningún usuario podrá usar el servicio, salvo las tareas de operación.",
+      "start_confirm": "Iniciar ahora \"{title}\" y poner el modo de funcionamiento en \"{mode}\". {impact}",
+      "switched": "Se cambió el modo de funcionamiento",
+      "switch_failed": "No se pudo cambiar el modo de funcionamiento",
+      "mode_load_failed": "No se pudo obtener el modo de funcionamiento actual",
+      "error_overlap": "El periodo se solapa con otro mantenimiento programado. Cambie la fecha y la hora.",
+      "error_start_conflict": "No se puede iniciar mientras hay otro mantenimiento en curso o el modo se cambió manualmente. Vuelva primero a normal."
     },
     "modules": {
       "load_failed": "No se pudieron cargar los módulos",

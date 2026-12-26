@@ -32,7 +32,21 @@
       "delete_confirm": "„{title}“ löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
       "error_required": "Bitte „{field}“ angeben",
       "error_period": "Das Ende muss nach dem Beginn liegen",
-      "error_nonexistent_time": "Diese Uhrzeit existiert aufgrund der Sommerzeitumstellung nicht. Bitte wählen Sie eine andere Uhrzeit."
+      "error_nonexistent_time": "Diese Uhrzeit existiert aufgrund der Sommerzeitumstellung nicht. Bitte wählen Sie eine andere Uhrzeit.",
+      "current_mode": "Aktueller Betriebsmodus",
+      "mode_normal": "Normal",
+      "switch_normal": "Zum Normalbetrieb",
+      "switch_read_only": "Nur lesen aktivieren",
+      "switch_maintenance": "Dienst sperren",
+      "switch_confirm_normal": "Der Dienst kehrt zum Normalbetrieb zurück und alle Nutzer können ihn wieder nutzen und Änderungen vornehmen. Ein laufender Wartungsplan wird als abgeschlossen markiert. Prüfen Sie, ob die Arbeiten beendet sind.",
+      "switch_confirm_read_only": "Alle Nutzer können nur noch lesen. Anlegen, Bearbeiten, Löschen und Senden sind nicht möglich.",
+      "switch_confirm_maintenance": "Außer für Betreiberaufgaben kann niemand den Dienst nutzen.",
+      "start_confirm": "\"{title}\" jetzt starten und den Betriebsmodus auf \"{mode}\" setzen. {impact}",
+      "switched": "Betriebsmodus geändert",
+      "switch_failed": "Betriebsmodus konnte nicht geändert werden",
+      "mode_load_failed": "Der aktuelle Betriebsmodus konnte nicht geladen werden",
+      "error_overlap": "Der Zeitraum überschneidet sich mit einem anderen Wartungsplan. Bitte ändern Sie Datum und Uhrzeit.",
+      "error_start_conflict": "Start nicht möglich, solange eine andere Wartung läuft oder der Modus manuell gewechselt wurde. Kehren Sie zuerst zum Normalbetrieb zurück."
     },
     "modules": {
       "load_failed": "Module konnten nicht geladen werden",

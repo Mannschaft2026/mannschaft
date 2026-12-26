@@ -32,7 +32,21 @@
       "delete_confirm": "\"{title}\"을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다.",
       "error_required": "{field}을(를) 입력해 주세요",
       "error_period": "종료 일시는 시작 일시보다 늦어야 합니다",
-      "error_nonexistent_time": "이 일시는 서머타임 전환으로 인해 존재하지 않습니다. 다른 시간을 지정해 주세요."
+      "error_nonexistent_time": "이 일시는 서머타임 전환으로 인해 존재하지 않습니다. 다른 시간을 지정해 주세요.",
+      "current_mode": "현재 가동 모드",
+      "mode_normal": "정상",
+      "switch_normal": "정상으로 되돌리기",
+      "switch_read_only": "읽기 전용으로 전환",
+      "switch_maintenance": "서비스 전면 중단",
+      "switch_confirm_normal": "서비스가 정상으로 돌아가 모든 사용자가 다시 이용하고 변경할 수 있게 됩니다. 진행 중인 일정은 완료 처리됩니다. 작업이 끝났는지 확인해 주세요.",
+      "switch_confirm_read_only": "모든 사용자는 열람만 할 수 있으며, 등록·편집·삭제·전송을 할 수 없게 됩니다.",
+      "switch_confirm_maintenance": "운영 작업을 제외하고 모든 사용자가 서비스를 이용할 수 없게 됩니다.",
+      "start_confirm": "\"{title}\"을(를) 지금 시작하고 가동 모드를 \"{mode}\"(으)로 바꿉니다. {impact}",
+      "switched": "가동 모드를 전환했습니다",
+      "switch_failed": "가동 모드 전환에 실패했습니다",
+      "mode_load_failed": "현재 가동 모드를 가져오지 못했습니다",
+      "error_overlap": "기간이 다른 점검 일정과 겹칩니다. 일시를 변경해 주세요.",
+      "error_start_conflict": "다른 점검이 진행 중이거나 가동 모드를 수동으로 전환한 상태여서 시작할 수 없습니다. 정상으로 되돌린 뒤 다시 시도해 주세요."
     },
     "modules": {
       "load_failed": "모듈 목록을 불러오지 못했습니다",

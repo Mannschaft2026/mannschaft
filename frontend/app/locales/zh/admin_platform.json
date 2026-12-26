@@ -32,7 +32,21 @@
       "delete_confirm": "确定要删除“{title}”吗？此操作无法撤销。",
       "error_required": "请填写{field}",
       "error_period": "结束时间必须晚于开始时间",
-      "error_nonexistent_time": "由于夏令时切换，该日期时间不存在。请指定其他时间。"
+      "error_nonexistent_time": "由于夏令时切换，该日期时间不存在。请指定其他时间。",
+      "current_mode": "当前运行模式",
+      "mode_normal": "正常",
+      "switch_normal": "恢复正常",
+      "switch_read_only": "切换为只读",
+      "switch_maintenance": "全面停止服务",
+      "switch_confirm_normal": "服务将恢复正常，所有用户可以重新使用和修改。正在实施中的计划将标记为完成。请确认作业已经结束。",
+      "switch_confirm_read_only": "所有用户将只能浏览，无法新增、编辑、删除或发送。",
+      "switch_confirm_maintenance": "除运营操作外，所有用户都无法使用本服务。",
+      "start_confirm": "立即开始“{title}”，并将运行模式设为“{mode}”。{impact}",
+      "switched": "已切换运行模式",
+      "switch_failed": "切换运行模式失败",
+      "mode_load_failed": "无法获取当前运行模式",
+      "error_overlap": "时间段与其他维护计划重叠。请修改日期和时间。",
+      "error_start_conflict": "另一项维护正在实施，或运行模式已被手动切换，无法开始。请先恢复正常。"
     },
     "modules": {
       "load_failed": "获取模块列表失败",

@@ -1,4 +1,5 @@
 import { safeDiagnosticUrl } from '~/utils/diagnostic-url'
+import { isMaintenanceRejection } from '~/utils/maintenance'
 
 export interface ErrorReportState {
   visible: boolean
@@ -52,6 +53,8 @@ export const useErrorReport = () => {
     error: unknown,
     meta?: { context?: string; apiUrl?: string; statusCode?: number; requestId?: string },
   ): void => {
+    // メンテナンスで止められた要求は不具合ではない（呼び出し元が受けなかった失敗もここへ来る）
+    if (isMaintenanceRejection(error)) return
     // 同意待ちは送信できないため、ダイアログも自動送信も出さない（コンソールにだけ残す）
     if (isErrorReportBlockedByParentalConsent()) {
       console.error('[ErrorReport] (skipped: parental consent pending)', error, meta)

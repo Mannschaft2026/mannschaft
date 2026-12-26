@@ -32,7 +32,21 @@
       "delete_confirm": "Delete \"{title}\"? This action cannot be undone.",
       "error_required": "{field} is required",
       "error_period": "The end must be later than the start",
-      "error_nonexistent_time": "This date and time doesn't exist due to a daylight saving time transition. Please choose a different time."
+      "error_nonexistent_time": "This date and time doesn't exist due to a daylight saving time transition. Please choose a different time.",
+      "current_mode": "Current operation mode",
+      "mode_normal": "Normal",
+      "switch_normal": "Return to normal",
+      "switch_read_only": "Switch to read-only",
+      "switch_maintenance": "Stop the service",
+      "switch_confirm_normal": "The service returns to normal and all users can use it and make changes again. Any schedule in progress will be marked completed. Make sure the work is finished.",
+      "switch_confirm_read_only": "All users will be limited to viewing. They cannot create, edit, delete or send anything.",
+      "switch_confirm_maintenance": "No user will be able to use the service, except for operator tasks.",
+      "start_confirm": "Start \"{title}\" now and set the operation mode to \"{mode}\". {impact}",
+      "switched": "Operation mode changed",
+      "switch_failed": "Failed to change the operation mode",
+      "mode_load_failed": "Could not load the current operation mode",
+      "error_overlap": "The period overlaps another maintenance schedule. Please change the date and time.",
+      "error_start_conflict": "Cannot start while another maintenance is in progress or the mode was switched manually. Return to normal first."
     },
     "modules": {
       "load_failed": "Failed to load modules",

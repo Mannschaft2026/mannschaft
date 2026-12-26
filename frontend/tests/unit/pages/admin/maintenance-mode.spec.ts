@@ -201,6 +201,20 @@ describe('AC-32 確認ダイアログ', () => {
   })
 })
 
+describe('裁定5 通常へ戻すときの確認', () => {
+  it('影響を書いた確認を出し、取り消すと何も送らない', async () => {
+    serverMode = 'MAINTENANCE'
+    await mountPage()
+    await click(switchButton('NORMAL'))
+    expect(asked()).toHaveLength(1)
+    expect(asked()[0]!.message).toContain('完了')
+    asked()[0]!.reject?.()
+    await flushPromises()
+    expect(api.updateMaintenanceMode).not.toHaveBeenCalled()
+    expect(q('maintenance-current-mode')?.textContent).toContain('全面停止')
+  })
+})
+
 describe('409 の ADMIN_012 / ADMIN_013 を見分ける', () => {
   const conflict = (code: string) => ({ statusCode: 409, data: { error: { code, message: 'BE の理由' } } })
   const expectShown = (key: string) => {

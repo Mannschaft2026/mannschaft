@@ -14,5 +14,9 @@
   {
     "path": "stores/useAuthStore.ts",
     "reason": "isSystemAdmin getter の定義元（systemRole の判定の正本）"
+  },
+  {
+    "path": "components/maintenance/MaintenanceScreen.vue",
+    "reason": "全面停止の案内画面から運営者を /admin/maintenance へ送る導線の表示だけ（認可の素通しではない。認可は画面の middleware と BE）"
   }
 ]

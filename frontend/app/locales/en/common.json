@@ -490,7 +490,9 @@
     "ROLE_011": "An active transfer offer already exists",
     "ROLE_012": "This transfer offer has already been resolved or is invalid",
     "ROLE_013": "The target was not found",
-    "ROLE_014": "You cannot transfer ownership to yourself"
+    "ROLE_014": "You cannot transfer ownership to yourself",
+    "ADMIN_010": "The service is currently read-only. Please try saving or editing again after maintenance ends.",
+    "ADMIN_011": "The service is under maintenance. Please try again later."
   },
   "annual_plan": {
     "title": "Annual Event Plan",
@@ -4053,5 +4055,27 @@
   },
   "extended_scope": {
     "reloaded": "The available features have changed, so the screen was reloaded. Please check the content and try again."
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "Under maintenance",
+      "description": "Sorry for the inconvenience. This screen will return automatically when maintenance is over.",
+      "ends_at": "Expected to end: {time}",
+      "admin_link": "Open the operation mode settings",
+      "operator_login": "Operator sign-in"
+    },
+    "banner": {
+      "read_only": "The service is read-only. You cannot save or change anything right now.",
+      "upcoming": "Scheduled maintenance",
+      "period": "{start} – {end}"
+    },
+    "mode": {
+      "read_only": "Read-only",
+      "maintenance": "Full outage"
+    },
+    "toast": {
+      "read_only": "Could not save",
+      "send_blocked": "Could not send"
+    }
   }
 }

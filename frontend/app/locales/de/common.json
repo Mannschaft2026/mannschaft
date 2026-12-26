@@ -490,7 +490,9 @@
     "ROLE_011": "Es besteht bereits ein aktives Übertragungsangebot",
     "ROLE_012": "Das Übertragungsangebot wurde bereits bearbeitet oder ist ungültig",
     "ROLE_013": "Das Ziel wurde nicht gefunden",
-    "ROLE_014": "Du kannst die Rolle nicht an dich selbst übertragen"
+    "ROLE_014": "Du kannst die Rolle nicht an dich selbst übertragen",
+    "ADMIN_010": "Der Dienst ist derzeit nur lesbar. Bitte speichern oder ändern Sie nach dem Ende der Wartung erneut.",
+    "ADMIN_011": "Der Dienst wird gerade gewartet. Bitte versuchen Sie es später erneut."
   },
   "annual_plan": {
     "title": "Jahresveranstaltungsplan",
@@ -4053,5 +4055,27 @@
   },
   "extended_scope": {
     "reloaded": "Die verfügbaren Funktionen haben sich geändert, daher wurde die Ansicht neu geladen. Bitte prüfen Sie den Inhalt und versuchen Sie es erneut."
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "Wartungsarbeiten",
+      "description": "Entschuldigen Sie die Unannehmlichkeiten. Nach der Wartung kehrt diese Seite automatisch zurück.",
+      "ends_at": "Voraussichtliches Ende: {time}",
+      "admin_link": "Betriebsmodus verwalten",
+      "operator_login": "Anmeldung für Betreiber"
+    },
+    "banner": {
+      "read_only": "Der Dienst ist nur lesbar. Speichern und Ändern sind derzeit nicht möglich.",
+      "upcoming": "Angekündigte Wartung",
+      "period": "{start} – {end}"
+    },
+    "mode": {
+      "read_only": "Nur lesen",
+      "maintenance": "Vollständige Sperre"
+    },
+    "toast": {
+      "read_only": "Speichern nicht möglich",
+      "send_blocked": "Senden nicht möglich"
+    }
   }
 }
