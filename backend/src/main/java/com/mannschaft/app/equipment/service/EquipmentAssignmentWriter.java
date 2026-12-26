@@ -171,7 +171,7 @@ public class EquipmentAssignmentWriter {
         int totalQty = Math.toIntExact(requestedQuantity);
         LocalDateTime now = LocalDateTime.now(clock);
         List<EquipmentAssignmentEntity> assignments = request.getAssignments().stream()
-                .map(entry -> EquipmentAssignmentEntity.builder()
+                .<EquipmentAssignmentEntity>map(entry -> EquipmentAssignmentEntity.builder()
                         .equipmentItemId(item.getId())
                         .assignedToUserId(entry.getAssignedToUserId())
                         .assignedByUserId(currentUserId)
