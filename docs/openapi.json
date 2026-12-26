@@ -85483,8 +85483,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "string",
-                "format": "byte"
+                "type": "string"
               }
             }
           },

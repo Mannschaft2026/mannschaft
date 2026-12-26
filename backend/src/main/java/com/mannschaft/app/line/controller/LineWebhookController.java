@@ -5,8 +5,11 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.line.service.LineWebhookService;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -40,12 +43,16 @@ public class LineWebhookController {
      * 無効な設定は、署名が正しければ 200 を返して何も処理しない。</p>
      *
      * <p>本文は {@code byte[]} で受ける。文字列で受けると Content-Type の charset で変換され、
-     * LINE が署名したバイト列と一致しなくなるため。</p>
+     * LINE が署名したバイト列と一致しなくなるため。OpenAPI では {@code byte[]} が Base64 文字列と
+     * 表されるので、実際に送られる JSON の文字列として宣言する。</p>
      */
     @AlwaysReachable(category = AlwaysReachableCategory.PLATFORM_INFRA,
             reason = "LINEからの外部通知をGate状態にかかわらず受領するため")
     @PostMapping("/{webhookSecret}")
     @ResponseStatus(HttpStatus.OK)
+    @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+            content = @Content(mediaType = MediaType.APPLICATION_JSON_VALUE,
+                    schema = @Schema(implementation = String.class)))
     public void receiveWebhook(
             @PathVariable String webhookSecret,
             @RequestHeader(value = "X-Line-Signature", required = false) String signature,
