@@ -69,6 +69,8 @@ export function createPermissionGroupServer() {
     /** GET の失敗（取り直しの失敗の再現）。 */
     failGroups: false,
     failCatalog: false,
+    /** `failCatalog` のときの HTTP ステータス。 */
+    catalogFailure: 500,
     /** 一覧の応答からグループの権限を欠く（未取得の再現）。 */
     omitPermissions: false,
     /** メンバー一覧が割当を返さない（null）利用者。 */
@@ -125,6 +127,7 @@ export function createPermissionGroupServer() {
       server.rejectOnce = null
       server.failGroups = false
       server.failCatalog = false
+      server.catalogFailure = 500
       server.omitPermissions = false
       server.unknownAssignments = []
       server.emptyCatalog = false
@@ -216,7 +219,7 @@ export function createPermissionGroupServer() {
       }
       if (url.startsWith('/api/v1/permissions')) {
         server.gets.catalog++
-        if (server.failCatalog) throw apiError(500, 'COMMON_999')
+        if (server.failCatalog) throw failure(server.catalogFailure)
         const view = server.catalogView ?? server.view
         const hidden = server.namesHidden && view === 'CLOSED'
         return respond(view, options, { data: (server.emptyCatalog ? [] : [...ALL_CATALOG, ...server.extraCatalog]).filter(c => !hidden || c.name !== OUT_OF_SCOPE) })

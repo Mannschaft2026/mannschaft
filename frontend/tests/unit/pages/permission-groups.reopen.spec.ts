@@ -302,6 +302,58 @@ describe.each([
     expect(disabled(w, 'member-permission-groups-42')).toBe(false)
   })
 
+  describe('割当ダイアログの取得が 403/404 なら、共通の「見つかりません」にする', () => {
+    const notFound = () => useScopeNotFound().notFound.value
+
+    it.each([403, 404])('開くときの権限グループの取得(%i)', async (status) => {
+      const w = await mountPage()
+      server.failGroups = true
+      server.groupsFailure = status
+      await open(w)
+      expect(notFound()).toBe(true)
+    })
+
+    it.each([403, 404])('開閉が変わったときの取り直し(%i)', async (status) => {
+      const w = await mountPage()
+      await open(w)
+      server.view = 'CLOSED'
+      server.failGroups = true
+      server.groupsFailure = status
+      useFeatureFlagStore().closureState = 'closed'
+      await settle()
+      expect(notFound()).toBe(true)
+    })
+
+    it.each([403, 404])('対象の行の取り直し(%i)', async (status) => {
+      // 開くときに対象の行も取り直す(グループの対象ロールと合わない)。
+      server.stored[0]!.targetRole = 'DEPUTY_ADMIN'
+      const w = await mountPage()
+      server.failMembers = true
+      server.membersFailure = status
+      await open(w)
+      expect(notFound()).toBe(true)
+    })
+
+    it.each([403, 404])('送る直前の照合(%i)', async (status) => {
+      const w = await mountPage()
+      await open(w)
+      await checkbox(w, 3).setValue(true)
+      server.failGroups = true
+      server.groupsFailure = status
+      await save(w)
+      expect(server.writes).toHaveLength(0)
+      expect(notFound()).toBe(true)
+    })
+
+    it('一時的な失敗(503)は「見つかりません」にしない', async () => {
+      const w = await mountPage()
+      server.failGroups = true
+      server.groupsFailure = 503
+      await open(w)
+      expect(notFound()).toBe(false)
+    })
+  })
+
   describe('割当の保存の結果が分からないとき', () => {
     it.each<number | string>([503, 0, 408, 'unexpected'])('反映後に失敗(%s)したら親の一覧を取り直し、開き直しで新しい割当を出す', async (status) => {
       const w = await mountPage()
@@ -954,6 +1006,15 @@ describe('権限グループ画面とその作成・編集ダイアログ', () =
     await submit(w).trigger('click')
     await settle()
     expect(server.writes.at(-1)!.body).toMatchObject({ permissionIds: [2, 4] })
+  })
+
+  it.each([403, 404])('カタログの取得が %i なら、共通の「見つかりません」にする', async (status) => {
+    useScopeNotFound().reset()
+    const w = await mountPage()
+    server.failCatalog = true
+    server.catalogFailure = status
+    await open(w, 3)
+    expect(useScopeNotFound().notFound.value).toBe(true)
   })
 
   it('別のグループへ開き直すとき、直前のグループの分のカタログは取りに行かない', async () => {

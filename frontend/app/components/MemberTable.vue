@@ -3,7 +3,7 @@ import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
-import { beginMemberRowWrite, isMemberRowWriting, memberRowTick, memberRowsWrittenSince } from '~/composables/useMemberRowWrites'
+import { beginMemberRowWrite, isMemberRowWriting, memberRowTick, memberRowsWrittenSince, registerMemberList } from '~/composables/useMemberRowWrites'
 import { classifyLoadError, isAssignedMemberAdminOnlyError, isTransientLoadError, isUnknownWriteOutcome } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -151,6 +151,7 @@ const syncedTick = ref(memberRowTick())
 /** 最後に始めた取得の時点の番号。 */
 let fetchTick = memberRowTick()
 const resyncFailed = ref(false)
+const markList = registerMemberList(() => ({ scopeType: props.scopeType, scopeIds: rowScopeIds() }), () => syncedTick.value)
 const written = computed(() => memberRowsWrittenSince(props.scopeType, rowScopeIds(), syncedTick.value))
 const listStale = computed(() => written.value.userIds.size > 0)
 const rowStale = (userId: number) => written.value.userIds.has(userId) || resyncFailed.value
@@ -251,6 +252,7 @@ async function fetchMembers() {
     loadedPage.value = requested
     failedPage = null
     syncedTick.value = since
+    markList.synced()
     resyncFailed.value = false
     totalRecords.value = response.meta.total
     await loadReturnStayPlans()

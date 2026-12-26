@@ -73,7 +73,10 @@ function roleLabel(role: string | null | undefined): string {
 const toast = useToast()
 const { error: notifyError } = useNotification()
 const dismiss = useDialogDismissal()
-const { markIfDenied } = useScopeNotFound()
+const scopeFetch = useScopeFetch()
+/** 取得を始めたスコープを、もう表示していない。 */
+const leftScope = (type: 'team' | 'organization', slug: string) => () =>
+  (props.scopeType ?? 'team') !== type || props.teamSlug !== slug
 const featureFlags = useFeatureFlagStore()
 const { fetchConsistent, disagrees } = useConsistentViewFetch()
 const teamApi = useTeamMembers()
@@ -227,7 +230,8 @@ function notifyIfParentStale(row: TargetRow, userId: number, alreadyNotified = f
  */
 async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberContext) {
   const scopeApi = scopeType === 'organization' ? orgApi : teamApi
-  const res = await scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size })
+  const res = await scopeFetch(
+    () => scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size }), leftScope(scopeType, teamSlug))
   return res.data.find(m => m.userId === userId) ?? null
 }
 /**
@@ -268,7 +272,9 @@ async function readSnapshot(context: MemberContext, needsRow: boolean): Promise<
 let listTick = 0
 function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
   listTick = nextLoadTick()
-  return api.getPermissionGroupsWithView(teamSlug)
+  const type = api === orgApi ? 'organization' : 'team'
+  return scopeFetch<Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>>(
+    () => api.getPermissionGroupsWithView(teamSlug), leftScope(type, teamSlug))
 }
 
 /**
@@ -544,7 +550,7 @@ async function applyGroupList(mark: number) {
     if (superseded()) return
     console.error('[permission-groups] 権限グループの取り直しに失敗しました', error)
     // 一覧を保つのは一時的な失敗だけ。選択は残し、読み込み直すまで保存させない。403/404 などは一覧を捨てる。
-    if (markIfDenied(error) || !isTransientLoadError(error)) {
+    if (!isTransientLoadError(error)) {
       snapshot.value = null
       loadFailed.value = true
     }
@@ -734,7 +740,8 @@ async function save() {
     verify: async () => {
       const [row, list] = await Promise.all([
         fetchMemberRow(context),
-        scopeApi.getPermissionGroupsWithView(context.teamSlug),
+        scopeFetch<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(
+          () => scopeApi.getPermissionGroupsWithView(context.teamSlug), leftScope(context.scopeType, context.teamSlug)),
       ])
       if (list.view !== savedView) throw new ViewMismatchError()
       roleChanged = row && row.roleName !== context.roleName ? row : null

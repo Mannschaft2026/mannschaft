@@ -85,6 +85,13 @@ const { t } = useI18n()
 const { listPermissionCatalogWithView } = usePermissionCatalogApi()
 const { isStale } = useConsistentViewFetch()
 const { syncClosure } = useExtendedScopeView()
+const scopeFetch = useScopeFetch()
+/** 取得を始めたスコープを、もう表示していない。 */
+function leftScope() {
+  const type = props.scopeType ?? 'team'
+  const id = props.teamId
+  return () => (props.scopeType ?? 'team') !== type || props.teamId !== id
+}
 const { error: notifyError } = useNotification()
 const featureFlags = useFeatureFlagStore()
 const teamApi = useTeamMembers()
@@ -203,8 +210,9 @@ async function init(keep = false, quiet = false) {
   loading.value = true
   try {
     const before = featureFlags.closureState
-    const { data: items, view } = await listPermissionCatalogWithView(
-      props.scopeType === 'organization' ? 'ORGANIZATION' : 'TEAM', props.teamId)
+    const type = props.scopeType === 'organization' ? 'ORGANIZATION' : 'TEAM'
+    const id = props.teamId
+    const { data: items, view } = await scopeFetch(() => listPermissionCatalogWithView(type, id), leftScope())
     if (seq !== requestSeq) return
     const mismatched = view !== null && !!props.groupsView && view !== props.groupsView
     // 食い違うときは親の取り直しが開閉もそろえる（ここでそろえると一覧の取り直しが二重になる）。
@@ -488,7 +496,7 @@ async function save() {
   const fetchGroups = props.fetchGroups ?? (() => scopeApi.getPermissionGroupsWithView(teamSlug))
   /** 更新は権限を全置換するので、編集を始めた値のままであることを送る直前に確かめる。 */
   async function verifyUnchanged(id: number) {
-    const latest = await fetchGroups()
+    const latest = await scopeFetch(fetchGroups, leftScope())
     // 表示版が違えば内容を比べられない。送るまでに開閉が戻ると BE の照合を通ってしまうので、ここで止める。
     if (latest.view !== view) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === id)

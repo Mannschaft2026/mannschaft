@@ -20,7 +20,14 @@ export interface MemberRow {
 }
 
 const writing = shallowReactive(new Set<string>())
-const writtenAt = shallowReactive(new Map<string, number>())
+/**
+ * 印（スコープごと → 利用者 → 書き込みの番号）。表示中の一覧のうち、まだその書き込みより後の取得を反映していない
+ * ものがある間だけ持つ（`sweep`）。後から開く一覧は、開いた時点の番号を反映済みとして始め、取得も書き込みより後に
+ * なるので、印が無くても取り直し漏れは起きない。書き込みの途中で開いた一覧には、完了の時点で登録があるので残る。
+ */
+const writtenAt = shallowReactive(new Map<string, Map<number, number>>())
+/** 表示中の一覧。 */
+const lists = new Set<{ scope: () => { scopeType: MemberRow['scopeType'], scopeIds: MemberScopeIds }, synced: () => number }>()
 let tick = 0
 
 function scopePrefixes(scopeType: MemberRow['scopeType'], scopeIds: MemberScopeIds): string[] {
@@ -37,16 +44,52 @@ export function memberRowsWrittenSince(
   scopeIds: MemberScopeIds,
   since: number,
 ): { userIds: Set<number>, latest: number } {
-  const prefixes = scopePrefixes(scopeType, scopeIds)
   const userIds = new Set<number>()
   let latest = 0
-  for (const [key, at] of writtenAt) {
-    const prefix = prefixes.find(candidate => key.startsWith(candidate))
-    if (!prefix || at <= since) continue
-    userIds.add(Number(key.slice(prefix.length)))
-    latest = Math.max(latest, at)
+  for (const prefix of scopePrefixes(scopeType, scopeIds)) {
+    for (const [userId, at] of writtenAt.get(prefix) ?? []) {
+      if (at <= since) continue
+      userIds.add(userId)
+      latest = Math.max(latest, at)
+    }
   }
   return { userIds, latest }
+}
+
+/** 表示中のどの一覧も待っていない印を回収する。 */
+function sweep(): void {
+  const shown = [...lists].map(list => {
+    const { scopeType, scopeIds } = list.scope()
+    return { prefixes: scopePrefixes(scopeType, scopeIds), synced: list.synced() }
+  })
+  for (const [prefix, rows] of writtenAt) {
+    for (const [userId, at] of rows) {
+      if (!shown.some(list => list.synced < at && list.prefixes.includes(prefix))) rows.delete(userId)
+    }
+    if (rows.size === 0) writtenAt.delete(prefix)
+  }
+}
+
+/**
+ * 表示中の一覧を登録する（破棄で解除）。`synced` は表示中の行を取った取得の番号を返し、それが進んだら返り値の
+ * `synced()` を呼ぶ。
+ */
+export function registerMemberList(
+  scope: () => { scopeType: MemberRow['scopeType'], scopeIds: MemberScopeIds },
+  synced: () => number,
+): { synced: () => void } {
+  const list = { scope, synced }
+  lists.add(list)
+  onScopeDispose(() => {
+    lists.delete(list)
+    sweep()
+  })
+  return { synced: sweep }
+}
+
+/** テストで、持っている印の件数を確かめる。 */
+export function memberRowMarkCount(): number {
+  return [...writtenAt.values()].reduce((count, rows) => count + rows.size, 0)
 }
 
 /** 行の書き込みを始める。進行中なら null。返す関数で終える。`changed` は行が変わったか（結果が分からない場合を含む）。 */
@@ -61,7 +104,12 @@ export function beginMemberRowWrite(row: MemberRow): ((changed: boolean) => void
     // 印を先に付ける（書き込み中でなくなった行が、古くないように見える瞬間を作らない）。
     if (changed) {
       tick++
-      for (const key of keys) writtenAt.set(key, tick)
+      for (const prefix of scopePrefixes(row.scopeType, row.scopeIds)) {
+        const rows = writtenAt.get(prefix) ?? shallowReactive(new Map<number, number>())
+        rows.set(row.userId, tick)
+        writtenAt.set(prefix, rows)
+      }
+      sweep()
     }
     for (const key of keys) writing.delete(key)
   }
@@ -70,5 +118,6 @@ export function beginMemberRowWrite(row: MemberRow): ((changed: boolean) => void
 export function resetMemberRowWrites(): void {
   writing.clear()
   writtenAt.clear()
+  lists.clear()
   tick = 0
 }
