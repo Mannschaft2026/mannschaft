@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -63,6 +64,19 @@ public interface WebhookDeliveryQueueRepository extends JpaRepository<WebhookDel
      */
     default int releaseExpiredClaims(Instant claimedBefore, Instant now) {
         return releaseClaimsBefore(micros(claimedBefore), micros(now));
+    }
+
+    /**
+     * 止めた宛先の送信待ちを、送らずに FAILED にする。READ COMMITTED のトランザクションで呼ぶ。
+     *
+     * <p>他のトランザクションが触っている行は待たずに飛ばす。記録中の行は宛先の行のロックを待っていることがあり、
+     * こちらも待つと循環する。飛ばした行は、claim のときに宛先の停止を見て FAILED になる。</p>
+     *
+     * @return FAILED にした行数
+     */
+    default int discardWaiting(Long endpointId, String reason, Instant now) {
+        List<Long> ids = lockWaitingIds(endpointId);
+        return ids.isEmpty() ? 0 : failRows(ids, reason, micros(now));
     }
 
     // 以下は上の default メソッドの SQL。時刻はエポックからのマイクロ秒で受け、JVM・接続のゾーンに依らず
@@ -120,6 +134,27 @@ public interface WebhookDeliveryQueueRepository extends JpaRepository<WebhookDel
             """, nativeQuery = true)
     int releaseClaimsBefore(@Param("claimedBeforeMicros") long claimedBeforeMicros,
                             @Param("nowMicros") long nowMicros);
+
+    /** {@link #discardWaiting} の検索。 */
+    @Query(value = """
+            SELECT id FROM webhook_delivery_logs FORCE INDEX (uq_wdl_endpoint_event)
+             WHERE endpoint_id = :endpointId
+               AND delivery_status IN ('PENDING', 'RETRYING')
+             FOR UPDATE SKIP LOCKED
+            """, nativeQuery = true)
+    List<Long> lockWaitingIds(@Param("endpointId") Long endpointId);
+
+    /** {@link #discardWaiting} の更新。 */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE webhook_delivery_logs
+               SET delivery_status = 'FAILED',
+                   error_message = :reason,
+                   next_attempt_at = NULL,
+                   updated_at = TIMESTAMPADD(MICROSECOND, :nowMicros, '1970-01-01 00:00:00')
+             WHERE id IN (:ids)
+            """, nativeQuery = true)
+    int failRows(@Param("ids") List<Long> ids, @Param("reason") String reason, @Param("nowMicros") long nowMicros);
 
     private static long micros(Instant instant) {
         return ChronoUnit.MICROS.between(Instant.EPOCH, instant);

@@ -29,8 +29,9 @@ class NotificationTypeTest {
         //       ＋ C09 の欠席免除結果と運営反復通知（2種）
         //       ＋ CMP-261207-0834 ブログの掲載申請（申請・即掲載・承認・却下の 4種）
         //       ＋ CMP-261216-1048 PR-3 予約枠テンプレの担当者の警告 RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE（1種）
-        //       = 計 60 種別。
-        assertThat(NotificationType.values()).hasSize(60);
+        //       ＋ CMP-261225-1649 送信 Webhook の宛先の自動停止 WEBHOOK_ENDPOINT_DISABLED（1種）
+        //       = 計 61 種別。
+        assertThat(NotificationType.values()).hasSize(61);
         assertThat(NotificationType.values())
                 .contains(NotificationType.BETA_PERK_GRANTED, NotificationType.BETA_PERK_REVOKED,
                         NotificationType.BETA_PERK_EXTENDED, NotificationType.BETA_PERK_REVIEW_FLAGGED,
@@ -59,7 +60,8 @@ class NotificationTypeTest {
                         NotificationType.TEAM_ORG_PENDING_CANCELLED_BY_SYSTEM,
                         NotificationType.TEAM_ORG_MEMBERSHIP_LEFT,
                         NotificationType.TEAM_ORG_MEMBERSHIP_REMOVED,
-                        NotificationType.MODULE_EVENT_NOTICE);
+                        NotificationType.MODULE_EVENT_NOTICE,
+                        NotificationType.WEBHOOK_ENDPOINT_DISABLED);
     }
 
     @Test

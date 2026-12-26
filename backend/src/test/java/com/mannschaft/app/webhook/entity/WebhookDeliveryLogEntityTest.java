@@ -112,6 +112,31 @@ class WebhookDeliveryLogEntityTest {
         assertThat(row.getDeliveryStatus()).isEqualTo(status);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = DeliveryStatus.class, names = {"PENDING", "RETRYING", "SENDING"})
+    @DisplayName("終わっていない行は、送らずに FAILED で終えられ、再送回数は変わらない")
+    void 送らずに終える(DeliveryStatus status) {
+        WebhookDeliveryLogEntity row = row(status, NOW);
+        int retryCount = row.getRetryCount();
+
+        row.markDiscarded("期限切れ");
+
+        assertThat(row.getDeliveryStatus()).isEqualTo(DeliveryStatus.FAILED);
+        assertThat(row.getErrorMessage()).isEqualTo("期限切れ");
+        assertThat(row.getNextAttemptAt()).isNull();
+        assertThat(row.getRetryCount()).isEqualTo(retryCount);
+        assertNoClaim(row);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = DeliveryStatus.class, names = {"SUCCESS", "FAILED"})
+    @DisplayName("終わった行の結果は、送らずに終える操作で上書きできない")
+    void 終わった行は変えない(DeliveryStatus status) {
+        WebhookDeliveryLogEntity row = row(status, NOW);
+        assertThatThrownBy(() -> row.markDiscarded("期限切れ")).isInstanceOf(IllegalStateException.class);
+        assertThat(row.getDeliveryStatus()).isEqualTo(status);
+    }
+
     @Test
     @DisplayName("手動再送は FAILED の行を同じ event_id のまま PENDING に戻し、再送回数を数え直す")
     void 手動再送() {

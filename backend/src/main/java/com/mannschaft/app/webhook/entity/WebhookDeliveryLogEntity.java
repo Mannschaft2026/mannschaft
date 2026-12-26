@@ -143,6 +143,24 @@ public class WebhookDeliveryLogEntity extends BaseEntity {
     }
 
     /**
+     * 送信待ち・送信中の行を、送らずに FAILED で終える（期限切れ・宛先の停止や削除・公開範囲の変更）。
+     * 宛先の失敗ではないので、呼び出し側は {@link WebhookEndpointEntity#recordFinalFailure} を呼ばない。
+     *
+     * @param reason 分類した文言
+     * @throws IllegalStateException 既に終わっているとき
+     */
+    public void markDiscarded(String reason) {
+        if (deliveryStatus == DeliveryStatus.SUCCESS || deliveryStatus == DeliveryStatus.FAILED) {
+            throw new IllegalStateException("終わった配信ログは変えられない: id=" + getId()
+                    + " status=" + deliveryStatus);
+        }
+        this.deliveryStatus = DeliveryStatus.FAILED;
+        this.errorMessage = reason;
+        this.nextAttemptAt = null;
+        releaseClaim();
+    }
+
+    /**
      * FAILED の行を手動で送り直す。同じ event_id のまま、再送回数を最初から数え直す。
      *
      * @throws IllegalStateException FAILED でないとき

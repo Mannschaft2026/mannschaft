@@ -8,6 +8,7 @@ import com.mannschaft.app.membership.event.MemberLeftReliableEvent;
 import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.role.dto.BlockRequest;
 import com.mannschaft.app.role.dto.RoleChangeRequest;
+import com.mannschaft.app.role.event.RolePurgeEventListener;
 import com.mannschaft.app.role.service.BlockService;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 import com.mannschaft.app.role.service.RoleService;
@@ -50,6 +51,7 @@ class MembershipReliableEventIT extends InviteAcceptanceItSupport {
     @Autowired private SupporterService supporterService;
     @Autowired private TeamVisibilityTransitionFacade visibilityFacade;
     @Autowired private PlatformAccountAffiliationPolicy affiliationPolicy;
+    @Autowired private RolePurgeEventListener rolePurgeEventListener;
 
     private final List<Scope> eventScopes = new ArrayList<>();
     private final List<AutoCloseable> recorders = new ArrayList<>();
@@ -189,6 +191,18 @@ class MembershipReliableEventIT extends InviteAcceptanceItSupport {
 
         Long purged = member(scope);
         assertLeftOnce(scope, purged, () -> roleService.removeMemberWithoutAdminCheck(scope.id(), type, purged));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TEAM", "ORGANIZATION"})
+    @DisplayName("退会の物理削除で users 行が消えた後に整理が走っても、退出が 1 件発行される")
+    void users行を消した後の退会整理でも退出が1件(String type) {
+        Scope scope = eventScope(type);
+        Long purged = member(scope);
+        // 本番の順: AccountPurgeService が users 行を消して commit し、その後に role ドメインの整理が走る
+        jdbc.update("DELETE FROM users WHERE id = ?", purged);
+
+        assertLeftOnce(scope, purged, () -> assertThat(rolePurgeEventListener.retryPurge(purged)).isTrue());
     }
 
     @Test

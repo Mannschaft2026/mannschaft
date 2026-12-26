@@ -399,6 +399,25 @@ public class AsyncConfig {
     }
 
     /**
+     * 送信 Webhook 専用スレッドプール（F09.9。{@code WebhookDeliveryDispatcher}）。
+     *
+     * <p>1件の送信が最長30秒スレッドを占めるため、監査ログや通知が相乗りする {@code event-pool} とは分ける。
+     * 溢れた依頼は捨ててよい。送信待ちは DB にあり、動いている worker か5秒ごとの poller が拾う。</p>
+     */
+    @Bean("webhook-delivery-pool")
+    public Executor webhookDeliveryPool() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(4);
+        executor.setMaxPoolSize(8);
+        executor.setQueueCapacity(0);
+        executor.setThreadNamePrefix("webhook-delivery-");
+        executor.setTaskDecorator(new MdcTaskDecorator());
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.DiscardPolicy());
+        executor.initialize();
+        return executor;
+    }
+
+    /**
      * 外部 AI API 呼び出し専用スレッドプール（Issue #2990 L4 検分是正）。
      *
      * <p>{@link com.mannschaft.app.errorreport.service.ErrorReportAiAnalysisAsyncRunner#analyzeAsync}
