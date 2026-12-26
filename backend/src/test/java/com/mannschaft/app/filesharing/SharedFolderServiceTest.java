@@ -3,17 +3,21 @@ package com.mannschaft.app.filesharing;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.filesharing.dto.CreateFolderRequest;
 import com.mannschaft.app.filesharing.dto.FolderResponse;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderAccessGuard;
+import com.mannschaft.app.filesharing.service.SharedFolderNameValidator;
 import com.mannschaft.app.filesharing.service.SharedFolderService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -25,6 +29,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -60,6 +66,10 @@ class SharedFolderServiceTest {
     @Mock
     private SharedFolderAccessGuard folderAccessGuard;
 
+    /** CMP-261224-1829: 作成時の名前の重複判定。判定の中身は SharedFolderNameValidatorTest が担う。 */
+    @Mock
+    private SharedFolderNameValidator folderNameValidator;
+
     @InjectMocks
     private SharedFolderService sharedFolderService;
 
@@ -85,15 +95,25 @@ class SharedFolderServiceTest {
             FolderResponse response = new FolderResponse(FOLDER_ID, "TEAM", TEAM_ID, null, null,
                     null, "新フォルダ", "説明", USER_ID, null, null, null, null);
 
-            given(folderRepository.existsByParentIdAndName(null, "新フォルダ")).willReturn(false);
             given(folderRepository.save(any(SharedFolderEntity.class))).willReturn(savedEntity);
             given(fileSharingMapper.toFolderResponse(savedEntity)).willReturn(response);
 
             // When
             FolderResponse result = sharedFolderService.createTeamFolder(TEAM_ID, USER_ID, request);
 
-            // Then
+            // Then: 認可 → 名前判定 → 保存の順で、判定と保存に同じ組み立て済みエンティティを渡す（CMP-261224-1829）
             assertThat(result.getName()).isEqualTo("新フォルダ");
+            ArgumentCaptor<SharedFolderEntity> judged = ArgumentCaptor.forClass(SharedFolderEntity.class);
+            InOrder order = inOrder(scopeContentAccessGate, folderNameValidator, folderRepository);
+            order.verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, TEAM_ID, "TEAM");
+            order.verify(folderNameValidator).requireUniqueAmongSiblings(judged.capture());
+            order.verify(folderRepository).save(judged.getValue());
+            assertThat(judged.getValue().getScopeType()).isEqualTo(FileScopeType.TEAM);
+            assertThat(judged.getValue().getTeamId()).isEqualTo(TEAM_ID);
+            assertThat(judged.getValue().getParentId()).isNull();
+            assertThat(judged.getValue().getName()).isEqualTo("新フォルダ");
+            // ルート直下で全スコープ横断の照会を使わない
+            verify(folderRepository, never()).existsByParentIdAndName(any(), anyString());
         }
 
         @Test
@@ -103,13 +123,29 @@ class SharedFolderServiceTest {
             CreateFolderRequest request = new CreateFolderRequest(
                     "重複フォルダ", null, null, "TEAM", null, null, null);
 
-            given(folderRepository.existsByParentIdAndName(null, "重複フォルダ")).willReturn(true);
+            willThrow(new BusinessException(FileSharingErrorCode.FOLDER_NAME_DUPLICATE))
+                    .given(folderNameValidator).requireUniqueAmongSiblings(any(SharedFolderEntity.class));
 
-            // When & Then
+            // When & Then: 判定の 409 をそのまま伝播し、保存しない
             assertThatThrownBy(() -> sharedFolderService.createTeamFolder(TEAM_ID, USER_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(FileSharingErrorCode.FOLDER_NAME_DUPLICATE));
+            verify(folderRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("認可で拒否したときは名前判定も保存もしない（CMP-261224-1829）")
+        void 認可拒否_名前判定しない() {
+            CreateFolderRequest request = new CreateFolderRequest(
+                    "新フォルダ", null, null, "TEAM", null, null, null);
+            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .given(scopeContentAccessGate).checkMembershipForWrite(USER_ID, TEAM_ID, "TEAM");
+
+            assertThatThrownBy(() -> sharedFolderService.createTeamFolder(TEAM_ID, USER_ID, request))
+                    .isInstanceOf(BusinessException.class);
+            verify(folderNameValidator, never()).requireUniqueAmongSiblings(any());
+            verify(folderRepository, never()).save(any());
         }
 
         @Test
@@ -124,7 +160,6 @@ class SharedFolderServiceTest {
                     .scopeType(FileScopeType.TEAM).teamId(TEAM_ID).parentId(PARENT_FOLDER_ID)
                     .name("子フォルダ").createdBy(USER_ID).build();
             given(folderRepository.findById(PARENT_FOLDER_ID)).willReturn(Optional.of(parent));
-            given(folderRepository.existsByParentIdAndName(PARENT_FOLDER_ID, "子フォルダ")).willReturn(false);
             given(folderRepository.save(any(SharedFolderEntity.class))).willReturn(savedEntity);
             given(fileSharingMapper.toFolderResponse(savedEntity)).willReturn(
                     new FolderResponse(FOLDER_ID, "TEAM", TEAM_ID, null, null,
@@ -132,8 +167,13 @@ class SharedFolderServiceTest {
 
             sharedFolderService.createTeamFolder(TEAM_ID, USER_ID, request);
 
-            // 判定材料は親フォルダ実体・作成先スコープ種別・作成先スコープ ID の 3 点である。
-            verify(folderAccessGuard).requireParentWithinScope(parent, FileScopeType.TEAM, TEAM_ID);
+            // 判定材料は親フォルダ実体・作成先スコープ種別・作成先スコープ ID の 3 点である。親の確認が名前判定より先。
+            ArgumentCaptor<SharedFolderEntity> judged = ArgumentCaptor.forClass(SharedFolderEntity.class);
+            InOrder order = inOrder(folderAccessGuard, folderNameValidator, folderRepository);
+            order.verify(folderAccessGuard).requireParentWithinScope(parent, FileScopeType.TEAM, TEAM_ID);
+            order.verify(folderNameValidator).requireUniqueAmongSiblings(judged.capture());
+            order.verify(folderRepository).save(judged.getValue());
+            assertThat(judged.getValue().getParentId()).isEqualTo(PARENT_FOLDER_ID);
         }
 
         @Test
@@ -153,6 +193,7 @@ class SharedFolderServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+            verify(folderNameValidator, never()).requireUniqueAmongSiblings(any());
             verify(folderRepository, never()).save(any());
         }
     }

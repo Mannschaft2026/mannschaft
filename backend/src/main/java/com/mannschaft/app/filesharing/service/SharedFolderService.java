@@ -59,6 +59,8 @@ public class SharedFolderService {
     private final FolderScopeAccessGuard folderScopeAccessGuard;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final SharedFolderAccessGuard folderAccessGuard;
+    /** CMP-261224-1829: 作成時の名前の重複判定（ルート直下は作成先スコープの中だけで見る）。 */
+    private final SharedFolderNameValidator folderNameValidator;
 
     /**
      * チームのルートフォルダ一覧を取得する。
@@ -151,8 +153,6 @@ public class SharedFolderService {
     public FolderResponse createTeamFolder(Long teamId, Long userId, CreateFolderRequest request) {
         scopeContentAccessGate.checkMembershipForWrite(userId, teamId, "TEAM");
         checkParentWithinScope(request.getParentId(), FileScopeType.TEAM, teamId);
-        validateFolderNameUnique(request.getParentId(), request.getName());
-
         SharedFolderEntity entity = SharedFolderEntity.builder()
                 .scopeType(FileScopeType.TEAM)
                 .teamId(teamId)
@@ -163,6 +163,7 @@ public class SharedFolderService {
                 .downloadDisabled(Boolean.TRUE.equals(request.getDownloadDisabled()))
                 .createdBy(userId)
                 .build();
+        folderNameValidator.requireUniqueAmongSiblings(entity);
 
         SharedFolderEntity saved = folderRepository.save(entity);
         log.info("チームフォルダ作成: teamId={}, folderId={}", teamId, saved.getId());
@@ -184,8 +185,6 @@ public class SharedFolderService {
     public FolderResponse createOrgFolder(Long organizationId, Long userId, CreateFolderRequest request) {
         scopeContentAccessGate.checkMembershipForWrite(userId, organizationId, "ORGANIZATION");
         checkParentWithinScope(request.getParentId(), FileScopeType.ORGANIZATION, organizationId);
-        validateFolderNameUnique(request.getParentId(), request.getName());
-
         SharedFolderEntity entity = SharedFolderEntity.builder()
                 .scopeType(FileScopeType.ORGANIZATION)
                 .organizationId(organizationId)
@@ -196,6 +195,7 @@ public class SharedFolderService {
                 .downloadDisabled(Boolean.TRUE.equals(request.getDownloadDisabled()))
                 .createdBy(userId)
                 .build();
+        folderNameValidator.requireUniqueAmongSiblings(entity);
 
         SharedFolderEntity saved = folderRepository.save(entity);
         log.info("組織フォルダ作成: organizationId={}, folderId={}", organizationId, saved.getId());
@@ -216,8 +216,6 @@ public class SharedFolderService {
     @Transactional
     public FolderResponse createPersonalFolder(Long userId, CreateFolderRequest request) {
         checkParentWithinScope(request.getParentId(), FileScopeType.PERSONAL, userId);
-        validateFolderNameUnique(request.getParentId(), request.getName());
-
         SharedFolderEntity entity = SharedFolderEntity.builder()
                 .scopeType(FileScopeType.PERSONAL)
                 .userId(userId)
@@ -228,6 +226,7 @@ public class SharedFolderService {
                 .downloadDisabled(Boolean.TRUE.equals(request.getDownloadDisabled()))
                 .createdBy(userId)
                 .build();
+        folderNameValidator.requireUniqueAmongSiblings(entity);
 
         SharedFolderEntity saved = folderRepository.save(entity);
         log.info("個人フォルダ作成: userId={}, folderId={}", userId, saved.getId());
@@ -263,8 +262,6 @@ public class SharedFolderService {
     @Transactional
     public FolderResponse createTournamentScopedFolder(FileScopeType scopeType, Long organizationId,
                                                        Long scopeRefId, Long userId, CreateFolderRequest request) {
-        validateFolderNameUnique(request.getParentId(), request.getName());
-
         SharedFolderEntity entity = SharedFolderEntity.builder()
                 .scopeType(scopeType)
                 .organizationId(organizationId)
@@ -274,6 +271,7 @@ public class SharedFolderService {
                 .description(request.getDescription())
                 .createdBy(userId)
                 .build();
+        folderNameValidator.requireUniqueAmongSiblings(entity);
 
         SharedFolderEntity saved = folderRepository.save(entity);
         log.info("大会フォルダ作成: scopeType={}, orgId={}, scopeRefId={}, folderId={}",
@@ -491,10 +489,4 @@ public class SharedFolderService {
 
     /**
      * 同一親配下のフォルダ名重複をチェックする。
-     */
-    private void validateFolderNameUnique(Long parentId, String name) {
-        if (folderRepository.existsByParentIdAndName(parentId, name)) {
-            throw new BusinessException(FileSharingErrorCode.FOLDER_NAME_DUPLICATE);
-        }
-    }
-}
+     */}

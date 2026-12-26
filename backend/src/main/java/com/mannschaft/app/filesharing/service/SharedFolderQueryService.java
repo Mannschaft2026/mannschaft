@@ -71,6 +71,8 @@ public class SharedFolderQueryService {
     private final SharedFileQuotaService sharedFileQuotaService;
     private final SharedFileVersionRepository versionRepository;
     private final StorageAclService storageAclService;
+    /** CMP-261224-1829: 作成時の名前の重複判定（ルート直下は作成先スコープの中だけで見る）。 */
+    private final SharedFolderNameValidator folderNameValidator;
 
     /** パンくず構築時の祖先探索の深さ上限（循環・異常データ防御）。 */
     private static final int MAX_BREADCRUMB_DEPTH = 50;
@@ -210,7 +212,6 @@ public class SharedFolderQueryService {
         authorizeScopeView(scopeType, scopeId, userId);
         // 認可根治 Wave7: parentId 指定時は親が同一スコープであることを検証する（接ぎ木封鎖）。
         checkParentWithinScope(request.getParentId(), FileScopeType.valueOf(scopeType), scopeId, userId);
-        validateFolderNameUnique(request.getParentId(), request.getName());
 
         FileScopeType type = FileScopeType.valueOf(scopeType);
         var builder = SharedFolderEntity.builder()
@@ -229,7 +230,11 @@ public class SharedFolderQueryService {
             default -> throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
         }
 
-        SharedFolderEntity saved = folderRepository.save(builder.build());
+        SharedFolderEntity unsaved = builder.build();
+        // CMP-261224-1829: 認可・親の検証の後、組み立てたフォルダの作成先スコープの中だけで名前の重複を判定する。
+        folderNameValidator.requireUniqueAmongSiblings(unsaved);
+
+        SharedFolderEntity saved = folderRepository.save(unsaved);
         log.info("フォルダ作成(汎用EP): scopeType={}, scopeId={}, folderId={}", scopeType, scopeId, saved.getId());
 
         Map<Long, String> nameMap = resolveDisplayNames(saved, List.of(), List.of());
@@ -719,11 +724,5 @@ public class SharedFolderQueryService {
     private SharedFolderEntity findFolderOrThrow(Long folderId) {
         return folderRepository.findById(folderId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND));
-    }
-
-    private void validateFolderNameUnique(Long parentId, String name) {
-        if (folderRepository.existsByParentIdAndName(parentId, name)) {
-            throw new BusinessException(FileSharingErrorCode.FOLDER_NAME_DUPLICATE);
-        }
     }
 }

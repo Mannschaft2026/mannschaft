@@ -1137,16 +1137,23 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
         /**
          * 作成先スコープの中で、ルート直下に同名（未削除）があるか。
          *
-         * <p>試練では、今ある唯一の照会 {@code existsByParentIdAndName(null, name)}（全スコープ横断）を呼ぶ＝赤。
-         * 出陣で {@code SharedFolderNameValidator} が使うスコープ別の exists（TEAM: scope_type・team_id、ORGANIZATION:
+         * <p>{@code SharedFolderNameValidator} が使うスコープ別の exists（TEAM: scope_type・team_id、ORGANIZATION:
          * scope_type・organization_id・scope_ref_id IS NULL、PERSONAL: scope_type・user_id、大会系: scope_type・
-         * organization_id・scope_ref_id）に置き換える前提。</p>
+         * organization_id・scope_ref_id）を実 DB で呼ぶ（試練では全スコープ横断の {@code existsByParentIdAndName(null, name)}
+         * を呼んで赤だった）。</p>
          */
         private boolean rootNameTakenInScope(FileScopeType type, Long teamId, Long orgId, Long userId, Long refId,
                                              String name) {
             em.flush();
             em.clear();
-            return folderRepository.existsByParentIdAndName(null, name);
+            return switch (type) {
+                case TEAM -> folderRepository.existsByScopeTypeAndTeamIdAndParentIdIsNullAndName(type, teamId, name);
+                case ORGANIZATION -> folderRepository
+                        .existsByScopeTypeAndOrganizationIdAndScopeRefIdIsNullAndParentIdIsNullAndName(type, orgId, name);
+                case PERSONAL -> folderRepository.existsByScopeTypeAndUserIdAndParentIdIsNullAndName(type, userId, name);
+                case TOURNAMENT, TOURNAMENT_DIVISION -> folderRepository
+                        .existsByScopeTypeAndOrganizationIdAndScopeRefIdAndParentIdIsNullAndName(type, orgId, refId, name);
+            };
         }
 
         private void assertQueryShape(NamedCall call, String scopeColumn, boolean compareTotals) throws Exception {
