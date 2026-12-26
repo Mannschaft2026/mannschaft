@@ -265,7 +265,9 @@ class FamilyScopeContractIT extends AbstractMySqlIntegrationTest {
             Long tossId = insertCoinToss(teamAId, memberAId);
 
             setAuthentication(adminBId);
-            mockMvc.perform(post("/api/v1/teams/{teamId}/coin-toss/{id}/share", teamBId, tossId))
+            mockMvc.perform(post("/api/v1/teams/{teamId}/coin-toss/{id}/share", teamBId, tossId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("channelId", 1L))))
                     .andExpect(status().isNotFound())
                     .andExpect(jsonPath("$.error.code").value("FAMILY_008"));
         }
