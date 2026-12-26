@@ -1,0 +1,22 @@
+{
+  "scope_pages": {
+    "annual_plan": {
+      "copied_badge": "복사됨",
+      "shift_note": "({note})",
+      "nth_weekday": {
+        "1": "1번째 {weekday}요일",
+        "2": "2번째 {weekday}요일",
+        "3": "3번째 {weekday}요일",
+        "4": "4번째 {weekday}요일",
+        "5": "5번째 {weekday}요일"
+      },
+      "moved_to_last": "{note}, 마지막 {weekday}요일로 조정"
+    },
+    "budget": {
+      "load_error": "예산 정보를 불러오지 못했습니다",
+      "total_income": "수입 합계",
+      "total_expense": "지출 합계",
+      "empty": "예산 데이터가 없습니다"
+    }
+  }
+}
