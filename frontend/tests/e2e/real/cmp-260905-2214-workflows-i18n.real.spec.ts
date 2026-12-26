@@ -10,6 +10,8 @@
  *     押印必須の申請は印鑑を選んで承認でき、印鑑の無い人には作成画面への導線が出る
  *   - チーム側の3ページ（一覧・テンプレート・詳細）と /incidents の見出し・戻るリンクが、6言語で訳で出る
  *   - 360px 幅で、長い1語の題名・テンプレート名・コメントの URL があっても、画面の横にはみ出さない
+ *   - 申請を見られるのは申請者・承認者（番が来ていない段を含む）・管理者だけで、無関係の一般メンバーは一覧に出ず、
+ *     詳細・コメント・添付の API は 404 になる
  *   - ロール横断: チームの一般メンバーは一覧を見られるがテンプレートの管理の操作は出ない。部外者・SYSTEM_ADMIN・
  *     未ログインは、URL を直打ちしても申請とテンプレートの情報を得られない
  *
@@ -342,6 +344,8 @@ test.describe('2段の承認と押印（専用の利用者とチーム）', () =
   let owner: Actor | undefined
   let first: Actor | undefined
   let second: Actor | undefined
+  /** 申請者でも承認者でもない一般メンバー。 */
+  let outsider: Actor | undefined
   let team: WorldScope | undefined
   const templates: number[] = []
   const requests: number[] = []
@@ -353,9 +357,11 @@ test.describe('2段の承認と押印（専用の利用者とチーム）', () =
     owner = await createActor('wfowner')
     first = await createActor('wffirst')
     second = await createActor('wfsecond')
+    outsider = await createActor('wfother')
     team = await createTeam(owner, `wf ${Date.now()}`, 'MEMBERS_AND_ABOVE', LEDGER)
     await joinAsMember('teams', owner, team.slug, first)
     await joinAsMember('teams', owner, team.slug, second)
+    await joinAsMember('teams', owner, team.slug, outsider)
   })
 
   test.afterAll(async () => {
@@ -372,7 +378,7 @@ test.describe('2段の承認と押印（専用の利用者とチーム）', () =
       for (const seal of seals) await remove(first, `/api/v1/users/${first.id}/seals/${seal.sealId}`, 204)
     }
     if (team) await remove(owner!, `/api/v1/teams/${team.slug}`, 204)
-    for (const actor of [second, first, owner]) {
+    for (const actor of [outsider, second, first, owner]) {
       if (actor) await remove(actor, '/api/v1/users/me', 200, { currentPassword: actor.password })
     }
     if (failed.length === 0) writeAssets([], LEDGER)
@@ -464,6 +470,73 @@ test.describe('2段の承認と押印（専用の利用者とチーム）', () =
       await expect(mainOf(sealed.page)).toContainText(common.status_approved!)
     } finally {
       for (const opened of [admin, sealed, unsealed]) await opened.context.close()
+    }
+  })
+
+  test('申請者でも承認者でもない一般メンバーには申請が見えず、承認者は番が来る前でも見られる', async ({ browser }) => {
+    const stamp = Date.now()
+    const title = `可視性 ${stamp}`
+    const ownTitle = `本人の申請 ${stamp}`
+    const body = `可視性のコメント ${stamp}`
+    const templateId = (await must(owner!, 'POST', `${teamApi()}/workflow-templates`, {
+      name: `可視性 ${stamp}`,
+      isSealRequired: false,
+      steps: [first!, second!].map((actor, index) => ({
+        stepOrder: index + 1, name: `step ${index + 1}`, approvalType: 'ALL', approverType: 'USER',
+        approverUserIds: JSON.stringify([actor.id]),
+      })),
+    })).data.id as number
+    templates.push(templateId)
+    const create = async (actor: Actor, requestTitle: string) => {
+      const created = await must(actor, 'POST', `${teamApi()}/workflow-requests`, { templateId, title: requestTitle })
+      const id = created.data.id as number
+      requests.push(id)
+      return id
+    }
+    const id = await create(owner!, title)
+    await must(owner!, 'POST', `${teamApi()}/workflow-requests/${id}/submit`)
+    await must(owner!, 'POST', `/api/v1/workflow-requests/${id}/comments`, { body })
+    await create(outsider!, ownTitle)
+
+    const link = (page: Page, name: string) => page.getByRole('link', { name, exact: true })
+    const other = await openAs(browser, outsider!)
+    try {
+      // 一覧: 自分の申請だけが出て、件数にも他人の申請を数えない
+      await open(other.page, base(), 'ja')
+      await expect(link(other.page, ownTitle)).toBeVisible({ timeout: 60_000 })
+      await expect(link(other.page, title)).toHaveCount(0)
+      expect((await must(outsider!, 'GET', `${teamApi()}/workflow-requests`)).meta.total).toBe(1)
+
+      // 詳細の直打ち: 404 になり、題名・承認者名・コメント本文が出ない
+      const response = other.page.waitForResponse(
+        (r) => r.request().method() === 'GET' && r.url().endsWith(`/workflow-requests/${id}`), { timeout: 60_000 },
+      )
+      await open(other.page, `${base()}/${id}`, 'ja')
+      expect((await response).status()).toBe(404)
+      await expect(other.page.getByTestId('load-error-state')).toBeVisible({ timeout: 30_000 })
+      for (const hidden of [title, body, first!.nickname, second!.nickname, '検証 wffirst', '検証 wfsecond']) {
+        await expect(other.page.locator('body')).not.toContainText(hidden)
+      }
+      for (const path of ['comments', 'attachments']) {
+        const direct = await apiAs(outsider!, 'GET', `/api/v1/workflow-requests/${id}/${path}`)
+        expect(direct.status, path).toBe(404)
+      }
+    } finally {
+      await other.context.close()
+    }
+
+    // 1段目の承認者と、まだ番が来ていない2段目の承認者
+    for (const approver of [first!, second!]) {
+      const opened = await openAs(browser, approver)
+      try {
+        await open(opened.page, base(), 'ja')
+        await expect(link(opened.page, title)).toBeVisible({ timeout: 60_000 })
+        await link(opened.page, title).click()
+        await expect(opened.page.getByRole('heading', { name: title, exact: true })).toBeVisible({ timeout: 60_000 })
+        await expect(mainOf(opened.page)).toContainText(body)
+      } finally {
+        await opened.context.close()
+      }
     }
   })
 
