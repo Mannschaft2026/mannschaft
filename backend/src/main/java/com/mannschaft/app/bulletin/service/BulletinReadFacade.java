@@ -27,6 +27,7 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class BulletinReadFacade {
     private final BulletinThreadService threadService;
+    private final BulletinThreadAuthorMasker authorMasker;
     private final BulletinAttachmentService attachmentService;
     private final BulletinAccessGuard accessGuard;
     private final ContentVisibilityChecker visibilityChecker;
@@ -43,14 +44,14 @@ public class BulletinReadFacade {
         var metadata = threadService.getReadMetadata(threadId);
         if (!metadata.scopeType().equals(type.name()) || !Objects.equals(metadata.scopeId(), scopeId)) throw notFound();
         assertReadable(metadata, viewer);
-        return threadService.getThread(type, scopeId, threadId, viewer);
+        return authorMasker.mask(threadService.getThread(type, scopeId, threadId, viewer));
     }
 
     public ThreadResponse getThreadGlobal(Long threadId, Long viewer) {
         var metadata = threadService.getReadMetadata(threadId);
         assertTournamentReadable(metadata, viewer, BulletinErrorCode.THREAD_NOT_FOUND);
         assertReadable(metadata, viewer);
-        return threadService.getThreadGlobal(threadId, viewer);
+        return authorMasker.mask(threadService.getThreadGlobal(threadId, viewer));
     }
 
     public BulletinThreadService.PreviewMetadata getPreviewMetadata(Long threadId, Long viewer) {
@@ -80,7 +81,7 @@ public class BulletinReadFacade {
         if (!isManaged(metadata) || !metadata.scopeType().equals(type.name())
                 || !Objects.equals(metadata.scopeId(), scopeId)) throw notFound();
         assertReadableDelegated(metadata, viewer, delegatedRole);
-        return announcementPreviewReader.readThread(type, scopeId, threadId, viewer);
+        return authorMasker.mask(announcementPreviewReader.readThread(type, scopeId, threadId, viewer));
     }
 
     public List<AttachmentResponse> listThreadAttachments(Long threadId, Long viewer) {

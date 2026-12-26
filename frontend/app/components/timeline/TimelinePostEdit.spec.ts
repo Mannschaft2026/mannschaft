@@ -8,7 +8,7 @@ import TimelineFeed from './TimelineFeed.vue'
 
 const apiMock = vi.fn()
 const errorMock = vi.fn()
-const auth = reactive({ currentUser: { id: 7 } as { id: number } | null })
+const auth = reactive({ currentUser: { id: 7 } as { id: number | null } | null })
 const role = ref<'ADMIN' | 'MEMBER' | null>('MEMBER')
 const permitted = ref(false)
 const loadPermissions = vi.fn(async () => ({ ok: true as const }))
@@ -146,6 +146,14 @@ describe('タイムラインの通常本人投稿の本文編集', () => {
     const wrapper = await mountEditor(value)
     expect(wrapper.find('[data-testid="timeline-post-edit"]').exists()).toBe(false)
     expect(apiMock).not.toHaveBeenCalled()
+  })
+
+  it('退会作者と ID 未確定の閲覧者がともに null でも編集入口を出さない', async () => {
+    const value = post()
+    value.author.userId = null
+    auth.currentUser = { id: null }
+    const wrapper = await mountEditor(value)
+    expect(wrapper.find('[data-testid="timeline-post-edit"]').exists()).toBe(false)
   })
 
   it('通常 SOCIAL_PROFILE 投稿の入口は実効ユーザー本人だけに許可する', async () => {

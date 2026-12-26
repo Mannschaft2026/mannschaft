@@ -151,6 +151,123 @@
       "notify_guardians_toggle": "보호자에게도 알리기",
       "dismissed_at": "해산 완료（{sentAt} 발송）",
       "unsent_warning": "「{eventName}」이(가) 종료되었지만 해산 알림이 발송되지 않았습니다."
+    },
+    "page": {
+      "title": "이벤트",
+      "create": "이벤트 만들기",
+      "edit_title": "이벤트 편집",
+      "unnamed": "이벤트 #{id}",
+      "load_failed": "이벤트 정보를 불러오지 못했습니다",
+      "delete_confirm": "이 이벤트를 삭제하시겠습니까?",
+      "deleted": "이벤트를 삭제했습니다",
+      "delete_failed": "삭제하지 못했습니다",
+      "updated": "이벤트를 업데이트했습니다",
+      "created": "이벤트를 만들었습니다",
+      "people": "{count}명",
+      "yes": "예",
+      "no": "아니요",
+      "all": "전체",
+      "field": {
+        "name": "이벤트 이름",
+        "name_placeholder": "이벤트 제목",
+        "name_required": "이벤트 이름은 필수입니다",
+        "slug": "슬러그",
+        "slug_placeholder": "URL용 식별자(선택)",
+        "summary": "개요",
+        "summary_placeholder": "이벤트 개요 설명",
+        "venue": "장소",
+        "venue_name": "장소 이름",
+        "venue_name_placeholder": "개최 장소",
+        "venue_address": "장소 주소",
+        "address_placeholder": "주소",
+        "registration_starts_at": "접수 시작 일시",
+        "registration_ends_at": "접수 마감 일시",
+        "capacity": "정원",
+        "no_limit": "제한 없음",
+        "requires_approval": "승인제"
+      },
+      "column": {
+        "status": "상태",
+        "participants": "참가자",
+        "registration_start": "접수 시작",
+        "registration_end": "접수 마감",
+        "created": "생성일",
+        "actions": "작업",
+        "type": "유형",
+        "checked_in_at": "체크인 일시",
+        "note": "메모",
+        "user_id": "사용자 ID",
+        "quantity": "수량",
+        "registered": "등록일",
+        "item_title": "제목",
+        "speaker": "발표자",
+        "start": "시작",
+        "end": "종료",
+        "location": "장소",
+        "person_name": "이름",
+        "answer": "답변",
+        "comment": "댓글",
+        "answered_at": "답변 일시",
+        "checkin_count": "체크인 수"
+      },
+      "tab": {
+        "checkins": "체크인",
+        "timetable": "타임테이블"
+      },
+      "empty": {
+        "checkins": "체크인이 없습니다",
+        "participants": "참가자가 없습니다",
+        "timetable": "타임테이블이 없습니다",
+        "answers": "아직 답변이 없습니다"
+      },
+      "action": {
+        "publish": "공개",
+        "close": "접수 마감",
+        "reopen": "접수 재개",
+        "cancel": "이벤트 취소"
+      },
+      "notice": {
+        "publish_confirm": "이 이벤트를 공개하시겠습니까?",
+        "published": "이벤트를 공개했습니다",
+        "publish_failed": "공개하지 못했습니다",
+        "cancel_confirm": "이 이벤트를 취소하시겠습니까?",
+        "cancelled": "이벤트를 취소했습니다",
+        "cancel_failed": "취소하지 못했습니다",
+        "registration_closed": "접수를 마감했습니다",
+        "close_failed": "접수를 마감하지 못했습니다",
+        "registration_reopened": "접수를 재개했습니다",
+        "reopen_failed": "접수를 재개하지 못했습니다",
+        "approved": "참가를 승인했습니다",
+        "approve_failed": "승인하지 못했습니다",
+        "rejected": "참가를 거절했습니다",
+        "reject_failed": "거절하지 못했습니다",
+        "answer_failed": "답변을 보내지 못했습니다",
+        "reminded": "주최자에게 리마인더 {count}회 발송됨"
+      },
+      "status": {
+        "DRAFT": "초안",
+        "PUBLISHED": "공개 중",
+        "REGISTRATION_OPEN": "접수 중",
+        "REGISTRATION_CLOSED": "접수 마감",
+        "IN_PROGRESS": "진행 중",
+        "COMPLETED": "종료",
+        "CANCELLED": "취소됨",
+        "CLOSED": "마감"
+      },
+      "registration_status": {
+        "PENDING": "보류 중",
+        "APPROVED": "승인됨",
+        "REJECTED": "거절됨",
+        "CANCELLED": "취소됨",
+        "WAITLISTED": "취소 대기"
+      },
+      "checkin_type": {
+        "STAFF_SCAN": "스태프 스캔",
+        "SELF": "셀프",
+        "ROLL_CALL": "점호",
+        "ROLL_CALL_BATCH": "일괄 점호",
+        "PROXY": "대리"
+      }
     }
   }
 }

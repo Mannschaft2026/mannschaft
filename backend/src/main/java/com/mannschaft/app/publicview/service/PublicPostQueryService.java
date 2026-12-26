@@ -374,7 +374,7 @@ public class PublicPostQueryService {
         String fullName = buildFullName(author);
         boolean isMinor = author != null && CareCategory.MINOR == author.getCareCategory();
         // 作者のユーザー行が引けない（退会受付中＝論理削除済み・パージ済み＝物理削除）なら退会者として扱い、
-        // 作者 ID を null にして「退会済みユーザー」固定にする。本名スナップショットも旧 ID 由来のハッシュも出さない
+        // 作者 ID を null にして共通の匿名ラベルにする。本名スナップショットも旧 ID 由来のハッシュも出さない
         // （CMP-261218-1621 裁可 4・AC-5。DB の作者列の孤児 ID は残すが、表示の判定には使わない）。
         boolean withdrawn = author == null;
         PostAuthor postAuthor = new PostAuthor(
