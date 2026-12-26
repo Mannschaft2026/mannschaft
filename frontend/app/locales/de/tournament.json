@@ -134,7 +134,9 @@
       "history_load_error": "Transfer-Historie konnte nicht geladen werden",
       "empty_tournaments": "Es gibt keine abgeschlossenen Turniere, aus denen Teams entsendet werden können",
       "empty_approve_tournaments": "Es gibt keine Turniere für die Zuordnung",
-      "empty_divisions": "Dieses Turnier hat keine Divisionen"
+      "empty_divisions": "Dieses Turnier hat keine Divisionen",
+      "unresolved_promotion_target": "Senden nicht möglich: Ohne übergeordnete Organisation gibt es kein Ziel",
+      "unresolved_relegation_target": "Senden nicht möglich: Das Team gehört nicht genau einem untergeordneten Verband an"
     },
     "roster": {
       "load_match": "Laden",

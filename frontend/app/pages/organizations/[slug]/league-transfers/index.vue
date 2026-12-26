@@ -206,9 +206,22 @@ function onSelectedTournamentChange() {
   return loadCandidates()
 }
 
-/** 取得し直した候補に居ないチームを選択に残さない。 */
+/**
+ * 送り先の組織が決まった候補だけを送り出せる。決まらないチームを含めると、BE は要求全体を失敗にする。
+ * 昇格の送り先指定は祖先組織しか通らず、未解決（上位組織が無い）には効かないため、両方向で同じ扱いにする。
+ */
+function isDispatchable(candidate: TransferCandidateResponse) {
+  return candidate.resolvedTargetOrganizationId != null
+}
+
+/** 選択のうち、候補にあって送り出せるチームだけを残す。 */
+function dispatchableIds(selected: number[], listed: TransferCandidateResponse[]) {
+  return selected.filter(id => listed.some(c => c.teamId === id && isDispatchable(c)))
+}
+
+/** 取得し直した候補に居ないチーム・送り出せなくなったチームを選択に残さない。 */
 function keepListed(selected: Ref<number[]>, listed: TransferCandidateResponse[]) {
-  selected.value = selected.value.filter(id => listed.some(c => c.teamId === id))
+  selected.value = dispatchableIds(selected.value, listed)
 }
 
 async function loadCandidates() {
@@ -298,7 +311,7 @@ async function doPromote() {
   if (promoteSaving.value || !showPromoteDialog.value) return
   const tournamentId = selectedTournamentId.value
   // 応答を待つ間の選択の変更に影響されないよう、送る内容を写し取る
-  const teamIds = [...selectedPromotionIds.value]
+  const teamIds = dispatchableIds(selectedPromotionIds.value, promotionCandidates.value)
   if (!tournamentId || teamIds.length === 0) return
   promoteSaving.value = true
   const session = promoteDialogSession
@@ -330,7 +343,7 @@ async function doRelegate() {
   if (relegationSaving.value || !showRelegateDialog.value) return
   const tournamentId = selectedTournamentId.value
   // 応答を待つ間の選択の変更に影響されないよう、送る内容を写し取る
-  const teamIds = [...selectedRelegationIds.value]
+  const teamIds = dispatchableIds(selectedRelegationIds.value, relegationCandidates.value)
   if (!tournamentId || teamIds.length === 0) return
   relegationSaving.value = true
   const session = relegateDialogSession
@@ -463,8 +476,9 @@ function directionLabel(direction?: string): string {
 }
 
 // --- 選択チェックボックス ---
-function toggleCandidate(selected: number[], teamId: number | undefined) {
-  if (teamId === undefined) return
+function toggleCandidate(selected: number[], candidate: TransferCandidateResponse) {
+  const teamId = candidate.teamId
+  if (teamId === undefined || !isDispatchable(candidate)) return
   const idx = selected.indexOf(teamId)
   if (idx >= 0) {
     selected.splice(idx, 1)
@@ -600,18 +614,28 @@ watch(selectedTournamentId, onSelectedTournamentChange)
               v-for="c in promotionCandidates"
               :key="c.teamId"
               :for="`league-transfer-promotion-${c.teamId}`"
-              class="flex min-h-11 items-center gap-3 p-3 border border-surface-200 rounded-lg hover:bg-surface-50"
+              class="flex min-h-11 items-center gap-3 p-3 border border-surface-200 rounded-lg"
+              :class="isDispatchable(c) ? 'hover:bg-surface-50' : 'cursor-not-allowed'"
             >
               <Checkbox
                 :model-value="isCandidateSelected(selectedPromotionIds, c.teamId)"
                 :input-id="`league-transfer-promotion-${c.teamId}`"
                 binary
-                @change="toggleCandidate(selectedPromotionIds, c.teamId)"
+                :disabled="!isDispatchable(c)"
+                class="shrink-0"
+                @change="toggleCandidate(selectedPromotionIds, c)"
               />
-              <span class="flex-1">
+              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 <span class="font-medium">{{ $t('tournament.transfer.team') }} #{{ c.teamId }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ c.sourceDivisionName }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ $t('tournament.transfer.rank') }}: {{ c.finalRank ?? '-' }}</span>
+                <span
+                  v-if="!isDispatchable(c)"
+                  :data-testid="`league-transfer-unresolved-promotion-${c.teamId}`"
+                  class="mt-1 block text-sm text-orange-700 dark:text-orange-300"
+                >
+                  <i class="pi pi-exclamation-triangle mr-1" aria-hidden="true" />{{ $t('tournament.transfer.unresolved_promotion_target') }}
+                </span>
               </span>
             </label>
           </div>
@@ -639,18 +663,28 @@ watch(selectedTournamentId, onSelectedTournamentChange)
               v-for="c in relegationCandidates"
               :key="c.teamId"
               :for="`league-transfer-relegation-${c.teamId}`"
-              class="flex min-h-11 items-center gap-3 p-3 border border-surface-200 rounded-lg hover:bg-surface-50"
+              class="flex min-h-11 items-center gap-3 p-3 border border-surface-200 rounded-lg"
+              :class="isDispatchable(c) ? 'hover:bg-surface-50' : 'cursor-not-allowed'"
             >
               <Checkbox
                 :model-value="isCandidateSelected(selectedRelegationIds, c.teamId)"
                 :input-id="`league-transfer-relegation-${c.teamId}`"
                 binary
-                @change="toggleCandidate(selectedRelegationIds, c.teamId)"
+                :disabled="!isDispatchable(c)"
+                class="shrink-0"
+                @change="toggleCandidate(selectedRelegationIds, c)"
               />
-              <span class="flex-1">
+              <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 <span class="font-medium">{{ $t('tournament.transfer.team') }} #{{ c.teamId }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ c.sourceDivisionName }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ $t('tournament.transfer.rank') }}: {{ c.finalRank ?? '-' }}</span>
+                <span
+                  v-if="!isDispatchable(c)"
+                  :data-testid="`league-transfer-unresolved-relegation-${c.teamId}`"
+                  class="mt-1 block text-sm text-orange-700 dark:text-orange-300"
+                >
+                  <i class="pi pi-exclamation-triangle mr-1" aria-hidden="true" />{{ $t('tournament.transfer.unresolved_relegation_target') }}
+                </span>
               </span>
             </label>
           </div>

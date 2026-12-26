@@ -134,7 +134,9 @@
       "history_load_error": "No se pudo cargar el historial de ascensos y descensos",
       "empty_tournaments": "No hay torneos finalizados desde los que enviar equipos",
       "empty_approve_tournaments": "No hay torneos disponibles para la asignación",
-      "empty_divisions": "Este torneo no tiene divisiones"
+      "empty_divisions": "Este torneo no tiene divisiones",
+      "unresolved_promotion_target": "No se puede enviar: no hay organización superior configurada y falta el destino",
+      "unresolved_relegation_target": "No se puede enviar: el equipo no pertenece a una única asociación dependiente de esta organización"
     },
     "roster": {
       "load_match": "Cargar",

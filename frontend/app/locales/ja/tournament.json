@@ -134,7 +134,9 @@
       "history_load_error": "移籍履歴を取得できませんでした",
       "empty_tournaments": "送り出せる終了済みの大会がありません",
       "empty_approve_tournaments": "配属先にできる大会がありません",
-      "empty_divisions": "この大会にはディビジョンがありません"
+      "empty_divisions": "この大会にはディビジョンがありません",
+      "unresolved_promotion_target": "上位組織が設定されておらず送り先が決まらないため、送り出せません",
+      "unresolved_relegation_target": "配下の協会への所属が1つに定まらず送り先が決まらないため、送り出せません"
     },
     "roster": {
       "load_match": "読み込む",
