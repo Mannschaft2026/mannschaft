@@ -56,6 +56,11 @@ export function useRoleAccess(
    * 取得元スコープを持つのは、watchScope:false でスコープが変わっても自動では破棄されないため（資格は一致する間だけ使う）。
    */
   const confirmableAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
+  /**
+   * クイック確認の資格の世代。スコープが変わるたびに進め、切替前に出した要求の応答では資格を復元しない。
+   * watchScope:false では requestSeq を進めない（他の権限値の手動取得の契約を変えない）ため、資格の失効だけ別に数える。
+   */
+  let confirmableEpoch = 0
   const loading = ref(false)
   /**
    * ロール解決が完了したか（成功・失敗いずれでも true）。roleName=null は「読込中」「未所属」
@@ -101,6 +106,7 @@ export function useRoleAccess(
 
   async function runLoad(seq: number, requestedId: string): Promise<LoadResult> {
     const isCurrent = () => seq === requestSeq && resolvedId.value === requestedId
+    const epoch = confirmableEpoch
     loading.value = true
     let result: LoadResult
     try {
@@ -124,10 +130,13 @@ export function useRoleAccess(
           scopeId: requestedId,
           allowed: typeof response.data.canManageReservations === 'boolean' ? response.data.canManageReservations : null,
         }
-        confirmableAccess.value = {
-          scopeId: requestedId,
-          allowed: typeof response.data.canManageConfirmable === 'boolean' ? response.data.canManageConfirmable : null,
-        }
+        // 要求後にスコープが変わっていたら（元のスコープへ戻った場合を含む）資格は復元しない
+        confirmableAccess.value = epoch === confirmableEpoch
+          ? {
+              scopeId: requestedId,
+              allowed: typeof response.data.canManageConfirmable === 'boolean' ? response.data.canManageConfirmable : null,
+            }
+          : null
       }
       result = { ok: true }
     }
@@ -245,6 +254,14 @@ export function useRoleAccess(
     roleResolved.value = false
     roleLoadFailed.value = false
     loading.value = false
+  }
+  if (isRef(scopeId)) {
+    // 自動の再取得の有無（watchScope）とは分離して、スコープが変わったらクイック確認の資格を必ず失効させる
+    // （watchScope:false で A → B → A と戻っても、再取得するまで A の資格を復活させない）。
+    watch(scopeId, () => {
+      ++confirmableEpoch
+      confirmableAccess.value = null
+    }, { flush: 'sync' })
   }
   if (isRef(scopeId) && options.watchScope !== false) {
     watch(scopeId, (newId) => {

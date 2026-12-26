@@ -76,7 +76,7 @@
 
 ### 操作の資格は BE の判定値を `useRoleAccess` 経由で使う **【必須】**（CMP-261020-1531 PR-A2）
 
-BE の門と同じ判定値を `/me/permissions` が返す資格（`scopeAdminOrDeputy`・`canCreateVoteSession`・`canManageReservations`・`canManageConfirmable` など）は、画面・middleware・サイドバーでロールや権限名から組み立て直さず、`useRoleAccess()` が返す値を使う。`useRoleAccess` は API の値を優先し、明示的な false を代用の式で上書きしない。値を返さない旧 BE だけ代用の式を使う。取得結果を反映するたびに新しい値か null で上書きし、取得失敗・`invalidatePermissions()`（スコープ・本人の切替）では null に戻す（旧い true を残さない）。判定値は取得元スコープと組で持ち、`watchScope: false` でスコープが変わった後、再取得までは使わない（予約の `canManageReservationsFromApi`・クイック確認の `canManageConfirmable`）。
+BE の門と同じ判定値を `/me/permissions` が返す資格（`scopeAdminOrDeputy`・`canCreateVoteSession`・`canManageReservations`・`canManageConfirmable` など）は、画面・middleware・サイドバーでロールや権限名から組み立て直さず、`useRoleAccess()` が返す値を使う。`useRoleAccess` は API の値を優先し、明示的な false を代用の式で上書きしない。値を返さない旧 BE だけ代用の式を使う。取得結果を反映するたびに新しい値か null で上書きし、取得失敗・`invalidatePermissions()`（スコープ・本人の切替）では null に戻す（旧い true を残さない）。判定値は取得元スコープと組で持ち、`watchScope: false` でスコープが変わった後、再取得までは使わない（予約の `canManageReservationsFromApi`・クイック確認の `canManageConfirmable`。クイック確認はスコープが変わった時点で失効させ、元のスコープへ戻っても切替前の要求の応答でも復元しない）。
 
 - クイック確認（確認通知）の資格は `useRoleAccess().canManageConfirmable`（BE の `canManageConfirmable` = `hasAdminOrPermissionInScope(…, "SEND_NOTIFICATION")`。旧 BE は `isScopeAdmin || (DEPUTY_ADMIN && can('SEND_NOTIFICATION'))`）。サイドバーは access `'confirmable-manage'` で判定し（`isSidebarItemVisible` の ctx `canManageConfirmable`。メンバーレンズ中は出さない）、middleware `confirmable-notification-guard` と回覧板画面の案内は同じ値だけで判定する（レンズを受け取らない）。番人 `SidebarModuleReachabilityIT` が分岐の文字列と位置（許可リストの後・ロール段より前）を照合する。
 - テストで `useRoleAccess` をモックするときは、サイドバー・設定ハブが読む値（`canManageScope`・`canManageConfirmable` など）もモックに含める。

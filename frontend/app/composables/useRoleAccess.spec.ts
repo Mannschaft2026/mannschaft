@@ -426,4 +426,40 @@ describe('useRoleAccess.canManageConfirmable', () => {
     expect(access.canManageConfirmable.value).toBe(true)
     expect(apiMock).toHaveBeenLastCalledWith('/api/v1/teams/team-b/me/permissions')
   })
+
+  // Codex 第2回検分 中-2: watchScope:false でも、スコープが変わった時点で資格を失効させる（自動の再取得の有無とは分離）。
+  // 元のスコープへ戻っても、再取得するまで以前の資格を復活させない。切替前に出した要求の遅れた応答でも復元しない。
+  const WATCH_OFF_CASES = [
+    { label: '新 BE の副管理者（canManageConfirmable=true）', data: NEW_BE_DEPUTY },
+    { label: '旧 BE の ADMIN（代用の式で true）', data: { roleName: 'ADMIN', permissions: [] } },
+  ]
+
+  it.each(WATCH_OFF_CASES)('AC-1531-05(c) watchScope:false: $label で A → B → A と再取得なしで往復したら false（A の資格を復活させない）', async ({ data }) => {
+    apiMock.mockResolvedValue({ data })
+    const slug = ref('team-a')
+    const access = useRoleAccess('team', slug, { watchScope: false })
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    slug.value = 'team-b'
+    slug.value = 'team-a'
+    expect(access.canManageConfirmable.value).toBe(false)
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+  })
+
+  it.each(WATCH_OFF_CASES)('AC-1531-05(c) watchScope:false: $label で A の要求中に B → A と往復し、切替前の応答が遅れて届いても false', async ({ data }) => {
+    const first = deferred<{ data: Record<string, unknown> }>()
+    apiMock.mockReturnValueOnce(first.promise).mockResolvedValue({ data })
+    const slug = ref('team-a')
+    const access = useRoleAccess('team', slug, { watchScope: false })
+    const pending = access.loadPermissions()
+    slug.value = 'team-b'
+    slug.value = 'team-a'
+    first.resolve({ data })
+    await pending
+    await nextTick()
+    expect(access.canManageConfirmable.value).toBe(false)
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+  })
 })
