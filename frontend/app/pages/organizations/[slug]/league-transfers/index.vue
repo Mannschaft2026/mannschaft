@@ -179,12 +179,22 @@ async function loadApproveDivisions() {
 }
 
 // --- 候補チーム取得 ---
+/** 大会を変えたときは、前の大会の選択を持ち越さない。 */
+function onSelectedTournamentChange() {
+  selectedPromotionIds.value = []
+  selectedRelegationIds.value = []
+  return loadCandidates()
+}
+
+/** 取得し直した候補に居ないチームを選択に残さない。 */
+function keepListed(selected: Ref<number[]>, listed: TransferCandidateResponse[]) {
+  selected.value = selected.value.filter(id => listed.some(c => c.teamId === id))
+}
+
 async function loadCandidates() {
   // 大会 ID の比較だけでは A→B→A の最初の応答を弾けないため、世代で判定する
   const isLatest = candidatesGuard.next()
   const tId = selectedTournamentId.value
-  selectedPromotionIds.value = []
-  selectedRelegationIds.value = []
   if (!tId) {
     candidates.value = []
     candidatesLoading.value = false
@@ -200,10 +210,15 @@ async function loadCandidates() {
     ])
     if (!isLatest()) return
     candidates.value = [...(promotion.data ?? []), ...(relegation.data ?? [])]
+    keepListed(selectedPromotionIds, promotion.data ?? [])
+    keepListed(selectedRelegationIds, relegation.data ?? [])
   } catch {
     if (!isLatest()) return
     notification.error(t('tournament.transfer.candidates_load_error'))
     candidates.value = []
+    // 画面に出ていないチームを送れないようにする
+    selectedPromotionIds.value = []
+    selectedRelegationIds.value = []
     candidatesLoadFailed.value = true
   } finally {
     if (isLatest()) candidatesLoading.value = false
@@ -229,6 +244,17 @@ async function loadInbound() {
   }
 }
 
+// --- 送り出し後の候補の更新 ---
+/**
+ * 送信したチームだけを選択から外して、候補を取得し直す。
+ * 応答を待つ間に別の大会へ移っていたら、表示中の選択にも候補にも触らない。
+ */
+async function refreshAfterDispatch(tournamentId: number, selected: Ref<number[]>, sentIds: number[]) {
+  if (selectedTournamentId.value !== tournamentId) return
+  selected.value = selected.value.filter(id => !sentIds.includes(id))
+  await loadCandidates()
+}
+
 // --- 昇格送り出し ---
 function openPromoteDialog() {
   promoteTargetOrgId.value = null
@@ -240,18 +266,21 @@ function openPromoteDialog() {
 async function doPromote() {
   // :loading は再描画後にしか効かず、閉じるアニメーション中もボタンは押せるためここで弾く
   if (promoteSaving.value || !showPromoteDialog.value) return
-  if (!selectedTournamentId.value || selectedPromotionIds.value.length === 0) return
+  const tournamentId = selectedTournamentId.value
+  // 応答を待つ間の選択の変更に影響されないよう、送る内容を写し取る
+  const teamIds = [...selectedPromotionIds.value]
+  if (!tournamentId || teamIds.length === 0) return
   promoteSaving.value = true
   const session = promoteDialogSession
   try {
-    await leagueTransfer.promote(selectedTournamentId.value, {
-      teamIds: selectedPromotionIds.value,
+    await leagueTransfer.promote(tournamentId, {
+      teamIds,
       targetOrganizationId: promoteTargetOrgId.value ?? undefined,
       message: promoteMessage.value || undefined,
     })
     notification.success(t('tournament.transfer.promote_success'))
     if (session === promoteDialogSession) showPromoteDialog.value = false
-    await loadCandidates()
+    await refreshAfterDispatch(tournamentId, selectedPromotionIds, teamIds)
     await loadInbound()
   } catch {
     notification.error(t('tournament.transfer.promote_error'))
@@ -269,17 +298,20 @@ function openRelegateDialog() {
 
 async function doRelegate() {
   if (relegationSaving.value || !showRelegateDialog.value) return
-  if (!selectedTournamentId.value || selectedRelegationIds.value.length === 0) return
+  const tournamentId = selectedTournamentId.value
+  // 応答を待つ間の選択の変更に影響されないよう、送る内容を写し取る
+  const teamIds = [...selectedRelegationIds.value]
+  if (!tournamentId || teamIds.length === 0) return
   relegationSaving.value = true
   const session = relegateDialogSession
   try {
-    await leagueTransfer.relegate(selectedTournamentId.value, {
-      teamIds: selectedRelegationIds.value,
+    await leagueTransfer.relegate(tournamentId, {
+      teamIds,
       message: relegateMessage.value || undefined,
     })
     notification.success(t('tournament.transfer.relegate_success'))
     if (session === relegateDialogSession) showRelegateDialog.value = false
-    await loadCandidates()
+    await refreshAfterDispatch(tournamentId, selectedRelegationIds, teamIds)
     await loadInbound()
   } catch {
     notification.error(t('tournament.transfer.relegate_error'))
@@ -438,7 +470,7 @@ onMounted(async () => {
   await Promise.all([loadTournaments(), loadInbound()])
 })
 
-watch(selectedTournamentId, loadCandidates)
+watch(selectedTournamentId, onSelectedTournamentChange)
 </script>
 
 <template>
