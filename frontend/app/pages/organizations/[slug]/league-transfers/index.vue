@@ -15,6 +15,7 @@ const { t } = useI18n()
 const route = useRoute()
 const orgSlug = String(route.params.slug)
 const notification = useNotification()
+const { markIfDenied } = useScopeNotFound()
 
 const leagueTransfer = useLeagueTransfer(orgSlug)
 const { getTournaments, getDivisions } = useTournamentBase()
@@ -70,17 +71,28 @@ const inboundGuard = createLatestGuard()
 /** 画面を離れた後は取得し直さない（操作の応答が後から届くと、再取得が新しい世代を作るため）。 */
 let disposed = false
 const approveSaving = ref(false)
-/** 承認が済んだ移籍 id。送信中に閉じて同じ移籍を開き直した場合の再送を防ぐ。 */
-const approvedIds = ref(new Set<string>())
 
 // ダイアログを開いた回。送信の応答は、自分が始まった回のダイアログだけを閉じる
 let promoteDialogSession = 0
 let relegateDialogSession = 0
 let approveDialogSession = 0
 
-// 却下・取消の処理中の移籍 id（別の移籍は並行して操作できる）
-const decliningIds = ref(new Set<string>())
-const cancellingIds = ref(new Set<string>())
+/**
+ * 移籍の状態を変える操作。同じ移籍には同時に送らない（別の移籍は並行して操作できる）。
+ * 成功した移籍は、受信箱の再取得が終わる前でも再び送らない。
+ */
+type TransferOperation = 'approve' | 'decline' | 'cancel'
+const sendingOperations = ref(new Map<string, TransferOperation>())
+const settledIds = ref(new Set<string>())
+
+function isLocked(id = '') {
+  return sendingOperations.value.has(id) || settledIds.value.has(id)
+}
+
+/** 行の承認ボタン。承認の送信中は、閉じたダイアログを開き直せるよう押せるままにする。 */
+function isApproveBlocked(id = '') {
+  return isLocked(id) && (settledIds.value.has(id) || sendingOperations.value.get(id) !== 'approve')
+}
 
 // アクティブタブ
 const activeTab = ref<'dispatch' | 'inbound'>('dispatch')
@@ -238,8 +250,10 @@ async function loadInbound() {
     const res = await leagueTransfer.getInboundTransfers()
     if (!isLatest()) return
     inboundTransfers.value = res.data ?? []
-  } catch {
+  } catch (e) {
     if (!isLatest()) return
+    // 受信箱は画面を成立させる主 API。403/404 は「見つかりません」へ寄せ、通知もエラー状態も出さない
+    if (markIfDenied(e)) return
     notification.error(t('tournament.transfer.inbound_load_error'))
     inboundTransfers.value = []
     inboundLoadFailed.value = true
@@ -352,9 +366,10 @@ async function onApproveTournamentChange() {
 async function doApprove() {
   if (approveSaving.value || !showApproveDialog.value) return
   const id = approveTarget.value?.id
-  if (!id || approvedIds.value.has(id)) return
+  if (!id || isLocked(id)) return
   if (!approveTournamentId.value || !approveDivisionId.value) return
   approveSaving.value = true
+  sendingOperations.value.set(id, 'approve')
   const session = approveDialogSession
   try {
     await leagueTransfer.approve(
@@ -362,7 +377,7 @@ async function doApprove() {
       approveDivisionId.value,
       id,
     )
-    approvedIds.value.add(id)
+    settledIds.value.add(id)
     notification.success(t('tournament.transfer.approve_success'))
     if (session === approveDialogSession) showApproveDialog.value = false
     await loadInbound()
@@ -370,38 +385,41 @@ async function doApprove() {
     notification.error(t('tournament.transfer.approve_error'))
   } finally {
     approveSaving.value = false
+    sendingOperations.value.delete(id)
   }
 }
 
 // --- 却下 ---
 async function doDecline(transfer: LeagueTransferResponse) {
   const id = transfer.id
-  if (!id || decliningIds.value.has(id)) return
-  decliningIds.value.add(id)
+  if (!id || isLocked(id)) return
+  sendingOperations.value.set(id, 'decline')
   try {
     await leagueTransfer.decline(id)
+    settledIds.value.add(id)
     notification.success(t('tournament.transfer.decline_success'))
     await loadInbound()
   } catch {
     notification.error(t('tournament.transfer.decline_error'))
   } finally {
-    decliningIds.value.delete(id)
+    sendingOperations.value.delete(id)
   }
 }
 
 // --- 取消 ---
 async function doCancel(transfer: LeagueTransferResponse) {
   const id = transfer.id
-  if (!id || cancellingIds.value.has(id)) return
-  cancellingIds.value.add(id)
+  if (!id || isLocked(id)) return
+  sendingOperations.value.set(id, 'cancel')
   try {
     await leagueTransfer.cancel(id)
+    settledIds.value.add(id)
     notification.success(t('tournament.transfer.cancel_success'))
     await loadInbound()
   } catch {
     notification.error(t('tournament.transfer.cancel_error'))
   } finally {
-    cancellingIds.value.delete(id)
+    sendingOperations.value.delete(id)
   }
 }
 
@@ -684,6 +702,7 @@ watch(selectedTournamentId, onSelectedTournamentChange)
                   :label="$t('tournament.transfer.approve')"
                   icon="pi pi-check"
                   size="small"
+                  :disabled="isApproveBlocked(tr.id)"
                   @click="openApproveDialog(tr)"
                 />
                 <Button
@@ -692,8 +711,8 @@ watch(selectedTournamentId, onSelectedTournamentChange)
                   severity="danger"
                   outlined
                   size="small"
-                  :loading="decliningIds.has(tr.id ?? '')"
-                  :disabled="decliningIds.has(tr.id ?? '')"
+                  :loading="sendingOperations.get(tr.id ?? '') === 'decline'"
+                  :disabled="isLocked(tr.id)"
                   @click="doDecline(tr)"
                 />
               </div>
@@ -729,8 +748,8 @@ watch(selectedTournamentId, onSelectedTournamentChange)
               outlined
               size="small"
               class="ml-auto"
-              :loading="cancellingIds.has(tr.id ?? '')"
-              :disabled="cancellingIds.has(tr.id ?? '')"
+              :loading="sendingOperations.get(tr.id ?? '') === 'cancel'"
+              :disabled="isLocked(tr.id)"
               @click="doCancel(tr)"
             />
           </div>
@@ -892,7 +911,7 @@ watch(selectedTournamentId, onSelectedTournamentChange)
           :label="$t('tournament.transfer.approve')"
           icon="pi pi-check"
           :loading="approveSaving"
-          :disabled="approveSaving || !approveTournamentId || !approveDivisionId || approvedIds.has(approveTarget?.id ?? '')"
+          :disabled="approveSaving || !approveTournamentId || !approveDivisionId || isLocked(approveTarget?.id)"
           @click="doApprove"
         />
       </template>
