@@ -169,10 +169,10 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
     // フィクスチャの道具
     // =====================================================================
 
-    /** roles の seed（SUPPORTER・SYSTEM_ADMIN も使う）。 */
+    /** roles の seed（SUPPORTER・SYSTEM_ADMIN・GUEST も使う）。 */
     private static final class RoleSeed {
         static void ensure(jakarta.persistence.EntityManager em) {
-            for (String role : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER")) {
+            for (String role : List.of("SYSTEM_ADMIN", "ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST")) {
                 com.mannschaft.app.support.test.RoleSeedSupport.ensureCanonical(em, role);
             }
         }
@@ -799,11 +799,30 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("回帰: 割当を持たないメンバーは DEPUTY_ADMIN が除名できる（204）")
+        @DisplayName("回帰: 割当を持たない一般メンバー（GUEST 行）は DEPUTY_ADMIN が除名できる（204）")
         void 割当なしメンバーの除名は従来どおり(Scope scope) throws Exception {
             Fx f = fx.get(scope);
-            assertThat(status(removeMember(f, f.deputy(), f.deputy2()))).isEqualTo(204);
-            assertThat(hasUserRole(f, f.deputy2())).isFalse();
+            // CMP-261225-1332（規則 B）: 別の DEPUTY_ADMIN の除名は 403 ROLE_022 になったため、成功の例は一般メンバーにする。
+            // removeMember は user_roles 行を前提にする（在籍だけのメンバーは ROLE_001）ので、GUEST 行を持つ利用者を使う。
+            long guest = newUser();
+            MembershipTestHelper.insertUserRole(em, guest, "GUEST",
+                    scope == Scope.TEAM ? f.scopeId() : null, scope == Scope.ORGANIZATION ? f.scopeId() : null);
+            em.flush();
+            em.clear();
+            assertThat(status(removeMember(f, f.deputy(), guest))).isEqualTo(204);
+            assertThat(hasUserRole(f, guest)).isFalse();
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("CMP-261225-1332（規則 B）: 割当を持たない別の DEPUTY_ADMIN の除名は 403 ROLE_022 で、ロール・在籍は残る")
+        void 割当なしの別のDEPUTYの除名はROLE_022(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            MvcResult r = removeMember(f, f.deputy(), f.deputy2());
+            assertThat(status(r)).isEqualTo(403);
+            assertThat(errorCode(r)).isEqualTo("ROLE_022");
+            assertThat(hasUserRole(f, f.deputy2())).isTrue();
+            assertThat(hasActiveMembership(f, f.deputy2())).isTrue();
         }
     }
 
@@ -871,13 +890,29 @@ class PermissionGroupAdminOnlyMutationContractIT extends TeamAffiliationItSuppor
 
         @ParameterizedTest
         @EnumSource(Scope.class)
-        @DisplayName("回帰: 割当を持たないメンバーの降格・昇格は DEPUTY_ADMIN でもできる（200）")
+        @DisplayName("回帰: 割当を持たない一般メンバーの昇格（MEMBER→DEPUTY_ADMIN）・降格（自分が昇格させた人ではない GUEST→MEMBER）は DEPUTY_ADMIN でもできる（200）")
         void 割当なしメンバーのロール変更は従来どおり(Scope scope) throws Exception {
             Fx f = fx.get(scope);
-            assertThat(status(changeRole(f, f.deputy(), f.deputy2(), "MEMBER"))).isEqualTo(200);
-            assertThat(activeRoleKind(f, f.deputy2())).isEqualTo("MEMBER");
+            // CMP-261225-1332（規則 B）: 別の DEPUTY_ADMIN の降格は 403 ROLE_022 になったため、降格の成功の例は一般メンバーにする。
+            assertThat(status(changeRole(f, f.deputy(), f.member(), "GUEST"))).isEqualTo(200);
+            assertThat(userRoleName(f, f.member())).isEqualTo("GUEST");
+            assertThat(status(changeRole(f, f.deputy(), f.member(), "MEMBER"))).isEqualTo(200);
+            assertThat(activeRoleKind(f, f.member())).isEqualTo("MEMBER");
+            // MEMBER→DEPUTY_ADMIN の昇格の成功は残す（別の戦役 CMP-261212-1112 の範囲）
             assertThat(status(changeRole(f, f.deputy(), f.member2(), "DEPUTY_ADMIN"))).isEqualTo(200);
             assertThat(userRoleName(f, f.member2())).isEqualTo("DEPUTY_ADMIN");
+        }
+
+        @ParameterizedTest
+        @EnumSource(Scope.class)
+        @DisplayName("CMP-261225-1332（規則 B）: 割当を持たない別の DEPUTY_ADMIN の降格は 403 ROLE_022 で、ロール・在籍区分は変わらない")
+        void 割当なしの別のDEPUTYの降格はROLE_022(Scope scope) throws Exception {
+            Fx f = fx.get(scope);
+            MvcResult r = changeRole(f, f.deputy(), f.deputy2(), "MEMBER");
+            assertThat(status(r)).isEqualTo(403);
+            assertThat(errorCode(r)).isEqualTo("ROLE_022");
+            assertThat(userRoleName(f, f.deputy2())).isEqualTo("DEPUTY_ADMIN");
+            assertThat(activeRoleKind(f, f.deputy2())).isEqualTo("MEMBER");
         }
 
         @ParameterizedTest
