@@ -34,7 +34,6 @@
 /admin/proxy/consents                                            # rule: 裁可5: 代理操作（proxy）の同意・記録は範囲内
 /admin/proxy/records                                             # rule: 裁可5: 代理操作（proxy）の同意・記録は範囲内
 /admin/schedule-settings                                         # rule: スケジュール設定（schedule）
-/admin/seasonal-wallpapers                                       # rule: 季節の壁紙（admin・appearance）
 /admin/templates                                                 # rule: テンプレート（admin・template）
 /admin/users                                                     # rule: ユーザー管理（admin）
 /auth/oauth/callback                                             # api: 機械判定

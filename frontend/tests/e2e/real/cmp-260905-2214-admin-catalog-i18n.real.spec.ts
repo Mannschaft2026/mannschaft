@@ -9,6 +9,9 @@
  *
  * 次は i18n とは別の既存の不具合で画面から動かせないため、文言を単体テスト（catalog-i18n.spec.ts）で確かめる。
  *   - ストレージプラン: 画面が呼ぶ API が BE に無い（一覧の取得から失敗する）
+ * 壁紙の画面は先行リリースの範囲外なので、閉鎖キー FEATURE_EXTENDED_SCOPE_ENABLED を開にし、
+ * R2 互換のストレージ（画面から直接 PUT する）を立てた環境で実行する。
+ *
  * テンプレートの一覧の行は DB の値（名前・カテゴリ）なので、訳の確認は見出し行とダイアログに絞る。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
@@ -24,7 +27,7 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(600_000)
 
 const WALLPAPERS = `${BE}/api/v1/system-admin/template-wallpapers`
-/** 1×1 の PNG。画面は画像を data URL にして送り、BE は500文字までしか受け付けない。 */
+/** 1×1 の PNG。 */
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
 const toast = (page: Page, text: string) =>
@@ -62,14 +65,15 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await page.getByRole('button', { name: w.create_new!, exact: true }).click()
       const dialog = page.getByRole('dialog', { name: w.dialog_title! })
       await dialog.getByPlaceholder(w.name_placeholder!, { exact: true }).fill(name)
-      await dialog.getByPlaceholder(w.template_slug_placeholder!, { exact: true }).fill('i18n')
+      await dialog.getByTestId('wallpaper-slug').click()
+      await page.getByRole('option', { name: w.slug_common!, exact: true }).click()
       await dialog.locator('input[type="file"]').setInputFiles({
         name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(PNG, 'base64'),
       })
       await expect(dialog.getByAltText(w.preview!, { exact: true })).toBeVisible()
       await expectTranslated(page, dialog, lang)
-      await dialog.locator('.p-select').click()
-      await expect(page.getByRole('option')).toHaveText([w.category_seasonal!, w.category_event!, w.category_limited!])
+      await dialog.getByTestId('wallpaper-category-select').click()
+      await expect(page.getByRole('option')).toHaveText([w.category_default!, w.category_seasonal!, w.category_fun!])
       await page.keyboard.press('Escape')
       await expect(page.getByRole('option')).toHaveCount(0)
       await shot(page, info, `wallpaper-dialog-${lang}`)
@@ -84,7 +88,7 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await shot(page, info, `wallpapers-${lang}`)
       await card.locator('button:has(.pi-eye)').click()
       const preview = page.getByRole('dialog', { name })
-      for (const label of [w.category!, w.slug!, w.sort_order!, w.state!]) {
+      for (const label of [w.category!, w.template_slug!, w.sort_order!, w.state!]) {
         await expect(preview.getByText(`${label}:`, { exact: true })).toBeVisible()
       }
       await expectTranslated(page, preview, lang)
@@ -92,6 +96,9 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await page.keyboard.press('Escape')
       await expect(preview).toBeHidden()
       await card.locator('button:has(.pi-trash)').click()
+      const confirm = page.getByRole('alertdialog', { name: w.delete_confirm_header! })
+      await expectTranslated(page, confirm.locator('.p-confirmdialog-message'), lang)
+      await confirm.locator('.p-confirmdialog-accept-button').click()
       await toast(page, w.deleted!)
       await expect(card).toHaveCount(0)
       wallpaperId = undefined
