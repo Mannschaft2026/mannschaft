@@ -195,7 +195,7 @@ test('CMP-261203-1110: PR 側ゲートは workflow_run（受付の completed）�
   assert.doesNotMatch(prWorkflow, /merge_group/);
   assert.doesNotMatch(prWorkflow, /pull_request_target:/);
   assert.equal(on, '  workflow_run:\n    workflows: ["Task-List PR Gate (trigger)"]\n    types: [completed]\n  workflow_dispatch:\n');
-  assert.equal(topLevelBlock(prWorkflow, 'permissions'), '  contents: read\n  actions: read\n  checks: write\n  pull-requests: read\n');
+  assert.equal(topLevelBlock(prWorkflow, 'permissions'), '  contents: read\n  actions: read\n  checks: read\n  pull-requests: read\n  statuses: write\n');
   const concurrency = topLevelBlock(prWorkflow, 'concurrency');
   assert.match(concurrency, /^  group: task-list-pr-gate-\$\{\{ github\.event\.workflow_run\.head_sha \|\| github\.ref \}\}$/m);
   assert.match(concurrency, /^  cancel-in-progress: true$/m);
@@ -209,19 +209,27 @@ test('CMP-261203-1110: 検査器は main（github.sha）だけから checkout �
   const jobs = topLevelBlock(prWorkflow, 'jobs');
   assert.doesNotMatch(jobs, /^    name: Task-List PR Gate$/m, 'workflow_run のジョブのチェックランは main の SHA に付く。必須チェック名と重ねない');
   assert.match(jobs, /^    name: Task-List PR Gate \(evaluate\)$/m);
+  // CMP-261226-0135: 受付のジョブのチェックランは PR の head に付く。必須チェック名と同じだと、合図だけの成功が必須チェックを満たしてしまう。
+  assert.deepEqual([...topLevelBlock(triggerWorkflow, 'jobs').matchAll(/^    name: (.+)$/gm)].map((match) => match[1]), ['Task-List PR Gate trigger']);
   assert.doesNotMatch(prWorkflow, /ref: \$\{\{ (steps\.|github\.event\.)/, 'PR の head も PR の base も checkout しない（main の github.sha だけ）');
 });
 
-test('CMP-261203-1110: 必須チェック "Task-List PR Gate" は checks API で PR の head に立て（in_progress）、always() で結果を報告する', () => {
+test('CMP-261226-0135: 必須チェック "Task-List PR Gate" は commit status で PR の head に立て（pending）、always() で結果を報告する。チェックランは作らない', () => {
   const all = steps(prWorkflow);
   const names = all.map((step) => step.name);
-  assert.deepEqual(names, ['Fetch latest pull request', 'Start check run', 'Checkout trusted base', 'Validate registration and completion evidence', 'Report check run']);
-  const start = all.find((step) => step.name === 'Start check run');
-  assert.match(start.block, /name: 'Task-List PR Gate', head_sha: process\.env\.HEAD_SHA, status: 'in_progress'/);
+  assert.deepEqual(names, ['Fetch latest pull request', 'Report pending status', 'Checkout trusted base', 'Validate registration and completion evidence', 'Report result status']);
+  // GITHUB_TOKEN で作ったチェックランは付き先の check suite を選べず、受付の古い run の suite ごと隠れる（PR #6348）。
+  assert.doesNotMatch(prWorkflow, /checks\s*\.\s*(create|update)|\/check-runs/, 'チェックランを作る・更新する呼び出しを持たない');
+  const start = all.find((step) => step.name === 'Report pending status');
+  assert.match(start.block, /^        id: start$/m);
   assert.match(start.block, /HEAD_SHA: \$\{\{ steps\.latest\.outputs\.head_sha \}\}/);
-  const report = all.find((step) => step.name === 'Report check run');
+  const report = all.find((step) => step.name === 'Report result status');
   assert.equal(report.if, "always() && github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'");
+  assert.match(report.block, /PENDING_STATUS_ID: \$\{\{ steps\.start\.outputs\.status_id \}\}/);
+  assert.match(report.block, /HEAD_SHA: \$\{\{ steps\.latest\.outputs\.head_sha \|\| github\.event\.workflow_run\.head_sha \}\}/);
   assert.match(report.block, /VALIDATE_OUTCOME: \$\{\{ steps\.validate\.outcome \}\}/);
+  assert.match(report.block, /FAILURE: \$\{\{ steps\.validate\.outputs\.failure \|\| steps\.latest\.outputs\.error \}\}/);
+  assert.match(report.block, /JOB_STATUS: \$\{\{ job\.status \}\}/);
   assert.match(all.find((step) => step.name === 'Validate registration and completion evidence').block, /^        id: validate$/m);
 });
 
@@ -492,14 +500,21 @@ test('CMP-261203-1110: 別 repo（fork 側）の PR 番号はペイロードに�
   assert.deepEqual(lookups, { associated: 1, byBranch: 1 });
 });
 
-test('CMP-261203-1110: 対象 PR が無い（閉じた・head が進んだ）起動は何もせず終える（チェックランを作らない）', async () => {
+test('CMP-261203-1110: 対象 PR が無い（閉じた・head が進んだ）起動は何もせず終える（status を投稿しない）', async () => {
   const files = oldLayout(['CMP-261201-0000', 'P4 未着手']);
   const { failed, infos, outputs, listFilesCalled } = await runGate({ files, pullRequests: [] });
   assert.deepEqual(failed, []);
   assert.equal(outputs.stale, 'true');
   assert.equal(listFilesCalled, 0);
   assert.ok(infos.some((m) => /nothing to check/.test(m)), infos.join('\n'));
-  assert.equal(steps(prWorkflow).find((step) => step.name === 'Start check run').if, "github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'");
+  assert.equal(steps(prWorkflow).find((step) => step.name === 'Report pending status').if, "github.event_name == 'workflow_run' && steps.latest.outputs.stale != 'true'");
+  // status を投稿する2つのステップの if を実際に評価し、古い起動では always() でも動かないことを確かめる。
+  const runs = (name, stale) => new Function('github', 'steps', 'always', 'return ' + steps(prWorkflow).find((step) => step.name === name).if)(
+    { event_name: 'workflow_run' }, { latest: { outputs: { stale } } }, () => true);
+  for (const name of ['Report pending status', 'Report result status']) {
+    assert.equal(runs(name, outputs.stale), false, name);
+    assert.equal(runs(name, undefined), true, name);
+  }
 });
 
 test('CMP-261203-1110: pull_request 以外から来た起動・PR が複数に当たる起動は失敗させ、理由を出力 error に残す', async () => {
@@ -534,62 +549,220 @@ test('CMP-261203-1110: 検査の不合格と例外は出力 failure に理由を
   assert.match(broken.outputs.failure, /検査中に例外が起きた: listFiles unavailable/);
 });
 
-function reportScript() {
-  return stepScript('Report check run');
+// CMP-261226-0135: commit status の報告。GitHub 側の status の列（新しい id が後）を模す。rest に checks は無いので、チェックランの API を呼べば落ちる。
+function statusApi(posted = [], order = []) {
+  return { rest: { repos: { createCommitStatus: async (params) => {
+    order.push('status');
+    const id = posted.length + 1;
+    posted.push({ id, ...params });
+    return { data: { id } };
+  } } } };
 }
 
-async function runReport(env) {
-  const calls = [];
-  const github = { rest: { checks: {
-    create: async (params) => { calls.push(['create', params]); return { data: { id: 1 } }; },
-    update: async (params) => { calls.push(['update', params]); return { data: {} }; },
-  } } };
-  const context = { serverUrl: 'https://github.com', runId: 42, repo: { owner: 'o', repo: 'r' } };
-  const core = { info() {}, setFailed() {} };
-  const keys = ['CHECK_RUN_ID', 'HEAD_SHA', 'PULL_NUMBER', 'VALIDATE_OUTCOME', 'FAILURE', 'JOB_STATUS'];
+async function runStatusStep(name, env, { runId = 42, posted = [], order = [], summaryError = null } = {}) {
+  const context = { serverUrl: 'https://github.com', runId, repo: { owner: 'o', repo: 'r' } };
+  const outputs = {};
+  let written = '';
+  const summary = {
+    addRaw(text) { written += text; return summary; },
+    addEOL() { written += '\n'; return summary; },
+    async write() { order.push('summary'); if (summaryError) throw summaryError; return summary; },
+  };
+  const core = { info() {}, setFailed() {}, setOutput: (k, v) => { outputs[k] = v; }, summary };
+  const keys = ['PENDING_STATUS_ID', 'HEAD_SHA', 'PULL_NUMBER', 'VALIDATE_OUTCOME', 'FAILURE', 'JOB_STATUS'];
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   for (const k of keys) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; }
   try {
     const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
-    await new AsyncFunction('github', 'context', 'core', reportScript())(github, context, core);
-    return calls;
+    await new AsyncFunction('github', 'context', 'core', stepScript(name))(statusApi(posted, order), context, core);
+    return { posted, outputs, summary: written, order };
   } finally {
     for (const k of keys) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
   }
 }
+const runStart = (env, options) => runStatusStep('Report pending status', env, options);
+const runReport = (env, options) => runStatusStep('Report result status', env, options);
+const RESULT = { PENDING_STATUS_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'success', JOB_STATUS: 'success' };
+const FAILED = { ...RESULT, VALIDATE_OUTCOME: 'failure', JOB_STATUS: 'failure' };
 
-test('CMP-261203-1110: 報告ステップは検査の成否を "Task-List PR Gate" のチェックランへ success / failure と要約で書く', async () => {
-  const ok = await runReport({ CHECK_RUN_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'success', JOB_STATUS: 'success' });
-  assert.equal(ok.length, 1);
-  assert.equal(ok[0][0], 'update');
-  assert.equal(ok[0][1].check_run_id, 77);
-  assert.equal(ok[0][1].status, 'completed');
-  assert.equal(ok[0][1].conclusion, 'success');
-  assert.match(ok[0][1].output.summary, /PR #1.*合格[\s\S]*actions\/runs\/42/);
+test('CMP-261226-0135: 報告ステップは検査の成否を "Task-List PR Gate" の commit status へ success / failure で書き、理由の全文を job summary に残す', async () => {
+  const ok = await runReport(RESULT);
+  assert.equal(ok.posted.length, 1);
+  assert.equal(ok.posted[0].context, 'Task-List PR Gate');
+  assert.equal(ok.posted[0].sha, SHA.head);
+  assert.equal(ok.posted[0].state, 'success');
+  assert.equal(ok.posted[0].target_url, 'https://github.com/o/r/actions/runs/42');
+  assert.match(ok.posted[0].description, /PR #1.*合格/);
+  assert.match(ok.summary, /PR #1.*合格[\s\S]*actions\/runs\/42/);
 
-  const ng = await runReport({ CHECK_RUN_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'failure', FAILURE: 'Code PR must contain exactly one CMP-ID', JOB_STATUS: 'failure' });
-  assert.equal(ng[0][1].conclusion, 'failure');
-  assert.match(ng[0][1].output.summary, /Code PR must contain exactly one CMP-ID/);
+  const ng = await runReport({ ...FAILED, FAILURE: 'Code PR must contain exactly one CMP-ID' });
+  assert.equal(ng.posted.length, 1);
+  assert.equal(ng.posted[0].state, 'failure');
+  assert.match(ng.posted[0].description, /Code PR must contain exactly one CMP-ID/);
+  assert.match(ng.summary, /Code PR must contain exactly one CMP-ID/);
+});
+
+test('CMP-261226-0135: 状態の対応表。success になるのは「取り消しでなく検査ステップが success」だけ', async () => {
+  for (const jobStatus of ['success', 'failure', 'cancelled']) {
+    for (const outcome of ['success', 'failure', 'cancelled', 'skipped', '', undefined]) {
+      for (const pendingId of ['77', undefined]) {
+        const { posted } = await runReport({ ...RESULT, PENDING_STATUS_ID: pendingId, VALIDATE_OUTCOME: outcome, JOB_STATUS: jobStatus });
+        const expected = jobStatus === 'cancelled' ? (pendingId ? ['error'] : []) : [outcome === 'success' ? 'success' : 'failure'];
+        assert.deepEqual(posted.map((status) => status.state), expected, JSON.stringify({ jobStatus, outcome, pendingId }));
+      }
+    }
+  }
 });
 
 test('CMP-261203-1110: 検査ステップが走らなかった（PR の特定・checkout の失敗）場合も成功にせず failure を報告する', async () => {
-  const skipped = await runReport({ CHECK_RUN_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'skipped', JOB_STATUS: 'failure' });
-  assert.equal(skipped[0][1].conclusion, 'failure');
-  assert.match(skipped[0][1].output.summary, /outcome: skipped/);
-  // チェックランを立てる前に PR の特定で失敗した場合は、起動時の head_sha に failure のチェックランを新しく作る。
+  const skipped = await runReport({ ...RESULT, VALIDATE_OUTCOME: 'skipped', JOB_STATUS: 'failure' });
+  assert.equal(skipped.posted[0].state, 'failure');
+  assert.match(skipped.posted[0].description, /outcome: skipped/);
+  // pending を立てる前に PR の特定で失敗した場合も、起動時の head_sha に failure を投稿する。
   const early = await runReport({ HEAD_SHA: SHA.head, VALIDATE_OUTCOME: '', FAILURE: '対象 PR を確定できなかった: ambiguous', JOB_STATUS: 'failure' });
-  assert.equal(early.length, 1);
-  assert.equal(early[0][0], 'create');
-  assert.equal(early[0][1].name, 'Task-List PR Gate');
-  assert.equal(early[0][1].head_sha, SHA.head);
-  assert.equal(early[0][1].conclusion, 'failure');
-  assert.match(early[0][1].output.summary, /ambiguous/);
+  assert.equal(early.posted.length, 1);
+  assert.equal(early.posted[0].context, 'Task-List PR Gate');
+  assert.equal(early.posted[0].sha, SHA.head);
+  assert.equal(early.posted[0].state, 'failure');
+  assert.match(early.posted[0].description, /ambiguous/);
+  assert.match(early.summary, /ambiguous/);
+  // 有効な head SHA が無ければ、投稿先が無いので例外にする（黙って終えない）。
+  for (const HEAD_SHA of [undefined, '', 'main', 'e'.repeat(39)]) {
+    const posted = [];
+    await assert.rejects(runReport({ ...FAILED, HEAD_SHA }, { posted }), /No valid head SHA/);
+    assert.deepEqual(posted, []);
+  }
 });
 
-test('CMP-261203-1110: 取り消された起動は立てたチェックランを cancelled で閉じ、立てる前なら何も作らない（成功扱いにしない）', async () => {
-  const cancelled = await runReport({ CHECK_RUN_ID: '77', HEAD_SHA: SHA.head, PULL_NUMBER: '1', VALIDATE_OUTCOME: 'cancelled', JOB_STATUS: 'cancelled' });
-  assert.equal(cancelled[0][1].conclusion, 'cancelled');
-  assert.deepEqual(await runReport({ HEAD_SHA: SHA.head, VALIDATE_OUTCOME: '', JOB_STATUS: 'cancelled' }), []);
+test('CMP-261203-1110: 取り消された起動は立てた pending を error で閉じ、立てる前なら何も投稿しない（成功扱いにしない）', async () => {
+  const cancelled = await runReport({ ...RESULT, VALIDATE_OUTCOME: 'cancelled', JOB_STATUS: 'cancelled' });
+  assert.deepEqual(cancelled.posted.map((status) => status.state), ['error']);
+  assert.match(cancelled.posted[0].description, /取り消/);
+  assert.deepEqual((await runReport({ HEAD_SHA: SHA.head, VALIDATE_OUTCOME: '', JOB_STATUS: 'cancelled' })).posted, []);
+});
+
+test('CMP-261226-0135: description は140文字以内。改行は空白へ、超過は末尾を…で切り、サロゲートペアを割らない', async () => {
+  const describe = async (FAILURE) => (await runReport({ ...FAILED, FAILURE })).posted[0].description;
+  const prefix = (await describe('x')).slice(0, -1);
+  assert.ok(prefix.length > 0 && prefix.length < 40, prefix);
+  const reasonFor = (total) => 'a'.repeat(total - prefix.length);
+  for (const total of [139, 140]) assert.equal(await describe(reasonFor(total)), prefix + reasonFor(total), String(total));
+  const cut = await describe(reasonFor(141));
+  assert.equal(cut, prefix + reasonFor(139) + '…');
+  assert.equal(cut.length, 140);
+  // 絵文字（2コード単位）がちょうど切れ目にまたがる場合は、絵文字ごと落とす。
+  const emoji = '\u{1F600}';
+  assert.equal(await describe(reasonFor(138) + emoji), prefix + reasonFor(138) + emoji, 'ちょうど140なら切らない');
+  assert.equal(await describe(reasonFor(138) + emoji + 'b'), prefix + reasonFor(138) + '…');
+  assert.equal(await describe(reasonFor(137) + emoji + 'bb'), prefix + reasonFor(137) + emoji + '…');
+  assert.equal(await describe('1行目\r\n2行目\n\n3行目'), prefix + '1行目 2行目 3行目');
+  // 理由が空・空白だけでも報告は成功し、空でない説明になる。
+  for (const reason of [undefined, '', ' \n ']) {
+    const description = await describe(reason);
+    assert.ok(description.length > prefix.length && description.length <= 140, JSON.stringify(reason));
+    assert.match(description, /outcome: failure/);
+  }
+});
+
+test('CMP-261226-0135: job summary は理由の全文を HTML エスケープして書く。status の投稿が先で、summary の失敗でも status は残り、失敗は握りつぶさない', async () => {
+  const reason = 'x'.repeat(500) + '\n</pre><img src="https://example.com/a.png" onerror=\'a\'> & 末尾';
+  const { summary, order } = await runReport({ ...FAILED, FAILURE: reason });
+  assert.deepEqual(order, ['status', 'summary']);
+  assert.ok(summary.includes('x'.repeat(500) + '\n&lt;/pre&gt;&lt;img src=&quot;https://example.com/a.png&quot; onerror=&#39;a&#39;&gt; &amp; 末尾'), summary);
+  assert.doesNotMatch(summary, /<img/);
+  const posted = [];
+  await assert.rejects(runReport({ ...FAILED, FAILURE: 'x' }, { posted, summaryError: new Error('summary unavailable') }), /summary unavailable/);
+  assert.deepEqual(posted.map((status) => status.state), ['failure']);
+});
+
+// 1回の起動（開始 → 報告）を模す。報告は開始ステップの出力 status_id を受け取る。
+async function runOnce(posted, runId, result) {
+  const { outputs } = await runStart({ HEAD_SHA: SHA.head, PULL_NUMBER: '1' }, { posted, runId });
+  await runReport({ ...RESULT, PENDING_STATUS_ID: outputs.status_id, ...result }, { posted, runId });
+}
+const latestState = (posted) => posted.filter((status) => status.context === 'Task-List PR Gate' && status.sha === SHA.head).at(-1)?.state;
+
+test('CMP-261226-0135: 開始と報告は同じ head・context・target_url に書き、開始は pending', async () => {
+  const posted = [];
+  await runOnce(posted, 42, {});
+  assert.deepEqual(posted.map((status) => status.state), ['pending', 'success']);
+  for (const key of ['owner', 'repo', 'sha', 'context', 'target_url']) assert.equal(posted[0][key], posted[1][key], key);
+  assert.equal(posted[0].sha, SHA.head);
+  assert.equal(posted[0].context, 'Task-List PR Gate');
+  assert.equal(posted[0].target_url, 'https://github.com/o/r/actions/runs/42');
+  assert.ok(posted[0].description.length > 0 && posted[0].description.length <= 140);
+});
+
+test('CMP-261226-0135 回帰（PR #6348）: 同じ head で受付が2回動いても（失敗 → 説明文の更新 → 成功）、最新の status が success になる', async () => {
+  const posted = [];
+  await runOnce(posted, 1, { VALIDATE_OUTCOME: 'failure', JOB_STATUS: 'failure', FAILURE: 'found 0' });
+  assert.equal(latestState(posted), 'failure');
+  await runStart({ HEAD_SHA: SHA.head, PULL_NUMBER: '1' }, { posted, runId: 2 });
+  assert.equal(latestState(posted), 'pending', '再評価の間は合格にしない');
+  await runReport({ ...RESULT, PENDING_STATUS_ID: '3' }, { posted, runId: 2 });
+  assert.equal(latestState(posted), 'success');
+  // 逆順（成功 → 失敗）なら、古い成功を残さない。
+  await runOnce(posted, 3, { VALIDATE_OUTCOME: 'failure', JOB_STATUS: 'failure', FAILURE: 'found 0' });
+  assert.equal(latestState(posted), 'failure');
+  // 取り消し → 後の起動（concurrency により、前の起動が error を書き終えてから始まる）でも最後は後の起動の結果になる。
+  await runOnce(posted, 4, { VALIDATE_OUTCOME: 'cancelled', JOB_STATUS: 'cancelled' });
+  assert.equal(latestState(posted), 'error');
+  await runOnce(posted, 5, {});
+  assert.equal(latestState(posted), 'success');
+});
+
+async function runBackfill({ pulls, checks = {}, statuses = {}, ref = 'refs/heads/main', failFor = null }) {
+  const posted = [];
+  const failed = [];
+  const list = (source) => async (params) => ({ data: source[params.ref] ?? [] });
+  const github = {
+    paginate: async (fn, params) => (await fn(params)).data,
+    rest: {
+      pulls: { list: async () => ({ data: pulls }) },
+      checks: { listForRef: list(checks) },
+      repos: {
+        listCommitStatusesForRef: list(statuses),
+        createCommitStatus: async (params) => {
+          if (params.sha === failFor) throw new Error('unavailable');
+          posted.push(params);
+          return { data: { id: posted.length } };
+        },
+      },
+    },
+  };
+  const core = { info() {}, notice() {}, warning() {}, error() {}, setOutput() {}, setFailed: (m) => failed.push(m) };
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+  await new AsyncFunction('github', 'context', 'core', 'require', gateScript())(github,
+    { eventName: 'workflow_dispatch', ref, serverUrl: 'https://github.com', runId: 42, repo: { owner: 'o', repo: 'r' }, payload: {} }, core, createRequire(import.meta.url));
+  return { posted, failed };
+}
+
+test('CMP-261226-0135: legacy backfill も commit status で書き、成功のチェックランか最新 status が success の PR は飛ばす', async () => {
+  const legacy = (number) => ({ number, created_at: '2026-10-01T00:00:00Z', head: { sha: String(number).repeat(40) } });
+  const pulls = [1, 2, 3, 4, 5, 6].map(legacy).concat({ ...legacy(7), created_at: '2026-10-08T00:00:00Z' });
+  const sha = (number) => legacy(number).head.sha;
+  const status = (id, state, context = 'Task-List PR Gate') => ({ id, state, context, created_at: '2026-10-09T00:00:00Z' });
+  const options = {
+    pulls,
+    checks: { [sha(2)]: [{ name: 'Task-List PR Gate', conclusion: 'success' }], [sha(6)]: [{ name: 'Task-List PR Gate', conclusion: 'failure' }] },
+    // 3 は最新が success（飛ばす）。4 は古い success の後に failure（書く）。5 は別 context の success だけ（書く）。並び順には頼らない。
+    statuses: { [sha(3)]: [status(1, 'failure'), status(2, 'success')], [sha(4)]: [status(1, 'success'), status(2, 'failure')], [sha(5)]: [status(1, 'success', 'other')] },
+  };
+  const { posted, failed } = await runBackfill(options);
+  assert.deepEqual(failed, []);
+  assert.deepEqual(posted.map((item) => item.sha), [1, 4, 5, 6].map(sha));
+  for (const item of posted) {
+    assert.equal(item.context, 'Task-List PR Gate');
+    assert.equal(item.state, 'success');
+    assert.equal(item.target_url, 'https://github.com/o/r/actions/runs/42');
+    assert.ok(item.description.length > 0 && item.description.length <= 140);
+  }
+  const broken = await runBackfill({ ...options, failFor: sha(4) });
+  assert.deepEqual(broken.posted.map((item) => item.sha), [1, 5, 6].map(sha), '1件の失敗で残りを止めない');
+  assert.equal(broken.failed.length, 1);
+  const branch = await runBackfill({ ...options, ref: 'refs/heads/x' });
+  assert.deepEqual(branch.posted, []);
+  assert.equal(branch.failed.length, 1);
 });
 
 // ---------------------------------------------------------------------------

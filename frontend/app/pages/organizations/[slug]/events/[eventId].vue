@@ -24,7 +24,7 @@ onMounted(async () => {
   <PageLoading v-if="loading" />
   <div v-else>
     <div class="mb-4">
-      <BackButton :to="`/organizations/${orgSlug}/events`" label="イベント一覧に戻る" />
+      <BackButton :to="`/organizations/${orgSlug}/events`" :label="$t('event.backToList')" />
     </div>
 
     <EventDetail

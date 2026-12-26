@@ -1,0 +1,471 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261222-1959",
+  "scope": "app",
+  "implementation": {
+    "pr": 6406,
+    "sha": "a037d82f1f5ddbdc72edb0f9081b443d3736c1e3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "フォルダ ID 起点の読み取り V1〜V3: 中身を見られない者（佐藤さん・野球部の部長・チームロールの無い SYSTEM_ADMIN・別組織の ADMIN・非公開チームの元管理者など）× 公開・非公開・組織の実在フォルダが、不在 ID と status・code・message（本文全体）まで一致する 404 FILE_SHARING_001「フォルダが見つかりません」、本文にフォルダ名・中身を含まない",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "チーム指定の入口 V4・V5（Q1=A、公開・非公開チームの TEAM だけ）も AC-1 と同じ。パスの teamId を自チームに詐称しても同じ",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac02_teamIdSpoofed",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果1・2",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "所属者で最低可視ロールが足りない者（ADMIN 限定フォルダに鈴木さん・サポーター）の V1〜V3 は 403 COMMON_002 のまま（Q3=A）",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac03_minVisibleRoleShortStays403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "読み取りの正常系: AC-4a V1〜V3 は部長・副部長・山田さん・鈴木さん・公開と組織のロールだけの部長が 200。AC-4b V4・V5 は在籍ありの部長・副部長・山田さん・鈴木さんが 200、公開チームのロールだけの部長は佐藤さんと同じ 404 001（1725 Q3）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果4・6",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "読み取りの拒否で DB 不変",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果1（要求前後の DB 比較）",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "フォルダ管理 R8〜R10 の越境: AC-1 の人物 → 不在フォルダと一致する 404 001。R8 は parentId・最低可視ロールあり／なしの両方",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果1 R8・R8（parentId・最低可視ロールあり）・R9・R10",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "AC-6 の DB 不変: 対象と全子孫の name・parent_id・min_visible_role・download_disabled・deleted_at、配下ファイルの deleted_at、used_bytes、ACL、shared_file_links",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果1（要求前後の DB・保存先の比較）",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "R8〜R10 の権限の無い在籍者（鈴木さん・山田さん・公開のサポーター）は 403 COMMON_002 のまま（Q2=A）、DB 不変",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac08_ac11_noPermissionMembersStay403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果4",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "リンク一覧・作成 R11a・b の越境 → 不在ファイルと一致する 404 002。非公開でも 021 を出さない。shared_file_links 不変",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果1 R11a・R11b",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "リンク削除 R11c の越境: 実在 linkId → 不在 linkId と一致する 404 007。リンクのファイルが論理削除済みでも 007。リンク行は残る",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac10b_linkOfDeletedFile",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果1 R11c・R11c（削除済み）",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "R11 の権限の無い在籍者は 403 COMMON_002。非公開チームの在籍ありの部長・副部長の R11b は 403 FILE_SHARING_021。公開の部長は 200／201／204",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac08_ac11_noPermissionMembersStay403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac11_adminLinkOps",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果4・6",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "管理操作の正常系回帰: 公開チーム・組織の部長・副部長とロールだけの管理者は R8〜R10（R8・R9 は TEAM のみ）と R11a〜c が 200／204／201、非公開チームの在籍ありの部長・副部長は R11b だけ 403 021",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac11_adminLinkOps",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果6",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "個人: 他人の個人フォルダの V1〜V3・R10 は 404 001（不変）。他人の個人ファイルの R11a・b は 404 002（旧 001）、R11c は 404 007。持ち主は従来どおり",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac13_personal",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 結果3",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "大会スコープ不変",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "秘匿済み経路の回帰: R1〜R7、ファイル ID 起点の読み取り、付帯機能、接ぎ木封鎖の 404、スコープ ID 起点の一覧・作成の 403",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileAuxAuthzIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        },
+        {
+          "name": "SharedFolderScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "FileSharingAuthzScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/FileSharingAuthzScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果9（スコープ ID 起点のルート一覧は 403 のまま）",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "照会回数とロック: 読み取りの許可・拒否の SQL 本数が変更前（origin/main 85ff8033ff の実測）と同一、管理操作の拒否は配下 1 件と 10 件で同じ、許可経路は変更前と同一。拒否はロックを取らない（別取引で子孫行を FOR UPDATE で握ったまま拒否が待たずに返る）",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac16a_rejectionDoesNotLockSubtree",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac16b_readQueryCounts",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac16c_manageRejectionIndependentOfSubtree",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac16d_manageAllowQueryCounts",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "AC-17a 実フィルタで未認証の全経路が 401。AC-17b MockMvc でユーザー null の deleteLink は 404 007、リンクは残る",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac17a_unauthenticated",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "FileSharingAuthzScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/FileSharingAuthzScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果8",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "番人: filesharing の Controller の ID 付き全マッピングを経路表と突き合わせる。既存の行列 IT・SysAdminBypassGuardTest（基準線不変）・CrossDomainTransactionalTransitiveArchTest・AuthzControllerGuardArchTest が緑。FE の 403 案内（「公開リンクの発行・管理は管理者・副管理者のみ可能です。」）が不変",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac18_routeTableCoversAllIdMappings",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "FilesharingScopeContentAccessMatrixIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/FilesharingScopeContentAccessMatrixIT.java"
+        },
+        {
+          "name": "FilesharingFileScopeContentAccessMatrixIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/FilesharingFileScopeContentAccessMatrixIT.java"
+        },
+        {
+          "name": "SysAdminBypassGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        },
+        {
+          "name": "CrossDomainTransactionalTransitiveArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CrossDomainTransactionalTransitiveArchTest.java"
+        },
+        {
+          "name": "AuthzControllerGuardArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AuthzControllerGuardArchTest.java"
+        },
+        {
+          "name": "FileShareLinkDialog.spec FSL-010〜012",
+          "evidence": "frontend/tests/unit/components/filesharing/FileShareLinkDialog.spec.ts"
+        },
+        {
+          "name": "files.access.spec",
+          "evidence": "frontend/app/pages/teams/[slug]/files.access.spec.ts"
+        },
+        {
+          "name": "実機 結果9（鈴木さん・山田さん・サポーターに案内が出る）",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "経路表の全組み合わせの期待が一意（対象外は理由つき）",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac19_routeTableExpectationsAreUnique",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "性能測定の再現性: 基準 SHA・条件・実測値をテストの定数とコメントに残す",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac16b_readQueryCounts",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "SharedFileIdConcealmentIT ac16d_manageAllowQueryCounts",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "試験層ごとに結果を記録（実 DB・実 JWT の IT、MockMvc の契約 IT、Mockito UT、FE の単体、実機）",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "SharedFolderManageConcealmentTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/service/SharedFolderManageConcealmentTest.java"
+        },
+        {
+          "name": "SharedFolderAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderAccessGuardTest.java"
+        },
+        {
+          "name": "SharedFolderAccessGuardZc1DirectBypassRemovalTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/service/SharedFolderAccessGuardZc1DirectBypassRemovalTest.java"
+        },
+        {
+          "name": "実機 条件・結果の総数",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "仕様改訂（F05.5、F00 §20.5.2、security/01 §3.3.2）の対象と残課題の記述が一致（「1959 で解消」は R8〜R11 の越境と V1〜V5 に限り、大会の R11c・最低可視ロールの穴・FE の死蔵コード・SYSTEM_ADMIN 兼任の元部長の閲覧は別 CMP）",
+      "tests": [
+        {
+          "name": "F05.5 ファイル共有",
+          "evidence": "docs/features/F05.5_file_sharing.md"
+        },
+        {
+          "name": "F00 §20.5.2",
+          "evidence": "docs/features/F00_content_visibility_resolver.md"
+        },
+        {
+          "name": "security/01 §3.3.2",
+          "evidence": "docs/security/01_authorization_baseline.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-23",
+      "description": "AC ごとにテストクラス・メソッド・結果・証跡を記録（未実行は合格扱いにしない）",
+      "tests": [
+        {
+          "name": "SharedFileIdConcealmentIT ac01_blindSameAsAbsent",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileIdConcealmentIT.java"
+        },
+        {
+          "name": "実機 未検証の項目とその理由",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-E2E",
+      "description": "画面: 部外者・元部長は非公開チームのファイル画面が「見つかりません」、API の URL 直打ちは実在 ID と不在 ID で同一。鈴木さん・山田さん・サポーターの公開リンクに「管理者・副管理者のみ」の案内。開いたまま抜けた部員は 404 で理由を出さない",
+      "tests": [
+        {
+          "name": "実機 結果9 画面",
+          "evidence": "docs/evidence/CMP-261222-1959-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261222-1959-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51819447946
+    },
+    {
+      "runId": 51819447894
+    },
+    {
+      "runId": 51819447925
+    },
+    {
+      "runId": 51819447917
+    },
+    {
+      "runId": 51819447848
+    },
+    {
+      "runId": 51819447855
+    },
+    {
+      "runId": 51819447905
+    },
+    {
+      "runId": 51819447839
+    },
+    {
+      "runId": 51819447840
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6406"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261222-1959-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261222-1959-exploratory.md"
+    }
+  },
+  "regressions": []
+}

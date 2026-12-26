@@ -248,7 +248,7 @@ HTTP|com.mannschaft.app.family.controller.PresenceIconController|0|2
 HTTP|com.mannschaft.app.family.controller.PublicCareLinkController|0|3
 HTTP|com.mannschaft.app.family.controller.RoleAliasController|0|2
 HTTP|com.mannschaft.app.family.controller.ShoppingListController|0|13
-HTTP|com.mannschaft.app.family.controller.SystemAdminWallpaperController|0|3
+HTTP|com.mannschaft.app.family.controller.SystemAdminWallpaperController|0|5
 HTTP|com.mannschaft.app.family.controller.TeamCareOverrideController|0|3
 HTTP|com.mannschaft.app.family.controller.WallpaperController|0|1
 HTTP|com.mannschaft.app.faq.controller.AdminFaqController|0|4
