@@ -111,9 +111,6 @@ com/mannschaft/app/gdpr/service/WithdrawalAdminCheck.java	countSystemAdmins( @ c
 com/mannschaft/app/gdpr/service/WithdrawalAdminCheck.java	findSystemAdminUserIds( @ countSystemAdmins	1
 com/mannschaft/app/gdpr/service/WithdrawalAdminCheck.java	isSystemAdmin( @ check	1
 com/mannschaft/app/inbox/service/adapter/AnnouncementInboxAdapter.java	"SYSTEM_ADMIN" @ isVisibleTo	1
-com/mannschaft/app/incident/service/IncidentAccessGuard.java	isSystemAdmin( @ requireListVisibility	1
-com/mannschaft/app/incident/service/IncidentAccessGuard.java	isSystemAdmin( @ requireVisibleOrConceal	1
-com/mannschaft/app/incident/service/MaintenanceScheduleService.java	isBeyondTeamContentCapUnlessSystemAdmin( @ listSchedules	1
 com/mannschaft/app/match/service/MatchAccessService.java	isSystemAdmin( @ findTeamIdsBeyondContentCap	1
 com/mannschaft/app/match/visibility/MatchVisibilityResolver.java	isSystemAdmin( @ authorizedMatchIds	1
 com/mannschaft/app/matching/service/MatchProposalService.java	isSystemAdmin( @ checkProposalReadAccess	1

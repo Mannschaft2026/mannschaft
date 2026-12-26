@@ -53064,6 +53064,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoinTossShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "共有成功",
@@ -202092,6 +202102,18 @@
             "type": "boolean"
           }
         }
+      },
+      "CoinTossShareRequest": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "channelId"
+        ]
       },
       "CreateDocumentRequest": {
         "type": "object",
