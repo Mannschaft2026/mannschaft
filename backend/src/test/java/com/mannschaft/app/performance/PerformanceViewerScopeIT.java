@@ -249,6 +249,25 @@ class PerformanceViewerScopeIT extends AbstractMySqlIntegrationTest {
         assertThat(recordRepository.count()).isEqualTo(before);
     }
 
+    @Test
+    @DisplayName("AC-7: 公開側のチームを退会し ADMIN・DEPUTY_ADMIN のロールだけが残った人は、閲覧も自己記録も部外者と同じ 403")
+    void formerAdminsWithRemainingRole_areForbidden() throws Exception {
+        String outsiderError = forbidden(get(STATS, fx.teamA), fx.teamBAdmin);
+        for (Long former : List.of(fx.admin, deputy)) {
+            assertThat(ok(former, EXPORT)).as("退会前は管理者として見られる").contains(member.visibleValue());
+            fx.leave(former, fx.teamA);
+            em.flush();
+            em.clear();
+            for (String path : List.of(METRICS, LINKABLE_FIELDS, STATS, OWN_PERFORMANCE, performanceOf(fx.member),
+                    EXPORT, SCHEDULE, ACTIVITY)) {
+                assertThat(forbidden(get(forViewer(path, former), fx.teamA), former)).as(path).isEqualTo(outsiderError);
+            }
+            long before = recordRepository.count();
+            assertThat(forbidden(selfRecord(visible), former)).isEqualTo(outsiderError);
+            assertThat(recordRepository.count()).isEqualTo(before);
+        }
+    }
+
     // ── AC-8 変えないもの ───────────────────────────────────────
 
     @Test

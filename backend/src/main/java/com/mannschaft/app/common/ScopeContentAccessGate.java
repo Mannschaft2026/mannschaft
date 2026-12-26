@@ -93,8 +93,8 @@ public class ScopeContentAccessGate {
      * 正式メンバー以上として中身を読むことを要求する（サポーターに見せない中身の入口）。
      *
      * <p>{@link #canAccessScopeContent} と {@link AccessControlService#isRegularMemberOrAbove} の両方が真であること。
-     * どちらも在籍を要するので、在籍を失ってロールだけが残った元管理者は通らない。前者は親チーム上限、後者は公開側のチームの
-     * サポーターを除くために要る。
+     * 結果を決めるのは後者（在籍を要するので、在籍を失ってロールだけが残った元管理者も通らない）。前者は他の入口と同じ門を
+     * 必ず通すための多層防御。
      * SYSTEM_ADMIN を特別扱いしない。違反時は 403（COMMON_002。非所属拒否と同一）。</p>
      */
     public void checkRegularMemberContentAccess(Long userId, Long scopeId, String scopeType) {
