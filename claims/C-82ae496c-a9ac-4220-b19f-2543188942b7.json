@@ -1,0 +1,13 @@
+{
+  "id": "C-82ae496c-a9ac-4220-b19f-2543188942b7",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/composables/useTodoList.ts",
+    "frontend/app/composables/useTodoGanttView.ts",
+    "frontend/app/components/todo/TodoListView.vue"
+  ],
+  "summary": "TODO一覧の区分名と通知の6言語化",
+  "claimedAt": "2026-12-26T10:45:47.813Z",
+  "reviewAt": "2026-12-27T10:45:47.813Z"
+}
