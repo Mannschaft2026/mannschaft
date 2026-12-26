@@ -1,5 +1,7 @@
 package com.mannschaft.app.organization.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.duplicatename.DuplicateNameCandidate;
 import com.mannschaft.app.common.duplicatename.DuplicateNameGuardService;
 import com.mannschaft.app.common.duplicatename.DuplicateNameNormalizer;
@@ -89,6 +91,7 @@ public class OrganizationService {
     private final MediaUrlResolver mediaUrlResolver;
     private final AdminRoleMutationLockService adminRoleMutationLockService;
     private final DuplicateNameGuardService duplicateNameGuardService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final OrgTeamGroupRepository orgTeamGroupRepository;
     private final java.time.Clock clock;
 
@@ -858,6 +861,7 @@ public class OrganizationService {
     @Transactional
     @CacheEvict(value = "org-detail", allEntries = true)
     public void deleteOrganization(Long orgId, Long userId) {
+        scopeLifecycleLockService.advanceGeneration(ScopeLifecycleKind.ORGANIZATION, orgId);
         // F01.2.1 §4.5: 閉鎖の世代番号（closure_generation）を組織行のロックの下で進める。申請の作成（チーム行 → 組織行）・
         // 招待のコミット後の読み直し（組織行の共有ロック）と直列化され、削除より前に作られた PENDING は必ず古い世代を持つ
         OrganizationEntity org = organizationRepository.findByIdForUpdate(orgId)

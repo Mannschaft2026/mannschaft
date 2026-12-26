@@ -24,12 +24,17 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.AfterTransaction;
 
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -79,6 +84,10 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private CacheManager cacheManager;
+
+    @Autowired
+    private PlatformTransactionManager lifecycleTransactionManager;
+    private final java.util.Map<Long, String> committedLifecycleTeams = new java.util.LinkedHashMap<>();
 
     @PersistenceContext
     private EntityManager em;
@@ -150,7 +159,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("1. POST /shifts/schedules?teamId=（作成）")
-    class CreateSchedule {
+    class CreateSchedule extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -197,7 +206,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("2. PATCH /shifts/schedules/{id}（更新）")
-    class UpdateSchedule {
+    class UpdateSchedule extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -240,7 +249,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("3. DELETE /shifts/schedules/{id}（削除）")
-    class DeleteSchedule {
+    class DeleteSchedule extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -275,7 +284,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("4. POST /shifts/schedules/{id}/transition（ステータス遷移）")
-    class TransitionStatus {
+    class TransitionStatus extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーはPUBLISH遷移403")
@@ -318,7 +327,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("5. POST /shifts/schedules/{id}/duplicate（複製）")
-    class DuplicateSchedule {
+    class DuplicateSchedule extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -355,7 +364,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("6. GET /shifts/schedules?teamId=（一覧）")
-    class ListSchedules {
+    class ListSchedules extends CommittedParentCleanup {
 
         @Test
         @DisplayName("★正常系★ 当該チームの一般メンバーは200（日常利用を壊さないこと）")
@@ -427,7 +436,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("7. GET /shifts/schedules/{id}（詳細）")
-    class GetSchedule {
+    class GetSchedule extends CommittedParentCleanup {
 
         @Test
         @DisplayName("★正常系★ 当該チームの一般メンバーは200（日常利用を壊さないこと）")
@@ -510,7 +519,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("8. user_rolesのみのADMIN（membershipsの在籍行なし）は読取系・管理系とも在籍が無いので通れず、所属者向けの403")
-    class UserRolesOnlyAdmin {
+    class UserRolesOnlyAdmin extends CommittedParentCleanup {
 
         @Test
         @DisplayName("GET /schedules/{id}（詳細）は403")
@@ -576,7 +585,7 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("9. GET /shifts/schedules?teamId=（非メンバー応答の不変条件／CMP-260923-1642）")
-    class ListNonMemberResponseInvariant {
+    class ListNonMemberResponseInvariant extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非公開チーム(実在)・公開チーム(実在)・存在しないteamIdのいずれも、"
@@ -665,16 +674,45 @@ class ShiftScheduleScopeContractIT extends AbstractMySqlIntegrationTest {
 
     /** CMP-260923-1642: 非公開 visibility のチームを作るための拡張版。 */
     private Long insertTeam(String name, String visibility) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, :visibility, 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("visibility", visibility)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        String slug = "cmp1821-team-" + java.util.UUID.randomUUID();
+        Long id = committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery("""
+                    INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
+                    VALUES (:name, :visibility, 1, 0, 0, :slug, NOW(), NOW())
+                    """).setParameter("name", name).setParameter("visibility", visibility).setParameter("slug", slug).executeUpdate();
+            return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
+                    .setParameter("slug", slug).getSingleResult()).longValue();
+        });
+        committedLifecycleTeams.put(id, slug);
+        return id;
     }
+    /** Springの@AfterTransactionはenclosing classを探索しないため、Nestedへ継承させる。 */
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanupCommittedParentsAfterNestedRollback() {
+            ShiftScheduleScopeContractIT.this.cleanCommittedLifecycleParents();
+        }
+    }
+
+    /** PRIMARYの独立照会から見える親だけをcommitする。ユーザー・業務行は従来どおりテストTXでrollbackする。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(lifecycleTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitしたチームのIDとslugが一致する").isEqualTo(1L);
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+    }
+
 }

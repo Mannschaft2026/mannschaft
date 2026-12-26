@@ -78,6 +78,8 @@ class OrganizationServiceTest {
     private static final String ORG_SLUG = "test-org";
     private static final Long ADMIN_ROLE_ID = 100L;
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+
     @Mock
     private OrganizationRepository organizationRepository;
 

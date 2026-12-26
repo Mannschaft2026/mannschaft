@@ -1,5 +1,8 @@
 package com.mannschaft.app.shift.service;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.EnumInputParser;
@@ -72,6 +75,7 @@ import java.util.stream.Collectors;
 public class ShiftScheduleService {
 
     private final ShiftScheduleRepository scheduleRepository;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final ShiftPublicationReservationService publicationReservations;
     private final ShiftChangeRequestRepository changeRequestRepository;
     private final ShiftSlotRepository slotRepository;
@@ -177,7 +181,10 @@ public class ShiftScheduleService {
      * @return 作成されたシフトスケジュール
      */
     @Transactional
-    public ShiftScheduleResponse createSchedule(Long teamId, CreateShiftScheduleRequest req, Long userId) {
+    public ShiftScheduleResponse createSchedule(Long teamId, CreateShiftScheduleRequest req, Long userId,
+            long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
         validateDateRange(req.getStartDate(), req.getEndDate());
 
         ShiftScheduleEntity entity = ShiftScheduleEntity.builder()
@@ -456,9 +463,15 @@ public class ShiftScheduleService {
      * @return 複製されたシフトスケジュール
      */
     @Transactional
-    public ShiftScheduleResponse duplicateSchedule(Long id, Long userId) {
+    public ShiftScheduleResponse duplicateSchedule(Long id, Long userId, Long expectedTeamId,
+            long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.TEAM, expectedTeamId,
+                expectedGeneration, ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
         // 複製元(source)の scope 由来の認可は Facade が済ませている。tx の中で読み直す。
         ShiftScheduleEntity source = findScheduleOrThrow(id);
+        if (!java.util.Objects.equals(source.getTeamId(), expectedTeamId)) {
+            throw new BusinessException(ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+        }
 
         ShiftScheduleEntity duplicate = source.toBuilder()
                 .status(ShiftScheduleStatus.DRAFT)
