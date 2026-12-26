@@ -2,7 +2,12 @@ package com.mannschaft.app.residencestatus.repository;
 
 import com.mannschaft.app.common.repository.AbstractTenantAwareRepository;
 import com.mannschaft.app.residencestatus.entity.MonitoringCommitteeVisit;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,4 +36,20 @@ public interface MonitoringCommitteeVisitRepository
      */
     List<MonitoringCommitteeVisit> findByVisitorUserIdAndOrganizationIdAndDeletedAtIsNullOrderByVisitedAtDesc(
             Long visitorUserId, Long organizationId);
+
+    /**
+     * 同じ組織・居住者・訪問者・訪問日時の記録を排他ロック付きで読む（重複登録の防止用）。
+     *
+     * <p>ロック付きの読み取りなので最新のコミット済みの行が見える。該当行が無いときも、REPEATABLE READ では
+     * 走査した索引の隙間がロックされ、別の取引はそこへ挿入できない。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT v FROM MonitoringCommitteeVisit v WHERE v.organizationId = :organizationId "
+            + "AND v.residentRegistryId = :residentRegistryId AND v.visitorUserId = :visitorUserId "
+            + "AND v.visitedAt = :visitedAt AND v.deletedAt IS NULL")
+    List<MonitoringCommitteeVisit> findSameVisitForUpdate(
+            @Param("organizationId") Long organizationId,
+            @Param("residentRegistryId") Long residentRegistryId,
+            @Param("visitorUserId") Long visitorUserId,
+            @Param("visitedAt") LocalDateTime visitedAt);
 }

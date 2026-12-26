@@ -5,7 +5,9 @@ import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.family.dto.CoinTossRequest;
 import com.mannschaft.app.family.dto.CoinTossResponse;
+import com.mannschaft.app.family.dto.CoinTossShareRequest;
 import com.mannschaft.app.family.service.CoinTossService;
+import com.mannschaft.app.family.service.CoinTossShareFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -31,6 +33,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class CoinTossController {
 
     private final CoinTossService coinTossService;
+    private final CoinTossShareFacade coinTossShareFacade;
 
 
     /**
@@ -46,15 +49,17 @@ public class CoinTossController {
     }
 
     /**
-     * コイントス結果をチャットに共有する。
+     * コイントス結果を、指定したチームのチャンネルへ実行者本人の発言として共有する。
      */
     @PostMapping("/{id}/share")
     @Operation(summary = "コイントス結果をチャットに共有")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "共有成功")
     public ResponseEntity<ApiResponse<CoinTossResponse>> share(
             @PathVariable Long teamId,
-            @PathVariable Long id) {
-        return ResponseEntity.ok(coinTossService.share(teamId, id, SecurityUtils.getCurrentUserId()));
+            @PathVariable Long id,
+            @Valid @RequestBody CoinTossShareRequest request) {
+        return ResponseEntity.ok(coinTossShareFacade.share(
+                teamId, id, SecurityUtils.getCurrentUserId(), request.getChannelId()));
     }
 
     /**

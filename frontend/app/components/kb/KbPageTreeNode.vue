@@ -16,6 +16,7 @@ const emit = defineEmits<{
   toggle: [id: number]
 }>()
 
+const { t } = useI18n()
 const { relativeTime } = useRelativeTime()
 
 const isExpanded = computed(() => props.expandedNodes.has(props.node.page.id))
@@ -31,7 +32,7 @@ function getStatusClass(status: string): string {
 }
 
 function getStatusLabel(status: string): string {
-  const labels: Record<string, string> = { DRAFT: '下書き', PUBLISHED: '公開', ARCHIVED: 'アーカイブ' }
+  const labels: Record<string, string> = { DRAFT: t('kb.common.status_draft'), PUBLISHED: t('kb.common.status_published'), ARCHIVED: t('kb.common.status_archived') }
   return labels[status] || status
 }
 </script>

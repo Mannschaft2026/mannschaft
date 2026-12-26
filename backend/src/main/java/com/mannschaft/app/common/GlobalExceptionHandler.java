@@ -1630,6 +1630,10 @@ public class GlobalExceptionHandler {
             Map.entry("FAMILY_022", HttpStatus.CONFLICT),
             Map.entry("FAMILY_028", HttpStatus.CONFLICT),
             Map.entry("FAMILY_031", HttpStatus.CONFLICT),
+            // CMP-261224-0933: FAMILY_033（当番の担当者が正式メンバーでない）は入力検証 → 400。
+            // FAMILY_034（共有先のチャンネルが使えない）は、不在・他チーム・未参加などを区別しない存在秘匿 → 404。
+            Map.entry("FAMILY_033", HttpStatus.BAD_REQUEST),
+            Map.entry("FAMILY_034", HttpStatus.NOT_FOUND),
             // 認可根治戦役 第2波 ロットA: F04.8 contact の *_NOT_FOUND は、対象が自分のスコープ外
             // （他ユーザーの連絡先・招待トークン・事前拒否・申請）の場合にも同一コードを返す存在秘匿の要。
             // Severity.WARN 既定の 400 では存在秘匿の契約にならないため 404 へ上書きする。
@@ -2122,8 +2126,12 @@ public class GlobalExceptionHandler {
             Map.entry("RESIDENCE_STATUS_007", HttpStatus.FORBIDDEN),     // SNAPSHOT_SELF_ACCESS_FORBIDDEN
             Map.entry("RESIDENCE_STATUS_008", HttpStatus.FORBIDDEN),     // DASHBOARD_ACCESS_FORBIDDEN
             Map.entry("RESIDENCE_STATUS_009", HttpStatus.FORBIDDEN),     // SNAPSHOT_ACCESS_FORBIDDEN
+            Map.entry("RESIDENCE_STATUS_011", HttpStatus.CONFLICT),      // MONITORING_CONSENT_REVOKED（同意撤回後の訪問記録）
             Map.entry("RESIDENCE_STATUS_012", HttpStatus.NOT_FOUND),     // MONITORING_VISIT_NOT_FOUND
             Map.entry("RESIDENCE_STATUS_013", HttpStatus.CONFLICT),      // MONITORING_VISIT_UPDATE_EXPIRED（訂正期限超過）
+            Map.entry("RESIDENCE_STATUS_016", HttpStatus.NOT_FOUND),     // COMMITTEE_NOT_FOUND（別組織の委員会も同じ応答）
+            Map.entry("RESIDENCE_STATUS_018", HttpStatus.NOT_FOUND),     // MONITORING_VISIT_RESIDENT_NOT_FOUND（別組織・チームの住戸も同じ応答）
+            Map.entry("RESIDENCE_STATUS_019", HttpStatus.CONFLICT),      // MONITORING_VISIT_DUPLICATED
 
             // F08.2 支払い管理: 二重支払い・二重返金・返金不可な状態・種別変更は状態競合のため 409
             Map.entry("PAYMENT_004", HttpStatus.CONFLICT),               // ALREADY_PAID
