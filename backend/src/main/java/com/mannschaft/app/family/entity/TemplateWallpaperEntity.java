@@ -60,6 +60,11 @@ public class TemplateWallpaperEntity {
     @Column(nullable = false)
     private LocalDateTime updatedAt;
 
+    /** 公開状態を切り替える（非公開でも行は残る）。 */
+    public void changeActive(boolean active) {
+        this.isActive = active;
+    }
+
     @PrePersist
     protected void onCreate() {
         LocalDateTime now = LocalDateTime.now();

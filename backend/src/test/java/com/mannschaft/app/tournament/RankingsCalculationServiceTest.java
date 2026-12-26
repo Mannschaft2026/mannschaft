@@ -69,7 +69,9 @@ class RankingsCalculationServiceTest {
     @Mock private MediaUrlResolver mediaUrlResolver;
 
     // F19.1 解決ロジックの本物を組み込む（トートロジー回避: 表示名の解決結果まで検証する）。
-    @Spy private IdentityVisibilityResolver identityVisibilityResolver = new IdentityVisibilityResolver();
+    @Spy private IdentityVisibilityResolver identityVisibilityResolver = new IdentityVisibilityResolver(
+            org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class),
+            org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
 
     // MapStruct 実装を本物で使う（context への displayName 詰め込みまで検証する）。
     @Spy private TournamentMapper mapper = new TournamentMapperImpl();

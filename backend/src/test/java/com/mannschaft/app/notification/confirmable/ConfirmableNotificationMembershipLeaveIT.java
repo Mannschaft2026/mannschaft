@@ -711,6 +711,8 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         roleService.leaveScope(user, teamId, "TEAM");
         assertThat(perform(user, get(BASE + cancelled.parentId())).getResponse().getStatus()).isEqualTo(404);
         assertThat(perform(user, get(BASE + active.parentId())).getResponse().getStatus()).isEqualTo(404);
+        // 再加入の行と同じ joined_at にならないよう、脱退した在籍を過去へずらす（本番の一意索引に反する行を残さない）。
+        ageLeave(user, Kind.TEAM, teamId, 1);
 
         tx.executeWithoutResult(s ->
                 MembershipTestHelper.insertMembership(em, user, Kind.TEAM.membershipScope, teamId, RoleKind.MEMBER));
@@ -894,11 +896,23 @@ class ConfirmableNotificationMembershipLeaveIT extends AbstractMySqlIntegrationT
         }
     }
 
-    /** 最後の脱退時刻を {@code minutes} 分前へずらす（脱退の後に届く行と秒単位で重ならないようにする）。 */
+    /**
+     * 脱退済みの在籍行を、加入時刻（joined_at）と脱退時刻（left_at）ごと {@code minutes} 分前へずらす（脱退の後に届く行と
+     * 秒単位で重ならないようにする）。
+     *
+     * <p>joined_at も同じだけずらすのは、加入 → 脱退 → 再加入を同じ秒で行うと、脱退の行と再加入の行が
+     * 本番の一意索引 {@code uq_memberships_history (user_id, scope_type, scope_id, joined_at)} の下ではあり得ない
+     * 同じ (user, scope, joined_at) の 2 行になり、同じ JVM で後に走る IT（本番の索引を写して作る
+     * {@code RoleChangeMembershipKindIT}）を Duplicate entry で落とすため。left_at だけをずらすと
+     * left_at &lt; joined_at という本番では起きない行にもなる。確認通知の判定は在籍の有無と、受信時刻と最終脱退時刻
+     * （left_at の最大値）の前後で決まり、joined_at は使わない。left_at と同じだけずらすので前後関係は保たれ、
+     * 試験の意味は変わらない。</p>
+     */
     private void ageLeave(Long user, Kind kind, Long scopeId, int minutes) {
-        jdbc.update("UPDATE memberships SET left_at = left_at - INTERVAL ? MINUTE "
+        jdbc.update("UPDATE memberships SET joined_at = joined_at - INTERVAL ? MINUTE, "
+                        + "left_at = left_at - INTERVAL ? MINUTE "
                         + "WHERE user_id = ? AND scope_type = ? AND scope_id = ? AND left_at IS NOT NULL",
-                minutes, user, kind.membershipScope.name(), scopeId);
+                minutes, minutes, user, kind.membershipScope.name(), scopeId);
     }
 
     private ConfirmableNotificationRecipientEntity recipient(ConfirmableNotificationEntity parent, Long user) {

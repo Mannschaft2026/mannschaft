@@ -2,7 +2,7 @@
  * 運営のメンテナンス予定（/admin/maintenance）— 実機 E2E（CMP-261224-1533）
  *
  * API モックなし。実 BE・実 FE・実ブラウザで次を確かめる。
- *   - 画面から読み取り専用と全面停止の予定を1件ずつ作成でき、一覧に訳で出る（ja / en）
+ *   - 画面から読み取り専用と完全メンテナンスの予定を1件ずつ作成でき、一覧に訳で出る（ja / en）
  *   - 編集で日時が埋まっており、タイトルだけ変えて保存しても日時が変わらない
  *   - 削除は確認でキャンセルすると残り、承諾すると消える
  *   - 作成と削除の承諾をダブルクリックしても、要求は1回しか飛ばない
@@ -75,7 +75,7 @@ test('SYSTEM_ADMIN: 予定を画面から作成・編集・削除できる', asy
     await open(page, '/admin/maintenance', 'ja')
     await expect(page.getByRole('heading', { name: ja.title!, exact: true })).toBeVisible({ timeout: 60_000 })
 
-    // 作成: 読み取り専用は選び、全面停止は初期値のまま送る
+    // 作成: 読み取り専用は選び、完全メンテナンスは初期値のまま送る
     const created = { READ_ONLY: `${RUN}-ro`, MAINTENANCE: `${RUN}-full` }
     for (const [mode, title] of Object.entries(created)) {
       const dialog = await openCreate(page)

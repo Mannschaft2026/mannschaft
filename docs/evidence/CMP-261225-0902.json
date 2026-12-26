@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-0902",
+  "scope": "app",
+  "implementation": {
+    "pr": 6324,
+    "sha": "4daff1c77e3436fdd2cc75195d06839db9f39c19"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "旧管理画面 /admin/permission-groups で入口ガードの所属一覧の取得が失敗したとき（初回・スコープ切替後とも）、本文を空白にせず失敗の表示と再試行ボタンを出し、再試行で再読み込みなしに一覧が出る（AP-F0）",
+      "tests": [
+        {
+          "name": "permission-groups-guard-load-error.spec.ts AP-F0-1〜3",
+          "evidence": "frontend/tests/unit/pages/admin/permission-groups-guard-load-error.spec.ts"
+        },
+        {
+          "name": "実機 F1・F1b・F2",
+          "evidence": "docs/evidence/CMP-261225-0902-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "再試行の応答待ちにスコープを切り替えても、切替前の再試行中の状態を残さない。切替先が成功すれば一覧が出て、切替先でも失敗すれば再試行ボタンが使える",
+      "tests": [
+        {
+          "name": "permission-groups-guard-load-error.spec.ts AP-F0-4・AP-F0-5",
+          "evidence": "frontend/tests/unit/pages/admin/permission-groups-guard-load-error.spec.ts"
+        },
+        {
+          "name": "実機 F3a・F3b",
+          "evidence": "docs/evidence/CMP-261225-0902-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "メンバー一覧の表の上の注記（teamAffiliations.member_menu.assigned_admin_only）が、6 言語で表全体への注記として自然な文になる（N7。ja は不変）",
+      "tests": [
+        {
+          "name": "assigned-admin-only-notice-locale.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/assigned-admin-only-notice-locale.spec.ts"
+        },
+        {
+          "name": "実機 F6・F7",
+          "evidence": "docs/evidence/CMP-261225-0902-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "回帰が無い: 一覧 API だけの失敗の表示と再試行、ロール横断（ADMIN・DEPUTY_ADMIN・MEMBER・他テナント・所属の無い SYSTEM_ADMIN）の URL 直打ち、入口ガードの番人",
+      "tests": [
+        {
+          "name": "admin-pages-guard.spec.ts",
+          "evidence": "frontend/tests/unit/middleware/admin-pages-guard.spec.ts"
+        },
+        {
+          "name": "実機 F4・F5",
+          "evidence": "docs/evidence/CMP-261225-0902-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51706367527
+    },
+    {
+      "runId": 51706367539
+    },
+    {
+      "runId": 51706367580
+    },
+    {
+      "runId": 51706367664
+    },
+    {
+      "runId": 51706367542
+    },
+    {
+      "runId": 51706367688
+    },
+    {
+      "runId": 51706367699
+    },
+    {
+      "runId": 51706367555
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0902-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0902-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0902-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "旧管理画面 /admin/permission-groups で入口ガードの所属一覧の取得が失敗すると、本文が見出しごと空白になり、失敗表示も再試行も出ず再読み込みでしか戻らない不具合（AP-F0）と、再試行の応答待ちのスコープ切替で再試行中の状態が残る不具合。先行テスト AP-F0-1〜5 が直す前の版で失敗し（PR 本文に記録）、直した後に成功した。",
+      "test": "permission-groups-guard-load-error.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6324",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51706367527"
+    }
+  ]
+}
