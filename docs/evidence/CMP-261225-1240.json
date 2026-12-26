@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1240",
+  "scope": "app",
+  "implementation": {
+    "pr": 6343,
+    "sha": "0fc6e6702ad1707fe322a20da3d8b496fd870ea7"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "所属しない SYSTEM_ADMIN の一覧は、チーム・組織とも部外者と同じ 403 COMMON_002",
+      "tests": [
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider 一覧は部外者と同じ403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果1・2",
+          "evidence": "docs/evidence/CMP-261225-1240-real.md"
+        },
+        {
+          "name": "一般メンバーに管理の操作は出ず、部外者・所属しない SYSTEM_ADMIN・未ログインはインシデントの情報を得られない",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-incidents-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "詳細とコメントは 404 INCIDENT_002 で、部外者・不在 ID と本文まで同じ",
+      "tests": [
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider 詳細とコメントは不在IDと同じ404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果1・2",
+          "evidence": "docs/evidence/CMP-261225-1240-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "報告・更新・状態変更・割当・削除、カテゴリ、保守予定の全経路が部外者と同じ拒否で、行も変わらない",
+      "tests": [
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider インシデントの変更系は部外者と同じ拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider カテゴリは部外者と同じ拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider 保守予定は部外者と同じ拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261225-1240-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "非公開チームで、ロールだけが残った SYSTEM_ADMIN の保守予定一覧、サポーター在籍の SYSTEM_ADMIN のカテゴリ一覧・インシデントの一覧・詳細・コメントは、上限の免除を受けず拒否される",
+      "tests": [
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider 非公開チームのロール残存は保守予定一覧で403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider 非公開チームのサポーター在籍はカテゴリ一覧で403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider 非公開チームのサポーター在籍は一覧で403詳細とコメントで404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "チームの ADMIN を兼ねる SYSTEM_ADMIN は、割当の権限で一覧・詳細・内部コメントを見られる",
+      "tests": [
+        {
+          "name": "IncidentScopeContractIT.SystemAdminIsOutsider チームADMINを兼ねる場合は割当の権限で見られる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "ADMIN・DEPUTY_ADMIN・報告者・担当者・SUPPORTER の結果は変わらない",
+      "tests": [
+        {
+          "name": "IncidentScopeContractIT（既存の全ケース）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentScopeContractIT.java"
+        },
+        {
+          "name": "IncidentAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/service/IncidentAccessGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "SysAdminBypassGuardTest の基準線から incident の 3 行が消え、docs/security/03 §3.6・F07.6・F00 が実装と一致する",
+      "tests": [
+        {
+          "name": "SysAdminBypassGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        },
+        {
+          "name": "基準線",
+          "evidence": "backend/src/test/resources/sysadmin_bypass/baseline.txt"
+        },
+        {
+          "name": "文書",
+          "evidence": "docs/security/03_role_authority_model.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51800989022
+    },
+    {
+      "runId": 51800989086
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6343"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1240-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1240-exploratory.md"
+    }
+  },
+  "regressions": []
+}
