@@ -1,6 +1,7 @@
 package com.mannschaft.app.publicview.service;
 
 import com.mannschaft.app.auth.service.UserStatusLookupService;
+import com.mannschaft.app.common.i18n.WithdrawnAuthorLabel;
 import com.mannschaft.app.publicview.dto.PublicPostCommentResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -17,7 +18,7 @@ import java.util.stream.Collectors;
  * <p><b>作者の生 ID を返さない</b>: 応答には作者 ID を載せず、閲覧者が「有効な投稿者本人」かどうかを
  * サーバで計算した {@code mine} だけを返す（F19.1 §6.3 の公開 DTO 禁則）。有効とは users 行があり
  * {@code deleted_at} が無いこと（凍結等の未退会ユーザーは有効のまま）。退会受付中・パージ済み・ID 0 の作者は
- * 「退会済みユーザー」表示で {@code mine=false}（本人のトークンで見ても同じ）。</p>
+ * 共通の匿名ラベルを表示し {@code mine=false}（本人のトークンで見ても同じ）。</p>
  *
  * <p><b>照会</b>: 表示名と有効判定は auth の窓口 {@link UserStatusLookupService#findDisplayNames} でページ単位に
  * 1 回だけ一括照会する（重複 ID は集約、正の ID が無ければ照会しない）。照会の例外は握りつぶさず伝播し、
@@ -31,10 +32,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PublicPostCommentResponseAssembler {
 
-    /** 作者が退会済み（受付中・パージ済み・ID 0）のときの表示名。 */
-    static final String WITHDRAWN_DISPLAY_NAME = "退会済みユーザー";
-
     private final UserStatusLookupService userStatusLookupService;
+    private final WithdrawnAuthorLabel withdrawnAuthorLabel;
 
     /**
      * コメント行のページを公開応答のページへ変換する（ページ情報・順序は保つ）。
@@ -57,7 +56,7 @@ public class PublicPostCommentResponseAssembler {
             boolean mine = activeName != null && viewerUserId != null && Objects.equals(viewerUserId, authorId);
             return new PublicPostCommentResponse(
                     row.commentId(),
-                    activeName != null ? activeName : WITHDRAWN_DISPLAY_NAME,
+                    activeName != null ? activeName : withdrawnAuthorLabel.get(),
                     row.content(),
                     row.createdAt(),
                     mine);
