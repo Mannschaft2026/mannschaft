@@ -65,8 +65,9 @@ async function openPage(browser: Browser, actor: Actor, pathname: string): Promi
   return page
 }
 
-async function shot(page: Page, name: string): Promise<void> {
-  if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, `${name}.png`), fullPage: true })
+/** 全体の撮影は一時的に表示域の大きさを変える。それで閉じる部品（ポップオーバー）を開いた状態は fullPage: false で撮る。 */
+async function shot(page: Page, name: string, fullPage = true): Promise<void> {
+  if (process.env.SHOT_DIR) await page.screenshot({ path: path.join(process.env.SHOT_DIR, `${name}.png`), fullPage })
 }
 
 /** 操作し、その操作で画面が送った要求の応答を受け取る。 */
@@ -75,7 +76,7 @@ async function during(page: Page, method: string, pathname: string | RegExp, act
     page.waitForResponse((r) => {
       const actual = new URL(r.url()).pathname
       return r.request().method() === method && (typeof pathname === 'string' ? actual === pathname : pathname.test(actual))
-    }, { timeout: 120_000 }),
+    }, { timeout: 25_000 }),
     action(),
   ])
   return response
@@ -95,6 +96,14 @@ async function injectFailure(page: Page, method: string, pathname: string): Prom
   })
   return () => page.unroute(matches)
 }
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/**
+ * 見えている文字が text と完全に一致するボタン。アイコンフォントの字形が読み上げ名に混ざるため、
+ * アイコン付きのボタンは getByRole の name（exact）では引けない。
+ */
+const buttonByText = (root: Page | Locator, text: string): Locator =>
+  root.getByRole('button').filter({ hasText: new RegExp(`^\\s*${escapeRegExp(text)}\\s*$`) })
 
 test.beforeAll(async () => {
   test.setTimeout(300_000)
@@ -121,12 +130,11 @@ const detailPath = (scope: TodoScope, todo: SeedTodo) => `${scope.page}/todos/${
 const memosApi = (scope: TodoScope, todo: SeedTodo) => `${scope.api}/todos/${todo.id}/memos`
 const myMemoApi = (scope: TodoScope, todo: SeedTodo) => `${scope.api}/todos/${todo.id}/my-memo`
 
-const tab = (page: Page, name: '進捗' | '共有メモ' | '個人メモ（自分だけ見えます）') => page.getByRole('button', { name, exact: true })
+const tab = (page: Page, name: '進捗' | '共有メモ' | '個人メモ（自分だけ見えます）') => buttonByText(page, name)
 const openSharedTab = (page: Page, scope: TodoScope, todo: SeedTodo) => during(page, 'GET', memosApi(scope, todo), () => tab(page, '共有メモ').click())
 const openPersonalTab = (page: Page, scope: TodoScope, todo: SeedTodo) =>
   during(page, 'GET', myMemoApi(scope, todo), () => tab(page, '個人メモ（自分だけ見えます）').click())
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 /** 本文が text と完全に一致する共有メモの枠。引用の抜粋には一致しない。 */
 const memoCard = (page: Page, text: string): Locator =>
   page.locator('p.whitespace-pre-wrap').filter({ hasText: new RegExp(`^\\s*${escapeRegExp(text)}\\s*$`) }).locator('xpath=..')
@@ -305,6 +313,37 @@ for (const type of SHARED_SCOPES) {
       await expect(personalInput(page)).toHaveValue('失敗しても消えない入力')
     })
 
+    test(`PM-5 ${type}: 日本語変換の未確定のままでは保存せず、確定すると保存されて再読込後も残る`, async ({ browser }) => {
+      const scope = scopeOf(type)
+      const todo = await seedTodo(world.admin, scope, '個人メモ変換')
+      const page = await openPage(browser, world.admin, detailPath(scope, todo))
+      await openPersonalTab(page, scope, todo)
+      const puts: string[] = []
+      page.on('request', (request) => {
+        if (request.method() === 'PUT' && new URL(request.url()).pathname === myMemoApi(scope, todo)) puts.push(request.postData() ?? '')
+      })
+      const saved = page.getByText('保存しました', { exact: true })
+      await personalInput(page).click()
+      const cdp = await page.context().newCDPSession(page)
+      for (const text of ['か', 'かい', 'かいぎ']) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
+      await expect(personalInput(page), '未確定の文字が欄に出ている').toHaveValue('かいぎ')
+      // 自動保存の待ち（1秒）を過ぎても、未確定の間は保存もその表示もしない
+      await page.waitForTimeout(1_200)
+      expect(puts, '未確定の間の保存').toEqual([])
+      await expect(saved).toHaveCount(0)
+      expect(personalMemoBody(todo.id, world.admin)).toBeNull()
+
+      const put = await during(page, 'PUT', myMemoApi(scope, todo), () => cdp.send('Input.insertText', { text: '会議' }))
+      expect(put.status(), '確定後の保存').toBe(200)
+      await expect(personalInput(page)).toHaveValue('会議')
+      await expect(saved).toBeVisible()
+      expect(puts.map(body => JSON.parse(body))).toEqual([{ memo: '会議' }])
+      await shot(page, `pm5-${type}-committed`)
+      await reloadAndOpenPersonalTab(page, scope, todo)
+      await expect(personalInput(page)).toHaveValue('会議')
+      expect(personalMemoBody(todo.id, world.admin)).toBe('会議')
+    })
+
     test(`PM-3 ${type}: 入力直後に別のタブへ切り替えて戻っても残る`, async ({ browser }) => {
       const scope = scopeOf(type)
       const todo = await seedTodo(world.admin, scope, '個人メモタブ切替')
@@ -420,10 +459,10 @@ const statusApi = (scope: TodoScope | null, todo: SeedTodo) => `${scope ? scope.
 /** 一覧を開き、完了済みも表示する（この設定は同じブラウザで引き継がれる）。 */
 async function gotoMyTodos(page: Page): Promise<void> {
   await during(page, 'GET', '/api/v1/todos/my', () => gotoAndHydrate(page, '/todos'))
-  const show = page.getByRole('button', { name: '完了を表示', exact: true })
-  await expect(show.or(page.getByRole('button', { name: '完了を隠す', exact: true }))).toBeVisible()
+  const show = buttonByText(page, '完了を表示')
+  await expect(show.or(buttonByText(page, '完了を隠す'))).toBeVisible()
   if (await show.isVisible()) await show.click()
-  await expect(page.getByRole('button', { name: '完了を隠す', exact: true })).toBeVisible()
+  await expect(buttonByText(page, '完了を隠す')).toBeVisible()
 }
 
 /** 再取得を待たずに変わったことを見るため、変更の応答の直後に短い時間で確かめる。 */
@@ -486,9 +525,9 @@ test.describe('4. マイTODO の一覧', () => {
       await restore()
       await popover.getByTestId('todo-label-load-error-retry').click()
 
-      for (const name of ['未着手', '着手中', '完了', custom.name]) await expect(popover.getByRole('button', { name, exact: true })).toBeVisible()
-      await shot(page, `ls2-${type}-popover`)
-      const response = await during(page, 'PATCH', statusApi(scope, todo), () => popover.getByRole('button', { name: custom.name, exact: true }).click())
+      for (const name of ['未着手', '着手中', '完了', custom.name]) await expect(buttonByText(popover, name)).toBeVisible()
+      await shot(page, `ls2-${type}-popover`, false)
+      const response = await during(page, 'PATCH', statusApi(scope, todo), () => buttonByText(popover, custom.name).click())
       expect(response.status(), 'ラベルの変更').toBe(200)
       await expect(myRowBadge(page, todo)).toHaveText(custom.name, AT_ONCE)
       await expect(popover).toHaveCount(0)
