@@ -116,7 +116,22 @@
       "empty_history": "没有移籍历史",
       "target_org_id_hint": "（目标组织 ID）",
       "message_optional": "留言（选填）",
-      "rank_value": "第{rank}名"
+      "rank_value": "第{rank}名",
+      "promote_success": "升级送出已完成",
+      "promote_error": "升级送出失败",
+      "relegate_success": "降级送出已完成",
+      "relegate_error": "降级送出失败",
+      "approve_success": "已批准并分配移籍",
+      "approve_error": "批准并分配移籍失败",
+      "decline_success": "已拒绝移籍",
+      "decline_error": "拒绝移籍失败",
+      "cancel_success": "已取消移籍",
+      "cancel_error": "取消移籍失败",
+      "tournaments_load_error": "无法获取赛事列表",
+      "candidates_load_error": "无法获取候选球队",
+      "inbound_load_error": "无法获取收件箱",
+      "divisions_load_error": "无法获取分配目标组别",
+      "history_load_error": "无法获取移籍历史"
     },
     "roster": {
       "load_match": "加载",
