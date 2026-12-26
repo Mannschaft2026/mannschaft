@@ -1,5 +1,9 @@
 package com.mannschaft.app.admin;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.mannschaft.app.admin.dto.CreateFeedbackRequest;
 import com.mannschaft.app.admin.dto.FeedbackRespondRequest;
 import com.mannschaft.app.admin.dto.FeedbackResponse;
@@ -11,13 +15,18 @@ import com.mannschaft.app.admin.repository.FeedbackVoteRepository;
 import com.mannschaft.app.admin.service.FeedbackService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -32,6 +41,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link FeedbackService} の単体テスト。
@@ -60,6 +70,8 @@ class FeedbackServiceTest {
     private static final Long FEEDBACK_ID = 1L;
     private static final Long USER_ID = 100L;
     private static final Long ADMIN_ID = 200L;
+    /** ログ本文の他の数字と紛れない桁の利用者 ID。 */
+    private static final Long OTHER_USER_ID = 926_122_599L;
 
     private FeedbackSubmissionEntity createOpenFeedback() {
         return FeedbackSubmissionEntity.builder()
@@ -126,6 +138,90 @@ class FeedbackServiceTest {
 
             // Then
             verify(feedbackRepository).save(any(FeedbackSubmissionEntity.class));
+        }
+    }
+
+    // ========================================
+    // 匿名の投稿者
+    // ========================================
+
+    @Nested
+    @DisplayName("匿名の投稿者を応答・ログに出さない")
+    class Anonymity {
+
+        private final Logger logger = (Logger) LoggerFactory.getLogger(FeedbackService.class);
+        private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        private Level originalLevel;
+
+        @BeforeEach
+        void attachAppender() {
+            originalLevel = logger.getLevel();
+            logger.setLevel(Level.DEBUG);
+            appender.start();
+            logger.addAppender(appender);
+        }
+
+        @AfterEach
+        void detachAppender() {
+            logger.detachAppender(appender);
+            logger.setLevel(originalLevel);
+        }
+
+        @Test
+        @DisplayName("匿名の投稿ログに投稿者 ID が出ない（投稿自体は記録される）")
+        void 匿名の投稿ログにIDが出ない() {
+            create(true);
+
+            assertThat(messages()).anyMatch(m -> m.contains("フィードバック投稿"));
+            assertThat(messages()).noneMatch(m -> m.contains(OTHER_USER_ID.toString()));
+        }
+
+        @Test
+        @DisplayName("非匿名の投稿ログには投稿者 ID が出る")
+        void 非匿名の投稿ログにはIDが出る() {
+            create(false);
+
+            assertThat(messages()).anyMatch(m -> m.contains(OTHER_USER_ID.toString()));
+        }
+
+        @Test
+        @DisplayName("投票・取消のログに利用者 ID が出ない（非公開の意見に投票できる非管理者は投稿者本人だけなので結び付く）")
+        void 投票ログにIDが出ない() {
+            FeedbackSubmissionEntity entity = createOpenFeedback().toBuilder()
+                    .isAnonymous(true).submittedBy(OTHER_USER_ID).build();
+            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(entity));
+            given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, OTHER_USER_ID)).willReturn(false, true);
+
+            service.vote(FEEDBACK_ID, OTHER_USER_ID);
+            service.unvote(FEEDBACK_ID, OTHER_USER_ID);
+
+            assertThat(messages()).hasSize(2).noneMatch(m -> m.contains(OTHER_USER_ID.toString()));
+        }
+
+        @ParameterizedTest(name = "isAnonymous={0} → submittedBy={1}")
+        @CsvSource(value = {"false,100", "true,null", "null,null"}, nullValues = "null")
+        @DisplayName("応答の submittedBy は isAnonymous が明確に false のときだけ入る（不明は匿名扱い）")
+        void 応答の投稿者ID(Boolean anonymous, Long expected) {
+            Pageable pageable = PageRequest.of(0, 10);
+            FeedbackSubmissionEntity entity = createOpenFeedback().toBuilder().isAnonymous(anonymous).build();
+            given(feedbackRepository.findBySubmittedByOrderByCreatedAtDesc(USER_ID, pageable))
+                    .willReturn(new PageImpl<>(List.of(entity)));
+            given(voteRepository.countByFeedbackIds(any())).willReturn(List.of());
+
+            FeedbackResponse response = service.getMyFeedbacks(USER_ID, pageable).getContent().getFirst();
+
+            assertThat(response.getSubmittedBy()).isEqualTo(expected);
+        }
+
+        private void create(boolean anonymous) {
+            given(feedbackRepository.save(any(FeedbackSubmissionEntity.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+            service.createFeedback(
+                    new CreateFeedbackRequest("GENERAL", null, "IDEA", "題", "本文", anonymous), OTHER_USER_ID);
+        }
+
+        private List<String> messages() {
+            return appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
         }
     }
 
@@ -362,7 +458,7 @@ class FeedbackServiceTest {
         @DisplayName("正常系: フィードバックに投票される")
         void 投票_正常_投票保存() {
             // Given
-            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(true);
+            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
             given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, USER_ID)).willReturn(false);
 
             // When
@@ -376,7 +472,7 @@ class FeedbackServiceTest {
         @DisplayName("異常系: フィードバック不在でADMIN_FB_003例外")
         void 投票_フィードバック不在_例外() {
             // Given
-            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(false);
+            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.empty());
 
             // When / Then
             assertThatThrownBy(() -> service.vote(FEEDBACK_ID, USER_ID))
@@ -389,7 +485,7 @@ class FeedbackServiceTest {
         @DisplayName("異常系: 既に投票済みでADMIN_FB_005例外")
         void 投票_既に投票済み_例外() {
             // Given
-            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(true);
+            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
             given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, USER_ID)).willReturn(true);
 
             // When / Then
@@ -397,6 +493,31 @@ class FeedbackServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ADMIN_FB_005"));
+        }
+
+        @Test
+        @DisplayName("異常系: 見られない人には、投票済みでも重複（409）より先に不在（ADMIN_FB_003）を返す")
+        void 投票_見られない人_重複判定より先に不在() {
+            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
+
+            assertThatThrownBy(() -> service.vote(FEEDBACK_ID, OTHER_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("ADMIN_FB_003"));
+            verifyNoInteractions(voteRepository);
+        }
+
+        @Test
+        @DisplayName("異常系: 未知の宛先種別は在籍判定（enum 変換）へ渡さず不在にする")
+        void 投票_未知の宛先種別_不在() {
+            FeedbackSubmissionEntity entity = createRespondedFeedback().toBuilder().scopeType("PLATFORM").build();
+            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(entity));
+
+            assertThatThrownBy(() -> service.vote(FEEDBACK_ID, OTHER_USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("ADMIN_FB_003"));
+            verifyNoInteractions(accessControlService, voteRepository);
         }
     }
 
