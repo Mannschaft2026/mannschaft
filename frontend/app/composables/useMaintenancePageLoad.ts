@@ -15,6 +15,15 @@ export function isAlwaysOpenRead(url: string): boolean {
   return ALWAYS_OPEN_PATHS.some((open) => path.endsWith(open))
 }
 
+/**
+ * 読み込みの失敗の種類。'stop' は ADMIN_011 で断られた。'transient' は通信断・502〜504 で、
+ * 停止と重なったときだけ、後で成功するまで失敗とみなす。
+ */
+export type PageReadFailure = 'stop' | 'transient'
+
+/** 'transient' の失敗からこの時間内に停止を知れば、停止と重なったとみなす。 */
+const STOP_OVERLAP_MS = 90_000
+
 /** 画面を開いてからこの時間内に始まった GET だけを、画面の読み込みとみなす（後の定期取得は数えない）。 */
 const PAGE_LOAD_WINDOW_MS = 10_000
 
@@ -26,8 +35,14 @@ const state = {
   openedAt: Date.now(),
   /** この画面を開いてから GET が一度でも成功した。 */
   succeeded: false,
-  /** この画面の GET が、一度も成功しないうちに失敗した（停止の応答・通信断・502〜504）。 */
-  failed: false,
+  /** この画面の GET が、一度も成功しないうちに ADMIN_011 で断られた。後で成功しても消さない。 */
+  refusedByStop: false,
+  /** 一度も成功しないうちの、直近の 'transient' の失敗の時刻。成功したら消す。 */
+  failedAt: null as number | null,
+  /** その失敗が停止と重なった。成功したら消す。 */
+  overlapped: false,
+  /** いま停止中と分かっている（画面を移っても変わらない）。 */
+  stopped: false,
 }
 
 /** いま始まる GET が読み込みに当たる画面。読み込みの時間を過ぎていれば null（数えない）。 */
@@ -36,20 +51,43 @@ export function currentMaintenancePage(): number | null {
 }
 
 export function hasPageReadFailed(): boolean {
-  return state.failed
+  return state.refusedByStop || state.overlapped
 }
 
 export function startMaintenancePage(): void {
   state.page++
   state.openedAt = Date.now()
   state.succeeded = false
-  state.failed = false
+  state.refusedByStop = false
+  state.failedAt = null
+  state.overlapped = false
 }
 
 export function notePageReadSucceeded(page: number | null): void {
-  if (import.meta.client && page === state.page) state.succeeded = true
+  if (!import.meta.client || page !== state.page) return
+  state.succeeded = true
+  state.failedAt = null
+  state.overlapped = false
 }
 
-export function notePageReadFailed(page: number | null): void {
-  if (import.meta.client && page === state.page && !state.succeeded) state.failed = true
+/** `at` は失敗した時刻（SSR から引き継ぐ分は、画面を開いた時刻）。 */
+export function notePageReadFailed(page: number | null, failure: PageReadFailure, at = Date.now()): void {
+  if (!import.meta.client || page !== state.page || state.succeeded) return
+  if (failure === 'stop') {
+    state.refusedByStop = true
+    return
+  }
+  state.failedAt = at
+  if (state.stopped) state.overlapped = true
+}
+
+export function pageOpenedAt(): number {
+  return state.openedAt
+}
+
+/** 停止中かどうかが分かるたびに呼ぶ。 */
+export function noteMaintenanceStopped(stopped: boolean): void {
+  if (!import.meta.client) return
+  state.stopped = stopped
+  if (stopped && state.failedAt !== null && Date.now() - state.failedAt <= STOP_OVERLAP_MS) state.overlapped = true
 }

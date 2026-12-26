@@ -10,8 +10,9 @@ import {
   MAINTENANCE_SSR_SUCCEEDED_KEY,
   notePageReadFailed,
   notePageReadSucceeded,
+  type PageReadFailure,
 } from '~/composables/useMaintenancePageLoad'
-import { isMaintenanceErrorCode, SERVICE_READ_ONLY_CODE } from '~/utils/maintenance'
+import { isMaintenanceErrorCode, SERVICE_READ_ONLY_CODE, SERVICE_UNDER_MAINTENANCE_CODE } from '~/utils/maintenance'
 import type { PaywallDetails } from '~/stores/usePaywallStore'
 
 /**
@@ -312,15 +313,16 @@ export function useApi() {
   const errorReport = useErrorReport()
   const isRead = (method: string | undefined) => (method ?? 'GET').toUpperCase() === 'GET'
   // 画面の読み込みが失敗した。SSR の失敗はクライアントへ引き継ぐ（それより先に成功していれば数えない）。
-  const noteReadFailed = async (page: number | null | undefined) => {
+  const noteReadFailed = async (page: number | null | undefined, failure: PageReadFailure) => {
     if (import.meta.server) {
       await nuxtApp.runWithContext(() => {
         if (!useState<boolean>(MAINTENANCE_SSR_SUCCEEDED_KEY, () => false).value) {
-          useState<boolean>(MAINTENANCE_SSR_FAILED_KEY, () => false).value = true
+          const mark = useState<PageReadFailure | null>(MAINTENANCE_SSR_FAILED_KEY, () => null)
+          if (mark.value !== 'stop') mark.value = failure
         }
       })
     } else if (page !== undefined) {
-      notePageReadFailed(page)
+      notePageReadFailed(page, failure)
     }
   }
 
@@ -355,7 +357,7 @@ export function useApi() {
     async onRequestError({ options, error }) {
       // 通信断も読み込みの失敗。呼び出し側の中断は数えない
       if (!isRead(options.method) || error.name === 'AbortError') return
-      await noteReadFailed((options as typeof options & { _maintenancePage?: number | null })._maintenancePage)
+      await noteReadFailed((options as typeof options & { _maintenancePage?: number | null })._maintenancePage, 'transient')
     },
 
     onRequest({ options }) {
@@ -529,7 +531,10 @@ export function useApi() {
         : undefined
       // 読み込みの失敗（全面停止・サーバーの再起動中など）。閲覧のみの 503 は GET には返らない
       if ([502, 503, 504].includes(response.status) && isRead(options.method) && stopped?.code !== SERVICE_READ_ONLY_CODE) {
-        await noteReadFailed((options as typeof options & { _maintenancePage?: number | null })._maintenancePage)
+        await noteReadFailed(
+          (options as typeof options & { _maintenancePage?: number | null })._maintenancePage,
+          stopped?.code === SERVICE_UNDER_MAINTENANCE_CODE ? 'stop' : 'transient',
+        )
       }
       if (stopped && isMaintenanceErrorCode(stopped.code)) {
         requestMaintenanceStatusRefresh(stopped.code === SERVICE_READ_ONLY_CODE ? 'READ_ONLY' : 'MAINTENANCE')

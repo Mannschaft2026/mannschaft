@@ -200,13 +200,58 @@ describe('画面の読み込みの数え方', () => {
     expect(external.reload).not.toHaveBeenCalled()
   })
 
+  it('通信断のあと再取得で成功した画面は、後の停止から復旧しても読み直さない', async () => {
+    await mount()
+    offline()
+    await get()
+    apiOk()
+    await get()
+    await stopAndRecover()
+    expect(external.reload).not.toHaveBeenCalled()
+  })
+
+  it('通信断のまま10分後に停止しても、停止と重ならない失敗なので読み直さない', async () => {
+    await mount()
+    offline()
+    await get()
+    await advance(600_000)
+    await stopAndRecover()
+    expect(external.reload).not.toHaveBeenCalled()
+  })
+
+  it('停止中と分かってからの通信断は、復旧で読み直す', async () => {
+    await mount()
+    respond('MAINTENANCE')
+    await advance(60_000)
+    await openPage()
+    offline()
+    await get()
+    respond('NORMAL')
+    await advance(60_000)
+    expect(external.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('ADMIN_011 で断られた印は、後で成功しても消さない', async () => {
+    await mount()
+    apiStopped()
+    await get()
+    apiOk()
+    await get()
+    await stopAndRecover()
+    expect(external.reload).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
-    ['断られた', true, 1],
-    ['断られていない', false, 0],
-  ])('SSR で%s印は、クライアントの画面に引き継ぐ', async (_label, refused, reloads) => {
-    useState<boolean>('maintenance-ssr-failed').value = refused
+    ['停止で断られた印', 'stop', 0, 1],
+    ['停止で断られた印（10分後に停止）', 'stop', 600_000, 1],
+    ['通信の失敗の印', 'transient', 0, 1],
+    ['通信の失敗の印（10分後に停止）', 'transient', 600_000, 0],
+    ['印なし', null, 0, 0],
+  ] as const)('SSR の%sを、クライアントの画面に引き継ぐ', async (_label, mark, wait, reloads) => {
+    useState<string | null>('maintenance-ssr-failed').value = mark
     await useNuxtApp().runWithContext(() => (pageLoadPlugin as unknown as (app: unknown) => void)(useNuxtApp()))
     await mount()
+    await advance(wait)
     await stopAndRecover()
     expect(external.reload).toHaveBeenCalledTimes(reloads)
   })

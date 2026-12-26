@@ -3,10 +3,11 @@
  * 全面停止（MAINTENANCE）中に、画面を案内へ差し替える（F10.1。CMP-261224-2207）。
  *
  * 元の画面は外さず隠すだけにして、入力中の内容と現在の URL を保つ。復旧したら自動で戻る。
- * 読み直すのは、いまの画面の読み込みが停止で失敗したときだけ（エラーページと、開いてから GET が一度も
- * 成功しないうちに ADMIN_011 で断られた画面）。判定できないときは入力を残す。
+ * 全面停止から復旧したときに読み直すのは、エラーページと、いまの画面の読み込みが失敗した画面だけ。
+ * 失敗は、開いてから GET が一度も成功しないうちの (a) ADMIN_011、(b) 停止と重なり、その後も成功していない
+ * 通信断・502〜504（`useMaintenancePageLoad`）。判定できないときは入力を残す。
  */
-import { hasPageReadFailed } from '~/composables/useMaintenancePageLoad'
+import { hasPageReadFailed, noteMaintenanceStopped } from '~/composables/useMaintenancePageLoad'
 import { isMaintenanceExemptPath } from '~/utils/maintenance'
 
 const props = defineProps<{
@@ -19,6 +20,8 @@ const route = useRoute()
 
 const stopped = computed(() => status.value?.mode === 'MAINTENANCE')
 const blocked = computed(() => stopped.value && !isMaintenanceExemptPath(route.path))
+
+watch(stopped, (value) => noteMaintenanceStopped(value), { immediate: true })
 
 watch(
   () => status.value?.mode,
