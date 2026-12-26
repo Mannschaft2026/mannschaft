@@ -1,0 +1,15 @@
+{
+  "id": "C-1a5058b9-e924-4d37-a3ce-5e4c164a618b",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/components/blog/BlogCreateDialog.spec.ts",
+    "frontend/tests/unit/pages/blogEdit.autosave-published.spec.ts",
+    "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts",
+    "frontend/tests/unit/pages/blog/",
+    "frontend/tests/unit/i18n/vue-hardcoded-japanese-baseline.json"
+  ],
+  "summary": "ブログ画面の i18n に伴うテスト",
+  "claimedAt": "2026-12-26T21:27:12.018Z",
+  "reviewAt": "2026-12-27T21:27:12.018Z"
+}
