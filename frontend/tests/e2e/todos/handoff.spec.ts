@@ -59,7 +59,7 @@ function setupMocks(page: Page, state: MockState) {
       json: {
         data: [
           { id: 1, name: '未着手', bucket: 'OPEN', color: '#94a3b8', sortOrder: 0, isSystemDefault: true },
-          { id: 2, name: 'レビュー中', bucket: 'IN_PROGRESS', color: '#f59e0b', sortOrder: 1, isSystemDefault: false },
+          { id: 11, name: 'レビュー中', bucket: 'IN_PROGRESS', color: '#f59e0b', sortOrder: 1, isSystemDefault: false },
           { id: 3, name: '完了', bucket: 'COMPLETED', color: '#22c55e', sortOrder: 2, isSystemDefault: true },
         ],
       },
@@ -161,7 +161,7 @@ test.describe('F02.3.1 Phase 2 — TODO キャッチボール', () => {
     const state: MockState = {
       assignees: [{ userId: 2, displayName: '山田' }],
       status: 'IN_PROGRESS',
-      statusLabelId: 2,
+      statusLabelId: 11,
       history: [
         {
           id: 1,
@@ -171,7 +171,7 @@ test.describe('F02.3.1 Phase 2 — TODO キャッチボール', () => {
           previousStatus: 'OPEN',
           previousStatusLabel: { id: 1, name: '未着手', bucket: 'OPEN', color: '#94a3b8', deleted: false },
           newStatus: 'IN_PROGRESS',
-          newStatusLabel: { id: 2, name: 'レビュー中', bucket: 'IN_PROGRESS', color: '#f59e0b', deleted: false },
+          newStatusLabel: { id: 11, name: 'レビュー中', bucket: 'IN_PROGRESS', color: '#f59e0b', deleted: false },
           message: '確認お願いします',
           createdAt: '2026-05-06T11:00:00Z',
         },
@@ -190,7 +190,7 @@ test.describe('F02.3.1 Phase 2 — TODO キャッチボール', () => {
     const state: MockState = {
       assignees: [{ userId: 2, displayName: '山田' }], // ハンドオフ後
       status: 'IN_PROGRESS',
-      statusLabelId: 2,
+      statusLabelId: 11,
       history: [],
     }
     setupMocks(page, state)
