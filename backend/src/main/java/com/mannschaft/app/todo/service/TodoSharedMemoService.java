@@ -49,7 +49,7 @@ public class TodoSharedMemoService {
     private final TodoAccessGuard todoAccessGuard;
 
     /**
-     * 共有メモ一覧を取得する（時系列昇順、ページネーション）。
+     * 共有メモ一覧を取得する（時系列昇順・同時刻は id 昇順、ページネーション）。
      *
      * @param todoId        対象TODO ID
      * @param scopeType     path スコープ種別（TEAM / ORGANIZATION）
@@ -66,7 +66,7 @@ public class TodoSharedMemoService {
         // 認可根治（Wave5 todo硬化B）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         todoAccessGuard.verifyScopeAndMembership(todoId, scopeType, scopeId, currentUserId);
         Page<TodoSharedMemoEntryEntity> pageResult = sharedMemoRepository
-                .findByTodoIdOrderByCreatedAtAsc(todoId, PageRequests.of(page, perPage));
+                .findByTodoIdOrderByCreatedAtAscIdAsc(todoId, PageRequests.of(page, perPage));
 
         // 全投稿者IDを一括収集して名前解決（N+1防止）
         Set<Long> userIds = pageResult.getContent().stream()
