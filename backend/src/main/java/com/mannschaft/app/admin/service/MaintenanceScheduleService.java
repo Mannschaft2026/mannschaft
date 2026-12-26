@@ -16,12 +16,14 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -50,6 +52,13 @@ public class MaintenanceScheduleService {
     private final AdminMapper adminMapper;
     private final MaintenanceModeSwitchService modeSwitchService;
     private final ApplicationEventPublisher eventPublisher;
+
+    /**
+     * 事前通知の「登録した時刻」「開始日時を変えた時刻」を得る壁時計（第4陣の骨格。実装前は未使用）。
+     * その時点で過ぎている回を送らない判定に使うため、この2つの時刻はここから得る。
+     */
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     /**
      * メンテナンススケジュール一覧を取得する。
