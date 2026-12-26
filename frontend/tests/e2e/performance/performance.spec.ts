@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
+import { metricWire, teamStatsWire } from '../../unit/pages/teams/teamBusinessWire'
 
 /**
  * F07.2 パフォーマンス管理 — Playwright E2E テスト
@@ -11,24 +12,13 @@ import { TEAM_ID, mockTeam } from '../teams/helpers'
  * 仕様書: docs/features/F07.2_performance.md
  */
 
-const MOCK_PERFORMANCE_STATS = [
-  {
-    metricId: 1,
-    metricName: '走行距離',
-    unit: 'km',
-    teamAverage: 8.5,
-    teamBest: 12.3,
-    totalRecords: 20,
-  },
-  {
-    metricId: 2,
-    metricName: 'シュート数',
-    unit: '本',
-    teamAverage: 4.2,
-    teamBest: 8.0,
-    totalRecords: 15,
-  },
-]
+const MOCK_PERFORMANCE_STATS = {
+  ...teamStatsWire,
+  metrics: [
+    { ...metricWire, metricId: 1, name: '走行距離', unit: 'km', teamAvg: 8.5, teamBest: 12.3, recordCount: 20 },
+    { ...metricWire, metricId: 2, name: 'シュート数', unit: '本', teamAvg: 4.2, teamBest: 8, recordCount: 15 },
+  ],
+}
 
 const MOCK_MY_PERFORMANCE = {
   data: {
