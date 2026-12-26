@@ -9,7 +9,7 @@
  *
  * 次は i18n とは別の既存の不具合で画面から動かせないため、文言を単体テスト（catalog-i18n.spec.ts）で確かめる。
  *   - ストレージプラン: 画面が呼ぶ API が BE に無い（一覧の取得から失敗する）
- *   - テンプレート: 作成に必須の項目を画面が送らず、一覧も取得しない
+ * テンプレートの一覧の行は DB の値（名前・カテゴリ）なので、訳の確認は見出し行とダイアログに絞る。
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-admin-catalog-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
@@ -112,10 +112,10 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       const p = m.templates!
       await open(page, '/admin/templates', lang)
       await heading(page, p.title!)
-      await expect(page.getByText(p.empty!, { exact: true })).toBeVisible({ timeout: 60_000 })
-      await expectTranslated(page, 'main', lang)
+      await expect(page.getByRole('cell', { name: 'sports', exact: true }).first()).toBeVisible({ timeout: 60_000 })
+      await expectTranslated(page, 'main thead', lang)
       await shot(page, info, `templates-${lang}`)
-      await checkDialog(page, p.create_new!, p.dialog_title!, b.cancel!, lang, () => shot(page, info, `templates-dialog-${lang}`))
+      await checkDialog(page, p.create_new!, p.dialog_create_title!, b.cancel!, lang, () => shot(page, info, `templates-dialog-${lang}`))
     }
   } finally {
     // 片付けの失敗で元の失敗を隠さないよう、戻せなかったものは最後に知らせる

@@ -48,7 +48,7 @@ public class LineBotConfigEntity extends BaseEntity {
     @Builder.Default
     private Integer encryptionKeyVersion = 1;
 
-    @PlaintextSecretRequired(reason = "LINE の Webhook 署名検証（HMAC）に平文の鍵が要るため。暗号化保管の棚卸しは別 CMP で扱う")
+    @PlaintextSecretRequired(reason = "LINE へ貼る Webhook URL を管理者に何度でも見せるため平文で保持する。暗号化保管の棚卸しは別 CMP で扱う")
     @Column(nullable = false, length = 64)
     private String webhookSecret;
 
@@ -69,14 +69,13 @@ public class LineBotConfigEntity extends BaseEntity {
     private LocalDateTime deletedAt;
 
     /**
-     * BOT設定を更新する。
+     * BOT設定を更新する。webhookSecret は LINE に登録済みの Webhook URL の一部なので変えない。
      */
     public void update(String channelId, byte[] channelSecretEnc, byte[] channelAccessTokenEnc,
-                       String webhookSecret, String botUserId, Boolean notificationEnabled) {
+                       String botUserId, Boolean notificationEnabled) {
         this.channelId = channelId;
         this.channelSecretEnc = channelSecretEnc;
         this.channelAccessTokenEnc = channelAccessTokenEnc;
-        this.webhookSecret = webhookSecret;
         this.botUserId = botUserId;
         this.notificationEnabled = notificationEnabled;
     }

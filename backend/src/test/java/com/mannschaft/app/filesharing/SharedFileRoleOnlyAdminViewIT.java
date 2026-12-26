@@ -83,6 +83,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       だけを通るので免除が効く。公開チームの同じ兼任者は付帯機能を従来どおり使える（AC-6e 回帰）。</li>
  *   <li>スコープ ID 起点の一覧（{@code /files/folders?scope_type&scope_id}・{@code /teams/{id}/folders}・
  *       {@code /organizations/{id}/folders}）はロールだけの管理者に開かない（Q3）。</li>
+ *   <li>CMP-261222-1959: フォルダ ID 起点の閲覧（フォルダ詳細・ファイル一覧・親フォルダ指定のフォルダ一覧）とチーム指定の入口
+ *       （{@code /teams/{id}/folders/{folderId}}・{@code /children}）で中身を見られない者（部外者・非公開チームの元管理者・
+ *       公開チームのチーム指定の入口ではロールだけの管理者）は、不在フォルダと同一の 404 {@code FILE_SHARING_001}（旧 403 COMMON_002）。
+ *       スコープ ID 起点の一覧は 403 のまま。網羅は {@code SharedFileIdConcealmentIT}。</li>
  * </ul>
  *
  * <p>IT にしない AC: AC-8（大会系の応答不変）は {@code TournamentScopedFileSharingOracleContractIT}、AC-9（番人）は
@@ -107,6 +111,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
 
     private static final String FILE_NOT_FOUND = "404 FILE_SHARING_002";
+    private static final String FOLDER_NOT_FOUND = "404 FILE_SHARING_001";
     private static final String NOT_MEMBER = "403 COMMON_002";
     private static final String DOWNLOAD_DISABLED = "403 FILE_SHARING_017";
     private static final long FILE_SIZE = 40L;
@@ -631,8 +636,8 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "[{0}]")
     @EnumSource(value = Scope.class, names = {"PUBLIC_TEAM", "ORGANIZATION"})
-    @DisplayName("AC-5 佐藤さん・野球部の部長・別組織の ADMIN・チームロールの無い SYSTEM_ADMIN の応答は不変（ファイル起点は不在 ID と同一の 404 FILE_SHARING_002、"
-            + "フォルダ起点は 403 COMMON_002）で DB も変わらない")
+    @DisplayName("AC-5 佐藤さん・野球部の部長・別組織の ADMIN・チームロールの無い SYSTEM_ADMIN の応答（ファイル起点は不在 ID と同一の 404 FILE_SHARING_002、"
+            + "フォルダ起点も不在 ID と同一の 404 FILE_SHARING_001〔CMP-261222-1959〕）で DB も変わらない")
     void ac05_outsidersUnchanged(Scope scope) throws Exception {
         World w = world(scope, Role.ADMIN);
         long fileId = file(w.folderId(), w.memberAdmin(), w.aclScope(), null, false);
@@ -650,8 +655,13 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
                     e.getValue()))).as(e.getKey() + " コメント投稿")
                     .isEqualTo(fingerprint(http(json(post("/api/v1/files/{id}/comments", absentId()),
                             Map.of("body", "乗っ取り")), e.getValue())));
-            for (MockHttpServletRequestBuilder request : folderViewRequests(w, w.folderId())) {
-                soft.assertThat(outcome(http(request, e.getValue()))).as(e.getKey() + " フォルダ起点").isEqualTo(NOT_MEMBER);
+            // CMP-261222-1959: フォルダ起点も不在フォルダと status・code・message が一致する（旧 403 COMMON_002）
+            List<MockHttpServletRequestBuilder> real = folderViewRequests(w, w.folderId());
+            List<MockHttpServletRequestBuilder> absent = folderViewRequests(w, absentId());
+            for (int i = 0; i < real.size(); i++) {
+                String absentFingerprint = fingerprint(http(absent.get(i), e.getValue()));
+                soft.assertThat(fingerprint(http(real.get(i), e.getValue()))).as(e.getKey() + " フォルダ起点 " + i)
+                        .isEqualTo(absentFingerprint).startsWith(FOLDER_NOT_FOUND);
             }
         }
         soft.assertThat(snapshot()).as("DB 不変").isEqualTo(before);
@@ -678,9 +688,12 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
         }
         List<MockHttpServletRequestBuilder> outsiderRequests = folderViewRequests(w, w.folderId());
         List<MockHttpServletRequestBuilder> formerRequests = folderViewRequests(w, w.folderId());
+        List<MockHttpServletRequestBuilder> absentRequests = folderViewRequests(w, absentId());
         for (int i = 0; i < outsiderRequests.size(); i++) {
             String outsider = fingerprint(http(outsiderRequests.get(i), sato));
-            soft.assertThat(outsider).as("前提: 佐藤さん フォルダ起点 " + i).startsWith(NOT_MEMBER);
+            // CMP-261222-1959: 佐藤さん・元管理者・不在フォルダの三者一致（旧 403 COMMON_002 の二者一致）
+            soft.assertThat(outsider).as("前提: 佐藤さん フォルダ起点 " + i).startsWith(FOLDER_NOT_FOUND)
+                    .isEqualTo(fingerprint(http(absentRequests.get(i), w.roleOnly())));
             soft.assertThat(fingerprint(http(formerRequests.get(i), w.roleOnly()))).as("元管理者 フォルダ起点 " + i)
                     .isEqualTo(outsider);
         }
@@ -1033,7 +1046,7 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
     @ParameterizedTest(name = "[{0} {1}]")
     @MethodSource("openScopes")
     @DisplayName("AC-13 フォルダ一覧で要求スコープと親フォルダ実体が異なるときは親フォルダ実体のスコープで認可する: 親の管理者（ロールだけ）は 200、"
-            + "要求スコープ側の管理者（野球部の部長）は佐藤さんと同じ 403 COMMON_002")
+            + "要求スコープ側の管理者（野球部の部長）は佐藤さん・不在フォルダと同じ 404 FILE_SHARING_001（CMP-261222-1959）")
     void ac13_parentScopeWins(Scope scope, Role role) throws Exception {
         World w = world(scope, role);
         // 要求スコープはロールだけの管理者が何者でもない野球部
@@ -1043,7 +1056,9 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
         assertThat(outcome(got)).as("ロールだけの管理者").isEqualTo("200");
         assertThat(body(got)).as("本文").isEqualTo(body(base));
         String outsider = fingerprint(http(listFolders(w.scopeType(), w.scopeId(), w.folderId()), sato));
-        assertThat(outsider).as("前提: 佐藤さん").startsWith(NOT_MEMBER);
+        assertThat(outsider).as("前提: 佐藤さん").startsWith(FOLDER_NOT_FOUND);
+        assertThat(fingerprint(http(listFolders("TEAM", baseball, absentId()), yakyuBucho)))
+                .as("前提: 野球部の部長が不在の親フォルダを指す").isEqualTo(outsider);
         assertThat(fingerprint(http(listFolders("TEAM", baseball, w.folderId()), yakyuBucho)))
                 .as("要求スコープ（野球部）の部長が親フォルダ（%s）を指す", scope).isEqualTo(outsider);
     }
@@ -1053,25 +1068,38 @@ class SharedFileRoleOnlyAdminViewIT extends AbstractMySqlIntegrationTest {
     @ParameterizedTest(name = "[{0} {1}]")
     @MethodSource("openScopes")
     @DisplayName("Q3 回帰 スコープ ID 起点の一覧（/files/folders?scope_type&scope_id・/teams/{id}/folders・/organizations/{id}/folders）と"
-            + "チーム指定の入口（/teams/{id}/folders/{folderId}・/children）は、ロールだけの管理者に開かず佐藤さんと同じ拒否")
+            + "チーム指定の入口（/teams/{id}/folders/{folderId}・/children）は、ロールだけの管理者に開かず佐藤さんと同じ拒否"
+            + "（スコープ ID 起点は 403 COMMON_002 のまま、チーム指定の入口は不在フォルダと同一の 404 FILE_SHARING_001。CMP-261222-1959 Q1=A）")
     void q3_scopeIdListsStayClosed(Scope scope, Role role) throws Exception {
         World w = world(scope, role);
-        List<Supplier<MockHttpServletRequestBuilder>> requests = new ArrayList<>();
-        requests.add(() -> get("/api/v1/files/folders").param("scope_type", w.scopeType())
-                .param("scope_id", w.scopeId().toString()));
-        requests.add(() -> scope == Scope.ORGANIZATION
+        // 値: 拒否の期待と、不在 ID で同じ経路を作る要求（スコープ ID 起点は不在 ID の比較をしない＝null）
+        Map<Supplier<MockHttpServletRequestBuilder>, Supplier<MockHttpServletRequestBuilder>> requests = new LinkedHashMap<>();
+        requests.put(() -> get("/api/v1/files/folders").param("scope_type", w.scopeType())
+                .param("scope_id", w.scopeId().toString()), null);
+        requests.put(() -> scope == Scope.ORGANIZATION
                 ? get("/api/v1/organizations/{id}/folders", w.scopeId())
-                : get("/api/v1/teams/{id}/folders", w.scopeId()));
+                : get("/api/v1/teams/{id}/folders", w.scopeId()), null);
         if (scope == Scope.PUBLIC_TEAM) {
             // チームを指定する入口の系統（SharedFolderService#checkFolderViewAccess）も開かない（本陣裁定 2）
-            requests.add(() -> get("/api/v1/teams/{id}/folders/{folderId}", w.scopeId(), w.folderId()));
-            requests.add(() -> get("/api/v1/teams/{id}/folders/{folderId}/children", w.scopeId(), w.folderId()));
+            long absent = absentId();
+            requests.put(() -> get("/api/v1/teams/{id}/folders/{folderId}", w.scopeId(), w.folderId()),
+                    () -> get("/api/v1/teams/{id}/folders/{folderId}", w.scopeId(), absent));
+            requests.put(() -> get("/api/v1/teams/{id}/folders/{folderId}/children", w.scopeId(), w.folderId()),
+                    () -> get("/api/v1/teams/{id}/folders/{folderId}/children", w.scopeId(), absent));
         }
         SoftAssertions soft = new SoftAssertions();
-        for (Supplier<MockHttpServletRequestBuilder> request : requests) {
+        for (Map.Entry<Supplier<MockHttpServletRequestBuilder>, Supplier<MockHttpServletRequestBuilder>> e
+                : requests.entrySet()) {
+            Supplier<MockHttpServletRequestBuilder> request = e.getKey();
             soft.assertThat(outcome(http(request.get(), w.memberAdmin()))).as("前提: 在籍ありの管理者").isEqualTo("200");
             String outsider = fingerprint(http(request.get(), sato));
-            soft.assertThat(outsider).as("前提: 佐藤さんは拒否").doesNotStartWith("2");
+            if (e.getValue() == null) {
+                // スコープ ID 起点（チーム ID の実在は機密でない。F00 §20.4）は 403 のまま
+                soft.assertThat(outsider).as("前提: 佐藤さんはスコープ ID 起点で 403").startsWith(NOT_MEMBER);
+            } else {
+                soft.assertThat(outsider).as("前提: 佐藤さんはチーム指定の入口で不在フォルダと同一")
+                        .startsWith(FOLDER_NOT_FOUND).isEqualTo(fingerprint(http(e.getValue().get(), sato)));
+            }
             soft.assertThat(fingerprint(http(request.get(), w.roleOnly()))).as("ロールだけの管理者").isEqualTo(outsider);
         }
         soft.assertAll();

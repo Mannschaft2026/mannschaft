@@ -58145,6 +58145,25 @@
       }
     },
     "/api/v1/system-admin/templates": {
+      "get": {
+        "tags": [
+          "システム管理 - テンプレート"
+        ],
+        "summary": "テンプレート管理一覧",
+        "operationId": "listSystemAdminTemplates",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListTemplateResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "システム管理 - テンプレート"
@@ -148692,7 +148711,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListOnboardingProgressResponse"
+                  "$ref": "#/components/schemas/ApiResponseListOnboardingProgressDetailResponse"
                 }
               }
             }
@@ -171615,8 +171634,7 @@
             "minLength": 0
           },
           "channelAccessToken": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "channelId": {
             "type": "string",
@@ -171624,16 +171642,10 @@
             "minLength": 0
           },
           "channelSecret": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -171683,7 +171695,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "webhookSecret": {
+          "webhookUrl": {
             "type": "string"
           }
         }
@@ -181216,11 +181228,13 @@
         "properties": {
           "deadlineOffsetDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 1000,
             "minLength": 0
           },
           "referenceId": {
@@ -181229,7 +181243,7 @@
           },
           "referenceUrl": {
             "type": "string",
-            "maxLength": 2048,
+            "maxLength": 500,
             "minLength": 0
           },
           "sortOrder": {
@@ -181248,7 +181262,7 @@
           },
           "title": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           }
         },
@@ -181262,11 +181276,13 @@
         "properties": {
           "deadlineDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 500,
             "minLength": 0
           },
           "isAdminNotifiedOnComplete": {
@@ -181280,12 +181296,14 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           },
           "reminderDaysBefore": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "steps": {
             "type": "array",
@@ -181295,7 +181313,7 @@
           },
           "welcomeMessage": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 1000,
             "minLength": 0
           }
         }
@@ -198483,11 +198501,13 @@
         "properties": {
           "deadlineDays": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "description": {
             "type": "string",
-            "maxLength": 2000,
+            "maxLength": 500,
             "minLength": 0
           },
           "isAdminNotifiedOnComplete": {
@@ -198501,7 +198521,7 @@
           },
           "name": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 100,
             "minLength": 0
           },
           "presetId": {
@@ -198510,7 +198530,9 @@
           },
           "reminderDaysBefore": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 365,
+            "minimum": 0
           },
           "steps": {
             "type": "array",
@@ -198520,7 +198542,7 @@
           },
           "welcomeMessage": {
             "type": "string",
-            "maxLength": 5000,
+            "maxLength": 1000,
             "minLength": 0
           }
         }
@@ -199492,11 +199514,6 @@
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -224135,7 +224152,10 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "approvalStatus": {
             "type": "string"
@@ -240878,7 +240898,22 @@
             "format": "int32"
           },
           "user": {
-            "$ref": "#/components/schemas/UserSummary"
+            "$ref": "#/components/schemas/OnboardingUserSummary"
+          }
+        }
+      },
+      "OnboardingUserSummary": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -258531,6 +258566,10 @@
       "OnboardingProgressDetailResponse": {
         "type": "object",
         "properties": {
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "completedSteps": {
             "type": "integer",
             "format": "int32"
@@ -258589,6 +258628,9 @@
       "StepProgressResponse": {
         "type": "object",
         "properties": {
+          "canComplete": {
+            "type": "boolean"
+          },
           "completedAt": {
             "type": "string",
             "format": "date-time"
@@ -258611,6 +258653,9 @@
             "type": "string"
           },
           "isCompleted": {
+            "type": "boolean"
+          },
+          "isLocked": {
             "type": "boolean"
           },
           "referenceId": {
@@ -258639,13 +258684,13 @@
           }
         }
       },
-      "ApiResponseListOnboardingProgressResponse": {
+      "ApiResponseListOnboardingProgressDetailResponse": {
         "type": "object",
         "properties": {
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/OnboardingProgressResponse"
+              "$ref": "#/components/schemas/OnboardingProgressDetailResponse"
             }
           }
         }
@@ -258692,10 +258737,45 @@
           "name": {
             "type": "string"
           },
-          "stepsJson": {
-            "type": "string"
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PresetStepResponse"
+            }
           },
           "welcomeMessage": {
+            "type": "string"
+          }
+        }
+      },
+      "PresetStepResponse": {
+        "type": "object",
+        "properties": {
+          "deadlineOffsetDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "description": {
+            "type": "string"
+          },
+          "referenceUrl": {
+            "type": "string"
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stepType": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "URL",
+              "FORM",
+              "KNOWLEDGE_BASE",
+              "PROFILE_COMPLETION"
+            ]
+          },
+          "title": {
             "type": "string"
           }
         }
@@ -266124,7 +266204,10 @@
         "type": "object",
         "properties": {
           "amount": {
-            "type": "number"
+            "type": [
+              "number",
+              "null"
+            ]
           },
           "approvalStatus": {
             "type": "string"
