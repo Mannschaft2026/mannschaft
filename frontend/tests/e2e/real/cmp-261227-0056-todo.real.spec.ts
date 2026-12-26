@@ -206,9 +206,9 @@ for (const type of SHARED_SCOPES) {
 
       await cardButton(memoCard(page, edited), '引用して返信').click()
       await postSharedMemo(page, scope, todo, reply)
-      await expect(memoCard(page, reply).locator('p.truncate')).toHaveText(edited)
+      await expect(memoCard(page, reply).getByTestId('shared-memo-quote')).toHaveText(edited)
       await reload()
-      await expect(memoCard(page, reply).locator('p.truncate')).toHaveText(edited)
+      await expect(memoCard(page, reply).getByTestId('shared-memo-quote')).toHaveText(edited)
       expect(sharedMemoBodies(todo.id)).toEqual([edited, reply])
       await shot(page, `sm1-${type}-quoted`)
 
@@ -258,6 +258,95 @@ for (const type of SHARED_SCOPES) {
       await restore()
       await page.getByTestId('shared-memo-load-error-retry').click()
       await expect(memoCard(page, '消えてはいけないメモ')).toBeVisible()
+    })
+
+    test(`SM-4 ${type}: 下書き・引用・編集中の文は、別のタブへ移って戻っても残る`, async ({ browser }) => {
+      const scope = scopeOf(type)
+      const todo = await seedTodo(world.admin, scope, '共有メモ下書き')
+      await seedSharedMemo(world.admin, scope, todo.id, '引用されるメモ')
+      await seedSharedMemo(world.admin, scope, todo.id, '編集されるメモ')
+      const page = await openPage(browser, world.admin, detailPath(scope, todo))
+      await openSharedTab(page, scope, todo)
+      await cardButton(memoCard(page, '引用されるメモ'), '引用して返信').click()
+      await cardButton(memoCard(page, '編集されるメモ'), '編集').click()
+      const [input, editor] = [page.getByTestId('shared-memo-input'), page.getByTestId('shared-memo-edit-input')]
+      await editor.fill('編集の途中')
+      await input.fill('下書きの返信')
+
+      for (const other of ['進捗', '個人メモ（自分だけ見えます）'] as const) {
+        await tab(page, other).click()
+        await expect(input).toHaveCount(0)
+        // 戻ると、書きかけを残したまま一覧を取り直す
+        await openSharedTab(page, scope, todo)
+        await expect(input).toHaveValue('下書きの返信')
+        await expect(editor).toHaveValue('編集の途中')
+        await expect(page.getByTestId('shared-memo-quoting')).toContainText('引用されるメモ')
+      }
+      await shot(page, `sm4-${type}-draft-kept`)
+
+      const post = await during(page, 'POST', memosApi(scope, todo), () => input.locator('xpath=..').getByRole('button', { name: '送信', exact: true }).click())
+      expect(post.status(), '残っていた下書きの投稿').toBe(201)
+      await gotoAndHydrate(page, detailPath(scope, todo))
+      await openSharedTab(page, scope, todo)
+      await expect(memoCard(page, '下書きの返信').getByTestId('shared-memo-quote')).toHaveText('引用されるメモ')
+      expect(sharedMemoBodies(todo.id)).toEqual(['引用されるメモ', '編集されるメモ', '下書きの返信'])
+    })
+
+    test(`SM-5 ${type}: 390px 幅で長い URL を投稿・引用しても、ページが横に広がらない`, async ({ browser }) => {
+      const scope = scopeOf(type)
+      const todo = await seedTodo(world.admin, scope, '長いURL')
+      const page = await openPage(browser, world.admin, detailPath(scope, todo))
+      await page.setViewportSize({ width: 390, height: 844 })
+      await openSharedTab(page, scope, todo)
+      const expectNoOverflow = async (when: string) => {
+        const { scrollWidth, clientWidth } = await page.evaluate(() => {
+          const { scrollWidth, clientWidth } = document.documentElement
+          return { scrollWidth, clientWidth }
+        })
+        expect(scrollWidth, `${when}の横幅`).toBeLessThanOrEqual(clientWidth)
+      }
+      await expectNoOverflow('投稿前')
+      const url = `https://example.com/${'verylongpath'.repeat(20)}`
+      await postSharedMemo(page, scope, todo, url)
+      await expect(memoCard(page, url)).toBeVisible()
+      await expectNoOverflow('投稿後')
+      await cardButton(memoCard(page, url), '引用して返信').click()
+      await expect(page.getByTestId('shared-memo-quoting')).toBeVisible()
+      await expectNoOverflow('引用の入力中')
+      await postSharedMemo(page, scope, todo, '長いURLへの返信')
+      await expect(memoCard(page, '長いURLへの返信').getByTestId('shared-memo-quote')).toBeVisible()
+      await expectNoOverflow('引用つきの投稿後')
+      await shot(page, `sm5-${type}-long-url`)
+    })
+
+    test(`SM-6 ${type}: 応答が遅いときに編集の保存・削除を連打しても、1回しか送らない`, async ({ browser }) => {
+      const scope = scopeOf(type)
+      const todo = await seedTodo(world.admin, scope, '共有メモ連打')
+      await seedSharedMemo(world.admin, scope, todo.id, '連打するメモ')
+      const page = await openPage(browser, world.admin, detailPath(scope, todo))
+      const sent: string[] = []
+      const target = new RegExp(`^${escapeRegExp(memosApi(scope, todo))}/\\d+$`)
+      // 応答は実 BE のもの。送信だけを遅らせる
+      await page.route(url => target.test(url.pathname), async (route) => {
+        if (['PUT', 'DELETE'].includes(route.request().method())) {
+          sent.push(route.request().method())
+          await new Promise(resolve => setTimeout(resolve, 1500))
+        }
+        await route.fallback()
+      })
+      const mash = (button: Locator) => button.evaluate((element: HTMLButtonElement) => { for (let i = 0; i < 4; i++) element.click() })
+      await openSharedTab(page, scope, todo)
+      await cardButton(memoCard(page, '連打するメモ'), '編集').click()
+      const editor = page.getByTestId('shared-memo-edit-input')
+      await editor.fill('連打で直したメモ')
+      await mash(editor.locator('xpath=..').getByRole('button', { name: '保存', exact: true }))
+      await expect(memoCard(page, '連打で直したメモ')).toBeVisible()
+      await cardButton(memoCard(page, '連打で直したメモ'), '削除').click()
+      const dialog = page.locator('div.fixed.inset-0').filter({ hasText: '本当に削除しますか' })
+      await mash(dialog.getByRole('button', { name: '削除', exact: true }))
+      await expect(page.getByText('共有メモがまだありません', { exact: true })).toBeVisible()
+      expect(sent).toEqual(['PUT', 'DELETE'])
+      expect(sharedMemoBodies(todo.id)).toEqual([])
     })
   })
 
@@ -360,6 +449,34 @@ for (const type of SHARED_SCOPES) {
       await reloadAndOpenPersonalTab(page, scope, todo)
       await expect(personalInput(page)).toHaveValue('切り替え直前の入力')
       expect(personalMemoBody(todo.id, world.admin)).toBe('切り替え直前の入力')
+    })
+
+    test(`PM-6 ${type}: 通信断で保存に失敗したまま別のタブへ移っても、戻ると本文が残り、復帰後に再試行で保存できる`, async ({ browser }) => {
+      const scope = scopeOf(type)
+      const todo = await seedTodo(world.admin, scope, '個人メモ通信断')
+      const page = await openPage(browser, world.admin, detailPath(scope, todo))
+      await openPersonalTab(page, scope, todo)
+      const failure = page.getByTestId('personal-memo-save-error')
+      await page.context().setOffline(true)
+      try {
+        await personalInput(page).fill('通信断でも消えない入力')
+        await expect(failure).toBeVisible()
+        await tab(page, '進捗').click()
+        await expect(personalInput(page)).toHaveCount(0)
+        await expect(page.getByText('入力した内容は「個人メモ」タブに残っています', { exact: false }), '隠れたタブの失敗を知らせる').toBeVisible()
+        await tab(page, '個人メモ（自分だけ見えます）').click()
+        await expect(personalInput(page)).toHaveValue('通信断でも消えない入力')
+        await expect(failure).toBeVisible()
+        await shot(page, `pm6-${type}-offline-kept`)
+      } finally {
+        await page.context().setOffline(false)
+      }
+      expect(personalMemoBody(todo.id, world.admin)).toBeNull()
+      const put = await during(page, 'PUT', myMemoApi(scope, todo), () => page.getByTestId('personal-memo-save-retry').click())
+      expect(put.status(), '復帰後の再試行').toBe(200)
+      await expect(failure).toHaveCount(0)
+      await reloadAndOpenPersonalTab(page, scope, todo)
+      await expect(personalInput(page)).toHaveValue('通信断でも消えない入力')
     })
 
     test(`PM-4 ${type}: 取得失敗では入力欄を出さず、再試行で保存済みのメモに戻る`, async ({ browser }) => {

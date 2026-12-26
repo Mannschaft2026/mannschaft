@@ -308,7 +308,7 @@ describe.each(locales)('TODO（%s）', (locale) => {
   })
 
   it('AC-15: 取得・保存の失敗の文言がこの言語で入っている', () => {
-    for (const key of ['notice.refresh_failed', 'memo.save_failed', 'memo.leave_save_failed', 'gantt.scopes_failed']) {
+    for (const key of ['notice.refresh_failed', 'memo.save_failed', 'memo.leave_save_failed', 'memo.hidden_save_failed', 'memo.refresh_failed', 'gantt.scopes_failed']) {
       expect(p(key).trim()).not.toBe('')
       if (locale !== 'ja') expect(p(key)).not.toBe(text('ja', `todo_page.${key}`))
     }
@@ -423,6 +423,8 @@ it('日本語の文言は変更前と同じ', () => {
     'notice.refresh_failed': '最新のTODO一覧の再取得に失敗しました',
     'memo.save_failed': '保存できませんでした。入力した内容はこの欄に残っています。',
     'memo.leave_save_failed': '個人メモを保存できませんでした。最後に入力した内容は保存されていません。',
+    'memo.hidden_save_failed': '個人メモを保存できませんでした。入力した内容は「個人メモ」タブに残っています。',
+    'memo.refresh_failed': '最新の共有メモを取得できませんでした',
     'gantt.scopes_failed': '所属チーム・組織の一覧を取得できませんでした',
     'comment.title': 'コメント',
     'comment.empty': 'コメントはまだありません',

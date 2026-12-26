@@ -8,6 +8,8 @@ import { defineComponent, h, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import TodoSharedMemo from '~/components/todo/TodoSharedMemo.vue'
 import TodoPersonalMemo from '~/components/todo/TodoPersonalMemo.vue'
+import TeamTodo from '~/pages/teams/[slug]/todos/[todoId].vue'
+import OrgTodo from '~/pages/organizations/[slug]/todos/[todoId].vue'
 import { useTodoMemo } from '~/composables/useTodoMemo'
 
 /**
@@ -24,6 +26,7 @@ const server = vi.hoisted(() => ({
 }))
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const captureQuiet = vi.hoisted(() => vi.fn())
+const route = vi.hoisted(() => ({ params: { slug: 'reds', todoId: '1' }, query: {}, path: '/' }))
 
 mockNuxtImport('useApi', () => () => async (url: string, options: { method?: string, body?: unknown } = {}) => {
   const method = options.method ?? 'GET'
@@ -32,7 +35,11 @@ mockNuxtImport('useApi', () => () => async (url: string, options: { method?: str
 })
 mockNuxtImport('useNotification', () => () => notify)
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet }))
-mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
+mockNuxtImport('useRoute', () => () => route)
+mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
+mockNuxtImport('useDatetime', () => () => ({ formatDate: () => '', formatDateTime: () => '', userTimezone: ref('Asia/Tokyo') }))
 
 const httpError = (status: number, code: string) =>
   Object.assign(new Error(`HTTP ${status}`), { status, statusCode: status, data: { error: { code, message: code, fieldErrors: [] } } })
@@ -48,6 +55,9 @@ let intercept: ((method: string, url: string, body?: unknown) => unknown) | null
 const PATH = /^\/api\/v1\/(teams|organizations)\/([^/]+)\/todos\/(\d+)\/(memos|my-memo)(?:\/(\d+))?(?:\?(.*))?$/
 
 function respond(method: string, url: string, body?: unknown): unknown {
+  if (method === 'GET' && /^\/api\/v1\/(teams|organizations)\/[^/]+\/todos\/\d+$/.test(url)) {
+    return { data: { id: 1, content: { title: 'T' }, status: 'OPEN', priority: 'LOW', assignees: [] } }
+  }
   const match = PATH.exec(url)
   if (!match) throw httpError(404, 'COMMON_005')
   const [, , , todoId, resource, memoId, search] = match
@@ -114,6 +124,7 @@ const deferred = () => {
 }
 
 beforeEach(() => {
+  route.params.todoId = '1'
   vi.clearAllMocks()
   server.calls = []
   rows = []
@@ -260,6 +271,169 @@ describe('共有メモ', () => {
     expect([composer, editor].map(s => s(w).attributes('maxlength'))).toEqual(['2000', '2000'])
     await editor(w).setValue(' \n ')
     expect(button(w, '保存')[0]!.attributes('disabled')).toBeDefined()
+  })
+})
+
+describe('共有メモの二重送信', () => {
+  const start = async (kind: '編集' | '削除') => {
+    rows = [own(1)]
+    const w = await render(TodoSharedMemo)
+    await button(w, kind)[0]!.trigger('click')
+    if (kind === '編集') await w.findAll('textarea')[0]!.setValue('直した文')
+    return { w, send: () => (kind === '編集' ? button(w, '保存')[0]! : button(w, '削除').at(-1)!) }
+  }
+
+  it.each([['編集', 'PUT'], ['削除', 'DELETE']] as const)('AC-2: %sは応答を待つ間に連打しても1回だけ送り、失敗したら内容を保ったまま再び押せる', async (kind, method) => {
+    const { w, send } = await start(kind)
+    const slow = deferred()
+    intercept = () => slow.promise
+    // 無効化が画面に反映される前の連打も含む
+    const element = send().element as HTMLButtonElement
+    for (let i = 0; i < 4; i++) element.click()
+    await flushPromises()
+    element.click()
+    expect(callsOf(method)).toHaveLength(1)
+    expect([send(), button(w, 'キャンセル')[0]!].map(b => b.attributes('disabled') !== undefined)).toEqual([true, true])
+    slow.fail(httpError(500, 'COMMON_999'))
+    await flushPromises()
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    if (kind === '編集') expect((w.findAll('textarea')[0]!.element as HTMLTextAreaElement).value).toBe('直した文')
+    expect(send().attributes('disabled')).toBeUndefined()
+    await send().trigger('click')
+    await flushPromises()
+    expect(callsOf(method)).toHaveLength(2)
+    expect(rows.map(x => x.memo)).toEqual(kind === '編集' ? ['直した文'] : [])
+    expect(button(w, 'キャンセル')).toEqual([])
+  })
+})
+
+describe.each([['チーム', TeamTodo, 'teams'], ['組織', OrgTodo, 'organizations']] as const)('%sの詳細画面のタブ切替', (_, page, segment) => {
+  const pass = (name: string) => defineComponent({ name, setup: (_, { slots }) => () => h('div', slots.default?.()) })
+  const stubs = {
+    Button, Skeleton, teleport: true, SectionCard: pass('SectionCard'),
+    PageHeader: pass('PageHeader'), Dialog: true, Avatar: true, TodoForm: pass('TodoForm'), TodoComments: true, TodoHandoffTimeline: true,
+    TodoHandoffDialog: true, TodoStatusLabelSelect: true, TodoStatusLabelBadge: true, TodoPriorityBadge: true, TodoProgressControl: true,
+  }
+  const open = async () => {
+    const wrapper = mount(page, { global: { plugins: [i18n], stubs } })
+    await flushPromises()
+    return wrapper
+  }
+  const go = async (w: VueWrapper, name: '進捗' | '共有メモ' | '個人メモ（自分だけ見えます）') => {
+    await button(w, name)[0]!.trigger('click')
+    await flushPromises()
+  }
+  const personalTab = '個人メモ（自分だけ見えます）'
+  const field = (w: VueWrapper, id: string) => (w.get(`[data-testid="${id}"]`).element as HTMLTextAreaElement).value
+  const memoCalls = (kind: string) => calls().filter(c => c.url.includes(`/${kind}`)).map(c => c.method)
+  const warns = () => {
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    return event.defaultPrevented
+  }
+
+  it('AC-6: 共有メモの下書き・引用・編集中の文は、別のタブから戻っても残り、一覧は骨組みを出さずに取り直す', async () => {
+    rows = [own(1), own(2)]
+    const w = await open()
+    expect(memoCalls('memos')).toEqual([])
+    await go(w, '共有メモ')
+    await button(w, '引用して返信')[0]!.trigger('click')
+    await button(w, '編集')[1]!.trigger('click')
+    await w.get('[data-testid="shared-memo-edit-input"]').setValue('編集の途中')
+    await w.get('[data-testid="shared-memo-input"]').setValue('下書き')
+    await go(w, '進捗')
+    await go(w, personalTab)
+    rows.push(own(3, '他の端末から'))
+    const slow = deferred()
+    intercept = async (method, url) => { await slow.promise; return respond(method, url) }
+    await go(w, '共有メモ')
+    expect(w.find('.skeleton').exists()).toBe(false)
+    slow.release()
+    await flushPromises()
+    expect(w.text()).toContain('他の端末から')
+    expect(field(w, 'shared-memo-edit-input')).toBe('編集の途中')
+    expect(field(w, 'shared-memo-input')).toBe('下書き')
+    expect(w.text().split('M1')).toHaveLength(3)
+    expect(memoCalls('memos')).toEqual(['GET', 'GET'])
+  })
+
+  it('AC-6: 戻ったときの取り直しで、編集中のメモが消えていても書きかけは消さない。取り直しの失敗は一覧を残して知らせる', async () => {
+    rows = [own(1)]
+    const w = await open()
+    await go(w, '共有メモ')
+    await button(w, '編集')[0]!.trigger('click')
+    await w.get('[data-testid="shared-memo-edit-input"]').setValue('編集の途中')
+    await go(w, '進捗')
+    rows = []
+    await go(w, '共有メモ')
+    expect(field(w, 'shared-memo-edit-input')).toBe('編集の途中')
+    await go(w, '進捗')
+    intercept = () => { throw httpError(500, 'COMMON_999') }
+    await go(w, '共有メモ')
+    expect(field(w, 'shared-memo-edit-input')).toBe('編集の途中')
+    expect(has(w, 'shared-memo-load-error')).toBe(false)
+    expect(notify.error.mock.calls).toEqual([['最新の共有メモを取得できませんでした']])
+  })
+
+  it('AC-8: 個人メモは隠れるときに未保存分を送り、失敗したらその場で知らせ、戻ると本文と再試行が残る', async () => {
+    const w = await open()
+    await go(w, personalTab)
+    await w.get('[data-testid="personal-memo-input"]').setValue('消えては困る')
+    server.handle = (method, url, body) => {
+      if (method === 'PUT') throw new TypeError('Failed to fetch')
+      return respond(method, url, body)
+    }
+    await go(w, '共有メモ')
+    expect(memoCalls('my-memo')).toEqual(['GET', 'PUT'])
+    expect(notify.error.mock.calls).toEqual([['個人メモを保存できませんでした。入力した内容は「個人メモ」タブに残っています。']])
+    expect(warns()).toBe(true)
+    server.handle = respond
+    await go(w, personalTab)
+    expect(field(w, 'personal-memo-input')).toBe('消えては困る')
+    await click(w, 'personal-memo-save-retry')
+    expect(personal).toEqual({ 1: '消えては困る' })
+    expect(calls().at(-1)!.url).toBe(`/api/v1/${segment}/reds/todos/1/my-memo`)
+    expect(has(w, 'personal-memo-save-error')).toBe(false)
+    expect(warns()).toBe(false)
+  })
+
+  it('AC-8: 隠れている間の未保存分は画面を離れるときにもう一度送り、警告は外れる', async () => {
+    const w = await open()
+    await go(w, personalTab)
+    await w.get('[data-testid="personal-memo-input"]').setValue('A')
+    intercept = () => { throw httpError(500, 'COMMON_999') }
+    await go(w, '進捗')
+    expect(warns()).toBe(true)
+    w.unmount()
+    await flushPromises()
+    expect(personal).toEqual({ 1: 'A' })
+    expect(warns()).toBe(false)
+  })
+
+  it('AC-8: 別の TODO を開くと、前の TODO の下書きは出ない', async () => {
+    personal = { 2: '2のメモ' }
+    const w = await open()
+    await go(w, '共有メモ')
+    await w.get('[data-testid="shared-memo-input"]').setValue('1の下書き')
+    await go(w, personalTab)
+    await w.get('[data-testid="personal-memo-input"]').setValue('1のメモ')
+    w.unmount()
+    route.params.todoId = '2'
+    const next = await open()
+    await go(next, '共有メモ')
+    expect(field(next, 'shared-memo-input')).toBe('')
+    await go(next, personalTab)
+    expect(field(next, 'personal-memo-input')).toBe('2のメモ')
+    expect(personal).toEqual({ 1: '1のメモ', 2: '2のメモ' })
+  })
+
+  it('AC-6: TODO の編集・状態変更の後の再取得でも、メモの下書きは消えない', async () => {
+    const w = await open()
+    await go(w, '共有メモ')
+    await w.get('[data-testid="shared-memo-input"]').setValue('下書き')
+    w.getComponent({ name: 'TodoForm' }).vm.$emit('saved')
+    await flushPromises()
+    expect(field(w, 'shared-memo-input')).toBe('下書き')
   })
 })
 
