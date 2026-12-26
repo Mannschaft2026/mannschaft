@@ -116,7 +116,22 @@
       "empty_history": "No transfer history",
       "target_org_id_hint": "(destination organization ID)",
       "message_optional": "Message (optional)",
-      "rank_value": "#{rank}"
+      "rank_value": "#{rank}",
+      "promote_success": "Promotion dispatched",
+      "promote_error": "Failed to dispatch the promotion",
+      "relegate_success": "Relegation dispatched",
+      "relegate_error": "Failed to dispatch the relegation",
+      "approve_success": "Transfer approved and assigned",
+      "approve_error": "Failed to approve and assign the transfer",
+      "decline_success": "Transfer declined",
+      "decline_error": "Failed to decline the transfer",
+      "cancel_success": "Transfer cancelled",
+      "cancel_error": "Failed to cancel the transfer",
+      "tournaments_load_error": "Could not load tournaments",
+      "candidates_load_error": "Could not load candidate teams",
+      "inbound_load_error": "Could not load inbound transfers",
+      "divisions_load_error": "Could not load target divisions",
+      "history_load_error": "Could not load the transfer history"
     },
     "roster": {
       "load_match": "Load",
