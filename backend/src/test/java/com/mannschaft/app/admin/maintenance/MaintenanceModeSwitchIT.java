@@ -84,6 +84,7 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
 
     @AfterEach
     void clearValkey() {
+        valkeyIsAlive(); // 停止させたまま終わる試練があっても、基底の後始末（写しの削除）は生きた接続で行う
         live.delete(KEY);
         live.delete(live.keys("mannschaft:rate:*"));
     }
@@ -280,12 +281,12 @@ class MaintenanceModeSwitchIT extends AbstractMaintenanceModeIT {
     void AC20_Valkey停止中はDBに従う() throws Exception {
         valkeyIsDown();
 
-        mode.enter(SystemOperationMode.MAINTENANCE);
+        mode.enterInDatabaseOnly(SystemOperationMode.MAINTENANCE, null);
         assertBlocked(get(MY_TODOS, memberToken), SystemOperationMode.MAINTENANCE, "Valkey 停止中の GET");
-        mode.enter(SystemOperationMode.READ_ONLY);
+        mode.enterInDatabaseOnly(SystemOperationMode.READ_ONLY, null);
         assertBlocked(post(TODOS, memberToken, todoJson("止まる")), SystemOperationMode.READ_ONLY, "Valkey 停止中の POST");
         assertThat(statusOf(get(MY_TODOS, memberToken))).isEqualTo(200);
-        mode.enter(SystemOperationMode.NORMAL);
+        mode.enterInDatabaseOnly(SystemOperationMode.NORMAL, null);
         assertThat(statusOf(post(TODOS, memberToken, todoJson("通る")))).isEqualTo(201);
     }
 
