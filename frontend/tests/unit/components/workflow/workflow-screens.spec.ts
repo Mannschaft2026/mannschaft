@@ -9,7 +9,7 @@ import WorkflowTemplateList from '~/components/workflow/WorkflowTemplateList.vue
 import OrganizationWorkflowsPage from '~/pages/organizations/[slug]/workflows/index.vue'
 
 /** ワークフロー画面の受け入れ条件 F-2〜F-10（CMP-261226-0021）。 */
-const { api, notice, getSeals, getTeamMembers, getOrgMembers, role, handleApiError } = vi.hoisted(() => {
+const { api, notice, getSeals, getTeamMembers, getOrgMembers, getOrgAllMembers, role, handleApiError } = vi.hoisted(() => {
   const names = [
     'listTemplates', 'createTemplate', 'updateTemplate', 'deleteTemplate', 'activateTemplate', 'deactivateTemplate',
     'listRequests', 'getRequest', 'createRequest', 'submitRequest', 'withdrawRequest', 'decideRequest',
@@ -21,6 +21,7 @@ const { api, notice, getSeals, getTeamMembers, getOrgMembers, role, handleApiErr
     getSeals: vi.fn(),
     getTeamMembers: vi.fn(),
     getOrgMembers: vi.fn(),
+    getOrgAllMembers: vi.fn(),
     role: { admin: false },
     handleApiError: vi.fn(),
   }
@@ -29,7 +30,7 @@ mockNuxtImport('useWorkflowApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
 mockNuxtImport('useSealApi', () => () => ({ getSeals }))
 mockNuxtImport('useTeamApi', () => () => ({ getAllMembers: getTeamMembers }))
-mockNuxtImport('useOrganizationApi', () => () => ({ getAllMembers: getOrgMembers }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getMembers: getOrgMembers, getAllMembers: getOrgAllMembers }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError, getFieldErrors: () => ({}) }))
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdminOrDeputy: computed(() => role.admin),
@@ -107,7 +108,7 @@ beforeEach(() => {
   getSeals.mockResolvedValue([])
   const members = [member(1, '自分'), member(2, '佐藤'), member(3, '応援者', 'SUPPORTER'), member(4, '客', 'GUEST')]
   getTeamMembers.mockResolvedValue({ data: members })
-  getOrgMembers.mockResolvedValue({ data: members })
+  getOrgMembers.mockResolvedValue(page(members))
 })
 afterEach(() => {
   wrapper?.unmount()
@@ -224,13 +225,26 @@ describe('F-5 承認ステップの設定', () => {
 
   it('在籍メンバー（SUPPORTER・GUEST を除く）を slug で取得し、ラベルと入力を結び付ける', async () => {
     await openCreate('organization')
-    expect(getOrgMembers).toHaveBeenCalledWith('x')
+    expect(getOrgMembers).toHaveBeenCalledWith('x', { page: 0, size: 100 })
     expect(options(0).map((o) => o.userId)).toEqual([1, 2])
     expect(steps()).toHaveLength(1)
     for (const label of steps()[0]!.findAll('label')) {
       const id = label.attributes('for')!
       expect(steps()[0]!.find(`[id="${id}"]`).exists(), label.text()).toBe(true)
     }
+  })
+
+  it('組織は members を全ページ取り、サポーターと退会者を出さない（members/all は呼ばない）', async () => {
+    const pageOf = (data: unknown[]) => ({ data, meta: { page: 0, size: 100, total: 101, totalPages: 2 } })
+    getOrgMembers.mockImplementation((_slug: string, params: { page: number }) => Promise.resolve(pageOf(
+      params.page === 0
+        ? [member(1, '自分'), member(3, '応援者', 'SUPPORTER'), { ...member(5, ''), displayName: null }]
+        : [member(101, '二頁目')],
+    )))
+    await openCreate('organization')
+    expect(options(0).map((o) => o.userId)).toEqual([1, 101])
+    expect(getOrgMembers).toHaveBeenCalledTimes(2)
+    expect(getOrgAllMembers).not.toHaveBeenCalled()
   })
 
   it('未入力は欄ごとにエラーを出して送らない', async () => {

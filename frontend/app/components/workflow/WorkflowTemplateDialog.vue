@@ -34,15 +34,29 @@ const members = ref<MemberResponse[] | null>(null)
 const loadingMembers = ref(false)
 const membersError = ref<unknown>(null)
 
+/**
+ * 組織の直属メンバーを全ページ取得する（1ページは BE が最大100件に丸める）。
+ * /members/all は傘下チームの人まで所属ごとに返すカスケード通知用なので使わない。
+ */
+async function loadOrganizationMembers() {
+  const all: MemberResponse[] = []
+  for (let page = 0; ; page++) {
+    const res = await organizationApi.getMembers(props.scopeId, { page, size: 100 })
+    all.push(...res.data)
+    if (page + 1 >= res.meta.totalPages || res.data.length === 0) return all
+  }
+}
+
 async function loadMembers() {
   loadingMembers.value = true
   membersError.value = null
   members.value = null
   try {
-    const res = props.scopeType === 'team'
-      ? await teamApi.getAllMembers(props.scopeId)
-      : await organizationApi.getAllMembers(props.scopeId)
-    members.value = res.data.filter((m) => m.roleName !== 'SUPPORTER' && m.roleName !== 'GUEST')
+    const all = props.scopeType === 'team'
+      ? (await teamApi.getAllMembers(props.scopeId)).data
+      : await loadOrganizationMembers()
+    // 承認者にできない役割と、退会者（displayName が null）は候補に出さない
+    members.value = all.filter((m) => m.roleName !== 'SUPPORTER' && m.roleName !== 'GUEST' && m.displayName != null)
   } catch (error) {
     membersError.value = error
     handleApiError(error, 'ワークフローの承認者候補の取得')

@@ -66,11 +66,30 @@ async function adminScope(page: Page, kind: 'teams' | 'organizations') {
   return { page: `/${kind}/${scope!.slug}`, api: `/api/v1/${kind}/${scope!.id}` }
 }
 type Target = Awaited<ReturnType<typeof adminScope>>
-/** ログイン中の利用者。承認者に自分を選ぶために使う。 */
-async function myself(page: Page) {
+/** ログイン中の利用者の、スコープのメンバー一覧での表示名（候補と承認者欄に出る名前）。承認者に自分を選ぶために使う。 */
+async function myself(page: Page, scope: Target) {
   const res = await page.request.get(`${BE}/api/v1/users/me`)
   expect(res.ok()).toBe(true)
-  return ((await res.json()) as { data: { id: number; displayName: string } }).data
+  const { id } = ((await res.json()) as { data: { id: number } }).data
+  for (let index = 0; ; index++) {
+    const list = await page.request.get(`${BE}/api/v1${scope.page}/members?page=${index}&size=100`)
+    expect(list.ok(), `メンバー一覧 ${list.status()}`).toBe(true)
+    const body = (await list.json()) as { data: { userId: number; displayName: string }[]; meta: { totalPages: number } }
+    const found = body.data.find((m) => m.userId === id)
+    if (found) return { id, displayName: found.displayName }
+    expect(index + 1, `${scope.page} のメンバーに自分がいる`).toBeLessThan(body.meta.totalPages)
+  }
+}
+
+/**
+ * 新しい DB では、管理者がスコープを開くと「メンバーの権限を初期設定」が操作をふさぐ。出たときだけ既定のまま保存する。
+ */
+async function savePermissionSetupWhenShown(page: Page) {
+  const setup = page.getByTestId('member-permission-setup')
+  await page.addLocatorHandler(setup, async () => {
+    await setup.locator('button:has(.pi-check)').click()
+    await expect(setup).toBeHidden()
+  })
 }
 
 const words = (lang: Lang) => {
@@ -281,8 +300,9 @@ async function runWorkflow(page: Page, info: TestInfo, scope: Target, lang: Lang
 
 test('組織の ADMIN: 6言語でテンプレートと申請の操作を画面だけで通せる', async ({ page }, info) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
-  const me = await myself(page)
+  await savePermissionSetupWhenShown(page)
   const org = await adminScope(page, 'organizations')
+  const me = await myself(page, org)
   let current: Lang = 'ja'
   try {
     for (const lang of LANGS) {
@@ -297,8 +317,9 @@ test('組織の ADMIN: 6言語でテンプレートと申請の操作を画面�
 
 test('チームの ADMIN: テンプレートと申請の操作を画面だけで通せる（ja）', async ({ page }, info) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
-  const me = await myself(page)
+  await savePermissionSetupWhenShown(page)
   const team = await adminScope(page, 'teams')
+  const me = await myself(page, team)
   await switchLanguage(page, 'ja', 'ja')
   await runWorkflow(page, info, team, 'ja', me)
 })
@@ -436,8 +457,9 @@ test.describe('2段の承認と押印（専用の利用者とチーム）', () =
 
 test('チームの ADMIN: 6言語でワークフローとインシデントのページの文言が訳で出る', async ({ page }, info) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+  await savePermissionSetupWhenShown(page)
   const scope = await adminScope(page, 'teams')
-  const me = await myself(page)
+  const me = await myself(page, scope)
   const team = scope.page
   const main = page.getByRole('main').last()
   // 詳細のページを開くための申請。画面の操作は上の組織のテストで確かめている
@@ -490,6 +512,7 @@ test('チームの ADMIN: 6言語でワークフローとインシデントの�
 
 test('一般メンバーに管理の操作は出ず、部外者・SYSTEM_ADMIN・未ログインは申請の情報を得られない', async ({ page, browser }) => {
   await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+  await savePermissionSetupWhenShown(page)
   const team = await adminScope(page, 'teams')
   const org = await adminScope(page, 'organizations')
   const { list, template } = messages('ja', 'workflow') as Record<string, Record<string, string>>
