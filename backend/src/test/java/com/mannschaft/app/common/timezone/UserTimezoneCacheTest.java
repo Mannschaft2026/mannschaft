@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.timezone;
 
+import com.mannschaft.app.auth.api.UserTimezoneCacheApi;
 import com.mannschaft.app.auth.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -59,7 +60,8 @@ class UserTimezoneCacheTest {
 
     @BeforeEach
     void setUp() {
-        cache = new UserTimezoneCache(userRepository, MAX_ENTRIES);
+        cache = new UserTimezoneCache(new UserTimezoneCacheApi(
+                new com.mannschaft.app.auth.cache.UserTimezoneCache(userRepository, MAX_ENTRIES)));
     }
 
     // ============================================================
