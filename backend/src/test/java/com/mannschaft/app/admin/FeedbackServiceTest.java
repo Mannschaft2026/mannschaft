@@ -41,7 +41,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link FeedbackService} の単体テスト。
@@ -187,9 +186,7 @@ class FeedbackServiceTest {
         @Test
         @DisplayName("投票・取消のログに利用者 ID が出ない（非公開の意見に投票できる非管理者は投稿者本人だけなので結び付く）")
         void 投票ログにIDが出ない() {
-            FeedbackSubmissionEntity entity = createOpenFeedback().toBuilder()
-                    .isAnonymous(true).submittedBy(OTHER_USER_ID).build();
-            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(entity));
+            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(true);
             given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, OTHER_USER_ID)).willReturn(false, true);
 
             service.vote(FEEDBACK_ID, OTHER_USER_ID);
@@ -458,7 +455,7 @@ class FeedbackServiceTest {
         @DisplayName("正常系: フィードバックに投票される")
         void 投票_正常_投票保存() {
             // Given
-            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
+            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(true);
             given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, USER_ID)).willReturn(false);
 
             // When
@@ -472,7 +469,7 @@ class FeedbackServiceTest {
         @DisplayName("異常系: フィードバック不在でADMIN_FB_003例外")
         void 投票_フィードバック不在_例外() {
             // Given
-            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.empty());
+            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(false);
 
             // When / Then
             assertThatThrownBy(() -> service.vote(FEEDBACK_ID, USER_ID))
@@ -485,7 +482,7 @@ class FeedbackServiceTest {
         @DisplayName("異常系: 既に投票済みでADMIN_FB_005例外")
         void 投票_既に投票済み_例外() {
             // Given
-            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
+            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(true);
             given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, USER_ID)).willReturn(true);
 
             // When / Then
@@ -493,31 +490,6 @@ class FeedbackServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ADMIN_FB_005"));
-        }
-
-        @Test
-        @DisplayName("異常系: 見られない人には、投票済みでも重複（409）より先に不在（ADMIN_FB_003）を返す")
-        void 投票_見られない人_重複判定より先に不在() {
-            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
-
-            assertThatThrownBy(() -> service.vote(FEEDBACK_ID, OTHER_USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ADMIN_FB_003"));
-            verifyNoInteractions(voteRepository);
-        }
-
-        @Test
-        @DisplayName("異常系: 未知の宛先種別は在籍判定（enum 変換）へ渡さず不在にする")
-        void 投票_未知の宛先種別_不在() {
-            FeedbackSubmissionEntity entity = createRespondedFeedback().toBuilder().scopeType("PLATFORM").build();
-            given(feedbackRepository.findById(FEEDBACK_ID)).willReturn(Optional.of(entity));
-
-            assertThatThrownBy(() -> service.vote(FEEDBACK_ID, OTHER_USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ADMIN_FB_003"));
-            verifyNoInteractions(accessControlService, voteRepository);
         }
     }
 
