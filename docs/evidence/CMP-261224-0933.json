@@ -1,0 +1,299 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-0933",
+  "scope": "app",
+  "implementation": {
+    "pr": 6274,
+    "sha": "f1dc1c1f8c81890c3254a60e9ee8e68a6d11e156"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ADMIN が画面で担当を選んで当番を作ると一覧に出て、選んだ順番も保たれる",
+      "tests": [
+        {
+          "name": "選んで並べ替えた順に送る",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-fixes.spec.ts"
+        },
+        {
+          "name": "AC-2: 更新で担当者の並びを変えられる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "実機: S1-1 ADMIN は担当を並べ替えて当番を作れ、再読込後の編集でも順番が保たれる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "画面で選べる種別はすべて保存できる（月替わりは選択肢から外す）",
+      "tests": [
+        {
+          "name": "AC-2: 画面で選べる種別（DAILY / WEEKLY）は、担当メンバーを並べて作成すると 201 で一覧に並び順どおり出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "AC-2: 種別に無い MONTHLY は 400 で、保存されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "月替わりは選べない",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-fixes.spec.ts"
+        },
+        {
+          "name": "実機: S1-2 ローテーション種別は日替わり・週替わりだけで、どれも保存できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "担当0人、他チームの利用者、SUPPORTER を指定すると 400",
+      "tests": [
+        {
+          "name": "AC-3: 担当者が正式メンバーでない・0人・null の作成は 400 で、保存されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "AC-3: 担当者が正式メンバーでない・0人・null の更新は 400 で、担当者は元のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "実機: S1-3 担当が0人では保存できない",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        },
+        {
+          "name": "実機: S1-5 SUPPORTER は担当の候補に出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "一般メンバーの当番作成は 403",
+      "tests": [
+        {
+          "name": "AC-4: 一般メンバーの作成は、担当者の検証より先に 403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "実機: S2 一般メンバーには当番の追加・編集・削除のボタンが無い",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "共有すると、選んだチャンネルに本人の発言が1件だけ出る",
+      "tests": [
+        {
+          "name": "AC-5: 質問ありで共有すると、選んだチャンネルに本人の発言が1件だけ出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "実機: S3-1 参加チャンネルが1件なら選択済みで、連打しても投稿は1件になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        },
+        {
+          "name": "実機: S3-2 参加チャンネルが2件以上なら選んで送信し、選んだ方にだけ投稿される",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "再共有は 409。同時に2回押しても投稿は1件",
+      "tests": [
+        {
+          "name": "AC-6: 共有済みをもう一度共有すると 409 で、投稿は1件のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "AC-6: 同じ結果を同時に2回共有しても、成功は1つ・投稿は1件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "AC-6: 検査の後に他の要求が先に共有していたら、投稿せず FAMILY_009。相手の印は戻さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/service/CoinTossShareFacadeTest.java"
+        },
+        {
+          "name": "実機: S4 別の要求で共有済みになった結果を送ると 409 になり、共有済みに変わる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "他チーム、アーカイブ済み、未参加のチャンネルには共有できず、未共有のまま残る",
+      "tests": [
+        {
+          "name": "AC-7: 共有できないチャンネルは、理由を問わず一律 404 FAMILY_034 で、未共有のまま・投稿なし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "AC-7: 実行者以外の共有は、共有先に参加していても 403 FAMILY_010 で投稿なし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "このチームの参加中・未アーカイブのチームチャンネルだけを候補にする",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-fixes.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "投稿に失敗したら未共有に戻り、やり直せる",
+      "tests": [
+        {
+          "name": "AC-8: チャットへの送信が失敗したら成功扱いにせず未共有へ戻り、直ったあとに共有できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "AC-8: 投稿に失敗したら印を戻し、元の例外をそのまま投げる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/service/CoinTossShareFacadeTest.java"
+        },
+        {
+          "name": "1回目が失敗しても、2回目が成功すれば共有済みになる",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-fixes.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "共有後は成功が表示され、共有ボタンを押せない。参加チャンネル0件なら案内が出る",
+      "tests": [
+        {
+          "name": "1件なら選択済み。成功したら共有済みとリンクを出し、再共有できない",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-fixes.spec.ts"
+        },
+        {
+          "name": "0件なら説明とチャットへのリンク",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-fixes.spec.ts"
+        },
+        {
+          "name": "実機: S3-1 参加チャンネルが1件なら選択済みで、連打しても投稿は1件になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        },
+        {
+          "name": "実機: S3-3 参加チャンネルが0件なら案内とチャットへのリンクが出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "12月23日の時点で1月3日の毎年の記念日が返る（修正前は失敗）",
+      "tests": [
+        {
+          "name": "AC-10: 基準日 12/23 で、翌年 1/3 に来る毎年の記念日が返る（年またぎ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "年をまたぐ",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-fixes.spec.ts"
+        },
+        {
+          "name": "実機: S5 近日には今日から30日後まで（年またぎを含む）が近い順に出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "当日と30日後は返り、31日後は返らない。繰り返さない過去の記念日も返らない",
+      "tests": [
+        {
+          "name": "AC-11: 当日と30日後は返り、31日後と前日は返らない（毎年・年またぎ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "AC-11: 繰り返さない記念日はその日付だけで判定する（当日・30日後は返り、過去・31日後・翌年は返らない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/FamilyLifeUtilityRepairContractIT.java"
+        },
+        {
+          "name": "AC-11: 基準日以降で次に来る日を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/family/service/AnniversaryOccurrenceCalculatorTest.java"
+        },
+        {
+          "name": "daysUntilAnniversary",
+          "evidence": "frontend/tests/unit/utils/anniversaryDays.spec.ts"
+        },
+        {
+          "name": "実機: S5 近日には今日から30日後まで（年またぎを含む）が近い順に出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-0933-family-team.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "新しい文言が6言語にそろう",
+      "tests": [
+        {
+          "name": "当番: 担当メンバーの選択と保存の失敗",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-locale.spec.ts"
+        },
+        {
+          "name": "コイントス: 共有ダイアログと共有後の表示",
+          "evidence": "frontend/tests/unit/pages/teams/family-team-locale.spec.ts"
+        },
+        {
+          "name": "AC-1: en/de/es/ko の全文字列値に仮名・漢字が無い（許容リストを除く）",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "AC-2: zh の全文字列値に仮名が無い",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "登録された全ファイルが存在しパースでき、各言語の登録ファイル名が ja と一致する",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51836076635
+    },
+    {
+      "runId": 51836076784
+    },
+    {
+      "runId": 51836076711
+    },
+    {
+      "runId": 51836076650
+    },
+    {
+      "runId": 51836076593
+    },
+    {
+      "runId": 51836076697
+    },
+    {
+      "runId": 51836076645
+    },
+    {
+      "runId": 51836076715
+    },
+    {
+      "runId": 51836076705
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0933/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0933/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0933/exploratory.md"
+    }
+  },
+  "regressions": []
+}
