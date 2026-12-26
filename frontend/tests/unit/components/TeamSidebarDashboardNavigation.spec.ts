@@ -9,7 +9,7 @@
  * モックは API 境界（useApi）だけ。ドロワーは中身を常に描画するスタブにする（開閉の動作はこの試験の対象外）。
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, type DOMWrapper } from '@vue/test-utils'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { signInForScopeRoute, warmUpScopeRoute } from '../helpers/scopeRoute'
 
@@ -61,7 +61,7 @@ type Wrapper = Awaited<ReturnType<typeof mountSuspended>>
  */
 async function expectDashboardNavigatesToTeamTop(wrapper: Wrapper): Promise<void> {
   const label = useNuxtApp().$i18n.t('teamSidebar.item.dashboard')
-  const target = wrapper.findAll('nav a, nav button').find(element => element.text().trim() === label)
+  const target = wrapper.findAll('nav a, nav button').find((element: DOMWrapper<Element>) => element.text().trim() === label)
   expect(target, 'サイドバーにダッシュボードの項目が無い').toBeDefined()
   if (target!.element.tagName === 'A') {
     expect(target!.attributes('href')).toBe('/teams/sample')
