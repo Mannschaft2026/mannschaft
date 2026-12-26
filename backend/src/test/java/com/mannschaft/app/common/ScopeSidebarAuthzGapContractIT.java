@@ -7,7 +7,6 @@ import com.mannschaft.app.auth.service.RoleClaimResolver;
 import com.mannschaft.app.auth.service.StatusClaimResolver;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
-import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
@@ -22,10 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -42,10 +39,6 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.times;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -65,19 +58,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 参照先: {@code SignageScopeContractIT}・{@code SignageMembersOnlyTeamCeilingIT}・{@code BulletinScopeContractIT}・
  * {@code BulletinScopeContentAccessMatrixIT}（bulletin.yaml R-bulletin-4）・{@code PaymentB1bScopeContractIT}・
  * {@code PaymentScopeContractIT}・{@code OrganizationPaymentSummaryScopeContractIT}・
- * {@code TeamAdvertiserScopeContractIT}・{@code AdvertisingScopeContentAccessMatrixIT}（advertising.yaml）。</p>
+ * {@code TeamAdvertiserScopeContractIT}・{@code AdvertisingScopeContentAccessMatrixIT}（advertising.yaml）。
+ * 組織の D の返金成功は、Stripe モックが要るため {@code OrganizationPaymentDeputyRefundContractIT} が固定する。</p>
  *
  * <p>期待表（陣立て書 §4.2）と現行が食い違う、または期待表に記載が無いため、ここでは固定していない組合せ:
  * 公開チームの G の掲示板カテゴリ一覧・サイネージ参照（現行 403）、組織の在籍サポーターの掲示板カテゴリ一覧と支払い参照
  * （現行 200）。仕様は台帳 CMP-261227-0044 で裁可する。</p>
  */
 @Transactional
-@MockitoBean(types = {StripePaymentProvider.class})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261020-1531 サイドバー対象項目の BE 認可契約（穴の固定）")
 class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
 
-    private static final String STRIPE_PAYMENT_INTENT = "pi_gap_test";
     private static final String PUBLIC = "PUBLIC";
     private static final String MEMBERS_ONLY = "MEMBERS_AND_ABOVE";
 
@@ -99,8 +91,6 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
     private RoleClaimResolver roleClaimResolver;
     @Autowired
     private StatusClaimResolver statusClaimResolver;
-    @Autowired
-    private StripePaymentProvider stripePaymentProvider;
 
     @PersistenceContext
     private EntityManager em;
@@ -271,22 +261,11 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         });
         verify(org, ADMINS, 200, skip, who -> post(base + "/remind", orgId, newItem()));
         verify(org, ADMINS, 200, skip, who -> get(base + "/payments/export", orgId, newItem()));
-        // 返金: Stripe はモックし、D の返金が成功して返金 API が呼ばれることまで固定する
-        given(stripePaymentProvider.createRefund(anyString(), anyLong(), anyLong())).willReturn("re_gap_test");
-        Map<Who, Long> refundTargets = new EnumMap<>(Who.class);
-        verify(org, ADMINS, 200, skip, who -> {
+        // 返金の拒否（認可で止まるため Stripe に届かない）。D の返金成功は OrganizationPaymentDeputyRefundContractIT
+        verify(org, ADMINS, 200, EnumSet.of(Who.A, Who.D_NONE, Who.D_PLUS), who -> {
             Long item = newItem();
-            Long payment = newStripePayment(item, payee);
-            refundTargets.put(who, payment);
-            return post(base + "/payments/{p}/refund", orgId, item, payment);
+            return post(base + "/payments/{p}/refund", orgId, item, newPayment(item, payee));
         });
-        for (Who who : List.of(Who.D_NONE, Who.D_PLUS)) {
-            Mockito.verify(stripePaymentProvider)
-                    .createRefund(STRIPE_PAYMENT_INTENT, refundTargets.get(who), org.get(who));
-        }
-        // 許可されない者のリクエストでは返金 API が呼ばれない
-        Mockito.verify(stripePaymentProvider, times(2))
-                .createRefund(anyString(), anyLong(), anyLong());
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -546,15 +525,6 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
                         + "payment_method, status, paid_at, created_at, updated_at) "
                         + "VALUES (:uid, :item, 1000, 'JPY', 'CASH', 'PAID', NOW(), NOW(), NOW())")
                 .setParameter("uid", userId).setParameter("item", itemId).executeUpdate();
-        return lastId();
-    }
-
-    private Long newStripePayment(Long itemId, Long userId) {
-        em.createNativeQuery("INSERT INTO member_payments (user_id, payment_item_id, amount_paid, currency, "
-                        + "payment_method, status, stripe_payment_intent_id, paid_at, created_at, updated_at) "
-                        + "VALUES (:uid, :item, 1000, 'JPY', 'STRIPE', 'PAID', :pi, NOW(), NOW(), NOW())")
-                .setParameter("uid", userId).setParameter("item", itemId)
-                .setParameter("pi", STRIPE_PAYMENT_INTENT).executeUpdate();
         return lastId();
     }
 
