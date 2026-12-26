@@ -54,7 +54,7 @@ function labelColor(info: HandoffLabelInfo | null): string {
 
 function labelDisplayName(info: HandoffLabelInfo | null): string {
   if (!info) return '—'
-  const base = info.name ?? '—'
+  const base = todoStatusLabelName(info, t) || '—'
   return info.deleted ? `${base} ${t('handoff.timeline.deletedLabel')}` : base
 }
 </script>

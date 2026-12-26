@@ -3,6 +3,7 @@ package com.mannschaft.app.forms.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.forms.FormErrorCode;
 import com.mannschaft.app.forms.FormScopes;
 import com.mannschaft.app.forms.FormFieldType;
@@ -57,7 +58,7 @@ public class FormTemplateService {
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, FormScopes.canonical(scopeType));
         Page<FormTemplateEntity> page;
         if (status != null) {
-            FormStatus formStatus = FormStatus.valueOf(status);
+            FormStatus formStatus = EnumInputParser.parse(FormStatus.class, status, "status");
             page = templateRepository.findByScopeTypeAndScopeIdAndStatusOrderBySortOrderAsc(
                     scopeType, scopeId, formStatus, pageable);
         } else {

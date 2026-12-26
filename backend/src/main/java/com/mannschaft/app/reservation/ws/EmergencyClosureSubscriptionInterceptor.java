@@ -1,7 +1,5 @@
 package com.mannschaft.app.reservation.ws;
 
-import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.websocket.StompErrorCode;
 import com.mannschaft.app.common.websocket.StompRejectedException;
 import lombok.RequiredArgsConstructor;
@@ -22,10 +20,11 @@ import java.util.regex.Pattern;
  *
  * <p>STOMP {@code SUBSCRIBE} フレームのうち
  * <b>{@code /topic/teams/{teamId}/emergency-closures/{closureId}/confirmations} 宛先のみ</b>を
- * 認可対象とし、<b>当該チームの ADMIN または DEPUTY_ADMIN であること</b>を
- * {@link AccessControlService#isAdminOrAbove}（認可の正準サービス）へ委譲して検証する。
- * ADMIN / DEPUTY_ADMIN でない者（非メンバー・MEMBER・SUPPORTER・他チーム ADMIN・未認証）の購読は
- * {@link StompRejectedException} をスローして拒否する（ERROR フレーム返却・購読不成立）。</p>
+ * 認可対象とし、<b>当該チームの予約を管理できる人であること</b>（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の
+ * DEPUTY_ADMIN。CMP-261225-0240）を {@link EmergencyClosureStompAccess} 経由で
+ * {@code ReservationManageAccessGate#canManage}（予約管理の門）へ委譲して検証する。予約を管理できない者
+ * （非メンバー・MEMBER・SUPPORTER・権限のない DEPUTY_ADMIN・他チーム ADMIN・ロールだけ残った ADMIN・SYSTEM_ADMIN・未認証）の
+ * 購読は {@link StompRejectedException} をスローして拒否する（ERROR フレーム返却・購読不成立）。</p>
  *
  * <h3>設計上の不変条件</h3>
  * <ul>
@@ -34,16 +33,12 @@ import java.util.regex.Pattern;
  *   <li><b>臨時休業の名前空間（{@code /topic/teams/{任意}/emergency-closures} 配下）に入るのに確認状況の厳密形に
  *       一致しない宛先は {@code INVALID_DESTINATION} で拒否</b>する（ワイルドカード購読による迂回を防ぐ多重防御。
  *       一次防御は {@code StompDestinationPolicyInterceptor}・websocket_external_broker_valkey.md §2.7）。</li>
- *   <li>認可の正準は {@link AccessControlService#isAdminOrAbove}（ADMIN + DEPUTY_ADMIN を許可）。
+ *   <li>認可の正準は予約管理の門（確認状況の一覧 {@code GET .../confirmations} の {@code @PreAuthorize} と同じ判定）。
  *       独自 visibility 述語・役割 gate は書かない
- *       （メモリ教訓「可視性は必ず F00 / 正準サービス経由」「独自述語は漏洩源」）。
- *       予約一覧の管理操作（{@code canManage=isAdminOrDeputy}）と権限基準を統一する。</li>
- *   <li>CMP-261124-0159 PR-WS: チームの中身を読む共通の門の親チーム上限（{@link ScopeContentAccessGate#isBeyondTeamContentCap}）を
- *       AND する（非公開チームでは正式メンバー以上。SYSTEM_ADMIN を免除しない）。判定は送出ガード・既存購読の再認可と共有する
+ *       （メモリ教訓「可視性は必ず F00 / 正準サービス経由」「独自述語は漏洩源」）。判定は送出ガード・既存購読の再認可と共有する
  *       {@link EmergencyClosureStompAccess} に置く。</li>
- *   <li>teamId は宛先パターンから抽出し、{@code isAdminOrAbove(userId, teamId, "TEAM")} で
- *       <b>その teamId に対する ADMIN / DEPUTY_ADMIN ロール</b>を判定するため、他チーム管理者による越境（IDOR）も遮断される。</li>
- *   <li>未認証（session userId=null）は ADMIN / DEPUTY_ADMIN ではあり得ないため購読を拒否する
+ *   <li>teamId は宛先パターンから抽出し、その teamId に対して判定するため、他チーム管理者による越境（IDOR）も遮断される。</li>
+ *   <li>未認証（session userId=null）は予約を管理できる人ではあり得ないため購読を拒否する
  *       （確認状況一覧は送信者＝チーム管理者専用のため、未ログイン観覧は許容しない）。</li>
  * </ul>
  *
@@ -124,9 +119,8 @@ public class EmergencyClosureSubscriptionInterceptor implements ChannelIntercept
             throw new StompRejectedException(StompErrorCode.UNAUTHENTICATED, "臨時休業確認状況の購読権限がありません");
         }
 
-        // 認可の正準（AccessControlService.isAdminOrAbove）へ委譲。
-        // ADMIN + DEPUTY_ADMIN を許可。予約一覧の canManage=isAdminOrDeputy と権限基準を統一する。
-        // teamId に対する判定を行うため、他チーム管理者による越境（IDOR）も遮断される。
+        // 予約管理の門（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN。CMP-261225-0240）へ委譲。
+        // 確認状況の一覧 API と同じ判定。teamId に対する判定を行うため、他チーム管理者による越境（IDOR）も遮断される。
         if (!emergencyClosureStompAccess.permitsTeam(userId, teamId)) {
             log.debug("臨時休業確認状況の購読を拒否: userId={}, teamId={}, destination={}",
                     userId, teamId, destination);

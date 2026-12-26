@@ -61,7 +61,7 @@ public class TeamReservationLineController {
             content = @io.swagger.v3.oas.annotations.media.Content(
                     schema = @io.swagger.v3.oas.annotations.media.Schema(
                             implementation = com.mannschaft.app.common.ErrorResponse.class)))
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationLineResponse>> createLine(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateReservationLineRequest request) {
@@ -80,7 +80,7 @@ public class TeamReservationLineController {
             content = @io.swagger.v3.oas.annotations.media.Content(
                     schema = @io.swagger.v3.oas.annotations.media.Schema(
                             implementation = com.mannschaft.app.common.ErrorResponse.class)))
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationLineResponse>> updateLine(
             @PathVariable Long teamId,
             @PathVariable Long lineId,
@@ -95,7 +95,7 @@ public class TeamReservationLineController {
     @DeleteMapping("/{lineId}")
     @Operation(summary = "予約ライン削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<Void> deleteLine(
             @PathVariable Long teamId,
             @PathVariable Long lineId) {

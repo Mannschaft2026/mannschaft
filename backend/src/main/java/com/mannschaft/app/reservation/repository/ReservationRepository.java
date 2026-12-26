@@ -244,8 +244,8 @@ public interface ReservationRepository extends JpaRepository<ReservationEntity, 
     /**
      * series の兄弟行を<b>チームスコープ</b>で取得する（{@code scope=SERIES} の一括承認の唯一の経路・AC-5-9）。
      *
-     * <p>管理者ゲート（{@code @PreAuthorize isScopeAdmin(#teamId)}）は URL の {@code teamId} の
-     * 管理者性だけを見る。series が（データ異常や将来の仕様変更で）複数チームに跨った場合でも
+     * <p>予約管理の門（{@code @PreAuthorize @reservationManageAccessGate.canManage(authentication, #teamId)}。
+     * CMP-261225-0240）は URL の {@code teamId} で予約を管理できるかだけを見る。series が（データ異常や将来の仕様変更で）複数チームに跨った場合でも
      * <b>当該チームの行しか掴めない</b>ことをクエリで保証し、テナント境界越えの一括操作を構造的に封じる。</p>
      *
      * @param recurringSeriesId series ID
