@@ -5,8 +5,8 @@ import com.mannschaft.app.webhook.WebhookErrorCode;
 import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
-import java.net.MalformedURLException;
-import java.net.URL;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.UnknownHostException;
 
 /**
@@ -19,28 +19,19 @@ public class SsrfGuard {
     /**
      * WebhookエンドポイントURLを検証する。
      * <ul>
-     *   <li>HTTPS のみ許可</li>
+     *   <li>HTTPS で、送信のときにも読める URL のみ許可（{@link #parseHttps}）</li>
      *   <li>{@link #isBlocked} なアドレスを1つでも持つホストを拒否</li>
      * </ul>
      *
      * @param url 検証対象のURL文字列
-     * @throws BusinessException HTTPS以外またはプライベートIPの場合
+     * @throws BusinessException 送信できない URL（WEBHOOK_002）、または許可できないアドレス（WEBHOOK_003）の場合
      * @throws UnknownHostException ホスト名が解決できない場合（スロースルー）
      */
     public void validate(String url) throws UnknownHostException {
-        // HTTPSのみ許可（URLパースエラーはWEBHOOK_002として扱う）
-        URL parsed;
-        try {
-            parsed = new URL(url);
-        } catch (MalformedURLException e) {
+        URI parsed = parseHttps(url);
+        if (parsed == null) {
             throw new BusinessException(WebhookErrorCode.WEBHOOK_002);
         }
-
-        if (!"https".equalsIgnoreCase(parsed.getProtocol())) {
-            // HTTP等のHTTPS以外は拒否
-            throw new BusinessException(WebhookErrorCode.WEBHOOK_002);
-        }
-
         String host = parsed.getHost();
 
         // localhostは直接ブロック
@@ -53,6 +44,23 @@ public class SsrfGuard {
             if (isBlocked(address)) {
                 throw new BusinessException(WebhookErrorCode.WEBHOOK_003);
             }
+        }
+    }
+
+    /**
+     * URL を、送信できる形の HTTPS の URI として読む。登録時と送信時で同じ読み方をし、
+     * 登録できたのに必ず送信に失敗する URL（ホスト名に {@code _} を含むなど）を作らない。
+     *
+     * @return ASCII に符号化した URI。HTTPS でない・ホストやポートを読み取れないときは null
+     */
+    public static URI parseHttps(String url) {
+        try {
+            URI uri = new URI(url == null ? "" : url);
+            boolean sendable = "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null
+                    && uri.getPort() != 0 && uri.getPort() <= 65535;
+            return sendable ? new URI(uri.toASCIIString()) : null;
+        } catch (URISyntaxException e) {
+            return null;
         }
     }
 
@@ -80,28 +88,29 @@ public class SsrfGuard {
         };
     }
 
+    /** インターネットの割り当て範囲 2000::/3 だけを許す。例外は、埋め込んだ IPv4 で決める IPv4 射影と NAT64。 */
     private static boolean isBlockedIpv6(byte[] raw) {
-        int first = raw[0] & 0xFF;
-        int second = raw[1] & 0xFF;
-        if ((first & 0xFE) == 0xFC || first == 0xFF || (first == 0xFE && (second & 0x80) != 0)) {
-            return true;                                            // fc00::/7、ff00::/8、fe80::/10、fec0::/10
+        int group0 = group(raw, 0);
+        int group1 = group(raw, 1);
+        boolean ipv4Mapped = isZero(raw, 0, 10) && group(raw, 5) == 0xFFFF;                         // ::ffff:0:0/96
+        boolean nat64 = group0 == 0x0064 && group1 == 0xFF9B && isZero(raw, 4, 12);                  // 64:ff9b::/96
+        if (ipv4Mapped || nat64) {
+            return isBlockedIpv4(raw, 12);
         }
-        if (first == 0x20 && second == 0x01 && raw[2] == 0 && raw[3] == 0) {
-            return true;                                            // 2001::/32（Teredo。中継先の IPv4 を埋め込む）
+        if ((group0 & 0xE000) != 0x2000) {
+            return true;
         }
-        if (first == 0x20 && second == 0x02) {
-            return isBlockedIpv4(raw, 2);                           // 2002::/16（6to4）
-        }
-        if (first == 0x00 && second == 0x64 && (raw[2] & 0xFF) == 0xFF && (raw[3] & 0xFF) == 0x9B) {
-            // 64:ff9b::/96（NAT64）は埋め込んだ IPv4 で決め、組織内用の 64:ff9b:1::/48 などは拒否する
-            return !isZero(raw, 4, 12) || isBlockedIpv4(raw, 12);
-        }
-        if (isZero(raw, 0, 10)) {
-            boolean mapped = (raw[10] & 0xFF) == 0xFF && (raw[11] & 0xFF) == 0xFF;
-            // ::ffff:0:0/96 は埋め込んだ IPv4 で決め、::・::1・廃止された ::/96 は拒否する
-            return !mapped || isBlockedIpv4(raw, 12);
-        }
-        return false;
+        return switch (group0) {
+            case 0x2001 -> group1 < 0x0200 || group1 == 0x0DB8; // 2001::/23（Teredo などの特殊用途）、2001:db8::/32（文書用）
+            case 0x2002 -> isBlockedIpv4(raw, 2);               // 2002::/16（6to4。IPv4 を埋め込む）
+            case 0x3FFF -> group1 < 0x1000;                     // 3fff::/20（文書用）
+            default -> false;
+        };
+    }
+
+    /** IPv6 アドレスの、先頭から {@code index} 番目の16ビット。 */
+    private static int group(byte[] raw, int index) {
+        return (raw[index * 2] & 0xFF) << 8 | (raw[index * 2 + 1] & 0xFF);
     }
 
     private static boolean isZero(byte[] raw, int from, int to) {

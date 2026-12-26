@@ -3,13 +3,13 @@ package com.mannschaft.app.webhook.listener;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.event.ModuleEventListener;
-import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.event.event.EventPublishedReliableEvent;
 import com.mannschaft.app.membership.event.MemberJoinedReliableEvent;
 import com.mannschaft.app.membership.event.MemberLeftReliableEvent;
 import com.mannschaft.app.schedule.event.ScheduleContentUpdatedReliableEvent;
 import com.mannschaft.app.webhook.WebhookEventType;
 import com.mannschaft.app.webhook.service.WebhookDeliveryEnqueueService;
+import com.mannschaft.app.webhook.service.WebhookDeliveryGate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -27,7 +27,7 @@ import java.util.UUID;
 public class WebhookDomainEventListener {
 
     private final WebhookDeliveryEnqueueService enqueueService;
-    private final ExtendedScopeGate gate;
+    private final WebhookDeliveryGate gate;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "閉鎖中かどうかは本体で判定し、閉鎖中の出来事は記録せずに受け取り済みにするため")

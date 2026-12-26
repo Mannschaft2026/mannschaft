@@ -43,7 +43,7 @@ public class WebhookDeliveryBatch {
     @Scheduled(fixedDelay = 5000)
     @SchedulerLock(name = "webhookDeliveryPoll", lockAtMostFor = "PT1M", lockAtLeastFor = "PT1S")
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_EXTENDED_SCOPE_ENABLED",
+            gateKeys = {"FEATURE_WEBHOOK_SYNC_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "送信 Webhook は先行リリースの範囲外なので閉鎖中は送らない。待ち行は残り、24時間以内に再開すれば送られる")
     public void poll() {
         dispatcher.start();
@@ -55,7 +55,7 @@ public class WebhookDeliveryBatch {
     @BatchEndpoint(name = "webhook-delivery-stuck-recovery",
             description = "送信中のまま2分を超えて止まった送信Webhookの行を送信待ちに戻す（毎分）")
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_EXTENDED_SCOPE_ENABLED",
+            gateKeys = {"FEATURE_WEBHOOK_SYNC_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "閉鎖中は送信も止まるので戻す必要が無い。再開後の最初の実行で戻り、行は失われない")
     public Integer recoverStuck() {
         int released = store.releaseExpiredClaims(Instant.now(clock));
@@ -71,7 +71,7 @@ public class WebhookDeliveryBatch {
     @BatchEndpoint(name = "webhook-delivery-log-purge",
             description = "作成から30日を過ぎた送信Webhookの配信ログを削除する（日次 04:25）")
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.SKIP_WHEN_DISABLED,
-            gateKeys = "FEATURE_EXTENDED_SCOPE_ENABLED",
+            gateKeys = {"FEATURE_WEBHOOK_SYNC_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED"},
             reason = "閉鎖中は配信ログが増えないので掃除も要らない。再開後の最初の実行でまとめて消える")
     public Integer purgeOldLogs() {
         Instant threshold = Instant.now(clock).minus(RETENTION);

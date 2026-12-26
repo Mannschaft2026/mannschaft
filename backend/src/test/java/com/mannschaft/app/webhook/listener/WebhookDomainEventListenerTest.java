@@ -1,10 +1,10 @@
 package com.mannschaft.app.webhook.listener;
 
 import com.mannschaft.app.common.event.ModuleEventListener;
-import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.membership.event.MemberJoinedReliableEvent;
 import com.mannschaft.app.webhook.WebhookEventType;
 import com.mannschaft.app.webhook.service.WebhookDeliveryEnqueueService;
+import com.mannschaft.app.webhook.service.WebhookDeliveryGate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,7 +35,7 @@ class WebhookDomainEventListenerTest {
     private WebhookDeliveryEnqueueService enqueueService;
 
     @Mock
-    private ExtendedScopeGate gate;
+    private WebhookDeliveryGate gate;
 
     @InjectMocks
     private WebhookDomainEventListener listener;

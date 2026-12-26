@@ -18,7 +18,7 @@ public enum WebhookDeliveryFailure {
     // 以下は送らずに終えた理由。宛先の失敗回数には数えない。
     EXPIRED("送信できないまま24時間を過ぎたため、送らずに終了しました"),
     ENDPOINT_STOPPED("送信先が停止または削除されているため、送らずに終了しました"),
-    NO_LONGER_DELIVERABLE("公開範囲の変更または削除により、送らずに終了しました");
+    NO_LONGER_DELIVERABLE("公開範囲の変更、または対象やチーム・組織の削除により、送らずに終了しました");
 
     private final String message;
 

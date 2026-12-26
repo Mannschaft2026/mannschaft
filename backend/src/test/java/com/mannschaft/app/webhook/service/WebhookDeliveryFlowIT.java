@@ -1,8 +1,10 @@
 package com.mannschaft.app.webhook.service;
 
+import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.common.event.ReliableEvent;
-import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.EventStatus;
 import com.mannschaft.app.event.entity.EventVisibility;
@@ -21,6 +23,7 @@ import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.CommittedEventRecorder;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
+import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.webhook.WebhookEventType;
 import com.mannschaft.app.webhook.batch.WebhookDeliveryBatch;
@@ -42,11 +45,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionStatus;
@@ -92,6 +98,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
 
     private static final Instant NOW = Instant.parse("2001-02-03T04:05:06.123456Z");
     private static final Instant OCCURRED_AT = Instant.parse("2001-02-03T04:05:00Z");
+    private static final String SYNC_KEY = "FEATURE_WEBHOOK_SYNC_ENABLED";
     private static final WebhookSendResult OK = new WebhookSendResult(200, null);
     private static final WebhookSendResult ERROR = new WebhookSendResult(500, WebhookDeliveryFailure.HTTP_STATUS);
 
@@ -104,7 +111,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
     @Autowired private WebhookPayloadFactory payloadFactory;
     @Autowired private WebhookDeliveryDispatcher dispatcher;
     @Autowired private NameResolverService nameResolverService;
-    @Autowired private ExtendedScopeGate gate;
+    @Autowired private WebhookDeliveryGate gate;
     @Autowired private EventRepository eventRepository;
     @Autowired private ScheduleRepository scheduleRepository;
     @Autowired private ApplicationEventPublisher eventPublisher;
@@ -112,6 +119,9 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private EntityManager entityManager;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private WebhookDeliveryBatch batch;
+    @Autowired private FeatureFlagRepository featureFlagRepository;
+    @Autowired private CacheManager cacheManager;
 
     private final MutableClock clock = new MutableClock(NOW);
     private final RecordingSender sender = new RecordingSender();
@@ -125,9 +135,13 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
     private Long teamId;
     private Long organizationId;
     private String slug;
+    private boolean syncFlagExisted;
 
     @BeforeEach
     void setUp() {
+        // テスト用 DB には機能別のキーの行が無く、無いキーは閉鎖とみなされる
+        syncFlagExisted = featureFlagRepository.findByFlagKey(SYNC_KEY).isPresent();
+        FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, SYNC_KEY);
         store = new WebhookDeliveryStore(queueRepository, endpointRepository, eventPublisher, transactionManager);
         worker = new WebhookDeliveryWorker(store, subjectResolver, sender, gate, clock);
         listener = new WebhookDomainEventListener(new WebhookDeliveryEnqueueService(endpointRepository, subjectResolver,
@@ -153,6 +167,10 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         scheduleIds.forEach(id -> jdbc.update("DELETE FROM schedules WHERE id = ?", id));
         jdbc.update("DELETE FROM teams WHERE id = ?", teamId);
         jdbc.update("DELETE FROM organizations WHERE id = ?", organizationId);
+        if (!syncFlagExisted) {
+            jdbc.update("DELETE FROM feature_flags WHERE flag_key = ?", SYNC_KEY);
+        }
+        FeatureFlagTestSupport.clearFlagCaches(cacheManager);
     }
 
     // 記録 ------------------------------------------------------------------
@@ -316,25 +334,8 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         listener.onEventPublished(new EventPublishedReliableEvent(UUID.randomUUID(), event, teamId, null, OCCURRED_AT));
         listener.onScheduleContentUpdated(new ScheduleContentUpdatedReliableEvent(UUID.randomUUID(), schedule, teamId,
                 null, OCCURRED_AT));
-        sender.result = delivery -> ERROR;
-        if (!"初回".equals(timing)) {
-            drain();
-            assertThat(sender.sent).hasSize(2);
-            clock.now = clock.now.plus(Duration.ofMinutes(1));
-        }
-        if ("手動再送".equals(timing)) {
-            for (Duration wait : List.of(Duration.ofMinutes(5), Duration.ofMinutes(30), Duration.ZERO)) {
-                drain();
-                clock.now = clock.now.plus(wait);
-            }
-            assertThat(rows(endpoint)).extracting(row -> row.get("delivery_status")).containsOnly("FAILED");
-            new TransactionTemplate(transactionManager).executeWithoutResult(s ->
-                    rows(endpoint).forEach(row -> logRepository.findByIdForUpdate((Long) row.get("id")).orElseThrow()
-                            .requeueManually(clock.now)));
-        }
+        advanceTo(timing, endpoint, 2);
         int countBefore = failureCount(endpoint);
-        sender.sent.clear();
-        sender.result = delivery -> OK;
 
         jdbc.update("UPDATE events SET visibility = 'ADMINS_AND_ABOVE' WHERE id = ?", event);
         jdbc.update("UPDATE schedules SET min_view_role = 'ADMIN_ONLY' WHERE id = ?", schedule);
@@ -345,6 +346,75 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
                 .containsEntry("delivery_status", "FAILED")
                 .containsEntry("error_message", WebhookDeliveryFailure.NO_LONGER_DELIVERABLE.message()));
         assertThat(failureCount(endpoint)).isEqualTo(countBefore);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"TEAM,初回", "TEAM,自動再送", "TEAM,手動再送",
+            "ORGANIZATION,初回", "ORGANIZATION,自動再送", "ORGANIZATION,手動再送"})
+    @DisplayName("記録した後にチーム・組織が削除されると、どの種別も、初回・自動再送・手動再送とも送信0件で FAILED になり、数えない")
+    void 記録後にscopeが削除されたら送らない(String scopeType, String timing) {
+        boolean team = "TEAM".equals(scopeType);
+        Long teamRef = team ? teamId : null;
+        Long organizationRef = team ? null : organizationId;
+        Long endpoint = endpoint(scopeType, team ? teamId : organizationId);
+        Long event = event(EventVisibility.MEMBERS_ONLY);
+        Long schedule = schedule(MinViewRole.MEMBER_PLUS);
+        if (!team) {
+            jdbc.update("UPDATE events SET scope_type = 'ORGANIZATION', scope_id = ? WHERE id = ?", organizationId, event);
+            jdbc.update("UPDATE schedules SET team_id = NULL, organization_id = ? WHERE id = ?", organizationId, schedule);
+        }
+        listener.onMemberJoined(new MemberJoinedReliableEvent(UUID.randomUUID(), 1L, teamRef, organizationRef, OCCURRED_AT));
+        listener.onMemberLeft(new MemberLeftReliableEvent(UUID.randomUUID(), 1L, teamRef, organizationRef, OCCURRED_AT));
+        listener.onEventPublished(new EventPublishedReliableEvent(UUID.randomUUID(), event, teamRef, organizationRef,
+                OCCURRED_AT));
+        listener.onScheduleContentUpdated(new ScheduleContentUpdatedReliableEvent(UUID.randomUUID(), schedule, teamRef,
+                organizationRef, OCCURRED_AT));
+        assertThat(rows(endpoint)).hasSize(4);
+        advanceTo(timing, endpoint, 4);
+        int countBefore = failureCount(endpoint);
+
+        jdbc.update("UPDATE " + (team ? "teams" : "organizations") + " SET deleted_at = UTC_TIMESTAMP() WHERE id = ?",
+                team ? teamId : organizationId);
+        drain();
+
+        assertThat(sender.sent).isEmpty();
+        assertThat(rows(endpoint)).hasSize(4).allSatisfy(row -> assertThat(row)
+                .containsEntry("delivery_status", "FAILED")
+                .containsEntry("error_message", WebhookDeliveryFailure.NO_LONGER_DELIVERABLE.message()));
+        assertThat(failureCount(endpoint)).isEqualTo(countBefore);
+    }
+
+    @Test
+    @DisplayName("送らずに終える行が続いても、claim の時刻は取った時点のものになる（回収が早まらない）")
+    void claimの時刻は取り直す() {
+        Long endpoint = endpoint("TEAM", teamId);
+        for (int i = 0; i < 3; i++) {
+            pending(endpoint, "team.member.joined", "{}", NOW.minus(Duration.ofHours(25)));
+        }
+        Long live = pending(endpoint, "team.member.joined", "{}", NOW);
+        // 時刻を見るたびに1分進む時計（1件片づけるのに1分かかった場合を表す）
+        Clock ticking = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                clock.now = clock.now.plus(Duration.ofMinutes(1));
+                return clock.now;
+            }
+        };
+
+        ClaimedWebhookDelivery delivery = store.claimNext(ticking).orElseThrow();
+
+        assertThat(delivery.logId()).isEqualTo(live);
+        assertThat(rowById(live).get("claimed_at")).isEqualTo(utc(NOW.plus(Duration.ofMinutes(4))));
     }
 
     @Test
@@ -381,7 +451,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         Long id = pending(endpoint, "team.member.joined", "{}", NOW);
         // claim → 落ちる → 回収 を繰り返す（結果は一度も書かれない）
         for (int i = 0; i < 3; i++) {
-            assertThat(store.claimNext(clock.now)).isPresent();
+            assertThat(store.claimNext(clock)).isPresent();
             clock.now = clock.now.plus(Duration.ofHours(9));
             assertThat(store.releaseExpiredClaims(clock.now)).isEqualTo(1);
         }
@@ -485,7 +555,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         List<ClaimedWebhookDelivery> claimed = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             lastAttempt(endpoint, NOW);
-            claimed.add(store.claimNext(NOW).orElseThrow());
+            claimed.add(store.claimNext(at(NOW)).orElseThrow());
         }
         ExecutorService pool = Executors.newFixedThreadPool(8);
         try {
@@ -507,12 +577,12 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
     void 回収後の古い結果は書かない() {
         Long endpoint = endpoint("TEAM", teamId);
         lastAttempt(endpoint, NOW);
-        ClaimedWebhookDelivery old = store.claimNext(NOW).orElseThrow();
+        ClaimedWebhookDelivery old = store.claimNext(at(NOW)).orElseThrow();
         Instant edge = NOW.plus(WebhookDeliveryStore.CLAIM_TIMEOUT);
         assertThat(store.releaseExpiredClaims(edge)).as("2分ちょうどはまだ送信中とみなす").isZero();
         Instant later = edge.plusMillis(1);
         assertThat(store.releaseExpiredClaims(later)).isEqualTo(1);
-        ClaimedWebhookDelivery current = store.claimNext(later).orElseThrow();
+        ClaimedWebhookDelivery current = store.claimNext(at(later)).orElseThrow();
 
         assertThat(store.recordResult(old, ERROR, later)).isFalse();
         assertThat(store.discard(old, WebhookDeliveryFailure.NO_LONGER_DELIVERABLE)).isFalse();
@@ -526,7 +596,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
     void デッドロックしても結果が残る() throws Exception {
         Long endpoint = endpoint("TEAM", teamId);
         Long id = pending(endpoint, "team.member.joined", "{}", NOW);
-        ClaimedWebhookDelivery delivery = store.claimNext(NOW).orElseThrow();
+        ClaimedWebhookDelivery delivery = store.claimNext(at(NOW)).orElseThrow();
         AtomicInteger rollbacks = new AtomicInteger();
         WebhookDeliveryStore counting = new WebhookDeliveryStore(queueRepository, endpointRepository, eventPublisher,
                 countingRollbacks(rollbacks));
@@ -564,7 +634,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         try {
             for (int i = 0; i < 30; i++) {
                 Long id = pending(endpoint, "team.member.joined", "{}", NOW);
-                ClaimedWebhookDelivery delivery = store.claimNext(NOW).orElseThrow();
+                ClaimedWebhookDelivery delivery = store.claimNext(at(NOW)).orElseThrow();
                 Instant later = NOW.plus(Duration.ofMinutes(3));
                 CountDownLatch start = new CountDownLatch(1);
                 Future<Boolean> recorded = pool.submit(() -> {
@@ -604,18 +674,39 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         assertThat(row(endpoint).toString()).doesNotContain("url-secret", "127.0.0.1", "signing-secret");
     }
 
-    @Test
-    @ExtendedScopeClosed
-    @DisplayName("機能が閉じている間は、記録も送信もしない（待ち行は残る）")
-    void 閉鎖中() {
+    @ParameterizedTest
+    @ValueSource(strings = {SYNC_KEY, ExtendedScopeClosed.CLOSURE_KEY})
+    @DisplayName("2つの閉鎖キーのどちらか一方でも閉じている間は、記録も送信も回収もしない（待ち行は残る）")
+    void 片方でも閉じていれば動かない(String closedKey) {
         Long endpoint = endpoint("TEAM", teamId);
-        listener.onMemberJoined(joined());
-        assertThat(rows(endpoint)).isEmpty();
+        Long waiting = pending(endpoint, "team.member.joined", "{}", NOW);
+        Long stuck = pending(endpoint, "team.member.joined", "{}", NOW);
+        jdbc.update("UPDATE webhook_delivery_logs SET delivery_status = 'SENDING', claim_token = UUID_TO_BIN(UUID()), "
+                + "claimed_at = ? WHERE id = ?", utc(NOW), stuck);
+        assertThat(jdbc.update("UPDATE feature_flags SET is_enabled = 0 WHERE flag_key = ?", closedKey)).isEqualTo(1);
+        FeatureFlagTestSupport.clearFlagCaches(cacheManager);
 
-        pending(endpoint, "team.member.joined", "{}", NOW);
+        listener.onMemberJoined(joined());
         drain();
+        batch.recoverStuck();
+
+        assertThat(rows(endpoint)).extracting(row -> row.get("id")).as("記録0件").containsExactly(waiting, stuck);
         assertThat(sender.sent).isEmpty();
-        assertThat(row(endpoint)).containsEntry("delivery_status", "PENDING");
+        assertThat(rowById(waiting)).containsEntry("delivery_status", "PENDING");
+        assertThat(rowById(stuck)).as("回収も動かない").containsEntry("delivery_status", "SENDING");
+    }
+
+    @Test
+    @DisplayName("3つの定期処理は、どれも2つの閉鎖キーのどちらでも止まる")
+    void 定期処理の閉鎖キー() {
+        assertThat(java.util.Arrays.stream(WebhookDeliveryBatch.class.getDeclaredMethods())
+                .filter(method -> method.isAnnotationPresent(Scheduled.class))
+                .map(method -> method.getAnnotation(BackgroundFeaturePolicy.class)))
+                .hasSize(3)
+                .allSatisfy(policy -> {
+                    assertThat(policy.mode()).isEqualTo(BackgroundFeatureMode.SKIP_WHEN_DISABLED);
+                    assertThat(policy.gateKeys()).containsExactlyInAnyOrder(SYNC_KEY, ExtendedScopeClosed.CLOSURE_KEY);
+                });
     }
 
     @Test
@@ -733,6 +824,28 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    /** 記録済みの行を、指定した送信の直前まで進める。以降の送信は成功させ、送った記録は空にする。 */
+    private void advanceTo(String timing, Long endpoint, int rowCount) {
+        sender.result = delivery -> ERROR;
+        if (!"初回".equals(timing)) {
+            drain();
+            assertThat(sender.sent).hasSize(rowCount);
+            clock.now = clock.now.plus(Duration.ofMinutes(1));
+        }
+        if ("手動再送".equals(timing)) {
+            for (Duration wait : List.of(Duration.ofMinutes(5), Duration.ofMinutes(30), Duration.ZERO)) {
+                drain();
+                clock.now = clock.now.plus(wait);
+            }
+            assertThat(rows(endpoint)).extracting(row -> row.get("delivery_status")).containsOnly("FAILED");
+            new TransactionTemplate(transactionManager).executeWithoutResult(s ->
+                    rows(endpoint).forEach(row -> logRepository.findByIdForUpdate((Long) row.get("id")).orElseThrow()
+                            .requeueManually(clock.now)));
+        }
+        sender.sent.clear();
+        sender.result = delivery -> OK;
+    }
+
     private void drain() {
         worker.drain(() -> { });
     }
@@ -802,6 +915,10 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         Long id = pending(endpointId, "team.member.joined", "{}", at);
         jdbc.update("UPDATE webhook_delivery_logs SET delivery_status = 'RETRYING', retry_count = 3 WHERE id = ?", id);
         return id;
+    }
+
+    private static Clock at(Instant instant) {
+        return Clock.fixed(instant, ZoneOffset.UTC);
     }
 
     private static LocalDateTime utc(Instant instant) {

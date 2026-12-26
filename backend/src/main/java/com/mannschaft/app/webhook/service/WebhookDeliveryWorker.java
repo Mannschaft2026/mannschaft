@@ -1,6 +1,5 @@
 package com.mannschaft.app.webhook.service;
 
-import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -23,7 +22,7 @@ public class WebhookDeliveryWorker {
     private final WebhookDeliveryStore store;
     private final WebhookSubjectResolver subjectResolver;
     private final WebhookSender sender;
-    private final ExtendedScopeGate gate;
+    private final WebhookDeliveryGate gate;
     private final Clock clock;
 
     /**
@@ -33,7 +32,7 @@ public class WebhookDeliveryWorker {
      */
     public void drain(Runnable onClaimed) {
         while (!Thread.currentThread().isInterrupted() && gate.isOpen()) {
-            Optional<ClaimedWebhookDelivery> delivery = store.claimNext(Instant.now(clock));
+            Optional<ClaimedWebhookDelivery> delivery = store.claimNext(clock);
             if (delivery.isEmpty()) {
                 return;
             }

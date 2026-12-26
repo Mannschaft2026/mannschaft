@@ -150,6 +150,14 @@ class WebhookHttpSenderTest {
     }
 
     @Test
+    @DisplayName("日本語を含むパスは、UTF-8 で符号化して送る")
+    void 日本語のパス() {
+        assertThat(sender(NOW).send(delivery(url("/フック?名=値"), 5000)).succeeded()).isTrue();
+        assertThat(received).extracting(Received::path)
+                .containsExactly("/%E3%83%95%E3%83%83%E3%82%AF?%E5%90%8D=%E5%80%A4");
+    }
+
+    @Test
     @DisplayName("再送では時刻と署名だけが変わり、本文と event_id は変わらない")
     void 再送は時刻と署名だけ変わる() {
         sender(NOW).send(delivery(url("/"), 5000));

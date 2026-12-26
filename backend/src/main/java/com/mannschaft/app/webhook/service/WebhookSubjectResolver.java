@@ -1,5 +1,6 @@
 package com.mannschaft.app.webhook.service;
 
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.event.service.EventWebhookViewService;
 import com.mannschaft.app.schedule.service.ScheduleWebhookViewService;
 import com.mannschaft.app.webhook.WebhookEventType;
@@ -22,6 +23,7 @@ public class WebhookSubjectResolver {
     private final EventWebhookViewService eventViewService;
     private final ScheduleWebhookViewService scheduleViewService;
     private final WebhookPayloadFactory payloadFactory;
+    private final NameResolverService nameResolverService;
 
     /**
      * 送ってよい対象。
@@ -46,8 +48,15 @@ public class WebhookSubjectResolver {
         };
     }
 
-    /** 記録済みの配信を、いま送ってよいか。種別や対象を読み取れないときは送らない側に倒す。 */
+    /**
+     * 記録済みの配信を、いま送ってよいか。チーム・組織が削除されていれば、どの種別も送らない（本文に名前が入っているため）。
+     * 種別や対象を読み取れないときは送らない側に倒す。
+     */
     public boolean isStillDeliverable(ClaimedWebhookDelivery delivery) {
+        // 論理削除された scope の slug は引けない。キャッシュを通らないので、削除の直後から効く
+        if (nameResolverService.resolveScopeSlug(delivery.scopeType(), delivery.scopeId()) == null) {
+            return false;
+        }
         Optional<WebhookEventType> type = WebhookEventType.fromKey(delivery.scopeType(), delivery.eventType());
         if (type.isEmpty()) {
             return false;

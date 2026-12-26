@@ -1,6 +1,5 @@
 package com.mannschaft.app.webhook.service;
 
-import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,6 +30,7 @@ import static org.mockito.Mockito.when;
 class WebhookDeliveryWorkerTest {
 
     private static final Instant NOW = Instant.parse("2026-12-26T00:00:00Z");
+    private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final WebhookSendResult OK = new WebhookSendResult(200, null);
 
     @Mock
@@ -40,13 +40,13 @@ class WebhookDeliveryWorkerTest {
     @Mock
     private WebhookSender sender;
     @Mock
-    private ExtendedScopeGate gate;
+    private WebhookDeliveryGate gate;
 
     private WebhookDeliveryWorker worker;
 
     @BeforeEach
     void setUp() {
-        worker = new WebhookDeliveryWorker(store, subjectResolver, sender, gate, Clock.fixed(NOW, ZoneOffset.UTC));
+        worker = new WebhookDeliveryWorker(store, subjectResolver, sender, gate, CLOCK);
     }
 
     @Test
@@ -54,7 +54,7 @@ class WebhookDeliveryWorkerTest {
     void 中断は失敗にしない() {
         ClaimedWebhookDelivery delivery = delivery(1);
         when(gate.isOpen()).thenReturn(true);
-        when(store.claimNext(NOW)).thenReturn(Optional.of(delivery));
+        when(store.claimNext(CLOCK)).thenReturn(Optional.of(delivery));
         when(subjectResolver.isStillDeliverable(delivery)).thenReturn(true);
         when(sender.send(delivery)).thenAnswer(call -> {
             Thread.currentThread().interrupt();
@@ -64,7 +64,7 @@ class WebhookDeliveryWorkerTest {
         worker.drain(() -> { });
 
         assertThat(Thread.interrupted()).as("中断の印を残したまま終わる").isTrue();
-        verify(store).claimNext(NOW);
+        verify(store).claimNext(CLOCK);
         verify(store, never()).recordResult(any(), any(), any());
     }
 
@@ -74,7 +74,7 @@ class WebhookDeliveryWorkerTest {
         ClaimedWebhookDelivery broken = delivery(1);
         ClaimedWebhookDelivery next = delivery(2);
         when(gate.isOpen()).thenReturn(true);
-        when(store.claimNext(NOW)).thenReturn(Optional.of(broken), Optional.of(next), Optional.empty());
+        when(store.claimNext(CLOCK)).thenReturn(Optional.of(broken), Optional.of(next), Optional.empty());
         when(subjectResolver.isStillDeliverable(broken)).thenThrow(new IllegalStateException("DB に繋がらない"));
         when(subjectResolver.isStillDeliverable(next)).thenReturn(true);
         when(sender.send(next)).thenReturn(OK);
@@ -91,7 +91,7 @@ class WebhookDeliveryWorkerTest {
     @DisplayName("1件取れるたびに次の worker を起こし、待ちが無ければ止まる。記録直後の起こしは設定で止められる")
     void 起動の連鎖() {
         when(gate.isOpen()).thenReturn(true);
-        when(store.claimNext(NOW)).thenReturn(Optional.of(delivery(1)), Optional.empty());
+        when(store.claimNext(CLOCK)).thenReturn(Optional.of(delivery(1)), Optional.empty());
         Queue<Runnable> pool = new ArrayDeque<>();
         List<Integer> sizes = new ArrayList<>();
 

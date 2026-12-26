@@ -13,6 +13,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -73,8 +74,10 @@ public class WebhookDeliveryStore {
      * 送信時刻の来た行を1件取り、送信中にする。24時間を過ぎた行と、停止・削除済みの宛先の行は、送らずに FAILED にして
      * 次を探す。claim と同じトランザクションで期限を見るので、送るたびにサーバーを落とす行が先頭に残り続けることもない。
      */
-    public Optional<ClaimedWebhookDelivery> claimNext(Instant now) {
+    public Optional<ClaimedWebhookDelivery> claimNext(Clock clock) {
         while (true) {
+            // 送らずに終える行が続くと時間がたつ。古い時刻で claim すると回収が早まり、二重に送ってしまう
+            Instant now = Instant.now(clock);
             Optional<ClaimStep> step = tx.execute(status -> claimStep(now));
             if (step.isEmpty()) {
                 return Optional.empty();

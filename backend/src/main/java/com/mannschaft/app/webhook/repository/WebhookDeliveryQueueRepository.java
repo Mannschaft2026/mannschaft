@@ -17,7 +17,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
- * 配信ログを送信待ちの行列として扱うリポジトリ（記録・claim・結果の反映・回収）。
+ * 配信ログを送信待ちの行列として扱うリポジトリ（記録・claim・結果の反映・回収・手動再送の宛先の照会）。
  * 一覧などの読み取りは {@link WebhookDeliveryLogRepository} に置く。
  */
 public interface WebhookDeliveryQueueRepository extends JpaRepository<WebhookDeliveryLogEntity, Long> {
@@ -77,6 +77,37 @@ public interface WebhookDeliveryQueueRepository extends JpaRepository<WebhookDel
     default int discardWaiting(Long endpointId, String reason, Instant now) {
         List<Long> ids = lockWaitingIds(endpointId);
         return ids.isEmpty() ? 0 : failRows(ids, reason, micros(now));
+    }
+
+    /**
+     * 手動再送の認可と可否の判定に使う、配信ログの宛先を返す。
+     * 削除済みの宛先はエンティティの絞り込みで見えないので、SQL で引く。
+     *
+     * @param id 配信ログID
+     */
+    @Query(value = """
+            SELECT e.scope_type AS scopeType,
+                   e.scope_id AS scopeId,
+                   CASE WHEN e.deleted_at IS NOT NULL THEN 'DELETED'
+                        WHEN e.is_active THEN 'ACTIVE'
+                        ELSE 'INACTIVE' END AS endpointState
+              FROM webhook_delivery_logs l
+              JOIN webhook_endpoints e ON e.id = l.endpoint_id
+             WHERE l.id = :id
+            """, nativeQuery = true)
+    Optional<RetryTarget> findRetryTargetById(@Param("id") Long id);
+
+    /**
+     * 手動再送の宛先。
+     */
+    interface RetryTarget {
+
+        String getScopeType();
+
+        Long getScopeId();
+
+        /** ACTIVE / INACTIVE / DELETED。 */
+        String getEndpointState();
     }
 
     // 以下は上の default メソッドの SQL。時刻はエポックからのマイクロ秒で受け、JVM・接続のゾーンに依らず

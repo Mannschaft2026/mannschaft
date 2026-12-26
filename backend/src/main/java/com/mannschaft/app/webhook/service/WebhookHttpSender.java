@@ -93,7 +93,7 @@ public class WebhookHttpSender implements WebhookSender {
 
     @Override
     public WebhookSendResult send(ClaimedWebhookDelivery delivery) {
-        URI uri = parse(delivery.url());
+        URI uri = SsrfGuard.parseHttps(delivery.url());
         if (uri == null) {
             return WebhookSendResult.noResponse(WebhookDeliveryFailure.INVALID_URL);
         }
@@ -113,15 +113,6 @@ public class WebhookHttpSender implements WebhookSender {
                 Thread.currentThread().interrupt();
             }
             return WebhookSendResult.noResponse(classify(Exceptions.unwrap(e)));
-        }
-    }
-
-    private static URI parse(String url) {
-        try {
-            URI uri = URI.create(url);
-            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null ? uri : null;
-        } catch (IllegalArgumentException e) {
-            return null;
         }
     }
 

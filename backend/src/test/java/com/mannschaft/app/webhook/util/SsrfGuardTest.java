@@ -23,7 +23,9 @@ class SsrfGuardTest {
             "198.18.0.1", "198.19.255.255", "224.0.0.1", "239.1.1.1", "240.0.0.1", "255.255.255.255",
             "::", "::1", "fe80::1", "febf::1", "fec0::1", "fc00::1", "fd12:3456::1", "ff02::1",
             "::127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::1", "2002:7f00:1::1",
-            "2002:a00:1::", "2001:0:4136:e378:8000:63bf:3fff:fdd2"})
+            "2002:a00:1::", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "::ffff:0:127.0.0.1", "::ffff:0:8.8.8.8", "::8.8.8.8", "100::1", "64:ff9b:0:1::808:808", "1fff::1",
+            "4000::1", "5f00::1", "e000::1", "2001:db8::1", "2001:db8:ffff::1", "2001:2::1", "2001:20::1", "3fff::1"})
     @DisplayName("内部・特殊用途のアドレスと、それを埋め込んだ IPv6 を拒否する")
     void 拒否する(String address) throws Exception {
         assertThat(SsrfGuard.isBlocked(InetAddress.getByName(address))).isTrue();
@@ -34,7 +36,8 @@ class SsrfGuardTest {
             "8.8.8.8", "9.255.255.255", "11.0.0.1", "100.63.255.255", "100.128.0.1", "126.255.255.255", "128.0.0.1",
             "169.253.0.1", "169.255.0.1", "172.15.255.255", "172.32.0.1", "192.0.1.1", "192.167.1.1", "192.169.0.1",
             "198.17.0.1", "198.20.0.1", "223.255.255.255", "2606:4700:4700::1111", "2001:4860:4860::8888",
-            "64:ff9b::808:808", "2002:808:808::1"})
+            "64:ff9b::808:808", "2002:808:808::1",
+            "2001:200::1", "2001:db7::1", "2001:db9::1", "2003::1", "2a00:1450:4001::1", "3ffe::1"})
     @DisplayName("範囲のすぐ外側と、公開アドレスは許可する")
     void 許可する(String address) throws Exception {
         assertThat(SsrfGuard.isBlocked(InetAddress.getByName(address))).isFalse();
@@ -53,11 +56,28 @@ class SsrfGuardTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"https://[::ffff:10.0.0.1]/", "https://100.64.0.1/", "https://[fd00::1]/",
-            "https://localhost/", "https://169.254.169.254/latest/meta-data"})
+            "https://localhost/", "https://2130706433/", "https://169.254.169.254/latest/meta-data"})
     @DisplayName("登録時の検査でも、同じ範囲を拒否する")
     void 登録時も拒否(String url) {
         assertThatThrownBy(() -> new SsrfGuard().validate(url)).isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.getErrorCode()).isEqualTo(WebhookErrorCode.WEBHOOK_003));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://my_host.example.com/hook", "https://203.0.113.10/a b", "https://203.0.113.10/%zz",
+            "https://203.0.113.10:0/", "https://203.0.113.10:70000/", "https:///hook", "https://",
+            "hook", ""})
+    @DisplayName("送信のときに読めない URL は、登録時に WEBHOOK_002 で断る（名前解決もしない）")
+    void 送信できないURLは登録時に断る(String url) {
+        assertThatThrownBy(() -> new SsrfGuard().validate(url)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.getErrorCode()).isEqualTo(WebhookErrorCode.WEBHOOK_002));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://203.0.113.10", "HTTPS://203.0.113.10:8443/a?b=c", "https://203.0.113.10/フック?名=値"})
+    @DisplayName("ポート・大文字の https・日本語のパスは、従来どおり登録できる")
+    void 送信できるURLは登録できる(String url) {
+        assertThatCode(() -> new SsrfGuard().validate(url)).doesNotThrowAnyException();
     }
 
     @Test

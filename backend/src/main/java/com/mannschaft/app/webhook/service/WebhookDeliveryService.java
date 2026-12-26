@@ -9,7 +9,8 @@ import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.WebhookDeliveryLogEntity;
 import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
 import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
-import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository.RetryTarget;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryQueueRepository.RetryTarget;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -30,6 +31,7 @@ public class WebhookDeliveryService {
 
     private final WebhookEndpointRepository endpointRepository;
     private final WebhookDeliveryLogRepository deliveryLogRepository;
+    private final WebhookDeliveryQueueRepository deliveryQueueRepository;
     private final AccessControlService accessControlService;
 
     // ========================================
@@ -90,7 +92,7 @@ public class WebhookDeliveryService {
     @Transactional
     public void retryDelivery(Long actorUserId, Long deliveryLogId) {
         // ★BOLA対策: 配信ログの宛先から求めたscopeで認可する
-        RetryTarget target = deliveryLogRepository.findRetryTargetById(deliveryLogId)
+        RetryTarget target = deliveryQueueRepository.findRetryTargetById(deliveryLogId)
                 .orElseThrow(() -> new BusinessException(WebhookErrorCode.WEBHOOK_001));
         // 削除済みの宛先は、管理者以外には存在しないものとして扱う
         if ("DELETED".equals(target.getEndpointState())
