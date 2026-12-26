@@ -68,6 +68,19 @@ async function listPages(page: Page, base: string): Promise<KbPage[]> {
   expect(res.ok()).toBe(true)
   return ((await res.json()) as { data: KbPage[] }).data
 }
+/** MEMBER を招待で一般メンバーにする（seed の組織には一般メンバーが居ない）。既に在籍していれば何もせず false。 */
+async function joinAsMember(admin: Page, member: Page, kind: Kind, slug: string): Promise<boolean> {
+  const mine = ((await (await member.request.get(`${BE}/api/v1/me/${kind}`)).json()) as { data: Scope[] }).data.find((s) => s.slug === slug)
+  if (mine) {
+    expect(mine.role).toBe('MEMBER')
+    return false
+  }
+  const invite = await admin.request.post(`${BE}/api/v1/${kind}/${slug}/invite-tokens`, { data: { roleId: 4, expiresIn: '1d', maxUses: 1 } })
+  expect(invite.ok(), '招待').toBe(true)
+  const { token } = ((await invite.json()) as { data: { token: string } }).data
+  expect((await member.request.post(`${BE}/api/v1/invite/${token}/join`)).ok(), '参加').toBe(true)
+  return true
+}
 /** このテストが作ったページだけを、題名の目印で消す。 */
 async function cleanUp(page: Page, base: string, mark: string) {
   for (const { id } of (await listPages(page, base)).filter((p) => p.title.includes(mark))) {
@@ -261,6 +274,7 @@ for (const kind of ['teams', 'organizations'] as const) {
         const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
         const other = await context.newPage()
         if (email) await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
+        const joined = email === MEMBER && (await joinAsMember(page, other, kind, slug))
         const statuses: number[] = []
         other.on('response', (r) => {
           if (r.url().includes('/knowledge-base/') && r.request().method() !== 'OPTIONS') statuses.push(r.status())
@@ -290,7 +304,9 @@ for (const kind of ['teams', 'organizations'] as const) {
           await expect(other.getByText(hidden.admin)).toHaveCount(0)
           await expect(other.getByRole('dialog')).toHaveCount(0)
         } else {
-          await expect(other.getByTestId('scope-not-found')).toBeVisible({ timeout: 60_000 })
+          // サポーターを受け付けるスコープでは、「見つかりません」の代わりに申請の入口が出る（全画面で共通）
+          await expect(other.getByTestId('scope-not-found').or(other.getByTestId('supporter-entry-card'))).toBeVisible({ timeout: 60_000 })
+          await expect(other.getByRole('heading', { name: common!.title!, exact: true })).toHaveCount(0)
         }
         await expect(named(other, common!.new_page!)).toHaveCount(0)
 
@@ -311,6 +327,11 @@ for (const kind of ['teams', 'organizations'] as const) {
         if (email !== MEMBER) {
           await expect(other.getByText(mark)).toHaveCount(0)
           expect(statuses.filter((s) => s < 400), String(email)).toEqual([])
+        }
+        if (joined) {
+          // 退会すると、公開ページも読めなくなる
+          expect((await other.request.delete(`${BE}/api/v1/${kind}/${slug}/me`)).ok(), '退会').toBe(true)
+          expect(denied).toContain((await other.request.get(target)).status())
         }
         await context.close()
       }
