@@ -41,7 +41,7 @@ public class AnnouncementRangeTemplateAuthorizer {
         if (!"ORGANIZATION".equals(scopeType)) {
             throw new BusinessException(AnnouncementErrorCode.BROADCAST_012);
         }
-        if (!accessControlService.hasAdminOrPermissionInScope(
+        if (!accessControlService.hasAdminOrDelegatedPermissionInScope(
                 callerUserId, scopeId, scopeType, GROUP_ITEMS_PERMISSION)) {
             throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_009);
         }

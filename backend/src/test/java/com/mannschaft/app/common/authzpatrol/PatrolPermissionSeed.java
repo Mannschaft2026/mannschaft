@@ -29,7 +29,8 @@ import java.util.stream.Stream;
  * <ol>
  *   <li>baseline の {@code roles}・{@code permissions}・{@code role_permissions} への INSERT 行を正規表現で<b>読み</b>、ID ではなく
  *       名前で引き直して入れる（試験の ID は baseline と一致しない。手で列挙しないので本番の追加に追従する）。</li>
- *   <li>baseline より後の V ファイルのうち、{@code INSERT INTO permissions}・{@code INSERT INTO role_permissions} の文をそのまま流す
+ *   <li>baseline より後の V ファイルのうち、{@code INSERT INTO permissions}・{@code INSERT INTO role_permissions}・
+ *       {@code DELETE rp FROM role_permissions rp ...}（既定付与の取り下げ。CMP-261224-1218）の文をそのまま流す
  *       （本番の V は名前で引く冪等の文）。</li>
  * </ol>
  * <p>seed はマスタ（スコープの持ち物ではない）なので、組の後始末（{@link PatrolSandbox}）で消さず、状態比較の対象にもしない。
@@ -146,7 +147,7 @@ final class PatrolPermissionSeed {
         }
     }
 
-    /** V ファイルから {@code INSERT INTO permissions}・{@code INSERT INTO role_permissions} の文だけを抜く（行コメントを除いて ; で区切る）。 */
+    /** V ファイルから権限の表を変える文（クラス Javadoc の 2.）だけを抜く（行コメントを除いて ; で区切る）。 */
     static List<String> permissionStatements(String sql) {
         StringBuilder noComments = new StringBuilder();
         for (String line : sql.split("\n", -1)) {
@@ -161,7 +162,8 @@ final class PatrolPermissionSeed {
             String t = stmt.strip();
             String head = t.replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT);
             if (head.startsWith("INSERT INTO PERMISSIONS ") || head.startsWith("INSERT INTO ROLE_PERMISSIONS ")
-                    || head.startsWith("INSERT INTO `PERMISSIONS` ") || head.startsWith("INSERT INTO `ROLE_PERMISSIONS` ")) {
+                    || head.startsWith("INSERT INTO `PERMISSIONS` ") || head.startsWith("INSERT INTO `ROLE_PERMISSIONS` ")
+                    || head.startsWith("DELETE RP FROM ROLE_PERMISSIONS ")) {
                 out.add(t);
             }
         }
@@ -211,7 +213,7 @@ final class PatrolPermissionSeed {
         for (List<String> stmts : src.laterStatements().values()) {
             for (String stmt : stmts) {
                 boolean grant = stmt.replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT).replace("`", "")
-                        .startsWith("INSERT INTO ROLE_PERMISSIONS ");
+                        .matches("(INSERT INTO|DELETE RP FROM) ROLE_PERMISSIONS .*");
                 if (grant && !seedGrants) {
                     continue;
                 }

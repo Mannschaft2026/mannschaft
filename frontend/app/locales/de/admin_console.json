@@ -26,6 +26,10 @@
         "title": "Ausstehende Genehmigungen",
         "desc": "Prüfe ausstehende Genehmigungen für Reservierungen, Schichten und Matching an einem Ort"
       },
+      "dashboard": {
+        "title": "Admin-Dashboard",
+        "desc": "Mitglieder- und Nutzungszahlen sowie aktivierte Funktionen prüfen"
+      },
       "members": {
         "title": "Mitglieder",
         "desc": "Mitglieder ansehen, Rollen ändern und Mitglieder entfernen"
@@ -155,6 +159,7 @@
       "create": "Erstellen",
       "loadError": "Berechtigungsgruppen konnten nicht geladen werden",
       "listRetry": "Neu laden",
+      "guardLoadError": "Ihre Berechtigungen konnten nicht überprüft werden, daher können die Berechtigungsgruppen nicht angezeigt werden. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut",
       "saved": "Berechtigungsgruppe gespeichert",
       "saveError": "Speichern fehlgeschlagen",
       "duplicated": "Berechtigungsgruppe dupliziert",

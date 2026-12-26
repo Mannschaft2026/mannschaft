@@ -414,9 +414,10 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         </Column>
 
         <!-- メッセージ（原文） -->
-        <Column :header="t('incident_banner.table.message')" style="min-width: 16rem">
+        <Column :header="t('incident_banner.table.message')" style="min-width: 10rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
-            <span class="line-clamp-2 text-sm text-surface-700 dark:text-surface-200">
+            <!-- 告知文の長い URL で列が広がり、操作列が押し出されないようにする -->
+            <span class="line-clamp-2 [overflow-wrap:anywhere] text-sm text-surface-700 dark:text-surface-200">
               {{ getBannerMessage(row) }}
             </span>
           </template>
@@ -425,7 +426,8 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         <!-- 対象ページ -->
         <Column :header="t('incident_banner.table.page_pattern')" style="width: 12rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
-            <code class="rounded bg-surface-100 px-1 py-0.5 text-xs dark:bg-surface-700">
+            <!-- 表が横スクロールになる幅（xl 未満）では、列が1文字幅まで潰れないようにする -->
+            <code class="break-all max-xl:inline-block max-xl:min-w-32 rounded bg-surface-100 px-1 py-0.5 text-xs dark:bg-surface-700">
               {{ row.pagePattern ?? '*' }}
             </code>
           </template>
@@ -437,12 +439,13 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
             <Tag
               :value="row.published ? t('incident_banner.status.published') : t('incident_banner.status.draft')"
               :severity="row.published ? 'success' : 'secondary'"
+              class="max-xl:whitespace-nowrap"
             />
           </template>
         </Column>
 
         <!-- 掲示期間 -->
-        <Column :header="t('incident_banner.table.period')" style="min-width: 14rem">
+        <Column :header="t('incident_banner.table.period')" style="min-width: 9rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
             <span class="text-xs text-surface-500 dark:text-surface-400">
               {{ formatPeriod(row) }}
@@ -462,9 +465,10 @@ const incidentBannerEndDescription = datePickerInputDescription('incident-banner
         <!-- 操作 -->
         <Column :header="t('incident_banner.table.actions')" style="width: 16rem">
           <template #body="{ data: row }: { data: IncidentBannerResponse }">
-            <div class="flex flex-wrap items-center gap-1">
+            <!-- 日本語・中国語のボタンの文言が、狭い列で1文字ずつ折れないようにする -->
+            <div class="flex flex-wrap items-center gap-1 break-keep">
               <Button
-                :label="t('incident_banner.cancel_btn')"
+                :label="t('button.edit')"
                 icon="pi pi-pencil"
                 size="small"
                 severity="secondary"

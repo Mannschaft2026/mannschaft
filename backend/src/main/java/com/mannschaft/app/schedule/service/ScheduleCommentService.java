@@ -3,6 +3,7 @@ package com.mannschaft.app.schedule.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.i18n.WithdrawnAuthorLabel;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.service.MembershipService;
@@ -70,6 +71,7 @@ public class ScheduleCommentService {
     private final ScheduleCommentViewerFilter viewerFilter;
     private final AccessControlService accessControlService;
     private final NameResolverService nameResolverService;
+    private final WithdrawnAuthorLabel withdrawnAuthorLabel;
     private final MembershipService membershipService;
     private final OrganizationMembershipService organizationMembershipService;
     private final ApplicationEventPublisher eventPublisher;
@@ -112,7 +114,7 @@ public class ScheduleCommentService {
 
         Map<UUID, List<ScheduleCommentEntity>> repliesByRoot = fetchEmbeddedReplies(topLevel);
         ModerationContext ctx = buildModerationContext(schedule, viewerId);
-        Map<Long, AuthorSummary> authors = loadAuthors(collectAuthorIds(topLevel, repliesByRoot));
+        Map<Long, AuthorSummary> authors = loadCommentAuthors(collectAuthorIds(topLevel, repliesByRoot));
 
         List<ScheduleCommentResponse> data = new ArrayList<>(topLevel.size());
         for (ScheduleCommentEntity c : topLevel) {
@@ -234,7 +236,7 @@ public class ScheduleCommentService {
                 .getSingleResult();
 
         ModerationContext ctx = buildModerationContext(schedule, viewerId);
-        Map<Long, AuthorSummary> authors = loadAuthors(collectAuthorIds(replies, Map.of()));
+        Map<Long, AuthorSummary> authors = loadCommentAuthors(collectAuthorIds(replies, Map.of()));
 
         List<ScheduleCommentResponse> data = new ArrayList<>(replies.size());
         for (ScheduleCommentEntity c : replies) {
@@ -589,8 +591,24 @@ public class ScheduleCommentService {
         return map;
     }
 
+    /** 閲覧認可後、返却ページの作者をまとめて退会判定する。 */
+    Map<Long, AuthorSummary> loadCommentAuthors(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        var lookupIds = ids.stream().filter(id -> id != null && id != 0).toList();
+        // 表示名の一括照会は論理削除済みのユーザーを含まない。
+        Map<Long, AuthorSummary> authors = new LinkedHashMap<>(loadAuthors(lookupIds));
+        for (Long id : ids) {
+            if (id != null && id >= 0 && !authors.containsKey(id)) {
+                authors.put(id, new AuthorSummary(null, withdrawnAuthorLabel.get(), null));
+            }
+        }
+        return authors;
+    }
+
     /** 投稿者・メンション候補の表示用サマリ（{@code auth.entity.UserEntity} を持ち出さないための値表現）。 */
-    private record AuthorSummary(Long userId, String displayName, String avatarUrl) {
+    record AuthorSummary(Long userId, String displayName, String avatarUrl) {
     }
 
     private ModerationContext buildModerationContext(ScheduleEntity schedule, Long viewerId) {

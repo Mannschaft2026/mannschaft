@@ -1,0 +1,101 @@
+{
+  "workflow": {
+    "common": {
+      "back_to_list": "Zurück zu den Anträgen",
+      "status_draft": "Entwurf",
+      "status_submitted": "Eingereicht",
+      "status_approved": "Genehmigt",
+      "status_rejected": "Abgelehnt",
+      "status_withdrawn": "Zurückgezogen",
+      "status_pending": "Ausstehend",
+      "status_completed": "Abgeschlossen",
+      "decision_approved": "Genehmigt",
+      "decision_rejected": "Abgelehnt",
+      "decision_none": "Offen",
+      "approve": "Genehmigen",
+      "reject": "Ablehnen",
+      "request_fallback": "Antrag #{id}",
+      "comment": "Kommentar",
+      "title": "Titel",
+      "new_request": "Neuer Antrag",
+      "delete_failed": "Löschen fehlgeschlagen"
+    },
+    "list": {
+      "heading": "Workflow-Anträge",
+      "manage_templates": "Vorlagen verwalten",
+      "all": "Alle",
+      "step": "Schritt",
+      "requested_at": "Beantragt am",
+      "created_at": "Erstellt am",
+      "empty": "Keine Anträge"
+    },
+    "form": {
+      "template_required": "Wählen Sie eine Vorlage aus",
+      "created": "Antrag erstellt",
+      "template": "Vorlage",
+      "template_placeholder": "Vorlage auswählen",
+      "title_placeholder": "Titel des Antrags (optional)",
+      "values": "Eingabewerte (JSON)",
+      "values_placeholder": "Feldwerte (JSON-Format, optional)"
+    },
+    "detail": {
+      "approval_flow": "Genehmigungsablauf",
+      "no_steps": "Keine Genehmigungsschritte",
+      "approver": "Genehmigende Person #{id}:",
+      "quoted_comment": "„{comment}“",
+      "load_failed": "Der Antrag konnte nicht geladen werden",
+      "submit_confirm": "Diesen Antrag einreichen?",
+      "submitted": "Antrag eingereicht",
+      "submit_failed": "Einreichen fehlgeschlagen",
+      "withdraw_confirm": "Diesen Antrag zurückziehen?",
+      "withdrawn": "Antrag zurückgezogen",
+      "withdraw_failed": "Zurückziehen fehlgeschlagen",
+      "approved": "Antrag genehmigt",
+      "rejected": "Antrag abgelehnt",
+      "process_failed": "Der Vorgang ist fehlgeschlagen",
+      "comment_added": "Kommentar hinzugefügt",
+      "comment_add_failed": "Der Kommentar konnte nicht hinzugefügt werden",
+      "comment_deleted": "Kommentar gelöscht",
+      "submit": "Einreichen",
+      "withdraw": "Zurückziehen",
+      "requested_at": "Beantragt am: {date}",
+      "values": "Eingaben"
+    },
+    "comment": {
+      "delete_confirm": "Diesen Kommentar löschen?",
+      "placeholder": "Kommentar eingeben...",
+      "heading": "Kommentare ({count})",
+      "user": "Benutzer #{id}",
+      "send": "Kommentar posten"
+    },
+    "decision": {
+      "approve_confirm": "Diesen Antrag genehmigen?",
+      "reject_confirm": "Diesen Antrag ablehnen?",
+      "seal": "Elektronisches Siegel",
+      "seal_placeholder": "Siegel auswählen",
+      "comment_placeholder": "Kommentar (optional)"
+    },
+    "template": {
+      "delete_confirm": "Diese Vorlage löschen?",
+      "deleted": "Vorlage gelöscht",
+      "deactivated": "Vorlage deaktiviert",
+      "activated": "Vorlage aktiviert",
+      "operation_failed": "Der Vorgang ist fehlgeschlagen",
+      "created": "Vorlage erstellt",
+      "create_failed": "Erstellen fehlgeschlagen",
+      "updated": "Vorlage aktualisiert",
+      "update_failed": "Aktualisieren fehlgeschlagen",
+      "heading": "Workflow-Vorlagen",
+      "create_title": "Vorlage erstellen",
+      "edit_title": "Vorlage bearbeiten",
+      "name": "Name der Vorlage",
+      "description": "Beschreibung",
+      "description_placeholder": "Beschreibung (optional)",
+      "active": "Aktiv",
+      "inactive": "Inaktiv",
+      "seal": "Siegel",
+      "seal_required": "Siegel erforderlich",
+      "empty": "Keine Vorlagen"
+    }
+  }
+}

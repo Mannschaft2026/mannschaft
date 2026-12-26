@@ -1,30 +1,15 @@
 import type {
+  WebhookEndpointResponse,
+  WebhookEndpointCreatedResponse,
   WebhookDelivery,
   IncomingWebhook,
   ApiKeyResponse,
-  ApiKeyIssueResult,
+  ApiKeyIssuedResponse,
   CreateEndpointBody,
   UpdateEndpointBody,
   CreateIncomingWebhookBody,
   IssueApiKeyBody,
 } from '~/types/webhook'
-
-export interface WebhookEndpointResponse {
-  id: number
-  scopeType: string
-  scopeId: string
-  name: string
-  url: string
-  isActive: boolean
-  description: string | null
-  timeoutMs: number | null
-  eventTypes: string[]
-  createdAt: string
-}
-
-export interface WebhookEndpointCreatedResponse extends WebhookEndpointResponse {
-  signingSecret: string
-}
 
 export function useWebhookApi() {
   const api = useApi()
@@ -99,7 +84,7 @@ export function useWebhookApi() {
   }
 
   async function issueApiKey(body: IssueApiKeyBody) {
-    return api<ApiKeyIssueResult>('/api/api-keys', {
+    return api<{ data: ApiKeyIssuedResponse }>('/api/api-keys', {
       method: 'POST',
       body,
     })

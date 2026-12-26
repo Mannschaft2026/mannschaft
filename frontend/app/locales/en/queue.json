@@ -1,0 +1,38 @@
+{
+  "queue": {
+    "title": "Queue",
+    "take_ticket": "Take a ticket",
+    "tab_status": "Waiting status",
+    "counter_control": "Counter control",
+    "admin": {
+      "called": "Called {ticket}",
+      "call_failed": "Failed to call",
+      "cancelled": "Cancelled {ticket}",
+      "cancel_failed": "Failed to cancel",
+      "serving": "Serving: {ticket}",
+      "idle": "Idle",
+      "call_next": "Call next",
+      "empty": "No counters have been set up yet"
+    },
+    "board": {
+      "total_waiting": "People waiting",
+      "average_wait": "Average wait",
+      "minutes": "{count} min",
+      "about_minutes": "About {count} min",
+      "waiting": "Waiting: {count}",
+      "open": "Open",
+      "stopped": "Closed",
+      "now_serving": "Now serving"
+    },
+    "form": {
+      "title": "Reception",
+      "issued": "Ticket number: {ticket}",
+      "failed": "Failed to take a ticket",
+      "category": "Category",
+      "select": "Select",
+      "counter": "Counter (optional)",
+      "auto": "Assign automatically",
+      "phone": "Phone number (for non-members)"
+    }
+  }
+}

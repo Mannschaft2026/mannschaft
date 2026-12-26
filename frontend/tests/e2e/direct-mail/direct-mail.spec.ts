@@ -63,8 +63,8 @@ test.describe('DMAIL: ダイレクトメール', () => {
 
     await expect(page.getByText('春のキャンペーンメール')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByText('GW特別メール')).toBeVisible()
-    await expect(page.getByText('SENT')).toBeVisible()
-    await expect(page.getByText('DRAFT')).toBeVisible()
+    await expect(page.getByText('送信済み', { exact: true })).toBeVisible()
+    await expect(page.getByText('下書き', { exact: true })).toBeVisible()
   })
 
   test('DMAIL-003: メールを作成できる（POST）', async ({ page }) => {

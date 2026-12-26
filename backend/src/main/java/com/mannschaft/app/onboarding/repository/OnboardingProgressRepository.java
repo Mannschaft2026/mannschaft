@@ -4,11 +4,14 @@ import com.mannschaft.app.onboarding.OnboardingProgressStatus;
 import com.mannschaft.app.onboarding.entity.OnboardingProgressEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,6 +29,16 @@ public interface OnboardingProgressRepository extends JpaRepository<OnboardingPr
      * スコープとステータスで進捗をページング取得する。
      */
     Page<OnboardingProgressEntity> findByScopeTypeAndScopeIdAndStatus(String scopeType, Long scopeId, OnboardingProgressStatus status, Pageable pageable);
+
+    /**
+     * 進捗を行ロック付きで取得する。完了・スキップ・リセットを同じ進捗について直列にする。
+     *
+     * <p>トランザクションの最初の問い合わせとして呼ぶこと。先に通常の SELECT を発行すると、REPEATABLE READ の
+     * スナップショットがロック待ちの前に固定され、相手がコミットした完了記録が見えなくなる。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM OnboardingProgressEntity p WHERE p.id = :id")
+    Optional<OnboardingProgressEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * ユーザーIDとステータスで進捗を取得する。
@@ -64,9 +77,19 @@ public interface OnboardingProgressRepository extends JpaRepository<OnboardingPr
     List<OnboardingProgressEntity> findByStatusAndDeadlineAtBetween(OnboardingProgressStatus status, LocalDateTime from, LocalDateTime to);
 
     /**
-     * ユーザーIDで進捗を取得する。
+     * 本人の進捗を新しく始まった順に取得する。
      */
-    List<OnboardingProgressEntity> findByUserId(Long userId);
+    List<OnboardingProgressEntity> findByUserIdOrderByStartedAtDescIdDesc(Long userId);
+
+    /**
+     * 本人の進捗をステータスで絞り、新しく始まった順に取得する。
+     */
+    List<OnboardingProgressEntity> findByUserIdAndStatusOrderByStartedAtDescIdDesc(Long userId, OnboardingProgressStatus status);
+
+    /**
+     * ユーザーがいずれかのテンプレートの進捗を持つか（状態を問わない）。
+     */
+    boolean existsByUserIdAndTemplateIdIn(Long userId, Collection<Long> templateIds);
 
     /**
      * スコープで進捗をページング取得する（ステータス指定なし）。

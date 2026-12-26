@@ -204,7 +204,7 @@ async function moderate(r: EffortSharedRecordResponse) {
   <div class="mx-auto max-w-3xl">
     <PageHeader v-if="gateState !== 'notFound'" :title="t('effort.teamHistory.title')" :subtitle="t('effort.teamHistory.subtitle')" :back-to="`/teams/${teamSlug}/activities`" />
 
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <PageLoading v-else-if="gateState === 'loading'" size="40px" />
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" :message="t('effort.teamHistory.error')" testid="effort-team-resolve-error" @retry="reloadGate" />
     <!-- ゲートは通ったがチーム詳細に数値 ID が無い（API 契約違反）。空白にせず再試行を出す。 -->

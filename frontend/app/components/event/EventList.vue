@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { EventResponse } from '~/types/event'
+import { statusLabel, statusSeverity } from '~/utils/eventFormat'
 import { createLatestGuard } from '~/utils/latestRequest'
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const emit = defineEmits<{
 
 const eventApi = useEventApi()
 const notification = useNotification()
+const { t } = useI18n()
 const { formatDate } = useDatetime()
 const { markIfDenied } = useScopeNotFound()
 
@@ -29,43 +31,11 @@ const loadFailure = shallowRef<{ error: unknown; denied: boolean } | null>(null)
 // フィルター
 const statusFilter = ref('')
 
-const statusOptions = [
-  { label: '全て', value: '' },
-  { label: '下書き', value: 'DRAFT' },
-  { label: '公開中', value: 'PUBLISHED' },
-  { label: 'キャンセル', value: 'CANCELLED' },
-  { label: '終了', value: 'CLOSED' },
-]
-
-function statusSeverity(status: string) {
-  switch (status) {
-    case 'DRAFT':
-      return 'secondary'
-    case 'PUBLISHED':
-      return 'success'
-    case 'CANCELLED':
-      return 'danger'
-    case 'CLOSED':
-      return 'warn'
-    default:
-      return 'info'
-  }
-}
-
-function statusLabel(status: string) {
-  switch (status) {
-    case 'DRAFT':
-      return '下書き'
-    case 'PUBLISHED':
-      return '公開中'
-    case 'CANCELLED':
-      return 'キャンセル'
-    case 'CLOSED':
-      return '終了'
-    default:
-      return status
-  }
-}
+const FILTER_STATUSES = ['DRAFT', 'PUBLISHED', 'CANCELLED', 'CLOSED']
+const statusOptions = computed(() => [
+  { label: t('event.page.all'), value: '' },
+  ...FILTER_STATUSES.map(value => ({ label: statusLabel(value, t), value })),
+])
 
 /** 絞り込み・ページ送り等で取得が重なっても、最後に始めた取得の結果だけを反映する */
 const loadGuard = createLatestGuard()
@@ -96,13 +66,13 @@ async function loadEvents() {
 }
 
 async function onDelete(eventId: number) {
-  if (!confirm('このイベントを削除しますか？')) return
+  if (!confirm(t('event.page.delete_confirm'))) return
   try {
     await eventApi.deleteEvent(props.scopeType, props.scopeId, eventId)
-    notification.success('イベントを削除しました')
+    notification.success(t('event.page.deleted'))
     await loadEvents()
   } catch {
-    notification.error('削除に失敗しました')
+    notification.error(t('event.page.delete_failed'))
   }
 }
 
@@ -132,7 +102,7 @@ defineExpose({ refresh: loadEvents })
     <!-- フィルター -->
     <div class="mb-4 flex flex-wrap items-end gap-3">
       <div class="w-40">
-        <label class="mb-1 block text-xs font-medium">ステータス</label>
+        <label class="mb-1 block text-xs font-medium">{{ $t('event.page.column.status') }}</label>
         <Select
           v-model="statusFilter"
           :options="statusOptions"
@@ -165,7 +135,7 @@ defineExpose({ refresh: loadEvents })
       row-hover
       @page="onPage"
     >
-      <Column header="イベント名" field="slug" style="min-width: 200px">
+      <Column header-class="whitespace-nowrap" :header="$t('event.page.field.name')" field="slug" style="min-width: 200px">
         <template #body="{ data }">
           <div :data-testid="`team-event-row-${data.id}`">
             <NuxtLink
@@ -173,18 +143,18 @@ defineExpose({ refresh: loadEvents })
               class="font-medium hover:text-primary"
               @click.prevent="emit('select', data.id)"
             >
-              {{ data.subtitle || data.slug || `イベント #${data.id}` }}
+              {{ data.subtitle || data.slug || $t('event.page.unnamed', { id: data.id }) }}
             </NuxtLink>
           </div>
         </template>
       </Column>
-      <Column header="ステータス" field="status" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('event.page.column.status')" field="status" style="width: 120px">
         <template #body="{ data }">
-          <Tag :value="statusLabel(data.status)" :severity="statusSeverity(data.status)" />
+          <Tag class="whitespace-nowrap" :value="statusLabel(data.status, t)" :severity="statusSeverity(data.status)" />
         </template>
       </Column>
       <Column
-        header="公開範囲"
+        :header="$t('event.visibility.label')"
         style="width: 100px"
         header-class="max-md:whitespace-nowrap"
         body-class="max-md:whitespace-nowrap"
@@ -201,23 +171,23 @@ defineExpose({ refresh: loadEvents })
           </span>
         </template>
       </Column>
-      <Column header="参加者" style="width: 100px">
+      <Column header-class="whitespace-nowrap" :header="$t('event.page.column.participants')" style="width: 100px">
         <template #body="{ data }">
           {{ data.registrationCount
           }}<span v-if="data.maxCapacity" class="text-surface-400"> / {{ data.maxCapacity }}</span>
         </template>
       </Column>
-      <Column header="受付開始" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('event.page.column.registration_start')" style="width: 120px">
         <template #body="{ data }">
           {{ formatEventDate(data.registrationStartsAt) }}
         </template>
       </Column>
-      <Column header="作成日" field="createdAt" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('event.page.column.created')" field="createdAt" style="width: 120px">
         <template #body="{ data }">
           {{ formatEventDate(data.createdAt) }}
         </template>
       </Column>
-      <Column v-if="canEdit || canDelete" header="操作" style="width: 100px">
+      <Column v-if="canEdit || canDelete" header-class="whitespace-nowrap" :header="$t('event.page.column.actions')" style="width: 100px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button
@@ -243,7 +213,7 @@ defineExpose({ refresh: loadEvents })
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState v-if="!loading" icon="pi pi-calendar" message="イベントはありません" />
+        <DashboardEmptyState v-if="!loading" icon="pi pi-calendar" :message="$t('event.noEvents')" />
       </template>
     </DataTable>
   </div>

@@ -1,7 +1,7 @@
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import DatePicker from 'primevue/datepicker'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { applyDatePickerManualInputFix } from '~/utils/primevueDatePickerManualInput'
 import WebhookApiKeyTab from './WebhookApiKeyTab.vue'
 
@@ -14,8 +14,12 @@ mockNuxtImport('useWebhookApi', () => () => ({
 applyDatePickerManualInputFix(DatePicker)
 
 describe('CMP-260910-1557 APIキーの有効期限', () => {
+  beforeAll(async () => {
+    await useNuxtApp().$i18n.setLocale('ja')
+  })
+
   it('不完全な手入力で発行せず、明示的な消去では期限を送らない', async () => {
-    issueApiKey.mockResolvedValue({})
+    issueApiKey.mockResolvedValue({ data: {} })
     const wrapper = await mountSuspended(WebhookApiKeyTab, {
       props: { scopeType: 'TEAM', scopeId: '42' },
       global: {

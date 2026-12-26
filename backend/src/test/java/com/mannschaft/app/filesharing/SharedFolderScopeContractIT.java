@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -45,6 +46,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p><b>象限</b>: 非メンバー（outsider）/ 別 scope ADMIN（BOLA）/ 非 ADMIN メンバー / 正当 ADMIN、
  * および <b>TEAM と ORGANIZATION の両系統</b>を網羅する。加えて
  * {@code parentId} による<b>接ぎ木</b>（他スコープ配下へのぶら下げ）が封鎖されていることを検証する。</p>
+ *
+ * <p><b>応答の区別（CMP-261222-1959）</b>: フォルダ ID 起点の経路（詳細・子一覧・更新・削除）で中身を見られない者
+ * （非メンバー・別 scope の ADMIN）は、不在フォルダと同一の 404 {@code FILE_SHARING_001}。中身を見られるが権限の無い
+ * 非 ADMIN メンバーの管理操作は 403 {@code COMMON_002} のまま。スコープ ID 起点（一覧・作成）は 403 のまま
+ * （チーム ID の実在は機密でない）。</p>
  *
  * <p>金型: {@code EquipmentScopeContractIT}。</p>
  */
@@ -248,20 +254,24 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
     class GetTeamFolder {
 
         @Test
-        @DisplayName("非メンバーは詳細403")
-        void 非メンバーは詳細403() throws Exception {
+        @DisplayName("非メンバーは詳細404 FILE_SHARING_001（不在と同一。CMP-261222-1959）")
+        void 非メンバーは詳細404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/folders/{folderId}", teamAId, folderTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_001"))
+                    .andExpect(jsonPath("$.error.message").value("フォルダが見つかりません"));
         }
 
         @Test
-        @DisplayName("★BOLA★ teamBのADMINが自チームURLに他チームfolderIdを混ぜても403（実体由来scope）")
-        void パスのteamIdを詐称しても403() throws Exception {
+        @DisplayName("★BOLA★ teamBのADMINが自チームURLに他チームfolderIdを混ぜても404 FILE_SHARING_001（実体由来scope・不在と同一。CMP-261222-1959）")
+        void パスのteamIdを詐称しても404() throws Exception {
             setAuth(adminTeamBId);
             // パスは自分が ADMIN の teamB。folderId だけ teamA のものを混ぜる。
             mockMvc.perform(get("/api/v1/teams/{teamId}/folders/{folderId}", teamBId, folderTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_001"))
+                    .andExpect(jsonPath("$.error.message").value("フォルダが見つかりません"));
         }
 
         @Test
@@ -273,11 +283,13 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非メンバーは子フォルダ一覧403")
-        void 非メンバーは子一覧403() throws Exception {
+        @DisplayName("非メンバーは子フォルダ一覧404 FILE_SHARING_001（不在と同一。CMP-261222-1959）")
+        void 非メンバーは子一覧404() throws Exception {
             setAuth(outsiderId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/folders/{folderId}/children", teamAId, folderTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_001"))
+                    .andExpect(jsonPath("$.error.message").value("フォルダが見つかりません"));
         }
 
         @Test
@@ -306,23 +318,26 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
     class UpdateDeleteTeamFolder {
 
         @Test
-        @DisplayName("非ADMINメンバーは更新403（可視性設定の書換は管理者限定）")
+        @DisplayName("非ADMINメンバーは更新403 COMMON_002（可視性設定の書換は管理者限定。在籍者の権限不足は 403 のまま）")
         void 非ADMINメンバーは更新403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/folders/{folderId}", teamAId, folderTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(updateBody("更新後"))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
-        @DisplayName("別scope ADMINは更新403（BOLA）")
-        void 別scopeADMINは更新403() throws Exception {
+        @DisplayName("別scope ADMINは更新404 FILE_SHARING_001（BOLA・不在と同一。CMP-261222-1959）")
+        void 別scopeADMINは更新404() throws Exception {
             setAuth(adminTeamBId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/folders/{folderId}", teamAId, folderTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(updateBody("乗っ取り更新"))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_001"))
+                    .andExpect(jsonPath("$.error.message").value("フォルダが見つかりません"));
         }
 
         @Test
@@ -348,19 +363,22 @@ class SharedFolderScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは削除403")
+        @DisplayName("非ADMINメンバーは削除403 COMMON_002（在籍者の権限不足は 403 のまま）")
         void 非ADMINメンバーは削除403() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(delete("/api/v1/teams/{teamId}/folders/{folderId}", teamAId, folderTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
-        @DisplayName("別scope ADMINは削除403（BOLA）")
-        void 別scopeADMINは削除403() throws Exception {
+        @DisplayName("別scope ADMINは削除404 FILE_SHARING_001（BOLA・不在と同一。CMP-261222-1959）")
+        void 別scopeADMINは削除404() throws Exception {
             setAuth(adminTeamBId);
             mockMvc.perform(delete("/api/v1/teams/{teamId}/folders/{folderId}", teamAId, folderTeamAId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_001"))
+                    .andExpect(jsonPath("$.error.message").value("フォルダが見つかりません"));
         }
 
         @Test

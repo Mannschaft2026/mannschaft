@@ -50,6 +50,7 @@ const preview: components['schemas']['InvitePreviewResponse'] = {
   targetType: 'TEAM',
   roleName: 'MEMBER',
   valid: true,
+  targetSlug: 'contract-target',
 }
 async function mountPage() {
   const wrapper = await mountSuspended(InvitePage, options)
@@ -97,7 +98,10 @@ describe('招待プレビューのAPI契約と認証境界', () => {
         method: 'POST',
         body: { folderId: 7 },
       })
-      expect(mocks.navigate).toHaveBeenCalledWith('/dashboard')
+      // 参加後は招待先のページへ着地する（CMP-261010-1128 AC-1128-37）
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        targetType === 'TEAM' ? '/teams/contract-target' : '/organizations/contract-target',
+      )
     },
   )
   it('参加先名がnullでも代替表示し未選択フォルダで参加できる', async () => {
@@ -115,7 +119,7 @@ describe('招待プレビューのAPI契約と認証境界', () => {
   it.each(['valid-false', 'ROLE_002'])('%sのみ無効招待として表示する', async (condition) => {
     if (condition === 'ROLE_002')
       mocks.api.mockRejectedValue({ data: { error: { code: condition } }, statusCode: 400 })
-    else mocks.api.mockResolvedValue({ data: { ...preview, valid: false } })
+    else mocks.api.mockResolvedValue({ data: { ...preview, valid: false, targetSlug: null } })
     const wrapper = await mountPage()
     expect(wrapper.find('[data-testid="invite-invalid"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="retry"]').exists()).toBe(false)

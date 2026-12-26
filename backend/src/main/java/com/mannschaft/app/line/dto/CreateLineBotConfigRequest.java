@@ -6,7 +6,7 @@ import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * LINE BOT設定作成リクエスト。
+ * LINE BOT設定作成リクエスト。Webhook のシークレットは BE が生成するため受け取らない。
  */
 @Getter
 @RequiredArgsConstructor
@@ -21,10 +21,6 @@ public class CreateLineBotConfigRequest {
 
     @NotBlank
     private final String channelAccessToken;
-
-    @NotBlank
-    @Size(max = 64)
-    private final String webhookSecret;
 
     @Size(max = 50)
     private final String botUserId;

@@ -25,11 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code BLOG_PUBLICATION_REQUESTED}・{@code BLOG_PUBLICATION_AUTO_PUBLISHED}・{@code BLOG_PUBLICATION_APPROVED}・
  * {@code BLOG_PUBLICATION_REJECTED} を契約とする。</p>
  *
- * <p><b>副部長B・副会長B（MANAGE_CONTENT なし）を宛先から外すことは、このクラスでは確かめない。</b>
- * DEPUTY_ADMIN の MANAGE_CONTENT は既定付与（{@code role_permissions.is_default=1}）で、権限なしの副管理者は既定を
- * 外さないと作れない。このクラスは commit 後の非同期配送を待つためテストのトランザクションを持てず、既定を外すと
- * 共有の DB を書き換えて並行に走る他のテストへ波及する。宛先の絞り込み（ADMIN ＋権限つき DEPUTY_ADMIN だけ）は、
- * 既定をトランザクションの中だけで外せる {@link BlogPublicationNotificationRecipientIT} で確かめる。</p>
+ * <p>副部長B・副会長B（MANAGE_CONTENT を委任されていない副管理者）は宛先に入らない（CMP-261224-1218。
+ * 副管理者は権限グループの委任だけを数える）。宛先の関数単体は {@link BlogPublicationNotificationRecipientIT} でも確かめる。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261207-0834 掲載申請の通知（試練）")
@@ -55,13 +52,14 @@ class BlogPublicationNotificationIT extends BlogPublicationItSupport {
     }
 
     @Test
-    @DisplayName("AC-18: 承認不要 OFF の申請（201）で部長と副部長A に申請通知が 1 件ずつ届き、佐藤さん・運営・申請者には届かない（副部長B は宛先の IT で確かめる）")
+    @DisplayName("AC-18: 承認不要 OFF の申請（201）で部長と副部長A に申請通知が 1 件ずつ届き、佐藤さん・副部長B・運営・申請者には届かない")
     void ac18_申請通知() throws Exception {
         long postId = personalPost(c.yamada);
         assertThat(outcome(apply(c.yamada, postId, toTeam(c.soccer, "MEMBERS_ONLY")))).isEqualTo("201");
         Map<Long, Long> got = countsAfter(NOTIF_REQUESTED, Map.of(c.bucho, 1L, c.deputyA, 1L),
-                List.of(c.sato, c.sysAdmin, c.yamada));
+                List.of(c.deputyB, c.sato, c.sysAdmin, c.yamada));
         assertThat(got).containsEntry(c.bucho, 1L).containsEntry(c.deputyA, 1L)
+                .containsEntry(c.deputyB, 0L)
                 .containsEntry(c.sato, 0L).containsEntry(c.sysAdmin, 0L).containsEntry(c.yamada, 0L);
     }
 
@@ -95,14 +93,15 @@ class BlogPublicationNotificationIT extends BlogPublicationItSupport {
     }
 
     @Test
-    @DisplayName("AC-17: 承認不要 ON の即掲載で、部長と副部長A に「掲載されました」が 1 件ずつ届き、佐藤さん・鈴木さん・運営には届かない（副部長B は宛先の IT で確かめる）")
+    @DisplayName("AC-17: 承認不要 ON の即掲載で、部長と副部長A に「掲載されました」が 1 件ずつ届き、佐藤さん・鈴木さん・副部長B・運営には届かない")
     void ac17_即掲載の通知() throws Exception {
         setAutoApprove(c.soccer, null, true);
         long postId = personalPost(c.yamada);
         assertThat(outcome(apply(c.yamada, postId, toTeam(c.soccer, "MEMBERS_ONLY")))).isEqualTo("201");
         Map<Long, Long> got = countsAfter(NOTIF_AUTO_PUBLISHED, Map.of(c.bucho, 1L, c.deputyA, 1L),
-                List.of(c.sato, c.suzuki, c.sysAdmin));
+                List.of(c.deputyB, c.sato, c.suzuki, c.sysAdmin));
         assertThat(got).containsEntry(c.bucho, 1L).containsEntry(c.deputyA, 1L)
+                .containsEntry(c.deputyB, 0L)
                 .containsEntry(c.sato, 0L).containsEntry(c.suzuki, 0L).containsEntry(c.sysAdmin, 0L);
     }
 
@@ -163,13 +162,14 @@ class BlogPublicationNotificationIT extends BlogPublicationItSupport {
     }
 
     @Test
-    @DisplayName("AC-69: 協会宛ての申請では会長と副会長A に 1 件ずつ届き、サッカー部の部長・副部長A には届かない（副会長B は宛先の IT で確かめる）")
+    @DisplayName("AC-69: 協会宛ての申請では会長と副会長A に 1 件ずつ届き、副会長B・サッカー部の部長・副部長A には届かない")
     void ac69_組織宛て() throws Exception {
         long postId = personalPost(c.yamada);
         assertThat(outcome(apply(c.yamada, postId, toOrg(c.association, "MEMBERS_ONLY")))).isEqualTo("201");
         Map<Long, Long> got = countsAfter(NOTIF_REQUESTED, Map.of(c.kaicho, 1L, c.fukuA, 1L),
-                List.of(c.bucho, c.deputyA));
+                List.of(c.fukuB, c.bucho, c.deputyA));
         assertThat(got).containsEntry(c.kaicho, 1L).containsEntry(c.fukuA, 1L)
+                .containsEntry(c.fukuB, 0L)
                 .containsEntry(c.bucho, 0L).containsEntry(c.deputyA, 0L);
     }
 }

@@ -94,11 +94,11 @@ class IncidentCommentServiceTest {
     }
 
     @Test
-    @DisplayName("SYSTEM_ADMIN は所属の有無にかかわらず全コメントを取得する")
-    void listComments_systemAdmin_includesInternalWithoutMembership() {
+    @DisplayName("guard が true（全件可）を返したら内部コメントを含めて取得する")
+    void listComments_guardAllowsAll_includesInternal() {
         given(incidentAccessGuard.requireVisibleOrConceal(incident, ADMIN_ID)).willReturn(true);
         given(commentRepository.findVisibleByIncidentIdOrderByCreatedAtAsc(INCIDENT_ID, true))
-                .willReturn(List.of(comment(1L, REPORTER_ID, "監査", true)));
+                .willReturn(List.of(comment(1L, REPORTER_ID, "内部メモ", true)));
         given(nameResolverService.resolveUserFullNames(any())).willReturn(Map.of(REPORTER_ID, "報告者"));
 
         List<IncidentCommentService.IncidentCommentResponse> result = service.listComments(INCIDENT_ID, ADMIN_ID);

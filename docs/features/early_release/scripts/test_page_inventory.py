@@ -316,7 +316,7 @@ class CommittedRoutesConsistencyTest(unittest.TestCase):
         self.assertEqual(v["/teams/*/supporters"], OUT)
         for r in ("/teams/*/nav", "/teams/*/friends", "/teams/*/friend-feed", "/teams/*/friend-folders", "/teams/*/friend-forward-exports"):
             self.assertEqual(v[r], IN, r)
-        for r in ("/admin/module-pricing", "/admin/storage-plans", "/admin/tax-settings", "/admin/campaigns", "/admin/packages"):
+        for r in ("/admin/module-pricing", "/admin/storage-plans", "/admin/campaigns", "/admin/packages"):
             self.assertEqual(v[r], OUT, r)
         self.assertEqual(v["/profile/followers"], OUT)
         self.assertEqual(v["/teams/*/settings/faq-settings"], OUT)

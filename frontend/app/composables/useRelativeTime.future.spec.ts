@@ -45,11 +45,13 @@ describe('useRelativeTime 未来時刻', () => {
     }
   })
 
-  it('zh/ko: その言語の未来表記になる（日本語の「あと」にならない）', async () => {
-    await setLocale('zh')
-    expect(useRelativeTime().relativeTime(ahead(5 * MIN))).toBe('5分钟后')
-    await setLocale('ko')
-    expect(useRelativeTime().relativeTime(ahead(5 * MIN))).toBe('5분 후')
+  // 初めて使う言語は辞書の読み込みに数秒かかるので、1件で1言語だけ切り替える（2言語だと CI で5秒の制限に届く）
+  it.each([
+    ['zh', '5分钟后'],
+    ['ko', '5분 후'],
+  ] as const)('%s: その言語の未来表記になる（日本語の「あと」にならない）', async (loc, expected) => {
+    await setLocale(loc)
+    expect(useRelativeTime().relativeTime(ahead(5 * MIN))).toBe(expected)
   })
 
   it('過去側は従来どおり（回帰）', async () => {

@@ -1,0 +1,18 @@
+{
+  "directMail": {
+    "title": "Direktmailing",
+    "create": "E-Mail erstellen",
+    "load_failed": "E-Mails konnten nicht geladen werden",
+    "empty": "Keine E-Mails",
+    "sent_count": "Gesendet: {sent}/{total}",
+    "open_count": "Geöffnet: {count}",
+    "status": {
+      "DRAFT": "Entwurf",
+      "SCHEDULED": "Geplant",
+      "SENDING": "Wird gesendet",
+      "SENT": "Gesendet",
+      "FAILED": "Fehlgeschlagen",
+      "CANCELLED": "Abgebrochen"
+    }
+  }
+}

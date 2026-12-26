@@ -2,9 +2,11 @@ package com.mannschaft.app.workflow.repository;
 
 import com.mannschaft.app.workflow.WorkflowStatus;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -79,6 +81,16 @@ public interface WorkflowRequestRepository extends JpaRepository<WorkflowRequest
                                                                 @Param("status") WorkflowStatus status,
                                                                 @Param("excludedTeamIds") Collection<Long> excludedTeamIds,
                                                                 Pageable pageable);
+
+    /**
+     * 申請の行を排他ロック（FOR UPDATE）して最新の状態で取得する。同じ申請への承認判断を直列化する。
+     *
+     * <p>トランザクションの<b>最初の</b>照会として呼ぶこと。先に普通の SELECT を流すと、その時点のスナップショット
+     * （REPEATABLE READ）が固定され、ロックを待った後の件数の集計に、待っている間に確定した他の承認者の判断が入らない。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT r FROM WorkflowRequestEntity r WHERE r.id = :id")
+    Optional<WorkflowRequestEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * IDとスコープで申請を取得する。

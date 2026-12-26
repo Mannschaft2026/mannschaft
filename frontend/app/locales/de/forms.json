@@ -1,0 +1,108 @@
+{
+  "forms": {
+    "title": "Formulare",
+    "manage_templates": "Vorlagen verwalten",
+    "submission_count": "Einreichungen: {count}",
+    "submission_count_target": "Einreichungen: {count} / {target}",
+    "deadline_value": "Frist: {date}",
+    "empty": "Keine veröffentlichten Formulare",
+    "my_submissions": "Meine Einreichungen",
+    "templates_title": "Formularvorlagen",
+    "back_to_forms": "Zurück zu den Formularen",
+    "create_template": "Vorlage erstellen",
+    "load_template_failed": "Vorlage konnte nicht geladen werden",
+    "delete_failed": "Löschen fehlgeschlagen",
+    "signature_clear": "Löschen",
+    "column": {
+      "name": "Formularname",
+      "description": "Beschreibung",
+      "status": "Status",
+      "submissions": "Einreichungen",
+      "deadline": "Frist",
+      "created": "Erstellt",
+      "updated": "Aktualisiert",
+      "actions": "Aktionen",
+      "submitter": "Eingereicht von",
+      "attempts": "Anzahl der Einreichungen"
+    },
+    "answer": {
+      "required": "{label}: Pflichtfeld",
+      "updated": "Antwort wurde aktualisiert",
+      "submitted": "Antwort wurde eingereicht",
+      "edit_title": "Antwort bearbeiten",
+      "submit_title": "Antwort einreichen",
+      "select": "Bitte auswählen",
+      "submit_now": "Sofort einreichen",
+      "submit": "Einreichen"
+    },
+    "submission": {
+      "user": "Benutzer #{id}",
+      "approved": "Einreichung wurde genehmigt",
+      "approve_failed": "Genehmigen fehlgeschlagen",
+      "rejected": "Einreichung wurde abgelehnt",
+      "reject_failed": "Ablehnen fehlgeschlagen",
+      "returned": "Einreichung wurde zur Überarbeitung zurückgegeben",
+      "return_failed": "Zurückgeben fehlgeschlagen",
+      "delete_confirm": "Diese Einreichung löschen?",
+      "deleted": "Einreichung wurde gelöscht",
+      "approve": "Genehmigen",
+      "reject": "Ablehnen",
+      "return": "Zur Überarbeitung zurückgeben",
+      "empty": "Keine Einreichungen"
+    },
+    "submission_status": {
+      "DRAFT": "Entwurf",
+      "SUBMITTED": "Eingereicht",
+      "APPROVED": "Genehmigt",
+      "REJECTED": "Abgelehnt",
+      "RETURNED": "Zurückgegeben"
+    },
+    "template": {
+      "all": "Alle",
+      "published": "Formular wurde veröffentlicht",
+      "publish_failed": "Veröffentlichen fehlgeschlagen",
+      "closed": "Formular wurde beendet",
+      "close_failed": "Beenden fehlgeschlagen",
+      "delete_confirm": "Diese Vorlage löschen?",
+      "deleted": "Vorlage wurde gelöscht",
+      "publish": "Veröffentlichen",
+      "close": "Formular beenden",
+      "empty": "Keine Formularvorlagen"
+    },
+    "template_status": {
+      "DRAFT": "Entwurf",
+      "PUBLISHED": "Veröffentlicht",
+      "CLOSED": "Beendet"
+    },
+    "editor": {
+      "name_required": "Formularname ist erforderlich",
+      "min_one": "Bitte einen Wert von mindestens 1 eingeben",
+      "updated": "Vorlage wurde aktualisiert",
+      "created": "Vorlage wurde erstellt",
+      "edit_title": "Formularvorlage bearbeiten",
+      "create_title": "Formularvorlage erstellen",
+      "description_placeholder": "Beschreibung des Formulars",
+      "target_count": "Angestrebte Einreichungen",
+      "max_per_user": "Max. Einreichungen pro Person",
+      "requires_approval": "Genehmigung erforderlich",
+      "allow_edit": "Bearbeiten nach dem Einreichen erlauben",
+      "fields": "Felder",
+      "add_field": "Feld hinzufügen",
+      "field_number": "Feld {number}",
+      "field_key": "Feldschlüssel",
+      "field_label": "Beschriftung",
+      "required": "Pflichtfeld",
+      "placeholder": "Platzhalter",
+      "no_fields": "Keine Felder hinzugefügt"
+    },
+    "field_type": {
+      "TEXT": "Text",
+      "TEXTAREA": "Mehrzeiliger Text",
+      "NUMBER": "Zahl",
+      "DATE": "Datum",
+      "SELECT": "Auswahl",
+      "CHECKBOX": "Kontrollkästchen",
+      "FILE": "Datei"
+    }
+  }
+}

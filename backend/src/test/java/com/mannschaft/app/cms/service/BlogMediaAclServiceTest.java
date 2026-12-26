@@ -48,7 +48,7 @@ class BlogMediaAclServiceTest {
     @Test
     void 別テナントのblogPostIdを自テナントscopeで申告しても拒否する() {
         when(postRepository.findById(100L)).thenReturn(Optional.of(post(99L)));
-        when(access.hasAdminOrPermissionInScope(1L, 99L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(access.hasAdminOrDelegatedPermissionInScope(1L, 99L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
 
         assertThatThrownBy(() -> service.resolveUploadScope(1L, requestWithParent(100L)))
                 .isInstanceOfSatisfying(BusinessException.class,
@@ -59,8 +59,8 @@ class BlogMediaAclServiceTest {
     @Test
     void 親記事へ書込可能なら閲覧判定をせず保存スコープを解決する() {
         when(postRepository.findById(100L)).thenReturn(Optional.of(post(12L)));
-        when(access.hasAdminOrPermissionInScope(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
-        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(access.hasAdminOrDelegatedPermissionInScope(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(gate.hasScopeAdminOrDelegatedPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
 
         assertThat(service.resolveUploadScope(1L, requestWithParent(100L)))
                 .isEqualTo(new BlogMediaScope(StorageScopeType.TEAM, 12L));
@@ -94,17 +94,17 @@ class BlogMediaAclServiceTest {
 
     @Test
     void 未保存記事でも投稿先のスコープ管理者かを確認する() {
-        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(gate.hasScopeAdminOrDelegatedPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
         service.resolveUploadScope(1L,
                 new BlogMediaUploadUrlRequest("VIDEO", "video/mp4", 100L, "TEAM", 12L, null));
-        verify(gate).hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT);
+        verify(gate).hasScopeAdminOrDelegatedPermission(1L, 12L, "TEAM", MANAGE_CONTENT);
         verifyNoInteractions(postRepository, visibility);
     }
 
     /** CMP-261207-0832: チーム・組織へ直接書けない者（MEMBER 等）はアップロード先を解決できない（403）。 */
     @Test
     void スコープ管理者でない在籍者はアップロード先を解決できない() {
-        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(false);
+        when(gate.hasScopeAdminOrDelegatedPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(false);
         assertThatThrownBy(() -> service.resolveUploadScope(1L,
                 new BlogMediaUploadUrlRequest("VIDEO", "video/mp4", 100L, "TEAM", 12L, null)))
                 .isInstanceOf(BusinessException.class)
@@ -124,8 +124,8 @@ class BlogMediaAclServiceTest {
         var media = media().toBuilder().blogPostId(100L).build();
         when(mediaRepository.findByS3Key(media.getS3Key())).thenReturn(Optional.of(media));
         when(postRepository.findById(100L)).thenReturn(Optional.of(post(12L)));
-        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
-        when(access.hasAdminOrPermissionInScope(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(gate.hasScopeAdminOrDelegatedPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(access.hasAdminOrDelegatedPermissionInScope(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
         var target = service.resolveMultipartTarget(media.getS3Key(), 1L).orElseThrow();
         assertThat(target.scope()).isEqualTo(StorageAclScope.team(12L));
         assertThat(target.parent().key()).isEqualTo("7");
@@ -137,7 +137,7 @@ class BlogMediaAclServiceTest {
         var media = media().toBuilder().blogPostId(100L).build();
         when(mediaRepository.findByS3Key(media.getS3Key())).thenReturn(Optional.of(media));
         when(postRepository.findById(100L)).thenReturn(Optional.of(post(12L)));
-        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(gate.hasScopeAdminOrDelegatedPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
 
         assertThatThrownBy(() -> service.resolveMultipartTarget(media.getS3Key(), 1L))
                 .isInstanceOfSatisfying(BusinessException.class,
@@ -150,8 +150,8 @@ class BlogMediaAclServiceTest {
         var media = media().toBuilder().blogPostId(100L).build();
         when(mediaRepository.findByS3Key(media.getS3Key())).thenReturn(Optional.of(media));
         when(postRepository.findById(100L)).thenReturn(Optional.of(post(99L)));
-        when(gate.hasScopeAdminOrPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
-        when(access.hasAdminOrPermissionInScope(1L, 99L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(gate.hasScopeAdminOrDelegatedPermission(1L, 12L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
+        when(access.hasAdminOrDelegatedPermissionInScope(1L, 99L, "TEAM", MANAGE_CONTENT)).thenReturn(true);
         assertThatThrownBy(() -> service.resolveMultipartTarget(media.getS3Key(), 1L))
                 .isInstanceOfSatisfying(BusinessException.class,
                         error -> assertThat(error.getErrorCode()).isSameAs(StorageErrorCode.ACL_NOT_FOUND));

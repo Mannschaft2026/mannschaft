@@ -22,7 +22,7 @@ import TeamReservationGuideContent from '~/components/reservation/TeamReservatio
 describe('TeamReservationGuideContent.vue タブ別ガイド', () => {
   it('AC-1: activeTab=0（予約する）でマトリックスの見方セクションが描画される', async () => {
     const wrapper = await mountSuspended(TeamReservationGuideContent, {
-      props: { isAdmin: false, isAdminOrDeputy: false, activeTab: 0 },
+      props: { canManageReservation: false, activeTab: 0 },
     })
 
     expect(wrapper.text()).toContain('Reading the matrix')
@@ -33,7 +33,7 @@ describe('TeamReservationGuideContent.vue タブ別ガイド', () => {
 
   it('AC-2: activeTab=2（予約対象の管理）で初期セットアップ①のセクションが描画される（resourceName未指定=DEFAULTフォールバック）', async () => {
     const wrapper = await mountSuspended(TeamReservationGuideContent, {
-      props: { isAdmin: true, isAdminOrDeputy: true, activeTab: 2 },
+      props: { canManageReservation: true, activeTab: 2 },
     })
 
     // F03.4.5 §3.2 管理タブ再編: ①営業時間（新設）→②予約対象→③メニュー→④週間スケジュール
@@ -46,12 +46,34 @@ describe('TeamReservationGuideContent.vue タブ別ガイド', () => {
 
   it('AC-3（F03.4.5 §5.2）: resourceName="Seat" 指定時、初期セットアップ見出し・手順に「Seat」が差し込まれる', async () => {
     const wrapper = await mountSuspended(TeamReservationGuideContent, {
-      props: { isAdmin: true, isAdminOrDeputy: true, activeTab: 2, resourceName: 'Seat' },
+      props: { canManageReservation: true, activeTab: 2, resourceName: 'Seat' },
     })
 
     expect(wrapper.text()).toContain('2. Create Seat')
     expect(wrapper.text()).toContain('Add Seat')
     // DEFAULT フォールバック文言が漏れて残っていないこと（差し込み漏れの検出）
+    expect(wrapper.text()).not.toContain('Create Bookable Item')
+  })
+
+  it('AC-4（CMP-261225-0240）: 予約を管理できない人の activeTab=2 は、呼び方の設定のカードだけを描画する', async () => {
+    const wrapper = await mountSuspended(TeamReservationGuideContent, {
+      props: { canManageReservation: false, activeTab: 2 },
+    })
+
+    expect(wrapper.text()).toContain('Change what bookable items are called')
+    expect(wrapper.text()).toContain('Manage reservations')
+    // 管理できない操作（営業時間・予約対象の作成・週間スケジュール）の手順は出さない
+    expect(wrapper.text()).not.toContain('1. Set business hours')
+    expect(wrapper.text()).not.toContain('Create Bookable Item')
+    expect(wrapper.text()).not.toContain('Create a weekly schedule')
+  })
+
+  it('AC-4（CMP-261225-0240）: 予約を管理できない人は managementSection 指定でも呼び方の設定のカードだけ', async () => {
+    const wrapper = await mountSuspended(TeamReservationGuideContent, {
+      props: { canManageReservation: false, activeTab: 2, managementSection: 'lines' },
+    })
+
+    expect(wrapper.text()).toContain('Change what bookable items are called')
     expect(wrapper.text()).not.toContain('Create Bookable Item')
   })
 })

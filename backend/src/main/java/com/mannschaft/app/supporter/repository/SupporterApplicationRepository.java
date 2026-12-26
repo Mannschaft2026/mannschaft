@@ -2,8 +2,10 @@ package com.mannschaft.app.supporter.repository;
 
 import com.mannschaft.app.supporter.SupporterApplicationStatus;
 import com.mannschaft.app.supporter.entity.SupporterApplicationEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -46,13 +48,37 @@ public interface SupporterApplicationRepository extends JpaRepository<SupporterA
     Optional<SupporterApplicationEntity> findByScopeTypeAndScopeIdAndUserId(
             String scopeType, Long scopeId, Long userId);
 
-    /** 申請ID・スコープ種別・スコープIDで絞って取得（対象スコープ外の申請者をロック対象にしないため） */
-    Optional<SupporterApplicationEntity> findByIdAndScopeTypeAndScopeId(
-            Long id, String scopeType, Long scopeId);
+    /**
+     * 承認・却下の対象の {@code (id, userId)} を、要求のスコープで絞って読む（CMP-261010-1128 §2.3。スカラーの投影 1 本で、
+     * 申請の実体を永続化コンテキストへ載せない）。不在・他スコープの ID は結果に含まれない。
+     *
+     * @param ids       申請 ID（空にしないこと）
+     * @param scopeType TEAM または ORGANIZATION
+     * @param scopeId   チーム ID または組織 ID
+     * @return 投影
+     */
+    @Query("SELECT a.id AS id, a.userId AS userId FROM SupporterApplicationEntity a "
+            + "WHERE a.id IN :ids AND a.scopeType = :scopeType AND a.scopeId = :scopeId")
+    List<SupporterApplicantView> findApplicantsByIdInAndScope(@Param("ids") java.util.Collection<Long> ids,
+                                                              @Param("scopeType") String scopeType,
+                                                              @Param("scopeId") Long scopeId);
 
-    /** 申請ID群をスコープ種別・スコープIDで絞って取得 */
-    java.util.List<SupporterApplicationEntity> findAllByIdInAndScopeTypeAndScopeId(
-            java.util.Collection<Long> ids, String scopeType, Long scopeId);
+    /**
+     * 承認・却下の対象の申請行を、要求のスコープで絞って {@code FOR UPDATE} で読む（CMP-261010-1128 §2.3 手順 3。ID 昇順の 1 本）。
+     * ロック読みは分離レベルに関わらず最新のコミット済みの値を読む。同じ取引でこれより前に申請の実体を読まないこと
+     * （永続化コンテキストの古い実体が返り、ロック読みの値で上書きされない）。
+     *
+     * @param ids       申請 ID（投影にある ID だけ。空にしないこと）
+     * @param scopeType TEAM または ORGANIZATION
+     * @param scopeId   チーム ID または組織 ID
+     * @return ロックした申請行
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM SupporterApplicationEntity a "
+            + "WHERE a.id IN :ids AND a.scopeType = :scopeType AND a.scopeId = :scopeId ORDER BY a.id")
+    List<SupporterApplicationEntity> lockAllByIdInAndScope(@Param("ids") java.util.Collection<Long> ids,
+                                                           @Param("scopeType") String scopeType,
+                                                           @Param("scopeId") Long scopeId);
 
     /**
      * スコープとユーザーの申請行がステータスを問わず存在するか（一意制約 {@code uq_supporter_app (scope_type, scope_id, user_id)}

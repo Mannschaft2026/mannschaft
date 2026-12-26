@@ -74,7 +74,7 @@ export interface CreateInternalNoteRequest {
 
 // ===== Feedbacks =====
 // FeedbackResponse は feedback.ts で定義（重複を避けるためここでは再エクスポートのみ）
-export type { FeedbackResponse } from './feedback'
+export type { FeedbackResponse, FeedbackStatus } from './feedback'
 
 export interface FeedbackRespondRequest {
   adminResponse: string

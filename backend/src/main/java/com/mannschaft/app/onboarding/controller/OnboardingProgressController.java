@@ -8,6 +8,7 @@ import com.mannschaft.app.onboarding.dto.OnboardingProgressDetailResponse;
 import com.mannschaft.app.onboarding.dto.ResetProgressResponse;
 import com.mannschaft.app.onboarding.dto.SkipProgressResponse;
 import com.mannschaft.app.onboarding.dto.StepCompletionResponse;
+import com.mannschaft.app.onboarding.service.OnboardingProgressFacade;
 import com.mannschaft.app.onboarding.service.OnboardingProgressService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class OnboardingProgressController {
 
     private final OnboardingProgressService onboardingProgressService;
+    private final OnboardingProgressFacade onboardingProgressFacade;
     private final AccessControlService accessControlService;
 
     /**
@@ -43,7 +45,7 @@ public class OnboardingProgressController {
     @GetMapping("/{progressId}")
     public ApiResponse<OnboardingProgressDetailResponse> getById(@PathVariable Long progressId) {
         verifyProgressAccess(progressId);
-        return ApiResponse.of(onboardingProgressService.getById(progressId));
+        return ApiResponse.of(onboardingProgressFacade.getById(progressId));
     }
 
     /**
@@ -61,7 +63,7 @@ public class OnboardingProgressController {
     @PostMapping("/{progressId}/reset")
     public ApiResponse<ResetProgressResponse> reset(@PathVariable Long progressId) {
         verifyProgressAccess(progressId);
-        return ApiResponse.of(onboardingProgressService.reset(progressId));
+        return ApiResponse.of(onboardingProgressFacade.reset(progressId));
     }
 
     /**
@@ -72,6 +74,6 @@ public class OnboardingProgressController {
             @PathVariable Long progressId,
             @PathVariable Long stepId) {
         verifyProgressAccess(progressId);
-        return ApiResponse.of(onboardingProgressService.adminCompleteStep(progressId, stepId));
+        return ApiResponse.of(onboardingProgressFacade.adminCompleteStep(progressId, stepId));
     }
 }

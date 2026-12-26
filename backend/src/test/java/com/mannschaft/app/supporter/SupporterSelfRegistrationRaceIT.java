@@ -77,16 +77,31 @@ class SupporterSelfRegistrationRaceIT extends AbstractSupporterScopeIT {
         }
     }
 
+    /** 変更が先で、登録が拒否される変更（OFF・メンバー限定・削除・アーカイブ）。 */
     static Stream<Case> changeFirstCases() {
         List<Case> cases = new ArrayList<>();
         for (boolean auto : new boolean[]{true, false}) {
-            for (Change c : List.of(Change.OFF, Change.GUESTS_AND_ABOVE, Change.SUPPORTERS_AND_ABOVE,
-                    Change.MEMBERS_AND_ABOVE, Change.DELETE, Change.ARCHIVE)) {
+            for (Change c : List.of(Change.OFF, Change.MEMBERS_AND_ABOVE, Change.DELETE, Change.ARCHIVE)) {
                 cases.add(new Case(Scope.TEAM, c, auto));
             }
-            for (Change c : List.of(Change.OFF, Change.PRIVATE, Change.DELETE, Change.ARCHIVE)) {
+            for (Change c : List.of(Change.OFF, Change.DELETE, Change.ARCHIVE)) {
                 cases.add(new Case(Scope.ORGANIZATION, c, auto));
             }
+        }
+        return cases.stream();
+    }
+
+    /**
+     * CMP-261010-1128 AC-05: 変更が先でも登録が成り立つ変更（受け入れ ON のまま限定公開 3 種へ）。ロックして読んだ値が限定公開なので、
+     * 自動承認の設定によらず PENDING（A1）。
+     */
+    static Stream<Case> changeFirstAcceptedCases() {
+        List<Case> cases = new ArrayList<>();
+        for (boolean auto : new boolean[]{true, false}) {
+            for (Change c : List.of(Change.GUESTS_AND_ABOVE, Change.SUPPORTERS_AND_ABOVE)) {
+                cases.add(new Case(Scope.TEAM, c, auto));
+            }
+            cases.add(new Case(Scope.ORGANIZATION, Change.PRIVATE, auto));
         }
         return cases.stream();
     }
@@ -128,6 +143,31 @@ class SupporterSelfRegistrationRaceIT extends AbstractSupporterScopeIT {
                 release.countDown();
             }
             assertThat(allApplications(c.scope(), applicant)).as("%s 回目 %d 申請", c, i).isZero();
+            assertThat(activeMemberships(c.scope(), applicant)).as("%s 回目 %d 在籍", c, i).isZero();
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("changeFirstAcceptedCases")
+    @DisplayName("CMP-261010-1128 AC-05: 限定公開への変更（受け入れ ON のまま）が先なら、登録は変更のコミットを待って PENDING 1 件で成り立ち、在籍は作られない（自動承認 ON でも）")
+    void 限定公開への変更が先なら登録はPENDINGで成り立つ(Case c) throws Exception {
+        for (int i = 0; i < REPEAT; i++) {
+            reset(c);
+            Long applicant = newUser();
+            CountDownLatch held = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+            Future<Object> change = holdInTransaction(() -> applyChange(c), held, release);
+            try {
+                assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
+                Future<Object> registration = async(() -> register(c.scope(), applicant));
+                awaitScopeRowLockWait(c.scope(), registration);
+                release.countDown();
+                change.get(60, TimeUnit.SECONDS);
+                assertThat(errorCodeOf(registration)).as("%s 回目 %d", c, i).isNull();
+            } finally {
+                release.countDown();
+            }
+            assertThat(applications(c.scope(), applicant, "PENDING")).as("%s 回目 %d PENDING", c, i).isEqualTo(1);
             assertThat(activeMemberships(c.scope(), applicant)).as("%s 回目 %d 在籍", c, i).isZero();
         }
     }
@@ -264,7 +304,7 @@ class SupporterSelfRegistrationRaceIT extends AbstractSupporterScopeIT {
     private static String expectedRejection(Case c) {
         return switch (c.change()) {
             case OFF -> "MEMBERSHIP_SUPPORTER_DISABLED";
-            case MEMBERS_AND_ABOVE -> "TEAM_073";
+            case MEMBERS_AND_ABOVE -> "VISIBILITY_001"; // CMP-261010-1128: 自己登録では TEAM_073 を出さない
             case DELETE -> c.scope() == Scope.TEAM ? "TEAM_001" : "ORG_001";
             default -> "VISIBILITY_001";
         };

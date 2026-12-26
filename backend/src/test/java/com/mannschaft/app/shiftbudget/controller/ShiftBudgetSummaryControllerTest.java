@@ -35,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -47,7 +48,7 @@ import com.mannschaft.app.common.security.AccessGuard;
  * <p>カバレッジ:</p>
  * <ul>
  *   <li>BUDGET_ADMIN 保有時: {@code by_user} 配列含む全フィールド出力</li>
- *   <li>BUDGET_VIEW のみ: 人別・勤務日別の時間と金額。記録時給はマスク</li>
+ *   <li>BUDGET_VIEW のみ: by_user=[] + flags=BY_USER_HIDDEN</li>
  *   <li>SystemAdmin も実組織の BUDGET_VIEW / BUDGET_ADMIN を保有する場合に詳細 View</li>
  *   <li>権限なし → 403</li>
  *   <li>別組織 → 404</li>
@@ -142,6 +143,13 @@ class ShiftBudgetSummaryControllerTest {
         given(summaryFacade.requireViewAndDetectAdmin(ORG_ID)).willReturn(false);
     }
 
+    /** 認可の再確認は集計の後（計算中の失効を拾うため。順序を前に移すと落ちる）。 */
+    private void verifyRecheckedAfterAggregation() {
+        var order = inOrder(summaryFacade);
+        order.verify(summaryFacade).getConsumptionSummary(ORG_ID, ALLOCATION_ID);
+        order.verify(summaryFacade).requireViewAndDetectAdmin(ORG_ID);
+    }
+
     @Test
     @DisplayName("BUDGET_ADMIN: 200 + by_user / alerts / 全金額フィールド出力")
     void admin_200() throws Exception {
@@ -161,12 +169,14 @@ class ShiftBudgetSummaryControllerTest {
                 .andExpect(jsonPath("$.data.by_user").isArray())
                 .andExpect(jsonPath("$.data.by_user[0].user_id").value(5))
                 .andExpect(jsonPath("$.data.by_user[0].amount").value(80000))
-                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].hourly_rate_snapshot").value(1200));
+                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown[0].hourly_rate_snapshot").value(1200))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].work_date").value("2026-06-25"))
+                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].amount").value(80000));
     }
 
     @Test
-    @DisplayName("BUDGET_VIEW のみ: 200 + 勤務日別の時間と金額")
-    void viewerOnly_勤務日別内訳() throws Exception {
+    @DisplayName("BUDGET_VIEW のみ: 200 + by_user=[] + BY_USER_HIDDEN")
+    void viewerOnly_内訳を隠す() throws Exception {
         givenViewerOnly();
         given(summaryFacade.getConsumptionSummary(ORG_ID, ALLOCATION_ID))
                 .willReturn(responseAsAdmin());
@@ -176,16 +186,15 @@ class ShiftBudgetSummaryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.allocation_id").value(ALLOCATION_ID))
                 .andExpect(jsonPath("$.data.status").value("WARN"))
-                .andExpect(jsonPath("$.data.flags").isEmpty())
+                .andExpect(jsonPath("$.data.flags.length()").value(1))
+                .andExpect(jsonPath("$.data.flags[0]").value("BY_USER_HIDDEN"))
                 .andExpect(jsonPath("$.data.allocated_amount").value(300000))
-                .andExpect(jsonPath("$.data.by_user[0].user_id").value(5))
-                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].work_date").value("2026-06-25"))
-                .andExpect(jsonPath("$.data.by_user[0].work_date_breakdown[0].amount").value(80000))
-                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown").doesNotHaveJsonPath());
+                .andExpect(jsonPath("$.data.by_user").isArray())
+                .andExpect(jsonPath("$.data.by_user").isEmpty());
     }
 
     @Test
-    @DisplayName("集計後にADMINが失効したら記録時給だけをマスクする")
+    @DisplayName("集計後にADMINが失効したら人別内訳を返さない")
     void viewer_afterAdminAggregation() throws Exception {
         givenViewerOnly();
         ConsumptionSummaryResponse original = responseAsAdmin(List.of("EXISTING_FLAG"));
@@ -194,10 +203,11 @@ class ShiftBudgetSummaryControllerTest {
         mockMvc.perform(get("/api/v1/shift-budget/allocations/{id}/consumption-summary", ALLOCATION_ID)
                         .header("X-Organization-Id", ORG_ID))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.by_user[0].user_id").value(5))
-                .andExpect(jsonPath("$.data.by_user[0].rate_breakdown").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.data.by_user").isArray())
+                .andExpect(jsonPath("$.data.by_user").isEmpty())
                 .andExpect(jsonPath("$.data.flags[0]").value("EXISTING_FLAG"))
-                .andExpect(jsonPath("$.data.flags.length()").value(1))
+                .andExpect(jsonPath("$.data.flags[1]").value("BY_USER_HIDDEN"))
+                .andExpect(jsonPath("$.data.flags.length()").value(2))
                 .andExpect(jsonPath("$.data.allocated_amount").value(300000))
                 .andExpect(jsonPath("$.data.consumed_amount").value(245000))
                 .andExpect(jsonPath("$.data.confirmed_amount").value(200000))
@@ -206,6 +216,7 @@ class ShiftBudgetSummaryControllerTest {
 
         assertThat(original.flags()).containsExactly("EXISTING_FLAG");
         assertThat(original.byUser()).hasSize(2);
+        verifyRecheckedAfterAggregation();
     }
 
     @Test
@@ -219,6 +230,7 @@ class ShiftBudgetSummaryControllerTest {
                         .header("X-Organization-Id", ORG_ID))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.data.by_user").doesNotHaveJsonPath());
+        verifyRecheckedAfterAggregation();
     }
 
     @Test

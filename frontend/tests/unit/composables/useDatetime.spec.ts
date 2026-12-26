@@ -176,6 +176,20 @@ describe('useDatetime().buildOffsetDateTimeStr（ブラウザTZ ≠ プロフィ
  * DAY-002: 暦日 → ユーザーTZでのその日の 23:59:59（BE の範囲検索は両端 inclusive）
  * DAY-003: 非JSTユーザーでは +09:00 固定ではなくそのTZのオフセットが付く
  */
+describe('useDatetime().toLocalInputValue', () => {
+  it('オフセット付きの日時をユーザーTZの壁時計にし、空・不正な値は空文字にする（ブラウザTZに依らない）', () => {
+    setUserTimezone('America/New_York')
+    const { toLocalInputValue } = useDatetime()
+    for (const browserTz of ['Asia/Tokyo', 'America/New_York', 'UTC']) {
+      withSystemTz(browserTz, () => {
+        expect(toLocalInputValue('2026-12-24T10:00:00+09:00')).toBe('2026-12-23T20:00')
+        expect(toLocalInputValue('2026-07-01T00:00:00Z')).toBe('2026-06-30T20:00')
+      })
+    }
+    for (const bad of [null, undefined, '', '2026-02-30T10:00:00+09:00']) expect(toLocalInputValue(bad)).toBe('')
+  })
+})
+
 describe('useDatetime().buildDayStartStr / buildDayEndStr', () => {
   it('DAY-001: 暦日をユーザーTZの 00:00:00 として解釈する（JST）', () => {
     setUserTimezone('Asia/Tokyo')

@@ -1,0 +1,18 @@
+{
+  "directMail": {
+    "title": "Correo directo",
+    "create": "Crear correo",
+    "load_failed": "No se pudieron cargar los correos",
+    "empty": "No hay correos",
+    "sent_count": "Enviados: {sent}/{total}",
+    "open_count": "Abiertos: {count}",
+    "status": {
+      "DRAFT": "Borrador",
+      "SCHEDULED": "Programado",
+      "SENDING": "Enviando",
+      "SENT": "Enviado",
+      "FAILED": "Error de envío",
+      "CANCELLED": "Cancelado"
+    }
+  }
+}

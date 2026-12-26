@@ -1,0 +1,18 @@
+{
+  "directMail": {
+    "title": "다이렉트 메일",
+    "create": "메일 작성",
+    "load_failed": "메일 목록을 불러오지 못했습니다",
+    "empty": "메일이 없습니다",
+    "sent_count": "{sent}/{total} 발송",
+    "open_count": "열람 {count}",
+    "status": {
+      "DRAFT": "초안",
+      "SCHEDULED": "예약됨",
+      "SENDING": "발송 중",
+      "SENT": "발송됨",
+      "FAILED": "발송 실패",
+      "CANCELLED": "취소됨"
+    }
+  }
+}

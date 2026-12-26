@@ -76,6 +76,8 @@ class TeamControllerTest {
     @Mock private SupporterService supporterService;
     @Mock private FollowService followService;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
+    /** CMP-261010-1128: follow の事前検査（閲覧者か・入口の資格者か）はこの門が決める。 */
+    @Mock private com.mannschaft.app.common.SupporterEntryAccessGate supporterEntryAccessGate;
     @Mock private TeamVisibilityTransitionFacade teamVisibilityTransitionFacade;
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
     // 閉鎖の適用部品。ゲートは開放（既定の isClosed=false）なので応答はそのまま通る。
@@ -510,10 +512,12 @@ class TeamControllerTest {
     @DisplayName("followTeam: 可視性・受け入れ可否ともに通過すれば 201 Created（正常系）")
     void followTeam_201_whenGatesPass() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+        given(supporterEntryAccessGate.requireViewerOrEntryEligible("TEAM", TEAM_ID, USER_ID))
+                .willReturn(com.mannschaft.app.common.SupporterEntryAccessGate.ApplicantAccess.VIEWER);
         given(supporterService.follow(USER_ID, "TEAM", TEAM_ID))
                 .willReturn(ApiResponse.of(FollowStatusResponse.approved()));
         assertThat(controller.followTeam(TEAM_SLUG).getStatusCode()).isEqualTo(HttpStatus.CREATED);
-        verify(contentVisibilityChecker).assertCanView(ReferenceType.TEAM, TEAM_ID, USER_ID);
+        verify(supporterEntryAccessGate).requireViewerOrEntryEligible("TEAM", TEAM_ID, USER_ID);
         verify(teamService).assertSupporterEnabled(TEAM_ID);
         verify(supporterService).follow(USER_ID, "TEAM", TEAM_ID);
     }
@@ -522,9 +526,10 @@ class TeamControllerTest {
     @DisplayName("followTeam: 可視性ラダー未満は例外伝播し、サポーター登録本体を呼ばない")
     void followTeam_denied_whenNotVisible() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+        // CMP-261010-1128: 閲覧できず入口の資格も無い（門が閲覧判定の例外をそのまま投げる）
         willThrow(new BusinessException(VisibilityErrorCode.VISIBILITY_001))
-                .given(contentVisibilityChecker)
-                .assertCanView(ReferenceType.TEAM, TEAM_ID, USER_ID);
+                .given(supporterEntryAccessGate)
+                .requireViewerOrEntryEligible("TEAM", TEAM_ID, USER_ID);
         assertThatThrownBy(() -> controller.followTeam(TEAM_SLUG))
                 .isInstanceOf(BusinessException.class);
         verify(teamService, Mockito.never()).assertSupporterEnabled(TEAM_ID);
@@ -535,6 +540,8 @@ class TeamControllerTest {
     @DisplayName("followTeam: サポーター受け入れ無効は例外伝播し、サポーター登録本体を呼ばない")
     void followTeam_denied_whenSupporterDisabled() {
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+        given(supporterEntryAccessGate.requireViewerOrEntryEligible("TEAM", TEAM_ID, USER_ID))
+                .willReturn(com.mannschaft.app.common.SupporterEntryAccessGate.ApplicantAccess.VIEWER);
         willThrow(new BusinessException(MembershipBasisErrorCode.MEMBERSHIP_SUPPORTER_DISABLED))
                 .given(teamService).assertSupporterEnabled(TEAM_ID);
         assertThatThrownBy(() -> controller.followTeam(TEAM_SLUG))

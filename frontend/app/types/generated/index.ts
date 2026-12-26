@@ -12912,7 +12912,7 @@ export interface paths {
         put?: never;
         /**
          * コンテンツをお知らせ化
-         * @description 指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。
+         * @description 指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。それ以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。
          */
         post: operations["createAnnouncement"];
         delete?: never;
@@ -13493,7 +13493,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** チームサポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成） */
+        /**
+         * チームサポーター申請（PUBLIC は自動承認 ON→即時承認・OFF→PENDING、限定公開は常に PENDING）
+         * @description PUBLIC のチームは自動承認の設定に従い、ON なら即時承認（SUPPORTER 在籍・status=APPROVED）、OFF なら PENDING の申請を作る。限定公開（GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE）で受け入れ ON のチームへの申請は、自動承認の設定にかかわらず常に手動承認（status=PENDING。CMP-261010-1128 御裁可 A1）。入口 GET と申請 POST は利用者単位の共通枠で 1 時間 30 回まで（超過は 429）
+         */
         post: operations["followTeam"];
         /** チームサポーター解除・申請取消（APPROVED/PENDING どちらも取消可） */
         delete: operations["unfollowTeam"];
@@ -13951,7 +13954,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** テンプレート管理一覧 */
+        get: operations["listSystemAdminTemplates"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_7"];
@@ -13973,6 +13977,23 @@ export interface paths {
         put?: never;
         /** 壁紙追加 */
         post: operations["createWallpaper"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 壁紙画像のアップロードURL発行 */
+        post: operations["generateSystemAdminWallpaperUploadUrl"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17357,7 +17378,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 組織サポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成） */
+        /**
+         * 組織サポーター申請（PUBLIC は自動承認 ON→即時承認・OFF→PENDING、限定公開は常に PENDING）
+         * @description PUBLIC の組織は自動承認の設定に従い、ON なら即時承認（SUPPORTER 在籍・status=APPROVED）、OFF なら PENDING の申請を作る。限定公開（PRIVATE）で受け入れ ON の組織への申請は、自動承認の設定にかかわらず常に手動承認（status=PENDING。CMP-261010-1128 御裁可 A1）。入口 GET と申請 POST は利用者単位の共通枠で 1 時間 30 回まで（超過は 429）
+         */
         post: operations["followOrganization"];
         /** 組織サポーター解除・申請取消（APPROVED/PENDING どちらも取消可） */
         delete: operations["unfollowOrganization"];
@@ -20885,7 +20909,7 @@ export interface paths {
         put?: never;
         /**
          * コンテンツをお知らせ化（組織）
-         * @description 指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。
+         * @description 指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。それ以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。
          */
         post: operations["createAnnouncement_2"];
         delete?: never;
@@ -29128,7 +29152,7 @@ export interface paths {
         head?: never;
         /**
          * ピン留めトグル
-         * @description お知らせのピン留め ON/OFF を切り替える。ADMIN/DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。
+         * @description お知らせのピン留め ON/OFF を切り替える。ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。
          */
         patch: operations["togglePin_3"];
         trace?: never;
@@ -29592,6 +29616,24 @@ export interface paths {
         head?: never;
         /** テンプレート更新 */
         patch: operations["updateTemplate_12"];
+        trace?: never;
+    };
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 壁紙削除 */
+        delete: operations["deleteWallpaper"];
+        options?: never;
+        head?: never;
+        /** 壁紙の公開状態切替 */
+        patch: operations["updateWallpaperStatus"];
         trace?: never;
     };
     "/api/v1/system-admin/security-incidents/{id}": {
@@ -31892,7 +31934,7 @@ export interface paths {
         head?: never;
         /**
          * ピン留めトグル（組織）
-         * @description お知らせのピン留め ON/OFF を切り替える。ADMIN/DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。
+         * @description お知らせのピン留め ON/OFF を切り替える。ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。
          */
         patch: operations["togglePin_4"];
         trace?: never;
@@ -38502,6 +38544,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/teams/{slug}/supporter-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * チームサポーター申請の入口（CMP-261010-1128）
+         * @description チームを閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC のチームなら名前と本人の申請状態だけを返す。資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で1 時間 30 回まで（超過は 429）
+         */
+        get: operations["getTeamSupporterEntry"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams/{slug}/supporter-applications": {
         parameters: {
             query?: never;
@@ -40889,7 +40951,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** シフト予算消化サマリの人別・勤務日別の内訳を取得 */
+        /** シフト予算消化サマリを取得（人別の内訳は予算管理者のみ） */
         get: operations["getConsumptionSummary"];
         put?: never;
         post?: never;
@@ -42765,6 +42827,26 @@ export interface paths {
         };
         /** 承認済みサポーター一覧 */
         get: operations["getSupporters_1"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{slug}/supporter-entry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 組織サポーター申請の入口（CMP-261010-1128）
+         * @description 組織を閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC の組織なら名前と本人の申請状態だけを返す。資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で1 時間 30 回まで（超過は 429）
+         */
+        get: operations["getOrganizationSupporterEntry"];
         put?: never;
         post?: never;
         delete?: never;
@@ -50572,7 +50654,7 @@ export interface paths {
         post?: never;
         /**
          * お知らせ解除
-         * @description お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人または ADMIN/DEPUTY_ADMIN のみ可。
+         * @description お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。
          */
         delete: operations["deleteAnnouncement_1"];
         options?: never;
@@ -50736,23 +50818,6 @@ export interface paths {
          * @description 指定転送履歴の is_revoked を TRUE にし、転送先投稿を論理削除する。取消後は同一投稿を再度転送可能。
          */
         delete: operations["revoke_2"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 壁紙削除 */
-        delete: operations["deleteWallpaper"];
         options?: never;
         head?: never;
         patch?: never;
@@ -51420,7 +51485,7 @@ export interface paths {
         post?: never;
         /**
          * お知らせ解除（組織）
-         * @description お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人または ADMIN/DEPUTY_ADMIN のみ可。
+         * @description お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。
          */
         delete: operations["deleteAnnouncement_2"];
         options?: never;
@@ -51945,9 +52010,13 @@ export interface components {
             createdAt?: string;
             description?: string;
             eventTypes?: string[];
+            /** Format: int32 */
+            failureCount?: number;
             /** Format: int64 */
             id?: number;
             isActive?: boolean;
+            /** Format: date-time */
+            lastDeliveredAt?: string;
             name?: string;
             /** Format: int64 */
             scopeId?: number;
@@ -52168,7 +52237,7 @@ export interface components {
             name?: string;
             /** Format: int32 */
             sortOrder?: number;
-            steps?: components["schemas"]["TemplateStepRequest"][];
+            steps: components["schemas"]["TemplateStepRequest"][];
             /** Format: int64 */
             version: number;
         };
@@ -52238,6 +52307,7 @@ export interface components {
             data?: components["schemas"]["WorkflowRequestResponse"];
         };
         ApproverResponse: {
+            approverDisplayName?: string;
             /** Format: int64 */
             approverUserId?: number;
             /** Format: date-time */
@@ -52254,6 +52324,7 @@ export interface components {
             sealId?: number;
         };
         RequestStepResponse: {
+            approvalType?: string;
             approvers?: components["schemas"]["ApproverResponse"][];
             /** Format: date-time */
             completedAt?: string;
@@ -52275,6 +52346,7 @@ export interface components {
             fieldValues?: string;
             /** Format: int64 */
             id?: number;
+            isSealRequired?: boolean;
             /** Format: date-time */
             requestedAt?: string;
             /** Format: int64 */
@@ -52486,7 +52558,7 @@ export interface components {
             displayName?: string;
             /**
              * Format: int64
-             * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
+             * @description 投稿者のユーザー ID。退会した作者やシステム投稿では null
              */
             id: number | null;
         };
@@ -52544,7 +52616,7 @@ export interface components {
         ReplyResponse: {
             author?: components["schemas"]["ReplyAuthorResponse"];
             /** Format: int64 */
-            authorId?: number;
+            authorId?: number | null;
             body?: string;
             children?: components["schemas"]["ReplyResponse"][];
             /** Format: date-time */
@@ -54128,6 +54200,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             isReactionEnabled?: boolean;
+            memberName?: string;
             /** Format: int64 */
             memberUserId?: number;
             myReaction?: string;
@@ -54864,7 +54937,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         ApiResponseLineBotConfigResponse: {
             data?: components["schemas"]["LineBotConfigResponse"];
@@ -54885,7 +54957,7 @@ export interface components {
             scopeType?: string;
             /** Format: date-time */
             updatedAt?: string;
-            webhookSecret?: string;
+            webhookUrl?: string;
         };
         UpdateGamificationUserSettingRequest: {
             showBadges?: boolean;
@@ -60108,7 +60180,7 @@ export interface components {
             name?: string;
             /** Format: int32 */
             sortOrder?: number;
-            steps?: components["schemas"]["TemplateStepRequest"][];
+            steps: components["schemas"]["TemplateStepRequest"][];
         };
         CreateWorkflowRequestRequest: {
             fieldValues?: string;
@@ -62107,12 +62179,12 @@ export interface components {
         };
         PostAuthorDto: {
             /** Format: int64 */
-            postedAsId?: number;
+            postedAsId?: number | null;
             postedAsType?: string;
             /** Format: int64 */
-            socialProfileId?: number;
+            socialProfileId?: number | null;
             /** Format: int64 */
-            userId?: number;
+            userId?: number | null;
         };
         PostContentDto: {
             content?: string;
@@ -62191,7 +62263,7 @@ export interface components {
             avatarUrl?: string;
             displayName?: string;
             /** Format: int64 */
-            id?: number;
+            id?: number | null;
         };
         TimelineAttachmentResponse: {
             attachmentType?: string;
@@ -65087,7 +65159,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         KbUploadUrlRequest: {
             contentType?: string;
@@ -65831,6 +65902,10 @@ export interface components {
             /** Format: int32 */
             resultIndex?: number;
             sharedToChat?: boolean;
+        };
+        CoinTossShareRequest: {
+            /** Format: int64 */
+            channelId: number;
         };
         CreateDocumentRequest: {
             body?: string;
@@ -66767,6 +66842,11 @@ export interface components {
             expiresAt?: string;
             status?: string;
         };
+        /** @description レート制限の超過（429）の応答本文。共通のレート制限フィルタが返す */
+        RateLimitExceededResponse: {
+            /** @example Too many requests */
+            error: string;
+        };
         ApiResponseFollowStatusResponse: {
             data?: components["schemas"]["FollowStatusResponse"];
         };
@@ -67229,6 +67309,20 @@ export interface components {
             sortOrder?: number;
             templateSlug?: string;
             thumbnailUrl?: string;
+        };
+        WallpaperUploadUrlRequest: {
+            contentType?: string;
+            /** Format: int64 */
+            fileSize: number;
+        };
+        ApiResponseWallpaperUploadUrlResponse: {
+            data?: components["schemas"]["WallpaperUploadUrlResponse"];
+        };
+        WallpaperUploadUrlResponse: {
+            /** Format: int64 */
+            expiresIn?: number;
+            r2Key?: string;
+            uploadUrl?: string;
         };
         SecurityIncidentCreateRequest: {
             description?: string;
@@ -69145,11 +69239,14 @@ export interface components {
             /** @description アバター画像URL。未設定のユーザーは null */
             avatarUrl?: string;
             displayName?: string;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * Format: int64
+             * @description 退会した作者は null
+             */
+            userId?: number | null;
         };
         ScheduleCommentResponse: {
-            /** @description 投稿者。削除済み・退会/匿名化済みユーザーは null */
+            /** @description 投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null */
             author?: components["schemas"]["CommentAuthorResponse"];
             /** @description 本文。削除済み（isDeleted=true）は null（本文を送らない・§5.3） */
             body?: string;
@@ -69395,7 +69492,7 @@ export interface components {
         };
         /** @description 公開投稿コメント。作者のユーザー ID は含まない（本人判定は mine）。 */
         PublicPostCommentResponse: {
-            /** @description 投稿者の表示名（退会者は「退会済みユーザー」） */
+            /** @description 投稿者の表示名（退会者は閲覧言語に応じた匿名表示） */
             authorDisplayName: string;
             /** @description コメント UUID */
             commentId: string;
@@ -70550,22 +70647,14 @@ export interface components {
         MonitoringCommitteeVisitCreateRequest: {
             /** Format: int64 */
             committeeId: number;
-            /** Format: uuid */
-            consentCovenantId?: string;
             considerationMemo?: string;
             contactResult?: string;
-            /** Format: int64 */
-            dwellingUnitId: number;
             /** Format: date */
             nextVisitRecommendedAt?: string;
             /** Format: int64 */
             residentRegistryId: number;
-            /** Format: int64 */
-            subjectUserId: number;
             /** Format: date-time */
             visitedAt: string;
-            /** Format: int64 */
-            visitorUserId: number;
         };
         CreateAnnualReviewRequest: {
             /** Format: date-time */
@@ -73986,7 +74075,7 @@ export interface components {
             data?: components["schemas"]["TransactionResponse"];
         };
         TransactionResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             /** Format: int64 */
             categoryId?: number;
@@ -74931,9 +75020,10 @@ export interface components {
             /** Format: date */
             expiresAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiKeyIssuedResponse: {
@@ -74944,12 +75034,16 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             rawKey?: string;
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseApiKeyIssuedResponse: {
@@ -76205,6 +76299,9 @@ export interface components {
         ReviewReReviewRequest: {
             reviewNote?: string;
             status?: string;
+        };
+        UpdateWallpaperStatusRequest: {
+            isActive: boolean;
         };
         SecurityIncidentUpdateRequest: {
             markDpaNotified?: boolean;
@@ -78856,6 +78953,8 @@ export interface components {
              */
             sourceType?: "PERSONAL_EFFORT_SHARE";
             stats?: components["schemas"]["PostStatsDto"];
+            /** @description 退会した作者の匿名表示。通常の詳細には含めない */
+            user?: components["schemas"]["PostUserDto"];
         };
         FeedData: {
             pinned?: components["schemas"]["PostResponse"][];
@@ -79833,8 +79932,11 @@ export interface components {
             metricId?: number;
             name?: string;
             ranking?: components["schemas"]["RankingEntry"][];
+            /** Format: int32 */
+            recordCount?: number;
             targetValue?: number;
             teamAvg?: number;
+            teamBest?: number;
             teamTotal?: number;
             unit?: string;
         };
@@ -80030,7 +80132,13 @@ export interface components {
             templateName?: string;
             /** Format: int32 */
             totalSteps?: number;
-            user?: components["schemas"]["UserSummary"];
+            user?: components["schemas"]["OnboardingUserSummary"];
+        };
+        OnboardingUserSummary: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
         };
         PagedResponseOnboardingProgressResponse: {
             data?: components["schemas"]["OnboardingProgressResponse"][];
@@ -80483,6 +80591,8 @@ export interface components {
         };
         PointSummaryResponse: {
             /** Format: int32 */
+            badgeCount?: number;
+            /** Format: int32 */
             monthlyPoints?: number;
             /** Format: int32 */
             totalPoints?: number;
@@ -80517,6 +80627,30 @@ export interface components {
         };
         ApiResponseListBadgeResponse: {
             data?: components["schemas"]["BadgeResponse"][];
+        };
+        ApiResponseListMyBadgeResponse: {
+            data?: components["schemas"]["MyBadgeResponse"][];
+        };
+        MyBadgeResponse: {
+            /** @enum {string} */
+            badgeType?: "STANDARD" | "MILESTONE" | "SPECIAL";
+            conditionPeriod?: string;
+            /** @enum {string} */
+            conditionType?: "ATTENDANCE_RATE" | "MONTHLY_RANK" | "CUMULATIVE_COUNT" | "CONSECUTIVE_DAYS" | "MANUAL";
+            /** Format: int32 */
+            conditionValue?: number;
+            /** Format: date */
+            earnedOn?: string;
+            iconEmoji?: string;
+            iconKey?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            isRepeatable?: boolean;
+            isSystem?: boolean;
+            name?: string;
+            /** Format: int64 */
+            version?: number;
         };
         Pagination: {
             hasNext: boolean;
@@ -81887,6 +82021,23 @@ export interface components {
             fullName?: string;
             /** Format: int64 */
             userId?: number;
+        };
+        ApiResponseSupporterEntryResponse: {
+            data?: components["schemas"]["SupporterEntryResponse"];
+        };
+        SupporterEntryResponse: {
+            /**
+             * @description 本人の状態（SUPPORTER 在籍があれば APPROVED を優先）
+             * @enum {string}
+             */
+            followStatus: "NONE" | "PENDING" | "APPROVED";
+            /** @description チーム名・組織名 */
+            name: string;
+            /**
+             * @description TEAM または ORGANIZATION
+             * @enum {string}
+             */
+            scopeType: "TEAM" | "ORGANIZATION";
         };
         PagedResponseSupporterApplicationResponse: {
             data?: components["schemas"]["SupporterApplicationResponse"][];
@@ -83398,8 +83549,50 @@ export interface components {
         ApiResponseListBatchJobLogResponse: {
             data?: components["schemas"]["BatchJobLogResponse"][];
         };
-        PagedResponseAppealResponse: {
-            data?: components["schemas"]["AppealResponse"][];
+        AdminAppealResponse: {
+            /**
+             * Format: int64
+             * @description 対象の対応（措置）ID
+             */
+            actionId: number;
+            /** @description 申立て理由。未送信（INVITED）のときは null */
+            appealReason: string | null;
+            /**
+             * Format: date-time
+             * @description 作成日時
+             */
+            createdAt: string;
+            /** @description 申請者の表示名。退会・削除済みで解決できないときは null */
+            displayName: string | null;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description 対象の通報ID
+             */
+            reportId: number;
+            /** @description 判定メモ。無いときは null */
+            reviewNote: string | null;
+            /**
+             * Format: date-time
+             * @description 判定日時。未判定のときは null
+             */
+            reviewedAt: string | null;
+            /**
+             * Format: int64
+             * @description 判定者のユーザーID。未判定のときは null
+             */
+            reviewedBy: number | null;
+            /** @enum {string} */
+            status: "INVITED" | "PENDING" | "ACCEPTED" | "REJECTED";
+            /**
+             * Format: int64
+             * @description 申請者のユーザーID
+             */
+            userId: number;
+        };
+        PagedResponseAdminAppealResponse: {
+            data?: components["schemas"]["AdminAppealResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
         PagedResponseAnnouncementResponse: {
@@ -84248,7 +84441,7 @@ export interface components {
             allocated_amount?: number;
             /** Format: int64 */
             allocation_id?: number;
-            /** @description 人別および勤務日・通貨別の消化。記録時給別の内訳は予算管理権限を持つ場合に返す。 */
+            /** @description 人別・勤務日別・記録時給別の消化。予算管理権限を持たない閲覧者には空配列を返し、flags に BY_USER_HIDDEN を入れる。 */
             by_user?: components["schemas"]["UserConsumptionDto"][];
             confirmed_amount?: number;
             consumed_amount?: number;
@@ -86662,6 +86855,8 @@ export interface components {
             data?: components["schemas"]["OnboardingProgressDetailResponse"];
         };
         OnboardingProgressDetailResponse: {
+            /** Format: date-time */
+            completedAt?: string;
             /** Format: int32 */
             completedSteps?: number;
             completionRate?: number;
@@ -86684,6 +86879,7 @@ export interface components {
             welcomeMessage?: string;
         };
         StepProgressResponse: {
+            canComplete?: boolean;
             /** Format: date-time */
             completedAt?: string;
             /** @enum {string} */
@@ -86692,6 +86888,7 @@ export interface components {
             deadlineAt?: string;
             description?: string;
             isCompleted?: boolean;
+            isLocked?: boolean;
             /** Format: int64 */
             referenceId?: number;
             referenceUrl?: string;
@@ -86701,8 +86898,8 @@ export interface components {
             stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
             title?: string;
         };
-        ApiResponseListOnboardingProgressResponse: {
-            data?: components["schemas"]["OnboardingProgressResponse"][];
+        ApiResponseListOnboardingProgressDetailResponse: {
+            data?: components["schemas"]["OnboardingProgressDetailResponse"][];
         };
         ApiResponseListPresetCatalogResponse: {
             data?: components["schemas"]["PresetCatalogResponse"][];
@@ -86717,8 +86914,19 @@ export interface components {
             id?: number;
             isOrderEnforced?: boolean;
             name?: string;
-            stepsJson?: string;
+            steps?: components["schemas"]["PresetStepResponse"][];
             welcomeMessage?: string;
+        };
+        PresetStepResponse: {
+            /** Format: int32 */
+            deadlineOffsetDays?: number;
+            description?: string;
+            referenceUrl?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+            /** @enum {string} */
+            stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
+            title?: string;
         };
         PagedResponseNotificationResponse: {
             data?: components["schemas"]["NotificationResponse"][];
@@ -88511,6 +88719,8 @@ export interface components {
         InvitePreviewResponse: {
             roleName?: string;
             targetName?: string;
+            /** @description 招待先の slug。valid=true のときだけ値を持ち、無効な招待では null（キーは常にある） */
+            targetSlug: string | null;
             targetType?: string;
             valid?: boolean;
         };
@@ -89609,7 +89819,7 @@ export interface components {
             data?: components["schemas"]["TransactionDetailResponse"];
         };
         TransactionDetailResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             approvedBy?: components["schemas"]["UserSummary"];
             attachments?: components["schemas"]["AttachmentResponse"][];
@@ -90547,11 +90757,15 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseListApiKeyResponse: {
@@ -121092,7 +121306,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoinTossShareRequest"];
+            };
+        };
         responses: {
             /** @description 共有成功 */
             200: {
@@ -123114,7 +123332,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 申請/承認成功 */
+            /** @description 申請成功（PUBLIC の自動承認 ON は APPROVED、それ以外は PENDING） */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -123123,22 +123341,42 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
                 };
             };
-            /** @description 可視性レベル未満（当該チームを閲覧できない）/ サポーター受け入れが無効 */
+            /** @description 閲覧できず入口資格もない、または限定公開の拒否（アーカイブ・メンバー限定・受け入れ OFF・ブロック済み）は VISIBILITY_001 / PUBLIC のブロック済みは TEAM_004 / 閲覧者で受け入れ無効は MEMBERSHIP_SUPPORTER_DISABLED / 運営アカウントは MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description チームが存在しない / 論理削除済み */
+            /** @description チームが存在しない / 論理削除済み（TEAM_001） */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 在籍済み（SUPPORTER_002）/ 申請済み（SUPPORTER_001） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: unknown;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -124098,6 +124336,26 @@ export interface operations {
             };
         };
     };
+    listSystemAdminTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListTemplateResponse"];
+                };
+            };
+        };
+    };
     createTemplate_7: {
         parameters: {
             query?: never;
@@ -124162,6 +124420,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseWallpaperResponse"];
+                };
+            };
+        };
+    };
+    generateSystemAdminWallpaperUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WallpaperUploadUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperUploadUrlResponse"];
                 };
             };
         };
@@ -130429,7 +130711,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 申請/承認成功 */
+            /** @description 申請成功（PUBLIC の自動承認 ON は APPROVED、それ以外は PENDING） */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -130438,22 +130720,42 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
                 };
             };
-            /** @description 可視性レベル未満（当該組織を閲覧できない）/ サポーター受け入れが無効 */
+            /** @description 閲覧できず入口資格もない、または限定公開の拒否（アーカイブ・メンバー限定・受け入れ OFF・ブロック済み）は VISIBILITY_001 / PUBLIC のブロック済みは TEAM_004 / 閲覧者で受け入れ無効は MEMBERSHIP_SUPPORTER_DISABLED / 運営アカウントは MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 組織が存在しない / 論理削除済み */
+            /** @description 組織が存在しない / 論理削除済み（ORG_001） */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseFollowStatusResponse"];
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 在籍済み（SUPPORTER_002）/ 申請済み（SUPPORTER_001） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: unknown;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -153658,6 +153960,52 @@ export interface operations {
             };
         };
     };
+    deleteWallpaper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateWallpaperStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWallpaperStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperResponse"];
+                };
+            };
+        };
+    };
     update_60: {
         parameters: {
             query?: never;
@@ -166772,7 +167120,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListBadgeResponse"];
+                    "*/*": components["schemas"]["ApiResponseListMyBadgeResponse"];
                 };
             };
         };
@@ -168718,6 +169066,48 @@ export interface operations {
             };
         };
     };
+    getTeamSupporterEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入口資格あり */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupporterEntryResponse"];
+                };
+            };
+            /** @description 入口資格なし（不在の slug と同一の応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: unknown;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
     getSupporterApplications: {
         parameters: {
             query: {
@@ -170547,6 +170937,7 @@ export interface operations {
     getAppeals: {
         parameters: {
             query?: {
+                status?: "INVITED" | "PENDING" | "ACCEPTED" | "REJECTED";
                 page?: number;
                 size?: number;
             };
@@ -170562,7 +170953,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseAppealResponse"];
+                    "*/*": components["schemas"]["PagedResponseAdminAppealResponse"];
                 };
             };
         };
@@ -174639,6 +175030,48 @@ export interface operations {
             };
         };
     };
+    getOrganizationSupporterEntry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 入口資格あり */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSupporterEntryResponse"];
+                };
+            };
+            /** @description 入口資格なし（不在の slug と同一の応答） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す */
+            429: {
+                headers: {
+                    /** @description 再試行までの秒数 */
+                    "Retry-After"?: unknown;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
     getSupporterApplications_1: {
         parameters: {
             query: {
@@ -177764,7 +178197,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressResponse"];
+                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressDetailResponse"];
                 };
             };
         };
@@ -185703,26 +186136,6 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    deleteWallpaper: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 削除成功 */
-            204: {
                 headers: {
                     [name: string]: unknown;
                 };

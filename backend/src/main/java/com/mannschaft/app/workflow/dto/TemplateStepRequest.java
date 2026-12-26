@@ -24,10 +24,12 @@ public class TemplateStepRequest {
     @Size(max = 10)
     private final String approvalType;
 
+    /** 承認者の指定方式。{@code USER}（個人で指定）だけを受け付ける。 */
     @NotBlank
     @Size(max = 10)
     private final String approverType;
 
+    /** 承認者の利用者 ID。数値の JSON 配列の文字列（例: {@code [5,12]}）。1 人以上が必須。 */
     private final String approverUserIds;
 
     @Size(max = 30)

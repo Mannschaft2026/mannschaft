@@ -1,5 +1,12 @@
 <script setup lang="ts">
 import { adminScopePageKey } from '~/composables/useAdminScopePageKey'
+import {
+  extendedScopeRejection,
+  extendedScopeViewHeaders,
+  fetchWithView,
+  useExtendedScopeView,
+  type ExtendedScopeView,
+} from '~/composables/useExtendedScopeView'
 
 // スコープ種別＋ID の組ごとにページを作り直す（旧団体の表示・入力のまま新団体へ保存させない。AC-7 Codex3 P1-b）
 definePageMeta({ middleware: ['auth', 'admin-scope-query'], key: adminScopePageKey })
@@ -26,7 +33,8 @@ const scopeStore = useScopeStore()
 const teamStore = useTeamStore()
 const organizationStore = useOrganizationStore()
 const { t } = useI18n()
-const { success, error: showError } = useNotification()
+const { success, warn, error: showError } = useNotification()
+const { refreshClosure, syncClosure } = useExtendedScopeView()
 const scopeType = computed<ApiScopeType | null>(() => {
   if (scopeStore.current.type === 'team') return 'TEAM'
   if (scopeStore.current.type === 'organization') return 'ORGANIZATION'
@@ -44,6 +52,8 @@ const accessDenied = ref(false)
 const saving = ref(false)
 const loadedScopeType = ref<ApiScopeType | null>(null)
 const loadedScopeId = ref<number | null>(null)
+/** 取得したスコープと一緒に持つ表示版。保存に添える。 */
+const loadedView = ref<ExtendedScopeView | null>(null)
 let loadRequestId = 0
 const matchesLoadedScope = computed(
   () => loadedScopeType.value === scopeType.value && loadedScopeId.value === scopeId.value,
@@ -62,6 +72,7 @@ async function load() {
   permissions.value = []
   loadedScopeType.value = null
   loadedScopeId.value = null
+  loadedView.value = null
   loadFailed.value = false
   accessDenied.value = false
   if (requestedScopeType === null || requestedScopeId === null) return
@@ -89,7 +100,8 @@ async function load() {
       accessDenied.value = true
       return
     }
-    const response = await api<{ data: MemberPermissionsResponse }>(
+    const response = await fetchWithView<{ data: MemberPermissionsResponse }>(
+      api,
       '/api/v1/admin/member-permissions',
       {
         query: { scopeType: requestedScopeType, scopeId: requestedScopeId },
@@ -101,9 +113,11 @@ async function load() {
       requestedScopeId !== scopeId.value
     )
       return
-    permissions.value = response.data.permissions
+    permissions.value = response.data.data.permissions
     loadedScopeType.value = requestedScopeType
     loadedScopeId.value = requestedScopeId
+    loadedView.value = response.view
+    void syncClosure(response.view)
   } catch {
     if (requestId === loadRequestId) loadFailed.value = true
   } finally {
@@ -132,14 +146,22 @@ async function save() {
         method: 'PUT',
         query: { scopeType: requestedScopeType, scopeId: requestedScopeId },
         body: { permissions: permissions.value.map(({ name, enabled }) => ({ name, enabled })) },
+        ...extendedScopeViewHeaders(loadedView.value),
       },
     )
     if (requestedScopeType === scopeType.value && requestedScopeId === scopeId.value) {
       permissions.value = response.data.permissions
       success(t('memberPermissions.saveSuccess'))
     }
-  } catch {
-    showError(t('memberPermissions.saveFailed'))
+  } catch (cause) {
+    if (!extendedScopeRejection(cause)) {
+      showError(t('memberPermissions.saveFailed'))
+      return
+    }
+    await refreshClosure()
+    if (requestedScopeType !== scopeType.value || requestedScopeId !== scopeId.value) return
+    warn(t('extended_scope.reloaded'))
+    await load()
   } finally {
     saving.value = false
   }

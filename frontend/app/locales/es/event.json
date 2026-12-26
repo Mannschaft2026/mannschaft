@@ -151,6 +151,123 @@
       "notify_guardians_toggle": "Avisar también a los tutores",
       "dismissed_at": "Finalizado (enviado el {sentAt})",
       "unsent_warning": "\"{eventName}\" ha terminado, pero aún no se ha enviado el aviso de finalización."
+    },
+    "page": {
+      "title": "Eventos",
+      "create": "Crear evento",
+      "edit_title": "Editar evento",
+      "unnamed": "Evento #{id}",
+      "load_failed": "No se pudo cargar el evento",
+      "delete_confirm": "¿Eliminar este evento?",
+      "deleted": "Evento eliminado",
+      "delete_failed": "No se pudo eliminar",
+      "updated": "Evento actualizado",
+      "created": "Evento creado",
+      "people": "{count}",
+      "yes": "Sí",
+      "no": "No",
+      "all": "Todos",
+      "field": {
+        "name": "Nombre del evento",
+        "name_placeholder": "Título del evento",
+        "name_required": "El nombre del evento es obligatorio",
+        "slug": "Slug",
+        "slug_placeholder": "Identificador para la URL (opcional)",
+        "summary": "Resumen",
+        "summary_placeholder": "Describe el evento",
+        "venue": "Lugar",
+        "venue_name": "Nombre del lugar",
+        "venue_name_placeholder": "Lugar de celebración",
+        "venue_address": "Dirección del lugar",
+        "address_placeholder": "Dirección",
+        "registration_starts_at": "Apertura de inscripciones",
+        "registration_ends_at": "Cierre de inscripciones",
+        "capacity": "Aforo",
+        "no_limit": "Sin límite",
+        "requires_approval": "Requiere aprobación"
+      },
+      "column": {
+        "status": "Estado",
+        "participants": "Participantes",
+        "registration_start": "Apertura de inscripciones",
+        "registration_end": "Cierre de inscripciones",
+        "created": "Creado",
+        "actions": "Acciones",
+        "type": "Tipo",
+        "checked_in_at": "Hora de check-in",
+        "note": "Nota",
+        "user_id": "ID de usuario",
+        "quantity": "Cantidad",
+        "registered": "Fecha de inscripción",
+        "item_title": "Título",
+        "speaker": "Ponente",
+        "start": "Inicio",
+        "end": "Fin",
+        "location": "Lugar",
+        "person_name": "Nombre",
+        "answer": "Respuesta",
+        "comment": "Comentario",
+        "answered_at": "Fecha de respuesta",
+        "checkin_count": "Check-ins"
+      },
+      "tab": {
+        "checkins": "Check-ins",
+        "timetable": "Programa"
+      },
+      "empty": {
+        "checkins": "No hay check-ins",
+        "participants": "No hay participantes",
+        "timetable": "No hay programa",
+        "answers": "Aún no hay respuestas"
+      },
+      "action": {
+        "publish": "Publicar",
+        "close": "Cerrar inscripciones",
+        "reopen": "Reabrir inscripciones",
+        "cancel": "Cancelar evento"
+      },
+      "notice": {
+        "publish_confirm": "¿Publicar este evento?",
+        "published": "Evento publicado",
+        "publish_failed": "No se pudo publicar",
+        "cancel_confirm": "¿Cancelar este evento?",
+        "cancelled": "Evento cancelado",
+        "cancel_failed": "No se pudo cancelar",
+        "registration_closed": "Inscripciones cerradas",
+        "close_failed": "No se pudieron cerrar las inscripciones",
+        "registration_reopened": "Inscripciones reabiertas",
+        "reopen_failed": "No se pudieron reabrir las inscripciones",
+        "approved": "Participación aprobada",
+        "approve_failed": "No se pudo aprobar",
+        "rejected": "Participación rechazada",
+        "reject_failed": "No se pudo rechazar",
+        "answer_failed": "No se pudo enviar la respuesta",
+        "reminded": "Recordatorios enviados al organizador: {count}"
+      },
+      "status": {
+        "DRAFT": "Borrador",
+        "PUBLISHED": "Publicado",
+        "REGISTRATION_OPEN": "Inscripciones abiertas",
+        "REGISTRATION_CLOSED": "Inscripciones cerradas",
+        "IN_PROGRESS": "En curso",
+        "COMPLETED": "Finalizado",
+        "CANCELLED": "Cancelado",
+        "CLOSED": "Cerrado"
+      },
+      "registration_status": {
+        "PENDING": "Pendiente",
+        "APPROVED": "Aprobado",
+        "REJECTED": "Rechazado",
+        "CANCELLED": "Cancelado",
+        "WAITLISTED": "En lista de espera"
+      },
+      "checkin_type": {
+        "STAFF_SCAN": "Escaneo del personal",
+        "SELF": "Autocheck-in",
+        "ROLL_CALL": "Pase de lista",
+        "ROLL_CALL_BATCH": "Pase de lista múltiple",
+        "PROXY": "Por representante"
+      }
     }
   }
 }

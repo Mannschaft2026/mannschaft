@@ -31,4 +31,9 @@ public class OrganizationInviteQueryService {
     public String findName(Long organizationId) {
         return organizationRepository.findById(organizationId).map(OrganizationEntity::getName).orElse(null);
     }
+
+    /** 組織の slug（招待プレビューの着地先。CMP-261010-1128 AC-20）。存在しなければ null。 */
+    public String findSlug(Long organizationId) {
+        return organizationRepository.findById(organizationId).map(OrganizationEntity::getSlug).orElse(null);
+    }
 }

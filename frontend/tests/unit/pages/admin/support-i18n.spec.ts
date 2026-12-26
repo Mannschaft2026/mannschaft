@@ -53,12 +53,12 @@ describe('管理画面（異議申立て・フィードバック・ユーザー�
 
   it.each([
     {
-      locale: 'ja', statuses: ['未対応', '承認済み', '却下済み'], ref: '違反 #7', handled: '対応済み',
+      locale: 'ja', statuses: ['未対応', '承認済み', '却下済み'], ref: '通報 #7', handled: '対応済み',
       steps: [['承認', '異議申立てを承認', '承認する', '承認しました'], ['却下', '異議申立てを却下', '却下する', '却下しました']],
       labels: ['申立て内容', '審査コメント（任意）'],
     },
     {
-      locale: 'en', statuses: ['Pending', 'Accepted', 'Rejected'], ref: 'Violation #7', handled: 'Resolved',
+      locale: 'en', statuses: ['Pending', 'Accepted', 'Rejected'], ref: 'Report #7', handled: 'Resolved',
       steps: [['Accept', 'Accept appeal', 'Accept', 'Appeal accepted'], ['Reject', 'Reject appeal', 'Reject', 'Appeal rejected']],
       labels: ['Appeal details', 'Review comment (optional)'],
     },
@@ -66,9 +66,11 @@ describe('管理画面（異議申立て・フィードバック・ユーザー�
     await setLocale(locale)
     api.getAppeals.mockResolvedValue({
       data: ['PENDING', 'ACCEPTED', 'REJECTED'].map((status, i) => ({
-        id: i + 1, violationId: 7, userId: 9, displayName: 'U', appealText: 'T', status, reviewNote: null,
-        createdAt: '2026-01-01T00:00:00',
+        id: i + 1, userId: 9, displayName: 'U', reportId: 7, actionId: 3, status, appealReason: 'T', reviewedBy: null,
+        reviewNote: null, reviewedAt: null,
+        createdAt: '2026-01-01T00:00:00Z',
       })),
+      meta: { total: 3, page: 0, size: 20, totalPages: 1 },
     })
     for (const [action, title, submit, notice] of steps) {
       const wrapper = await mountSuspended(AppealsPage, { attachTo: document.body })
@@ -103,6 +105,7 @@ describe('管理画面（異議申立て・フィードバック・ユーザー�
         id: 5, category: 'BUG', title: 'T', body: 'B', status: 'IN_PROGRESS', voteCount: 0, isAnonymous: false,
         adminResponse: null, isPublicResponse: false, createdAt: '2026-01-01T00:00:00',
       }],
+      meta: { total: 1, page: 0, size: 20, totalPages: 1 },
     })
     const wrapper = await mountSuspended(FeedbacksPage, { attachTo: document.body })
     await flushPromises()

@@ -339,6 +339,13 @@ const showBasicInfoEdit = ref(false)
           data-testid="org-supporter-enabled-toggle"
           @update:model-value="onSupporterToggle"
         />
+        <p
+          v-if="org.visibility?.visibility === 'PRIVATE'"
+          class="mt-1 text-xs text-gray-500 dark:text-gray-400"
+          data-testid="org-supporter-restricted-entry-notice"
+        >
+          {{ t('scope_settings.supporter.restrictedEntryNoticeOrg') }}
+        </p>
       </div>
       <div
         v-if="reloadLock.showFailure.value"

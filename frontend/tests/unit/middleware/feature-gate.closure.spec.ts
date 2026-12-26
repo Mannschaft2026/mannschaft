@@ -243,6 +243,15 @@ describe('feature-gate.global ミドルウェアの範囲外ルート閉鎖', ()
     expect(mockNavigateTo).not.toHaveBeenCalled()
   })
 
+  it('待っていた取得の解決直後に取り直しが始まって未確定に戻っても、その結果を待ってから判定する', async () => {
+    const loadClosureState = vi.fn(async () => {
+      if (loadClosureState.mock.calls.length === 2) storeStub.closureState = 'open'
+    })
+    storeStub = makeStore({ closureState: 'unknown', loadClosureState, publicLoaded: true, isEnabled: vi.fn(() => true) })
+    expect(await runFeatureGate(route('/pricing'), { isServer: false })).toBeUndefined()
+    expect(loadClosureState).toHaveBeenCalledTimes(2)
+  })
+
   it('取得が解決しても閉鎖状態が確定しない異常系は fail-closed（閉鎖表示）', async () => {
     storeStub = makeStore({ closureState: 'unknown', loadClosureState: vi.fn(async () => {}) })
     const thrown = await captureThrown(() => runFeatureGate(route('/pricing'), { isServer: false }))

@@ -126,10 +126,10 @@ public class FeedbackService {
     public Page<FeedbackResponse> getFeedbacks(String scopeType, Long scopeId, String status, Pageable pageable) {
         Page<FeedbackSubmissionEntity> page;
         if (status != null && !status.isBlank()) {
-            page = feedbackRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+            page = feedbackRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
                     scopeType, scopeId, parseFeedbackStatus(status), pageable);
         } else {
-            page = feedbackRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(
+            page = feedbackRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(
                     scopeType, scopeId, pageable);
         }
         return toResponsePageWithVoteCounts(page);

@@ -87,6 +87,7 @@
     "personal": {
       "find_team_title": "새로운 팀·조직 찾기",
       "find_team_description": "참여하고 싶은 팀이나 조직을 검색하여 서포터로 신청할 수 있습니다.\n멤버로 참가하려면 초대 링크가 필요합니다.",
+      "find_team_description_closed": "참여하고 싶은 팀이나 조직을 검색할 수 있습니다.\n멤버로 참가하려면 초대 링크가 필요합니다.",
       "find_team_button": "팀 찾기",
       "find_org_button": "조직 찾기",
       "create_team_title": "새로운 팀·조직 만들기",

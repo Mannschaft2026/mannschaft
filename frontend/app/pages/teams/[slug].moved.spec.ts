@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { computed, defineComponent, h, nextTick, reactive, ref } from 'vue'
@@ -135,6 +136,8 @@ async function mountShell(scope: 'organizations' | 'teams') {
   })
 }
 beforeEach(() => {
+  // 詳細の拒否で描く ScopeDeniedEntry がストアを読む（CMP-261010-1128。閉鎖状態は未取得なので「見つかりません」になる）
+  setActivePinia(createPinia())
   vi.clearAllMocks()
   mocks.route.current = reactive({})
   mocks.getDetail.mockImplementation(async (slug: string) => ({

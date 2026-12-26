@@ -312,7 +312,7 @@
       "setting_title": "What to call bookable items",
       "custom_label": "Custom name",
       "custom_required": "Please enter a custom name",
-      "deputy_hint": "Deputy admins can only change what bookable items are called. Managing lines, menus, and so on is done by admins."
+      "deputy_hint": "Because you don't have permission to manage reservations, you can only change what bookable items are called. To manage lines, menus, time slots, and reservations, an admin needs to grant \"Manage reservations\" to you in a permission group."
     },
     "settings": {
       "advanced": {
@@ -825,6 +825,11 @@
         }
       },
       "line_manage": {
+        "resource_name_only_title": "Change what bookable items are called",
+        "resource_name_only_steps": {
+          "0": "On this tab you can only change what bookable items are called (seats, staff, courts, and so on).",
+          "1": "To manage lines, menus, time slots, and reservations, an admin needs to grant \"Manage reservations\" to you in a permission group."
+        },
         "setup0_title": "1. Set business hours",
         "setup0_steps": {
           "0": "In \"Business hours\" set the hours you're open for each day of the week. This is the foundation slots are built on.",

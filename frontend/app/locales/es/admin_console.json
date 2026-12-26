@@ -26,6 +26,10 @@
         "title": "Aprobaciones pendientes",
         "desc": "Revisa en un solo lugar las aprobaciones pendientes de reservas, turnos y emparejamientos"
       },
+      "dashboard": {
+        "title": "Panel de administración",
+        "desc": "Consulta las cifras de miembros y uso y qué funciones están activadas"
+      },
       "members": {
         "title": "Miembros",
         "desc": "Consulta los miembros, cambia sus roles y elimina miembros"
@@ -155,6 +159,7 @@
       "create": "Crear",
       "loadError": "No se pudieron cargar los grupos de permisos",
       "listRetry": "Volver a cargar",
+      "guardLoadError": "No se pudieron verificar sus permisos, por lo que no se pueden mostrar los grupos de permisos. Compruebe su conexión e inténtelo de nuevo",
       "saved": "Grupo de permisos guardado",
       "saveError": "No se pudo guardar",
       "duplicated": "Grupo de permisos duplicado",

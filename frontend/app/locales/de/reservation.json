@@ -312,7 +312,7 @@
       "setting_title": "Bezeichnung für buchbare Elemente",
       "custom_label": "Benutzerdefinierte Bezeichnung",
       "custom_required": "Bitte geben Sie eine benutzerdefinierte Bezeichnung ein",
-      "deputy_hint": "Stellvertretende Administratoren können nur die Bezeichnung buchbarer Elemente ändern. Die Verwaltung von Linien, Menüs usw. übernehmen Administratoren."
+      "deputy_hint": "Da Sie keine Berechtigung zur Verwaltung von Reservierungen haben, können Sie nur die Bezeichnung buchbarer Elemente ändern. Für die Verwaltung von Linien, Menüs, Zeitfenstern und Reservierungen muss ein Administrator Ihnen in einer Berechtigungsgruppe „Reservierungen verwalten“ erteilen."
     },
     "settings": {
       "advanced": {
@@ -825,6 +825,11 @@
         }
       },
       "line_manage": {
+        "resource_name_only_title": "Bezeichnung buchbarer Elemente ändern",
+        "resource_name_only_steps": {
+          "0": "Auf diesem Tab können Sie nur die Bezeichnung buchbarer Elemente ändern (Plätze, Personal, Courts usw.).",
+          "1": "Für die Verwaltung von Linien, Menüs, Zeitfenstern und Reservierungen muss ein Administrator Ihnen in einer Berechtigungsgruppe „Reservierungen verwalten“ erteilen."
+        },
         "setup0_title": "1. Geschäftszeiten festlegen",
         "setup0_steps": {
           "0": "Lege unter \"Geschäftszeiten\" für jeden Wochentag die Öffnungszeiten fest. Das ist die Grundlage, auf der die Zeitfenster erzeugt werden.",

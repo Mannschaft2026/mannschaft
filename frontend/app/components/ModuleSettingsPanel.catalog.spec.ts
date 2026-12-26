@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ModuleSettingsPanel from './ModuleSettingsPanel.vue'
 
 const mocks = vi.hoisted(() => ({ catalog: vi.fn(), toggle: vi.fn(), success: vi.fn(), error: vi.fn() }))
-mockNuxtImport('useAdminDashboardApi', () => () => ({ getModuleCatalog: mocks.catalog, toggleModule: mocks.toggle }))
+// パネルは版付きの関数でカタログを取る（CMP-261217-2355）。表示版なしとして包む
+mockNuxtImport('useAdminDashboardApi', () => () => ({
+  getModuleCatalogWithView: async (...args: unknown[]) => ({ data: await mocks.catalog(...args), view: null }),
+  toggleModule: mocks.toggle,
+}))
 mockNuxtImport('useNotification', () => () => ({ success: mocks.success, error: mocks.error }))
 
 async function mountPanel(scopeType: 'team' | 'organization') {

@@ -31,4 +31,9 @@ public class TeamInviteQueryService {
     public String findName(Long teamId) {
         return teamRepository.findById(teamId).map(TeamEntity::getName).orElse(null);
     }
+
+    /** チームの slug（招待プレビューの着地先。CMP-261010-1128 AC-20）。存在しなければ null。 */
+    public String findSlug(Long teamId) {
+        return teamRepository.findById(teamId).map(TeamEntity::getSlug).orElse(null);
+    }
 }

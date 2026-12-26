@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 営業時間管理（F03.4.5 §3.2）ADMIN限定・新設。
+ * 営業時間管理（F03.4.5 §3.2）ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ・新設。
  *
  * - 曜日7行 ×（営業トグル isOpen・開始/終了30分刻み Select）。
  * - 保存は一括 PUT（`updateBusinessHours`）。応答は `BusinessHoursSaveResponse`

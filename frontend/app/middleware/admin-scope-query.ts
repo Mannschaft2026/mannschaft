@@ -50,7 +50,7 @@
  * 対象ページは `definePageMeta({ middleware: ['auth', 'admin-scope-query'] })` を指定する
  * （番人: tests/unit/middleware/admin-scope-query.spec.ts）。
  */
-import { findScopeAdminPageItem, parseAdminScopeQuery } from '~/composables/useScopeAdminMenuItems'
+import { findAdminPageRequiredRole, parseAdminScopeQuery } from '~/composables/useScopeAdminMenuItems'
 import { useAdminScopeAccessCheck, type AdminScopeAccess } from '~/composables/useAdminScopeGuard'
 import { navigationSupersededChecker } from '~/utils/navigationGeneration'
 import { START_LOCATION, type RouteLocationNormalized } from 'vue-router'
@@ -109,9 +109,9 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
   // ルートの一致レコード（正規のパス）を優先し、無ければ to.path をルーターと同じ規則で正規化して引く。
   // 共通定義に無いページで使われたら必要ロールが分からないので拒否する（低い権限へフォールバックしない）。
   const pagePath = to.matched?.at(-1)?.path ?? to.path
-  const pageItem = findScopeAdminPageItem(scopeType, pagePath)
-  if (!pageItem) return superseded() ? false : deny()
-  const minRole = pageItem.requiredRole === 'ADMIN' ? 'ADMIN' : 'DEPUTY_ADMIN'
+  const requiredRole = findAdminPageRequiredRole(scopeType, pagePath)
+  if (!requiredRole) return superseded() ? false : deny()
+  const minRole = requiredRole === 'ADMIN' ? 'ADMIN' : 'DEPUTY_ADMIN'
 
   // 所属とロールの確認（スコープ内ロール以外は拒否）。
   const { checkAdminScopeAccess } = useAdminScopeAccessCheck()

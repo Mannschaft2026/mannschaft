@@ -14,7 +14,6 @@ import com.mannschaft.app.gdpr.dto.DataExportResponse;
 import com.mannschaft.app.gdpr.dto.DeletionPreviewResponse;
 import com.mannschaft.app.gdpr.dto.PrefetchedPersonalData;
 import com.mannschaft.app.gdpr.dto.UserEmailInfo;
-import com.mannschaft.app.gdpr.entity.DataExportEntity;
 import com.mannschaft.app.gdpr.service.DataExportService;
 import com.mannschaft.app.gdpr.service.PersonalDataPrefetcher;
 import com.mannschaft.app.auth.AuthErrorCode;
@@ -81,9 +80,9 @@ public class GdprController {
         UserEmailInfo userInfo = userRepository.findById(userId)
                 .map(u -> new UserEmailInfo(u.getId(), u.getEmail(), u.getLastName(), u.getFirstName(), prefetched))
                 .orElseThrow(() -> new BusinessException(AuthErrorCode.AUTH_015));
-        DataExportEntity entity = dataExportService.requestExport(userId, request.getCategories());
-        dataExportService.processExportAsync(entity.getId(), userInfo, request.getCategories());
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.of(toResponse(entity)));
+        DataExportResponse response = dataExportService.requestExport(userId, request.getCategories());
+        dataExportService.processExportAsync(response.getExportId(), userInfo, request.getCategories());
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ApiResponse.of(response));
     }
 
     /**
@@ -103,8 +102,7 @@ public class GdprController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<DataExportResponse>> getExportStatus() {
         Long userId = SecurityUtils.getCurrentUserId();
-        DataExportEntity entity = dataExportService.getExportStatus(userId);
-        return ResponseEntity.ok(ApiResponse.of(toResponse(entity)));
+        return ResponseEntity.ok(ApiResponse.of(dataExportService.getExportStatus(userId)));
     }
 
     /**
@@ -153,22 +151,6 @@ public class GdprController {
     // -------------------------------------------------------------------------
     // private helpers
     // -------------------------------------------------------------------------
-
-    /**
-     * DataExportEntity を DataExportResponse に変換する。
-     */
-    private DataExportResponse toResponse(DataExportEntity entity) {
-        return DataExportResponse.builder()
-                .exportId(entity.getId())
-                .status(entity.getStatus())
-                .progressPercent(entity.getProgressPercent())
-                .currentStep(entity.getProgressStep())
-                .fileSizeBytes("COMPLETED".equals(entity.getStatus()) ? entity.getFileSize() : null)
-                .expiresAt("COMPLETED".equals(entity.getStatus()) ? entity.getExpiresAt() : null)
-                .createdAt(entity.getCreatedAt())
-                .completedAt(entity.getCompletedAt())
-                .build();
-    }
 
     /**
      * 各カテゴリの件数を取得して DeletionPreviewResponse を構築する。

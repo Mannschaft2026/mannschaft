@@ -4,12 +4,20 @@ import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { reactive } from 'vue'
 import DashboardStorageSummary from '~/components/dashboard/DashboardStorageSummary.vue'
 import type { StorageScopeUsage } from '~/types/storage'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 // 先行リリース A4-2: 既定は導線を出せる側。閉鎖中の挙動は専用ケースで切り替える。
 const routes = vi.hoisted(() => ({ available: true }))
 mockNuxtImport('useRouteAvailability', () => () => ({
   isRouteAvailable: () => routes.available,
   filterAvailable: <T>(items: readonly T[]) => [...items],
+}))
+
+// 起動プラグインが実 API で閉鎖状態を書き換えないようにモックする
+const getAnonymousFlags = vi.hoisted(() => vi.fn().mockResolvedValue([]))
+mockNuxtImport('useFeatureFlagsApi', () => () => ({
+  getPublicFlags: vi.fn().mockResolvedValue([]),
+  getAnonymousFlags,
 }))
 
 const getMyStorageUsage = vi.fn()
@@ -71,6 +79,9 @@ beforeEach(() => {
   dashboardStore.selectedTeamId = 'team-a'
   dashboardStore.selectedOrgId = 'org-a'
   routes.available = true
+  // 既存のケースは開放状態に固定する（閉鎖中の挙動は専用ケースで切り替える。陣 A4-7 T5）
+  getAnonymousFlags.mockReset().mockResolvedValue([])
+  useFeatureFlagStore().closureState = 'open'
 })
 afterEach(() => { document.body.innerHTML = '' })
 
@@ -205,6 +216,108 @@ describe('DashboardStorageSummary', () => {
       await wrapper.get('[data-testid="storage-card-1"]').trigger('click')
       expect(navigateTo).toHaveBeenNthCalledWith(1, '/settings/storage')
       expect(navigateTo).toHaveBeenNthCalledWith(2, '/settings/storage')
+    })
+  })
+
+  // 陣 A4-7 T5（CMP-261217-2355。AC-13）: 閉鎖中・未取得・取得失敗ではカードも使用量 API も 0
+  describe('閉鎖中は隠す', () => {
+    async function expectHidden() {
+      getMyStorageUsage.mockResolvedValue([usage('PERSONAL')])
+      const wrapper = await mountSummary()
+      expect(wrapper.find('[data-testid="dashboard-storage-summary"]').exists()).toBe(false)
+      expect(wrapper.find('a[href="/settings/storage"]').exists()).toBe(false)
+      expect(getMyStorageUsage).not.toHaveBeenCalled()
+    }
+
+    it.each(['closed', 'unknown'] as const)('%s では描画も API 呼び出しもしない', async (state) => {
+      useFeatureFlagStore().closureState = state
+      await expectHidden()
+    })
+
+    it('閉鎖状態の取得に失敗したときは描画も API 呼び出しもしない', async () => {
+      const store = useFeatureFlagStore()
+      getAnonymousFlags.mockRejectedValueOnce(new Error('network'))
+      await expect(store.refreshClosureState()).rejects.toThrow('network')
+      expect(store.closureState).toBe('unknown')
+      await expectHidden()
+    })
+
+    it('後から開放に確定したら 1 回取得して描き、閉鎖に変わったら消す', async () => {
+      const store = useFeatureFlagStore()
+      store.closureState = 'unknown'
+      getMyStorageUsage.mockResolvedValue([usage('PERSONAL')])
+      const wrapper = await mountSummary()
+      expect(getMyStorageUsage).not.toHaveBeenCalled()
+      store.closureState = 'open'
+      await flushPromises()
+      expect(getMyStorageUsage).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-testid="storage-card-0"]').exists()).toBe(true)
+      store.closureState = 'closed'
+      await flushPromises()
+      expect(wrapper.find('[data-testid="dashboard-storage-summary"]').exists()).toBe(false)
+      expect(getMyStorageUsage).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  // Codex 検分 P2-2: 開放→閉鎖→再開放の間に残った古い要求の応答で、最新の表示を上書きしない
+  describe('古い要求の応答を捨てる', () => {
+    function deferred() {
+      let resolve!: (value: StorageScopeUsage[]) => void
+      let reject!: (error: Error) => void
+      const promise = new Promise<StorageScopeUsage[]>((res, rej) => { resolve = res; reject = rej })
+      return { promise, resolve, reject }
+    }
+
+    async function reopen() {
+      const store = useFeatureFlagStore()
+      const first = deferred()
+      const second = deferred()
+      getMyStorageUsage.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+      const wrapper = await mountSummary()
+      store.closureState = 'closed'
+      await flushPromises()
+      store.closureState = 'open'
+      await flushPromises()
+      expect(getMyStorageUsage).toHaveBeenCalledTimes(2)
+      return { wrapper, first, second }
+    }
+
+    it('古い成功で最新の使用量を上書きしない', async () => {
+      const { wrapper, first, second } = await reopen()
+      second.resolve([usage('PERSONAL', { usedBytes: 50 })])
+      await flushPromises()
+      first.resolve([usage('PERSONAL', { usedBytes: 10 })])
+      await flushPromises()
+      expect(wrapper.get('[data-testid="storage-card-0"]').text()).toContain('50 B / 100 B')
+    })
+
+    it('古い成功が先に届いても、最新の応答を待つ間は読み込み中のまま', async () => {
+      const { wrapper, first } = await reopen()
+      first.resolve([usage('PERSONAL', { usedBytes: 10 })])
+      await flushPromises()
+      expect(wrapper.find('[data-testid="storage-loading"]').exists()).toBe(true)
+    })
+
+    it('古い失敗はエラー表示にも通知にもしない', async () => {
+      const { wrapper, first, second } = await reopen()
+      second.resolve([usage('PERSONAL', { usedBytes: 50 })])
+      await flushPromises()
+      first.reject(new Error('network'))
+      await flushPromises()
+      expect(wrapper.find('[data-testid="storage-error"]').exists()).toBe(false)
+      expect(handleApiError).not.toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="storage-card-0"]').text()).toContain('50 B / 100 B')
+    })
+
+    it('閉鎖中に届いた失敗は通知しない', async () => {
+      const first = deferred()
+      getMyStorageUsage.mockReturnValueOnce(first.promise)
+      await mountSummary()
+      useFeatureFlagStore().closureState = 'closed'
+      await flushPromises()
+      first.reject(new Error('network'))
+      await flushPromises()
+      expect(handleApiError).not.toHaveBeenCalled()
     })
   })
 })
