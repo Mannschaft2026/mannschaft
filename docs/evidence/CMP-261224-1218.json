@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1218",
+  "scope": "app",
+  "implementation": {
+    "pr": 6304,
+    "sha": "af4dc3104c514fecc3a8d4cf63a9e401dcb2f5f4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "Flyway 適用後の role_permissions で MANAGE_CONTENT の既定付与は ADMIN だけ（DEPUTY_ADMIN の行は無い）",
+      "tests": [
+        {
+          "name": "ManageContentDeputyDefaultFlywayIT manageContentIsGrantedToAdminOnly",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDeputyDefaultFlywayIT.java"
+        },
+        {
+          "name": "実機 「DB」",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "直す前の本番 seed と同じ既定行（DEPUTY_ADMIN×MANAGE_CONTENT・is_default=1）があっても、判定は実効権限に揃い、委任の無い副管理者は拒否・委任ありは可（本番相当の role_permissions を seed した IT で固定）",
+      "tests": [
+        {
+          "name": "ManageContentDelegationIT 個別紹介の削除",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        },
+        {
+          "name": "ManageContentDelegationIT ブログ記事の削除",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        },
+        {
+          "name": "ManageContentDelegationIT ダイジェストの公開",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        },
+        {
+          "name": "ManageContentDelegationIT ブログ設定",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        },
+        {
+          "name": "ManageContentDelegationIT 通知の宛先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "チーム・組織のブログの作成・編集・公開・削除・複製・復元・プレビュー共有・画像・一括操作・下書き一覧は ADMIN と MANAGE_CONTENT を委任された副管理者だけ",
+      "tests": [
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT チーム記事の作成",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT 組織記事の作成",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT 管理者でない者は書けない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT スコープ管理者は書ける",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT 一括操作",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT 非公開記事を出す相手",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT チームへのアップロード",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "実機 「チームの API」「組織の API」「画面（実ブラウザ）」",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        },
+        {
+          "name": "アリシゼーション 「1218・1219 の範囲」",
+          "evidence": "docs/evidence/CMP-261224-1218/exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "ブログ設定の取得・変更は、MANAGE_CONTENT の無い副管理者は 403 で行を作らず、ADMIN と委任ありは 200",
+      "tests": [
+        {
+          "name": "BlogScopeSettingsIT チームの管理者は通る・組織の管理者は通る・チームの所属者は403・組織の所属者は403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogScopeSettingsIT.java"
+        },
+        {
+          "name": "ManageContentDelegationIT ブログ設定",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        },
+        {
+          "name": "実機 「チームの API」操作14・「組織の API」",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "ダイジェストのブログ公開は委任の無い副管理者に 403、画面の「ブログに公開」ボタンは権限のない人に出さない",
+      "tests": [
+        {
+          "name": "DigestScopeContractIT ブログ書き出しはDEPUTYにMANAGE_CONTENTを求める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/digest/DigestScopeContractIT.java"
+        },
+        {
+          "name": "ManageContentDelegationIT ダイジェストの公開",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        },
+        {
+          "name": "timeline-digest.publish-permission.spec.ts $scope ダイジェストの「ブログに公開」ボタン（$label: 表示=$visible）",
+          "evidence": "frontend/app/pages/organizations/[slug]/timeline-digest.publish-permission.spec.ts"
+        },
+        {
+          "name": "実機 「チームの API」操作18・「画面（実ブラウザ）」",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "掲載申請の通知の宛先に、委任の無い副管理者は入らない",
+      "tests": [
+        {
+          "name": "BlogPublicationNotificationRecipientIT チームの宛先・組織の宛先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationNotificationRecipientIT.java"
+        },
+        {
+          "name": "ManageContentDelegationIT 通知の宛先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        },
+        {
+          "name": "実機 「チームの API」操作17",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "組織告知のグループ項目テンプレートとチーム個別紹介の削除も、委任の無い副管理者は拒否",
+      "tests": [
+        {
+          "name": "MemberProfileDeleteAuthorizationTest 委任なし副管理者は削除できない・委任済み副管理者は削除できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/member/service/MemberProfileDeleteAuthorizationTest.java"
+        },
+        {
+          "name": "ManageContentDelegationIT 個別紹介の削除",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/ManageContentDelegationIT.java"
+        },
+        {
+          "name": "実機 「チームの API」操作21・「組織の API」操作19",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "ブログ編集の「公開してお知らせ化」で、非著者かつ MANAGE_CONTENT の無い副管理者が公開操作に進んで 404 トーストになる経路が無い（公開は拒否され、編集画面は読み込めず操作ボタンが出ない）",
+      "tests": [
+        {
+          "name": "BlogPostDirectWriteScopeManagerIT 管理者でない者は書けない（Op.PUBLISH を含む）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPostDirectWriteScopeManagerIT.java"
+        },
+        {
+          "name": "実機 「画面（実ブラウザ）」D1 編集画面の直打ち",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51670092215
+    },
+    {
+      "runId": 51670092211
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1218/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1218/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1218/exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1219",
+  "scope": "app",
+  "implementation": {
+    "pr": 5707,
+    "sha": "958027d0121d8c360428401601d26ba0f84a51c8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "DEPUTY_ADMIN（委任なし・委任済み）による権限グループの作成・更新・複製・削除は 403 で DB 不変（TEAM・ORGANIZATION）",
+      "tests": [
+        {
+          "name": "PermissionGroupAdminOnlyMutationContractIT 作成は403・更新は403・複製と削除は403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/PermissionGroupAdminOnlyMutationContractIT.java"
+        },
+        {
+          "name": "PermissionGroupAdminOnlyMutationContractIT カタログ全権限でDEPUTYの作成は403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/PermissionGroupAdminOnlyMutationContractIT.java"
+        },
+        {
+          "name": "実機 「1219（権限グループ）」",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        },
+        {
+          "name": "アリシゼーション 「1218・1219 の範囲」",
+          "evidence": "docs/evidence/CMP-261224-1218/exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "DEPUTY_ADMIN は自分に（他人にも）権限グループを割り当てられず、外し・差し替えもできず、実効権限が変わらない（MANAGE_CONTENT の自己付与ができない）",
+      "tests": [
+        {
+          "name": "PermissionGroupAdminOnlyMutationContractIT 追加は403・外しと差し替えは403・対象の状態で応答が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/PermissionGroupAdminOnlyMutationContractIT.java"
+        },
+        {
+          "name": "実機 「1219（権限グループ）」",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        },
+        {
+          "name": "アリシゼーション 「1218・1219 の範囲」",
+          "evidence": "docs/evidence/CMP-261224-1218/exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "スコープの ADMIN は全操作でき、SYSTEM_ADMIN 単独・MEMBER 等は通らない（仕様 F01.2 の ADMIN のみに一致）",
+      "tests": [
+        {
+          "name": "PermissionGroupAdminOnlyMutationContractIT ADMINは全操作できる・SYSTEM_ADMINは部外者と同じ・MEMBERとSUPPORTERの応答",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/PermissionGroupAdminOnlyMutationContractIT.java"
+        },
+        {
+          "name": "TeamPermissionGroupGrantContractIT canGrantAdminOnlyPermissionsはBEの判定と一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/TeamPermissionGroupGrantContractIT.java"
+        },
+        {
+          "name": "実機 「1219（権限グループ）」",
+          "evidence": "docs/evidence/CMP-261224-1218/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "ADMIN 以外が作成・割当した既存の権限グループは migration で削除され、ADMIN 作成・割当は残る",
+      "tests": [
+        {
+          "name": "FlywayNonAdminPermissionGroupCleanupMigrationTest ADMIN以外の作成と割当だけを消す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/migration/FlywayNonAdminPermissionGroupCleanupMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "画面: DEPUTY_ADMIN には権限グループの作成・編集・割当などの操作を出さず、閲覧専用の注記を出す",
+      "tests": [
+        {
+          "name": "permission-groups.spec.ts TPG-09",
+          "evidence": "frontend/tests/unit/pages/teams/permission-groups.spec.ts"
+        },
+        {
+          "name": "permission-groups.spec.ts CMP-261211-1354: 組織の DEPUTY_ADMIN は一覧を閲覧でき、作成・編集は出さず注記を出す",
+          "evidence": "frontend/tests/unit/pages/organizations/permission-groups.spec.ts"
+        },
+        {
+          "name": "permission-groups.spec.ts AC-FE1",
+          "evidence": "frontend/tests/unit/pages/admin/permission-groups.spec.ts"
+        },
+        {
+          "name": "TeamMemberPermissionGroupsDialog.spec.ts PD-12・PD-13",
+          "evidence": "frontend/tests/unit/components/team/TeamMemberPermissionGroupsDialog.spec.ts"
+        },
+        {
+          "name": "アリシゼーション 「1218・1219 の範囲」",
+          "evidence": "docs/evidence/CMP-261224-1218/exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51536649456
+    },
+    {
+      "runId": 51536649499
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1219/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1218/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1218/exploratory.md"
+    }
+  },
+  "regressions": [],
+  "note": "1219 の抜け道は CMP-261211-1354 の #5707（権限グループ操作をスコープ ADMIN 専用化）で塞がれた。本行用の #6303 は重複のためクローズ"
+}
