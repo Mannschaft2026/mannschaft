@@ -6,12 +6,17 @@
  * シェルのタブ・戻る導線は親側に残る。
  */
 const { t } = useI18n()
+
+const heading = ref<HTMLElement | null>(null)
+
+/** 操作の結果この表示に切り替わった呼び出し側が、フォーカスを移すためのもの（表示しただけでは奪わない）。 */
+defineExpose({ focusHeading: () => heading.value?.focus() })
 </script>
 
 <template>
   <div data-testid="scope-not-found" class="mx-auto max-w-2xl p-6 text-center">
     <i class="pi pi-exclamation-circle text-4xl text-surface-400" aria-hidden="true" />
-    <h2 class="mt-4 text-lg font-medium text-surface-700 dark:text-surface-200">
+    <h2 ref="heading" tabindex="-1" class="mt-4 text-lg font-medium text-surface-700 dark:text-surface-200">
       {{ t('common.scopeNotFound.title') }}
     </h2>
     <p class="mt-1 text-sm text-surface-500">

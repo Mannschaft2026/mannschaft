@@ -355,7 +355,6 @@ describe('申請・取消・状態の更新（AC-1128-32・33）', () => {
   })
 
   it.each([
-    ['409 SUPPORTER_001', () => apiError(409, 'SUPPORTER_001'), 'common.supporterEntry.alreadyApplied'],
     ['429', () => apiError(429), 'common.supporterEntry.rateLimited'],
     ['403 MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN（SYSTEM_ADMIN 単独）', () => apiError(403, 'MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN'), 'common.supporterEntry.applyFailed'],
   ])('申請の %s は理由の文言を出し、申請ボタンを残す', async (_label, err, key) => {
@@ -369,6 +368,27 @@ describe('申請・取消・状態の更新（AC-1128-32・33）', () => {
     expect(wrapper.find(q('supporter-entry-message')).text()).toBe(tr(key))
     expect(wrapper.find(q('supporter-entry-card')).exists()).toBe(true)
     expect(wrapper.find(q('supporter-entry-apply')).exists()).toBe(true)
+  })
+
+  it('申請の 409 SUPPORTER_001 は理由の文言を出し、入口と状態を取り直して承認待ちに移る（申請ボタンは残さない）', async () => {
+    entryOk('TEAM', 'secret', 'Hidden Club', 'NONE')
+    on('POST', `${base('TEAM', 'secret')}/follow`, async () => {
+      entryOk('TEAM', 'secret', 'Hidden Club', 'PENDING')
+      throw apiError(409, 'SUPPORTER_001')
+    })
+    on('GET', `${base('TEAM', 'secret')}/follow/status`, ok({ status: 'PENDING' }))
+    const wrapper = mountEntry({ scopeType: 'TEAM', slug: 'secret' })
+    await flushPromises()
+
+    await wrapper.find(q('supporter-entry-apply')).trigger('click')
+    await flushPromises()
+    expect(count(`${base('TEAM', 'secret')}/follow`, 'POST')).toBe(1)
+    expect(count(`${base('TEAM', 'secret')}/supporter-entry`)).toBe(2)
+    expect(count(`${base('TEAM', 'secret')}/follow/status`)).toBe(1)
+    expect(wrapper.find(q('supporter-entry-message')).text()).toBe(tr('common.supporterEntry.alreadyApplied'))
+    expect(wrapper.find(q('supporter-entry-status')).text()).toBe(tr('common.supporterEntry.statusPending'))
+    expect(wrapper.find(q('supporter-entry-cancel')).exists()).toBe(true)
+    expect(wrapper.find(q('supporter-entry-apply')).exists()).toBe(false)
   })
 
   it('「状態を更新」で APPROVED なら approved を emit する（親が詳細を取り直してシェルを通常表示に戻す）', async () => {
