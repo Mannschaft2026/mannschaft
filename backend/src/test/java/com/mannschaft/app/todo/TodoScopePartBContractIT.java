@@ -491,6 +491,42 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 2c. 共有メモ一覧の並び順（CMP-261227-0056 AC-3）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("2c. 共有メモ一覧の並び順（作成日時の昇順・同時刻は id の昇順）")
+    class SharedMemoOrder {
+
+        @Test
+        @DisplayName("同じ秒の投稿が頁をまたいでも、id 昇順で重複も抜けもない")
+        void 同時刻のメモは全頁でid昇順() throws Exception {
+            LocalDateTime sameSecond = LocalDateTime.now().minusHours(1).withNano(0);
+            List<Long> expected = new java.util.ArrayList<>();
+            for (int i = 0; i < 45; i++) {
+                expected.add(sharedMemoRepository.save(TodoSharedMemoEntryEntity.builder()
+                        .todoId(todoOrgAId).userId(ownerOrgAId).memo("同時刻 " + i).build()).getId());
+            }
+            em.flush();
+            em.createNativeQuery("UPDATE todo_shared_memo_entries SET created_at = :at WHERE todo_id = :todoId")
+                    .setParameter("at", sameSecond).setParameter("todoId", todoOrgAId).executeUpdate();
+            em.clear();
+
+            setAuth(ownerOrgAId);
+            List<Long> actual = new java.util.ArrayList<>();
+            for (int page = 0; page < 3; page++) {
+                String body = mockMvc.perform(get("/api/v1/organizations/{orgId}/todos/{id}/memos", orgAId, todoOrgAId)
+                                .param("page", String.valueOf(page)).param("size", "20"))
+                        .andExpect(status().isOk())
+                        .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+                objectMapper.readTree(body).path("data").forEach(n -> actual.add(n.path("id").asLong()));
+            }
+
+            assertThat(actual).containsExactlyElementsOf(expected);
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 3. 共有メモ PUT/DELETE（前段ガード＋既存 owner / owner-or-admin 照合の維持）— Team
     // ═════════════════════════════════════════════════════════════════════
 
