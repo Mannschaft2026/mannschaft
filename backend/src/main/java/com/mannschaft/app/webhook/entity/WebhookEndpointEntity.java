@@ -126,14 +126,6 @@ public class WebhookEndpointEntity extends BaseEntity {
     }
 
     /**
-     * 連続失敗カウントをインクリメントし、最終失敗日時を更新する。
-     */
-    public void recordFailure() {
-        this.consecutiveFailureCount++;
-        this.lastFailureAt = Instant.now();
-    }
-
-    /**
      * 再送し尽くした最終失敗を1回数え、連続10回に達したら自動停止する。
      * 再送の途中の失敗とテスト送信では呼ばない。
      *
