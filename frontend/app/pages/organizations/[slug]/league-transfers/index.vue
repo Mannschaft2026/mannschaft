@@ -3,6 +3,7 @@ import type { components } from '~/types/generated/index'
 import { useLeagueTransfer } from '~/composables/tournament/useLeagueTransfer'
 import { useTournamentBase } from '~/composables/tournament/useTournamentBase'
 import { createLatestGuard } from '~/utils/latestRequest'
+import { classifyLoadError } from '~/utils/loadError'
 
 definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
 
@@ -97,6 +98,11 @@ function isApproveBlocked(id = '') {
 // アクティブタブ
 const activeTab = ref<'dispatch' | 'inbound'>('dispatch')
 
+/** 失敗の通知。5xx のトーストは useApi が一元的に出すため、重ねて出さない（規約 §12）。 */
+function notifyFailure(error: unknown, key: string) {
+  if (classifyLoadError(error) !== 'server') notification.error(t(key))
+}
+
 // --- 大会の選択肢 ---
 /** 大会名は content.name。無いときも空欄にせず ID で識別できるようにする。 */
 function toTournamentOptions(list: TournamentResponse[]) {
@@ -142,10 +148,10 @@ async function loadTournaments() {
     if (!isLatest()) return
     tournaments.value = list
     tournamentsState.value = 'loaded'
-  } catch {
+  } catch (e) {
     if (!isLatest()) return
     tournamentsState.value = 'error'
-    notification.error(t('tournament.transfer.tournaments_load_error'))
+    notifyFailure(e, 'tournament.transfer.tournaments_load_error')
   }
 }
 
@@ -163,10 +169,10 @@ async function loadApproveTournaments() {
       item => !UNASSIGNABLE_STATUSES.has(item.structure?.status ?? ''),
     )
     approveTournamentsState.value = 'loaded'
-  } catch {
+  } catch (e) {
     if (!isLatest()) return
     approveTournamentsState.value = 'error'
-    notification.error(t('tournament.transfer.tournaments_load_error'))
+    notifyFailure(e, 'tournament.transfer.tournaments_load_error')
   }
 }
 
@@ -185,10 +191,10 @@ async function loadApproveDivisions() {
     if (!isLatest()) return
     approveDivisions.value = res.data ?? []
     approveDivisionsState.value = 'loaded'
-  } catch {
+  } catch (e) {
     if (!isLatest()) return
     approveDivisionsState.value = 'error'
-    notification.error(t('tournament.transfer.divisions_load_error'))
+    notifyFailure(e, 'tournament.transfer.divisions_load_error')
   }
 }
 
@@ -219,17 +225,23 @@ async function loadCandidates() {
   candidatesLoading.value = true
   candidatesLoadFailed.value = false
   try {
-    const [promotion, relegation] = await Promise.all([
+    // 片方の失敗で打ち切ると、もう片方の 5xx を見落として通知が2枚になるため、両方の結果を待つ
+    const results = await Promise.allSettled([
       leagueTransfer.getCandidates(tId, 'PROMOTION'),
       leagueTransfer.getCandidates(tId, 'RELEGATION'),
     ])
     if (!isLatest()) return
-    candidates.value = [...(promotion.data ?? []), ...(relegation.data ?? [])]
-    keepListed(selectedPromotionIds, promotion.data ?? [])
-    keepListed(selectedRelegationIds, relegation.data ?? [])
-  } catch {
+    const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
+    if (failures.length > 0) {
+      throw failures.find(reason => classifyLoadError(reason) === 'server') ?? failures[0]
+    }
+    const [promotion, relegation] = results.map(result => result.status === 'fulfilled' ? result.value.data ?? [] : [])
+    candidates.value = [...promotion!, ...relegation!]
+    keepListed(selectedPromotionIds, promotion!)
+    keepListed(selectedRelegationIds, relegation!)
+  } catch (e) {
     if (!isLatest()) return
-    notification.error(t('tournament.transfer.candidates_load_error'))
+    notifyFailure(e, 'tournament.transfer.candidates_load_error')
     candidates.value = []
     // 画面に出ていないチームを送れないようにする
     selectedPromotionIds.value = []
@@ -254,7 +266,7 @@ async function loadInbound() {
     if (!isLatest()) return
     // 受信箱は画面を成立させる主 API。403/404 は「見つかりません」へ寄せ、通知もエラー状態も出さない
     if (markIfDenied(e)) return
-    notification.error(t('tournament.transfer.inbound_load_error'))
+    notifyFailure(e, 'tournament.transfer.inbound_load_error')
     inboundTransfers.value = []
     inboundLoadFailed.value = true
   } finally {
@@ -300,8 +312,8 @@ async function doPromote() {
     if (session === promoteDialogSession) showPromoteDialog.value = false
     await refreshAfterDispatch(tournamentId, selectedPromotionIds, teamIds)
     await loadInbound()
-  } catch {
-    notification.error(t('tournament.transfer.promote_error'))
+  } catch (e) {
+    notifyFailure(e, 'tournament.transfer.promote_error')
   } finally {
     promoteSaving.value = false
   }
@@ -331,8 +343,8 @@ async function doRelegate() {
     if (session === relegateDialogSession) showRelegateDialog.value = false
     await refreshAfterDispatch(tournamentId, selectedRelegationIds, teamIds)
     await loadInbound()
-  } catch {
-    notification.error(t('tournament.transfer.relegate_error'))
+  } catch (e) {
+    notifyFailure(e, 'tournament.transfer.relegate_error')
   } finally {
     relegationSaving.value = false
   }
@@ -381,8 +393,8 @@ async function doApprove() {
     notification.success(t('tournament.transfer.approve_success'))
     if (session === approveDialogSession) showApproveDialog.value = false
     await loadInbound()
-  } catch {
-    notification.error(t('tournament.transfer.approve_error'))
+  } catch (e) {
+    notifyFailure(e, 'tournament.transfer.approve_error')
   } finally {
     approveSaving.value = false
     sendingOperations.value.delete(id)
@@ -399,8 +411,8 @@ async function doDecline(transfer: LeagueTransferResponse) {
     settledIds.value.add(id)
     notification.success(t('tournament.transfer.decline_success'))
     await loadInbound()
-  } catch {
-    notification.error(t('tournament.transfer.decline_error'))
+  } catch (e) {
+    notifyFailure(e, 'tournament.transfer.decline_error')
   } finally {
     sendingOperations.value.delete(id)
   }
@@ -416,8 +428,8 @@ async function doCancel(transfer: LeagueTransferResponse) {
     settledIds.value.add(id)
     notification.success(t('tournament.transfer.cancel_success'))
     await loadInbound()
-  } catch {
-    notification.error(t('tournament.transfer.cancel_error'))
+  } catch (e) {
+    notifyFailure(e, 'tournament.transfer.cancel_error')
   } finally {
     sendingOperations.value.delete(id)
   }
@@ -508,14 +520,14 @@ watch(selectedTournamentId, onSelectedTournamentChange)
     <!-- タブ切り替え -->
     <div class="flex gap-2 mb-6 border-b border-surface-200">
       <button
-        class="px-4 py-2 text-sm font-medium transition-colors"
+        class="min-h-11 px-4 py-2 text-sm font-medium transition-colors"
         :class="activeTab === 'dispatch' ? 'border-b-2 border-primary-500 text-primary-600' : 'text-surface-600 hover:text-surface-900'"
         @click="activeTab = 'dispatch'"
       >
         {{ $t('tournament.transfer.dispatch') }}
       </button>
       <button
-        class="px-4 py-2 text-sm font-medium transition-colors"
+        class="min-h-11 px-4 py-2 text-sm font-medium transition-colors"
         :class="activeTab === 'inbound' ? 'border-b-2 border-primary-500 text-primary-600' : 'text-surface-600 hover:text-surface-900'"
         @click="activeTab = 'inbound'"
       >
@@ -540,7 +552,7 @@ watch(selectedTournamentId, onSelectedTournamentChange)
           :placeholder="$t('tournament.transfer.select_tournament')"
           :loading="tournamentsState === 'loading'"
           overlay-class="w-min max-w-[calc(100vw-2rem)]"
-          class="w-full max-w-sm"
+          class="min-h-11 w-full max-w-sm"
         >
           <template #value="{ placeholder }">
             <span class="block min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ selectedLabel(tournamentOptions, selectedTournamentId) ?? placeholder }}</span>
@@ -584,22 +596,24 @@ watch(selectedTournamentId, onSelectedTournamentChange)
             {{ $t('tournament.transfer.empty_candidates') }}
           </div>
           <div v-else class="space-y-2">
-            <div
+            <label
               v-for="c in promotionCandidates"
               :key="c.teamId"
-              class="flex items-center gap-3 p-3 border border-surface-200 rounded-lg hover:bg-surface-50"
+              :for="`league-transfer-promotion-${c.teamId}`"
+              class="flex min-h-11 items-center gap-3 p-3 border border-surface-200 rounded-lg hover:bg-surface-50"
             >
               <Checkbox
                 :model-value="isCandidateSelected(selectedPromotionIds, c.teamId)"
+                :input-id="`league-transfer-promotion-${c.teamId}`"
                 binary
                 @change="toggleCandidate(selectedPromotionIds, c.teamId)"
               />
-              <div class="flex-1">
+              <span class="flex-1">
                 <span class="font-medium">{{ $t('tournament.transfer.team') }} #{{ c.teamId }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ c.sourceDivisionName }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ $t('tournament.transfer.rank') }}: {{ c.finalRank ?? '-' }}</span>
-              </div>
-            </div>
+              </span>
+            </label>
           </div>
           <Button
             v-if="promotionCandidates.length > 0"
@@ -621,22 +635,24 @@ watch(selectedTournamentId, onSelectedTournamentChange)
             {{ $t('tournament.transfer.empty_candidates') }}
           </div>
           <div v-else class="space-y-2">
-            <div
+            <label
               v-for="c in relegationCandidates"
               :key="c.teamId"
-              class="flex items-center gap-3 p-3 border border-surface-200 rounded-lg hover:bg-surface-50"
+              :for="`league-transfer-relegation-${c.teamId}`"
+              class="flex min-h-11 items-center gap-3 p-3 border border-surface-200 rounded-lg hover:bg-surface-50"
             >
               <Checkbox
                 :model-value="isCandidateSelected(selectedRelegationIds, c.teamId)"
+                :input-id="`league-transfer-relegation-${c.teamId}`"
                 binary
                 @change="toggleCandidate(selectedRelegationIds, c.teamId)"
               />
-              <div class="flex-1">
+              <span class="flex-1">
                 <span class="font-medium">{{ $t('tournament.transfer.team') }} #{{ c.teamId }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ c.sourceDivisionName }}</span>
                 <span class="ml-3 text-sm text-surface-500">{{ $t('tournament.transfer.rank') }}: {{ c.finalRank ?? '-' }}</span>
-              </div>
-            </div>
+              </span>
+            </label>
           </div>
           <Button
             v-if="relegationCandidates.length > 0"
