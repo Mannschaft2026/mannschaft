@@ -19,7 +19,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.HtmlUtils;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -30,6 +29,9 @@ import java.util.stream.Collectors;
 /**
  * TODO共有メモサービス。
  * チームメンバー全員が参照・投稿可能なスレッド形式のメモ管理を担当する。
+ *
+ * <p>本文はプレーンテキストの原文を保存する。HTML エスケープは表示側（Vue の {@code {{ }}}）が行うので、
+ * ここで逃がすと記号が二重に逃げて化ける（docs/security/05・F02.3.1 §6.4）。</p>
  */
 @Slf4j
 @Service
@@ -128,13 +130,10 @@ public class TodoSharedMemoService {
             }
         }
 
-        // XSSエスケープ
-        String escapedMemo = HtmlUtils.htmlEscape(request.getMemo());
-
         TodoSharedMemoEntryEntity entry = TodoSharedMemoEntryEntity.builder()
                 .todoId(todoId)
                 .userId(userId)
-                .memo(escapedMemo)
+                .memo(request.getMemo())
                 .quotedEntryId(quotedEntryId)
                 .build();
 
@@ -181,10 +180,7 @@ public class TodoSharedMemoService {
             throw new BusinessException(TodoErrorCode.SHARED_MEMO_EDIT_EXPIRED);
         }
 
-        // XSSエスケープ
-        String escapedMemo = HtmlUtils.htmlEscape(request.getMemo());
-
-        entry.updateMemo(escapedMemo);
+        entry.updateMemo(request.getMemo());
         entry = sharedMemoRepository.save(entry);
 
         Map<Long, String> nameMap = nameResolverService.resolveUserDisplayNames(Set.of(entry.getUserId()));
