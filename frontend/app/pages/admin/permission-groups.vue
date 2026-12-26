@@ -18,6 +18,7 @@ import { ViewMismatchError, StaleBaselineError,
   type ViewScope,
 } from '~/composables/useViewWriteOperations'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
+import type { MemberScope } from '~/composables/writeResync'
 import { captureScope } from '~/utils/captureScope'
 import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
@@ -132,14 +133,14 @@ const editable = computed(() => editableState.value === 'editable')
 const retryingEditable = computed(() => editableRetry.isActive())
 /** 表示中のスコープの slug（メンバーの行の鍵に使う。一覧の画面は slug で持つ）。 */
 const adminSlug = ref<{ scope: string, slug: string } | null>(null)
-/** 表示中のスコープの、メンバー 1 人の行（`useMemberRowWrites`）。 */
-function memberRow(userId: number): MemberRow {
+/** 表示中のスコープの、メンバーの行の識別子（`useMemberRowWrites`）。 */
+function memberScope(): MemberScope {
   return {
     scopeType: apiScopeType.value === 'TEAM' ? 'team' : 'organization',
     scopeIds: [apiScopeId.value, adminSlug.value?.scope === scopeKey() ? adminSlug.value.slug : null],
-    userId,
   }
 }
+const memberRow = (userId: number): MemberRow => ({ ...memberScope(), userId })
 /**
  * 操作者が権限グループを操作できるかを BE に問い合わせる。未所属・403/404 は閲覧専用（readonly）。
  * 所属一覧・/me/permissions の取得が通信断・5xx 等で失敗したときは権限なしと区別して failed にする（握りつぶさない）。
@@ -189,7 +190,20 @@ const fileOptionsAvailable = computed(() => featureFlags.closureState === 'open'
 
 const showAssignDialog = ref(false)
 const selectedGroup = ref<AdminPermissionGroup | null>(null)
-const assignUserId = ref<number | null>(null)
+/**
+ * 割当先の入力欄の中身。打ち込んだ途中（確定前）の値まで含むので、「入力があるか」はこれで判定する（値の確定が
+ * blur・Enter まで遅れる部品は使わない）。
+ */
+const assignInput = ref('')
+/** 入力が利用者 ID（全角数字を含む数字）として読めるときの値。 */
+const assignUserId = computed<number | null>({
+  get: () => {
+    const text = assignInput.value.normalize('NFKC').trim()
+    const value = /^\d+$/.test(text) ? Number(text) : 0
+    return Number.isSafeInteger(value) && value > 0 ? value : null
+  },
+  set: (value) => { assignInput.value = value === null ? '' : String(value) },
+})
 /** 割当の対象の今の内容を確かめられていない（照合で判定できなかった）。 */
 const assignUnverified = ref(false)
 
@@ -272,7 +286,7 @@ watch(loading, (now) => {
   if (saving.value) {
     if (writes.outcomeSettled()) closeAssign()
   }
-  else if (!interrupted.value && !assignUserId.value && !writes.announcingReload()) dismiss('reloaded', showAssignDialog.value, closeAssign)
+  else if (!interrupted.value && !assignInput.value && !writes.announcingReload()) dismiss('reloaded', showAssignDialog.value, closeAssign)
   closingForReload = false
 })
 
@@ -494,6 +508,7 @@ async function duplicate(group: AdminPermissionGroup) {
   await writes.run({
     target: keyOf.duplicate(group.id),
     hold: 'write',
+    effect: { kind: 'groupDuplicate' },
     sendable: () => rowSendable(group.id, unrestricted),
     verify: verifyShown(shownRow(group), formView),
     write: () => groupApi.duplicatePermissionGroup(group.id, formView),
@@ -513,6 +528,7 @@ async function confirmAndDelete(group: AdminPermissionGroup) {
   await writes.run({
     target: keyOf.group(group.id),
     hold: 'refetch',
+    effect: { kind: 'groupDelete', members: memberScope() },
     sendable: () => rowSendable(group.id),
     verify: verifyShown(shown, shownView),
     write: () => groupApi.deletePermissionGroup(group.id),
@@ -531,7 +547,7 @@ async function assignToUser() {
   await whileSaving(() => writes.run({
     target: keyOf.member(userId),
     hold: 'foreign',
-    row: memberRow(userId),
+    effect: { kind: 'assignmentAdd', row: memberRow(userId) },
     sendable: () => {
       const row = rowSendable(groupId, unrestricted)
       return row !== null && showAssignDialog.value && selectedGroup.value?.id === groupId && assignUserId.value === userId
@@ -697,6 +713,7 @@ whenAdminGuardReady(ready, () => {
       :scope-type="apiScopeType === 'ORGANIZATION' ? 'organization' : 'team'"
       team-slug=""
       :team-id="apiScopeId"
+      :member-scope-ids="memberScope().scopeIds"
       :group="editingGroup"
       :can-grant-admin-only="editable"
       :groups-view="view"
@@ -726,7 +743,7 @@ whenAdminGuardReady(ready, () => {
       <div class="flex flex-col gap-4">
         <div>
           <label for="admin-pg-assign-user" class="mb-1 block text-sm font-medium">{{ t('adminConsole.permissionGroups.userId') }}</label>
-          <InputNumber v-model="assignUserId" input-id="admin-pg-assign-user" class="w-full" :disabled="inputsLocked" />
+          <InputText id="admin-pg-assign-user" v-model="assignInput" inputmode="numeric" autocomplete="off" class="w-full" :disabled="inputsLocked" />
         </div>
         <!-- 割り当てると同意になるので、付く権限をその場で見せる -->
         <PermissionGroupContent

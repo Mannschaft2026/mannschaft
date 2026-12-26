@@ -6,6 +6,8 @@ import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
 import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
+import type { MemberScopeIds } from '~/composables/useMemberRowWrites'
+import type { MemberScope } from '~/composables/writeResync'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { permissionGroupFingerprint, refreshedBaseline, sameGroupContent } from '~/utils/permissionGroupFingerprint'
@@ -39,6 +41,8 @@ const props = defineProps<{
   scopeType?: 'team' | 'organization'
   /** 対象スコープの数値 ID（権限カタログの問い合わせ用）。 */
   teamId: number | null
+  /** メンバー一覧が行を持つ識別子のうち、`teamId`・`teamSlug` で分からないもの（管理画面の slug）。 */
+  memberScopeIds?: MemberScopeIds
   /** 編集対象。null なら新規作成。 */
   group: {
     id: number
@@ -550,9 +554,12 @@ async function save() {
     const kind = classifyGroupStaleness(started ?? '', found)
     if (kind !== 'none') throw new StaleBaselineError(kind)
   }
+  // メンバー一覧は画面によって slug と数値 ID のどちらで行を持つかが違うので、分かるものをすべて渡す。
+  const members: MemberScope = { scopeType: props.scopeType ?? 'team', scopeIds: [props.teamId, teamSlug, ...props.memberScopeIds ?? []] }
   await whileSaving(() => writes.run({
     target,
     hold: 'refetch',
+    effect: groupId === null ? { kind: 'groupCreate' } : { kind: 'groupUpdate', members },
     sendable: () => visible.value && props.canGrantAdminOnly && (props.group?.id ?? null) === groupId
       && allShown(body.permissionIds)
       ? `${props.scopeType ?? 'team'}:${props.teamId}:${props.teamSlug}:${groupId ?? 'create'}`

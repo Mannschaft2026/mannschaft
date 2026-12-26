@@ -28,7 +28,8 @@
  *   先に取り直していれば、同じ GET を重ねない。
  */
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
-import { beginMemberRowWrite, resetMemberRowWrites, type MemberRow } from '~/composables/useMemberRowWrites'
+import { beginMemberRowWrite, beginMemberScopeWrite, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
+import { WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import type { StaleKind } from '~/utils/classifyStaleBaseline'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
@@ -402,10 +403,24 @@ export interface ViewWriteRequest {
   /** 操作が今も有効なときだけ、最後に呼ぶ（送信中の表示を戻す）。 */
   onFinish?: () => void
   /**
-   * メンバーに書き込む操作は、その行を渡す（`useMemberRowWrites`）。進行中の行へは送らず、成功と結果不明は
-   * 一覧へ知らせる。
+   * 書き込みの種類と影響範囲。どの一覧を再同期するかは `WRITE_RESYNC` が決める。行に書き込む種類は、進行中の行へは
+   * 送らない。成功と結果不明は、表の一覧へ知らせる。
    */
-  row?: MemberRow
+  effect: PermissionWrite
+}
+
+/** メンバー行の書き込み中の印を始める。行が進行中で始められなければ null。 */
+function beginMemberWrite(effect: PermissionWrite): ((changed: boolean) => void) | null {
+  switch (WRITE_RESYNC[effect.kind].memberRows) {
+    case 'row':
+      return beginMemberRowWrite((effect as Extract<PermissionWrite, { row: unknown }>).row)
+    case 'scope': {
+      const { members } = effect as Extract<PermissionWrite, { members: unknown }>
+      return beginMemberScopeWrite(members.scopeType, members.scopeIds)
+    }
+    default:
+      return () => {}
+  }
 }
 
 export function useViewWriteOperations(options: ViewWriteOptions) {
@@ -555,11 +570,13 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     return Array.isArray(done)
   }
 
-  function begin(key: string, hold: ViewWriteRequest['hold']) {
+  function begin(key: string, hold: ViewWriteRequest['hold'], effect: PermissionWrite) {
     const started = session
     const isCurrent = () => started === session
     const scope = currentScope()
     const listScopes = options.listScopes?.() ?? []
+    /** 完了・結果不明を知らせるグループ一覧。 */
+    const notified = WRITE_RESYNC[effect.kind].groupLists ? listScopes : []
     /** 送信を始めずに中止したときに戻す、前の書き込みが残したロック。 */
     const previous = locks.get(key)
 
@@ -639,7 +656,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       }
       if (isCurrent()) await resync()
       else if (reloadOnSuccess) applyWhenIdle(resync, () => {})
-      notifyScopeWritten(listScopes, mark)
+      notifyScopeWritten(notified, mark)
     }
 
     return {
@@ -661,7 +678,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
           if (current) refreshing = apply()
           else applyWhenIdle(apply, settled)
         }
-        notifyScopeWritten(listScopes, mark)
+        notifyScopeWritten(notified, mark)
         return refreshing
       },
       /**
@@ -712,7 +729,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
           // 今の操作は入力を残して再試行する。閉じた後・照合の不一致は、次の読み込みで最新を取り直す。
           finish(!isCurrent())
           // 画面が無ければ取り直す者がいないので、同じ一覧を表示している画面へ知らせる（結果は分からない）。
-          if (disposed) notifyScopeWritten(listScopes, mark)
+          if (disposed) notifyScopeWritten(notified, mark)
           return false
         }
         reloadNotified = true
@@ -721,7 +738,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         await nextTick()
         const current = isCurrent()
         finish(!current || reloadOnSuccess)
-        if (disposed) notifyScopeWritten(listScopes, mark)
+        if (disposed) notifyScopeWritten(notified, mark)
         if (!current) return false
         warn(t('extended_scope.reloaded'))
         await refresh()
@@ -762,19 +779,19 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       request.onFinish?.()
       return
     }
-    const row = blocked || !request.row ? null : beginMemberRowWrite(request.row)
-    const done = blocked || (request.row && !row) ? null : flight.start()
-    if (!done) {
-      row?.(false)
+    const members = blocked ? null : beginMemberWrite(request.effect)
+    const done = members ? flight.start() : null
+    if (!members || !done) {
+      members?.(false)
       request.onFinish?.()
       return
     }
     try {
-      await perform({ ...request, sendable }, sending!, row)
+      await perform({ ...request, sendable }, sending!, members)
     }
     finally {
       // 送らなかった・確定した拒否は、行を変えていない。
-      row?.(false)
+      members(false)
       phase = 'idle'
       done()
     }
@@ -783,9 +800,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   async function perform(
     request: ViewWriteRequest,
     sending: string,
-    row: ((changed: boolean) => void) | null,
+    members: (changed: boolean) => void,
   ): Promise<void> {
-    const operation = begin(request.target, request.hold)
+    const operation = begin(request.target, request.hold, request.effect)
     const startedPage = pageScope()
     const startedView = currentScope()
     /** スコープを切り替えた後の結果は、切替先の通知・入力に出さない。 */
@@ -822,13 +839,13 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       phase = 'sent'
       await request.write()
       phase = 'settled'
-      row?.(true)
+      members(true)
     }
     catch (error) {
       if (sent) {
         const unknown = !extendedScopeRejection(error) && isUnknownWriteOutcome(error)
         phase = unknown ? 'unknown' : 'settled'
-        row?.(unknown)
+        members(unknown)
       }
       const handled = sent
         ? await operation.failed(error)

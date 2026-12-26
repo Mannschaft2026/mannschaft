@@ -153,8 +153,8 @@ let fetchTick = memberRowTick()
 const resyncFailed = ref(false)
 const markList = registerMemberList(() => ({ scopeType: props.scopeType, scopeIds: rowScopeIds() }), () => syncedTick.value)
 const written = computed(() => memberRowsWrittenSince(props.scopeType, rowScopeIds(), syncedTick.value))
-const listStale = computed(() => written.value.userIds.size > 0)
-const rowStale = (userId: number) => written.value.userIds.has(userId) || resyncFailed.value
+const listStale = computed(() => written.value.all || written.value.userIds.size > 0)
+const rowStale = (userId: number) => written.value.all || written.value.userIds.has(userId) || resyncFailed.value
 /** 行の操作を始められない（古い・別の書き込みが進行中）。 */
 const rowBlocked = (userId: number) => rowStale(userId) || isMemberRowWriting(memberRow(userId))
 const removingMemberId = ref<number | null>(null)
