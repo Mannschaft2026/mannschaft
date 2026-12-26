@@ -14,6 +14,7 @@
  *   - 委任先ユーザーは現状 ID 直入力（将来的に User Picker に差し替え予定）。
  *   - 成功時は `granted` を emit し、親側で一覧を再取得する想定。
  */
+import { extractVillageApiError } from '~/utils/villageApiError'
 import type { VillageRepresentativeGrantRequest } from '~/types/village'
 
 const props = defineProps<{
@@ -74,32 +75,8 @@ const canSubmit = computed<boolean>(() => {
 })
 
 // =============================================================================
-// エラー抽出（VillageReportDialog と同形）
+// 村エラーの表示文言
 // =============================================================================
-
-interface ApiErrorBody {
-  errorCode?: string
-  message?: string
-  code?: string
-}
-
-interface ApiErrorEnvelope {
-  data?: ApiErrorBody
-  status?: number
-  statusCode?: number
-  response?: { status?: number, _data?: ApiErrorBody }
-}
-
-function extractApiError(err: unknown): { code: string | null, status: number | null } {
-  if (typeof err !== 'object' || err === null) {
-    return { code: null, status: null }
-  }
-  const e = err as ApiErrorEnvelope
-  const body: ApiErrorBody | undefined = e.data ?? e.response?._data
-  const code = body?.errorCode ?? body?.code ?? null
-  const status = e.status ?? e.statusCode ?? e.response?.status ?? null
-  return { code, status }
-}
 
 function translateApiError(code: string | null): string {
   if (code && code.startsWith('VILLAGE_')) {
@@ -133,7 +110,7 @@ async function submit() {
     closeDialog()
   }
   catch (err) {
-    const { code } = extractApiError(err)
+    const { code } = extractVillageApiError(err)
     showError(translateApiError(code))
   }
   finally {

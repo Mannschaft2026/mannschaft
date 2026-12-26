@@ -21,8 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.temporal.IsoFields;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,7 +80,7 @@ public class GamificationRankingBatchService {
                 int displayCount = config.getRankingDisplayCount() > 0 ? config.getRankingDisplayCount() : 10;
 
                 for (PeriodType periodType : PeriodType.values()) {
-                    String periodLabel = buildPeriodLabel(periodType, today);
+                    String periodLabel = RankingPeriodLabel.build(periodType, today);
                     LocalDate[] range = buildPeriodRange(periodType, today);
                     LocalDate from = range[0];
                     LocalDate to = range[1];
@@ -133,22 +131,6 @@ public class GamificationRankingBatchService {
 
         log.info("ランキングスナップショットバッチ完了: スコープ数={}, 総スナップショット件数={}",
                 scopeCount.get(), processedCount.get());
-    }
-
-    /**
-     * 期間種別と日付から期間ラベルを生成する。
-     * WEEKLY: "2026-W13" / MONTHLY: "2026-03" / YEARLY: "2026"
-     */
-    private String buildPeriodLabel(PeriodType periodType, LocalDate date) {
-        return switch (periodType) {
-            case WEEKLY -> {
-                int week = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
-                int year = date.get(IsoFields.WEEK_BASED_YEAR);
-                yield String.format("%d-W%02d", year, week);
-            }
-            case MONTHLY -> date.format(DateTimeFormatter.ofPattern("yyyy-MM"));
-            case YEARLY -> String.valueOf(date.getYear());
-        };
     }
 
     /**

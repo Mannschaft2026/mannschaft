@@ -20,7 +20,6 @@ import com.mannschaft.app.schedule.EventType;
 import com.mannschaft.app.schedule.MinResponseRole;
 import com.mannschaft.app.schedule.MinViewRole;
 import com.mannschaft.app.schedule.ScheduleErrorCode;
-import com.mannschaft.app.schedule.ScheduleEventCategoryErrorCode;
 import com.mannschaft.app.schedule.ScheduleStatus;
 import com.mannschaft.app.schedule.ScheduleTargetMode;
 import com.mannschaft.app.schedule.ScheduleVisibility;
@@ -42,7 +41,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -907,7 +905,7 @@ public class ScheduleService {
 
         // academic_year が指定されている場合の日付整合性チェック（F03.10）
         if (req.getAcademicYear() != null) {
-            validateAcademicYearRange(startAtJst, req.getAcademicYear());
+            AcademicYearRange.validate(startAtJst, req.getAcademicYear());
         }
 
         ScheduleEntity.ScheduleEntityBuilder builder = ScheduleEntity.builder()
@@ -1015,29 +1013,13 @@ public class ScheduleService {
         }
         if (req.getAcademicYear() != null) {
             LocalDateTime effectiveStartAt = req.getStartAt() != null ? toJst(req.getStartAt()) : schedule.getStartAt();
-            validateAcademicYearRange(effectiveStartAt, req.getAcademicYear());
+            AcademicYearRange.validate(effectiveStartAt, req.getAcademicYear());
             builder.academicYear(req.getAcademicYear().shortValue());
         }
 
         ScheduleEntity updated = builder.build();
         scheduleRepository.save(updated);
         return updated;
-    }
-
-    /**
-     * start_at が指定された年度の範囲内かを検証する（F03.10）。
-     *
-     * @param startAt      開始日時
-     * @param academicYear 年度
-     * @throws BusinessException 範囲外の場合
-     */
-    private void validateAcademicYearRange(LocalDateTime startAt, int academicYear) {
-        LocalDate yearStart = LocalDate.of(academicYear, 4, 1);
-        LocalDate yearEnd = LocalDate.of(academicYear + 1, 3, 31);
-        LocalDate startDate = startAt.toLocalDate();
-        if (startDate.isBefore(yearStart) || startDate.isAfter(yearEnd)) {
-            throw new BusinessException(ScheduleEventCategoryErrorCode.ACADEMIC_YEAR_DATE_MISMATCH);
-        }
     }
 
     /**

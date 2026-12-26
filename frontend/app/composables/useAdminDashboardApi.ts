@@ -1,3 +1,4 @@
+import { buildApiScopeBase as scopeBase } from '~/utils/apiScope'
 import { fetchWithView, type Viewed } from '~/composables/useExtendedScopeView'
 import type { components } from '~/types/generated'
 
@@ -26,10 +27,6 @@ function toModuleListItems(modules: ModuleListEntry[]) {
 
 export function useAdminDashboardApi() {
   const api = useApi()
-
-  function scopeBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   async function getDashboard(scopeType: 'team' | 'organization', scopeId: string) {
     const res = await api<{ data: AdminDashboardSummary }>('/api/v1/admin/dashboard', {
