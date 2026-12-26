@@ -36,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ol>
  *   <li>users / incidents を実 DB に投入</li>
  *   <li>{@link IncidentStatusChangedEvent}（newStatus="CONFIRMED"）を {@link ApplicationEventPublisher} 経由で発火</li>
- *   <li>{@link PropertyWorkPackageEventListener} が同期で受信し、Service.createFromIncident でパッケージ自動生成</li>
+ *   <li>{@link PropertyWorkPackageEventListener} がコミット後に同期で受信し、Service.createFromIncident でパッケージ自動生成</li>
  *   <li>{@code property_work_packages} に {@code work_type=INCIDENT}, {@code incident_id} 一致の行が 1 件作成されることを確認</li>
  * </ol>
  *
@@ -44,8 +44,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * は現行 {@link IncidentEntity} に存在しないため、リスナーは {@code createdAt}/{@code description}
  * でフォールバック動作する。本テストはその動作を検証する。</p>
  *
- * <p><strong>トランザクション設計</strong>: リスナーは {@code REQUIRES_NEW} で別トランザクションを
- * 持つため、テストメソッド全体に {@code @Transactional} をかけると見えない（ロールバック競合）。
+ * <p><strong>トランザクション設計</strong>: リスナーは {@code AFTER_COMMIT} で起動するため、
+ * テストメソッド全体に {@code @Transactional} をかけるとコミットされず一度も動かない。
  * よって本テストは {@code TransactionTemplate} で個別にコミットしてから検証する設計。
  * 後始末は @AfterEach 等の手動 cleanup で行う（@Transactional は付けない）。</p>
  */
@@ -133,6 +133,11 @@ class PropertyWorkPackageEventListenerIntegrationTest extends AbstractMySqlInteg
         return com.mannschaft.app.support.test.MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
+    /** 本番の発行元（IncidentService）と同じく、業務トランザクションの中で発行してコミットする。 */
+    private void publishInTransaction(IncidentStatusChangedEvent event) {
+        new TransactionTemplate(txManager).executeWithoutResult(status -> eventPublisher.publishEvent(event));
+    }
+
     @Test
     @DisplayName("CONFIRMED イベントで F07.6 Incident から自動的に WorkPackage が生成される")
     void onIncidentConfirmed_createsPackage() {
@@ -157,7 +162,7 @@ class PropertyWorkPackageEventListenerIntegrationTest extends AbstractMySqlInteg
         IncidentStatusChangedEvent event = new IncidentStatusChangedEvent(
                 incidentId, SCOPE_TEAM, TEAM_ID,
                 "REPORTED", "CONFIRMED", userId);
-        eventPublisher.publishEvent(event);
+        publishInTransaction(event);
 
         // 自動生成された WorkPackage を別トランザクションで取得して検証
         Optional<PropertyWorkPackageEntity> created = tx.execute(status ->
@@ -195,7 +200,7 @@ class PropertyWorkPackageEventListenerIntegrationTest extends AbstractMySqlInteg
         createdIncidentId = incidentId;
 
         // CONFIRMED ではない遷移
-        eventPublisher.publishEvent(new IncidentStatusChangedEvent(
+        publishInTransaction(new IncidentStatusChangedEvent(
                 incidentId, SCOPE_TEAM, TEAM_ID, "REPORTED", "IN_PROGRESS", userId));
 
         Optional<PropertyWorkPackageEntity> created = tx.execute(status ->
@@ -222,7 +227,7 @@ class PropertyWorkPackageEventListenerIntegrationTest extends AbstractMySqlInteg
         createdIncidentId = incidentId;
 
         // 1 回目: 自動生成される
-        eventPublisher.publishEvent(new IncidentStatusChangedEvent(
+        publishInTransaction(new IncidentStatusChangedEvent(
                 incidentId, SCOPE_TEAM, TEAM_ID, "REPORTED", "CONFIRMED", userId));
 
         Long firstId = tx.execute(status ->
@@ -232,7 +237,7 @@ class PropertyWorkPackageEventListenerIntegrationTest extends AbstractMySqlInteg
         assertThat(firstId).isNotNull();
 
         // 2 回目: 同じ Incident で再発火 → skip（パッケージ ID が変わらない）
-        eventPublisher.publishEvent(new IncidentStatusChangedEvent(
+        publishInTransaction(new IncidentStatusChangedEvent(
                 incidentId, SCOPE_TEAM, TEAM_ID, "CONFIRMED", "CONFIRMED", userId));
 
         Long secondId = tx.execute(status ->

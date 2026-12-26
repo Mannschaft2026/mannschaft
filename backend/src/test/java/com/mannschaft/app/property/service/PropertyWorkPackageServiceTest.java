@@ -559,8 +559,7 @@ class PropertyWorkPackageServiceTest {
         @Test
         @DisplayName("正常系: 既存パッケージ無しなら新規作成して TimelinePost も投稿")
         void createFromIncident_new_success() {
-            given(packageRepository.findByIncidentIdAndDeletedAtIsNull(INCIDENT_ID))
-                    .willReturn(Optional.empty());
+            given(packageRepository.existsByIncidentIdAndDeletedAtIsNull(INCIDENT_ID)).willReturn(false);
             given(packageRepository.save(any(PropertyWorkPackageEntity.class)))
                     .willAnswer(inv -> {
                         PropertyWorkPackageEntity e = inv.getArgument(0);
@@ -584,9 +583,7 @@ class PropertyWorkPackageServiceTest {
         @Test
         @DisplayName("重複検知: 既存パッケージあれば skip して empty を返す")
         void createFromIncident_duplicate_skip() {
-            PropertyWorkPackageEntity existing = stubPackage(999L, SCOPE_TEAM, TEAM_ID);
-            given(packageRepository.findByIncidentIdAndDeletedAtIsNull(INCIDENT_ID))
-                    .willReturn(Optional.of(existing));
+            given(packageRepository.existsByIncidentIdAndDeletedAtIsNull(INCIDENT_ID)).willReturn(true);
 
             Optional<PropertyWorkPackageEntity> result = service.createFromIncident(
                     INCIDENT_ID, SCOPE_TEAM, TEAM_ID, USER_ID,

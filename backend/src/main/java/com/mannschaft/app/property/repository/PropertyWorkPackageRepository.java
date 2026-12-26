@@ -52,7 +52,15 @@ public interface PropertyWorkPackageRepository
             Long dwellingUnitId);
 
     /**
+     * 同じ事故を起点とする未削除パッケージが 1 件以上あるか。
+     */
+    boolean existsByIncidentIdAndDeletedAtIsNull(Long incidentId);
+
+    /**
      * 事故起点パッケージ検索（F07.6 Incident → Package 双方向リンク用）。
+     *
+     * <p>{@code incident_id} に一意制約は無く、2 件以上あると例外になる。
+     * 有無の判定には {@link #existsByIncidentIdAndDeletedAtIsNull(Long)} を使うこと。</p>
      */
     Optional<PropertyWorkPackageEntity> findByIncidentIdAndDeletedAtIsNull(Long incidentId);
 

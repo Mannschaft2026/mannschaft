@@ -1,17 +1,18 @@
 package com.mannschaft.app.property.event;
 
+import com.mannschaft.app.auth.AuditEventType;
+import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
-import com.mannschaft.app.incident.entity.IncidentEntity;
 import com.mannschaft.app.incident.event.IncidentStatusChangedEvent;
-import com.mannschaft.app.incident.repository.IncidentRepository;
+import com.mannschaft.app.incident.service.IncidentSnapshotQueryService;
+import com.mannschaft.app.incident.service.IncidentSnapshotQueryService.IncidentSnapshot;
 import com.mannschaft.app.property.service.PropertyWorkPackageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.Optional;
 
@@ -36,7 +37,7 @@ import java.util.Optional;
  * </ul>
  *
  * <p><strong>独自判断</strong>: 設計書 §5.2 では {@code incidentDate=incident.reportedAt}・
- * {@code incidentNarrative=incident.summary} を要求しているが、現行 {@link IncidentEntity}
+ * {@code incidentNarrative=incident.summary} を要求しているが、現行 {@code IncidentEntity}
  * には {@code reportedAt}/{@code summary} のフィールドが存在しない。代替として:</p>
  * <ul>
  *   <li>{@code incidentDate} ← {@code incident.getCreatedAt().toLocalDate()}（BaseEntity の作成日時）</li>
@@ -46,9 +47,14 @@ import java.util.Optional;
  * F07.6 Entity に {@code reportedAt}/{@code summary} カラムが追加された際に
  * 本リスナーを更新する想定である。</p>
  *
- * <p><strong>トランザクション分離</strong>: {@code REQUIRES_NEW} を採用し、F07.6 の
- * IncidentService トランザクションとは別トランザクションでパッケージ生成を行う。
+ * <p><strong>トランザクション分離</strong>: F07.6 のコミット後（{@code AFTER_COMMIT}）に起動し、
+ * 生成は {@link PropertyWorkPackageService#createFromIncident} の {@code REQUIRES_NEW} で行う。
+ * 本クラスには {@code @Transactional} を付けない。付けると、例外を catch しても
+ * 自分のトランザクションが rollback-only になり、コミット時の例外が呼び出し元へ伝わる。
  * これにより F09.13 側の例外が F07.6 の status 変更をロールバックさせない（疎結合）。</p>
+ *
+ * <p><strong>失敗の記録</strong>: ERROR ログと監査ログ {@link #AUDIT_AUTO_CREATE_FAILED} に残す。
+ * 自動の再試行はしない。復旧はパッケージ API で {@code incidentId} を指定して手動で作成する。</p>
  */
 @Slf4j
 @Component
@@ -57,6 +63,9 @@ public class PropertyWorkPackageEventListener {
 
     /** F07.6 IncidentStatus.CONFIRMED の文字列値（IncidentService.changeStatus は文字列を受け取るため）。 */
     private static final String INCIDENT_STATUS_CONFIRMED = "CONFIRMED";
+
+    /** パッケージ自動生成の失敗を表す監査ログのイベント種別。 */
+    static final String AUDIT_AUTO_CREATE_FAILED = AuditEventType.PROPERTY_HISTORY_AUTO_CREATE_FAILED.name();
 
     /**
      * F07.6 が確定済（CONFIRMED）になった事故のみ作成元として扱う旨を示すシステムユーザー ID。
@@ -69,19 +78,18 @@ public class PropertyWorkPackageEventListener {
      * とも整合する（実在ユーザー ID を確実に渡せる）。</p>
      */
     private final PropertyWorkPackageService propertyWorkPackageService;
-    private final IncidentRepository incidentRepository;
+    private final IncidentSnapshotQueryService incidentSnapshotQueryService;
+    private final AuditLogService auditLogService;
 
     /**
      * F07.6 Incident のステータス変更イベントを受信し、CONFIRMED への遷移時のみ
      * パッケージを自動生成する。
      *
-     * <p>例外が発生した場合はログに記録するのみで、F07.6 側の処理を阻害しない
-     * （{@code REQUIRES_NEW} + 内部 try-catch）。</p>
+     * <p>例外は生成側のトランザクションの外側であるここで捕まえ、ERROR ログと監査ログに残す。</p>
      */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "上流の Incident は別ゲート（FEATURE_MODERATION_INCIDENT_ENABLED）で独立に CONFIRMED へ進むため、本ゲートを閉じている間もイベントは飛んでくる。落とすとイベントは再生されず、F09.13 §5.2 が要求する incidentId 付き履歴パッケージと相互リンクが恒久的に欠落する")
-    @EventListener
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onIncidentStatusChanged(IncidentStatusChangedEvent event) {
         if (event == null || !INCIDENT_STATUS_CONFIRMED.equals(event.getNewStatus())) {
             return;
@@ -91,8 +99,24 @@ public class PropertyWorkPackageEventListener {
         } catch (RuntimeException e) {
             log.error("F07.6 Incident 確定 → パッケージ自動生成 失敗: incidentId={}",
                     event.getIncidentId(), e);
-            // F07.6 側のトランザクションは独立しているため、ここでの例外は呑む（伝播させない）。
+            recordFailure(event, e);
         }
+    }
+
+    /**
+     * 自動生成の失敗を監査ログに残す。
+     *
+     * <p>コミット後フェーズの同じスレッドで同期に書くと、完了済みのトランザクションに参加して失われるため、
+     * 別スレッドで書く {@link AuditLogService#record} を使う。例外メッセージは利用者の入力を含みうるので、型名だけを残す。</p>
+     */
+    private void recordFailure(IncidentStatusChangedEvent event, RuntimeException cause) {
+        boolean team = "TEAM".equals(event.getScopeType());
+        auditLogService.record(AUDIT_AUTO_CREATE_FAILED, event.getChangedBy(), null,
+                team ? event.getScopeId() : null,
+                team ? null : event.getScopeId(),
+                null, null, null,
+                "{\"incident_id\":" + event.getIncidentId()
+                        + ",\"exception\":\"" + cause.getClass().getSimpleName() + "\"}");
     }
 
     /**
@@ -100,25 +124,25 @@ public class PropertyWorkPackageEventListener {
      */
     private void handleConfirmed(IncidentStatusChangedEvent event) {
         Long incidentId = event.getIncidentId();
-        Optional<IncidentEntity> incidentOpt = incidentRepository.findByIdAndDeletedAtIsNull(incidentId);
+        Optional<IncidentSnapshot> incidentOpt = incidentSnapshotQueryService.findSnapshot(incidentId);
         if (incidentOpt.isEmpty()) {
             // 既に削除済 or 不存在の Incident は何もしない（fail-safe）
             log.warn("F07.6 Incident 確定イベント受信したが Incident が見つからない: incidentId={}",
                     incidentId);
             return;
         }
-        IncidentEntity incident = incidentOpt.get();
+        IncidentSnapshot incident = incidentOpt.get();
 
         // §5.2 の要求項目で現行 Entity に存在しないものは createdAt / description で代替（本クラス JavaDoc 参照）
         Optional<com.mannschaft.app.property.entity.PropertyWorkPackageEntity> created =
                 propertyWorkPackageService.createFromIncident(
                         incidentId,
-                        incident.getScopeType(),
-                        incident.getScopeId(),
+                        incident.scopeType(),
+                        incident.scopeId(),
                         event.getChangedBy(),
-                        incident.getTitle(),
-                        incident.getCreatedAt() != null ? incident.getCreatedAt().toLocalDate() : null,
-                        incident.getDescription());
+                        incident.title(),
+                        incident.createdAt() != null ? incident.createdAt().toLocalDate() : null,
+                        incident.description());
 
         if (created.isPresent()) {
             log.info("F07.6 Incident → 物件履歴パッケージ自動生成成功: incidentId={}, packageId={}",
