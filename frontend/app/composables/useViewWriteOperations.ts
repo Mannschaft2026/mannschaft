@@ -169,6 +169,8 @@ export type ReloadResult = 'applied' | 'discarded' | 'failed'
 /** ロックの持ち主(取り直しを担う画面・部品の実体)。 */
 interface LockOwner {
   disposed: boolean
+  /** 対象のスコープをもう表示していない。 */
+  left: (key: string) => boolean
 }
 
 interface WriteLock {
@@ -182,8 +184,10 @@ interface WriteLock {
   release: () => void
   /** 書き込みが終わった時点の通し番号。これより後に始まった取得が最新。 */
   mark: number
-  /** 画面の手元の値が、保存後の値より古いかもしれない。 */
+  /** 再取得待ち（画面の手元の値が古い、または書き込みの結果を確かめていない）。 */
   stale: boolean
+  /** 対象の値を持つ画面がある。無い（`write`）ロックは、一覧の再取得の反映かスコープの離脱で役目を終える。 */
+  holdsValue: boolean
   /** 値を持たない画面からの書き換え（`foreign`）があり、まだ取り直していない。 */
   foreign: boolean
   /** 送信を始めずに中止した（待っていた取り直しは、このロックを残し直さない）。 */
@@ -204,11 +208,23 @@ function unlock(key: string): void {
   unconfirmedKeys.delete(key)
 }
 /**
- * ロックの後始末の唯一の規則: 持ち主が破棄されていて、応答も待っていなければ解除する。書き込み・取り直しがどの段階で
- * 終わっても、ロックを書き換えた後と持ち主の破棄の時にこれを通す(段階ごとの分岐を持たない)。
+ * ロックの解放の唯一の出口。応答を待っていないロックは、次のどれかで解除する: 再取得を待っていない（結末が確定した）／
+ * 持ち主が破棄された／値を持たないロックの持ち主がスコープを離れた。書き込み・取り直しがどの段階で終わっても、ロックを
+ * 書き換えた後・持ち主の破棄・スコープの切替でこれを通す（段階ごとの分岐を持たない）。値を持つロックの再取得の反映は
+ * `fetchLatest` が解除する。
  */
 function sweep(key: string): void {
-  if (locks.get(key)?.owner?.disposed && !writingKeys.has(key)) unlock(key)
+  const lock = locks.get(key)
+  if (!lock || writingKeys.has(key)) return
+  if (!lock.stale || lock.owner?.disposed || (!lock.holdsValue && lock.owner?.left(key))) unlock(key)
+}
+/** 一覧の再取得を反映できた。結果待ちの印を外し、値を持たないロックは役目を終える。 */
+function confirmReloaded(key: string): void {
+  unconfirmedKeys.delete(key)
+  const lock = locks.get(key)
+  if (!lock || lock.holdsValue || writingKeys.has(key)) return
+  lock.stale = false
+  sweep(key)
 }
 /** 同じスコープの一覧を変える書き込み（作成・複製など）が進行中なら、その完了を返す。無ければ null。 */
 export function pendingScopeWrites(scopes: string[]): Promise<unknown> | null {
@@ -371,7 +387,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   let session = 0
   let disposed = false
-  const self: LockOwner = { disposed: false }
+  const self: LockOwner = { disposed: false, left: key => !inCurrentScope(key) }
 
   function invalidate(): void {
     session++
@@ -403,6 +419,12 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   const inCurrentScope = (key: string): boolean => {
     const scope = currentScope()
     return scope !== null && key.startsWith(`${scope}:`)
+  }
+
+  if (isClientRuntime()) {
+    watch(currentScope, () => {
+      for (const key of [...locks.keys()]) sweep(key)
+    })
   }
 
   const isLocked = (key: string): boolean => locks.has(key)
@@ -486,9 +508,11 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const previous = locks.get(key)
 
     let release = () => {}
-    const ownsReload = hold === 'refetch' && reloadOnSuccess
+    // 持ち主の無いロックは、値を持つ画面の `fetchLatest` が解除する（`foreign`・取り直さない画面の `refetch`）。
+    const ownsReload = hold === 'write' || (hold === 'refetch' && reloadOnSuccess)
     const lock: WriteLock = {
       owner: ownsReload ? self : null,
+      holdsValue: hold !== 'write',
       written: new Promise<void>((resolve) => { release = resolve }),
       release: () => release(),
       mark: 0,
@@ -506,7 +530,6 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       if (locks.get(key) === lock) {
         writingKeys.delete(key)
         // 残ったロックは、持ち主(無ければ値を持つ画面)が取り直すための印。
-        if (!lock.stale) unlock(key)
         sweep(key)
       }
       lock.release()
@@ -550,7 +573,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       lock.stale = true
       finish(true)
       const resync = async () => {
-        if (await refresh() === 'applied') unconfirmedKeys.delete(key)
+        if (await refresh() === 'applied') confirmReloaded(key)
       }
       if (isCurrent()) await resync()
       else if (reloadOnSuccess) applyWhenIdle(resync, () => {})
@@ -631,7 +654,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   /** 結果が分からなかった対象を取り直す。反映できたら次の書き込みを許す。 */
   async function resync(key: string): Promise<void> {
-    if (await options.reloadSince(loadTick) === 'applied') unconfirmedKeys.delete(key)
+    if (await options.reloadSince(loadTick) === 'applied') confirmReloaded(key)
   }
 
   /** 書き込みの唯一の入口。同じ対象の応答を待っている間と、画面の破棄の後は送らない。 */

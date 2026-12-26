@@ -18,6 +18,7 @@ import { ViewMismatchError, StaleBaselineError,
   type ViewScope,
 } from '~/composables/useViewWriteOperations'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
+import { captureScope } from '~/utils/captureScope'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
@@ -134,10 +135,13 @@ function memberRow(userId: number): MemberRow {
  */
 async function resolveEditable(): Promise<Exclude<EditableState, 'checking'>> {
   const type = apiScopeType.value === 'TEAM' ? 'team' : 'organization'
+  const scope = scopeKey()
+  const isSameScope = captureScope(scopeKey)
   try {
     const affiliation = await findMyAffiliation(type, String(apiScopeId.value))
     if (!affiliation) return 'readonly'
-    adminSlug.value = { scope: scopeKey(), slug: affiliation.slug }
+    // 切替前の応答の slug を、切替先のものとして登録しない。
+    if (isSameScope()) adminSlug.value = { scope, slug: affiliation.slug }
     const base = type === 'team' ? 'teams' : 'organizations'
     const res = await api<{ data: { canGrantAdminOnlyPermissions?: boolean } }>(
       `/api/v1/${base}/${affiliation.slug}/me/permissions`,
@@ -157,10 +161,11 @@ async function retryEditable() {
   retryingEditable.value = true
   try {
     const scope = scopeKey()
+    const isSameScope = captureScope(scopeKey)
     const listed = generation.value
     const state = await resolveEditable()
     // 待つ間に一覧の取り直し（スコープ切替を含む）が始まっていれば、そちらの結果に任せる。
-    if (!loading.value && listed === generation.value && scope === scopeKey()) resolvedEditable.value = { scope, state }
+    if (!loading.value && listed === generation.value && isSameScope()) resolvedEditable.value = { scope, state }
   }
   finally {
     retryingEditable.value = false
@@ -373,13 +378,13 @@ async function resolveGroup(
   group: AdminPermissionGroup,
   rejectionOf?: (latest: AdminPermissionGroup) => string | null,
 ): Promise<boolean> {
-  const scope = scopeKey()
+  const isSameScope = captureScope(scopeKey)
   const seen = permissionGroupFingerprint(group)
   resolving.add(group.id)
   try {
     let result: ReloadResult = 'discarded'
     const latest = await writes.fetchLatest(keyOf.group(group.id),
-      async () => (result = await refresh()) === 'applied' ? groups.value : null, () => scope !== scopeKey() || !editable.value)
+      async () => (result = await refresh()) === 'applied' ? groups.value : null, () => !isSameScope() || !editable.value)
     if (latest === undefined || result === 'discarded') return false
     if (latest === null) {
       showError(t('adminConsole.permissionGroups.loadError'))
