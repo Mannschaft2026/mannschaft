@@ -40,7 +40,8 @@ public class OrgResidentController {
     @Operation(summary = "居住者一覧")
     public ResponseEntity<ApiResponse<List<ResidentResponse>>> listByUnit(
             @PathVariable Long orgId, @PathVariable Long unitId) {
-        return ResponseEntity.ok(ApiResponse.of(residentService.listByUnit(SecurityUtils.getCurrentUserId(), unitId)));
+        return ResponseEntity.ok(ApiResponse.of(residentService.listByOrganizationUnit(
+                SecurityUtils.getCurrentUserId(), orgId, unitId)));
     }
 
     @PostMapping("/api/v1/organizations/{orgId}/dwelling-units/{unitId}/residents")
