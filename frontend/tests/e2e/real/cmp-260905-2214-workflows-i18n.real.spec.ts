@@ -134,6 +134,8 @@ async function createTemplateOnScreen(
     await frame.locator('.p-multiselect').click()
     for (const approver of approvers) await page.getByRole('option', { name: approver, exact: true }).click()
     await page.keyboard.press('Escape')
+    // 閉じるアニメーション中の一覧が残ると、次のステップの候補と重なる
+    await expect(page.locator('.p-multiselect-overlay')).toHaveCount(0)
     for (const approver of approvers) await expect(frame.locator('.p-multiselect')).toContainText(approver)
     if (options.any) await frame.getByLabel(step.any!, { exact: true }).check()
   }
@@ -343,7 +345,7 @@ test.describe('2段の承認と押印（専用の利用者とチーム）', () =
     owner = await createActor('wfowner')
     first = await createActor('wffirst')
     second = await createActor('wfsecond')
-    team = await createTeam(owner, `wf ${Date.now()}`, 'PRIVATE', LEDGER)
+    team = await createTeam(owner, `wf ${Date.now()}`, 'MEMBERS_AND_ABOVE', LEDGER)
     await joinAsMember('teams', owner, team.slug, first)
     await joinAsMember('teams', owner, team.slug, second)
   })
