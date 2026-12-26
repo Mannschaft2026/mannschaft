@@ -44,3 +44,7 @@ SUPPORTER と別チーム ADMIN の両セッションで、`/notifications` の�
 ## 外部購読の追加確認
 
 公式 Google Chrome 159.0.8154.112 を一時ディレクトリに展開し、ループバックの Secure Context で Service Worker の準備完了、通知権限 `granted`、試験用 VAPID 公開鍵を設定して、外部の購読登録を試した。ヘッドレス、仮想ディスプレイを使った画面あり、既存の HTTPS プロキシを明示した起動のすべてで `AbortError: Registration failed - permission denied`。外部提供元の購読先は取得できず、端末表示の確認は残る。
+
+## CIで見つかった時刻規約違反の是正
+
+CIのshard 4が、生SQLの時刻列へJavaの時刻を渡す箇所を検出した。予約時刻と期限、取得期限、再試行、受付記録、保持期限の判定をMySQLのUTC時刻に変更した。再試行に渡す待ち時間以外は時刻値を束縛しない。是正後の `RawSqlTimeColumnGuardTest` 2件、MySQL統合試験17件、ワーカー13件、バッチ7件の計39件が合格した。
