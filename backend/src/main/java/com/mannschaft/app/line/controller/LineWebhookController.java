@@ -49,7 +49,7 @@ public class LineWebhookController {
     public void receiveWebhook(
             @PathVariable String webhookSecret,
             @RequestHeader(value = "X-Line-Signature", required = false) String signature,
-            @RequestBody String requestBody) {
+            @RequestBody byte[] requestBody) {
         lineWebhookService.handleWebhook(webhookSecret, signature, requestBody);
     }
 }

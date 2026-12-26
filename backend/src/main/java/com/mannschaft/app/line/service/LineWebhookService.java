@@ -57,7 +57,8 @@ public class LineWebhookService {
      * Webhookイベントを処理する。
      */
     @Transactional
-    public void handleWebhook(String webhookSecret, String signature, String requestBody) {
+    public void handleWebhook(String webhookSecret, String signature, byte[] rawBody) {
+        String requestBody = new String(rawBody, StandardCharsets.UTF_8);
         LineBotConfigEntity config = lineBotConfigRepository.findByWebhookSecret(webhookSecret)
                 .orElseThrow(() -> new BusinessException(LineErrorCode.LINE_003));
 
