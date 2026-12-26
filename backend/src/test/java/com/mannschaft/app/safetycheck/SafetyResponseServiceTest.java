@@ -11,6 +11,7 @@ import com.mannschaft.app.safetycheck.entity.SafetyResponseFollowupEntity;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseFollowupRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
+import com.mannschaft.app.safetycheck.service.SafetyCheckAudienceResolver;
 import com.mannschaft.app.safetycheck.service.SafetyResponseService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -56,6 +57,10 @@ class SafetyResponseServiceTest {
 
     @Mock
     private AccessControlService accessControlService;
+
+    /** 代理一括回答で登録してよい対象者。 */
+    @Mock
+    private SafetyCheckAudienceResolver audienceResolver;
 
     @InjectMocks
     private SafetyResponseService safetyResponseService;
@@ -153,7 +158,7 @@ class SafetyResponseServiceTest {
             SafetyResponseResponse responseDto = createResponseDto();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.empty());
             given(responseRepository.save(any(SafetyResponseEntity.class))).willReturn(savedEntity);
@@ -186,7 +191,7 @@ class SafetyResponseServiceTest {
             SafetyResponseResponse responseDto = createResponseDto();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.empty());
             given(responseRepository.save(any(SafetyResponseEntity.class))).willReturn(savedEntity);
@@ -208,11 +213,29 @@ class SafetyResponseServiceTest {
             SafetyResponseEntity existing = createResponseEntity();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.of(existing));
 
             // When & Then
+            assertThatThrownBy(() -> safetyResponseService.respond(SAFETY_CHECK_ID, req, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SafetyCheckErrorCode.ALREADY_RESPONDED));
+        }
+
+        @Test
+        @DisplayName("AC-11: 二重送信が同時に重複チェックを通り抜けても、一意制約の違反は 409（回答済み）になる")
+        void 安否回答_同時二重送信_回答済み() {
+            RespondRequest req = new RespondRequest("SAFE", null, null, null, null, null);
+            SafetyCheckEntity check = createActiveCheck();
+            stubMember(check, USER_ID, true);
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
+                    .willReturn(Optional.empty());
+            given(responseRepository.save(any(SafetyResponseEntity.class)))
+                    .willThrow(new org.springframework.dao.DataIntegrityViolationException("uq_sr_check_user"));
+
             assertThatThrownBy(() -> safetyResponseService.respond(SAFETY_CHECK_ID, req, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
@@ -227,7 +250,7 @@ class SafetyResponseServiceTest {
             SafetyCheckEntity check = createClosedCheck();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
 
             // When & Then
             assertThatThrownBy(() -> safetyResponseService.respond(SAFETY_CHECK_ID, req, USER_ID))
@@ -241,7 +264,7 @@ class SafetyResponseServiceTest {
         void 安否回答_存在しない安否確認_BusinessException() {
             // Given
             RespondRequest req = new RespondRequest("SAFE", null, null, null, null, null);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.empty());
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.empty());
 
             // When & Then
             assertThatThrownBy(() -> safetyResponseService.respond(SAFETY_CHECK_ID, req, USER_ID))
@@ -261,7 +284,7 @@ class SafetyResponseServiceTest {
             RespondRequest req = new RespondRequest("SAFE", "無事です", null, null, null, null);
             SafetyCheckEntity check = createActiveCheck();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             stubMember(check, USER_ID, false);
 
             // When & Then
@@ -281,7 +304,7 @@ class SafetyResponseServiceTest {
             SafetyCheckEntity check = createActiveCheck();
 
             stubMember(check, USER_ID, true);
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, USER_ID))
                     .willReturn(Optional.empty());
 
@@ -312,7 +335,8 @@ class SafetyResponseServiceTest {
             SafetyResponseEntity savedEntity = createResponseEntity();
             SafetyResponseResponse responseDto = createResponseDto();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, 1L)).willReturn(List.of(20L, 30L));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 20L))
                     .willReturn(Optional.empty());
             given(responseRepository.save(any(SafetyResponseEntity.class))).willReturn(savedEntity);
@@ -339,7 +363,8 @@ class SafetyResponseServiceTest {
             SafetyResponseEntity savedEntity = createResponseEntity();
             SafetyResponseResponse responseDto = createResponseDto();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, 1L)).willReturn(List.of(20L, 30L));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 20L))
                     .willReturn(Optional.of(createResponseEntity())); // 既存
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 30L))
@@ -356,6 +381,19 @@ class SafetyResponseServiceTest {
         }
 
         @Test
+        @DisplayName("一括回答_対象者以外_登録も照会もしない")
+        void 一括回答_対象者以外_登録しない() {
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(createActiveCheck()));
+            given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, 1L)).willReturn(List.of(30L));
+            BulkRespondRequest req = new BulkRespondRequest(
+                    List.of(new BulkRespondRequest.BulkRespondItem(20L, "SAFE", null)));
+
+            assertThat(safetyResponseService.bulkRespond(SAFETY_CHECK_ID, req, OPERATOR_ID)).isEmpty();
+
+            verify(responseRepository, never()).save(any());
+        }
+
+        @Test
         @DisplayName("一括回答_上限超過_BusinessException")
         void 一括回答_上限超過_BusinessException() {
             // Given
@@ -366,7 +404,7 @@ class SafetyResponseServiceTest {
             BulkRespondRequest req = new BulkRespondRequest(items);
             SafetyCheckEntity check = createActiveCheck();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
 
             // When & Then
             assertThatThrownBy(() -> safetyResponseService.bulkRespond(SAFETY_CHECK_ID, req, OPERATOR_ID))
@@ -384,7 +422,7 @@ class SafetyResponseServiceTest {
             BulkRespondRequest req = new BulkRespondRequest(List.of(item));
             SafetyCheckEntity check = createClosedCheck();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
 
             // When & Then
             assertThatThrownBy(() -> safetyResponseService.bulkRespond(SAFETY_CHECK_ID, req, OPERATOR_ID))
@@ -410,7 +448,8 @@ class SafetyResponseServiceTest {
             callOnCreate(savedEntity);
             SafetyResponseResponse responseDto = createResponseDto();
 
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(safetyCheckRepository.findByIdForShare(SAFETY_CHECK_ID)).willReturn(Optional.of(check));
+            given(audienceResolver.resolveTargetUserIds(SafetyCheckScopeType.TEAM, 1L)).willReturn(List.of(20L, 30L));
             given(responseRepository.findBySafetyCheckIdAndUserId(SAFETY_CHECK_ID, 20L))
                     .willReturn(Optional.empty());
             given(responseRepository.save(any(SafetyResponseEntity.class))).willReturn(savedEntity);

@@ -69258,6 +69258,12 @@ export interface components {
         ApiResponseSafetyCheckResponse: {
             data?: components["schemas"]["SafetyCheckResponse"];
         };
+        MySafetyResponse: {
+            message?: string;
+            /** Format: date-time */
+            respondedAt?: string;
+            status?: string;
+        };
         SafetyCheckResponse: {
             /** Format: date-time */
             closedAt?: string;
@@ -69271,8 +69277,11 @@ export interface components {
             id?: number;
             isDrill?: boolean;
             message?: string;
+            myResponse?: components["schemas"]["MySafetyResponse"];
             /** Format: int32 */
             reminderIntervalMinutes?: number;
+            /** Format: int64 */
+            respondedCount?: number;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -84795,12 +84804,31 @@ export interface components {
             data?: components["schemas"]["UnrespondedUserResponse"][];
         };
         UnrespondedUserResponse: {
+            avatarUrl?: string;
             displayName?: string;
             /** Format: int64 */
             userId?: number;
         };
         ApiResponseSafetyCheckResultsResponse: {
             data?: components["schemas"]["SafetyCheckResultsResponse"];
+        };
+        SafetyCheckResultItemResponse: {
+            avatarUrl?: string;
+            displayName?: string;
+            gpsLatitude?: number;
+            gpsLongitude?: number;
+            gpsShared?: boolean;
+            /** Format: int64 */
+            id?: number;
+            message?: string;
+            messageSource?: string;
+            /** Format: date-time */
+            respondedAt?: string;
+            /** Format: int64 */
+            safetyCheckId?: number;
+            status?: string;
+            /** Format: int64 */
+            userId?: number;
         };
         SafetyCheckResultsResponse: {
             /** Format: int64 */
@@ -84809,7 +84837,7 @@ export interface components {
             otherCount?: number;
             /** Format: int64 */
             respondedCount?: number;
-            responses?: components["schemas"]["SafetyResponseResponse"][];
+            responses?: components["schemas"]["SafetyCheckResultItemResponse"][];
             /** Format: int64 */
             safeCount?: number;
             /** Format: int64 */

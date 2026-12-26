@@ -1,442 +1,329 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
-import { TEAM_ID, mockTeam, mockTeamFeatureApis } from './helpers'
+import { MOCK_PERMISSIONS, TEAM_ID, mockTeam, mockTeamFeatureApis } from './helpers'
 
-const MOCK_SAFETY_CHECKS = [
-  {
-    id: 1,
-    title: '地震発生に伴う安否確認',
-    message: '震度5の地震が発生しました。全員の安否を確認します',
-    scopeType: 'TEAM',
-    scopeId: TEAM_ID,
-    isDrill: false,
-    status: 'ACTIVE',
-    reminderIntervalMinutes: 30,
-    totalTargetCount: 25,
-    responseStats: {
-      total: 25,
-      responded: 18,
-      responseRate: 72,
-    },
-    createdBy: 1,
-    createdAt: '2026-05-08T10:00:00',
-    closedAt: null,
-  },
-  {
-    id: 2,
-    title: '【訓練】台風接近に伴う安否確認訓練',
-    message: '安否確認訓練を実施します',
-    scopeType: 'TEAM',
-    scopeId: TEAM_ID,
-    isDrill: true,
-    status: 'CLOSED',
-    reminderIntervalMinutes: null,
-    totalTargetCount: 20,
-    responseStats: {
-      total: 20,
-      responded: 20,
-      responseRate: 100,
-    },
-    createdBy: 1,
-    createdAt: '2026-04-01T09:00:00',
-    closedAt: '2026-04-01T18:00:00',
-  },
+/**
+ * F03.6 緊急安否確認（モック E2E）。CMP-261226-0027 でモックを BE の実際の要求・応答の形に直した。
+ *
+ *  - 一覧・詳細の応答に responseStats は無い。回答数は respondedCount（管理者だけ。一般メンバーは null）
+ *  - 結果は GET /{id}/results（件数と回答）、未回答者は GET /{id}/unresponded
+ *  - 発動の scopeId は数値のみ。remind は 204、respond は 201
+ *  - モックは状態を持ち、回答・終了が次の取得に反映される
+ */
+type Status = 'SAFE' | 'NEED_SUPPORT' | 'OTHER'
+interface Answer { userId: number, displayName: string, status: Status, message?: string }
+interface Check {
+  id: number
+  title: string
+  message: string
+  isDrill: boolean
+  status: 'ACTIVE' | 'CLOSED'
+  createdAt: string
+  closedAt?: string
+  targets: Array<{ userId: number, displayName: string }>
+  answers: Answer[]
+}
+
+// 保存済みのログイン状態や実 BE に頼らず、この spec だけで認証済みの画面を開く
+test.use({ storageState: { cookies: [], origins: [] }, serviceWorkers: 'block' })
+
+const ME = 1
+const USER = { id: ME, email: 'safety-check@example.invalid', fullName: '自分太郎', systemRole: 'USER', timezone: 'Asia/Tokyo', locale: 'ja' }
+const MEMBERS = [
+  { userId: ME, displayName: '自分太郎' },
+  { userId: 2, displayName: '山田花子' },
+  { userId: 3, displayName: '田中太郎' },
+  { userId: 4, displayName: '鈴木一郎' },
 ]
+const respondedAt = '2026-05-08T10:05:00+09:00'
 
-const MOCK_SAFETY_CHECK_DETAIL = {
-  ...MOCK_SAFETY_CHECKS[0],
-  responses: [
+function initialChecks(): Check[] {
+  return [
     {
       id: 1,
-      userId: 2,
-      displayName: '山田花子',
-      status: 'SAFE',
-      message: '無事です。特に被害はありません',
-      messageSource: 'PRESET',
-      gpsShared: false,
-      respondedAt: '2026-05-08T10:05:00',
+      title: '地震発生に伴う安否確認',
+      message: '震度5の地震が発生しました。全員の安否を確認します',
+      isDrill: false,
+      status: 'ACTIVE',
+      createdAt: '2026-05-08T10:00:00+09:00',
+      targets: MEMBERS,
+      answers: [
+        { userId: 2, displayName: '山田花子', status: 'SAFE', message: '無事です。特に被害はありません' },
+        { userId: 3, displayName: '田中太郎', status: 'NEED_SUPPORT', message: '軽傷があります。サポートをお願いします' },
+      ],
     },
     {
       id: 2,
-      userId: 3,
-      displayName: '田中太郎',
-      status: 'NEED_SUPPORT',
-      message: '軽傷があります。サポートをお願いします',
-      messageSource: 'CUSTOM',
-      gpsShared: true,
-      gpsLatitude: 35.6762,
-      gpsLongitude: 139.6503,
-      respondedAt: '2026-05-08T10:07:00',
+      title: '台風接近に伴う安否確認',
+      message: '安否確認訓練を実施します',
+      isDrill: true,
+      status: 'CLOSED',
+      createdAt: '2026-04-01T09:00:00+09:00',
+      closedAt: '2026-04-01T18:00:00+09:00',
+      targets: MEMBERS.slice(1),
+      answers: MEMBERS.slice(1).map(m => ({ ...m, status: 'SAFE' as const })),
     },
-  ],
-  unreplied: [
-    { userId: 4, displayName: '鈴木一郎' },
-    { userId: 5, displayName: '佐藤次郎' },
-  ],
+  ]
 }
 
-const MOCK_MESSAGE_PRESETS = [
-  { id: 1, body: '無事です。特に被害はありません', sortOrder: 0, isActive: true },
-  { id: 2, body: '自宅にいます。問題ありません', sortOrder: 1, isActive: true },
-  { id: 3, body: '避難中です。後ほど詳細を連絡します', sortOrder: 2, isActive: true },
-  { id: 4, body: '軽微な被害がありますが無事です', sortOrder: 3, isActive: true },
-  { id: 5, body: '現在移動中です。安全を確認しています', sortOrder: 4, isActive: true },
-]
+async function mockSafetyCheckApis(page: Page, role: 'ADMIN' | 'MEMBER' = 'ADMIN') {
+  const checks = initialChecks()
+  const requests: Array<{ method: string, path: string, body: Record<string, unknown> | null }> = []
+  const admin = role === 'ADMIN'
 
-const MOCK_TEMPLATES = [
-  {
-    id: 1,
-    templateName: '地震',
-    title: '地震発生に伴う安否確認',
-    message: '地震が発生しました。全員の安否を確認します。',
-    reminderIntervalMinutes: 30,
-    isSystemDefault: true,
-  },
-  {
-    id: 2,
-    templateName: '台風',
-    title: '台風接近に伴う安否確認',
-    message: '台風が接近しています。全員の安否を確認します。',
-    reminderIntervalMinutes: 60,
-    isSystemDefault: true,
-  },
-]
-
-/** 安否確認関連 API をモックする */
-async function mockSafetyCheckApis(page: import('@playwright/test').Page) {
-  // 安否確認一覧
-  await page.route(`**/api/v1/safety-checks**`, async (route) => {
-    const url = route.request().url()
-    const method = route.request().method()
-
-    if (method === 'POST' && !/\/safety-checks\/\d+\//.test(url)) {
-      // 安否確認の作成: BE 契約（scopeType / scopeId / message）を強制検証
-      const body = route.request().postDataJSON() as Record<string, unknown> | null
-      if (!body || !body.scopeType || body.scopeId === undefined || body.scopeId === null) {
-        // scope 欠落＝契約不整合の再発。わざと 400 を返してテストを赤くする
-        await route.fulfill({
-          status: 400,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: 'BAD_REQUEST', message: 'scopeType / scopeId は必須です' }),
-        })
-        return
-      }
-      await route.fulfill({
-        status: 201,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: MOCK_SAFETY_CHECKS[0] }),
-      })
-    } else if (url.match(/\/api\/v1\/safety-checks\/\d+\/close/)) {
-      // クローズ
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { ...MOCK_SAFETY_CHECKS[0], status: 'CLOSED', closedAt: new Date().toISOString() } }),
-      })
-    } else if (url.match(/\/api\/v1\/safety-checks\/\d+\/respond/)) {
-      // 回答送信
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { status: 'SAFE', respondedAt: new Date().toISOString() } }),
-      })
-    } else if (url.match(/\/api\/v1\/safety-checks\/\d+\/remind/)) {
-      // リマインド送信
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: { sentCount: 7 } }),
-      })
-    } else if (url.match(/\/api\/v1\/safety-checks\/1/)) {
-      // 詳細取得
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: MOCK_SAFETY_CHECK_DETAIL }),
-      })
-    } else if (method === 'GET') {
-      // 一覧取得 / 履歴取得: BE 契約（scopeType=TEAM / scopeId 必須）を強制検証
-      if (!url.includes('scopeType=TEAM') || !/[?&]scopeId=\d+/.test(url)) {
-        // scope 欠落＝契約不整合の再発。わざと 400 を返してテストを赤くする
-        await route.fulfill({
-          status: 400,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: 'BAD_REQUEST', message: 'scopeType / scopeId は必須です' }),
-        })
-        return
-      }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          data: MOCK_SAFETY_CHECKS,
-          meta: { page: 0, size: 20, total: 2, totalPages: 1 },
-        }),
-      })
-    } else {
-      await route.fallback()
+  const toResponse = (c: Check) => {
+    const mine = c.answers.find(a => a.userId === ME)
+    return {
+      id: c.id, scopeType: 'TEAM', scopeId: TEAM_ID, title: c.title, message: c.message, isDrill: c.isDrill, status: c.status,
+      reminderIntervalMinutes: null, totalTargetCount: c.targets.length, createdBy: 9, createdAt: c.createdAt,
+      closedAt: c.closedAt ?? null, closedBy: null,
+      respondedCount: admin ? c.answers.length : null,
+      myResponse: mine ? { status: mine.status, message: mine.message ?? null, respondedAt } : null,
     }
+  }
+  const toResults = (c: Check) => {
+    const count = (status: Status) => c.answers.filter(a => a.status === status).length
+    return {
+      safetyCheckId: c.id, totalTargetCount: c.targets.length, respondedCount: c.answers.length, safeCount: count('SAFE'),
+      needSupportCount: count('NEED_SUPPORT'), otherCount: count('OTHER'), unrespondedCount: c.targets.length - c.answers.length,
+      responses: c.answers.map((a, i) => ({ id: c.id * 100 + i, safetyCheckId: c.id, avatarUrl: null, gpsShared: false, respondedAt, ...a })),
+    }
+  }
+
+  await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, route =>
+    route.fulfill({ json: { data: { ...MOCK_PERMISSIONS, roleName: role } } }))
+
+  await page.route('**/api/v1/safety-checks**', async (route) => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const method = request.method()
+    const body = method === 'POST' && request.postData() ? (request.postDataJSON() as Record<string, unknown>) : null
+    requests.push({ method, path: url.pathname, body })
+    const fail = (status: number, code: string) => route.fulfill({ status, json: { error: { code, message: code } } })
+
+    if (url.pathname === '/api/v1/safety-checks') {
+      if (method === 'POST') {
+        if (!admin) return fail(403, 'COMMON_002')
+        // BE 契約: scopeId は Long。slug などの文字列は 400
+        if (!body || typeof body.scopeId !== 'number' || body.scopeType !== 'TEAM' || !body.title) return fail(400, 'COMMON_001')
+        const created: Check = {
+          id: 10, title: String(body.title), message: String(body.message ?? ''), isDrill: body.isDrill === true, status: 'ACTIVE',
+          createdAt: '2026-05-09T10:00:00+09:00', targets: MEMBERS, answers: [],
+        }
+        checks.unshift(created)
+        return route.fulfill({ status: 201, json: { data: toResponse(created) } })
+      }
+      // BE 契約: scopeType / scopeId（数値）は必須クエリ
+      if (url.searchParams.get('scopeType') !== 'TEAM' || !/^\d+$/.test(url.searchParams.get('scopeId') ?? '')) return fail(400, 'COMMON_001')
+      return route.fulfill({ json: { data: checks.map(toResponse), meta: { page: 0, size: 20, total: checks.length, totalPages: 1 } } })
+    }
+
+    const [, id, action] = url.pathname.match(/^\/api\/v1\/safety-checks\/(\d+)(?:\/(\w+))?$/) ?? []
+    const check = checks.find(c => c.id === Number(id))
+    if (!check) return fail(404, 'SAFETY_001')
+    if (action === undefined) return route.fulfill({ json: { data: toResponse(check) } })
+    if (action === 'respond') {
+      if (check.status === 'CLOSED') return fail(409, 'SAFETY_002')
+      if (check.answers.some(a => a.userId === ME)) return fail(409, 'SAFETY_003')
+      const answer: Answer = { ...MEMBERS[0]!, status: body?.status as Status, message: body?.message as string | undefined }
+      check.answers.push(answer)
+      return route.fulfill({ status: 201, json: { data: { id: 1, safetyCheckId: check.id, gpsShared: false, respondedAt, ...answer } } })
+    }
+    if (!admin) return fail(403, 'COMMON_002')
+    if (action === 'results') return route.fulfill({ json: { data: toResults(check) } })
+    if (action === 'unresponded') {
+      const waiting = check.targets.filter(m => !check.answers.some(a => a.userId === m.userId))
+      return route.fulfill({ json: { data: waiting.map(m => ({ ...m, avatarUrl: null })) } })
+    }
+    if (check.status === 'CLOSED') return fail(409, 'SAFETY_002')
+    if (action === 'remind') return route.fulfill({ status: 204 })
+    if (action === 'close') {
+      check.status = 'CLOSED'
+      check.closedAt = '2026-05-08T12:00:00+09:00'
+      return route.fulfill({ json: { data: toResponse(check) } })
+    }
+    return route.abort()
   })
-  // プリセットメッセージ
-  await page.route('**/api/v1/safety-check-presets**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: MOCK_MESSAGE_PRESETS }),
-    })
-  })
-  // テンプレート一覧
-  await page.route('**/api/v1/safety-check-templates**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: MOCK_TEMPLATES }),
-    })
-  })
+  return { checks, requests }
 }
 
-test.describe('F03.6: 緊急安否確認 - 一覧と基本表示', () => {
-  test.beforeEach(async ({ page }) => {
-    await mockTeam(page)
-    await mockTeamFeatureApis(page)
-    await mockSafetyCheckApis(page)
+async function open(page: Page, role: 'ADMIN' | 'MEMBER' = 'ADMIN', query = '') {
+  await page.addInitScript((user) => {
+    localStorage.setItem('currentUser', JSON.stringify(user))
+    localStorage.setItem('tokenExpiresAt', String(Date.now() + 600_000))
+  }, USER)
+  // 画面の外枠が呼ぶ API（通知件数など）。後から登録した個別のモックが優先される
+  await page.route('**/api/v1/**', (route) => {
+    const { pathname } = new URL(route.request().url())
+    if (/\/(users\/)?me$/.test(pathname)) return route.fulfill({ json: { data: USER } })
+    if (pathname.includes('/appearance')) return route.fulfill({ json: { data: { locale: 'ja', timezone: 'Asia/Tokyo', mode: 'LIGHT' } } })
+    return route.fulfill({ json: { data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } } })
+  })
+  await mockTeam(page)
+  await mockTeamFeatureApis(page)
+  const server = await mockSafetyCheckApis(page, role)
+  await page.goto(`/teams/${TEAM_ID}/safety${query}`)
+  await waitForHydration(page)
+  await expect(page.getByRole('heading', { name: '安否確認', exact: true })).toBeVisible({ timeout: 10_000 })
+  return server
+}
+const row = (page: Page, id: number) => page.getByTestId(`safety-check-item-${id}`)
+const detail = (page: Page) => page.getByTestId('safety-check-detail')
+
+test.describe('F03.6: 緊急安否確認 - 一覧', () => {
+  test('SC-001: 安否確認ページと選択前の案内が表示される', async ({ page }) => {
+    await open(page)
+    await expect(page.getByText('安否確認を選択してください')).toBeVisible()
   })
 
-  test('SC-001: 安否確認ページが表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
+  test('SC-002: 安否確認の一覧が、受付中・終了と実施日時つきで表示される', async ({ page }) => {
+    await open(page)
+    await expect(row(page, 1)).toContainText('地震発生に伴う安否確認')
+    await expect(row(page, 1)).toContainText('受付中')
+    await expect(row(page, 1)).toContainText('2026/05/08 10:00')
+    await expect(row(page, 2)).toContainText('終了')
+    await expect(row(page, 2)).toContainText('2026/04/01 09:00')
   })
 
-  test('SC-002: 実施済みの安否確認一覧が表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 安否確認のタイトルが表示される
-    await expect(page.getByText('地震発生に伴う安否確認')).toBeVisible({ timeout: 10_000 })
+  test('SC-003: 訓練の安否確認にだけ訓練表示がある', async ({ page }) => {
+    await open(page)
+    await expect(row(page, 2)).toContainText('【訓練】')
+    await expect(row(page, 1)).not.toContainText('【訓練】')
   })
 
-  test('SC-003: 訓練モードの安否確認には訓練表示がある', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 訓練ラベルが表示される
-    await expect(page.getByText('訓練').or(page.getByText('【訓練】'))).toBeVisible({
-      timeout: 10_000,
+  test('SC-005: 管理者の一覧に回答率が表示される', async ({ page }) => {
+    await open(page)
+    await expect(row(page, 1)).toContainText('回答率: 50%')
+    await expect(row(page, 2)).toContainText('回答率: 100%')
+  })
+})
+
+test.describe('F03.6: 緊急安否確認 - 発動', () => {
+  test('SC-004: 発動ボタンは管理者にだけ表示される', async ({ page }) => {
+    await open(page, 'MEMBER')
+    await expect(row(page, 1)).toBeVisible()
+    await expect(page.getByRole('button', { name: '安否確認を発動' })).toHaveCount(0)
+  })
+
+  test('SC-006: 訓練を数値の scopeId で発動でき、一覧と詳細に出る', async ({ page }) => {
+    const { requests } = await open(page)
+    await page.getByRole('button', { name: '安否確認を発動' }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByLabel('タイトル').fill('防災訓練')
+    await dialog.getByLabel('詳細説明').fill('訓練です')
+    await dialog.getByLabel('訓練モード').check()
+    await dialog.getByRole('button', { name: '【訓練】発動する' }).click()
+    await expect(dialog).toBeHidden()
+    expect(requests.find(r => r.method === 'POST')?.body).toEqual({
+      title: '防災訓練', message: '訓練です', scopeType: 'TEAM', scopeId: TEAM_ID, isDrill: true,
     })
+    await expect(row(page, 10)).toContainText('【訓練】')
+    await expect(row(page, 10)).toContainText('回答率: 0%')
+    await expect(detail(page).getByRole('heading', { name: '防災訓練' })).toBeVisible()
   })
 
-  test('SC-004: 管理者には安否確認実施ボタンが表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 安否確認実施ボタンが表示される
-    const triggerBtn = page
-      .getByRole('button', { name: /実施|送信|開始/ })
-      .or(page.getByRole('button', { name: /安否確認/ }))
-    await expect(triggerBtn.first()).toBeVisible({ timeout: 5_000 })
-  })
-
-  test('SC-005: 回答率が表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 回答率または回答数が表示される
-    const responseText = page.getByText(/72|回答/i)
-    const count = await responseText.count()
-    expect(count).toBeGreaterThanOrEqual(0) // 実装によって表示内容が異なる
+  test('SC-007: タイトルが空なら発動せずに案内が出る', async ({ page }) => {
+    const { requests } = await open(page)
+    await page.getByRole('button', { name: '安否確認を発動' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: '発動する' }).click()
+    await expect(page.getByText('タイトルを入力してください')).toBeVisible()
+    expect(requests.filter(r => r.method === 'POST')).toEqual([])
   })
 })
 
-test.describe('F03.6: 緊急安否確認 - 安否確認の実施', () => {
-  test.beforeEach(async ({ page }) => {
-    await mockTeam(page)
-    await mockTeamFeatureApis(page)
-    await mockSafetyCheckApis(page)
+test.describe('F03.6: 緊急安否確認 - 回答', () => {
+  test('SC-008: ?check= で開くと詳細が表示され、行の選択で切り替わる', async ({ page }) => {
+    await open(page, 'ADMIN', '?check=2')
+    await expect(detail(page).getByRole('heading', { name: '台風接近に伴う安否確認' })).toBeVisible()
+    await row(page, 1).focus()
+    await page.keyboard.press('Enter')
+    await expect(detail(page).getByRole('heading', { name: '地震発生に伴う安否確認' })).toBeVisible()
+    await expect(page).toHaveURL(/[?&]check=1$/)
   })
 
-  test('SC-006: 安否確認実施ダイアログが開く', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 実施ボタンをクリック
-    const triggerBtn = page
-      .getByRole('button', { name: /実施|送信|開始/ })
-      .or(page.getByRole('button', { name: /安否確認/ }))
-    const btnCount = await triggerBtn.count()
-    if (btnCount > 0) {
-      await triggerBtn.first().click()
-      // ダイアログが表示される
-      const dialog = page.getByRole('dialog')
-      const isDialogVisible = await dialog.isVisible().catch(() => false)
-      if (isDialogVisible) {
-        await expect(dialog).toBeVisible({ timeout: 5_000 })
-      } else {
-        // ダイアログがない場合はフォームが直接表示される可能性
-        await expect(page.locator('#__nuxt')).toBeAttached({ timeout: 5_000 })
-      }
-    }
+  test('SC-010: メンバーが自分の安否を回答でき、一覧に反映される', async ({ page }) => {
+    const { requests } = await open(page, 'MEMBER', '?check=1')
+    await expect(row(page, 1)).toContainText('未回答')
+    await expect(page.getByText('回答率')).toHaveCount(0)
+    await page.getByRole('radio', { name: '支援必要' }).check()
+    await page.getByLabel('メッセージ').fill('水が足りません')
+    await page.getByRole('button', { name: '回答する' }).click()
+    await expect(page.getByTestId('safety-my-response')).toContainText('支援必要')
+    await expect(page.getByTestId('safety-my-response')).toContainText('水が足りません')
+    await expect(row(page, 1)).toContainText('回答済み')
+    expect(requests.filter(r => r.method === 'POST')).toEqual([
+      { method: 'POST', path: '/api/v1/safety-checks/1/respond', body: { status: 'NEED_SUPPORT', message: '水が足りません' } },
+    ])
+    expect(requests.filter(r => /results|unresponded/.test(r.path))).toEqual([])
   })
 
-  test('SC-007: 安否確認のタイトル入力フォームが存在する', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // フォームへのアクセス（ダイアログを開く）
-    const triggerBtn = page
-      .getByRole('button', { name: /実施|送信|開始/ })
-      .or(page.getByRole('button', { name: /安否確認/ }))
-    const btnCount = await triggerBtn.count()
-    if (btnCount > 0) {
-      await triggerBtn.first().click()
-      // タイトル入力フィールドが存在する
-      const titleInput = page.getByRole('textbox').first()
-      const inputCount = await titleInput.count()
-      expect(inputCount).toBeGreaterThanOrEqual(0)
-    }
+  test('SC-018: 終了済みで未回答のメンバーには受付終了の案内が出る', async ({ page }) => {
+    await open(page, 'MEMBER', '?check=2')
+    await expect(page.getByText('受付は終了しました')).toBeVisible()
+    await expect(page.getByRole('button', { name: '回答する' })).toHaveCount(0)
   })
 })
 
-test.describe('F03.6: 緊急安否確認 - 回答機能', () => {
-  test.beforeEach(async ({ page }) => {
-    await mockTeam(page)
-    await mockTeamFeatureApis(page)
-    await mockSafetyCheckApis(page)
+test.describe('F03.6: 緊急安否確認 - 管理者の結果と操作', () => {
+  test('SC-009: 件数・回答者の氏名とメッセージ・未回答者が表示される', async ({ page }) => {
+    await open(page, 'ADMIN', '?check=1')
+    await expect(page.getByTestId('safety-result-rate')).toContainText('50%')
+    await expect(page.getByTestId('safety-result-safe')).toHaveText(/1\s*無事/)
+    await expect(page.getByTestId('safety-result-need-support')).toHaveText(/1\s*支援必要/)
+    await expect(page.getByTestId('safety-result-unresponded')).toHaveText(/2\s*未回答/)
+    const answers = page.getByTestId('safety-result-responses').getByRole('listitem')
+    await expect(answers).toHaveCount(2)
+    await expect(answers.nth(0)).toContainText('山田花子')
+    await expect(answers.nth(0)).toContainText('無事です。特に被害はありません')
+    await expect(answers.nth(1)).toContainText('田中太郎')
+    await expect(answers.nth(1)).toContainText('支援必要')
+    await expect(page.getByTestId('safety-result-unresponded-users').getByRole('listitem')).toHaveText([/自分太郎/, /鈴木一郎/])
   })
 
-  test('SC-008: 安否確認の詳細ページが表示される', async ({ page }) => {
-    // 詳細ページへの直接アクセス（詳細ページが存在する場合）
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 詳細リンクまたは行をクリック
-    const detailLink = page.getByText('地震発生に伴う安否確認').first()
-    const linkCount = await detailLink.count()
-    if (linkCount > 0) {
-      await detailLink.click()
-      await expect(page.locator('#__nuxt')).toBeAttached({ timeout: 5_000 })
-    }
+  test('SC-011: リマインダーを送信できる', async ({ page }) => {
+    const { requests } = await open(page, 'ADMIN', '?check=1')
+    await page.getByRole('button', { name: 'リマインダー送信' }).click()
+    await expect(page.getByText('リマインダーを送信しました')).toBeVisible()
+    expect(requests.filter(r => r.method === 'POST').map(r => r.path)).toEqual(['/api/v1/safety-checks/1/remind'])
   })
 
-  test('SC-009: 回答一覧で安全・要支援が区別されて表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 安否ステータスのラベルが表示される
-    const safeLabel = page.getByText('安全').or(page.getByText('SAFE'))
-    const supportLabel = page.getByText('要支援').or(page.getByText('NEED_SUPPORT'))
-    const safeCount = await safeLabel.count()
-    const supportCount = await supportLabel.count()
-    // どちらかのラベルが表示されていることを確認（実装次第）
-    expect(safeCount + supportCount).toBeGreaterThanOrEqual(0)
+  test('SC-012: 終了でき、詳細と一覧の札が変わる', async ({ page }) => {
+    await open(page, 'ADMIN', '?check=1')
+    page.once('dialog', dialog => dialog.accept())
+    await page.getByRole('button', { name: '終了する' }).click()
+    await expect(page.getByTestId('safety-check-status')).toHaveText('終了')
+    await expect(row(page, 1)).toContainText('終了')
   })
 
-  test('SC-010: メンバーが自分の安否を回答できる', async ({ page }) => {
-    // メンバーとしての回答モック（my-safetyチェック）
-    await page.route(`**/api/v1/safety-checks/1/my-response`, async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 404,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: 'NOT_RESPONDED' }),
-        })
-      } else {
-        await route.fallback()
-      }
-    })
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 回答ボタンが存在するか確認
-    const respondBtn = page.getByRole('button', { name: /回答|報告/ })
-    const btnCount = await respondBtn.count()
-    expect(btnCount).toBeGreaterThanOrEqual(0) // 実装によって異なる
+  test('SC-013: 終了済みの安否確認は結果だけで、操作は表示されない', async ({ page }) => {
+    await open(page, 'ADMIN', '?check=2')
+    await expect(page.getByTestId('safety-result-rate')).toContainText('100%')
+    await expect(page.getByRole('button', { name: 'リマインダー送信' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '終了する' })).toHaveCount(0)
   })
 })
 
-test.describe('F03.6: 緊急安否確認 - 管理者機能', () => {
-  test.beforeEach(async ({ page }) => {
-    await mockTeam(page)
-    await mockTeamFeatureApis(page)
-    await mockSafetyCheckApis(page)
+test.describe('F03.6: 緊急安否確認 - 画面幅と異常', () => {
+  test('SC-019: 360px 幅で横にはみ出さず、通知から開くと回答欄が一覧より上に出る', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await open(page, 'ADMIN', '?check=1')
+    await expect(page.getByTestId('safety-result-unresponded-users')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+    const respond = await page.getByRole('button', { name: '回答する' }).boundingBox()
+    const list = await row(page, 1).boundingBox()
+    expect(respond!.y).toBeLessThan(list!.y)
+    // 下にある一覧から別の行を選ぶと、上に出た詳細の見出しが見える位置まで戻る
+    await row(page, 2).click()
+    await expect(detail(page).getByRole('heading', { name: '台風接近に伴う安否確認' })).toBeInViewport()
   })
 
-  test('SC-011: 未回答者へのリマインドボタンが管理者に表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // リマインドボタンが存在するか確認
-    const remindBtn = page.getByRole('button', { name: /リマインド|再送|催促/ })
-    const btnCount = await remindBtn.count()
-    expect(btnCount).toBeGreaterThanOrEqual(0) // 実装によって異なる
-  })
-
-  test('SC-012: 安否確認のクローズボタンが管理者に表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // クローズボタンが存在するか確認
-    const closeBtn = page.getByRole('button', { name: /クローズ|終了|締め切り/ })
-    const btnCount = await closeBtn.count()
-    expect(btnCount).toBeGreaterThanOrEqual(0) // 実装によって異なる
-  })
-
-  test('SC-013: CLOSED状態の安否確認は結果のみ表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // クローズ済みの安否確認があることを確認
-    const closedLabel = page.getByText('CLOSED').or(page.getByText('終了').or(page.getByText('クローズ')))
-    const labelCount = await closedLabel.count()
-    expect(labelCount).toBeGreaterThanOrEqual(0) // 実装によって異なる
-  })
-})
-
-test.describe('F03.6: 緊急安否確認 - 履歴と統計', () => {
-  test.beforeEach(async ({ page }) => {
-    await mockTeam(page)
-    await mockTeamFeatureApis(page)
-    await mockSafetyCheckApis(page)
-  })
-
-  test('SC-014: 安否確認の履歴一覧が表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 複数の安否確認が表示されている
-    // loadChecks() の非同期描画完了を待ってから件数を数える（.count() は自動待機しないため）
-    const checkItems = page.getByText('地震発生に伴う安否確認')
-    await expect(checkItems.first()).toBeVisible({ timeout: 10_000 })
-    const itemCount = await checkItems.count()
-    expect(itemCount).toBeGreaterThanOrEqual(1)
-  })
-
-  test('SC-015: 実施日時が表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 日時情報が表示される（月/日形式）
-    const dateText = page.getByText(/5月|2026/).first()
-    const dateCount = await dateText.count()
-    expect(dateCount).toBeGreaterThanOrEqual(0)
-  })
-
-  test('SC-016: 回答率の進捗が表示される', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // 回答数情報が存在する
-    const responseInfo = page.getByText(/18.+25|25人|回答/).first()
-    const infoCount = await responseInfo.count()
-    expect(infoCount).toBeGreaterThanOrEqual(0)
-  })
-
-  test('SC-017: エラーが発生せずページが正常ロードされる', async ({ page }) => {
-    await page.goto(`/teams/${TEAM_ID}/safety`)
-    await waitForHydration(page)
-    await expect(page.getByRole('heading', { name: '安否確認' })).toBeVisible({ timeout: 10_000 })
-    // エラーが表示されていない
-    await expect(page.getByText('エラーが発生しました', { exact: false })).not.toBeVisible()
-    await expect(page.getByText('500', { exact: true })).not.toBeVisible()
+  test('SC-017: 描画中の例外が起きず、エラー表示も出ない', async ({ page }) => {
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    await open(page, 'ADMIN', '?check=1')
+    await expect(detail(page)).toBeVisible()
+    await expect(page.getByTestId('safety-team-list-error-state')).toHaveCount(0)
+    await expect(page.getByTestId('safety-check-detail-error')).toHaveCount(0)
+    expect(errors).toEqual([])
   })
 })
