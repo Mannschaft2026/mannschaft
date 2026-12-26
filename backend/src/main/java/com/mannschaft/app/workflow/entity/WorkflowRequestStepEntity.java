@@ -17,7 +17,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
-import java.util.Collection;
 
 /**
  * ワークフロー申請ステップエンティティ。申請内の各承認ステップの状態を管理する。
@@ -51,20 +50,11 @@ public class WorkflowRequestStepEntity extends BaseEntity {
     private LocalDateTime completedAt;
 
     /**
-     * 判定に使う承認方式を返す。未保存（null）の行だけテンプレートの同じ順序のステップの方式を使い、
-     * それも無ければ全員承認（{@link ApprovalType#ALL}）とみなす（1 人の承認で通る抜け道を作らない安全側）。
-     *
-     * @param templateSteps テンプレートの現在のステップ（{@link #approvalType} があるときは参照しない）
+     * 判定に使う承認方式を返す。未保存（null）の旧行は常に全員承認（{@link ApprovalType#ALL}）とみなす。
+     * 後から編集できるテンプレートは見ない（進行中の申請の判定を変えないため）。
      */
-    public ApprovalType effectiveApprovalType(Collection<WorkflowTemplateStepEntity> templateSteps) {
-        if (approvalType != null) {
-            return approvalType;
-        }
-        return templateSteps.stream()
-                .filter(templateStep -> templateStep.getStepOrder().equals(stepOrder))
-                .map(WorkflowTemplateStepEntity::getApprovalType)
-                .findFirst()
-                .orElse(ApprovalType.ALL);
+    public ApprovalType effectiveApprovalType() {
+        return approvalType != null ? approvalType : ApprovalType.ALL;
     }
 
     /**

@@ -10,7 +10,6 @@ import com.mannschaft.app.workflow.entity.WorkflowRequestStepEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestApproverRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestStepRepository;
-import com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository;
 import com.mannschaft.app.workflow.service.WorkflowApprovalService;
 import com.mannschaft.app.workflow.service.WorkflowRequestResponseAssembler;
 import com.mannschaft.app.workflow.service.WorkflowTemplateService;
@@ -47,9 +46,6 @@ class WorkflowApprovalServiceTest {
 
     @Mock
     private WorkflowRequestApproverRepository approverRepository;
-
-    @Mock
-    private WorkflowTemplateStepRepository templateStepRepository;
 
     @Mock
     private WorkflowTemplateService templateService;
@@ -91,7 +87,7 @@ class WorkflowApprovalServiceTest {
                     .templateId(TEMPLATE_ID).scopeType("TEAM").scopeId(1L)
                     .title("テスト").requestedBy(1L).build();
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
 
             // When & Then
@@ -112,7 +108,7 @@ class WorkflowApprovalServiceTest {
                     .requestId(REQUEST_ID).stepOrder(1).approvalType(ApprovalType.ALL).build();
             step.startProgress();
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(step));
@@ -140,7 +136,7 @@ class WorkflowApprovalServiceTest {
                     .requestStepId(STEP_ID).approverUserId(USER_ID).build();
             approver.approve("OK", null);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(step));
@@ -167,7 +163,7 @@ class WorkflowApprovalServiceTest {
             WorkflowRequestApproverEntity approver = WorkflowRequestApproverEntity.builder()
                     .requestStepId(STEP_ID).approverUserId(USER_ID).build();
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(step));
@@ -188,7 +184,7 @@ class WorkflowApprovalServiceTest {
             // Given
             ApprovalDecisionRequest request = new ApprovalDecisionRequest("APPROVED", null, null);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.empty());
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.empty());
 
             // When & Then
             assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty()))
@@ -214,7 +210,7 @@ class WorkflowApprovalServiceTest {
                     "TEAM", 1L, "休暇申請", "REJECTED", 1L, null, 1,
                     null, null, null, null, null, null, List.of(), false);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(step));
@@ -255,7 +251,7 @@ class WorkflowApprovalServiceTest {
                     "TEAM", 1L, "休暇申請", "IN_PROGRESS", 1L, null, 2,
                     null, null, null, null, null, null, List.of(), false);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(currentStep));
@@ -297,7 +293,7 @@ class WorkflowApprovalServiceTest {
                     "TEAM", 1L, "休暇申請", "APPROVED", 1L, null, 1,
                     null, null, null, null, null, null, List.of(), false);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(currentStep));
@@ -336,7 +332,7 @@ class WorkflowApprovalServiceTest {
                     "TEAM", 1L, "休暇申請", "APPROVED", 1L, null, 1,
                     null, null, null, null, null, null, List.of(), false);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(currentStep));

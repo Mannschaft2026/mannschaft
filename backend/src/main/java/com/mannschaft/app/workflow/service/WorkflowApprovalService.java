@@ -17,13 +17,11 @@ import com.mannschaft.app.workflow.entity.WorkflowRequestStepEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestApproverRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestStepRepository;
-import com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -38,7 +36,6 @@ public class WorkflowApprovalService {
     private final WorkflowRequestRepository requestRepository;
     private final WorkflowRequestStepRepository requestStepRepository;
     private final WorkflowRequestApproverRepository approverRepository;
-    private final WorkflowTemplateStepRepository templateStepRepository;
     private final WorkflowTemplateService templateService;
     private final WorkflowRequestResponseAssembler responseAssembler;
     /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
@@ -52,6 +49,9 @@ public class WorkflowApprovalService {
      * 非所属者には 404（REQUEST_NOT_FOUND）で存在秘匿する（申請ID列挙・なりすまし承認の根治）。
      * その上で、現在ステップの指定承認者でなければ 403（NOT_APPROVER）。</p>
      *
+     * <p>同じステップの承認者が同時に判断しても互いの判断を数え落とさないよう、最初の照会で申請の行をロックして
+     * 直列化する。これより前に照会を足さないこと（{@link WorkflowRequestRepository#findByIdForUpdate} 参照）。</p>
+     *
      * @param requestId 申請ID
      * @param userId    承認者ユーザーID
      * @param request   判断リクエスト
@@ -61,7 +61,7 @@ public class WorkflowApprovalService {
     @Transactional
     public WorkflowRequestResponse decide(Long requestId, Long userId, ApprovalDecisionRequest request,
                                           Optional<OwnedSeal> ownedSeal) {
-        WorkflowRequestEntity requestEntity = requestRepository.findById(requestId)
+        WorkflowRequestEntity requestEntity = requestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND));
 
         String canonicalScope = WorkflowScopes.canonical(requestEntity.getScopeType());
@@ -134,7 +134,7 @@ public class WorkflowApprovalService {
      */
     private void evaluateStepCompletion(WorkflowRequestEntity requestEntity,
                                          WorkflowRequestStepEntity currentStep) {
-        ApprovalType approvalType = resolveApprovalType(requestEntity, currentStep);
+        ApprovalType approvalType = currentStep.effectiveApprovalType();
         long totalApprovers = approverRepository.countByRequestStepId(currentStep.getId());
         long approvedCount = approverRepository.countByRequestStepIdAndDecision(
                 currentStep.getId(), ApproverDecision.APPROVED);
@@ -176,11 +176,5 @@ public class WorkflowApprovalService {
                 requestEntity.approve();
             }
         }
-    }
-
-    /** 判定に使う承認方式。テンプレートのステップは、方式が未保存の旧行のときだけ参照する。 */
-    private ApprovalType resolveApprovalType(WorkflowRequestEntity requestEntity, WorkflowRequestStepEntity step) {
-        return step.effectiveApprovalType(step.getApprovalType() != null ? List.of()
-                : templateStepRepository.findByTemplateIdOrderByStepOrderAsc(requestEntity.getTemplateId()));
     }
 }

@@ -53,8 +53,8 @@ public enum WorkflowErrorCode implements ErrorCode {
     /** 電子印鑑が必要 */
     SEAL_REQUIRED("WORKFLOW_014", "このワークフローには電子印鑑が必要です", Severity.WARN),
 
-    /** 楽観的排他制御エラー */
-    OPTIMISTIC_LOCK_CONFLICT("WORKFLOW_015", "データが他のユーザーによって更新されています", Severity.ERROR),
+    /** 楽観的排他制御エラー（409） */
+    OPTIMISTIC_LOCK_CONFLICT("WORKFLOW_015", "データが他のユーザーによって更新されています", Severity.WARN),
 
     /** 提出しようとしたテンプレートに承認ステップが無い、または段の順序が連番でない（409） */
     TEMPLATE_STEPS_NOT_READY("WORKFLOW_016", "このテンプレートには承認ステップが正しく設定されていないため、提出できません", Severity.WARN),

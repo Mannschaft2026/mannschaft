@@ -159,6 +159,7 @@ public class WorkflowRequestService {
     public WorkflowRequestResponse createRequestAsUser(String scopeType, Long scopeId, Long actorUserId,
                                                        CreateWorkflowRequestRequest request) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
+        WorkflowFieldValues.requireValidJson(request.getFieldValues());
         return createRequest(scopeType, scopeId, actorUserId, request);
     }
 
@@ -229,6 +230,8 @@ public class WorkflowRequestService {
         if (entity.getStatus() != WorkflowStatus.DRAFT) {
             throw new BusinessException(WorkflowErrorCode.INVALID_STATUS_TRANSITION);
         }
+
+        WorkflowFieldValues.requireValidJson(request.getFieldValues());
 
         entity.updateTitle(request.getTitle());
         entity.updateFieldValues(request.getFieldValues());

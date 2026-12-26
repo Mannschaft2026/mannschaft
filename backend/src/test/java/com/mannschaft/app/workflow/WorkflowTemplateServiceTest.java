@@ -78,7 +78,7 @@ class WorkflowTemplateServiceTest {
     private WorkflowTemplateEntity createActiveTemplate() {
         return WorkflowTemplateEntity.builder()
                 .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).name("承認フロー")
-                .createdBy(USER_ID).build();
+                .createdBy(USER_ID).version(1L).build();
     }
 
     private TemplateStepRequest approverStep() {
@@ -167,7 +167,7 @@ class WorkflowTemplateServiceTest {
 
             given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
-            given(templateRepository.save(entity)).willReturn(entity);
+            given(templateRepository.saveAndFlush(entity)).willReturn(entity);
             given(stepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID)).willReturn(List.of());
             given(fieldRepository.findByTemplateIdOrderBySortOrderAsc(TEMPLATE_ID)).willReturn(List.of());
             given(workflowMapper.toTemplateDetailResponse(entity, List.of(), List.of())).willReturn(response);
@@ -194,7 +194,7 @@ class WorkflowTemplateServiceTest {
 
             given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
-            given(templateRepository.save(entity)).willReturn(entity);
+            given(templateRepository.saveAndFlush(entity)).willReturn(entity);
             given(stepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID)).willReturn(List.of());
             given(fieldRepository.findByTemplateIdOrderBySortOrderAsc(TEMPLATE_ID)).willReturn(List.of());
             given(workflowMapper.toTemplateDetailResponse(entity, List.of(), List.of())).willReturn(response);

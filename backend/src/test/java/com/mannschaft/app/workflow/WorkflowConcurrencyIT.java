@@ -186,7 +186,7 @@ class WorkflowConcurrencyIT extends AbstractMySqlIntegrationTest {
             assertThat(System.nanoTime()).as("後の操作がロック待ちにも完了にもならない: %s",
                     Arrays.toString(thread.getStackTrace())).isLessThan(deadline);
             boolean waiting = Arrays.stream(thread.getStackTrace())
-                    .anyMatch(frame -> frame.getClassName().startsWith("com.mysql.cj.protocol.ReadAheadInputStream"));
+                    .anyMatch(frame -> frame.getClassName().startsWith("com.mysql.cj.protocol.a.NativeProtocol"));
             waitingSamples = waiting ? waitingSamples + 1 : 0;
             try {
                 Thread.sleep(50);

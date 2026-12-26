@@ -160,6 +160,8 @@ public class WorkflowTemplateService {
      * <p>認可: entity 由来スコープの ADMIN/DEPUTY_ADMIN のみ（403）。
      * パスと不一致の templateId は 404 で存在秘匿（BOLA対策）。</p>
      *
+     * <p>{@code request.version} が現在の値と食い違えば 409（{@code OPTIMISTIC_LOCK_CONFLICT}）で拒む。</p>
+     *
      * @param scopeType   スコープ種別
      * @param scopeId     スコープID
      * @param templateId  テンプレートID
@@ -172,6 +174,9 @@ public class WorkflowTemplateService {
                                                     Long actorUserId, UpdateWorkflowTemplateRequest request) {
         WorkflowTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
         checkAdminOnEntityScope(actorUserId, entity);
+        if (!entity.getVersion().equals(request.getVersion())) {
+            throw new BusinessException(WorkflowErrorCode.OPTIMISTIC_LOCK_CONFLICT);
+        }
         validateSteps(entity.getScopeType(), entity.getScopeId(), request.getSteps());
 
         entity.update(
@@ -232,7 +237,8 @@ public class WorkflowTemplateService {
         WorkflowTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
         checkAdminOnEntityScope(actorUserId, entity);
         entity.activate();
-        WorkflowTemplateEntity saved = templateRepository.save(entity);
+        // 応答の version を更新後の値にする（続けて編集したときに誤って競合にしない）
+        WorkflowTemplateEntity saved = templateRepository.saveAndFlush(entity);
         List<WorkflowTemplateStepEntity> steps = stepRepository.findByTemplateIdOrderByStepOrderAsc(templateId);
         List<WorkflowTemplateFieldEntity> fields = fieldRepository.findByTemplateIdOrderBySortOrderAsc(templateId);
         log.info("ワークフローテンプレート有効化: templateId={}", templateId);
@@ -256,7 +262,8 @@ public class WorkflowTemplateService {
         WorkflowTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
         checkAdminOnEntityScope(actorUserId, entity);
         entity.deactivate();
-        WorkflowTemplateEntity saved = templateRepository.save(entity);
+        // 応答の version を更新後の値にする（続けて編集したときに誤って競合にしない）
+        WorkflowTemplateEntity saved = templateRepository.saveAndFlush(entity);
         List<WorkflowTemplateStepEntity> steps = stepRepository.findByTemplateIdOrderByStepOrderAsc(templateId);
         List<WorkflowTemplateFieldEntity> fields = fieldRepository.findByTemplateIdOrderBySortOrderAsc(templateId);
         log.info("ワークフローテンプレート無効化: templateId={}", templateId);
