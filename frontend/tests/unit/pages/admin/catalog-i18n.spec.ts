@@ -9,17 +9,21 @@ import StoragePlansPage from '~/pages/admin/storage-plans.vue'
  * 壁紙・ストレージプランの画面のうち、BE の API が無い・契約が合わないため実機で通せない部分の
  * 文言を確かめる（CMP-260905-2214）。
  */
-const { api, notice } = vi.hoisted(() => ({
+const { api, notice, confirmAction } = vi.hoisted(() => ({
   api: {
     getStoragePlans: vi.fn(), createStoragePlan: vi.fn(), updateStoragePlan: vi.fn(), deleteStoragePlan: vi.fn(),
     getStorageUsage: vi.fn(),
     getTemplateWallpapers: vi.fn(), createTemplateWallpaper: vi.fn(), deleteTemplateWallpaper: vi.fn(),
+    uploadTemplateWallpaperImage: vi.fn(), updateTemplateWallpaperStatus: vi.fn(), getWallpaperTemplateOptions: vi.fn(),
   },
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
+  confirmAction: vi.fn(),
 }))
 mockNuxtImport('useStoragePlanApi', () => () => api)
 mockNuxtImport('useSystemAdminApi', () => () => api)
+mockNuxtImport('useTemplateWallpaperApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction }))
 
 const plan = {
   id: 1, name: 'P', freeQuotaBytes: 1024, monthlyPrice: 100, yearlyPrice: 1000, overageUnitPrice: 5, hardCapBytes: 2048,
@@ -108,7 +112,7 @@ describe('管理画面（壁紙・ストレージプラン）の表示言語', (
       data: [{ ...wallpaper, id: 1, name: 'A', active: true }, { ...wallpaper, id: 2, name: 'B', active: false }],
     })
     await mount(SeasonalWallpapersPage)
-    expect(wrapper!.findAll('.p-tag').map((tag) => tag.text()).filter((text) => text !== 'SEASONAL')).toEqual(states)
+    expect(wrapper!.findAll('.p-tag:not([data-testid="wallpaper-category"])').map((tag) => tag.text())).toEqual(states)
     expect(wrapper!.text()).toContain(order)
     const toggle = async (index: number) => {
       await wrapper!.findAll('input[role="switch"]')[index]!.trigger('change')
@@ -117,7 +121,7 @@ describe('管理画面（壁紙・ストレージプラン）の表示言語', (
     await toggle(0)
     await toggle(1)
     expect(messages(notice.success)).toEqual(done)
-    api.deleteTemplateWallpaper.mockRejectedValue(new Error('x'))
+    api.updateTemplateWallpaperStatus.mockRejectedValue(new Error('x'))
     await toggle(0)
     expect(messages(notice.error)).toEqual([failed])
   })
@@ -125,35 +129,49 @@ describe('管理画面（壁紙・ストレージプラン）の表示言語', (
   it.each([
     {
       locale: 'ja', create: '新規作成', submit: '作成', empty: '壁紙が登録されていません', deleted: '壁紙を削除しました',
-      failed: ['削除に失敗しました', '名前と画像は必須です', '作成に失敗しました', '壁紙一覧の取得に失敗しました'],
+      categories: ['デフォルト', 'シーズナル', 'ファン'], loadFailed: '壁紙一覧の取得に失敗しました',
+      confirm: { header: '壁紙の削除', message: '「A」を削除します。元に戻せません。よろしいですか？' },
+      inline: ['壁紙名を入力してください', '画像を選択してください', 'テンプレートを選択してください'],
+      failed: ['削除に失敗しました'],
     },
     {
       locale: 'en', create: 'Create new', submit: 'Create', empty: 'No wallpapers registered', deleted: 'Wallpaper deleted',
-      failed: ['Failed to delete', 'A name and an image are required', 'Failed to create', 'Failed to load wallpapers'],
+      categories: ['Default', 'Seasonal', 'Fun'], loadFailed: 'Failed to load wallpapers',
+      confirm: { header: 'Delete wallpaper', message: 'Delete "A"? This cannot be undone.' },
+      inline: ['Enter a wallpaper name', 'Select an image', 'Select a template'],
+      failed: ['Failed to delete'],
     },
-  ] as const)('$locale: 壁紙の削除・未入力・失敗の通知', async ({ locale, create, submit, empty, deleted, failed }) => {
+  ] as const)('$locale: 壁紙のカテゴリ・削除確認・未入力・取得失敗', async ({
+    locale, create, submit, empty, deleted, categories, loadFailed, confirm, inline, failed,
+  }) => {
     await useNuxtApp().$i18n.setLocale(locale)
-    api.getTemplateWallpapers.mockResolvedValue({ data: [{ ...wallpaper, id: 1, name: 'A', active: true }] })
+    confirmAction.mockReset()
+    const rows = (['DEFAULT', 'SEASONAL', 'FUN'] as const).map((category, index) => ({
+      ...wallpaper, category, id: index + 1, name: index === 0 ? 'A' : `B${index}`, active: true,
+    }))
+    api.getTemplateWallpapers.mockResolvedValue({ data: rows })
     await mount(SeasonalWallpapersPage)
-    const remove = () => press(wrapper!.find('.pi-trash').element.closest('button'))
+    expect(wrapper!.findAll('[data-testid="wallpaper-category"]').map((tag) => tag.text())).toEqual(categories)
+    const remove = async () => {
+      await press(wrapper!.find('[data-testid="wallpaper-delete"]').element)
+      const options = confirmAction.mock.calls.at(-1)![0]
+      expect(options).toMatchObject(confirm)
+      await options.onAccept()
+      await flushPromises()
+    }
     await remove()
     expect(messages(notice.success)).toEqual([deleted])
     api.deleteTemplateWallpaper.mockRejectedValue(new Error('x'))
     await remove()
+    expect(messages(notice.error)).toEqual(failed)
 
     await press(labelled(wrapper!.element, create))
     await press(labelled(dialog(), submit))
-    await type('N')
-    const file = dialog().querySelector<HTMLInputElement>('input[type="file"]')!
-    Object.defineProperty(file, 'files', { value: [new File(['a'], 'a.png', { type: 'image/png' })] })
-    file.dispatchEvent(new Event('change'))
-    await vi.waitFor(() => expect(dialog().querySelector('img')).not.toBeNull())
-    api.createTemplateWallpaper.mockRejectedValue(new Error('x'))
-    await press(labelled(dialog(), submit))
+    for (const text of inline) expect(dialog().textContent).toContain(text)
 
     api.getTemplateWallpapers.mockRejectedValue(new Error('x'))
     await mount(SeasonalWallpapersPage)
-    expect(wrapper!.text()).toContain(empty)
-    expect(messages(notice.error)).toEqual(failed)
+    expect(wrapper!.text()).toContain(loadFailed)
+    expect(wrapper!.text()).not.toContain(empty)
   })
 })
