@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   BulletinThreadResponse,
   BulletinReader,
@@ -30,21 +31,11 @@ export function useBulletinThreads() {
   const api = useApi()
   const { uploadFile: uploadAttachment } = useBulletinAttachments()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) {
-        query.set(key, String(value))
-      }
-    }
-    return query.toString()
-  }
-
   // === Threads ===
   async function getThreads(params: ThreadListParams) {
     // VILLAGE スコープ: scope_id=0 + scope_village_id=UUID（設計書 §3.12.1）
     const isVillage = params.scopeType === 'VILLAGE'
-    const qs = buildQuery({
+    const qs = buildApiQuery({
       scope_type: params.scopeType,
       scope_id: isVillage ? 0 : params.scopeId,
       ...(isVillage ? { scope_village_id: params.scopeId } : {}),

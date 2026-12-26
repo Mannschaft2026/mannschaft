@@ -1,7 +1,4 @@
-/**
- * チャット API 用の URLSearchParams ビルダー（内部ヘルパ）。
- * undefined / null の値はクエリに含めない。
- */
+/** BEのカーソル情報をチャットの表示契約へ写す。 */
 export function mapCursorMeta(meta?: { nextCursor?: string | null; hasNext?: boolean }): {
   nextCursor: string | null
   hasMore: boolean
@@ -10,12 +7,4 @@ export function mapCursorMeta(meta?: { nextCursor?: string | null; hasNext?: boo
   return { nextCursor: meta?.nextCursor ?? null, hasMore: meta?.hasNext ?? false }
 }
 
-export function buildQuery(params: Record<string, unknown>): string {
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(params)) {
-    if (value !== undefined && value !== null) {
-      query.set(key, String(value))
-    }
-  }
-  return query.toString()
-}
+export { buildApiQuery as buildQuery } from '~/utils/apiQuery'

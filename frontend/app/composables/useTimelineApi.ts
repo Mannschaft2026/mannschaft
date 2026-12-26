@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   TimelineFeedResponse,
   TimelinePostDetailResponse,
@@ -29,22 +30,12 @@ interface SearchParams {
 export function useTimelineApi() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) {
-        query.set(key, String(value))
-      }
-    }
-    return query.toString()
-  }
-
   // === Feed ===
   async function getFeed(params: FeedParams) {
     // VILLAGE スコープ: scopeId=0 + scopeVillageId=UUID（設計書 §3.12.2）
     // BE @RequestParam はcamelCase（プロジェクト規約）
     const isVillage = params.scopeType === 'VILLAGE'
-    const qs = buildQuery({
+    const qs = buildApiQuery({
       scopeType: params.scopeType,
       scopeId: isVillage ? 0 : params.scopeId,
       ...(isVillage ? { scopeVillageId: params.scopeId } : {}),
@@ -56,18 +47,18 @@ export function useTimelineApi() {
   }
 
   async function getMyTimeline(cursor?: number, limit?: number) {
-    const qs = buildQuery({ cursor, limit })
+    const qs = buildApiQuery({ cursor, limit })
     return api<TimelineFeedResponse>(`/api/v1/timeline/my?${qs}`)
   }
 
   async function getUserPosts(userId: number, params?: Record<string, unknown>) {
-    const qs = buildQuery(params || {})
+    const qs = buildApiQuery(params || {})
     return api<TimelineFeedResponse>(`/api/v1/timeline/users/${userId}/posts?${qs}`)
   }
 
   async function searchPosts(params: SearchParams) {
     // BE @RequestParam はcamelCase（プロジェクト規約）
-    const qs = buildQuery({
+    const qs = buildApiQuery({
       scopeType: params.scopeType,
       scopeId: params.scopeId,
       q: params.q,
@@ -129,7 +120,7 @@ export function useTimelineApi() {
   }
 
   async function getReplies(postId: number, cursor?: number, limit?: number) {
-    const qs = buildQuery({ cursor, limit })
+    const qs = buildApiQuery({ cursor, limit })
     return api<TimelineFeedResponse>(`/api/v1/timeline/posts/${postId}/replies?${qs}`)
   }
 
@@ -171,7 +162,7 @@ export function useTimelineApi() {
   }
 
   async function getBookmarks(cursor?: number, limit?: number) {
-    const qs = buildQuery({ cursor, limit })
+    const qs = buildApiQuery({ cursor, limit })
     return api<TimelineFeedResponse>(`/api/v1/timeline/bookmarks?${qs}`)
   }
 
@@ -196,7 +187,7 @@ export function useTimelineApi() {
    * BE に必須パラメータが届かず必ず失敗する死んだ呼び出しになっていた（呼び出し元ゼロで露見していなかった）。
    */
   async function removeMute(params: { mutedType: TimelineMutedType, mutedId: number }) {
-    const qs = buildQuery({ mutedType: params.mutedType, mutedId: params.mutedId })
+    const qs = buildApiQuery({ mutedType: params.mutedType, mutedId: params.mutedId })
     return api(`/api/v1/timeline/mutes?${qs}`, { method: 'DELETE' })
   }
 
@@ -226,12 +217,12 @@ export function useTimelineApi() {
 
   // === Drafts / Scheduled ===
   async function getDrafts(cursor?: number) {
-    const qs = buildQuery({ cursor })
+    const qs = buildApiQuery({ cursor })
     return api<TimelineFeedResponse>(`/api/v1/timeline/drafts?${qs}`)
   }
 
   async function getScheduledPosts(cursor?: number) {
-    const qs = buildQuery({ cursor })
+    const qs = buildApiQuery({ cursor })
     return api<TimelineFeedResponse>(`/api/v1/timeline/scheduled?${qs}`)
   }
 
@@ -247,7 +238,7 @@ export function useTimelineApi() {
 
   // === Timeline Digest ===
   async function getDigests(params?: Record<string, unknown>) {
-    const qs = buildQuery(params || {})
+    const qs = buildApiQuery(params || {})
     return api(`/api/v1/timeline-digest?${qs}`)
   }
 

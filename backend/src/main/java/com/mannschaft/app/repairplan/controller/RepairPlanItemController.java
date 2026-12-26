@@ -32,8 +32,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Locale;
 import java.util.UUID;
+
+import static com.mannschaft.app.repairplan.controller.RepairPlanScopeNormalizer.normalizeScope;
 
 /**
  * 修繕計画項目 CRUD コントローラ（F08.8 Phase 1 案5）。
@@ -148,24 +149,6 @@ public class RepairPlanItemController {
         Long version = parseIfMatch(ifMatch);
         service.softDelete(id, userId, organizationId, normalizeScope(scopeType), scopeId, version);
         return ResponseEntity.noContent().build();
-    }
-
-    /**
-     * URL の {@code {scopeType}} を {@code TEAM} / {@code ORGANIZATION} に正規化する。
-     * 大文字小文字や省略形（{@code team}, {@code teams}, {@code organization}, {@code organizations}）を受け付ける。
-     */
-    private static String normalizeScope(String raw) {
-        if (raw == null) {
-            throw new BusinessException(RepairPlanErrorCode.INVALID_SCOPE);
-        }
-        String upper = raw.toUpperCase(Locale.ROOT);
-        if (upper.equals("TEAM") || upper.equals("TEAMS")) {
-            return "TEAM";
-        }
-        if (upper.equals("ORGANIZATION") || upper.equals("ORGANIZATIONS") || upper.equals("ORG") || upper.equals("ORGS")) {
-            return "ORGANIZATION";
-        }
-        throw new BusinessException(RepairPlanErrorCode.INVALID_SCOPE);
     }
 
     /**

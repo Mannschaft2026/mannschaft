@@ -1,10 +1,8 @@
 package com.mannschaft.app.repairplan.controller;
 
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
-import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.PinToCorkboardRequest;
 import com.mannschaft.app.repairplan.dto.PinToCorkboardResponse;
 import com.mannschaft.app.repairplan.dto.PublishAsAnnouncementRequest;
@@ -30,8 +28,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
+
+import static com.mannschaft.app.repairplan.controller.RepairPlanScopeNormalizer.normalizeScope;
 
 /**
  * 修繕シミュレーションシナリオ コントローラ（F08.8 Phase 2）。
@@ -157,23 +156,5 @@ public class RepairPlanScenarioController {
         PinToCorkboardResponse result = service.pinToCorkboard(
                 scenarioId, organizationId, request, userId);
         return ResponseEntity.ok(ApiResponse.of(result));
-    }
-
-    /**
-     * URL の {@code {scopeType}} を正規化する。
-     */
-    private static String normalizeScope(String raw) {
-        if (raw == null) {
-            throw new BusinessException(RepairPlanErrorCode.INVALID_SCOPE);
-        }
-        String upper = raw.toUpperCase(Locale.ROOT);
-        if (upper.equals("TEAM") || upper.equals("TEAMS")) {
-            return "TEAM";
-        }
-        if (upper.equals("ORGANIZATION") || upper.equals("ORGANIZATIONS")
-                || upper.equals("ORG") || upper.equals("ORGS")) {
-            return "ORGANIZATION";
-        }
-        throw new BusinessException(RepairPlanErrorCode.INVALID_SCOPE);
     }
 }

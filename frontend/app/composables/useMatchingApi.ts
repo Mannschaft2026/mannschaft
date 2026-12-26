@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   MatchRequestResponse,
   MatchProposalResponse,
@@ -13,18 +14,10 @@ import type { PagedResponse } from '~/types/api'
 export function useMatchingApi() {
   const api = useApi()
 
-  function qs(params: Record<string, unknown>): string {
-    const q = new URLSearchParams()
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== null) q.set(k, String(v))
-    }
-    return q.toString()
-  }
-
   // === Requests ===
   async function searchRequests(params: MatchRequestSearchParams) {
     return api<{ data: MatchRequestResponse[]; meta: Record<string, unknown> }>(
-      `/api/v1/matching/requests?${qs(params as Record<string, unknown>)}`,
+      `/api/v1/matching/requests?${buildApiQuery(params as Record<string, unknown>)}`,
     )
   }
   async function getRequest(id: number) {
@@ -32,7 +25,7 @@ export function useMatchingApi() {
   }
   async function getTeamRequests(teamId: string | number, params: { page?: number; size?: number } = {}) {
     return api<PagedResponse<MatchRequestResponse>>(
-      `/api/v1/teams/${teamId}/matching/requests?${qs(params)}`,
+      `/api/v1/teams/${teamId}/matching/requests?${buildApiQuery(params)}`,
     )
   }
   async function createRequest(teamId: string, body: Record<string, unknown>) {
@@ -60,7 +53,7 @@ export function useMatchingApi() {
   }
   async function getProposals(requestId: number, params: { page?: number; size?: number } = {}) {
     return api<PagedResponse<MatchProposalResponse>>(
-      `/api/v1/matching/requests/${requestId}/proposals?${qs(params)}`,
+      `/api/v1/matching/requests/${requestId}/proposals?${buildApiQuery(params)}`,
     )
   }
   async function getTeamProposals(teamId: string) {
