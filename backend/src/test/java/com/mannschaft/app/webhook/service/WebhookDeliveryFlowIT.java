@@ -289,7 +289,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         assertThat(sender.sent).extracting(ClaimedWebhookDelivery::eventId).containsOnly(sender.sent.get(0).eventId());
         assertThat(sender.sent).extracting(ClaimedWebhookDelivery::payload).containsOnly(sender.sent.get(0).payload());
         assertThat(row(endpoint)).containsEntry("delivery_status", "FAILED").containsEntry("response_status", 500)
-                .containsEntry("error_message", WebhookDeliveryFailure.HTTP_STATUS.message());
+                .containsEntry("error_message", WebhookDeliveryFailure.HTTP_STATUS.name());
         assertThat(failureCount(endpoint)).isEqualTo(1);
     }
 
@@ -344,7 +344,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         assertThat(sender.sent).isEmpty();
         assertThat(rows(endpoint)).hasSize(2).allSatisfy(row -> assertThat(row)
                 .containsEntry("delivery_status", "FAILED")
-                .containsEntry("error_message", WebhookDeliveryFailure.NO_LONGER_DELIVERABLE.message()));
+                .containsEntry("error_message", WebhookDeliveryFailure.NO_LONGER_DELIVERABLE.name()));
         assertThat(failureCount(endpoint)).isEqualTo(countBefore);
     }
 
@@ -380,7 +380,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         assertThat(sender.sent).isEmpty();
         assertThat(rows(endpoint)).hasSize(4).allSatisfy(row -> assertThat(row)
                 .containsEntry("delivery_status", "FAILED")
-                .containsEntry("error_message", WebhookDeliveryFailure.NO_LONGER_DELIVERABLE.message()));
+                .containsEntry("error_message", WebhookDeliveryFailure.NO_LONGER_DELIVERABLE.name()));
         assertThat(failureCount(endpoint)).isEqualTo(countBefore);
     }
 
@@ -440,7 +440,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
 
         assertThat(sender.sent).extracting(ClaimedWebhookDelivery::logId).containsExactly(edge);
         assertThat(rowById(expired)).containsEntry("delivery_status", "FAILED")
-                .containsEntry("error_message", WebhookDeliveryFailure.EXPIRED.message());
+                .containsEntry("error_message", WebhookDeliveryFailure.EXPIRED.name());
         assertThat(failureCount(endpoint)).isZero();
     }
 
@@ -458,7 +458,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
         drain();
         assertThat(sender.sent).isEmpty();
         assertThat(rowById(id)).containsEntry("delivery_status", "FAILED")
-                .containsEntry("error_message", WebhookDeliveryFailure.EXPIRED.message());
+                .containsEntry("error_message", WebhookDeliveryFailure.EXPIRED.name());
     }
 
     @ParameterizedTest
@@ -473,7 +473,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
 
         assertThat(sender.sent).isEmpty();
         assertThat(row(endpoint)).containsEntry("delivery_status", "FAILED")
-                .containsEntry("error_message", WebhookDeliveryFailure.ENDPOINT_STOPPED.message());
+                .containsEntry("error_message", WebhookDeliveryFailure.ENDPOINT_STOPPED.name());
         assertThat(failureCount(endpoint)).isZero();
     }
 
@@ -525,7 +525,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
                 + "WHERE id = ?", Boolean.class, endpoint)).isTrue();
         for (Long id : List.of(waiting, retrying)) {
             assertThat(rowById(id)).containsEntry("delivery_status", "FAILED").containsEntry("next_attempt_at", null)
-                    .containsEntry("error_message", WebhookDeliveryFailure.ENDPOINT_STOPPED.message());
+                    .containsEntry("error_message", WebhookDeliveryFailure.ENDPOINT_STOPPED.name());
         }
         assertThat(rowById(otherWaiting)).as("ほかの宛先は変えない").containsEntry("delivery_status", "PENDING");
 
@@ -670,7 +670,7 @@ class WebhookDeliveryFlowIT extends AbstractMySqlIntegrationTest {
                 .drain(() -> { });
 
         assertThat(row(endpoint)).containsEntry("delivery_status", "RETRYING")
-                .containsEntry("error_message", WebhookDeliveryFailure.BLOCKED_ADDRESS.message());
+                .containsEntry("error_message", WebhookDeliveryFailure.BLOCKED_ADDRESS.name());
         assertThat(row(endpoint).toString()).doesNotContain("url-secret", "127.0.0.1", "signing-secret");
     }
 

@@ -4,7 +4,8 @@
  * API モックなし。実 BE・実 FE・実際の HTTPS 受信先（helpers/webhook-receiver.mjs）で次を確かめる。
  *   1. チーム・組織で、画面から登録した宛先へ4種類の出来事が届く。署名を生バイトから検算し、本文は決めた項目だけを持つ
  *   2. 送らないもの（下書き・管理者限定・対象者限定・個人・中身の変わらない保存・役割の変更・別のチーム・購読外）は届かない
- *   3. 失敗は同じ event_id で再送され、画面に状態・回数・次の時刻が出る。使い切ると失敗になり、画面から再送できる
+ *   3. 失敗は同じ event_id で再送され、画面に状態・理由・回数・次の時刻が出る。使い切ると失敗になり、画面から再送できる
+ *      見せられなくなった分は送らずに終え、その理由が出る
  *   4. ロール横断: ADMIN 以外は画面を開けず、権限の無い利用者は一覧・配信ログ・再送の API も拒否される
  *
  * 対象の操作は画面から行う。API はログイン、前提の作成（既存の予定など）、画面に入口の無い公開範囲の指定、後始末に使う。
@@ -38,6 +39,7 @@ const DEPUTY = mail('e2e-dummy-2')
 const OTHER_TEAM_ADMIN = mail('e2e-dummy-6')
 
 const outgoing = messages('ja', 'webhook').outgoing!
+const reasons = outgoing.failure_reason as unknown as Record<string, string>
 const b = button('ja')
 const run = Date.now()
 
@@ -361,7 +363,8 @@ test('失敗は同じ event_id で再送され、使い切ると失敗になり�
   let entries = await openLogs(admin, 'teams', slug, endpoint)
   await expect(entries.first()).toContainText(outgoing.retry_waiting!)
   await expect(entries.first()).toContainText('HTTP 500')
-  await expect(entries.first()).toContainText(outgoing.retry_count!.replace('{count}', '1'))
+  await expect(entries.first()).toContainText(outgoing.retry_count!.replace('{count}', '0'))
+  await expect(entries.first()).toContainText(reasons.http_status!)
   await expect(entries.first()).toContainText(outgoing.next_attempt!.replace('{date}', ''))
   await shot(admin, info, 'retry-waiting')
   await respondWith(endpoint.path, { status: 200 })
@@ -393,14 +396,31 @@ test('失敗は同じ event_id で再送され、使い切ると失敗になり�
   entries = await openLogs(admin, 'teams', slug, endpoint)
   await expect(entries.first()).toContainText(outgoing.failed!)
   await expect(entries.first()).toContainText('HTTP 302')
+  await expect(entries.first()).toContainText(reasons.http_status!)
+  await expect(entries.first()).toContainText(outgoing.retry_count!.replace('{count}', '3'))
   await shot(admin, info, 'failed')
   await named(entries.first(), outgoing.retry!).click()
   await toast(admin, outgoing.retried!)
   const all = await waitForCount(endpoint.path, 7)
   expect(new Set(all.slice(2).map((r) => r.headers['x-mannschaft-event-id'])).size).toBe(1)
   await expect.poll(() => log().status).toBe('SUCCESS')
-  entries = await openLogs(admin, 'teams', slug, endpoint)
+  // 引き出しを開いたまま、更新ボタンで結果を見る
+  await named(admin.locator('.p-drawer'), outgoing.refresh_deliveries!).click()
   await expect(entries.filter({ hasText: outgoing.succeeded! })).toHaveCount(2)
+
+  // 再送を待つ間に見せられなくなった分は、送らずに終え、その理由を出す
+  await respondWith(endpoint.path, { status: 500 })
+  await saveSchedule(admin, 'teams', slug, id, `再送の予定（3回目） ${run}`)
+  await waitForCount(endpoint.path, 8)
+  await expect.poll(() => log().status).toBe('RETRYING')
+  await api(admin, 'PATCH', `/api/v1/teams/${slug}/schedules/${id}`, { minViewRole: 'ADMIN_ONLY' })
+  skipWait()
+  await expect.poll(() => log().status, { timeout: 30_000 }).toBe('FAILED')
+  entries = await openLogs(admin, 'teams', slug, endpoint)
+  await expect(entries.first()).toContainText(reasons.no_longer_deliverable!)
+  await expect(entries.first()).toContainText(outgoing.retry_count!.replace('{count}', '0'))
+  await shot(admin, info, 'no-longer-deliverable')
+  expect(await received(endpoint.path)).toHaveLength(8)
   await cleanup(admin, [endpoint])
   await admin.context().close()
 })

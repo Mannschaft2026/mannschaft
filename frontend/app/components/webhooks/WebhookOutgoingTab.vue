@@ -2,7 +2,12 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
-import type { WebhookDelivery, WebhookDeliveryStatus, WebhookEndpointResponse } from '~/types/webhook'
+import type {
+  WebhookDelivery,
+  WebhookDeliveryFailureReason,
+  WebhookDeliveryStatus,
+  WebhookEndpointResponse,
+} from '~/types/webhook'
 import { getApiErrorCode } from '~/utils/loadError'
 
 const props = defineProps<{
@@ -44,6 +49,34 @@ function deliveryStatus(status: string) {
   return known[status] ?? { label: status, severity: 'secondary' }
 }
 
+const FAILURE_REASON = computed<Record<WebhookDeliveryFailureReason, string>>(() => ({
+  HTTP_STATUS: t('webhook.outgoing.failure_reason.http_status'),
+  TIMEOUT: t('webhook.outgoing.failure_reason.timeout'),
+  INVALID_URL: t('webhook.outgoing.failure_reason.invalid_url'),
+  UNRESOLVED_HOST: t('webhook.outgoing.failure_reason.unresolved_host'),
+  BLOCKED_ADDRESS: t('webhook.outgoing.failure_reason.blocked_address'),
+  TLS: t('webhook.outgoing.failure_reason.tls'),
+  CONNECTION: t('webhook.outgoing.failure_reason.connection'),
+  EXPIRED: t('webhook.outgoing.failure_reason.expired'),
+  ENDPOINT_STOPPED: t('webhook.outgoing.failure_reason.endpoint_stopped'),
+  NO_LONGER_DELIVERABLE: t('webhook.outgoing.failure_reason.no_longer_deliverable'),
+}))
+
+/** 直近の失敗の理由。理由が無い・画面が知らない理由なら undefined。 */
+function failureReasonLabel(delivery: WebhookDelivery) {
+  const known: Partial<Record<string, string>> = FAILURE_REASON.value
+  return delivery.failureReason ? known[delivery.failureReason] : undefined
+}
+
+const UNSENT_REASONS: (WebhookDeliveryFailureReason | null)[] = ['EXPIRED', 'ENDPOINT_STOPPED', 'NO_LONGER_DELIVERABLE']
+
+/** 実際に済んだ自動リトライの回数。retryCount は予約した数なので、待っている・送信中・取りやめた1回を引く。 */
+function completedRetries({ status, failureReason, retryCount }: WebhookDelivery) {
+  const lastIsUnfinished = status === 'RETRYING' || status === 'SENDING'
+    || (status === 'FAILED' && UNSENT_REASONS.includes(failureReason))
+  return lastIsUnfinished ? Math.max(retryCount - 1, 0) : retryCount
+}
+
 /** 次に送る時刻。送信を待っている状態のときだけ意味を持つ。 */
 function nextAttemptAt(delivery: WebhookDelivery) {
   return delivery.status === 'PENDING' || delivery.status === 'RETRYING' ? delivery.nextAttemptAt : null
@@ -62,9 +95,13 @@ const selectedEventTypes = ref<string[]>([])
 const endpointSchema = z.object({
   name: z
     .string({ error: () => t('webhook.common.name_required') })
+    .trim()
     .min(1, { error: () => t('webhook.common.name_required') })
     .max(100, { error: () => t('webhook.common.max_100') }),
-  url: z.string({ error: () => t('webhook.outgoing.url_invalid') }).url({ error: () => t('webhook.outgoing.url_invalid') }),
+  url: z
+    .string({ error: () => t('webhook.outgoing.url_invalid') })
+    .url({ error: () => t('webhook.outgoing.url_invalid') })
+    .max(1000, { error: () => t('webhook.outgoing.url_max') }),
   description: z.string().max(500, { error: () => t('webhook.common.max_500') }).optional(),
   timeoutMs: z
     .number({ error: (issue) => issue.input === undefined ? undefined : t('webhook.outgoing.timeout_required') })
@@ -94,6 +131,8 @@ const showDeliveryPanel = ref(false)
 const selectedEndpoint = ref<WebhookEndpointResponse | null>(null)
 const deliveries = ref<WebhookDelivery[]>([])
 const deliveriesLoading = ref(false)
+const deliveriesLoadFailed = ref(false)
+let latestDeliveriesRequest = 0
 const retryingDeliveryId = ref<number | null>(null)
 
 /** 失敗の連続で自動停止した宛先か（手動の無効と見分ける）。 */
@@ -207,21 +246,30 @@ async function resumeEndpoint(ep: WebhookEndpointResponse) {
 }
 
 async function loadDeliveries(endpointId: number) {
+  if (selectedEndpoint.value?.id !== endpointId) return
+  // 待っている間に取り直したり別の宛先を開いたりしたら、古い応答は捨てる
+  const request = ++latestDeliveriesRequest
+  deliveriesLoading.value = true
   try {
     const res = await webhookApi.getDeliveries(endpointId)
-    // 待っている間に別の宛先を開いていたら、古い応答で上書きしない
-    if (selectedEndpoint.value?.id === endpointId) deliveries.value = res.data
+    if (request !== latestDeliveriesRequest) return
+    deliveries.value = res.data
+    deliveriesLoadFailed.value = false
   } catch {
+    if (request !== latestDeliveriesRequest) return
+    deliveriesLoadFailed.value = true
     showError(t('webhook.outgoing.deliveries_load_failed'))
+  } finally {
+    if (request === latestDeliveriesRequest) deliveriesLoading.value = false
   }
 }
 
 async function openDeliveryPanel(ep: WebhookEndpointResponse) {
   selectedEndpoint.value = ep
+  // 取得に失敗しても、前に開いた宛先の配信ログを残さない
+  deliveries.value = []
   showDeliveryPanel.value = true
-  deliveriesLoading.value = true
   await loadDeliveries(ep.id)
-  deliveriesLoading.value = false
 }
 
 async function retryDelivery(delivery: WebhookDelivery) {
@@ -342,9 +390,21 @@ onMounted(async () => {
       :style="{ width: '480px' }"
       :header="$t('webhook.outgoing.delivery_log_title', { name: selectedEndpoint?.name ?? '' })"
     >
-      <PageLoading v-if="deliveriesLoading" />
+      <div class="mb-3 flex justify-end">
+        <Button
+          v-if="selectedEndpoint"
+          :label="$t('webhook.outgoing.refresh_deliveries')"
+          icon="pi pi-refresh"
+          class="min-h-11"
+          severity="secondary"
+          outlined
+          :loading="deliveriesLoading"
+          @click="loadDeliveries(selectedEndpoint.id)"
+        />
+      </div>
+      <PageLoading v-if="deliveriesLoading && deliveries.length === 0" />
       <div v-else-if="deliveries.length === 0" class="py-8 text-center text-surface-500">
-        {{ $t('webhook.outgoing.deliveries_empty') }}
+        {{ $t(deliveriesLoadFailed ? 'webhook.outgoing.deliveries_load_failed' : 'webhook.outgoing.deliveries_empty') }}
       </div>
       <div v-else class="flex flex-col gap-3">
         <Message v-if="selectedEndpoint && !selectedEndpoint.isActive" class="m-px" severity="warn" :closable="false">
@@ -365,14 +425,15 @@ onMounted(async () => {
           </div>
           <div class="mb-1 flex items-center gap-2 text-xs text-surface-500">
             <!-- 送信待ち・送信中はまだ応答が無いのが普通なので、応答なしとは書かない -->
-            <template v-if="d.statusCode !== null || d.status === 'FAILED'">
+            <template v-if="d.statusCode !== null || (d.status === 'FAILED' && !failureReasonLabel(d))">
               <span>{{ d.statusCode !== null ? `HTTP ${d.statusCode}` : $t('webhook.outgoing.no_response') }}</span>
               <span>•</span>
             </template>
             <span>{{ formatDateTime(d.sentAt) }}</span>
           </div>
+          <p v-if="failureReasonLabel(d)" class="mb-1 text-sm">{{ failureReasonLabel(d) }}</p>
           <div class="flex flex-wrap gap-x-3 text-xs text-surface-500">
-            <span>{{ $t('webhook.outgoing.retry_count', { count: d.retryCount }) }}</span>
+            <span>{{ $t('webhook.outgoing.retry_count', { count: completedRetries(d) }) }}</span>
             <span v-if="nextAttemptAt(d)">
               {{ $t('webhook.outgoing.next_attempt', { date: formatDateTime(nextAttemptAt(d)) }) }}
             </span>

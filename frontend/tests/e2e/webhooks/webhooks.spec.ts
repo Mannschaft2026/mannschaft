@@ -30,12 +30,13 @@ const ENDPOINTS: WebhookEndpointResponse[] = [
     lastDeliveredAt: '2026-04-11T09:00:00', failureCount: 10, autoDisabledAt: '2026-04-11T00:30:00Z',
   },
 ]
-const delivery = { endpointId: 1, durationMs: null, retryCount: 0, nextAttemptAt: null, sentAt: '2026-04-11T09:00:00' }
+const delivery = { endpointId: 1, durationMs: null, failureReason: null, retryCount: 0, nextAttemptAt: null, sentAt: '2026-04-11T09:00:00' }
 const DELIVERIES: WebhookDelivery[] = [
   { ...delivery, id: 1, eventType: 'organization.member.joined', status: 'SUCCESS', statusCode: 200 },
-  { ...delivery, id: 2, eventType: 'organization.event.created', status: 'FAILED', statusCode: null, retryCount: 3 },
+  { ...delivery, id: 2, eventType: 'organization.event.created', status: 'FAILED', statusCode: null, failureReason: 'TIMEOUT', retryCount: 3 },
   {
-    ...delivery, id: 3, eventType: 'organization.schedule.updated', status: 'RETRYING', statusCode: 500, retryCount: 1,
+    ...delivery, id: 3, eventType: 'organization.schedule.updated', status: 'RETRYING', statusCode: 500, failureReason: 'HTTP_STATUS',
+    retryCount: 1,
     nextAttemptAt: '2026-04-11T00:05:00Z',
   },
   { ...delivery, id: 4, eventType: 'organization.member.left', status: 'PENDING', statusCode: null, nextAttemptAt: '2026-04-11T00:00:00Z' },
@@ -174,14 +175,30 @@ test.describe('WEBHOOK: Webhook/外部連携API', () => {
     const logs = page.getByTestId('webhook-delivery')
     await expect(logs).toHaveCount(5)
     await expect(logs.nth(0)).toContainText(/メンバー参加.*成功.*HTTP 200/s)
-    await expect(logs.nth(1)).toContainText(/イベントの公開.*失敗.*応答なし.*自動リトライ: 3回/s)
-    await expect(logs.nth(2)).toContainText(/スケジュール更新.*リトライ待ち.*自動リトライ: 1回.*次の送信予定: 2026\/04\/11 09:05/s)
+    await expect(logs.nth(1)).toContainText(/イベントの公開.*失敗.*時間内に応答がありませんでした.*済んだ自動リトライ: 3回/s)
+    await expect(logs.nth(2)).toContainText(/スケジュール更新.*リトライ待ち.*HTTP 500.*成功（2xx）以外の応答.*済んだ自動リトライ: 0回.*次の送信予定: 2026\/04\/11 09:05/s)
     await expect(logs.nth(3)).toContainText(/メンバー退出.*送信待ち.*次の送信予定: 2026\/04\/11 09:00/s)
     await expect(logs.nth(4)).toContainText(/メンバー参加.*送信中/s)
     await expect(logs.getByRole('button', { name: 'リトライ' })).toHaveCount(1)
     await logs.nth(1).getByRole('button', { name: 'リトライ' }).click()
     await expect(page.getByText('リトライを受け付けました')).toBeVisible()
     expect(written(calls, 'POST').map((c) => c.path)).toEqual(['/api/webhooks/deliveries/2/retry'])
+  })
+
+  test('WEBHOOK-010: 開いたままの配信ログを、更新ボタンで取り直せる', async ({ page }) => {
+    let status: WebhookDelivery['status'] = 'PENDING'
+    await mockWebhookApis(page, (c) =>
+      c.path === '/api/webhooks/endpoints/1/deliveries' ? [{ ...DELIVERIES[3], status }] : undefined)
+    await openOrg(page)
+    await page.getByRole('row').filter({ hasText: 'Slack通知エンドポイント' }).getByRole('button', { name: '配信ログ' }).click()
+    const row = page.getByTestId('webhook-delivery')
+    await expect(row).toContainText('送信待ち')
+    const refresh = page.getByRole('button', { name: '配信ログを更新' })
+    const box = (await refresh.boundingBox())!
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
+    status = 'SUCCESS'
+    await refresh.click()
+    await expect(row).toContainText('成功')
   })
 
   test('WEBHOOK-009: 自動停止したエンドポイントはリトライできず、再開するとリトライできる', async ({ page }) => {

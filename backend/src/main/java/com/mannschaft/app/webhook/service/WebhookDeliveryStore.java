@@ -107,7 +107,7 @@ public class WebhookDeliveryStore {
     }
 
     private static ClaimStep discarded(WebhookDeliveryLogEntity row, WebhookDeliveryFailure reason) {
-        row.markDiscarded(reason.message());
+        row.markDiscarded(reason.name());
         log.info("Webhook を送らずに終了: logId={}, endpointId={}, reason={}", row.getId(), row.getEndpointId(), reason);
         return new ClaimStep(null);
     }
@@ -142,17 +142,17 @@ public class WebhookDeliveryStore {
             }
             return;
         }
-        boolean finalFailure = row.markFailed(result.responseStatus(), result.failure().message(), now);
+        boolean finalFailure = row.markFailed(result.responseStatus(), result.failure().name(), now);
         if (endpoint == null || (!finalFailure && !endpoint.isActive())) {
             if (!finalFailure) {
                 // 送っている間に止められた宛先へは再送しない
-                row.markDiscarded(WebhookDeliveryFailure.ENDPOINT_STOPPED.message());
+                row.markDiscarded(WebhookDeliveryFailure.ENDPOINT_STOPPED.name());
             }
             return;
         }
         if (finalFailure && endpoint.recordFinalFailure(now)) {
             int discarded = queueRepository.discardWaiting(endpoint.getId(),
-                    WebhookDeliveryFailure.ENDPOINT_STOPPED.message(), now);
+                    WebhookDeliveryFailure.ENDPOINT_STOPPED.name(), now);
             boolean team = "TEAM".equals(endpoint.getScopeType());
             eventPublisher.publishEvent(WebhookEndpointAutoDisabledReliableEvent.of(endpoint.getId(),
                     team ? endpoint.getScopeId() : null, team ? null : endpoint.getScopeId(), now));
@@ -163,7 +163,7 @@ public class WebhookDeliveryStore {
     /** claim した行を、送らずに FAILED で終える。宛先の失敗回数には数えない。 */
     public boolean discard(ClaimedWebhookDelivery delivery, WebhookDeliveryFailure reason) {
         return retryOnLockConflict(() -> queueRepository.applyClaimedResult(delivery.logId(), delivery.claimToken(),
-                row -> row.markDiscarded(reason.message())) > 0);
+                row -> row.markDiscarded(reason.name())) > 0);
     }
 
     /** 送信中のまま止まった行を送信待ちに戻す。 */

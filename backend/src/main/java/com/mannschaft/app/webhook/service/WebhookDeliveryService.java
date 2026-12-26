@@ -43,6 +43,7 @@ public class WebhookDeliveryService {
      *
      * @param retryCount    これまでに予約した自動再送の回数（0〜3）
      * @param nextAttemptAt 次に送る時刻。status が PENDING・RETRYING のときだけ意味を持つ
+     * @param failureReason 直近の失敗の理由。まだ失敗していない・成功した・知らない値のときは null
      */
     public record DeliveryLogResponse(
             Long id,
@@ -50,6 +51,7 @@ public class WebhookDeliveryService {
             String eventType,
             Integer statusCode,
             DeliveryStatus status,
+            WebhookDeliveryFailure failureReason,
             int retryCount,
             Instant nextAttemptAt,
             Long durationMs,
@@ -129,6 +131,7 @@ public class WebhookDeliveryService {
                 e.getEventType(),
                 e.getResponseStatus(),
                 e.getDeliveryStatus(),
+                WebhookDeliveryFailure.fromStored(e.getErrorMessage()),
                 e.getRetryCount(),
                 e.getNextAttemptAt(),
                 null, // durationMsはエンティティに未定義のためnull

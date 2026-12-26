@@ -21,6 +21,8 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -36,6 +38,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -179,6 +182,90 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
         issueApiKey("ADMIN").andExpect(status().isBadRequest());
 
         assertThat(count("SELECT COUNT(*) FROM api_keys WHERE scope_id = :id", teamId)).isZero();
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 名前と URL の入力検査（列の長さは webhook_endpoints・incoming_webhook_tokens・api_keys の migration）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @ParameterizedTest
+    @MethodSource("invalidNames")
+    @DisplayName("名前が空・空白だけ・100文字超なら400で、送信・受信 Webhook も API キーも作られない")
+    void 名前の誤りは作成で400(String name) throws Exception {
+        Map<String, Object> incoming = new LinkedHashMap<>(
+                Map.of("scopeType", "TEAM", "scopeId", teamId));
+        incoming.put("name", name);
+        Map<String, Object> apiKey = apiKeyBody("READ_ONLY");
+        apiKey.put("name", name);
+
+        assertFieldRejected(postJson("/api/webhooks/endpoints", endpointBody(name, List.of())), "name");
+        assertFieldRejected(postJson("/api/webhooks/incoming", incoming), "name");
+        assertFieldRejected(postJson("/api/api-keys", apiKey), "name");
+
+        for (String table : List.of("webhook_endpoints", "incoming_webhook_tokens", "api_keys")) {
+            assertThat(count("SELECT COUNT(*) FROM " + table + " WHERE scope_id = :id", teamId)).isZero();
+        }
+    }
+
+    static Stream<String> invalidNames() {
+        return Stream.of(null, "", "  ", "\n\t", "\u3000", "あ".repeat(101));
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidNames")
+    @DisplayName("更新の名前も同じ検査をする。ただし null は変更なし")
+    void 名前の誤りは更新で400(String name) throws Exception {
+        long id = createEndpoint("元の名前", List.of());
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("name", name);
+
+        ResultActions updated = updateEndpoint(id, body);
+        if (name == null) {
+            updated.andExpect(status().isOk());
+        } else {
+            assertFieldRejected(updated, "name");
+        }
+        flushAndClear();
+
+        assertThat(em.createNativeQuery("SELECT name FROM webhook_endpoints WHERE id = :id")
+                .setParameter("id", id).getSingleResult()).isEqualTo("元の名前");
+    }
+
+    @Test
+    @DisplayName("名前100文字・URL 1000文字ちょうどは保存でき、URL が1001文字なら作成も更新も400")
+    void 名前とURLの長さの境界() throws Exception {
+        String name = "あ".repeat(100);
+        String url = VALID_URL + "a".repeat(1000 - VALID_URL.length());
+        Map<String, Object> body = endpointBody(name, List.of());
+        body.put("url", url);
+
+        long id = data(postJson("/api/webhooks/endpoints", body).andExpect(status().isCreated())).path("id").asLong();
+        flushAndClear();
+        body.put("url", url + "a");
+        assertFieldRejected(postJson("/api/webhooks/endpoints", body), "url");
+        assertFieldRejected(updateEndpoint(id, Map.of("url", url + "a")), "url");
+        flushAndClear();
+
+        assertThat((Object[]) em.createNativeQuery("SELECT name, url FROM webhook_endpoints WHERE id = :id")
+                .setParameter("id", id).getSingleResult()).containsExactly(name, url);
+    }
+
+    private static void assertFieldRejected(ResultActions actions, String field) throws Exception {
+        actions.andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value(field));
+    }
+
+    @Test
+    @DisplayName("HTTPS でも形式が誤っている URL の文言は、形式の誤りだと分かる")
+    void 形式の誤りも文言に含む() throws Exception {
+        Map<String, Object> body = endpointBody("形式", List.of());
+        body.put("url", "https://my_host.example.com/hook");
+
+        postJson("/api/webhooks/endpoints", body)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_002"))
+                .andExpect(jsonPath("$.error.message").value("URLの形式が正しくありません。https:// で始まる有効なURLを指定してください"));
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -347,6 +434,33 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
         assertThat(failed.path("status").asText()).isEqualTo("FAILED");
         assertThat(failed.has("statusCode")).isTrue();
         assertThat(failed.path("statusCode").isNull()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP_STATUS", "TIMEOUT", "INVALID_URL", "UNRESOLVED_HOST", "BLOCKED_ADDRESS", "TLS",
+            "CONNECTION", "EXPIRED", "ENDPOINT_STOPPED", "NO_LONGER_DELIVERABLE"})
+    @DisplayName("配信ログの応答は、保存した失敗の理由の識別子を failureReason で返す")
+    void 失敗の理由の識別子を返す(String reason) throws Exception {
+        assertThat(failureReasonOf(reason).asText()).isEqualTo(reason);
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", "送信先と通信できませんでした", "java.net.ConnectException: https://example.com"})
+    @DisplayName("理由が無い・知らない値なら failureReason は null で、保存した文字列は出さない")
+    void 知らない理由はnull(String stored) throws Exception {
+        assertThat(failureReasonOf(stored).isNull()).isTrue();
+    }
+
+    private JsonNode failureReasonOf(String stored) throws Exception {
+        long id = createEndpoint("理由", List.of());
+        insertDeliveryLog(id, "2026-01-01 00:00:00");
+        em.createNativeQuery("UPDATE webhook_delivery_logs SET error_message = :stored WHERE endpoint_id = :id")
+                .setParameter("stored", stored).setParameter("id", id).executeUpdate();
+        em.clear();
+        JsonNode row = deliveries(id, "0", "1").path("data").get(0);
+        assertThat(row.has("failureReason")).isTrue();
+        return row.path("failureReason");
     }
 
     @Test

@@ -63,6 +63,7 @@ public class WebhookDeliveryLogEntity extends BaseEntity {
     @Builder.Default
     private int retryCount = 0;
 
+    /** 失敗の理由の識別子（{@code WebhookDeliveryFailure} の名前）。例外文・URL・応答本文は入れない。 */
     @Column(columnDefinition = "TEXT")
     private String errorMessage;
 
@@ -111,7 +112,7 @@ public class WebhookDeliveryLogEntity extends BaseEntity {
      * 送信中の行の失敗を記録する。3回目までは1分・5分・30分後の再送を予約し、4回目で FAILED にする。
      *
      * @param responseStatus HTTP の応答。応答が無かったら null
-     * @param errorMessage   分類した文言（例外文や応答本文を渡さない）
+     * @param errorMessage   理由の識別子（例外文や応答本文を渡さない）
      * @return 再送し尽くした最終失敗なら true
      * @throws IllegalStateException 送信中でないとき
      */
@@ -135,7 +136,7 @@ public class WebhookDeliveryLogEntity extends BaseEntity {
      * 送信待ち・送信中の行を、送らずに FAILED で終える（期限切れ・宛先の停止や削除・公開範囲の変更）。
      * 宛先の失敗ではないので、呼び出し側は {@link WebhookEndpointEntity#recordFinalFailure} を呼ばない。
      *
-     * @param reason 分類した文言
+     * @param reason 理由の識別子
      * @throws IllegalStateException 既に終わっているとき
      */
     public void markDiscarded(String reason) {

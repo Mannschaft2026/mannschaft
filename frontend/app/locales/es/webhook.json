@@ -99,7 +99,7 @@
       "event_types": "Tipos de evento",
       "pending": "Pendiente de envío",
       "retry_waiting": "Pendiente de reintento",
-      "retry_count": "Reintentos automáticos: {count}",
+      "retry_count": "Reintentos automáticos realizados: {count}",
       "next_attempt": "Próximo envío: {date}",
       "retry_not_failed": "Solo se pueden reintentar las entregas fallidas. Se muestra el estado más reciente",
       "retry_endpoint_inactive": "No se pueden reintentar entregas a un endpoint inactivo o eliminado",
@@ -108,7 +108,21 @@
       "auto_disabled_at": "Detenido automáticamente el {date} por fallos consecutivos",
       "resume": "Reanudar",
       "resumed": "Endpoint de webhook reanudado",
-      "resume_failed": "No se pudo reanudar"
+      "resume_failed": "No se pudo reanudar",
+      "url_max": "Introduce un máximo de 1000 caracteres",
+      "refresh_deliveries": "Actualizar el registro de entregas",
+      "failure_reason": {
+        "http_status": "El endpoint devolvió una respuesta que no indica éxito (2xx)",
+        "timeout": "El endpoint no respondió a tiempo",
+        "invalid_url": "La URL del endpoint no es válida",
+        "unresolved_host": "No se encontró el nombre de host del endpoint",
+        "blocked_address": "No se pudo realizar el envío porque la dirección del endpoint no está permitida, por ejemplo, una dirección de red interna",
+        "tls": "No se pudo establecer una conexión segura con el endpoint. Comprueba su certificado",
+        "connection": "No se pudo conectar con el endpoint o se interrumpió la conexión",
+        "expired": "Se canceló la entrega porque no se pudo enviar en 24 horas",
+        "endpoint_stopped": "Se canceló la entrega porque el endpoint se detuvo o se eliminó",
+        "no_longer_deliverable": "Se canceló la entrega porque cambió la visibilidad o se eliminó el elemento"
+      }
     }
   }
 }

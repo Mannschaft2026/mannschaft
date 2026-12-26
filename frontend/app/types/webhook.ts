@@ -30,6 +30,19 @@ export interface WebhookEndpointCreatedResponse
 /** PENDING は初回の送信待ち、RETRYING は失敗して再送待ち、FAILED は再送し尽くした失敗。 */
 export type WebhookDeliveryStatus = 'PENDING' | 'SENDING' | 'SUCCESS' | 'FAILED' | 'RETRYING'
 
+/** 届けられなかった理由。EXPIRED 以降は、送らずに終えた理由。 */
+export type WebhookDeliveryFailureReason =
+  | 'HTTP_STATUS'
+  | 'TIMEOUT'
+  | 'INVALID_URL'
+  | 'UNRESOLVED_HOST'
+  | 'BLOCKED_ADDRESS'
+  | 'TLS'
+  | 'CONNECTION'
+  | 'EXPIRED'
+  | 'ENDPOINT_STOPPED'
+  | 'NO_LONGER_DELIVERABLE'
+
 export interface WebhookDelivery {
   id: number
   endpointId: number
@@ -37,7 +50,9 @@ export interface WebhookDelivery {
   /** 応答コード。応答を得られなかったとき・送信待ち・送信中は null。 */
   statusCode: number | null
   status: WebhookDeliveryStatus
-  /** これまでに予約した自動再送の回数（0〜3）。 */
+  /** 直近の失敗の理由。まだ失敗していない・成功した・理由が分からないときは null。 */
+  failureReason: WebhookDeliveryFailureReason | null
+  /** これまでに予約した自動再送の回数（0〜3）。まだ終わっていない再送も含む。 */
   retryCount: number
   /** 次に送る時刻。PENDING・RETRYING のときだけ意味を持つ。 */
   nextAttemptAt: string | null

@@ -60109,7 +60109,7 @@ export interface components {
         CreateIncomingWebhookRequest: {
             allowedIps?: string[];
             description?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -60133,7 +60133,7 @@ export interface components {
         CreateWebhookEndpointRequest: {
             description?: string;
             eventTypes?: string[];
-            name?: string;
+            name: string;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -75021,7 +75021,7 @@ export interface components {
             description?: string;
             /** Format: date */
             expiresAt?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             scopeId?: number;
             /** @enum {string} */
@@ -77593,6 +77593,8 @@ export interface components {
             /** Format: int64 */
             endpointId?: number;
             eventType?: string;
+            /** @enum {string} */
+            failureReason?: "HTTP_STATUS" | "TIMEOUT" | "INVALID_URL" | "UNRESOLVED_HOST" | "BLOCKED_ADDRESS" | "TLS" | "CONNECTION" | "EXPIRED" | "ENDPOINT_STOPPED" | "NO_LONGER_DELIVERABLE";
             /** Format: int64 */
             id?: number;
             /** Format: date-time */

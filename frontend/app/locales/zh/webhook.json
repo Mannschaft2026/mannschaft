@@ -99,7 +99,7 @@
       "event_types": "事件类型",
       "pending": "等待投递",
       "retry_waiting": "等待重试",
-      "retry_count": "自动重试：{count}次",
+      "retry_count": "已完成的自动重试：{count}次",
       "next_attempt": "下次投递时间：{date}",
       "retry_not_failed": "只能重试失败的投递。将显示最新状态",
       "retry_endpoint_inactive": "无法向无效或已删除的端点重试投递",
@@ -108,7 +108,21 @@
       "auto_disabled_at": "因连续失败，已于 {date} 自动停止",
       "resume": "恢复",
       "resumed": "已恢复 Webhook 端点",
-      "resume_failed": "恢复失败"
+      "resume_failed": "恢复失败",
+      "url_max": "请输入不超过1000个字符",
+      "refresh_deliveries": "刷新投递日志",
+      "failure_reason": {
+        "http_status": "目标端点返回了非成功（2xx）的响应",
+        "timeout": "目标端点未在规定时间内响应",
+        "invalid_url": "目标端点的 URL 不正确",
+        "unresolved_host": "找不到目标端点的主机名",
+        "blocked_address": "目标端点的地址不被允许（例如内部网络地址），因此无法投递",
+        "tls": "无法与目标端点建立安全连接。请检查目标端点的证书",
+        "connection": "无法连接到目标端点，或连接中途断开",
+        "expired": "由于未能在24小时内投递，已取消投递",
+        "endpoint_stopped": "由于端点已停止或删除，已取消投递",
+        "no_longer_deliverable": "由于公开范围已更改或对象已删除，已取消投递"
+      }
     }
   }
 }

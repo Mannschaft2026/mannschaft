@@ -99,7 +99,7 @@
       "event_types": "イベント種別",
       "pending": "送信待ち",
       "retry_waiting": "リトライ待ち",
-      "retry_count": "自動リトライ: {count}回",
+      "retry_count": "済んだ自動リトライ: {count}回",
       "next_attempt": "次の送信予定: {date}",
       "retry_not_failed": "リトライできるのは失敗した配信だけです。最新の状態を表示します",
       "retry_endpoint_inactive": "無効または削除済みのエンドポイントにはリトライできません",
@@ -108,7 +108,21 @@
       "auto_disabled_at": "失敗が続いたため、{date} に自動停止しました",
       "resume": "再開",
       "resumed": "Webhookエンドポイントを再開しました",
-      "resume_failed": "再開に失敗しました"
+      "resume_failed": "再開に失敗しました",
+      "url_max": "1000文字以内で入力してください",
+      "refresh_deliveries": "配信ログを更新",
+      "failure_reason": {
+        "http_status": "送信先が、成功（2xx）以外の応答を返しました",
+        "timeout": "送信先から時間内に応答がありませんでした",
+        "invalid_url": "送信先のURLが正しくありません",
+        "unresolved_host": "送信先のホスト名が見つかりませんでした",
+        "blocked_address": "送信先が、内部ネットワークなど許可されていないアドレスのため、送信できませんでした",
+        "tls": "送信先と安全な接続を確立できませんでした。送信先の証明書を確認してください",
+        "connection": "送信先に接続できなかったか、通信が途中で切れました",
+        "expired": "24時間以内に送信できなかったため、送信を取りやめました",
+        "endpoint_stopped": "エンドポイントが停止または削除されたため、送信を取りやめました",
+        "no_longer_deliverable": "公開範囲が変わったか、対象が削除されたため、送信を取りやめました"
+      }
     }
   }
 }

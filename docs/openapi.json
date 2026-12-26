@@ -163856,7 +163856,10 @@
             "type": "boolean"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?sU).*\\S.*"
           },
           "timeoutMs": {
             "type": "integer",
@@ -163865,7 +163868,9 @@
             "minimum": 1000
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
           }
         }
       },
@@ -185647,7 +185652,10 @@
             "type": "string"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?sU).*\\S.*"
           },
           "scopeId": {
             "type": "integer",
@@ -185656,7 +185664,10 @@
           "scopeType": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "name"
+        ]
       },
       "ApiResponseIncomingWebhookTokenResponse": {
         "type": "object",
@@ -185711,7 +185722,10 @@
             }
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?sU).*\\S.*"
           },
           "scopeId": {
             "type": "integer",
@@ -185727,9 +185741,14 @@
             "minimum": 1000
           },
           "url": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 0
           }
-        }
+        },
+        "required": [
+          "name"
+        ]
       },
       "ApiResponseWebhookEndpointCreatedResponse": {
         "type": "object",
@@ -227037,7 +227056,10 @@
             "format": "date"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?sU).*\\S.*"
           },
           "scopeId": {
             "type": "integer",
@@ -227055,6 +227077,7 @@
           }
         },
         "required": [
+          "name",
           "scopePermission"
         ]
       },
@@ -234212,6 +234235,21 @@
           },
           "eventType": {
             "type": "string"
+          },
+          "failureReason": {
+            "type": "string",
+            "enum": [
+              "HTTP_STATUS",
+              "TIMEOUT",
+              "INVALID_URL",
+              "UNRESOLVED_HOST",
+              "BLOCKED_ADDRESS",
+              "TLS",
+              "CONNECTION",
+              "EXPIRED",
+              "ENDPOINT_STOPPED",
+              "NO_LONGER_DELIVERABLE"
+            ]
           },
           "id": {
             "type": "integer",

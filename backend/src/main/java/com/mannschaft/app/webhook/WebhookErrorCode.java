@@ -14,8 +14,8 @@ public enum WebhookErrorCode implements ErrorCode {
     /** Webhookエンドポイントが見つかりません（404） */
     WEBHOOK_001("WEBHOOK_001", "Webhookエンドポイントが見つかりません", Severity.WARN),
 
-    /** URLはHTTPSである必要があります */
-    WEBHOOK_002("WEBHOOK_002", "URLはHTTPSである必要があります", Severity.WARN),
+    /** 宛先の URL が HTTPS でない、または送信できる形式でない（400） */
+    WEBHOOK_002("WEBHOOK_002", "URLの形式が正しくありません。https:// で始まる有効なURLを指定してください", Severity.WARN),
 
     /** プライベートIPアドレスへの接続は許可されていません（SSRF防止） */
     WEBHOOK_003("WEBHOOK_003", "プライベートIPアドレスへの接続は許可されていません", Severity.WARN),

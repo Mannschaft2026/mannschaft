@@ -76,7 +76,7 @@ afterEach(() => {
 
 describe('送信Webhook', () => {
   it('配信ログの成功・失敗・応答なしとリトライの結果を日本語で出す', async () => {
-    const delivery = { endpointId: 1, eventType: 'team.member.joined', retryCount: 0, nextAttemptAt: null, durationMs: null, sentAt: '2026-12-01T00:00:00' }
+    const delivery = { endpointId: 1, eventType: 'team.member.joined', failureReason: null, retryCount: 0, nextAttemptAt: null, durationMs: null, sentAt: '2026-12-01T00:00:00' }
     api.getDeliveries.mockResolvedValue({ data: [
       { ...delivery, id: 1, statusCode: 200, status: 'SUCCESS' },
       { ...delivery, id: 2, statusCode: null, status: 'FAILED' },
@@ -149,6 +149,10 @@ it.each<[string, Component, string, string[]]>([
   await submit()
   await vi.waitFor(() => errors.forEach((message) => expect(text()).toContain(message)))
   expect(text()).not.toContain('Invalid')
+  for (const [name, message] of [['あ'.repeat(101), '100文字以内で入力してください'], [' \u3000', '名前は必須です']] as const) {
+    await wrapper!.get('form input').setValue(name)
+    await vi.waitFor(() => expect(text()).toContain(message))
+  }
 })
 
 it('画面を開いた後に表示言語が変わっても、入力の誤りは今の言語で出す', async () => {

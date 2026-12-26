@@ -16,6 +16,9 @@ import com.mannschaft.app.webhook.util.SsrfGuard;
 import com.mannschaft.app.webhook.util.WebhookInstants;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -64,8 +67,9 @@ public class WebhookEndpointService {
     public record CreateWebhookEndpointRequest(
             String scopeType,
             Long scopeId,
-            String name,
-            String url,
+            @NotNull @Pattern(regexp = WebhookInputLimits.NOT_BLANK, message = "名前を空にすることはできません")
+            @Size(max = WebhookInputLimits.NAME_MAX) String name,
+            @Size(max = WebhookInputLimits.URL_MAX) String url,
             String description,
             @Min(1000) @Max(30000) Integer timeoutMs,
             List<String> eventTypes
@@ -76,8 +80,9 @@ public class WebhookEndpointService {
      * nullフィールドは変更なしとして扱う。
      */
     public record UpdateWebhookEndpointRequest(
-            String name,
-            String url,
+            @Pattern(regexp = WebhookInputLimits.NOT_BLANK, message = "名前を空にすることはできません")
+            @Size(max = WebhookInputLimits.NAME_MAX) String name,
+            @Size(max = WebhookInputLimits.URL_MAX) String url,
             String description,
             @Min(1000) @Max(30000) Integer timeoutMs,
             Boolean isActive,
