@@ -68,6 +68,7 @@ class PreviewReadTransactionBoundaryTest {
             dependency(context, com.mannschaft.app.payment.service.ContentGateAccessService.class);
             // 退会者の作者 ID を応答から外す実在照会（CMP-261218-1621）。この試験の metadata 経路では未使用
             dependency(context, com.mannschaft.app.auth.service.UserStatusLookupService.class);
+            dependency(context, BulletinThreadAuthorMasker.class);
             var thread = dependency(context, BulletinThreadService.class);
             dependency(context, BulletinAttachmentService.class);
             var accessGuard = dependency(context, BulletinAccessGuard.class);

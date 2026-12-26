@@ -17,6 +17,8 @@ import com.mannschaft.app.workflow.repository.WorkflowRequestAttachmentRepositor
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestStepRepository;
 import com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository;
+import com.mannschaft.app.workflow.service.WorkflowApproverEligibility;
+import com.mannschaft.app.workflow.service.WorkflowRequestResponseAssembler;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
 import com.mannschaft.app.workflow.service.WorkflowTemplateService;
 import org.junit.jupiter.api.DisplayName;
@@ -70,7 +72,10 @@ class WorkflowRequestServiceTest {
     private WorkflowTemplateService templateService;
 
     @Mock
-    private WorkflowMapper workflowMapper;
+    private WorkflowRequestResponseAssembler responseAssembler;
+
+    @Mock
+    private WorkflowApproverEligibility approverEligibility;
 
     @Mock
     private AccessControlService accessControlService;
@@ -113,12 +118,11 @@ class WorkflowRequestServiceTest {
             WorkflowRequestEntity savedEntity = createDraftRequest();
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT", USER_ID, null, null,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
             given(requestRepository.save(any(WorkflowRequestEntity.class))).willReturn(savedEntity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
             WorkflowRequestResponse result = workflowRequestService.createRequest(
@@ -160,13 +164,12 @@ class WorkflowRequestServiceTest {
             WorkflowRequestEntity entity = createDraftRequest();
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "更新タイトル", "DRAFT", USER_ID, null, null,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(requestRepository.save(entity)).willReturn(entity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
             WorkflowRequestResponse result = workflowRequestService.updateRequest(
@@ -211,13 +214,12 @@ class WorkflowRequestServiceTest {
 
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "WITHDRAWN", USER_ID, null, null,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(requestRepository.save(entity)).willReturn(entity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
             workflowRequestService.withdrawRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, USER_ID);
@@ -280,12 +282,11 @@ class WorkflowRequestServiceTest {
             Page<WorkflowRequestEntity> page = new PageImpl<>(List.of(entity));
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT", USER_ID, null, null,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(requestRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
                     SCOPE_TYPE, SCOPE_ID, WorkflowStatus.DRAFT, pageable)).willReturn(page);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assembleAll(List.of(entity))).willReturn(List.of(response));
 
             // When
             Page<WorkflowRequestResponse> result = workflowRequestService.listRequests(
@@ -324,12 +325,11 @@ class WorkflowRequestServiceTest {
             WorkflowRequestEntity entity = createDraftRequest();
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT", USER_ID, null, null,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
             WorkflowRequestResponse result = workflowRequestService.getRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, USER_ID);
@@ -360,10 +360,9 @@ class WorkflowRequestServiceTest {
             given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(member, SCOPE_ID, "TEAM")).willReturn(true);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(
+            given(responseAssembler.assemble(any())).willReturn(
                     new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT",
-                            USER_ID, null, null, null, null, null, null, null, null, List.of()));
+                            USER_ID, null, null, null, null, null, null, null, null, List.of(), false));
 
             assertThat(workflowRequestService.getRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, member).getTitle())
                     .isEqualTo("休暇申請");
@@ -407,10 +406,9 @@ class WorkflowRequestServiceTest {
             given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(scopeContentAccessGate.isScopeAdminOrAbove(staleAdmin, SCOPE_ID, "TEAM")).willReturn(true);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(
+            given(responseAssembler.assemble(any())).willReturn(
                     new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT",
-                            USER_ID, null, null, null, null, null, null, null, null, List.of()));
+                            USER_ID, null, null, null, null, null, null, null, null, List.of(), false));
 
             assertThat(workflowRequestService.getRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID, staleAdmin).getTitle())
                     .isEqualTo("休暇申請");
@@ -441,15 +439,14 @@ class WorkflowRequestServiceTest {
             WorkflowRequestEntity entity = createDraftRequest();
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "PENDING", USER_ID, null, 1,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(templateStepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID))
                     .willReturn(List.of());
             given(requestRepository.save(entity)).willReturn(entity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
             WorkflowRequestResponse result = workflowRequestService.submitRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID);
@@ -473,7 +470,7 @@ class WorkflowRequestServiceTest {
 
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "IN_PROGRESS", USER_ID, null, 1,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(requestRepository.findByIdAndScopeTypeAndScopeId(REQUEST_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
@@ -485,10 +482,7 @@ class WorkflowRequestServiceTest {
             given(requestStepRepository.findByRequestIdAndStepOrder(any(), any()))
                     .willReturn(Optional.of(savedStep));
             given(requestRepository.save(entity)).willReturn(entity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of(savedStep));
-            given(approverRepository.findByRequestStepId(any())).willReturn(List.of());
-            given(workflowMapper.toApproverResponseList(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
             WorkflowRequestResponse result = workflowRequestService.submitRequest(SCOPE_TYPE, SCOPE_ID, REQUEST_ID);
@@ -559,14 +553,13 @@ class WorkflowRequestServiceTest {
             Page<WorkflowRequestEntity> page = new PageImpl<>(List.of(entity));
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "DRAFT", USER_ID, null, null,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(requestRepository.findTeamScopeIdsByRequestedBy(USER_ID)).willReturn(List.of(SCOPE_ID));
             given(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, List.of(SCOPE_ID))).willReturn(java.util.Set.of());
             given(requestRepository.findMineExcludingTeams(eq(USER_ID), eq(java.util.Set.of(-1L)), any(PageRequest.class)))
                     .willReturn(page);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assembleAll(List.of(entity))).willReturn(List.of(response));
 
             // When
             Page<WorkflowRequestResponse> result = workflowRequestService.listMyRequests(
@@ -586,7 +579,7 @@ class WorkflowRequestServiceTest {
             Page<WorkflowRequestEntity> page = new PageImpl<>(List.of(entity));
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     SCOPE_TYPE, SCOPE_ID, "休暇申請", "PENDING", USER_ID, null, null,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
             given(requestRepository.findTeamScopeIdsByRequestedBy(USER_ID)).willReturn(List.of(SCOPE_ID));
             given(scopeContentAccessGate.findTeamIdsBeyondContentCap(USER_ID, List.of(SCOPE_ID)))
@@ -594,8 +587,7 @@ class WorkflowRequestServiceTest {
             given(requestRepository.findMineByStatusExcludingTeams(
                     eq(USER_ID), eq(WorkflowStatus.PENDING), eq(java.util.Set.of(SCOPE_ID)), any(PageRequest.class)))
                     .willReturn(page);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assembleAll(List.of(entity))).willReturn(List.of(response));
 
             // When
             Page<WorkflowRequestResponse> result = workflowRequestService.listMyRequests(

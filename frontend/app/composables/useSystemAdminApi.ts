@@ -92,12 +92,7 @@ export function useSystemAdminApi() {
     getSafetyCheckTemplates: moderation.getSafetyCheckTemplates,
     createSafetyCheckTemplate: moderation.createSafetyCheckTemplate,
     updateSafetyCheckTemplate: moderation.updateSafetyCheckTemplate,
-    deleteSafetyCheckTemplate: moderation.deleteSafetyCheckTemplate,
-    // Template Wallpapers
-    getTemplateWallpapers: content.getTemplateWallpapers,
-    createTemplateWallpaper: content.createTemplateWallpaper,
-    deleteTemplateWallpaper: content.deleteTemplateWallpaper,
-    // Activity Template Presets
+    deleteSafetyCheckTemplate: moderation.deleteSafetyCheckTemplate,    // Activity Template Presets
     getActivityTemplatePresets: content.getActivityTemplatePresets,
     createActivityTemplatePreset: content.createActivityTemplatePreset,
     updateActivityTemplatePreset: content.updateActivityTemplatePreset,
