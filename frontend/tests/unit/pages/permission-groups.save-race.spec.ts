@@ -93,6 +93,7 @@ const formShown = (w: Page) => w.find('[data-testid="pf-name"], [data-testid="ad
 const BLOCKED: Record<Outcome, { gets: number, errors: number }> = {
   success: { gets: 1, errors: 0 },
   failure: { gets: 0, errors: 1 },
+  unknown: { gets: 1, errors: 1 },
   rejected: { gets: 0, errors: 1 },
   flagsFailed: { gets: 0, errors: 1 },
   closureChanged: { gets: 1, errors: 1 },
@@ -101,9 +102,11 @@ const BLOCKED: Record<Outcome, { gets: number, errors: number }> = {
 /** 保存中の利用者の操作。 */
 type Interrupt = 'none' | 'cancel' | 'switch'
 /** 応答の起こし方。 */
-type Outcome = 'success' | 'failure' | 'rejected' | 'closureChanged' | 'flagsFailed'
+/** failure は確定した拒否(4xx)、unknown は結果が分からない失敗(5xx)。 */
+type Outcome = 'success' | 'failure' | 'unknown' | 'rejected' | 'closureChanged' | 'flagsFailed'
 function arrange(outcome: Outcome) {
-  if (outcome === 'failure') server.rejectOnce = [500, 'COMMON_999']
+  if (outcome === 'failure') server.rejectOnce = [400, 'COMMON_001']
+  if (outcome === 'unknown') server.rejectOnce = [500, 'COMMON_999']
   if (outcome === 'rejected') server.rejectOnce = [409, 'FEATURE_GATE_002']
   if (outcome === 'closureChanged') server.view = 'OPEN'
   if (outcome === 'flagsFailed') {
@@ -131,10 +134,12 @@ const TABLE: Row[] = [
   { interrupt: 'cancel', outcome: 'success', gets: 1, warns: 0, errors: 0 },
   { interrupt: 'cancel', outcome: 'failure', gets: 0, warns: 0, errors: 1 },
   { interrupt: 'cancel', outcome: 'rejected', gets: 0, warns: 0, errors: 1 },
+  { interrupt: 'cancel', outcome: 'unknown', gets: 1, warns: 0, errors: 1 },
   { interrupt: 'cancel', outcome: 'closureChanged', gets: 1, warns: 0, errors: 1 },
   // 別の対象を開いた後は、そのフォームを書き換えない（開閉が実際に変わったときだけ監視が取り直して初期化する）。
   { interrupt: 'switch', outcome: 'success', gets: 0, keepsInput: true, warns: 0, errors: 0 },
   { interrupt: 'switch', outcome: 'failure', gets: 0, keepsInput: true, warns: 0, errors: 1 },
+  { interrupt: 'switch', outcome: 'unknown', gets: 1, keepsInput: true, warns: 0, errors: 1 },
   { interrupt: 'switch', outcome: 'rejected', gets: 0, keepsInput: true, warns: 0, errors: 1 },
   { interrupt: 'switch', outcome: 'flagsFailed', gets: 0, keepsInput: true, warns: 0, errors: 1 },
   { interrupt: 'switch', outcome: 'closureChanged', gets: 1, keepsInput: false, warns: 0, errors: 1 },
@@ -249,7 +254,7 @@ describe.each([
 })
 
 /** 同じ対象を開き直したときの、先の保存の結果と取り直しの成否。 */
-const REOPEN = (['success', 'rejected', 'failure'] as const)
+const REOPEN = (['success', 'rejected', 'failure', 'unknown'] as const)
   .flatMap(outcome => (['ok', 'fail'] as const).map(refresh => ({ outcome, refresh })))
 
 describe.each([
@@ -287,7 +292,8 @@ describe.each([
     server.failGroups = refresh === 'fail'
     await release()
     // 成功は応答で取り直す。拒否・失敗は次に開いたときに取り直す。
-    if (refresh === 'ok' || outcome !== 'success') await open(w, 3)
+    // 結果が分からない失敗も、成功と同じく自分で取り直す。
+    if (refresh === 'ok' || (outcome !== 'success' && outcome !== 'unknown')) await open(w, 3)
     expect(server.gets.groups - before).toBe(1)
 
     if (refresh === 'fail') {
@@ -823,7 +829,8 @@ describe('メンバーの権限グループ割当: 保存の応答が遅れて�
     await release()
 
     // 割当の成功は一覧を取り直さない。閉じた後は開閉が変わっても取り直すものが無い。
-    const gets = row.outcome === 'success' || row.interrupt === 'cancel' ? 0 : row.gets
+    // 結果が分からない失敗を別の相手へ切り替えた後に受けても、今の入力は取り直さない（元の相手は次に開くときに取り直す）。
+    const gets = row.outcome === 'success' || row.outcome === 'unknown' || row.interrupt === 'cancel' ? 0 : row.gets
     expect(server.gets.groups - before).toBe(gets)
     expect(boundary.warn).toHaveBeenCalledTimes(row.warns)
     expect(boundary.error).toHaveBeenCalledTimes(row.errors)
@@ -864,7 +871,7 @@ describe('管理の画面: 割当と複製の応答が遅れて届く', () => {
     const before = server.gets.groups
     arrange(row.outcome)
     await release()
-    expect(server.gets.groups - before).toBe(row.outcome === 'success' || row.outcome === 'closureChanged' ? 1 : 0)
+    expect(server.gets.groups - before).toBe(['success', 'closureChanged', 'unknown'].includes(row.outcome) ? 1 : 0)
     expect(boundary.error).toHaveBeenCalledTimes(1 - Number(row.outcome === 'success'))
     expect(boundary.api.mock.calls.filter(call => ((call[1] as { method?: string } | undefined)?.method ?? 'GET') !== 'GET')).toHaveLength(1)
   })
@@ -884,7 +891,7 @@ describe('管理の画面: 割当と複製の応答が遅れて届く', () => {
     await release()
 
     // 閉じた後の成功は、割り当て人数を反映するために 1 回取り直す（別のグループを開いている間は閉じた後）。
-    const gets = row.outcome === 'closureChanged' || (row.outcome === 'success' && row.interrupt === 'cancel') ? 1 : 0
+    const gets = row.outcome === 'closureChanged' || row.outcome === 'unknown' || (row.outcome === 'success' && row.interrupt === 'cancel') ? 1 : 0
     expect(server.gets.groups - before).toBe(gets)
     expect(boundary.warn).not.toHaveBeenCalled()
     expect(boundary.error).toHaveBeenCalledTimes(row.errors)

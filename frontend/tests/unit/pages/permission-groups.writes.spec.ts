@@ -72,10 +72,12 @@ const sent = () => boundary.api.mock.calls
   .filter(([, options]) => (options?.method ?? 'GET') !== 'GET')
   .map(([url, options]) => `${options!.method} ${url}`)
 
-const OUTCOMES = ['success', 'rejected', 'failure'] as const
+/** failure は確定した拒否(4xx)、unknown は結果が分からない失敗(5xx)。 */
+const OUTCOMES = ['success', 'rejected', 'failure', 'unknown'] as const
 function arrange(outcome: typeof OUTCOMES[number]) {
   if (outcome === 'rejected') server.rejectOnce = [409, 'FEATURE_GATE_002']
-  if (outcome === 'failure') server.rejectOnce = [500, 'COMMON_999']
+  if (outcome === 'failure') server.rejectOnce = [400, 'COMMON_001']
+  if (outcome === 'unknown') server.rejectOnce = [500, 'COMMON_999']
 }
 
 beforeEach(() => {
@@ -266,7 +268,7 @@ describe('管理の画面 W11 割当: 同じグループ・ユーザーの二重
     arrange(outcome)
     const before = server.gets.groups
     await release()
-    expect(server.gets.groups - before).toBe(outcome === 'success' ? 1 : 0)
+    expect(server.gets.groups - before).toBe(outcome === 'success' || outcome === 'unknown' ? 1 : 0)
     await start(w, 42)
     expect(assignDisabled(w)).toBe(false)
   })
@@ -308,8 +310,8 @@ describe.each(['team', 'organization'] as const)('%s W9/W10 メンバー割当: 
       expect(w.emitted('assigned')).toHaveLength(1)
       return
     }
-    if (outcome === 'rejected') {
-      // 開閉に由来する拒否は、取り直した最新の割当で初期化し直す。
+    if (outcome === 'rejected' || outcome === 'unknown') {
+      // 開閉に由来する拒否と結果が分からない失敗は、取り直した最新の割当で初期化し直す。
       expect(checked(1)).toBe(true)
       expect(checked(3)).toBe(false)
       return
@@ -1532,6 +1534,66 @@ describe('割当ダイアログの一覧の取り直し: 重ねて取らず、�
   })
 })
 
+describe('書き込みの結果が分からないとき（全書き込み共通）', () => {
+  async function openEditForm() {
+    server.view = 'OPEN'
+    const w = await mountPage(TeamPermissionGroupsPage)
+    await w.find('[data-testid="group-edit-3"]').trigger('click')
+    await settle()
+    await w.find('[data-testid="pf-name"]').setValue('改名後')
+    return w
+  }
+
+  it.each([503, 0, 408])('更新が反映後に失敗(%s)したら一覧を取り直し、取り直しが済むまで再送しない', async (status) => {
+    const w = await openEditForm()
+    server.applyThenFail = status
+    let release!: () => void
+    const before = server.gets.groups
+    const original = boundary.api.getMockImplementation()!
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let written = false
+    boundary.api.mockImplementation(async (url: string, o) => {
+      if ((o?.method ?? 'GET') !== 'GET') written = true
+      else if (written && /\/permission-groups$/.test(url)) await gate
+      return original(url, o)
+    })
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    // 取り直しの間は保存の操作を出さない（出ていても送らない）。
+    const again = w.find('[data-testid="pf-submit"]')
+    if (again.exists()) await again.trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(1)
+    release()
+    await settle()
+    expect(server.gets.groups).toBeGreaterThan(before)
+    expect(w.text()).toContain('改名後')
+  })
+
+  it('確定した拒否(400)では、一覧を取り直さない', async () => {
+    const w = await openEditForm()
+    server.rejectOnce = [400, 'COMMON_001']
+    const before = server.gets.groups
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    // 送る直前の照合の 1 回だけ。
+    expect(server.gets.groups - before).toBe(1)
+  })
+
+  it.each(['duplicate', 'delete'] as const)('管理画面の %s が失敗(503)したら一覧を取り直す', async (kind) => {
+    server.view = 'OPEN'
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    const w = await mountPage(AdminPermissionGroupsPage)
+    server.applyThenFail = 503
+    const before = server.gets.groups
+    await w.find(`[data-testid="permission-group-${kind}-3"]`).trigger('click')
+    await settle()
+    // 照合の 1 回と、取り直しの 1 回。
+    expect(server.gets.groups - before).toBe(2)
+    vi.unstubAllGlobals()
+  })
+})
+
 describe('更新元の画面がなくなった後: ロックは書き込みの完了で解除され、割当の一覧 GET は 1 回', () => {
   /** チームの権限グループ画面で更新を送り、応答の前に画面を離れる。 */
   async function saveAndLeave() {
@@ -2120,7 +2182,7 @@ describe('同意の基準は利用者が選んだ時点の内容(取り直しで
     await w.find('[data-testid="pf-submit"]').trigger('click')
     await settle()
     await closeForm(w)
-    server.rejectOnce = [500, 'COMMON_999']
+    server.rejectOnce = [400, 'COMMON_001']
     await release()
     server.stored[2]!.permissions = ['MANAGE_SCHEDULES', 'MANAGE_POSTS']
     boundary.error.mockReset()
@@ -2460,7 +2522,7 @@ describe('開いているダイアログの対象が取り直しで消えた・�
     await w.find('[data-testid="pf-submit"]').trigger('click')
     await settle()
     await closeForm(w)
-    server.rejectOnce = [500, 'COMMON_999']
+    server.rejectOnce = [400, 'COMMON_001']
     await release()
     server.stored = server.stored.filter(g => g.id !== 3)
     boundary.error.mockReset()

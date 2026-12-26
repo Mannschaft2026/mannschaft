@@ -27,6 +27,8 @@
  * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
  *   先に取り直していれば、同じ GET を重ねない。
  */
+import { beginMemberRowWrite, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
+import { isUnknownWriteOutcome } from '~/utils/loadError'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
 import { extendedScopeRejection, useExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { isClientRuntime } from '~/utils/isClientRuntime'
@@ -194,9 +196,12 @@ const locks = shallowReactive(new Map<string, WriteLock>())
 const writingKeys = shallowReactive(new Set<string>())
 /** 書き込みに成功し、一覧の取り直し（入力中なら保留）がまだの対象。 */
 const unsettledKeys = shallowReactive(new Set<string>())
+/** 送った書き込みの結果が分からず、まだ取り直せていない対象。取り直せるまで次の書き込みを送らない。 */
+const unconfirmedKeys = shallowReactive(new Set<string>())
 function unlock(key: string): void {
   locks.delete(key)
   unsettledKeys.delete(key)
+  unconfirmedKeys.delete(key)
 }
 /**
  * ロックの後始末の唯一の規則: 持ち主が破棄されていて、応答も待っていなければ解除する。書き込み・取り直しがどの段階で
@@ -291,6 +296,8 @@ export function useInputRegistration(isOpen: () => boolean): void {
 
 /** テストで、前の試行のロックと入力中の登録を持ち越さないためのもの。 */
 export function resetViewWriteLocks(): void {
+  unconfirmedKeys.clear()
+  resetMemberRowWrites()
   locks.clear()
   writingKeys.clear()
   unsettledKeys.clear()
@@ -348,6 +355,8 @@ export interface ViewWriteRequest {
   onFailure: (current: boolean, error: unknown) => void
   /** 操作が今も有効なときだけ、最後に呼ぶ（送信中の表示を戻す）。 */
   onFinish?: () => void
+  /** メンバー 1 人の行も書き換える書き込みは、行のキー（`memberRowKey`）を渡す。 */
+  row?: string
 }
 
 export function useViewWriteOperations(options: ViewWriteOptions) {
@@ -367,9 +376,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   /**
    * 進行中の書き込みの段階。`unsent`: 送る前（照合中を含む）／`sent`: 送って応答待ち／`settled`: 結末が確定した。
-   * 利用者の未保存の入力を初期化してよいのは `settled` だけ（送らずに中止した書き込みは `settled` にならない）。
+   * 利用者の未保存の入力を初期化してよいのは `settled` だけ（送らずに中止した書き込みと、結果が分からない
+   * `unknown` は `settled` にならない）。
    */
-  let phase: 'idle' | 'unsent' | 'sent' | 'settled' = 'idle'
+  let phase: 'idle' | 'unsent' | 'sent' | 'unknown' | 'settled' = 'idle'
   const outcomeSettled = (): boolean => phase === 'settled'
   /** 直近の書き込みの結末が、開閉に由来する取り直しを知らせるか（画面は同じ取り直しを重ねて知らせない）。 */
   let reloadNotified = false
@@ -500,9 +510,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }
     // ロックを残す画面（割当）と値を持たない書き込みは、ロックの解除を介さず取り直す。
     const refresh = () => {
-      if (hold === 'refetch' && reloadOnSuccess) return settle(key)
+      if (hold === 'refetch' && reloadOnSuccess) return settle(key).then((done): ReloadResult => done ? 'applied' : 'failed')
       // 別のスコープへ切り替えた後は、今の一覧を取り直す理由が無い。
-      if (currentScope() !== scope) return Promise.resolve()
+      if (currentScope() !== scope) return Promise.resolve<ReloadResult>('discarded')
       return options.reloadSince(mark)
     }
 
@@ -526,6 +536,22 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         sweep(key)
       }
       lock.release()
+    }
+
+    /**
+     * 結果が分からない書き込みの後始末。ロックを古い印のまま残して取り直し、同じ一覧を表示する画面へ知らせる。
+     * 取り直せるまで（`unconfirmedKeys`）次の書き込みは送らない。
+     */
+    async function unknownOutcome(): Promise<void> {
+      unconfirmedKeys.add(key)
+      lock.stale = true
+      finish(true)
+      const resync = async () => {
+        if (await refresh() === 'applied') unconfirmedKeys.delete(key)
+      }
+      if (isCurrent()) await resync()
+      else if (reloadOnSuccess) applyWhenIdle(resync, () => {})
+      notifyScopeWritten(listScopes, mark)
     }
 
     return {
@@ -574,6 +600,11 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       async failed(error: unknown): Promise<boolean> {
         mark = loadTick
         if (!extendedScopeRejection(error)) {
+          // 結果が分からない失敗は、成功と同じく対象と一覧を古いものとして取り直す。
+          if (isUnknownWriteOutcome(error)) {
+            await unknownOutcome()
+            return false
+          }
           // 今の操作は入力を残して再試行する。閉じた後・照合の不一致は、次の読み込みで最新を取り直す。
           finish(!isCurrent())
           // 画面が無ければ取り直す者がいないので、同じ一覧を表示している画面へ知らせる（結果は分からない）。
@@ -595,27 +626,47 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }
   }
 
+  /** 結果が分からなかった対象を取り直す。反映できたら次の書き込みを許す。 */
+  async function resync(key: string): Promise<void> {
+    if (await options.reloadSince(loadTick) === 'applied') unconfirmedKeys.delete(key)
+  }
+
   /** 書き込みの唯一の入口。同じ対象の応答を待っている間と、画面の破棄の後は送らない。 */
   async function run(request: ViewWriteRequest): Promise<void> {
     // 表示中の情報を取り直している間は、どの書き込みも送らない。
     const sendable = () => options.reloading() ? null : request.sendable()
     // サーバーでは利用者の操作が無いので、ロックを持たない。
     const sending = sendable()
-    const done = !isClientRuntime() || disposed || sending === null || isWriting(request.target) ? null : flight.start()
+    const blocked = !isClientRuntime() || disposed || sending === null || isWriting(request.target)
+    // 前の書き込みの結果をまだ確かめられていない対象は、送らずに取り直す。
+    if (!blocked && unconfirmedKeys.has(request.target)) {
+      await resync(request.target)
+      request.onFinish?.()
+      return
+    }
+    const row = blocked || !request.row ? null : beginMemberRowWrite(request.row)
+    const done = blocked || (request.row && !row) ? null : flight.start()
     if (!done) {
+      row?.(false)
       request.onFinish?.()
       return
     }
     try {
-      await perform({ ...request, sendable }, sending!)
+      await perform({ ...request, sendable }, sending!, row)
     }
     finally {
+      // 送らなかった・確定した拒否は、行を変えていない。
+      row?.(false)
       phase = 'idle'
       done()
     }
   }
 
-  async function perform(request: ViewWriteRequest, sending: string): Promise<void> {
+  async function perform(
+    request: ViewWriteRequest,
+    sending: string,
+    row: ((changed: boolean, notify?: boolean) => void) | null,
+  ): Promise<void> {
     const operation = begin(request.target, request.hold)
     const startedPage = pageScope()
     const startedView = currentScope()
@@ -644,7 +695,11 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       phase = 'settled'
     }
     catch (error) {
-      if (sent) phase = 'settled'
+      if (sent) {
+        const unknown = !extendedScopeRejection(error) && isUnknownWriteOutcome(error)
+        phase = unknown ? 'unknown' : 'settled'
+        row?.(unknown, true)
+      }
       if (!await (sent ? operation.failed(error) : operation.notSent(error)) && sameScope()) request.onFailure(operation.isCurrent(), error)
       if (operation.isCurrent()) request.onFinish?.()
       return

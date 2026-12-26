@@ -102,6 +102,8 @@ export function createPermissionGroupServer() {
     /** `failGroups`・`failMembers` のときの HTTP ステータス（0 は応答の無い通信エラー）。 */
     groupsFailure: 500,
     membersFailure: 500 as number | string,
+    /** 次の書き込みを反映してから失敗させる（結果が利用者に分からない）。 */
+    applyThenFail: null as null | number | string,
     /** 書き込みが届いた後のメンバー一覧 GET を失敗させる。 */
     failMembersAfterWrite: false,
     /** メンバー一覧の総件数（null は返す行の数）。 */
@@ -140,6 +142,7 @@ export function createPermissionGroupServer() {
       server.groupsFailure = 500
       server.membersFailure = 500
       server.failMembersAfterWrite = false
+      server.applyThenFail = null
       server.memberTotal = null
       server.roles = {}
       server.applyDeletes = false
@@ -198,6 +201,11 @@ export function createPermissionGroupServer() {
           updated.name = body.name
           updated.targetRole = body.targetRole
           updated.permissions = ALL_CATALOG.filter(c => body.permissionIds.includes(c.id)).map(c => c.name)
+        }
+        if (server.applyThenFail !== null) {
+          const status = server.applyThenFail
+          server.applyThenFail = null
+          throw failure(status)
         }
         return { data: null }
       }

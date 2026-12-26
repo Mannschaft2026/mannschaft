@@ -7,6 +7,7 @@ import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeVi
 import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
+import { isMemberRowWriting, memberRowKey } from '~/composables/useMemberRowWrites'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
 
@@ -697,8 +698,12 @@ function adoptVerifiedRow(context: MemberContext, row: TargetRow) {
   notifyIfParentStale(row, context.userId)
 }
 
+/** 同じメンバーの行を、ほかの操作（ロール変更・除名など）が書き換えている。 */
+const rowWriting = computed(() => !saving.value && !!props.member
+  && isMemberRowWriting(memberRowKey(props.scopeType ?? 'team', props.teamSlug, props.member.userId)))
+
 async function save() {
-  if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || awaitingReconfirm.value.length > 0 || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0) return
+  if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || awaitingReconfirm.value.length > 0 || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0 || rowWriting.value) return
   const context = listed.value?.context
   if (!context) return
   // 読み込んだ後に別の画面がこのメンバーの割当を書き換えていれば、取り直してから選び直させる。
@@ -719,6 +724,7 @@ async function save() {
   await whileSaving(() => writes.run({
     target: context.lockKey,
     hold: 'refetch',
+    row: memberRowKey(context.scopeType, context.teamSlug, context.userId),
     // 送るグループは、画面の一覧に出ているものに限る。
     sendable: () => groupIds.every(id => groups.value.some(g => g.id === id)) ? assignmentSendable() : null,
     // 全置換なので、選択の前提（ロール・割当・選んだグループの属性）が編集を始めたままであることを送る直前に確かめる
@@ -909,7 +915,7 @@ async function save() {
         v-if="body === 'list' && !lockedByAssignedAdminOnly"
         :label="t('teamAffiliations.member_menu.save')"
         :loading="saving"
-        :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || awaitingReconfirm.length > 0 || mismatchedSelected.length > 0"
+        :disabled="refreshing > 0 || sourceReloading || saving || flight.busy || !changed || outdated || listStale || awaitingReconfirm.length > 0 || mismatchedSelected.length > 0 || rowWriting"
         data-testid="pg-assign-submit"
         @click="save"
       />

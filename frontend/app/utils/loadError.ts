@@ -72,6 +72,15 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
   return 'generic'
 }
 
+/**
+ * 送った書き込みの結果が分からないか（反映されたかもしれない）。応答が無い・タイムアウト・5xx・HTTP 応答を持たない
+ * 例外が当てはまる。4xx は確定した拒否（反映されていない）。
+ */
+export function isUnknownWriteOutcome(error: unknown): boolean {
+  const status = getLoadErrorHttpStatus(error)
+  return status === undefined || status === 408 || status >= 500
+}
+
 /** ブラウザ・実行環境の fetch が通信できないときに投げる TypeError のメッセージ。 */
 const FETCH_NETWORK_MESSAGE = /failed to fetch|fetch failed|networkerror|load failed/i
 

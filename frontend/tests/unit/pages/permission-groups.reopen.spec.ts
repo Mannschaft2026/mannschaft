@@ -302,6 +302,114 @@ describe.each([
     expect(disabled(w, 'member-permission-groups-42')).toBe(false)
   })
 
+  describe('割当の保存の結果が分からないとき', () => {
+    it.each<number | string>([503, 0, 408, 'unexpected'])('反映後に失敗(%s)したら親の一覧を取り直し、開き直しで新しい割当を出す', async (status) => {
+      const w = await mountPage()
+      await open(w)
+      await checkbox(w, 3).setValue(true)
+      const before = server.gets.members
+      server.applyThenFail = status
+      await save(w)
+      expect(server.gets.members).toBeGreaterThan(before)
+      await close(w)
+      await open(w)
+      expect(checked(w, 3)).toBe(true)
+    })
+
+    it('取り直せるまで行を操作させず、再割当もできない', async () => {
+      const w = await mountPage()
+      await open(w)
+      await checkbox(w, 3).setValue(true)
+      server.failMembersAfterWrite = true
+      server.applyThenFail = 503
+      await save(w)
+      expect(server.writes).toHaveLength(1)
+      if (submit(w).exists()) await save(w)
+      expect(server.writes).toHaveLength(1)
+      await close(w)
+      expect(disabled(w, 'member-permission-groups-42')).toBe(true)
+      server.failMembers = false
+      await retryList(w)
+      await open(w)
+      expect(checked(w, 3)).toBe(true)
+    })
+
+    it('確定した拒否(400)は、行を古い扱いにしない', async () => {
+      const w = await mountPage()
+      await open(w)
+      await checkbox(w, 3).setValue(true)
+      server.failMembersAfterWrite = true
+      server.rejectOnce = [400, 'COMMON_001']
+      await save(w)
+      await close(w)
+      expect(disabled(w, 'member-permission-groups-42')).toBe(false)
+    })
+  })
+
+  describe('1 人のメンバーへの書き込みは同時に 1 つ', () => {
+    async function standalone() {
+      const dialogOnly = await mountSuspended(TeamMemberPermissionGroupsDialog, {
+        props: {
+          visible: true, canGrantAdminOnly: true, teamSlug: 'team-1',
+          ...(page === TeamMembersPage ? { scopeType: 'team' as const, scopeId: 77 } : { scopeType: 'organization' as const, scopeId: 88 }),
+          member: { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] },
+        },
+        global: { stubs },
+      })
+      await settle()
+      await dialogOnly.find('[data-testid="pg-check-3"]').setValue(true)
+      return dialogOnly
+    }
+    const assignments = () => server.writes.filter(write => write.url.endsWith('/members/42/permission-groups'))
+
+    it.each(['role', 'remove'] as const)('%s の応答待ちの間は、割当を開けず保存もできない', async (kind) => {
+      vi.stubGlobal('confirm', vi.fn(() => true))
+      const w = await mountPage()
+      let release!: () => void
+      server.holdWrite = new Promise<void>((resolve) => { release = resolve })
+      // 応答を保留するので、完了は待たない。
+      if (kind === 'role') void (w.findComponent(MemberTable).vm as unknown as { changeRole: (u: number, r: number) => Promise<void> }).changeRole(42, 3)
+      else await el(w, 'member-remove-42').trigger('click')
+      await settle()
+      expect(disabled(w, 'member-permission-groups-42')).toBe(true)
+      expect(disabled(w, 'member-remove-42')).toBe(true)
+      expect(roleDisabled(w, 42)).toBe(true)
+      const other = await standalone()
+      const button = other.find('[data-testid="pg-assign-submit"]')
+      expect((button.element as HTMLButtonElement).disabled).toBe(true)
+      await button.trigger('click')
+      await settle()
+      expect(assignments()).toHaveLength(0)
+      release()
+      await settle()
+      expect(disabled(w, 'member-permission-groups-42')).toBe(false)
+      other.unmount()
+      vi.unstubAllGlobals()
+    })
+
+    it('割当の保存の応答待ちの間は、同じメンバーのロール変更・除名を始めない', async () => {
+      vi.stubGlobal('confirm', vi.fn(() => true))
+      server.assignments = { 42: [], 43: [] }
+      const w = await mountPage()
+      await open(w)
+      await checkbox(w, 3).setValue(true)
+      let release!: () => void
+      server.holdWrite = new Promise<void>((resolve) => { release = resolve })
+      await save(w)
+      expect(disabled(w, 'member-remove-42')).toBe(true)
+      expect(roleDisabled(w, 42)).toBe(true)
+      expect(disabled(w, 'member-remove-43')).toBe(false)
+      await changeRole(w, 42, 3)
+      await el(w, 'member-remove-42').trigger('click')
+      await settle()
+      release()
+      await settle()
+      expect(server.writes).toHaveLength(1)
+      expect(disabled(w, 'member-remove-42')).toBe(false)
+      vi.unstubAllGlobals()
+    })
+  })
+
   it('ロックを解く取得が表の行と違っても、表の取り直しは 1 回', async () => {
     const w = await mountPage()
     // 表を出した後に、同じメンバーの割当を別の場所で保存する(表は古いまま、ロックは残る)。
