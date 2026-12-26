@@ -151,6 +151,123 @@
       "notify_guardians_toggle": "Also notify guardians",
       "dismissed_at": "Dismissed (sent at {sentAt})",
       "unsent_warning": "\"{eventName}\" has ended but the dismissal notice has not been sent."
+    },
+    "page": {
+      "title": "Events",
+      "create": "New event",
+      "edit_title": "Edit Event",
+      "unnamed": "Event #{id}",
+      "load_failed": "Failed to load the event",
+      "delete_confirm": "Delete this event?",
+      "deleted": "Event deleted",
+      "delete_failed": "Failed to delete",
+      "updated": "Event updated",
+      "created": "Event created",
+      "people": "{count}",
+      "yes": "Yes",
+      "no": "No",
+      "all": "All",
+      "field": {
+        "name": "Event name",
+        "name_placeholder": "Event title",
+        "name_required": "Event name is required",
+        "slug": "Slug",
+        "slug_placeholder": "Identifier for the URL (optional)",
+        "summary": "Summary",
+        "summary_placeholder": "Describe the event",
+        "venue": "Venue",
+        "venue_name": "Venue name",
+        "venue_name_placeholder": "Where the event is held",
+        "venue_address": "Venue address",
+        "address_placeholder": "Address",
+        "registration_starts_at": "Registration opens at",
+        "registration_ends_at": "Registration closes at",
+        "capacity": "Capacity",
+        "no_limit": "No limit",
+        "requires_approval": "Requires approval"
+      },
+      "column": {
+        "status": "Status",
+        "participants": "Participants",
+        "registration_start": "Registration opens",
+        "registration_end": "Registration closes",
+        "created": "Created",
+        "actions": "Actions",
+        "type": "Type",
+        "checked_in_at": "Checked in at",
+        "note": "Note",
+        "user_id": "User ID",
+        "quantity": "Quantity",
+        "registered": "Registered",
+        "item_title": "Title",
+        "speaker": "Speaker",
+        "start": "Start",
+        "end": "End",
+        "location": "Location",
+        "person_name": "Name",
+        "answer": "Response",
+        "comment": "Comment",
+        "answered_at": "Responded at",
+        "checkin_count": "Check-ins"
+      },
+      "tab": {
+        "checkins": "Check-ins",
+        "timetable": "Timetable"
+      },
+      "empty": {
+        "checkins": "No check-ins",
+        "participants": "No participants",
+        "timetable": "No timetable",
+        "answers": "No responses yet"
+      },
+      "action": {
+        "publish": "Publish",
+        "close": "Close registration",
+        "reopen": "Reopen registration",
+        "cancel": "Cancel event"
+      },
+      "notice": {
+        "publish_confirm": "Publish this event?",
+        "published": "Event published",
+        "publish_failed": "Failed to publish",
+        "cancel_confirm": "Cancel this event?",
+        "cancelled": "Event cancelled",
+        "cancel_failed": "Failed to cancel the event",
+        "registration_closed": "Registration closed",
+        "close_failed": "Failed to close registration",
+        "registration_reopened": "Registration reopened",
+        "reopen_failed": "Failed to reopen registration",
+        "approved": "Participation approved",
+        "approve_failed": "Failed to approve",
+        "rejected": "Participation rejected",
+        "reject_failed": "Failed to reject",
+        "answer_failed": "Failed to send your response",
+        "reminded": "Organizer reminded {count} time(s)"
+      },
+      "status": {
+        "DRAFT": "Draft",
+        "PUBLISHED": "Published",
+        "REGISTRATION_OPEN": "Registration open",
+        "REGISTRATION_CLOSED": "Registration closed",
+        "IN_PROGRESS": "In progress",
+        "COMPLETED": "Completed",
+        "CANCELLED": "Cancelled",
+        "CLOSED": "Closed"
+      },
+      "registration_status": {
+        "PENDING": "Pending",
+        "APPROVED": "Approved",
+        "REJECTED": "Rejected",
+        "CANCELLED": "Cancelled",
+        "WAITLISTED": "Waitlisted"
+      },
+      "checkin_type": {
+        "STAFF_SCAN": "Staff scan",
+        "SELF": "Self check-in",
+        "ROLL_CALL": "Roll call",
+        "ROLL_CALL_BATCH": "Bulk roll call",
+        "PROXY": "By proxy"
+      }
     }
   }
 }
