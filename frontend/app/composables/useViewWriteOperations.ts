@@ -179,6 +179,23 @@ interface LockOwner {
   left: (key: string) => boolean
 }
 
+/** 書き込みの結末。`outdated` は送る直前の照合で対象の値そのものが違うと分かって送らなかった場合。 */
+type WriteOutcome = 'success' | 'unknown' | 'outdated' | 'rejected' | 'notSent'
+
+/**
+ * 「結末 × hold → 印の扱い」。不変条件: 持ち主のいない引き継ぎの印を新しく作るのは、BE の状態が変わった可能性がある
+ * とき（成功・結果不明・照合の食い違い）だけ。確定した拒否は前からある印を保つだけにする（存在しない対象への失敗が
+ * 印を溜めない）。
+ * `mark`: 取り直すまでの印を残す。`clear`: 取り直すものが無いので解く。`keep`: 何も変えていないので、前からある印へ戻す
+ * （無ければ残さない）。`reread`: 拒否の後に取り直しが要る（閉じた後・開閉の拒否）場合に、持ち主がいるロック（画面の
+ * 破棄で消える）だけ残し、ほかは `keep`。
+ */
+const MARKS: Record<'refetch' | 'write' | 'foreign', Record<WriteOutcome, 'mark' | 'clear' | 'keep' | 'reread'>> = {
+  refetch: { success: 'mark', unknown: 'mark', outdated: 'mark', rejected: 'reread', notSent: 'keep' },
+  write: { success: 'clear', unknown: 'mark', outdated: 'keep', rejected: 'keep', notSent: 'keep' },
+  foreign: { success: 'mark', unknown: 'mark', outdated: 'keep', rejected: 'keep', notSent: 'keep' },
+}
+
 interface WriteLock {
   /**
    * このロックを取り直して解く持ち主。取り直す者が別にいる印(割当画面・`foreign`)には無い。持ち主が破棄されたら残さない
@@ -613,7 +630,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const listScopes = options.listScopes?.() ?? []
     /** 完了・結果不明を知らせるグループ一覧。 */
     const notified = WRITE_RESYNC[effect.kind].groupLists ? listScopes : []
-    /** 送信を始めずに中止したときに戻す、前の書き込みが残したロック。 */
+    /** 何も変えなかった場合に戻す、前の書き込みが残した印。 */
     const previous = locks.get(key)
 
     let release = () => {}
@@ -634,11 +651,21 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     writingKeys.add(key)
 
     let mark = 0
-    function finish(stale: boolean): void {
-      lock.mark = mark
-      lock.stale ||= (stale && hold === 'refetch') || hold === 'foreign'
+    /** 応答待ちを終える唯一の出口。印の扱いは `MARKS` だけで決める。 */
+    function conclude(outcome: WriteOutcome, reread = false): void {
+      const listed = MARKS[hold][outcome]
+      const action = listed !== 'reread' ? listed : reread && lock.owner ? 'mark' : 'keep'
+      if (action === 'keep') lock.aborted = true
+      else {
+        lock.mark = outcome === 'outdated' ? loadTick : mark
+        lock.stale = action === 'mark'
+      }
       if (locks.get(key) === lock) {
         writingKeys.delete(key)
+        if (action === 'keep') {
+          if (previous) locks.set(key, previous)
+          else unlock(key)
+        }
         // 残ったロックは、持ち主(無ければ値を持つ画面)が取り直すための印。
         sweep(key)
       }
@@ -658,35 +685,12 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }
 
     /**
-     * 送信前の中止。何も書き換えていないので、ロックと印を開始前の状態に戻すだけにする。ただし照合で対象の値そのものが
-     * 違うと分かった場合（`outdated`）は、画面の値が古いという事実を残し、取り直すまで次の操作に使わせない。
-     */
-    function abort(outdated: boolean): void {
-      writingKeys.delete(key)
-      if (outdated) {
-        lock.mark = loadTick
-        lock.stale = true
-        lock.release()
-        sweep(key)
-        return
-      }
-      lock.aborted = true
-      if (locks.get(key) === lock) {
-        if (previous) locks.set(key, previous)
-        else unlock(key)
-        sweep(key)
-      }
-      lock.release()
-    }
-
-    /**
      * 結果が分からない書き込みの後始末。ロックを古い印のまま残して取り直し、同じ一覧を表示する画面へ知らせる。
      * 取り直せるまで（`unconfirmedKeys`）次の書き込みは送らない。
      */
     async function unknownOutcome(): Promise<void> {
       unconfirmedKeys.add(key)
-      lock.stale = true
-      finish(true)
+      conclude('unknown')
       const resync = async () => {
         if (await refresh() === 'applied') confirmReloaded(key)
       }
@@ -704,7 +708,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         mark = loadTick
         notify()
         if (reloadOnSuccess && hold === 'refetch') unsettledKeys.add(key)
-        finish(true)
+        conclude('success')
         if (reloadOnSuccess) {
           // 取り直せなかった・見送った場合も止めたままにしない（ロックは残り、次に使う画面が取り直す）。
           const settled = () => {
@@ -722,7 +726,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
        * 操作が今も有効なら知らせて true を返す。
        */
       notSent(error: unknown, sameScope: () => boolean, onSuperseded: () => void): boolean {
-        abort(hold === 'refetch' && error instanceof StaleBaselineError)
+        conclude(error instanceof StaleBaselineError ? 'outdated' : 'notSent')
         if (!extendedScopeRejection(error)) return false
         if (!isCurrent()) return false
         if (!departure.left()) reloadNotified = true
@@ -763,8 +767,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
             await unknownOutcome()
             return false
           }
-          // 今の操作は入力を残して再試行する。閉じた後・照合の不一致は、次の読み込みで最新を取り直す。
-          finish(!isCurrent())
+          // 今の操作は入力を残して再試行する。閉じた後は、次の読み込みで最新を取り直す。
+          conclude('rejected', !isCurrent())
           // 画面が無ければ取り直す者がいないので、同じ一覧を表示している画面へ知らせる（結果は分からない）。
           if (disposed) notifyScopeWritten(notified, mark)
           return false
@@ -775,7 +779,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         // 監視（pre）と親から子への反映を待つ。
         await nextTick()
         const current = isCurrent()
-        finish(!current || reloadOnSuccess)
+        conclude('rejected', !current || reloadOnSuccess)
         if (disposed) notifyScopeWritten(notified, mark)
         if (!current) return false
         warn(t('extended_scope.reloaded'))

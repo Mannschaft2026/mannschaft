@@ -22,6 +22,7 @@ import type { MemberScope } from '~/composables/writeResync'
 import { captureScope } from '~/utils/captureScope'
 import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
+import { useConsentBasis } from '~/composables/useConsentBasis'
 import { classifyGroupStaleness, STALE_MESSAGE_KEYS } from '~/utils/classifyStaleBaseline'
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { isReadableFingerprint, permissionCountSummary, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
@@ -318,11 +319,8 @@ watch(loading, (now) => {
   closingForReload = false
 })
 
-/** 割当ダイアログで前に見て、その後に変わったグループの内容（開き直したときに差分を見せる）。 */
-const seenBefore = reactive(new Map<number, string>())
-function rememberSeen(group: AdminPermissionGroup) {
-  if (!seenBefore.has(group.id)) seenBefore.set(group.id, permissionGroupFingerprint(group))
-}
+/** 割当で同意しようとして食い違ったグループの、そのとき見ていた内容（開き直したときに差分を見せる）。 */
+const consent = useConsentBasis()
 /** 見ていた内容と今の内容が違うと確定したら、閉じて知らせる。確かめられなければ送らせない。 */
 function dismissChanged(seen: AdminPermissionGroup, found: AdminPermissionGroup, isOpen: boolean) {
   const kind = classifyGroupStaleness(permissionGroupFingerprint(seen), found)
@@ -335,7 +333,7 @@ function dismissChanged(seen: AdminPermissionGroup, found: AdminPermissionGroup,
   }
   assignUnverified.value = kind === 'unknown'
   if (kind !== 'target') return
-  rememberSeen(seen)
+  consent.agree(seen)
   dismiss('changed', true, closeAssign)
 }
 
@@ -586,12 +584,12 @@ async function assignToUser() {
     verify: verifyShown(shown, formView),
     write: () => groupApi.assignPermissionGroup(scope, groupId, userId, formView),
     onSuccess: (current) => {
-      seenBefore.delete(groupId)
+      consent.forget(groupId)
       success(t('adminConsole.permissionGroups.assigned'))
       if (current) showAssignDialog.value = false
     },
     onFailure: (_, error) => {
-      if (error instanceof StaleBaselineError && error.kind === 'target') rememberSeen(shown)
+      if (error instanceof StaleBaselineError && error.kind === 'target') consent.agree(shown)
       onRowFailure(error, t('adminConsole.permissionGroups.assignError'))
     },
   }))
@@ -800,7 +798,7 @@ whenAdminGuardReady(ready, () => {
         <PermissionGroupContent
           v-if="selectedGroup"
           :group="selectedGroup"
-          :previous="seenBefore.get(selectedGroup.id)"
+          :previous="consent.fingerprint(selectedGroup.id)"
           :hide-names="fileOptionsAvailable ? [] : ['MANAGE_FILES']"
         />
         <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">

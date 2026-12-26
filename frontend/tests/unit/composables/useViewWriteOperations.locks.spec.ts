@@ -103,7 +103,7 @@ const TABLE = [
   ['refetch', false, 'unknown', 'failed', 1, 'fetchLatest'],
   ['foreign', true, 'success', 'applied', 1, 'fetchLatest'],
   ['foreign', true, 'notSent', 'applied', 0, null],
-  ['foreign', true, 'rejected', 'applied', 1, 'fetchLatest'],
+  ['foreign', true, 'rejected', 'applied', 0, null],
   ['foreign', true, 'unknown', 'applied', 1, 'fetchLatest'],
   ['foreign', true, 'unknown', 'failed', 1, 'fetchLatest'],
 ] as const

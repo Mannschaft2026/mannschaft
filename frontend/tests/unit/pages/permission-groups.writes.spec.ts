@@ -2448,7 +2448,8 @@ describe('画面を離れる時期にかかわらず、持ち主がいないロ�
     await stages[stage as keyof typeof stages](w, () => operations[op as keyof typeof operations](w))
     await settle()
     // 割当を送った後の印は、値を持つ側(メンバーの割当を開く画面)への引き継ぎなので残し、開いた時点で解ける。
-    const handedOver = op === '割当' && !stage.startsWith('送信前')
+    // 確定した拒否は何も変えていないので、引き継がない。
+    const handedOver = op === '割当' && !stage.startsWith('送信前') && stage !== '送信の失敗後(閉じた後)'
     expect(viewWriteRegistrySizes()).toMatchObject({ locks: handedOver ? 1 : 0, writing: 0, unsettled: 0 })
     if (!handedOver) return
     server.failGroups = false

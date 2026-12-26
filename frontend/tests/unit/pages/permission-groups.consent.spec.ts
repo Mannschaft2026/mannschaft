@@ -77,6 +77,26 @@ describe('管理画面の割当', () => {
     expect(server.writes).toHaveLength(1)
   })
 
+  // 差分の基準は、利用者がその操作の直前に見て同意しようとした内容。不一致が確定するたびに進める。
+  it.each(['送る直前の照合', '一覧の取り直し'] as const)('A → B → A と変わっても、直前に見た B からの差分を示す（%s）', async (path) => {
+    const w = await mountPage()
+    async function changeTo(permissions: string[]) {
+      server.stored[2]!.permissions = permissions
+      if (path === '送る直前の照合') await w.find('#admin-pg-assign-submit').trigger('click')
+      else await (w.vm as unknown as { load: () => Promise<void> }).load()
+      await settle()
+      expect(w.find('#admin-pg-assign-submit').exists()).toBe(false)
+      await open(w, 3)
+    }
+    await open(w, 3)
+    await changeTo(['MANAGE_POSTS'])
+    expect(text(w, 'pg-content-added-3')).toContain(label('MANAGE_POSTS'))
+    await changeTo(['MANAGE_SCHEDULES'])
+    expect(text(w, 'pg-content-added-3')).toContain(label('MANAGE_SCHEDULES'))
+    expect(text(w, 'pg-content-removed-3')).toContain(label('MANAGE_POSTS'))
+    expect(server.writes).toHaveLength(0)
+  })
+
   it('照合で権限が読めなければ、変わったと断定せず確認できなかったと知らせる', async () => {
     const w = await mountPage()
     await open(w, 3)

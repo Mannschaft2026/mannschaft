@@ -10,8 +10,9 @@ import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { memberWriteBusy, type MemberRow } from '~/composables/useMemberRowWrites'
 import { useGenerationActivity, useLatestRequest } from '~/composables/useGenerationActivity'
-import { isReadableFingerprint, permissionGroupFingerprint, refreshedBaseline } from '~/utils/permissionGroupFingerprint'
+import { isReadableFingerprint, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
+import { useConsentBasis } from '~/composables/useConsentBasis'
 import { assignmentKey, classifyGroupStaleness, classifyStaleness, STALE_MESSAGE_KEYS, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
 
 /**
@@ -94,29 +95,21 @@ const currentKnown = computed(() => Array.isArray(assigned.value) && !unknownIds
 const unknownIds = ref(false)
 const saveFailed = ref(false)
 /**
- * 同意の基準。開いたときに初めて見た内容、または利用者がグループを選んだ（外した）時点の内容の指紋と名前。
- * 不変条件: 取り直し（どの経路でも）は上書きしない。書くのは `recordConsent` だけ、消すのは `forgetInput` だけ。
+ * 同意の基準（`useConsentBasis`）。開いたときに初めて見た内容か、利用者がグループを選んだ（外した）時点の内容。
+ * 取り直し（どの経路でも）は上書きしない。
  */
-const agreed = new Map<number, string>()
-const agreedNames = new Map<number, string>()
-function recordConsent(group: TeamPermissionGroup, { byUser }: { byUser: boolean }) {
-  if (!byUser && agreed.has(group.id)) return
-  agreed.set(group.id, permissionGroupFingerprint(group))
-  agreedNames.set(group.id, group.name)
-}
+const consent = useConsentBasis()
 /** 同意した内容と違うと言えないか（同じなら、範囲外まで見えた値を基準に残す。判定できなければ基準は替えない）。 */
 function stillAgreed(group: TeamPermissionGroup): boolean {
-  const seen = agreed.get(group.id)
+  const seen = consent.fingerprint(group.id)
   const now = permissionGroupFingerprint(group)
   if (seen === undefined) return false
   const kind = classifyGroupStaleness(seen, group)
-  if (kind === 'none') agreed.set(group.id, refreshedBaseline(seen, now))
+  if (kind === 'none') consent.confirm(group)
   if (kind !== 'unknown') return kind === 'none'
   // 内容を読めないまま選んだ分は、読めるようになったら見て選び直してもらう。今読めないだけなら判定を保留する。
   return isReadableFingerprint(seen) || !isReadableFingerprint(now)
 }
-/** 前に同意した内容。`agreed` は反応性を持たないので、書き換わる契機（`unconfirmed` の更新）の後で読む。 */
-const agreedFingerprint = (id: number) => agreed.get(id)
 /** 取り直しで内容が変わり、選んだ変更を戻したグループ。 */
 const unconfirmed = ref<Set<number>>(new Set())
 
@@ -335,8 +328,7 @@ function captureIntent(): Intent | null {
 /** 利用者が入力を捨てた（閉じた・別の相手を開いた）。 */
 function forgetInput() {
   releaseCarried('discarded-by-user')
-  agreed.clear()
-  agreedNames.clear()
+  consent.clear()
   selected.value = new Set()
   current.value = new Set()
   unconfirmed.value = new Set()
@@ -370,12 +362,11 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[], basi
   }
   const next = new Set(selected.value)
   const reverted = new Set(intent.unconfirmed.filter(id => latestGroups.some(g => g.id === id)))
-  const gone = [...removedByOthers].map(id => agreedNames.get(id) ?? String(id))
+  const gone = [...removedByOthers].map(id => consent.name(id) ?? String(id))
   let dropped = gone.length > 0
   // 消えた分は一度だけ知らせる（次の取り直しでは、同意の基準に残さない）。
   for (const id of removedByOthers) {
-    agreed.delete(id)
-    agreedNames.delete(id)
+    consent.forget(id)
   }
   for (const id of [...intent.add, ...intent.remove]) {
     const group = latestGroups.find(g => g.id === id)
@@ -498,7 +489,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
       current.value = initial
       selected.value = new Set(initial)
       for (const group of fetchedGroups) {
-        if (initial.has(group.id)) recordConsent(group, { byUser: false })
+        if (initial.has(group.id)) consent.initial(group)
       }
     }
     screenSelection = initial !== null && !unknownIds.value
@@ -734,7 +725,7 @@ function invalidateChanged(latestGroups: TeamPermissionGroup[]) {
 function toggle(groupId: number, checked: boolean) {
   const group = groups.value.find(g => g.id === groupId)
   if (!group) return
-  recordConsent(group, { byUser: true })
+  consent.agree(group)
   unconfirmed.value = new Set([...unconfirmed.value].filter(id => id !== groupId))
   const next = new Set(selected.value)
   if (checked) next.add(groupId)
@@ -780,7 +771,7 @@ async function save() {
   const savedView = view.value
   const started = baselineKey
   // 付ける・外すグループの、同意した内容。
-  const consented = [...new Set([...selected.value, ...current.value])].map(id => [id, agreed.get(id)] as const)
+  const consented = [...new Set([...selected.value, ...current.value])].map(id => [id, consent.fingerprint(id)] as const)
   const parentRowUnchanged = sinceParentRow()
   /** 照合で取り直した行のロールが違った（送らずに、その行を正にする）。 */
   let roleChanged: TargetRow | null = null
@@ -923,7 +914,7 @@ async function save() {
           <PermissionGroupContent
             v-if="unconfirmed.has(group.id) && !isDisabled(group)"
             :group="group"
-            :previous="agreedFingerprint(group.id)"
+            :previous="consent.fingerprint(group.id)"
             class="ml-7 mt-1"
           />
         </li>
