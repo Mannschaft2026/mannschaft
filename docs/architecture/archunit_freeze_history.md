@@ -1138,3 +1138,16 @@ D-3T の監査済み例外（`CrossDomainTransactionalTransitiveArchTest.MODULE_
 - `ModuleService.applyTemplate(Long, Long, Long)` → `team.repository.TeamRepository`（チーム行のロック）・`organization.repository.OrganizationRepository`・`team.repository.TeamOrgMembershipRepository`（有料資格の読み取り。`toggleTeamModule` の凍結済みの到達と同じ）
 
 書き込みは自ドメインの `team_enabled_modules` だけ。`toggleTeamModule` の資格判定の到達と `toggleOrganizationModule` → `OrganizationRepository` は従来の凍結のままで、免除していない。到達先は `ModuleLimitSerializationAuditedTxTest` が完全一致で固定し、`PermissionGroupSingleAssignmentAuditedTxTest` の監査済み例外の総数を 11 → 13 に移した。D-1・D-3・D-5・D-3P・UUID・`stored.rules` と凍結ストアは変更していない。
+
+## 2026-12-24 管理画面の契約不一致の修正（管理者ダッシュボードのメンバー数）に伴う凍結行の付け替え（オーナー裁可済み（2026-12-24））
+
+管理画面の契約不一致の修正で、`AdminDashboardService.countMembers(String, Long)` がチーム・組織ごとの `countByTeamId` / `countByOrganizationId` の代わりに、スコープ種別を引数に取る `UserRoleRepository.countMembersByScope(String, Long)` 1 本を呼ぶようになった。D-5・D-3 の既存行は呼び出し先のメソッド名をキーに含むため、依存先が変わらなくても付け替えが要る。
+
+オーナー裁可（2026-12-24）: 範囲は下表の D-5・D-3 の行だけ。依存先 Repository は不変、新しいクラス対は 0、違反件数は各 1 減。refreeze はしない。
+
+| ストア | 対象 | 依存先 Repository | 変更 | 行数 |
+|---|---|---|---|---|
+| D-5（427c445d） | `AdminDashboardService.countMembers` | `role.repository.UserRoleRepository` | 旧 2 行（`countByOrganizationId`・`countByTeamId`）→ 新 1 行（`countMembersByScope`） | 1639 → 1638 |
+| D-3（f14374b1） | 同上 | 同上 | 同上 | 1141 → 1140 |
+
+上限定数は規約（返済 PR では変えず、締めレーン L-SHIME が引き下げる）に従い変更しない（実測が上限を下回るだけ）。D-1・D-1 API 境界・D-3T・D-2b・UUID・`stored.rules` は変更していない。ローカルの絞り込み無し `archUnitTest` が自動で消す D-3T の行は範囲外なので元に戻した。

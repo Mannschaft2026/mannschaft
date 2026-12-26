@@ -1,11 +1,17 @@
 package com.mannschaft.app.residencestatus.service;
 
+import com.mannschaft.app.committee.service.CommitteeService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.residencestatus.ResidenceStatusErrorCode;
 import com.mannschaft.app.residencestatus.dto.MonitoringCommitteeVisitDto;
 import com.mannschaft.app.residencestatus.entity.MonitoringCommitteeVisit;
 import com.mannschaft.app.residencestatus.repository.MonitoringCommitteeVisitRepository;
+import com.mannschaft.app.resident.dto.ResidentDwellingRef;
+import com.mannschaft.app.resident.service.ResidentRegistryService;
+import com.mannschaft.app.succession.dto.MonitoringConsentState;
+import com.mannschaft.app.succession.service.SuccessionCovenantService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -14,6 +20,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 
 import java.lang.reflect.Field;
 import java.time.LocalDate;
@@ -25,13 +32,17 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
  * {@link MonitoringCommitteeVisitService} のユニットテスト（F09.16 S3-C）。
  *
- * <p>外部依存（Repository / AccessControlService）はすべて Mockito スタブ化する。</p>
+ * <p>外部依存（Repository / 書き込み部品 / 他ドメインの Service）はすべて Mockito スタブ化する。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MonitoringCommitteeVisitService")
@@ -40,7 +51,15 @@ class MonitoringCommitteeVisitServiceTest {
     @Mock
     private MonitoringCommitteeVisitRepository visitRepo;
     @Mock
+    private MonitoringCommitteeVisitWriter visitWriter;
+    @Mock
     private AccessControlService accessControlService;
+    @Mock
+    private ResidentRegistryService residentRegistryService;
+    @Mock
+    private CommitteeService committeeService;
+    @Mock
+    private SuccessionCovenantService successionCovenantService;
 
     @InjectMocks
     private MonitoringCommitteeVisitService service;
@@ -104,62 +123,141 @@ class MonitoringCommitteeVisitServiceTest {
     @DisplayName("createVisit")
     class CreateVisit {
 
-        @Test
-        @DisplayName("正常に訪問記録を作成できる")
-        void success() {
-            // given: checkAdminOrAbove は void メソッドのため mock はデフォルトで何もしない（ADMIN 確認通過）
-            UUID visitId = UUID.randomUUID();
-            MonitoringCommitteeVisit saved = buildVisit(visitId, LocalDateTime.now());
-            when(visitRepo.save(any())).thenReturn(saved);
+        static final LocalDateTime VISITED_AT = LocalDateTime.of(2026, 12, 20, 10, 30, 0, 123_456_789);
 
-            // when
-            MonitoringCommitteeVisitDto dto = service.createVisit(
-                    ORG_ID, COMMITTEE_ID, REGISTRY_ID, DWELLING_ID,
-                    SUBJECT_USER, VISITOR_USER, LocalDateTime.now(),
-                    "MET", "メモ", LocalDate.now().plusDays(30), null, ADMIN_USER);
-
-            // then
-            assertThat(dto.getId()).isEqualTo(visitId);
-            assertThat(dto.getOrganizationId()).isEqualTo(ORG_ID);
-            assertThat(dto.getCommitteeId()).isEqualTo(COMMITTEE_ID);
-            assertThat(dto.getContactResult()).isEqualTo("MET");
-            verify(visitRepo).save(any(MonitoringCommitteeVisit.class));
+        private MonitoringCommitteeVisitDto create() {
+            return service.createVisit(ORG_ID, COMMITTEE_ID, REGISTRY_ID, VISITED_AT,
+                    "MET", "メモ", LocalDate.of(2027, 1, 20), ADMIN_USER);
         }
 
-        @Test
-        @DisplayName("ADMIN でない場合は SNAPSHOT_ACCESS_FORBIDDEN")
-        void nonAdminForbidden() {
-            // given: checkAdminOrAbove (void) を doThrow でスタブして非ADMIN を模擬
-            org.mockito.Mockito.doThrow(new BusinessException(ResidenceStatusErrorCode.SNAPSHOT_ACCESS_FORBIDDEN))
-                    .when(accessControlService).checkAdminOrAbove(MEMBER_USER, ORG_ID, "ORGANIZATION");
+        private void givenResident(Long userId) {
+            when(residentRegistryService.findDwellingRefInOrganization(REGISTRY_ID, ORG_ID))
+                    .thenReturn(Optional.of(new ResidentDwellingRef(DWELLING_ID, userId)));
+        }
 
-            assertThatThrownBy(() -> service.createVisit(
-                    ORG_ID, COMMITTEE_ID, REGISTRY_ID, DWELLING_ID,
-                    SUBJECT_USER, VISITOR_USER, LocalDateTime.now(),
-                    "MET", null, null, null, MEMBER_USER))
+        private void givenCommittee(boolean exists) {
+            when(committeeService.existsInOrganization(COMMITTEE_ID, ORG_ID)).thenReturn(exists);
+        }
+
+        private void givenConsent(UUID activeId, boolean revoked) {
+            when(successionCovenantService.getMonitoringConsentState(REGISTRY_ID))
+                    .thenReturn(new MonitoringConsentState(activeId, revoked));
+        }
+
+        private void assertRejected(ResidenceStatusErrorCode expected) {
+            assertThatThrownBy(this::create)
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(ResidenceStatusErrorCode.SNAPSHOT_ACCESS_FORBIDDEN);
+                    .isEqualTo(expected);
+            verify(visitWriter, never()).insertIfAbsent(any());
         }
 
         @Test
-        @DisplayName("consentCovenantId が指定された場合も正常に保存される")
-        void withConsentCovenantId() {
-            // given
+        @DisplayName("対象者・住戸は台帳、訪問者は操作者、同意は有効な誓約から決める")
+        void serverDecidesReferences() {
             UUID consentId = UUID.randomUUID();
-            UUID visitId = UUID.randomUUID();
-            MonitoringCommitteeVisit saved = buildVisit(visitId, LocalDateTime.now());
-            setField(saved, "consentCovenantId", consentId);
-            when(visitRepo.save(any())).thenReturn(saved);
+            givenResident(SUBJECT_USER);
+            givenCommittee(true);
+            givenConsent(consentId, false);
+            when(visitWriter.insertIfAbsent(any())).thenAnswer(inv -> inv.getArgument(0));
 
-            // when
-            MonitoringCommitteeVisitDto dto = service.createVisit(
-                    ORG_ID, COMMITTEE_ID, REGISTRY_ID, DWELLING_ID,
-                    SUBJECT_USER, VISITOR_USER, LocalDateTime.now(),
-                    "MET", null, null, consentId, ADMIN_USER);
+            MonitoringCommitteeVisitDto dto = create();
 
-            // then
+            assertThat(dto.getOrganizationId()).isEqualTo(ORG_ID);
+            assertThat(dto.getCommitteeId()).isEqualTo(COMMITTEE_ID);
+            assertThat(dto.getResidentRegistryId()).isEqualTo(REGISTRY_ID);
+            assertThat(dto.getSubjectUserId()).isEqualTo(SUBJECT_USER);
+            assertThat(dto.getDwellingUnitId()).isEqualTo(DWELLING_ID);
+            assertThat(dto.getVisitorUserId()).isEqualTo(ADMIN_USER);
             assertThat(dto.getConsentCovenantId()).isEqualTo(consentId);
+            assertThat(dto.getContactResult()).isEqualTo("MET");
+            assertThat(dto.getConsiderationMemo()).isEqualTo("メモ");
+            assertThat(dto.getNextVisitRecommendedAt()).isEqualTo(LocalDate.of(2027, 1, 20));
+            assertThat(dto.getVisitedAt()).as("列の精度（マイクロ秒）に合わせる")
+                    .isEqualTo(LocalDateTime.of(2026, 12, 20, 10, 30, 0, 123_456_000));
+        }
+
+        @Test
+        @DisplayName("アカウントの無い居住者は対象者 null、同意の記録なしは同意 null で登録できる")
+        void residentWithoutAccountAndConsent() {
+            givenResident(null);
+            givenCommittee(true);
+            givenConsent(null, false);
+            when(visitWriter.insertIfAbsent(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            MonitoringCommitteeVisitDto dto = create();
+
+            assertThat(dto.getSubjectUserId()).isNull();
+            assertThat(dto.getConsentCovenantId()).isNull();
+        }
+
+        @Test
+        @DisplayName("権限が無ければ最初に拒否し、居住者・委員会・同意を読まない")
+        void nonAdminForbidden() {
+            doThrow(new BusinessException(CommonErrorCode.COMMON_002))
+                    .when(accessControlService).checkAdminOrAbove(ADMIN_USER, ORG_ID, "ORGANIZATION");
+
+            assertThatThrownBy(this::create)
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(CommonErrorCode.COMMON_002);
+            verifyNoInteractions(residentRegistryService, committeeService, successionCovenantService, visitWriter);
+        }
+
+        @Test
+        @DisplayName("組織に居ない居住者は MONITORING_VISIT_RESIDENT_NOT_FOUND")
+        void residentNotFound() {
+            when(residentRegistryService.findDwellingRefInOrganization(REGISTRY_ID, ORG_ID))
+                    .thenReturn(Optional.empty());
+            assertRejected(ResidenceStatusErrorCode.MONITORING_VISIT_RESIDENT_NOT_FOUND);
+        }
+
+        @Test
+        @DisplayName("組織に無い委員会は COMMITTEE_NOT_FOUND")
+        void committeeNotFound() {
+            givenResident(SUBJECT_USER);
+            givenCommittee(false);
+            assertRejected(ResidenceStatusErrorCode.COMMITTEE_NOT_FOUND);
+        }
+
+        @Test
+        @DisplayName("同意が撤回済みなら MONITORING_CONSENT_REVOKED")
+        void consentRevoked() {
+            givenResident(SUBJECT_USER);
+            givenCommittee(true);
+            givenConsent(null, true);
+            assertRejected(ResidenceStatusErrorCode.MONITORING_CONSENT_REVOKED);
+        }
+
+        @Test
+        @DisplayName("デッドロックの犠牲になったら新しい Entity でやり直し、重複なら重複エラーに収束する")
+        void retriesAfterDeadlock() {
+            givenResident(SUBJECT_USER);
+            givenCommittee(true);
+            givenConsent(null, false);
+            when(visitWriter.insertIfAbsent(any()))
+                    .thenThrow(new CannotAcquireLockException("deadlock"))
+                    .thenThrow(new BusinessException(ResidenceStatusErrorCode.MONITORING_VISIT_DUPLICATED));
+
+            assertThatThrownBy(this::create)
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(ResidenceStatusErrorCode.MONITORING_VISIT_DUPLICATED);
+            ArgumentCaptor<MonitoringCommitteeVisit> visits = ArgumentCaptor.forClass(MonitoringCommitteeVisit.class);
+            verify(visitWriter, times(2)).insertIfAbsent(visits.capture());
+            assertThat(visits.getAllValues().get(0)).isNotSameAs(visits.getAllValues().get(1));
+        }
+
+        @Test
+        @DisplayName("やり直しは5回までで、最後の例外を隠さない")
+        void givesUpAfterMaxAttempts() {
+            givenResident(SUBJECT_USER);
+            givenCommittee(true);
+            givenConsent(null, false);
+            when(visitWriter.insertIfAbsent(any())).thenThrow(new CannotAcquireLockException("deadlock"));
+
+            assertThatThrownBy(this::create).isInstanceOf(CannotAcquireLockException.class);
+            verify(visitWriter, times(5)).insertIfAbsent(any());
         }
     }
 
