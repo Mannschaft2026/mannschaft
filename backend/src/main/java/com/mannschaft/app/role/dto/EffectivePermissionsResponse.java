@@ -48,4 +48,13 @@ public class EffectivePermissionsResponse {
      * FE の予約管理 UI の出し分けに使う（BE の門と食い違わせないため、FE でロールから組み立てない）。
      */
     private final boolean canManageReservations;
+
+    /**
+     * クイック確認（確認通知）を管理できるか（CMP-261020-1531。送信・宛先プレビューの門
+     * {@code AccessControlService#hasAdminOrPermissionInScope(…, "SEND_NOTIFICATION")} と同じ値）。
+     * ADMIN、または SEND_NOTIFICATION を持つ DEPUTY_ADMIN（既定付与を含む）のときだけ true。チームと組織の両方で返す。
+     * チームの閲覧上限を越える応答では false。FE のクイック確認の導線（サイドバー・middleware・回覧板の案内）が
+     * この値を優先して使う（BE の門と食い違わせないため、FE でロールから組み立てない）。
+     */
+    private final boolean canManageConfirmable;
 }

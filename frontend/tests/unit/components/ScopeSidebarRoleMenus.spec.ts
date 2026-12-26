@@ -212,6 +212,7 @@ describe('AC-1531-04: 掲示板カテゴリの資格は ADMIN と MANAGE_CONTENT
       isAdmin: false,
       isAdminOrDeputy: true,
       canManageScope: true,
+      canManageConfirmable: true,
       can: (permission: string) => permission === 'MANAGE_CONTENT',
       enabledModuleSlugs: new Set(['bulletin']),
       memberLensActive: false,

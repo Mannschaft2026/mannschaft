@@ -40,7 +40,7 @@ const categories = computed<SidebarCategory[]>(() => [
       { labelKey: 'orgSidebar.circulation', icon: 'pi pi-sync', path: 'circulation', moduleSlug: 'circular', requiredRole: 'MEMBER' },
       // クイック確認（F04.9）は日常の連絡手段として回覧板の隣に置く。
       // 既存URLと checkAdminOrAbove に合わせた権限は後方互換のため維持する。
-      { labelKey: 'orgSidebar.confirmableNotifications', icon: 'pi pi-verified', path: 'settings/confirmable-notifications', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN' },
+      { labelKey: 'orgSidebar.confirmableNotifications', icon: 'pi pi-verified', path: 'settings/confirmable-notifications', moduleSlug: null, requiredRole: 'DEPUTY_ADMIN', access: 'confirmable-manage' },
     ],
   },
   {

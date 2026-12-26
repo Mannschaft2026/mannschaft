@@ -28,6 +28,11 @@ interface EffectivePermissions {
    * 返さない旧 BE・組織スコープでは undefined。
    */
   canManageReservations?: boolean
+  /**
+   * クイック確認（確認通知）を管理できるか（CMP-261020-1531。BE の hasAdminOrPermissionInScope(…, SEND_NOTIFICATION)、
+   * 送信・宛先プレビューの門と同じ値）。チームと組織の両方で返す。返さない旧 BE では undefined。
+   */
+  canManageConfirmable?: boolean
 }
 
 export function useRoleAccess(
@@ -45,6 +50,11 @@ export function useRoleAccess(
   const scopeAdminOrDeputyFromApi = ref<boolean | null>(null)
   /** 予約の管理可否（BE の門の値）。取得したスコープと組で持ち、別スコープの値を使わない。 */
   const manageReservationsAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
+  /**
+   * クイック確認の管理可否（BE の判定値）。返さない旧 BE・未取得・取得失敗は null。
+   * 反映のたびに新しい値か null で必ず上書きし、旧い true を残さない（CMP-261020-1531 AC-05(c)）。
+   */
+  const confirmableFromApi = ref<boolean | null>(null)
   const loading = ref(false)
   /**
    * ロール解決が完了したか（成功・失敗いずれでも true）。roleName=null は「読込中」「未所属」
@@ -113,6 +123,9 @@ export function useRoleAccess(
           scopeId: requestedId,
           allowed: typeof response.data.canManageReservations === 'boolean' ? response.data.canManageReservations : null,
         }
+        confirmableFromApi.value = typeof response.data.canManageConfirmable === 'boolean'
+          ? response.data.canManageConfirmable
+          : null
       }
       result = { ok: true }
     }
@@ -128,6 +141,7 @@ export function useRoleAccess(
         voteCreationAccess.value = null
         scopeAdminOrDeputyFromApi.value = null
         manageReservationsAccess.value = null
+        confirmableFromApi.value = null
       }
       result = { ok: false, error }
     }
@@ -193,12 +207,16 @@ export function useRoleAccess(
   )
 
   /**
-   * 確認通知（クイック確認）の管理画面に入れるか。BE の ConfirmableScopeAuthorizer と同じく
-   * ADMIN、または SEND_NOTIFICATION 権限を持つ者。画面ガード（confirmable-notification-guard）と
-   * 導線（ConfirmableCirculationGuide の表示）の双方がここを参照し、判定を二重定義しない。
+   * 確認通知（クイック確認）を管理できるか（CMP-261020-1531）。BE が返す判定値
+   * {@code canManageConfirmable}（送信・宛先プレビューの門 hasAdminOrPermissionInScope(…, SEND_NOTIFICATION) と同じ値）を
+   * そのまま使い、明示的な false を代用の式で上書きしない。値を返さない旧 BE だけ
+   * isScopeAdmin || (DEPUTY_ADMIN && SEND_NOTIFICATION) で代用する（委任なしの DEPUTY_ADMIN は false になる既知の制約）。
+   * サイドバー（access 'confirmable-manage'）・画面ガード（confirmable-notification-guard）・
+   * 導線（ConfirmableCirculationGuide の表示）がここを参照し、判定を二重定義しない。
    */
   const canManageConfirmable = computed(() =>
-    isAdmin.value || can('SEND_NOTIFICATION'),
+    confirmableFromApi.value
+    ?? (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('SEND_NOTIFICATION'))),
   )
 
   /** ADMIN/DEPUTY_ADMIN/MEMBER は書き込み可（SUPPORTER/GUEST は不可） */
@@ -217,6 +235,7 @@ export function useRoleAccess(
     voteCreationAccess.value = null
     scopeAdminOrDeputyFromApi.value = null
     manageReservationsAccess.value = null
+    confirmableFromApi.value = null
     roleResolved.value = false
     roleLoadFailed.value = false
     loading.value = false

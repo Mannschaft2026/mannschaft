@@ -74,6 +74,13 @@
 
 `matchGateKey` を直接使ってよいのは定義元 `constants/featureGates.ts` だけ（番人 `tests/unit/composables/useRouteAvailability.single-entry.spec.ts`）。閉鎖状態は起動時プラグイン `plugins/extended-scope-closure.ts` が SSR・クライアントの両方で取る。詳細は `docs/features/early_release/README.md` の「A4-2」節。
 
+### 操作の資格は BE の判定値を `useRoleAccess` 経由で使う **【必須】**（CMP-261020-1531 PR-A2）
+
+BE の門と同じ判定値を `/me/permissions` が返す資格（`scopeAdminOrDeputy`・`canCreateVoteSession`・`canManageReservations`・`canManageConfirmable` など）は、画面・middleware・サイドバーでロールや権限名から組み立て直さず、`useRoleAccess()` が返す値を使う。`useRoleAccess` は API の値を優先し、明示的な false を代用の式で上書きしない。値を返さない旧 BE だけ代用の式を使う。取得結果を反映するたびに新しい値か null で上書きし、取得失敗・`invalidatePermissions()`（スコープ・本人の切替）では null に戻す（旧い true を残さない）。
+
+- クイック確認（確認通知）の資格は `useRoleAccess().canManageConfirmable`（BE の `canManageConfirmable` = `hasAdminOrPermissionInScope(…, "SEND_NOTIFICATION")`。旧 BE は `isScopeAdmin || (DEPUTY_ADMIN && can('SEND_NOTIFICATION'))`）。サイドバーは access `'confirmable-manage'` で判定し（`isSidebarItemVisible` の ctx `canManageConfirmable`。メンバーレンズ中は出さない）、middleware `confirmable-notification-guard` と回覧板画面の案内は同じ値だけで判定する（レンズを受け取らない）。番人 `SidebarModuleReachabilityIT` が分岐の文字列と位置（許可リストの後・ロール段より前）を照合する。
+- テストで `useRoleAccess` をモックするときは、サイドバー・設定ハブが読む値（`canManageScope`・`canManageConfirmable` など）もモックに含める。
+
 ### 判断基準
 - **同じコードが2箇所以上に出現したら共通化する**。コピペで済ませない。
 - 共通コンポーネントが要件に合わない場合は、直書きせずコンポーネント自体を拡張する（props を追加するなど）。

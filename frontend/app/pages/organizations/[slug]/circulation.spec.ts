@@ -38,8 +38,8 @@ describe('組織回覧一覧の詳細', () => {
 })
 describe('組織回覧のクイック確認の案内', () => {
   it.each([
-    { label: '新 BE の ADMIN', perm: PERMS.ADMIN, shown: true },
-    { label: '新 BE の委任なしの DEPUTY_ADMIN（V216 の既定付与で true）', perm: PERMS.DEPUTY_ADMIN, shown: true },
+    { label: '新 BE の ADMIN', perm: PERMS.ADMIN!, shown: true },
+    { label: '新 BE の委任なしの DEPUTY_ADMIN（V216 の既定付与で true）', perm: PERMS.DEPUTY_ADMIN!, shown: true },
     { label: '新 BE の SEND_NOTIFICATION 付き MEMBER（false。BE の送信は 403）', perm: { roleName: 'MEMBER', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: false, canManageConfirmable: false }, shown: false },
     { label: '新 BE の明示 false の DEPUTY_ADMIN（代用の式で上書きしない）', perm: { roleName: 'DEPUTY_ADMIN', permissions: ['SEND_NOTIFICATION'], scopeAdmin: false, scopeAdminOrDeputy: true, canManageConfirmable: false }, shown: false },
     { label: '旧 BE の ADMIN', perm: { roleName: 'ADMIN', permissions: [] }, shown: true },
