@@ -1,0 +1,40 @@
+{
+  "system_admin_dashboard": {
+    "page": {
+      "title": "Systemverwaltungs-Dashboard",
+      "description": "Den Zustand der gesamten Plattform verwalten",
+      "reload": "Neu laden",
+      "load_failed": "Daten konnten nicht geladen werden",
+      "re_reviews": "Erneute Prüfung ausstehend",
+      "re_reviews_empty": "Keine erneuten Prüfungen offen",
+      "unflag_requests": "Anträge auf Aufhebung der Markierung",
+      "unflag_requests_empty": "Keine offenen Anträge"
+    },
+    "moderation": {
+      "title": "Moderationsstatus",
+      "pending_reports": "Offene Meldungen",
+      "appeals": "Einsprüche",
+      "escalated": "Eskalationen",
+      "active_violations": "Aktive Verstöße",
+      "flagged_users": "Hochrisiko-Benutzer"
+    },
+    "errors": {
+      "title": "Fehlerberichte",
+      "new": "Neu",
+      "investigating": "In Untersuchung",
+      "reopened": "Wiedereröffnet",
+      "today": "Heute",
+      "top_errors": "Top {count} der häufigsten Fehler",
+      "count": "{count}"
+    },
+    "batch": {
+      "title": "Batch-Jobs (zuletzt)",
+      "processed": "{count} verarbeitet",
+      "empty": "Keine Batch-Protokolle vorhanden"
+    },
+    "pending": {
+      "show_all": "Alle anzeigen",
+      "user": "Benutzer #{id}"
+    }
+  }
+}

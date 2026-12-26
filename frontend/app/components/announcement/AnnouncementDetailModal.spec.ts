@@ -33,6 +33,21 @@ describe('本文モーダルの描画契約', () => {
     const view = render('FULL', { ...full, sourceType: 'BULLETIN_THREAD', blogPost: null, bulletinThread: { id: 3, title: '最新スレッド', body: '<p>内容</p>' } })
     expect(view.find('h2').text()).toBe('最新スレッド')
   })
+  it.each(['/teams/example/bulletin?threadId=3', null])(
+    'CMP-261011-0124: 掲示板本文と匿名の作者名を表示する（元ページ %s）',
+    (sourceUrl) => {
+      const view = render('FULL', {
+        ...full, sourceType: 'BULLETIN_THREAD', sourceUrl, blogPost: null,
+        bulletinThread: { id: 3, title: '最新スレッド', body: '<p>内容</p>',
+          author: { id: null, displayName: '名無しさん' } },
+      })
+      const author = view.get('[data-testid="announcement-preview-author"]')
+      expect(author.text()).toBe('名無しさん')
+      expect(author.find('a, img').exists()).toBe(false)
+      expect(view.get('.announcement-preview-body').text()).toBe('内容')
+      expect(view.find('[data-testid="announcement-preview-source"]').exists()).toBe(Boolean(sourceUrl))
+    },
+  )
   it.each(['LOADING', 'LOCKED', 'ERROR'] as const)('PREVIEW-07/09: %sはfeed見出しを使い元リンクを出さない', (state) => {
     const view = render(state, null)
     expect(view.find('h2').text()).toBe('古いfeedタイトル')

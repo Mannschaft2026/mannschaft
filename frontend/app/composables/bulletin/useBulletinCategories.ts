@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type { BulletinCategory } from '~/types/bulletin'
 
 /**
@@ -9,20 +10,10 @@ import type { BulletinCategory } from '~/types/bulletin'
 export function useBulletinCategories() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) {
-        query.set(key, String(value))
-      }
-    }
-    return query.toString()
-  }
-
   // === Categories ===
   async function getCategories(scopeType: string, scopeId: string | number) {
     const isVillage = scopeType === 'VILLAGE'
-    const qs = buildQuery({
+    const qs = buildApiQuery({
       scope_type: scopeType,
       scope_id: isVillage ? 0 : scopeId,
       ...(isVillage ? { scope_village_id: scopeId } : {}),
