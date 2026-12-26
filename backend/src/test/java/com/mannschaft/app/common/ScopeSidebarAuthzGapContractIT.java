@@ -7,6 +7,7 @@ import com.mannschaft.app.auth.service.RoleClaimResolver;
 import com.mannschaft.app.auth.service.StatusClaimResolver;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
@@ -21,8 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -39,6 +42,10 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.times;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -54,6 +61,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 実 Security フィルタを通し JWT で認証する。SA は「2xx にならない」ことだけを見る。</p>
  *
  * <p>既存 IT が覆う「操作 × 公開範囲 × ロール」は各テストの {@code skip} に列挙し、ここでは穴だけを固定する。
+ * 拒否は、既存 IT が 403 のコード（COMMON_002 等）まで見ている組合せだけを委ね、ほかはここでコードまで固定する。
  * 参照先: {@code SignageScopeContractIT}・{@code SignageMembersOnlyTeamCeilingIT}・{@code BulletinScopeContractIT}・
  * {@code BulletinScopeContentAccessMatrixIT}（bulletin.yaml R-bulletin-4）・{@code PaymentB1bScopeContractIT}・
  * {@code PaymentScopeContractIT}・{@code OrganizationPaymentSummaryScopeContractIT}・
@@ -64,10 +72,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * （現行 200）。仕様は台帳 CMP-261227-0044 で裁可する。</p>
  */
 @Transactional
+@MockitoBean(types = {StripePaymentProvider.class})
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261020-1531 サイドバー対象項目の BE 認可契約（穴の固定）")
 class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
 
+    private static final String STRIPE_PAYMENT_INTENT = "pi_gap_test";
     private static final String PUBLIC = "PUBLIC";
     private static final String MEMBERS_ONLY = "MEMBERS_AND_ABOVE";
 
@@ -89,6 +99,8 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
     private RoleClaimResolver roleClaimResolver;
     @Autowired
     private StatusClaimResolver statusClaimResolver;
+    @Autowired
+    private StripePaymentProvider stripePaymentProvider;
 
     @PersistenceContext
     private EntityManager em;
@@ -141,10 +153,10 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
     void チームのカテゴリ一覧(String visibility) throws Exception {
         setVisibility(visibility);
         boolean open = PUBLIC.equals(visibility);
-        // BulletinScopeContractIT(AC-B37: 公開の M) / bulletin.yaml R-bulletin-4(非公開の A・D−・M・S・G・X・他A)。
+        // 許可は BulletinScopeContractIT(AC-B37: 公開の M) / bulletin.yaml R-bulletin-4(非公開の A・D−・M)。
         // 公開チームの G（user_roles の GUEST のみ）は固定しない（仕様は CMP-261227-0044）
         Set<Who> skip = open ? EnumSet.of(Who.M, Who.G)
-                : EnumSet.of(Who.A, Who.D_NONE, Who.M, Who.S, Who.G, Who.X, Who.OTHER_A);
+                : EnumSet.of(Who.A, Who.D_NONE, Who.M);
         Set<Who> allowed = EnumSet.copyOf(REGULAR_MEMBERS);
         if (open) {
             allowed.add(Who.S);
@@ -204,19 +216,19 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
     void 組織の支払いの参照() throws Exception {
         Long item = newItem();
         // 在籍サポーターの参照は期待表に記載が無いため固定しない（現行は 200。CMP-261227-0044）
-        verify(org, REGULAR_MEMBERS, 200, EnumSet.of(Who.S, Who.M, Who.X, Who.OTHER_A),
+        verify(org, REGULAR_MEMBERS, 200, EnumSet.of(Who.S, Who.M),
                 who -> get("/api/v1/organizations/{id}/payment-items", orgId));
-        verify(org, REGULAR_MEMBERS, 200, EnumSet.of(Who.S, Who.M, Who.X),
+        verify(org, REGULAR_MEMBERS, 200, EnumSet.of(Who.S, Who.M),
                 who -> get("/api/v1/organizations/{id}/payment-summary", orgId));
-        verify(org, REGULAR_MEMBERS, 200, EnumSet.of(Who.S, Who.M, Who.A, Who.X, Who.OTHER_A),
+        verify(org, REGULAR_MEMBERS, 200, EnumSet.of(Who.S, Who.M, Who.A),
                 who -> get("/api/v1/organizations/{id}/payment-items/{i}/payments", orgId, item));
     }
 
     @Test
     @DisplayName("組織の支払い項目の作成・更新・削除: A・D は成功、他は 403")
     void 組織の支払い項目の変更() throws Exception {
-        // M・他A の 403 と A の成功は PaymentB1bScopeContractIT
-        Set<Who> skip = EnumSet.of(Who.M, Who.A, Who.OTHER_A);
+        // A の成功は PaymentB1bScopeContractIT
+        Set<Who> skip = EnumSet.of(Who.A);
         verify(org, ADMINS, 201, skip, who -> json(post("/api/v1/organizations/{id}/payment-items", orgId),
                 // TERM は Stripe Price を自動作成しないため、外部通信なしで作成できる
                 Map.of("name", "項目" + who, "type", "TERM", "amount", 1000, "termEndsOn", "2030-03-31")));
@@ -240,8 +252,8 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("組織の手動入金・修正・一括・取消・督促・CSV・返金: A・D は成功、他は 403")
     void 組織の支払いの変更() throws Exception {
-        // M・他A の 403 と A の成功は PaymentScopeContractIT
-        Set<Who> skip = EnumSet.of(Who.M, Who.A, Who.OTHER_A);
+        // A の成功は PaymentScopeContractIT
+        Set<Who> skip = EnumSet.of(Who.A);
         String base = "/api/v1/organizations/{id}/payment-items/{i}";
         Long payee = org.get(Who.M);
         verify(org, ADMINS, 201, skip,
@@ -259,11 +271,22 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         });
         verify(org, ADMINS, 200, skip, who -> post(base + "/remind", orgId, newItem()));
         verify(org, ADMINS, 200, skip, who -> get(base + "/payments/export", orgId, newItem()));
-        // 返金: 認可を通ると手動入金は PAYMENT_010（Stripe を呼ばずに認可の通過を確認する）
-        verifyCode(org, ADMINS, "PAYMENT_010", skip, who -> {
+        // 返金: Stripe はモックし、D の返金が成功して返金 API が呼ばれることまで固定する
+        given(stripePaymentProvider.createRefund(anyString(), anyLong(), anyLong())).willReturn("re_gap_test");
+        Map<Who, Long> refundTargets = new EnumMap<>(Who.class);
+        verify(org, ADMINS, 200, skip, who -> {
             Long item = newItem();
-            return post(base + "/payments/{p}/refund", orgId, item, newPayment(item, payee));
+            Long payment = newStripePayment(item, payee);
+            refundTargets.put(who, payment);
+            return post(base + "/payments/{p}/refund", orgId, item, payment);
         });
+        for (Who who : List.of(Who.D_NONE, Who.D_PLUS)) {
+            Mockito.verify(stripePaymentProvider)
+                    .createRefund(STRIPE_PAYMENT_INTENT, refundTargets.get(who), org.get(who));
+        }
+        // 許可されない者のリクエストでは返金 API が呼ばれない
+        Mockito.verify(stripePaymentProvider, times(2))
+                .createRefund(anyString(), anyLong(), anyLong());
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -277,13 +300,13 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         newAdvertiserAccount();
         setVisibility(visibility);
         boolean open = PUBLIC.equals(visibility);
-        // 非公開の A・D−・M・S・G・X・他A の参照は advertising.yaml。公開の参照は TeamAdvertiserScopeContractIT
-        Set<Who> yaml = EnumSet.of(Who.A, Who.D_NONE, Who.M, Who.S, Who.G, Who.X, Who.OTHER_A);
+        // 許可は advertising.yaml（非公開の A・D−）と TeamAdvertiserScopeContractIT（公開の A）
+        Set<Who> yaml = EnumSet.of(Who.A, Who.D_NONE);
         verify(team, ADMINS, 200, open ? EnumSet.of(Who.A) : yaml,
                 who -> get("/api/v1/teams/{id}/advertiser/account", fixture.teamId));
-        verify(team, ADMINS, 200, open ? EnumSet.of(Who.A, Who.OTHER_A) : yaml,
+        verify(team, ADMINS, 200, open ? EnumSet.of(Who.A) : yaml,
                 who -> get("/api/v1/teams/{id}/advertiser/overview", fixture.teamId));
-        verify(team, ADMINS, 200, open ? EnumSet.of(Who.A, Who.OTHER_A) : EnumSet.noneOf(Who.class),
+        verify(team, ADMINS, 200, open ? EnumSet.of(Who.A) : EnumSet.noneOf(Who.class),
                 who -> json(patch("/api/v1/teams/{id}/advertiser/account", fixture.teamId),
                         Map.of("companyName", "改称" + who)));
     }
@@ -310,11 +333,13 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         Long screen = newScreen();
         setVisibility(visibility);
         boolean open = PUBLIC.equals(visibility);
-        // 非公開の A・D−・M・S・G・X・他A と公開の S は SignageMembersOnlyTeamCeilingIT、公開の M・X は SignageScopeContractIT。
+        // 許可は SignageMembersOnlyTeamCeilingIT（非公開の A・D−・M）と SignageScopeContractIT（公開の M）。
         // 公開チームの G（user_roles の GUEST のみ）は固定しない（仕様は CMP-261227-0044）
-        Set<Who> skip = open ? EnumSet.of(Who.M, Who.S, Who.X, Who.G)
-                : EnumSet.of(Who.A, Who.D_NONE, Who.M, Who.S, Who.G, Who.X, Who.OTHER_A);
+        Set<Who> skip = open ? EnumSet.of(Who.M, Who.G) : EnumSet.of(Who.A, Who.D_NONE, Who.M);
         Set<Who> allowed = EnumSet.copyOf(REGULAR_MEMBERS);
+        if (open) {
+            allowed.add(Who.S);
+        }
         verify(team, allowed, 200, skip,
                 who -> get("/api/v1/signage/screens?scopeType=TEAM&scopeId={id}", fixture.teamId));
         verify(team, allowed, 200, skip, who -> get("/api/v1/signage/screens/{id}", screen));
@@ -362,14 +387,14 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
     void サイネージのトークン(String visibility) throws Exception {
         setVisibility(visibility);
         boolean open = PUBLIC.equals(visibility);
-        // 公開の A・X・他A・未認証は SignageScopeContractIT（発行は M も）
-        Set<Who> scopeIt = EnumSet.of(Who.A, Who.X, Who.OTHER_A, Who.ANON);
+        // 公開の A の成功と未認証の 401 は SignageScopeContractIT
+        Set<Who> scopeIt = EnumSet.of(Who.A, Who.ANON);
         Set<Who> skip = open ? scopeIt : EnumSet.noneOf(Who.class);
         verify(team, ADMINS, 200, skip, who -> get("/api/v1/signage/screens/{id}/tokens", newScreen()));
         verify(team, ADMINS, 204, skip,
                 who -> delete("/api/v1/signage/screens/tokens/{t}", newToken(newScreen())));
         // 発行。非公開チームは管理者でも SIGNAGE_009（SignageMembersOnlyTeamCeilingIT が A・M を固定）。
-        Set<Who> issueSkip = open ? EnumSet.of(Who.A, Who.M, Who.X, Who.OTHER_A, Who.ANON)
+        Set<Who> issueSkip = open ? scopeIt
                 : EnumSet.of(Who.A, Who.M, Who.D_NONE, Who.D_PLUS);
         verify(team, ADMINS, 201, issueSkip,
                 who -> json(post("/api/v1/signage/screens/{id}/tokens", newScreen()), Map.of("name", "発行" + who)));
@@ -521,6 +546,15 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
                         + "payment_method, status, paid_at, created_at, updated_at) "
                         + "VALUES (:uid, :item, 1000, 'JPY', 'CASH', 'PAID', NOW(), NOW(), NOW())")
                 .setParameter("uid", userId).setParameter("item", itemId).executeUpdate();
+        return lastId();
+    }
+
+    private Long newStripePayment(Long itemId, Long userId) {
+        em.createNativeQuery("INSERT INTO member_payments (user_id, payment_item_id, amount_paid, currency, "
+                        + "payment_method, status, stripe_payment_intent_id, paid_at, created_at, updated_at) "
+                        + "VALUES (:uid, :item, 1000, 'JPY', 'STRIPE', 'PAID', :pi, NOW(), NOW(), NOW())")
+                .setParameter("uid", userId).setParameter("item", itemId)
+                .setParameter("pi", STRIPE_PAYMENT_INTENT).executeUpdate();
         return lastId();
     }
 
