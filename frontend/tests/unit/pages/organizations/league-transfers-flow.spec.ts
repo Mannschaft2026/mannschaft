@@ -1293,3 +1293,210 @@ describe('画面を離れた後の応答', () => {
     expect(notify.error).not.toHaveBeenCalled()
   })
 })
+
+describe('受信箱の 403/404 は「見つかりません」へ寄せる', () => {
+  const httpError = (statusCode: number) => Object.assign(new Error('x'), { statusCode })
+  const denied = () => useScopeNotFound().notFound.value
+  const inboundError = 'league-transfer-inbound-error-state'
+  beforeEach(() => useScopeNotFound().reset())
+
+  async function openInboundTab(w: Wrapper) {
+    await w.findAll('button')[1]!.trigger('click')
+  }
+
+  it.each([403, 404])('受信箱が %i なら拒否表示を立て、通知もエラー状態も出さない', async (status) => {
+    api.getInboundTransfers.mockRejectedValue(httpError(status))
+    const w = await mountPage()
+    await openInboundTab(w)
+
+    expect(denied()).toBe(true)
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(has(w, inboundError)).toBe(false)
+  })
+
+  it.each([['5xx', httpError(500)], ['通信断', new Error('x')]])('受信箱の%sは通知とエラー状態を出す', async (_name, error) => {
+    api.getInboundTransfers.mockRejectedValue(error)
+    const w = await mountPage()
+    await openInboundTab(w)
+
+    expect(denied()).toBe(false)
+    expect(notify.error).toHaveBeenCalledWith('tournament.transfer.inbound_load_error')
+    expect(has(w, inboundError)).toBe(true)
+  })
+
+  it('画面を離れた後に届いた受信箱の 403 では拒否表示を立てない', async () => {
+    const response = deferred()
+    api.getInboundTransfers.mockImplementationOnce(() => response.promise)
+    const w = await mountPage()
+    w.unmount()
+    response.reject(httpError(403))
+    await flushPromises()
+
+    expect(denied()).toBe(false)
+  })
+
+  it('古い世代の受信箱の 403 では拒否表示を立てない', async () => {
+    const old = deferred()
+    api.getInboundTransfers.mockImplementationOnce(() => old.promise)
+    const w = await mountPage()
+    await (w.vm as unknown as { loadInbound: () => Promise<void> }).loadInbound()
+    old.reject(httpError(403))
+    await flushPromises()
+
+    expect(denied()).toBe(false)
+  })
+
+  it('特定の大会の候補・部の 404 では画面全体を置き換えない', async () => {
+    api.getCandidates.mockRejectedValue(httpError(404))
+    api.getDivisions.mockRejectedValue(httpError(404))
+    const w = await mountPage()
+    await selectTournament(w, 1)
+    await openApproveDialog(w)
+    await chooseApproveTournament(w, 1)
+
+    expect(denied()).toBe(false)
+    expect(notify.error).toHaveBeenCalledWith('tournament.transfer.candidates_load_error')
+    expect(notify.error).toHaveBeenCalledWith('tournament.transfer.divisions_load_error')
+  })
+
+  it.each([403, 404])('操作の %i は失敗通知のまま', async (status) => {
+    api.decline.mockRejectedValue(httpError(status))
+    const w = await mountPage()
+    await openInboundTab(w)
+    await buttons(w, 'pi-times')[0]!.trigger('click')
+    await flushPromises()
+
+    expect(denied()).toBe(false)
+    expect(notify.error).toHaveBeenCalledWith('tournament.transfer.decline_error')
+  })
+})
+
+describe('同じ移籍の承認・却下・取消は同時に送らない', () => {
+  const other = { ...pending, id: 'tr-2', teamId: 31 }
+  type Handlers = {
+    doApprove: () => Promise<void>
+    doDecline: (t: typeof pending) => Promise<void>
+    doCancel: (t: typeof pending) => Promise<void>
+  }
+  const handlers = (w: Wrapper) => w.vm as unknown as Handlers
+  const approveDialog = (w: Wrapper) => w.findAllComponents(stubs.Dialog)[2]!
+  /** ダイアログの確定ボタン（送信中はアイコンが替わるため位置で引く）。 */
+  const confirm = (w: Wrapper) => approveDialog(w).findAll('button')[1]!
+  /** 受信箱の行のボタン。送信中はアイコンが替わるため、行内の位置（承認・却下の順）で引く。 */
+  const rowButtons = (w: Wrapper, action: 'approve' | 'decline') =>
+    w.findAll('div.p-4.border').map(row => row.findAll('button')[action === 'approve' ? 0 : 1]!)
+  const disabled = (w: Wrapper, action: 'approve' | 'decline') =>
+    rowButtons(w, action).map(b => b.attributes('disabled') !== undefined)
+
+  async function openInbound() {
+    api.getInboundTransfers.mockResolvedValue({ data: [pending, other] })
+    const w = await mountPage()
+    await w.findAll('button')[1]!.trigger('click')
+    return w
+  }
+  async function openDialog(w: Wrapper, row = 0) {
+    await rowButtons(w, 'approve')[row]!.trigger('click')
+    await flushPromises()
+    await chooseApproveTournament(w, 1)
+    await chooseDivision(w, 100)
+  }
+  async function closeApprove(w: Wrapper) {
+    await approveDialog(w).findAll('button')[0]!.trigger('click')
+    await flushPromises()
+  }
+
+  it.each(['decline', 'cancel'] as const)('%s の応答待ち中は同じ移籍を承認できず、失敗後は承認できる', async (action) => {
+    const w = await openInbound()
+    await openDialog(w)
+    const response = deferred()
+    api[action].mockImplementationOnce(() => response.promise)
+    void handlers(w)[action === 'decline' ? 'doDecline' : 'doCancel'](pending)
+    await flushPromises()
+
+    expect(disabled(w, 'approve')).toEqual([true, false])
+    expect(confirm(w).attributes('disabled')).toBeDefined()
+    await handlers(w).doApprove()
+    expect(api.approve).not.toHaveBeenCalled()
+
+    response.reject()
+    await flushPromises()
+    expect(disabled(w, 'approve')).toEqual([false, false])
+    await confirm(w).trigger('click')
+    await flushPromises()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it('承認の送信中はダイアログを閉じても同じ移籍を却下・取消できず、失敗後は却下できる', async () => {
+    const w = await openInbound()
+    await openDialog(w)
+    const response = deferred()
+    api.approve.mockImplementationOnce(() => response.promise)
+    await confirm(w).trigger('click')
+    await closeApprove(w)
+
+    expect(disabled(w, 'decline')).toEqual([true, false])
+    await handlers(w).doDecline(pending)
+    await handlers(w).doCancel(pending)
+    expect(api.decline).not.toHaveBeenCalled()
+    expect(api.cancel).not.toHaveBeenCalled()
+
+    response.reject()
+    await flushPromises()
+    expect(disabled(w, 'decline')).toEqual([false, false])
+    await handlers(w).doDecline(pending)
+    expect(api.decline).toHaveBeenCalledTimes(1)
+  })
+
+  it('承認の送信中も、別の移籍は却下できる', async () => {
+    const w = await openInbound()
+    await openDialog(w)
+    api.approve.mockImplementationOnce(() => deferred().promise)
+    await confirm(w).trigger('click')
+    await closeApprove(w)
+    await rowButtons(w, 'decline')[1]!.trigger('click')
+    await flushPromises()
+
+    expect(api.decline.mock.calls).toEqual([['tr-2']])
+  })
+
+  it('却下の応答待ち中も、別の移籍は承認できる', async () => {
+    const w = await openInbound()
+    api.decline.mockImplementationOnce(() => deferred().promise)
+    await rowButtons(w, 'decline')[0]!.trigger('click')
+    await openDialog(w, 1)
+    await confirm(w).trigger('click')
+    await flushPromises()
+
+    expect(api.approve.mock.calls).toEqual([[1, 100, 'tr-2']])
+  })
+
+  it.each(['approve', 'decline', 'cancel'] as const)('%s の成功後は、受信箱の再取得の前後とも送れない', async (action) => {
+    const w = await openInbound()
+    await openDialog(w)
+    const reload = deferred()
+    api.getInboundTransfers.mockImplementationOnce(() => reload.promise)
+    const run = () => action === 'approve'
+      ? handlers(w).doApprove()
+      : handlers(w)[action === 'decline' ? 'doDecline' : 'doCancel'](pending)
+    void run()
+    await flushPromises()
+    const sendAll = async () => {
+      await handlers(w).doDecline(pending)
+      await handlers(w).doCancel(pending)
+      // 承認のダイアログが開いていれば、そこからの送信も確かめる
+      await handlers(w).doApprove()
+      await flushPromises()
+    }
+    const calls = () => api.approve.mock.calls.length + api.decline.mock.calls.length + api.cancel.mock.calls.length
+    await sendAll()
+    expect(calls()).toBe(1)
+
+    // 再取得が古い一覧を返しても、済んだ移籍は押せないまま
+    reload.resolve({ data: [pending, other] })
+    await flushPromises()
+    expect(disabled(w, 'approve')).toEqual([true, false])
+    expect(disabled(w, 'decline')).toEqual([true, false])
+    await sendAll()
+    expect(calls()).toBe(1)
+  })
+})
