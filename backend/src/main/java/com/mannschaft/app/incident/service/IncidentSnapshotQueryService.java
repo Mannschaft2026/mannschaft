@@ -5,7 +5,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.Optional;
 
 /**
@@ -20,14 +20,15 @@ public class IncidentSnapshotQueryService {
 
     private final IncidentRepository incidentRepository;
 
-    /** インシデントの読み取り専用の写し。 */
+    /** インシデントの読み取り専用の写し。{@code createdOn} は作成日（作成日時が無ければ {@code null}）。 */
     public record IncidentSnapshot(String scopeType, Long scopeId, String title, String description,
-                                   LocalDateTime createdAt) {}
+                                   LocalDate createdOn) {}
 
     /** 未削除のインシデントを返す。不在・削除済みなら空。 */
     public Optional<IncidentSnapshot> findSnapshot(Long incidentId) {
         return incidentRepository.findByIdAndDeletedAtIsNull(incidentId)
                 .map(i -> new IncidentSnapshot(i.getScopeType(), i.getScopeId(), i.getTitle(),
-                        i.getDescription(), i.getCreatedAt()));
+                        i.getDescription(),
+                        i.getCreatedAt() != null ? i.getCreatedAt().toLocalDate() : null));
     }
 }

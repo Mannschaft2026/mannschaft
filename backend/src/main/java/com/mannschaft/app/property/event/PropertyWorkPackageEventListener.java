@@ -141,7 +141,7 @@ public class PropertyWorkPackageEventListener {
                         incident.scopeId(),
                         event.getChangedBy(),
                         incident.title(),
-                        incident.createdAt() != null ? incident.createdAt().toLocalDate() : null,
+                        incident.createdOn(),
                         incident.description());
 
         if (created.isPresent()) {
