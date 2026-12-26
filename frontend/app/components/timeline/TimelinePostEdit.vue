@@ -12,7 +12,7 @@ const organization = useRoleAccess('organization', props.post.scope.scopeType ==
 const access = props.post.scope.scopeType === 'TEAM' ? team : organization
 const restricted = computed(() => ['TEAM', 'ORGANIZATION'].includes(props.post.scope.scopeType))
 // 変身中も実効ユーザーで本人判定する。元管理者のIDは使用しない。
-const ordinaryOwnPost = computed(() => auth.currentUser?.id === props.post.author.userId
+const ordinaryOwnPost = computed(() => auth.currentUser?.id != null && auth.currentUser.id === props.post.author.userId
   && props.post.content.status === 'PUBLISHED'
   && props.post.content.parentId == null && props.post.content.repostOfId == null
   && !props.post.repostOf && !props.post.systemPostType

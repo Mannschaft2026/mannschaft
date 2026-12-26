@@ -1,5 +1,6 @@
 package com.mannschaft.app.timeline.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.mannschaft.app.effortrecord.dto.EffortSharedRecord;
 import com.mannschaft.app.timeline.TimelinePostSourceType;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -19,6 +20,9 @@ public class PostDetailResponse {
     private final Long id;
     private final PostScopeDto scope;
     private final PostAuthorDto author;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "退会した作者の匿名表示。通常の詳細には含めない")
+    private final PostResponse.PostUserDto user;
     private final PostContentDto content;
     private final PostStatsDto stats;
     private final List<AttachmentResponse> attachments;
@@ -55,7 +59,10 @@ public class PostDetailResponse {
 
     public record PostScopeDto(String scopeType, Long scopeId) {}
 
-    public record PostAuthorDto(Long userId, Long socialProfileId, String postedAsType, Long postedAsId) {}
+    public record PostAuthorDto(@Schema(types = {"integer", "null"}, format = "int64") Long userId,
+                                @Schema(types = {"integer", "null"}, format = "int64") Long socialProfileId,
+                                String postedAsType,
+                                @Schema(types = {"integer", "null"}, format = "int64") Long postedAsId) {}
 
     public record PostContentDto(String content, Long parentId, Long repostOfId, String status,
                                  LocalDateTime scheduledAt, Boolean isPinned) {}

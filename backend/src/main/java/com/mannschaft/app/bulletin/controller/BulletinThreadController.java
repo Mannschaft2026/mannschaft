@@ -40,6 +40,9 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 public class BulletinThreadController {
 
     private final BulletinThreadService threadService;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor writeAuthor;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
+    private final com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker authorMasker;
     private final BulletinReadFacade readFacade;
     private final BulletinScopeIdResolver scopeIdResolver;
 
@@ -67,7 +70,7 @@ public class BulletinThreadController {
         }
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
-        return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
+        return ResponseEntity.ok(PagedResponse.of(authorMasker.mask(result.getContent()), meta));
     }
 
     /**
@@ -105,7 +108,7 @@ public class BulletinThreadController {
         Page<ThreadResponse> result = threadService.searchThreads(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), keyword, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
-        return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
+        return ResponseEntity.ok(PagedResponse.of(authorMasker.mask(result.getContent()), meta));
     }
 
     /**
@@ -137,8 +140,10 @@ public class BulletinThreadController {
             @Valid @RequestBody UpdateThreadRequest request) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ThreadResponse response = threadService.updateThread(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), request);
-        return ResponseEntity.ok(ApiResponse.of(response));
+        Long userId = SecurityUtils.getCurrentUserId();
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.scoped(type, resolvedScopeId, threadId, userId, com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck.Operation.EDIT, false, null));
+        ThreadResponse response = threadService.updateThread(type, resolvedScopeId, threadId, userId, request);
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 
     /**
@@ -169,8 +174,10 @@ public class BulletinThreadController {
             @PathVariable Long threadId) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ThreadResponse response = threadService.togglePin(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        Long userId = SecurityUtils.getCurrentUserId();
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.scoped(type, resolvedScopeId, threadId, userId, com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck.Operation.MODERATE, false, null));
+        ThreadResponse response = threadService.togglePin(type, resolvedScopeId, threadId, userId);
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 
     /**
@@ -185,8 +192,10 @@ public class BulletinThreadController {
             @PathVariable Long threadId) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ThreadResponse response = threadService.toggleLock(type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(ApiResponse.of(response));
+        Long userId = SecurityUtils.getCurrentUserId();
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.scoped(type, resolvedScopeId, threadId, userId, com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck.Operation.MODERATE, false, null));
+        ThreadResponse response = threadService.toggleLock(type, resolvedScopeId, threadId, userId);
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 
     /**
@@ -211,8 +220,10 @@ public class BulletinThreadController {
                 : request.getIsArchived();
         // 保管庫フォルダ振り分け（任意。null = 保管庫直下。is_archived=false 時はサービス層で無視）
         java.util.UUID archiveFolderId = request == null ? null : request.getArchiveFolderId();
+        Long userId = SecurityUtils.getCurrentUserId();
+        var withdrawn = writeAuthor.prepare(() -> writePrecheck.scoped(type, resolvedScopeId, threadId, userId, com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck.Operation.ARCHIVE, isArchived, archiveFolderId));
         ThreadResponse response = threadService.archive(
-                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), isArchived, archiveFolderId);
-        return ResponseEntity.ok(ApiResponse.of(response));
+                type, resolvedScopeId, threadId, userId, isArchived, archiveFolderId);
+        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
     }
 }

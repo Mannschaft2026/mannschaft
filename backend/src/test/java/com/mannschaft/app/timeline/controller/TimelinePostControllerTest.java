@@ -51,6 +51,8 @@ class TimelinePostControllerTest {
     /** CMP-261216-0924 の管理操作の到達判定（本テストの対象外）。 */
     @Mock private com.mannschaft.app.timeline.service.TimelinePostAccessGuard postAccessGuard;
     private final org.springframework.mock.web.MockHttpServletRequest servletRequest = new org.springframework.mock.web.MockHttpServletRequest();
+    @Mock private com.mannschaft.app.timeline.service.TimelineWithdrawnAuthor withdrawnAuthor;
+    @Mock private com.mannschaft.app.timeline.service.TimelineEffortOperationGuard effortOperationGuard;
     private TimelinePostController controller;
     private MockedStatic<SecurityUtils> securityUtils;
 
@@ -60,7 +62,10 @@ class TimelinePostControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new TimelinePostController(postService, ranchNative, servletRequest, scopeIdResolver, effortReadGuard, postAccessGuard);
+        controller = new TimelinePostController(postService, withdrawnAuthor, effortOperationGuard, ranchNative, servletRequest, scopeIdResolver, effortReadGuard, postAccessGuard);
+        Mockito.lenient().when(withdrawnAuthor.maskOne(Mockito.any(), Mockito.any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.lenient().when(withdrawnAuthor.detail(Mockito.any())).thenAnswer(invocation -> invocation.getArgument(0));
+        Mockito.lenient().when(withdrawnAuthor.feed(Mockito.any())).thenAnswer(invocation -> invocation.getArgument(0));
         Mockito.lenient().when(effortReadGuard.isVisible(Mockito.any(), Mockito.any())).thenReturn(true);
         Mockito.lenient().when(effortReadGuard.visibleDetail(Mockito.any(), Mockito.any()))
                 .thenAnswer(invocation -> invocation.getArgument(0));

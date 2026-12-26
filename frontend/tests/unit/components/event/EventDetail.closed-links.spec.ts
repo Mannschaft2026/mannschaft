@@ -58,16 +58,19 @@ async function mountDetail() {
 
 describe('EventDetail（点呼タブ）', () => {
   let tabLabel = ''
+  let timetableLabel = ''
   beforeEach(() => {
     const { $i18n } = useNuxtApp()
     tabLabel = $i18n.t('event.rollCall.tab')
     expect(tabLabel).not.toBe('event.rollCall.tab')
+    timetableLabel = $i18n.t('event.page.tab.timetable')
+    expect(timetableLabel).not.toBe('event.page.tab.timetable')
   })
 
   it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では点呼タブを出さない', async (state) => {
     setClosure(state)
     const wrapper = await mountDetail()
-    expect(wrapper.text()).toContain('タイムテーブル')
+    expect(wrapper.text()).toContain(timetableLabel)
     expect(wrapper.text()).not.toContain(tabLabel)
   })
 
