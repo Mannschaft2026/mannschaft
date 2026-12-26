@@ -125,6 +125,24 @@ public class TeamRecipientAccessQueryService implements TeamRecipientAccessQuery
         return toIdSet(rows);
     }
 
+    @Override
+    public List<Long> findActiveRegularMemberIds(String scopeType, Long scopeId, Long userId) {
+        List<?> rows = entityManager.createNativeQuery(
+                        "SELECT m.user_id FROM memberships m JOIN users u ON u.id = m.user_id"
+                                + " WHERE m.scope_type = :scopeType AND m.scope_id = :scopeId AND m.left_at IS NULL"
+                                + " AND (:userId IS NULL OR m.user_id = :userId)"
+                                + " AND u.deleted_at IS NULL AND u.status = 'ACTIVE'"
+                                + " GROUP BY m.user_id"
+                                + " HAVING SUM(CASE WHEN m.role_kind = 'MEMBER' THEN 1 ELSE 0 END) > 0"
+                                + " AND SUM(CASE WHEN m.role_kind = 'SUPPORTER' THEN 1 ELSE 0 END) = 0"
+                                + " ORDER BY m.user_id")
+                .setParameter("scopeType", scopeType)
+                .setParameter("scopeId", scopeId)
+                .setParameter("userId", userId)
+                .getResultList();
+        return rows.stream().map(row -> ((Number) row).longValue()).toList();
+    }
+
     private static Set<Long> toIdSet(List<?> rows) {
         return rows.stream().map(row -> ((Number) row).longValue()).collect(Collectors.toUnmodifiableSet());
     }

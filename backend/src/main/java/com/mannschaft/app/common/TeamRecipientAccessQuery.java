@@ -1,6 +1,7 @@
 package com.mannschaft.app.common;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -57,4 +58,16 @@ public interface TeamRecipientAccessQuery {
      * 両者の在籍条件は同じ文面で、{@code TeamRecipientAccessQueryMembershipParityIT} が同じ状態表で固定する。</p>
      */
     Set<Long> findActiveMemberKindMembers(Long teamId, Collection<Long> userIds);
+
+    /**
+     * スコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>の利用者 ID を昇順で返す（CMP-261225-2346。インシデントの
+     * 担当者の検証と候補一覧が共有する）。native クエリ 1 本。
+     *
+     * <p>条件: 在籍中（{@code left_at IS NULL}。{@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption} と同じく
+     * アーカイブ済みの在籍も含む）の MEMBER 種別の行があり、在籍中の SUPPORTER 種別の行が無く、利用者が未削除かつ ACTIVE。
+     * MEMBER 種別の在籍は親チーム上限の内側なので、結果は必ず同メソッドも通る。SYSTEM_ADMIN を特別扱いしない。</p>
+     *
+     * @param userId この利用者だけを判定する（null なら全員）
+     */
+    List<Long> findActiveRegularMemberIds(String scopeType, Long scopeId, Long userId);
 }

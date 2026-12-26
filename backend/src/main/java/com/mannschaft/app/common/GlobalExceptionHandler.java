@@ -2502,6 +2502,7 @@ public class GlobalExceptionHandler {
             Map.entry("INCIDENT_005", HttpStatus.CONFLICT),              // バージョン不一致（楽観ロック）
             Map.entry("INCIDENT_007", HttpStatus.NOT_FOUND),             // コメントが見つからない
             Map.entry("INCIDENT_008", HttpStatus.NOT_FOUND),             // 担当者が見つからない
+            Map.entry("INCIDENT_011", HttpStatus.CONFLICT),              // 既に担当者として割り当て済み
 
             // F13.1 求人マッチング（JobmatchingErrorCode）の残り未登録分（状態競合のみ）。
             Map.entry("JOB_NOT_OPEN", HttpStatus.CONFLICT),

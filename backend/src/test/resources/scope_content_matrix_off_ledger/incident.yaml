@@ -40,3 +40,12 @@ routes:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
       MEMBER: STATUS:403
+  # 担当者候補（CMP-261225-2346）は管理者専用（MEMBER は割当と同じ 403）。
+  - id: W2-incident-6
+    method: GET
+    path: /api/v1/incidents/{incidentId}/assignee-candidates
+    params: { incidentId: "@incident" }
+    expect:
+      ADMIN: ALLOW
+      DEPUTY_ADMIN: ALLOW
+      MEMBER: STATUS:403

@@ -4,7 +4,7 @@ definePageMeta({ layout: 'organization', middleware: 'auth' })
 const route = useRoute()
 const router = useRouter()
 const orgSlug = String(route.params.slug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { isAdminOrDeputy, isMember, loadPermissions } = useRoleAccess('organization', orgSlug)
 const { resolveOrganizationNumericId } = useOrganizationNumericId()
 
 const scopeId = ref<string | null>(null)
@@ -45,6 +45,8 @@ async function onSelect(incidentId: number) {
 }
 
 async function onBack() {
+  // 次のページの準備中はこのページがまだ残っている。移った先から引き戻さない
+  if (router.currentRoute.value.path !== route.path) return
   const query = { ...route.query }
   delete query.incidentId
   await router.replace({ path: route.path, query })
@@ -85,6 +87,7 @@ onMounted(async () => {
           scope-type="ORGANIZATION"
           :scope-id="scopeId"
           :can-manage="isAdminOrDeputy"
+          :can-report="isMember"
           @select="onSelect($event.id)"
           @create="showCreateDialog = true"
           @manage-categories="showCategoryManager = true"
