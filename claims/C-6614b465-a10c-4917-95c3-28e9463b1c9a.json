@@ -1,0 +1,17 @@
+{
+  "id": "C-6614b465-a10c-4917-95c3-28e9463b1c9a",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/components/todo/TodoStatusLabelBadge.vue",
+    "frontend/app/components/todo/TodoStatusLabelSelect.vue",
+    "frontend/app/components/todo/TodoStatusLabelManagement.vue",
+    "frontend/app/components/todo/TodoHandoffDialog.vue",
+    "frontend/app/pages/teams/[slug]/todos/[todoId].vue",
+    "frontend/app/pages/organizations/[slug]/todos/[todoId].vue",
+    "frontend/app/pages/todos/[id].vue"
+  ],
+  "summary": "TODOの既定の状態名の6言語化と詳細画面の狭い幅の崩れ",
+  "claimedAt": "2026-12-26T11:02:42.581Z",
+  "reviewAt": "2026-12-27T11:02:42.581Z"
+}
