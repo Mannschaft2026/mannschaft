@@ -68,6 +68,13 @@ const approveDivisionsGuard = createLatestGuard()
 const candidatesGuard = createLatestGuard()
 const inboundGuard = createLatestGuard()
 const approveSaving = ref(false)
+/** 承認が済んだ移籍 id。送信中に閉じて同じ移籍を開き直した場合の再送を防ぐ。 */
+const approvedIds = ref(new Set<string>())
+
+// ダイアログを開いた回。送信の応答は、自分が始まった回のダイアログだけを閉じる
+let promoteDialogSession = 0
+let relegateDialogSession = 0
+let approveDialogSession = 0
 
 // 却下・取消の処理中の移籍 id（別の移籍は並行して操作できる）
 const decliningIds = ref(new Set<string>())
@@ -99,11 +106,13 @@ const TOURNAMENT_MAX_PAGES = 50
 /**
  * 大会を全ページ取得する。一覧APIは既定20件のページ形式のため、1回では21件目以降を選べない。
  * 途中の失敗や上限超えは全体の失敗にする（一部だけの一覧を成功にしない）。
+ * 要求が古くなったら次のページを取らずに終える（呼び出し側は同じ判定で結果を捨てる）。
  */
-async function fetchAllTournaments(params: { status?: string } = {}) {
+async function fetchAllTournaments(isLatest: () => boolean, params: { status?: string } = {}) {
   // 取得中の作成でページがずれると同じ大会が2度返るため、id で1件にする
   const byId = new Map<number | undefined, TournamentResponse>()
   for (let page = 0; page < TOURNAMENT_MAX_PAGES; page++) {
+    if (!isLatest()) return []
     const res = await getTournaments(orgSlug, { ...params, page, size: TOURNAMENT_PAGE_SIZE })
     for (const item of res.data ?? []) byId.set(item.id, item)
     if (page + 1 >= (res.meta?.totalPages ?? 1)) return [...byId.values()]
@@ -115,7 +124,7 @@ async function loadTournaments() {
   const isLatest = tournamentsGuard.next()
   tournamentsState.value = 'loading'
   try {
-    const list = await fetchAllTournaments({ status: 'COMPLETED' })
+    const list = await fetchAllTournaments(isLatest, { status: 'COMPLETED' })
     if (!isLatest()) return
     tournaments.value = list
     tournamentsState.value = 'loaded'
@@ -134,7 +143,7 @@ async function loadApproveTournaments() {
   approveTournaments.value = []
   approveTournamentsState.value = 'loading'
   try {
-    const list = await fetchAllTournaments()
+    const list = await fetchAllTournaments(isLatest)
     if (!isLatest()) return
     approveTournaments.value = list.filter(
       item => !UNASSIGNABLE_STATUSES.has(item.structure?.status ?? ''),
@@ -224,6 +233,7 @@ async function loadInbound() {
 function openPromoteDialog() {
   promoteTargetOrgId.value = null
   promoteMessage.value = ''
+  promoteDialogSession++
   showPromoteDialog.value = true
 }
 
@@ -232,6 +242,7 @@ async function doPromote() {
   if (promoteSaving.value || !showPromoteDialog.value) return
   if (!selectedTournamentId.value || selectedPromotionIds.value.length === 0) return
   promoteSaving.value = true
+  const session = promoteDialogSession
   try {
     await leagueTransfer.promote(selectedTournamentId.value, {
       teamIds: selectedPromotionIds.value,
@@ -239,7 +250,7 @@ async function doPromote() {
       message: promoteMessage.value || undefined,
     })
     notification.success(t('tournament.transfer.promote_success'))
-    showPromoteDialog.value = false
+    if (session === promoteDialogSession) showPromoteDialog.value = false
     await loadCandidates()
     await loadInbound()
   } catch {
@@ -252,6 +263,7 @@ async function doPromote() {
 // --- 降格送り出し ---
 function openRelegateDialog() {
   relegateMessage.value = ''
+  relegateDialogSession++
   showRelegateDialog.value = true
 }
 
@@ -259,13 +271,14 @@ async function doRelegate() {
   if (relegationSaving.value || !showRelegateDialog.value) return
   if (!selectedTournamentId.value || selectedRelegationIds.value.length === 0) return
   relegationSaving.value = true
+  const session = relegateDialogSession
   try {
     await leagueTransfer.relegate(selectedTournamentId.value, {
       teamIds: selectedRelegationIds.value,
       message: relegateMessage.value || undefined,
     })
     notification.success(t('tournament.transfer.relegate_success'))
-    showRelegateDialog.value = false
+    if (session === relegateDialogSession) showRelegateDialog.value = false
     await loadCandidates()
     await loadInbound()
   } catch {
@@ -282,6 +295,7 @@ async function openApproveDialog(transfer: LeagueTransferResponse) {
   approveDivisionId.value = null
   // 前に開いたときの部の一覧・取得状態を持ち越さない
   void loadApproveDivisions()
+  approveDialogSession++
   showApproveDialog.value = true
   await loadApproveTournaments()
 }
@@ -301,16 +315,20 @@ async function onApproveTournamentChange() {
 
 async function doApprove() {
   if (approveSaving.value || !showApproveDialog.value) return
-  if (!approveTarget.value?.id || !approveTournamentId.value || !approveDivisionId.value) return
+  const id = approveTarget.value?.id
+  if (!id || approvedIds.value.has(id)) return
+  if (!approveTournamentId.value || !approveDivisionId.value) return
   approveSaving.value = true
+  const session = approveDialogSession
   try {
     await leagueTransfer.approve(
       approveTournamentId.value,
       approveDivisionId.value,
-      approveTarget.value.id,
+      id,
     )
+    approvedIds.value.add(id)
     notification.success(t('tournament.transfer.approve_success'))
-    showApproveDialog.value = false
+    if (session === approveDialogSession) showApproveDialog.value = false
     await loadInbound()
   } catch {
     notification.error(t('tournament.transfer.approve_error'))
@@ -408,6 +426,12 @@ const pendingInbound = computed(() =>
 const historyInbound = computed(() =>
   inboundTransfers.value.filter(t => t.status !== 'DISPATCHED'),
 )
+
+// 画面を離れたら、大会の残りのページを取らない
+onBeforeUnmount(() => {
+  tournamentsGuard.next()
+  approveTournamentsGuard.next()
+})
 
 // 初期ロード
 onMounted(async () => {
@@ -709,6 +733,7 @@ watch(selectedTournamentId, loadCandidates)
           icon="pi pi-arrow-up"
           severity="success"
           :loading="promoteSaving"
+          :disabled="promoteSaving || selectedPromotionIds.length === 0"
           @click="doPromote"
         />
       </template>
@@ -739,6 +764,7 @@ watch(selectedTournamentId, loadCandidates)
           icon="pi pi-arrow-down"
           severity="warning"
           :loading="relegationSaving"
+          :disabled="relegationSaving || selectedRelegationIds.length === 0"
           @click="doRelegate"
         />
       </template>
@@ -826,7 +852,7 @@ watch(selectedTournamentId, loadCandidates)
           :label="$t('tournament.transfer.approve')"
           icon="pi pi-check"
           :loading="approveSaving"
-          :disabled="!approveTournamentId || !approveDivisionId"
+          :disabled="approveSaving || !approveTournamentId || !approveDivisionId || approvedIds.has(approveTarget?.id ?? '')"
           @click="doApprove"
         />
       </template>
