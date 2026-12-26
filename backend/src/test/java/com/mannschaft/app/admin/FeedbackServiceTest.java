@@ -186,7 +186,7 @@ class FeedbackServiceTest {
         @Test
         @DisplayName("投票・取消のログに利用者 ID が出ない（非公開の意見に投票できる非管理者は投稿者本人だけなので結び付く）")
         void 投票ログにIDが出ない() {
-            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(true);
+            given(feedbackRepository.findByIdForUpdate(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
             given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, OTHER_USER_ID)).willReturn(false, true);
 
             service.vote(FEEDBACK_ID, OTHER_USER_ID);
@@ -455,7 +455,7 @@ class FeedbackServiceTest {
         @DisplayName("正常系: フィードバックに投票される")
         void 投票_正常_投票保存() {
             // Given
-            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(true);
+            given(feedbackRepository.findByIdForUpdate(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
             given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, USER_ID)).willReturn(false);
 
             // When
@@ -469,7 +469,7 @@ class FeedbackServiceTest {
         @DisplayName("異常系: フィードバック不在でADMIN_FB_003例外")
         void 投票_フィードバック不在_例外() {
             // Given
-            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(false);
+            given(feedbackRepository.findByIdForUpdate(FEEDBACK_ID)).willReturn(Optional.empty());
 
             // When / Then
             assertThatThrownBy(() -> service.vote(FEEDBACK_ID, USER_ID))
@@ -482,7 +482,7 @@ class FeedbackServiceTest {
         @DisplayName("異常系: 既に投票済みでADMIN_FB_005例外")
         void 投票_既に投票済み_例外() {
             // Given
-            given(feedbackRepository.existsById(FEEDBACK_ID)).willReturn(true);
+            given(feedbackRepository.findByIdForUpdate(FEEDBACK_ID)).willReturn(Optional.of(createOpenFeedback()));
             given(voteRepository.existsByFeedbackIdAndUserId(FEEDBACK_ID, USER_ID)).willReturn(true);
 
             // When / Then

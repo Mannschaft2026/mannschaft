@@ -260,7 +260,9 @@ public class FeedbackService {
      */
     @Transactional
     public void vote(Long feedbackId, Long userId) {
-        if (!feedbackRepository.existsById(feedbackId)) {
+        // 取引の最初の読み取りを行ロックにする。REPEATABLE READ のスナップショットはロック取得後の exists で作られるので、
+        // 待たされた 2 件目は先にコミットされた票を見て 409 になり、一意制約違反（500・ログに利用者 ID）へ進まない
+        if (feedbackRepository.findByIdForUpdate(feedbackId).isEmpty()) {
             throw new BusinessException(AdminFeedbackErrorCode.FEEDBACK_NOT_FOUND);
         }
         if (voteRepository.existsByFeedbackIdAndUserId(feedbackId, userId)) {

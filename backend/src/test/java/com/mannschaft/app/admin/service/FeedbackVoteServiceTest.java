@@ -1,11 +1,9 @@
-package com.mannschaft.app.admin;
+package com.mannschaft.app.admin.service;
 
+import com.mannschaft.app.admin.FeedbackStatus;
 import com.mannschaft.app.admin.entity.FeedbackSubmissionEntity;
 import com.mannschaft.app.admin.entity.FeedbackSubmissionEntity.FeedbackSubmissionEntityBuilder;
 import com.mannschaft.app.admin.repository.FeedbackSubmissionRepository;
-import com.mannschaft.app.admin.service.FeedbackService;
-import com.mannschaft.app.admin.service.FeedbackVoteService;
-import com.mannschaft.app.admin.service.GeneralFeedbackOperatorAccess;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -28,7 +26,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * {@link FeedbackVoteService} の単体テスト。立場ごとの可否の網羅は {@link FeedbackVisibilityContractIT}（実 MySQL）が持ち、
+ * {@link FeedbackVoteService} の単体テスト。立場ごとの可否の網羅は {@code FeedbackVisibilityContractIT}（実 MySQL）が持ち、
  * ここでは判定の組み立て（拒否時に保存へ進まない・壊れた宛先を権限判定へ渡さない）を固定する。
  */
 @ExtendWith(MockitoExtension.class)
