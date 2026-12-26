@@ -26,6 +26,10 @@
         "title": "Approvals",
         "desc": "Review pending approvals across reservations, shifts and matching in one place"
       },
+      "dashboard": {
+        "title": "Admin dashboard",
+        "desc": "Check member and usage figures and which features are enabled"
+      },
       "members": {
         "title": "Members",
         "desc": "View members, change roles and remove members"

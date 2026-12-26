@@ -26,6 +26,10 @@
         "title": "Ausstehende Genehmigungen",
         "desc": "Prüfe ausstehende Genehmigungen für Reservierungen, Schichten und Matching an einem Ort"
       },
+      "dashboard": {
+        "title": "Admin-Dashboard",
+        "desc": "Mitglieder- und Nutzungszahlen sowie aktivierte Funktionen prüfen"
+      },
       "members": {
         "title": "Mitglieder",
         "desc": "Mitglieder ansehen, Rollen ändern und Mitglieder entfernen"

@@ -20,7 +20,7 @@ const MOCK_LINE_CONFIG = {
   scopeType: 'team',
   scopeId: TEAM_ID,
   channelId: '1234567890',
-  webhookSecret: null,
+  webhookUrl: 'https://app.example.com/api/v1/line/webhook/abc',
   botUserId: 'U1234567890',
   isActive: true,
   notificationEnabled: true,
@@ -133,6 +133,9 @@ test.describe('LINE: F09.4 LINE/SNS連携', () => {
     await waitForHydration(page)
 
     await expect(page.getByRole('heading', { name: 'LINE設定' })).toBeVisible({ timeout: 10_000 })
+
+    // LINE Developers に設定する URL を表示する
+    await expect(page.getByTestId('line-webhook-url')).toHaveValue(MOCK_LINE_CONFIG.webhookUrl)
 
     // 保存ボタンをクリック
     const saveButton = page.getByRole('button', { name: '保存' })

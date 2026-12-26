@@ -30,6 +30,7 @@ POST	/api/v1/system-admin/activity-template-presets	in	activity	SystemActivityPr
 DELETE	/api/v1/system-admin/activity-template-presets/{id}	in	activity	SystemActivityPresetController		11
 PUT	/api/v1/system-admin/activity-template-presets/{id}	in	activity	SystemActivityPresetController		11
 GET	/api/v1/admin/business-alerts/summary	in	admin	AdminBusinessAlertController		1
+GET	/api/v1/admin/dashboard	in	admin	AdminDashboardController		1
 GET	/api/v1/admin/feedbacks	in	admin	AdminFeedbackController		1
 PATCH	/api/v1/admin/feedbacks/{id}/respond	in	admin	AdminFeedbackController		1
 PATCH	/api/v1/admin/feedbacks/{id}/status	in	admin	AdminFeedbackController		1
@@ -561,9 +562,9 @@ GET	/api/v1/me/org-affiliation-eligibility	in	organization	OrgAffiliationEligibi
 POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		1
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		7
-DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		58
-PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
+DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		14
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		57
+PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		3
 GET	/api/v1/organizations/{slug}/custom-fields	in	organization	OrganizationExtendedProfileController		2
@@ -678,8 +679,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		33
-GET	/api/v1/me/teams	in	role	MeController		34
+GET	/api/v1/me/organizations	in	role	MeController		35
+GET	/api/v1/me/teams	in	role	MeController		36
 GET	/api/v1/organizations/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -710,6 +711,8 @@ GET	/api/v1/system-admin/safety-checks/templates	in	safetycheck	SafetyAdminContr
 POST	/api/v1/system-admin/safety-checks/templates	in	safetycheck	SafetyAdminController		11
 DELETE	/api/v1/system-admin/safety-checks/templates/{templateId}	in	safetycheck	SafetyAdminController		11
 PATCH	/api/v1/system-admin/safety-checks/templates/{templateId}	in	safetycheck	SafetyAdminController		11
+DELETE	/api/v1/event-categories/{categoryId}	in	schedule	EventCategoryCommonController		11
+PATCH	/api/v1/event-categories/{categoryId}	in	schedule	EventCategoryCommonController		11
 GET	/api/v1/me/attendance-stats	in	schedule	ScheduleCommonController		11
 GET	/api/v1/me/calendar-layers	in	schedule	MyCalendarLayerController		11
 DELETE	/api/v1/me/calendar-layers/{scopeType}/{scopeId}	in	schedule	MyCalendarLayerController		11
@@ -741,8 +744,6 @@ PUT	/api/v1/me/teams/{teamId}/calendar-sync	in	schedule	GoogleCalendarController
 GET	/api/v1/my/calendar	in	schedule	ScheduleCommonController		11
 GET	/api/v1/organizations/{orgId}/attendance-stats	in	schedule	ScheduleCommonController		11
 GET	/api/v1/organizations/{orgId}/attendance-stats/export	in	schedule	ScheduleCommonController		11
-GET	/api/v1/organizations/{orgId}/event-categories	in	schedule	OrgEventCategoryController		1
-POST	/api/v1/organizations/{orgId}/event-categories	in	schedule	OrgEventCategoryController		1
 GET	/api/v1/organizations/{orgPublicId}/schedule-keeps	in	schedule	OrgScheduleKeepController		1
 POST	/api/v1/organizations/{orgPublicId}/schedule-keeps	in	schedule	OrgScheduleKeepController		1
 POST	/api/v1/organizations/{orgPublicId}/schedule-keeps/reorder	in	schedule	OrgScheduleKeepController		1
@@ -770,8 +771,6 @@ PATCH	/api/v1/schedules/{scheduleId}/responses	in	schedule	ScheduleCommonControl
 GET	/api/v1/schedules/{scheduleId}/stats	in	schedule	ScheduleCommonController		11
 GET	/api/v1/teams/{teamId}/attendance-stats	in	schedule	ScheduleCommonController		11
 GET	/api/v1/teams/{teamId}/attendance-stats/export	in	schedule	ScheduleCommonController		11
-GET	/api/v1/teams/{teamId}/event-categories	in	schedule	TeamEventCategoryController		1
-POST	/api/v1/teams/{teamId}/event-categories	in	schedule	TeamEventCategoryController		1
 POST	/api/v1/teams/{teamId}/schedule-invitations/{invitationId}/confirm	in	schedule	ScheduleInvitationController		11
 GET	/api/v1/teams/{teamPublicId}/schedule-keeps	in	schedule	TeamScheduleKeepController		1
 POST	/api/v1/teams/{teamPublicId}/schedule-keeps	in	schedule	TeamScheduleKeepController		1
@@ -872,9 +871,9 @@ GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
 POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		4
 GET	/api/v1/teams/slug-available	in	team	TeamController		7
-DELETE	/api/v1/teams/{slug}	in	team	TeamController		15
-GET	/api/v1/teams/{slug}	in	team	TeamController		55
-PATCH	/api/v1/teams/{slug}	in	team	TeamController		16
+DELETE	/api/v1/teams/{slug}	in	team	TeamController		14
+GET	/api/v1/teams/{slug}	in	team	TeamController		54
+PATCH	/api/v1/teams/{slug}	in	team	TeamController		15
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
 POST	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		1

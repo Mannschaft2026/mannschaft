@@ -111,9 +111,14 @@ export async function selectTeam(page: Page, team: Team): Promise<void> {
 
 /**
  * ロール横断: チームに属さない利用者と SYSTEM_ADMIN は、そのチームを選んで URL を直接開いても入れない。
- * titles は path → ja の見出し。api を渡すと、その API が呼ばれないことも確かめる。
+ * titles は path → ja の見出し。api を渡すと、その API が画面から呼ばれないことも確かめる。
+ * forbidden は対象チームの ID から API の path を作る関数で、渡すと直接呼んでも 403 になることを確かめる。
  */
-export function denyOutsiders(titles: Record<string, string>, api?: string): void {
+export function denyOutsiders(
+  titles: Record<string, string>,
+  api?: string,
+  forbidden?: (teamId: number) => string,
+): void {
   test('対象チームに属さない利用者と SYSTEM_ADMIN は、チームを選んでも入れない', async ({ page, browser }) => {
     await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
     const team = await adminTeam(page)
@@ -126,10 +131,12 @@ export function denyOutsiders(titles: Record<string, string>, api?: string): voi
       other.on('request', (r) => { if (api && r.url().includes(api)) calls.push(r.url()) })
       for (const [path, title] of Object.entries(titles)) {
         await other.goto(path, { waitUntil: 'domcontentloaded', timeout: 180_000 })
-        await other.waitForURL(/\/(dashboard|admin)(\/?$|\?)/, { timeout: 60_000 })
+        // 開いた画面自身（/admin/dashboard など）に一致しないよう、転送先の pathname 全体で比べる
+        await other.waitForURL((url) => /^\/(dashboard|admin)\/?$/.test(url.pathname), { timeout: 60_000 })
         await expect(other.getByRole('heading', { name: title, exact: true })).toHaveCount(0)
       }
       expect(calls).toEqual([])
+      if (forbidden) expect((await other.request.get(`${BE}${forbidden(team.id)}`)).status(), email).toBe(403)
       await context.close()
     }
   })
