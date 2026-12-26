@@ -8,8 +8,10 @@ import com.mannschaft.app.template.dto.TeamModuleCatalogResponse;
 import com.mannschaft.app.template.dto.TeamModuleResponse;
 import com.mannschaft.app.template.service.ModuleScopeView;
 import com.mannschaft.app.template.service.TemplateCatalogEntry;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.context.request.RequestContextHolder;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +27,15 @@ class ModuleScopeViewTest {
 
     private final ModuleScopeView closed = ModuleScopeViewTestSupport.closed();
     private final ModuleScopeView open = ModuleScopeViewTestSupport.open();
+
+    /**
+     * 先行テストがスレッドに残した HTTP 要求を捨てる。単体構成の MockMvc は要求を残すことがあり、残っていると
+     * {@code ExtendedScopeView} が先に評価した表示版（閉鎖中）を要求属性に保存して、開放中の検査にも使い回す。
+     */
+    @BeforeEach
+    void 残った要求を捨てる() {
+        RequestContextHolder.resetRequestAttributes();
+    }
 
     private static TeamModuleCatalogItem item(long id, String slug) {
         return TeamModuleCatalogItem.builder().moduleId(id).slug(slug).name(slug).isEnabled(true).build();
