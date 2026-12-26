@@ -71,7 +71,8 @@ class FeedbackVisibilityContractIT extends AbstractMySqlIntegrationTest {
         LEFT_MEMBER(926122506L),
         OTHER_ADMIN(926122507L),
         OUTSIDER(926122508L),
-        SYSTEM_ADMIN(926122509L);
+        SYSTEM_ADMIN(926122509L),
+        SUPPORTER(926122510L);
 
         private final Long id;
 
@@ -102,8 +103,9 @@ class FeedbackVisibilityContractIT extends AbstractMySqlIntegrationTest {
         Long otherOrgId = TeamOrgFixtureHelper.insertOrganization(em, "目安箱別" + nonce, "fbvis-p-" + nonce);
 
         for (Viewer viewer : List.of(Viewer.SUBMITTER, Viewer.ADMIN, Viewer.DEPUTY, Viewer.MEMBER, Viewer.LEFT_MEMBER)) {
-            joinBoth(viewer);
+            joinBoth(viewer, RoleKind.MEMBER);
         }
+        joinBoth(Viewer.SUPPORTER, RoleKind.SUPPORTER);
         leaveBoth(Viewer.LEFT_MEMBER);
         for (Viewer viewer : List.of(Viewer.ADMIN, Viewer.ROLE_ONLY_ADMIN)) {
             MembershipTestHelper.insertUserRole(em, viewer.id, "ADMIN", teamId, null);
@@ -165,10 +167,11 @@ class FeedbackVisibilityContractIT extends AbstractMySqlIntegrationTest {
     @ParameterizedTest(name = "{0} 宛て × {1}: 非公開={2} 公開回答付き={3}")
     @CsvSource({
             "TEAM,SUBMITTER,201,201", "TEAM,ADMIN,201,201", "TEAM,ROLE_ONLY_ADMIN,201,201", "TEAM,DEPUTY,201,201",
-            "TEAM,MEMBER,404,201", "TEAM,LEFT_MEMBER,404,404", "TEAM,OTHER_ADMIN,404,404",
+            "TEAM,MEMBER,404,201", "TEAM,SUPPORTER,404,201", "TEAM,LEFT_MEMBER,404,404", "TEAM,OTHER_ADMIN,404,404",
             "TEAM,OUTSIDER,404,404", "TEAM,SYSTEM_ADMIN,404,404",
             "ORGANIZATION,SUBMITTER,201,201", "ORGANIZATION,ADMIN,201,201", "ORGANIZATION,ROLE_ONLY_ADMIN,201,201",
-            "ORGANIZATION,DEPUTY,201,201", "ORGANIZATION,MEMBER,404,201", "ORGANIZATION,LEFT_MEMBER,404,404",
+            "ORGANIZATION,DEPUTY,201,201", "ORGANIZATION,MEMBER,404,201",
+            "ORGANIZATION,SUPPORTER,404,201", "ORGANIZATION,LEFT_MEMBER,404,404",
             "ORGANIZATION,OTHER_ADMIN,404,404", "ORGANIZATION,OUTSIDER,404,404", "ORGANIZATION,SYSTEM_ADMIN,404,404",
             "GENERAL,SUBMITTER,201,201", "GENERAL,SYSTEM_ADMIN,201,201", "GENERAL,ADMIN,404,201",
             "GENERAL,DEPUTY,404,201", "GENERAL,MEMBER,404,201", "GENERAL,LEFT_MEMBER,404,201",
@@ -392,9 +395,9 @@ class FeedbackVisibilityContractIT extends AbstractMySqlIntegrationTest {
         return id;
     }
 
-    private void joinBoth(Viewer viewer) {
-        MembershipTestHelper.insertMembership(em, viewer.id, ScopeType.TEAM, teamId, RoleKind.MEMBER);
-        MembershipTestHelper.insertMembership(em, viewer.id, ScopeType.ORGANIZATION, organizationId, RoleKind.MEMBER);
+    private void joinBoth(Viewer viewer, RoleKind roleKind) {
+        MembershipTestHelper.insertMembership(em, viewer.id, ScopeType.TEAM, teamId, roleKind);
+        MembershipTestHelper.insertMembership(em, viewer.id, ScopeType.ORGANIZATION, organizationId, roleKind);
     }
 
     private void leaveBoth(Viewer viewer) {
