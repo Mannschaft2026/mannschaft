@@ -154,14 +154,10 @@ for (const [label, email, org, role] of [
 
     await page.goto(dashboardOf(org))
     await waitForHydration(page)
-    const tab = page.getByRole('tab', { name: '年次更新' })
-    const denied = page.getByText('見つかりません')
-    await expect(tab.or(denied).first()).toBeVisible()
-    if (await tab.isVisible()) {
-      await tab.click()
-      // 取得できないことを「データがありません」に見せない
-      await expect(page.getByTestId('annual-review-load-error')).toBeVisible()
-    }
+    // 主取得が両方 403/404 なので、本文は共通の「見つかりません」になる
+    await expect(page.getByTestId('scope-not-found')).toBeVisible()
+    await expect(page.getByRole('tab', { name: '年次更新' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '新規作成' })).toHaveCount(0)
     await expect(page.getByText('受付中')).toHaveCount(0)
     await info.attach(email, { body: await page.screenshot(), contentType: 'image/png' })
     await page.context().close()

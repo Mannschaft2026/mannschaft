@@ -6,6 +6,7 @@ import type {
   MonitoringVisitResponse,
   ResidenceStatusDashboard,
 } from '~/types/residenceStatus'
+import { isScopeNotFound } from '~/utils/loadError'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -19,10 +20,16 @@ const { listVisitsByCommittee } = useMonitoringVisitApi()
 const { triggerSafetyCheck } = useOrgWideSafetyCheckApi()
 const { formatDate, userTimezone, buildDayEndStr } = useDatetime()
 const { handleApiError } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
+
+// 初回読込（主取得は集計と年次更新一覧の2つ）が終わるまで true。
+// 片方の失敗は、もう片方が 403/404 かで扱いが変わるため、それまでエラー表示を出さない
+const initialLoading = ref(true)
 
 // ダッシュボード
 const dashboard = ref<ResidenceStatusDashboard | null>(null)
 const loadingDashboard = ref(false)
+const dashboardError = ref<unknown>(null)
 
 // 年次更新
 const reviews = ref<AnnualReviewResponse[]>([])
@@ -97,15 +104,16 @@ function contactResultLabel(result: ContactResult): string {
   return te(key) ? t(key) : result
 }
 
-// ダッシュボード取得
+// ダッシュボード取得。失敗は「データがありません」と区別して画面に出す
 async function fetchDashboard() {
   loadingDashboard.value = true
+  dashboardError.value = null
   try {
     const res = await getDashboard(orgSlug.value)
     dashboard.value = res.data
   }
   catch (e) {
-    console.error('ダッシュボード取得エラー:', e)
+    dashboardError.value = e
   }
   finally {
     loadingDashboard.value = false
@@ -209,8 +217,11 @@ function truncateMemo(memo: string | null): string {
 }
 
 onMounted(async () => {
-  await fetchDashboard()
-  await fetchReviews()
+  await Promise.all([fetchDashboard(), fetchReviews()])
+  // 両方とも 403/404 なら「見つかりません」に寄せる（本文はシェルが置き換える）。
+  // 片方だけなら部分表示。作成・締め切りの 403 は操作の失敗として通知する
+  if (isScopeNotFound(dashboardError.value) && markIfDenied(reviewsError.value)) return
+  initialLoading.value = false
 })
 </script>
 
@@ -223,9 +234,18 @@ onMounted(async () => {
     <TabView>
       <!-- ダッシュボードタブ -->
       <TabPanel value="dashboard" :header="$t('residence_status.dashboard.tab_dashboard')">
-        <div v-if="loadingDashboard" class="flex items-center justify-center py-12">
+        <div
+          v-if="loadingDashboard || (initialLoading && dashboardError)"
+          class="flex items-center justify-center py-12"
+        >
           <LoadingBounce />
         </div>
+        <DashboardErrorState
+          v-else-if="dashboardError"
+          :error="dashboardError"
+          testid="residence-dashboard-load-error"
+          @retry="fetchDashboard"
+        />
         <div v-else-if="dashboard" class="flex flex-col gap-6">
           <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div class="card p-4 text-center border rounded bg-white dark:bg-surface-800">
@@ -305,7 +325,10 @@ onMounted(async () => {
             />
           </div>
 
-          <div v-if="loadingReviews" class="flex items-center justify-center py-12">
+          <div
+            v-if="loadingReviews || (initialLoading && reviewsError)"
+            class="flex items-center justify-center py-12"
+          >
             <LoadingBounce />
           </div>
           <DashboardErrorState

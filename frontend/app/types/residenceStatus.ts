@@ -1,7 +1,7 @@
 import type { components } from '~/types/generated'
 
 // 年次更新キャンペーン（項目名は BE の DTO から自動生成した型に合わせる）
-/** BE の AnnualReviewResponse.ResidenceState と同じ値 */
+/** BE の AnnualReviewResponseService.VALID_RESIDENCE_STATES と同じ値 */
 export type ResidenceState = 'OWNER_RESIDING' | 'RENTED_OUT' | 'LONG_ABSENCE' | 'VACANT' | 'OTHER'
 
 type AnnualReviewSchema = components['schemas']['AnnualReviewDto']
