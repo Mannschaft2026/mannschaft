@@ -15,4 +15,9 @@ public interface IncidentCategoryRepository extends JpaRepository<IncidentCatego
      */
     List<IncidentCategoryEntity> findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(
             String scopeType, Long scopeId);
+
+    /**
+     * スコープに紐づく未削除カテゴリを、無効なものも含めて取得する。
+     */
+    List<IncidentCategoryEntity> findByScopeTypeAndScopeIdAndDeletedAtIsNull(String scopeType, Long scopeId);
 }

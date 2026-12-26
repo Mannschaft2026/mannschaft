@@ -12,6 +12,10 @@ import com.mannschaft.app.incident.service.IncidentService.IncidentResponse;
 import com.mannschaft.app.incident.service.IncidentService.IncidentSummaryResponse;
 import com.mannschaft.app.incident.service.IncidentService.ReportIncidentRequest;
 import com.mannschaft.app.incident.service.IncidentService.UpdateIncidentRequest;
+import com.mannschaft.app.incident.service.IncidentStatusHistoryService;
+import com.mannschaft.app.incident.service.IncidentStatusHistoryService.IncidentStatusHistoryResponse;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -44,13 +48,18 @@ public class IncidentController {
 
     private final IncidentService incidentService;
     private final IncidentCommentService incidentCommentService;
+    private final IncidentStatusHistoryService incidentStatusHistoryService;
 
     // ========================================
     // 内部DTO定義（ステータス変更リクエスト）
     // ========================================
 
-    /** ステータス変更リクエスト */
-    public record ChangeStatusRequest(String status) {}
+    /** ステータス変更リクエスト（他ドメインの同名 DTO と OpenAPI のスキーマ名が衝突しないよう、ドメイン名を含める） */
+    public record ChangeIncidentStatusRequest(
+            @NotNull String status,
+            /* 変更コメント。REOPENED では必須（理由） */
+            @Size(max = 500) String comment
+    ) {}
 
     // ========================================
     // エンドポイント
@@ -118,14 +127,15 @@ public class IncidentController {
 
     /**
      * インシデントのステータスを変更する。
-     * 認可: ADMIN または担当者
+     * 認可: 遷移ごとに管理者・担当者・報告者（{@link com.mannschaft.app.incident.IncidentTransitionPolicy}）
      */
     @PatchMapping("/{id}/status")
     public ApiResponse<IncidentResponse> changeStatus(
             @PathVariable Long id,
-            @Validated @RequestBody ChangeStatusRequest request) {
+            @Validated @RequestBody ChangeIncidentStatusRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        IncidentResponse response = incidentService.changeStatus(id, userId, request.status());
+        IncidentResponse response =
+                incidentService.changeStatus(id, userId, request.status(), request.comment());
         return ApiResponse.of(response);
     }
 
@@ -152,6 +162,13 @@ public class IncidentController {
         Long userId = SecurityUtils.getCurrentUserId();
         incidentService.deleteIncident(id, userId);
         return ResponseEntity.noContent().build();
+    }
+
+    /** インシデントのステータス変更履歴を古い順で取得する。閲覧できる人は詳細と同じ。 */
+    @GetMapping("/{id}/status-histories")
+    public ResponseEntity<ApiResponse<List<IncidentStatusHistoryResponse>>> listStatusHistories(@PathVariable Long id) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.of(incidentStatusHistoryService.listStatusHistories(id, userId)));
     }
 
     /** インシデントの可視コメントを取得する。 */

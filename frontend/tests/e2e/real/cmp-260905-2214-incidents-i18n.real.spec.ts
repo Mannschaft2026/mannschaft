@@ -8,8 +8,9 @@
  *     URL を直打ちしてもインシデントの情報を得られない
  *
  * チームの画面の見出しは、ワークフローの spec（cmp-260905-2214-workflows-i18n.real.spec.ts）で確かめる。
- * 報告した直後の状態は、BE が返す REPORTED を画面が知らないため英字のまま出る（i18n とは別の既存の不具合）。
- * 状態の表示は「対応中」に変えてから確かめる。
+ * 状態は、報告直後の「報告済み」から「受付済み」「対応中」の順に変え、コメントが履歴に残ることも確かめる。
+ * カテゴリの説明・アイコン・カラー・表示順は、保存して開き直しても残ることを確かめる。
+ * 一連の状態遷移は incident-lifecycle.real.spec.ts で確かめる。
  * SYSTEM_ADMIN を無条件で通す分岐は CMP-261225-1240 で撤去済みで、所属しないチーム・組織では部外者と同じ応答になる
  * （docs/security/03_role_authority_model.md §3.6）。
  * 失敗の通知・SLA超過・コメントの表示は、単体テスト（incident-i18n.spec.ts）で確かめる。
@@ -31,8 +32,8 @@ test.setTimeout(600_000)
 const MEMBER = 'e2e-user@test.mannschaft.local'
 
 /** 日本語が残っていないことに加えて、生のキー（例: incident.page.title）が出ていないことを確かめる。 */
-async function expectTranslated(page: Page, target: Locator, lang: Lang) {
-  await expectNoJapanese(page, target, lang)
+async function expectTranslated(page: Page, target: Locator, lang: Lang, values: string[] = []) {
+  await expectNoJapanese(page, target, lang, values)
   const rawKey = /incident\.(page|list|form|detail|category)\./
   await expect(target).not.toContainText(rawKey)
   const placeholders = await target.locator('input, textarea').evaluateAll((n) => n.map((e) => e.getAttribute('placeholder') ?? ''))
@@ -84,6 +85,14 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
       await shot(page, info, `${lang}-category-form`)
       await dialog.getByPlaceholder(category.name_placeholder!, { exact: true }).fill(name)
       await dialog.locator('input[placeholder="24"]').fill('1')
+      const description = `desc ${Date.now()}`
+      const fields: [Locator, string][] = [
+        [dialog.getByPlaceholder(category.description_placeholder!, { exact: true }), description],
+        [dialog.locator('input[placeholder="pi pi-tag"]'), 'pi pi-wrench'],
+        [dialog.locator('input[placeholder="#3B82F6"]'), '#EF4444'],
+        [dialog.locator('input[placeholder="0"]'), '7'],
+      ]
+      for (const [field, value] of fields) await field.fill(value)
       await named(dialog, b.create!).click()
       await toast(page, category.created!)
       const card = dialog.locator('div.rounded-lg.border').filter({ hasText: name })
@@ -94,6 +103,15 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
       await expect(dialog.getByText(category.active!, { exact: true })).toBeVisible()
       await named(dialog, b.update!).click()
       await toast(page, category.updated!)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+
+      // 開き直しても、説明・アイコン・カラー・表示順が残る
+      await named(page, common.category_manage!).click()
+      await expect(card).toContainText(description)
+      await expect(card.locator('i.pi-wrench')).toBeVisible()
+      await card.locator('button:has(.pi-pencil)').click()
+      for (const [field, value] of fields) await expect(field).toHaveValue(value)
       await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)
 
@@ -110,6 +128,7 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
       await toast(page, form.reported!)
       const row = page.getByRole('button').filter({ hasText: name })
       await expect(row).toContainText(common.priority_critical!)
+      await expect(row).toContainText(common.status_reported!)
       // カテゴリの SLA が1時間なので「SLA間近」と期限が出る
       await expect(row).toContainText(list.sla_approaching!)
       await expect(row).toContainText(list.deadline!.replace('{date}', '').trim())
@@ -121,15 +140,31 @@ test('組織の ADMIN: 6言語でカテゴリとインシデントの操作の�
       await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
       await expect(main).toContainText(detail.no_description!)
       await expect(main).toContainText(detail.no_comments!)
-      await expectTranslated(page, main, lang)
-      await named(page, detail.change_status!).click()
-      await expectTranslated(page, dialog, lang)
-      await shot(page, info, `${lang}-status`)
-      await choose(page, dialog.locator('.p-select'), common.status_in_progress!)
-      await named(dialog, detail.change!).click()
-      await toast(page, detail.status_changed!)
-      await expect(main.getByText(common.status_in_progress!, { exact: true })).toBeVisible()
-      await expect(dialog).toHaveCount(0)
+      const status = main.getByTestId('incident-status')
+      await expect(status).toHaveText(common.status_reported!)
+      // 履歴の変更者名は登録された値なので、翻訳の確認から除く
+      const incidentId = new URL(page.url()).searchParams.get('incidentId')
+      const histories = (await (await page.request.get(`${BE}/api/v1/incidents/${incidentId}/status-histories`)).json()) as
+        { data: { user: { displayName: string } }[] }
+      const users = histories.data.map((h) => h.user.displayName)
+      await expectTranslated(page, main, lang, users)
+      const history = main.getByTestId('incident-status-history')
+      await expect(history).toContainText(detail.status_history!)
+      for (const [next, comment] of [
+        [common.status_acknowledged!, `ack ${Date.now()}`],
+        [common.status_in_progress!, `start ${Date.now()}`],
+      ] as const) {
+        await named(page, detail.change_status!).click()
+        await expectTranslated(page, dialog, lang)
+        await shot(page, info, `${lang}-status`)
+        await choose(page, dialog.locator('.p-select'), next)
+        await dialog.getByPlaceholder(detail.status_reason!, { exact: true }).fill(comment)
+        await named(dialog, detail.change!).click()
+        await toast(page, detail.status_changed!)
+        await expect(status).toHaveText(next)
+        await expect(history).toContainText(comment)
+        await expect(dialog).toHaveCount(0)
+      }
       await named(page, detail.assign!).click()
       await expectTranslated(page, dialog, lang)
       await dialog.getByPlaceholder(detail.user_id_placeholder!, { exact: true }).pressSequentially(String(me.data.id))

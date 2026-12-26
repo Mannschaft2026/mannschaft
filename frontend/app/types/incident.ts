@@ -1,4 +1,11 @@
-export type IncidentStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'CLOSED'
+export type IncidentStatus =
+  | 'REPORTED'
+  | 'ACKNOWLEDGED'
+  | 'IN_PROGRESS'
+  | 'RESOLVED'
+  | 'CONFIRMED'
+  | 'REOPENED'
+  | 'CLOSED'
 export type IncidentPriority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'
 
 export interface IncidentSummaryResponse {
@@ -27,6 +34,23 @@ export interface IncidentResponse {
   workflowRequestId: number | null
   createdAt: string
   updatedAt: string
+  /** 閲覧者が今選べる状態遷移 */
+  allowedTransitions: IncidentStatus[]
+  canEdit: boolean
+}
+
+export interface IncidentUser {
+  id: number
+  displayName: string
+}
+
+export interface IncidentStatusHistoryResponse {
+  id: number
+  fromStatus: IncidentStatus | null
+  toStatus: IncidentStatus
+  comment: string | null
+  user: IncidentUser
+  createdAt: string
 }
 
 export interface IncidentCategoryResponse {
@@ -92,7 +116,9 @@ export interface IncidentCommentResponse {
   id: number
   incidentId: number
   userId: number
+  user: IncidentUser
   body: string
+  isInternal: boolean
   createdAt: string
 }
 

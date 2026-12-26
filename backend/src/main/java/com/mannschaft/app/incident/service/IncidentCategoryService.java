@@ -7,6 +7,10 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.incident.IncidentErrorCode;
 import com.mannschaft.app.incident.entity.IncidentCategoryEntity;
 import com.mannschaft.app.incident.repository.IncidentCategoryRepository;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,6 +33,12 @@ public class IncidentCategoryService {
     /** スコープあたりの最大カテゴリ数 */
     private static final int MAX_CATEGORIES_PER_SCOPE = 20;
 
+    /** テーマカラー（#RRGGBB）。空文字は「未設定」として受け付ける */
+    private static final String COLOR_OR_EMPTY = "^(#[0-9A-Fa-f]{6})?$";
+
+    /** 空白以外の文字を 1 文字以上含む */
+    private static final String CONTAINS_NON_BLANK = "[\\s\\S]*\\S[\\s\\S]*";
+
     private final IncidentCategoryRepository categoryRepository;
 
     /** 認可根治戦役 Wave3-B3: incident カテゴリ管理への認可敷設で使用する。 */
@@ -45,23 +55,26 @@ public class IncidentCategoryService {
     public record CreateIncidentCategoryRequest(
             String scopeType,
             Long scopeId,
-            String name,
-            String description,
-            String icon,
-            String color,
+            @NotBlank @Size(max = 100) String name,
+            @Size(max = 500) String description,
+            @Size(max = 30) String icon,
+            @Pattern(regexp = COLOR_OR_EMPTY) String color,
             Integer slaHours,
-            Integer sortOrder
+            @PositiveOrZero Integer sortOrder
     ) {}
 
-    /** カテゴリ更新リクエスト */
+    /**
+     * カテゴリ更新リクエスト。null・未指定の項目は変更しない。
+     * description / icon / color は空文字で消去する。
+     */
     public record UpdateIncidentCategoryRequest(
-            String name,
-            String description,
-            String icon,
-            String color,
+            @Pattern(regexp = CONTAINS_NON_BLANK) @Size(max = 100) String name,
+            @Size(max = 500) String description,
+            @Size(max = 30) String icon,
+            @Pattern(regexp = COLOR_OR_EMPTY) String color,
             Integer slaHours,
             Boolean isActive,
-            Integer sortOrder
+            @PositiveOrZero Integer sortOrder
     ) {}
 
     /** カテゴリレスポンス */
@@ -84,12 +97,12 @@ public class IncidentCategoryService {
                     entity.getScopeType(),
                     entity.getScopeId(),
                     entity.getName(),
-                    null,   // descriptionはエンティティに未定義のため暫定null
-                    null,   // iconはエンティティに未定義のため暫定null
-                    null,   // colorはエンティティに未定義のため暫定null
+                    entity.getDescription(),
+                    entity.getIcon(),
+                    entity.getColor(),
                     entity.getSlaHours(),
                     entity.getIsActive(),
-                    null,   // sortOrderはエンティティに未定義のため暫定null
+                    entity.getSortOrder(),
                     entity.getCreatedAt()
             );
         }
@@ -112,18 +125,16 @@ public class IncidentCategoryService {
         // 認可: ADMIN相当（scopeId/scopeTypeはリクエスト由来）
         accessControlService.checkAdminOrAbove(userId, req.scopeId(), req.scopeType());
 
-        // スコープ内のカテゴリ数チェック（論理削除済み除く）
-        List<IncidentCategoryEntity> existing =
-                categoryRepository.findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(
-                        req.scopeType(), req.scopeId());
-        if (existing.size() >= MAX_CATEGORIES_PER_SCOPE) {
-            throw new BusinessException(IncidentErrorCode.INCIDENT_001);
-        }
+        requireActiveCategorySlot(req.scopeType(), req.scopeId());
 
         IncidentCategoryEntity entity = IncidentCategoryEntity.builder()
                 .scopeType(req.scopeType())
                 .scopeId(req.scopeId())
                 .name(req.name())
+                .description(emptyToNull(req.description()))
+                .icon(emptyToNull(req.icon()))
+                .color(emptyToNull(req.color()))
+                .sortOrder(req.sortOrder() != null ? req.sortOrder() : 0)
                 .slaHours(req.slaHours() != null ? req.slaHours() : 72)
                 .isActive(true)
                 .createdBy(userId)
@@ -136,26 +147,33 @@ public class IncidentCategoryService {
     }
 
     /**
-     * スコープに紐づくアクティブカテゴリ一覧を取得する（sort_order昇順）。
+     * スコープに紐づくカテゴリ一覧を取得する（表示順の昇順、同順は ID 昇順）。
      *
-     * <p>認可: MEMBER以上（scopeId/scopeTypeはクエリパラメータ由来）。</p>
+     * <p>認可: MEMBER以上（scopeId/scopeTypeはクエリパラメータ由来）。無効カテゴリを含める取得は
+     * カテゴリ管理のためのものなので ADMIN相当に限る。</p>
      *
-     * @param scopeType スコープ種別
-     * @param scopeId   スコープID
-     * @param userId    呼び出しユーザーID
+     * @param scopeType       スコープ種別
+     * @param scopeId         スコープID
+     * @param includeInactive 無効カテゴリも含めるか
+     * @param userId          呼び出しユーザーID
      * @return カテゴリレスポンス一覧
      */
-    public List<IncidentCategoryResponse> listCategories(String scopeType, Long scopeId, Long userId) {
+    public List<IncidentCategoryResponse> listCategories(
+            String scopeType, Long scopeId, boolean includeInactive, Long userId) {
         // SYSTEM_ADMIN も親チーム上限を免除しない（docs/security/03 §3.6）。
         if (!scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+        if (includeInactive) {
+            scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, scopeId, scopeType);
+        }
 
-        return categoryRepository
-                .findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(scopeType, scopeId)
-                .stream()
-                // sortOrderがエンティティに未定義の場合はIDで代用
-                .sorted(Comparator.comparing(IncidentCategoryEntity::getId))
+        List<IncidentCategoryEntity> categories = includeInactive
+                ? categoryRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId)
+                : categoryRepository.findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(scopeType, scopeId);
+        return categories.stream()
+                .sorted(Comparator.comparing(IncidentCategoryEntity::getSortOrder)
+                        .thenComparing(IncidentCategoryEntity::getId))
                 .map(IncidentCategoryResponse::from)
                 .toList();
     }
@@ -176,6 +194,22 @@ public class IncidentCategoryService {
         IncidentCategoryEntity category = findCategoryOrThrow(id);
         requireMemberOrConceal(category, userId);
         accessControlService.checkAdminOrAbove(userId, category.getScopeId(), category.getScopeType());
+
+        // 上限の検査は、変更を加える前に行う
+        if (Boolean.TRUE.equals(req.isActive()) && !Boolean.TRUE.equals(category.getIsActive())) {
+            requireActiveCategorySlot(category.getScopeType(), category.getScopeId());
+        }
+
+        if (req.name() != null) {
+            category.rename(req.name());
+        }
+        category.updateAppearance(
+                req.description() != null ? emptyToNull(req.description()) : category.getDescription(),
+                req.icon() != null ? emptyToNull(req.icon()) : category.getIcon(),
+                req.color() != null ? emptyToNull(req.color()) : category.getColor());
+        if (req.sortOrder() != null) {
+            category.updateSortOrder(req.sortOrder());
+        }
 
         // slaHoursを更新（指定がある場合）
         if (req.slaHours() != null) {
@@ -219,6 +253,19 @@ public class IncidentCategoryService {
     // ========================================
     // 内部メソッド
     // ========================================
+
+    /** 有効カテゴリをもう 1 件増やせることを要求する（作成と、無効から有効に戻すときに使う）。 */
+    private void requireActiveCategorySlot(String scopeType, Long scopeId) {
+        int activeCount = categoryRepository
+                .findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(scopeType, scopeId).size();
+        if (activeCount >= MAX_CATEGORIES_PER_SCOPE) {
+            throw new BusinessException(IncidentErrorCode.INCIDENT_001);
+        }
+    }
+
+    private static String emptyToNull(String value) {
+        return value == null || value.isEmpty() ? null : value;
+    }
 
     /**
      * IDでカテゴリを取得する。見つからない場合は INCIDENT_001 例外をスロー。
