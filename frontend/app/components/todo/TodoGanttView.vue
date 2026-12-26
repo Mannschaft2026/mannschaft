@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { GanttTodo } from '~/types/todo'
-import { toLocalDateString } from '~/utils/localDate'
+import { formatCalendarMonth, toLocalDateString } from '~/utils/localDate'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { getHoliday } = useHolidays()
 
 const props = defineProps<{
@@ -117,7 +117,7 @@ const headerCellWidth = computed(() => `${(100 / totalDays.value).toFixed(4)}%`)
               <i class="pi pi-chevron-left text-xs" />
             </button>
             <span class="text-xs font-semibold text-primary dark:text-primary">
-              {{ currentYear }}年{{ currentMonth }}月
+              {{ formatCalendarMonth(`${currentYear}-${String(currentMonth).padStart(2, '0')}-01`, locale) }}
             </span>
             <button
               type="button"

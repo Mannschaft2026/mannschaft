@@ -1,0 +1,64 @@
+{
+  "todo_page": {
+    "my_title": "My TODOs",
+    "create": "Create TODO",
+    "edit_title": "Edit TODO",
+    "hide_completed": "Hide completed",
+    "show_completed": "Show completed",
+    "progress": "Completed {completed} / {total}",
+    "none": "None",
+    "add": "Add",
+    "empty": "No TODOs",
+    "actions": "Actions",
+    "filter_all": "All",
+    "description_placeholder": "Detailed description (optional)",
+    "title_required": "Title is required",
+    "scope": {
+      "all": "All",
+      "personal": "Personal",
+      "team": "Team",
+      "organization": "Organization"
+    },
+    "status": {
+      "OPEN": "Open",
+      "IN_PROGRESS": "In Progress",
+      "COMPLETED": "Completed"
+    },
+    "group": {
+      "overdue": "Overdue",
+      "today": "Today",
+      "week": "This week",
+      "later": "Later",
+      "no_due": "No due date",
+      "done": "Completed"
+    },
+    "next": {
+      "IN_PROGRESS": "Mark as in progress",
+      "COMPLETED": "Mark as completed",
+      "OPEN": "Move back to open"
+    },
+    "notice": {
+      "load_failed": "Failed to load the TODO",
+      "updated": "TODO updated",
+      "status_changed": "Status changed",
+      "status_change_failed": "Failed to change the status",
+      "status_update_failed": "Failed to update the status",
+      "bulk_failed": "Bulk change failed",
+      "delete_from_detail": "Delete team and organization TODOs from their detail page",
+      "created": "TODO created"
+    },
+    "comment": {
+      "title": "Comments",
+      "empty": "No comments yet",
+      "placeholder": "Enter a comment...",
+      "post_failed": "Failed to post the comment",
+      "update_failed": "Failed to update the comment",
+      "delete_confirm": "Delete this comment?",
+      "deleted": "Comment deleted",
+      "delete_failed": "Failed to delete the comment"
+    },
+    "create_title": "Create TODO",
+    "title_placeholder": "TODO title",
+    "filter_all_priority": "All"
+  }
+}

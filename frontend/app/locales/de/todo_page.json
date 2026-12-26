@@ -1,0 +1,64 @@
+{
+  "todo_page": {
+    "my_title": "Meine Aufgaben",
+    "create": "TODO erstellen",
+    "edit_title": "TODO bearbeiten",
+    "hide_completed": "Erledigte ausblenden",
+    "show_completed": "Erledigte anzeigen",
+    "progress": "Erledigt {completed} / {total}",
+    "none": "Keine",
+    "add": "Hinzufügen",
+    "empty": "Keine TODOs vorhanden",
+    "actions": "Aktionen",
+    "filter_all": "Alle",
+    "description_placeholder": "Ausführliche Beschreibung (optional)",
+    "title_required": "Der Titel ist erforderlich",
+    "scope": {
+      "all": "Alle",
+      "personal": "Persönlich",
+      "team": "Team",
+      "organization": "Organisation"
+    },
+    "status": {
+      "OPEN": "Offen",
+      "IN_PROGRESS": "In Bearbeitung",
+      "COMPLETED": "Abgeschlossen"
+    },
+    "group": {
+      "overdue": "Überfällig",
+      "today": "Heute",
+      "week": "Diese Woche",
+      "later": "Später",
+      "no_due": "Ohne Fälligkeitsdatum",
+      "done": "Erledigt"
+    },
+    "next": {
+      "IN_PROGRESS": "Als in Bearbeitung markieren",
+      "COMPLETED": "Als erledigt markieren",
+      "OPEN": "Zurück auf offen setzen"
+    },
+    "notice": {
+      "load_failed": "TODO konnte nicht geladen werden",
+      "updated": "TODO aktualisiert",
+      "status_changed": "Status geändert",
+      "status_change_failed": "Status konnte nicht geändert werden",
+      "status_update_failed": "Status konnte nicht aktualisiert werden",
+      "bulk_failed": "Sammeländerung fehlgeschlagen",
+      "delete_from_detail": "TODOs von Teams und Organisationen bitte auf der Detailseite löschen",
+      "created": "TODO erstellt"
+    },
+    "comment": {
+      "title": "Kommentare",
+      "empty": "Noch keine Kommentare",
+      "placeholder": "Kommentar eingeben...",
+      "post_failed": "Kommentar konnte nicht gesendet werden",
+      "update_failed": "Kommentar konnte nicht aktualisiert werden",
+      "delete_confirm": "Diesen Kommentar löschen?",
+      "deleted": "Kommentar gelöscht",
+      "delete_failed": "Kommentar konnte nicht gelöscht werden"
+    },
+    "create_title": "TODO erstellen",
+    "title_placeholder": "TODO-Titel",
+    "filter_all_priority": "Alle"
+  }
+}

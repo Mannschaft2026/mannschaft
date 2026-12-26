@@ -9,7 +9,7 @@ import {
 /**
  * F02.3.1 — TODO ステータスラベル バッジ
  *
- * ラベル情報がある場合は label.color + label.name を表示。
+ * ラベル情報がある場合は label.color + ラベル名（システム既定は辞書の訳）を表示。
  * label が null の場合は fallbackBucket（OPEN/IN_PROGRESS/COMPLETED）から
  * SYSTEM 既定の色 + 名前にフォールバック。
  * fallbackBucket が CANCELLED（シフト側の都合でシステムが取り消した状態。ラベルのバケットには無い）の場合は
@@ -40,7 +40,7 @@ const display = computed(() => {
   if (props.label) {
     const bucket = props.label.bucket
     return {
-      name: props.label.name,
+      name: todoStatusLabelName(props.label, t),
       color: props.label.color ?? BUCKET_DEFAULT_COLOR[bucket],
     }
   }
@@ -60,7 +60,7 @@ const display = computed(() => {
 <template>
   <span
     v-if="display"
-    class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
+    class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium"
     :style="{
       backgroundColor: `${display.color}1A`,
       color: display.color,

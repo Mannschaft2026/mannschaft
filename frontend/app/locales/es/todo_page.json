@@ -1,0 +1,64 @@
+{
+  "todo_page": {
+    "my_title": "Mis tareas",
+    "create": "Crear TODO",
+    "edit_title": "Editar TODO",
+    "hide_completed": "Ocultar completadas",
+    "show_completed": "Mostrar completadas",
+    "progress": "Completadas {completed} / {total}",
+    "none": "Ninguna",
+    "add": "Añadir",
+    "empty": "No hay TODO",
+    "actions": "Acciones",
+    "filter_all": "Todos",
+    "description_placeholder": "Descripción detallada (opcional)",
+    "title_required": "El título es obligatorio",
+    "scope": {
+      "all": "Todas",
+      "personal": "Personal",
+      "team": "Equipo",
+      "organization": "Organización"
+    },
+    "status": {
+      "OPEN": "Pendiente",
+      "IN_PROGRESS": "En progreso",
+      "COMPLETED": "Completado"
+    },
+    "group": {
+      "overdue": "Vencidas",
+      "today": "Hoy",
+      "week": "Esta semana",
+      "later": "Más adelante",
+      "no_due": "Sin fecha límite",
+      "done": "Completadas"
+    },
+    "next": {
+      "IN_PROGRESS": "Marcar en progreso",
+      "COMPLETED": "Marcar como completada",
+      "OPEN": "Volver a pendiente"
+    },
+    "notice": {
+      "load_failed": "No se pudo cargar el TODO",
+      "updated": "TODO actualizado",
+      "status_changed": "Estado cambiado",
+      "status_change_failed": "No se pudo cambiar el estado",
+      "status_update_failed": "No se pudo actualizar el estado",
+      "bulk_failed": "No se pudo realizar el cambio en lote",
+      "delete_from_detail": "Elimina los TODO de equipos y organizaciones desde su página de detalles",
+      "created": "TODO creado"
+    },
+    "comment": {
+      "title": "Comentarios",
+      "empty": "Aún no hay comentarios",
+      "placeholder": "Escribe un comentario...",
+      "post_failed": "No se pudo publicar el comentario",
+      "update_failed": "No se pudo actualizar el comentario",
+      "delete_confirm": "¿Eliminar este comentario?",
+      "deleted": "Comentario eliminado",
+      "delete_failed": "No se pudo eliminar el comentario"
+    },
+    "create_title": "Crear TODO",
+    "title_placeholder": "Título del TODO",
+    "filter_all_priority": "Todas"
+  }
+}

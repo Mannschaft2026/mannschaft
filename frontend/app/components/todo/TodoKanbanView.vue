@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MyTodo, KanbanCol } from '~/composables/useTodoList'
-import { priorityBorder, priorityLabel, priorityClass } from '~/composables/useTodoList'
+import { priorityBorder, priorityClass, todoPriorityLabel } from '~/composables/useTodoList'
 import { SYSTEM_LABEL_ID, type TodoStatusLabelBucket } from '~/types/todoStatusLabel'
 
 /**
@@ -21,6 +21,7 @@ const emit = defineEmits<{
   create: []
 }>()
 
+const { t } = useI18n()
 const draggingTodo = ref<MyTodo | null>(null)
 
 function todoLink(todo: MyTodo): string {
@@ -138,7 +139,7 @@ const safeKanbanCols = computed<SafeKanbanCol[]>(() =>
               class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
               :class="priorityClass[todo.priority]"
             >
-              {{ priorityLabel[todo.priority] }}
+              {{ todoPriorityLabel(todo.priority, t) }}
             </span>
             <TodoStatusLabelBadge
               :label="todo.statusLabel"
@@ -168,7 +169,7 @@ const safeKanbanCols = computed<SafeKanbanCol[]>(() =>
         </div>
 
         <div v-if="col.todos.length === 0" class="py-6 text-center text-xs text-surface-400">
-          なし
+          {{ t('todo_page.none') }}
         </div>
 
         <button
@@ -176,7 +177,7 @@ const safeKanbanCols = computed<SafeKanbanCol[]>(() =>
           class="flex w-full items-center gap-2 rounded-lg border border-dashed border-surface-300 px-3 py-2 text-sm text-surface-400 transition-colors hover:border-primary hover:text-primary dark:border-surface-600"
           @click="emit('create')"
         >
-          <i class="pi pi-plus" />追加する
+          <i class="pi pi-plus" />{{ t('todo_page.add') }}
         </button>
       </div>
     </div>

@@ -31,6 +31,7 @@ const emit = defineEmits<{
 const labels = ref<TodoStatusLabel[]>([])
 const loading = ref(false)
 const labelApi = useTodoStatusLabelApi()
+const { t } = useI18n()
 
 const labelScope = computed<'me' | 'team' | 'organization'>(() => {
   if (props.scopeType === 'PERSONAL') return 'me'
@@ -60,8 +61,8 @@ watch(
 )
 
 const filteredLabels = computed(() => {
-  if (!props.bucket) return labels.value
-  return labels.value.filter((l) => l.bucket === props.bucket)
+  const list = props.bucket ? labels.value.filter((l) => l.bucket === props.bucket) : labels.value
+  return list.map((l) => ({ ...l, name: todoStatusLabelName(l, t) }))
 })
 
 function colorOf(label: TodoStatusLabel | undefined): string {
@@ -93,7 +94,7 @@ function onChange(value: number | null) {
             class="inline-block h-2.5 w-2.5 rounded-full"
             :style="{ backgroundColor: colorOf(labels.find((l) => l.id === value)) }"
           />
-          {{ labels.find((l) => l.id === value)?.name ?? '' }}
+          {{ todoStatusLabelName(labels.find((l) => l.id === value), t) }}
         </span>
       </template>
       <span v-else class="text-surface-400">{{ placeholder ?? '' }}</span>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { createLatestGuard } from '~/utils/latestRequest'
-import dayjs from 'dayjs'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -18,9 +18,8 @@ const emit = defineEmits<{
 const todoApi = useTodoApi()
 const notification = useNotification()
 const { showUndoToast } = useUndoToast()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { markIfDenied } = useScopeNotFound()
-const { userTimezone } = useDatetime()
 const confirm = useConfirm()
 
 /** 一括変更 API の1回の上限（BE の TodoStatusService.MAX_BULK_SIZE と揃える） */
@@ -80,20 +79,17 @@ const sortType = ref<'RECENT' | 'PRIORITY'>('RECENT')
 const statusFilter = ref('')
 const priorityFilter = ref('')
 
-const statusOptions = [
-  { label: '全て', value: '' },
-  { label: '未着手', value: 'OPEN' },
-  { label: '進行中', value: 'IN_PROGRESS' },
-  { label: '完了', value: 'COMPLETED' },
-]
+const STATUSES = ['OPEN', 'IN_PROGRESS', 'COMPLETED']
+const statusOptions = computed(() => [
+  { label: t('todo_page.filter_all'), value: '' },
+  ...STATUSES.map(value => ({ label: t(`todo_page.status.${value}`), value })),
+])
 
-const priorityOptions = [
-  { label: '全て', value: '' },
-  { label: '低', value: 'LOW' },
-  { label: '中', value: 'MEDIUM' },
-  { label: '高', value: 'HIGH' },
-  { label: '緊急', value: 'URGENT' },
-]
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
+const priorityOptions = computed(() => [
+  { label: t('todo_page.filter_all_priority'), value: '' },
+  ...PRIORITIES.map(value => ({ label: t(`todo.priorityValue.${value}`), value })),
+])
 
 /** 絞り込み・ページ送り等で取得が重なっても、最後に始めた取得の結果だけを反映する */
 const loadGuard = createLatestGuard()
@@ -137,10 +133,10 @@ async function onStatusChange(
   try {
     const body = typeof payload === 'string' ? { status: payload } : payload
     await todoApi.changeTodoStatus(props.scopeType, props.scopeId, todoId, body)
-    notification.success('ステータスを変更しました')
+    notification.success(t('todo_page.notice.status_changed'))
     await loadTodos()
   }
-  catch { notification.error('ステータス変更に失敗しました') }
+  catch { notification.error(t('todo_page.notice.status_change_failed')) }
 }
 
 /** ヘッダーの全選択は表示中の行だけを足し引きする（PrimeVue の既定は現在ページで選択を置き換える） */
@@ -215,7 +211,7 @@ async function onBulkStatusChange(ids: number[], status: string) {
     // 一覧の取り直し中は loading が止めるので、送信中の扱いはここで終える
     loadTodos()
   }
-  catch { notification.error('一括変更に失敗しました') }
+  catch { notification.error(t('todo_page.notice.bulk_failed')) }
   finally { bulkSubmitting.value = false }
 }
 
@@ -257,11 +253,6 @@ function isOverdue(todo: Todo): boolean {
     (todo.schedule?.daysRemaining ?? 0) < 0 &&
     todo.status !== 'COMPLETED'
   )
-}
-
-function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—'
-  return dayjs.tz(dateStr, userTimezone.value).format('YYYY/MM/DD')
 }
 
 watch([statusFilter, priorityFilter, sortType], () => {
@@ -356,7 +347,7 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
       @page="onPage"
     >
       <Column selection-mode="multiple" header-style="width: 3rem" />
-      <Column header="タイトル" field="content.title" style="min-width: 200px">
+      <Column header-class="whitespace-nowrap" :header="$t('todo.field.title')" field="content.title" style="min-width: 200px">
         <template #body="{ data }">
           <div :data-testid="`team-todo-row-${data.id}`">
             <NuxtLink
@@ -383,24 +374,24 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
           </div>
         </template>
       </Column>
-      <Column header="ステータス" field="status" style="width: 140px">
+      <Column header-class="whitespace-nowrap" :header="$t('todo.field.status')" field="status" style="width: 140px">
         <template #body="{ data }">
           <TodoStatusLabelBadge :label="data.statusLabel" :fallback-bucket="data.status" />
         </template>
       </Column>
-      <Column header="優先度" field="priority" style="width: 100px">
+      <Column header-class="whitespace-nowrap" :header="$t('todo.field.priority')" field="priority" style="width: 100px">
         <template #body="{ data }">
           <TodoPriorityBadge :priority="data.priority" />
         </template>
       </Column>
-      <Column header="期限" field="schedule.dueDate" style="width: 120px">
+      <Column header-class="whitespace-nowrap" :header="$t('todo.field.dueDate')" field="schedule.dueDate" style="width: 120px">
         <template #body="{ data }">
           <span :class="{ 'font-semibold text-red-500': isOverdue(data) }">
-            {{ formatDate(data.schedule?.dueDate) }}
+            {{ formatNumericLocalDate(data.schedule?.dueDate, locale) || '—' }}
           </span>
         </template>
       </Column>
-      <Column v-if="canEdit || canDelete" header="操作" style="width: 100px">
+      <Column v-if="canEdit || canDelete" header-class="whitespace-nowrap" :header="$t('todo_page.actions')" style="width: 100px">
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button v-if="canEdit" icon="pi pi-pencil" text rounded size="small" :data-testid="`team-todo-edit-${data.id}`" @click="emit('edit', data.id)" />
@@ -409,7 +400,7 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
         </template>
       </Column>
       <template #empty>
-        <DashboardEmptyState v-if="!loading" icon="pi pi-check-circle" message="TODOはありません" />
+        <DashboardEmptyState v-if="!loading" icon="pi pi-check-circle" :message="$t('todo_page.empty')" />
       </template>
     </DataTable>
   </div>
