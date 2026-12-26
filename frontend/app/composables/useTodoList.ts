@@ -114,8 +114,11 @@ export function useTodoList() {
   const todos = ref<MyTodo[]>([])
   const loading = ref(true)
   const loadError = ref<unknown>(null)
-  /** 一覧の世代。背後の再取得の間に別の取得・状態変更があれば、その応答は古いので捨てる。 */
-  let revision = 0
+  /** 取得の通し番号と、一覧へ反映済みの取得の番号。新しい取得を反映した後に届いた古い応答は捨てる。 */
+  let loadSeq = 0
+  let appliedSeq = 0
+  /** 状態変更・削除の回数。取得の間に増えていたら、その応答は変更前の内容かもしれないので取り直す。 */
+  let mutations = 0
   const scopeTab = ref<'all' | 'personal' | 'team' | 'organization'>('all')
 
   // localStorage で状態を永続化（ブラウザ再起動後も維持）
@@ -283,6 +286,33 @@ export function useTodoList() {
     },
   ])
 
+  /** 一覧を取得して反映する。取得の間に状態変更・削除があれば、その変更を含む内容になるまで取り直す。 */
+  async function fetchTodos(seq: number) {
+    let readAt: number
+    let items: MyTodo[]
+    do {
+      readAt = mutations
+      items = (await todoApi.getMyTodos()).data as unknown as MyTodo[]
+      if (seq < appliedSeq) return
+    } while (readAt !== mutations)
+    appliedSeq = seq
+    loadError.value = null
+    // Wave 1 DTO刷新: ネスト構造から旧フラットフィールドへ正規化マッピング（後方互換）
+    // slug 根治: scope.scopeSlug を scopeSlug フラットフィールドに引き継ぐ
+    todos.value = items.map((item) => ({
+      ...item,
+      scopeType: item.scope?.scopeType ?? item.scopeType ?? '',
+      scopeId: item.scope?.scopeId ?? item.scopeId ?? null,
+      scopeSlug: item.scope?.scopeSlug ?? item.scopeSlug ?? null,
+      status: item.status ?? '',
+      priority: item.priority ?? '',
+      statusLabel: item.statusLabel ?? null,
+      dueDate: item.schedule?.dueDate ?? item.dueDate ?? null,
+      daysRemaining: item.schedule?.daysRemaining ?? item.daysRemaining ?? null,
+      startDate: item.content?.startDate ?? item.startDate ?? null,
+    }))
+  }
+
   /**
    * TODO 一覧を取得する。
    *
@@ -292,35 +322,21 @@ export function useTodoList() {
    */
   async function load(options: { silent?: boolean } = {}) {
     const silent = options.silent === true
-    const startedAt = ++revision
+    const seq = ++loadSeq
     if (!silent) {
       loading.value = true
       loadError.value = null
     }
     try {
-      const [todosRes] = await Promise.all([
-        todoApi.getMyTodos(),
+      await Promise.all([
+        fetchTodos(seq),
         teamStore.myTeams.length === 0 ? teamStore.fetchMyTeams() : Promise.resolve(),
         orgStore.myOrganizations.length === 0 ? orgStore.fetchMyOrganizations() : Promise.resolve(),
       ])
-      if (silent && startedAt !== revision) return
-      // Wave 1 DTO刷新: ネスト構造から旧フラットフィールドへ正規化マッピング（後方互換）
-      // slug 根治: scope.scopeSlug を scopeSlug フラットフィールドに引き継ぐ
-      todos.value = (todosRes.data as unknown as MyTodo[]).map((item) => ({
-        ...item,
-        scopeType: item.scope?.scopeType ?? item.scopeType ?? '',
-        scopeId: item.scope?.scopeId ?? item.scopeId ?? null,
-        scopeSlug: item.scope?.scopeSlug ?? item.scopeSlug ?? null,
-        status: item.status ?? '',
-        priority: item.priority ?? '',
-        statusLabel: item.statusLabel ?? null,
-        dueDate: item.schedule?.dueDate ?? item.dueDate ?? null,
-        daysRemaining: item.schedule?.daysRemaining ?? item.daysRemaining ?? null,
-        startDate: item.content?.startDate ?? item.startDate ?? null,
-      }))
-      loadError.value = null
     } catch (error) {
       errorReport.captureQuiet(error, { context: 'todos.load' })
+      // より新しい取得が反映済みか、これから結果を出すなら、古い取得の失敗は画面に影響しない
+      if (seq < appliedSeq || (silent && seq !== loadSeq)) return
       // silent モードのときは既存の todos を維持し、最新でないことだけ知らせる
       if (silent) {
         notification.error(t('todo_page.notice.refresh_failed'))
@@ -351,7 +367,7 @@ export function useTodoList() {
       notification.error(t('todo_page.notice.status_update_failed'))
       return
     }
-    revision++
+    mutations++
     // 待っている間に再取得で差し替わっていても、いま表示している行へ反映する
     const row = todos.value.find(item => item.id === todo.id) ?? todo
     const systemBucket = BUCKETS.find(bucket => SYSTEM_LABEL_ID[bucket] === body.statusLabelId)
@@ -394,9 +410,9 @@ export function useTodoList() {
       notification.error(t('todo_page.notice.delete_from_detail'))
       return
     }
-    const snapshot = todos.value
     try {
       await todoApi.deletePersonalTodo(todo.id)
+      mutations++
       // 楽観更新: ローカルから即時除去
       todos.value = todos.value.filter((t) => t.id !== todo.id)
       showUndoToast({
@@ -414,8 +430,7 @@ export function useTodoList() {
         },
       })
     } catch {
-      // 失敗時は楽観更新を巻き戻す（対処療法でなく状態整合を保つ）
-      todos.value = snapshot
+      // 一覧から除くのは成功した後なので、失敗時に戻すものは無い
       notification.error(t('todo.list.deleteFailed'))
     }
   }

@@ -16,6 +16,8 @@ interface MemoSession extends PersonalMemoTarget {
   saving: boolean
   saveFailed: boolean
   justSaved: boolean
+  /** 日本語などの変換中で、まだ text に入っていない未確定の文字が欄にあるか。 */
+  composing: boolean
   running: Promise<void> | null
 }
 
@@ -37,7 +39,7 @@ const isDirty = (session: MemoSession) => session.saved !== contentOf(session)
  * TODO の個人メモの取得と自動保存。
  *
  * 保存は1本ずつ送り、送信中の追加入力は続けて送る。離脱（unmount・対象の切替）では未保存分を元の TODO 宛に送り、
- * 再読込・タブ閉じでは未保存（保存失敗中を含む）のときだけブラウザの警告を出す。
+ * 再読込・タブ閉じでは未保存（保存失敗中・変換中の未確定文字を含む）のときだけブラウザの警告を出す。
  */
 export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
   const memoApi = useTodoMemo()
@@ -54,6 +56,7 @@ export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
     saving: false,
     saveFailed: false,
     justSaved: false,
+    composing: false,
     running: null,
   })
   const session = shallowRef(createSession())
@@ -103,6 +106,8 @@ export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
         await send(target, content)
         target.saved = content
       }
+      // 未確定の文字が残る間は、欄の内容がすべて保存されたわけではない
+      if (target.composing) return
       target.justSaved = true
       noticeTimer = setTimeout(() => { target.justSaved = false }, SAVED_NOTICE_MS)
     } catch (error) {
@@ -115,6 +120,8 @@ export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
   }
 
   function save(target: MemoSession): Promise<void> {
+    // 送るものが無ければ、保存したとも表示しない
+    if (!target.running && !isDirty(target)) return Promise.resolve()
     // 送信中なら、その処理が追加入力まで続けて送る
     if (!target.running) target.running = sendUntilClean(target)
     return target.running
@@ -137,9 +144,13 @@ export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
     return task
   }
 
-  function onInput() {
+  function onInput(event: Event) {
     const target = session.value
     target.justSaved = false
+    // 変換中は v-model が値を更新しない。確定（取り消し）すると、v-model が isComposing の無い input を発火し直す。
+    // 変換を始める前に確定していた分のタイマーは、そのまま動かして保存する
+    target.composing = event instanceof InputEvent && event.isComposing
+    if (target.composing) return
     clearTimeout(autosaveTimer)
     autosaveTimer = setTimeout(() => { void save(target) }, AUTOSAVE_DELAY_MS)
   }
@@ -150,7 +161,7 @@ export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
   }
 
   function onBeforeUnload(event: BeforeUnloadEvent) {
-    if (isDirty(session.value) || leavingSaves.size > 0) event.preventDefault()
+    if (session.value.composing || isDirty(session.value) || leavingSaves.size > 0) event.preventDefault()
   }
 
   onMounted(() => {
