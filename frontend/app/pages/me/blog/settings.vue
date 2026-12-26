@@ -13,6 +13,7 @@ interface SelfReviewSettings {
   reviewHours: number
 }
 
+const { t } = useI18n()
 const { getMyBlogSettings, updateMyBlogSettings } = useBlogApi()
 const { handleError } = useErrorHandler()
 const { success } = useNotification()
@@ -43,7 +44,7 @@ async function save() {
   saving.value = true
   try {
     await updateMyBlogSettings(settings.value)
-    success('ブログ設定を保存しました')
+    success(t('blog.scopeSettings.saved'))
   } catch (error) {
     handleError(error)
   } finally {
@@ -68,32 +69,32 @@ onMounted(() => loadSettings())
           <!-- 表示名 -->
           <div class="flex flex-col gap-1">
             <label class="text-sm font-medium text-surface-700 dark:text-surface-300">
-              表示名
+              {{ $t('blog_pages.settings.display_name') }}
             </label>
             <InputText
               v-model="settings.displayName"
               class="w-full"
-              placeholder="ブログ上での表示名"
+              :placeholder="$t('blog_pages.settings.display_name_placeholder')"
             />
           </div>
 
           <!-- 自己紹介 -->
           <div class="flex flex-col gap-1">
             <label class="text-sm font-medium text-surface-700 dark:text-surface-300">
-              自己紹介
+              {{ $t('blog_pages.settings.bio') }}
             </label>
             <Textarea
               v-model="settings.bio"
               class="w-full"
               rows="3"
-              placeholder="ブログの自己紹介文"
+              :placeholder="$t('blog_pages.settings.bio_placeholder')"
             />
           </div>
 
           <!-- アバターURL -->
           <div class="flex flex-col gap-1">
             <label class="text-sm font-medium text-surface-700 dark:text-surface-300">
-              アバターURL
+              {{ $t('blog_pages.settings.avatar_url') }}
             </label>
             <InputText
               v-model="settings.avatarUrl"
@@ -103,7 +104,7 @@ onMounted(() => loadSettings())
             <img
               v-if="settings.avatarUrl"
               :src="settings.avatarUrl"
-              alt="アバタープレビュー"
+              :alt="$t('blog_pages.settings.avatar_preview')"
               class="mt-2 h-16 w-16 rounded-full object-cover"
             >
           </div>
@@ -121,24 +122,24 @@ onMounted(() => loadSettings())
         <div class="space-y-4">
           <div class="flex items-center justify-between">
             <label class="text-sm font-medium text-surface-700 dark:text-surface-300">
-              セルフレビューを有効にする
+              {{ $t('blog_pages.settings.self_review_enable') }}
             </label>
             <ToggleSwitch v-model="selfReview.enabled" />
           </div>
 
           <div v-if="selfReview.enabled" class="flex flex-col gap-1">
             <label class="text-sm font-medium text-surface-700 dark:text-surface-300">
-              見直し時間（時間）
+              {{ $t('blog_pages.settings.review_hours') }}
             </label>
             <InputNumber
               v-model="selfReview.reviewHours"
               :min="1"
               :max="168"
               class="w-full"
-              suffix=" 時間"
+              :suffix="` ${$t('blog_pages.settings.hours_unit')}`"
             />
             <p class="text-xs text-surface-400">
-              公開申請後、この時間が経過してから自動公開されます（最大7日）
+              {{ $t('blog_pages.settings.review_hours_note') }}
             </p>
           </div>
         </div>
