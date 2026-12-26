@@ -3,6 +3,8 @@ package com.mannschaft.app.bulletin.service;
 import com.mannschaft.app.bulletin.dto.ReplyAuthorResponse;
 import com.mannschaft.app.bulletin.dto.ReplyResponse;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup;
+import com.mannschaft.app.common.i18n.WithdrawnAuthorLabel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
@@ -25,6 +27,8 @@ public class BulletinReplyResponseEnricher {
     private static final ReplyAuthorResponse ANONYMOUS_AUTHOR =
             new ReplyAuthorResponse(null, UNKNOWN_USER_DISPLAY_NAME, null);
     private final NameResolverService nameResolverService;
+    private final SharedAuthorWithdrawalLookup withdrawalLookup;
+    private final WithdrawnAuthorLabel withdrawnAuthorLabel;
 
     public Page<ReplyResponse> enrich(Page<ReplyResponse> replies) {
         if (replies.isEmpty()) return replies;
@@ -42,9 +46,14 @@ public class BulletinReplyResponseEnricher {
         collectAuthorIds(replies, authorIds);
         Map<Long, ReplyAuthorResponse> authors = new HashMap<>();
         if (authorIds.isEmpty()) return authors;
+        Set<Long> withdrawn = withdrawalLookup.findWithdrawn(authorIds);
         Map<Long, String> names = nameResolverService.resolveUserDisplayNames(authorIds);
         Map<Long, String> avatars = nameResolverService.resolveUserAvatarUrls(authorIds);
         for (Long id : authorIds) {
+            if (withdrawn.contains(id)) {
+                authors.put(id, new ReplyAuthorResponse(null, withdrawnAuthorLabel.get(), null));
+                continue;
+            }
             String name = names.get(id);
             // 不在・退会・未設定の投稿者でも返信本文を表示できる既存の代替名を使う。
             if (name == null || name.isBlank()) name = UNKNOWN_USER_DISPLAY_NAME;
@@ -63,8 +72,10 @@ public class BulletinReplyResponseEnricher {
     private ReplyResponse enrich(ReplyResponse reply, Map<Long, ReplyAuthorResponse> authors) {
         List<ReplyResponse> children = reply.getChildren() == null ? List.of()
                 : reply.getChildren().stream().map(child -> enrich(child, authors)).toList();
+        ReplyAuthorResponse author = authors.getOrDefault(reply.getAuthorId(), ANONYMOUS_AUTHOR);
         return reply.toBuilder()
-                .author(authors.getOrDefault(reply.getAuthorId(), ANONYMOUS_AUTHOR))
+                .authorId(author.getId())
+                .author(author)
                 .children(children)
                 .build();
     }
