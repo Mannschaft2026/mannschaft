@@ -7,19 +7,26 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.experimental.SuperBuilder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 
 /**
  * オンボーディング進捗エンティティ。
+ *
+ * <p>更新は変わった列だけを書く（{@link DynamicUpdate}）。リマインドのバッチは行ロックを取らずに
+ * {@code last_reminded_at} だけを更新するため、全列を書くと並行したステップ完了を巻き戻してしまう。</p>
  */
 @Entity
-@Table(name = "onboarding_progresses")
+@Table(name = "onboarding_progresses", uniqueConstraints =
+        @UniqueConstraint(name = "uq_op_template_user", columnNames = {"template_id", "user_id"}))
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)

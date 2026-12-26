@@ -24,7 +24,9 @@
       "activated": "Plantilla activada",
       "activate_failed": "No se pudo activar",
       "archived": "Plantilla archivada",
-      "archive_failed": "No se pudo archivar"
+      "archive_failed": "No se pudo archivar",
+      "activate": "Activar",
+      "archive": "Archivar"
     },
     "progress": {
       "all": "Todos",
@@ -40,13 +42,20 @@
       "member": "Miembro",
       "rate": "Progreso",
       "deadline": "Fecha límite",
-      "started_on": "Fecha de inicio"
+      "started_on": "Fecha de inicio",
+      "unknown_member": "(Nombre no disponible)"
     },
     "checklist": {
       "steps_done": "{done} / {total} pasos completados",
       "deadline": "Fecha límite: {date}",
       "open_link": "Abrir enlace",
-      "complete": "Marcar como completado"
+      "complete": "Marcar como completado",
+      "scope_team": "Equipo: {name}",
+      "scope_organization": "Organización: {name}",
+      "locked": "Termina los pasos anteriores para continuar",
+      "profile_auto": "Se completa automáticamente al configurar un nombre visible y una foto de perfil",
+      "profile_link": "Abrir ajustes del perfil",
+      "needs_admin": "No puedes completar este paso por tu cuenta. Contacta con un administrador"
     },
     "mine": {
       "load_failed": "No se pudo cargar la información de incorporación",
@@ -69,7 +78,14 @@
       "steps": "Pasos ({count})",
       "add_step": "Añadir paso",
       "step_title": "Título del paso",
-      "steps_empty": "Añade al menos un paso"
+      "step_description": "Descripción del paso (opcional)",
+      "steps_empty": "Añade al menos un paso",
+      "welcome_message": "Mensaje de bienvenida",
+      "move_up": "Subir",
+      "move_down": "Bajar",
+      "remove_step": "Eliminar paso",
+      "step_type_label": "Tipo de paso",
+      "reference_url": "URL de referencia"
     },
     "step_type": {
       "MANUAL": "Marcado manual",

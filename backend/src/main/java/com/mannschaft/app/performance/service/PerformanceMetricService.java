@@ -58,14 +58,15 @@ public class PerformanceMetricService {
     /**
      * チームの指標定義一覧を取得する。
      *
-     * @param teamId      チームID
-     * @param actorUserId 操作ユーザーID
+     * @param teamId    チームID
+     * @param viewScope 閲覧者に見える指標の範囲（呼び出し元のコントローラーが解決して渡す）
      * @return 指標レスポンスリスト
      */
-    public List<MetricResponse> listMetrics(Long teamId, Long actorUserId) {
+    public List<MetricResponse> listMetrics(Long teamId, PerformanceMetricViewScope viewScope) {
         // 閲覧系の認可（読み取りの共通の門。親チーム上限を含む）は、コンストラクタ署名が凍結ストア（D-5）の照合キーに
         // 載っていて本クラスへ門を注入できないため、呼び出し元の PerformanceMetricController で行う（唯一の呼び出し元）。
-        List<PerformanceMetricEntity> metrics = metricRepository.findByTeamIdOrderBySortOrderAsc(teamId);
+        List<PerformanceMetricEntity> metrics = metricRepository.findByTeamIdOrderBySortOrderAsc(teamId).stream()
+                .filter(viewScope::canViewDefinition).toList();
         return performanceMapper.toMetricResponseList(metrics);
     }
 

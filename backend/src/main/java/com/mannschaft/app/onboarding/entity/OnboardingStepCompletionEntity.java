@@ -7,6 +7,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.experimental.SuperBuilder;
@@ -19,7 +20,8 @@ import java.time.LocalDateTime;
  * オンボーディングステップ完了エンティティ。
  */
 @Entity
-@Table(name = "onboarding_step_completions")
+@Table(name = "onboarding_step_completions", uniqueConstraints =
+        @UniqueConstraint(name = "uq_osc_progress_step", columnNames = {"progress_id", "step_id"}))
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)

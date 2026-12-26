@@ -129,7 +129,7 @@ class SharedFolderAccessGuardTest {
         void PERSONAL本人_通過() {
             guard.authorizeView(personalFolder(USER_ID), USER_ID);
             // 例外が出なければ OK（個人スコープでは外部サービス呼び出しなし）
-            verify(scopeContentAccessGate, never()).checkScopeContentAccess(anyLong(), anyLong(), any());
+            verify(scopeContentAccessGate, never()).canAccessScopeContent(anyLong(), anyLong(), any());
         }
 
         @Test
@@ -144,24 +144,35 @@ class SharedFolderAccessGuardTest {
         }
 
         @Test
-        @DisplayName("TEAM メンバーは checkMembership を通して通過する")
+        @DisplayName("TEAM メンバーは中身の閲覧判定（canAccessScopeContent）を通して通過する")
         void TEAMメンバー_通過() {
             guard.authorizeView(teamFolder(), USER_ID);
 
-            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).canAccessScopeContent(USER_ID, TEAM_ID, "TEAM");
         }
 
         @Test
-        @DisplayName("TEAM 非メンバーは 403（COMMON_002）")
-        void TEAM非メンバー_403() {
+        @DisplayName("TEAM 非メンバーは不在フォルダと同一の 404（FOLDER_NOT_FOUND。CMP-261222-1959）")
+        void TEAM非メンバー_404() {
             SharedFolderEntity folder = teamFolder();
-            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.authorizeView(folder, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CommonErrorCode.COMMON_002));
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("ORGANIZATION 非メンバーも不在フォルダと同一の 404（FOLDER_NOT_FOUND。CMP-261222-1959）")
+        void ORGANIZATION非メンバー_404() {
+            SharedFolderEntity folder = orgFolder();
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+
+            assertThatThrownBy(() -> guard.authorizeBaseView(folder, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
         }
 
         @Test
@@ -169,7 +180,7 @@ class SharedFolderAccessGuardTest {
         void ORGANIZATION_メンバーシップ検証() {
             guard.authorizeView(orgFolder(), USER_ID);
 
-            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(scopeContentAccessGate).canAccessScopeContent(USER_ID, ORG_ID, "ORGANIZATION");
         }
 
         @Test
@@ -185,7 +196,7 @@ class SharedFolderAccessGuardTest {
         void authorizeBaseView_minRole評価なし() {
             guard.authorizeBaseView(teamFolder(FileVisibilityRole.ADMINS_AND_ABOVE), USER_ID);
 
-            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).canAccessScopeContent(USER_ID, TEAM_ID, "TEAM");
             verify(accessControlService, never()).hasRoleOrAbove(anyLong(), anyLong(), any(), any());
         }
     }
@@ -194,7 +205,8 @@ class SharedFolderAccessGuardTest {
      * 削除・公開リンク管理（{@code authorizeDelete}）の認可。
      *
      * <p>閲覧より強い権限を要求する。PERSONAL は本人のみ（他人は 404・存在秘匿）、
-     * TEAM / ORGANIZATION は管理者（ADMIN / DEPUTY_ADMIN）限定で一般 MEMBER は 403、
+     * TEAM / ORGANIZATION は管理者（ADMIN / DEPUTY_ADMIN）限定で、中身を見られる一般 MEMBER は 403、見られない者は
+     * 不在フォルダと同一の 404（CMP-261222-1959）、
      * 大会系は編集認可へ委譲する。</p>
      */
     @Nested
@@ -213,25 +225,42 @@ class SharedFolderAccessGuardTest {
         }
 
         @Test
-        @DisplayName("AC-FD-4: 非所属チームフォルダは 403（管理者判定が偽なら COMMON_002）")
-        void ACFD4_非所属チーム_403() {
+        @DisplayName("AC-FD-4: 非所属チームフォルダは不在フォルダと同一の 404（CMP-261222-1959。管理者でなく中身も見られない）")
+        void ACFD4_非所属チーム_404() {
             SharedFolderEntity folder = teamFolder();
-            // CMP-261224-2206: 管理者判定は親チーム上限つきの区分 (b)（isScopeAdminOrAboveWithoutExemption）。偽なら
-            // checkAdminOrAbove の拒否と同一の 403 COMMON_002
+            // CMP-261224-2206: 管理者判定は親チーム上限つきの区分 (b)（isScopeAdminOrAboveWithoutExemption）。
+            // CMP-261222-1959: 管理者でなく、中身も見られない（区分 (b)）者は不在フォルダと同一の FOLDER_NOT_FOUND
+            // （ファイル ID・リンク ID 起点の応答は service パッケージの SharedFolderManageConcealmentTest）
             given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.authorizeDelete(folder, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(CommonErrorCode.COMMON_002));
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+        }
+
+        @Test
+        @DisplayName("AC-FD-4c: 非所属の組織フォルダも不在フォルダと同一の 404（CMP-261222-1959）")
+        void ACFD4c_非所属組織_404() {
+            SharedFolderEntity folder = orgFolder();
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, ORG_ID, "ORGANIZATION"))
+                    .willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, ORG_ID, "ORGANIZATION"))
+                    .willReturn(false);
+
+            assertThatThrownBy(() -> guard.authorizeDelete(folder, USER_ID))
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
         }
 
         @Test
         @DisplayName("AC-FD-4b: 所属していても一般 MEMBER は TEAM フォルダを削除できず 403（管理者限定）")
         void ACFD4b_一般MEMBER_403() {
-            // 一般メンバーは isMember=true でも管理者判定が偽 → COMMON_002。
+            // 一般メンバーは中身を見られる（区分 (b)）が管理者判定が偽 → 同一スコープの権限不足として 403 COMMON_002。
             SharedFolderEntity folder = teamFolder();
             given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             assertThatThrownBy(() -> guard.authorizeDelete(folder, USER_ID))
                     .isInstanceOf(BusinessException.class)
@@ -328,7 +357,7 @@ class SharedFolderAccessGuardTest {
         void ACB6_NULL_非回帰() {
             guard.authorizeView(teamFolder(null), USER_ID);
 
-            verify(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+            verify(scopeContentAccessGate).canAccessScopeContent(USER_ID, TEAM_ID, "TEAM");
             verify(accessControlService, never()).hasRoleOrAbove(anyLong(), anyLong(), any(), any());
             verify(accessControlService, never()).isSystemAdmin(anyLong());
         }

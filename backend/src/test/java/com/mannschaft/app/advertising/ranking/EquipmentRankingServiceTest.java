@@ -158,23 +158,28 @@ class EquipmentRankingServiceTest {
         }
 
         @Test
-        @DisplayName("異常系: ランキングデータ未集計（rankings空・lastCalculatedAt空）は RANKING_NOT_READY 例外")
-        void ランキング未集計でRANKING_NOT_READY例外() {
+        @DisplayName("正常系: ランキング未集計（rankings空・lastCalculatedAt空）は例外にせず、optOut と template を持つ空の結果を返す")
+        void ランキング未集計は空の結果を返す() {
             // Given
             given(featureFlagService.isEnabled("FEATURE_V9_ENABLED")).willReturn(true);
             given(featureFlagService.isEnabled("FEATURE_EQUIPMENT_RANKING_ENABLED")).willReturn(true);
             given(teamRepository.findById(TEAM_ID)).willReturn(Optional.of(createTeam()));
             given(exclusionRepository.existsByTeamIdAndExclusionType(TEAM_ID, ExclusionType.TEAM_OPT_OUT))
-                    .willReturn(false);
+                    .willReturn(true);
             given(rankingRepository.findByTeamTemplateAndCategoryOrderByRankAsc(any(), any()))
                     .willReturn(List.of());
             given(rankingRepository.findLastCalculatedAt()).willReturn(Optional.empty());
 
-            // When / Then
-            assertThatThrownBy(() -> service.getTrending(TEAM_ID, null, 10, false))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("ERANK_001"));
+            // When
+            EquipmentTrendingResult result = service.getTrending(TEAM_ID, null, 10, false);
+
+            // Then
+            assertThat(result.optOut()).isTrue();
+            assertThat(result.teamTemplate()).isEqualTo(TEMPLATE);
+            assertThat(result.calculatedAt()).isNull();
+            // キャッシュに載るため、復元できる可変の ArrayList で返す
+            assertThat(result.ranking()).isEmpty();
+            assertThat(result.ranking()).isExactlyInstanceOf(java.util.ArrayList.class);
         }
 
         @Test

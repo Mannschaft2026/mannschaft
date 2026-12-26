@@ -2,8 +2,7 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
-import type { WebhookDelivery } from '~/types/webhook'
-import type { WebhookEndpointResponse } from '~/composables/useWebhookApi'
+import type { WebhookDelivery, WebhookEndpointResponse } from '~/types/webhook'
 
 const props = defineProps<{
   scopeType: 'ORGANIZATION' | 'TEAM'
@@ -27,6 +26,17 @@ const OUTGOING_EVENT_TYPES = computed(() => [
   { key: `${scopePrefix.value}.post.published`, label: t('webhook.outgoing.event_post_published') },
   { key: `${scopePrefix.value}.form.submitted`, label: t('webhook.outgoing.event_form_submitted') },
 ])
+
+/** 配信ログの種別。画面が知らない種別は、生の値のまま出す。 */
+function eventTypeLabel(eventType: string) {
+  return OUTGOING_EVENT_TYPES.value.find((evt) => evt.key === eventType)?.label ?? eventType
+}
+
+const DELIVERY_STATUS = computed(() => ({
+  SUCCESS: { label: t('webhook.outgoing.succeeded'), severity: 'success' },
+  FAILED: { label: t('webhook.outgoing.failed'), severity: 'danger' },
+  RETRYING: { label: t('webhook.outgoing.sending'), severity: 'info' },
+}))
 
 // ===== 送信Webhook =====
 const endpoints = ref<WebhookEndpointResponse[]>([])
@@ -131,7 +141,7 @@ const onSaveEndpoint = handleEndpointSubmit(async (values) => {
     } else {
       await webhookApi.createEndpoint({
         scopeType: props.scopeType,
-        scopeId: props.scopeId,
+        scopeId: await resolveScopeNumericId(props.scopeType, props.scopeId),
         name: values.name,
         url: values.url,
         description: values.description,
@@ -272,21 +282,25 @@ onMounted(async () => {
         <div
           v-for="d in deliveries"
           :key="d.id"
+          data-testid="webhook-delivery"
           class="rounded-lg border border-surface-200 p-3 dark:border-surface-700"
         >
           <div class="mb-2 flex items-center justify-between">
-            <span class="font-medium text-sm">{{ d.event }}</span>
+            <span class="font-medium text-sm">{{ eventTypeLabel(d.eventType) }}</span>
             <Tag
-              :value="d.success ? $t('webhook.outgoing.succeeded') : $t('webhook.outgoing.failed')"
-              :severity="d.success ? 'success' : 'danger'"
+              :value="DELIVERY_STATUS[d.status].label"
+              :severity="DELIVERY_STATUS[d.status].severity"
             />
           </div>
           <div class="mb-1 flex items-center gap-2 text-xs text-surface-500">
-            <span>{{ d.responseStatus ? `HTTP ${d.responseStatus}` : $t('webhook.outgoing.timed_out') }}</span>
-            <span>•</span>
-            <span>{{ formatDateTime(d.deliveredAt) }}</span>
+            <!-- 送信中はまだ応答が無いのが普通なので、応答なしとは書かない -->
+            <template v-if="d.statusCode !== null || d.status === 'FAILED'">
+              <span>{{ d.statusCode !== null ? `HTTP ${d.statusCode}` : $t('webhook.outgoing.no_response') }}</span>
+              <span>•</span>
+            </template>
+            <span>{{ formatDateTime(d.sentAt) }}</span>
           </div>
-          <div v-if="!d.success" class="mt-2">
+          <div v-if="d.status === 'FAILED'" class="mt-2">
             <Button
               :label="$t('webhook.outgoing.retry')"
               size="small"

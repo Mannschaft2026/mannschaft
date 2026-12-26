@@ -301,7 +301,7 @@ async function statusOf(req: APIRequestContext, url: string): Promise<number> {
 /**
  * 各ページが初回表示で呼ぶ管理系 GET API（A で管理者が開いたときに実測した一覧。A が同じ一覧を再確認する）。
  * G は A に依存させない（別ワーカーで単独実行しても動く）ため、一覧を固定値で持つ。
- * templates は一覧 API が無く初回取得をしないため、存在しない ID への PATCH（管理者なら 404 で何も変更されない）で認可だけを見る。
+ * templates は一覧に加えて、存在しない ID への PATCH（管理者なら 404 で何も変更されない）で書き込みの認可も見る。
  */
 const ADMIN_APIS: Record<string, string[]> = {
   'ad-credit-limit-requests': ['/api/v1/system-admin/ad-credit-limit-requests'],
@@ -321,6 +321,7 @@ const ADMIN_APIS: Record<string, string[]> = {
   reports: ['/api/v1/system-admin/reports', '/api/v1/admin/reports/stats'],
   'seasonal-wallpapers': ['/api/v1/system-admin/template-wallpapers'],
   'storage-plans': ['/api/v1/system-admin/storage-plans', '/api/v1/system-admin/storage-usage'],
+  templates: ['/api/v1/system-admin/templates'],
   users: ['/api/v1/system-admin/dashboard/users'],
   'villages/creation-requests': ['/api/v1/admin/village-creation-requests'],
 }

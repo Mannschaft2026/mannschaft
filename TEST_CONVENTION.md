@@ -951,6 +951,10 @@ test プロファイルは Flyway seed（`V2.014__seed_roles.sql`）が入らず
 
 `SecurityContextClearExtension`（`com.mannschaft.app.common.testing`）が JUnit 5 の自動検出（`junit-platform.properties` と `META-INF/services/org.junit.jupiter.api.extension.Extension`）で全テストに効き、各テストの後（afterEach）とクラスの後（afterAll）に `SecurityContextHolder` と `TestSecurityContextHolder` を空にする。単体テストが `setAuthentication` したまま終わっても、同じ JVM の後続 Spring IT に認証が漏れない。そのため各テストで `clearContext()` を手書きする必要はない。beforeEach では消さないので、`@BeforeAll` で作った認証や `@WithMockUser` は従来どおり使える。
 
+## 9.10 RequestContext も共通拡張で自動クリアされる
+
+`RequestContextClearExtension`（`com.mannschaft.app.common.testing`）が、9.9 と同じ自動検出で全テストに効き、各テストの後とクラスの後に `RequestContextHolder` を空にする。`MockMvc.perform` は例外が呼び出し元へ抜けると、スレッドに置いた HTTP 要求を元に戻さない。そのまま同じ JVM の後続テストへ漏れると、要求属性に値を覚える部品（`ExtendedScopeView` など）の結果が実行順しだいで変わる。HTTP 要求を `@BeforeAll` で一度だけ置いて複数のテストで使い回さず、`@BeforeEach` で置くこと。
+
 ## 10. テストに関する禁止事項
 
 | 禁止事項 | 理由 |

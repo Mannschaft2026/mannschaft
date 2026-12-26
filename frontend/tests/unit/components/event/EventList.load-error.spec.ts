@@ -23,7 +23,13 @@ const { listEvents, deleteEvent, notification } = vi.hoisted(() => ({
 mockNuxtImport('useEventApi', () => () => ({ listEvents, deleteEvent }))
 mockNuxtImport('useNotification', () => () => notification)
 
-const EMPTY_TEXT = 'イベントはありません'
+/** 辞書の文言（テスト環境の言語）。未解決のキーなら落とす。 */
+function label(key: string) {
+  const value = useNuxtApp().$i18n.t(key)
+  expect(value).not.toBe(key)
+  return value
+}
+const emptyText = () => label('event.noEvents')
 const ERROR = '[data-testid="load-error-state"]'
 const RETRY = '[data-testid="load-error-state-retry"]'
 
@@ -111,7 +117,7 @@ describe.each(['team', 'organization'] as const)('EventList の取得失敗（%s
       const w = await mountList(scopeType)
 
       expect(useScopeNotFound().notFound.value).toBe(true)
-      expect(w.text()).not.toContain(EMPTY_TEXT)
+      expect(w.text()).not.toContain(emptyText())
       expect(w.find(ERROR).exists()).toBe(false)
       for (const f of Object.values(notification)) expect(f).not.toHaveBeenCalled()
       w.unmount()
@@ -125,7 +131,7 @@ describe.each(['team', 'organization'] as const)('EventList の取得失敗（%s
     expect(useScopeNotFound().notFound.value).toBe(false)
     expect(w.find(ERROR).exists()).toBe(true)
     expect(w.find(RETRY).exists()).toBe(false)
-    expect(w.text()).not.toContain(EMPTY_TEXT)
+    expect(w.text()).not.toContain(emptyText())
     w.unmount()
   })
 
@@ -135,7 +141,7 @@ describe.each(['team', 'organization'] as const)('EventList の取得失敗（%s
       const w = await mountList(scopeType)
 
       expect(w.find(ERROR).exists()).toBe(true)
-      expect(w.text()).not.toContain(EMPTY_TEXT)
+      expect(w.text()).not.toContain(emptyText())
       expect(useScopeNotFound().notFound.value).toBe(false)
 
       await w.get(RETRY).trigger('click')
@@ -152,13 +158,13 @@ describe.each(['team', 'organization'] as const)('EventList の取得失敗（%s
     const first = deferred()
     listEvents.mockReturnValueOnce(first.promise).mockReturnValue(new Promise(() => {}))
     const w = await mountList(scopeType)
-    expect(w.text()).not.toContain(EMPTY_TEXT)
+    expect(w.text()).not.toContain(emptyText())
 
     first.reject(httpError(500))
     await flush()
     await w.get(RETRY).trigger('click')
     await flush()
-    expect(w.text()).not.toContain(EMPTY_TEXT)
+    expect(w.text()).not.toContain(emptyText())
     w.unmount()
   })
 
@@ -166,7 +172,7 @@ describe.each(['team', 'organization'] as const)('EventList の取得失敗（%s
     listEvents.mockResolvedValue(success([], 0))
     const w = await mountList(scopeType)
 
-    expect(w.text()).toContain(EMPTY_TEXT)
+    expect(w.text()).toContain(emptyText())
     expect(w.find(ERROR).exists()).toBe(false)
     w.unmount()
   })
@@ -182,7 +188,7 @@ describe.each(['team', 'organization'] as const)('EventList の取得失敗（%s
 
     expect(w.find(ERROR).exists()).toBe(true)
     expect(w.text()).not.toContain('EVENT-1')
-    expect(w.text()).not.toContain(EMPTY_TEXT)
+    expect(w.text()).not.toContain(emptyText())
     expect(filterSelect(w).exists()).toBe(true)
 
     await w.get(RETRY).trigger('click')
@@ -221,7 +227,7 @@ describe.each(['team', 'organization'] as const)('EventList の取得失敗（%s
     await flush()
 
     expect(deleteEvent).toHaveBeenCalledTimes(1)
-    expect(notification.success).toHaveBeenCalledWith('イベントを削除しました')
+    expect(notification.success).toHaveBeenCalledWith(label('event.page.deleted'))
     expect(notification.error).not.toHaveBeenCalled()
     expect(w.find(ERROR).exists()).toBe(true)
     expect(w.text()).not.toContain('EVENT-1')
@@ -285,7 +291,7 @@ describe.each(['team', 'organization'] as const)('EventList の取得失敗（%s
       expect(table(w).props('loading')).toBe(true)
       expect(w.find(ERROR).exists()).toBe(false)
       expect(w.text()).not.toContain('STALE')
-      expect(w.text()).not.toContain(EMPTY_TEXT)
+      expect(w.text()).not.toContain(emptyText())
       w.unmount()
     })
   }

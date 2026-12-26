@@ -8,6 +8,8 @@ import com.mannschaft.app.gamification.AwardedBy;
 import com.mannschaft.app.gamification.BadgeConditionType;
 import com.mannschaft.app.gamification.BadgeType;
 import com.mannschaft.app.gamification.GamificationErrorCode;
+import com.mannschaft.app.gamification.GamificationMapper;
+import com.mannschaft.app.gamification.dto.MyBadgeResponse;
 import com.mannschaft.app.gamification.entity.BadgeEntity;
 import com.mannschaft.app.gamification.entity.UserBadgeEntity;
 import com.mannschaft.app.gamification.repository.BadgeRepository;
@@ -19,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * ゲーミフィケーション・バッジサービス。
@@ -32,6 +36,7 @@ public class GamificationBadgeService {
     private final BadgeRepository badgeRepository;
     private final UserBadgeRepository userBadgeRepository;
     private final DomainEventPublisher domainEventPublisher;
+    private final GamificationMapper gamificationMapper;
 
     /**
      * スコープのバッジ一覧を取得する。
@@ -173,20 +178,44 @@ public class GamificationBadgeService {
      * @return バッジ一覧
      */
     public ApiResponse<List<BadgeEntity>> getUserBadges(Long userId, String scopeType, Long scopeId) {
-        List<Long> badgeIds = userBadgeRepository.findByUserId(userId)
-                .stream()
-                .map(UserBadgeEntity::getBadgeId)
-                .distinct()
+        return ApiResponse.of(findEarnedBadges(userId, scopeType, scopeId).stream().map(EarnedBadge::badge).toList());
+    }
+
+    /**
+     * 自分が獲得したバッジを獲得日つきで取得する。同じバッジを繰り返し獲得していれば 1 件にまとめ、最新の日を返す。
+     *
+     * @param userId    ユーザーID
+     * @param scopeType スコープ種別
+     * @param scopeId   スコープID
+     * @return 獲得日つきのバッジ一覧
+     */
+    public ApiResponse<List<MyBadgeResponse>> getMyBadges(Long userId, String scopeType, Long scopeId) {
+        return ApiResponse.of(findEarnedBadges(userId, scopeType, scopeId).stream()
+                .map(earned -> gamificationMapper.toMyBadgeResponse(earned.badge(), earned.earnedOn()))
+                .toList());
+    }
+
+    /**
+     * 獲得したバッジの種類数を取得する。{@link #getMyBadges} の件数と必ず一致する（同じ取得処理を使う）。
+     */
+    public int countEarnedBadges(Long userId, String scopeType, Long scopeId) {
+        return findEarnedBadges(userId, scopeType, scopeId).size();
+    }
+
+    private record EarnedBadge(BadgeEntity badge, LocalDate earnedOn) {}
+
+    /** スコープ内で利用者が獲得したバッジ（種類ごとに 1 件・獲得日は最新）。削除済みのバッジは含まない。 */
+    private List<EarnedBadge> findEarnedBadges(Long userId, String scopeType, Long scopeId) {
+        Map<Long, LocalDate> latestEarnedOn = userBadgeRepository.findByUserId(userId).stream()
+                .collect(Collectors.toMap(UserBadgeEntity::getBadgeId, UserBadgeEntity::getEarnedOn,
+                        (a, b) -> a.isAfter(b) ? a : b));
+        if (latestEarnedOn.isEmpty()) {
+            return List.of();
+        }
+        return badgeRepository.findAllById(latestEarnedOn.keySet()).stream()
+                .filter(badge -> badge.getScopeType().equals(scopeType) && badge.getScopeId().equals(scopeId))
+                .map(badge -> new EarnedBadge(badge, latestEarnedOn.get(badge.getId())))
                 .toList();
-
-        List<BadgeEntity> badges = badgeIds.isEmpty()
-                ? List.of()
-                : badgeRepository.findAllById(badgeIds).stream()
-                        .filter(b -> b.getScopeType().equals(scopeType)
-                                && b.getScopeId().equals(scopeId))
-                        .toList();
-
-        return ApiResponse.of(badges);
     }
 
     /**

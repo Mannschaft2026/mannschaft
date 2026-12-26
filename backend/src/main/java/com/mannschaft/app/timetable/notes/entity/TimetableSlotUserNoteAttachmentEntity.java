@@ -11,16 +11,22 @@ import lombok.AccessLevel;
 import lombok.experimental.SuperBuilder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.SQLRestriction;
 
 import java.time.LocalDateTime;
 
 /**
  * F03.15 メモ添付ファイル（R2 ストレージ、最大5件/ノート）。Phase 1 では Entity のみ。
+ *
+ * <p>{@code @DynamicUpdate} は CMP-261224-1301: ストレージパス移行と論理削除が重なる。全列を書き戻す UPDATE だと、
+ * 移行前に読んだ {@code r2_object_key} を削除側が書き戻し、新キーの複製がどこからも参照されずに残る。
+ * 変更した列だけを書くことで互いに上書きしない。</p>
  */
 @Entity
 @Table(name = "timetable_slot_user_note_attachments")
 @SQLRestriction("deleted_at IS NULL")
+@DynamicUpdate
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)

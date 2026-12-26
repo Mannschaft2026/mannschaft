@@ -6,9 +6,12 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
 import com.mannschaft.app.webhook.entity.WebhookEventSubscriptionEntity;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository.EndpointLastDelivery;
 import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
 import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
 import com.mannschaft.app.webhook.util.SsrfGuard;
+import com.mannschaft.app.webhook.util.WebhookInstants;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,9 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.net.UnknownHostException;
 import java.security.SecureRandom;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import com.mannschaft.app.common.token.PlaintextSecretRequired;
 
@@ -37,6 +45,7 @@ public class WebhookEndpointService {
 
     private final WebhookEndpointRepository endpointRepository;
     private final WebhookEventSubscriptionRepository subscriptionRepository;
+    private final WebhookDeliveryLogRepository deliveryLogRepository;
     private final SsrfGuard ssrfGuard;
     private final AccessControlService accessControlService;
 
@@ -71,7 +80,10 @@ public class WebhookEndpointService {
     ) {}
 
     /**
-     * Webhookエンドポイントレスポンスリ DTO（signingSecretを含まない）。
+     * WebhookエンドポイントレスポンスDTO（signingSecretを含まない）。
+     *
+     * @param lastDeliveredAt 最新の配信ログの作成日時（成否は問わない）。配信ログが無ければ null
+     * @param failureCount    連続失敗回数
      */
     public record WebhookEndpointResponse(
             Long id,
@@ -83,6 +95,8 @@ public class WebhookEndpointService {
             String description,
             int timeoutMs,
             List<String> eventTypes,
+            Instant lastDeliveredAt,
+            int failureCount,
             LocalDateTime createdAt
     ) {}
 
@@ -178,8 +192,7 @@ public class WebhookEndpointService {
         WebhookEndpointEntity entity = findEndpointOrThrow(id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getScopeId(), entity.getScopeType());
 
-        List<String> eventTypes = getEventTypes(id);
-        return ApiResponse.of(toResponse(entity, eventTypes));
+        return ApiResponse.of(toResponses(List.of(entity)).getFirst());
     }
 
     /**
@@ -196,17 +209,14 @@ public class WebhookEndpointService {
 
         List<WebhookEndpointEntity> entities =
                 endpointRepository.findByScopeTypeAndScopeIdAndIsActiveTrueAndDeletedAtIsNull(scopeType, scopeId);
-        List<WebhookEndpointResponse> responses = entities.stream()
-                .map(e -> toResponse(e, getEventTypes(e.getId())))
-                .collect(Collectors.toList());
-        return ApiResponse.of(responses);
+        return ApiResponse.of(toResponses(entities));
     }
 
     /**
      * Webhookエンドポイントを更新する。
      * <ul>
      *   <li>URL変更時はSSRFガードで再検証</li>
-     *   <li>eventTypesが渡された場合は既存購読を削除して再登録</li>
+     *   <li>eventTypesが渡された場合は購読を差分更新（空配列は全解除、nullは変更なし）</li>
      * </ul>
      *
      * @param actorUserId 操作者ユーザーID（認可検証用）
@@ -245,20 +255,12 @@ public class WebhookEndpointService {
             saved = endpointRepository.save(saved);
         }
 
-        // eventTypesが渡された場合は購読を再登録
         if (req.eventTypes() != null) {
-            // 既存購読を全削除
-            List<WebhookEventSubscriptionEntity> existing = subscriptionRepository.findByEndpointId(id);
-            subscriptionRepository.deleteAll(existing);
-            // 新規購読を登録
-            if (!req.eventTypes().isEmpty()) {
-                saveSubscriptions(id, req.eventTypes());
-            }
+            syncSubscriptions(id, req.eventTypes());
         }
 
         log.info("Webhookエンドポイント更新: id={}", id);
-        List<String> eventTypes = getEventTypes(saved.getId());
-        return ApiResponse.of(toResponse(saved, eventTypes));
+        return ApiResponse.of(toResponses(List.of(saved)).getFirst());
     }
 
     /**
@@ -291,16 +293,13 @@ public class WebhookEndpointService {
     }
 
     /**
-     * URLをSSRFガードで検証する。UnknownHostExceptionはビジネス例外に変換しない（ホスト不明は許容）。
+     * URLをSSRFガードで検証する。ホスト名を解決できない場合は WEBHOOK_015（400）例外。
      */
     private void validateUrl(String url) {
         try {
             ssrfGuard.validate(url);
-        } catch (BusinessException e) {
-            throw e;
         } catch (UnknownHostException e) {
-            // ホスト名解決不能はそのままスロー（接続不可判断はしない）
-            throw new RuntimeException("ホスト名解決エラー: " + e.getMessage(), e);
+            throw new BusinessException(WebhookErrorCode.WEBHOOK_015, e);
         }
     }
 
@@ -317,7 +316,7 @@ public class WebhookEndpointService {
     /**
      * 購読イベント種別リストをWebhookEventSubscriptionEntityとして保存する。
      */
-    private void saveSubscriptions(Long endpointId, List<String> eventTypes) {
+    private void saveSubscriptions(Long endpointId, Collection<String> eventTypes) {
         List<WebhookEventSubscriptionEntity> subscriptions = eventTypes.stream()
                 .distinct()
                 .map(eventType -> (WebhookEventSubscriptionEntity) WebhookEventSubscriptionEntity.builder()
@@ -329,9 +328,49 @@ public class WebhookEndpointService {
     }
 
     /**
+     * 購読を指定の一覧に合わせる。外れたものだけ削除し、増えたものだけ追加する。
+     *
+     * <p>全削除してから入れ直すと、主キーが IDENTITY のため INSERT が DELETE より先に発行され、
+     * 残すイベントが uq_wes_endpoint_event（endpoint_id, event_type）に違反する。</p>
+     */
+    private void syncSubscriptions(Long endpointId, List<String> eventTypes) {
+        List<WebhookEventSubscriptionEntity> existing = subscriptionRepository.findByEndpointId(endpointId);
+        Set<String> requested = new LinkedHashSet<>(eventTypes);
+
+        subscriptionRepository.deleteAll(existing.stream()
+                .filter(s -> !requested.contains(s.getEventType()))
+                .toList());
+
+        existing.forEach(s -> requested.remove(s.getEventType()));
+        saveSubscriptions(endpointId, requested);
+    }
+
+    /**
+     * エンティティ一覧をレスポンスDTOに変換する。購読と最終配信日時はエンドポイント数によらず
+     * それぞれ1回の問い合わせでまとめて取得する。
+     */
+    private List<WebhookEndpointResponse> toResponses(List<WebhookEndpointEntity> entities) {
+        if (entities.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = entities.stream().map(WebhookEndpointEntity::getId).toList();
+        Map<Long, List<String>> eventTypes = subscriptionRepository.findByEndpointIdIn(ids).stream()
+                .collect(Collectors.groupingBy(WebhookEventSubscriptionEntity::getEndpointId,
+                        Collectors.mapping(WebhookEventSubscriptionEntity::getEventType, Collectors.toList())));
+        Map<Long, Instant> lastDeliveredAt = deliveryLogRepository.findLastDeliveredAtByEndpointIds(ids).stream()
+                .collect(Collectors.toMap(EndpointLastDelivery::getEndpointId,
+                        l -> WebhookInstants.toInstant(l.getLastDeliveredAt())));
+        return entities.stream()
+                .map(e -> toResponse(e, eventTypes.getOrDefault(e.getId(), List.of()),
+                        lastDeliveredAt.get(e.getId())))
+                .toList();
+    }
+
+    /**
      * エンティティをレスポンスDTOに変換する（signingSecretなし）。
      */
-    private WebhookEndpointResponse toResponse(WebhookEndpointEntity e, List<String> eventTypes) {
+    private WebhookEndpointResponse toResponse(
+            WebhookEndpointEntity e, List<String> eventTypes, Instant lastDeliveredAt) {
         return new WebhookEndpointResponse(
                 e.getId(),
                 e.getScopeType(),
@@ -342,6 +381,8 @@ public class WebhookEndpointService {
                 null, // description はエンティティにdescriptionフィールドがないため null
                 e.getTimeoutMs(),
                 eventTypes,
+                lastDeliveredAt,
+                e.getConsecutiveFailureCount(),
                 e.getCreatedAt()
         );
     }
