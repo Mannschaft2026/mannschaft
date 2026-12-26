@@ -1810,6 +1810,7 @@ public class GlobalExceptionHandler {
             Map.entry("KB_003", HttpStatus.CONFLICT),                    // スラッグ重複 → 409
             Map.entry("KB_006", HttpStatus.CONFLICT),                    // バージョン不一致（楽観排他） → 409
             Map.entry("KB_011", HttpStatus.FORBIDDEN),                   // システムテンプレート変更不可 → 403
+            Map.entry("KB_013", HttpStatus.CONFLICT),                    // ページ作成の混雑（待ち時間超過） → 409
             // 認可根治戦役 Wave3-B10: translation（content/assignment）の *_NOT_FOUND は
             // 対象ID直指定（translationId/assignmentId）に対する scope 束縛不一致（BOLA）を含む
             // 存在秘匿のため 404（Severity.WARN 既定の 400 を上書き）。

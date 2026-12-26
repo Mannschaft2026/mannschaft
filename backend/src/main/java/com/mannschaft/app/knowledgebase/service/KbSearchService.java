@@ -1,59 +1,50 @@
 package com.mannschaft.app.knowledgebase.service;
 
-import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.knowledgebase.PageAccessLevel;
-import com.mannschaft.app.knowledgebase.entity.KbPageEntity;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.knowledgebase.KnowledgeBaseMapper;
+import com.mannschaft.app.knowledgebase.dto.KbPageSummaryResponse;
 import com.mannschaft.app.knowledgebase.repository.KbPageQueryRepository;
 import com.mannschaft.app.knowledgebase.repository.KbPageRepository;
+import com.mannschaft.app.search.SearchQueryText;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
-import java.util.Set;
 
 /**
  * ナレッジベース全文検索サービス。
  * キーワードによるページ検索とアクセスレベルフィルタリングを担当する。
  */
-@Slf4j
 @Service
 @Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class KbSearchService {
 
-    private static final Set<String> ADMIN_ROLES = Set.of("ADMIN", "DEPUTY_ADMIN");
-
     private final KbPageRepository pageRepository;
     private final KbPageQueryRepository pageQueryRepository;
+    private final KnowledgeBaseMapper mapper;
 
     /**
-     * キーワードでページを全文検索する。
-     * アクセスレベルに応じてフィルタリングを行う。
+     * 公開ページを検索する。空白で区切った語をすべて含むページを、関連度の高い順に返す（閲覧できるページだけ）。
+     *
+     * @param keyword 検索キーワード（記号は文字として扱う。空白だけなら COMMON_001）
+     * @param admin   閲覧者がスコープの管理者か
      */
-    public ApiResponse<List<KbPageEntity>> search(String keyword, String scopeType,
-                                                   Long scopeId, String userRole) {
-        boolean isAdmin = ADMIN_ROLES.contains(userRole);
-
-        // 管理者でない場合は ADMIN_ONLY を除外するためのフィルターを渡さない
-        // （ADMIN_ONLYを非表示にしたい場合 → searchFullText内でACCESS_LEVELを指定する）
-        // 非管理者: ADMIN_ONLYを除いた検索（access_levelフィルターなし → 後段で除外）
-        List<Long> pageIds = pageQueryRepository.searchFullText(keyword, scopeType, scopeId, null);
-
-        if (pageIds.isEmpty()) {
-            return ApiResponse.of(List.of());
+    public List<KbPageSummaryResponse> search(String keyword, String scopeType, Long scopeId, boolean admin) {
+        String normalized = SearchQueryText.normalize(keyword);
+        if (normalized.isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
         }
-
-        List<KbPageEntity> pages = pageRepository.findAllById(pageIds);
-
-        // アクセスレベルフィルタ
-        List<KbPageEntity> filtered = pages.stream()
-                .filter(p -> p.getDeletedAt() == null)
-                .filter(p -> isAdmin || p.getAccessLevel() != PageAccessLevel.ADMIN_ONLY)
+        List<String> likePatterns = SearchQueryText.terms(normalized).stream()
+                .map(SearchQueryText::containsPattern)
                 .toList();
+        List<Long> pageIds = pageQueryRepository.searchPublished(normalized, likePatterns, scopeType, scopeId, !admin);
 
-        log.debug("KB全文検索: keyword={}, 件数={}", keyword, filtered.size());
-        return ApiResponse.of(filtered);
+        return pageRepository.findAllInOrder(pageIds).stream()
+                .filter(p -> KbAccessGuard.isVisible(p, admin))
+                .map(mapper::toSummaryResponse)
+                .toList();
     }
 }
