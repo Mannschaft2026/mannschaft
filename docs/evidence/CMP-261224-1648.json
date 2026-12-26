@@ -3,8 +3,8 @@
   "cmpId": "CMP-261224-1648",
   "scope": "app",
   "implementation": {
-    "pr": 6398,
-    "sha": "57ed5e5161a1bbfaa6a16aa8ce09d3933453b8f8"
+    "pr": 6478,
+    "sha": "91ca6faf69579812a0aa1fa72987c5feceea5f0e"
   },
   "acceptanceCriteria": [
     {
@@ -232,22 +232,22 @@
   ],
   "ci": [
     {
-      "runId": 51944110916
+      "runId": 51995125416
     },
     {
-      "runId": 51944110888
+      "runId": 51995125478
     },
     {
-      "runId": 51944110922
+      "runId": 51995125502
     },
     {
-      "runId": 51944110900
+      "runId": 51995125586
     }
   ],
   "stages": {
     "review": {
       "status": "passed",
-      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6398"
+      "evidence": "docs/evidence/CMP-261224-1648-review.md"
     },
     "real": {
       "status": "passed",
@@ -263,19 +263,19 @@
       "description": "テンプレートの slug の重複が 500、一覧が 405 になる不具合。着手前の main で再現し、修正後は重複が 409、一覧が 200 になった。",
       "test": "SystemAdminTemplateContractIT",
       "redEvidence": "docs/evidence/CMP-261224-1648-real.md",
-      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51944110916"
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51995125416"
     },
     {
       "description": "壁紙の画像が大きさの上限で 400 になり、「非公開」で行が消える不具合。着手前の main で再現し、修正後は登録と再公開ができる。",
       "test": "SystemAdminWallpaperContractIT",
       "redEvidence": "docs/evidence/CMP-261224-1648-real.md",
-      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51944110916"
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51995125416"
     },
     {
       "description": "ストレージプランと使用状況の API が 404 になる不具合。着手前の main で再現し、修正後は一覧・編集・使用状況が使える。",
       "test": "SystemAdminStoragePlanContractIT",
       "redEvidence": "docs/evidence/CMP-261224-1648-real.md",
-      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51944110916"
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51995125416"
     }
   ]
 }
