@@ -1,8 +1,11 @@
 package com.mannschaft.app.webhook.entity;
 
 import com.mannschaft.app.common.BaseEntity;
+import com.mannschaft.app.webhook.WebhookDeliveryFormat;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import lombok.AccessLevel;
@@ -10,8 +13,11 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.SQLRestriction;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import com.mannschaft.app.common.token.PlaintextSecretRequired;
 
@@ -25,6 +31,12 @@ import com.mannschaft.app.common.token.PlaintextSecretRequired;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @SuperBuilder(toBuilder = true)
 public class WebhookEndpointEntity extends BaseEntity {
+
+    /** 最終失敗がこの回数続いたら自動停止する。 */
+    private static final int AUTO_DISABLE_THRESHOLD = 10;
+
+    /** 前の失敗からこの時間以上あいた失敗は、1から数え直す。 */
+    private static final Duration FAILURE_STREAK_WINDOW = Duration.ofHours(24);
 
     @Column(nullable = false, length = 50)
     private String scopeType;
@@ -54,7 +66,18 @@ public class WebhookEndpointEntity extends BaseEntity {
     @Builder.Default
     private int consecutiveFailureCount = 0;
 
-    private LocalDateTime lastFailureAt;
+    /** 最後に最終失敗した時刻（再送し尽くした失敗だけを記録する）。 */
+    private Instant lastFailureAt;
+
+    /** 本文の形式。 */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    @ColumnDefault("'GENERIC'")
+    @Builder.Default
+    private WebhookDeliveryFormat deliveryFormat = WebhookDeliveryFormat.GENERIC;
+
+    /** 失敗の連続で自動停止した時刻。自動停止していなければ null。 */
+    private Instant autoDisabledAt;
 
     @Column(nullable = false)
     private Long createdBy;
@@ -83,10 +106,16 @@ public class WebhookEndpointEntity extends BaseEntity {
     }
 
     /**
-     * エンドポイントを有効化する。
+     * 無効な宛先を再開する。失敗回数と自動停止の時刻も消す。
+     * 有効な宛先には何もしない（名前などの保存に is_active=true が付いてきても、数えた回数を消さない）。
      */
     public void activate() {
+        if (isActive) {
+            return;
+        }
         this.isActive = true;
+        this.consecutiveFailureCount = 0;
+        this.autoDisabledAt = null;
     }
 
     /**
@@ -101,7 +130,26 @@ public class WebhookEndpointEntity extends BaseEntity {
      */
     public void recordFailure() {
         this.consecutiveFailureCount++;
-        this.lastFailureAt = LocalDateTime.now();
+        this.lastFailureAt = Instant.now();
+    }
+
+    /**
+     * 再送し尽くした最終失敗を1回数え、連続10回に達したら自動停止する。
+     * 再送の途中の失敗とテスト送信では呼ばない。
+     *
+     * @return この呼び出しで自動停止したら true（既に無効だった宛先は false）
+     */
+    public boolean recordFinalFailure(Instant now) {
+        boolean streakBroken = lastFailureAt == null
+                || !now.isBefore(lastFailureAt.plus(FAILURE_STREAK_WINDOW));
+        this.consecutiveFailureCount = streakBroken ? 1 : consecutiveFailureCount + 1;
+        this.lastFailureAt = now;
+        if (!isActive || consecutiveFailureCount < AUTO_DISABLE_THRESHOLD) {
+            return false;
+        }
+        this.isActive = false;
+        this.autoDisabledAt = now;
+        return true;
     }
 
     /**
