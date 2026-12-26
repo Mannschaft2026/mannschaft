@@ -10,7 +10,7 @@ const { statusLabel, statusSeverity, decisionLabel, formatDateTime } = useWorkfl
 
 <template>
   <Card class="mb-4">
-    <template #title>承認フロー</template>
+    <template #title>{{ $t('workflow.detail.approval_flow') }}</template>
     <template #content>
       <div v-if="steps.length > 0" class="space-y-4">
         <div
@@ -32,17 +32,17 @@ const { statusLabel, statusSeverity, decisionLabel, formatDateTime } = useWorkfl
             </div>
             <div v-if="step.approvers && step.approvers.length > 0" class="mt-2 space-y-1">
               <div v-for="approver in step.approvers" :key="approver.id" class="text-sm">
-                <span class="text-surface-500">承認者 #{{ approver.approverUserId }}:</span>
+                <span class="text-surface-500">{{ $t('workflow.detail.approver', { id: approver.approverUserId }) }}</span>
                 <span class="ml-1 font-medium">{{ decisionLabel(approver.decision) }}</span>
                 <span v-if="approver.decisionComment" class="ml-2 text-surface-500"
-                  >「{{ approver.decisionComment }}」</span
+                  >{{ $t('workflow.detail.quoted_comment', { comment: approver.decisionComment }) }}</span
                 >
               </div>
             </div>
           </div>
         </div>
       </div>
-      <p v-else class="text-surface-500">承認ステップはありません</p>
+      <p v-else class="text-surface-500">{{ $t('workflow.detail.no_steps') }}</p>
     </template>
   </Card>
 </template>

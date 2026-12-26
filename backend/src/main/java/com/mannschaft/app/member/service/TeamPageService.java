@@ -512,7 +512,7 @@ public class TeamPageService {
         if (page.getTeamId() == null) {
             return checkPageAdminOrNotFound(actorUserId, page);
         }
-        if (!accessControlService.hasAdminOrPermissionInScope(
+        if (!accessControlService.hasAdminOrDelegatedPermissionInScope(
                 actorUserId, page.getTeamId(), SCOPE_TEAM, "MANAGE_CONTENT")) {
             throw new BusinessException(MemberErrorCode.PAGE_NOT_FOUND);
         }

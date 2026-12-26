@@ -4,6 +4,8 @@ const props = defineProps<{
   scopeId: string
   /** チーム／組織シェル配下の子ページからだけ true。主取得が 403/404 のとき共通の「見つかりません」表示へ置き換える（CMP-261125-1108）。シェル外の利用では false のまま */
   scopeNotFoundOnDenied?: boolean
+  /** 限定公開（チーム GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE、組織 PRIVATE）か。自動承認が効かない旨を出す（CMP-261010-1128）。 */
+  restrictedVisibility?: boolean
 }>()
 
 const {
@@ -21,6 +23,7 @@ const {
   loadMoreApplications,
   selectedApplicationIds,
   bulkApproving,
+  approveErrorKey,
   processingIds,
   pendingApplications,
   saveAutoApprove,
@@ -49,6 +52,13 @@ onMounted(init)
         <div>
           <p class="font-medium">自動承認</p>
           <p class="text-sm text-gray-500">ONにするとサポーター申請を自動で承認します</p>
+          <p
+            v-if="restrictedVisibility"
+            class="mt-1 text-sm text-amber-700 dark:text-amber-300"
+            data-testid="supporter-auto-approve-restricted-note"
+          >
+            {{ $t('scope_settings.applications.autoApproveRestricted') }}
+          </p>
         </div>
         <ToggleSwitch
           :model-value="autoApprove"
@@ -56,6 +66,15 @@ onMounted(init)
           @update:model-value="saveAutoApprove"
         />
       </div>
+    </div>
+
+    <div
+      v-if="approveErrorKey"
+      class="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-700 dark:bg-red-900/30 dark:text-red-200"
+      role="alert"
+      data-testid="supporter-approve-error"
+    >
+      {{ $t(approveErrorKey) }}
     </div>
 
     <!-- 自動承認の設定に関係なく、PENDING が残っていれば出す（ON にした後に残った申請も処理できる）。

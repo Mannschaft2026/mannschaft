@@ -39,7 +39,9 @@
     "email_outbox": {
       "var_key": "キー",
       "var_value": "値",
-      "range": "{total} 件中 {from}〜{to} 件"
+      "range": "{total} 件中 {from}〜{to} 件",
+      "previous": "前へ",
+      "next": "次へ"
     },
     "feedbacks": {
       "untitled": "（タイトルなし）"

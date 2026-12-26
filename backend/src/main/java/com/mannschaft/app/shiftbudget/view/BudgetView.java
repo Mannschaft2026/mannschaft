@@ -12,8 +12,8 @@ package com.mannschaft.app.shiftbudget.view;
  *
  * <ul>
  *   <li>{@link Public} — 一般ユーザー（金額・時給を全てマスク）</li>
- *   <li>{@link BudgetViewer} — {@code BUDGET_VIEW} 保有者（集計額・人別と勤務日別の時間と金額）</li>
- *   <li>{@link BudgetAdmin} — {@code BUDGET_ADMIN} 保有者（個人別時給まで全公開）</li>
+ *   <li>{@link BudgetViewer} — {@code BUDGET_VIEW} 保有者（集計額と警告。人別内訳は空）</li>
+ *   <li>{@link BudgetAdmin} — {@code BUDGET_ADMIN} 保有者（人別内訳と個人別時給まで全公開）</li>
  * </ul>
  */
 public final class BudgetView {
@@ -31,10 +31,10 @@ public final class BudgetView {
     }
 
     /**
-     * {@code BUDGET_VIEW} 保有者向け（金額閲覧可、個人別時給は不可）。
+     * {@code BUDGET_VIEW} 保有者向け（合計の閲覧可、人別内訳は不可）。
      *
-     * <p>{@link Public} のフィールドに加え、配分額・消化額・残額・警告一覧などの集計値と
-     * {@code by_user} の人別・勤務日別の時間と金額を含む。</p>
+     * <p>{@link Public} のフィールドに加え、配分額・消化額・残額・警告一覧などの集計値を含む。
+     * {@code by_user} の項目自体は含むが、予算管理者でない閲覧者には空配列を返す（仕様 AC-D05）。</p>
      */
     public interface BudgetViewer extends Public {
     }

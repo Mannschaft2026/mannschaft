@@ -11,7 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * L1-A移設前の39メソッドと、Inbox最新ロール解決用の利用者活性照会1件、来場者予約の自己承認制限用の
  * 他の権限者照会1件（CMP-261209-0947）、予約枠テンプレの担当者の警告の宛先候補の照会1件
- * （{@code listTeamAdminAndPermittedDeputyIds}。CMP-261216-1048 PR-3）を含む公開42契約を固定する。
+ * （{@code listTeamAdminAndPermittedDeputyIds}。CMP-261216-1048 PR-3）、
+ * 副管理者の委任だけを見る判定2件（CMP-261224-1218）を含む公開44契約を固定する。
  * 既存契約を保持し、Inboxのfresh batchで利用者活性を一度だけ確認する追加読取も明示的に検証する。
  */
 class AccessControlServiceInterfaceContractTest {
@@ -25,7 +26,7 @@ class AccessControlServiceInterfaceContractTest {
     }
 
     @Test
-    void 既存39件とInbox最新解決用活性照会と自己承認制限用の他権限者照会と担当者警告の宛先候補照会を含む公開42メソッドの引数と戻り値の型を維持する() {
+    void 既存39件とInbox最新解決用活性照会と自己承認制限用の他権限者照会と担当者警告の宛先候補照会と委任判定2件を含む公開44メソッドの引数と戻り値の型を維持する() {
         assertThat(Arrays.stream(AccessControlService.class.getDeclaredMethods())
                 .filter(method -> Modifier.isPublic(method.getModifiers()))
                 .filter(method -> !method.isSynthetic())
@@ -60,6 +61,8 @@ class AccessControlServiceInterfaceContractTest {
                         "boolean hasAdminOrPermissionInScope(Long,Long,String,String)",
                         "void checkAdminOrHasPermissionInScope(Long,Long,String,String)",
                         "boolean hasOtherAdminOrPermissionHolderInScope(Long,Long,String,String)",
+                        "boolean hasAdminOrDelegatedPermissionInScope(Long,Long,String,String)",
+                        "void checkAdminOrHasDelegatedPermissionInScope(Long,Long,String,String)",
                         "boolean isSystemAdmin(Long)",
                         "boolean isActiveUser(Long)",
                         "void checkSystemAdmin(Long)",

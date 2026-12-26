@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ModerationAppeal } from '~/types/moderation'
+import type { AppealStatus, ModerationAppeal } from '~/types/moderation'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
@@ -10,7 +10,12 @@ const { formatDateTime } = useDatetime()
 
 const appeals = ref<ModerationAppeal[]>([])
 const loading = ref(false)
-const statusFilter = ref<string | undefined>(undefined)
+const statusFilter = ref<AppealStatus | undefined>(undefined)
+const page = ref(0)
+const totalRecords = ref(0)
+const pageSize = 20
+// 後から発行した読み込みだけを反映する（絞り込みを素早く変えたとき古い応答で上書きしない）
+let loadSequence = 0
 
 // ダイアログ
 const dialogVisible = ref(false)
@@ -21,21 +26,39 @@ const submitting = ref(false)
 
 const statusOptions = computed(() => [
   { label: t('admin_support.appeals.all'), value: undefined },
+  { label: t('admin_support.appeals.invited'), value: 'INVITED' },
   { label: t('admin_support.appeals.pending'), value: 'PENDING' },
   { label: t('admin_support.appeals.accepted'), value: 'ACCEPTED' },
   { label: t('admin_support.appeals.rejected'), value: 'REJECTED' },
 ])
 
 async function load() {
+  const sequence = ++loadSequence
   loading.value = true
   try {
-    const res = await getAppeals({ status: statusFilter.value })
+    const res = await getAppeals({ status: statusFilter.value, page: page.value, size: pageSize })
+    if (sequence !== loadSequence) return
+    // 審査で現在のページが空になったら前のページへ戻す
+    if (res.data.length === 0 && page.value > 0) {
+      page.value = Math.max(0, Math.min(page.value - 1, res.meta.totalPages - 1))
+      await load()
+      return
+    }
     appeals.value = res.data
+    totalRecords.value = res.meta.total
   } catch {
+    if (sequence !== loadSequence) return
+    appeals.value = []
+    totalRecords.value = 0
     showError(t('admin_support.appeals.load_failed'))
   } finally {
-    loading.value = false
+    if (sequence === loadSequence) loading.value = false
   }
+}
+
+function onPage(event: { page: number }) {
+  page.value = event.page
+  load()
 }
 
 function openDialog(appeal: ModerationAppeal, action: 'ACCEPTED' | 'REJECTED') {
@@ -63,8 +86,10 @@ async function submitReview() {
   }
 }
 
-function getStatusSeverity(status: string) {
+function getStatusSeverity(status: AppealStatus) {
   switch (status) {
+    case 'INVITED':
+      return 'info'
     case 'PENDING':
       return 'warn'
     case 'ACCEPTED':
@@ -76,8 +101,10 @@ function getStatusSeverity(status: string) {
   }
 }
 
-function getStatusLabel(status: string) {
+function getStatusLabel(status: AppealStatus) {
   switch (status) {
+    case 'INVITED':
+      return t('admin_support.appeals.invited')
     case 'PENDING':
       return t('admin_support.appeals.pending')
     case 'ACCEPTED':
@@ -89,7 +116,10 @@ function getStatusLabel(status: string) {
   }
 }
 
-watch(statusFilter, () => load())
+watch(statusFilter, () => {
+  page.value = 0
+  load()
+})
 onMounted(() => load())
 </script>
 
@@ -112,8 +142,12 @@ onMounted(() => load())
       :loading="loading"
       data-key="id"
       striped-rows
+      lazy
       paginator
-      :rows="20"
+      :rows="pageSize"
+      :total-records="totalRecords"
+      :first="page * pageSize"
+      @page="onPage"
     >
       <template #empty>
         <div class="py-12 text-center">
@@ -126,20 +160,20 @@ onMounted(() => load())
 
       <Column :header="$t('admin_support.appeals.column_target')" style="width: 120px">
         <template #body="{ data }">
-          <span class="text-sm">{{ $t('admin_support.appeals.violation_ref', { id: data.violationId }) }}</span>
+          <span class="text-sm">{{ $t('admin_support.appeals.report_ref', { id: data.reportId }) }}</span>
         </template>
       </Column>
 
       <Column :header="$t('admin_support.appeals.column_applicant')">
         <template #body="{ data }">
-          <span class="text-sm font-medium">{{ data.displayName }}</span>
+          <span class="text-sm font-medium">{{ data.displayName ?? $t('confirmable.withdrawn_user') }}</span>
           <span class="ml-1 text-xs text-surface-400">(ID: {{ data.userId }})</span>
         </template>
       </Column>
 
       <Column :header="$t('admin_support.appeals.column_reason')">
         <template #body="{ data }">
-          <span class="line-clamp-2 max-w-xs text-sm">{{ data.appealText }}</span>
+          <span class="line-clamp-2 max-w-xs text-sm">{{ data.appealReason ?? '-' }}</span>
         </template>
       </Column>
 
@@ -173,6 +207,7 @@ onMounted(() => load())
               @click="openDialog(data, 'REJECTED')"
             />
           </div>
+          <span v-else-if="data.status === 'INVITED'" class="text-xs text-surface-400">-</span>
           <span v-else class="text-xs text-surface-400">{{ $t('admin_support.appeals.handled') }}</span>
         </template>
       </Column>
@@ -186,9 +221,14 @@ onMounted(() => load())
       style="width: 460px"
     >
       <div v-if="selectedAppeal" class="flex flex-col gap-4">
+        <p class="text-sm">
+          <span class="mr-3">{{ $t('admin_support.appeals.report_ref', { id: selectedAppeal.reportId }) }}</span>
+          <span class="font-medium">{{ selectedAppeal.displayName ?? $t('confirmable.withdrawn_user') }}</span>
+          <span class="ml-1 text-xs text-surface-400">(ID: {{ selectedAppeal.userId }})</span>
+        </p>
         <div class="rounded-lg bg-surface-50 p-3 dark:bg-surface-800">
           <p class="mb-1 text-xs font-medium text-surface-400">{{ $t('admin_support.appeals.appeal_text') }}</p>
-          <p class="text-sm">{{ selectedAppeal.appealText }}</p>
+          <p class="text-sm">{{ selectedAppeal.appealReason ?? '-' }}</p>
         </div>
         <div>
           <label class="mb-1 block text-sm font-medium">{{ $t('admin_support.appeals.review_note') }}</label>

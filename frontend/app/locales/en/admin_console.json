@@ -26,6 +26,10 @@
         "title": "Approvals",
         "desc": "Review pending approvals across reservations, shifts and matching in one place"
       },
+      "dashboard": {
+        "title": "Admin dashboard",
+        "desc": "Check member and usage figures and which features are enabled"
+      },
       "members": {
         "title": "Members",
         "desc": "View members, change roles and remove members"
@@ -155,6 +159,7 @@
       "create": "Create",
       "loadError": "Failed to load permission groups",
       "listRetry": "Reload",
+      "guardLoadError": "Your permissions could not be verified, so permission groups cannot be shown. Check your connection and try again",
       "saved": "Permission group saved",
       "saveError": "Failed to save",
       "duplicated": "Permission group duplicated",

@@ -43,7 +43,7 @@ export interface CorrectionRow {
   after_amount: number | null
   after_line_status: LineStatus
   exact_delta: number | null
-  posted_delta: number
+  posted_delta: number | null
   content: string | null
   reason: string
   actor_user_id: number

@@ -9,8 +9,8 @@ import ReservationWaitlistDialog, { type WaitlistDialogContext } from '~/compone
  *   AC-1: 未登録の場合は「登録」ボタンが表示され、クリックで joinWaitlist を呼ぶ
  *   AC-2: 登録済み（registeredSlotIds に slotId を含む）の場合は「取消」ボタンが表示され、
  *         クリックで leaveWaitlist を呼ぶ
- *   AC-3: isAdmin=true の場合、開いたときに getWaitlistCount を1回だけ呼び件数を表示する
- *   AC-4: isAdmin=false の場合、getWaitlistCount を呼ばない（403回避）
+ *   AC-3: canManageReservation=true の場合、開いたときに getWaitlistCount を1回だけ呼び件数を表示する
+ *   AC-4: canManageReservation=false の場合、getWaitlistCount を呼ばない（403回避）
  *   AC-5: 登録失敗＝RESERVATION_048（空きあり）は info トーストを出し changed を emit して閉じる
  *   AC-6: 登録失敗＝RESERVATION_047（二重登録）は error トーストを出し changed を emit して閉じる
  *   AC-7: 取消失敗＝RESERVATION_046（対象なし）は error トーストを出し changed を emit して閉じる
@@ -80,7 +80,7 @@ let currentWrapper: DialogWrapper | null = null
 async function mountDialog(props: {
   visible: boolean
   teamId: string
-  isAdmin: boolean
+  canManageReservation: boolean
   resourceName: string
   context: WaitlistDialogContext
   registeredSlotIds: Set<number>
@@ -123,7 +123,7 @@ beforeAll(async () => {
     props: {
       visible: true,
       teamId: 'warmup-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),
@@ -138,7 +138,7 @@ describe('ReservationWaitlistDialog.vue', () => {
     const wrapper = await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),
@@ -162,7 +162,7 @@ describe('ReservationWaitlistDialog.vue', () => {
     const wrapper = await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>([501]),
@@ -180,12 +180,12 @@ describe('ReservationWaitlistDialog.vue', () => {
     expect(wrapper.emitted('changed')).toBeTruthy()
   })
 
-  it('AC-3: isAdmin=true は開いたときに getWaitlistCount を呼び件数を表示する', async () => {
+  it('AC-3: canManageReservation=true は開いたときに getWaitlistCount を呼び件数を表示する', async () => {
     mockGetWaitlistCount.mockResolvedValue({ data: { slotId: 501, waitingCount: 3 } })
     await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: true,
+      canManageReservation: true,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),
@@ -196,11 +196,11 @@ describe('ReservationWaitlistDialog.vue', () => {
     expect(findByTestId('waitlist-admin-count')?.textContent).toContain('3')
   })
 
-  it('AC-4: isAdmin=false は getWaitlistCount を呼ばない（403回避）', async () => {
+  it('AC-4: canManageReservation=false は getWaitlistCount を呼ばない（403回避）', async () => {
     await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),
@@ -215,7 +215,7 @@ describe('ReservationWaitlistDialog.vue', () => {
     const wrapper = await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),
@@ -235,7 +235,7 @@ describe('ReservationWaitlistDialog.vue', () => {
     const wrapper = await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),
@@ -254,7 +254,7 @@ describe('ReservationWaitlistDialog.vue', () => {
     const wrapper = await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>([501]),
@@ -273,7 +273,7 @@ describe('ReservationWaitlistDialog.vue', () => {
     const wrapper = await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),
@@ -295,7 +295,7 @@ describe('ReservationWaitlistDialog.vue', () => {
     const wrapper = await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),
@@ -316,7 +316,7 @@ describe('ReservationWaitlistDialog.vue', () => {
     const wrapper = await mountDialog({
       visible: true,
       teamId: 'team-slug',
-      isAdmin: false,
+      canManageReservation: false,
       resourceName: 'Seat',
       context,
       registeredSlotIds: new Set<number>(),

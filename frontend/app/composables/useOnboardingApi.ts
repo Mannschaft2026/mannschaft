@@ -1,9 +1,13 @@
 import type {
   OnboardingTemplate,
-  OnboardingProgress,
+  OnboardingProgressSummary,
+  OnboardingProgressDetail,
+  OnboardingProgressStatus,
   OnboardingPreset,
   CreateTemplateRequest,
+  UpdateTemplateRequest,
 } from '~/types/onboarding'
+import type { PagedResponse } from '~/types/api'
 
 export function useOnboardingApi() {
   const api = useApi()
@@ -49,7 +53,7 @@ export function useOnboardingApi() {
     return res.data
   }
 
-  async function updateTemplate(templateId: number, body: Partial<CreateTemplateRequest>) {
+  async function updateTemplate(templateId: number, body: UpdateTemplateRequest) {
     const res = await api<{ data: OnboardingTemplate }>(
       `/api/v1/onboarding/templates/${templateId}`,
       { method: 'PUT', body },
@@ -79,14 +83,19 @@ export function useOnboardingApi() {
 
   // --- 進捗管理（ADMIN） ---
 
-  async function listProgresses(scopeType: 'team' | 'organization', scopeId: string) {
+  async function listProgresses(
+    scopeType: 'team' | 'organization',
+    scopeId: string,
+    query: { status?: OnboardingProgressStatus, page: number, size: number },
+  ) {
     const base = buildScopeBase(scopeType, scopeId)
-    const res = await api<{ data: OnboardingProgress[] }>(`${base}/onboarding/progresses`)
-    return res.data
+    return await api<PagedResponse<OnboardingProgressSummary>>(`${base}/onboarding/progresses`, {
+      query,
+    })
   }
 
   async function getProgress(progressId: number) {
-    const res = await api<{ data: OnboardingProgress }>(
+    const res = await api<{ data: OnboardingProgressDetail }>(
       `/api/v1/onboarding/progresses/${progressId}`,
     )
     return res.data
@@ -114,12 +123,12 @@ export function useOnboardingApi() {
   // --- メンバー向け ---
 
   async function listMyProgresses() {
-    const res = await api<{ data: OnboardingProgress[] }>('/api/v1/onboarding/progresses/me')
+    const res = await api<{ data: OnboardingProgressDetail[] }>('/api/v1/onboarding/progresses/me')
     return res.data
   }
 
   async function getMyProgress(progressId: number) {
-    const res = await api<{ data: OnboardingProgress }>(
+    const res = await api<{ data: OnboardingProgressDetail }>(
       `/api/v1/onboarding/progresses/me/${progressId}`,
     )
     return res.data

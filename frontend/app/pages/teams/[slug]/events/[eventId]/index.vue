@@ -23,7 +23,7 @@ onGateOk(async () => {
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -32,7 +32,7 @@ onGateOk(async () => {
         <PageLoading v-if="loading" />
         <div v-else>
           <div class="mb-4">
-            <BackButton :to="`/teams/${teamSlug}/events`" label="イベント一覧に戻る" />
+            <BackButton :to="`/teams/${teamSlug}/events`" :label="$t('event.backToList')" />
           </div>
 
           <EventDetail

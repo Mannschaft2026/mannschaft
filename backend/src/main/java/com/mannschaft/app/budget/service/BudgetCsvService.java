@@ -46,6 +46,7 @@ public class BudgetCsvService {
     private final BudgetCategoryService categoryService;
     private final AccessControlService accessControlService;
     private final StringRedisTemplate redisTemplate;
+    private final ShiftBudgetCorrectionAmountPolicy correctionAmountPolicy;
 
     private static final String CSV_PREVIEW_PREFIX = "budget:csv-preview:";
     private static final Duration PREVIEW_TTL = Duration.ofMinutes(30);
@@ -68,6 +69,7 @@ public class BudgetCsvService {
         Map<Long, String> categoryNames = categoryService.listHistoricalByFiscalYear(fiscalYearId)
                 .stream()
                 .collect(Collectors.toMap(c -> c.id(), c -> c.name()));
+        var hiddenAmountIds = correctionAmountPolicy.hiddenAmountIds(currentUserId, fiscalYearId, transactions);
 
         StringBuilder csv = new StringBuilder();
         csv.append('\uFEFF'); // BOM
@@ -77,7 +79,8 @@ public class BudgetCsvService {
             csv.append(tx.getTransactionDate()).append(',');
             csv.append(escapeCsv(categoryNames.getOrDefault(tx.getCategoryId(), ""))).append(',');
             csv.append(tx.getTransactionType().name()).append(',');
-            csv.append(tx.getAmount()).append(',');
+            var amount = ShiftBudgetCorrectionAmountPolicy.visibleAmount(tx, hiddenAmountIds);
+            csv.append(amount != null ? amount.toString() : "").append(',');
             csv.append(escapeCsv(tx.getTitle())).append(',');
             csv.append(tx.getPaymentMethod() != null ? tx.getPaymentMethod() : "").append(',');
             csv.append(tx.getReferenceNumber() != null ? tx.getReferenceNumber() : "").append(',');

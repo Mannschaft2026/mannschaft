@@ -16,6 +16,11 @@ const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
 const { t } = useI18n()
 const { formatDate } = useDatetime()
+// ブログへの公開は ADMIN か、権限グループで MANAGE_CONTENT を委任された副管理者だけ（BE の判定と同じ。CMP-261224-1218）。
+const { isScopeAdmin, roleName, can, loadPermissions } = useRoleAccess('team', teamSlug)
+const canPublishToBlog = computed(
+  () => isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('MANAGE_CONTENT')),
+)
 
 const digests = ref<DigestSummaryResponse[]>([])
 const loading = ref(true)
@@ -99,14 +104,18 @@ watch(teamSlug, () => {
   showConfigDialog.value = false
   requestSeq++
 })
-onGateOk(loadDigests)
+// 権限の取得もゲートが ok になってから行う（403/404 のときに本文側の API を呼ばない）。
+onGateOk(() => {
+  void loadPermissions()
+  return loadDigests()
+})
 onBeforeUnmount(() => {
   requestSeq++
 })
 </script>
 
 <template>
-  <ScopeNotFound v-if="gateState === 'notFound'" />
+  <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
   <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
     <LoadingBounce />
   </div>
@@ -186,7 +195,7 @@ onBeforeUnmount(() => {
         <template #body="{ data }">
           <div class="flex gap-1">
             <Button
-              v-if="data.status === 'GENERATED'"
+              v-if="data.status === 'GENERATED' && canPublishToBlog"
               v-tooltip.top="$t('timeline_digest.tooltip_publish')"
               icon="pi pi-upload"
               size="small"

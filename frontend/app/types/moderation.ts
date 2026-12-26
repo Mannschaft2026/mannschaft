@@ -1,3 +1,5 @@
+import type { components } from '~/types/generated'
+
 export type ReportStatus = 'PENDING' | 'REVIEWING' | 'RESOLVED' | 'DISMISSED'
 export type ViolationSeverity = 'WARNING' | 'MUTE' | 'SUSPENSION' | 'BAN'
 
@@ -31,16 +33,12 @@ export interface UserViolation {
   createdAt: string
 }
 
-export interface ModerationAppeal {
-  id: number
-  violationId: number
-  userId: number
-  displayName: string
-  appealText: string
-  status: 'PENDING' | 'ACCEPTED' | 'REJECTED'
-  reviewNote: string | null
-  createdAt: string
-}
+/**
+ * 異議申立て（システム管理の一覧の各行）。生成型が正本。
+ * displayName は退会者で null、appealReason は INVITED（申立て待ち）で null。
+ */
+export type ModerationAppeal = components['schemas']['AdminAppealResponse']
+export type AppealStatus = ModerationAppeal['status']
 
 export interface AuditLogResponse {
   id: number

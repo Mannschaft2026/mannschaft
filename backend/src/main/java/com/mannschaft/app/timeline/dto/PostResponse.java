@@ -109,7 +109,10 @@ public class PostResponse {
         }
     }
 
-    public record PostAuthorDto(Long userId, Long socialProfileId, String postedAsType, Long postedAsId) {}
+    public record PostAuthorDto(@Schema(types = {"integer", "null"}, format = "int64") Long userId,
+                                @Schema(types = {"integer", "null"}, format = "int64") Long socialProfileId,
+                                String postedAsType,
+                                @Schema(types = {"integer", "null"}, format = "int64") Long postedAsId) {}
 
     public record PostContentDto(String content, Long parentId, Long repostOfId, String status,
                                  LocalDateTime scheduledAt, Boolean isPinned) {}
@@ -120,7 +123,7 @@ public class PostResponse {
     public record PostAuditDto(LocalDateTime createdAt, LocalDateTime updatedAt) {}
 
     /** 著者ユーザーの表示情報。FE の {@code TimelineUser} と 1:1 対応する。 */
-    public record PostUserDto(Long id, String displayName, String avatarUrl) {}
+    public record PostUserDto(@Schema(types = {"integer", "null"}, format = "int64") Long id, String displayName, String avatarUrl) {}
 
     /** 代理投稿主体（team/org）の表示情報。FE の {@code PostedAs} と 1:1 対応する。 */
     public record PostPostedAsDto(String type, Long id, String name, String displayName,

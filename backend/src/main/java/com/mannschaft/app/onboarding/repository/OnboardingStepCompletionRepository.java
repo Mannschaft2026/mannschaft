@@ -3,6 +3,7 @@ package com.mannschaft.app.onboarding.repository;
 import com.mannschaft.app.onboarding.entity.OnboardingStepCompletionEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,4 +31,9 @@ public interface OnboardingStepCompletionRepository extends JpaRepository<Onboar
      * 進捗IDで完了ステップを一括削除する。
      */
     void deleteByProgressId(Long progressId);
+
+    /**
+     * 複数の進捗の完了ステップをまとめて取得する。
+     */
+    List<OnboardingStepCompletionEntity> findByProgressIdIn(Collection<Long> progressIds);
 }

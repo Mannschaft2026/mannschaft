@@ -25,16 +25,16 @@ onGateOk(() => loadPermissions())
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
         <div>
-          <div class="mb-4 flex items-center justify-between">
-            <PageHeader title="イベント" />
-            <Button label="イベント作成" icon="pi pi-plus" data-testid="team-event-create" @click="showCreateDialog = true" />
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <PageHeader :title="$t('event.page.title')" />
+            <Button :label="$t('event.page.create')" icon="pi pi-plus" data-testid="team-event-create" @click="showCreateDialog = true" />
           </div>
 
           <EventList

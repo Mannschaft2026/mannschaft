@@ -210,6 +210,16 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **機能別 Composable への分散**: 具体的・機能的なAPI呼び出し（例：`fetchOrders`, `updateProfile` 等）は、各機能ごとの `composables/use[Feature].ts` に定義する。
 - **理由**: `useApi.ts` が巨大な一枚岩（モノリス）になるのを防ぎ、機能単位でのテストやメンテナンスを容易にするため。
 
+### 表示版（`X-Extended-Scope-View`）を持つ API **【必須】**（CMP-261217-2355）
+
+BE が範囲外の内容を隠して返す GET は、応答ヘッダで取得時の開閉（`OPEN`／`CLOSED`）を示す。部品は `composables/useExtendedScopeView.ts`。
+
+- 版付きの関数は API composable に足し（`fetchWithView` で `{ data, view }` を返す。例: `getModuleCatalogWithView`）、既存の関数の返却型は変えない。
+- 表示版はデータと同じ単位で持ち、保存に `extendedScopeViewHeaders(view)` で添える。古い要求の応答は捨てる。
+- 受け取った表示版は `syncClosure(view)` に渡す（公開フラグと食い違えば強制で取り直す）。
+- 保存の失敗は `extendedScopeRejection(error)` で判定し、開閉由来（409 `FEATURE_GATE_002`・400 `FEATURE_GATE_003`・403 `FEATURE_GATE_001`）なら `refreshClosure()` の後に取り直して知らせる。
+- 画面の出し分けは、BE が絞る一覧では応答の表示版に、FE だけで隠す要素では `useExtendedScopeOpen()`（未取得・失敗は閉鎖側）に従う。
+
 ### API へ渡すスコープ ID は数値 **【必須】**（CMP-261126-1100）
 - BE は slug（URL 識別子）を解決するのを、パスの **`/teams/{x}` `/organizations/{x}` 直後**だけに限る。クエリ（`?scopeId=` `?teamId=` `?organizationId=` `?scope_id=`）・ヘッダ（`X-Organization-Id`）・種類が変数のパス（`/scopes/${scopeType}/${scopeId}`、`/${scope}/${scopeId}`）に slug を送ると 400 になる（別テナントの同名スコープへ誤解決する越境を防ぐため）。
 - API 関数のスコープ ID 引数は `number` にし、呼び出し側が画面の slug を数値 ID へ解決して渡す。解決は `useScopeNumericId()`（`resolveTeamNumericId` / `resolveOrgNumericId`。同一 slug は 1 回だけ解決。数値はそのまま返す）か、ページが既に持つ数値 ID を使う。解決失敗は握りつぶさずエラー表示にする。
@@ -226,7 +236,7 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **Line Limit**: 1つのコンポーネントが **300行** を超える場合は、ロジックを `composables` に、UIをサブコンポーネントに分割する。
 
 ## 7. セキュリティ (Security)
-- **`/admin/*` ページの入口ガード（CMP-261121-2127）**: `pages/admin/` に置く SYSTEM_ADMIN 専用以外のページは、スコープの管理ロールを要求する入口ガードを必ず付ける。選択中スコープで判定するなら `useAdminScopeGuard(minRole)`、スコープ切替に依らず所属先で判定するなら `useAdminAnyScopeGuard(kind)`。最低ロールはページごとに決めて `docs/security/admin_pages_fe_guard_inventory.md` に記録する（BE の最低ロールは `docs/security/03_role_authority_model.md` に合わせる）。admin API は `scopeType`・`scopeId` が必須のため、スコープが決まる画面だけ付けて呼び、個人スコープでは API を呼ばず `PersonalScopeUnsupportedNotice` を出す。ガードは `{ ready }` を返すので、本文を `v-if="ready"` で隠し、初回読み込みは `whenAdminGuardReady(ready, load)` で判定後に走らせる（描画後に弾くだけだと権限なしでも admin API に届く）。予算管理（`/admin/shift-budget/*`）は BE が在籍＋BUDGET_VIEW で判定するため `useShiftBudgetViewGuard` を使う。番人: `tests/unit/middleware/admin-pages-guard.spec.ts`・`tests/unit/pages/admin/admin-guard-before-api.spec.ts`。
+- **`/admin/*` ページの入口ガード（CMP-261121-2127）**: `pages/admin/` に置く SYSTEM_ADMIN 専用以外のページは、スコープの管理ロールを要求する入口ガードを必ず付ける。選択中スコープで判定するなら `useAdminScopeGuard(minRole)`、スコープ切替に依らず所属先で判定するなら `useAdminAnyScopeGuard(kind)`。最低ロールはページごとに決めて `docs/security/admin_pages_fe_guard_inventory.md` に記録する（BE の最低ロールは `docs/security/03_role_authority_model.md` に合わせる）。admin API は `scopeType`・`scopeId` が必須のため、スコープが決まる画面だけ付けて呼び、個人スコープでは API を呼ばず `PersonalScopeUnsupportedNotice` を出す。ガードは `{ ready }` を返すので、本文を `v-if="ready"` で隠し、初回読み込みは `whenAdminGuardReady(ready, load)` で判定後に走らせる（描画後に弾くだけだと権限なしでも admin API に届く）。所属一覧の取得失敗（`loadError`）のとき `ready` は false のままなので、`ready` だけで本文を隠すと空白のまま戻れなくなる。ガードの `loadError` を読んで失敗を表示し、`retry` で判定をやり直せるようにする（通れば `whenAdminGuardReady` の読み込みが走り、再読み込みなしで回復する。CMP-261225-0902。例: `/admin/permission-groups`）。予算管理（`/admin/shift-budget/*`）は BE が在籍＋BUDGET_VIEW で判定するため `useShiftBudgetViewGuard` を使う。番人: `tests/unit/middleware/admin-pages-guard.spec.ts`・`tests/unit/pages/admin/admin-guard-before-api.spec.ts`。
 - **URL パスにトークンを載せるページ（CMP-261212-1303）**: 招待・共有・プレビューのように capability をパスで受けるページは、パラメータを `[token]` と名付ける（`[id]`・`[slug]` で受けない）。ページを足したら BE の `CapabilityUrlPaths` のルート表にも足す。CSP 違反レポートの URL からトークンを伏せる表で、漏れると番人 `CapabilityPageRouteCoverageGuardTest`（BE）が赤になる。詳細は `docs/security/03_security_headers_and_csp.md` §4.1。
 - **XSS対策**: `v-html` は原則禁止。使用する場合はサニタイズ処理を必須とする。
 - **Validation**: フォーム入力は **Zod** と **VeeValidate** を併用する。Zod でバリデーションスキーマ（ルール）を定義し、VeeValidate の `useForm` 等に渡してフォーム管理を行う。Zod の `z.infer<>` を活用して TypeScript 型も抽出すること。

@@ -149,4 +149,64 @@ describe('useReservationTab', () => {
     activeTab.value = 1
     expect(mocks.replace).not.toHaveBeenCalled()
   })
+
+  describe('第3引数 closureAllowed（CMP-261225-0240: 権限のない副管理者は manage だけ開ける）', () => {
+    function setupDeputy(permissionsResolved = true) {
+      const manageAllowed = ref(true)
+      const closureAllowed = ref(false)
+      const resolved = ref(permissionsResolved)
+      const activeTab = scope.run(() => useReservationTab(manageAllowed, resolved, closureAllowed))!
+      return { activeTab, manageAllowed, closureAllowed, resolved }
+    }
+
+    it('URL の manage は開け、closure は予約タブへ解決する', () => {
+      mocks.route.query = { tab: 'manage' }
+      expect(setupDeputy().activeTab.value).toBe(2)
+      mocks.route.query = { tab: 'closure' }
+      const { activeTab } = setupDeputy()
+      expect(activeTab.value).toBe(0)
+    })
+
+    it('set 経路: manage は書き込めるが closure は書き込まない', () => {
+      const { activeTab } = setupDeputy()
+      activeTab.value = 2
+      expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
+        path: '/teams/team-a/reservations',
+        query: { tab: 'manage' },
+        hash: '#history',
+      })
+      mocks.route.query = { tab: 'manage' }
+      activeTab.value = 3
+      expect(mocks.replace).toHaveBeenCalledOnce()
+      expect(activeTab.value).toBe(2)
+    })
+
+    it('watch による正規化: 権限確定後の closure は book へ書き換え、manage は残す', async () => {
+      mocks.route.query = { tab: 'closure' }
+      setupDeputy()
+      await nextTick()
+      expect(mocks.replace).toHaveBeenCalledExactlyOnceWith({
+        path: '/teams/team-a/reservations',
+        query: { tab: 'book' },
+        hash: '#history',
+      })
+      mocks.replace.mockClear()
+      mocks.route.query = { tab: 'manage' }
+      setupDeputy()
+      await nextTick()
+      expect(mocks.replace).not.toHaveBeenCalled()
+    })
+
+    it('権限が未確定のあいだは closure の query を壊さず、閉鎖が許されたら開く', async () => {
+      mocks.route.query = { tab: 'closure' }
+      const { activeTab, closureAllowed, resolved } = setupDeputy(false)
+      await nextTick()
+      expect(mocks.replace).not.toHaveBeenCalled()
+      closureAllowed.value = true
+      resolved.value = true
+      await nextTick()
+      expect(activeTab.value).toBe(3)
+      expect(mocks.replace).not.toHaveBeenCalled()
+    })
+  })
 })

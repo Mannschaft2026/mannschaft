@@ -41,8 +41,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * 持つ DEPUTY_ADMIN）だけ。所属者で権限不足（MEMBER・MANAGE_CONTENT の無い DEPUTY・SUPPORTER）は 403、部外者・他テナントの
  * ADMIN・SYSTEM_ADMIN 単独・不存在のスコープは 404。行が無いスコープは OFF（version 0）。version 不一致は 409 CMS_009。</p>
  *
- * <p>DEPUTY_ADMIN の {@code MANAGE_CONTENT} は既定（{@code role_permissions.is_default = 1}）で付くため、トランザクション内で
- * 既定付与を外し、明示付与した DEPUTY だけが持つ状態で判定する（BlogPostDirectWriteScopeManagerIT と同じ型）。</p>
+ * <p>DEPUTY_ADMIN の {@code MANAGE_CONTENT} は権限グループで委任されたものだけ（CMP-261224-1218。
+ * {@code role_permissions} の既定行の有無に依らない）。</p>
  */
 @AutoConfigureMockMvc
 @Transactional
@@ -102,12 +102,6 @@ class BlogScopeSettingsIT extends AbstractMySqlIntegrationTest {
         orgDeputyNoContentId = saveUser("org-deputy-nc");
         orgMemberId = saveUser("org-member");
         foreignOrgAdminId = saveUser("foreign-org-admin");
-
-        // DEPUTY_ADMIN の MANAGE_CONTENT の既定付与を外す（トランザクション内。テスト終了で巻き戻る）
-        em.createNativeQuery("UPDATE role_permissions rp JOIN roles r ON r.id = rp.role_id "
-                        + "JOIN permissions p ON p.id = rp.permission_id SET rp.is_default = 0 "
-                        + "WHERE r.name = 'DEPUTY_ADMIN' AND p.name = :pn")
-                .setParameter("pn", MANAGE_CONTENT).executeUpdate();
 
         scopeRole(teamAdminId, "ADMIN", Scope.TEAM, teamId);
         scopeRole(teamDeputyId, "DEPUTY_ADMIN", Scope.TEAM, teamId);

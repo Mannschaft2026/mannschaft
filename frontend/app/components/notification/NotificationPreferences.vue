@@ -1,4 +1,9 @@
 <script setup lang="ts">
+import {
+  extendedScopeRejection,
+  useExtendedScopeView,
+  type ExtendedScopeView,
+} from '~/composables/useExtendedScopeView'
 import type {
   NotificationPreference,
   NotificationTypePreference,
@@ -8,30 +13,64 @@ import type {
 const {
   getPreferences,
   updatePreferences,
-  getTypePreferences,
-  updateTypePreferences,
+  getTypePreferencesWithView,
+  updateTypePreferencesWithView,
   getSettings,
   updateSettings,
 } = useNotificationApi()
-const { showSuccess, showError } = useNotification()
+const { showSuccess, showError, showWarn } = useNotification()
+const { refreshClosure, syncClosure } = useExtendedScopeView()
 const { t } = useI18n()
 
 const scopePrefs = ref<NotificationPreference[]>([])
 const typePrefs = ref<NotificationTypePreference[]>([])
+/** 表示中の種別一覧を取得したときの表示版。保存に添える。 */
+const typeView = ref<ExtendedScopeView | null>(null)
+let typeRequestId = 0
+/** 種別一覧の取得に失敗したか。成功するまで保存を止める。 */
+const typeLoadFailed = ref(false)
 const priorityAutoDelivery = ref(true)
 const loading = ref(false)
 const saving = ref(false)
 
+/** 種別一覧と表示版を一緒に差し替える。後から始めた取得があれば、この応答は捨てる。 */
+async function loadTypePreferences() {
+  const requestId = ++typeRequestId
+  try {
+    const res = await getTypePreferencesWithView()
+    if (requestId !== typeRequestId) return
+    typePrefs.value = res.data
+    typeView.value = res.view
+    typeLoadFailed.value = false
+    void syncClosure(res.view)
+  } catch (error) {
+    // 古い一覧と表示版は残さない。
+    if (requestId === typeRequestId) {
+      typePrefs.value = []
+      typeView.value = null
+      typeLoadFailed.value = true
+    }
+    throw error
+  }
+}
+
+async function retryTypePreferences() {
+  try {
+    await loadTypePreferences()
+  } catch {
+    showError(t('settings.notification.load_error'))
+  }
+}
+
 async function load() {
   loading.value = true
   try {
-    const [scopeRes, typeRes, settingsRes] = await Promise.all([
+    const [scopeRes, , settingsRes] = await Promise.all([
       getPreferences(),
-      getTypePreferences(),
+      loadTypePreferences(),
       getSettings(),
     ])
     scopePrefs.value = scopeRes.data
-    typePrefs.value = typeRes.data
     priorityAutoDelivery.value = settingsRes.data.priorityAutoDelivery
   } catch {
     showError(t('settings.notification.load_error'))
@@ -103,15 +142,23 @@ function buildEntry(tp: NotificationTypePreference): NotificationTypePreferenceU
 }
 
 async function saveTypePreferences() {
+  if (typeLoadFailed.value) return
   saving.value = true
   try {
-    await updateTypePreferences(
+    await updateTypePreferencesWithView(
       // URGENT（ロック）種別は送信対象外（BE 側でもスキップされるが無駄な送信を避ける）
       typePrefs.value.filter((tp) => !tp.isLocked).map(buildEntry),
+      typeView.value,
     )
     showSuccess(t('settings.notification.save_success'))
-  } catch {
-    showError(t('settings.notification.save_error'))
+  } catch (cause) {
+    if (!extendedScopeRejection(cause)) {
+      showError(t('settings.notification.save_error'))
+      return
+    }
+    await refreshClosure()
+    showWarn(t('extended_scope.reloaded'))
+    await retryTypePreferences()
   } finally {
     saving.value = false
   }
@@ -194,6 +241,11 @@ onMounted(() => load())
       <p class="mb-4 text-sm text-surface-500">
         {{ $t('settings.notification.type_section_desc') }}
       </p>
+      <DashboardErrorState
+        v-if="typeLoadFailed"
+        :message="t('settings.notification.load_error')"
+        @retry="retryTypePreferences"
+      />
       <div class="space-y-2">
         <div
           v-for="tp in typePrefs"
@@ -267,6 +319,7 @@ onMounted(() => load())
         :label="$t('settings.notification.save_button')"
         icon="pi pi-check"
         :loading="saving"
+        :disabled="typeLoadFailed"
         @click="saveTypePreferences"
       />
     </div>

@@ -78,6 +78,8 @@ const Shell = defineComponent({
   setup: (_, { slots }) => () => h('section', [slots.header?.(), slots.default?.()]),
 })
 const NotFound = defineComponent({ setup: () => () => h('div', { 'data-testid': 'scope-not-found' }) })
+// CMP-261010-1128 AC-1128-30・40: 詳細の拒否では ScopeNotFound の代わりに入口判定の部品 ScopeDeniedEntry を描く（実描画は app/components/ScopeDeniedEntry.spec.ts）
+const DeniedEntry = defineComponent({ setup: () => () => h('div', { 'data-testid': 'scope-denied-entry' }) })
 const Page = defineComponent({ setup: () => () => h('div', { 'data-testid': 'child-page' }) })
 
 function setRoute(path: string, slug = 'a') {
@@ -94,6 +96,7 @@ function mountShell() {
         ScopePageShell: Shell,
         TeamPageHeader: true,
         ScopeNotFound: NotFound,
+        ScopeDeniedEntry: DeniedEntry,
         NuxtPage: Page,
         NuxtLink: true,
         LoadingBounce: true,
@@ -120,7 +123,8 @@ describe('親シェル [slug].vue の取得失敗の出し分け（403/404 は�
     mocks.getTeam.mockRejectedValue({ response: { status: 403 } })
     const wrapper = mountShell()
     await settle()
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(mocks.error).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('common.scopeShell.load_error_title')
@@ -139,7 +143,7 @@ describe('親シェル [slug].vue の取得失敗の出し分け（403/404 は�
     const notFound = mountShell()
     await settle()
     expect(notFound.html()).toBe(forbiddenHtml)
-    expect(notFound.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(notFound.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は ScopeDeniedEntry').toBe(true)
     notFound.unmount()
   })
 
@@ -156,7 +160,8 @@ describe('親シェル [slug].vue の取得失敗の出し分け（403/404 は�
     const wrapper = mountShell()
     await settle()
     expect(mocks.resolve).toHaveBeenCalledTimes(1)
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(mocks.error).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
     wrapper.unmount()
@@ -202,13 +207,14 @@ describe('シェル内遷移時の再判定（AC-0159-98）', () => {
     wrapper.unmount()
   })
 
-  it('非公開化後の遷移は 403 になり、「見つかりません」に切り替わり子ページは出ない（トーストなし）', async () => {
+  it('非公開化後の遷移は 403 になり、入口判定の部品（ScopeDeniedEntry。CMP-261010-1128）に切り替わり子ページは出ない（トーストなし）', async () => {
     const wrapper = mountShell()
     await settle()
     mocks.getTeam.mockRejectedValueOnce({ response: { status: 403 } })
     setRoute('/teams/a/schedule')
     await settle()
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
     expect(mocks.error).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -230,7 +236,8 @@ describe('シェル内遷移時の再判定（AC-0159-98）', () => {
     second.reject({ response: { status: 403 } })
     await settle()
     expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

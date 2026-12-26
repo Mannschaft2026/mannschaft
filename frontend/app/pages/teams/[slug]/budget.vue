@@ -18,6 +18,7 @@ const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } =
 const { t, locale } = useI18n()
 const notification = useNotification()
 const { handleApiError, getFieldErrors } = useErrorHandler()
+const { markIfDenied } = useScopeNotFound()
 const { getFiscalYears, getSummary, createFiscalYear } = useBudgetApi()
 const { userTimezone } = useDatetime()
 const fiscalYears = ref<FiscalYearResponse[]>([])
@@ -110,6 +111,8 @@ async function load() {
     if (response.data[0]) await selectFy(response.data[0])
   } catch (error) {
     loadError.value = error
+    // 非所属・権限なし（403/404）はシェルが共通の「見つかりません」に置き換える。トーストは出さない
+    if (markIfDenied(error)) return
     handleApiError(error, '会計年度の取得')
   } finally {
     loading.value = false
@@ -126,6 +129,8 @@ async function selectFy(fy: FiscalYearResponse) {
     if (request === summaryRequest) summary.value = response.data
   } catch (error) {
     if (request !== summaryRequest) return
+    // 集計の 403/404 もシェルの共通「見つかりません」へ（トーストは出さない）。5xx はページ内で再試行する
+    if (markIfDenied(error)) return
     summaryError.value = error
     handleApiError(error, '予算集計の取得')
   } finally {
@@ -144,7 +149,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>

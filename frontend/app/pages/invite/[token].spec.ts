@@ -98,7 +98,10 @@ describe('招待プレビューのAPI契約と認証境界', () => {
         method: 'POST',
         body: { folderId: 7 },
       })
-      expect(mocks.navigate).toHaveBeenCalledWith('/dashboard')
+      // 参加後は招待先のページへ着地する（CMP-261010-1128 AC-1128-37）
+      expect(mocks.navigate).toHaveBeenCalledWith(
+        targetType === 'TEAM' ? '/teams/contract-target' : '/organizations/contract-target',
+      )
     },
   )
   it('参加先名がnullでも代替表示し未選択フォルダで参加できる', async () => {

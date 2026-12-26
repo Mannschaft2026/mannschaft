@@ -1,5 +1,6 @@
 package com.mannschaft.app.admin.controller;
 
+import com.mannschaft.app.admin.AdminErrorCode;
 import com.mannschaft.app.admin.dto.AnnouncementResponse;
 import com.mannschaft.app.admin.dto.CreateAnnouncementRequest;
 import com.mannschaft.app.admin.dto.CreateFeedbackRequest;
@@ -11,6 +12,7 @@ import com.mannschaft.app.admin.dto.UpdateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.service.FeedbackService;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
 import com.mannschaft.app.admin.service.PlatformAnnouncementService;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
@@ -70,6 +72,16 @@ public class AdminControllerTest {
     @WebMvcTest(SystemAdminMaintenanceController.class)
     @AutoConfigureMockMvc(addFilters = false)
     class SystemAdminMaintenanceControllerTest {
+
+        private static final String INVALID_MODE_BODY = """
+                {
+                  "title": "定期メンテナンス",
+                  "message": "システム更新",
+                  "mode": "PARTIAL",
+                  "startsAt": "2026-04-02T02:00:00",
+                  "endsAt": "2026-04-02T04:00:00"
+                }
+                """;
 
         @Autowired
         private MockMvc mockMvc;
@@ -158,7 +170,7 @@ public class AdminControllerTest {
         @DisplayName("PUT /maintenance-schedules/{id} — 正常系: 200 で更新されたスケジュールを返却する")
         void updateSchedule_success_returns200() throws Exception {
             MaintenanceScheduleResponse updated = new MaintenanceScheduleResponse(
-                    1L, "更新済みメンテナンス", "更新メッセージ", "FULL",
+                    1L, "更新済みメンテナンス", "更新メッセージ", "MAINTENANCE",
                     LocalDateTime.of(2026, 4, 1, 2, 0),
                     LocalDateTime.of(2026, 4, 1, 6, 0),
                     "SCHEDULED", 1L, null, null);
@@ -169,7 +181,7 @@ public class AdminControllerTest {
                     {
                       "title": "更新済みメンテナンス",
                       "message": "更新メッセージ",
-                      "mode": "FULL",
+                      "mode": "MAINTENANCE",
                       "startsAt": "2026-04-01T02:00:00",
                       "endsAt": "2026-04-01T06:00:00"
                     }
@@ -222,6 +234,32 @@ public class AdminControllerTest {
                     .andExpect(status().isOk())
                     .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                     .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+        }
+
+        @Test
+        @DisplayName("POST /maintenance-schedules — 異常系: 不正なモードは 400・ADMIN_009")
+        void createSchedule_invalidMode_returns400() throws Exception {
+            given(maintenanceService.createSchedule(any(CreateMaintenanceScheduleRequest.class), anyLong()))
+                    .willThrow(new BusinessException(AdminErrorCode.INVALID_MAINTENANCE_MODE));
+
+            mockMvc.perform(post("/api/v1/system-admin/maintenance-schedules")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(INVALID_MODE_BODY))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("ADMIN_009"));
+        }
+
+        @Test
+        @DisplayName("PUT /maintenance-schedules/{id} — 異常系: 不正なモードは 400・ADMIN_009")
+        void updateSchedule_invalidMode_returns400() throws Exception {
+            given(maintenanceService.updateSchedule(anyLong(), any(UpdateMaintenanceScheduleRequest.class)))
+                    .willThrow(new BusinessException(AdminErrorCode.INVALID_MAINTENANCE_MODE));
+
+            mockMvc.perform(put("/api/v1/system-admin/maintenance-schedules/1")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(INVALID_MODE_BODY))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("ADMIN_009"));
         }
     }
 

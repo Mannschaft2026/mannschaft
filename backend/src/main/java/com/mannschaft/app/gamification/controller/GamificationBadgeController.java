@@ -10,6 +10,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.dto.AwardBadgeRequest;
 import com.mannschaft.app.gamification.dto.BadgeResponse;
+import com.mannschaft.app.gamification.dto.MyBadgeResponse;
 import com.mannschaft.app.gamification.dto.CreateBadgeRequest;
 import com.mannschaft.app.gamification.dto.UpdateBadgeRequest;
 import com.mannschaft.app.gamification.service.GamificationBadgeService;
@@ -165,16 +166,10 @@ public class GamificationBadgeController {
      * @return 取得済みバッジ一覧
      */
     @GetMapping("/me")
-    public ApiResponse<List<BadgeResponse>> getMyBadges(@PathVariable Long teamId) {
+    public ApiResponse<List<MyBadgeResponse>> getMyBadges(@PathVariable Long teamId) {
         Long userId = SecurityUtils.getCurrentUserId();
         scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
-        List<BadgeResponse> responses = gamificationBadgeService
-                .getUserBadges(userId, "TEAM", teamId)
-                .getData()
-                .stream()
-                .map(gamificationMapper::toBadgeResponse)
-                .toList();
-        return ApiResponse.of(responses);
+        return gamificationBadgeService.getMyBadges(userId, "TEAM", teamId);
     }
 
     /**

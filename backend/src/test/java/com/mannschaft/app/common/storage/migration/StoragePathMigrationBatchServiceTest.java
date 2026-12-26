@@ -15,6 +15,7 @@ import com.mannschaft.app.circulation.entity.CirculationDocumentEntity;
 import com.mannschaft.app.circulation.repository.CirculationAttachmentRepository;
 import com.mannschaft.app.circulation.repository.CirculationDocumentRepository;
 import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.acl.StorageAclRepository;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileRepository;
@@ -81,6 +82,7 @@ class StoragePathMigrationBatchServiceTest {
     @Mock private ScheduleMediaUploadRepository scheduleMediaUploadRepository;
     @Mock private ScheduleRepository scheduleRepository;
     @Mock private TimetableSlotUserNoteAttachmentRepository timetableNoteAttachmentRepository;
+    @Mock private StorageAclRepository storageAclRepository;
     @Mock private EntityManager entityManager;
     @Spy private Clock wallClock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
 
@@ -352,6 +354,8 @@ class StoragePathMigrationBatchServiceTest {
                     .build();
             given(sharedFolderRepository.findById(folderId)).willReturn(Optional.of(folder));
             stubLockedRow(SharedFileEntity.class, file);
+            // 版の検索（native）は該当なし
+            given(entityManager.createNativeQuery(anyString())).willReturn(mock(Query.class));
 
             // When
             long migrated = service.migrateSharedFiles();

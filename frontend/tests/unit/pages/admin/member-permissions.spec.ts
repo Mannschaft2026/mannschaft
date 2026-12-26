@@ -143,6 +143,8 @@ describe('/admin/member-permissions', () => {
     expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(3)
     expect(apiMock).toHaveBeenNthCalledWith(2, '/api/v1/admin/member-permissions', {
       query: { scopeType: 'TEAM', scopeId: 12 },
+      // 表示版ヘッダを受け取る（CMP-261217-2355）
+      onResponse: expect.any(Function),
     })
   })
 

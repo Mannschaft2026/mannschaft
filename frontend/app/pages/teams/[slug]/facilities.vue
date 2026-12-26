@@ -29,7 +29,7 @@ watch(teamSlug, () => { generation++ })
 onOk(() => prepare())
 </script>
 <template>
-  <ScopeNotFound v-if="gateState === 'notFound'" />
+  <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
   <PageLoading v-else-if="gateState === 'loading' || (gateState === 'ok' && preparing)" />
   <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
   <DashboardErrorState v-else-if="setupError" :error="setupError" @retry="prepare" />

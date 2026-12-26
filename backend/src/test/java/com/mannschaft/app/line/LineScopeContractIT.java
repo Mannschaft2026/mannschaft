@@ -11,19 +11,26 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.hamcrest.Matchers.not;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -42,14 +49,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
  * <p>担当スコープ（他は対象外）:</p>
  * <ul>
- *   <li>LineBotConfigService 全メソッド: BOT 設定は webhookSecret／チャネル資格情報を扱う管理機能のため
+ *   <li>LineBotConfigService 全メソッド: BOT 設定は Webhook URL／チャネル資格情報を扱う管理機能のため
  *       閲覧・変更とも {@code checkAdminOrAbove}（先行 #2259 webhook ドメインの listTokens 方針に倣う）。
  *       BOT 設定はスコープ 1:1（path に entity ID を持たない）ため、越境 ADMIN は 403 で拒否される
  *       （ID ベースの BOLA は構造上存在しない）。設定不在は LINE_001 → 404（存在秘匿マッピング）。</li>
  *   <li>SnsFeedConfigService: 閲覧（一覧）= {@code checkMembership}、変更（作成/更新/削除）=
  *       {@code checkAdminOrAbove}。update/delete/preview は path の id から entity を先に fetch し、
  *       entity 由来 scope と path scope の不一致は LINE_007 → 404 で存在秘匿（BOLA 是正）。</li>
- *   <li>webhookSecret は応答で平文返却せず prefix マスク（先頭8文字+****+末尾4文字）。</li>
+ *   <li>webhookSecret は BE が作り、応答では LINE へ貼る {@code webhookUrl} として ADMIN / DEPUTY_ADMIN にだけ返す。
+ *       channelSecret・channelAccessToken は返さない。</li>
  * </ul>
  *
  * <p>ADMIN 役の被験者は {@code checkMembership}（memberships 表）と
@@ -62,10 +70,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("line ドメイン API 契約テスト（認可根治 Wave2 トランシェ2C）")
 class LineScopeContractIT extends AbstractMySqlIntegrationTest {
 
-    /** teamA の BOT 設定 webhookSecret（生値）。応答ではマスクされていることを検証する。 */
+    /** teamA の BOT 設定 webhookSecret（手入力していた頃の値）。 */
     private static final String TEAM_A_WEBHOOK_SECRET = "wh-team-a-secret-0001";
-    /** 生値 {@link #TEAM_A_WEBHOOK_SECRET} の期待マスク（先頭8文字 + **** + 末尾4文字）。 */
-    private static final String TEAM_A_WEBHOOK_SECRET_MASKED = "wh-team-****0001";
+    private static final String WEBHOOK_PATH = "/api/v1/line/webhook/";
+
+    @Value("${app.base-url}")
+    private String baseUrl;
 
     @Autowired
     private MockMvc mockMvc;
@@ -82,6 +92,10 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long adminBId;
     private Long memberAId;
     private Long outsiderId;
+
+    private Long orgId;
+    private Long orgAdminId;
+    private Long orgMemberId;
 
     private Long teamAFeedId;
 
@@ -110,6 +124,15 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
                 com.mannschaft.app.membership.domain.ScopeType.TEAM, teamAId, RoleKind.MEMBER);
 
         // outsiderId はどちらのチームにも一切所属しない
+
+        orgId = insertOrganization("LINE契約テスト組織");
+        orgAdminId = insertUser("line-contract-org-admin@example.com");
+        orgMemberId = insertUser("line-contract-org-member@example.com");
+        MembershipTestHelper.insertUserRole(em, orgAdminId, "ADMIN", null, orgId);
+        MembershipTestHelper.insertMembership(em, orgAdminId,
+                com.mannschaft.app.membership.domain.ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, orgMemberId,
+                com.mannschaft.app.membership.domain.ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
 
         // teamA には BOT 設定＋フィード設定を seed（teamB は未設定のまま）
         insertLineBotConfig("TEAM", teamAId, "ch-team-a", TEAM_A_WEBHOOK_SECRET, adminAId);
@@ -157,15 +180,17 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("正当ADMINのBOT設定取得は200かつwebhookSecretはprefixマスクされる（平文露出の根治）")
-        void 正当ADMINのBOT設定取得は200かつマスク() throws Exception {
+        @DisplayName("正当ADMINのBOT設定取得は200で、LINEへ貼るwebhookUrlを返し、秘密情報の項目は返さない")
+        void 正当ADMINのBOT設定取得は200かつURL() throws Exception {
             setAuthentication(adminAId);
 
             mockMvc.perform(get("/api/v1/teams/{teamId}/line/config", teamAId))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.channelId").value("ch-team-a"))
-                    .andExpect(jsonPath("$.data.webhookSecret").value(TEAM_A_WEBHOOK_SECRET_MASKED))
-                    .andExpect(jsonPath("$.data.webhookSecret").value(not(TEAM_A_WEBHOOK_SECRET)));
+                    .andExpect(jsonPath("$.data.webhookUrl").value(baseUrl + WEBHOOK_PATH + TEAM_A_WEBHOOK_SECRET))
+                    .andExpect(jsonPath("$.data.webhookSecret").doesNotExist())
+                    .andExpect(jsonPath("$.data.channelSecret").doesNotExist())
+                    .andExpect(jsonPath("$.data.channelAccessToken").doesNotExist());
         }
 
         @Test
@@ -185,22 +210,253 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
 
             mockMvc.perform(put("/api/v1/teams/{teamId}/line/config", teamAId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(botConfigBody("wh-hijack-secret-9999"))))
+                            .content(objectMapper.writeValueAsString(botConfigBody())))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
 
         @Test
-        @DisplayName("正当ADMINのBOT設定作成は201かつwebhookSecretはマスクされる")
-        void 正当ADMINのBOT設定作成は201かつマスク() throws Exception {
+        @DisplayName("一般メンバー・部外者のBOT設定作成は403（COMMON_002）")
+        void 権限なしのBOT設定作成は403() throws Exception {
+            for (Long userId : List.of(memberAId, outsiderId)) {
+                setAuthentication(userId);
+                mockMvc.perform(post("/api/v1/teams/{teamId}/line/config", teamBId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(botConfigBody())))
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            }
+        }
+
+        @Test
+        @DisplayName("webhookSecretを送らない作成は201で、返ったURLのパスへのPOSTを受信でき、更新してもURLは変わらない")
+        void 作成で返ったURLで受信でき更新でも変わらない() throws Exception {
             setAuthentication(adminBId); // teamB は未設定なので新規作成できる
 
-            mockMvc.perform(post("/api/v1/teams/{teamId}/line/config", teamBId)
+            String url = webhookUrlOf(mockMvc.perform(post("/api/v1/teams/{teamId}/line/config", teamBId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(botConfigBody("wh-team-b-secret-0002"))))
+                            .content(objectMapper.writeValueAsString(botConfigBody())))
                     .andExpect(status().isCreated())
-                    .andExpect(jsonPath("$.data.webhookSecret").value("wh-team-****0002"))
-                    .andExpect(jsonPath("$.data.webhookSecret").value(not("wh-team-b-secret-0002")));
+                    .andExpect(jsonPath("$.data.webhookSecret").doesNotExist())
+                    .andExpect(jsonPath("$.data.channelSecret").doesNotExist())
+                    .andExpect(jsonPath("$.data.channelAccessToken").doesNotExist())
+                    .andReturn());
+            assertThat(url).startsWith(baseUrl + WEBHOOK_PATH);
+            assertThat(url.substring((baseUrl + WEBHOOK_PATH).length())).matches("[0-9a-f]{64}");
+
+            // LINE からの受信: 返ったパスへそのまま POST すると、この設定の受信ログが残る
+            mockMvc.perform(post(URI.create(url).getRawPath())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"events\":[]}"))
+                    .andExpect(status().isOk());
+            em.flush();
+            assertThat(((Number) em.createNativeQuery(
+                            "SELECT COUNT(*) FROM line_message_logs l JOIN line_bot_configs c "
+                                    + "ON c.id = l.line_bot_config_id "
+                                    + "WHERE c.scope_type = 'TEAM' AND c.scope_id = :sid AND l.direction = 'INBOUND'")
+                    .setParameter("sid", teamBId)
+                    .getSingleResult()).longValue()).isEqualTo(1L);
+
+            String updated = webhookUrlOf(mockMvc.perform(put("/api/v1/teams/{teamId}/line/config", teamBId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(botConfigBody())))
+                    .andExpect(status().isOk())
+                    .andReturn());
+            assertThat(updated).isEqualTo(url);
+        }
+
+        @Test
+        @DisplayName("古いクライアントがwebhookSecretを送っても無視して成功する（作成201・更新200）")
+        void 古いクライアントのwebhookSecretは無視する() throws Exception {
+            Map<String, Object> body = botConfigBody();
+            body.put("webhookSecret", "client-chosen-secret");
+
+            setAuthentication(adminBId);
+            assertThat(webhookUrlOf(mockMvc.perform(post("/api/v1/teams/{teamId}/line/config", teamBId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isCreated())
+                    .andReturn())).doesNotContain("client-chosen-secret");
+
+            setAuthentication(adminAId);
+            assertThat(webhookUrlOf(mockMvc.perform(put("/api/v1/teams/{teamId}/line/config", teamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isOk())
+                    .andReturn())).isEqualTo(baseUrl + WEBHOOK_PATH + TEAM_A_WEBHOOK_SECRET);
+        }
+
+        @Test
+        @DisplayName("秘密情報とbotUserIdを省略した更新は200で、保存済みの値を保つ")
+        void 秘密情報省略の更新は200で値を保つ() throws Exception {
+            em.createNativeQuery("UPDATE line_bot_configs SET bot_user_id = 'Ubot-a' "
+                            + "WHERE scope_type = 'TEAM' AND scope_id = :sid")
+                    .setParameter("sid", teamAId)
+                    .executeUpdate();
+            setAuthentication(adminAId);
+
+            mockMvc.perform(put("/api/v1/teams/{teamId}/line/config", teamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"channelId\":\"ch-renamed\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.channelId").value("ch-renamed"));
+
+            em.flush();
+            em.clear();
+            Object[] row = (Object[]) em.createNativeQuery(
+                            "SELECT channel_id, channel_secret_enc, channel_access_token_enc, "
+                                    + "webhook_secret, bot_user_id FROM line_bot_configs "
+                                    + "WHERE scope_type = 'TEAM' AND scope_id = :sid")
+                    .setParameter("sid", teamAId)
+                    .getSingleResult();
+            assertThat(row[0]).isEqualTo("ch-renamed");
+            assertThat((byte[]) row[1]).containsExactly(1, 2, 3);
+            assertThat((byte[]) row[2]).containsExactly(4, 5, 6);
+            assertThat(row[3]).isEqualTo(TEAM_A_WEBHOOK_SECRET);
+            assertThat(row[4]).isEqualTo("Ubot-a");
+        }
+
+        @Test
+        @DisplayName("他チームADMINのBOT設定の作成・更新・削除は403で、設定は変わらない")
+        void 他チームADMINのBOT設定変更は403() throws Exception {
+            setAuthentication(adminBId);
+            String url = "/api/v1/teams/" + teamAId + "/line/config";
+            for (MockHttpServletRequestBuilder req : List.of(post(url), put(url), delete(url))) {
+                mockMvc.perform(req.contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(botConfigBody())))
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            }
+            assertThat(liveChannelIds("TEAM", teamAId)).isEqualTo(List.of("ch-team-a"));
+        }
+
+        @Test
+        @DisplayName("一般メンバーのBOT設定削除は403で、設定は残る")
+        void 一般メンバーのBOT設定削除は403() throws Exception {
+            setAuthentication(memberAId);
+
+            mockMvc.perform(delete("/api/v1/teams/{teamId}/line/config", teamAId))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            assertThat(liveChannelIds("TEAM", teamAId)).isEqualTo(List.of("ch-team-a"));
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"channelSecret", "channelAccessToken"})
+        @DisplayName("秘密情報が未送信・空文字・空白だけの作成は400で、設定を作らない")
+        void 秘密情報なしの作成は400(String field) throws Exception {
+            setAuthentication(adminBId);
+            for (String value : Arrays.asList(null, "", "   ")) {
+                Map<String, Object> body = botConfigBody();
+                if (value == null) {
+                    body.remove(field);
+                } else {
+                    body.put(field, value);
+                }
+                mockMvc.perform(post("/api/v1/teams/{teamId}/line/config", teamBId)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(body)))
+                        .andExpect(status().isBadRequest());
+                assertThat(liveChannelIds("TEAM", teamBId)).isEmpty();
+            }
+        }
+
+        @Test
+        @DisplayName("削除して作り直すと新しいURLになり、新URLのイベントは処理され、旧URLのイベントは処理されない")
+        void 削除後の再作成で新しいURLになる() throws Exception {
+            // seed の資格情報は復号できずイベント処理まで進まないので、最初の設定も API で作る
+            setAuthentication(adminBId);
+            String oldUrl = createTeamBConfig();
+
+            // 対照: 削除前は旧URLのイベントが処理される
+            receiveMessage(oldUrl, "削除前");
+            assertThat(inboundTexts()).isEqualTo(List.of("削除前"));
+
+            mockMvc.perform(delete("/api/v1/teams/{teamId}/line/config", teamBId))
+                    .andExpect(status().isNoContent());
+            String newUrl = createTeamBConfig();
+            assertThat(newUrl).startsWith(baseUrl + WEBHOOK_PATH).isNotEqualTo(oldUrl);
+
+            receiveMessage(newUrl, "新URL");
+            receiveMessage(oldUrl, "旧URL");
+            assertThat(inboundTexts()).isEqualTo(List.of("削除前", "新URL"));
+        }
+
+        private String createTeamBConfig() throws Exception {
+            return webhookUrlOf(mockMvc.perform(post("/api/v1/teams/{teamId}/line/config", teamBId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(botConfigBody())))
+                    .andExpect(status().isCreated())
+                    .andReturn());
+        }
+
+        /** LINE からのメッセージイベントを送る（replyToken を付けないので自動応答の外部通信は起きない）。 */
+        private void receiveMessage(String url, String text) throws Exception {
+            mockMvc.perform(post(URI.create(url).getRawPath())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"events\":[{\"type\":\"message\",\"source\":{\"userId\":\"U1\"},"
+                            + "\"message\":{\"type\":\"text\",\"text\":\"" + text + "\"}}]}"));
+        }
+
+        /** teamB の設定（削除済みを含む）で処理されたメッセージ本文。 */
+        private List<?> inboundTexts() {
+            em.flush();
+            return em.createNativeQuery("SELECT l.content_summary FROM line_message_logs l "
+                            + "JOIN line_bot_configs c ON c.id = l.line_bot_config_id "
+                            + "WHERE c.scope_type = 'TEAM' AND c.scope_id = :sid "
+                            + "AND l.direction = 'INBOUND' AND l.message_type = 'TEXT' ORDER BY l.id")
+                    .setParameter("sid", teamBId)
+                    .getResultList();
+        }
+
+        @Test
+        @DisplayName("組織ADMINは作成・取得・更新でwebhookUrlを受け取り、更新でもURLは変わらない")
+        void 組織ADMINの作成取得更新はURLを返す() throws Exception {
+            setAuthentication(orgAdminId);
+            String body = objectMapper.writeValueAsString(botConfigBody());
+
+            String created = webhookUrlOf(mockMvc.perform(post("/api/v1/organizations/{orgId}/line/config", orgId)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.scopeType").value("ORGANIZATION"))
+                    .andReturn());
+            assertThat(created).startsWith(baseUrl + WEBHOOK_PATH);
+            assertThat(created.substring((baseUrl + WEBHOOK_PATH).length())).matches("[0-9a-f]{64}");
+
+            mockMvc.perform(get("/api/v1/organizations/{orgId}/line/config", orgId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.webhookUrl").value(created));
+
+            mockMvc.perform(put("/api/v1/organizations/{orgId}/line/config", orgId)
+                            .contentType(MediaType.APPLICATION_JSON).content("{\"channelId\":\"ch-org-renamed\"}"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.channelId").value("ch-org-renamed"))
+                    .andExpect(jsonPath("$.data.webhookUrl").value(created));
+        }
+
+        @Test
+        @DisplayName("組織の一般メンバーのBOT設定の作成・取得・更新・削除は403で、設定は変わらない")
+        void 組織の一般メンバーは403() throws Exception {
+            insertLineBotConfig("ORGANIZATION", orgId, "ch-org", "wh-org-secret-0001", orgAdminId);
+            setAuthentication(orgMemberId);
+            String url = "/api/v1/organizations/" + orgId + "/line/config";
+            for (MockHttpServletRequestBuilder req : List.of(post(url), get(url), put(url), delete(url))) {
+                mockMvc.perform(req.contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(botConfigBody())))
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            }
+            assertThat(liveChannelIds("ORGANIZATION", orgId)).isEqualTo(List.of("ch-org"));
+        }
+
+        /** 削除されていない設定の channel_id。 */
+        private List<?> liveChannelIds(String scopeType, Long scopeId) {
+            em.flush();
+            return em.createNativeQuery("SELECT channel_id FROM line_bot_configs "
+                            + "WHERE scope_type = :st AND scope_id = :sid AND deleted_at IS NULL")
+                    .setParameter("st", scopeType)
+                    .setParameter("sid", scopeId)
+                    .getResultList();
         }
 
         @Test
@@ -332,12 +588,16 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
     // リクエストボディ組み立て
     // ═════════════════════════════════════════════════════════════════════
 
-    private Map<String, Object> botConfigBody(String webhookSecret) {
+    private String webhookUrlOf(MvcResult result) throws Exception {
+        return objectMapper.readTree(result.getResponse().getContentAsByteArray())
+                .path("data").path("webhookUrl").asText();
+    }
+
+    private Map<String, Object> botConfigBody() {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("channelId", "ch-contract");
         body.put("channelSecret", "channel-secret-raw");
         body.put("channelAccessToken", "channel-access-token-raw");
-        body.put("webhookSecret", webhookSecret);
         body.put("notificationEnabled", true);
         return body;
     }
@@ -419,6 +679,19 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
                 .setParameter("name", name)
                 .executeUpdate();
         return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
+                .setParameter("name", name)
+                .getSingleResult()).longValue();
+    }
+
+    private Long insertOrganization(String name) {
+        em.createNativeQuery(
+                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
+                                + "supporter_enabled, version, slug, created_at, updated_at) "
+                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
+                                + "CONCAT('linec-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                .setParameter("name", name)
+                .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
                 .setParameter("name", name)
                 .getSingleResult()).longValue();
     }

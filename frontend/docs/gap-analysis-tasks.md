@@ -19,7 +19,7 @@
 |--------|--------|------|
 | `app/pages/teams/[id]/anniversaries.vue` | 記念日管理 | チームの記念日（設立記念等）を登録・リマインド通知。年次繰り返し対応 |
 | `app/pages/teams/[id]/coin-toss.vue` | コイントス・抽選ツール | コイン/サイコロ/カスタム選択肢の3モード。結果をチャットに共有可能 |
-| `app/pages/teams/[id]/duties.vue` | 当番ローテーション管理 | 日次/週次/月次の当番ローテーション。メンバー割り当て・有効/無効切替 |
+| `app/pages/teams/[id]/duties.vue` | 当番ローテーション管理 | 日次/週次の当番ローテーション。メンバー割り当て・有効/無効切替 |
 | `app/pages/teams/[id]/presence.vue` | 在席管理 | メンバーの外出/帰着ステータス追跡。行き先・帰着予定時刻・履歴・統計 |
 | `app/pages/teams/[id]/shopping-lists.vue` | 買い物リスト | 複数リスト管理、テンプレート、チェックボックス、数量・メモ、アーカイブ |
 
@@ -395,16 +395,7 @@ CMP-260909-1141 の項を参照）。）
 
 ### Task 7-7: 消費税設定UI
 
-**README仕様** (L759):
-> 税名称・税率・表示方式（税込/税抜）の設定
-
-**作成すべきファイル**: `app/pages/admin/tax-settings.vue`
-
-**機能要件**:
-- 税率一覧（名称・税率%・有効/無効）
-- 新規追加・編集
-- `is_included_in_price` フラグ切替（税込表示/税抜表示）
-- 複数税率対応
+**廃止**（CMP-261224-1648）: 画面 `/admin/tax-settings` は削除した。税率は `/system-admin/price-revisions`（価格改定）の税コードで管理する。
 
 ---
 

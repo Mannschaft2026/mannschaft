@@ -15,6 +15,7 @@ const props = defineProps<{
 }>()
 
 const { userTimezone } = useDatetime()
+const { t } = useI18n()
 
 /** 表示用にフォーマットした送信日時（YYYY-MM-DD HH:mm）。 */
 const sentAtLabel = computed<string>(() => {
@@ -27,7 +28,7 @@ const sentAtLabel = computed<string>(() => {
 
 const reminderTooltip = computed<string | null>(() => {
   if (props.status.reminderCount >= 1) {
-    return `主催者に${props.status.reminderCount}回リマインド済み`
+    return t('event.page.notice.reminded', { count: props.status.reminderCount })
   }
   return null
 })

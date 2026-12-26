@@ -109,8 +109,8 @@ jobs:
         run: npm run lint
 
       - name: Type check
-        # 8GB ではヒープ不足。11GB で全型検査が完走し、ピーク RSS は約 9GB。
-        # 公開 ubuntu-latest の 16GB RAM 内に収める。
+        # 全体型検査は 8 GiB の old space 上限に達するため、11 GiB を確保する。
+        # 16 GiB のランナー上で、残りは Node のヒープ外メモリと OS 用に残す。
         run: npm run typecheck
         env:
           NODE_OPTIONS: --max-old-space-size=11264

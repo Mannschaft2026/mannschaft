@@ -31,7 +31,7 @@ final class PatrolDelegations {
         DENY,
         /** ロールだけで許可（契約表 §1.2。{@code isAdminOrAbove} などで権限名を見ない）。③から外し、許可を確かめる。 */
         ROLE,
-        /** 本番 seed の DEPUTY_ADMIN {@code is_default=1}（B 型の {@code MANAGE_CONTENT}・{@code SEND_NOTIFICATION}）で許可。③から外す。 */
+        /** 本番 seed の DEPUTY_ADMIN {@code is_default=1}（B 型の {@code SEND_NOTIFICATION}）で許可。③から外す。 */
         DEFAULT
     }
 

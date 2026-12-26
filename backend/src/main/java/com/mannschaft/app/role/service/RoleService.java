@@ -782,6 +782,26 @@ public class RoleService {
     }
 
     /**
+     * 指定チームの「ADMIN、または指定権限を権限グループで委任された DEPUTY_ADMIN」のユーザー ID 一覧
+     * （CMP-261224-1218。{@link #getAdminAndPermittedDeputyUserIdsByTeamId} と違い副管理者の既定付与を数えない）。
+     */
+    public List<Long> getAdminAndDelegatedDeputyUserIdsByTeamId(Long teamId, String permissionName) {
+        LinkedHashSet<Long> ids = new LinkedHashSet<>(
+                userRoleRepository.findActiveAdminUserIdsByTeamId(teamId));
+        ids.addAll(userRoleRepository.findDelegatedDeputyAdminUserIdsByTeamId(teamId, permissionName));
+        return new ArrayList<>(ids);
+    }
+
+    /** {@link #getAdminAndDelegatedDeputyUserIdsByTeamId} の組織版。 */
+    public List<Long> getAdminAndDelegatedDeputyUserIdsByOrganizationId(Long organizationId, String permissionName) {
+        LinkedHashSet<Long> ids = new LinkedHashSet<>(
+                userRoleRepository.findActiveAdminUserIdsByOrganizationId(organizationId));
+        ids.addAll(userRoleRepository.findDelegatedDeputyAdminUserIdsByOrganizationId(organizationId,
+                permissionName));
+        return new ArrayList<>(ids);
+    }
+
+    /**
      * 指定チームで指定ロールを持つユーザー ID 一覧を返す。
      *
      * <p>Issue #2834 / CMP-056 第1群ロットB で追加。{@code social} ドメインの通知配送リスナー

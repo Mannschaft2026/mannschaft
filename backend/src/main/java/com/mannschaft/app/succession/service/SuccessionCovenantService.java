@@ -13,6 +13,7 @@ import com.mannschaft.app.resident.entity.ResidentRegistryEntity;
 import com.mannschaft.app.resident.repository.DwellingUnitRepository;
 import com.mannschaft.app.resident.repository.ResidentRegistryRepository;
 import com.mannschaft.app.succession.SuccessionErrorCode;
+import com.mannschaft.app.succession.dto.MonitoringConsentState;
 import com.mannschaft.app.succession.dto.SignCovenantRequest;
 import com.mannschaft.app.succession.dto.SuccessionCovenantResponse;
 import com.mannschaft.app.succession.entity.SuccessionCovenantEntity;
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -66,6 +68,9 @@ public class SuccessionCovenantService {
 
     /** 誓約 PDF の Content-Type。 */
     private static final String PDF_CONTENT_TYPE = "application/pdf";
+
+    /** 見守り同意の誓約区分。 */
+    private static final String MONITORING_CONSENT = "MONITORING_CONSENT";
 
     /** 誓約区分ごとの必須同意項目キー（ダークパターン回避）。 */
     private static final Map<String, Set<String>> REQUIRED_CONFIRMED_ITEMS = Map.of(
@@ -311,6 +316,27 @@ public class SuccessionCovenantService {
                 .stream()
                 .map(this::toResponse)
                 .toList();
+    }
+
+    /**
+     * 居住者の見守り同意（MONITORING_CONSENT 誓約）の状態を返す。
+     *
+     * <p>他ドメイン（residencestatus の訪問記録）からの越境呼び出しの受け口。誓約の本文・署名者は返さない。
+     * 操作者の権限と居住者の所属はここでは検査しない。呼び出し側が先に確かめること。</p>
+     *
+     * @param residentRegistryId 居住者台帳 ID
+     */
+    public MonitoringConsentState getMonitoringConsentState(Long residentRegistryId) {
+        List<SuccessionCovenantEntity> consents = covenantRepository
+                .findByResidentRegistryIdAndDeletedAtIsNull(residentRegistryId).stream()
+                .filter(c -> MONITORING_CONSENT.equals(c.getCovenantType()))
+                .toList();
+        UUID activeId = consents.stream()
+                .filter(c -> c.getRevokedAt() == null)
+                .max(Comparator.comparing(SuccessionCovenantEntity::getSignedAt))
+                .map(SuccessionCovenantEntity::getId)
+                .orElse(null);
+        return new MonitoringConsentState(activeId, activeId == null && !consents.isEmpty());
     }
 
     // ─────────────────────────────────────────────

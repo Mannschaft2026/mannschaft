@@ -1,4 +1,5 @@
 ﻿// @vitest-environment happy-dom
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, reactive, ref, type Ref } from 'vue'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
@@ -23,6 +24,13 @@ mockNuxtImport('useTimelineDigestApi', () => () => ({
   deleteDigest: vi.fn(),
   publishDigest: vi.fn(),
   regenerateDigest: vi.fn(),
+}))
+// 公開ボタンの出し分けは timeline-digest.publish-permission.spec.ts で検査する。
+mockNuxtImport('useRoleAccess', () => () => ({
+  isScopeAdmin: ref(true),
+  roleName: ref('ADMIN'),
+  can: () => true,
+  loadPermissions: vi.fn(),
 }))
 mockNuxtImport('useNotification', () => () => ({ error: mocks.notifyError, success: vi.fn() }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: mocks.markIfDenied }))
@@ -101,6 +109,8 @@ function detailDeferred() {
 }
 
 beforeEach(() => {
+  // 詳細の拒否で描く ScopeDeniedEntry がストアを読む（CMP-261010-1128。閉鎖状態は未取得なので「見つかりません」になる）
+  setActivePinia(createPinia())
   vi.clearAllMocks()
   mocks.list.mockReset()
   mocks.list.mockResolvedValue(empty())

@@ -66,8 +66,12 @@ public class CoinTossService {
         return ApiResponse.of(toResponse(coinTossResultRepository.save(entity), options));
     }
 
-    @Transactional
-    public ApiResponse<CoinTossResponse> share(Long teamId, Long id, Long userId) {
+    /**
+     * 共有しようとしている結果を、共有してよい人・状態であることを確かめて返す。
+     *
+     * <p>ここでは共有済みにしない。印を付けて投稿するのは {@link CoinTossShareFacade}（同時の要求はそこで弾く）。</p>
+     */
+    public CoinTossResponse getShareable(Long teamId, Long id, Long userId) {
         CoinTossResultEntity entity = coinTossResultRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(FamilyErrorCode.FAMILY_008));
         // 認可根治 Wave2-2C: entity 由来の teamId とパス teamId の不一致（BOLA）は存在秘匿のため 404
@@ -75,8 +79,7 @@ public class CoinTossService {
         scopeContentAccessGate.checkScopeContentAccess(userId, entity.getTeamId(), SCOPE_TYPE_TEAM);
         if (!entity.getUserId().equals(userId)) { throw new BusinessException(FamilyErrorCode.FAMILY_010); }
         if (Boolean.TRUE.equals(entity.getSharedToChat())) { throw new BusinessException(FamilyErrorCode.FAMILY_009); }
-        entity.markShared();
-        return ApiResponse.of(toResponse(entity, fromJson(entity.getOptions())));
+        return toResponse(entity, fromJson(entity.getOptions()));
     }
 
     public CursorPagedResponse<CoinTossResponse> getHistory(Long teamId, Long actorUserId, Long cursor, int limit) {

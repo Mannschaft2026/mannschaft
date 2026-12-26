@@ -55,19 +55,19 @@ function onSubmit() {
 <template>
   <Dialog
     v-model:visible="visible"
-    :header="props.decisionType === 'APPROVED' ? '承認' : '却下'"
+    :header="props.decisionType === 'APPROVED' ? $t('workflow.common.approve') : $t('workflow.common.reject')"
     :style="{ width: '440px' }"
     modal
   >
     <div class="flex flex-col gap-4">
       <p>
-        {{ props.decisionType === 'APPROVED' ? 'この申請を承認しますか？' : 'この申請を却下しますか？' }}
+        {{ props.decisionType === 'APPROVED' ? $t('workflow.decision.approve_confirm') : $t('workflow.decision.reject_confirm') }}
       </p>
 
       <!-- 電子印鑑選択（承認 + isSealRequired の場合のみ表示） -->
       <div v-if="showSealSelector">
         <label class="mb-1 block text-sm font-medium">
-          電子印鑑 <span class="text-red-500">*</span>
+          {{ $t('workflow.decision.seal') }} <span class="text-red-500">*</span>
         </label>
         <div v-if="loadingSeals" class="flex items-center gap-2 text-sm text-surface-500">
           <i class="pi pi-spin pi-spinner" /> {{ $t('button.loading') }}
@@ -78,7 +78,7 @@ function onSubmit() {
           :options="seals"
           option-label="displayText"
           option-value="sealId"
-          placeholder="印鑑を選択"
+          :placeholder="$t('workflow.decision.seal_placeholder')"
           class="w-full"
         >
           <template #option="{ option }">
@@ -93,19 +93,19 @@ function onSubmit() {
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">コメント</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('workflow.common.comment') }}</label>
         <Textarea
           v-model="decisionComment"
           rows="3"
           class="w-full"
-          placeholder="コメント（任意）"
+          :placeholder="$t('workflow.decision.comment_placeholder')"
         />
       </div>
     </div>
     <template #footer>
-      <Button label="キャンセル" text @click="visible = false" />
+      <Button :label="$t('button.cancel')" text @click="visible = false" />
       <Button
-        :label="props.decisionType === 'APPROVED' ? '承認' : '却下'"
+        :label="props.decisionType === 'APPROVED' ? $t('workflow.common.approve') : $t('workflow.common.reject')"
         :severity="props.decisionType === 'APPROVED' ? 'success' : 'danger'"
         :loading="submitting"
         :disabled="showSealSelector && !selectedSealId"

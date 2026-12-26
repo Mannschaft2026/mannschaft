@@ -11,9 +11,6 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public enum EquipmentRankingErrorCode implements ErrorCode {
 
-    /** ランキングデータが準備中（初回バッチ未実行）（503） */
-    RANKING_NOT_READY("ERANK_001", "ランキングデータが準備中です", Severity.WARN),
-
     /** 二重opt-out（409） */
     ALREADY_OPT_OUT("ERANK_002", "すでにオプトアウト済みです", Severity.WARN),
 

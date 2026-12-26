@@ -1,0 +1,108 @@
+{
+  "forms": {
+    "title": "Forms",
+    "manage_templates": "Manage templates",
+    "submission_count": "Submissions: {count}",
+    "submission_count_target": "Submissions: {count} / {target}",
+    "deadline_value": "Due: {date}",
+    "empty": "No published forms",
+    "my_submissions": "My submissions",
+    "templates_title": "Form templates",
+    "back_to_forms": "Back to forms",
+    "create_template": "New template",
+    "load_template_failed": "Failed to load the template",
+    "delete_failed": "Failed to delete",
+    "signature_clear": "Clear",
+    "column": {
+      "name": "Form name",
+      "description": "Description",
+      "status": "Status",
+      "submissions": "Submissions",
+      "deadline": "Due date",
+      "created": "Created",
+      "updated": "Updated",
+      "actions": "Actions",
+      "submitter": "Submitted by",
+      "attempts": "Times submitted"
+    },
+    "answer": {
+      "required": "{label} is required",
+      "updated": "Response updated",
+      "submitted": "Response submitted",
+      "edit_title": "Edit response",
+      "submit_title": "Submit response",
+      "select": "Please select",
+      "submit_now": "Submit immediately",
+      "submit": "Submit"
+    },
+    "submission": {
+      "user": "User #{id}",
+      "approved": "Submission approved",
+      "approve_failed": "Failed to approve",
+      "rejected": "Submission rejected",
+      "reject_failed": "Failed to reject",
+      "returned": "Submission returned for changes",
+      "return_failed": "Failed to return",
+      "delete_confirm": "Delete this submission?",
+      "deleted": "Submission deleted",
+      "approve": "Approve",
+      "reject": "Reject",
+      "return": "Return for changes",
+      "empty": "No submissions"
+    },
+    "submission_status": {
+      "DRAFT": "Draft",
+      "SUBMITTED": "Submitted",
+      "APPROVED": "Approved",
+      "REJECTED": "Rejected",
+      "RETURNED": "Returned"
+    },
+    "template": {
+      "all": "All",
+      "published": "Form published",
+      "publish_failed": "Failed to publish",
+      "closed": "Form closed",
+      "close_failed": "Failed to close the form",
+      "delete_confirm": "Delete this template?",
+      "deleted": "Template deleted",
+      "publish": "Publish",
+      "close": "Close form",
+      "empty": "No form templates"
+    },
+    "template_status": {
+      "DRAFT": "Draft",
+      "PUBLISHED": "Published",
+      "CLOSED": "Closed"
+    },
+    "editor": {
+      "name_required": "Form name is required",
+      "min_one": "Enter a value of 1 or more",
+      "updated": "Template updated",
+      "created": "Template created",
+      "edit_title": "Edit form template",
+      "create_title": "New form template",
+      "description_placeholder": "Describe the form",
+      "target_count": "Target submissions",
+      "max_per_user": "Max. submissions per person",
+      "requires_approval": "Requires approval",
+      "allow_edit": "Allow editing after submission",
+      "fields": "Fields",
+      "add_field": "Add field",
+      "field_number": "Field {number}",
+      "field_key": "Field key",
+      "field_label": "Label",
+      "required": "Required",
+      "placeholder": "Placeholder",
+      "no_fields": "No fields added"
+    },
+    "field_type": {
+      "TEXT": "Text",
+      "TEXTAREA": "Multi-line text",
+      "NUMBER": "Number",
+      "DATE": "Date",
+      "SELECT": "Selection",
+      "CHECKBOX": "Checkbox",
+      "FILE": "File"
+    }
+  }
+}

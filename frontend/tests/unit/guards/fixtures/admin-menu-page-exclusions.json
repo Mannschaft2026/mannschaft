@@ -97,11 +97,6 @@
       "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
     },
     {
-      "path": "/admin/tax-settings",
-      "category": "operator-only",
-      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
-    },
-    {
       "path": "/admin/templates",
       "category": "operator-only",
       "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"

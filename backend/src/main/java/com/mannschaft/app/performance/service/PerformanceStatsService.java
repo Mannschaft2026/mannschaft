@@ -26,6 +26,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -71,6 +72,8 @@ public class PerformanceStatsService {
         } else {
             metrics = metricService.getActiveMetrics(teamId);
         }
+        // F07.2「MEMBER の閲覧制限」: メンバー非公開の指標は管理者以外の応答に含めない（metricId 指定でも同じ）
+        metrics = PerformanceMetricViewScope.resolve(scopeContentAccessGate, actorUserId, teamId).filter(metrics);
 
         LocalDate from = dateFrom != null ? dateFrom : LocalDate.now().minusMonths(3);
         LocalDate to = dateTo != null ? dateTo : LocalDate.now();
@@ -120,7 +123,8 @@ public class PerformanceStatsService {
             metricStats.add(new TeamStatsResponse.MetricStats(
                     metric.getId(), metric.getName(), metric.getUnit(),
                     metric.getAggregationType().name(),
-                    teamTotal, teamAvg, metric.getTargetValue(), achievementRate, ranking));
+                    teamTotal, teamAvg, getBestValue(metric.getAggregationType(), records), records.size(),
+                    metric.getTargetValue(), achievementRate, ranking));
         }
 
         return new TeamStatsResponse(metricStats, new TeamStatsResponse.Period(from, to));
@@ -141,7 +145,10 @@ public class PerformanceStatsService {
         // 閲覧系: checkMembership。特定メンバー（userIdパス）の成績・健康関連データの越境を防ぐ。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
+        // 本人と管理者以外には、メンバー非公開の指標を含めない
+        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
+                .resolveForMember(scopeContentAccessGate, actorUserId, teamId, userId)
+                .filter(metricService.getActiveMetrics(teamId));
         LocalDate from = dateFrom != null ? dateFrom : LocalDate.now().minusMonths(3);
         LocalDate to = dateTo != null ? dateTo : LocalDate.now();
 
@@ -181,16 +188,9 @@ public class PerformanceStatsService {
             }
 
             // personal best
-            MemberPerformanceResponse.PersonalBest personalBest = null;
-            if (metric.getAggregationType() != AggregationType.LATEST) {
-                PerformanceRecordEntity bestRecord = switch (metric.getAggregationType()) {
-                    case MIN -> records.stream().min(Comparator.comparing(PerformanceRecordEntity::getValue)).orElse(null);
-                    default -> records.stream().max(Comparator.comparing(PerformanceRecordEntity::getValue)).orElse(null);
-                };
-                if (bestRecord != null) {
-                    personalBest = new MemberPerformanceResponse.PersonalBest(bestRecord.getValue(), bestRecord.getRecordedDate());
-                }
-            }
+            MemberPerformanceResponse.PersonalBest personalBest = findBestRecord(metric.getAggregationType(), records)
+                    .map(best -> new MemberPerformanceResponse.PersonalBest(best.getValue(), best.getRecordedDate()))
+                    .orElse(null);
 
             // trend: group by month
             Map<String, List<PerformanceRecordEntity>> byMonth = records.stream()
@@ -342,7 +342,10 @@ public class PerformanceStatsService {
         // 閲覧系: checkMembership。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
+        // 管理者以外には、メンバー非公開の指標の記録を含めない（下の metricMap による絞り込みで記録ごと落ちる）
+        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
+                .resolve(scopeContentAccessGate, actorUserId, teamId)
+                .filter(metricService.getActiveMetrics(teamId));
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
                 .collect(Collectors.toMap(PerformanceMetricEntity::getId, m -> m));
 
@@ -390,7 +393,10 @@ public class PerformanceStatsService {
         // 閲覧系: checkMembership。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
+        // 管理者以外には、メンバー非公開の指標の記録を含めない（下の metricMap による絞り込みで記録ごと落ちる）
+        List<PerformanceMetricEntity> metrics = PerformanceMetricViewScope
+                .resolve(scopeContentAccessGate, actorUserId, teamId)
+                .filter(metricService.getActiveMetrics(teamId));
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
                 .collect(Collectors.toMap(PerformanceMetricEntity::getId, m -> m));
 
@@ -424,6 +430,24 @@ public class PerformanceStatsService {
                 .toList();
 
         return new SchedulePerformanceResponse(null, "Activity#" + activityId, recordedDate, members);
+    }
+
+    /**
+     * 最高の記録（MIN 指標は最小、LATEST 指標は「最高」の概念が無いので空、それ以外は最大）。
+     * 個人の personalBest とチームの teamBest で共有する。
+     */
+    private static Optional<PerformanceRecordEntity> findBestRecord(AggregationType type,
+                                                                    List<PerformanceRecordEntity> records) {
+        Comparator<PerformanceRecordEntity> byValue = Comparator.comparing(PerformanceRecordEntity::getValue);
+        return switch (type) {
+            case LATEST -> Optional.empty();
+            case MIN -> records.stream().min(byValue);
+            default -> records.stream().max(byValue);
+        };
+    }
+
+    private static BigDecimal getBestValue(AggregationType type, List<PerformanceRecordEntity> records) {
+        return findBestRecord(type, records).map(PerformanceRecordEntity::getValue).orElse(null);
     }
 
     /**

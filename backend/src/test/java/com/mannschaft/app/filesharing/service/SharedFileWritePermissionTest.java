@@ -44,6 +44,7 @@ import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
  * CMP-261222-1336: 共有ファイルの書き込み認可 {@link SharedFolderAccessGuard#authorizeFileWrite} と、
@@ -95,17 +96,21 @@ class SharedFileWritePermissionTest {
         @Test
         @DisplayName("ADMIN・DEPUTY_ADMIN は在籍判定・権限判定をせずに許可（user_roles のみの管理者を越境と誤判定しない）")
         void adminIsAllowed() {
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            // CMP-261224-2206: 管理者判定は親チーム上限つきの区分 (b)（isScopeAdminOrAboveWithoutExemption）
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             assertThatCode(() -> guard.authorizeFileWrite(team(1L), USER_ID, FileSharingErrorCode.FOLDER_NOT_FOUND))
                     .doesNotThrowAnyException();
-            verifyNoInteractions(scopeContentAccessGate);
+            // 管理者判定のほかに在籍判定・権限判定をしない
+            verify(scopeContentAccessGate).isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM");
+            verifyNoMoreInteractions(scopeContentAccessGate);
+            verifyNoInteractions(accessControlService);
         }
 
         @Test
         @DisplayName("中身を見られない者（非所属者・他チーム・チームロールの無い SYSTEM_ADMIN・在籍の無いゲスト）は渡された秘匿コード。ロールは見ない")
         void outsiderIsConcealed() {
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.authorizeFileWrite(team(1L), USER_ID, FileSharingErrorCode.FOLDER_NOT_FOUND))
@@ -119,7 +124,7 @@ class SharedFileWritePermissionTest {
         @Test
         @DisplayName("組織でもロールの無い利用者（旧実装で素通りした型）は秘匿コードで拒否される")
         void organizationOutsiderIsConcealed() {
-            given(accessControlService.isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, ORG_ID, "ORGANIZATION"))
                     .willReturn(false);
 
@@ -130,7 +135,7 @@ class SharedFileWritePermissionTest {
         @Test
         @DisplayName("見られるサポーターは FILE_SHARING_015（旧実装は MEMBER 以外を素通しさせていた）")
         void supporterIsForbidden() {
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.resolveEffectiveRoleName(USER_ID, TEAM_ID, "TEAM")).willReturn("SUPPORTER");
 
@@ -141,7 +146,7 @@ class SharedFileWritePermissionTest {
         @Test
         @DisplayName("MANAGE_FILES の無い MEMBER は FILE_SHARING_015、ある MEMBER は許可")
         void memberDependsOnManageFiles() {
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(accessControlService.resolveEffectiveRoleName(USER_ID, TEAM_ID, "TEAM")).willReturn("MEMBER");
             given(accessControlService.hasPermission(USER_ID, TEAM_ID, "TEAM", "MANAGE_FILES")).willReturn(false, true);

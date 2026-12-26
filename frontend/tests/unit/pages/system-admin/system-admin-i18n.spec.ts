@@ -274,4 +274,40 @@ describe('システム管理画面の表示言語', () => {
     await mount(IncidentBannersPage)
     expect(text()).toContain(period)
   })
+
+  it.each([
+    { locale: 'ja', loading: '読み込み中...', previous: '前へ', next: '次へ', edit: '編集', root: 'なし（ルート）' },
+    { locale: 'en', loading: 'Loading...', previous: 'Previous', next: 'Next', edit: 'Edit', root: 'None (Root)' },
+  ] as const)('$locale: 送信キューの読み込み中とページ送り・バナーの編集ボタン・親カテゴリの「なし」', async ({ locale, loading, previous, next, edit, root }) => {
+    await useNuxtApp().$i18n.setLocale(locale)
+    const { t } = useNuxtApp().$i18n
+    let finish: (value: unknown) => void = () => {}
+    api.fetchMetrics.mockResolvedValue({ data: null })
+    api.fetchList.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    await mount(EmailOutboxPage)
+    expect(text()).toContain(loading)
+    expect(text()).not.toContain(t('email_outbox.load_failed'))
+    finish({ data: [mail], meta: { total: 45, page: 1, size: 20, totalPages: 3 } })
+    await flushPromises()
+    expect(text()).not.toContain(loading)
+    const pager = wrapper!.findAll('button').filter((b) => b.find('.pi-chevron-left, .pi-chevron-right').exists())
+    expect(pager.map((b) => b.attributes('aria-label'))).toEqual([previous, next])
+    expect(pager[0]!.text()).toBe(previous)
+
+    api.fetchList.mockResolvedValue({ data: [{ id: 'b', level: 'INFO', published: false, translations: [] }], meta: { total: 1 } })
+    await mount(IncidentBannersPage)
+    expect(wrapper!.find('tbody .pi-pencil').element.closest('button')!.textContent!.trim()).toBe(edit)
+
+    api.fetchAdminCategories.mockResolvedValue([category])
+    await mount(VillageCategoriesPage)
+    const parent = () => {
+      const label = dialog().querySelector('.p-select-label')!
+      return [label.textContent!.trim(), label.getAttribute('aria-label')]
+    }
+    await click('header .pi-plus')
+    expect(parent()).toEqual([root, root])
+    await mount(VillageCategoriesPage)
+    await click('tbody .pi-pencil')
+    expect(parent()).toEqual([root, root])
+  })
 })

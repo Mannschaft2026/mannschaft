@@ -215,6 +215,42 @@ class ScheduleEventCategoryServiceTest {
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ScheduleEventCategoryErrorCode.CATEGORY_LIMIT_EXCEEDED);
         }
+
+        @Test
+        @DisplayName("チームカテゴリ作成_休日区分省略_falseになる")
+        void チームカテゴリ作成_休日区分省略_falseになる() {
+            // given
+            given(categoryRepository.existsByTeamIdAndName(TEAM_ID, "休業日")).willReturn(false);
+            given(categoryRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
+            given(categoryRepository.save(any(ScheduleEventCategoryEntity.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+
+            CreateCategoryData data = new CreateCategoryData("休業日", "#6B7280", null, null, null);
+
+            // when
+            ScheduleEventCategoryEntity result = categoryService.createTeamCategory(TEAM_ID, data);
+
+            // then
+            assertThat(result.getIsDayOffCategory()).isFalse();
+        }
+
+        @Test
+        @DisplayName("チームカテゴリ作成_休日区分true_trueのまま")
+        void チームカテゴリ作成_休日区分true_trueのまま() {
+            // given
+            given(categoryRepository.existsByTeamIdAndName(TEAM_ID, "休業日")).willReturn(false);
+            given(categoryRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
+            given(categoryRepository.save(any(ScheduleEventCategoryEntity.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+
+            CreateCategoryData data = new CreateCategoryData("休業日", "#6B7280", null, true, null);
+
+            // when
+            ScheduleEventCategoryEntity result = categoryService.createTeamCategory(TEAM_ID, data);
+
+            // then
+            assertThat(result.getIsDayOffCategory()).isTrue();
+        }
     }
 
     // ========================================
@@ -242,6 +278,42 @@ class ScheduleEventCategoryServiceTest {
             // then
             assertThat(result.getName()).isEqualTo("研修");
             assertThat(result.getOrganizationId()).isEqualTo(ORG_ID);
+        }
+
+        @Test
+        @DisplayName("組織カテゴリ作成_休日区分省略_falseになる")
+        void 組織カテゴリ作成_休日区分省略_falseになる() {
+            // given
+            given(categoryRepository.existsByOrganizationIdAndName(ORG_ID, "休業日")).willReturn(false);
+            given(categoryRepository.findByOrganizationIdOrderBySortOrder(ORG_ID)).willReturn(List.of());
+            given(categoryRepository.save(any(ScheduleEventCategoryEntity.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+
+            CreateCategoryData data = new CreateCategoryData("休業日", "#6B7280", null, null, null);
+
+            // when
+            ScheduleEventCategoryEntity result = categoryService.createOrgCategory(ORG_ID, data);
+
+            // then
+            assertThat(result.getIsDayOffCategory()).isFalse();
+        }
+
+        @Test
+        @DisplayName("組織カテゴリ作成_休日区分true_trueのまま")
+        void 組織カテゴリ作成_休日区分true_trueのまま() {
+            // given
+            given(categoryRepository.existsByOrganizationIdAndName(ORG_ID, "休業日")).willReturn(false);
+            given(categoryRepository.findByOrganizationIdOrderBySortOrder(ORG_ID)).willReturn(List.of());
+            given(categoryRepository.save(any(ScheduleEventCategoryEntity.class)))
+                    .willAnswer(invocation -> invocation.getArgument(0));
+
+            CreateCategoryData data = new CreateCategoryData("休業日", "#6B7280", null, true, null);
+
+            // when
+            ScheduleEventCategoryEntity result = categoryService.createOrgCategory(ORG_ID, data);
+
+            // then
+            assertThat(result.getIsDayOffCategory()).isTrue();
         }
     }
 

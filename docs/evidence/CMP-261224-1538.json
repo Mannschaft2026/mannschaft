@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1538",
+  "scope": "app",
+  "implementation": {
+    "pr": 6350,
+    "sha": "146b18d3250988c34a09326a037d0042eaf86f39"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ADMIN が画面からテンプレートを作成・編集・並べ替え・有効化でき、編集で既存の値が消えない",
+      "tests": [
+        {
+          "name": "AC-1 作成→並べ替えて編集→有効化。送った値がすべて残り、並びは sortOrder どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingTemplateContractIT.java"
+        },
+        {
+          "name": "AC-1 PUT は全置換: 期限・リマインドを null にすると未設定へ戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingTemplateContractIT.java"
+        },
+        {
+          "name": "作成: 並び順から sortOrder を振り、空の期限は null で送る",
+          "evidence": "frontend/tests/unit/pages/onboarding-contract.spec.ts"
+        },
+        {
+          "name": "ADMIN にはリンクが出る",
+          "evidence": "frontend/tests/unit/components/TeamSidebarOnboarding.spec.ts"
+        },
+        {
+          "name": "1-チーム: サイドバーから入り、作成・並べ替え・編集・期限を空に戻す・有効化",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1538-onboarding.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "標準プリセット5種すべてから作成でき、メンバーが最後まで完了できる",
+      "tests": [
+        {
+          "name": "AC-2 標準プリセット 5 種（V11.125 の実データ）すべてから作成し、加入したメンバーが最後まで完了して COMPLETED になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingAutoStartIT.java"
+        },
+        {
+          "name": "プリセット: 全項目とステップが入り、presetId を送る",
+          "evidence": "frontend/tests/unit/pages/onboarding-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "加入で進捗が1件だけ作られ、再加入でも重複しない。サポーターは対象外で、有効なテンプレートがなければ何も起きない",
+      "tests": [
+        {
+          "name": "AC-3 加入で進捗が 1 件でき、重複イベント・退会後の再加入でも 1 件のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingAutoStartIT.java"
+        },
+        {
+          "name": "AC-3 サポーターは 0 件（招待の監査が JOINED を出す経路でも）、有効なテンプレートなしは 0 件でエラーなし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingAutoStartIT.java"
+        },
+        {
+          "name": "3-招待の画面から加入→退会（画面）→再加入で進捗は1件のまま",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1538-onboarding.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "自分の画面にチーム・組織名、ステップ名、完了ボタンが出る。順序強制中は先のステップを完了できない",
+      "tests": [
+        {
+          "name": "AC-4 自分の一覧にスコープ名・テンプレート名・ステップ名・完了可否が出て、順に完了すると COMPLETED になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingProgressContractIT.java"
+        },
+        {
+          "name": "スコープ名・歓迎文・ステップ名・完了ボタンを出す",
+          "evidence": "frontend/tests/unit/pages/onboarding-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "管理者の一覧に、氏名と進捗が21人目以降も出る",
+      "tests": [
+        {
+          "name": "AC-5 管理者一覧: 実名、21人目以降、状態の絞り込みは全件、同じ開始時刻は id 降順、退会者の氏名は null",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingProgressContractIT.java"
+        },
+        {
+          "name": "5-実名と進捗が出て、21人以上をページ送りし、状態で絞り込める",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1538-onboarding.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "他人の進捗や別テンプレートのステップは404、一般メンバーと部外者は管理 API を使えない",
+      "tests": [
+        {
+          "name": "AC-6 他人の進捗は一覧に出ず 404、別テンプレートのステップは本人・管理者とも 404 ONBOARDING_002",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingProgressContractIT.java"
+        },
+        {
+          "name": "AC-6 一般メンバー・サポーター・部外者・SYSTEM_ADMIN は管理 API を使えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingProgressContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "0件、文字数の上限ちょうどと+1、完了ボタンの連打で壊れない",
+      "tests": [
+        {
+          "name": "AC-7 同じステップの同時完了は 200 と 409 ONBOARDING_009 で、完了数は 1 だけ増える（最後のステップでも同じ）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingProgressContractIT.java"
+        },
+        {
+          "name": "AC-7 ステップ0件の有効化は 400 ONBOARDING_006 で、下書きのまま残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingTemplateContractIT.java"
+        },
+        {
+          "name": "AC-7 文字数: 上限ちょうどは 201、+1 は 400（作成・更新とも）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingTemplateContractIT.java"
+        },
+        {
+          "name": "4-ロック案内・完了ボタンの連打",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1538-onboarding.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "件数が増えても、一覧の問い合わせ回数が増えない",
+      "tests": [
+        {
+          "name": "AC-8 自分の一覧（チーム・組織・テンプレートがそれぞれ別）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingQueryCountIT.java"
+        },
+        {
+          "name": "AC-8 管理者の進捗一覧とテンプレート一覧",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingQueryCountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "プロフィールの手順は、表示名と画像の両方がそろったときに自動で完了する",
+      "tests": [
+        {
+          "name": "AC-9 画像が無いと始めても完了せず、画像の登録がコミットされると全スコープの進捗で完了する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingAutoStartIT.java"
+        },
+        {
+          "name": "AC-9 開始直後・前のステップの完了直後・リセット直後に完了し、順序強制で前が未完了なら完了しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/onboarding/OnboardingAutoStartIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51792151253
+    },
+    {
+      "runId": 51792151208
+    },
+    {
+      "runId": 51792151161
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6350"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1538-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1538-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

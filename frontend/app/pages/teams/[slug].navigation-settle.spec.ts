@@ -115,6 +115,8 @@ const Shell = defineComponent({
 })
 const ChildPage = { template: '<div data-testid="child-page" />' }
 const NotFoundStub = { template: '<div data-testid="scope-not-found" />' }
+// CMP-261010-1128 AC-1128-30・40: 詳細の拒否では ScopeNotFound の代わりに入口判定の部品 ScopeDeniedEntry を描く（実描画は app/components/ScopeDeniedEntry.spec.ts）
+const DeniedEntryStub = { template: '<div data-testid="scope-denied-entry" />' }
 
 function setRoute(scope: string, slug: string, tail = 'info') {
   Object.assign(mocks.route.current, {
@@ -147,6 +149,7 @@ function mountShell(scope: 'organizations' | 'teams') {
         MemberPermissionSetupDialog: true,
         DashboardErrorState: true,
         ScopeNotFound: NotFoundStub,
+        ScopeDeniedEntry: DeniedEntryStub,
       },
     },
   })
@@ -180,7 +183,8 @@ for (const scope of ['organizations', 'teams'] as const) {
         const wrapper = mountShell(scope)
         await settle()
 
-        expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+        expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+        expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
         expect(loadingEndCalls()).toBeGreaterThan(0)
         wrapper.unmount()
       })
@@ -214,7 +218,11 @@ for (const scope of ['organizations', 'teams'] as const) {
       const wrapper = mountShell(scope)
       await settle()
 
-      expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+      if (scope === 'organizations') {
+        expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+        expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
+      }
+      else expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
       expect(loadingEndCalls()).toBeGreaterThan(0)
       wrapper.unmount()
@@ -232,7 +240,8 @@ for (const scope of ['organizations', 'teams'] as const) {
 
       reject({ response: { status: 403 }, statusCode: 403 })
       await settle()
-      expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+      expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
       expect(featureRole()).toBeFalsy()
       wrapper.unmount()
     })
@@ -261,7 +270,8 @@ describe('teams シェル: 拒否のまま同じチームの別ページへ移�
     setRoute('teams', 'secret', 'members')
     await settle()
 
-    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="scope-denied-entry"]').exists(), 'CMP-261010-1128: 詳細の拒否は入口判定の部品 ScopeDeniedEntry').toBe(true)
+    expect(wrapper.find('[data-testid="scope-not-found"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="child-page"]').exists()).toBe(false)
     expect(loadingEndCalls()).toBeGreaterThan(first)
     wrapper.unmount()
