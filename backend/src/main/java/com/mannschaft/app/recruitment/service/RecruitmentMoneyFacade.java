@@ -210,8 +210,11 @@ public class RecruitmentMoneyFacade {
      */
     public CancellationPolicyResponse updatePolicy(
             Long policyId, Long userId, UpdateCancellationPolicyRequest request) {
-        PolicyMutationScope mutation = authorizePolicyMutation(policyId, userId);
-        return policyService.updatePolicy(policyId, request, mutation.scope(), mutation.generation());
+        PolicyMutationScope mutation = readPolicyMutationScope(policyId);
+        var scope = mutation.scope();
+        requireScopeAdmin(userId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
+        requirePolicyScopeAlive(scope);
+        return policyService.updatePolicy(policyId, request, scope, mutation.generation());
     }
 
     /**
@@ -221,19 +224,24 @@ public class RecruitmentMoneyFacade {
      * @param userId   操作者
      */
     public void archivePolicy(Long policyId, Long userId) {
-        PolicyMutationScope mutation = authorizePolicyMutation(policyId, userId);
-        policyService.archivePolicy(policyId, mutation.scope(), mutation.generation());
+        PolicyMutationScope mutation = readPolicyMutationScope(policyId);
+        var scope = mutation.scope();
+        requireScopeAdmin(userId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
+        requirePolicyScopeAlive(scope);
+        policyService.archivePolicy(policyId, scope, mutation.generation());
     }
 
-    /** 更新・削除に共通する認可前世代と、認可後の所有ドメイン PRIMARY による生存確認。 */
-    private PolicyMutationScope authorizePolicyMutation(Long policyId, Long userId) {
+    /** 対応スコープの論理削除世代を認可より先に記録する。 */
+    private PolicyMutationScope readPolicyMutationScope(Long policyId) {
         RecruitmentCancellationPolicyService.PolicyScope scope = policyService.resolvePolicyScope(policyId);
-        if (accessScopeName(scope.scopeType()) == null) {
-            requireScopeAdmin(userId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
-        }
+        long generation = accessScopeName(scope.scopeType()) == null ? 0L
+                : scopeLifecycleLockService.readGeneration(lifecycleKind(scope.scopeType()), scope.scopeId());
+        return new PolicyMutationScope(scope, generation);
+    }
+
+    /** 認可後、所有ドメインの PRIMARY で親スコープの生存を確かめる。 */
+    private void requirePolicyScopeAlive(RecruitmentCancellationPolicyService.PolicyScope scope) {
         ScopeLifecycleKind kind = lifecycleKind(scope.scopeType());
-        long generation = scopeLifecycleLockService.readGeneration(kind, scope.scopeId());
-        requireScopeAdmin(userId, scope.scopeType(), scope.scopeId(), RecruitmentErrorCode.LISTING_NOT_FOUND);
         boolean alive = (kind == ScopeLifecycleKind.TEAM
                 ? teamLifecycleQuery.readCommittedState(scope.scopeId())
                 : organizationLifecycleQuery.readCommittedState(scope.scopeId()))
@@ -241,10 +249,9 @@ public class RecruitmentMoneyFacade {
         if (!alive) {
             throw new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND);
         }
-        return new PolicyMutationScope(scope, generation);
     }
 
-    /** 業務 TX へ渡す、認可で確認済みのスコープと論理削除世代。 */
+    /** ポリシーのスコープと認可前の論理削除世代。 */
     private record PolicyMutationScope(RecruitmentCancellationPolicyService.PolicyScope scope, long generation) {
     }
 
