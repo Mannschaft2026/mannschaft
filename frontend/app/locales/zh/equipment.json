@@ -31,7 +31,7 @@
       "member": "借用人",
       "select_member": "选择成员",
       "quantity": "数量",
-      "due": "预计归还时间",
+      "due": "预计归还日期",
       "note": "备注",
       "assign": "借出",
       "history": "历史记录",

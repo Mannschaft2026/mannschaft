@@ -31,7 +31,7 @@
       "member": "Borrower",
       "select_member": "Select a member",
       "quantity": "Quantity",
-      "due": "Expected return",
+      "due": "Expected return date",
       "note": "Note",
       "assign": "Assign",
       "history": "History",

@@ -31,7 +31,7 @@
       "member": "Ausleiher",
       "select_member": "Mitglied auswählen",
       "quantity": "Anzahl",
-      "due": "Voraussichtliche Rückgabe",
+      "due": "Voraussichtliches Rückgabedatum",
       "note": "Notiz",
       "assign": "Ausleihen",
       "history": "Verlauf",

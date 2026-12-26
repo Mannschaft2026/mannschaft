@@ -28,6 +28,6 @@ onMounted(async () => {
       scope-not-found-on-denied
       @select="selectedEquipmentId = $event.id"
     />
-    <EquipmentDetail v-if="selectedEquipmentId !== null" scope-type="organization" :scope-id="orgSlug" :equipment-id="selectedEquipmentId" :can-manage="canManageScope" @close="selectedEquipmentId = null; listRef?.refresh()" />
+    <EquipmentDetail v-if="selectedEquipmentId !== null" scope-type="organization" :scope-id="orgSlug" :equipment-id="selectedEquipmentId" :can-manage="canManageScope" @changed="listRef?.refresh()" @close="selectedEquipmentId = null; listRef?.refresh()" />
   </div>
 </template>

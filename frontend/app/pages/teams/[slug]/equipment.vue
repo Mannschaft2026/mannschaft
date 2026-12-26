@@ -92,7 +92,7 @@ async function handleCreate() {
             <EquipmentTrending :team-id="teamSlug" />
           </div>
 
-          <EquipmentDetail v-if="selectedEquipmentId !== null" scope-type="team" :scope-id="teamSlug" :equipment-id="selectedEquipmentId" :can-manage="canManageScope" @close="selectedEquipmentId = null; listRef?.refresh()" />
+          <EquipmentDetail v-if="selectedEquipmentId !== null" scope-type="team" :scope-id="teamSlug" :equipment-id="selectedEquipmentId" :can-manage="canManageScope" @changed="listRef?.refresh()" @close="selectedEquipmentId = null; listRef?.refresh()" />
 
           <Dialog v-model:visible="showCreateDialog" modal :header="$t('teamBusiness.equipment.form.title')" :style="{ width: '28rem' }">
             <div class="flex flex-col gap-4 py-2">

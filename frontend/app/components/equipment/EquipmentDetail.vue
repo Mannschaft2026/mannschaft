@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { EquipmentHistory, EquipmentResponse } from '~/types/equipment'
 import type { MemberResponse } from '~/types/member'
+import { formatNumericLocalDate } from '~/utils/localDate'
 
 const props = defineProps<{ scopeType: 'team' | 'organization'; scopeId: string; equipmentId: number; canManage: boolean }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; changed: [] }>()
 const api = useApi()
 const auth = useAuthStore()
 const equipmentApi = useEquipmentApi()
@@ -25,7 +26,14 @@ const expectedReturnAt = ref('')
 const note = ref('')
 const returnNote = ref('')
 let requestId = 0
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const { formatDateTime } = useDatetime()
+
+// BE の LocalDateTime はサーバーの Asia/Tokyo 壁時計で返る。
+function formatAssignmentTime(value: string): string {
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}+09:00`
+  return formatDateTime(normalized) || value
+}
 
 async function refresh() {
   const id = ++requestId
@@ -80,6 +88,7 @@ async function mutate(action: () => Promise<unknown>, onSuccess: () => void) {
   try {
     await action()
     onSuccess()
+    emit('changed')
     await refresh()
   } catch (e) {
     const status = (e as { response?: { status?: number } }).response?.status
@@ -142,15 +151,15 @@ onBeforeUnmount(() => { requestId++ })
         <p v-else-if="!history.length">{{ $t('equipment.detail.empty') }}</p>
         <ul v-else class="flex flex-col gap-3">
           <li v-for="record in history" :key="record.assignmentId" class="rounded border border-surface-300 p-3">
-            <p>{{ record.assignedToDisplayName || members.find(m => m.userId === record.assignedToUserId)?.displayName || $t('equipment.detail.unknown_member') }} · {{ record.quantity }}</p>
-            <p>{{ $t('equipment.detail.assigned_at') }}: {{ record.assignedAt }}</p>
-            <p v-if="record.expectedReturnAt">{{ $t('equipment.detail.due') }}: {{ record.expectedReturnAt }}</p>
+            <p>{{ record.assignedToDisplayName || members.find(m => m.userId === record.assignedToUserId)?.displayName || (record.assignedToUserId === auth.user?.id ? auth.user?.fullName : null) || $t('equipment.detail.unknown_member') }} · {{ record.quantity }}</p>
+            <p>{{ $t('equipment.detail.assigned_at') }}: {{ formatAssignmentTime(record.assignedAt) }}</p>
+            <p v-if="record.expectedReturnAt">{{ $t('equipment.detail.due') }}: {{ formatNumericLocalDate(record.expectedReturnAt, locale) }}</p>
             <p v-if="record.note">{{ record.note }}</p>
-            <p v-if="record.returnedAt">{{ $t('equipment.detail.returned') }}: {{ record.returnedAt }}</p>
+            <p v-if="record.returnedAt">{{ $t('equipment.detail.returned') }}: {{ formatAssignmentTime(record.returnedAt) }}</p>
             <Button v-else-if="canManage || record.assignedToUserId === auth.user?.id" :data-testid="`equipment-return-${record.assignmentId}`" :label="$t('equipment.detail.return')" :loading="saving" :disabled="loading || needsRefresh || uncertain" @click="returnItem(record.assignmentId)" />
           </li>
         </ul>
-        <div class="mt-3 flex gap-2">
+        <div v-if="totalPages > 1" class="mt-3 flex gap-2">
           <Button :label="$t('equipment.detail.previous')" :disabled="page === 0 || loading" @click="changePage(page - 1)" />
           <span>{{ page + 1 }} / {{ Math.max(totalPages, 1) }}</span>
           <Button data-testid="equipment-next-page" :label="$t('equipment.detail.next')" :disabled="page + 1 >= totalPages || loading" @click="changePage(page + 1)" />
