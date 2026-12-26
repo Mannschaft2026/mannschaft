@@ -4,13 +4,14 @@
  * 不変条件: 入力を捨ててよいのは、対象が変わった・操作権限を失ったことが確定したときだけ（閉じる理由の対応表は
  * `useDialogDismissal`）。一覧や操作可否の取得の一時的な失敗は、どちらも確定していない。その間は `interrupted` にする。
  * 画面はダイアログを隠して（取得失敗の表示と再試行を操作できるようにする）入力を保ち、取り直せてから照合する。
+ * 権限喪失・対象消失（403・404）は一時的な失敗と必ず区別する（`loadError` は省けない）。
  */
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 import type { GrantState } from '~/composables/usePermissionGroupList'
 
 export function useDialogRetention(input: {
   loadFailed: Readonly<Ref<boolean>>
-  loadError?: Readonly<Ref<unknown>>
+  loadError: Readonly<Ref<unknown>>
   /** 一覧と同じ取得で確かめた操作可否（確かめていなければ undefined）。 */
   grant: () => GrantState | undefined
   /** 画面の外枠が操作権限の喪失を示している。 */
@@ -30,7 +31,7 @@ export function useDialogRetention(input: {
     const failed = input.loadFailed.value
     if (input.revoked?.()) return lost(failed)
     if (failed) {
-      const status = getLoadErrorHttpStatus(input.loadError?.value)
+      const status = getLoadErrorHttpStatus(input.loadError.value)
       if (status === 403 || status === 404) return lost(true)
       interrupted.value = true
       return

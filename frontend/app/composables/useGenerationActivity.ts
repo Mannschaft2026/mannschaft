@@ -15,6 +15,28 @@
  */
 export const LAPSED: unique symbol = Symbol('lapsed')
 
+/** 失効した要求の打ち切り。呼び出し側は失敗として示さない（要求が失効しているので、状態を書き換えない）。 */
+export class SupersededError extends Error {
+  constructor() {
+    super('失効した要求です')
+    this.name = 'SupersededError'
+  }
+}
+
+/**
+ * 「待ってから次を取る」連鎖の待ち口。不変条件: 失効した要求は、新しい通信を始めない。連鎖の各段は
+ * `await live(() => 取得)` で書く（始める前と終わった後に失効を確かめ、失効していれば `SupersededError` で打ち切る）。
+ * 番人 `tests/unit/pages/permission-groups.chain.spec.ts`。
+ */
+export function liveRequest(isSuperseded: () => boolean) {
+  return async function live<T>(start: () => PromiseLike<T> | T): Promise<T> {
+    if (isSuperseded()) throw new SupersededError()
+    const value = await start()
+    if (isSuperseded()) throw new SupersededError()
+    return value
+  }
+}
+
 export function useGenerationActivity() {
   const running = shallowReactive(new Map<string | number, symbol>())
   const waiting = new Set<() => void>()

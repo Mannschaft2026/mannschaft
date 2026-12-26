@@ -24,7 +24,7 @@ import { useDialogRetention, useRetainedRow } from '~/composables/useDialogReten
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
 import { useConsentBasis } from '~/composables/useConsentBasis'
 import { classifyGroupStaleness, STALE_MESSAGE_KEYS } from '~/utils/classifyStaleBaseline'
-import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
+import { LAPSED, useGenerationActivity, liveRequest, SupersededError } from '~/composables/useGenerationActivity'
 import { isReadableFingerprint, permissionCountSummary, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
@@ -126,13 +126,13 @@ const dismiss = useDialogDismissal()
 const editableRetry = useGenerationActivity()
 
 /** 一覧と操作可否は、同じ取り直しで揃える（権限が変わった後に古い操作を出し続けない）。 */
-async function fetchGroupsWithEditable() {
+async function fetchGroupsWithEditable(isSuperseded: () => boolean) {
   const scope = scopeKey()
   // 一覧の取得は操作可否も取り直す。先に始めた再確認は役目を引き継がれたので失効させる（進行中の表示も解く）。
   editableRetry.cancel()
   const [response, state] = await Promise.all([
     groupApi.getPermissionGroupsWithView(apiScope.value),
-    resolveEditable(),
+    resolveEditable(isSuperseded),
   ])
   return { view: response.view, data: { data: response.data.data, extra: { scope, state } } }
 }
@@ -144,6 +144,7 @@ const {
   loading,
   reloading: listReloading,
   loadFailed,
+  loadError,
   generation,
   load,
   refresh,
@@ -174,22 +175,25 @@ const memberRow = (userId: number): MemberRow => ({ ...memberScope(), userId })
  * 操作者が権限グループを操作できるかを BE に問い合わせる。未所属・403/404 は閲覧専用（readonly）。
  * 所属一覧・/me/permissions の取得が通信断・5xx 等で失敗したときは権限なしと区別して failed にする（握りつぶさない）。
  */
-async function resolveEditable(): Promise<Exclude<EditableState, 'checking'>> {
+async function resolveEditable(isSuperseded: () => boolean): Promise<Exclude<EditableState, 'checking'>> {
+  const live = liveRequest(isSuperseded)
   const type = apiScopeType.value === 'TEAM' ? 'team' : 'organization'
   const scope = scopeKey()
   const isSameScope = captureScope(scopeKey)
   try {
-    const affiliation = await findMyAffiliation(type, String(apiScopeId.value))
+    const affiliation = await live(() => findMyAffiliation(type, String(apiScopeId.value)))
     if (!affiliation) return 'readonly'
     // 切替前の応答の slug を、切替先のものとして登録しない。
     if (isSameScope()) adminSlug.value = { scope, slug: affiliation.slug }
     const base = type === 'team' ? 'teams' : 'organizations'
-    const res = await api<{ data: { canGrantAdminOnlyPermissions?: boolean } }>(
+    const res = await live(() => api<{ data: { canGrantAdminOnlyPermissions?: boolean } }>(
       `/api/v1/${base}/${affiliation.slug}/me/permissions`,
-    )
+    ))
     return res.data.canGrantAdminOnlyPermissions === true ? 'editable' : 'readonly'
   }
   catch (e: unknown) {
+    // 失効した確認の結果は使われない。
+    if (e instanceof SupersededError) return 'failed'
     const status = getLoadErrorHttpStatus(e)
     if (status === 403 || status === 404) return 'readonly'
     return 'failed'
@@ -205,7 +209,7 @@ async function retryEditable() {
   try {
     const scope = scopeKey()
     const isSameScope = captureScope(scopeKey)
-    const state = await resolveEditable()
+    const state = await resolveEditable(() => !attempt.isCurrent() || !isSameScope())
     // 後の一覧の取得・再確認に引き継がれた答えと、切り替え前のスコープの答えは反映しない。
     if (attempt.isCurrent() && isSameScope()) resolvedEditable.value = { scope, state }
   }
@@ -241,6 +245,7 @@ const editingId = ref<number | null>(null)
 /** 一覧や操作可否を一時的に確かめられない間は、ダイアログを隠して入力を保つ。 */
 const interrupted = useDialogRetention({
   loadFailed,
+  loadError,
   grant: () => (editableState.value === 'checking' ? undefined : editableState.value),
   generation,
   // この画面は取得の失敗を「見つかりません」にしないので、403/404 の表示も一覧の失敗の区画が担う。

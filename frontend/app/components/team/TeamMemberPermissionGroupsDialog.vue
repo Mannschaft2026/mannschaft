@@ -9,7 +9,7 @@ import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { memberWriteBusy, type MemberRow } from '~/composables/useMemberRowWrites'
-import { useGenerationActivity, useLatestRequest } from '~/composables/useGenerationActivity'
+import { useGenerationActivity, useLatestRequest, liveRequest } from '~/composables/useGenerationActivity'
 import { isReadableFingerprint, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
 import { useConsentBasis } from '~/composables/useConsentBasis'
@@ -266,18 +266,22 @@ interface Snapshot {
  * `needsRow` は、対象の行も取り直すとき(ロックの解除・前に行が無かった)。
  */
 async function readSnapshot(context: MemberContext, needsRow: boolean, seq: number): Promise<Viewed<Snapshot>> {
-  // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
-  await pendingScopeWrites(listScopes())
-  const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
   // この取得を始めた後に終わる書き込みは、完了の通知（`refreshGroupList`）が取り直す。
   const superseded = () => seq !== requestSeq
-  const pending = getGroupList(scopeApi, context.teamSlug, seq, superseded)
-  const listStarted = pending.tick
-  const list = await pending.response as Viewed<{ data: TeamPermissionGroup[] }>
+  const live = liveRequest(superseded)
+  // 同じスコープの作成・複製などが進行中なら、終わってから一覧を取る。
+  await live(() => pendingScopeWrites(listScopes()))
+  const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
+  let listStarted = 0
+  const list = await live(() => {
+    const pending = getGroupList(scopeApi, context.teamSlug, seq, superseded)
+    listStarted = pending.tick
+    return pending.response
+  }) as Viewed<{ data: TeamPermissionGroup[] }>
   const groups = list.data.data
   // ロールの不一致で選べないグループがあるなら、親の行が古くないかを確かめる（古いままだと選び直せない）。
   const mismatched = groups.some(g => g.targetRole !== context.roleName)
-  const target: TargetRead = needsRow || mismatched ? await readTarget(context, superseded) : { kind: 'unread' }
+  const target: TargetRead = needsRow || mismatched ? await live(() => readTarget(context, superseded)) : { kind: 'unread' }
   return { view: list.view, data: { groups, target, listStarted } }
 }
 /** 今の対象の読み込みで、グループ一覧の GET を最後に始めた通し番号。書き込みの完了より後なら、その結果で足りる。 */
@@ -462,6 +466,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
     }
     const fetched = result.value
     if (!fetched) return 'discarded'
+    if (seq !== requestSeq) return 'discarded'
     // 取得の間に親が行を渡し直した。どちらが新しいか分からないので、取った結果は反映せず取り直す。
     if (!parentRowUnchanged()) return load({ parentNotified, withRow: needsRow })
     const { groups: fetchedGroups, target: read } = fetched.data
@@ -508,6 +513,10 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
 }
 
 const listScopes = () => groupListScopes(props.scopeType ?? 'team', props.scopeId, props.teamSlug)
+// 破棄した後は、待っていた読み込みの続きを取りに行かない。
+onScopeDispose(() => {
+  requestSeq++
+})
 /** 開いている間に削除され、選択から外したグループの名前。 */
 const removedNames = ref<string[]>([])
 let listSeq = 0

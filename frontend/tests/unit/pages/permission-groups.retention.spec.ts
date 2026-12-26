@@ -139,6 +139,24 @@ describe.each(PAGES)('%sの画面の作成・編集', (_, page) => {
   })
 })
 
+// 権限喪失と対象消失（403・404）は、どの画面でも判別して入力を捨てる。一時的な失敗だけ保つ。
+describe.each(PAGES)('%sの画面: 一覧の取り直しの失敗の種類', (_, page) => {
+  it.each([[403, false], [404, false], [500, true], [0, true]] as const)('%i の後に取り直せたら、入力が残る: %s', async (status, kept) => {
+    const w = await mountPage(page)
+    vm(w).openEdit({ id: 3 })
+    await settle()
+    await name(w).setValue('予定の管理')
+    server.groupsFailure = status
+    server.failGroups = true
+    await reload(w)
+    server.failGroups = false
+    useScopeNotFound().clear()
+    await reload(w)
+    expect(name(w).exists()).toBe(kept)
+    if (kept) expect(nameValue(w)).toBe('予定の管理')
+  })
+})
+
 describe('管理の割当ダイアログ', () => {
   const submit = (w: Page) => w.find('#admin-pg-assign-submit')
   async function openAssign() {
@@ -160,6 +178,16 @@ describe('管理の割当ダイアログ', () => {
     await submit(w).trigger('click')
     await settle()
     expect(server.writes).toHaveLength(1)
+  })
+
+  it.each([403, 404])('%i の後に取り直せても、割当の入力は戻さない', async (status) => {
+    const w = await openAssign()
+    server.groupsFailure = status
+    server.failGroups = true
+    await reload(w)
+    server.failGroups = false
+    await reload(w)
+    expect(submit(w).exists()).toBe(false)
   })
 
   it('判定できずに止めた後、再読み込みが失敗しても入力は残る', async () => {

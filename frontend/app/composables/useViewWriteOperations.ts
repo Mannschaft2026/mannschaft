@@ -884,7 +884,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         /** この照合 1 回が終わった（成功・失敗・中断）。 */
         let over = false
         // 待ち受けを先に始める（照合の開始と同時に失効しても取りこぼさない）。
-        const verified = beforeSend.until(Promise.resolve().then(() => request.verify!(() => over || session !== verifying)))
+        // 始まる前に失効したら、照合の通信を始めない。
+        const verified = beforeSend.until(Promise.resolve().then(() =>
+          session === verifying ? request.verify!(() => over || session !== verifying) : undefined))
         const outcome = await verified.finally(() => {
           over = true
           stop()

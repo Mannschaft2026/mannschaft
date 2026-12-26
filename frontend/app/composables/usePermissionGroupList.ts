@@ -45,7 +45,8 @@ export async function fetchGroupsWithGrant<T>(
 }
 
 export function usePermissionGroupList<T, E = never>(
-  fetcher: () => Promise<Viewed<{ data: T[], extra?: E }>>,
+  /** `isSuperseded` は、この取得が後の取得・画面の破棄で失効したか（続きの通信を始めない）。 */
+  fetcher: (isSuperseded: () => boolean) => Promise<Viewed<{ data: T[], extra?: E }>>,
   canLoad: () => boolean,
   scopes: () => string[],
 ) {
@@ -118,10 +119,11 @@ export function usePermissionGroupList<T, E = never>(
       const listed = scopes()
       /** 採用する応答の取得を始めた番号。 */
       let started = 0
+      const superseded = () => seq !== requestSeq || disposed
       const response = await fetchConsistent(() => {
         started = nextLoadTick()
-        return fetcher()
-      }, () => seq !== requestSeq)
+        return fetcher(superseded)
+      }, superseded)
       if (!response) return 'discarded'
       groups.value = response.data.data
       extra.value = response.data.extra
