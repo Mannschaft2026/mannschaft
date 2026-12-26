@@ -219,8 +219,12 @@ class ResidentDisclosureContractTest extends AbstractMySqlIntegrationTest {
     void 居室一覧の可否(ScopeType scope) throws Exception {
         seed(scope);
         assertAllowedOnly(base + "/dwelling-units", ADMINS);
-        assertThat(idsOf(getData(base + "/dwelling-units", Viewer.DEPUTY_ADMIN)))
-                .containsExactlyInAnyOrder(unit1, unit2);
+        for (Viewer viewer : ADMINS) {
+            JsonNode data = getData(base + "/dwelling-units", viewer);
+            assertThat(idsOf(data)).as("%s", viewer).containsExactlyInAnyOrder(unit1, unit2);
+            assertThat(find(data, unit1).path("notes").asText()).as("%s 備考", viewer).isEqualTo("備考101");
+            assertThat(find(data, unit2).path("notes").asText()).as("%s 備考", viewer).isEqualTo("備考102");
+        }
     }
 
     @ParameterizedTest
