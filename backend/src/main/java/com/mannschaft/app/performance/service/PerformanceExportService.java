@@ -1,6 +1,8 @@
 package com.mannschaft.app.performance.service;
 
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.performance.entity.PerformanceMetricEntity;
 import com.mannschaft.app.performance.entity.PerformanceRecordEntity;
@@ -38,10 +40,8 @@ public class PerformanceExportService {
      */
     public long countExportRecords(Long teamId, Long actorUserId, Long metricId, Long userId,
                                     LocalDate dateFrom, LocalDate dateTo) {
-        // 閲覧系（export）: checkMembership。teamId はエクスポート対象スコープそのもの（path由来で正当）。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
-        return recordRepository.countForExport(teamId, metricId, userId, dateFrom, dateTo,
-                PerformanceMetricViewScope.resolve(scopeContentAccessGate, actorUserId, teamId).includesHidden());
+        requireExportable(actorUserId, teamId);
+        return recordRepository.countForExport(teamId, metricId, userId, dateFrom, dateTo);
     }
 
     /**
@@ -49,11 +49,10 @@ public class PerformanceExportService {
      */
     public void exportCsv(PrintWriter writer, Long teamId, Long actorUserId, Long metricId, Long userId,
                            LocalDate dateFrom, LocalDate dateTo) {
-        // 閲覧系（export）: checkMembership。teamId はエクスポート対象スコープそのもの（path由来で正当）。
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        requireExportable(actorUserId, teamId);
 
-        List<PerformanceRecordEntity> records = recordRepository.findForExport(teamId, metricId, userId, dateFrom, dateTo,
-                PerformanceMetricViewScope.resolve(scopeContentAccessGate, actorUserId, teamId).includesHidden());
+        List<PerformanceRecordEntity> records =
+                recordRepository.findForExport(teamId, metricId, userId, dateFrom, dateTo);
         List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
                 .collect(Collectors.toMap(PerformanceMetricEntity::getId, m -> m));
@@ -75,6 +74,17 @@ public class PerformanceExportService {
                     record.getValue().toPlainString(),
                     sanitizeCsvValue(unit),
                     note);
+        }
+    }
+
+    /**
+     * CSV は全員・全指標を含むので、チームの管理者（副管理者を含む）だけに許す。違反時は 403（COMMON_002）。
+     * teamId はエクスポート対象スコープそのもの（path由来で正当）。
+     */
+    private void requireExportable(Long actorUserId, Long teamId) {
+        scopeContentAccessGate.checkRegularMemberContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        if (!scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, teamId, SCOPE_TEAM)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
 

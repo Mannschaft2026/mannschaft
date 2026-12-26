@@ -101,7 +101,7 @@ class PerformanceExportServiceTest {
         @DisplayName("正常系: 件数が返る")
         void countExportRecords_正常_件数が返る() {
             // Given
-            given(recordRepository.countForExport(TEAM_ID, METRIC_ID, USER_ID, DATE_FROM, DATE_TO, true))
+            given(recordRepository.countForExport(TEAM_ID, METRIC_ID, USER_ID, DATE_FROM, DATE_TO))
                     .willReturn(42L);
 
             // When
@@ -116,7 +116,7 @@ class PerformanceExportServiceTest {
         @DisplayName("正常系: 0件の場合")
         void countExportRecords_0件_ゼロが返る() {
             // Given
-            given(recordRepository.countForExport(TEAM_ID, null, null, null, null, true))
+            given(recordRepository.countForExport(TEAM_ID, null, null, null, null))
                     .willReturn(0L);
 
             // When
@@ -144,7 +144,7 @@ class PerformanceExportServiceTest {
             PerformanceRecordEntity record = createRecord(METRIC_ID, USER_ID,
                     new BigDecimal("10.5000"), LocalDate.of(2026, 2, 15), "練習ラン");
 
-            given(recordRepository.findForExport(TEAM_ID, METRIC_ID, USER_ID, DATE_FROM, DATE_TO, true))
+            given(recordRepository.findForExport(TEAM_ID, METRIC_ID, USER_ID, DATE_FROM, DATE_TO))
                     .willReturn(List.of(record));
             given(metricService.getActiveMetrics(TEAM_ID)).willReturn(List.of(metric));
 
@@ -171,7 +171,7 @@ class PerformanceExportServiceTest {
         @DisplayName("正常系: レコード0件の場合はヘッダーのみ出力")
         void exportCsv_0件_ヘッダーのみ() {
             // Given
-            given(recordRepository.findForExport(TEAM_ID, null, null, null, null, true))
+            given(recordRepository.findForExport(TEAM_ID, null, null, null, null))
                     .willReturn(List.of());
             given(metricService.getActiveMetrics(TEAM_ID)).willReturn(List.of());
 
@@ -196,7 +196,7 @@ class PerformanceExportServiceTest {
             PerformanceRecordEntity record = createRecord(999L, USER_ID,
                     new BigDecimal("5.0000"), LocalDate.of(2026, 1, 10), null);
 
-            given(recordRepository.findForExport(TEAM_ID, null, null, DATE_FROM, DATE_TO, true))
+            given(recordRepository.findForExport(TEAM_ID, null, null, DATE_FROM, DATE_TO))
                     .willReturn(List.of(record));
             given(metricService.getActiveMetrics(TEAM_ID)).willReturn(List.of()); // メトリクスなし
 
@@ -221,7 +221,7 @@ class PerformanceExportServiceTest {
             PerformanceRecordEntity record = createRecord(METRIC_ID, USER_ID,
                     new BigDecimal("100.0000"), LocalDate.of(2026, 3, 1), "=HYPERLINK(\"evil\")");
 
-            given(recordRepository.findForExport(TEAM_ID, METRIC_ID, null, DATE_FROM, DATE_TO, true))
+            given(recordRepository.findForExport(TEAM_ID, METRIC_ID, null, DATE_FROM, DATE_TO))
                     .willReturn(List.of(record));
             given(metricService.getActiveMetrics(TEAM_ID)).willReturn(List.of(metric));
 
@@ -246,7 +246,7 @@ class PerformanceExportServiceTest {
             PerformanceRecordEntity record = createRecord(METRIC_ID, USER_ID,
                     new BigDecimal("50.0000"), LocalDate.of(2026, 2, 1), null);
 
-            given(recordRepository.findForExport(TEAM_ID, METRIC_ID, null, null, null, true))
+            given(recordRepository.findForExport(TEAM_ID, METRIC_ID, null, null, null))
                     .willReturn(List.of(record));
             given(metricService.getActiveMetrics(TEAM_ID)).willReturn(List.of(metric));
 

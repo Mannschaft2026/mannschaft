@@ -243,7 +243,8 @@ public class PerformanceRecordService {
         // 自己記録: 自分自身のスコープ所属のみ要求（checkMembership）。他ユーザーの代理記録は不可
         // （userId は下で currentUserId 固定のため、対象を他人に差し替えることはできない）。
         // 応答にチームの指標名・単位を含むため「中身を返す書き込み」として、読み取り用の門（親チーム上限を含む）を通す。
-        scopeContentAccessGate.checkScopeContentAccess(currentUserId, teamId, SCOPE_TEAM);
+        // サポーターは使えない（F07.2 権限表）ので正式メンバー以上を要求する。
+        scopeContentAccessGate.checkRegularMemberContentAccess(currentUserId, teamId, SCOPE_TEAM);
 
         PerformanceMetricEntity metric = metricService.getMetricEntity(teamId, request.getMetricId());
 

@@ -54,7 +54,7 @@ class PerformanceScopeContentGateTest {
     @BeforeEach
     void gateDenies() {
         org.mockito.Mockito.lenient().doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .when(scopeContentAccessGate).checkScopeContentAccess(USER_ID, TEAM_ID, "TEAM");
+                .when(scopeContentAccessGate).checkRegularMemberContentAccess(USER_ID, TEAM_ID, "TEAM");
     }
 
     private static void assertDenied(Throwable t) {

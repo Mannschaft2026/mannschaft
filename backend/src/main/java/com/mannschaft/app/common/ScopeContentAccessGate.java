@@ -90,6 +90,20 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 正式メンバー以上として中身を読むことを要求する（サポーターに見せない中身の入口）。
+     *
+     * <p>{@link #canAccessScopeContent} と {@link AccessControlService#isRegularMemberOrAbove} の両方が真であること。
+     * 置き換えでなく AND するのは、在籍を失ってロールだけが残った元管理者を通さないため（後者は ADMIN ロールだけで真になる）。
+     * SYSTEM_ADMIN を特別扱いしない。違反時は 403（COMMON_002。非所属拒否と同一）。</p>
+     */
+    public void checkRegularMemberContentAccess(Long userId, Long scopeId, String scopeType) {
+        if (!canAccessScopeContent(userId, scopeId, scopeType)
+                || !accessControlService.isRegularMemberOrAbove(userId, scopeId, scopeType)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    /**
      * 組織配下ツリー（応答母集団）まで含めた読み取りの要求（アンケートの一覧・詳細・集計など、組織発コンテンツの入口用）。
      * 在籍の判定は {@link AccessControlService#checkMembershipOrDescendant(Long, Long, String, boolean)} と同一で、
      * TEAM の非公開チームでは正式メンバー以上であることを AND する（親チーム上限。ORGANIZATION は上限の対象外）。
