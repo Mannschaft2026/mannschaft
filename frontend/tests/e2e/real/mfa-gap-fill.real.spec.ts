@@ -110,7 +110,7 @@ async function createUser(u: U) {
       locale: 'ja',
       timezone: 'Asia/Tokyo',
       privacyPolicyAccepted: true,
-      privacyPolicyVersion: '1.1.1',
+      privacyPolicyVersion: '1.1.2',
     }),
   })
   expect(res.status, `register ${u.email}`).toBe(201)
@@ -563,7 +563,7 @@ test.describe('CMP-261012-0910 2FA 実機E2E', () => {
     await ctx.close()
   })
 
-  test('S6 新規登録画面の同意版が 1.1.1', async ({ browser }) => {
+  test('S6 新規登録画面の同意版が 1.1.2', async ({ browser }) => {
     const { ctx, page } = await newCtx(browser)
     let body: Record<string, unknown> | undefined
     page.on('request', (r) => {
@@ -591,7 +591,7 @@ test.describe('CMP-261012-0910 2FA 実機E2E', () => {
     await page.getByRole('button', { name: 'アカウント作成' }).click()
     await page.waitForTimeout(3000)
     await shot(page, 's6-1c-after-submit')
-    await expect.poll(() => body?.privacyPolicyVersion, { timeout: 20_000 }).toBe('1.1.1')
+    await expect.poll(() => body?.privacyPolicyVersion, { timeout: 20_000 }).toBe('1.1.2')
     await page.waitForURL(/verify-email/, { timeout: 30_000 })
     await shot(page, 's6-2-registered')
     console.log(`[S6] 送信された同意版: ${String(body?.privacyPolicyVersion)} → ${page.url()}`)
