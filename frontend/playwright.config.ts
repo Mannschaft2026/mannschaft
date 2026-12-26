@@ -102,6 +102,8 @@ export default defineConfig({
       // CMP-261113-0110 の GROUP_DM 導出名実機E2E は専用設定 playwright-gdm.config.ts で実行する。
       testIgnore: [
         '**/real/team-restore-ui.spec.ts',
+        // CMP-261224-2207 は稼働モードを切り替えてサービス全体を止めるため、専用サーバー・専用DB の専用設定 playwright-cmp261224-2207.config.ts でのみ実行する。
+        '**/real/cmp-261224-2207-maintenance-mode.real.spec.ts',
         '**/real/password-generator.real.spec.ts',
         '**/real/f0121-*.real.spec.ts',
         '**/real/n1p1-regression.real.spec.ts',
