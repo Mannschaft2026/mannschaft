@@ -2623,6 +2623,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/storage-plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** ストレージプランの名前と容量の変更 */
+        put: operations["updateSystemAdminStoragePlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/receipt-settings": {
         parameters: {
             query?: never;
@@ -13977,6 +13994,23 @@ export interface paths {
         put?: never;
         /** 壁紙追加 */
         post: operations["createWallpaper"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 壁紙画像のアップロードURL発行 */
+        post: operations["generateSystemAdminWallpaperUploadUrl"];
         delete?: never;
         options?: never;
         head?: never;
@@ -29601,6 +29635,24 @@ export interface paths {
         patch: operations["updateTemplate_12"];
         trace?: never;
     };
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 壁紙削除 */
+        delete: operations["deleteWallpaper"];
+        options?: never;
+        head?: never;
+        /** 壁紙の公開状態切替 */
+        patch: operations["updateWallpaperStatus"];
+        trace?: never;
+    };
     "/api/v1/system-admin/security-incidents/{id}": {
         parameters: {
             query?: never;
@@ -39017,6 +39069,40 @@ export interface paths {
          * @description R2 上のスロークエリ・SSR エラーログ一覧を Presigned URL 付きで返す
          */
         get: operations["listSystemLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/storage-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全スコープのストレージ使用状況 */
+        get: operations["getSystemAdminStorageUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/storage-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ストレージプラン一覧 */
+        get: operations["getPlans"];
         put?: never;
         post?: never;
         delete?: never;
@@ -50788,23 +50874,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 壁紙削除 */
-        delete: operations["deleteWallpaper"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/system-admin/fee-policy-assignments/{id}": {
         parameters: {
             query?: never;
@@ -56571,6 +56640,32 @@ export interface components {
             id?: string;
             name?: string;
             parentId?: string;
+        };
+        UpdateStoragePlanRequest: {
+            /** Format: int64 */
+            expectedIncludedBytes: number;
+            expectedName: string;
+            /** Format: int64 */
+            includedBytes: number;
+            name: string;
+        };
+        ApiResponseStoragePlanAdminResponse: {
+            data?: components["schemas"]["StoragePlanAdminResponse"];
+        };
+        /** @description 運営向けストレージプラン */
+        StoragePlanAdminResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int64 */
+            includedBytes?: number;
+            isDefault?: boolean;
+            /** Format: int64 */
+            maxBytes?: number;
+            name?: string;
+            /** @enum {string} */
+            scopeLevel?: "ORGANIZATION" | "TEAM" | "PERSONAL";
+            /** Format: int32 */
+            sortOrder?: number;
         };
         UpdateIssuerSettingsRequest: {
             address?: string;
@@ -67289,6 +67384,20 @@ export interface components {
             templateSlug?: string;
             thumbnailUrl?: string;
         };
+        WallpaperUploadUrlRequest: {
+            contentType?: string;
+            /** Format: int64 */
+            fileSize: number;
+        };
+        ApiResponseWallpaperUploadUrlResponse: {
+            data?: components["schemas"]["WallpaperUploadUrlResponse"];
+        };
+        WallpaperUploadUrlResponse: {
+            /** Format: int64 */
+            expiresIn?: number;
+            r2Key?: string;
+            uploadUrl?: string;
+        };
         SecurityIncidentCreateRequest: {
             description?: string;
             /** Format: date-time */
@@ -76262,6 +76371,9 @@ export interface components {
             reviewNote?: string;
             status?: string;
         };
+        UpdateWallpaperStatusRequest: {
+            isActive: boolean;
+        };
         SecurityIncidentUpdateRequest: {
             markDpaNotified?: boolean;
             /** Format: date-time */
@@ -82510,6 +82622,32 @@ export interface components {
             /** Format: int64 */
             sizeBytes?: number;
             type?: string;
+        };
+        PagedResponseSystemStorageUsageResponse: {
+            data?: components["schemas"]["SystemStorageUsageResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        /** @description 運営向けストレージ使用量 */
+        SystemStorageUsageResponse: {
+            /** Format: int32 */
+            fileCount?: number;
+            /** Format: int64 */
+            includedBytes?: number;
+            /** Format: int64 */
+            planId?: number;
+            planName?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeName?: string;
+            /** @enum {string} */
+            scopeType?: "PERSONAL" | "TEAM" | "ORGANIZATION";
+            /** Format: double */
+            usagePercent?: number;
+            /** Format: int64 */
+            usedBytes?: number;
+        };
+        ApiResponseListStoragePlanAdminResponse: {
+            data?: components["schemas"]["StoragePlanAdminResponse"][];
         };
         ApiResponseStorageMigrationStatus: {
             data?: components["schemas"]["StorageMigrationStatus"];
@@ -98660,6 +98798,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    updateSystemAdminStoragePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStoragePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseStoragePlanAdminResponse"];
+                };
             };
         };
     };
@@ -124377,6 +124541,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseWallpaperResponse"];
+                };
+            };
+        };
+    };
+    generateSystemAdminWallpaperUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WallpaperUploadUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperUploadUrlResponse"];
                 };
             };
         };
@@ -153893,6 +154081,52 @@ export interface operations {
             };
         };
     };
+    deleteWallpaper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateWallpaperStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWallpaperStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperResponse"];
+                };
+            };
+        };
+    };
     update_60: {
         parameters: {
             query?: never;
@@ -169730,6 +169964,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListSystemLogFileResponse"];
+                };
+            };
+        };
+    };
+    getSystemAdminStorageUsage: {
+        parameters: {
+            query?: {
+                scopeType?: "ORGANIZATION" | "TEAM" | "PERSONAL";
+                overOnly?: boolean;
+                sort?: "USAGE_RATE" | "USED_BYTES";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseSystemStorageUsageResponse"];
+                };
+            };
+        };
+    };
+    getPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListStoragePlanAdminResponse"];
                 };
             };
         };
@@ -186023,26 +186303,6 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    deleteWallpaper: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 削除成功 */
-            204: {
                 headers: {
                     [name: string]: unknown;
                 };

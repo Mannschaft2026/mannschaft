@@ -1,41 +1,43 @@
+export type StorageScopeType = 'TEAM' | 'ORGANIZATION' | 'PERSONAL'
+
+/** 運営向けのストレージプラン。料金は購入機能ができるまで扱わない。 */
 export interface StoragePlanResponse {
   id: number
   name: string
-  freeQuotaBytes: number
-  monthlyPrice: number
-  yearlyPrice: number
-  overageUnitPrice: number
-  hardCapBytes: number
-  isActive: boolean
-  createdAt: string
-  updatedAt: string
-}
-
-export interface CreateStoragePlanRequest {
-  name: string
-  freeQuotaBytes: number
-  monthlyPrice: number
-  yearlyPrice: number
-  overageUnitPrice: number
-  hardCapBytes: number
+  scopeLevel: StorageScopeType
+  includedBytes: number
+  maxBytes: number | null
+  isDefault: boolean
+  sortOrder: number
 }
 
 export interface UpdateStoragePlanRequest {
-  name?: string
-  freeQuotaBytes?: number
-  monthlyPrice?: number
-  yearlyPrice?: number
-  overageUnitPrice?: number
-  hardCapBytes?: number
-  isActive?: boolean
+  name: string
+  includedBytes: number
+  /** 編集を始めたときの値。今の値と違えば BE が 409 を返す。 */
+  expectedName: string
+  expectedIncludedBytes: number
 }
 
-export interface TeamStorageUsageResponse {
-  teamId: number
-  teamName: string
+export type StorageUsageSort = 'USAGE_RATE' | 'USED_BYTES'
+
+export interface StorageUsageQuery {
+  scopeType?: StorageScopeType
+  overOnly: boolean
+  sort: StorageUsageSort
+  page: number
+  size: number
+}
+
+export interface SystemStorageUsageResponse {
+  scopeType: StorageScopeType
+  scopeId: number
+  /** チーム・組織の名前。個人と削除済みは null。 */
+  scopeName: string | null
   planId: number
-  planName: string
+  planName: string | null
   usedBytes: number
-  totalBytes: number
+  fileCount: number
+  includedBytes: number
   usagePercent: number
 }

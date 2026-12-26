@@ -71,3 +71,11 @@ com.mannschaft.app.common.event.ScopeInactivityArchivedEvent	業務返却
 com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$MigrationTarget	業務返却
 com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$RowMigrator	業務返却
 com.mannschaft.app.common.storage.migration.StoragePathMigrationBatchService$CleanupResult	業務返却
+# CMP-261224-1648: 運営のストレージプラン管理（一覧・名前と容量の編集・使用状況）。既存の storage.quota の型と同じく billing が所有する業務の型なので、同じ分類。
+com.mannschaft.app.common.storage.quota.StoragePlanAdminService	業務返却
+com.mannschaft.app.common.storage.quota.StorageUsageSort	業務返却
+com.mannschaft.app.common.storage.quota.controller.SystemAdminStoragePlanController	業務返却
+com.mannschaft.app.common.storage.quota.dto.StoragePlanAdminResponse	業務返却
+com.mannschaft.app.common.storage.quota.dto.SystemStorageUsageResponse	業務返却
+com.mannschaft.app.common.storage.quota.dto.UpdateStoragePlanRequest	業務返却
+com.mannschaft.app.common.storage.quota.repository.StorageSubscriptionRepository$UsageRow	業務返却

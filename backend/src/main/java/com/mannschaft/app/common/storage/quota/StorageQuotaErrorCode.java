@@ -18,7 +18,13 @@ public enum StorageQuotaErrorCode implements ErrorCode {
 
     /** クォータ計上対象のスコープ subscription が見つからない（500 Internal）。
      * 通常は組織・チーム・ユーザー作成時の初期化漏れを示す。 */
-    SUBSCRIPTION_NOT_FOUND("STORAGE_QUOTA_002", "ストレージサブスクリプションが見つかりません", Severity.ERROR);
+    SUBSCRIPTION_NOT_FOUND("STORAGE_QUOTA_002", "ストレージサブスクリプションが見つかりません", Severity.ERROR),
+
+    /** 運営が指定したプランが無い（404 Not Found。論理削除済みを含む）。 */
+    PLAN_NOT_FOUND("STORAGE_QUOTA_003", "ストレージプランが見つかりません", Severity.WARN),
+
+    /** 編集を始めたあとに、他の人が同じプランを変えた（409 Conflict）。 */
+    PLAN_CONFLICT("STORAGE_QUOTA_004", "ストレージプランが他の操作で変更されています", Severity.WARN);
 
     private final String code;
     private final String message;

@@ -2,6 +2,7 @@ package com.mannschaft.app.common.storage.quota.repository;
 
 import com.mannschaft.app.common.storage.quota.entity.StorageSubscriptionEntity;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -97,4 +98,49 @@ public interface StorageSubscriptionRepository extends JpaRepository<StorageSubs
      */
     @Query("SELECT s FROM StorageSubscriptionEntity s WHERE s.id > :cursor ORDER BY s.id ASC")
     List<StorageSubscriptionEntity> findAllAfterId(@Param("cursor") Long cursor, Pageable pageable);
+
+    /**
+     * 運営向けの全スコープの使用状況（使用率または使用量の降順）。
+     *
+     * <p>プランは論理削除済みでも結合する（native なので {@code @SQLRestriction} が掛からず、行が落ちない）。
+     * 無料枠 0 は使用率 0 として扱い、ゼロ除算を避ける。同じ値の行は id で順序を固定する。</p>
+     *
+     * @param scopeType 絞り込む種別（null なら全種別）
+     * @param overOnly  使用量が無料枠を超える行だけにする
+     * @param sortKey   {@code USAGE_RATE} または {@code USED_BYTES}
+     */
+    @Query(value = "SELECT s.scope_type AS scopeType, s.scope_id AS scopeId, s.plan_id AS planId, "
+            + "p.name AS planName, s.used_bytes AS usedBytes, s.file_count AS fileCount, "
+            + "COALESCE(p.included_bytes, 0) AS includedBytes "
+            + "FROM storage_subscriptions s LEFT JOIN storage_plans p ON p.id = s.plan_id "
+            + "WHERE (:scopeType IS NULL OR s.scope_type = :scopeType) "
+            + "AND (:overOnly = FALSE OR s.used_bytes > COALESCE(p.included_bytes, 0)) "
+            + "ORDER BY CASE WHEN :sortKey = 'USED_BYTES' THEN s.used_bytes "
+            + "WHEN p.included_bytes > 0 THEN s.used_bytes * 1.0E0 / p.included_bytes ELSE 0 END DESC, s.id ASC",
+            countQuery = "SELECT COUNT(*) FROM storage_subscriptions s "
+                    + "LEFT JOIN storage_plans p ON p.id = s.plan_id "
+                    + "WHERE (:scopeType IS NULL OR s.scope_type = :scopeType) "
+                    + "AND (:overOnly = FALSE OR s.used_bytes > COALESCE(p.included_bytes, 0))",
+            nativeQuery = true)
+    Page<UsageRow> findUsagePage(@Param("scopeType") String scopeType,
+                                 @Param("overOnly") boolean overOnly,
+                                 @Param("sortKey") String sortKey,
+                                 Pageable pageable);
+
+    /** {@link #findUsagePage} の 1 行。 */
+    interface UsageRow {
+        String getScopeType();
+
+        Long getScopeId();
+
+        Long getPlanId();
+
+        String getPlanName();
+
+        Long getUsedBytes();
+
+        Integer getFileCount();
+
+        Long getIncludedBytes();
+    }
 }

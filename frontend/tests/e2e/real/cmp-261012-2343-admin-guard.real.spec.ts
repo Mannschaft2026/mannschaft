@@ -376,7 +376,6 @@ test.describe('G. BE 側: 権限なしでは各ページの管理系 API が 403
  */
 const KNOWN_ADMIN_API_DEFECTS: Record<string, string> = {
   campaigns: 'CMP-260917-0121: BE に system-admin/discount-campaigns の Controller が無い',
-  'storage-plans': 'CMP-261123-1833: BE に system-admin/storage-plans・storage-usage の Controller が無い',
 }
 
 test.describe('H. BE 側: 管理者では各ページの初回 API が 2xx（既知の欠陥は test.fail で固定）', () => {

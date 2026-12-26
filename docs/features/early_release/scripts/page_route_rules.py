@@ -136,7 +136,7 @@ ROUTE_RULES = [
     ("/admin/maintenance", IN, "メンテナンス（admin）"),
     ("/admin/modules", IN, "モジュール管理（admin）"),
     ("/admin/organizations", IN, "組織管理（admin）"),
-    ("/admin/seasonal-wallpapers", IN, "季節の壁紙（admin・appearance）"),
+    ("/admin/seasonal-wallpapers", OUT, "テンプレート壁紙の管理（API は範囲外の family。CMP-261224-1648）"),
     ("/admin/templates", IN, "テンプレート（admin・template）"),
     ("/admin/users", IN, "ユーザー管理（admin）"),
     ("/system-admin", IN, "システム管理のトップ（admin）。範囲外の KPI は A4-2 で外す"),
