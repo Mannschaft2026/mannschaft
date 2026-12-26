@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1346",
+  "scope": "app",
+  "implementation": {
+    "pr": 6276,
+    "sha": "68f3b055b2fa1b1fe4b9ca7b6aff96483f4f8055"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "行事カテゴリを画面から作成できる。isDayOffCategory を省略した作成は、チーム・組織とも 201 で false を保存する",
+      "tests": [
+        {
+          "name": "チーム作成: isDayOffCategory省略は201でfalseが保存される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/EventCategoryAndIcalScopeContractIT.java"
+        },
+        {
+          "name": "組織作成: isDayOffCategory省略は201でfalseが保存される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/EventCategoryAndIcalScopeContractIT.java"
+        },
+        {
+          "name": "実機: チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通知も訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-scope-i18n.real.spec.ts"
+        },
+        {
+          "name": "実機: 組織 ADMIN: スケジュールのカテゴリの作成・更新・削除と、ダッシュボードの集計が出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-scope-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "行事カテゴリを画面から更新・削除できる。親組織のカテゴリはチームの画面で編集不可にし、理由を示す",
+      "tests": [
+        {
+          "name": "画面の更新・削除は PATCH / DELETE /api/v1/event-categories/{id}",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        },
+        {
+          "name": "画面のスコープと違うカテゴリ（親組織）は編集・削除できず、理由を示す",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        },
+        {
+          "name": "実機: 組織 ADMIN: スケジュールのカテゴリの作成・更新・削除と、ダッシュボードの集計が出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-scope-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "管理者ダッシュボードに集計と機能一覧が出て、片方の失敗がもう片方を巻き込まない。チーム・組織の管理コンソールから開ける",
+      "tests": [
+        {
+          "name": "集計の取得に失敗してもモジュール一覧は出し、概要タブに失敗を示して通知する",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        },
+        {
+          "name": "モジュール一覧の取得に失敗しても集計は出し、モジュールタブに失敗を示して通知する",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        },
+        {
+          "name": "TAC-DASH-1: 数値スコープ ID を運ぶリンクと表示名を出す",
+          "evidence": "frontend/tests/unit/pages/teams/admin/index.spec.ts"
+        },
+        {
+          "name": "OAC-DASH-1: 数値スコープ ID を運ぶリンクと表示名を出す",
+          "evidence": "frontend/tests/unit/pages/organizations/admin/index.spec.ts"
+        },
+        {
+          "name": "実機: 組織 ADMIN: スケジュールのカテゴリの作成・更新・削除と、ダッシュボードの集計が出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-scope-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "管理者ダッシュボードのメンバー数が、在籍だけの会員も数える",
+      "tests": [
+        {
+          "name": "在籍だけの会員を数え、両方に行がある人は1人とし、脱退済み・退会済み・凍結中・他スコープは除く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/AdminDashboardMemberCountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "SNS 設定の選択肢と説明文に X（旧Twitter）が無い（2026-12-24 ユーザー決定）",
+      "tests": [
+        {
+          "name": "選択肢は Instagram だけ",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        },
+        {
+          "name": "%s の SNS 設定の説明は Instagram だけを挙げる",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        },
+        {
+          "name": "実機: チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通知も訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-scope-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "LINE 設定を画面から保存でき、BE が生成した Webhook URL を表示する。更新しても URL は変わらず、空欄の秘密情報と Bot の ID は今の値を保つ",
+      "tests": [
+        {
+          "name": "webhookSecretを送らない作成は201で、返ったURLのパスへのPOSTを受信でき、更新してもURLは変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "秘密情報とbotUserIdを省略した更新は200で、保存済みの値を保つ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "設定済みなら Webhook URL を読み取り専用で表示し、コピーの成功・失敗を知らせる",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        },
+        {
+          "name": "実機: チーム ADMIN: 6言語で5画面の文言が訳で出て、操作の通知も訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-admin-scope-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "権限の無い人は、画面も API も使えない。在籍を失い ADMIN ロールだけ残った人にも Webhook URL を返さない",
+      "tests": [
+        {
+          "name": "他チームADMINのBOT設定の作成・更新・削除は403で、設定は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/line/LineScopeContractIT.java"
+        },
+        {
+          "name": "AC-0159-25: BOT 設定の更新は在籍を失い ADMIN ロールだけ残った者を 403 で拒み、保存済みの Webhook URL を返さず、設定も書き換えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/scopecontent/LineScopeContentAccessMatrixIT.java"
+        },
+        {
+          "name": "実機: 対象チームに属さない利用者と SYSTEM_ADMIN は、チームを選んでも入れない",
+          "evidence": "frontend/tests/e2e/real/helpers/admin-i18n.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "保存・削除を連打しても送信は1回で、通知が並ばない",
+      "tests": [
+        {
+          "name": "E. 保存ボタンの連打",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        },
+        {
+          "name": "H. 削除の連打",
+          "evidence": "frontend/tests/unit/pages/admin/admin-scope-contract.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51831293744
+    },
+    {
+      "runId": 51831292277
+    },
+    {
+      "runId": 51831292287
+    },
+    {
+      "runId": 51831292227
+    },
+    {
+      "runId": 51831292314
+    },
+    {
+      "runId": 51831292259
+    },
+    {
+      "runId": 51831292293
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1346/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1346/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1346/exploratory.md"
+    }
+  },
+  "regressions": []
+}

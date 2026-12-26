@@ -16,9 +16,12 @@ interface FormListParams {
 
 export function useFormApi() {
   const api = useApi()
+  const { resolveScopeNumericId } = useScopeNumericId()
 
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
+  // BE は /{scopeType}/{scopeId}（種類が変数のパス）で数値 ID のみ受ける。slug は数値へ解決して組み立てる
+  async function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
+    const numericId = await resolveScopeNumericId(scopeType, scopeId)
+    return scopeType === 'team' ? `/api/v1/teams/${numericId}` : `/api/v1/organizations/${numericId}`
   }
 
   // === Form Templates ===
@@ -32,7 +35,7 @@ export function useFormApi() {
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 20))
     return api<{ data: FormTemplateResponse[]; meta: PageMeta }>(
-      `${buildBase(scopeType, scopeId)}/form-templates?${query}`,
+      `${await buildBase(scopeType, scopeId)}/form-templates?${query}`,
     )
   }
 
@@ -42,7 +45,7 @@ export function useFormApi() {
     templateId: number,
   ) {
     return api<{ data: FormTemplateResponse }>(
-      `${buildBase(scopeType, scopeId)}/form-templates/${templateId}`,
+      `${await buildBase(scopeType, scopeId)}/form-templates/${templateId}`,
     )
   }
 
@@ -51,7 +54,7 @@ export function useFormApi() {
     scopeId: string,
     body: CreateFormTemplateRequest,
   ) {
-    return api<{ data: FormTemplateResponse }>(`${buildBase(scopeType, scopeId)}/form-templates`, {
+    return api<{ data: FormTemplateResponse }>(`${await buildBase(scopeType, scopeId)}/form-templates`, {
       method: 'POST',
       body,
     })
@@ -64,7 +67,7 @@ export function useFormApi() {
     body: UpdateFormTemplateRequest,
   ) {
     return api<{ data: FormTemplateResponse }>(
-      `${buildBase(scopeType, scopeId)}/form-templates/${templateId}`,
+      `${await buildBase(scopeType, scopeId)}/form-templates/${templateId}`,
       { method: 'PUT', body },
     )
   }
@@ -74,7 +77,7 @@ export function useFormApi() {
     scopeId: string,
     templateId: number,
   ) {
-    return api(`${buildBase(scopeType, scopeId)}/form-templates/${templateId}`, {
+    return api(`${await buildBase(scopeType, scopeId)}/form-templates/${templateId}`, {
       method: 'DELETE',
     })
   }
@@ -85,7 +88,7 @@ export function useFormApi() {
     templateId: number,
   ) {
     return api<{ data: FormTemplateResponse }>(
-      `${buildBase(scopeType, scopeId)}/form-templates/${templateId}/publish`,
+      `${await buildBase(scopeType, scopeId)}/form-templates/${templateId}/publish`,
       { method: 'POST' },
     )
   }
@@ -96,7 +99,7 @@ export function useFormApi() {
     templateId: number,
   ) {
     return api<{ data: FormTemplateResponse }>(
-      `${buildBase(scopeType, scopeId)}/form-templates/${templateId}/close`,
+      `${await buildBase(scopeType, scopeId)}/form-templates/${templateId}/close`,
       { method: 'POST' },
     )
   }
@@ -112,7 +115,7 @@ export function useFormApi() {
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 20))
     return api<{ data: FormSubmissionResponse[]; meta: PageMeta }>(
-      `${buildBase(scopeType, scopeId)}/form-templates/${templateId}/submissions?${query}`,
+      `${await buildBase(scopeType, scopeId)}/form-templates/${templateId}/submissions?${query}`,
     )
   }
 
@@ -123,7 +126,7 @@ export function useFormApi() {
     submissionId: number,
   ) {
     return api(
-      `${buildBase(scopeType, scopeId)}/form-templates/${templateId}/submissions/${submissionId}/approve`,
+      `${await buildBase(scopeType, scopeId)}/form-templates/${templateId}/submissions/${submissionId}/approve`,
       { method: 'POST' },
     )
   }
@@ -135,7 +138,7 @@ export function useFormApi() {
     submissionId: number,
   ) {
     return api(
-      `${buildBase(scopeType, scopeId)}/form-templates/${templateId}/submissions/${submissionId}/reject`,
+      `${await buildBase(scopeType, scopeId)}/form-templates/${templateId}/submissions/${submissionId}/reject`,
       { method: 'POST' },
     )
   }
@@ -147,7 +150,7 @@ export function useFormApi() {
     submissionId: number,
   ) {
     return api(
-      `${buildBase(scopeType, scopeId)}/form-templates/${templateId}/submissions/${submissionId}/return`,
+      `${await buildBase(scopeType, scopeId)}/form-templates/${templateId}/submissions/${submissionId}/return`,
       { method: 'POST' },
     )
   }
@@ -159,7 +162,7 @@ export function useFormApi() {
     body: CreateFormSubmissionRequest,
   ) {
     return api<{ data: FormSubmissionResponse }>(
-      `${buildBase(scopeType, scopeId)}/form-submissions`,
+      `${await buildBase(scopeType, scopeId)}/form-submissions`,
       { method: 'POST', body },
     )
   }
@@ -170,7 +173,7 @@ export function useFormApi() {
     submissionId: number,
   ) {
     return api<{ data: FormSubmissionResponse }>(
-      `${buildBase(scopeType, scopeId)}/form-submissions/${submissionId}`,
+      `${await buildBase(scopeType, scopeId)}/form-submissions/${submissionId}`,
     )
   }
 
@@ -181,7 +184,7 @@ export function useFormApi() {
     body: UpdateFormSubmissionRequest,
   ) {
     return api<{ data: FormSubmissionResponse }>(
-      `${buildBase(scopeType, scopeId)}/form-submissions/${submissionId}`,
+      `${await buildBase(scopeType, scopeId)}/form-submissions/${submissionId}`,
       { method: 'PUT', body },
     )
   }
@@ -191,7 +194,7 @@ export function useFormApi() {
     scopeId: string,
     submissionId: number,
   ) {
-    return api(`${buildBase(scopeType, scopeId)}/form-submissions/${submissionId}`, {
+    return api(`${await buildBase(scopeType, scopeId)}/form-submissions/${submissionId}`, {
       method: 'DELETE',
     })
   }
@@ -205,7 +208,7 @@ export function useFormApi() {
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 20))
     return api<{ data: FormSubmissionResponse[]; meta: PageMeta }>(
-      `${buildBase(scopeType, scopeId)}/form-submissions/my?${query}`,
+      `${await buildBase(scopeType, scopeId)}/form-submissions/my?${query}`,
     )
   }
 

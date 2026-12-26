@@ -34,7 +34,7 @@
 gh pr merge <PR> --repo Mannschaft2026/mannschaft --squash
 ```
 
-- **予約は PR の全チェック（必須でない検査を含む）が完了し失敗 0 になってから打つ**。FE の「Install」ジョブ（`frontend-ci.yml`。lint・型検査・vitest を含む）は main の必須チェックではないため、完了前に `gh pr merge --squash` で auto-merge を予約すると、必須チェックだけが緑になった時点で Install が赤でも queue に入りマージされる（2026-12-09 に #5530・#5521 がこの形で main の FE 単体テストを約1日赤にした）。「Install を必須チェックに加える」案は、merge_group で走らない・paths 絞りで FE 外の PR が止まる・CI 枠を食うため退け（2026-12-10 マスター裁可）、マージ手順側で防ぐ。判定は `gh pr view <PR> --repo Mannschaft2026/mannschaft --json statusCheckRollup` で失敗 0・未完了 0 を確認する（`gh pr checks` のテキスト要約に頼らない）。
+- **予約は PR の全チェック（必須でない検査を含む）が完了し失敗 0 になってから打つ**。FE の「Install」ジョブ（`frontend-ci.yml`。lint・型検査・vitest を含む）は main の必須チェックではないため、完了前に `gh pr merge --squash` で auto-merge を予約すると、必須チェックだけが緑になった時点で Install が赤でも queue に入りマージされる（2026-12-09 に #5530・#5521 がこの形で main の FE 単体テストを約1日赤にした）。「Install を必須チェックに加える」案は、merge_group で走らない・paths 絞りで FE 外の PR が止まる・CI 枠を食うため退け（2026-12-10 マスター裁可）、マージ手順側で防ぐ。判定は `gh pr view <PR> --repo Mannschaft2026/mannschaft --json statusCheckRollup` で失敗 0・未完了 0 を確認する（`gh pr checks` のテキスト要約に頼らない）。`Task-List PR Gate` は commit status なので `status`/`conclusion` が無い。`state` を読む（SUCCESS＝合格、PENDING/EXPECTED＝未完了、FAILURE/ERROR＝失敗）。
 - **auto-merge はリポジトリで有効**（2026-11-23 `allow_auto_merge=true`）。予約後は追従も投入も不要で、queue が最新 main との合成で検証してからマージする。
 - `gh pr merge` が失敗したときの代替として、GraphQL で直接投入できる（必須チェック緑の後）:
   ```bash
@@ -83,6 +83,35 @@ gh api graphql -f query='query{repository(owner:"Mannschaft2026",name:"mannschaf
    - **旧手順の PR の申告への変換**（段3。`planChangePort`）: 月別ファイル・legacy.md、または旧単一ファイル配置の `docs/task-list.md` に行を直接書いた PR は、分岐点（merge-base）の行→head の行の差分を PR の編集とみなし、行追加を `add` 申告、行更新を `update` 申告（`base` は分岐点の実効行の sha256）へ変換して、月別ファイル（旧単一ファイル配置なら索引も）を main の内容に戻した merge commit を同じ手順（構造検査・施行後の等式検査・lease 付き push・push 直前の状態の取り直し・24時間3回の上限・固定印）で push する。**申告へ変換した PR は予約しない**（作者が変換結果を確かめてから `gh pr merge <PR> --squash` で予約する）。変換前から予約済みなら、push の前に予約を解除し（disablePullRequestAutoMerge）、解除を確かめられなければ push しない。三者比較: main の実効行が分岐点と同じなら申告へ変換 / main が既に PR と同じ結果なら申告不要（月別ファイルを戻すだけ）/ 分岐点・main・PR の三者が異なれば push せずコメントのみ。行の削除・月別ファイルの行以外（見出し・表ヘッダ）の変更・旧単一ファイルの前置きの変更・分岐点で未畳み込みの申告がある行の直接編集も変換せず、PR に「`add` / `update` の申告で手で直して」とコメントする（同じ head には1回だけ）。新配置の PR の索引 `docs/task-list.md` の前文の変更（規約文書の変更）は変換の対象外でそのまま残す（編集してよい前文は索引のものだけで、月別ファイルの前文の編集は施行後は赤）。
    - **手元で直すとき**: 直接編集してしまったときの直し方: ① `git add -N docs/task-list/`（未追跡の新しい月別ファイルも差分に含める）のあと `git diff $(git merge-base HEAD origin/main) -- docs/task-list/ ':!docs/task-list/changes/' > ../台帳の直接編集.diff` で分岐点からの月別ファイルの差分（未コミットの編集も含む。申告は除く）を作業木の外へ保存し、`test -s ../台帳の直接編集.diff` で保存できたことを確かめる → ② PR で新設した（分岐点に無い）月別ファイルだけ `git rm -f -- docs/task-list/<新設した YYYY-MM>.md` で消す → ③ 既存の月別ファイル・legacy は分岐点の版に戻す: `git checkout $(git merge-base HEAD origin/main) -- docs/task-list/<既存の YYYY-MM>.md docs/task-list/legacy.md`（分岐点にある月別ファイルだけ。`docs/task-list/` 全体は戻さない。手元の申告まで消える。索引 `docs/task-list.md` は CMP 行を含まないので戻さず、前文の編集は残す）→ ④ `.gitattributes` を main の版に揃える（施行前に分かれたブランチには台帳の `merge=union` が残っていて、そのまま取り込むと索引の同じ規約行の両方の版が黙って残る。PR で `.gitattributes` を変えているなら台帳の `merge=union` の指定だけを消す）: `git checkout origin/main -- .gitattributes` のあと `test -z "$(git check-attr merge -- docs/task-list.md docs/task-list/legacy.md | grep union)"` で union でないことを確かめる → ⑤ 取り消すコミット済みの差分・`.gitattributes` の変更がある場合だけ commit する: `git diff --cached --quiet || git commit -m "台帳の直接編集を取り消す"`（どちらも無ければ何も commit しない） → ⑥ `git merge --no-edit origin/main` で最新 main を取り込む（main の月別ファイルを直接 checkout すると、分岐後に main が畳み込んだ行まで PR の差分になり赤のまま）→ ⑦ 保存した差分の行を申告にする。行ごとに三者（分岐点＝保存した差分の `-| CMP-…` 行、main＝取り込み後の現在行〔`node scripts/task-list-ledger.mjs effective` の出力で見る〕、PR＝保存した差分の `+| CMP-…` 行）を比べる: main と PR が同じ結果なら申告不要／main が分岐点のままなら PR の値で申告／三者が異なるなら main の変更を落とさないよう手で統合した値で申告。申告は `node scripts/task-list-ledger.mjs add "<7列行>"`（新しい ID）/ `update <CMP-ID> --set <列名>=<値>`（現在行から変える列だけ）で申告にする。旧単一ファイル配置のブランチの直し方（`docs/task-list/` に月別ファイルが無い、月別移行より前に分かれたブランチ。自動修復の対象になれば bot が申告へ変換する）: ① `git diff $(git merge-base HEAD origin/main) -- docs/task-list.md > ../台帳の直接編集.diff` で分岐点からの `docs/task-list.md` の差分（未コミットの編集も含む）を作業木の外へ保存し、`test -s ../台帳の直接編集.diff` で確かめる → ② `git checkout $(git merge-base HEAD origin/main) -- docs/task-list.md` で分岐点の版に戻す（旧配置の索引の前文の編集は、取り込み後の新しい索引へ手で移す）→ ③ `.gitattributes` を main の版に揃える（施行前に分かれたブランチには台帳の `merge=union` が残っていて、そのまま取り込むと索引の同じ規約行の両方の版が黙って残る。PR で `.gitattributes` を変えているなら台帳の `merge=union` の指定だけを消す）: `git checkout origin/main -- .gitattributes` のあと `test -z "$(git check-attr merge -- docs/task-list.md docs/task-list/legacy.md | grep union)"` で union でないことを確かめる → ④ `git diff --cached --quiet || git commit -m "台帳の直接編集を取り消す"` → ⑤ `git merge --no-edit origin/main` で新配置の main を取り込む → ⑥ 保存した差分の行（行内の相対リンク `evidence/` は `../evidence/` に直す）を申告にする。行ごとに三者（分岐点＝保存した差分の `-| CMP-…` 行、main＝取り込み後の現在行〔`node scripts/task-list-ledger.mjs effective` の出力で見る〕、PR＝保存した差分の `+| CMP-…` 行）を比べる: main と PR が同じ結果なら申告不要／main が分岐点のままなら PR の値で申告／三者が異なるなら main の変更を落とさないよう手で統合した値で申告。申告は `node scripts/task-list-ledger.mjs add "<7列行>"` / `update <CMP-ID> --set <列名>=<値>` で申告にする。申告が fork・孤児で赤なら （施行前に分かれたブランチは、先に `git checkout origin/main -- .gitattributes` で台帳の `merge=union` を消して commit し、`git check-attr merge -- docs/task-list.md` で union でないことを確かめてから）`git merge origin/main` で最新 main を取り込んでから `node scripts/task-list-ledger.mjs rebase <自分の申告>` で base を取り直す（git の rebase ではない。古い作業木のまま rebase しても直らない）。続けて `node scripts/task-list-structure-check.mjs docs/task-list.md --base origin/main` を通してから push する。
    - 手動実行は Actions の workflow_dispatch（`dry_run` 既定 true。判定だけ出す）。App の設定が無い環境では失敗させずにスキップする。
+
+## Task-List PR Gate が合格しているのに Expected のままになるとき
+
+PR 側の Task-List PR Gate は、PR の head に **commit status**（context `Task-List PR Gate`）で結果を報告する（CMP-261226-0135）。開始時は `pending`、終了時は `success` / `failure`、取り消しは `error` で、最新の1件が結果になる。失敗理由の全文は、status のリンク先の run の job summary にある。merge queue 側は従来どおりジョブのチェックランである。
+
+**原因（旧方式）**: 以前は checks API でチェックランを作っていた。`GITHUB_TOKEN` で作ったチェックランは同じ commit の任意の check suite に付き、付き先を選べない。受付 workflow（`task-list-pr-gate-trigger.yml`）の古い run の suite に付いた場合、説明文の更新で受付の新しい run ができると、古い suite が隠れ、合格したチェックランも一緒に隠れた。REST ではすべて success なのに、PR 画面では `Expected — Waiting for status to be reported` のまま blocked になる（実例: #6348 の head `224bbc375`、#6274、#6362）。GitHub Docs の「Troubleshooting required status checks」もこの原因を挙げ、対策として commit status での報告を示している。commit status は suite に属さないので隠れない。
+
+**合格の条件**（検証 PR #6384 の実測。必須チェックの発行元は GitHub Actions のまま）:
+
+| commit status | 同名のチェックラン | 結果 |
+|---|---|---|
+| 無し・`pending`・`failure` | — | blocked |
+| `success` | 無し、または success | 必須チェックを満たす |
+| `success` | failure | blocked（両方の成功が要る） |
+
+**見分け方**: status とチェックランの両方を見る。`check-runs` だけでは、新方式の結果は見えない。
+
+```bash
+gh api "repos/Mannschaft2026/mannschaft/commits/<head SHA>/status?per_page=100" --jq '.statuses[] | select(.context=="Task-List PR Gate") | {state,description,target_url}'
+gh api "repos/Mannschaft2026/mannschaft/commits/<head SHA>/check-runs?filter=all&per_page=100" --jq '.check_runs[] | select(.name=="Task-List PR Gate") | {id,status,conclusion,suite:.check_suite.id}'
+```
+
+**対処**:
+
+- status が `failure`: リンク先の run の job summary で理由を読んで直す。説明文だけの修正なら、保存すると再評価される。
+- status が `error`、または run が終わっているのに `pending`: 説明文を更新して再評価させる。
+- status が無い、または `success` なのに blocked で、**切り替え前（旧方式）のチェックラン**が head に付いている:
+  - 旧チェックランが失敗している head は、status が `success` になっても通らない（両方の成功が要る）。main の取り込みなど、新しい push が1回要る。
+  - 切り替え前に Expected のまま止まった PR は、再評価（説明文の更新）か新しい push で直る見込みである。ただし、隠れた旧チェックランと `success` の status の組み合わせは実測していない。再評価で直らなければ新しい push をする。
 
 ## queue 無効時（移行前・障害で無効化している間）
 
