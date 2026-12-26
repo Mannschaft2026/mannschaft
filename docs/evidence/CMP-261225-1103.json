@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1103",
+  "scope": "app",
+  "implementation": {
+    "pr": 6346,
+    "sha": "1430477225617ffbd7d530faf65fb7e567de81e6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "発行した API キーの値が画面に出る（閉じると消える）",
+      "tests": [
+        {
+          "name": "発行したキーの値を表示・コピーでき、閉じると画面から消える",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        },
+        {
+          "name": "WEBHOOK-007: チームの管理者が API キーを発行し、値を一度だけ見られる",
+          "evidence": "frontend/tests/e2e/webhooks/webhooks.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "API キーの状態・権限（読み取り専用／読み書きの2択）・最終使用が BE と一致する",
+      "tests": [
+        {
+          "name": "READ_ONLY で発行したキーは、発行応答・DB・一覧・検証結果のすべてで READ_ONLY になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "無効化されたキーは一覧で isActive=false になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "一覧に状態・権限・最終使用を出す",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "チームと組織の両方で作成・編集・削除が画面から成功する",
+      "tests": [
+        {
+          "name": "チーム・組織の ADMIN: 6言語で3つのタブと操作の文言が訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts"
+        },
+        {
+          "name": "%s: 数値の ID を引けなければ、送らずに失敗を知らせる",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "購読中のイベントを残した編集が 200 になる",
+      "tests": [
+        {
+          "name": "購読更新: 残すイベントの行は同じまま、外したものを消し、新しいものを足す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "購読更新: 同じ一覧をそのまま送り直しても成功し、行は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "配信ログと一覧の最終配信・失敗回数が、BE の応答と同じ項目名で表示される",
+      "tests": [
+        {
+          "name": "配信ログの応答は、画面が読む項目名で種別・応答コード・状態・送信日時を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "一覧・取得・更新の応答に、最新の配信日時と連続失敗回数が載る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "配信ログに種別の訳と 成功・失敗・送信中 を出し、再送は失敗だけに出す",
+          "evidence": "frontend/tests/unit/components/webhooks/webhook-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "解決できない宛先が 400 になる",
+      "tests": [
+        {
+          "name": "作成: ホスト名を解決できない宛先は400 WEBHOOK_015",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/WebhookContractIT.java"
+        },
+        {
+          "name": "更新は WEBHOOK_015 になり、宛先を書き換えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/webhook/service/WebhookEndpointServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "ADMIN 以外はチームの画面でも「見つかりません」になり、Webhook の API が呼ばれない",
+      "tests": [
+        {
+          "name": "権限の取得が %i: 「見つかりません」を出す",
+          "evidence": "frontend/tests/unit/pages/teams/team-webhooks-access.spec.ts"
+        },
+        {
+          "name": "管理者でない利用者・SYSTEM_ADMIN・未ログイン: URL を直打ちしても Webhook の API を呼ばない",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-webhooks-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "モック E2E がいまの画面と BE の応答の形に合っている",
+      "tests": [
+        {
+          "name": "WEBHOOK-001: Webhookページが表示される",
+          "evidence": "frontend/tests/e2e/webhooks/webhooks.spec.ts"
+        },
+        {
+          "name": "WEBHOOK-004: 購読中のイベントを残したまま、エンドポイントを編集できる（PUT）",
+          "evidence": "frontend/tests/e2e/webhooks/webhooks.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51817043743
+    },
+    {
+      "runId": 51817043674
+    },
+    {
+      "runId": 51817043665
+    },
+    {
+      "runId": 51817043696
+    },
+    {
+      "runId": 51817043666
+    },
+    {
+      "runId": 51817043676
+    },
+    {
+      "runId": 51817043728
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1103-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1103-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1103-verification.md"
+    }
+  },
+  "regressions": []
+}
