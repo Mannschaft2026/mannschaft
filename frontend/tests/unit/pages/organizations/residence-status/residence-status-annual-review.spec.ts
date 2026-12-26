@@ -13,6 +13,7 @@ import timezone from 'dayjs/plugin/timezone'
 import utc from 'dayjs/plugin/utc'
 import Dashboard from '~/pages/organizations/[slug]/residence-status/dashboard.vue'
 import { useAnnualReviewApi } from '~/composables/useAnnualReviewApi'
+import { isScopeNotFound } from '~/utils/loadError'
 import ja from '~/locales/ja/residence_status.json'
 import en from '~/locales/en/residence_status.json'
 import zh from '~/locales/zh/residence_status.json'
@@ -36,6 +37,10 @@ dayjs.extend(timezone)
  */
 const http = vi.hoisted(() => vi.fn())
 const notify = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warn: vi.fn(), info: vi.fn() }))
+const scope = vi.hoisted(() => ({ markIfDenied: vi.fn(), denied: false }))
+const auth = vi.hoisted(() => ({ timezone: 'Asia/Tokyo' }))
+mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: scope.markIfDenied }))
+mockNuxtImport('useAuthStore', () => () => ({ user: { id: 1, timezone: auth.timezone } }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'org-1' }, query: {} }))
 mockNuxtImport('useApi', () => () => http)
 mockNuxtImport('useNotification', () => () => notify)
@@ -112,6 +117,14 @@ beforeEach(() => {
   createResponder = () => ({ data: openReview })
   closeResponder = () => ({ data: closedReview })
   dashboardResponder = () => ({ data: null })
+  auth.timezone = 'Asia/Tokyo'
+  scope.denied = false
+  // 本物と同じ判定で「見つかりません」に寄ったかを記録する
+  scope.markIfDenied.mockImplementation((error: unknown) => {
+    if (!isScopeNotFound(error)) return false
+    scope.denied = true
+    return true
+  })
   http.mockImplementation(async (url: string, options?: { method?: string, body?: Record<string, unknown> }) => {
     const method = options?.method ?? 'GET'
     calls.push({ method, url, body: options?.body })
@@ -181,8 +194,9 @@ const DataTable = defineComponent({
   },
 })
 const DashboardErrorState = defineComponent({
+  props: { testid: { type: String, default: 'load-error-state' } },
   emits: ['retry'],
-  setup: (_, { emit }) => () => h('div', { 'data-testid': 'load-error-state' }, [h('button', { 'data-testid': 'retry', onClick: () => emit('retry') })]),
+  setup: (props, { emit }) => () => h('div', { 'data-testid': props.testid }, [h('button', { 'data-testid': 'retry', onClick: () => emit('retry') })]),
 })
 
 async function render(locale: Locale = 'ja') {
@@ -214,6 +228,12 @@ async function submit(wrapper: Wrapper) {
   await flushPromises()
 }
 const postCalls = () => calls.filter(c => c.method === 'POST')
+
+const REVIEWS_ERROR = '[data-testid="annual-review-load-error"]'
+const DASHBOARD_ERROR = '[data-testid="residence-dashboard-load-error"]'
+const forbidden = fail(403, 'COMMON_002', '権限がありません')
+const notFoundError = fail(404, 'COMMON_004', '見つかりません')
+const serverError = fail(500, 'COMMON_999', 'サーバーエラー')
 
 describe('雛形と openapi.json', () => {
   it('応答の雛形は AnnualReviewDto の項目だけを持つ', () => {
@@ -496,27 +516,142 @@ describe('年次更新の一覧と締切', () => {
     await flushPromises()
 
     expect(notify.error).not.toHaveBeenCalledWith(common.dialog.error, text.annual_review.close_failed)
-    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(true)
+    expect(wrapper.find(REVIEWS_ERROR).exists()).toBe(true)
   })
 
-  it('一覧の取得失敗は空表示にせず、再試行で取り直す', async () => {
-    listResponder = fail(403, 'COMMON_002', '権限がありません')
+  it.each([
+    ['500', serverError],
+    ['通信断', networkDown],
+  ])('一覧の取得失敗（%s）は空表示にせず、再試行で取り直す', async (_, responder) => {
+    listResponder = responder
     const wrapper = await render()
-    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(true)
+    expect(wrapper.find(REVIEWS_ERROR).exists()).toBe(true)
     expect(wrapper.find('table').text()).not.toContain(text.annual_review.status)
 
     listResponder = () => ({ data: [openReview] })
     await wrapper.find('[data-testid="retry"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
+    expect(wrapper.find(REVIEWS_ERROR).exists()).toBe(false)
     expect(row(wrapper, OPEN_ID).exists()).toBe(true)
   })
 
   it('0件は「データがありません」', async () => {
     listResponder = () => ({ data: [] })
     const wrapper = await render()
-    expect(wrapper.find('[data-testid="load-error-state"]').exists()).toBe(false)
+    expect(wrapper.find(REVIEWS_ERROR).exists()).toBe(false)
     expect(wrapper.findAll('table')[0]!.text()).toContain(text.common.no_data)
+  })
+})
+
+describe('初回読込の 403/404（FE 規約: 「見つかりません」に寄せる）', () => {
+  it.each([
+    ['両方 403', forbidden, forbidden],
+    ['両方 404', notFoundError, notFoundError],
+    ['403 と 404', forbidden, notFoundError],
+  ])('%s は「見つかりません」に寄せ、通知もエラー表示も出さない', async (_, dashboard, list) => {
+    dashboardResponder = dashboard
+    listResponder = list
+    const wrapper = await render()
+
+    expect(scope.denied).toBe(true)
+    expect(wrapper.find(DASHBOARD_ERROR).exists()).toBe(false)
+    expect(wrapper.find(REVIEWS_ERROR).exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(text.common.no_data)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['集計だけ 403', forbidden, null, true, false],
+    ['集計だけ 404', notFoundError, null, true, false],
+    ['一覧だけ 403', null, forbidden, false, true],
+    ['一覧だけ 404', null, notFoundError, false, true],
+    ['集計 403・一覧 500', forbidden, serverError, true, true],
+    ['集計 通信断・一覧 404', networkDown, notFoundError, true, true],
+    ['両方 500', serverError, serverError, true, true],
+    ['両方 通信断', networkDown, networkDown, true, true],
+  ])('%s では寄せず、失敗した側だけエラー表示を出す', async (_, dashboard, list, dashboardFailed, listFailed) => {
+    if (dashboard) dashboardResponder = dashboard
+    if (list) listResponder = list
+    const wrapper = await render()
+
+    expect(scope.denied).toBe(false)
+    expect(wrapper.find(DASHBOARD_ERROR).exists()).toBe(dashboardFailed)
+    expect(wrapper.find(REVIEWS_ERROR).exists()).toBe(listFailed)
+  })
+
+  it('片方が 403 でも、もう片方の応答が出るまではエラー表示を出さない', async () => {
+    dashboardResponder = forbidden
+    listResponder = () => new Promise(() => {})
+    const wrapper = await render()
+
+    expect(wrapper.find(DASHBOARD_ERROR).exists()).toBe(false)
+  })
+
+  it('集計の取得失敗は「データがありません」にせず、再試行で取り直す', async () => {
+    dashboardResponder = serverError
+    const wrapper = await render()
+    const state = wrapper.find(DASHBOARD_ERROR)
+    expect(state.exists()).toBe(true)
+
+    dashboardResponder = () => ({ data: null })
+    await state.find('[data-testid="retry"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find(DASHBOARD_ERROR).exists()).toBe(false)
+    expect(calls.filter(c => c.url.endsWith('/dashboard'))).toHaveLength(2)
+  })
+
+  it('作成の 403 は寄せずに通知する', async () => {
+    createResponder = forbidden
+    const wrapper = await render()
+    await openDialog(wrapper)
+    await submit(wrapper)
+
+    expect(scope.denied).toBe(false)
+    expect(notify.error).toHaveBeenCalledWith(common.dialog.error, '権限がありません')
+  })
+
+  it('締め切りの 403 は寄せずに通知する', async () => {
+    closeResponder = forbidden
+    const wrapper = await render()
+    await closeButton(wrapper, OPEN_ID).trigger('click')
+    await flushPromises()
+
+    expect(scope.denied).toBe(false)
+    expect(notify.error).toHaveBeenCalledWith(common.dialog.error, '権限がありません')
+  })
+})
+
+describe('JST 以外の利用者の締切', () => {
+  it('「今日」は利用者のタイムゾーンで判定し、締切もそのオフセットで送る', async () => {
+    auth.timezone = 'America/Los_Angeles'
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // ロサンゼルスは 12/23 23:00、日本は 12/24 16:00
+      vi.setSystemTime(new Date('2026-12-23T23:00:00-08:00'))
+      const wrapper = await render()
+      await openDialog(wrapper, '2027', '2026-12-23')
+      expect(dateInput(wrapper).attributes('min')).toBe('2026-12-23')
+      await submit(wrapper)
+
+      expect(postCalls()[0]?.body).toEqual({ reviewYear: 2027, deadlineAt: '2026-12-23T23:59:59-08:00' })
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('一覧系の取得 API', () => {
+  it.each([
+    ['listMyReviews', (api: ReturnType<typeof useAnnualReviewApi>) => api.listMyReviews('org-1'), `${BASE}/my`],
+    ['listResponses', (api: ReturnType<typeof useAnnualReviewApi>) => api.listResponses('org-1', OPEN_ID), `${BASE}/${OPEN_ID}/responses`],
+  ])('%s は openapi.json の URL を GET する', async (_, invoke, url) => {
+    await invoke(useAnnualReviewApi())
+
+    const [call] = calls
+    expect(call!.method).toBe('GET')
+    expect(call!.url).toBe(url)
+    expect(operationFor(call!.method, call!.url)).toBeDefined()
   })
 })
 
