@@ -60,7 +60,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * で本文が割れており RED になる（ステータスはどちらも404で既に一致）。</p>
  *
  * <p>金型: {@link EquipmentTeamDetailHttpContractIT}（実JWT・実Securityフィルタ・共通MySQL）。
- * 組織経路（/organizations/{orgId}/equipment/{id}/return）も同じ {@code doReturn} を通る。</p>
+ * 組織経路（/organizations/{orgId}/equipment/{id}/return）も同じ書き込みサービスを通る。</p>
  */
 @AutoConfigureMockMvc
 @Transactional
