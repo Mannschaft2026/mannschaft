@@ -881,3 +881,208 @@ describe('受信箱の再取得の応答順（2件を並行して却下する）
     expect(buttons(w, 'pi-times')).toHaveLength(0)
   })
 })
+
+describe('古くなった大会の取得は次のページを取らない', () => {
+  const firstPage = () => paged([named(1)], 0, 3)
+  type Loaders = { loadTournaments: () => Promise<void>, loadApproveTournaments: () => Promise<void> }
+  const loaders = (w: Wrapper) => w.vm as unknown as Loaders
+  const requestedPages = () => api.getTournaments.mock.calls.map(c => (c[1] as { page: number }).page)
+
+  /** 次の大会の要求を保留し、呼び出し記録を空にする。 */
+  function holdNextPage() {
+    api.getTournaments.mockClear()
+    const response = deferred()
+    api.getTournaments.mockImplementationOnce(() => response.promise)
+    return response
+  }
+
+  it('送り出しタブ: 取得し直すと、古い要求は続きを取らない', async () => {
+    const w = await mountPage()
+    const old = holdNextPage()
+    void loaders(w).loadTournaments()
+    void loaders(w).loadTournaments()
+    await flushPromises()
+    old.resolve(firstPage())
+    await flushPromises()
+
+    expect(requestedPages()).toEqual([0, 0])
+    expect(optionTexts(w)).toEqual(['春季リーグ', '#2'])
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('送り出しタブ: 画面を離れたら続きを取らない', async () => {
+    const response = deferred()
+    api.getTournaments.mockImplementationOnce(() => response.promise)
+    const w = await mountPage()
+    w.unmount()
+    response.resolve(firstPage())
+    await flushPromises()
+
+    expect(requestedPages()).toEqual([0])
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['閉じる', async (w: Wrapper) => { await closeDialog(w) }, [0]],
+    ['開き直す', async (w: Wrapper) => {
+      await closeDialog(w)
+      await buttons(w, 'pi-check')[0]!.trigger('click')
+    }, [0, 0]],
+    ['取得し直す', async (w: Wrapper) => { void loaders(w).loadApproveTournaments() }, [0, 0]],
+    ['画面を離れる', async (w: Wrapper) => { w.unmount() }, [0]],
+  ] as const)('承認ダイアログ: %sと、古い要求は続きを取らない', async (_name, leave, expected) => {
+    const w = await mountPage()
+    const old = holdNextPage()
+    await openApproveDialog(w)
+    await leave(w)
+    await flushPromises()
+    old.resolve(firstPage())
+    await flushPromises()
+
+    expect(requestedPages()).toEqual(expected)
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('承認ダイアログ: 2ページ目の取得中に閉じたら3ページ目を取らない', async () => {
+    const w = await mountPage()
+    api.getTournaments.mockClear()
+    const second = deferred()
+    api.getTournaments
+      .mockImplementationOnce(async () => firstPage())
+      .mockImplementationOnce(() => second.promise)
+    await openApproveDialog(w)
+    await closeDialog(w)
+    second.resolve(paged([named(2)], 1, 3))
+    await flushPromises()
+
+    expect(requestedPages()).toEqual([0, 1])
+  })
+})
+
+describe('送信中に閉じたダイアログの応答は、開き直したダイアログに影響しない', () => {
+  const second = { ...pending, id: 'tr-2', teamId: 31 }
+  const cases = [
+    { action: 'promote', handler: 'doPromote', icon: 'pi-arrow-up', box: 0, dialog: 0 },
+    { action: 'relegate', handler: 'doRelegate', icon: 'pi-arrow-down', box: 2, dialog: 1 },
+    { action: 'approve', handler: 'doApprove', icon: 'pi-check', box: null, dialog: 2 },
+  ] as const
+  type Case = (typeof cases)[number]
+
+  const isOpen = (w: Wrapper, c: Case) => w.findAllComponents(stubs.Dialog)[c.dialog]!.props('visible')
+  // 送信中はアイコンが回転表示に替わるため、ダイアログ内の位置（キャンセル・確定の順）で引く
+  const dialogButton = (w: Wrapper, c: Case, index: 0 | 1) =>
+    w.findAllComponents(stubs.Dialog)[c.dialog]!.findAll('button')[index]!
+  const confirmButton = (w: Wrapper, c: Case) => dialogButton(w, c, 1)
+  const invoke = (w: Wrapper, c: Case) =>
+    (w.vm as unknown as Record<Case['handler'], () => Promise<void>>)[c.handler]()
+
+  /** ダイアログを開いて入力を済ませる。承認は row 番目の移籍。 */
+  async function open(w: Wrapper, c: Case, row = 0) {
+    await buttons(w, c.icon)[c.box === null ? row : 0]!.trigger('click')
+    await flushPromises()
+    if (c.box === null) {
+      await chooseApproveTournament(w, 1)
+      await chooseDivision(w, 100)
+    }
+  }
+  async function cancel(w: Wrapper, c: Case) {
+    await dialogButton(w, c, 0).trigger('click')
+    await flushPromises()
+  }
+  /** 送信を保留したままダイアログを閉じる。 */
+  async function sendAndClose(c: Case) {
+    api.getInboundTransfers.mockResolvedValue({ data: [pending, second] })
+    const response = deferred()
+    api[c.action].mockImplementationOnce(() => response.promise)
+    const w = await mountPage()
+    if (c.box === null) {
+      await w.findAll('button')[1]!.trigger('click')
+    } else {
+      await selectTournament(w, 1)
+      await boxes(w)[c.box]!.trigger('change')
+    }
+    await open(w, c)
+    await confirmButton(w, c).trigger('click')
+    await cancel(w, c)
+    expect(isOpen(w, c)).toBe(false)
+    return { w, response }
+  }
+
+  it.each(cases)('$action: 前の送信が成功しても、開き直したダイアログは閉じない', async (c) => {
+    const { w, response } = await sendAndClose(c)
+    await open(w, c, 1)
+    const reloads = api.getInboundTransfers.mock.calls.length
+    response.resolve({ data: [] })
+    await flushPromises()
+
+    expect(isOpen(w, c)).toBe(true)
+    expect(notify.success).toHaveBeenCalledWith(`tournament.transfer.${c.action}_success`)
+    expect(api.getInboundTransfers.mock.calls.length).toBe(reloads + 1)
+  })
+
+  it.each(cases)('$action: 閉じたままでも、成功の通知と再取得をする', async (c) => {
+    const { w, response } = await sendAndClose(c)
+    const reloads = api.getInboundTransfers.mock.calls.length
+    response.resolve({ data: [] })
+    await flushPromises()
+
+    expect(isOpen(w, c)).toBe(false)
+    expect(notify.success).toHaveBeenCalledTimes(1)
+    expect(api.getInboundTransfers.mock.calls.length).toBe(reloads + 1)
+  })
+
+  it.each(cases)('$action: 前の送信中は開き直しても送れず、失敗したら送れる', async (c) => {
+    const { w, response } = await sendAndClose(c)
+    await open(w, c, 1)
+    expect(confirmButton(w, c).attributes('disabled')).toBeDefined()
+    await invoke(w, c)
+    expect(api[c.action]).toHaveBeenCalledTimes(1)
+
+    response.reject()
+    await flushPromises()
+    expect(notify.error).toHaveBeenCalledWith(`tournament.transfer.${c.action}_error`)
+    expect(isOpen(w, c)).toBe(true)
+    expect(confirmButton(w, c).attributes('disabled')).toBeUndefined()
+    await confirmButton(w, c).trigger('click')
+    await flushPromises()
+    expect(api[c.action]).toHaveBeenCalledTimes(2)
+    expect(isOpen(w, c)).toBe(false)
+  })
+
+  it('approve: 前の送信が成功したら、開き直した別の移籍をそのまま承認できる', async () => {
+    const c = cases[2]
+    const { w, response } = await sendAndClose(c)
+    await open(w, c, 1)
+    response.resolve({ data: [] })
+    await flushPromises()
+    expect(confirmButton(w, c).attributes('disabled')).toBeUndefined()
+    await confirmButton(w, c).trigger('click')
+    await flushPromises()
+
+    expect(api.approve.mock.calls).toEqual([[1, 100, 'tr-1'], [1, 100, 'tr-2']])
+    expect(isOpen(w, c)).toBe(false)
+  })
+
+  it('approve: 同じ移籍を開き直しても、承認が済んだ後は再送しない', async () => {
+    const c = cases[2]
+    const { w, response } = await sendAndClose(c)
+    await open(w, c, 0)
+    response.resolve({ data: [] })
+    await flushPromises()
+    expect(confirmButton(w, c).attributes('disabled')).toBeDefined()
+    await invoke(w, c)
+
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(cases.slice(0, 2))('$action: 前の送信が成功すると選択が消えるので、開き直した確定ボタンは押せない', async (c) => {
+    const { w, response } = await sendAndClose(c)
+    await open(w, c)
+    response.resolve({ data: [] })
+    await flushPromises()
+
+    expect(confirmButton(w, c).attributes('disabled')).toBeDefined()
+    await invoke(w, c)
+    expect(api[c.action]).toHaveBeenCalledTimes(1)
+  })
+})
