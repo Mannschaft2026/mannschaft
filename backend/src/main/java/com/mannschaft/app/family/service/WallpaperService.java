@@ -72,7 +72,7 @@ public class WallpaperService {
     public ApiResponse<WallpaperUploadUrlResponse> generateUploadUrl(WallpaperUploadUrlRequest request) {
         String extension = EXTENSIONS.get(request.contentType());
         if (extension == null || request.fileSize() <= 0 || request.fileSize() > MAX_BYTES) {
-            throw new BusinessException(FamilyErrorCode.FAMILY_033);
+            throw new BusinessException(FamilyErrorCode.FAMILY_035);
         }
         String key = KEY_PREFIX + UUID.randomUUID() + "." + extension;
         PresignedUploadResult result =
@@ -127,10 +127,10 @@ public class WallpaperService {
     /** 採番キーの形で、実体があり、上限内であることを確かめる（署名付き PUT はサイズを縛らないため実体も見る）。 */
     private void verifyUploadedImage(String key) {
         if (key == null || !ISSUED_KEY.matcher(key).matches() || !r2StorageService.objectExists(key)) {
-            throw new BusinessException(FamilyErrorCode.FAMILY_034);
+            throw new BusinessException(FamilyErrorCode.FAMILY_036);
         }
         if (r2StorageService.getObjectSize(key) > MAX_BYTES) {
-            throw new BusinessException(FamilyErrorCode.FAMILY_033);
+            throw new BusinessException(FamilyErrorCode.FAMILY_035);
         }
     }
 
