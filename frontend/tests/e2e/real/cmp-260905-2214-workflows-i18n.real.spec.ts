@@ -468,7 +468,7 @@ test.describe('2段の承認と押印（専用の利用者とチーム）', () =
   })
 
   test('360px 幅: 長い1語の題名・テンプレート名・コメントの URL があっても、画面の横にはみ出さない', async ({ browser }) => {
-    const { common, list, comment, template } = words('ja')
+    const { common, comment, template } = words('ja')
     const stamp = Date.now()
     const name = `T${stamp}${'n'.repeat(80)}`
     const title = `R${stamp}${'t'.repeat(180)}`
