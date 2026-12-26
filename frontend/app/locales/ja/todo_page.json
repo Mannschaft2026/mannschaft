@@ -45,7 +45,8 @@
       "status_update_failed": "ステータスの更新に失敗しました",
       "bulk_failed": "一括変更に失敗しました",
       "delete_from_detail": "チーム・組織TODOの削除はTODO詳細画面から行ってください",
-      "created": "TODOを作成しました"
+      "created": "TODOを作成しました",
+      "refresh_failed": "最新のTODO一覧の再取得に失敗しました"
     },
     "comment": {
       "title": "コメント",
@@ -59,6 +60,13 @@
     },
     "create_title": "TODOを作成",
     "title_placeholder": "TODOのタイトル",
-    "filter_all_priority": "全て"
+    "filter_all_priority": "全て",
+    "memo": {
+      "save_failed": "保存できませんでした。入力した内容はこの欄に残っています。",
+      "leave_save_failed": "個人メモを保存できませんでした。最後に入力した内容は保存されていません。"
+    },
+    "gantt": {
+      "scopes_failed": "所属チーム・組織の一覧を取得できませんでした"
+    }
   }
 }

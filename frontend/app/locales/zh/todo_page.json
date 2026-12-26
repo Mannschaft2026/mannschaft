@@ -45,7 +45,8 @@
       "status_update_failed": "更新状态失败",
       "bulk_failed": "批量更改失败",
       "delete_from_detail": "请在待办详情页删除团队或组织的待办",
-      "created": "已创建待办"
+      "created": "已创建待办",
+      "refresh_failed": "重新获取最新待办列表失败"
     },
     "comment": {
       "title": "评论",
@@ -59,6 +60,13 @@
     },
     "create_title": "创建待办",
     "title_placeholder": "待办标题",
-    "filter_all_priority": "全部"
+    "filter_all_priority": "全部",
+    "memo": {
+      "save_failed": "无法保存。您输入的内容仍保留在此栏中。",
+      "leave_save_failed": "无法保存个人备注。您最后输入的内容尚未保存。"
+    },
+    "gantt": {
+      "scopes_failed": "无法获取您所属的团队和组织列表"
+    }
   }
 }

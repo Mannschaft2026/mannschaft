@@ -43,6 +43,7 @@ const pick = vi.hoisted(() => (names: string[]) => Object.fromEntries(names.map(
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 's', todoId: '1' }, query: {}, path: '/' }))
 mockNuxtImport('useRouter', () => () => ({ push: vi.fn(), back: vi.fn() }))
 mockNuxtImport('useNotification', () => () => notify)
+mockNuxtImport('useErrorReport', () => () => ({ captureQuiet: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn(), getFieldErrors: () => ({}) }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: ref(true), isAdminOrDeputy: ref(true), isMember: ref(true), loadPermissions: vi.fn() }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
