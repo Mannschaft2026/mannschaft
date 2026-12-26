@@ -57,7 +57,7 @@ erDiagram
     committees ||..o{ monitoring_committee_visits : "ID参照(FKなし) committee_id"
     dwelling_units ||..o{ monitoring_committee_visits : "ID参照(FKなし) dwelling_unit_id"
     organizations ||..o{ monitoring_committee_visits : "ID参照(FKなし) organization_id"
-    users ||..o{ monitoring_committee_visits : "ID参照(FKなし) subject_user_id"
+    users |o..o{ monitoring_committee_visits : "ID参照(FKなし) subject_user_id"
     users ||..o{ monitoring_committee_visits : "ID参照(FKなし) visitor_user_id"
     organizations ||..o{ org_wide_safety_checks : "ID参照(FKなし) organization_id"
     safety_checks ||..o{ org_wide_safety_checks : "ID参照(FKなし) safety_check_id"
@@ -129,7 +129,7 @@ erDiagram
 | `organization_id` | `bigint unsigned` | NO | （なし） |  |
 | `dwelling_unit_id` | `bigint unsigned` | NO | （なし） |  |
 | `resident_registry_id` | `bigint unsigned` | NO | （なし） |  |
-| `subject_user_id` | `bigint unsigned` | NO | （なし） |  |
+| `subject_user_id` | `bigint unsigned` | YES | NULL |  |
 | `committee_id` | `bigint unsigned` | NO | （なし） |  |
 | `visitor_user_id` | `bigint unsigned` | NO | （なし） |  |
 | `visited_at` | `datetime(6)` | NO | （なし） |  |

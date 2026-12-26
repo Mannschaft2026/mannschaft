@@ -1,0 +1,84 @@
+package com.mannschaft.app.webhook.service;
+
+import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.webhook.entity.WebhookEndpointEntity;
+import com.mannschaft.app.webhook.repository.WebhookDeliveryLogRepository;
+import com.mannschaft.app.webhook.repository.WebhookEndpointRepository;
+import com.mannschaft.app.webhook.repository.WebhookEventSubscriptionRepository;
+import com.mannschaft.app.webhook.service.WebhookEndpointService.CreateWebhookEndpointRequest;
+import com.mannschaft.app.webhook.service.WebhookEndpointService.UpdateWebhookEndpointRequest;
+import com.mannschaft.app.webhook.util.SsrfGuard;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.net.UnknownHostException;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+/**
+ * {@link WebhookEndpointService} の単体テスト。名前解決の失敗を DNS に頼らず再現する。
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("WebhookEndpointService: 宛先のホスト名を解決できないとき")
+class WebhookEndpointServiceTest {
+
+    private static final String URL = "https://unknown.example.com/hook";
+
+    @Mock
+    private WebhookEndpointRepository endpointRepository;
+    @Mock
+    private WebhookEventSubscriptionRepository subscriptionRepository;
+    @Mock
+    private WebhookDeliveryLogRepository deliveryLogRepository;
+    @Mock
+    private SsrfGuard ssrfGuard;
+    @Mock
+    private AccessControlService accessControlService;
+
+    @InjectMocks
+    private WebhookEndpointService service;
+
+    @Test
+    @DisplayName("作成は WEBHOOK_015 になり、保存しない")
+    void 作成はWEBHOOK_015() throws Exception {
+        willThrow(new UnknownHostException("unknown.example.com")).given(ssrfGuard).validate(URL);
+
+        BusinessException ex = catchThrowableOfType(BusinessException.class,
+                () -> service.createEndpoint(1L, new CreateWebhookEndpointRequest(
+                        "TEAM", 10L, "名前", URL, null, null, List.of())));
+
+        assertThat(ex.getErrorCode().getCode()).isEqualTo("WEBHOOK_015");
+        verify(endpointRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("更新は WEBHOOK_015 になり、宛先を書き換えない")
+    void 更新はWEBHOOK_015() throws Exception {
+        WebhookEndpointEntity entity = WebhookEndpointEntity.builder()
+                .scopeType("TEAM").scopeId(10L).name("名前").url("https://203.0.113.10/hook")
+                .signingSecret("secret").createdBy(1L).build();
+        given(endpointRepository.findById(5L)).willReturn(Optional.of(entity));
+        willThrow(new UnknownHostException("unknown.example.com")).given(ssrfGuard).validate(URL);
+
+        BusinessException ex = catchThrowableOfType(BusinessException.class,
+                () -> service.updateEndpoint(1L, 5L, new UpdateWebhookEndpointRequest(
+                        null, URL, null, null, null, null)));
+
+        assertThat(ex.getErrorCode().getCode()).isEqualTo("WEBHOOK_015");
+        assertThat(entity.getUrl()).isEqualTo("https://203.0.113.10/hook");
+        verify(endpointRepository, never()).save(any());
+    }
+}

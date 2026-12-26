@@ -15,7 +15,7 @@ import java.util.List;
  * @param items 割当アイテム一覧
  * @param page  現在ページ番号 (0 始まり)
  * @param size  ページサイズ
- * @param total 全件数（参考値, 厳密に必要な場合は count クエリ別途）
+ * @param total 組織の生存割当の全件数（このページの件数ではない）
  */
 @Builder
 public record AllocationListResponse(

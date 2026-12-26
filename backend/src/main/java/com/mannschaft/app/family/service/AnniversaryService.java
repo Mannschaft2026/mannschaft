@@ -3,6 +3,7 @@ package com.mannschaft.app.family.service;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.TimezoneContextHolder;
 import com.mannschaft.app.family.FamilyErrorCode;
 import com.mannschaft.app.family.dto.AnniversaryRequest;
 import com.mannschaft.app.family.dto.AnniversaryResponse;
@@ -14,7 +15,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 記念日リマインダーサービス。記念日のCRUD・通知対象検索を担当する。
@@ -76,10 +79,26 @@ public class AnniversaryService {
 
     public ApiResponse<List<AnniversaryResponse>> getUpcoming(Long teamId, Long actorUserId) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TYPE_TEAM);
-        LocalDate today = LocalDate.now();
-        LocalDate to = today.plusDays(UPCOMING_DAYS);
-        List<TeamAnniversaryEntity> upcoming = teamAnniversaryRepository.findUpcoming(teamId, today, to);
-        return ApiResponse.of(upcoming.stream().map(this::toResponse).toList());
+        LocalDate today = LocalDate.now(TimezoneContextHolder.get());
+        LocalDate until = today.plusDays(UPCOMING_DAYS);
+        // 1チーム最大50件なので、全件を取って「次に来る日」で絞り、その日の順に並べる
+        List<AnniversaryResponse> upcoming = teamAnniversaryRepository
+                .findByTeamIdAndDeletedAtIsNullOrderByDateAsc(teamId).stream()
+                .flatMap(entity -> nextOccurrence(entity, today).stream()
+                        .map(next -> new UpcomingAnniversary(entity, next)))
+                .filter(candidate -> !candidate.next().isAfter(until))
+                .sorted(Comparator.comparing(UpcomingAnniversary::next))
+                .map(candidate -> toResponse(candidate.entity()))
+                .toList();
+        return ApiResponse.of(upcoming);
+    }
+
+    private record UpcomingAnniversary(TeamAnniversaryEntity entity, LocalDate next) {
+    }
+
+    private static Optional<LocalDate> nextOccurrence(TeamAnniversaryEntity entity, LocalDate today) {
+        return AnniversaryOccurrenceCalculator.nextOccurrence(
+                entity.getDate(), Boolean.TRUE.equals(entity.getRepeatAnnually()), today);
     }
 
     /**

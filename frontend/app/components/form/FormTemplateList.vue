@@ -17,6 +17,8 @@ const totalRecords = ref(0)
 const loading = ref(true)
 const page = ref(0)
 const rows = ref(20)
+/** 取得失敗は「0件」ではない。空の表へ落とさずエラー状態を出す。 */
+const loadError = ref<unknown>(null)
 
 const statusFilter = ref('')
 
@@ -46,6 +48,7 @@ function statusLabel(status: string) {
 
 async function loadTemplates() {
   loading.value = true
+  loadError.value = null
   try {
     const res = await formApi.listTemplates(props.scopeType, props.scopeId, {
       status: statusFilter.value || undefined,
@@ -54,8 +57,9 @@ async function loadTemplates() {
     })
     templates.value = res.data
     totalRecords.value = res.meta.total
-  } catch {
+  } catch (error) {
     templates.value = []
+    loadError.value = error
   } finally {
     loading.value = false
   }
@@ -129,11 +133,21 @@ defineExpose({ refresh: loadTemplates })
       </div>
     </div>
 
+    <DashboardErrorState
+      v-if="loadError"
+      :error="loadError"
+      :show-retry="true"
+      testid="form-template-list-error-state"
+      @retry="loadTemplates"
+    />
+
     <DataTable
+      v-else
       :value="templates"
       :loading="loading"
       lazy
       paginator
+      :first="page * rows"
       :rows="rows"
       :total-records="totalRecords"
       :rows-per-page-options="[10, 20, 50]"
