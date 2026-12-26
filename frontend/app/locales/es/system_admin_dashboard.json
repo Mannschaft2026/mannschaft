@@ -1,0 +1,40 @@
+{
+  "system_admin_dashboard": {
+    "page": {
+      "title": "Panel de administración del sistema",
+      "description": "Gestione el estado de toda la plataforma",
+      "reload": "Recargar",
+      "load_failed": "No se pudieron cargar los datos",
+      "re_reviews": "Pendientes de nueva revisión",
+      "re_reviews_empty": "No hay revisiones pendientes",
+      "unflag_requests": "Solicitudes de retirada del indicador",
+      "unflag_requests_empty": "No hay solicitudes pendientes"
+    },
+    "moderation": {
+      "title": "Estado de la moderación",
+      "pending_reports": "Denuncias sin atender",
+      "appeals": "Apelaciones",
+      "escalated": "Escaladas",
+      "active_violations": "Infracciones activas",
+      "flagged_users": "Usuarios de alto riesgo"
+    },
+    "errors": {
+      "title": "Informes de errores",
+      "new": "Nuevos",
+      "investigating": "En investigación",
+      "reopened": "Reabiertos",
+      "today": "Hoy",
+      "top_errors": "Los {count} errores más frecuentes",
+      "count": "{count}"
+    },
+    "batch": {
+      "title": "Trabajos por lotes (recientes)",
+      "processed": "{count} procesados",
+      "empty": "No hay registros de lotes"
+    },
+    "pending": {
+      "show_all": "Ver todo",
+      "user": "Usuario #{id}"
+    }
+  }
+}

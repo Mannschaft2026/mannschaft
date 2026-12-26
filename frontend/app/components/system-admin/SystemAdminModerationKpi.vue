@@ -14,9 +14,11 @@ interface KpiCard {
   alertText: string
 }
 
-const cards: KpiCard[] = [
+const { t } = useI18n()
+
+const cards = computed<KpiCard[]>(() => [
   {
-    label: '未対応通報',
+    label: t('system_admin_dashboard.moderation.pending_reports'),
     key: 'pendingReportsCount',
     alertColor: 'text-red-600',
     alertBorder: 'border-red-200 dark:border-red-800',
@@ -24,7 +26,7 @@ const cards: KpiCard[] = [
     alertText: 'text-red-600',
   },
   {
-    label: '異議申立',
+    label: t('system_admin_dashboard.moderation.appeals'),
     key: 'pendingAppealsCount',
     alertColor: 'text-orange-600',
     alertBorder: 'border-orange-200 dark:border-orange-800',
@@ -32,7 +34,7 @@ const cards: KpiCard[] = [
     alertText: 'text-orange-600',
   },
   {
-    label: '再審査待ち',
+    label: t('system_admin_dashboard.page.re_reviews'),
     key: 'pendingReReviewsCount',
     alertColor: 'text-yellow-600',
     alertBorder: 'border-yellow-200 dark:border-yellow-800',
@@ -40,7 +42,7 @@ const cards: KpiCard[] = [
     alertText: 'text-yellow-600',
   },
   {
-    label: 'エスカレーション',
+    label: t('system_admin_dashboard.moderation.escalated'),
     key: 'escalatedReReviewsCount',
     alertColor: 'text-red-600',
     alertBorder: 'border-red-200 dark:border-red-800',
@@ -48,14 +50,14 @@ const cards: KpiCard[] = [
     alertText: 'text-red-600',
   },
   {
-    label: 'フラグ解除申請',
+    label: t('system_admin_dashboard.page.unflag_requests'),
     key: 'pendingUnflagRequestsCount',
     alertColor: 'text-purple-600',
     alertBorder: 'border-purple-200 dark:border-purple-800',
     alertBg: 'bg-purple-50 dark:bg-purple-900/20',
     alertText: 'text-purple-600',
   },
-]
+])
 
 function isAlert(card: KpiCard): boolean {
   return (props.stats?.[card.key] ?? 0) > 0
@@ -71,7 +73,7 @@ function value(card: KpiCard): string | number {
     <h2
       class="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-surface-400"
     >
-      <i class="pi pi-shield" />モデレーション状況
+      <i class="pi pi-shield" />{{ $t('system_admin_dashboard.moderation.title') }}
     </h2>
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
       <div
@@ -91,7 +93,7 @@ function value(card: KpiCard): string | number {
       <div
         class="flex flex-col rounded-xl border border-surface-300 bg-surface-0 p-4 dark:border-surface-600 dark:bg-surface-800"
       >
-        <span class="mb-1 text-xs text-surface-500">有効違反数</span>
+        <span class="mb-1 text-xs text-surface-500">{{ $t('system_admin_dashboard.moderation.active_violations') }}</span>
         <span class="text-2xl font-bold text-surface-700 dark:text-surface-200">
           {{ stats?.activeViolationsCount ?? '-' }}
         </span>
@@ -104,7 +106,7 @@ function value(card: KpiCard): string | number {
             : ''
         "
       >
-        <span class="mb-1 text-xs text-surface-500">ヤバイユーザー</span>
+        <span class="mb-1 text-xs text-surface-500">{{ $t('system_admin_dashboard.moderation.flagged_users') }}</span>
         <span
           class="text-2xl font-bold"
           :class="

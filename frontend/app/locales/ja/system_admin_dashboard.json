@@ -1,0 +1,40 @@
+{
+  "system_admin_dashboard": {
+    "page": {
+      "title": "システム管理ダッシュボード",
+      "description": "プラットフォーム全体の状態を管理します",
+      "reload": "再読み込み",
+      "load_failed": "データの取得に失敗しました",
+      "re_reviews": "再審査待ち",
+      "re_reviews_empty": "対応待ちの再審査はありません",
+      "unflag_requests": "フラグ解除申請",
+      "unflag_requests_empty": "対応待ちの申請はありません"
+    },
+    "moderation": {
+      "title": "モデレーション状況",
+      "pending_reports": "未対応通報",
+      "appeals": "異議申立",
+      "escalated": "エスカレーション",
+      "active_violations": "有効違反数",
+      "flagged_users": "ヤバイユーザー"
+    },
+    "errors": {
+      "title": "エラーレポート",
+      "new": "新規",
+      "investigating": "調査中",
+      "reopened": "再オープン",
+      "today": "今日の件数",
+      "top_errors": "頻出エラー TOP {count}",
+      "count": "{count}件"
+    },
+    "batch": {
+      "title": "バッチジョブ（直近）",
+      "processed": "{count}件処理",
+      "empty": "バッチログがありません"
+    },
+    "pending": {
+      "show_all": "すべて表示",
+      "user": "ユーザー #{id}"
+    }
+  }
+}

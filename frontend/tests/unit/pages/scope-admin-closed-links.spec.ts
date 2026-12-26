@@ -90,8 +90,8 @@ describe('ScopeGuideContent（プランを見るリンク）', () => {
   })
 })
 
-describe('pages/admin/dashboard.vue（通報管理タブ）', () => {
-  // タブ名を日本語で確かめるため、表示言語を固定する
+/** 文言を日本語で確かめるため、describe の間だけ表示言語を固定する。 */
+function useJapanese() {
   let restoreLocale: () => Promise<void>
   beforeAll(async () => {
     const { $i18n } = useNuxtApp()
@@ -100,6 +100,10 @@ describe('pages/admin/dashboard.vue（通報管理タブ）', () => {
     await $i18n.setLocale('ja')
   }, 60_000)
   afterAll(() => restoreLocale())
+}
+
+describe('pages/admin/dashboard.vue（通報管理タブ）', () => {
+  useJapanese()
 
   it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s では通報管理タブを出さない', async (state) => {
     setClosure(state)
@@ -119,6 +123,7 @@ describe('pages/admin/dashboard.vue（通報管理タブ）', () => {
 
 describe('pages/system-admin/index.vue（モデレーションの「すべて表示」）', () => {
   const MODERATION = 'a[href="/admin/moderation"]'
+  useJapanese()
 
   it.each<ClosureState>(['closed', 'unknown'])('閉鎖状態 %s ではモデレーションへのリンクを出さず、パネルは残す', async (state) => {
     setClosure(state)

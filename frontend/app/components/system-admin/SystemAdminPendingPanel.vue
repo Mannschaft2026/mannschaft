@@ -18,13 +18,13 @@ const { relativeTime } = useRelativeTime()
       class="flex items-center justify-between border-b border-surface-100 px-4 py-3 dark:border-surface-600"
     >
       <span class="text-sm font-semibold">{{ title }}</span>
-      <NuxtLink v-if="linkTo" :to="linkTo" class="text-xs text-primary hover:underline">すべて表示</NuxtLink>
+      <NuxtLink v-if="linkTo" :to="linkTo" class="text-xs text-primary hover:underline">{{ $t('system_admin_dashboard.pending.show_all') }}</NuxtLink>
     </div>
     <div v-if="items.length > 0" class="divide-y divide-surface-100 dark:divide-surface-700">
       <div v-for="r in items" :key="r.id" class="px-4 py-3">
         <div class="flex items-start justify-between gap-2">
           <p class="min-w-0 flex-1 truncate text-sm text-surface-700 dark:text-surface-200">
-            ユーザー #{{ r.userId }}
+            {{ $t('system_admin_dashboard.pending.user', { id: r.userId }) }}
           </p>
           <span class="shrink-0 text-[11px] text-surface-400">{{
             relativeTime(r.createdAt)
