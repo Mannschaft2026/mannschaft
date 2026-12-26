@@ -18,11 +18,11 @@ const isAlert = computed(() => (props.stats?.openFeedbacks ?? 0) > 0)
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <NuxtLink
         to="/system-admin/feedbacks"
-        class="flex flex-col rounded-xl border border-surface-300 bg-surface-0 p-4 transition-all hover:shadow-md dark:border-surface-600 dark:bg-surface-800"
+        class="flex flex-col rounded-xl border p-4 transition-all hover:shadow-md"
         :class="
           isAlert
             ? 'border-orange-200 bg-orange-50 dark:border-orange-800 dark:bg-orange-900/20'
-            : ''
+            : 'border-surface-300 bg-surface-0 dark:border-surface-600 dark:bg-surface-800'
         "
       >
         <span class="mb-1 text-xs text-surface-500">{{ $t('feedback.kpi.open') }}</span>

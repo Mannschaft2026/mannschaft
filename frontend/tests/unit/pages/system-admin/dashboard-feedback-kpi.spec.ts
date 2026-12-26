@@ -18,6 +18,9 @@ const { api, dashboardApi } = vi.hoisted(() => ({
 mockNuxtImport('useSystemAdminApi', () => () => api)
 mockNuxtImport('useAdminDashboardApi', () => () => dashboardApi)
 
+const NORMAL = ['border-surface-300', 'bg-surface-0', 'dark:border-surface-600', 'dark:bg-surface-800']
+const EMPHASIS = ['border-orange-200', 'bg-orange-50', 'dark:border-orange-800', 'dark:bg-orange-900/20']
+
 let wrapper: VueWrapper | undefined
 async function mount() {
   wrapper = await mountSuspended(SystemAdminDashboardPage, {
@@ -72,6 +75,19 @@ describe('運営ダッシュボード: 目安箱の未対応件数', () => {
 
     expect(count()).toBe('0')
     expect(alerts()).toEqual([])
+  })
+
+  // 通常と強調の背景・枠を同時に付けると、CSS の並び順で通常側が勝って強調が見えない
+  it.each([
+    { openFeedbacks: 1, on: EMPHASIS, off: NORMAL },
+    { openFeedbacks: 0, on: NORMAL, off: EMPHASIS },
+  ])('$openFeedbacks 件: 背景・枠は通常と強調のどちらか一方だけを付ける', async ({ openFeedbacks, on, off }) => {
+    dashboardApi.getSystemDashboard.mockResolvedValue({ openFeedbacks })
+    await mount()
+
+    const classes = card().find('a').classes()
+    expect(classes).toEqual(expect.arrayContaining(on))
+    expect(classes.filter((name) => off.includes(name))).toEqual([])
   })
 
   it('取得に失敗したら件数を出さず、取得失敗の案内を出す（他の項目は巻き込まない）', async () => {
