@@ -1,0 +1,21 @@
+{
+  "id": "C-a3472c18-8a32-4ed1-9487-bb85d3c519fd",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/components/todo/TodoGanttView.vue",
+    "frontend/app/components/todo/TodoKanbanView.vue",
+    "frontend/app/components/todo/TodoSharedMemo.vue",
+    "frontend/app/components/todos/TodoComments.vue",
+    "frontend/app/components/todos/TodoForm.vue",
+    "frontend/app/components/todos/TodoListTable.vue",
+    "frontend/app/components/todos/TodoPriorityBadge.vue",
+    "frontend/app/components/todos/TodoStatusBadge.vue",
+    "frontend/app/pages/organizations/[slug]/todos/index.vue",
+    "frontend/app/pages/teams/[slug]/todos/index.vue",
+    "frontend/app/pages/todos/index.vue"
+  ],
+  "summary": "TODOの一覧・作成の画面と部品の6言語化",
+  "claimedAt": "2026-12-26T10:45:35.171Z",
+  "reviewAt": "2026-12-27T10:45:35.171Z"
+}
