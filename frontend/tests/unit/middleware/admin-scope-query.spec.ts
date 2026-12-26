@@ -588,3 +588,32 @@ describe('AC-7 Codex9 P2: 配列形式のクエリ（単要素を含む）はミ
     expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '8' })
   })
 })
+
+describe('管理者ダッシュボード: 管理メニューに出さないページも、クエリ付きリンクは DEPUTY_ADMIN 以上で通す', () => {
+  it.each(['ADMIN', 'DEPUTY_ADMIN'])('%s は組織のリンクで通り、現在スコープが揃う', async (role) => {
+    myOrganizations = [{ id: 7, slug: 'org-7', role }]
+    expect(await run('/admin/dashboard?scope=organizations&scopeId=7')).toBe('pass')
+    expect(useScopeStore().current).toMatchObject({ type: 'organization', id: '7' })
+  })
+
+  it('MEMBER は拒否する', async () => {
+    myTeams = [{ id: 7, slug: 'team-7', role: 'MEMBER' }]
+    expect(await run('/admin/dashboard?scope=teams&scopeId=7')).toBe('redirect')
+  })
+
+  it('クエリの無い直打ちは従来どおり通す', async () => {
+    expect(await run('/admin/dashboard')).toBe('pass')
+  })
+
+  it('画面は admin-scope-query を指定している', () => {
+    const source = readFileSync(join(process.cwd(), 'app/pages/admin/dashboard.vue'), 'utf8')
+    expect(source).toMatch(/middleware:\s*\[\s*'auth'\s*,\s*'admin-scope-query'\s*\]/)
+  })
+
+  it('設定ハブ・サイドバーの項目には増やさない', () => {
+    for (const scopeType of ['team', 'organization'] as const) {
+      const items = getScopeAdminMenuItems({ scopeType, slug: 'x', numericScopeId: 1 })
+      expect(items.filter((item) => item.absolutePath?.startsWith('/admin/dashboard'))).toEqual([])
+    }
+  })
+})

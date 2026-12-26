@@ -169,7 +169,7 @@ public class ScheduleEventCategoryService {
                 .name(data.name())
                 .color(data.color())
                 .icon(data.icon())
-                .isDayOffCategory(data.isDayOffCategory())
+                .isDayOffCategory(data.isDayOffCategory() != null ? data.isDayOffCategory() : false)
                 .sortOrder(data.sortOrder() != null ? data.sortOrder() : 0)
                 .build();
 
@@ -194,7 +194,7 @@ public class ScheduleEventCategoryService {
                 .name(data.name())
                 .color(data.color())
                 .icon(data.icon())
-                .isDayOffCategory(data.isDayOffCategory())
+                .isDayOffCategory(data.isDayOffCategory() != null ? data.isDayOffCategory() : false)
                 .sortOrder(data.sortOrder() != null ? data.sortOrder() : 0)
                 .build();
 

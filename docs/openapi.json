@@ -58145,6 +58145,25 @@
       }
     },
     "/api/v1/system-admin/templates": {
+      "get": {
+        "tags": [
+          "システム管理 - テンプレート"
+        ],
+        "summary": "テンプレート管理一覧",
+        "operationId": "listSystemAdminTemplates",
+        "responses": {
+          "200": {
+            "description": "取得成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListTemplateResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "システム管理 - テンプレート"
@@ -171624,8 +171643,7 @@
             "minLength": 0
           },
           "channelAccessToken": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "channelId": {
             "type": "string",
@@ -171633,16 +171651,10 @@
             "minLength": 0
           },
           "channelSecret": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -171692,7 +171704,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "webhookSecret": {
+          "webhookUrl": {
             "type": "string"
           }
         }
@@ -199510,11 +199522,6 @@
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
