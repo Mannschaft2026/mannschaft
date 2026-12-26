@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
+import { FetchError } from 'ofetch'
 import { defineComponent, h, type PropType } from 'vue'
 import LeagueTransfersPage from '~/pages/organizations/[slug]/league-transfers/index.vue'
 
@@ -72,6 +73,11 @@ const pending = { id: 'tr-1', teamId: 30, status: 'DISPATCHED', direction: 'PROM
 /** BE の PagedResponse と同じ形（data と meta）。 */
 function paged<T>(data: T[], page = 0, totalPages = 1, size = 100) {
   return { data, meta: { total: data.length, page, size, totalPages } }
+}
+
+/** ofetch が HTTP エラー応答で投げる FetchError の形。 */
+function fetchError(status: number) {
+  return Object.assign(new FetchError(`${status}`), { status, statusCode: status, response: { status } })
 }
 
 function resetApi() {
@@ -292,6 +298,74 @@ describe('通知の文言', () => {
     api[fn].mockRejectedValue(new Error('x'))
     await mountPage()
     expect(notify.error).toHaveBeenCalledWith(`tournament.transfer.${key}`)
+  })
+
+  // 5xx のトーストは useApi が一元的に出す。画面で重ねると同じ失敗で2枚になる（規約 §12）
+  it.each(['promote', 'relegate', 'approve', 'decline', 'cancel'] as const)('%s: 5xx は画面固有の通知を出さない', async (action) => {
+    api[action].mockRejectedValue(fetchError(500))
+    await run(action)
+    expect(api[action]).toHaveBeenCalled()
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(notify.success).not.toHaveBeenCalled()
+  })
+
+  it.each(['promote', 'relegate', 'approve', 'decline', 'cancel'] as const)('%s: 4xx は失敗用の文言', async (action) => {
+    api[action].mockRejectedValue(fetchError(409))
+    await run(action)
+    expect(notify.error).toHaveBeenCalledExactlyOnceWith(`tournament.transfer.${action}_error`)
+  })
+
+  it.each([
+    ['getTournaments', 'league-transfer-tournaments-error-state'],
+    ['getInboundTransfers', 'league-transfer-inbound-error-state'],
+  ] as const)('%s の 5xx は通知せず、エラー状態と再試行は出す', async (fn, testid) => {
+    api[fn].mockRejectedValue(fetchError(500))
+    const w = await mountPage()
+    if (fn === 'getInboundTransfers') await w.findAll('button')[1]!.trigger('click')
+
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(w.find(`[data-testid="${testid}-retry"]`).exists()).toBe(true)
+  })
+
+  it('承認ダイアログの大会の 5xx は通知せず、エラー状態を出す', async () => {
+    const w = await mountPage()
+    api.getTournaments.mockRejectedValue(fetchError(502))
+    await openApproveDialog(w)
+
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="league-transfer-approve-tournaments-error-state-retry"]').exists()).toBe(true)
+  })
+
+  it('部の取得の 5xx は通知せず、エラー状態を出す', async () => {
+    const w = await mountPage()
+    await openApproveDialog(w)
+    api.getDivisions.mockRejectedValue(fetchError(503))
+    await chooseApproveTournament(w, 1)
+
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="league-transfer-approve-divisions-error-state-retry"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['両方向が 5xx', 500, 500],
+    ['昇格側だけ 5xx', 500, 400],
+    ['降格側だけ 5xx（先に 4xx が失敗）', 400, 500],
+  ] as const)('候補の取得: %s なら画面固有の通知を重ねず、エラー状態を出す', async (_name, promotion, relegation) => {
+    api.getCandidates.mockImplementation(async (_tId: number, direction: 'PROMOTION' | 'RELEGATION') => {
+      throw fetchError(direction === 'PROMOTION' ? promotion : relegation)
+    })
+    const w = await mountPage()
+    await selectTournament(w, 1)
+
+    expect(notify.error).not.toHaveBeenCalled()
+    expect(w.find('[data-testid="league-transfer-candidates-error-state-retry"]').exists()).toBe(true)
+  })
+
+  it('候補の取得: 両方向が 4xx なら画面固有の通知は1枚', async () => {
+    api.getCandidates.mockRejectedValue(fetchError(400))
+    const w = await mountPage()
+    await selectTournament(w, 1)
+    expect(notify.error).toHaveBeenCalledExactlyOnceWith('tournament.transfer.candidates_load_error')
   })
 
   it('候補の取得失敗は取得失敗の文言', async () => {
@@ -1314,7 +1388,7 @@ describe('受信箱の 403/404 は「見つかりません」へ寄せる', () =
     expect(has(w, inboundError)).toBe(false)
   })
 
-  it.each([['5xx', httpError(500)], ['通信断', new Error('x')]])('受信箱の%sは通知とエラー状態を出す', async (_name, error) => {
+  it.each([['4xx', httpError(400)], ['通信断', new Error('x')]])('受信箱の%sは通知とエラー状態を出す', async (_name, error) => {
     api.getInboundTransfers.mockRejectedValue(error)
     const w = await mountPage()
     await openInboundTab(w)
@@ -1498,5 +1572,28 @@ describe('同じ移籍の承認・却下・取消は同時に送らない', () =
     expect(disabled(w, 'decline')).toEqual([true, false])
     await sendAll()
     expect(calls()).toBe(1)
+  })
+})
+
+describe('タップ領域（規約 §3b）', () => {
+  it('タブと大会の選択欄は 44px 以上', async () => {
+    const w = await mountPage()
+    expect(w.findAll('button').slice(0, 2).map(b => b.classes().includes('min-h-11'))).toEqual([true, true])
+    expect(selects(w)[0]!.classes()).toContain('min-h-11')
+  })
+
+  it('候補は行全体がチェックボックスのラベルで、44px 以上', async () => {
+    const w = await mountSuspended(LeagueTransfersPage, { global: { stubs: { ...stubs, Checkbox: false } } })
+    await flushPromises()
+    await selectTournament(w, 1)
+    const rows = w.findAll('label').filter(l => l.find('input[type="checkbox"]').exists())
+
+    expect(rows).toHaveLength(4)
+    for (const row of rows) {
+      expect(row.classes()).toContain('min-h-11')
+      expect(row.attributes('for')).toBe(row.find('input[type="checkbox"]').attributes('id'))
+    }
+    // 同じチームが両方向に居ても id は重ならない
+    expect(new Set(rows.map(r => r.attributes('for'))).size).toBe(4)
   })
 })
