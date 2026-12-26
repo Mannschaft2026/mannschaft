@@ -2,6 +2,7 @@
 import type { components } from '~/types/generated/index'
 import { useLeagueTransfer } from '~/composables/tournament/useLeagueTransfer'
 import { useTournamentBase } from '~/composables/tournament/useTournamentBase'
+import { createLatestGuard } from '~/utils/latestRequest'
 
 definePageMeta({ layout: 'organization', middleware: ['auth', 'org-role-guard'] })
 
@@ -18,7 +19,11 @@ const notification = useNotification()
 const leagueTransfer = useLeagueTransfer(orgSlug)
 const { getTournaments, getDivisions } = useTournamentBase()
 
+/** 大会・部の取得状態。失敗を0件と区別する（idle は未要求）。 */
+type LoadState = 'idle' | 'loading' | 'error' | 'loaded'
+
 // ===== 送り出しセクション =====
+const tournamentsState = ref<LoadState>('loading')
 const tournaments = ref<TournamentResponse[]>([])
 const selectedTournamentId = ref<number | null>(null)
 const candidates = ref<TransferCandidateResponse[]>([])
@@ -54,6 +59,12 @@ const approveTarget = ref<LeagueTransferResponse | null>(null)
 const approveTournamentId = ref<number | null>(null)
 const approveDivisionId = ref<number | null>(null)
 const approveDivisions = ref<TournamentDivision[]>([])
+const approveTournamentsState = ref<LoadState>('idle')
+const approveDivisionsState = ref<LoadState>('idle')
+// 古い応答が新しい状態を上書きしないための世代ガード
+const tournamentsGuard = createLatestGuard()
+const approveTournamentsGuard = createLatestGuard()
+const approveDivisionsGuard = createLatestGuard()
 const approveSaving = ref(false)
 
 // 却下・取消の処理中の移籍 id（別の移籍は並行して操作できる）
@@ -79,11 +90,36 @@ const approveDivisionName = computed(
 )
 
 // --- 大会一覧ロード ---
+const TOURNAMENT_PAGE_SIZE = 100
+/** 想定外の取り続けを防ぐ上限（100件 × 50ページ）。 */
+const TOURNAMENT_MAX_PAGES = 50
+
+/**
+ * 大会を全ページ取得する。一覧APIは既定20件のページ形式のため、1回では21件目以降を選べない。
+ * 途中の失敗や上限超えは全体の失敗にする（一部だけの一覧を成功にしない）。
+ */
+async function fetchAllTournaments(params: { status?: string } = {}) {
+  // 取得中の作成でページがずれると同じ大会が2度返るため、id で1件にする
+  const byId = new Map<number | undefined, TournamentResponse>()
+  for (let page = 0; page < TOURNAMENT_MAX_PAGES; page++) {
+    const res = await getTournaments(orgSlug, { ...params, page, size: TOURNAMENT_PAGE_SIZE })
+    for (const item of res.data ?? []) byId.set(item.id, item)
+    if (page + 1 >= (res.meta?.totalPages ?? 1)) return [...byId.values()]
+  }
+  throw new Error('tournament page limit exceeded')
+}
+
 async function loadTournaments() {
+  const isLatest = tournamentsGuard.next()
+  tournamentsState.value = 'loading'
   try {
-    const res = await getTournaments(orgSlug, { status: 'COMPLETED' })
-    tournaments.value = res.data ?? []
+    const list = await fetchAllTournaments({ status: 'COMPLETED' })
+    if (!isLatest()) return
+    tournaments.value = list
+    tournamentsState.value = 'loaded'
   } catch {
+    if (!isLatest()) return
+    tournamentsState.value = 'error'
     notification.error(t('tournament.transfer.tournaments_load_error'))
   }
 }
@@ -92,14 +128,42 @@ async function loadTournaments() {
 const UNASSIGNABLE_STATUSES = new Set<string>(['CANCELLED', 'ARCHIVED'])
 
 async function loadApproveTournaments() {
+  const isLatest = approveTournamentsGuard.next()
   approveTournaments.value = []
+  approveTournamentsState.value = 'loading'
   try {
-    const res = await getTournaments(orgSlug)
-    approveTournaments.value = (res.data ?? []).filter(
+    const list = await fetchAllTournaments()
+    if (!isLatest()) return
+    approveTournaments.value = list.filter(
       item => !UNASSIGNABLE_STATUSES.has(item.structure?.status ?? ''),
     )
+    approveTournamentsState.value = 'loaded'
   } catch {
+    if (!isLatest()) return
+    approveTournamentsState.value = 'error'
     notification.error(t('tournament.transfer.tournaments_load_error'))
+  }
+}
+
+/** 選択中の承認先大会の部を取得する。再試行も同じ処理を通る。 */
+async function loadApproveDivisions() {
+  const isLatest = approveDivisionsGuard.next()
+  approveDivisions.value = []
+  const tId = approveTournamentId.value
+  if (!tId) {
+    approveDivisionsState.value = 'idle'
+    return
+  }
+  approveDivisionsState.value = 'loading'
+  try {
+    const res = await getDivisions(orgSlug, tId)
+    if (!isLatest()) return
+    approveDivisions.value = res.data ?? []
+    approveDivisionsState.value = 'loaded'
+  } catch {
+    if (!isLatest()) return
+    approveDivisionsState.value = 'error'
+    notification.error(t('tournament.transfer.divisions_load_error'))
   }
 }
 
@@ -208,25 +272,23 @@ async function openApproveDialog(transfer: LeagueTransferResponse) {
   approveTarget.value = transfer
   approveTournamentId.value = null
   approveDivisionId.value = null
-  approveDivisions.value = []
+  // 前に開いたときの部の一覧・取得状態を持ち越さない
+  void loadApproveDivisions()
   showApproveDialog.value = true
   await loadApproveTournaments()
 }
 
+// 閉じた後に届く応答は反映も通知もしない
+watch(showApproveDialog, (visible) => {
+  if (visible) return
+  approveTournamentsGuard.next()
+  approveDivisionsGuard.next()
+})
+
 async function onApproveTournamentChange() {
   // 前の大会の部を選んだまま承認できないようにする
   approveDivisionId.value = null
-  approveDivisions.value = []
-  const tId = approveTournamentId.value
-  if (!tId) return
-  try {
-    const res = await getDivisions(orgSlug, tId)
-    if (tId !== approveTournamentId.value) return
-    approveDivisions.value = res.data ?? []
-  } catch {
-    if (tId !== approveTournamentId.value) return
-    notification.error(t('tournament.transfer.divisions_load_error'))
-  }
+  await loadApproveDivisions()
 }
 
 async function doApprove() {
@@ -386,6 +448,7 @@ watch(selectedTournamentId, loadCandidates)
           option-label="label"
           option-value="id"
           :placeholder="$t('tournament.transfer.select_tournament')"
+          :loading="tournamentsState === 'loading'"
           overlay-class="w-min max-w-[calc(100vw-2rem)]"
           class="w-full max-w-sm"
         >
@@ -396,7 +459,20 @@ watch(selectedTournamentId, loadCandidates)
             <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.label }}</span>
           </template>
         </Select>
+        <p
+          v-if="tournamentsState === 'loaded' && tournaments.length === 0"
+          data-testid="league-transfer-tournaments-empty"
+          class="mt-1 text-sm text-surface-500"
+        >
+          {{ $t('tournament.transfer.empty_tournaments') }}
+        </p>
       </div>
+
+      <DashboardErrorState
+        v-if="tournamentsState === 'error'"
+        testid="league-transfer-tournaments-error-state"
+        @retry="loadTournaments"
+      />
 
       <div v-if="candidatesLoading" class="text-center py-8 text-surface-500">
         <i class="pi pi-spin pi-spinner text-xl" />
@@ -484,7 +560,7 @@ watch(selectedTournamentId, loadCandidates)
         </div>
       </template>
 
-      <div v-else class="text-surface-400 text-sm py-8 text-center">
+      <div v-else-if="tournaments.length > 0" class="text-surface-400 text-sm py-8 text-center">
         {{ $t('tournament.transfer.select_tournament') }}
       </div>
     </div>
@@ -677,6 +753,7 @@ watch(selectedTournamentId, loadCandidates)
             option-label="label"
             option-value="id"
             :placeholder="$t('tournament.transfer.select_tournament')"
+            :loading="approveTournamentsState === 'loading'"
             overlay-class="w-min max-w-[calc(100vw-2rem)]"
             class="w-full"
             @change="onApproveTournamentChange"
@@ -688,6 +765,18 @@ watch(selectedTournamentId, loadCandidates)
               <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.label }}</span>
             </template>
           </Select>
+          <p
+            v-if="approveTournamentsState === 'loaded' && approveTournaments.length === 0"
+            data-testid="league-transfer-approve-tournaments-empty"
+            class="mt-1 text-sm text-surface-500"
+          >
+            {{ $t('tournament.transfer.empty_approve_tournaments') }}
+          </p>
+          <DashboardErrorState
+            v-if="approveTournamentsState === 'error'"
+            testid="league-transfer-approve-tournaments-error-state"
+            @retry="loadApproveTournaments"
+          />
         </div>
         <div>
           <label class="block text-sm font-medium text-surface-700 mb-1">{{ $t('tournament.transfer.target_division') }}</label>
@@ -698,6 +787,7 @@ watch(selectedTournamentId, loadCandidates)
             option-value="id"
             :placeholder="$t('tournament.transfer.target_division')"
             :disabled="approveDivisions.length === 0"
+            :loading="approveDivisionsState === 'loading'"
             overlay-class="w-min max-w-[calc(100vw-2rem)]"
             class="w-full"
           >
@@ -708,6 +798,18 @@ watch(selectedTournamentId, loadCandidates)
               <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{{ option.name }}</span>
             </template>
           </Select>
+          <p
+            v-if="approveDivisionsState === 'loaded' && approveDivisions.length === 0"
+            data-testid="league-transfer-approve-divisions-empty"
+            class="mt-1 text-sm text-surface-500"
+          >
+            {{ $t('tournament.transfer.empty_divisions') }}
+          </p>
+          <DashboardErrorState
+            v-if="approveDivisionsState === 'error'"
+            testid="league-transfer-approve-divisions-error-state"
+            @retry="loadApproveDivisions"
+          />
         </div>
       </div>
       <template #footer>

@@ -131,7 +131,10 @@
       "candidates_load_error": "No se pudieron cargar los equipos candidatos",
       "inbound_load_error": "No se pudo cargar la bandeja de entrada",
       "divisions_load_error": "No se pudieron cargar las divisiones de destino",
-      "history_load_error": "No se pudo cargar el historial de ascensos y descensos"
+      "history_load_error": "No se pudo cargar el historial de ascensos y descensos",
+      "empty_tournaments": "No hay torneos finalizados desde los que enviar equipos",
+      "empty_approve_tournaments": "No hay torneos disponibles para la asignación",
+      "empty_divisions": "Este torneo no tiene divisiones"
     },
     "roster": {
       "load_match": "Cargar",

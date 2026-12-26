@@ -131,7 +131,10 @@
       "candidates_load_error": "Could not load candidate teams",
       "inbound_load_error": "Could not load inbound transfers",
       "divisions_load_error": "Could not load target divisions",
-      "history_load_error": "Could not load the transfer history"
+      "history_load_error": "Could not load the transfer history",
+      "empty_tournaments": "There are no completed tournaments to send teams from",
+      "empty_approve_tournaments": "There are no tournaments available for placement",
+      "empty_divisions": "This tournament has no divisions"
     },
     "roster": {
       "load_match": "Load",

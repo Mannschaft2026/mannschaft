@@ -131,7 +131,10 @@
       "candidates_load_error": "Kandidatenteams konnten nicht geladen werden",
       "inbound_load_error": "Eingehende Transfers konnten nicht geladen werden",
       "divisions_load_error": "Ziel-Ligen konnten nicht geladen werden",
-      "history_load_error": "Transfer-Historie konnte nicht geladen werden"
+      "history_load_error": "Transfer-Historie konnte nicht geladen werden",
+      "empty_tournaments": "Es gibt keine abgeschlossenen Turniere, aus denen Teams entsendet werden können",
+      "empty_approve_tournaments": "Es gibt keine Turniere für die Zuordnung",
+      "empty_divisions": "Dieses Turnier hat keine Divisionen"
     },
     "roster": {
       "load_match": "Laden",

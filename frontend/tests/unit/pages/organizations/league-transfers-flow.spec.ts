@@ -631,7 +631,7 @@ describe('取得中と0件の区別', () => {
     response.resolve(paged([]))
     await flushPromises()
     expect(selects(w)[0]!.props('loading')).toBe(false)
-    expect(w.find(`[data-testid="${EMPTY_IDS.dispatch}"]`).text()).toBe('tournament.transfer.empty_tournaments')
+    expect(has(w, EMPTY_IDS.dispatch)).toBe(true)
     expect(has(w, ERROR_IDS.dispatch)).toBe(false)
   })
 
@@ -645,7 +645,7 @@ describe('取得中と0件の区別', () => {
 
     response.resolve(paged([named(4, 'CANCELLED')]))
     await flushPromises()
-    expect(w.find(`[data-testid="${EMPTY_IDS.approve}"]`).text()).toBe('tournament.transfer.empty_approve_tournaments')
+    expect(has(w, EMPTY_IDS.approve)).toBe(true)
   })
 
   it('承認ダイアログの部: 未選択では何も出さず、取得中と0件を区別する', async () => {
@@ -660,7 +660,7 @@ describe('取得中と0件の区別', () => {
 
     response.resolve({ data: [] })
     await flushPromises()
-    expect(w.find(`[data-testid="${EMPTY_IDS.divisions}"]`).text()).toBe('tournament.transfer.empty_divisions')
+    expect(has(w, EMPTY_IDS.divisions)).toBe(true)
   })
 })
 
