@@ -238,7 +238,8 @@ async function init(keep = false, quiet = false) {
     const before = featureFlags.closureState
     const type = props.scopeType === 'organization' ? 'ORGANIZATION' : 'TEAM'
     const id = props.teamId
-    const { data: items, view } = await scopeFetch(() => listPermissionCatalogWithView(type, id), leftScope())
+    const left = leftScope()
+    const { data: items, view } = await scopeFetch(() => listPermissionCatalogWithView(type, id), () => seq !== requestSeq || left())
     if (seq !== requestSeq) return
     const mismatched = view !== null && !!props.groupsView && view !== props.groupsView
     // 食い違うときは親の取り直しが開閉もそろえる（ここでそろえると一覧の取り直しが二重になる）。
@@ -294,6 +295,8 @@ watch(
 )
 
 const dismiss = useDialogDismissal()
+/** 別の場所で変わったと確定して、保存を止めている。 */
+const isKnownChanged = () => outdated.value && outdatedKind.value !== 'unknown'
 /**
  * 親が一覧を取り直したら、カタログも取り直す（保存済みの成功表示は残す）。対象の内容が変わっていなければ入力と選択は
  * 残す。初期化するのは、書き込みの結末が確定した後（結末が理由を知らせる）・別の場所の変更を表示済みのとき・内容が
@@ -312,8 +315,11 @@ function applyReload({ quiet = false } = {}) {
   const changedTarget = latest !== null && baseline !== null && !sameGroupContent(baseline, latest)
   if (latest !== null && baseline !== null && !changedTarget) baseline = refreshedBaseline(baseline, latest)
   // カタログを一度も取れていなければ、残す入力は無い。
-  const keep = entered && !changedTarget && !settled && !outdated.value
-  dismiss('refreshed', changedTarget && !outdated.value && !settled && !quiet)
+  // 判定できない（`unknown`）で止めた場合は、変わったと扱わない。今の内容と一致を確かめられたら、止めるのをやめる。
+  const knownChanged = isKnownChanged()
+  if (outdated.value && !knownChanged && latest !== null && !changedTarget) outdated.value = false
+  const keep = entered && !changedTarget && !settled && !knownChanged
+  dismiss('refreshed', changedTarget && !knownChanged && !settled && !quiet)
   void init(keep, quiet)
 }
 watch(() => props.generation, () => applyReload({ quiet: writes.announcingReload() }))
@@ -321,7 +327,7 @@ watch(saving, (now) => {
   if (now || !deferred) return
   deferred = false
   // 照合で内容の変化が分かった場合は、入力を残して利用者の読み込み直しを待つ。
-  if (!outdated.value) applyReload({ quiet: writes.notifiedReload() })
+  if (!isKnownChanged()) applyReload({ quiet: writes.notifiedReload() })
 })
 
 /** 取得の失敗からの再試行。入力欄を表示済みなら、入力を残して取り直す。 */

@@ -10,9 +10,9 @@ import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { useGenerationActivity } from '~/composables/useGenerationActivity'
-import { permissionGroupFingerprint, refreshedBaseline, sameGroupContent } from '~/utils/permissionGroupFingerprint'
+import { permissionGroupFingerprint, refreshedBaseline } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
-import { assignmentKey, classifyStaleness, STALE_MESSAGE_KEYS, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
+import { assignmentKey, classifyGroupStaleness, classifyStaleness, STALE_MESSAGE_KEYS, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -104,13 +104,14 @@ function recordConsent(group: TeamPermissionGroup, { byUser }: { byUser: boolean
   agreed.set(group.id, permissionGroupFingerprint(group))
   agreedNames.set(group.id, group.name)
 }
-/** 同意した内容のままか（同じなら、範囲外まで見えた値を基準に残す）。 */
+/** 同意した内容と違うと言えないか（同じなら、範囲外まで見えた値を基準に残す。判定できなければ基準は替えない）。 */
 function stillAgreed(group: TeamPermissionGroup): boolean {
   const seen = agreed.get(group.id)
   const now = permissionGroupFingerprint(group)
-  if (seen === undefined || !sameGroupContent(seen, now)) return false
-  agreed.set(group.id, refreshedBaseline(seen, now))
-  return true
+  if (seen === undefined) return false
+  const kind = classifyGroupStaleness(seen, group)
+  if (kind === 'none') agreed.set(group.id, refreshedBaseline(seen, now))
+  return kind !== 'target'
 }
 /** 前に同意した内容。`agreed` は反応性を持たないので、書き換わる契機（`unconfirmed` の更新）の後で読む。 */
 const agreedFingerprint = (id: number) => agreed.get(id)
@@ -241,12 +242,12 @@ function notifyIfParentStale(row: TargetRow, userId: number, alreadyNotified = f
  * （BE はページごとに所属を全件走査するので、全ページは順に取らない）。そのページに居ない・返らないときは null
  * （置き換え保存をさせない。親の一覧が更新されれば、開き直しで新しいページを取る）。
  */
-/** `isLapsed` は、この取得を使う操作をやめた後か（やめた後の失敗は、画面に反映しない）。 */
-async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberContext, isLapsed: () => boolean = () => false) {
+/** `isSuperseded` は、この取得を使う読み込み・操作が失効したか（失効後の失敗は、画面に反映しない）。 */
+async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberContext, isSuperseded: () => boolean) {
   const scopeApi = scopeType === 'organization' ? orgApi : teamApi
   const res = await scopeFetch(
     () => scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size }),
-    () => isLapsed() || leftScope(scopeType, teamSlug)())
+    () => isSuperseded() || leftScope(scopeType, teamSlug)())
   return res.data.find(m => m.userId === userId) ?? null
 }
 /**
@@ -257,8 +258,8 @@ type TargetRead =
   | { readonly kind: 'unread' }
   | { readonly kind: 'absent' }
   | { readonly kind: 'present', readonly row: TargetRow }
-async function readTarget(context: MemberContext): Promise<TargetRead> {
-  const row = await fetchMemberRow(context)
+async function readTarget(context: MemberContext, isSuperseded: () => boolean): Promise<TargetRead> {
+  const row = await fetchMemberRow(context, isSuperseded)
   return row?.permissionGroups ? { kind: 'present', row } : { kind: 'absent' }
 }
 /** 読み込みで取り終えた一式。整合を確かめてから、まとめて反映する。 */
@@ -278,24 +279,25 @@ async function readSnapshot(context: MemberContext, needsRow: boolean, seq: numb
   await pendingScopeWrites(listScopes())
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
   // この取得を始めた後に終わる書き込みは、完了の通知（`refreshGroupList`）が取り直す。
-  const pending = getGroupList(scopeApi, context.teamSlug, seq)
+  const superseded = () => seq !== requestSeq
+  const pending = getGroupList(scopeApi, context.teamSlug, seq, superseded)
   const listStarted = pending.tick
   const list = await pending.response as Viewed<{ data: TeamPermissionGroup[] }>
   const groups = list.data.data
   // ロールの不一致で選べないグループがあるなら、親の行が古くないかを確かめる（古いままだと選び直せない）。
   const mismatched = groups.some(g => g.targetRole !== context.roleName)
-  const target: TargetRead = needsRow || mismatched ? await readTarget(context) : { kind: 'unread' }
+  const target: TargetRead = needsRow || mismatched ? await readTarget(context, superseded) : { kind: 'unread' }
   return { view: list.view, data: { groups, target, listStarted } }
 }
 /** 今の対象の読み込みで、グループ一覧の GET を最後に始めた通し番号。書き込みの完了より後なら、その結果で足りる。 */
 let listTick = 0
-function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string, seq: number) {
+function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string, seq: number, isSuperseded: () => boolean) {
   const tick = nextLoadTick()
   // 失効した読み込みが始めた取得は、今の対象の分として数えない。
   if (seq === requestSeq) listTick = tick
   const type = api === orgApi ? 'organization' : 'team'
   const response = scopeFetch<Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>>(
-    () => api.getPermissionGroupsWithView(teamSlug), leftScope(type, teamSlug))
+    () => api.getPermissionGroupsWithView(teamSlug), () => isSuperseded() || leftScope(type, teamSlug)())
   return { tick, response }
 }
 
@@ -564,7 +566,7 @@ async function adoptGroupList(context: MemberContext, seq: number, superseded: (
   try {
     let started = 0
     const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(() => {
-      const pending = getGroupList(scopeApi, context.teamSlug, seq)
+      const pending = getGroupList(scopeApi, context.teamSlug, seq, superseded)
       started = pending.tick
       return pending.response
     }, superseded)
@@ -905,7 +907,7 @@ async function save() {
                 :data-testid="`pg-restricted-${group.id}`"
               >{{ t('teamAffiliations.group_form.extended_scope_restricted') }}</span>
               <Tag
-                v-if="group.permissions.includes(MANAGE_ORG_AFFILIATION)"
+                v-if="group.permissions?.includes(MANAGE_ORG_AFFILIATION)"
                 :value="t('teamAffiliations.permission_group_list.affiliation_mark')"
                 severity="warn"
                 class="ml-2 text-xs"

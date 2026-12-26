@@ -39,16 +39,24 @@ export function classifyStaleness(input: {
   const latest = new Map((input.latestGroups ?? []).map(group => [group.id, group]))
   const gone: number[] = []
   const changed: number[] = []
+  /** 今の内容が読めず、変わったかを判定できないグループがある。 */
+  let unreadable = false
   for (const [id, seen] of input.seenGroups ?? []) {
     const now = latest.get(id)
-    if (!now) gone.push(id)
-    else if (seen === undefined || !sameGroupContent(seen, permissionGroupFingerprint(now))) changed.push(id)
+    if (!now) {
+      gone.push(id)
+      continue
+    }
+    const kind = seen === undefined ? 'target' : classifyGroupStaleness(seen, now)
+    if (kind === 'target') changed.push(id)
+    else if (kind === 'unknown') unreadable = true
   }
   const target = input.target(new Set(gone))
   if (target.latest === null) return { kind: 'unknown' }
   const same = target.seen === target.latest
     || (target.seen !== null && !!input.sameTarget?.(target.seen, target.latest))
   if (!same) return { kind: 'target' }
+  if (unreadable) return { kind: 'unknown' }
   return gone.length || changed.length ? { kind: 'groups', changed, gone } : { kind: 'none' }
 }
 
@@ -56,8 +64,9 @@ export function classifyStaleness(input: {
 export function classifyGroupStaleness(seen: string, latest: object | undefined): 'none' | 'target' | 'unknown' {
   if (!latest) return 'target'
   if (sameGroupContent(seen, permissionGroupFingerprint(latest))) return 'none'
-  // 違いがあっても、権限が読めない応答では「変わった」と言えない。
-  return Array.isArray((latest as { permissions?: unknown }).permissions) ? 'target' : 'unknown'
+  // 違いがあっても、権限・対象ロールが読めない応答では「変わった」と言えない。
+  const { permissions, targetRole } = latest as { permissions?: unknown, targetRole?: unknown }
+  return Array.isArray(permissions) && typeof targetRole === 'string' ? 'target' : 'unknown'
 }
 
 export type StaleKind = Exclude<Staleness['kind'], 'none'>

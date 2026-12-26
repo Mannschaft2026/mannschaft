@@ -233,6 +233,7 @@ function openAssign(group: AdminPermissionGroup) {
   if (!editable.value || flight.busy) return
   // 画面の行の内容を、見た内容として持つ。
   selectedGroup.value = shownRow(group)
+  assignUnverified.value = false
   assignUserId.value = null
   showAssignDialog.value = true
 }
@@ -241,6 +242,7 @@ function closeAssign() {
   showAssignDialog.value = false
   selectedGroup.value = null
   assignUserId.value = null
+  assignUnverified.value = false
 }
 
 /**
@@ -264,12 +266,19 @@ const seenBefore = reactive(new Map<number, string>())
 function rememberSeen(group: AdminPermissionGroup) {
   if (!seenBefore.has(group.id)) seenBefore.set(group.id, permissionGroupFingerprint(group))
 }
-/** 見ていた内容と今の内容が違う・確かめられないなら、閉じて知らせる。 */
+/**
+ * 割当の対象の今の内容を確かめられていない。変わったとは扱わず、入力を残して送らせない。
+ * 取り直して確定したら、一致なら送れるようにし、違えば閉じて知らせる。
+ */
+const assignUnverified = ref(false)
+/** 見ていた内容と今の内容が違うと確定したら、閉じて知らせる。確かめられなければ送らせない。 */
 function dismissChanged(seen: AdminPermissionGroup, found: AdminPermissionGroup, isOpen: boolean) {
   const kind = classifyGroupStaleness(permissionGroupFingerprint(seen), found)
-  if (kind === 'none' || !isOpen) return
+  if (!isOpen) return
+  assignUnverified.value = kind === 'unknown'
+  if (kind !== 'target') return
   rememberSeen(seen)
-  dismiss(kind === 'unknown' ? 'unverified' : 'changed', true, closeAssign)
+  dismiss('changed', true, closeAssign)
 }
 
 /** 取り直した一覧で、開いている割当の対象を確かめる。 */
@@ -387,6 +396,11 @@ function onRowFailure(error: unknown, message: string) {
     return
   }
   showError(t(STALE_MESSAGE_KEYS.group[error.kind]))
+  // 判定できないだけなら、割当の入力は残して、利用者の取り直しを待つ。
+  if (error.kind === 'unknown' && showAssignDialog.value) {
+    assignUnverified.value = true
+    return
+  }
   // 理由は今知らせたので、下の取り直しで割当ダイアログをもう一度知らせて閉じない。
   closeAssign()
   void load()
@@ -485,7 +499,7 @@ async function confirmAndDelete(group: AdminPermissionGroup) {
 }
 
 async function assignToUser() {
-  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value || flight.busy) return
+  if (!editable.value || !selectedGroup.value || !assignUserId.value || assignGroupPending.value || assignRestricted.value || assignUnverified.value || flight.busy) return
   const groupId = selectedGroup.value.id
   const userId = assignUserId.value
   const scope = apiScope.value
@@ -509,7 +523,7 @@ async function assignToUser() {
       if (current) showAssignDialog.value = false
     },
     onFailure: (_, error) => {
-      if (error instanceof StaleBaselineError) rememberSeen(shown)
+      if (error instanceof StaleBaselineError && error.kind === 'target') rememberSeen(shown)
       onRowFailure(error, t('adminConsole.permissionGroups.assignError'))
     },
   }))
@@ -706,9 +720,15 @@ whenAdminGuardReady(ready, () => {
         <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">
           {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
         </Message>
+        <div v-if="assignUnverified" class="space-y-2">
+          <Message severity="warn" data-testid="admin-pg-assign-unverified">
+            {{ t(STALE_MESSAGE_KEYS.group.unknown) }}
+          </Message>
+          <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined :disabled="saving || reloading" data-testid="admin-pg-assign-reload" @click="load" />
+        </div>
         <div class="flex justify-end gap-2">
           <Button :label="t('adminConsole.permissionGroups.cancel')" severity="secondary" text :disabled="saving" data-testid="admin-pg-assign-cancel" @click="showAssignDialog = false" />
-          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || reloading || assignWriting || assignGroupPending || assignRestricted || flight.busy" @click="assignToUser" />
+          <Button id="admin-pg-assign-submit" :label="t('adminConsole.permissionGroups.assign')" :loading="saving || assignGroupPending" :disabled="!assignUserId || reloading || assignWriting || assignGroupPending || assignRestricted || assignUnverified || flight.busy" @click="assignToUser" />
         </div>
       </div>
     </Dialog>

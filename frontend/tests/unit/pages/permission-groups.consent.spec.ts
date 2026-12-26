@@ -87,4 +87,49 @@ describe('管理画面の割当', () => {
     expect(boundary.error).toHaveBeenCalledWith(i18n('group_form.unverified_reload'))
     expect(boundary.error).not.toHaveBeenCalledWith(i18n('group_form.changed_elsewhere'))
   })
+
+  async function unverifiedAssign() {
+    const w = await mountPage()
+    await open(w, 3)
+    server.omitPermissions = true
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    server.omitPermissions = false
+    return w
+  }
+  const userId = (w: Page) => (w.vm as unknown as { assignUserId: number | null }).assignUserId
+  const disabled = (w: Page) => (w.find('#admin-pg-assign-submit').element as HTMLButtonElement).disabled
+  async function reload(w: Page) {
+    await w.find('[data-testid="admin-pg-assign-reload"]').trigger('click')
+    await settle()
+  }
+
+  it('判定できない間は入力を残して送らせず、一致を確認できたら送れる', async () => {
+    const w = await unverifiedAssign()
+    expect(userId(w)).toBe(42)
+    expect(disabled(w)).toBe(true)
+    expect(text(w, 'admin-pg-assign-unverified')).toContain(i18n('group_form.unverified_reload'))
+    await reload(w)
+    expect(userId(w)).toBe(42)
+    expect(w.find('[data-testid="admin-pg-assign-unverified"]').exists()).toBe(false)
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(1)
+  })
+
+  it('取り直して変わったと確定したら、閉じて知らせる', async () => {
+    const w = await unverifiedAssign()
+    server.stored[2]!.permissions = ['MANAGE_POSTS']
+    await reload(w)
+    expect(w.find('#admin-pg-assign-submit').exists()).toBe(false)
+    expect(server.writes).toHaveLength(0)
+  })
+
+  it('取り直しても判定できなければ、開いたまま送らせない', async () => {
+    const w = await unverifiedAssign()
+    server.omitPermissions = true
+    await reload(w)
+    expect(userId(w)).toBe(42)
+    expect(disabled(w)).toBe(true)
+  })
 })

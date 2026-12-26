@@ -3,12 +3,13 @@
  * `useScopeNotFound().markIfDenied` へ渡して親の画面を「見つかりません」にする。失敗はそのまま投げ直すので、
  * 呼び出し側の失敗の表示は変わらない。
  *
- * `isSuperseded` は、取得を始めたスコープをもう表示していないか（その場合は知らせない）。画面の世代は
- * `markIfDenied` が確かめる。
+ * 不変条件: 失効した要求は、`markIfDenied` を含むどの副作用も起こさない。`isSuperseded` はスコープ離脱だけでなく、
+ * 要求が古い（閉じた・開き直した・後の要求が始まった・操作が失効した）ことも含めて返す。既定値を置かないのは、
+ * 呼び出し側に必ず指定させるため。画面の世代は `markIfDenied` が確かめる。
  */
 export function useScopeFetch() {
   const { markIfDenied } = useScopeNotFound()
-  return async function scopeFetch<T>(fetcher: () => Promise<T>, isSuperseded: () => boolean = () => false): Promise<T> {
+  return async function scopeFetch<T>(fetcher: () => Promise<T>, isSuperseded: () => boolean): Promise<T> {
     try {
       return await fetcher()
     }

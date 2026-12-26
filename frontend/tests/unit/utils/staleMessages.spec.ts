@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { STALE_MESSAGE_KEYS, classifyGroupStaleness } from '~/utils/classifyStaleBaseline'
+import { STALE_MESSAGE_KEYS, classifyGroupStaleness, classifyStaleness } from '~/utils/classifyStaleBaseline'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 
 /** 照合の分類と案内文の対応は、この表 1 か所。 */
@@ -27,7 +27,23 @@ describe('照合の分類と案内文', () => {
     ['変わった', { ...group, permissions: [] }, 'target'],
     ['消えた', undefined, 'target'],
     ['権限が読めない', { id: 1, name: 'A', targetRole: 'MEMBER' }, 'unknown'],
+    ['対象ロールが読めない', { id: 1, name: 'A', permissions: ['MANAGE_POSTS'] }, 'unknown'],
   ])('グループが%sときの分類', (_, latest, kind) => {
     expect(classifyGroupStaleness(seen, latest)).toBe(kind)
+  })
+})
+
+describe('割当の照合: 根拠のグループが読めなければ、変わったと言わない', () => {
+  const group = { id: 1, name: 'A', targetRole: 'MEMBER', permissions: ['MANAGE_POSTS'] }
+  const seenGroups = [[1, permissionGroupFingerprint(group)] as const]
+  const target = () => ({ seen: 'MEMBER:[]', latest: 'MEMBER:[]' })
+
+  it.each([
+    ['権限が読めない', { id: 1, name: 'A', targetRole: 'MEMBER' }, 'unknown'],
+    ['対象ロールが読めない', { id: 1, name: 'A', permissions: ['MANAGE_POSTS'] }, 'unknown'],
+    ['権限が変わった', { ...group, permissions: [] }, 'groups'],
+    ['同じ', group, 'none'],
+  ])('%s', (_, latest, kind) => {
+    expect(classifyStaleness({ target, seenGroups, latestGroups: [latest] }).kind).toBe(kind)
   })
 })
