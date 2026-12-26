@@ -128,12 +128,14 @@ class EquipmentStockConcurrencyIT extends AbstractMySqlIntegrationTest {
 
     private List<Long> prepare(int openLoans, int quantity) {
         return new TransactionTemplate(transactionManager).execute(tx -> {
-            TeamEntity team = TeamEntity.builder().name("在庫並行試練").slug("equipment-" + UUID.randomUUID().toString().substring(0, 20)).build();
+            TeamEntity team = TeamEntity.builder().name("在庫並行試練")
+                    .slug("equipment-" + UUID.randomUUID().toString().substring(0, 20))
+                    .visibility(TeamEntity.Visibility.PUBLIC).supporterEnabled(false).build();
             entityManager.persist(team);
             teamId = team.getId();
             UserEntity actor = UserEntity.builder().email("equipment-" + UUID.randomUUID() + "@example.com")
                     .lastName("在庫").firstName("試練").displayName("在庫並行試練")
-                    .status(UserEntity.UserStatus.ACTIVE).locale("ja").timezone("Asia/Tokyo").build();
+                    .status(UserEntity.UserStatus.ACTIVE).isSearchable(false).locale("ja").timezone("Asia/Tokyo").build();
             entityManager.persist(actor);
             actorId = actor.getId();
             RoleSeedSupport.ensureCanonical(entityManager, "ADMIN");
