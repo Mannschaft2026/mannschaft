@@ -3,10 +3,8 @@ package com.mannschaft.app.repairplan.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
-import com.mannschaft.app.repairplan.RepairPlanErrorCode;
 import com.mannschaft.app.repairplan.dto.AddCardRequest;
 import com.mannschaft.app.repairplan.dto.CreateKanbanRequest;
 import com.mannschaft.app.repairplan.dto.MoveCardRequest;
@@ -31,8 +29,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.UUID;
+
+import static com.mannschaft.app.repairplan.controller.RepairPlanScopeNormalizer.normalizeScope;
 
 /**
  * 相見積もりカンバン コントローラ（F08.8 Phase 4）。
@@ -188,23 +187,5 @@ public class RepairPlanQuoteKanbanController {
             return;
         }
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, normalizedScope);
-    }
-
-    /**
-     * URL の {@code {scopeType}} を正規化する。
-     */
-    static String normalizeScope(String raw) {
-        if (raw == null) {
-            throw new BusinessException(RepairPlanErrorCode.INVALID_SCOPE);
-        }
-        String upper = raw.toUpperCase(Locale.ROOT);
-        if (upper.equals("TEAM") || upper.equals("TEAMS")) {
-            return "TEAM";
-        }
-        if (upper.equals("ORGANIZATION") || upper.equals("ORGANIZATIONS")
-                || upper.equals("ORG") || upper.equals("ORGS")) {
-            return "ORGANIZATION";
-        }
-        throw new BusinessException(RepairPlanErrorCode.INVALID_SCOPE);
     }
 }
