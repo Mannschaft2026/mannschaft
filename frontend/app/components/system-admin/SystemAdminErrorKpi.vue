@@ -11,7 +11,7 @@ defineProps<{
     <h2
       class="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-surface-400"
     >
-      <i class="pi pi-exclamation-triangle" />エラーレポート
+      <i class="pi pi-exclamation-triangle" />{{ $t('system_admin_dashboard.errors.title') }}
     </h2>
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
       <div
@@ -22,7 +22,7 @@ defineProps<{
             : ''
         "
       >
-        <span class="mb-1 text-xs text-surface-500">新規</span>
+        <span class="mb-1 text-xs text-surface-500">{{ $t('system_admin_dashboard.errors.new') }}</span>
         <span
           class="text-2xl font-bold"
           :class="
@@ -37,7 +37,7 @@ defineProps<{
       <div
         class="flex flex-col rounded-xl border border-surface-300 bg-surface-0 p-4 dark:border-surface-600 dark:bg-surface-800"
       >
-        <span class="mb-1 text-xs text-surface-500">調査中</span>
+        <span class="mb-1 text-xs text-surface-500">{{ $t('system_admin_dashboard.errors.investigating') }}</span>
         <span class="text-2xl font-bold text-yellow-600">{{
           stats?.totalInvestigating ?? '-'
         }}</span>
@@ -50,7 +50,7 @@ defineProps<{
             : ''
         "
       >
-        <span class="mb-1 text-xs text-surface-500">再オープン</span>
+        <span class="mb-1 text-xs text-surface-500">{{ $t('system_admin_dashboard.errors.reopened') }}</span>
         <span
           class="text-2xl font-bold"
           :class="
@@ -65,7 +65,7 @@ defineProps<{
       <div
         class="flex flex-col rounded-xl border border-surface-300 bg-surface-0 p-4 dark:border-surface-600 dark:bg-surface-800"
       >
-        <span class="mb-1 text-xs text-surface-500">今日の件数</span>
+        <span class="mb-1 text-xs text-surface-500">{{ $t('system_admin_dashboard.errors.today') }}</span>
         <span class="text-2xl font-bold text-surface-700 dark:text-surface-200">{{
           stats?.totalToday ?? '-'
         }}</span>
@@ -78,7 +78,7 @@ defineProps<{
     >
       <div class="border-b border-surface-100 px-4 py-2.5 dark:border-surface-600">
         <span class="text-xs font-semibold text-surface-500"
-          >頻出エラー TOP {{ stats.topErrors.length }}</span
+          >{{ $t('system_admin_dashboard.errors.top_errors', { count: stats.topErrors.length }) }}</span
         >
       </div>
       <div class="divide-y divide-surface-100 dark:divide-surface-700">
@@ -94,7 +94,7 @@ defineProps<{
           <span
             class="ml-3 shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-600 dark:bg-red-900/30 dark:text-red-400"
           >
-            {{ err.occurrenceCount }}件
+            {{ $t('system_admin_dashboard.errors.count', { count: err.occurrenceCount }) }}
           </span>
         </NuxtLink>
       </div>
