@@ -1667,6 +1667,10 @@ public class GlobalExceptionHandler {
             Map.entry("WORKFLOW_006", HttpStatus.NOT_FOUND),             // ATTACHMENT_NOT_FOUND（IDOR 秘匿 → 404）
             // 承認判断は「指定承認者でない」という明確な認可拒否のため 403（Severity.WARN 既定の 400 を上書き）。
             Map.entry("WORKFLOW_009", HttpStatus.FORBIDDEN),             // NOT_APPROVER → 403
+            Map.entry("WORKFLOW_015", HttpStatus.CONFLICT),              // OPTIMISTIC_LOCK_CONFLICT（version の食い違い → 409）
+            Map.entry("WORKFLOW_016", HttpStatus.CONFLICT),              // TEMPLATE_STEPS_NOT_READY（提出時の状態の不備 → 409）
+            Map.entry("WORKFLOW_017", HttpStatus.CONFLICT),              // APPROVER_UNAVAILABLE（提出時の状態の不備 → 409）
+            Map.entry("WORKFLOW_018", HttpStatus.BAD_REQUEST),           // INVALID_SEAL（他人・不在・削除済みを畳む）
             // 認可監査(Wave6 ロットG): F05.6 ワークフローの残り未登録分。003(STEP_NOT_FOUND)は
             // 兄弟 TEMPLATE_NOT_FOUND/REQUEST_NOT_FOUND と同じ IDOR 秘匿の流儀 → 404。
             // 007(INVALID_STATUS_TRANSITION)/008(TEMPLATE_INACTIVE)/010(ALREADY_DECIDED)/

@@ -65,6 +65,38 @@ public class TeamRecipientAccessQueryService implements TeamRecipientAccessQuery
         return rows.stream().map(row -> ((Number) row).longValue()).collect(Collectors.toUnmodifiableSet());
     }
 
+    @Override
+    public Set<Long> findActiveExplicitOrganizationAdmins(Long organizationId, Collection<Long> userIds) {
+        List<Long> ids = normalize(organizationId, userIds);
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        List<?> rows = entityManager.createNativeQuery(
+                        "SELECT DISTINCT ur.user_id FROM user_roles ur"
+                                + " JOIN roles r ON r.id = ur.role_id"
+                                + " JOIN users u ON u.id = ur.user_id"
+                                + " WHERE ur.organization_id = :organizationId AND ur.team_id IS NULL"
+                                + " AND r.name IN ('ADMIN', 'DEPUTY_ADMIN')"
+                                + " AND u.deleted_at IS NULL AND u.status = 'ACTIVE' AND ur.user_id IN (:ids)")
+                .setParameter("organizationId", organizationId)
+                .setParameter("ids", ids)
+                .getResultList();
+        return toIdSet(rows);
+    }
+
+    @Override
+    public Set<Long> findActiveUsers(Collection<Long> userIds) {
+        List<Long> ids = userIds == null ? List.of() : userIds.stream().filter(Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) {
+            return Set.of();
+        }
+        List<?> rows = entityManager.createNativeQuery(
+                        "SELECT u.id FROM users u WHERE u.id IN (:ids) AND u.deleted_at IS NULL AND u.status = 'ACTIVE'")
+                .setParameter("ids", ids)
+                .getResultList();
+        return toIdSet(rows);
+    }
+
     /**
      * 在籍条件の FROM・WHERE（{@link #findActiveTeamStaff} と {@link #findActiveMemberKindMembers} で共有する）。
      * 在籍（{@code left_at IS NULL} の行）を持ち、本人が有効（未削除かつ ACTIVE）な利用者に絞る。

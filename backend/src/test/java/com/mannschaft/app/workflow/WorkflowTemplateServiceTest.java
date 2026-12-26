@@ -14,6 +14,7 @@ import com.mannschaft.app.workflow.entity.WorkflowTemplateStepEntity;
 import com.mannschaft.app.workflow.repository.WorkflowTemplateFieldRepository;
 import com.mannschaft.app.workflow.repository.WorkflowTemplateRepository;
 import com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository;
+import com.mannschaft.app.workflow.service.WorkflowApproverEligibility;
 import com.mannschaft.app.workflow.service.WorkflowTemplateService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -28,11 +29,13 @@ import org.springframework.data.domain.PageRequest;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -61,6 +64,9 @@ class WorkflowTemplateServiceTest {
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;
 
+    @Mock
+    private WorkflowApproverEligibility approverEligibility;
+
     @InjectMocks
     private WorkflowTemplateService workflowTemplateService;
 
@@ -72,7 +78,15 @@ class WorkflowTemplateServiceTest {
     private WorkflowTemplateEntity createActiveTemplate() {
         return WorkflowTemplateEntity.builder()
                 .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).name("承認フロー")
-                .createdBy(USER_ID).build();
+                .createdBy(USER_ID).version(1L).build();
+    }
+
+    private TemplateStepRequest approverStep() {
+        return new TemplateStepRequest(1, "部長承認", "ALL", "USER", "[" + USER_ID + "]", null, null);
+    }
+
+    private void givenApproverIsEligible() {
+        given(approverEligibility.filterEligible(SCOPE_TYPE, SCOPE_ID, Set.of(USER_ID))).willReturn(Set.of(USER_ID));
     }
 
     @Nested
@@ -84,12 +98,13 @@ class WorkflowTemplateServiceTest {
         void テンプレート作成_正常_レスポンス返却() {
             // Given
             CreateWorkflowTemplateRequest request = new CreateWorkflowTemplateRequest(
-                    "承認フロー", null, null, null, false, null, List.of(), List.of());
+                    "承認フロー", null, null, null, false, null, List.of(approverStep()), List.of());
 
             WorkflowTemplateEntity savedEntity = createActiveTemplate();
             WorkflowTemplateResponse response = new WorkflowTemplateResponse(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID,
                     "承認フロー", null, null, null, false, true, 0, USER_ID, null, null, null, List.of(), List.of());
 
+            givenApproverIsEligible();
             given(templateRepository.save(any(WorkflowTemplateEntity.class))).willReturn(savedEntity);
             given(workflowMapper.toTemplateDetailResponse(any(), any(), any())).willReturn(response);
 
@@ -152,7 +167,7 @@ class WorkflowTemplateServiceTest {
 
             given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
-            given(templateRepository.save(entity)).willReturn(entity);
+            given(templateRepository.saveAndFlush(entity)).willReturn(entity);
             given(stepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID)).willReturn(List.of());
             given(fieldRepository.findByTemplateIdOrderBySortOrderAsc(TEMPLATE_ID)).willReturn(List.of());
             given(workflowMapper.toTemplateDetailResponse(entity, List.of(), List.of())).willReturn(response);
@@ -179,7 +194,7 @@ class WorkflowTemplateServiceTest {
 
             given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
-            given(templateRepository.save(entity)).willReturn(entity);
+            given(templateRepository.saveAndFlush(entity)).willReturn(entity);
             given(stepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID)).willReturn(List.of());
             given(fieldRepository.findByTemplateIdOrderBySortOrderAsc(TEMPLATE_ID)).willReturn(List.of());
             given(workflowMapper.toTemplateDetailResponse(entity, List.of(), List.of())).willReturn(response);
@@ -311,7 +326,7 @@ class WorkflowTemplateServiceTest {
         void テンプレート更新_ステップとフィールドあり_正常更新() {
             // Given
             WorkflowTemplateEntity entity = createActiveTemplate();
-            TemplateStepRequest stepReq = new TemplateStepRequest(1, "部長承認", "ALL", "USER", null, null, null);
+            TemplateStepRequest stepReq = approverStep();
             TemplateFieldRequest fieldReq = new TemplateFieldRequest("reason", "理由", "TEXT", true, 0, null);
             UpdateWorkflowTemplateRequest request = new UpdateWorkflowTemplateRequest(
                     "更新後フロー", "説明", null, null, false, 1, 1L,
@@ -330,6 +345,7 @@ class WorkflowTemplateServiceTest {
 
             given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
+            givenApproverIsEligible();
             given(templateRepository.save(entity)).willReturn(entity);
             given(stepRepository.saveAll(any())).willReturn(List.of(savedStep));
             given(fieldRepository.saveAll(any())).willReturn(List.of(savedField));
@@ -346,18 +362,19 @@ class WorkflowTemplateServiceTest {
         }
 
         @Test
-        @DisplayName("テンプレート更新_ステップとフィールドnull_空で更新")
-        void テンプレート更新_ステップとフィールドnull_空で更新() {
+        @DisplayName("テンプレート更新_フィールドnull_既存のフィールドを残す")
+        void テンプレート更新_フィールドnull_既存のフィールドを残す() {
             // Given
             WorkflowTemplateEntity entity = createActiveTemplate();
             UpdateWorkflowTemplateRequest request = new UpdateWorkflowTemplateRequest(
-                    "シンプルフロー", null, null, null, false, null, 1L, null, null);
+                    "シンプルフロー", null, null, null, false, null, 1L, List.of(approverStep()), null);
 
             WorkflowTemplateResponse response = new WorkflowTemplateResponse(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID,
                     "シンプルフロー", null, null, null, false, true, 0, USER_ID, null, null, null, List.of(), List.of());
 
             given(templateRepository.findByIdAndScopeTypeAndScopeId(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
+            givenApproverIsEligible();
             given(templateRepository.save(entity)).willReturn(entity);
             given(workflowMapper.toTemplateDetailResponse(any(), any(), any())).willReturn(response);
 
@@ -367,6 +384,7 @@ class WorkflowTemplateServiceTest {
 
             // Then
             assertThat(result.getName()).isEqualTo("シンプルフロー");
+            verify(fieldRepository, never()).deleteByTemplateId(any());
         }
     }
 
@@ -410,7 +428,7 @@ class WorkflowTemplateServiceTest {
         @DisplayName("テンプレート作成_ステップとフィールドあり_正常作成")
         void テンプレート作成_ステップとフィールドあり_正常作成() {
             // Given
-            TemplateStepRequest stepReq = new TemplateStepRequest(1, "部長承認", "ALL", "USER", "[10]", null, null);
+            TemplateStepRequest stepReq = approverStep();
             TemplateFieldRequest fieldReq = new TemplateFieldRequest("reason", "理由", "TEXTAREA", true, 0, null);
             CreateWorkflowTemplateRequest request = new CreateWorkflowTemplateRequest(
                     "承認フロー", null, null, null, false, 1, List.of(stepReq), List.of(fieldReq));
@@ -425,6 +443,7 @@ class WorkflowTemplateServiceTest {
             WorkflowTemplateResponse response = new WorkflowTemplateResponse(TEMPLATE_ID, SCOPE_TYPE, SCOPE_ID,
                     "承認フロー", null, null, null, false, true, 1, USER_ID, null, null, null, List.of(), List.of());
 
+            givenApproverIsEligible();
             given(templateRepository.save(any(WorkflowTemplateEntity.class))).willReturn(savedEntity);
             given(stepRepository.saveAll(any())).willReturn(List.of(savedStep));
             given(fieldRepository.saveAll(any())).willReturn(List.of(savedField));
