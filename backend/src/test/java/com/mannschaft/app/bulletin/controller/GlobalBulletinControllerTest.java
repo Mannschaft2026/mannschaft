@@ -181,8 +181,21 @@ class GlobalBulletinControllerTest {
 
         @Mock
         private BulletinThreadService threadService;
+        @Mock private com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
+
+        @org.mockito.Spy
+        private com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor writeAuthor =
+                new com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor(
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
         @Mock
         private BulletinReadFacade readFacade;
+
+        @org.mockito.Spy
+        private com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker authorMasker =
+                new com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker(
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
 
         @Mock
         private BulletinReadStatusService readStatusService;

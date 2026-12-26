@@ -1,6 +1,7 @@
 package com.mannschaft.app.effortrecord.service;
 
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.i18n.WithdrawnAuthorLabel;
 import com.mannschaft.app.effortrecord.dto.EffortSharedRecord;
 import com.mannschaft.app.effortrecord.entity.EffortTeamShareEntity;
 import lombok.RequiredArgsConstructor;
@@ -23,11 +24,9 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class EffortSharedRecordAssembler {
 
-    /** purge 済み・退会済みの投稿者の表示名（著者だけを匿名化し、共有本文は残す。退会フロー §13.13）。 */
-    public static final String WITHDRAWN_AUTHOR = "退会済みユーザー";
-
     private final EffortShareProjector projector;
     private final NameResolverService names;
+    private final WithdrawnAuthorLabel withdrawnAuthorLabel;
 
     /** 投稿者の公開プロフィール（表示名・アバター）の一括解決結果。 */
     public record Authors(Map<Long, String> displayNames, Map<Long, String> avatarUrls) {
@@ -69,7 +68,7 @@ public class EffortSharedRecordAssembler {
                                     UUID definitionUuid, EffortShareProjector.Projection projection, Instant createdAt,
                                     Instant updatedAt, Authors authors, boolean anonymous) {
         EffortSharedRecord.Author author = isAnonymous(ownerUserId, authors, anonymous)
-                ? new EffortSharedRecord.Author(null, WITHDRAWN_AUTHOR, null)
+                ? new EffortSharedRecord.Author(null, withdrawnAuthorLabel.get(), null)
                 : new EffortSharedRecord.Author(ownerUserId, authors.displayNames().get(ownerUserId),
                         authors.avatarUrls().get(ownerUserId));
         return new EffortSharedRecord(shareId, version, teamId, author, recordedOn, projection.recordTimezone(),
