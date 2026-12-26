@@ -311,6 +311,8 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
         var recovered = pushDeliveries.claimNext(original.leaseUntil()).orElseThrow();
         assertThat(recovered.id()).isEqualTo(original.id());
         assertThat(recovered.claimToken()).isNotEqualTo(original.claimToken());
+        assertThat(pushDeliveries.isEligibleOnPrimary(original, original.leaseUntil())).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(recovered, original.leaseUntil())).isTrue();
         assertThat(pushDeliveries.markSent(original, original.leaseUntil())).isFalse();
         assertThat(pushDeliveries.markSent(recovered, original.leaseUntil())).isTrue();
         assertThat(pushDeliveries.claimNext(original.leaseUntil().plusSeconds(1))).isEmpty();
@@ -364,7 +366,9 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
         var claimed = pushDeliveries.claimNext(beforeExpiry).orElseThrow();
         assertThat(claimed.expiresAt()).isEqualTo(exactExpiry);
         assertThat(pushDeliveries.isClaimActive(claimed, beforeExpiry)).isTrue();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claimed, beforeExpiry)).isTrue();
         assertThat(pushDeliveries.isClaimActive(claimed, exactExpiry)).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claimed, exactExpiry)).isFalse();
         assertThat(pushDeliveries.claimNext(exactExpiry)).isEmpty();
     }
 
@@ -390,6 +394,44 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
             assertThat(pushDeliveries.claimNext(claimedAt).orElseThrow().subscriptionId()).isNotEqualTo(lockedSubscription);
         });
         assertThat(pushDeliveries.claimNext(claimedAt)).isPresent();
+    }
+
+    @Test
+    @DisplayName("CMP-261012-2345: 取得後の既読・確認・除外・取消・購読所有者の変更を一次DBで検出する")
+    void checksCurrentEligibilityAfterTheDeliveryWasClaimed() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> users = seed(2, now.minusMinutes(10));
+        subscribe(users.getFirst());
+        reminderRunner.commitReminders(notificationId, users, true, now);
+        Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
+        var claim = pushDeliveries.claimNext(claimedAt).orElseThrow();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isTrue();
+
+        jdbc.update("UPDATE notifications SET is_read = TRUE WHERE id = ?", claim.notificationId());
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        jdbc.update("UPDATE notifications SET is_read = FALSE WHERE id = ?", claim.notificationId());
+
+        jdbc.update("""
+                UPDATE confirmable_notification_recipients SET is_confirmed = TRUE
+                 WHERE confirmable_notification_id = ? AND user_id = ?
+                """, notificationId, users.getFirst());
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        jdbc.update("""
+                UPDATE confirmable_notification_recipients SET is_confirmed = FALSE, excluded_at = UTC_TIMESTAMP(6)
+                 WHERE confirmable_notification_id = ? AND user_id = ?
+                """, notificationId, users.getFirst());
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        jdbc.update("""
+                UPDATE confirmable_notification_recipients SET excluded_at = NULL
+                 WHERE confirmable_notification_id = ? AND user_id = ?
+                """, notificationId, users.getFirst());
+
+        jdbc.update("UPDATE confirmable_notifications SET status = 'CANCELLED' WHERE id = ?", notificationId);
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        jdbc.update("UPDATE confirmable_notifications SET status = 'ACTIVE' WHERE id = ?", notificationId);
+
+        jdbc.update("UPDATE push_subscriptions SET user_id = ? WHERE id = ?", users.getLast(), claim.subscriptionId());
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
     }
 
     private int countPushReservations() {

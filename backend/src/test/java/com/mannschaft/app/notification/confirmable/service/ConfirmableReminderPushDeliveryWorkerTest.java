@@ -54,6 +54,7 @@ class ConfirmableReminderPushDeliveryWorkerTest {
                 .id(5L).scopeType(ScopeType.TEAM).scopeId(4L)
                 .status(ConfirmableNotificationStatus.ACTIVE).isConfirmed(false).build());
         when(deliveries.isClaimActive(claim, NOW)).thenReturn(true);
+        when(deliveries.isEligibleOnPrimary(any(), any())).thenReturn(true);
     }
 
     @Test
@@ -195,6 +196,16 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
         verify(deliveries).markFailed(ninthFailure, NOW, "TRANSIENT");
         verify(deliveries, never()).reschedule(any(), any(), any(), any());
+    }
+
+    @Test
+    void primaryDatabaseCanSuppressSendingWhenReplicaStillShowsUnread() {
+        when(deliveries.isEligibleOnPrimary(claim, NOW)).thenReturn(false);
+
+        worker.process(claim);
+
+        verify(dispatch, never()).sendReminderPushOnce(any(), any());
+        verify(deliveries).markSkipped(claim, NOW, "INELIGIBLE");
     }
 
 }

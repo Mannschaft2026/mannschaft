@@ -137,6 +137,39 @@ public class ConfirmableReminderPushDeliveryRepository {
                 uuidBytes(claim.id()), uuidBytes(claim.claimToken()), utc(now), utc(now)));
     }
 
+    /**
+     * 送出の直前に、配信の対象であるかをプライマリの現在値で確認する。
+     * 呼び出し元のトランザクションの有無にかかわらず、プライマリを読む独立した短い取引にする。
+     * 所属・親チーム制限はこの確認に加えて受信者の認可経路で判定する。
+     * 親の deadline_at も JDBC 格納値は UTC のため、取引の期限と同じ基準で直接比較する。
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    public boolean isEligibleOnPrimary(Claim claim, Instant now) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                      FROM confirmable_reminder_push_deliveries d
+                      JOIN notifications n ON n.id = d.notification_id
+                      JOIN push_subscriptions p ON p.id = d.subscription_id AND p.user_id = n.user_id
+                      JOIN confirmable_notifications c ON c.id = n.source_id
+                      JOIN confirmable_notification_recipients r
+                        ON r.confirmable_notification_id = c.id AND r.user_id = n.user_id
+                     WHERE d.id = ? AND d.claim_token = ? AND d.status = 'CLAIMED'
+                       AND d.notification_id = ? AND d.subscription_id = ?
+                       AND d.lease_until > ? AND d.expires_at > ?
+                       AND n.is_read = FALSE
+                       AND n.source_type = 'CONFIRMABLE_NOTIFICATION'
+                       AND n.notification_type IN ('CONFIRMABLE_NOTIFICATION_REMINDER_1',
+                                                   'CONFIRMABLE_NOTIFICATION_REMINDER_2')
+                       AND n.scope_type = CASE WHEN c.scope_type = 'PLATFORM' THEN 'SYSTEM' ELSE c.scope_type END
+                       AND n.scope_id <=> c.scope_id
+                       AND c.status = 'ACTIVE' AND (c.deadline_at IS NULL OR c.deadline_at > ?)
+                       AND r.is_confirmed = FALSE AND r.excluded_at IS NULL
+                )
+                """, Boolean.class, uuidBytes(claim.id()), uuidBytes(claim.claimToken()),
+                claim.notificationId(), claim.subscriptionId(), utc(now), utc(now), utc(now)));
+    }
+
     public boolean markSent(Claim claim, Instant now) {
         return complete(claim, now, "SENT", null, true);
     }

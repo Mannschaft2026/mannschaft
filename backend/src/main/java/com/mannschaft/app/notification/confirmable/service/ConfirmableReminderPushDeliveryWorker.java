@@ -151,6 +151,11 @@ public class ConfirmableReminderPushDeliveryWorker {
                 || !isActiveRecipient(latest, recipient, beforeSend)) {
             return;
         }
+        // 参照用レプリカの遅延があっても、プライマリで既読・確認済みになった通知は送らない。
+        if (!deliveries.isEligibleOnPrimary(claim, beforeSend)) {
+            deliveries.markSkipped(claim, clock.instant(), "INELIGIBLE");
+            return;
+        }
         PushAttempt result = dispatch.sendReminderPushOnce(latest, subscription);
         recordResult(claim, result, clock.instant());
     }
