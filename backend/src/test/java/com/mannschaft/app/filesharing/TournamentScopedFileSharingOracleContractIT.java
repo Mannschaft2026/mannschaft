@@ -7,12 +7,14 @@ import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAclScope;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
+import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.filesharing.entity.SharedFileEntity;
 import com.mannschaft.app.filesharing.entity.SharedFileVersionEntity;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileRepository;
 import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
 import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
+import com.mannschaft.app.filesharing.service.SharedFolderService;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.team.repository.TeamRepository;
@@ -22,6 +24,7 @@ import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,9 +46,11 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.mannschaft.app.tournament.TournamentContactOracleFixture.ABSENT_ID;
@@ -102,10 +107,13 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     @Autowired private SharedFileRepository fileRepository;
     @Autowired private SharedFileVersionRepository versionRepository;
     @Autowired private StorageAclService storageAclService;
+    @Autowired private SharedFolderService sharedFolderService;
     @PersistenceContext private EntityManager em;
 
     private TournamentContactOracleFixture f;
     private String suffix;
+    /** CMP-261224-1829: 大会スコープ外（チーム・組織・個人・数値一致の直挿し）に作った行の ID。所有行だけ消す。 */
+    private final List<Long> owned1829 = new ArrayList<>();
 
     /** T1（非公開）のフォルダ・ファイル。 */
     private Long folderT1;
@@ -152,6 +160,9 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
             }
             jdbc.update("DELETE FROM shared_files WHERE folder_id IN (" + folderIds + ")");
             jdbc.update("DELETE FROM shared_folders WHERE " + scopes);
+            // CMP-261224-1829: 大会スコープ外に作った行（追跡した ID と、fixture の利用者が作った行）を消す。
+            jdbc.update("DELETE FROM shared_folders WHERE id IN (" + idList(owned1829) + ")");
+            jdbc.update("DELETE FROM shared_folders WHERE created_by IN (" + idList(f.userIds()) + ")");
             jdbc.update("DELETE FROM storage_acls WHERE owner_id IN (" + idList(f.userIds()) + ")");
             f.cleanup();
         } finally {
@@ -628,6 +639,262 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
             safe.add(-1L);
         }
         return safe.stream().map(String::valueOf).collect(Collectors.joining(","));
+    }
+
+    // ========================================================================
+    // CMP-261224-1829: ルート直下のフォルダ名の重複判定を作成先スコープの中に限る（試練）
+    // ========================================================================
+
+    /**
+     * CMP-261224-1829 大会系（P5 {@code POST /tournaments/{t}/folders}・P6 {@code .../divisions/{d}/folders}・
+     * P7 自動付帯 {@code provisionDefaultFolder}）の受け入れテスト（試練）。
+     *
+     * <p><b>red の根拠（origin/main）</b>: {@code SharedFolderService#createTournamentScopedFolder} の
+     * {@code validateFolderNameUnique} は {@code existsByParentIdAndName(null, name)}（全スコープ横断）。
+     * 別の大会・ディビジョンの同名ルートで 409 になり（AC-6）、大会の自動付帯「大会要項」「規約」がひとつでもあれば、
+     * 全チーム・全組織・全個人でその名前のルートを作れない（AC-7）。</p>
+     *
+     * <p>名前は {@link #folderBody} と違って加工しない（同名判定を試すため）。比較に使う名前はテストの始めに一度だけ決める。
+     * D1 は T1 配下、D2 は T2 配下。自動付帯は {@link SharedFolderService#provisionDefaultFolder} を実際に呼び、
+     * 行ができたことを先に確かめる。チーム・組織・個人に作った行は ID を追跡し、所有行だけを {@code @AfterEach} で消す。</p>
+     */
+    @Nested
+    @DisplayName("CMP-261224-1829 大会系のルート直下の同名判定はスコープ内に限る")
+    class RootNameScope1829 {
+
+        private String n(String label) {
+            return "1829 " + label + " " + suffix;
+        }
+
+        // ── AC-6 大会・ディビジョン ─────────────────────────────────────
+
+        @Test
+        @DisplayName("AC-6 P5: T1 に「資料A」があっても、T2 の「資料A」は 201（red）")
+        void ac6_別大会の同名ルートは201() throws Exception {
+            String name = n("資料A");
+            seedTournamentScoped(FileScopeType.TOURNAMENT, f.t1, null, name);
+
+            MvcResult r = http(createRaw("/api/v1/tournaments/" + f.t2 + "/folders", "TOURNAMENT", name, null),
+                    f.orgAdminId);
+
+            assertCreated1829(r, name);
+            assertThat(countRootNamed("TOURNAMENT", f.t2, name)).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("AC-6 P6: D2（T2 配下）に「資料B」があっても、D1（T1 配下）の「資料B」は 201（red）")
+        void ac6_別ディビジョンの同名ルートは201() throws Exception {
+            String name = n("資料B");
+            seedTournamentScoped(FileScopeType.TOURNAMENT_DIVISION, f.d2, null, name);
+
+            MvcResult r = http(createRaw("/api/v1/tournaments/" + f.t1 + "/divisions/" + f.d1 + "/folders",
+                    "TOURNAMENT_DIVISION", name, null), f.orgAdminId);
+
+            assertCreated1829(r, name);
+            assertThat(countRootNamed("TOURNAMENT_DIVISION", f.d1, name)).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("AC-6 P5・P6・P7: T2 の自動付帯「大会要項」と同名を T2 に作ると 409、D1 の自動付帯「規約」と同名を D1 に作ると 409（green 固定）")
+        void ac6_同じ大会の自動付帯と同名は409() throws Exception {
+            provision(FileScopeType.TOURNAMENT, f.t2, "大会要項");
+            provision(FileScopeType.TOURNAMENT_DIVISION, f.d1, "規約");
+
+            assertDuplicate1829(http(createRaw("/api/v1/tournaments/" + f.t2 + "/folders", "TOURNAMENT",
+                    "大会要項", null), f.orgAdminId));
+            assertDuplicate1829(http(createRaw("/api/v1/tournaments/" + f.t1 + "/divisions/" + f.d1 + "/folders",
+                    "TOURNAMENT_DIVISION", "規約", null), f.orgAdminId));
+        }
+
+        @Test
+        @DisplayName("AC-6: 大会 ID とディビジョン ID が同じ数値で同名のルートでも、互いに妨げない（DB 直挿しで用意。red）")
+        void ac6_数値の同じ大会とディビジョンの同名ルートは互いに妨げない() throws Exception {
+            String tName = n("数値一致 大会側");
+            String dName = n("数値一致 ディビジョン側");
+            // T1 の ID と同じ数値の scope_ref_id を持つディビジョンスコープの行、D1 の ID と同じ数値の大会スコープの行。
+            owned1829.add(seedTournamentScoped(FileScopeType.TOURNAMENT_DIVISION, f.t1, null, tName));
+            owned1829.add(seedTournamentScoped(FileScopeType.TOURNAMENT, f.d1, null, dName));
+
+            assertCreated1829(http(createRaw("/api/v1/tournaments/" + f.t1 + "/folders", "TOURNAMENT", tName, null),
+                    f.orgAdminId), tName);
+            assertCreated1829(http(createRaw("/api/v1/tournaments/" + f.t1 + "/divisions/" + f.d1 + "/folders",
+                    "TOURNAMENT_DIVISION", dName, null), f.orgAdminId), dName);
+        }
+
+        // ── AC-7 自動付帯の巻き添え解消（red） ─────────────────────────
+
+        @Test
+        @DisplayName("AC-7: 大会の自動付帯「大会要項」・ディビジョンの「規約」があっても、チーム・主催組織・個人のルートに同名を作れる（201）")
+        void ac7_自動付帯の名前でもチーム組織個人のルートを作れる() throws Exception {
+            provision(FileScopeType.TOURNAMENT, f.t1, "大会要項");
+            provision(FileScopeType.TOURNAMENT_DIVISION, f.d1, "規約");
+
+            for (String name : List.of("大会要項", "規約")) {
+                // 参加チームの代表がチームのルートに
+                assertCreated1829(http(createRaw("/api/v1/teams/" + f.participantTeamId + "/folders", "TEAM",
+                        name, null), f.pAdminId), name);
+                // 主催組織 A の ADMIN が組織のルートに（Q4=A: 組織と主催大会は別の名前空間）
+                assertCreated1829(http(createRaw("/api/v1/organizations/" + f.organizerOrgId + "/folders",
+                        "ORGANIZATION", name, null), f.orgAdminId), name);
+                // 部外者が個人のルートに
+                assertCreated1829(http(createRaw("/api/v1/me/folders", "PERSONAL", name, null), f.outsiderId), name);
+            }
+        }
+
+        // ── AC-8a 配下の重複判定は不変（green 固定） ───────────────────
+
+        @Test
+        @DisplayName("AC-8a P5・P6: 同じ親に同名の子は 409、同じ大会の別の親なら 201")
+        void ac8a_大会の配下は同じ親の中だけで判定() throws Exception {
+            String child = n("大会の子");
+            Long otherParent = seedTournamentScoped(FileScopeType.TOURNAMENT, f.t1, null, n("大会の別の親"));
+            seedTournamentScoped(FileScopeType.TOURNAMENT, f.t1, folderT1, child);
+            Long otherDivParent = seedTournamentScoped(FileScopeType.TOURNAMENT_DIVISION, f.d1, null,
+                    n("ディビジョンの別の親"));
+            seedTournamentScoped(FileScopeType.TOURNAMENT_DIVISION, f.d1, folderD1, child);
+            String t = "/api/v1/tournaments/" + f.t1 + "/folders";
+            String d = "/api/v1/tournaments/" + f.t1 + "/divisions/" + f.d1 + "/folders";
+
+            assertDuplicate1829(http(createRaw(t, "TOURNAMENT", child, folderT1), f.orgAdminId));
+            assertCreated1829(http(createRaw(t, "TOURNAMENT", child, otherParent), f.orgAdminId), child);
+            assertDuplicate1829(http(createRaw(d, "TOURNAMENT_DIVISION", child, folderD1), f.orgAdminId));
+            assertCreated1829(http(createRaw(d, "TOURNAMENT_DIVISION", child, otherDivParent), f.orgAdminId), child);
+        }
+
+        // ── AC-9 論理削除済みは数えない（green 固定） ──────────────────
+
+        @Test
+        @DisplayName("AC-9 P5・P6: 同じ大会・ディビジョンに論理削除済みの同名ルートがあっても 201")
+        void ac9_大会の論理削除済みの同名は数えない() throws Exception {
+            // 大会とディビジョンで別の名前にする（同じ名前だと、今の全スコープ横断の判定で先に作った行に当たってしまう）。
+            String tName = n("大会のゴミ箱");
+            String dName = n("ディビジョンのゴミ箱");
+            Long t = seedTournamentScoped(FileScopeType.TOURNAMENT, f.t1, null, tName);
+            Long d = seedTournamentScoped(FileScopeType.TOURNAMENT_DIVISION, f.d1, null, dName);
+            jdbc.update("UPDATE shared_folders SET deleted_at = NOW() WHERE id IN (?, ?)", t, d);
+
+            assertCreated1829(http(createRaw("/api/v1/tournaments/" + f.t1 + "/folders", "TOURNAMENT", tName, null),
+                    f.orgAdminId), tName);
+            assertCreated1829(http(createRaw("/api/v1/tournaments/" + f.t1 + "/divisions/" + f.d1 + "/folders",
+                    "TOURNAMENT_DIVISION", dName, null), f.orgAdminId), dName);
+        }
+
+        // ── AC-11 認可が名前判定より先（大会側・green 固定） ──────────
+
+        @Test
+        @DisplayName("AC-11 P5・P6: 閲覧権なしは同名・別名とも同じ 404 TOUR_029、閲覧可・投稿不可は同名・別名とも同じ 403 TOUR_031。名前の照会も保存もせず DB 不変")
+        void ac11_大会の認可拒否は同名でも別名でも同じ() throws Exception {
+            String same = n("大会の同名");
+            String other = n("大会の別名");
+            seedTournamentScoped(FileScopeType.TOURNAMENT, f.t1, null, same);
+            seedTournamentScoped(FileScopeType.TOURNAMENT_DIVISION, f.d1, null, same);
+            String t = "/api/v1/tournaments/" + f.t1 + "/folders";
+            String d = "/api/v1/tournaments/" + f.t1 + "/divisions/" + f.d1 + "/folders";
+            Map<String, Object> before = snapshot();
+            long totalBefore = count("SELECT COUNT(*) FROM shared_folders");
+
+            record Expect(Long actor, int status, String code) { }
+            List<Expect> expects = new ArrayList<>();
+            for (Long actor : f.nonViewers()) {
+                expects.add(new Expect(actor, 404, "TOUR_029"));
+            }
+            expects.add(new Expect(f.pMemberId, 403, "TOUR_031"));
+
+            for (Expect e : expects) {
+                for (String[] ep : List.of(new String[] {t, "TOURNAMENT"}, new String[] {d, "TOURNAMENT_DIVISION"})) {
+                    Captured1829 sameRes = captured1829(createRaw(ep[0], ep[1], same, null), e.actor());
+                    Captured1829 otherRes = captured1829(createRaw(ep[0], ep[1], other, null), e.actor());
+                    String label = ep[1] + " actor=" + e.actor();
+                    for (Captured1829 c : List.of(sameRes, otherRes)) {
+                        assertThat(c.result().getResponse().getStatus()).as(label + " " + body(c.result()))
+                                .isEqualTo(e.status());
+                        assertThat(json(c.result()).path("error").path("code").asText()).as(label)
+                                .isEqualTo(e.code());
+                        assertThat(nameLookups1829(c.sqls())).as(label + " 名前の照会").isEmpty();
+                        assertThat(inserts1829(c.sqls())).as(label + " 保存").isEmpty();
+                    }
+                    assertThat(json(sameRes.result())).as(label + " 同名と別名で本文が同じ")
+                            .isEqualTo(json(otherRes.result()));
+                }
+            }
+            assertThat(snapshot()).isEqualTo(before);
+            assertThat(count("SELECT COUNT(*) FROM shared_folders")).isEqualTo(totalBefore);
+        }
+
+        // ── ヘルパー（1829） ──────────────────────────────────────────
+
+        private void provision(FileScopeType type, Long scopeRefId, String name) {
+            sharedFolderService.provisionDefaultFolder(type, f.organizerOrgId, scopeRefId, f.orgAdminId, name);
+            assertThat(countRootNamed(type.name(), scopeRefId, name)).as("自動付帯の行ができている").isEqualTo(1);
+        }
+
+        private Long seedTournamentScoped(FileScopeType type, Long scopeRefId, Long parentId, String name) {
+            return folderRepository.save(SharedFolderEntity.builder()
+                    .scopeType(type).organizationId(f.organizerOrgId).scopeRefId(scopeRefId).parentId(parentId)
+                    .name(name).createdBy(f.orgAdminId).build()).getId();
+        }
+
+        private int countRootNamed(String scopeType, Long scopeRefId, String name) {
+            Integer c = jdbc.queryForObject("SELECT COUNT(*) FROM shared_folders WHERE scope_type = ? AND scope_ref_id = ? "
+                    + "AND parent_id IS NULL AND deleted_at IS NULL AND name = ?", Integer.class,
+                    scopeType, scopeRefId, name);
+            return c == null ? 0 : c;
+        }
+
+        /** 名前を加工しない POST（{@link #folderBody} は接頭辞と UUID を足すので同名テストに使えない）。 */
+        private MockHttpServletRequestBuilder createRaw(String url, String scopeType, String name, Long parentId) {
+            Map<String, Object> b = new LinkedHashMap<>();
+            b.put("name", name);
+            b.put("scopeType", scopeType);
+            if (parentId != null) {
+                b.put("parentId", parentId);
+            }
+            return json(post(url), b);
+        }
+
+        private void assertCreated1829(MvcResult r, String name) throws Exception {
+            assertThat(r.getResponse().getStatus()).as("201 を期待: " + name + " → " + body(r)).isEqualTo(201);
+            JsonNode data = json(r).path("data");
+            assertThat(data.path("name").asText()).isEqualTo(name);
+            owned1829.add(data.path("id").asLong());
+        }
+
+        private void assertDuplicate1829(MvcResult r) throws Exception {
+            assertThat(r.getResponse().getStatus()).as("409 を期待: " + body(r)).isEqualTo(409);
+            assertThat(json(r).path("error").path("code").asText()).isEqualTo("FILE_SHARING_013");
+            assertThat(json(r).path("error").path("message").asText()).isEqualTo("同名のフォルダが既に存在します");
+        }
+
+        private Captured1829 captured1829(MockHttpServletRequestBuilder request, Long actor) throws Exception {
+            // 認証トークンの発行は計測の外で済ませる。
+            request.header("Authorization", "Bearer " + tokens.issueAccessToken(actor, List.of("MEMBER")));
+            try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
+                MvcResult r = mvc.perform(request).andReturn();
+                return new Captured1829(r, capture.capturedSqls());
+            }
+        }
+    }
+
+    private record Captured1829(MvcResult result, List<String> sqls) { }
+
+    private static final Pattern NAME_EQ_1829 = Pattern.compile("\\bname\\s*=\\s*\\?");
+
+    /** shared_folders を名前の等号で引く SELECT（名前判定）。エイリアス・全文には依存しない。 */
+    private static List<String> nameLookups1829(List<String> sqls) {
+        return sqls.stream()
+                .filter(q -> {
+                    String l = q.toLowerCase(Locale.ROOT).trim();
+                    int w = l.indexOf(" where ");
+                    return l.startsWith("select") && l.contains("from shared_folders") && w >= 0
+                            && NAME_EQ_1829.matcher(l.substring(w)).find();
+                })
+                .toList();
+    }
+
+    private static List<String> inserts1829(List<String> sqls) {
+        return sqls.stream()
+                .filter(q -> q.toLowerCase(Locale.ROOT).trim().startsWith("insert into shared_folders"))
+                .toList();
     }
 
     // ========================================================================
