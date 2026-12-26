@@ -21,6 +21,32 @@
       "opt_in_confirm": "恢复数据共享",
       "opt_in_success": "已恢复数据共享。",
       "opt_out_error": "设置更新失败。"
+    },
+    "detail": {
+      "title": "物品详情",
+      "refresh_failed": "无法刷新库存和历史记录。",
+      "verify_result": "结果未知。请检查库存和历史记录。",
+      "refresh": "刷新",
+      "confirm_checked": "已确认结果",
+      "member": "借用人",
+      "select_member": "选择成员",
+      "quantity": "数量",
+      "due": "预计归还时间",
+      "note": "备注",
+      "assign": "借出",
+      "history": "历史记录",
+      "loading": "加载中",
+      "empty": "暂无历史记录",
+      "unknown_member": "未知成员",
+      "assigned_at": "借出时间",
+      "returned": "已归还",
+      "return": "归还",
+      "previous": "上一页",
+      "next": "下一页",
+      "return_note": "归还备注",
+      "members_failed": "无法加载成员。",
+      "save_failed": "保存失败。请检查输入。",
+      "unknown_result": "保存结果未知。请刷新并确认。"
     }
   }
 }

@@ -6,10 +6,11 @@ const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
+const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
 const { createEquipment } = useEquipmentApi()
 const notification = useNotification()
 
+const selectedEquipmentId = ref<number | null>(null)
 const loading = ref(true)
 const showCreateDialog = ref(false)
 const saving = ref(false)
@@ -76,7 +77,8 @@ async function handleCreate() {
                 scope-type="team"
                 scope-not-found-on-denied
                 :scope-id="teamSlug"
-                :can-manage="isAdminOrDeputy"
+                :can-manage="canManageScope"
+                @select="selectedEquipmentId = $event.id"
                 @create="openCreateDialog"
               />
             </div>
@@ -89,6 +91,8 @@ async function handleCreate() {
           <div class="mt-4 lg:hidden">
             <EquipmentTrending :team-id="teamSlug" />
           </div>
+
+          <EquipmentDetail v-if="selectedEquipmentId !== null" scope-type="team" :scope-id="teamSlug" :equipment-id="selectedEquipmentId" :can-manage="canManageScope" @close="selectedEquipmentId = null; listRef?.refresh()" />
 
           <Dialog v-model:visible="showCreateDialog" modal :header="$t('teamBusiness.equipment.form.title')" :style="{ width: '28rem' }">
             <div class="flex flex-col gap-4 py-2">

@@ -21,6 +21,32 @@
       "opt_in_confirm": "Datenweitergabe fortsetzen",
       "opt_in_success": "Datenweitergabe fortgesetzt.",
       "opt_out_error": "Einstellungen konnten nicht aktualisiert werden."
+    },
+    "detail": {
+      "title": "Ausrüstungsdetails",
+      "refresh_failed": "Bestand und Verlauf konnten nicht aktualisiert werden.",
+      "verify_result": "Das Ergebnis ist unbekannt. Prüfe Bestand und Verlauf.",
+      "refresh": "Aktualisieren",
+      "confirm_checked": "Ergebnis geprüft",
+      "member": "Ausleiher",
+      "select_member": "Mitglied auswählen",
+      "quantity": "Anzahl",
+      "due": "Voraussichtliche Rückgabe",
+      "note": "Notiz",
+      "assign": "Ausleihen",
+      "history": "Verlauf",
+      "loading": "Wird geladen",
+      "empty": "Kein Verlauf",
+      "unknown_member": "Unbekanntes Mitglied",
+      "assigned_at": "Ausgeliehen am",
+      "returned": "Zurückgegeben",
+      "return": "Zurückgeben",
+      "previous": "Zurück",
+      "next": "Weiter",
+      "return_note": "Rückgabenotiz",
+      "members_failed": "Mitglieder konnten nicht geladen werden.",
+      "save_failed": "Speichern fehlgeschlagen. Prüfe die Eingaben.",
+      "unknown_result": "Das Ergebnis ist unbekannt. Aktualisiere und prüfe es."
     }
   }
 }

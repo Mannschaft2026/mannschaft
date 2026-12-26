@@ -21,6 +21,32 @@
       "opt_in_confirm": "データ提供を再開する",
       "opt_in_success": "データ提供を再開しました",
       "opt_out_error": "設定の更新に失敗しました"
+    },
+    "detail": {
+      "title": "備品詳細",
+      "refresh_failed": "在庫と履歴を再取得できませんでした。",
+      "verify_result": "結果が不明です。在庫と履歴を確認してください。",
+      "refresh": "再取得",
+      "confirm_checked": "結果を確認しました",
+      "member": "貸出先",
+      "select_member": "選択してください",
+      "quantity": "数量",
+      "due": "返却予定日時",
+      "note": "備考",
+      "assign": "貸し出す",
+      "history": "履歴",
+      "loading": "読み込み中",
+      "empty": "履歴はありません",
+      "unknown_member": "不明なメンバー",
+      "assigned_at": "貸出日時",
+      "returned": "返却済み",
+      "return": "返却する",
+      "previous": "前へ",
+      "next": "次へ",
+      "return_note": "返却時の備考",
+      "members_failed": "メンバーを取得できませんでした。",
+      "save_failed": "保存に失敗しました。入力を確認してください。",
+      "unknown_result": "保存結果が不明です。再取得して確認してください。"
     }
   }
 }

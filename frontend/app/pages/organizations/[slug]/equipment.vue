@@ -2,8 +2,10 @@
 definePageMeta({ layout: 'organization', middleware: 'auth' })
 const route = useRoute()
 const orgSlug = String(route.params.slug)
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
+const { canManageScope, loadPermissions } = useRoleAccess('organization', orgSlug)
 
+const selectedEquipmentId = ref<number | null>(null)
+const listRef = ref<{ refresh: () => void } | null>(null)
 const loading = ref(true)
 
 onMounted(async () => {
@@ -19,10 +21,13 @@ onMounted(async () => {
   <PageLoading v-if="loading" />
   <div v-else>
     <EquipmentList
+      ref="listRef"
       scope-type="organization"
       :scope-id="orgSlug"
-      :can-manage="isAdminOrDeputy"
+      :can-manage="canManageScope"
       scope-not-found-on-denied
+      @select="selectedEquipmentId = $event.id"
     />
+    <EquipmentDetail v-if="selectedEquipmentId !== null" scope-type="organization" :scope-id="orgSlug" :equipment-id="selectedEquipmentId" :can-manage="canManageScope" @close="selectedEquipmentId = null; listRef?.refresh()" />
   </div>
 </template>
