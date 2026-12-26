@@ -639,7 +639,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
         requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         requiresNew.executeWithoutResult(s -> {
-            em.createNativeQuery("UPDATE memberships SET left_at = NOW(), leave_reason = 'TRANSFER' "
+            // 旧在籍の joined_at を過去へずらす: SUPPORTER の在籍は同じ秒に作られていることがあり、MEMBER の在籍と
+            // 同じ (user, scope, joined_at) になると本番の一意索引 uq_memberships_history に反する（CMP-261226-2306）。
+            em.createNativeQuery("UPDATE memberships SET joined_at = joined_at - INTERVAL 1 MINUTE, left_at = NOW(), "
+                            + "leave_reason = 'TRANSFER' "
                             + "WHERE user_id = :uid AND scope_type = 'TEAM' AND scope_id = :tid AND left_at IS NULL")
                     .setParameter("uid", supporterId).setParameter("tid", teamId).executeUpdate();
             MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
