@@ -18,6 +18,10 @@ const decisionComment = ref('')
 const selectedSealId = ref<number | undefined>(undefined)
 const seals = ref<ElectronicSeal[]>([])
 const loadingSeals = ref(false)
+const sealError = ref<unknown>(null)
+const { handleApiError } = useErrorHandler()
+const sealId = useId()
+const commentId = useId()
 
 const showSealSelector = computed(
   () => props.isSealRequired && props.decisionType === 'APPROVED',
@@ -26,14 +30,17 @@ const showSealSelector = computed(
 async function loadSeals() {
   if (!showSealSelector.value || !props.userId) return
   loadingSeals.value = true
+  sealError.value = null
+  seals.value = []
   try {
     const { getSeals } = useSealApi()
     seals.value = await getSeals(props.userId)
     if (seals.value.length > 0 && !selectedSealId.value) {
       selectedSealId.value = seals.value[0]!.sealId
     }
-  } catch {
-    /* silent */
+  } catch (error) {
+    sealError.value = error
+    handleApiError(error, '電子印鑑の取得')
   } finally {
     loadingSeals.value = false
   }
@@ -56,7 +63,7 @@ function onSubmit() {
   <Dialog
     v-model:visible="visible"
     :header="props.decisionType === 'APPROVED' ? $t('workflow.common.approve') : $t('workflow.common.reject')"
-    :style="{ width: '440px' }"
+    :style="{ width: 'min(440px, 95vw)' }"
     modal
   >
     <div class="flex flex-col gap-4">
@@ -66,15 +73,23 @@ function onSubmit() {
 
       <!-- 電子印鑑選択（承認 + isSealRequired の場合のみ表示） -->
       <div v-if="showSealSelector">
-        <label class="mb-1 block text-sm font-medium">
+        <label :for="sealId" class="mb-1 block text-sm font-medium">
           {{ $t('workflow.decision.seal') }} <span class="text-red-500">*</span>
         </label>
         <div v-if="loadingSeals" class="flex items-center gap-2 text-sm text-surface-500">
           <i class="pi pi-spin pi-spinner" /> {{ $t('button.loading') }}
         </div>
+        <DashboardErrorState v-else-if="sealError" :error="sealError" show-retry @retry="loadSeals" />
+        <div v-else-if="seals.length === 0" class="text-sm">
+          <p>{{ $t('workflow.decision.no_seal') }}</p>
+          <GuardedLink to="/settings/seals" class="mt-1 inline-flex items-center text-primary hover:underline">
+            {{ $t('workflow.decision.create_seal') }}
+          </GuardedLink>
+        </div>
         <Select
           v-else
           v-model="selectedSealId"
+          :label-id="sealId"
           :options="seals"
           option-label="displayText"
           option-value="sealId"
@@ -93,8 +108,9 @@ function onSubmit() {
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">{{ $t('workflow.common.comment') }}</label>
+        <label :for="commentId" class="mb-1 block text-sm font-medium">{{ $t('workflow.common.comment') }}</label>
         <Textarea
+          :id="commentId"
           v-model="decisionComment"
           rows="3"
           class="w-full"

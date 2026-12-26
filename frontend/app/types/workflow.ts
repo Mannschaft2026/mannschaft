@@ -109,6 +109,7 @@ export interface RequestStepResponse {
   requestId: number
   stepOrder: number
   status: string
+  approvalType: 'ALL' | 'ANY' | null
   completedAt: string | null
   createdAt: string
   approvers: ApproverResponse[]
@@ -118,6 +119,7 @@ export interface ApproverResponse {
   id: number
   requestStepId: number
   approverUserId: number
+  approverDisplayName: string | null
   decision: string | null
   decisionAt: string | null
   decisionComment: string | null

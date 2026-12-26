@@ -3,12 +3,14 @@
     "common": {
       "back_to_list": "申請一覧に戻る",
       "status_draft": "下書き",
-      "status_submitted": "申請中",
+      "status_pending": "申請中",
+      "status_in_progress": "承認中",
       "status_approved": "承認済",
       "status_rejected": "却下",
+      "status_cancelled": "キャンセル",
       "status_withdrawn": "取下げ",
-      "status_pending": "保留中",
-      "status_completed": "完了",
+      "status_waiting": "順番待ち",
+      "status_skipped": "スキップ",
       "decision_approved": "承認",
       "decision_rejected": "却下",
       "decision_none": "未対応",
@@ -27,16 +29,19 @@
       "step": "ステップ",
       "requested_at": "申請日",
       "created_at": "作成日",
-      "empty": "申請はありません"
+      "empty": "申請はありません",
+      "view": "申請の詳細を見る"
     },
     "form": {
       "template_required": "テンプレートを選択してください",
       "created": "申請を作成しました",
       "template": "テンプレート",
       "template_placeholder": "テンプレートを選択",
-      "title_placeholder": "申請タイトル（任意）",
+      "title_placeholder": "申請タイトル",
       "values": "入力値（JSON）",
-      "values_placeholder": "フィールド値（JSON形式、任意）"
+      "values_placeholder": "フィールド値（JSON形式、任意）",
+      "title_required": "タイトルを入力してください",
+      "title_too_long": "タイトルは200文字以内で入力してください"
     },
     "detail": {
       "approval_flow": "承認フロー",
@@ -59,21 +64,25 @@
       "submit": "提出",
       "withdraw": "取下げ",
       "requested_at": "申請日: {date}",
-      "values": "入力内容"
+      "values": "入力内容",
+      "approver_named": "{name}:"
     },
     "comment": {
       "delete_confirm": "このコメントを削除しますか？",
       "placeholder": "コメントを入力...",
       "heading": "コメント ({count})",
       "user": "ユーザー #{id}",
-      "send": "送信"
+      "send": "送信",
+      "delete": "コメントを削除"
     },
     "decision": {
       "approve_confirm": "この申請を承認しますか？",
       "reject_confirm": "この申請を却下しますか？",
       "seal": "電子印鑑",
       "seal_placeholder": "印鑑を選択",
-      "comment_placeholder": "コメント（任意）"
+      "comment_placeholder": "コメント（任意）",
+      "no_seal": "押印に使える印鑑がありません。先に印鑑を作成してください。",
+      "create_seal": "印鑑の作成画面へ"
     },
     "template": {
       "delete_confirm": "このテンプレートを削除しますか？",
@@ -95,7 +104,35 @@
       "inactive": "無効",
       "seal": "押印",
       "seal_required": "押印を必須にする",
-      "empty": "テンプレートはありません"
+      "empty": "テンプレートはありません",
+      "edit_action": "テンプレートを編集",
+      "delete_action": "テンプレートを削除",
+      "activate_action": "テンプレートを有効化",
+      "deactivate_action": "テンプレートを無効化",
+      "name_required": "テンプレート名を入力してください"
+    },
+    "step": {
+      "heading": "承認ステップ",
+      "add": "ステップを追加",
+      "max": "3つまで",
+      "number": "ステップ {number}",
+      "name": "名前",
+      "approvers": "承認者",
+      "approvers_placeholder": "メンバーを名前で検索して選択",
+      "condition": "完了の条件",
+      "all": "全員の承認",
+      "any": "誰か1人の承認",
+      "move_up": "上へ移動",
+      "move_down": "下へ移動",
+      "remove": "ステップを削除",
+      "name_required": "ステップの名前を入力してください",
+      "approvers_required": "承認者を選んでください",
+      "condition_required": "完了の条件を選んでください",
+      "count_error": "承認ステップは1〜3件にしてください",
+      "role_based": "このステップは承認者をロールで指定しています。承認者を選び直してください",
+      "absent_option": "ユーザー #{id}（在籍していません）",
+      "absent_warning": "在籍していない承認者がいます。外して選び直してください",
+      "members_load_failed": "メンバーを取得できませんでした"
     }
   }
 }
