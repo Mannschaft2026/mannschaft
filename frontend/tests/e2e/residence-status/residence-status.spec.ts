@@ -14,7 +14,7 @@ import {
 /**
  * F09.16 居住実態管理・見守り E2E テスト
  *
- * テストID: RS-001〜RS-021
+ * テストID: RS-001〜RS-025
  *
  * 方針:
  * - API モックを使用してバックエンドへの依存を排除（page.route() を使用）
@@ -199,9 +199,9 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
     })
 
     // ------------------------------------------------------------------------
-    // RS-021: 年次更新タブ — 作成は BE の項目名で送る
+    // RS-024: 年次更新タブ — 作成は BE の項目名で送る
     // ------------------------------------------------------------------------
-    test('RS-021: 年次更新を作成すると reviewYear と deadlineAt を送る', async ({ page }) => {
+    test('RS-024: 年次更新を作成すると reviewYear と deadlineAt を送る', async ({ page }) => {
       await setupAuth(page, ADMIN_USER)
       await setupLayoutMocks(page, ADMIN_USER)
       await setupResidenceStatusMocks(page, ORG_ID)
@@ -227,9 +227,9 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
     })
 
     // ------------------------------------------------------------------------
-    // RS-022: 年次更新タブ — 受付中の回を締め切る
+    // RS-025: 年次更新タブ — 受付中の回を締め切る
     // ------------------------------------------------------------------------
-    test('RS-022: 受付中の年次更新を締め切れる', async ({ page }) => {
+    test('RS-025: 受付中の年次更新を締め切れる', async ({ page }) => {
       await setupAuth(page, ADMIN_USER)
       await setupLayoutMocks(page, ADMIN_USER)
       await setupResidenceStatusMocks(page, ORG_ID, { reviews: [buildAnnualReview()] })
