@@ -1,6 +1,7 @@
 package com.mannschaft.app.publicview.visibility;
 
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.i18n.WithdrawnAuthorLabel;
 import com.mannschaft.app.publicview.enums.NameDisclosureMode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -34,7 +35,7 @@ import java.util.function.BooleanSupplier;
  * 閲覧者ステータスにかかわらず汎用ラベル（ANONYMOUS 相当）を返す。</p>
  *
  * <p><strong>退会済みユーザー</strong>: {@code author.isAnonymizedAuthor() == true} の場合、
- * 汎用ラベル「退会済みユーザー」を返す。</p>
+ * 共通の匿名ラベルを返す。</p>
  *
  * <p><strong>display_name フォールバック規約</strong>（§4.6.4）:
  * {@code users.display_name} が NULL または空文字の場合、{@link #fallbackDisplayName(Long, String)} を
@@ -59,23 +60,18 @@ public class IdentityVisibilityResolver {
      */
     private final BooleanSupplier supporterDisclosureOpen;
 
-    /** 本番の構成。支援者への開示は範囲外の閉鎖（{@link ExtendedScopeGate}）に従う。 */
+    private final WithdrawnAuthorLabel withdrawnAuthorLabel;
+
+    /** 支援者への開示は範囲外の閉鎖に従う。 */
     @Autowired
-    public IdentityVisibilityResolver(ExtendedScopeGate extendedScopeGate) {
+    public IdentityVisibilityResolver(ExtendedScopeGate extendedScopeGate, WithdrawnAuthorLabel withdrawnAuthorLabel) {
         Objects.requireNonNull(extendedScopeGate, "extendedScopeGate must not be null");
         this.supporterDisclosureOpen = extendedScopeGate::isOpen;
-    }
-
-    /** 閉鎖判定を持たない単体試験用。支援者への開示は常に開（従来の仕様）。 */
-    public IdentityVisibilityResolver() {
-        this.supporterDisclosureOpen = () -> true;
+        this.withdrawnAuthorLabel = Objects.requireNonNull(withdrawnAuthorLabel, "withdrawnAuthorLabel must not be null");
     }
 
     /** §11.3 MINOR 上書きルール適用時の汎用ラベル。 */
     private static final String MINOR_ANONYMOUS_LABEL = "投稿者";
-
-    /** 退会済みユーザー向け汎用ラベル。 */
-    private static final String WITHDRAWN_USER_LABEL = "退会済みユーザー";
 
     /**
      * 閲覧者の立場に応じた投稿者表示識別を解決する。
@@ -103,7 +99,7 @@ public class IdentityVisibilityResolver {
 
         // 退会済みユーザーの投稿は常に汎用ラベル
         if (author.isAnonymizedAuthor()) {
-            return anonymousIdentityWithLabel(WITHDRAWN_USER_LABEL);
+            return anonymousIdentityWithLabel(withdrawnAuthorLabel.get());
         }
 
         // §11.3 MINOR 上書きルール（最優先: 全閲覧者ステータスに優先する）

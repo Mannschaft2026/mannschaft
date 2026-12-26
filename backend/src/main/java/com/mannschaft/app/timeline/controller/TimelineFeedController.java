@@ -36,6 +36,7 @@ import java.util.UUID;
 public class TimelineFeedController {
 
     private final TimelinePostService postService;
+    private final com.mannschaft.app.timeline.service.TimelineWithdrawnAuthor withdrawnAuthor;
     /** slug/Long 文字列 → 内部 Long ID の共有リゾルバ（書き込み経路と共通）。 */
     private final TimelineScopeIdResolver scopeIdResolver;
     /** F06.4.1 努力由来の投稿を F00 に通す共通 source guard（timeline の read TX の外で判定する）。 */
@@ -69,7 +70,7 @@ public class TimelineFeedController {
         List<PostResponse> pinned = effortReadGuard.filterVisible(
                 postService.getPinnedPosts(scopeType, resolvedScopeId, scopeVillageId, userId), userId);
         TimelineFeedResponse response = TimelineFeedResponse.of(pinned, posts, size);
-        return ResponseEntity.ok(response);
+        return ResponseEntity.ok(withdrawnAuthor.feed(response));
     }
 
     /** スコープ別フィードのカーソルページ。size は既存クライアント用の別名。 */
@@ -97,7 +98,7 @@ public class TimelineFeedController {
                 ? effortReadGuard.filterVisible(
                         postService.getPinnedPosts(scopeType, resolvedScopeId, scopeVillageId, userId), userId)
                 : List.of();
-        return ResponseEntity.ok(TimelineFeedResponse.ofVisiblePage(pinned, page, pageSize));
+        return ResponseEntity.ok(withdrawnAuthor.feed(TimelineFeedResponse.ofVisiblePage(pinned, page, pageSize)));
     }
 
     /**
@@ -138,7 +139,7 @@ public class TimelineFeedController {
         // F06.4.1: 見える投稿でページを埋める。カーソルは最後に見えた投稿の ID だけ
         com.mannschaft.app.timeline.service.TimelineVisiblePage page = effortReadGuard.fillVisiblePage(
                 cursor, pageSize, (position, count) -> postService.getMyFeed(userId, position, count), userId);
-        return ResponseEntity.ok(TimelineFeedResponse.ofVisiblePage(List.of(), page, pageSize));
+        return ResponseEntity.ok(withdrawnAuthor.feed(TimelineFeedResponse.ofVisiblePage(List.of(), page, pageSize)));
     }
 
     /**
@@ -165,7 +166,7 @@ public class TimelineFeedController {
         int pageSize = size > 0 ? size : 20;
         List<PostResponse> posts = effortReadGuard.fillVisibleAuthorPosts(pageSize,
                 limit -> postService.getUserPosts(userId, limit, callerUserId), callerUserId);
-        return ResponseEntity.ok(ApiResponse.of(posts));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnAuthor.postsForUser(userId, posts)));
     }
 
     /**
@@ -183,7 +184,7 @@ public class TimelineFeedController {
         // accessControlService の呼び出しが可視な位置に留まるようにするため。
         List<PostResponse> posts = effortReadGuard.filterVisible(
                 postService.getPinnedPosts(scopeType, scopeId, null, userId), userId);
-        return ResponseEntity.ok(ApiResponse.of(posts));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnAuthor.posts(posts)));
     }
 
     /**
@@ -204,6 +205,6 @@ public class TimelineFeedController {
         Long userId = SecurityUtils.getCurrentUserId();
         // F06.4.1: F00 を通らない努力由来の投稿を除く（件数を返さない limit 付き一覧のため取得後に判定する）
         List<PostResponse> posts = effortReadGuard.filterVisible(postService.searchPosts(q, limit, userId), userId);
-        return ResponseEntity.ok(ApiResponse.of(posts));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnAuthor.posts(posts)));
     }
 }

@@ -5,6 +5,7 @@ import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.cms.service.BlogPostIdReadGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.common.i18n.WithdrawnAuthorLabel;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
 import com.mannschaft.app.publicview.dto.PublicPostCommentRequest;
@@ -67,7 +68,7 @@ import com.mannschaft.app.common.security.AccessGuard;
  * </ul>
  */
 @WebMvcTest(PublicPostCommentController.class)
-@Import(PublicPostCommentResponseAssembler.class)
+@Import({PublicPostCommentResponseAssembler.class, WithdrawnAuthorLabel.class})
 @AutoConfigureMockMvc(addFilters = false)
 @DisplayName("PublicPostCommentController 結合テスト (F19.1 Phase 6-B)")
 class PublicPostCommentControllerTest {

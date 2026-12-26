@@ -1,7 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.bulletin.ScopeType;
-import com.mannschaft.app.bulletin.dto.ThreadResponse;
 import com.mannschaft.app.bulletin.service.BulletinReadFacade;
 import com.mannschaft.app.cms.service.BlogPostPreviewService;
 import com.mannschaft.app.common.BusinessException;
@@ -19,7 +18,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 import org.springframework.web.util.UriUtils;
 
 /** 元ドメインの読取境界を使う。本文取得前の metadata には署名処理・業務更新を含めない。 */
@@ -32,7 +30,6 @@ public class AnnouncementPreviewSourceService {
     private final TeamService teamService;
     private final OrganizationService organizationService;
     private final ContentGateAccessService contentGateAccessService;
-    private final AnnouncementWithdrawnAuthorIds withdrawnAuthorIds;
 
     Metadata metadata(AnnouncementFeedEntity feed, Long viewer) {
         assertProvisionedScope(feed);
@@ -87,7 +84,7 @@ public class AnnouncementPreviewSourceService {
         var body = bulletinReadFacade.getThreadDelegated(ScopeType.valueOf(feed.getScopeType().name()),
                 feed.getScopeId(), feed.getSourceId(), viewer, delegatedRole);
         return AnnouncementPreviewResponse.full(feed.getId(), feed.getScopeType(), feed.getScopeId(),
-                feed.getSourceType(), feed.getSourceId(), null, null, hideWithdrawnAuthor(body), List.of());
+                feed.getSourceType(), feed.getSourceId(), null, null, body, List.of());
     }
 
     AnnouncementPreviewResponse full(AnnouncementFeedEntity feed, Long viewer, Metadata metadata) {
@@ -110,26 +107,8 @@ public class AnnouncementPreviewSourceService {
         String url = (feed.getScopeType() == AnnouncementScopeType.TEAM ? "/teams/" : "/organizations/")
                 + encode(metadata.scopeSlug()) + "/bulletin?threadId=" + feed.getSourceId();
         return AnnouncementPreviewResponse.full(feed.getId(), feed.getScopeType(), feed.getScopeId(),
-                feed.getSourceType(), feed.getSourceId(), url, null, hideWithdrawnAuthor(body),
+                feed.getSourceType(), feed.getSourceId(), url, null, body,
                 bulletinReadFacade.listThreadAttachments(feed.getSourceId(), viewer));
-    }
-
-    /**
-     * 掲示板の投稿者が退会者なら {@code author.id} を null にする（CMP-261218-1643）。本サービスは取引を持たないので、
-     * ここでの照会は取引の外になる（掲示板の読取は Facade の中で閉じている）。掲示板本体の詳細 API は変えない。
-     */
-    private ThreadResponse hideWithdrawnAuthor(ThreadResponse body) {
-        ThreadResponse.AuthorDto author = body.getAuthor();
-        if (author == null || author.id() == null) {
-            return body;
-        }
-        Set<Long> existing = withdrawnAuthorIds.existingAmong(List.of(author.id()));
-        if (existing.contains(author.id())) {
-            return body;
-        }
-        return body.toBuilder()
-                .author(new ThreadResponse.AuthorDto(null, author.displayName(), author.avatarUrl()))
-                .build();
     }
 
     private void assertProvisionedScope(AnnouncementFeedEntity feed) {
