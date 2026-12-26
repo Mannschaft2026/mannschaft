@@ -440,6 +440,14 @@ for (const kind of ['teams', 'organizations'] as const) {
     try {
       const id = await createPage(page, base, title, 'ALL_MEMBERS', true)
       const toggle = page.getByTestId(`favorite-toggle-KB_PAGE-${id}`)
+      // お気に入りのウィジェットは折りたたみ「マイコンテンツ・所属」の中にある（開閉は利用者ごとに保存される）
+      const section = page.getByTestId('personal-dashboard-accordion').locator('button[aria-controls="personal-dashboard-section-content-affiliation"]')
+      const openDashboard = async () => {
+        await open(page, '/dashboard', 'ja')
+        await expect(section).toBeVisible({ timeout: 60_000 })
+        if ((await section.getAttribute('aria-expanded')) !== 'true') await section.click()
+        await expect(card).toBeVisible({ timeout: 60_000 })
+      }
       const card = page.getByTestId('widget-favorites-list').locator('[data-testid^="favorite-card-"]').filter({ hasText: title })
 
       await open(page, `/${kind}/${slug}/kb?page=${id}`, 'ja')
@@ -448,15 +456,13 @@ for (const kind of ['teams', 'organizations'] as const) {
       await toggle.click()
       await expect(toggle).toHaveAttribute('aria-pressed', 'true')
 
-      await open(page, '/dashboard', 'ja')
-      await expect(card).toBeVisible({ timeout: 60_000 })
+      await openDashboard()
       await shot(page, info, `${kind}-favorite`)
       await named(card, `${favorites.open} ${title}`).click()
       await page.waitForURL(`**/${kind}/${slug}/kb?page=${id}`)
       await expect(heading).toBeVisible({ timeout: 60_000 })
 
-      await open(page, '/dashboard', 'ja')
-      await expect(card).toBeVisible({ timeout: 60_000 })
+      await openDashboard()
       await named(card, `${favorites.edit} ${title}`).click()
       const form$ = page.getByRole('dialog').filter({ has: page.locator('textarea') })
       await expect(form$.locator('input').first()).toHaveValue(title, { timeout: 60_000 })
