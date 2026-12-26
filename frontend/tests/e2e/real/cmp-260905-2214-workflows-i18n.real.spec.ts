@@ -66,17 +66,20 @@ async function adminScope(page: Page, kind: 'teams' | 'organizations') {
   return { page: `/${kind}/${scope!.slug}`, api: `/api/v1/${kind}/${scope!.id}` }
 }
 type Target = Awaited<ReturnType<typeof adminScope>>
-/** ログイン中の利用者の、スコープのメンバー一覧での表示名（候補と承認者欄に出る名前）。承認者に自分を選ぶために使う。 */
+/**
+ * ログイン中の利用者の2つの名前。displayName はスコープのメンバー一覧の表示名（承認者の候補に出る）、
+ * fullName は実名「姓 名」（申請の詳細の承認者に出る。BE の approverDisplayName。F05.6）。
+ */
 async function myself(page: Page, scope: Target) {
   const res = await page.request.get(`${BE}/api/v1/users/me`)
   expect(res.ok()).toBe(true)
-  const { id } = ((await res.json()) as { data: { id: number } }).data
+  const { id, lastName, firstName } = ((await res.json()) as { data: { id: number; lastName: string; firstName: string } }).data
   for (let index = 0; ; index++) {
     const list = await page.request.get(`${BE}/api/v1${scope.page}/members?page=${index}&size=100`)
     expect(list.ok(), `メンバー一覧 ${list.status()}`).toBe(true)
     const body = (await list.json()) as { data: { userId: number; displayName: string }[]; meta: { totalPages: number } }
     const found = body.data.find((m) => m.userId === id)
-    if (found) return { id, displayName: found.displayName }
+    if (found) return { id, displayName: found.displayName, fullName: `${lastName} ${firstName}` }
     expect(index + 1, `${scope.page} のメンバーに自分がいる`).toBeLessThan(body.meta.totalPages)
   }
 }
@@ -186,7 +189,7 @@ async function approveOnScreen(page: Page, lang: Lang) {
  * テンプレートの作成から、提出・取下げ・承認・却下、テンプレートの削除まで、画面だけで通す。
  * 片付けの申請の削除だけは画面に操作が無いので API を使う（BE は状態を問わず、申請者か管理者の削除を許す）。
  */
-async function runWorkflow(page: Page, info: TestInfo, scope: Target, lang: Lang, me: { displayName: string }) {
+async function runWorkflow(page: Page, info: TestInfo, scope: Target, lang: Lang, me: { displayName: string; fullName: string }) {
   const { common, list, detail, comment, decision, template, step, b } = words(lang)
   const base = `${scope.page}/workflows`
   const main = mainOf(page)
@@ -252,7 +255,7 @@ async function runWorkflow(page: Page, info: TestInfo, scope: Target, lang: Lang
     await expect(main).toContainText(detail.requested_at!.replace('{date}', '').trim())
     await expect(main).toContainText(common.status_in_progress!)
     await expect(main).toContainText(step.all!)
-    await expect(main).toContainText(detail.approver_named!.replace('{name}', me.displayName))
+    await expect(main).toContainText(detail.approver_named!.replace('{name}', me.fullName))
     await expectTranslated(page, main, lang)
     await shot(page, info, `${lang}-detail`)
     await approveOnScreen(page, lang)
