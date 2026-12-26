@@ -1,0 +1,11 @@
+{
+  "id": "C-519308ee-190b-475c-b9ac-6b0780e103a1",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/components/todo/TodoHandoffTimeline.vue"
+  ],
+  "summary": "TODOの引き渡し履歴の状態名",
+  "claimedAt": "2026-12-26T11:21:56.849Z",
+  "reviewAt": "2026-12-27T11:21:56.849Z"
+}
