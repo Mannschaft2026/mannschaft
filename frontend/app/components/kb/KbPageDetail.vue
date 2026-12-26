@@ -2,6 +2,7 @@
 import type { KbPageResponse, KbPageRevisionSummaryResponse } from '~/types/knowledgeBase'
 import type { KbScopeType } from '~/composables/useKnowledgeBaseApi'
 import FavoriteToggleButton from '~/components/favorites/FavoriteToggleButton.vue'
+import { getApiErrorCode } from '~/utils/loadError'
 
 const props = defineProps<{
   scopeType: KbScopeType
@@ -33,6 +34,7 @@ const { t } = useI18n()
 const { success: showSuccess, error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 const { confirmAction } = useConfirmDialog()
+const { markIfDenied } = useScopeNotFound()
 
 const page = ref<KbPageResponse | null>(null)
 const loadFailed = ref(false)
@@ -56,9 +58,11 @@ async function loadPage() {
     isPinned.value = res.data.pinned === true
     isFavorited.value = res.data.favorited === true
     emit('loaded', res.data)
-  } catch {
+  } catch (error) {
     if (request !== latestRequest) return
     page.value = null
+    // COMMON_002 はスコープの拒否（親シェルが「見つかりません」に置き換える）。ページ単位の拒否は下の表示にする
+    if (getApiErrorCode(error) === 'COMMON_002' && markIfDenied(error)) return
     loadFailed.value = true
     showError(t('kb.common.load_failed'))
   }

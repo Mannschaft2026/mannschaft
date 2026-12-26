@@ -24,12 +24,15 @@ const {
 const { t } = useI18n()
 const { error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
+const { markIfDenied } = useScopeNotFound()
 
 /** 検索語の入力が止まってから検索するまでの待ち時間（ミリ秒）。 */
 const SEARCH_DEBOUNCE_MS = 300
 
 const pages = ref<KbPageSummaryResponse[]>([])
 const loading = ref(false)
+/** 直近の取得の失敗。空の一覧と取り違えないよう、エラー表示に使う。 */
+const loadError = shallowRef<unknown>(null)
 const searchQuery = ref('')
 /** いま表示している一覧の検索語（入力欄の値は、応答が届くまで表示と一致しない）。 */
 const shownKeyword = ref('')
@@ -86,12 +89,18 @@ async function loadPages() {
   const keyword = searchQuery.value.trim()
   loading.value = true
   let loaded: KbPageSummaryResponse[] = []
+  let failure: unknown = null
   try {
     loaded = (await requestPages(keyword)).data
-  } catch {
-    if (request === latestRequest) showError(t('kb.tree.load_failed'))
+  } catch (error) {
+    if (request !== latestRequest) return
+    // スコープの拒否は親シェルが「見つかりません」に置き換える。それまで空表示を出さないよう読み込み中のままにする
+    if (markIfDenied(error)) return
+    failure = error
+    showError(t('kb.tree.load_failed'))
   }
   if (request !== latestRequest) return
+  loadError.value = failure
   pages.value = loaded
   shownKeyword.value = keyword
   loading.value = false
@@ -215,6 +224,8 @@ defineExpose({ refresh: () => loadPages() })
     <div v-if="loading" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
+
+    <DashboardErrorState v-else-if="loadError" :error="loadError" @retry="loadPages" />
 
     <!-- Tree View -->
     <div v-else-if="isTreeView" class="flex flex-col gap-1">

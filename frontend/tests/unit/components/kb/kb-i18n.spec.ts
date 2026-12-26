@@ -101,7 +101,8 @@ describe('ページの一覧', () => {
     api.getPages.mockImplementation(failing)
     await mount(KbPageTree)
     expect(notice.error).toHaveBeenLastCalledWith('ページの取得に失敗しました')
-    expect(text()).toContain('ページがありません')
+    expect(wrapper!.find('[data-testid="load-error-state"]').exists()).toBe(true)
+    expect(text()).not.toContain('ページがありません')
   })
 })
 

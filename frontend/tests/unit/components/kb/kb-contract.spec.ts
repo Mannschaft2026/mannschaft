@@ -385,3 +385,116 @@ describe('ツリー', () => {
     expect(wrapper!.get('[style*="padding-left"]').attributes('style')).toContain('padding-left: 12px')
   })
 })
+
+describe('拒否と取得失敗（空の一覧と取り違えない）', () => {
+  const failWith = (status: number | undefined, code?: string) => () => Promise.reject(
+    Object.assign(new Error('x'), { statusCode: status, data: code ? { error: { code } } : undefined }),
+  )
+  const errorState = () => wrapper!.find('[data-testid="load-error-state"]')
+  const notFound = () => useState<boolean>('scope-not-found').value
+  const empty = 'ページがありません'
+
+  beforeEach(() => {
+    useState('scope-not-found').value = false
+  })
+
+  it.each([
+    [undefined, 'GET /pages'],
+    ['最近', 'GET /recent'],
+    ['ピン留め', 'GET /pins'],
+    ['お気に入り', 'GET /favorites'],
+  ])('一覧（%s）のスコープの拒否は「見つかりません」へ回し、トーストも空表示も出さない', async (tab, key) => {
+    routes[key] = failWith(403, 'COMMON_002')
+    await mount(KbPageTree)
+    if (tab) await click(tab)
+    expect(notFound()).toBe(true)
+    expect(notice.error).not.toHaveBeenCalled()
+    expect(errorState().exists()).toBe(false)
+    expect(text()).not.toContain(empty)
+  })
+
+  it('検索のスコープの拒否（404）も「見つかりません」へ回す', async () => {
+    routes['GET /search?keyword=a'] = failWith(404)
+    await mount(KbPageTree)
+    await search().setValue('a')
+    await debounced()
+    expect(notFound()).toBe(true)
+    expect(notice.error).not.toHaveBeenCalled()
+    expect(text()).not.toContain(empty)
+  })
+
+  it.each([
+    ['500', 500, undefined],
+    ['通信断', undefined, undefined],
+    ['機能の閉鎖', 403, 'FEATURE_GATE_001'],
+  ])('%sはエラー表示にして、空表示を出さない', async (_name, status, code) => {
+    routes['GET /pages'] = failWith(status, code)
+    await mount(KbPageTree)
+    expect(errorState().exists()).toBe(true)
+    expect(text()).not.toContain(empty)
+    expect(notFound()).toBe(false)
+    expect(notice.error).toHaveBeenCalledTimes(1)
+  })
+
+  it('再試行で取り直して成功すると、エラー表示が消えて一覧が出る', async () => {
+    routes['GET /pages'] = failWith(500)
+    await mount(KbPageTree)
+    routes['GET /pages'] = ok([page(2)])
+    await wrapper!.get('[data-testid="load-error-state-retry"]').trigger('click')
+    await flushPromises()
+    expect(errorState().exists()).toBe(false)
+    expect(text()).toContain('頁2')
+  })
+
+  it('タブ切替と検索で取り直して成功しても、エラー表示は消える', async () => {
+    routes['GET /pages'] = failWith(500)
+    await mount(KbPageTree)
+    await click('最近')
+    expect(errorState().exists()).toBe(false)
+    expect(text()).toContain(empty)
+    await click('ページツリー')
+    expect(errorState().exists()).toBe(true)
+    await search().setValue('a')
+    await debounced()
+    expect(errorState().exists()).toBe(false)
+  })
+
+  it('古い要求の失敗は、新しい結果を上書きしない', async () => {
+    let reject: (e: unknown) => void = () => {}
+    routes['GET /pages'] = () => new Promise((_resolve, r) => { reject = r })
+    routes['GET /recent'] = ok([page(2)])
+    await mount(KbPageTree)
+    await click('最近')
+    reject(Object.assign(new Error('x'), { statusCode: 403 }))
+    await flushPromises()
+    expect(notFound()).toBe(false)
+    expect(errorState().exists()).toBe(false)
+    expect(text()).toContain('頁2')
+  })
+
+  it('成功して0件なら、従来の空表示', async () => {
+    await mount(KbPageTree)
+    expect(text()).toContain(empty)
+    expect(errorState().exists()).toBe(false)
+  })
+
+  it('詳細のスコープの拒否（COMMON_002）は「見つかりません」へ回し、失敗の表示を出さない', async () => {
+    routes['GET /pages/1'] = failWith(403, 'COMMON_002')
+    await mount(KbPageDetail, { pageId: 1 })
+    expect(notFound()).toBe(true)
+    expect(notice.error).not.toHaveBeenCalled()
+    expect(text()).not.toContain('ページの取得に失敗しました')
+  })
+
+  it.each([
+    [403, 'KB_002'],
+    [404, 'KB_001'],
+  ])('詳細の %i %s はページ単位の失敗として、一覧へ戻る導線を出す', async (status, code) => {
+    routes['GET /pages/1'] = failWith(status, code)
+    await mount(KbPageDetail, { pageId: 1 })
+    expect(notFound()).toBe(false)
+    expect(notice.error).toHaveBeenCalledWith('ページの取得に失敗しました')
+    expect(text()).toContain('ページの取得に失敗しました')
+    expect(buttons('一覧へ戻る')).toHaveLength(1)
+  })
+})
