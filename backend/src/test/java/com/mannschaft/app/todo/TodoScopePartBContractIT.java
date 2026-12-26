@@ -39,11 +39,13 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -395,6 +397,96 @@ class TodoScopePartBContractIT extends AbstractMySqlIntegrationTest {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(json(Map.of("memo", "正当な投稿"))))
                     .andExpect(status().isCreated());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 2b. 共有メモの本文は原文のまま保存する（CMP-261227-0056 AC-2 / AC-9）— Team + Org
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("2b. 共有メモの原文保存と応答の項目名（ownMemo / editable）")
+    class SharedMemoRawText {
+
+        /** HTML として解釈されうる記号と、逃がした後の表記そのものを含む本文。 */
+        private static final String RAW = "A & B <b>太字</b> \"引用\" '一重' &amp; <script>alert(1)</script>";
+        private static final String RAW_EDITED = "更新 & < > \" ' &lt;";
+
+        @Test
+        @DisplayName("Team: 投稿・編集した本文が、再取得しても原文のまま。引用のプレビューも原文")
+        void team_原文のまま保存される() throws Exception {
+            verifyRawText("/api/v1/teams/" + teamASlug + "/todos/" + todoTeamAId + "/memos",
+                    todoTeamAId, memberTeamAId);
+        }
+
+        @Test
+        @DisplayName("Org: 投稿・編集した本文が、再取得しても原文のまま。引用のプレビューも原文")
+        void org_原文のまま保存される() throws Exception {
+            verifyRawText("/api/v1/organizations/" + orgAId + "/todos/" + todoOrgAId + "/memos",
+                    todoOrgAId, ownerOrgAId);
+        }
+
+        @Test
+        @DisplayName("Team: 他人のメモは ownMemo=false。24時間を過ぎた自分のメモは ownMemo=true・editable=false")
+        void team_ownMemoとeditableの値() throws Exception {
+            String path = "/api/v1/teams/" + teamASlug + "/todos/" + todoTeamAId + "/memos";
+            setAuth(ownerTeamAId);
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].ownMemo").value(false))
+                    .andExpect(jsonPath("$.data[0].editable").value(true));
+
+            em.createNativeQuery("UPDATE todo_shared_memo_entries "
+                            + "SET created_at = DATE_SUB(created_at, INTERVAL 25 HOUR) WHERE id = :id")
+                    .setParameter("id", sharedMemoTeamAId).executeUpdate();
+            em.clear();
+            setAuth(memberTeamAId);
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].ownMemo").value(true))
+                    .andExpect(jsonPath("$.data[0].editable").value(false));
+        }
+
+        private void verifyRawText(String path, Long todoId, Long userId) throws Exception {
+            setAuth(userId);
+            String created = mockMvc.perform(post(path)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("memo", RAW))))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.memo").value(RAW))
+                    .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            long memoId = objectMapper.readTree(created).path("data").path("id").asLong();
+            String mine = "$.data[?(@.id == " + memoId + ")]";
+
+            em.flush();
+            em.clear();
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath(mine + ".memo").value(RAW))
+                    .andExpect(jsonPath(mine + ".ownMemo").value(true))
+                    .andExpect(jsonPath(mine + ".editable").value(true));
+
+            // 引用のプレビューも逃がさない
+            mockMvc.perform(post(path)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("memo", "引用する", "quotedEntryId", memoId))))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.quotedMemoPreview").value(RAW));
+
+            mockMvc.perform(put(path + "/" + memoId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(json(Map.of("memo", RAW_EDITED))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.memo").value(RAW_EDITED))
+                    .andExpect(jsonPath("$.data.ownMemo").value(true))
+                    .andExpect(jsonPath("$.data.editable").value(true));
+
+            em.flush();
+            em.clear();
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath(mine + ".memo").value(RAW_EDITED));
+            assertThat(sharedMemoRepository.findById(memoId).orElseThrow().getTodoId()).isEqualTo(todoId);
         }
     }
 
