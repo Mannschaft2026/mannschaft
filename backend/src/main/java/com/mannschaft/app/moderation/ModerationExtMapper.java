@@ -1,5 +1,7 @@
 package com.mannschaft.app.moderation;
 
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
+import com.mannschaft.app.moderation.dto.AdminAppealResponse;
 import com.mannschaft.app.moderation.dto.AppealResponse;
 import com.mannschaft.app.moderation.dto.InternalNoteResponse;
 import com.mannschaft.app.moderation.dto.ModerationSettingsResponse;
@@ -19,6 +21,8 @@ import com.mannschaft.app.moderation.entity.YabaiUnflagRequestEntity;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -37,6 +41,19 @@ public interface ModerationExtMapper {
     AppealResponse toAppealResponse(ModerationAppealEntity entity);
 
     List<AppealResponse> toAppealResponseList(List<ModerationAppealEntity> entities);
+
+    /**
+     * 管理者一覧の1行へ変換する。
+     *
+     * @param entity      異議申立て
+     * @param displayName 申請者の表示名（解決できないときは null）
+     */
+    AdminAppealResponse toAdminAppealResponse(ModerationAppealEntity entity, String displayName);
+
+    /** 壁時計で保存された既存の日時列を、API 公開用の瞬間へ変換する（基準ゾーンは時刻方針の正本に従う）。 */
+    default Instant toInstant(LocalDateTime value) {
+        return value == null ? null : value.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant();
+    }
 
     @Mapping(target = "status", expression = "java(entity.getStatus().name())")
     WarningReReviewResponse toWarningReReviewResponse(WarningReReviewEntity entity);

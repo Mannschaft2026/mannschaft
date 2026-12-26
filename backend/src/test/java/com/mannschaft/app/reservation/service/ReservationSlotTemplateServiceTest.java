@@ -179,6 +179,12 @@ class ReservationSlotTemplateServiceTest {
     @Mock
     private ValkeyRateLimiter rateLimiter;
 
+    @Mock
+    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock
+    private ReservationTemplateStaffWarningService staffWarningService;
+
     @InjectMocks
     private ReservationSlotTemplateService service;
 

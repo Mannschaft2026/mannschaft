@@ -1,6 +1,6 @@
 # CMP-261111-0508 追撃①: テストコンテキストの BeanOverride 棚卸し（凍結スナップショット）。手で編集しない。
 # 再生成: docs/conventions/backend/31-ci-shard-weighting.md の「構成キーの棚卸しと認可 override の番人」節。
-# summary classes=10097 nonSpring=6720 zero=25 overrides=3352 failed=0 distinctKeys=344 authzOverrides=1123
+# summary classes=10127 nonSpring=6722 zero=25 overrides=3380 failed=0 distinctKeys=344 authzOverrides=1123
 !distinctKeysBaseline=344
 !authzOverrideBaseline=1123
 com.mannschaft.app.MannschaftApplicationTests	SPRING
@@ -573,11 +573,15 @@ com.mannschaft.app.cms.BlogPostWriteOracleIT$VisibleIsForbidden	SPRING
 com.mannschaft.app.cms.BlogPostWriteOracleIT$WritableSucceeds	SPRING
 com.mannschaft.app.cms.BlogPreviewTokenIT	SPRING
 com.mannschaft.app.cms.BlogRanchNativeHistoryIT	SPRING
+com.mannschaft.app.cms.BlogRevisionSeriesWithdrawnUserIdIT	SPRING
+com.mannschaft.app.cms.BlogRevisionSeriesWithdrawnUserIdIT$Revisions	SPRING
+com.mannschaft.app.cms.BlogRevisionSeriesWithdrawnUserIdIT$Series	SPRING
 com.mannschaft.app.cms.BlogScopeSettingsConcurrencyIT	SPRING
 com.mannschaft.app.cms.BlogScopeSettingsIT	SPRING
 com.mannschaft.app.cms.BlogScopeSettingsIT$Authorization	SPRING
 com.mannschaft.app.cms.BlogScopeSettingsIT$DefaultAndSave	SPRING
 com.mannschaft.app.cms.BlogScopeSettingsIT$OptimisticLock	SPRING
+com.mannschaft.app.cms.BlogSeriesUpdateCommitBoundaryIT	SPRING
 com.mannschaft.app.cms.BlogShareRemovalIT	SPRING
 com.mannschaft.app.cms.BlogShareRemovalIT$AcrossRoles	SPRING
 com.mannschaft.app.cms.BlogShareRemovalIT$Anonymous	SPRING
@@ -1493,6 +1497,7 @@ com.mannschaft.app.organization.OrganizationSupporterScopeContractIT$BulkApprove
 com.mannschaft.app.organization.OrganizationSupporterScopeContractIT$FollowGate	SPRING
 com.mannschaft.app.organization.OrganizationSupporterScopeContractIT$ListEndpoints	SPRING
 com.mannschaft.app.organization.OrganizationSupporterScopeContractIT$Settings	SPRING
+com.mannschaft.app.organization.OrganizationUpdateIT	SPRING
 com.mannschaft.app.organization.ScopeSearchVisibilityContractIT	SPRING
 com.mannschaft.app.organization.ScopeSearchVisibilityContractIT$SearchOrganizations	SPRING
 com.mannschaft.app.organization.ScopeSearchVisibilityContractIT$SearchTeams	SPRING
@@ -2009,7 +2014,7 @@ com.mannschaft.app.role.MembershipInviteIdAcceptIT	SPRING
 com.mannschaft.app.role.OrgAffiliationPermissionFlywayIT	SPRING
 com.mannschaft.app.role.OrgAffiliationPermissionGroupAuthzContractIT	SPRING
 com.mannschaft.app.role.OrgAffiliationPermissionGroupAuthzContractIT$AdminAllowed	SPRING
-com.mannschaft.app.role.OrgAffiliationPermissionGroupAuthzContractIT$DeputyPlainGroupStillAllowed	SPRING
+com.mannschaft.app.role.OrgAffiliationPermissionGroupAuthzContractIT$DeputyPlainGroupForbidden	SPRING
 com.mannschaft.app.role.OrgAffiliationPermissionGroupAuthzContractIT$ExistingGroupMutation	SPRING
 com.mannschaft.app.role.OrgAffiliationPermissionGroupAuthzContractIT$F0914Regression	SPRING
 com.mannschaft.app.role.OrgAffiliationPermissionGroupAuthzContractIT$GrantPath	SPRING
@@ -2340,6 +2345,12 @@ com.mannschaft.app.search.GlobalSearchArticleVisibilityIT$PaywallUnlock	SPRING
 com.mannschaft.app.search.GlobalSearchArticleVisibilityIT$PublicationStatus	SPRING
 com.mannschaft.app.search.GlobalSearchArticleVisibilityIT$ScopeBoundary	SPRING
 com.mannschaft.app.search.GlobalSearchArticleVisibilityIT$VisibilityLevels	SPRING
+com.mannschaft.app.search.GlobalSearchArticleWithdrawnAuthorIT	SPRING
+com.mannschaft.app.search.GlobalSearchArticleWithdrawnAuthorIT$AuthorId	SPRING
+com.mannschaft.app.search.GlobalSearchArticleWithdrawnAuthorIT$Authorization	SPRING
+com.mannschaft.app.search.GlobalSearchArticleWithdrawnAuthorIT$Boundaries	SPRING
+com.mannschaft.app.search.GlobalSearchArticleWithdrawnAuthorIT$EmptyAndMixed	SPRING
+com.mannschaft.app.search.GlobalSearchArticleWithdrawnAuthorIT$QueryCount	SPRING
 com.mannschaft.app.search.GlobalSearchContributorFailureIT	SPRING
 com.mannschaft.app.search.GlobalSearchDateTimeZoneIT	SPRING
 com.mannschaft.app.search.GlobalSearchDateTimeZoneIT$CreatedAtInstant	SPRING
@@ -2904,6 +2915,7 @@ com.mannschaft.app.support.test.scopecontent.TournamentScopeContentAccessMatrixI
 com.mannschaft.app.support.test.scopecontent.TranslationScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.support.test.scopecontent.WorkflowScopeContentAccessMatrixIT	SPRING
 com.mannschaft.app.supporter.MembersOnlyTeamSupporterEntryIT	SPRING
+com.mannschaft.app.supporter.SupporterApplicationsStatusFilterIT	SPRING
 com.mannschaft.app.supporter.SupporterHeadcountCacheContractIT	SPRING
 com.mannschaft.app.supporter.SupporterHeadcountCacheContractIT$Ac10OrganizationSupporterCount	SPRING
 com.mannschaft.app.supporter.SupporterHeadcountCacheContractIT$Ac11UnfollowLosesAccess	SPRING
@@ -2924,6 +2936,12 @@ com.mannschaft.app.supporter.SupporterScopeContractIT$BulkApprove	SPRING
 com.mannschaft.app.supporter.SupporterScopeContractIT$FollowGate	SPRING
 com.mannschaft.app.supporter.SupporterScopeContractIT$ListEndpoints	SPRING
 com.mannschaft.app.supporter.SupporterScopeContractIT$Settings	SPRING
+com.mannschaft.app.supporter.SupporterScopeFollowUpContractIT	SPRING
+com.mannschaft.app.supporter.SupporterSelfRegistrationGuardIT	SPRING
+com.mannschaft.app.supporter.SupporterSelfRegistrationInviteRaceIT	SPRING
+com.mannschaft.app.supporter.SupporterSelfRegistrationParallelIT	SPRING
+com.mannschaft.app.supporter.SupporterSelfRegistrationRaceIT	SPRING
+com.mannschaft.app.supporter.SupporterSelfRegistrationRejectRaceIT	SPRING
 com.mannschaft.app.survey.SurveyDateTimeTimezoneHttpRoundTripIntegrationTest	SPRING
 com.mannschaft.app.survey.SurveyDetailShapeContractIT	SPRING
 com.mannschaft.app.survey.SurveyDetailShapeContractIT$EmptyQuestions	SPRING
@@ -2978,11 +2996,21 @@ com.mannschaft.app.team.TeamOrgMultiParentContractIT	SPRING
 com.mannschaft.app.team.TeamOrgSingleParentResponseParityIT	SPRING
 com.mannschaft.app.team.TeamRestoreHttpContractIT	SPRING
 com.mannschaft.app.team.TeamRestoreSecurityFilterContractIT	SPRING
+com.mannschaft.app.team.TeamSupporterEnabledUpdateIT	SPRING
 com.mannschaft.app.team.TeamVisibilityTransitionIT	SPRING
 com.mannschaft.app.team.affiliation.MyPermissionsScopeAdminOrDeputyIT	SPRING
 com.mannschaft.app.team.affiliation.NotificationOutboxNudgeIT	SPRING
 com.mannschaft.app.team.affiliation.OrgTeamApplicationReviewCommittedIT	SPRING
 com.mannschaft.app.team.affiliation.OrgTeamApplicationReviewIT	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT$AdminAndSystemAdmin	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT$Assignment	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT$Block	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT$ChangeRole	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT$GroupMutation	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT$ReadAndOthers	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT$RemoveMember	SPRING
+com.mannschaft.app.team.affiliation.PermissionGroupAdminOnlyMutationContractIT$Sentinel	SPRING
 com.mannschaft.app.team.affiliation.TeamAffiliationNotificationScopeIT	SPRING
 com.mannschaft.app.team.affiliation.TeamAffiliationScopeContractIT	SPRING
 com.mannschaft.app.team.affiliation.TeamMembersPermissionGroupsAuthzIT	SPRING

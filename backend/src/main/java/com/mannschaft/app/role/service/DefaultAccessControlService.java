@@ -688,6 +688,31 @@ public class DefaultAccessControlService implements AccessControlService {
                 : userRoleRepository.existsDeputyAdminWithPermissionInOrganization(userId, scopeId, permissionName);
     }
 
+    @Override
+    public boolean hasAdminOrDelegatedPermissionInScope(
+            Long userId, Long scopeId, String scopeType, String permissionName) {
+        boolean team = "TEAM".equals(scopeType);
+        if (!team && !"ORGANIZATION".equals(scopeType)) {
+            throw new IllegalArgumentException(
+                    "hasAdminOrDelegatedPermissionInScope は TEAM / ORGANIZATION のみ対応します: " + scopeType);
+        }
+        if (isAdmin(userId, scopeId, scopeType)) {
+            return true;
+        }
+        return (team
+                ? userRoleRepository.countDeputyAdminWithDelegatedPermissionInTeam(userId, scopeId, permissionName)
+                : userRoleRepository.countDeputyAdminWithDelegatedPermissionInOrganization(
+                        userId, scopeId, permissionName)) > 0;
+    }
+
+    @Override
+    public void checkAdminOrHasDelegatedPermissionInScope(
+            Long userId, Long scopeId, String scopeType, String permissionName) {
+        if (!hasAdminOrDelegatedPermissionInScope(userId, scopeId, scopeType, permissionName)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
     /**
      * 当該スコープに、{@code excludedUserId} 以外の「ADMIN、または指定 Permission を持つ DEPUTY_ADMIN」が
      * 1 人以上いるかを判定する（来場者予約の自己承認の制限。2026-12-09 マスター裁定・CMP-261209-0947）。
@@ -736,6 +761,15 @@ public class DefaultAccessControlService implements AccessControlService {
      */
     public boolean isSystemAdmin(Long userId) {
         return userRoleRepository.existsSystemAdminByUserId(userId) > 0;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> listTeamAdminAndPermittedDeputyIds(Long teamId, String permissionName) {
+        if (teamId == null) {
+            return List.of();
+        }
+        return roleService.getAdminAndPermittedDeputyUserIdsByTeamId(teamId, permissionName);
     }
 
     @Override

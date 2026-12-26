@@ -168,7 +168,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(gridResponseWithCells())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flushRaw()
 
@@ -198,7 +198,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(gridResponseWithCells())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flushRaw()
 
@@ -213,7 +213,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(gridResponseWithCells())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flushRaw()
 
@@ -240,7 +240,7 @@ describe('SlotMatrixPicker.vue', () => {
       },
     })
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper, tomorrow)
 
@@ -269,7 +269,7 @@ describe('SlotMatrixPicker.vue', () => {
       },
     })
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper, tomorrow)
 
@@ -301,7 +301,7 @@ describe('SlotMatrixPicker.vue', () => {
     })
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', teamTimezone: 'America/New_York', isAdmin: false },
+      props: { teamId: 'team-slug', teamTimezone: 'America/New_York', canManageReservation: false },
     })
     await flush(wrapper)
 
@@ -320,7 +320,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(gridResponseWithCells())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper)
 
@@ -340,7 +340,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue({ data: { days: [] } })
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: true },
+      props: { teamId: 'team-slug', canManageReservation: true },
     })
     await flush(wrapper)
 
@@ -352,7 +352,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(gridResponseWithCells())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper)
 
@@ -372,7 +372,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(gridResponseWithCells())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper)
 
@@ -409,7 +409,7 @@ describe('SlotMatrixPicker.vue', () => {
     })
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper, rowDate)
 
@@ -424,7 +424,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(gridResponseWithCells())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper)
 
@@ -436,7 +436,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(gridResponseWithCells())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper)
 
@@ -477,7 +477,7 @@ describe('SlotMatrixPicker.vue', () => {
     })
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper)
 
@@ -507,7 +507,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(bookedGridResponse(901, tomorrow))
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
     })
     await flush(wrapper)
 
@@ -582,7 +582,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(consecutiveGridResponse())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
       // pointermove/pointerup は window で購読するため、実 DOM に接続しないと伝播しない
       // （既定のマウントは detached で、イベントがコンポーネント root 止まりになる）。
       attachTo: document.body,
@@ -640,7 +640,7 @@ describe('SlotMatrixPicker.vue', () => {
     })
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
       // pointermove/pointerup は window で購読するため、実 DOM に接続しないと伝播しない
       // （既定のマウントは detached で、イベントがコンポーネント root 止まりになる）。
       attachTo: document.body,
@@ -673,7 +673,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(consecutiveGridResponse())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
       // pointermove/pointerup は window で購読するため、実 DOM に接続しないと伝播しない
       // （既定のマウントは detached で、イベントがコンポーネント root 止まりになる）。
       attachTo: document.body,
@@ -706,7 +706,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(consecutiveGridResponse())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
       // pointermove/pointerup は window で購読するため、実 DOM に接続しないと伝播しない
       // （既定のマウントは detached で、イベントがコンポーネント root 止まりになる）。
       attachTo: document.body,
@@ -736,7 +736,7 @@ describe('SlotMatrixPicker.vue', () => {
     mockGetSlotGrid.mockResolvedValue(consecutiveGridResponse())
 
     const wrapper = await mountSuspended(SlotMatrixPicker, {
-      props: { teamId: 'team-slug', isAdmin: false },
+      props: { teamId: 'team-slug', canManageReservation: false },
       // pointermove/pointerup は window で購読するため、実 DOM に接続しないと伝播しない
       // （既定のマウントは detached で、イベントがコンポーネント root 止まりになる）。
       attachTo: document.body,
@@ -775,7 +775,7 @@ describe('SlotMatrixPicker.vue', () => {
     })
     mockCreateGroup.mockResolvedValue({ data: {} })
 
-    const wrapper = await mountSuspended(SlotMatrixPicker, { props: { teamId: 'team-slug', isAdmin: false } })
+    const wrapper = await mountSuspended(SlotMatrixPicker, { props: { teamId: 'team-slug', canManageReservation: false } })
     await flush(wrapper, '2026-08-12')
     const cell = wrapper.findAll('button').find(button => button.attributes('aria-label')?.includes('23:30'))
     expect(cell).toBeTruthy()

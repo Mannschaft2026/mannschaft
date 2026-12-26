@@ -43,8 +43,16 @@ class FlywayExistingDataRoleChangeMembershipRepairMigrationTest {
     static final String MIGRATION =
             "db/migration/V298.20261215154449__fix_role_change_supporter_guest_memberships.sql";
 
-    /** 是正 migration の直前（main の最新）。PR #5730 の V295 が先に入っても、ここから最新まで流す。 */
+    /** 是正 migration の直前（main の最新）。PR #5730 の V295 が先に入っても、ここから {@link #TARGET} まで流す。 */
     private static final String BEFORE = "294.20261211120425";
+
+    /**
+     * 検証対象（{@value #MIGRATION}）の版。BEFORE より後で V298 以前に挟まる版（V295 等）は流すが、V298 より後の
+     * migration は流さない。後続の V309（CMP-261211-1354。開発用 DB の、今の ADMIN が作成・割当していない権限グループと
+     * 割当を消す）まで流すと、assigned_by・created_by の無いシードの権限グループ・割当が消え、V298 の効果
+     * （SUPPORTER 向けの割当が残る・正常な割当は不変）を観測できなくなるため。
+     */
+    private static final String TARGET = "298.20261215154449";
 
     private static final String OLD_JOINED = "2026-01-01 00:00:00";
 
@@ -154,9 +162,13 @@ class FlywayExistingDataRoleChangeMembershipRepairMigrationTest {
             assertThat(otherBefore).isEqualTo(5);
         }
 
-        Flyway latest = Flyway.configure().dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
-                .locations("classpath:db/migration").load();
-        assertThat(latest.migrate().success).isTrue();
+        Flyway upToTarget = Flyway.configure()
+                .dataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword())
+                .locations("classpath:db/migration")
+                .target(MigrationVersion.fromVersion(TARGET)).load();
+        assertThat(upToTarget.migrate().success).isTrue();
+        assertThat(upToTarget.info().current().getVersion()).as("検証対象の V298 まで適用済み")
+                .isEqualTo(MigrationVersion.fromVersion(TARGET));
 
         List<String> afterFirst;
         try (Connection c = connection(); Statement st = c.createStatement()) {

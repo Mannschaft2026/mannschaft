@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * PUBLIC予約許可トグル（ADMIN限定・#1604 予約認可ゲートFE対応）
+ * PUBLIC予約許可トグル（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ・#1604 予約認可ゲートFE対応）
  *
- * - ADMIN のみ操作可能（props.disabled で制御）
+ * - ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ操作可能（props.disabled で制御）
  * - 既定 OFF（allowPublicReservation=false）
  * - 誤操作防止のため変更時に確認ダイアログを表示
  * - 変更成功時にトースト通知、失敗時はエラー表示（エラー握りつぶし禁止）

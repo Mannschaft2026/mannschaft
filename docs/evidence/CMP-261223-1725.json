@@ -1,0 +1,278 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-1725",
+  "scope": "app",
+  "implementation": {
+    "pr": 6239,
+    "sha": "f581383b361d513144402b3e2e2f8c44b0c01a6e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開チームで、在籍行が無く user_roles だけに ADMIN／DEPUTY_ADMIN がある管理者が、ファイル詳細・ダウンロード URL・コメント一覧／投稿・版の一覧／詳細／追加、フォルダ詳細・/files?folderId・/files/folders?scope_type&scope_id&parent_id を、在籍ありの同ロールと同じ結果で通る",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac01a〜ac01i（TEAM × ADMIN・DEPUTY_ADMIN）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果1 公開チーム",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "組織で AC-1 と同じ",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac01a〜ac01i（ORGANIZATION × ADMIN・DEPUTY_ADMIN）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果2 組織",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "最低可視ロール（null・フォルダからの継承・ファイルの上書き）と一覧の可視 ID・総件数・総ページ数が、在籍ありの同ロールと同じ。非公開チームの元管理者は管理者限定のファイルでも 404 のまま",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac03a〜ac03e",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果1・2 最低可視ロール、結果3 管理者のみのファイル",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "ダウンロード禁止（フォルダ・ファイル）でロールだけの管理者は 403 FILE_SHARING_017 で URL を返さない。元管理者・部外者は 404。現行版の不整合は 404 で URL なし",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac04a〜ac04d",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果1・2 ダウンロード禁止、結果3",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "部外者・他チームの部長・チームロールの無い SYSTEM_ADMIN の応答不変（ファイル起点は不在 ID と同一の 404 FILE_SHARING_002、フォルダ起点は 403 COMMON_002）、DB 不変",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac05_outsidersUnchanged",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果1・2 部外者 3 人、結果4 他テナント",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "非公開チーム（MEMBERS_AND_ABOVE）で在籍を失い user_roles に管理者ロールだけが残った元管理者は、閲覧の全経路で部外者と同一（status・code・message）、コメント投稿は 404 で行不変、1602 の付帯機能（タグ・スター・コメント更新／削除・権限）は読み書きとも部外者と同じ 404 で DB 不変、版の追加は従来の契約のまま 201",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac06a〜ac06d（ac06d は付帯機能 14 操作）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果3 非公開チーム",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "凍結中・退会猶予中のロールだけの管理者は部外者と同じ",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac07_frozenOrWithdrawing",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "大会スコープの応答不変",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ac8_*・ac9_*・ac17_*",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "番人が緑（ロールだけの元管理者の GET の同一性、スコープ内容アクセスの行列、SYSTEM_ADMIN の素通し、D-3T 凍結ストア）",
+      "tests": [
+        {
+          "name": "RoleOnlyAdminTeamGetParityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/scopecontent/RoleOnlyAdminTeamGetParityIT.java"
+        },
+        {
+          "name": "FilesharingScopeContentAccessMatrixIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/FilesharingScopeContentAccessMatrixIT.java"
+        },
+        {
+          "name": "FilesharingFileScopeContentAccessMatrixIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/FilesharingFileScopeContentAccessMatrixIT.java"
+        },
+        {
+          "name": "SysAdminBypassGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        },
+        {
+          "name": "ArchUnitFreezeStoreIntegrityTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ArchUnitFreezeStoreIntegrityTest.java"
+        },
+        {
+          "name": "SharedFileAuxAuthzIT ac25_roleOnlyAdmins",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileAuxAuthzIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "今回足した管理者判定の照会回数が件数に比例しない（フォルダ詳細の 1→10 件の増分が在籍ありの同ロールと同じで、既存の N+1 の分以下）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac10_queryCount",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "SharedFileScopedAccess#viewInScope: 公開チーム・組織のロールだけの管理者は available、非公開は不可、混在要求の順序維持、件数による判定回数一定",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac11a〜ac11d",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "版の追加の途中失敗（ACL の確定失敗）で版・current_version・使用量が残らない。容量超過は 409 FILE_SHARING_016",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac12a_claimFailureRollsBack",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "SharedFileQuotaCallerIT AC24i_版の追加の超過は409で版もcurrent_versionも変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileQuotaCallerIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "要求スコープと親フォルダの実体が異なるときは実体側で認可する",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac13_parentScopeWins",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果4（scope はサッカー部、parent_id は野球部のフォルダ）",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-Q3",
+      "description": "スコープ ID 起点・チーム指定の入口（/files/folders?scope_type&scope_id、/teams|organizations/{id}/folders、/teams/{id}/folders/{folderId}・/children）はロールだけの管理者に開かない",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT q3_scopeIdListsStayClosed",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果1・2・3 の Q3",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        },
+        {
+          "name": "アリシゼーション ALIC-1",
+          "evidence": "docs/evidence/CMP-261223-1725-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "閲覧の全経路は未ログインで 401",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT unauthenticated",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果1・2 未ログイン",
+          "evidence": "docs/evidence/CMP-261223-1725-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "F05.5（§6.9・付帯機能の節・変更履歴）と F00 §20.2 規則 9 の適用先を更新する",
+      "tests": [
+        {
+          "name": "F05.5 閲覧の認可の段落",
+          "evidence": "docs/features/F05.5_file_sharing.md"
+        },
+        {
+          "name": "F00 §20.2 規則 9",
+          "evidence": "docs/features/F00_content_visibility_resolver.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51494119375
+    },
+    {
+      "runId": 51494119352
+    },
+    {
+      "runId": 51494119325
+    },
+    {
+      "runId": 51494119864
+    },
+    {
+      "runId": 51494119490
+    },
+    {
+      "runId": 51494119365
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6239"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1725-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261223-1725-exploratory.md"
+    }
+  },
+  "regressions": []
+}

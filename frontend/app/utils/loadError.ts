@@ -28,6 +28,17 @@ export function getApiErrorCode(error: unknown): string | undefined {
   return candidate.data?.error?.code
 }
 
+/**
+ * 権限グループの割当を持つメンバーの除名・ロール変更・ブロックを、スコープの ADMIN 本人以外が試みたときに BE が返す
+ * 業務エラーコード（403。CMP-261211-1354）。他の権限不足（COMMON_002 など）とは別物として扱う。
+ */
+export const ASSIGNED_MEMBER_ADMIN_ONLY_CODE = 'ROLE_021'
+
+/** 割当を持つメンバーの操作が ADMIN 本人だけに限られるための拒否（403 ROLE_021）か。 */
+export function isAssignedMemberAdminOnlyError(error: unknown): boolean {
+  return getLoadErrorHttpStatus(error) === 403 && getApiErrorCode(error) === ASSIGNED_MEMBER_ADMIN_ONLY_CODE
+}
+
 /** 範囲外機能の閉鎖キーが閉じているときに BE が返す業務エラーコード（403）。 */
 export const FEATURE_GATE_CLOSED_CODE = 'FEATURE_GATE_001'
 

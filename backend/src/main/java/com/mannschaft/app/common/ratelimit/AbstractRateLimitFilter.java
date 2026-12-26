@@ -45,8 +45,8 @@ public abstract class AbstractRateLimitFilter extends OncePerRequestFilter {
     public static final String HEADER_RESET = "X-RateLimit-Reset";
     public static final String HEADER_RETRY_AFTER = "Retry-After";
 
-    /** 429 レスポンスの JSON ボディ（旧 PublicApiRateLimitFilter と互換）。 */
-    private static final String TOO_MANY_REQUESTS_BODY = "{\"error\":\"Too many requests\"}";
+    /** 429 レスポンスの JSON ボディ（旧 PublicApiRateLimitFilter と互換。形は {@link RateLimitExceededResponse}）。 */
+    private static final String TOO_MANY_REQUESTS_BODY = RateLimitExceededResponse.BODY;
 
     private final ObjectProvider<ValkeyRateLimiter> rateLimiterProvider;
 

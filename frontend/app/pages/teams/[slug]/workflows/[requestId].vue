@@ -12,7 +12,7 @@ const requestId = Number(route.params.requestId)
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -20,7 +20,7 @@ const requestId = Number(route.params.requestId)
     <template v-else>
       <div>
         <div class="mb-4">
-          <BackButton :to="`/teams/${teamSlug}/workflows`" label="申請一覧に戻る" />
+          <BackButton :to="`/teams/${teamSlug}/workflows`" :label="$t('workflow.common.back_to_list')" />
         </div>
 
         <WorkflowRequestDetail scope-type="team" :scope-id="teamSlug" :request-id="requestId" />

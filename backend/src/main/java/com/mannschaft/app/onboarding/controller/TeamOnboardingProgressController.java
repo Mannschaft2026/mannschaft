@@ -8,6 +8,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.onboarding.OnboardingProgressStatus;
 import com.mannschaft.app.onboarding.dto.OnboardingProgressResponse;
 import com.mannschaft.app.onboarding.dto.RemindResponse;
+import com.mannschaft.app.onboarding.service.OnboardingProgressFacade;
 import com.mannschaft.app.onboarding.service.OnboardingProgressService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -41,6 +42,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class TeamOnboardingProgressController {
 
     private final OnboardingProgressService onboardingProgressService;
+    private final OnboardingProgressFacade onboardingProgressFacade;
     private final AccessControlService accessControlService;
 
     /**
@@ -55,7 +57,7 @@ public class TeamOnboardingProgressController {
         Long userId = SecurityUtils.getCurrentUserId();
         accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
         Page<OnboardingProgressResponse> page =
-                onboardingProgressService.listByScope("TEAM", teamId, status, pageable);
+                onboardingProgressFacade.listByScope("TEAM", teamId, status, pageable);
         return PagedResponse.of(
                 page.getContent(),
                 new PagedResponse.PageMeta(

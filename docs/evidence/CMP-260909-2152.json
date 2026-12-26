@@ -1,0 +1,237 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260909-2152",
+  "scope": "app",
+  "implementation": {
+    "pr": 4559,
+    "sha": "187c12c8759e45cf470d572ca54b36bcfad88da6",
+    "note": "本戦役は 4 本の PR（#4615・#4560・#6221・#4559）で実装した。implementation には最後にマージした #4559 を置く。一覧は docs/evidence/CMP-260909-2152/real.md"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "初回締めの事実と原本を残す: 訂正・追加の後も原月次仕訳と元の消化行は変わらず、締めた時点の額・件数・操作者を返す",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionCoreIT#試練01_減額訂正で訂正後額7000円になり原本は不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionCoreIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionAddIT#試練25_締め後追加で13000円",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAddIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionCoreIT#試練21_締め操作者の区分",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionCoreIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "訂正ごとの修正前後・差分・内容・理由・操作者・日時を追記し、履歴を順に読める",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionCoreIT#試練01_増額訂正を重ね履歴がrevision順に読める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionCoreIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionAddIT#試練65_元の明細の訂正履歴に勤務日が残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAddIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "取消も新しい訂正として残し、取消の取消もできる。履歴を上書き・削除せず、月次・訂正仕訳の汎用の削除・取消は拒否する",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionCoreIT#試練04_取消連鎖",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionCoreIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionAddIT#試練28_追加明細の訂正連鎖",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAddIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionCoreIT#試練08_汎用削除取消は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionCoreIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "差額は元の月の会計へ符号付きの仕訳として反映し、各読み取りが訂正後の値で一致する",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionCoreIT#試練02_訂正仕訳は符号付きEXPENSEで費目集計に反映される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionCoreIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionCoreIT#試練11_丸め境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionCoreIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionReaderIT#試練07_reader5種と閾値が訂正後値で一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionReaderIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "画面で締めた時点の額・締め後の訂正累計・訂正後の額を区別して出す",
+      "tests": [
+        {
+          "name": "close-corrections.spec UI-19: 締めた時点・締め後・訂正後の合計を API の値のまま分けて出し、追加額は訂正累計の内訳と示す",
+          "evidence": "frontend/app/pages/admin/shift-budget/close-corrections.spec.ts"
+        },
+        {
+          "name": "ConfirmedConsumptionsDialog.correction.spec UI-14: 三つの額を API の値のまま別々に出す",
+          "evidence": "frontend/app/components/shift-budget/ConfirmedConsumptionsDialog.correction.spec.ts"
+        },
+        {
+          "name": "allocations.close-corrections.spec UI-14: 訂正後の額を出し、累計が 0 でない割当にだけ印と累計を出す",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.close-corrections.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "現在時給で過去分を自動で再計算しない: 履歴の内訳は記録した時給のままで、未計上の勤務の初期値は勤務日に有効な時給を使う",
+      "tests": [
+        {
+          "name": "ShiftBudgetSummaryRateBreakdownIT#現在時給を改定しても履歴を再計算せず同額をまとめる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetSummaryRateBreakdownIT.java"
+        },
+        {
+          "name": "MonthlyCloseUncountedShiftIT#試練39_候補一覧の算出",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseUncountedShiftIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionAddIT#試練25_締め後追加で13000円（元の消化行は変わらない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAddIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "組織の締め日と締め期間で締め、締め日の変更は追記で残る。複数の締め期間にまたがる割当は締めた明細だけを訂正できる",
+      "tests": [
+        {
+          "name": "ClosePeriodCloseIT（試練101・102）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closeperiod/ClosePeriodCloseIT.java"
+        },
+        {
+          "name": "ClosingSettingApiIT（試練105・116）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closeperiod/ClosingSettingApiIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionMultiMonthIT#試練42_締め期間ごとに締めた明細だけを訂正できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionMultiMonthIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "締め後に未計上の勤務を追加でき、締め済みの月の再公開では二重に計上しない",
+      "tests": [
+        {
+          "name": "MonthlyCloseUncountedShiftIT#試練40_候補からのADDで一覧から消え履歴に出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseUncountedShiftIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionAddIT#試練27_ADDの入力検証と重複",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAddIT.java"
+        },
+        {
+          "name": "ShiftBudgetClosedMonthRepublishIT#ADDと再公開の並行でも計上は1件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetClosedMonthRepublishIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "登録は予算管理者だけ、履歴の閲覧は予算の閲覧者まで。他組織と SYSTEM_ADMIN 単独は拒否し、明細の時間・時給・金額は予算管理者にだけ返す",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionAuthorizationIT#試練10_予算担当と閲覧者",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAuthorizationIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionAuthorizationIT#試練24_SYSTEM_ADMIN単独は新規APIすべて403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAuthorizationIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionAuthorizationIT#試練54_履歴の個人の時給は予算管理者だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionAuthorizationIT.java"
+        },
+        {
+          "name": "close-corrections.spec UI-1: BUDGET_VIEW のみは見出しと履歴だけ",
+          "evidence": "frontend/app/pages/admin/shift-budget/close-corrections.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "二重送信・同時操作・結果の分からない再送で二重に計上しない",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionConcurrentCommandIT#試練47_同command同時送信は両方同結果",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionConcurrentCommandIT.java"
+        },
+        {
+          "name": "MonthlyShiftBudgetCorrectionConcurrencyIT#同command異内容の同時送信は一方409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/MonthlyShiftBudgetCorrectionConcurrencyIT.java"
+        },
+        {
+          "name": "close-corrections.spec UI-7: 通信断の後の再送は初回の要求をそのまま送り、内容を変えたら新しい command_id",
+          "evidence": "frontend/app/pages/admin/shift-budget/close-corrections.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "警告の承認申請の起票は、失敗・同時再試行・途中停止でも失われず、警告ごとに1件になる",
+      "tests": [
+        {
+          "name": "ShiftBudgetWorkflowRetryIT#起動失敗は起票待ち1行が残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetWorkflowRetryIT.java"
+        },
+        {
+          "name": "ShiftBudgetWorkflowRetryIT#バッチと手動の同時再試行でも申請は1件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetWorkflowRetryIT.java"
+        },
+        {
+          "name": "ShiftBudgetRetryClaimConcurrencyIT#同時claimは一方だけが着手する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetRetryClaimConcurrencyIT.java"
+        },
+        {
+          "name": "WorkflowRequestStartOrResumeForSourceIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/workflow/WorkflowRequestStartOrResumeForSourceIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51520528782
+    },
+    {
+      "runId": 51520528608
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4559"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-2152/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260909-2152/exploratory.md"
+    }
+  },
+  "regressions": []
+}

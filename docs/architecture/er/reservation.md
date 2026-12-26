@@ -358,6 +358,7 @@ erDiagram
 | `end_time` | `time` | NO | （なし） |  |
 | `capacity` | `int` | NO | `1` |  |
 | `staff_user_id` | `bigint unsigned` | YES | NULL |  |
+| `staff_warning_notified_at` | `datetime(6)` | YES | NULL | 担当者が担当スタッフになれない旨の通知処理を確保した瞬間（UTC 壁時計）。NULL は未確保または解消済み |
 | `title` | `varchar(200)` | YES | NULL |  |
 | `price` | `decimal(10,2)` | YES | NULL |  |
 | `approval_mode` | `varchar(10)` | YES | NULL |  |

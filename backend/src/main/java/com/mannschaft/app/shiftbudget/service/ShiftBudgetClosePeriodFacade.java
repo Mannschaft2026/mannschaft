@@ -50,7 +50,8 @@ public class ShiftBudgetClosePeriodFacade {
     }
 
     /** 割当と重なる締め期間の一覧。 */
-    public List<ShiftBudgetClosePeriodResolver.ResolvedPeriod> listByAllocation(Long organizationId, Long allocationId) {
+    public ShiftBudgetUncountedShiftService.AllocationPeriods listByAllocation(Long organizationId,
+                                                                              Long allocationId) {
         NonTransactionalEntryGuard.assertNoActiveTransaction();
         Long userId = SecurityUtils.getCurrentUserId();
         featureService.requireEnabled(organizationId);

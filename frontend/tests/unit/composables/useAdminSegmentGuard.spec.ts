@@ -22,9 +22,11 @@ import {
  *   ASG-08 ready 後のレンズ OFF・権限喪失・管理ルートへの遷移でも差し戻す（SPA 内の従来挙動を維持）
  *   ASG-09 組織・チームの両シェルが本 composable を使っている（初回描画で発火しない watch への退行を防ぐ）
  */
-const admin = { adminLens: true, isAdmin: true, isAdminOrDeputy: true }
-const deputy = { adminLens: true, isAdmin: false, isAdminOrDeputy: true }
-const member = { adminLens: true, isAdmin: false, isAdminOrDeputy: false }
+const admin = { adminLens: true, isAdmin: true, isAdminOrDeputy: true, canManageScope: true }
+const deputy = { adminLens: true, isAdmin: false, isAdminOrDeputy: true, canManageScope: true }
+const member = { adminLens: true, isAdmin: false, isAdminOrDeputy: false, canManageScope: false }
+/** SYSTEM_ADMIN 単独（スコープの ADMIN/DEPUTY 割当なし）。roleName 由来の isAdmin は true だが、スコープの管理者ではない。 */
+const systemAdminOnly = { adminLens: true, isAdmin: true, isAdminOrDeputy: true, canManageScope: false }
 
 describe('shouldLeaveAdminSegment', () => {
   it('ASG-01 ready 前は差し戻さない', () => {
@@ -46,7 +48,7 @@ describe('shouldLeaveAdminSegment', () => {
     expect(shouldLeaveAdminSegment({ ...member, tab: 'join-requests', ready: true, policy: TEAM_ADMIN_SEGMENT_POLICY })).toBe(true)
     expect(shouldLeaveAdminSegment({ ...deputy, tab: 'join-requests', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
     expect(shouldLeaveAdminSegment({ ...deputy, tab: 'invites', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
-    for (const tab of ['permission-groups', 'modules']) {
+    for (const tab of ['modules']) {
       expect(shouldLeaveAdminSegment({ ...deputy, tab, ready: true, policy: ORG_ADMIN_SEGMENT_POLICY }), tab).toBe(true)
     }
     // CMP-261010-1127 B1: サポーター管理は ADMIN・DEPUTY_ADMIN 全員（BE の checkAdminOrAbove と同じ）
@@ -54,6 +56,43 @@ describe('shouldLeaveAdminSegment', () => {
     // チームは管理タブすべて副管理者以上（従来の判定を維持）
     for (const tab of Object.keys(TEAM_ADMIN_SEGMENT_POLICY)) {
       expect(shouldLeaveAdminSegment({ ...deputy, tab, ready: true, policy: TEAM_ADMIN_SEGMENT_POLICY }), tab).toBe(false)
+    }
+  })
+
+  it('ASG-10 組織の権限グループはチーム画面と同じ基準: スコープの ADMIN・DEPUTY_ADMIN は留まり、SYSTEM_ADMIN 単独は差し戻す（CMP-261211-1354）', () => {
+    expect(shouldLeaveAdminSegment({ ...deputy, tab: 'permission-groups', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
+    expect(shouldLeaveAdminSegment({ ...admin, tab: 'permission-groups', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
+    expect(shouldLeaveAdminSegment({ ...systemAdminOnly, tab: 'permission-groups', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(true)
+    expect(shouldLeaveAdminSegment({ ...member, tab: 'permission-groups', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(true)
+    expect(shouldLeaveAdminSegment({ ...deputy, adminLens: false, tab: 'permission-groups', ready: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(true)
+  })
+
+  it('ASG-11 組織シェルの権限グループのタブは canViewPermissionGroups で出し、ガードにスコープの管理者判定を渡す（CMP-261211-1354）', () => {
+    const src = readFileSync(resolve(__dirname, '../../../app/pages/organizations/[slug].vue'), 'utf8')
+    const tab = src.slice(src.indexOf("key: 'permission-groups'"), src.indexOf("key: 'permission-groups'") + 300)
+    expect(tab).toMatch(/visible:\s*canViewPermissionGroups\.value/)
+    expect(src).toMatch(/canManageScope:\s*\(\)\s*=>/)
+  })
+
+  it('ASG-12 ミドルウェアがルートを拒否済み（ScopeNotFound 表示中）なら、権限が無くても差し戻さず表示を保つ（Codex 4 回目 1）', () => {
+    // 所属の無い SYSTEM_ADMIN が組織の権限グループへ直リンク: org-role-guard が setRouteDenied 済み
+    expect(shouldLeaveAdminSegment({ ...systemAdminOnly, tab: 'permission-groups', ready: true, routeDenied: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
+    expect(shouldLeaveAdminSegment({ ...member, tab: 'modules', ready: true, routeDenied: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(false)
+    expect(shouldLeaveAdminSegment({ ...member, tab: 'invites', ready: true, routeDenied: true, policy: TEAM_ADMIN_SEGMENT_POLICY })).toBe(false)
+    // 拒否されていなければ従来どおり差し戻す
+    expect(shouldLeaveAdminSegment({ ...systemAdminOnly, tab: 'permission-groups', ready: true, routeDenied: false, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(true)
+  })
+
+  it('ASG-12 レンズ OFF の差し戻しはルート拒否の有無に関係なく従来どおり（両者を区別する）', () => {
+    expect(shouldLeaveAdminSegment({ ...admin, adminLens: false, tab: 'permission-groups', ready: true, routeDenied: true, policy: ORG_ADMIN_SEGMENT_POLICY })).toBe(true)
+    expect(shouldLeaveAdminSegment({ ...admin, adminLens: false, tab: 'invites', ready: true, routeDenied: true, policy: TEAM_ADMIN_SEGMENT_POLICY })).toBe(true)
+  })
+
+  it('ASG-12 組織・チームの両シェルがルート拒否の状態（isRouteDenied）をガードへ渡す', () => {
+    for (const shell of ['organizations', 'teams']) {
+      const src = readFileSync(resolve(__dirname, `../../../app/pages/${shell}/[slug].vue`), 'utf8')
+      const guard = src.slice(src.indexOf('useAdminSegmentGuard({'), src.indexOf('useAdminSegmentGuard({') + 1200)
+      expect(guard, shell).toMatch(/routeDenied:\s*\(\)\s*=>\s*isRouteDenied\(route\.path\)/)
     }
   })
 
@@ -79,6 +118,7 @@ interface GuardState {
   adminLens: boolean
   isAdmin: boolean
   isAdminOrDeputy: boolean
+  canManageScope?: boolean
 }
 
 function setup(initial: GuardState) {
@@ -87,6 +127,7 @@ function setup(initial: GuardState) {
   const adminLens = ref(initial.adminLens)
   const isAdmin = ref(initial.isAdmin)
   const isAdminOrDeputy = ref(initial.isAdminOrDeputy)
+  const canManageScope = ref(initial.canManageScope ?? false)
   const leave = vi.fn()
   const scope = effectScope()
   scope.run(() => useAdminSegmentGuard({
@@ -95,10 +136,11 @@ function setup(initial: GuardState) {
     adminLens: () => adminLens.value,
     isAdmin: () => isAdmin.value,
     isAdminOrDeputy: () => isAdminOrDeputy.value,
+    canManageScope: () => canManageScope.value,
     policy: ORG_ADMIN_SEGMENT_POLICY,
     leave,
   }))
-  return { tab, ready, adminLens, isAdmin, isAdminOrDeputy, leave, scope }
+  return { tab, ready, adminLens, isAdmin, isAdminOrDeputy, canManageScope, leave, scope }
 }
 
 describe('useAdminSegmentGuard（フルロード相当）', () => {
@@ -152,7 +194,8 @@ describe('useAdminSegmentGuard（フルロード相当）', () => {
     expect(s.leave).toHaveBeenCalledTimes(1)
     s.adminLens.value = true
     await nextTick()
-    s.isAdmin.value = false
+    // 権限グループはスコープの ADMIN・DEPUTY_ADMIN 割当で判定する（CMP-261211-1354）。その喪失で差し戻す
+    s.canManageScope.value = false
     await nextTick()
     expect(s.leave).toHaveBeenCalledTimes(2)
     s.scope.stop()

@@ -24,6 +24,12 @@ export interface SidebarItemVisibilityContext {
   isAdmin: boolean
   /** requiredRole 'DEPUTY_ADMIN' の判定に使う値（サイドバーは useRoleAccess.isAdminOrDeputy、管理メニューはスコープの ADMIN / DEPUTY_ADMIN） */
   isAdminOrDeputy: boolean
+  /**
+   * access 'scope-admin-or-deputy' の判定に使う値: 対象スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。
+   * 運営ロール単独は含まない。CMP-261211-1354 権限グループ）。サイドバーは useRoleAccess.canManageScope、
+   * 管理メニューはスコープの ADMIN / DEPUTY_ADMIN。
+   */
+  canManageScope: boolean
   can: (permission: string) => boolean
   enabledModuleSlugs: ReadonlySet<string>
   memberLensActive: boolean
@@ -48,6 +54,8 @@ export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibili
   const to = ctx.linkTo(item)
   if (to !== null && !ctx.isRouteAvailable(to)) return false
   if (item.access === 'scope-admin') return !ctx.memberLensActive && ctx.isScopeAdmin
+  // スコープの ADMIN・DEPUTY_ADMIN（BE の scopeAdminOrDeputy）。運営ロール単独には出さない（CMP-261211-1354 権限グループ）
+  if (item.access === 'scope-admin-or-deputy') return !ctx.memberLensActive && ctx.canManageScope
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
   if (item.access === 'shift-manage') return !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('MANAGE_SHIFTS')))
   // ブログ設定（CMP-261207-0833）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE の BlogScopeSettingsAccessGuard と同じ）。

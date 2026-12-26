@@ -225,7 +225,7 @@ export function installVerifiedPack(verified, repository, { frontendOnly = false
   }
   const metadata = { packVersion: verified.packVersion, catalogVersion: verified.catalogVersion,
     manifestSha256: verified.manifestSha256, masterSha256: verified.masterSha256 }
-  const module = `// 承認pack検証CLIが同一artifactから生成。恐竜素材の承認そのものを代行しない。\nimport type { RanchAssetEntry } from './ranch-assets'\nconst entries = ${JSON.stringify(verified.entries, null, 2)} as const satisfies readonly RanchAssetEntry[]\nexport const productionRanchAssets: readonly RanchAssetEntry[] = Object.freeze(entries.map(entry => Object.freeze({ ...entry, columnBoundaries: Object.freeze(entry.columnBoundaries), rowBoundaries: Object.freeze(entry.rowBoundaries) })))\nexport const productionRanchPack = Object.freeze(${JSON.stringify(metadata)})\n`
+  const module = `// 承認pack検証CLIが同一artifactから生成。恐竜素材の承認そのものを代行しない。\nimport type { RanchAssetEntry } from './ranch-assets'\nconst entries = ${JSON.stringify(verified.entries, null, 2)} satisfies readonly RanchAssetEntry[]\nexport const productionRanchAssets: readonly RanchAssetEntry[] = Object.freeze(entries.map(entry => Object.freeze({ ...entry, columnBoundaries: Object.freeze(entry.columnBoundaries), rowBoundaries: Object.freeze(entry.rowBoundaries) })))\nexport const productionRanchPack = Object.freeze(${JSON.stringify(metadata)})\n`
   const stageParent = path.join(root, 'work')
   requireOutputInside(root, stageParent); mkdirSync(stageParent, { recursive: true })
   const stage = mkdtempSync(path.join(stageParent, 'ranch-approved-pack-'))

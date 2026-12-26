@@ -247,6 +247,40 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * 複数ユーザーのうち、有効な（未削除かつ ACTIVE）アカウントで、スコープの中身を読める人または管理者を一括で返す
+     * （CMP-261226-0021。ワークフローの承認者の指定の検証用）。
+     *
+     * <p>承認判断（{@code WorkflowApprovalService#decide}）の可視判定
+     * 「{@link #canAccessScopeContent} または（{@link #isScopeAdminOrAbove} かつ親チーム上限の内側）」のユーザー複数版。
+     * 本人以外（承認者として指定された人）の資格判定なので区分 (b)（SYSTEM_ADMIN の免除なし。書き込みの要求では単体側も
+     * 免除しない）。退会の受付後・凍結中の利用者は在籍行が残っていても操作できないため除く。照会の本数は人数に依らない。</p>
+     */
+    public Set<Long> filterActiveContentReadersOrAdmins(Long scopeId, String scopeType, Collection<Long> userIds) {
+        if (scopeId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> active = teamRecipientAccessQuery.findActiveUsers(userIds);
+        if (active.isEmpty()) {
+            return Set.of();
+        }
+        boolean team = TEAM.equals(scopeType);
+        Set<Long> result = new LinkedHashSet<>(team
+                ? filterAccessibleUserIdsInTeam(scopeId, active)
+                : filterOrganizationMembersWithoutExemption(scopeId, active));
+        List<Long> rest = active.stream().filter(id -> !result.contains(id)).toList();
+        if (rest.isEmpty()) {
+            return result;
+        }
+        if (!team) {
+            result.addAll(teamRecipientAccessQuery.findActiveExplicitOrganizationAdmins(scopeId, rest));
+        } else if (!membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId)) {
+            // 非公開チームの管理者は在籍が要り、在籍していれば上の判定で既に通っている（親チーム上限）
+            result.addAll(teamRecipientAccessQuery.findActiveExplicitAdmins(scopeId, rest));
+        }
+        return result;
+    }
+
+    /**
      * 1 チームの宛先候補のうち、親チーム上限を越える（非公開チームで正式メンバー以上でない）ユーザー ID を返す
      * （CMP-261124-0159 PR-N・F00 §20.3.1 / §20.5.5 の送出抑止）。
      *
@@ -316,6 +350,27 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * {@link #isScopeAdminOrAbove} の区分 (b)（SYSTEM_ADMIN の免除なし。CMP-261224-2206）。管理操作の管理者判定用。
+     *
+     * <p>当該スコープの ADMIN / DEPUTY_ADMIN（{@link AccessControlService#isAdminOrAbove}）で、かつ TEAM の非公開チームでは
+     * 親チーム上限の内側（在籍が要る。{@link #isBeyondTeamContentCap}）であるとき真。在籍を失って {@code user_roles} の
+     * ロールだけが残った非公開チームの元管理者は、SYSTEM_ADMIN を兼ねていても、要求の種類（GET を含む）によらず偽
+     * （F00 §20.2 規則 9・2026-12-24 マスター裁定 2206 Q3）。公開側のチーム・TEAM 以外のスコープでは
+     * {@code isAdminOrAbove} と同一（在籍行を持たない管理者の既存契約を変えない）。</p>
+     *
+     * <p>使う所: 中身の書き込み・管理操作（ファイル共有のファイルの作成・更新・移動・版の追加・削除、フォルダの更新・削除、
+     * 公開リンクの一覧・作成・削除）。閲覧者本人の読み取りで既存の SYSTEM_ADMIN の許可を回復する所は
+     * {@link #isScopeAdminOrAbove}（区分 (a)）を使う。</p>
+     */
+    public boolean isScopeAdminOrAboveWithoutExemption(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        return accessControlService.isAdminOrAbove(userId, scopeId, scopeType)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
      * 当該スコープの ADMIN か（プラットフォーム権限だけでは許可しない）。TEAM の非公開チームでは在籍も要る
      * （CMP-261124-0159 PR-SA。在籍を失ってロールだけ残った元管理者を管理者扱いしない）。
      */
@@ -333,6 +388,19 @@ public class ScopeContentAccessGate {
         // CMP-261124-0159 PR-SA: 非公開チームでは在籍の無いロールを管理者扱いしない
         return accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType, permissionName)
                 && !isBeyondTeamContentCapUnlessSystemAdmin(userId, scopeId, scopeType);
+    }
+
+    /**
+     * ADMIN、または指定 permission を権限グループで委任された DEPUTY_ADMIN か
+     * （{@link AccessControlService#hasAdminOrDelegatedPermissionInScope} への委譲。CMP-261224-1218）。
+     * {@link #hasScopeAdminOrPermission} と違い、DEPUTY_ADMIN の既定付与を数えない。親チーム上限は
+     * SYSTEM_ADMIN を免除しない {@link #isBeyondTeamContentCap} で AND する（書き込みの資格判定。免除付きの判定も
+     * 書き込みの要求では免除しないので、挙動は同じ。docs/security/03 §3.6）。
+     */
+    public boolean hasScopeAdminOrDelegatedPermission(Long userId, Long scopeId, String scopeType,
+                                                      String permissionName) {
+        return accessControlService.hasAdminOrDelegatedPermissionInScope(userId, scopeId, scopeType, permissionName)
+                && !isBeyondTeamContentCap(userId, scopeId, scopeType);
     }
 
     /**
@@ -359,6 +427,17 @@ public class ScopeContentAccessGate {
         // 資格判定なので、SYSTEM_ADMIN を免除しない区分 (b) の上限を使う（docs/security/03 §3.6。免除付きの
         // isBeyondTeamContentCapUnlessSystemAdmin も書き込みの要求では免除しないので、挙動は同じ）
         return granted && !isBeyondTeamContentCap(userId, scopeId, scopeType);
+    }
+
+    /**
+     * 当該スコープに在籍し（{@link #canAccessScopeContent}）、指定 permission を<b>有効権限として持つ</b>か
+     * （{@link AccessControlService#hasPermission} への委譲。ADMIN であることは権限の代わりにしない）。
+     * {@code @Transactional} な読み取り入口から、role の Repository へ越境せずに表示の可否を照会するための経路
+     * （CMP-261224-1312）。
+     */
+    public boolean hasScopeEffectivePermission(Long userId, Long scopeId, String scopeType, String permissionName) {
+        return canAccessScopeContent(userId, scopeId, scopeType)
+                && accessControlService.hasPermission(userId, scopeId, scopeType, permissionName);
     }
 
     /**
@@ -613,6 +692,27 @@ public class ScopeContentAccessGate {
             return Set.of();
         }
         return teamRecipientAccessQuery.findActiveMemberKindMembers(teamId, userIds);
+    }
+
+    /**
+     * チームの管理者宛の通知の宛先: 在籍中の ADMIN と、指定した権限を持つ在籍中の DEPUTY_ADMIN を、
+     * {@link #filterActiveMemberKindMembers} の在籍条件（MEMBER 種別・在籍のアーカイブなし・SUPPORTER 行なし・
+     * 未削除かつ ACTIVE）で絞ったもの（CMP-261216-1048 PR-3。両ロールで条件を揃える）。
+     *
+     * <p>候補は {@link AccessControlService#listTeamAdminAndPermittedDeputyIds} の 2 本、絞り込みは 1 本で、宛先の人数に依らない。
+     * 候補の順を保ち、重複を除く。チーム ID が null なら照会せずに空。トランザクションを開かない。
+     * {@code sourceId=null} の通知は可視性の検査が働かないので、この選定がすべてになる。</p>
+     */
+    public List<Long> listActiveTeamAdminRecipients(Long teamId, String permissionName) {
+        if (teamId == null) {
+            return List.of();
+        }
+        List<Long> candidates = accessControlService.listTeamAdminAndPermittedDeputyIds(teamId, permissionName);
+        if (candidates == null || candidates.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> active = filterActiveMemberKindMembers(teamId, candidates);
+        return candidates.stream().filter(active::contains).distinct().toList();
     }
 
     /**

@@ -164,6 +164,29 @@ class ShiftBudgetSummaryFacadeTest {
         verify(accessControlService).hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_ADMIN");
     }
 
+    @Test
+    void 集計後にADMINだけ失効したら再確認は閲覧者と判定する() {
+        when(scopeContentAccessGate.canAccessScopeContent(100L, 1L, "ORGANIZATION")).thenReturn(true);
+        when(accessControlService.hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_VIEW")).thenReturn(true);
+        when(accessControlService.hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_ADMIN"))
+                .thenReturn(true, false);
+        givenAllocationInTransaction();
+        facade.getConsumptionSummary(1L, 42L);
+        assertThat(facade.requireViewAndDetectAdmin(1L)).isFalse();
+    }
+
+    @Test
+    void 集計後に所属が失効したら権限が残っていても拒否する() {
+        when(scopeContentAccessGate.canAccessScopeContent(100L, 1L, "ORGANIZATION")).thenReturn(true, false);
+        when(accessControlService.hasPermission(eq(100L), eq(1L), eq("ORGANIZATION"), any())).thenReturn(true);
+        givenAllocationInTransaction();
+        facade.getConsumptionSummary(1L, 42L);
+        assertThatThrownBy(() -> facade.requireViewAndDetectAdmin(1L)).isInstanceOf(BusinessException.class);
+        // 権限の参照は初回だけ。再確認は所属の拒否で止める。
+        verify(accessControlService).hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_VIEW");
+        verify(accessControlService).hasPermission(100L, 1L, "ORGANIZATION", "BUDGET_ADMIN");
+    }
+
     private void givenAllocationInTransaction() {
         when(allocationRepository.findByIdAndOrganizationIdAndDeletedAtIsNull(42L, 1L))
                 .thenAnswer(invocation -> {

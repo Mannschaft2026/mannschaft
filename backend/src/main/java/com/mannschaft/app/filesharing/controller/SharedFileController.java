@@ -127,7 +127,7 @@ public class SharedFileController {
      * <p>FE {@code useFileSharingApi.getDownloadUrl(fileId)} が叩く EP。
      * これまで未実装で NoResourceFound → 500 になっていた箇所の根治。
      * 認可は {@link SharedFileService#presignDownload} 内でフォルダスコープ別に当てる
-     * （PERSONAL=本人以外404 / TEAM・ORG=非メンバー403 / 大会=連絡スペース認可）。</p>
+     * （PERSONAL=本人以外・TEAM・ORG=中身を見られない者はファイル不在と同一の 404 / 大会=連絡スペース認可）。</p>
      *
      * @param fileId ファイル ID
      * @return {@code { data: { downloadUrl, expiresInSeconds } }}

@@ -51,7 +51,7 @@
 | `profile_visibility` | JSON | YES | NULL | プロフィール項目ごとの公開可否フラグ（後述）。NULL は「全項目デフォルト＝非公開」扱い |
 | `visibility` | ENUM('PUBLIC', 'PRIVATE') | NO | 'PRIVATE' | 情報公開レベル（外部公開制御）|
 | `hierarchy_visibility` | ENUM('NONE', 'BASIC', 'FULL') | NO | 'NONE' | 子組織・チームのメンバーに対するこの組織の閲覧範囲。NONE=非公開 / BASIC=組織名・説明・アイコンのみ / FULL=visibility 設定範囲内の全コンテンツ |
-| `supporter_enabled` | BOOLEAN | NO | FALSE | サポーター（フォロー）登録機能の有効化フラグ。TRUE かつ visibility=PUBLIC の場合のみ招待コード不要でフォロー可能 |
+| `supporter_enabled` | BOOLEAN | NO | FALSE | サポーター（フォロー）登録機能の有効化フラグ。TRUE かつ visibility=PUBLIC なら招待コード不要でフォロー可能（自動承認の設定に従う）。限定公開（チーム GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE／組織 PRIVATE）でも TRUE なら入口（`GET …/supporter-entry`）と申請（常に PENDING・管理者の承認で在籍）が成立する（CMP-261010-1128）。チームの MEMBERS_AND_ABOVE は不可 |
 | `team_application_enabled` | BOOLEAN | NO | FALSE | チームからの加盟申請を受け付けるか（F01.2.1 §5.5）|
 | `team_groups_enabled` | BOOLEAN | NO | FALSE | チームグループ機能を使うか（F01.2.1 §5.5）|
 | `team_application_group_mode` | VARCHAR(10)（CHECK: OFF/OPTIONAL/REQUIRED） | NO | 'OFF' | 申請時のグループ選択。グループ機能 off のときは実効 OFF（F01.2.1 §5.5）|
@@ -124,7 +124,7 @@ INDEX idx_org_name (name)               -- 検索用
 | `philosophy` | TEXT | YES | NULL | チーム理念・フィロソフィー（最大2000文字はアプリ層でバリデーション）|
 | `profile_visibility` | JSON | YES | NULL | プロフィール項目ごとの公開可否フラグ（組織と同じ構造）。NULL は全項目非公開扱い |
 | `visibility` | ENUM('PUBLIC', 'GUESTS_AND_ABOVE', 'SUPPORTERS_AND_ABOVE', 'MEMBERS_AND_ABOVE') | NO | 'GUESTS_AND_ABOVE' | 情報公開レベル（ロールベース設計）|
-| `supporter_enabled` | BOOLEAN | NO | FALSE | サポーター（フォロー）登録機能の有効化フラグ。TRUE かつ visibility=PUBLIC の場合のみ招待コード不要でフォロー可能 |
+| `supporter_enabled` | BOOLEAN | NO | FALSE | サポーター（フォロー）登録機能の有効化フラグ。TRUE かつ visibility=PUBLIC なら招待コード不要でフォロー可能（自動承認の設定に従う）。限定公開（チーム GUESTS_AND_ABOVE・SUPPORTERS_AND_ABOVE／組織 PRIVATE）でも TRUE なら入口（`GET …/supporter-entry`）と申請（常に PENDING・管理者の承認で在籍）が成立する（CMP-261010-1128）。チームの MEMBERS_AND_ABOVE は不可 |
 | `supporter_name_disclosure` | ENUM('DISPLAY_NAME','REAL_NAME') | NO | 'DISPLAY_NAME' | サポーター向け氏名表示モード（**実装: F19.1**）。詳細: `F19.1_public_pages_identity_disclosure.md` §5.1.1 |
 | `public_events_enabled` | BOOLEAN | NO | FALSE | 公開ページでチームイベント一覧を表示するか（**実装: F19.1**） |
 | `map_embed_url` | VARCHAR(2048) | YES | NULL | Google Maps 埋め込み URL（**実装: F15.4 Phase 5 / F19.1**） |
@@ -504,7 +504,7 @@ INDEX idx_tb_team_id (team_id)
 ```
 
 **制約・備考**
-- ブロック済みユーザーは `POST /teams/{id}/follow` による自己登録が不可
+- ブロック済みユーザーは `POST /teams/{id}/follow` による自己登録が不可（応答: 限定公開は入口資格なしと同一の 403 `VISIBILITY_001`、PUBLIC は 403 `TEAM_004`。入口 `GET …/supporter-entry` は 404。承認時も 403 `TEAM_004`。CMP-261010-1128）
 - ブロックは SUPPORTER の自己登録（フォロー）を防ぐ目的。ADMIN が手動でロールを付与することは妨げない
 - `user_id ON DELETE CASCADE`: ユーザー退会後はブロック記録も不要なため削除
 - ADMIN 以上のロールを持つユーザーをブロックすることはアプリ層で禁止（上位ロールは対象外）

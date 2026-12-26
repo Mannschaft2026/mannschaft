@@ -3,6 +3,7 @@ package com.mannschaft.app.onboarding.repository;
 import com.mannschaft.app.onboarding.entity.OnboardingTemplateStepEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -34,4 +35,9 @@ public interface OnboardingTemplateStepRepository extends JpaRepository<Onboardi
      * テンプレートID・ステップ種別でステップを取得する。
      */
     List<OnboardingTemplateStepEntity> findByTemplateIdAndStepType(Long templateId, com.mannschaft.app.onboarding.OnboardingStepType stepType);
+
+    /**
+     * 複数のテンプレートのステップをまとめて取得する（テンプレートごとに並び順）。
+     */
+    List<OnboardingTemplateStepEntity> findByTemplateIdInOrderByTemplateIdAscSortOrderAscIdAsc(Collection<Long> templateIds);
 }

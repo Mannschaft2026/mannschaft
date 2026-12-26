@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam, mockTeamFeatureApis } from './helpers'
 
@@ -27,6 +27,7 @@ const MOCK_TEMPLATES = [
     sortOrder: 1,
     isActive: true,
     createdAt: '2026-01-01T00:00:00Z',
+    modules: [],
   },
   {
     id: 2,
@@ -38,6 +39,7 @@ const MOCK_TEMPLATES = [
     sortOrder: 2,
     isActive: true,
     createdAt: '2026-01-01T00:00:00Z',
+    modules: [],
   },
   {
     id: 3,
@@ -49,6 +51,7 @@ const MOCK_TEMPLATES = [
     sortOrder: 3,
     isActive: true,
     createdAt: '2026-01-01T00:00:00Z',
+    modules: [],
   },
 ]
 
@@ -102,6 +105,22 @@ const MOCK_TEAM_MODULES = [
 ]
 
 
+/** テンプレート管理画面が取得する一覧とモジュール定義をモックする */
+async function mockTemplateAdminApi(page: Page) {
+  for (const [url, data] of [
+    ['**/api/v1/system-admin/templates', MOCK_TEMPLATES],
+    ['**/api/v1/system-admin/modules', MOCK_MODULES],
+  ] as const) {
+    await page.route(url, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data }),
+      })
+    })
+  }
+}
+
 // ────────────────────────────
 // テストケース
 // ────────────────────────────
@@ -124,40 +143,27 @@ test.describe('TMPMOD-001〜005: テンプレート一覧（公開API）', () =>
     })
   })
 
-  test('TMPMOD-001: テンプレート管理ページが表示される（SYSTEM_ADMIN）', async ({ page }) => {
-    await page.route('**/api/v1/system-admin/templates**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: MOCK_TEMPLATES }),
-      })
-    })
+  test('TMPMOD-001: テンプレート管理ページに一覧が表示される（SYSTEM_ADMIN）', async ({ page }) => {
+    await mockTemplateAdminApi(page)
 
     await page.goto('/admin/templates')
     await waitForHydration(page)
 
-    // ページが存在することを確認（404ではない）
-    const status = page.url()
-    expect(status).toContain('/admin/templates')
+    await expect(page.getByRole('cell', { name: 'sports', exact: true })).toBeVisible({
+      timeout: 10_000,
+    })
   })
 
   test('TMPMOD-002: テンプレート作成ダイアログが表示される', async ({ page }) => {
-    await page.route('**/api/v1/system-admin/templates**', async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: MOCK_TEMPLATES }),
-      })
-    })
+    await mockTemplateAdminApi(page)
 
     await page.goto('/admin/templates')
     await waitForHydration(page)
 
-    const createButton = page.getByRole('button', { name: 'テンプレート作成' })
-    if (await createButton.isVisible({ timeout: 5_000 })) {
-      await createButton.click()
-      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 5_000 })
-    }
+    await page.getByTestId('template-create').click()
+    await expect(page.getByRole('dialog', { name: 'テンプレート作成' })).toBeVisible({
+      timeout: 5_000,
+    })
   })
 
   test('TMPMOD-003: モジュール管理ページが表示される（SYSTEM_ADMIN）', async ({ page }) => {

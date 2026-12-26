@@ -1,3 +1,9 @@
+import {
+  extendedScopeViewHeaders,
+  fetchWithView,
+  type ExtendedScopeView,
+  type Viewed,
+} from '~/composables/useExtendedScopeView'
 import type {
   NotificationListResponse,
   UnreadCountResponse,
@@ -143,6 +149,27 @@ export function useNotificationApi() {
     })
   }
 
+  /** {@link getTypePreferences} の版付き。 */
+  async function getTypePreferencesWithView(): Promise<Viewed<NotificationTypePreference[]>> {
+    const res = await fetchWithView<{ data: NotificationTypePreference[] }>(
+      api,
+      '/api/v1/notification-type-preferences',
+    )
+    return { data: res.data.data, view: res.view }
+  }
+
+  /** {@link updateTypePreferences} に、取得時の表示版を添える。 */
+  async function updateTypePreferencesWithView(
+    preferences: NotificationTypePreferenceUpdateEntry[],
+    view: ExtendedScopeView | null,
+  ) {
+    return api('/api/v1/notification-type-preferences', {
+      method: 'PUT',
+      body: { preferences },
+      ...extendedScopeViewHeaders(view),
+    })
+  }
+
   // === Global settings ===
   async function getSettings() {
     return api<{ data: NotificationSettings }>('/api/v1/notification-settings')
@@ -185,6 +212,8 @@ export function useNotificationApi() {
     updateMatchingNotificationPreferences,
     getTypePreferences,
     updateTypePreferences,
+    getTypePreferencesWithView,
+    updateTypePreferencesWithView,
     getSettings,
     updateSettings,
     registerPushSubscription,

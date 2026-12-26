@@ -25,7 +25,9 @@ import OrganizationSidebar from '~/components/OrganizationSidebar.vue'
 import { provideOrgShellContext } from '~/composables/useOrgShellContext'
 import { ORG_ADMIN_SEGMENT_POLICY, useAdminSegmentGuard } from '~/composables/useAdminSegmentGuard'
 import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
+import { canViewPermissionGroups as resolveCanViewPermissionGroups } from '~/utils/teamAffiliationAccess'
 import { useDetailReloadLock } from '~/utils/detailReloadLock'
+import { focusPageHeadingWhenReady, isFocusLost } from '~/utils/focusHandover'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -431,9 +433,52 @@ async function loadShellData() {
     await fetchMemberSubtabVisibility()
 }
 
+/**
+ * サポーターの承認後（非シェル）: 子の拒否を下ろし、対象ルートの閲覧資格を判定し直す（CMP-261010-1128 AC-1128-33）。
+ * ミドルウェア（org-role-guard 等）の拒否は reset では消えないので、同じルートへ強制遷移して判定させる
+ * （無条件には解除しない）。資格が無ければ拒否のまま、入口判定の部品が詳細を取り直して「見つかりません」になる。
+ */
+async function reevaluateChildAfterApproval() {
+  const handover = cancelChildFocusHandover()
+  resetChildNotFound()
+  if (isRouteDenied(route.path)) {
+    await navigateTo({ path: route.path, query: route.query, hash: route.hash, force: true }, { replace: true })
+  }
+  await nextTick()
+  // 拒否が続くなら入口部品が残る（フォーカスはその部品が扱う）。子ページが出たら本文の見出しへ引き継ぐ
+  if (handover !== childFocusHandoverSeq || childNotFound.value) return
+  stopChildFocusHandover = focusPageHeadingWhenReady()
+}
+
+let childFocusHandoverSeq = 0
+let stopChildFocusHandover: (() => void) | undefined
+/** 子ページへのフォーカスの引き継ぎをやめる（次の承認・遷移・破棄）。戻り値は新しい世代。 */
+function cancelChildFocusHandover(): number {
+  stopChildFocusHandover?.()
+  stopChildFocusHandover = undefined
+  return ++childFocusHandoverSeq
+}
+
+const shellHeader = ref<{ focusHeading: () => void } | null>(null)
+
+/**
+ * サポーターの承認後: 拒否で読み込みを打ち切ったシェルを最初からやり直す（CMP-261010-1128 AC-1128-33）。
+ * 入口部品は取り外されるので、描いた後にヘッダの見出しへフォーカスを引き継ぐ（利用者が移した先は奪わない）。
+ */
+async function reloadShellAfterApproval() {
+  const slug = orgSlug.value
+  detailDenied.value = false
+  orgLoaded.value = false
+  org.value = null
+  await loadShellData()
+  await nextTick()
+  if (orgSlug.value === slug && isFocusLost()) shellHeader.value?.focusHeading?.()
+}
+
 // 破棄されたインスタンスの解決待ち応答を失効させる。
 onBeforeUnmount(() => {
   ++loadShellDataSeq
+  cancelChildFocusHandover()
   // 無条件の reset にしない。スコープ切替・ブラウザバックでは新しいシェルと子ページの setup が
   // 本インスタンスの破棄より先に走るため、reset すると新しい子ページの 403 を捨ててしまう（AC-8）
   releaseChildNotFound()
@@ -458,6 +503,7 @@ watch(isShellRoute, (shell) => {
 //   取り直しの 403 を現世代のまま立てられるようにする（同一ページ・同一スコープなので誤置換にならない）
 let lastNotFoundPath = route.path
 watch(() => route.fullPath, () => {
+  cancelChildFocusHandover()
   if (route.path !== lastNotFoundPath) {
     lastNotFoundPath = route.path
     resetChildNotFound()
@@ -482,6 +528,15 @@ watch(orgSlug, () => {
 })
 
 /**
+ * 権限グループの画面（一覧）を出してよいか（CMP-261211-1354。チーム画面の canViewPermissionGroups と同じ基準）。
+ * 組織の ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy）かつ管理レンズ ON。SYSTEM_ADMIN 単独は出さない。
+ */
+const canViewPermissionGroups = computed(() => resolveCanViewPermissionGroups({
+  adminLens: adminLens.value,
+  isScopeAdminOrDeputy: canManageScope.value,
+}))
+
+/**
  * 管理者レンズ OFF、または管理権限が無い状態で管理ルートに居る場合は
  * ダッシュボード（/organizations/{slug}）へ戻す（旧 index.vue の activeTab リセット相当）。
  * フルロードの URL 直打ちでも効くよう、シェルと権限の読み込み完了（ready）になった時点で一度判定し、
@@ -495,7 +550,10 @@ useAdminSegmentGuard({
   adminLens: () => adminLens.value,
   isAdmin: () => isAdmin.value,
   isAdminOrDeputy: () => isAdminOrDeputy.value,
+  // 権限グループ（scopeAdminOrDeputy）とサポーター管理は組織の ADMIN・DEPUTY_ADMIN 割当で判定する（SYSTEM_ADMIN 単独は差し戻す。CMP-261211-1354）
   canManageScope: () => canManageScope.value,
+  // ルートミドルウェアが拒否済み（ScopeNotFound 表示中）なら差し戻さず表示を保つ（レンズ OFF は従来どおり差し戻す）
+  routeDenied: () => isRouteDenied(route.path),
   policy: ORG_ADMIN_SEGMENT_POLICY,
   // 差し戻し元の管理ルートを履歴に残さない（戻るで再び差し戻されるループを作らない）
   leave: () => void navigateTo(`/organizations/${orgSlug.value}`, { replace: true }),
@@ -618,7 +676,7 @@ const tabs = computed<ScopeTab[]>(() => {
       to: `${base}/permission-groups`,
       icon: 'pi pi-shield',
       labelKey: 'orgShell.tab.permission_groups',
-      visible: isAdmin.value && adminLens.value,
+      visible: canViewPermissionGroups.value,
     },
     {
       key: 'supporters',
@@ -664,6 +722,7 @@ provideOrgShellContext({
   isAdmin,
   isScopeAdmin,
   canGrantAdminOnlyPermissions,
+  canViewPermissionGroups,
   isAdminOrDeputy,
   canManageScope,
   effectiveViewerRole,
@@ -695,7 +754,17 @@ provideOrgShellContext({
       bare <NuxtPage/> を描画する。各ページの layout:'organization' の見た目を変えない。
       （pageTransition out-in 対応でルートは単一 <div>。）
     -->
-    <ScopeNotFound v-if="!isShellRoute && childNotFound" />
+    <!--
+      非シェルの子の拒否は、詳細も拒否される相手（サポーターになれる部外者）かもしれないので入口判定へ
+      （詳細が取れる所属者には従来の「見つかりません」。CMP-261010-1128 AC-1128-30 (b)）。
+    -->
+    <ScopeDeniedEntry
+      v-if="!isShellRoute && childNotFound"
+      scope-type="ORGANIZATION"
+      :slug="orgSlug"
+      verify-detail
+      @approved="reevaluateChildAfterApproval"
+    />
     <NuxtPage v-else-if="!isShellRoute" />
 
     <!-- シェル対象ルート（8 タブ + ウィジェット遷移先）: 永続シェルで包む -->
@@ -720,6 +789,7 @@ provideOrgShellContext({
       >
         <template #header>
           <OrgPageHeader
+            ref="shellHeader"
             :org="org"
             :org-id="orgSlug"
             :role-name="roleName"
@@ -758,7 +828,17 @@ provideOrgShellContext({
         </template>
       </ScopePageShell>
 
-      <!-- 403/404（非所属・権限なし・不存在）: 共通の「見つかりません」 -->
+      <!--
+        詳細の 403/404（非所属・権限なし・不存在）: サポーターの入口カード・取消カード・「見つかりません」を
+        部品が出し分ける（CMP-261010-1128）。承認されたらシェルの読み込みをやり直す。
+      -->
+      <ScopeDeniedEntry
+        v-else-if="detailDenied"
+        scope-type="ORGANIZATION"
+        :slug="orgSlug"
+        @approved="reloadShellAfterApproval"
+      />
+
       <ScopeNotFound v-else-if="showScopeNotFound" />
 
       <!--

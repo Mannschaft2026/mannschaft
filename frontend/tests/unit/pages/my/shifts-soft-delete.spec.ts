@@ -6,7 +6,7 @@ import type { ShiftRequestResponse } from '~/types/shift'
 const getMyShiftRequests = vi.fn()
 const showError = vi.fn()
 
-mockNuxtImport('useShiftApi', () => () => ({ getMyShiftRequests }))
+mockNuxtImport('useShiftApi', () => () => ({ getMyShiftRequests, listMySwapRequests: vi.fn().mockResolvedValue([]) }))
 mockNuxtImport('useNotification', () => () => ({ showError }))
 
 function request(overrides: Partial<ShiftRequestResponse> = {}): ShiftRequestResponse {

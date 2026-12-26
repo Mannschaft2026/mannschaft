@@ -30,6 +30,7 @@
 | POST | `/api/v1/shifts/requests/admin-input` | 必要 | **【CMP-261204-2259】シフト管理者がメンバーの希望を新規入力（「管理者入力」）** |
 | PATCH | `/api/v1/shifts/requests/{id}` | 必要 | 希望編集（部分更新、PUT から PATCH へ変更） |
 | DELETE | `/api/v1/shifts/requests/{id}` | 必要 | 希望取り下げ |
+| GET | `/api/v1/shifts/my/swap-requests` | 必要 | 本人が提出した交代申請の保存履歴（親公開状態非依存、引数なし） |
 | GET | `/api/v1/shifts/my/requests` | 必要 | 自分の希望提出一覧取得（旧 `GET /shifts/my` を改名） |
 | GET | `/api/v1/shifts/schedules/{id}/summary` | 必要 | 日付別・ポジション別の充足状況サマリー **【🟢 実装済 Phase 11 第二陣 2-α / N+1 修正 Phase 11 事後検分 fixup / 2026-05-17】** |
 | POST | `/api/v1/shifts/schedules/{id}/remind` | 必要 | 未提出者への手動リマインド送信（管理者用） **【🟢 実装済 Phase 11 第二陣 2-α / Valkey ロック追加 Phase 11 事後検分 fixup / 2026-05-17】** |
@@ -909,73 +910,17 @@ ARCHIVED のシフト表を PUBLISHED に戻す。リクエストボディなし
 
 ---
 
+#### `GET /api/v1/shifts/my/swap-requests`
+
+認証本人が提出した交代申請を作成日時の降順で取得する。クエリ・パスに利用者やチームの指定はない。200は `ApiResponse<List<SwapRequestResponse>>`（0件は `data: []`）、未認証は401。親シフト表の公開状態・公開歴・不在に依存せず保存済みDTOを返し、親表や枠・氏名を補完しない。親詳細・他人割当の閲覧権限は変えない。[本人履歴の境界](05_unpublished_visibility.md#b-3-本人希望交代申請履歴cmp-260903-0653)を参照。
+
 #### `GET /api/v1/shifts/my/requests`
 
-> ※ 旧設計は `GET /shifts/my`。実装は `/shifts/my/requests` に改名（`ShiftRequestController#listMyRequests`）。
+認証本人の提出済みシフト希望履歴を取得する（`ShiftRequestController#listMyRequests`）。旧設計の `/shifts/my` にあった確定シフト・給与集計の複合レスポンスではなく、現行の応答は `ApiResponse<List<ShiftRequestResponse>>`。クエリパラメータはなく、対象利用者・チームや日付範囲をクエリで指定しても検索条件には使用しない。確定割当の照会は別の `GET /api/v1/shifts/my/confirmed-slots` を使う。
 
-ログインユーザーの確定シフトと希望提出状況を取得する。個人ダッシュボードでの表示用。
+200の `data` は本人希望の配列（0件は `[]`）。既存DTOの `id` / `scheduleId` / `userId` / `slotId` / `slotDate` / `preference` / `note` / `submittedAt` と、管理者入力の `inputSource` / `adminInputBy` / `adminInputAt`、親削除の `scheduleDeleted` を返す。未認証は401。
 
-**クエリパラメータ**
-| パラメータ | 型 | 必須 | 説明 |
-|-----------|---|------|------|
-| `from` | String | — | 開始日（デフォルト: 今日） |
-| `to` | String | — | 終了日（デフォルト: 今日+30日） |
-| `team_id` | Long | — | 特定チームに絞り込み |
-
-**レスポンス（200 OK）**
-```json
-{
-  "data": {
-    "confirmed_shifts": [
-      {
-        "schedule_id": 1,
-        "schedule_title": "2026年3月第2週シフト",
-        "team": { "id": 5, "name": "カフェ新宿店" },
-        "slot": {
-          "id": 101,
-          "slot_date": "2026-03-09",
-          "start_time": "09:00",
-          "end_time": "17:00",
-          "position": { "id": 1, "name": "ホール" }
-        },
-        "estimated_pay": {
-          "hours": 8.0,
-          "hourly_rate": 1200.00,
-          "amount": 9600.00
-        }
-      }
-    ],
-    "pay_summary": {
-      "total_hours": 32.0,
-      "total_amount": 38400.00,
-      "period": "2026-03-09 〜 2026-04-08"
-    },
-    "pending_requests": [
-      {
-        "schedule_id": 2,
-        "schedule_title": "2026年3月第3週シフト",
-        "team": { "id": 5, "name": "カフェ新宿店" },
-        "status": "COLLECTING",
-        "request_deadline": "2026-03-12T23:59:00+09:00",
-        "my_request_count": 5,
-        "total_slot_count": 21
-      }
-    ]
-  }
-}
-```
-
-- `confirmed_shifts`: `PUBLISHED` 状態のスケジュールで自分がアサインされているスロット
-  - **参照元は `shift_slots.assigned_user_ids`（割当の正本。CMP-260908-2117）**。`shift_assignments` は履歴表であり、状態問い合わせには使わない。旧実装は後者の `status = CONFIRMED` を引いており、手動割当（同表に書かない）が本人にまったく表示されなかった
-  - 可視性は `ShiftScheduleVisibilityPolicy.Visibility.FULL`（PUBLISHED / 公開済み ARCHIVED）に限る。割当を伏せる `MASKED`（COLLECTING / ADJUSTING）と `HIDDEN`（DRAFT 等）は本人にも返さない
-- `confirmed_shifts[].estimated_pay`: 時給設定がある場合のみ返却。`hours` はスロットの実勤務時間（深夜跨ぎ対応）、`hourly_rate` は `slot_date` 時点の適用時給、`amount = hours × hourly_rate`。時給未設定の場合は `null`
-- `pay_summary`: 取得期間内の全確定シフトの給与概算合計。時給未設定の場合は `null`。複数チームの場合はチーム別に集計しない（合計のみ）
-- `pending_requests`: `COLLECTING` 状態のスケジュールで自分が所属するチームのもの。未提出の場合は `my_request_count: 0` で含める（未提出の気づき促進）
-
-**エラーレスポンス**
-| ステータス | 条件 |
-|-----------|------|
-| 401 | 未認証（トークン無効・期限切れ） |
+親シフト表の公開状態・公開歴による除外は行わない。親削除によって保持された本人希望は `scheduleDeleted=true` で返し、本人取下げ・枠削除等の既決除外は維持する。親表の内容・割当を新たに取得せず、詳細・更新の閲覧権限も変えない。[本人履歴の境界](05_unpublished_visibility.md#b-3-本人希望交代申請履歴cmp-260903-0653)を参照。
 
 ---
 

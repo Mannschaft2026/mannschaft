@@ -97,11 +97,6 @@
       "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
     },
     {
-      "path": "/admin/tax-settings",
-      "category": "operator-only",
-      "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
-    },
-    {
       "path": "/admin/templates",
       "category": "operator-only",
       "reason": "運営専用（middleware: system-admin）。テナント管理者の管理メニューには載せない（docs/security/03_role_authority_model.md §3.6）"
@@ -160,6 +155,11 @@
       "path": "/admin/shift-budget/allocations",
       "category": "pending-campaign",
       "reason": "CMP-260909-0545 待ち（シフト予算の組織 ADMIN 向け導線は同戦役で管理メニューへ載せる）"
+    },
+    {
+      "path": "/admin/shift-budget/close-corrections",
+      "category": "page-transition",
+      "reason": "割当一覧（/admin/shift-budget/allocations）の各行から、対象の割当を指定して開く詳細画面。割当の指定なしでは使えないため、管理メニューには載せない（F08.7 §6.8）"
     },
     {
       "path": "/admin/shift-budget/dashboard",

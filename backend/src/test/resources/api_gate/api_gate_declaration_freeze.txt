@@ -248,7 +248,7 @@ HTTP|com.mannschaft.app.family.controller.PresenceIconController|0|2
 HTTP|com.mannschaft.app.family.controller.PublicCareLinkController|0|3
 HTTP|com.mannschaft.app.family.controller.RoleAliasController|0|2
 HTTP|com.mannschaft.app.family.controller.ShoppingListController|0|13
-HTTP|com.mannschaft.app.family.controller.SystemAdminWallpaperController|0|3
+HTTP|com.mannschaft.app.family.controller.SystemAdminWallpaperController|0|5
 HTTP|com.mannschaft.app.family.controller.TeamCareOverrideController|0|3
 HTTP|com.mannschaft.app.family.controller.WallpaperController|0|1
 HTTP|com.mannschaft.app.faq.controller.AdminFaqController|0|4
@@ -386,7 +386,7 @@ HTTP|com.mannschaft.app.organization.controller.OrgTeamAffiliationRestrictionCon
 HTTP|com.mannschaft.app.organization.controller.OrgTeamApplicationController|0|3
 HTTP|com.mannschaft.app.organization.controller.OrgTeamInviteController|0|3
 HTTP|com.mannschaft.app.organization.controller.OrgTeamMembershipRemovalController|0|1
-HTTP|com.mannschaft.app.organization.controller.OrganizationController|30|40
+HTTP|com.mannschaft.app.organization.controller.OrganizationController|30|41
 HTTP|com.mannschaft.app.organization.controller.OrganizationExtendedProfileController|12|12
 HTTP|com.mannschaft.app.organization.controller.TeamAffiliationSettingsController|0|3
 HTTP|com.mannschaft.app.organization.teamgroup.controller.OrgTeamGroupAssignmentController|0|2
@@ -631,7 +631,7 @@ HTTP|com.mannschaft.app.shift.controller.ShiftAutoAssignController|0|6
 HTTP|com.mannschaft.app.shift.controller.ShiftAvailabilityController|0|7
 HTTP|com.mannschaft.app.shift.controller.ShiftBreakWarningController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftChangeRequestController|0|5
-HTTP|com.mannschaft.app.shift.controller.ShiftMyController|0|1
+HTTP|com.mannschaft.app.shift.controller.ShiftMyController|0|2
 HTTP|com.mannschaft.app.shift.controller.ShiftPdfController|0|1
 HTTP|com.mannschaft.app.shift.controller.ShiftPositionController|0|4
 HTTP|com.mannschaft.app.shift.controller.ShiftRequestController|0|7
@@ -685,7 +685,7 @@ HTTP|com.mannschaft.app.survey.controller.SurveyThreadController|1|1
 HTTP|com.mannschaft.app.sync.controller.OfflineSyncController|0|5
 HTTP|com.mannschaft.app.team.controller.OrganizationTeamSearchController|1|1
 HTTP|com.mannschaft.app.team.controller.PublicTeamController|1|1
-HTTP|com.mannschaft.app.team.controller.TeamController|29|40
+HTTP|com.mannschaft.app.team.controller.TeamController|29|41
 HTTP|com.mannschaft.app.team.controller.TeamExtendedProfileController|12|12
 HTTP|com.mannschaft.app.team.controller.TeamOrgAffiliationRestrictionController|0|2
 HTTP|com.mannschaft.app.team.controller.TeamOrgApplicationController|3|3
@@ -696,7 +696,7 @@ HTTP|com.mannschaft.app.template.controller.ModuleController|2|2
 HTTP|com.mannschaft.app.template.controller.OrganizationFeatureDisplayPolicyController|0|2
 HTTP|com.mannschaft.app.template.controller.OrganizationModuleController|3|3
 HTTP|com.mannschaft.app.template.controller.SystemAdminModuleController|5|5
-HTTP|com.mannschaft.app.template.controller.SystemAdminTemplateController|3|3
+HTTP|com.mannschaft.app.template.controller.SystemAdminTemplateController|4|4
 HTTP|com.mannschaft.app.template.controller.TeamFeatureDisplayPolicyController|0|2
 HTTP|com.mannschaft.app.template.controller.TeamModuleController|4|4
 HTTP|com.mannschaft.app.template.controller.TemplateController|3|3

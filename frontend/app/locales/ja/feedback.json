@@ -29,7 +29,6 @@
     "submitter": "送信者",
     "votes": "賛同数",
     "status": {
-      "NEW": "新規",
       "OPEN": "未対応",
       "IN_PROGRESS": "対応中",
       "RESPONDED": "回答済み",

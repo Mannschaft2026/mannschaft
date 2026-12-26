@@ -34,9 +34,35 @@
         "periodStartRequired": "시작일을 입력하세요",
         "periodEndRequired": "종료일을 입력하세요",
         "periodEndBeforeStart": "종료일은 시작일 이후여야 합니다",
-        "optionsLoading": "선택지를 불러오는 중입니다", "optionsError": "선택지를 불러오지 못했습니다", "retryOptions": "다시 시도", "organizationScope": "조직 전체", "projectScope": "프로젝트 범위", "organizationProjects": "조직 프로젝트", "teamProjects": "선택한 팀 프로젝트", "selectPlaceholder": "선택하세요", "noProject": "프로젝트 없음", "previousPage": "이전", "nextPage": "다음", "optionsRequired": "필수 선택지를 선택하세요", "noFiscalYears": "선택 가능한 회계연도가 없습니다", "noCategories": "이 회계연도에 선택 가능한 비용 항목이 없습니다", "noProjects": "조건에 맞는 프로젝트가 없습니다"
+        "optionsLoading": "선택지를 불러오는 중입니다",
+        "optionsError": "선택지를 불러오지 못했습니다",
+        "retryOptions": "다시 시도",
+        "organizationScope": "조직 전체",
+        "projectScope": "프로젝트 범위",
+        "organizationProjects": "조직 프로젝트",
+        "teamProjects": "선택한 팀 프로젝트",
+        "selectPlaceholder": "선택하세요",
+        "noProject": "프로젝트 없음",
+        "previousPage": "이전",
+        "nextPage": "다음",
+        "optionsRequired": "필수 선택지를 선택하세요",
+        "noFiscalYears": "선택 가능한 회계연도가 없습니다",
+        "noCategories": "이 회계연도에 선택 가능한 비용 항목이 없습니다",
+        "noProjects": "조건에 맞는 프로젝트가 없습니다"
       },
-      "categoryType": { "INCOME": "수입", "EXPENSE": "지출" }, "optionStatus": { "ACTIVE": "진행 중", "COMPLETED": "완료", "ARCHIVED": "보관됨" }, "fiscalYearStatus": { "OPEN": "진행 중", "CLOSED": "마감" },
+      "categoryType": {
+        "INCOME": "수입",
+        "EXPENSE": "지출"
+      },
+      "optionStatus": {
+        "ACTIVE": "진행 중",
+        "COMPLETED": "완료",
+        "ARCHIVED": "보관됨"
+      },
+      "fiscalYearStatus": {
+        "OPEN": "진행 중",
+        "CLOSED": "마감"
+      },
       "empty": "등록된 할당이 없습니다",
       "loadError": "할당 목록 불러오기 실패",
       "createSuccess": "할당을 생성했습니다",
@@ -44,7 +70,8 @@
       "updateSuccess": "할당을 업데이트했습니다",
       "updateError": "할당 업데이트에 실패했습니다（낙관적 잠금 충돌 가능성）",
       "deleteSuccess": "할당을 삭제했습니다",
-      "deleteError": "할당 삭제에 실패했습니다"
+      "deleteError": "할당 삭제에 실패했습니다",
+      "correctionMark": "마감 후 정정: {amount}"
     },
     "confirmedConsumption": {
       "column": "확정됨",
@@ -70,7 +97,10 @@
       "releaseError": "확정된 소화를 해제하지 못했습니다",
       "loadError": "확정된 소화를 불러오지 못했습니다",
       "close": "닫기",
-      "deleteBlocked": "확정된 소화가 {count}건 남아 있어 이대로는 삭제할 수 없습니다. 먼저 '확정된 소화 보기'에서 해제하세요."
+      "deleteBlocked": "확정된 소화가 {count}건 남아 있어 이대로는 삭제할 수 없습니다. 먼저 '확정된 소화 보기'에서 해제하세요.",
+      "closedAmount": "마감 시점 금액",
+      "correctionTotal": "마감 후 누계",
+      "correctedAmount": "정정 후 금액"
     },
     "consumption": {
       "openSummary": "소화 내역",
@@ -92,7 +122,8 @@
       "byUserHidden": "권한이 없어 사용자별 내역을 표시할 수 없습니다",
       "planned": "예정액",
       "confirmed": "확정액",
-      "byUser": "개인별 소화 내역"
+      "byUser": "개인별 소화 내역",
+      "addedBreakdown": "마감 후 추가 {count}건 / {amount} 포함"
     },
     "threshold": {
       "warn80": "예산이 80%에 도달했습니다",
@@ -197,7 +228,7 @@
     },
     "failedEvent": {
       "title": "실패 이벤트 관리",
-      "subtitle": "알림 실패/훅 실패 확인 + 개별 재실행 + 수동 보정 완료 마크",
+      "subtitle": "알림 등 자동 처리에 실패한 내용을 확인하고, 개별 재실행하거나 수동 보정 완료로 표시할 수 있습니다",
       "id": "ID",
       "eventType": "종류",
       "sourceId": "대상 ID",
@@ -216,6 +247,16 @@
       "retrySuccess": "실패 이벤트를 재실행했습니다",
       "retryError": "실패 이벤트 재실행에 실패했습니다",
       "retryConflict": "현재 상태에서는 이 재시도를 적용할 수 없습니다. 갱신된 목록을 확인하세요.",
+      "retryFailed": "재실행에 실패했습니다. 목록에서 상태를 확인하세요. 해결되지 않으면 ID와 함께 문의해 주세요.",
+      "retryExhausted": "재실행에 실패했습니다. 재시도 상한에 도달하여 자동 재시도가 중지되었습니다.",
+      "retryProcessing": "재실행을 처리 중입니다. 잠시 후 화면을 다시 열어 상태를 확인하세요.",
+      "retryManualResolved": "이 이벤트는 수동 보정 완료 상태입니다. 이번 재실행 결과는 기록되지 않았습니다.",
+      "retryAlreadySucceeded": "이 이벤트는 이미 재실행에 성공했습니다.",
+      "resolveDescription": "다른 방법으로 대응을 마쳤을 때 사용합니다. 눌러도 신청이 생성되거나 알림이 전송되지 않습니다.",
+      "resultUnknown": "결과를 확인하지 못했습니다. 목록에서 상태를 확인하세요.",
+      "latestStateUnknown": "최신 상태를 확인하지 못했습니다. 화면을 다시 열어 확인하세요.",
+      "rowFilteredOut": "현재 필터에는 해당 항목이 표시되지 않습니다. 필터를 '전체'로 되돌려 상태를 확인하세요.",
+      "reload": "새로고침",
       "resolveSuccess": "실패 이벤트를 보정 완료로 마크했습니다",
       "resolveError": "실패 이벤트 마크에 실패했습니다",
       "loadError": "실패 이벤트 목록 불러오기 실패",
@@ -240,7 +281,7 @@
         "CONSUMPTION_RECORD": "시프트 소비 실적 기록에 실패했습니다. 문의 시 ID를 알려 주세요.",
         "CONSUMPTION_CANCEL": "시프트 소비 실적 취소에 실패했습니다. 문의 시 ID를 알려 주세요.",
         "THRESHOLD_ALERT": "임계값 알림 처리에 실패했습니다. 재실행할 수 있습니다. 해결되지 않으면 ID와 함께 문의해 주세요.",
-        "WORKFLOW_START": "승인 흐름 시작에 실패했습니다. 재실행할 수 있습니다. 해결되지 않으면 ID와 함께 문의해 주세요.",
+        "WORKFLOW_START": "승인 흐름 시작에 실패했습니다. 승인 워크플로 템플릿이 활성 상태인지 확인한 뒤 재실행해 주세요. 해결되지 않으면 ID와 함께 문의해 주세요.",
         "NOTIFICATION_SEND": "알림 전송에 실패했습니다. 재실행할 수 있습니다. 해결되지 않으면 ID와 함께 문의해 주세요.",
         "MONTHLY_CLOSE": "기간 마감에 실패했습니다. 자동으로 재시도되지 않습니다. 마감일 설정과 기간 상태를 확인한 뒤 월 마감을 다시 실행하세요. 해결되지 않으면 ID와 함께 문의하세요.",
         "UNKNOWN": "처리에 실패했습니다. 문의 시 ID를 알려 주세요."
@@ -280,9 +321,14 @@
       "notClosed": "이 달은 아직 마감되지 않았습니다. 월 마감 후에 미계상 근무를 확인할 수 있습니다.",
       "conflictRetry": "다른 관리자가 이 마감 기간을 정정하여 목록과 정정 번호를 다시 불러왔습니다. 내용을 확인한 후 다시 추가하세요.",
       "rateChanged": "근무일의 시급 기본값이 {rate}엔으로 바뀌었습니다. 입력한 시급이 맞는지 확인한 후 추가하세요.",
-      "conflictGone": "이 근무는 다른 작업으로 이미 계상되어 추가하지 않았습니다.",
+      "conflictGone": "해당 근무가 미계상 목록에서 빠져 추가를 중단했습니다.",
+      "lostResult": "직전에 전송한 이 근무의 추가는 등록된 뒤 취소되었을 수 있습니다. 마감 및 정정 이력을 확인한 후 추가해 주세요.",
+      "maybeRegistered": "직전 전송으로 이 근무가 이미 등록되었을 수 있습니다. 마감 및 정정 이력에서 확인해 주세요.",
+      "latestChanged": "다른 작업으로 이 근무 내용이 변경되었습니다. 최신 내용을 확인해 주세요.",
+      "latestValues": "최신 값: 근무일 {date} / 시간 {hours} / 시급 {rate}",
       "monthLabel": "마감 대상 월",
-      "monthHint": "여러 달에 걸친 배정은 월별로 마감됩니다. 마감된 월을 선택해 주세요."
+      "monthHint": "여러 달에 걸친 배정은 월별로 마감됩니다. 마감된 월을 선택해 주세요.",
+      "descriptionViewOnly": "월 마감 후 이 배정의 근무인데 계상되지 않은 근무입니다(재공개에서 건너뛴 분 포함). 조회 전용 권한이므로 계상은 예산 관리자가 합니다."
     },
     "closingDay": {
       "title": "마감일 설정",
@@ -317,6 +363,103 @@
       "select": "마감할 기간",
       "empty": "마감할 수 있는 기간이 없습니다",
       "notEnded": "미종료"
+    },
+    "corrections": {
+      "title": "마감 및 정정 이력",
+      "open": "마감 및 정정 이력",
+      "periodLabel": "마감 기간",
+      "notClosed": "이 기간은 아직 마감되지 않았습니다. 월 마감 후에 정정과 이력을 확인할 수 있습니다.",
+      "invalidTarget": "지정한 배정 또는 마감 월이 올바르지 않습니다. 배정 목록에서 다시 열어 주세요.",
+      "viewOnly": "조회 전용 권한입니다. 정정과 취소는 예산 관리자가 합니다.",
+      "originalSection": "마감 시점",
+      "afterSection": "마감 후",
+      "totalSection": "정정 후 합계",
+      "originalAmount": "마감 시점 금액",
+      "lineCount": "명세 건수",
+      "closedAt": "마감 일시",
+      "closeActor": "마감 작업자",
+      "closeActorKind": {
+        "MANUAL": "수동",
+        "BATCH": "자동 처리",
+        "UNKNOWN": "알 수 없음"
+      },
+      "addedCount": "마감 후 추가 건수",
+      "addedAmount": "마감 후 추가 금액",
+      "addedIsBreakdown": "추가 금액은 정정 누계의 내역입니다.",
+      "correctionDeltaTotal": "정정 누계",
+      "postedTotal": "정정 후 합계",
+      "linesTitle": "현재 명세",
+      "linesEmpty": "이 마감 기간의 명세가 없습니다",
+      "addedBadge": "마감 후 추가",
+      "cancelledBadge": "취소됨",
+      "periodUnknown": "어느 마감 기간의 명세인지 특정할 수 없어 조작할 수 없습니다.",
+      "modify": "정정",
+      "cancelLine": "계상 취소",
+      "reverse": "이 정정 취소",
+      "historyTitle": "정정 이력",
+      "historyEmpty": "마감 후 정정이 없습니다",
+      "valuesHidden": "권한이 없어 건별 시간, 시급, 금액을 표시할 수 없습니다",
+      "kind": {
+        "ADD": "추가",
+        "MODIFY": "정정",
+        "CANCEL": "취소",
+        "REVERSAL": "정정 취소"
+      },
+      "actor": "작업자",
+      "delta": "월 합계 증감",
+      "hours": "시간",
+      "rate": "시급",
+      "amount": "금액",
+      "reason": "사유",
+      "content": "적요",
+      "visibilityNote": "입력한 사유는 예산 조회자에게도 표시됩니다.",
+      "dialogTitle": {
+        "MODIFY": "근무 정정",
+        "CANCEL": "계상 취소",
+        "REVERSE": "정정 취소"
+      },
+      "submitLabel": {
+        "MODIFY": "정정 등록",
+        "CANCEL": "계상 취소하기",
+        "REVERSE": "이 정정 취소"
+      },
+      "effect": {
+        "MODIFY": "이 근무의 시간·시급을 고쳐 이 달 예산의 계상 금액에 반영합니다.",
+        "CANCEL": "이 근무를 이 달 예산 계상에서 제외합니다. 직전 정정을 되돌리려면 정정 이력의 \"이 정정 취소\"를 사용해 주세요.",
+        "REVERSE": "이 정정을 취소하고 정정하기 전 상태로 되돌립니다."
+      },
+      "amountChange": "이 명세의 금액: 현재 {current} → 등록 후 {next}",
+      "close": "닫기",
+      "done": {
+        "MODIFY": "정정을 등록했습니다",
+        "CANCEL": "계상을 취소했습니다",
+        "REVERSE": "정정을 취소했습니다"
+      },
+      "submitError": "정정 등록에 실패했습니다",
+      "unknownResult": "등록되었는지 확인할 수 없습니다. 같은 내용으로 다시 등록할 수 있습니다(중복 등록되지 않습니다).",
+      "conflictRetry": "다른 작업으로 이 마감 기간이 변경되어 최신 내용을 다시 읽었습니다. 확인한 후 다시 조작해 주세요.",
+      "unstable": "불러오는 동안 정정이 계속되어 내용을 확정하지 못했습니다. 잠시 후 다시 불러와 주세요.",
+      "reloadFailed": "최신 내용을 불러오지 못했습니다. 표시가 오래되었을 수 있어 다시 불러올 때까지 조작할 수 없습니다.",
+      "reload": "다시 불러오기",
+      "errors": {
+        "HOURS_INVALID": "시간은 0보다 크고 999.99 이하로 입력해 주세요",
+        "RATE_INVALID": "시급은 0 이상 99999999.99 이하로 입력해 주세요",
+        "REASON_REQUIRED": "사유를 입력해 주세요",
+        "REASON_TOO_LONG": "사유는 500자 이내로 입력해 주세요",
+        "UNCHANGED": "시간이나 시급을 변경해 주세요",
+        "AMOUNT_TOO_LARGE": "시간×시급 금액은 9,999,999,999.99엔 이하여야 합니다"
+      },
+      "registeredButSuperseded": "등록은 완료되었지만 이후에 다른 정정이 반영되었습니다",
+      "registeredButUnverified": "등록은 완료되었지만 최신 상태는 확인하지 못했습니다",
+      "targetGone": "열어 둔 대상이 다른 작업으로 변경되어 조작할 수 없게 되어 창을 닫았습니다.",
+      "latestChanged": "다른 작업으로 이 명세가 변경되었습니다. 최신 내용을 확인해 주세요.",
+      "latestValues": "최신 값: 시간 {hours} / 시급 {rate} / 상태 {status}",
+      "confirmLatest": "최신 내용을 확인했습니다",
+      "lineStatus": {
+        "CONFIRMED": "계상됨",
+        "CANCELLED": "취소됨",
+        "ABSENT": "추가 취소됨"
+      }
     }
   }
 }

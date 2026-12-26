@@ -5,6 +5,7 @@ const route = useRoute()
 const orgSlug = String(route.params.slug)
 const safetyApi = useSafetyCheckApi()
 const notification = useNotification()
+const { t } = useI18n()
 const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSlug)
 const { formatDateTime } = useDatetime()
 
@@ -39,7 +40,7 @@ async function loadChecks() {
     })
     checks.value = res.data as SafetyCheck[]
   } catch {
-    notification.error('安否確認の取得に失敗しました')
+    notification.error(t('safetyCheck.load_failed'))
     checks.value = []
     loadFailed.value = true
   } finally {
@@ -60,11 +61,11 @@ onMounted(async () => {
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="安否確認" />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <PageHeader :title="$t('safetyCheck.title')" />
       <Button
         v-if="isAdminOrDeputy"
-        label="安否確認を発動"
+        :label="$t('safetyCheck.start')"
         icon="pi pi-exclamation-triangle"
         severity="danger"
         @click="showTriggerDialog = true"
@@ -92,22 +93,23 @@ onMounted(async () => {
           >
             <div class="flex items-center justify-between">
               <p class="text-sm font-medium">
-                <span v-if="check.isDrill" class="text-yellow-600">【訓練】</span>
+                <span v-if="check.isDrill" class="text-yellow-600">{{ $t('safetyCheck.drill') }}</span>
                 {{ check.title }}
               </p>
               <Tag
-                :value="check.status === 'ACTIVE' ? '受付中' : '終了'"
+                class="shrink-0 whitespace-nowrap"
+                :value="check.status === 'ACTIVE' ? $t('safetyCheck.active') : $t('safetyCheck.closed')"
                 :severity="check.status === 'ACTIVE' ? 'danger' : 'secondary'"
                 rounded
               />
             </div>
             <div class="mt-1 flex items-center gap-3 text-xs text-surface-500">
               <span>{{ formatDateTime(check.createdAt) }}</span>
-              <span>回答率: {{ Math.round(check.responseStats.responseRate) }}%</span>
+              <span>{{ $t('safetyCheck.list_rate', { rate: Math.round(check.responseStats.responseRate) }) }}</span>
             </div>
           </div>
         </div>
-        <DashboardEmptyState v-else icon="pi pi-shield" message="安否確認の履歴はありません" />
+        <DashboardEmptyState v-else icon="pi pi-shield" :message="$t('safetyCheck.empty')" />
       </div>
 
       <!-- 詳細パネル -->
@@ -116,7 +118,7 @@ onMounted(async () => {
           <SafetyResultsDashboard :check-id="selectedCheckId" />
         </SectionCard>
         <SectionCard v-else>
-          <DashboardEmptyState icon="pi pi-shield" message="安否確認を選択してください" />
+          <DashboardEmptyState icon="pi pi-shield" :message="$t('safetyCheck.select')" />
         </SectionCard>
       </div>
     </div>

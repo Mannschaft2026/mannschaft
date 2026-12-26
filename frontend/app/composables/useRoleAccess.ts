@@ -22,6 +22,12 @@ interface EffectivePermissions {
    * SYSTEM_ADMIN 単独は false、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は true。旧 BE は返さない（undefined）。
    */
   scopeAdminOrDeputy?: boolean
+  /**
+   * 対象チームの予約を管理できるか（BE の ReservationManageAccessGate#canManage と同じ値。CMP-261225-0240）。
+   * ADMIN、または MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN で、かつチームに在籍する有効な人。
+   * 返さない旧 BE・組織スコープでは undefined。
+   */
+  canManageReservations?: boolean
 }
 
 export function useRoleAccess(
@@ -37,6 +43,8 @@ export function useRoleAccess(
   const canGrantFromApi = ref<boolean | null>(null)
   const voteCreationAccess = shallowRef<{ scopeId: string; allowed: boolean } | null>(null)
   const scopeAdminOrDeputyFromApi = ref<boolean | null>(null)
+  /** 予約の管理可否（BE の門の値）。取得したスコープと組で持ち、別スコープの値を使わない。 */
+  const manageReservationsAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
   const loading = ref(false)
   /**
    * ロール解決が完了したか（成功・失敗いずれでも true）。roleName=null は「読込中」「未所属」
@@ -101,6 +109,10 @@ export function useRoleAccess(
           allowed: response.data.canCreateVoteSession ?? isScopeAdmin.value,
         }
         scopeAdminOrDeputyFromApi.value = response.data.scopeAdminOrDeputy ?? null
+        manageReservationsAccess.value = {
+          scopeId: requestedId,
+          allowed: typeof response.data.canManageReservations === 'boolean' ? response.data.canManageReservations : null,
+        }
       }
       result = { ok: true }
     }
@@ -115,6 +127,7 @@ export function useRoleAccess(
         canGrantFromApi.value = null
         voteCreationAccess.value = null
         scopeAdminOrDeputyFromApi.value = null
+        manageReservationsAccess.value = null
       }
       result = { ok: false, error }
     }
@@ -157,6 +170,15 @@ export function useRoleAccess(
     return !loading.value && access !== null && access.scopeId === resolvedId.value && access.allowed
   })
 
+  /**
+   * BE が返した予約の管理可否（CMP-261225-0240）。返さない旧 BE、未取得、取得失敗、別スコープの値は null。
+   * 判定は useReservationPermission が行う（null のときだけロールと権限の式で代用する）。
+   */
+  const canManageReservationsFromApi = computed<boolean | null>(() => {
+    const access = manageReservationsAccess.value
+    return access !== null && access.scopeId === resolvedId.value ? access.allowed : null
+  })
+
   const isAdminOrDeputy = computed(() =>
     isAdmin.value || roleName.value === 'DEPUTY_ADMIN',
   )
@@ -194,6 +216,7 @@ export function useRoleAccess(
     canGrantFromApi.value = null
     voteCreationAccess.value = null
     scopeAdminOrDeputyFromApi.value = null
+    manageReservationsAccess.value = null
     roleResolved.value = false
     roleLoadFailed.value = false
     loading.value = false
@@ -221,6 +244,7 @@ export function useRoleAccess(
     isScopeAdmin,
     canGrantAdminOnlyPermissions,
     canCreateVoteSession,
+    canManageReservationsFromApi,
     canGrantAdminOnlyPermissionsConfirmed: computed(() => !loading.value && roleResolved.value && !roleLoadFailed.value && canGrantFromApi.value === true),
     isAdminOrDeputy,
     canManageScope,

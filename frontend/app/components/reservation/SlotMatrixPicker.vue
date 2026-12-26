@@ -38,8 +38,8 @@ const props = defineProps<{
   teamId: string
   /** 予約枠の日付・現在時刻判定に使うチーム基準タイムゾーン。 */
   teamTimezone?: string
-  /** 管理者（ADMIN）か否か。空状態の文言・管理CTAの出し分けに使う。 */
-  isAdmin: boolean
+  /** 予約を管理できるか（ADMIN・MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN。CMP-261225-0240）。空状態の文言・管理CTAの出し分けに使う。 */
+  canManageReservation: boolean
   /** シェル配下の予約タブからだけ true。枠グリッド（主取得）が 403/404 なら共通の「見つかりません」へ（CMP-261125-1108） */
   scopeNotFoundOnDenied?: boolean
 }>()
@@ -756,10 +756,10 @@ defineExpose({
     <DashboardEmptyState
       v-if="!loading && !hasLines"
       icon="pi pi-list"
-      :message="isAdmin ? t('reservation.empty.book.admin_no_lines') : t('reservation.empty.book.member_no_lines')"
-      :sub-message="isAdmin ? t('reservation.empty.book.admin_no_lines_hint') : t('reservation.empty.book.member_no_lines_hint')"
+      :message="canManageReservation ? t('reservation.empty.book.admin_no_lines') : t('reservation.empty.book.member_no_lines')"
+      :sub-message="canManageReservation ? t('reservation.empty.book.admin_no_lines_hint') : t('reservation.empty.book.member_no_lines_hint')"
     >
-      <template v-if="isAdmin" #action>
+      <template v-if="canManageReservation" #action>
         <Button
           :label="t('reservation.button.go_to_line_manage')"
           icon="pi pi-arrow-right"
@@ -786,10 +786,10 @@ defineExpose({
       v-else-if="!hasSlots"
       icon="pi pi-calendar-times"
       data-testid="matrix-no-slots-empty"
-      :message="isAdmin ? t('reservation.empty.book.admin_no_slots') : t('reservation.empty.book.member_no_slots')"
-      :sub-message="isAdmin ? t('reservation.empty.book.admin_no_slots_hint') : t('reservation.empty.book.member_no_slots_hint')"
+      :message="canManageReservation ? t('reservation.empty.book.admin_no_slots') : t('reservation.empty.book.member_no_slots')"
+      :sub-message="canManageReservation ? t('reservation.empty.book.admin_no_slots_hint') : t('reservation.empty.book.member_no_slots_hint')"
     >
-      <template v-if="isAdmin" #action>
+      <template v-if="canManageReservation" #action>
         <Button
           :label="t('reservation.button.manage_slots')"
           icon="pi pi-cog"
@@ -868,7 +868,7 @@ defineExpose({
     <ReservationWaitlistDialog
       v-model:visible="waitlistDialogVisible"
       :team-id="props.teamId"
-      :is-admin="props.isAdmin"
+      :can-manage-reservation="props.canManageReservation"
       :resource-name="resourceName"
       :context="waitlistContext"
       :registered-slot-ids="myWaitlistSlotIds"

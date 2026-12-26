@@ -9,8 +9,6 @@ import com.mannschaft.app.moderation.entity.ModerationAppealEntity;
 import com.mannschaft.app.moderation.repository.ModerationAppealRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -130,17 +128,6 @@ public class ModerationAppealService {
 
         log.info("異議申立てレビュー: id={}, newStatus={}, reviewerId={}", id, newStatus, reviewerId);
         return mapper.toAppealResponse(appeal);
-    }
-
-    /**
-     * 異議申立て一覧を取得する（ページング付き）。
-     *
-     * @param pageable ページング情報
-     * @return ページング済み異議申立て一覧
-     */
-    public Page<AppealResponse> getAppeals(Pageable pageable) {
-        return appealRepository.findAllByOrderByCreatedAtDesc(pageable)
-                .map(mapper::toAppealResponse);
     }
 
     /**

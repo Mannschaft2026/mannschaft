@@ -6,6 +6,7 @@ import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.gdpr.GdprErrorCode;
+import com.mannschaft.app.gdpr.dto.DataExportResponse;
 import com.mannschaft.app.gdpr.dto.UserEmailInfo;
 import com.mannschaft.app.gdpr.entity.DataExportEntity;
 import com.mannschaft.app.gdpr.repository.DataExportRepository;
@@ -67,10 +68,10 @@ public class DataExportService {
      *
      * @param userId     対象ユーザーID
      * @param categories 収集カテゴリ（nullまたは空=全カテゴリ）
-     * @return 作成されたDataExportEntity
+     * @return 作成されたエクスポートの受付状態
      */
     @Transactional
-    public DataExportEntity requestExport(Long userId, Set<String> categories) {
+    public DataExportResponse requestExport(Long userId, Set<String> categories) {
         // レートリミットチェック: 24時間以内にCOMPLETEDまたはPROCESSINGが存在すればエラー
         Optional<DataExportEntity> latest = dataExportRepository
                 .findTopByUserIdOrderByCreatedAtDesc(userId);
@@ -95,7 +96,7 @@ public class DataExportService {
                 .categories(categoriesStr)
                 .progressPercent(0)
                 .build();
-        return dataExportRepository.save(entity);
+        return toResponse(dataExportRepository.save(entity));
     }
 
     /**
@@ -215,11 +216,28 @@ public class DataExportService {
      * 最新エクスポートのステータスを返す。
      *
      * @param userId 対象ユーザーID
-     * @return DataExportEntity
+     * @return 最新エクスポートの状態
      */
-    public DataExportEntity getExportStatus(Long userId) {
+    public DataExportResponse getExportStatus(Long userId) {
         return dataExportRepository.findTopByUserIdOrderByCreatedAtDesc(userId)
+                .map(this::toResponse)
                 .orElseThrow(() -> new BusinessException(GdprErrorCode.GDPR_003));
+    }
+
+    /**
+     * DataExportEntity を DataExportResponse に変換する。
+     */
+    private DataExportResponse toResponse(DataExportEntity entity) {
+        return DataExportResponse.builder()
+                .exportId(entity.getId())
+                .status(entity.getStatus())
+                .progressPercent(entity.getProgressPercent())
+                .currentStep(entity.getProgressStep())
+                .fileSizeBytes("COMPLETED".equals(entity.getStatus()) ? entity.getFileSize() : null)
+                .expiresAt("COMPLETED".equals(entity.getStatus()) ? entity.getExpiresAt() : null)
+                .createdAt(entity.getCreatedAt())
+                .completedAt(entity.getCompletedAt())
+                .build();
     }
 
     /**

@@ -96,6 +96,85 @@ class MonthlyCloseCorrectionThresholdEntryIT extends MonthlyCloseCorrectionTestB
         assertThat(alertCount(allocationId)).as("再試行でも未訂正のキャッシュ（100%）で警告を発火してはならない").isZero();
     }
 
+    // ───────── #4559 検分1回目 所見6: 実際の締め→減額訂正を通す（手動・バッチ） ─────────
+
+    @Autowired private com.mannschaft.app.budget.repository.BudgetConfigRepository overLimitConfigs;
+    @Autowired private com.mannschaft.app.workflow.repository.WorkflowTemplateRepository templates;
+    @Autowired private com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository templateSteps;
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "バッチ={0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @DisplayName("締め→減額訂正で58%になっても、保存済み警告の WORKFLOW_START は1件起票して結び付ける")
+    void 訂正後も保存済み警告へ起票する(boolean batch) throws Exception {
+        Long allocationId = allocation("10000");
+        planned(allocationId, workerId, "1200", "4");
+        planned(allocationId, workerId, "1300", "4");
+        closeJune();
+        Long templateId = overLimitTemplate();
+        jdbc.update("INSERT INTO budget_threshold_alerts (allocation_id, threshold_percent, triggered_at, "
+                + "consumed_amount_at_trigger, notified_user_ids, publication_owned) VALUES (?, 100, ?, 10000, '[]', FALSE)",
+                allocationId, java.time.LocalDateTime.of(2026, 6, 30, 0, 0));
+        Long alertId = jdbc.queryForObject("SELECT id FROM budget_threshold_alerts WHERE allocation_id = ? "
+                + "AND threshold_percent = 100", Long.class, allocationId);
+        Long lineA = consumptionIdOf(allocationId, "1200");
+        postCorrection(adminId, allocationId, modify(lineA, "0.5", "1200", 0, "退勤打刻の誤り"))
+                .andExpect(MockMvcResultMatchers.status().isCreated());
+        Long eventId = failedEvent(ShiftBudgetFailedEventType.WORKFLOW_START, alertId, "{\"allocation_id\":"
+                + allocationId + ",\"alert_id\":" + alertId + ",\"workflow_id\":" + templateId + "}");
+
+        retry(eventId, batch);
+
+        assertThat(jdbc.queryForList("SELECT id FROM workflow_requests WHERE source_type = 'BUDGET_THRESHOLD_ALERT' "
+                + "AND source_id = ?", Long.class, alertId)).hasSize(1).containsExactly(jdbc.queryForObject(
+                "SELECT workflow_request_id FROM budget_threshold_alerts WHERE id = ?", Long.class, alertId));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "バッチ={0}")
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @DisplayName("締め→減額訂正で88%の割当は、THRESHOLD_ALERT の再試行が80%だけを発火する（未訂正の100%では判定しない）")
+    void 訂正後の金額で再試行を判定する(boolean batch) throws Exception {
+        Long allocationId = allocation("10000");
+        planned(allocationId, workerId, "1200", "4");
+        planned(allocationId, workerId, "1300", "4");
+        closeJune();
+        Long lineA = consumptionIdOf(allocationId, "1200");
+        postCorrection(adminId, allocationId, modify(lineA, "3", "1200", 0, "退勤打刻の誤り"))
+                .andExpect(MockMvcResultMatchers.status().isCreated());
+        // 訂正の入口が作った警告を消し、再試行の判定そのものを観測する
+        jdbc.update("DELETE FROM budget_threshold_alerts WHERE allocation_id = ?", allocationId);
+        Long eventId = failedEvent(ShiftBudgetFailedEventType.THRESHOLD_ALERT, allocationId, "{}");
+
+        retry(eventId, batch);
+
+        assertThat(jdbc.queryForList("SELECT threshold_percent FROM budget_threshold_alerts WHERE allocation_id = ? "
+                + "ORDER BY threshold_percent", Integer.class, allocationId)).containsExactly(80);
+    }
+
+    private void retry(Long eventId, boolean batch) throws Exception {
+        if (batch) {
+            new ShiftBudgetRetryBatchJob(failedEventRepository, retryExecutor).run();
+        } else {
+            mvc.perform(as(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                            .post("/api/v1/shift-budget/failed-events/{id}/retry", eventId), adminId, orgId))
+                    .andExpect(MockMvcResultMatchers.status().isOk());
+        }
+        assertThat(jdbc.queryForObject("SELECT status FROM shift_budget_failed_events WHERE id = ?", String.class,
+                eventId)).isEqualTo("SUCCEEDED");
+    }
+
+    private Long overLimitTemplate() {
+        Long templateId = templates.save(com.mannschaft.app.workflow.entity.WorkflowTemplateEntity.builder()
+                .scopeType("ORGANIZATION").scopeId(orgId).name("超過承認").createdBy(adminId).build()).getId();
+        templateSteps.save(com.mannschaft.app.workflow.entity.WorkflowTemplateStepEntity.builder()
+                .templateId(templateId).stepOrder(1).name("予算責任者")
+                .approvalType(com.mannschaft.app.workflow.ApprovalType.ALL)
+                .approverType(com.mannschaft.app.workflow.ApproverType.USER)
+                .approverUserIds("[" + adminId + "]").build());
+        overLimitConfigs.save(com.mannschaft.app.budget.entity.BudgetConfigEntity.builder()
+                .scopeType("ORGANIZATION").scopeId(orgId).overLimitWorkflowId(templateId).build());
+        return templateId;
+    }
+
     /** 予算 10000円・当月 10000円（100%）を締め、4200円減額訂正して当月 5800円（58%）にした割当。キャッシュは 100% のまま。 */
     private Long reducedTo58Percent() throws Exception {
         Long allocationId = allocation("10000");

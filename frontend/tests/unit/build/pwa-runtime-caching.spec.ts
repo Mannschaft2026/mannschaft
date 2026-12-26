@@ -32,4 +32,15 @@ describe('PWA ランタイムキャッシュ（CMP-261218-1621）', () => {
     expect(firstHandler(rules, 'https://example.com/api/v1/public/blog-posts/123')).toBe('NetworkFirst')
     expect(firstHandler(rules, 'https://example.com/api/v1/public/blog-posts/123/comments-extra')).toBe('NetworkFirst')
   })
+
+  // 陣 A4-7 T8b（CMP-261217-2355）: 表示版を返す GET は、キャッシュから応答されない。
+  it.each([
+    'teams/a/modules', 'teams/a/modules/catalog', 'organizations/a/modules', 'organizations/a/modules/catalog',
+    'notification-type-preferences', 'permissions', 'teams/a/permission-groups', 'organizations/a/permission-groups',
+    'admin/permission-groups', 'admin/member-permissions?scopeType=TEAM&scopeId=1',
+    'teams/a/feature-display-policies', 'organizations/a/feature-display-policies',
+  ])('表示版を返す %s は先勝ちの規則が NetworkOnly', async (path) => {
+    const rules = await loadRules()
+    expect(firstHandler(rules, `https://example.com/api/v1/${path}`)).toBe('NetworkOnly')
+  })
 })

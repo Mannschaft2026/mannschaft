@@ -4,6 +4,8 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
+import com.mannschaft.app.common.featuregate.FeatureGateErrorCode;
 import com.mannschaft.app.template.FeatureDisplayCatalog;
 import com.mannschaft.app.template.FeatureDisplayScope;
 import com.mannschaft.app.template.dto.FeatureDisplayPoliciesResponse;
@@ -27,10 +29,11 @@ public class ScopeFeatureDisplayPolicyService {
     private final ScopeFeatureDisplayPolicyRepository repository;
     private final ScopeFeatureDisplayPolicyWriter writer;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ExtendedScopeView extendedScopeView;
 
     public FeatureDisplayPoliciesResponse getSettings(Long actor, FeatureDisplayScope scope, Long scopeId) {
         checkReadAccess(actor, scope, scopeId);
-        return response(scope, snapshot(repository.findByScopeTypeAndScopeId(scope, scopeId)));
+        return visible(scope, response(scope, snapshot(repository.findByScopeTypeAndScopeId(scope, scopeId))));
     }
 
     public FeatureDisplayPoliciesResponse updateSettings(Long actor, FeatureDisplayScope scope, Long scopeId,
@@ -39,8 +42,29 @@ public class ScopeFeatureDisplayPolicyService {
         if (!accessControlService.isSystemAdmin(actor) && !accessControlService.isAdmin(actor, scopeId, scope.name())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
+        // 認可の後に表示版を照合し、次に閉鎖を判定する（SYSTEM_ADMIN にも効く）。拒否は全体で、1 件も保存しない。
+        extendedScopeView.requireMatch();
+        rejectClosedKeys(scope, request);
         validate(scope, request);
-        return writer.applyUpdates(actor, scope, scopeId, request.features());
+        return visible(scope, writer.applyUpdates(actor, scope, scopeId, request.features()));
+    }
+
+    /** 閉鎖中は範囲外キーを含む更新を拒否する。保存済みの値は消さない。 */
+    private void rejectClosedKeys(FeatureDisplayScope scope, UpdateFeatureDisplayPoliciesRequest request) {
+        if (request != null && request.features() != null && extendedScopeView.isClosed()
+                && request.features().stream().anyMatch(item -> item != null && item.featureKey() != null
+                        && FeatureDisplayCatalog.isExtendedScope(scope, item.featureKey()))) {
+            throw new BusinessException(FeatureGateErrorCode.FEATURE_GATE_001);
+        }
+    }
+
+    /** 閉鎖中の応答から範囲外キーを除く。保存値はそのまま残るので、再開すれば元の値が見える。 */
+    private FeatureDisplayPoliciesResponse visible(FeatureDisplayScope scope, FeatureDisplayPoliciesResponse response) {
+        if (!extendedScopeView.isClosed()) {
+            return response;
+        }
+        return new FeatureDisplayPoliciesResponse(response.features().stream()
+                .filter(item -> !FeatureDisplayCatalog.isExtendedScope(scope, item.featureKey())).toList());
     }
 
     private void checkReadAccess(Long actor, FeatureDisplayScope scope, Long scopeId) {

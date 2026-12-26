@@ -48,7 +48,7 @@ public class BlogPublicationReviewAccessGuard {
         if (!active) {
             throw new BusinessException(CmsErrorCode.PUBLICATION_REQUEST_NOT_FOUND);
         }
-        if (accessControlService.hasAdminOrPermissionInScope(userId, scopeId, scopeType,
+        if (accessControlService.hasAdminOrDelegatedPermissionInScope(userId, scopeId, scopeType,
                 BlogPostViewAccessGuard.MANAGE_CONTENT)) {
             return;
         }

@@ -3,7 +3,7 @@
  *
  * 提供する関数:
  * - CRUD:       listSchedules / getSchedule / createSchedule / updateSchedule / deleteSchedule / cancelSchedule / duplicateSchedule
- * - カテゴリ:   getCategories / createCategory
+ * - カテゴリ:   getCategories / createCategory / updateCategory / deleteCategory
  * - 招待:       getScheduleInvitations / acceptScheduleInvitation / rejectScheduleInvitation / confirmScheduleInvitation
  * - カレンダー: getCalendarMonth / getCalendarRange
  * - グローバル: remindSchedule
@@ -14,6 +14,8 @@
 import type { ScheduleInvitationResponse } from '~/types/schedule'
 import type { components } from '~/types/generated'
 
+type CreateEventCategoryRequest = components['schemas']['CreateEventCategoryRequest']
+type UpdateEventCategoryRequest = components['schemas']['UpdateEventCategoryRequest']
 type CalendarLayerResponse = components['schemas']['CalendarLayerResponse']
 type CalendarLayerUpdateRequest = components['schemas']['CalendarLayerUpdateRequest']
 
@@ -213,12 +215,21 @@ export function useScheduleCrud() {
   async function createCategory(
     scopeType: 'team' | 'organization',
     scopeId: string,
-    body: { name: string; color: string },
+    body: CreateEventCategoryRequest,
   ) {
     return api<{ data: unknown }>(`${buildBase(scopeType, scopeId)}/event-categories`, {
       method: 'POST',
       body,
     })
+  }
+
+  // 更新・削除はチーム・組織共通の入口（EventCategoryCommonController）。スコープ配下の URL は無い。
+  async function updateCategory(categoryId: number, body: UpdateEventCategoryRequest) {
+    return api<{ data: unknown }>(`/api/v1/event-categories/${categoryId}`, { method: 'PATCH', body })
+  }
+
+  async function deleteCategory(categoryId: number) {
+    return api(`/api/v1/event-categories/${categoryId}`, { method: 'DELETE' })
   }
 
   // === Global Schedule Actions ===
@@ -275,6 +286,8 @@ export function useScheduleCrud() {
     deleteMyCalendarLayer,
     getCategories,
     createCategory,
+    updateCategory,
+    deleteCategory,
     remindSchedule,
     getScheduleInvitations,
     acceptScheduleInvitation,

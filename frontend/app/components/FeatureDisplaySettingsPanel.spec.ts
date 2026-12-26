@@ -5,7 +5,8 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { reactive, ref } from 'vue'
 import FeatureDisplaySettingsPanel from './FeatureDisplaySettingsPanel.vue'
 
-const { save, refresh, loadPermissions, success } = vi.hoisted(() => ({
+const { save, refresh, loadPermissions, success, warn } = vi.hoisted(() => ({
+  warn: vi.fn(),
   save: vi.fn(),
   refresh: vi.fn(),
   loadPermissions: vi.fn(),
@@ -33,7 +34,7 @@ mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   save,
   refresh,
 }))
-mockNuxtImport('useNotification', () => () => ({ success }))
+mockNuxtImport('useNotification', () => () => ({ success, warn }))
 
 function render() {
   return mount(FeatureDisplaySettingsPanel, {
@@ -71,7 +72,19 @@ describe('FeatureDisplaySettingsPanel', () => {
     refresh.mockReset().mockResolvedValue(undefined)
     loadPermissions.mockReset().mockResolvedValue({ ok: true })
     success.mockReset()
+    warn.mockReset()
   })
+
+  it.each(['FEATURE_GATE_001', 'FEATURE_GATE_002', 'FEATURE_GATE_003'])(
+    '%s は取り直しを知らせ、古い内容の再試行は出さない（S11）', async (code) => {
+      save.mockRejectedValueOnce(Object.assign(new Error(code), { data: { error: { code } } }))
+      const wrapper = render()
+      await flushPromises()
+      await wrapper.get('[data-testid="feature-display-save"]').trigger('click')
+      await flushPromises()
+      expect(warn).toHaveBeenCalledWith('extended_scope.reloaded')
+      expect(wrapper.find('[data-testid="retry"]').exists()).toBe(false)
+    })
 
   it('独立2列を表示しfalse/trueを保存できる', async () => {
     const wrapper = render()

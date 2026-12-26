@@ -32,6 +32,13 @@ public class SlotTemplateResponse {
     Integer capacity;
     Long staffUserId;
     String staffName;
+    /**
+     * 担当者が今も担当スタッフになれるか（CMP-261216-1048 PR-3）。担当者がいれば真偽、担当者が null なら null。
+     * false のテンプレから生成される枠は担当なしになる（画面はこの値で警告を出す）。
+     */
+    @Schema(description = "担当者が今も担当スタッフになれるか。担当者がいれば true / false、担当者なしなら null。"
+            + "false のテンプレから生成される枠は担当なしになる", nullable = true)
+    Boolean staffAssignable;
     String title;
     BigDecimal price;
     String approvalMode;

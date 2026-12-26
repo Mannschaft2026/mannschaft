@@ -1,5 +1,5 @@
 import type { RouteLocationNormalized } from 'vue-router'
-import { GATE_FALLBACK_PATH, decideGate } from '~/constants/featureGates'
+import { GATE_FALLBACK_PATH, decideGate, type GateDecision } from '~/constants/featureGates'
 
 /**
  * 未公開機能の route 層隔離（Gate 基盤工事②）と、先行リリースの範囲外ルートの閉鎖（A4-1。CMP-261201-2347）。
@@ -103,42 +103,54 @@ export async function runFeatureGate(
   const nuxtApp = useNuxtApp()
   const t = (key: string): string => nuxtApp.$i18n.t(key)
 
-  // 範囲外ルートの閉鎖状態が未取得: 匿名で読める公開 API から取得する（SSR・未ログインでも）。
-  if (decision.action === 'ensure-closure') {
-    try {
-      await store.loadClosureState()
-    } catch (error) {
-      if (env.isServer) {
-        // SSR では判定をクライアントへ持ち越す（ハイドレーション時に本 middleware が再実行され、そこで取り直す）。
-        // 握りつぶさずサーバーログに残す。
-        console.error(
-          '[feature-gate] 先行リリースの閉鎖状態を SSR で取得できなかったため、判定をクライアントへ持ち越します',
-          error,
-        )
-        return
+  /**
+   * 閉鎖の判定を最優先で片付ける。閉鎖状態が未取得なら取り直し、閉鎖中なら 404 を投げる。
+   * 取得を挟むたびに呼ぶ（取得の途中で閉鎖状態が変わりうる）。`defer` は SSR で判定を持ち越すとき。
+   */
+  async function settleClosure(current: GateDecision): Promise<GateDecision | 'defer'> {
+    // 範囲外ルートの閉鎖状態が未取得: 匿名で読める公開 API から取得する（SSR・未ログインでも）。
+    // 2 回まで: 解決直後に取り直しが始まって未確定に戻ったら、その取得を待ち直す。
+    for (let attempt = 0; attempt < 2 && current.action === 'ensure-closure'; attempt++) {
+      try {
+        await store.loadClosureState()
+      } catch (error) {
+        if (env.isServer) {
+          // SSR では判定をクライアントへ持ち越す（ハイドレーション時に本 middleware が再実行され、そこで取り直す）。
+          // 握りつぶさずサーバーログに残す。
+          console.error(
+            '[feature-gate] 先行リリースの閉鎖状態を SSR で取得できなかったため、判定をクライアントへ持ち越します',
+            error,
+          )
+          return 'defer'
+        }
+        // クライアントでは取得失敗を閉鎖にも素通しにも倒さず、503 で正直に伝播する。
+        throw createError({
+          statusCode: 503,
+          statusMessage: t('featureGate.error.fetchFailedTitle'),
+          data: { body: t('featureGate.error.fetchFailedBody') },
+          cause: error,
+          fatal: true,
+        })
       }
-      // クライアントでは取得失敗を閉鎖にも素通しにも倒さず、503 で正直に伝播する。
+      current = evaluate()
+    }
+    // 取得が解決したのに閉鎖状態が確定しない異常系は fail-closed（閉鎖表示）で扱う。
+    if (current.action === 'ensure-closure') current = { action: 'deny-closed' }
+
+    // 閉鎖中: ロールの抜け道なく全画面の閉鎖表示（HTTP 404）。reason 以外の情報は載せない。
+    if (current.action === 'deny-closed') {
       throw createError({
-        statusCode: 503,
-        statusMessage: t('featureGate.error.fetchFailedTitle'),
-        data: { body: t('featureGate.error.fetchFailedBody') },
-        cause: error,
+        statusCode: 404,
         fatal: true,
+        data: { reason: 'FEATURE_DISABLED' },
       })
     }
-    decision = evaluate()
-    // 取得が解決したのに閉鎖状態が確定しない異常系は fail-closed（閉鎖表示）で扱う。
-    if (decision.action === 'ensure-closure') decision = { action: 'deny-closed' }
+    return current
   }
 
-  // 閉鎖中: ロールの抜け道なく全画面の閉鎖表示（HTTP 404）。reason 以外の情報は載せない。
-  if (decision.action === 'deny-closed') {
-    throw createError({
-      statusCode: 404,
-      fatal: true,
-      data: { reason: 'FEATURE_DISABLED' },
-    })
-  }
+  const first = await settleClosure(decision)
+  if (first === 'defer') return
+  decision = first
 
   // ここから先は機能別キーの判定（従来どおり）。
   // 保護者同意待ちは公開フラグ API（BE ゲートで AUTH_070）を叩かず、未公開扱いの戻し・トーストもしない。
@@ -163,7 +175,10 @@ export async function runFeatureGate(
         fatal: true,
       })
     }
-    decision = evaluate()
+    // 公開フラグの取得中に閉鎖状態が変わったら、未公開の戻しより閉鎖表示を優先する。
+    const rechecked = await settleClosure(evaluate())
+    if (rechecked === 'defer') return
+    decision = rechecked
     if (decision.action === 'pass') return
     // 取得が解決したのにフラグが確定しない異常系は fail-closed（戻す）で扱う。
   }

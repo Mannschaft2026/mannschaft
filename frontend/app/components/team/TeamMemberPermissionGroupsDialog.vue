@@ -12,9 +12,9 @@ import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
  * 既存の割当を黙って消さない。全部外すと空配列で保存する（AC-P05）。
  * 現在の割当が分からない（permissionGroups が無い）ときは、置き換えで既存を消さないよう保存させない。
  *
- * BE は割当の前後の権限集合（現在の全割当と新しい全割当）に ADMIN 専用権限が含まれると、チーム ADMIN 本人
- * （SYSTEM_ADMIN 不可）だけに許す。付与できない操作者には、ADMIN 専用権限を含むグループを選べなくし、
- * 既にそのグループが割り当て済みのメンバーは外す操作も含めて変更させない（理由を表示）。
+ * BE は割当の追加・外し・差し替えを、権限名を問わずスコープの ADMIN 本人（SYSTEM_ADMIN 不可）だけに許す
+ * （CMP-261211-1354）。割当できない操作者には、全グループを読み取り専用で出して理由を表示し、保存させない。
+ * 権限名の一覧は持たない（新しい権限で判定が漏れないように）。
  */
 const props = defineProps<{
   teamSlug: string
@@ -25,7 +25,7 @@ const props = defineProps<{
     roleName: string
     permissionGroups?: { id: number, name: string }[] | null
   } | null
-  /** ADMIN 専用権限を含む権限グループを付与・剥奪できる操作者か（チーム ADMIN 本人。SYSTEM_ADMIN 兼任者は不可）。 */
+  /** 権限グループを割り当てられる操作者か（スコープの ADMIN 本人。副管理者・SYSTEM_ADMIN 兼任者は不可）。 */
   canGrantAdminOnly: boolean
 }>()
 
@@ -104,14 +104,8 @@ onBeforeUnmount(() => {
 const groupName = (id: number) => groups.value.find(g => g.id === id)?.name ?? String(id)
 const added = computed(() => [...selected.value].filter(id => !current.value.has(id)).sort((a, b) => a - b))
 const removed = computed(() => [...current.value].filter(id => !selected.value.has(id)).sort((a, b) => a - b))
-/** ADMIN 専用権限を含むグループか。 */
-const isAdminOnlyGroup = (g: TeamPermissionGroup) => g.containsAdminOnlyPermission === true
-  || g.permissions.some(name => ['MANAGE_ORG_AFFILIATION', 'MANAGE_RECRUITMENT_PENALTIES', 'SEND_PAID_TIMELINE', 'VIEW_TIMELINE_COST'].includes(name))
-/** 付与できない操作者で、メンバーに ADMIN 専用権限のグループが既に割り当て済み（外す操作も BE は 403）。 */
-const lockedByAssignedAdminOnly = computed(() =>
-  !props.canGrantAdminOnly && groups.value.some(g => current.value.has(g.id) && isAdminOnlyGroup(g)))
-/** 付与できない操作者向けに、ADMIN 専用権限のグループがある（選べない旨の理由を出す）。 */
-const hasAdminOnlyGroups = computed(() => !props.canGrantAdminOnly && groups.value.some(isAdminOnlyGroup))
+/** 割当できない操作者（副管理者・SYSTEM_ADMIN 兼任者）。追加・外し・差し替えとも BE は 403 なので読み取り専用にする。 */
+const lockedByAssignedAdminOnly = computed(() => !props.canGrantAdminOnly)
 /**
  * 対象メンバーのロールと targetRole が一致しないグループ。BE（PermissionGroupService#validateAssignmentTarget）は
  * 不一致を 404 にして保存全体を失敗させるため、選べなくする。
@@ -122,11 +116,11 @@ const isRoleMismatch = (g: TeamPermissionGroup) =>
 const mismatchedSelected = computed(() => groups.value.filter(g => selected.value.has(g.id) && isRoleMismatch(g)))
 /**
  * チェックボックスの無効判定。「制約に反する選択を新規に加えられない」が、既存の違反を解消する方向（外す）は常に許す:
- * 選択済みのものは（ADMIN 専用ロック時を除き）外せる。外した後は再チェックできない。
+ * 選択済みのものは（読み取り専用時を除き）外せる。外した後は再チェックできない。
  */
 const isDisabled = (g: TeamPermissionGroup) =>
   lockedByAssignedAdminOnly.value
-  || (!selected.value.has(g.id) && ((!props.canGrantAdminOnly && isAdminOnlyGroup(g)) || isRoleMismatch(g)))
+  || (!selected.value.has(g.id) && isRoleMismatch(g))
 const changed = computed(() => added.value.length > 0 || removed.value.length > 0)
 
 function toggle(groupId: number, checked: boolean) {
@@ -217,11 +211,8 @@ async function save() {
         {{ t('teamAffiliations.member_menu.role_mismatch_remove', { groups: mismatchedSelected.map(g => g.name).join(', ') }) }}
       </Message>
 
-      <Message v-if="lockedByAssignedAdminOnly" severity="warn" data-testid="pg-admin-only-locked">
+      <Message v-if="lockedByAssignedAdminOnly" severity="info" data-testid="pg-admin-only-locked">
         {{ t('teamAffiliations.member_menu.admin_only_locked') }}
-      </Message>
-      <Message v-else-if="hasAdminOnlyGroups" severity="info" data-testid="pg-admin-only-reason">
-        {{ t('teamAffiliations.member_menu.admin_only_reason') }}
       </Message>
 
       <div v-if="changed" class="space-y-1 rounded-lg bg-surface-50 p-2 dark:bg-surface-800" data-testid="pg-diff">

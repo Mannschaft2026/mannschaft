@@ -58,7 +58,7 @@ class BlogPostRevisionServiceTest {
      */
     @org.junit.jupiter.api.BeforeEach
     void 作者はスコープ管理者() {
-        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrPermissionInScope(
+        org.mockito.Mockito.lenient().when(accessControlService.hasAdminOrDelegatedPermissionInScope(
                 org.mockito.ArgumentMatchers.eq(USER_ID), org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("MANAGE_CONTENT")))
                 .thenReturn(true);
     }

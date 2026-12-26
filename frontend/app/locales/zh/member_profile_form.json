@@ -1,0 +1,28 @@
+{
+  "memberProfileForm": {
+    "updated": "已更新成员",
+    "created": "已添加成员",
+    "name": "姓名",
+    "number": "球衣号码／编号",
+    "number_placeholder": "例如：10",
+    "position": "职务／位置",
+    "position_placeholder": "例如：FW",
+    "bio": "个人介绍",
+    "bulk_placeholder": "张伟,10\n李娜,11",
+    "fields": {
+      "load_failed": "获取字段列表失败",
+      "updated": "已更新字段",
+      "created": "已添加字段",
+      "save_failed": "保存失败",
+      "deactivated": "已停用字段",
+      "delete_failed": "删除失败",
+      "count": "{count} 个字段",
+      "required": "必填",
+      "optional": "选填",
+      "type": "类型",
+      "required_check": "设为必填项",
+      "options": "选项（每行一项）",
+      "delete_confirm": "要删除此字段吗？此操作无法撤销。"
+    }
+  }
+}

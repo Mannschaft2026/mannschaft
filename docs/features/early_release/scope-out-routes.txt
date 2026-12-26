@@ -21,14 +21,15 @@
 /admin/receipt-settings                                          # api: 機械判定
 /admin/receipts                                                  # api: 機械判定
 /admin/reports                                                   # rule: 通報（moderation）は範囲外
+/admin/seasonal-wallpapers                                       # rule: テンプレート壁紙の管理（API は範囲外の family。CMP-261224-1648）
 /admin/shift-budget/alerts                                       # api: 機械判定
 /admin/shift-budget/allocations                                  # api: 機械判定
+/admin/shift-budget/close-corrections                            # api: 機械判定
 /admin/shift-budget/dashboard                                    # api: 機械判定
 /admin/shift-budget/failed-events                                # api: 機械判定
 /admin/shift-budget/settings                                     # api: 機械判定
 /admin/sns-settings                                              # api: 機械判定
 /admin/storage-plans                                             # rule: マスター裁可 2026-12-06: 範囲外で確定。ストレージプラン（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
-/admin/tax-settings                                              # rule: マスター裁可 2026-12-06: 範囲外で確定。税設定（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
 /admin/vendors                                                   # api: 機械判定
 /admin/villages/creation-requests                                # api: 機械判定
 /ads/unsubscribe                                                 # api: 機械判定

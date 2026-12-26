@@ -155,6 +155,10 @@ dependencyCheck {
 
     // HTML + JSON レポートを出力（CI Artifact に保存する）
     formats = listOf("HTML", "JSON")
+    // レポートの出力先を明示する。security-scan.yml の upload-artifact の path と必ず一致させること
+    // （13.x の既定は build/reports/dependency-check。旧版の build/reports 直下を前提にした path では
+    //  アップロードされなかった。CMP-261223-1441）
+    outputDirectory = layout.buildDirectory.dir("reports/dependency-check")
 
     // NVD API キー（CI では環境変数 NVD_API_KEY から取得）
     // ローカルで動かす場合は gradle.properties か環境変数で NVD_API_KEY を設定すること
@@ -164,8 +168,24 @@ dependencyCheck {
         delay = 4000
     }
 
+    // NVD データベースの置き場所を明示する。
+    // 週次 CI (.github/workflows/security-scan.yml) の actions/cache はこのディレクトリ
+    // （backend/.gradle/dependency-check-data）を保存・復元するため、両者を必ず一致させること。
+    // 既定値（Gradle ユーザーホーム配下）のままだとキャッシュが一度も当たらない（CMP-261223-1441）。
+    data {
+        directory = layout.projectDirectory.dir(".gradle/dependency-check-data").asFile.absolutePath
+    }
+
     // テスト専用ライブラリはスキャン対象から除外（本番デプロイされないため）
     scanConfigurations = listOf("runtimeClasspath")
+    // テスト用構成の自動除外（既定 true）を切る。プラグインは構成の継承元の名前を
+    // ((^|[a-z0-9_])T|(^|_)t)est([A-Z0-9_]|$) で判定する。Spring Boot の runtimeClasspath は
+    // developmentOnly を、developmentOnly は testAndDevelopmentOnly を継承するので、階層に testAndDevelopmentOnly が入り、
+    // runtimeClasspath 全体が「テスト構成」とみなされて飛ばされていた（走査した依存が 0 件のまま「脆弱性 0 件」で成功していた。
+    // run 51691172193 の --info ログで確認。CMP-261223-1441）。走査対象は上の scanConfigurations で
+    // runtimeClasspath だけに絞っているので、これを切ってもテスト専用の構成は対象に入らない。
+    // ただし developmentOnly / testAndDevelopmentOnly に宣言した依存（devtools など）は runtimeClasspath に入るので走査される。
+    skipTestGroups = false
 
     // 誤検知（false positive）の抑制ファイル
     // suppressionFile = "${projectDir}/owasp-suppressions.xml"

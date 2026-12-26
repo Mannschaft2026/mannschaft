@@ -78,6 +78,7 @@ async function onOfferResolved() {
         :can-change-role="isAdminOrDeputy"
         :can-remove="isAdminOrDeputy"
         :can-assign-permission-groups="canManagePermissionGroups"
+        :can-manage-assigned-members="canGrantAdminOnlyPermissions"
         @assign-permission-groups="openPermissionGroups"
       />
       <TeamMemberPermissionGroupsDialog

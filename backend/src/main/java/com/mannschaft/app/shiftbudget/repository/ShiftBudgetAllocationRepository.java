@@ -42,10 +42,15 @@ public interface ShiftBudgetAllocationRepository
             Long id, Long organizationId);
 
     /**
-     * 組織配下の生存割当一覧を期間降順で取得する。
+     * 組織配下の生存割当一覧を期間降順で取得する。同じ開始日は id の降順で、ページ間の並びを固定する（CMP-261225-1730）。
      */
-    List<ShiftBudgetAllocationEntity> findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDesc(
+    List<ShiftBudgetAllocationEntity> findByOrganizationIdAndDeletedAtIsNullOrderByPeriodStartDescIdDesc(
             Long organizationId, Pageable pageable);
+
+    /**
+     * 組織配下の生存割当の件数（一覧のページ送りの total）。
+     */
+    long countByOrganizationIdAndDeletedAtIsNull(Long organizationId);
 
     /**
      * 同一スコープ（org × team × project × category × period）の生存割当を

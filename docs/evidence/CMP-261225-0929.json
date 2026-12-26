@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-0929",
+  "scope": "app",
+  "implementation": {
+    "pr": 6326,
+    "sha": "6429c5e4b63e71a8b06b897ab8f5bcdff7be5682"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "障害告知バナー一覧の編集ボタンが「編集」と出て、1280px 幅で6言語とも操作列まで見える",
+      "tests": [
+        {
+          "name": "$locale: 送信キューの読み込み中とページ送り・バナーの編集ボタン・親カテゴリの「なし」",
+          "evidence": "frontend/tests/unit/pages/system-admin/system-admin-i18n.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-system-admin-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "分析の収益トレンドとユーザー増減が、データがあるとき4つの期間すべてで描かれる",
+      "tests": [
+        {
+          "name": "データが届いたら、2つのグラフを描く／期間を変えたら、新しい期間のデータで描き直す／期間を続けて変えたとき、遅れて届いた前の期間の応答で上書きしない／$period は、期間の上限に収まる粒度（$granularity）で取得する",
+          "evidence": "frontend/tests/unit/pages/system-admin/analytics-charts.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 分析の2つのグラフが描かれ、期間を変えても描き直される",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-system-admin-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "村カテゴリの追加・編集で、親が無いとき「なし（ルート）」と出る",
+      "tests": [
+        {
+          "name": "$locale: 送信キューの読み込み中とページ送り・バナーの編集ボタン・親カテゴリの「なし」",
+          "evidence": "frontend/tests/unit/pages/system-admin/system-admin-i18n.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-system-admin-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "運営コンソールの管理メニューから分析・ナビゲーション機能・村カテゴリへ進める。先行リリースの閉鎖中は分析と村カテゴリを出さない",
+      "tests": [
+        {
+          "name": "分析・ナビゲーション機能・村カテゴリへの導線（CMP-261225-0929）",
+          "evidence": "frontend/app/components/system-admin/SystemAdminQuickLinks.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 管理メニューから分析・ナビゲーション機能・村カテゴリへ6言語で進める",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-system-admin-i18n.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51791313699
+    },
+    {
+      "runId": 51791313818
+    },
+    {
+      "runId": 51791313704
+    },
+    {
+      "runId": 51791313599
+    },
+    {
+      "runId": 51791313724
+    },
+    {
+      "runId": 51791313759
+    },
+    {
+      "runId": 51791313716
+    },
+    {
+      "runId": 51791313791
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6326"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0929-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0929-exploratory.md"
+    }
+  },
+  "regressions": []
+}

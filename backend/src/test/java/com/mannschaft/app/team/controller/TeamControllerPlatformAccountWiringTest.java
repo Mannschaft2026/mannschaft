@@ -56,6 +56,9 @@ class TeamControllerPlatformAccountWiringTest {
     private TeamService teamService;
     @Mock
     private SupporterService supporterService;
+    /** CMP-261010-1128: follow の事前検査（閲覧者として通す）。 */
+    @Mock
+    private com.mannschaft.app.common.SupporterEntryAccessGate supporterEntryAccessGate;
     @Mock
     private AccessControlService accessControlService;
     @Mock
@@ -94,6 +97,8 @@ class TeamControllerPlatformAccountWiringTest {
     @SuppressWarnings("unchecked")
     void follow() {
         ApiResponse<FollowStatusResponse> ok = mock(ApiResponse.class);
+        when(supporterEntryAccessGate.requireViewerOrEntryEligible(any(), any(), any()))
+                .thenReturn(com.mannschaft.app.common.SupporterEntryAccessGate.ApplicantAccess.VIEWER);
         authenticateAs(GENERAL_USER);
         doAnswer(servicePassingThrough(ok, GENERAL_USER)).when(supporterService).follow(any(), any(), any());
         assertThat(controller.followTeam("slug").getStatusCode().value()).isEqualTo(201);
@@ -107,13 +112,15 @@ class TeamControllerPlatformAccountWiringTest {
     @DisplayName("サポーター個別承認: 操作者（一般の管理者）ではなく申請者を判定する")
     void approveJudgesApplicant() {
         authenticateAs(GENERAL_USER);
-        when(supporterService.findApplicantUserIds(any())).thenReturn(List.of(OTHER_GENERAL_USER));
-        doAnswer(servicePassingThrough(null, OTHER_GENERAL_USER)).when(supporterService).approve(any(), any(), any());
+        when(supporterService.findApplicantProjection(any(), any(), any())).thenReturn(
+                com.mannschaft.app.supporter.service.ApplicantProjection.of(java.util.Map.of(1L, OTHER_GENERAL_USER)));
+        doAnswer(servicePassingThrough(null, OTHER_GENERAL_USER)).when(supporterService).approve(any(), any(), any(), any());
         assertThat(controller.approveSupporterApplication("slug", 1L).getStatusCode().value()).isEqualTo(204);
 
         // 申請者が運営アカウント。操作者は一般利用者のまま
-        when(supporterService.findApplicantUserIds(any())).thenReturn(List.of(PLATFORM_USER));
-        doAnswer(servicePassingThrough(null, PLATFORM_USER)).when(supporterService).approve(any(), any(), any());
+        when(supporterService.findApplicantProjection(any(), any(), any())).thenReturn(
+                com.mannschaft.app.supporter.service.ApplicantProjection.of(java.util.Map.of(1L, PLATFORM_USER)));
+        doAnswer(servicePassingThrough(null, PLATFORM_USER)).when(supporterService).approve(any(), any(), any(), any());
         assertForbiddenAsPlatformAccount(() -> controller.approveSupporterApplication("slug", 1L));
     }
 
@@ -123,15 +130,17 @@ class TeamControllerPlatformAccountWiringTest {
         BulkApproveRequest request = mock(BulkApproveRequest.class);
         when(request.getApplicationIds()).thenReturn(List.of(1L, 2L));
         authenticateAs(GENERAL_USER);
-        when(supporterService.findApplicantUserIds(any())).thenReturn(List.of(OTHER_GENERAL_USER, GENERAL_USER));
+        when(supporterService.findApplicantProjection(any(), any(), any())).thenReturn(
+                com.mannschaft.app.supporter.service.ApplicantProjection.of(java.util.Map.of(1L, OTHER_GENERAL_USER, 2L, GENERAL_USER)));
         doAnswer(servicePassingThrough(null, OTHER_GENERAL_USER, GENERAL_USER))
-                .when(supporterService).bulkApprove(any(), any(), any());
+                .when(supporterService).bulkApprove(any(), any(), any(), any());
         assertThat(controller.bulkApproveSupporterApplications("slug", request).getStatusCode().value())
                 .isEqualTo(204);
 
-        when(supporterService.findApplicantUserIds(any())).thenReturn(List.of(OTHER_GENERAL_USER, PLATFORM_USER));
+        when(supporterService.findApplicantProjection(any(), any(), any())).thenReturn(
+                com.mannschaft.app.supporter.service.ApplicantProjection.of(java.util.Map.of(1L, OTHER_GENERAL_USER, 2L, PLATFORM_USER)));
         doAnswer(servicePassingThrough(null, OTHER_GENERAL_USER, PLATFORM_USER))
-                .when(supporterService).bulkApprove(any(), any(), any());
+                .when(supporterService).bulkApprove(any(), any(), any(), any());
         assertForbiddenAsPlatformAccount(() -> controller.bulkApproveSupporterApplications("slug", request));
     }
 }

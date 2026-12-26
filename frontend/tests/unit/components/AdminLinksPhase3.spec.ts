@@ -31,6 +31,8 @@ vi.mock('~/composables/useRoleAccess', () => ({
     isScopeAdmin: computed(() => roleName.value === 'ADMIN'),
     can: vi.fn(() => false),
     isAdmin: computed(() => roleName.value === 'ADMIN'),
+    // スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。組織メニューの権限グループ。CMP-261211-1354）
+    canManageScope: computed(() => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN'),
     isAdminOrDeputy: computed(
       () => roleName.value === 'ADMIN' || roleName.value === 'DEPUTY_ADMIN',
     ),
@@ -148,11 +150,19 @@ describe('Phase 3 SYSTEM_ADMIN クイックリンク', () => {
   }
 
   it('P3-QL-001: 4枚のリンクがすべて出る', async () => {
+    useFeatureFlagStore().closureState = 'open'
     const wrapper = await mountQuickLinks()
     const html = wrapper.html()
     expect(html).toContain('href="/admin/villages/creation-requests"')
     expect(html).toContain('href="/admin/seasonal-wallpapers"')
     expect(html).toContain('href="/admin/point-card-synonyms"')
     expect(html).toContain('href="/admin/appeals"')
+  })
+
+  it('P3-QL-002: 先行リリースの閉鎖中は季節壁紙のリンクを出さない', async () => {
+    useFeatureFlagStore().closureState = 'closed'
+    const wrapper = await mountQuickLinks()
+    expect(wrapper.html()).not.toContain('href="/admin/seasonal-wallpapers"')
+    expect(wrapper.html()).toContain('href="/admin/feature-flags"')
   })
 })

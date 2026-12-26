@@ -447,7 +447,8 @@ describe('BaseSidebar の取得状態', () => {
 
   it.each([
     ['MEMBER', ['members']],
-    ['DEPUTY_ADMIN', ['members', 'invites']],
+    // CMP-261211-1354: 権限グループは組織のタブと同じく DEPUTY_ADMIN にも出す（閲覧のみ）
+    ['DEPUTY_ADMIN', ['members', 'invites', 'permission-groups']],
     ['ADMIN', ['members', 'invites', 'permission-groups', 'modules']],
   ] as const)('組織の子ルートリンクは%sの表示権限を維持する', async (role, expectedPaths) => {
     apiMock.mockImplementation((url: string) => Promise.resolve(

@@ -58,7 +58,8 @@ describe('CMP-261014-2035 P14 副題だけを移行する5画面', () => {
   it.each([
     ['pages/teams/[slug]/announcements.vue', "t('announcement.all_announcements')"],
     ['pages/admin/receipt-settings.vue', "t('receipt.settings.description')"],
-    ['components/ScopeGuideContent.vue', 't(`scopeGuide.${scopeKey}.intro`)'],
+    // 陣 A4-7 T5（CMP-261217-2355）: チームの副題は閉鎖中に _closed の文言へ切り替えるため guideKey を通す（切替の中身は ScopeGuideContent.closure.spec.ts）
+    ['components/ScopeGuideContent.vue', "t(guideKey('intro'))"],
     ['pages/teams/[slug]/friend-feed.vue', "t('friend_feed.subtitle')"],
     ['pages/teams/[slug]/friend-forward-exports.vue', "t('forward_exports.subtitle')"],
   ])('%sは同じ翻訳式をsubtitleへ渡し、操作/data-testidを追加・移動しない', (path, expression) => {

@@ -237,7 +237,7 @@ class TeamPermissionGroupGrantContractIT extends TeamAffiliationItSupport {
     // ---------------------------------------------------------------
 
     @Test
-    @DisplayName("canGrantAdminOnlyPermissions は、ADMIN 専用権限を含むグループを作れるか（BE の checkScopeAdminOnly）と一致する")
+    @DisplayName("canGrantAdminOnlyPermissions は、権限グループを作れるか（BE の checkScopeAdminOnly）と一致する。含む権限にかかわらない（CMP-261211-1354）")
     void canGrantAdminOnlyPermissionsはBEの判定と一致する() throws Exception {
         long affiliation = permissionId(MANAGE_ORG_AFFILIATION);
         long ordinary = permissionId(orgPerm);
@@ -262,7 +262,10 @@ class TeamPermissionGroupGrantContractIT extends TeamAffiliationItSupport {
                 assertThat(adminOnlyStatus).isEqualTo(403);
             }
         }
-        // 兼任者でも ADMIN 専用でない権限のグループは作れる（UI 全体を閉じない）
-        assertThat(createGroup(sysAndTa, "ordinary-" + sfx, ordinary)).isEqualTo(201);
+        // CMP-261211-1354: 権限グループ操作は含む権限にかかわらずスコープの ADMIN 本人だけ。
+        // 委譲権限を含まないグループでも、canGrant=false の兼任者・DEPUTY_ADMIN は作れない（403）。
+        assertThat(createGroup(sysAndTa, "ordinary-" + sfx, ordinary)).isEqualTo(403);
+        assertThat(createGroup(td, "ordinary-td-" + sfx, ordinary)).isEqualTo(403);
+        assertThat(createGroup(ta, "ordinary-ta-" + sfx, ordinary)).isEqualTo(201);
     }
 }

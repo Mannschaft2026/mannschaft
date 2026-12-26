@@ -62,7 +62,7 @@ onGateOk(async () => {
 
 <template>
   <div>
-    <ScopeNotFound v-if="gateState === 'notFound'" />
+    <ScopeDeniedEntry v-if="gateState === 'notFound'" scope-type="TEAM" :slug="teamSlug" />
     <div v-else-if="gateState === 'loading'" class="flex justify-center py-8">
       <LoadingBounce />
     </div>
@@ -70,7 +70,7 @@ onGateOk(async () => {
     <template v-else>
       <div>
         <div class="mb-4">
-          <PageHeader title="インシデント管理" />
+          <PageHeader :title="$t('incident.page.title')" />
         </div>
 
         <div v-if="scopeLoading" class="flex justify-center py-12">
@@ -78,8 +78,8 @@ onGateOk(async () => {
         </div>
 
         <div v-else-if="scopeLoadFailed" class="py-12 text-center text-surface-500">
-          <p class="mb-4">チーム情報の取得に失敗しました。</p>
-          <Button label="再試行" @click="resolveScopeId" />
+          <p class="mb-4">{{ $t('incident.page.team_load_failed') }}</p>
+          <Button :label="$t('incident.page.retry')" @click="resolveScopeId" />
         </div>
 
         <template v-else-if="scopeId">

@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { defineComponent, reactive, ref } from 'vue'
+import DataTable from 'primevue/datatable'
+import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Allocations from './allocations.vue'
 
@@ -27,6 +29,8 @@ const listAllocations = vi.fn()
 const listUncountedShifts = vi.fn()
 const listAllocationClosePeriods = vi.fn()
 const createMonthlyCloseCorrection = vi.fn()
+const getAllocation = vi.fn()
+const listConfirmedConsumptions = vi.fn()
 const notifySuccess = vi.fn()
 const notifyWarn = vi.fn()
 const notifyError = vi.fn()
@@ -41,6 +45,8 @@ mockNuxtImport('useShiftBudgetApi', () => () => ({
   listUncountedShifts,
   listAllocationClosePeriods,
   createMonthlyCloseCorrection,
+  getAllocation,
+  listConfirmedConsumptions,
 }))
 vi.mock('~/composables/shift/useShiftBudgetAdminAccess', () => ({
   useShiftBudgetAdminAccess: () => ({ canManageBudget, canViewBudget, ensureLoaded }),
@@ -129,7 +135,11 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
     expect(rate.exists()).toBe(true)
     expect((rate.element as HTMLInputElement).value.replace(/[^0-9]/g, '')).toBe('1200')
     await wrapper.find('[data-testid="uncounted-shift-add-reason"]').setValue('再公開でスキップされた勤務')
-    listUncountedShifts.mockResolvedValue({ items: [candidates().items[1]] })
+    // 登録が成立した後の一覧からは消える（送信直前の取り直しではまだ残っている）
+    createMonthlyCloseCorrection.mockImplementationOnce(async () => {
+      listUncountedShifts.mockResolvedValue({ items: [candidates().items[1]] })
+      return { id: 'c1', kind: 'ADD', line_kind: 'ADDED' }
+    })
     await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
     await flushPromises()
 
@@ -162,6 +172,8 @@ describe('締め後に未計上の勤務のワンクリック追加', () => {
 
     const select = wrapper.findComponent(Select)
     expect(select.exists()).toBe(true)
+    // 指で押せる高さ（44px）
+    expect(select.classes()).toContain('min-h-11')
     expect((select.props('options') as { value: string }[]).map(o => o.value))
       .toEqual(['2026-04', '2026-05', '2026-06'])
     select.vm.$emit('update:modelValue', '2026-06')
@@ -376,6 +388,7 @@ describe('締め後追加の訂正番号の競合', () => {
 
   it('競合後は一覧と訂正番号を取り直し、まだ未計上なら同じダイアログから最新の訂正番号で再操作できる', async () => {
     listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValueOnce({ ...candidates(), revision: 1 })
       .mockResolvedValue({ ...candidates(), revision: 3 })
     createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
     const wrapper = await openAndConfirm()
@@ -383,7 +396,7 @@ describe('締め後追加の訂正番号の競合', () => {
     expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({
       slot_id: 501, expected_revision: 1,
     }))
-    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(listUncountedShifts).toHaveBeenCalledTimes(3)
     expect(wrapper.find('[data-testid="uncounted-add-conflict"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(true)
 
@@ -405,6 +418,7 @@ describe('締め後追加の訂正番号の競合', () => {
 
   it('競合後に勤務日の時給の初期値が変わったら、時給を編集していなければ新しい初期値で再操作する', async () => {
     listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValueOnce({ ...candidates(), revision: 1 })
       .mockResolvedValue(movedAcrossRateChange())
     createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
     const wrapper = await openAndConfirm()
@@ -412,6 +426,8 @@ describe('締め後追加の訂正番号の競合', () => {
     expect((wrapper.find('[data-testid="uncounted-shift-add-rate"]').element as HTMLInputElement).value
       .replace(/\.0+$/, '')).toBe('1300')
     expect(wrapper.find('[data-testid="uncounted-add-rate-changed"]').exists()).toBe(false)
+    // 候補の中身が変わったので、最新の値を確認するまで送れない
+    await wrapper.find('[data-testid="uncounted-add-confirm-latest"]').trigger('click')
 
     await wrapper.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
     await flushPromises()
@@ -422,6 +438,7 @@ describe('締め後追加の訂正番号の競合', () => {
 
   it('競合後に勤務日の時給の初期値が変わったら、時給を編集済みなら差し替えず、変わったことを示して確認させる', async () => {
     listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValueOnce({ ...candidates(), revision: 1 })
       .mockResolvedValue(movedAcrossRateChange())
     createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
     const wrapper = await mountPage()
@@ -442,11 +459,12 @@ describe('締め後追加の訂正番号の競合', () => {
 
   it('競合後に対象が既に計上済みなら、ダイアログを閉じて一覧から消し、再操作させない', async () => {
     listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValueOnce({ ...candidates(), revision: 1 })
       .mockResolvedValue({ items: [candidates().items[1]], revision: 2 })
     createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
     const wrapper = await openAndConfirm()
 
-    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(listUncountedShifts).toHaveBeenCalledTimes(3)
     expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
     expect(notifyWarn).toHaveBeenCalledTimes(1)
@@ -457,13 +475,14 @@ describe('締め後追加の訂正番号の競合', () => {
   // 期間の訂正番号は変わらない。これらの重複でも一覧を取り直し、計上済みならダイアログを閉じて古い候補を残さない
   it.each(['BUDGET_030', 'BUDGET_031'])('%s（別の経路で計上済み）でも一覧を取り直し、計上済みならダイアログを閉じて再操作させない', async (code) => {
     listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValueOnce({ ...candidates(), revision: 1 })
       .mockResolvedValue({ items: [candidates().items[1]], revision: 1 })
     createMonthlyCloseCorrection.mockRejectedValueOnce(Object.assign(new Error('409'), {
       statusCode: 409, data: { error: { code, message: 'x' } },
     }))
     const wrapper = await openAndConfirm()
 
-    expect(listUncountedShifts).toHaveBeenCalledTimes(2)
+    expect(listUncountedShifts).toHaveBeenCalledTimes(3)
     expect(wrapper.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="uncounted-shift-row-501-6"]').exists()).toBe(false)
     expect(notifyWarn).toHaveBeenCalledTimes(1)
@@ -635,5 +654,679 @@ describe('締め後追加の送信結果は送信元のダイアログに限る'
       scope.current = { type: 'organization', id: '10' }
       await flushPromises()
     }
+  })
+})
+
+// CMP-260909-2152 検分: 締め後追加も訂正画面と同じく、結果不明の再送・二重送信・拒否理由・操作停止を扱う
+describe('締め後追加の再送と拒否', () => {
+  const failure = (status: number, code: string) => Object.assign(new Error(String(status)), {
+    statusCode: status, data: { error: { code, message: `理由:${code}` } },
+  })
+  const find = (w: Awaited<ReturnType<typeof mountPage>>, id: string) => w.find(`[data-testid="${id}"]`)
+  const sent = (n: number) => createMonthlyCloseCorrection.mock.calls[n]![3] as Record<string, unknown>
+
+  async function openAddDialog(w: Awaited<ReturnType<typeof mountPage>>, reason = '漏れ') {
+    await find(w, 'uncounted-shift-add-501-6').trigger('click')
+    await flushPromises()
+    await find(w, 'uncounted-shift-add-reason').setValue(reason)
+  }
+  async function start() {
+    listUncountedShifts.mockResolvedValue({ ...candidates(), revision: 1 })
+    const w = await mountPage()
+    await find(w, 'uncounted-shifts-open-1').trigger('click')
+    await flushPromises()
+    await openAddDialog(w)
+    return w
+  }
+  async function confirm(w: Awaited<ReturnType<typeof mountPage>>) {
+    await find(w, 'uncounted-shift-add-confirm').trigger('click')
+    await flushPromises()
+  }
+
+  it.each([['通信断', new TypeError('Failed to fetch')], ['5xx', failure(503, 'COMMON_999')]])(
+    '%s の後の再送は同じ要求を送り、内容を変えたら新しい command_id', async (_label, error) => {
+      createMonthlyCloseCorrection.mockRejectedValue(error)
+      const w = await start()
+      await confirm(w)
+      expect(find(w, 'uncounted-add-error').text()).toContain(useNuxtApp().$i18n.t('shiftBudget.corrections.unknownResult'))
+      await confirm(w)
+      expect(sent(1)).toEqual(sent(0))
+      await find(w, 'uncounted-shift-add-reason').setValue('理由を変えた')
+      await confirm(w)
+      expect(sent(2).command_id).not.toBe(sent(0).command_id)
+    })
+
+  it('結果不明のまま閉じると一覧を取り直し、訂正番号が進んでいれば保留した要求を捨てる', async () => {
+    createMonthlyCloseCorrection.mockRejectedValue(new TypeError('Failed to fetch'))
+    const w = await start()
+    await confirm(w)
+    await find(w, 'uncounted-shift-add-cancel').trigger('click')
+    await flushPromises()
+    // 開いたとき・送信の直前・閉じたときの3回
+    expect(listUncountedShifts).toHaveBeenCalledTimes(3)
+    await openAddDialog(w)
+    await confirm(w)
+    expect(sent(1)).toEqual(sent(0))
+
+    listUncountedShifts.mockResolvedValue({ ...candidates(), revision: 2 })
+    await find(w, 'uncounted-shift-add-cancel').trigger('click')
+    await flushPromises()
+    await openAddDialog(w)
+    // 直前の送信の結果が分からないまま別の訂正が入ったので、確認するまで送れない
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(2)
+    await find(w, 'uncounted-add-confirm-latest').trigger('click')
+    await confirm(w)
+    expect(sent(2).command_id).not.toBe(sent(0).command_id)
+    expect(sent(2).expected_revision).toBe(2)
+  })
+
+  it('送信中に二度押しても API は1回', async () => {
+    createMonthlyCloseCorrection.mockReturnValue(new Promise(() => {}))
+    const w = await start()
+    const button = find(w, 'uncounted-shift-add-confirm')
+    button.trigger('click')
+    button.trigger('click')
+    await flushPromises()
+    await button.trigger('click')
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([[409, 'BUDGET_004'], [400, 'BUDGET_035'], [409, 'BUDGET_034']] as const)(
+    '%i %s は BE の理由をダイアログに出して閉じない', async (status, code) => {
+      createMonthlyCloseCorrection.mockRejectedValue(failure(status, code))
+      const w = await start()
+      await confirm(w)
+      expect(find(w, 'uncounted-add-error').text()).toContain(`理由:${code}`)
+      expect(find(w, 'uncounted-shift-add-confirm').exists()).toBe(true)
+    })
+
+  it.each(['BUDGET_025', 'BUDGET_033'])('%s は理由を出してこの締め期間の追加を止める', async (code) => {
+    createMonthlyCloseCorrection.mockRejectedValue(failure(409, code))
+    const w = await start()
+    await confirm(w)
+    expect(find(w, 'uncounted-add-blocked').text()).toContain(`理由:${code}`)
+    expect(find(w, 'uncounted-blocked').text()).toContain(`理由:${code}`)
+    expect(find(w, 'uncounted-shift-add-confirm').attributes('disabled')).toBeDefined()
+    expect(find(w, 'uncounted-shift-add-501-6').attributes('disabled')).toBeDefined()
+  })
+})
+
+// CMP-260909-2152 検分2回目: 開いている追加対象は、一覧の取得を採用するたびに（理由を問わず）最新の候補と照合する
+describe('締め後追加の対象は最新の候補と照合する', () => {
+  type Wrapper = Awaited<ReturnType<typeof mountPage>>
+  const find = (w: Wrapper, id: string) => w.find(`[data-testid="${id}"]`)
+  const inputValue = (w: Wrapper, id: string) => (find(w, id).element as HTMLInputElement).value.replace(/\.0+$/, '')
+  const isDisabled = (w: Wrapper) => find(w, 'uncounted-shift-add-confirm').attributes('disabled') !== undefined
+  const conflict = () => Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'BUDGET_026', message: 'x' } } })
+
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+
+  const shiftB = { slot_id: 503, shift_id: 92, user_id: 8, work_date: '2026-06-10', hours: 6, hourly_rate: 1300,
+    add_available: true, unavailable_reason: null }
+  const list = (b: Partial<Record<keyof typeof shiftB, unknown>> | null, revision: number) => ({
+    items: b ? [candidates().items[0], { ...shiftB, ...b }] : [candidates().items[0]],
+    revision,
+  })
+
+  async function click(w: Wrapper, id: string) {
+    await find(w, id).trigger('click')
+    await flushPromises()
+  }
+
+  /** 勤務Aの追加を応答待ちのまま閉じ、勤務Bの確認を開く。 */
+  async function sendAThenOpenB() {
+    const a = deferred<unknown>()
+    listUncountedShifts.mockResolvedValue(list({}, 1))
+    createMonthlyCloseCorrection.mockReturnValueOnce(a.promise)
+    const w = await mountPage()
+    await click(w, 'uncounted-shifts-open-1')
+    await click(w, 'uncounted-shift-add-501-6')
+    await find(w, 'uncounted-shift-add-reason').setValue('勤務A')
+    await click(w, 'uncounted-shift-add-confirm')
+    await click(w, 'uncounted-shift-add-cancel')
+    await click(w, 'uncounted-shift-add-503-8')
+    await find(w, 'uncounted-shift-add-reason').setValue('勤務B')
+    return { w, a }
+  }
+
+  async function succeed(a: ReturnType<typeof deferred<unknown>>) {
+    a.resolve({ id: 'c1' })
+    await flushPromises()
+  }
+
+  it('別の送信の成功の再取得で勤務Bの時間・時給が変わったら、最新値を示し、確認するまで送れない', async () => {
+    const { w, a } = await sendAThenOpenB()
+    listUncountedShifts.mockResolvedValue(list({ hours: 4, hourly_rate: 1400 }, 2))
+    await succeed(a)
+
+    expect(find(w, 'uncounted-add-latest').text()).toContain('2026-06-10')
+    expect(inputValue(w, 'uncounted-shift-add-rate')).toBe('1400')
+    expect((find(w, 'uncounted-shift-add-reason').element as HTMLInputElement).value).toBe('勤務B')
+    expect(isDisabled(w)).toBe(true)
+    await click(w, 'uncounted-shift-add-confirm')
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+
+    await click(w, 'uncounted-add-confirm-latest')
+    await click(w, 'uncounted-shift-add-confirm')
+    expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({
+      slot_id: 503, hours: 4, hourly_rate: 1400, expected_revision: 2,
+    }))
+  })
+
+  it('利用者が触った時給は残し、時給の初期値が変わったことを示す', async () => {
+    const { w, a } = await sendAThenOpenB()
+    await find(w, 'uncounted-shift-add-rate').setValue('1350')
+    listUncountedShifts.mockResolvedValue(list({ hourly_rate: 1400 }, 2))
+    await succeed(a)
+    expect(inputValue(w, 'uncounted-shift-add-rate')).toBe('1350')
+    expect(find(w, 'uncounted-add-rate-changed').text()).toContain('1400')
+    expect(isDisabled(w)).toBe(true)
+  })
+
+  it.each([
+    ['消えた', null, 'shiftBudget.uncounted.conflictGone'],
+    ['追加不可になった', { add_available: false, unavailable_reason: 'PLANNED_EXISTS' }, 'shiftBudget.uncounted.reason.PLANNED_EXISTS'],
+  ] as const)('別の送信の成功の再取得で勤務Bが%sら、理由を示して閉じる', async (_label, change, key) => {
+    const { w, a } = await sendAThenOpenB()
+    listUncountedShifts.mockResolvedValue(list(change, 2))
+    await succeed(a)
+    expect(find(w, 'uncounted-shift-add-confirm').exists()).toBe(false)
+    expect(notifyWarn).toHaveBeenCalledWith(useNuxtApp().$i18n.t(key))
+  })
+
+  it('一覧の取得中は確定できず、変わっていなければ入力も操作もそのまま', async () => {
+    const { w, a } = await sendAThenOpenB()
+    const reload = deferred<unknown>()
+    listUncountedShifts.mockReturnValueOnce(reload.promise)
+    await succeed(a)
+    expect(isDisabled(w)).toBe(true)
+    reload.resolve(list({}, 2))
+    await flushPromises()
+    expect(isDisabled(w)).toBe(false)
+    expect(find(w, 'uncounted-add-latest').exists()).toBe(false)
+  })
+
+  it('一覧の取得に失敗したら確定できず、ダイアログ内から再読込できて、入力は残る', async () => {
+    const { w, a } = await sendAThenOpenB()
+    listUncountedShifts.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await succeed(a)
+    expect(find(w, 'uncounted-add-reload-failed').exists()).toBe(true)
+    expect(isDisabled(w)).toBe(true)
+    expect((find(w, 'uncounted-shift-add-reason').element as HTMLInputElement).value).toBe('勤務B')
+
+    listUncountedShifts.mockResolvedValue(list({ hours: 4 }, 2))
+    await click(w, 'uncounted-add-reload')
+    expect(find(w, 'uncounted-add-reload-failed').exists()).toBe(false)
+    expect(find(w, 'uncounted-add-latest').exists()).toBe(true)
+    expect(isDisabled(w)).toBe(true)
+  })
+
+  it('競合の回復の取得が後の取得に追い越されたら、後の結果を採用するまで操作を再開しない', async () => {
+    const { w, a } = await sendAThenOpenB()
+    const recovery = deferred<unknown>()
+    const latest = deferred<unknown>()
+    // 送信直前の取り直し → 競合の回復 → 後の取得、の順
+    listUncountedShifts.mockResolvedValueOnce(list({}, 1))
+      .mockReturnValueOnce(recovery.promise).mockReturnValueOnce(latest.promise)
+    createMonthlyCloseCorrection.mockRejectedValueOnce(conflict())
+    await click(w, 'uncounted-shift-add-confirm')
+    await succeed(a)
+    recovery.resolve(list({}, 2))
+    await flushPromises()
+    expect(find(w, 'uncounted-add-conflict').exists()).toBe(false)
+    expect(isDisabled(w)).toBe(true)
+
+    latest.resolve(list({ hours: 4 }, 3))
+    await flushPromises()
+    expect(find(w, 'uncounted-add-conflict').exists()).toBe(true)
+    expect(find(w, 'uncounted-add-latest').exists()).toBe(true)
+    expect(isDisabled(w)).toBe(true)
+  })
+
+  it('2回目の競合で取り直しに失敗したら、前回の「読み直しました」を残さない', async () => {
+    listUncountedShifts.mockResolvedValue({ ...candidates(), revision: 1 })
+    createMonthlyCloseCorrection.mockRejectedValue(conflict())
+    const w = await mountPage()
+    await click(w, 'uncounted-shifts-open-1')
+    await click(w, 'uncounted-shift-add-501-6')
+    await find(w, 'uncounted-shift-add-reason').setValue('理由')
+    await click(w, 'uncounted-shift-add-confirm')
+    expect(find(w, 'uncounted-add-conflict').exists()).toBe(true)
+
+    // 送信直前の取り直しは成功し、競合の回復の取り直しが失敗する
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await click(w, 'uncounted-shift-add-confirm')
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(2)
+    expect(find(w, 'uncounted-add-conflict').exists()).toBe(false)
+    expect(find(w, 'uncounted-add-reload-failed').exists()).toBe(true)
+
+    await click(w, 'uncounted-add-reload')
+    expect(find(w, 'uncounted-add-conflict').exists()).toBe(true)
+  })
+})
+
+describe('開いた後に取り直した内容の反映', () => {
+  it('再読込で締めが解除されていたら、理由を示して追加ダイアログを閉じる', async () => {
+    listUncountedShifts.mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockResolvedValueOnce({ ...candidates(), revision: 1 })
+      .mockRejectedValue(Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'BUDGET_024', message: 'x' } } }))
+    createMonthlyCloseCorrection.mockRejectedValueOnce(
+      Object.assign(new Error('409'), { statusCode: 409, data: { error: { code: 'BUDGET_026', message: 'x' } } }))
+    const w = await mountPage()
+    await w.find('[data-testid="uncounted-shifts-open-1"]').trigger('click')
+    await flushPromises()
+    await w.find('[data-testid="uncounted-shift-add-501-6"]').trigger('click')
+    await w.find('[data-testid="uncounted-shift-add-reason"]').setValue('理由')
+    await w.find('[data-testid="uncounted-shift-add-confirm"]').trigger('click')
+    await flushPromises()
+
+    expect(w.find('[data-testid="uncounted-shift-add-confirm"]').exists()).toBe(false)
+    expect(notifyWarn).toHaveBeenCalledWith(useNuxtApp().$i18n.t('shiftBudget.uncounted.notClosed'))
+  })
+
+  async function refreshedFromDialog(w: Awaited<ReturnType<typeof mountPage>>, patch: Record<string, unknown>) {
+    const [row] = (await listAllocations.mock.results[0]!.value).items
+    w.findComponent({ name: 'ConfirmedConsumptionsDialog' }).vm.$emit('refreshed', { ...row, ...patch })
+    await flushPromises()
+  }
+
+  async function allocationsWith(delta: number) {
+    const res = await listAllocations()
+    listAllocations.mockClear()
+    return { ...res, items: [{ ...res.items[0], correction_delta_total: delta }] }
+  }
+
+  it('確定済み消化ダイアログの割当が一覧の行と違えば、受け取った値で置き換えず一覧を取り直す', async () => {
+    const latest = await allocationsWith(2000)
+    const w = await mountPage()
+    expect(w.find('[data-testid="allocation-correction-mark-1"]').exists()).toBe(false)
+    listAllocations.mockResolvedValue(latest)
+    await refreshedFromDialog(w, { correction_delta_total: 2000 })
+    expect(listAllocations).toHaveBeenCalledTimes(2)
+    expect(w.find('[data-testid="allocation-correction-mark-1"]').text()).toContain('2,000')
+  })
+
+  it('確定済み消化ダイアログの古い応答は、一覧の新しい金額を巻き戻さない', async () => {
+    listAllocations.mockResolvedValue(await allocationsWith(3000))
+    const w = await mountPage()
+    await refreshedFromDialog(w, { correction_delta_total: 1000 })
+    expect(w.find('[data-testid="allocation-correction-mark-1"]').text()).toContain('3,000')
+  })
+
+  it('確定済み消化ダイアログの割当が一覧の行と同じ金額なら、一覧を取り直さない', async () => {
+    const w = await mountPage()
+    await refreshedFromDialog(w, {})
+    expect(listAllocations).toHaveBeenCalledTimes(1)
+  })
+})
+
+// CMP-260909-2152 検分3回目: 勤務枠の時間は一覧を開いた後に変わりうる（訂正番号は変わらない）ため、送信の直前に照合する
+describe('締め後追加は送信の直前に最新の候補と照合する', () => {
+  type Wrapper = Awaited<ReturnType<typeof mountPage>>
+  const find = (w: Wrapper, id: string) => w.find(`[data-testid="${id}"]`)
+  const t = (key: string) => useNuxtApp().$i18n.t(key)
+
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    const promise = new Promise<T>((r) => { resolve = r })
+    return { promise, resolve }
+  }
+  const list = (patch: Record<string, unknown> | null = {}, revision = 1) => ({
+    items: patch ? [{ ...candidates().items[0], ...patch }, candidates().items[1]] : [candidates().items[1]],
+    revision,
+  })
+
+  async function click(w: Wrapper, id: string) {
+    await find(w, id).trigger('click')
+    await flushPromises()
+  }
+  async function start() {
+    listUncountedShifts.mockResolvedValue(list())
+    const w = await mountPage()
+    await click(w, 'uncounted-shifts-open-1')
+    await click(w, 'uncounted-shift-add-501-6')
+    await find(w, 'uncounted-shift-add-reason').setValue('理由')
+    return w
+  }
+  const confirm = (w: Wrapper) => click(w, 'uncounted-shift-add-confirm')
+
+  it('勤務時間が短くなっていたら送らず、最新の内容を確認してから最新の時間で送る', async () => {
+    const w = await start()
+    listUncountedShifts.mockResolvedValue(list({ hours: 4 }))
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).not.toHaveBeenCalled()
+    expect(find(w, 'uncounted-add-latest').exists()).toBe(true)
+
+    await click(w, 'uncounted-add-confirm-latest')
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+    expect(createMonthlyCloseCorrection).toHaveBeenLastCalledWith(10, 1, '2026-06', expect.objectContaining({ hours: 4 }))
+  })
+
+  it.each([
+    ['消えた', null, 'shiftBudget.uncounted.conflictGone'],
+    ['追加不可になった', { add_available: false, unavailable_reason: 'PLANNED_EXISTS' }, 'shiftBudget.uncounted.reason.PLANNED_EXISTS'],
+  ] as const)('候補が%sら送らず、理由を示して閉じ、割当一覧も取り直す', async (_label, patch, key) => {
+    const w = await start()
+    listUncountedShifts.mockResolvedValue(list(patch))
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).not.toHaveBeenCalled()
+    expect(find(w, 'uncounted-shift-add-confirm').exists()).toBe(false)
+    expect(notifyWarn).toHaveBeenCalledWith(t(key))
+    expect(listAllocations).toHaveBeenCalledTimes(2)
+  })
+
+  it('直前の取り直しに失敗したら送らず、ダイアログ内に失敗と再読込を出す', async () => {
+    const w = await start()
+    listUncountedShifts.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).not.toHaveBeenCalled()
+    expect(find(w, 'uncounted-add-reload-failed').exists()).toBe(true)
+    expect(find(w, 'uncounted-add-reload').exists()).toBe(true)
+  })
+
+  it('取り直しの間は二重に送れず、ボタンは処理中の表示になる', async () => {
+    const w = await start()
+    const verify = deferred<unknown>()
+    listUncountedShifts.mockReturnValueOnce(verify.promise)
+    const button = find(w, 'uncounted-shift-add-confirm')
+    button.trigger('click')
+    button.trigger('click')
+    await flushPromises()
+    expect(find(w, 'uncounted-shift-add-confirm').classes()).toContain('p-button-loading')
+    expect(createMonthlyCloseCorrection).not.toHaveBeenCalled()
+    verify.resolve(list())
+    await flushPromises()
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['閉じた', '別の対象を開いた', '期間を切り替えた', '組織を切り替えた'])('取り直しの間に%sら送らない', async (action) => {
+    listAllocationClosePeriods.mockResolvedValue(periods(['2026-06', '2026-06-01', '2026-06-30'], ['2026-07', '2026-07-01', '2026-07-31']))
+    const w = await start()
+    const verify = deferred<unknown>()
+    listUncountedShifts.mockReturnValueOnce(verify.promise)
+    try {
+      await confirm(w)
+      if (action === '閉じた') await click(w, 'uncounted-shift-add-cancel')
+      if (action === '別の対象を開いた') {
+        await click(w, 'uncounted-shift-add-cancel')
+        // 取り直し中は一覧の行が隠れるので、同じ勤務を開き直す操作は対象の差し替えで代える
+        await click(w, 'uncounted-shifts-open-1')
+        await click(w, 'uncounted-shift-add-501-6')
+        await find(w, 'uncounted-shift-add-reason').setValue('別の理由')
+      }
+      if (action === '期間を切り替えた') {
+        w.findComponent(Select).vm.$emit('update:modelValue', '2026-07')
+        await flushPromises()
+      }
+      if (action === '組織を切り替えた') {
+        scope.current = { type: 'organization', id: '20' }
+        await flushPromises()
+      }
+      verify.resolve(list())
+      await flushPromises()
+      expect(createMonthlyCloseCorrection).not.toHaveBeenCalled()
+    }
+    finally {
+      scope.current = { type: 'organization', id: '10' }
+      await flushPromises()
+    }
+  })
+
+  it('結果不明の再送で登録済みと分かったら、計上済みの案内で閉じて割当一覧も取り直す', async () => {
+    createMonthlyCloseCorrection.mockRejectedValue(new TypeError('Failed to fetch'))
+    const w = await start()
+    await confirm(w)
+    listUncountedShifts.mockResolvedValue(list(null, 2))
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+    expect(find(w, 'uncounted-shift-add-confirm').exists()).toBe(false)
+    // 直前の送信で登録されていた可能性がある（登録されなかったと読める文は出さない）
+    expect(notifyWarn).toHaveBeenCalledWith('直前の送信で、この勤務はすでに登録されている可能性があります。締めと訂正の履歴で確かめてください。')
+    expect(listAllocations).toHaveBeenCalledTimes(2)
+  })
+
+  it('結果不明のまま閉じると割当一覧も取り直し、訂正後の額と訂正の印を最新にする', async () => {
+    createMonthlyCloseCorrection.mockRejectedValue(new TypeError('Failed to fetch'))
+    const w = await start()
+    await confirm(w)
+    const res = await listAllocations.mock.results[0]!.value
+    listAllocations.mockResolvedValue({ ...res, items: [{ ...res.items[0], correction_delta_total: 9600 }] })
+    await click(w, 'uncounted-shift-add-cancel')
+    expect(find(w, 'allocation-correction-mark-1').text()).toContain('9,600')
+  })
+})
+
+// CMP-260909-2152 検分4回目
+describe('締め後追加の確定後の入力と、結果不明の要求が捨てられた後の再操作', () => {
+  type Wrapper = Awaited<ReturnType<typeof mountPage>>
+  const find = (w: Wrapper, id: string) => w.find(`[data-testid="${id}"]`)
+  const input = (w: Wrapper, id: string) => w.findAllComponents(InputText).find(c => c.attributes('data-testid') === id)!
+  const isDisabled = (w: Wrapper, id: string) => find(w, id).attributes('disabled') !== undefined
+  const list = (revision: number) => ({ ...candidates(), revision })
+  const sent = (n: number) => createMonthlyCloseCorrection.mock.calls[n]![3] as Record<string, unknown>
+  const lost = (w: Wrapper) => find(w, 'uncounted-add-lost')
+
+  function deferred<T>() {
+    let resolve!: (v: T) => void
+    let reject!: (e: unknown) => void
+    const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+  async function click(w: Wrapper, id: string) {
+    await find(w, id).trigger('click')
+    await flushPromises()
+  }
+  async function openAdd(w: Wrapper, id = '501-6') {
+    await click(w, `uncounted-shift-add-${id}`)
+    await find(w, 'uncounted-shift-add-reason').setValue('理由')
+  }
+  async function start() {
+    listUncountedShifts.mockResolvedValue(list(1))
+    const w = await mountPage()
+    await click(w, 'uncounted-shifts-open-1')
+    await openAdd(w)
+    return w
+  }
+  const confirm = (w: Wrapper) => click(w, 'uncounted-shift-add-confirm')
+
+  it('確定してから結果が出るまで時給と理由は編集できず、送る値は確定を押した時点の値になる', async () => {
+    const w = await start()
+    const verify = deferred<unknown>()
+    const send = deferred<unknown>()
+    listUncountedShifts.mockReturnValueOnce(verify.promise)
+    createMonthlyCloseCorrection.mockReturnValueOnce(send.promise)
+    await confirm(w)
+    expect(isDisabled(w, 'uncounted-shift-add-rate')).toBe(true)
+    expect(isDisabled(w, 'uncounted-shift-add-reason')).toBe(true)
+    // 編集不可をすり抜けた入力があっても、送る値は変わらない
+    input(w, 'uncounted-shift-add-rate').vm.$emit('update:modelValue', '1500')
+    input(w, 'uncounted-shift-add-reason').vm.$emit('update:modelValue', '差し替えた理由')
+    verify.resolve(list(1))
+    await flushPromises()
+    expect(sent(0)).toMatchObject({ hourly_rate: 1200, reason: '理由' })
+    expect(isDisabled(w, 'uncounted-shift-add-rate')).toBe(true)
+    expect(isDisabled(w, 'uncounted-shift-add-reason')).toBe(true)
+    send.reject(new TypeError('Failed to fetch'))
+    await flushPromises()
+    expect(isDisabled(w, 'uncounted-shift-add-rate')).toBe(false)
+    expect(isDisabled(w, 'uncounted-shift-add-reason')).toBe(false)
+  })
+
+  async function expectConfirmationRequired(w: Wrapper, calls: number, revision: number) {
+    expect(lost(w).exists()).toBe(true)
+    expect(isDisabled(w, 'uncounted-shift-add-confirm')).toBe(true)
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(calls)
+    expect(find(w, 'uncounted-add-error').exists()).toBe(false)
+    createMonthlyCloseCorrection.mockResolvedValue({ id: 'c2' })
+    await click(w, 'uncounted-add-confirm-latest')
+    expect(find(w, 'uncounted-add-error').exists()).toBe(false)
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(calls + 1)
+    expect(sent(calls).expected_revision).toBe(revision)
+    expect(sent(calls).command_id).not.toBe(sent(calls - 1).command_id)
+  }
+
+  it('登録後に取り消されて候補に戻っていたら、その確定操作では送らず、確認してから送る', async () => {
+    createMonthlyCloseCorrection.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const w = await start()
+    await confirm(w)
+    listUncountedShifts.mockResolvedValue(list(3))
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+    await expectConfirmationRequired(w, 1, 3)
+  })
+
+  it('結果不明のまま閉じて同じ勤務を開き直しても、確認を求める', async () => {
+    createMonthlyCloseCorrection.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const w = await start()
+    await confirm(w)
+    listUncountedShifts.mockResolvedValue(list(3))
+    await click(w, 'uncounted-shift-add-cancel')
+    await openAdd(w)
+    await expectConfirmationRequired(w, 1, 3)
+  })
+
+  it.each(['結果不明になった後', '送信中'])('別の送信の成功の取り直しで%sに訂正番号が進んでも、確認を求める', async (when) => {
+    const shiftB = { ...candidates().items[0]!, slot_id: 503, user_id: 8 }
+    const both = (revision: number) => ({ items: [candidates().items[0], shiftB], revision })
+    const a = deferred<unknown>()
+    const b = deferred<unknown>()
+    createMonthlyCloseCorrection.mockReturnValueOnce(a.promise).mockReturnValueOnce(b.promise)
+    listUncountedShifts.mockResolvedValue(both(1))
+    const w = await mountPage()
+    await click(w, 'uncounted-shifts-open-1')
+    await openAdd(w)
+    await confirm(w)
+    await click(w, 'uncounted-shift-add-cancel')
+    await openAdd(w, '503-8')
+    await confirm(w)
+    if (when === '結果不明になった後') b.reject(new TypeError('Failed to fetch'))
+    await flushPromises()
+    listUncountedShifts.mockResolvedValue(both(2))
+    a.resolve({ id: 'c1' })
+    await flushPromises()
+    if (when === '送信中') b.reject(new TypeError('Failed to fetch'))
+    await flushPromises()
+    await expectConfirmationRequired(w, 2, 2)
+  })
+
+  it('送信中に閉じて開き直し、捨てた後に最初の成功応答が届いても、確認を押すまで送らない', async () => {
+    const first = deferred<unknown>()
+    createMonthlyCloseCorrection.mockReturnValueOnce(first.promise)
+    const w = await start()
+    await confirm(w)
+    await click(w, 'uncounted-shift-add-cancel')
+    await openAdd(w)
+    // 登録の後に別の管理者が取り消し、訂正番号が進んだ
+    listUncountedShifts.mockResolvedValue(list(3))
+    await confirm(w)
+    expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+    first.resolve({ id: 'c1' })
+    await flushPromises()
+    await expectConfirmationRequired(w, 1, 3)
+  })
+
+  it.each(['終わった', '終わらない', '失敗した'])(
+    '送信中に閉じて開き直した後に成功応答が届いたら、一覧の取り直しが%sときも確認を押すまで送らない', async (reload) => {
+      const first = deferred<unknown>()
+      createMonthlyCloseCorrection.mockReturnValueOnce(first.promise)
+      const w = await start()
+      await confirm(w)
+      await click(w, 'uncounted-shift-add-cancel')
+      await openAdd(w)
+      // 登録の後に別の管理者が取り消し、勤務は候補に戻っている
+      const pending = deferred<unknown>()
+      if (reload === '終わった') listUncountedShifts.mockResolvedValue(list(3))
+      if (reload === '終わらない') listUncountedShifts.mockReturnValueOnce(pending.promise)
+      if (reload === '失敗した') listUncountedShifts.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      first.resolve({ id: 'c1' })
+      await flushPromises()
+      expect(lost(w).exists()).toBe(true)
+      expect(isDisabled(w, 'uncounted-shift-add-confirm')).toBe(true)
+      await confirm(w)
+      expect(createMonthlyCloseCorrection).toHaveBeenCalledTimes(1)
+
+      listUncountedShifts.mockResolvedValue(list(3))
+      if (reload === '終わらない') pending.resolve(list(3))
+      if (reload === '失敗した') await click(w, 'uncounted-add-reload')
+      await flushPromises()
+      // もう一度開き直しても確認待ちは残る
+      await click(w, 'uncounted-shift-add-cancel')
+      await openAdd(w)
+      await expectConfirmationRequired(w, 1, 3)
+    })
+
+  it('候補が一覧から外れた案内は、確認できた事実だけを伝える', async () => {
+    const w = await start()
+    listUncountedShifts.mockResolvedValue({ items: [candidates().items[1]], revision: 1 })
+    await confirm(w)
+    expect(notifyWarn).toHaveBeenCalledWith('対象の勤務が未計上の一覧から外れたため、追加を中止しました。')
+  })
+})
+
+describe('開いている確定済み消化ダイアログは、一覧の新しい金額に合わせる', () => {
+  type Wrapper = Awaited<ReturnType<typeof mountPage>>
+  const find = (w: Wrapper, id: string) => w.find(`[data-testid="${id}"]`)
+  const row = (delta: number) => ({
+    id: 1, organization_id: 10, team_id: 3, period_start: '2026-06-01', period_end: '2026-06-30',
+    allocated_amount: 60000, consumed_amount: 10000, confirmed_amount: 10000 + delta, confirmed_consumption_count: 2,
+    correction_delta_total: delta, currency: 'JPY', note: null, version: 0,
+  })
+  const consumptions = { allocation_id: 1, confirmed_count: 2, confirmed_amount: 10000, posted_amount: 10000,
+    releasable: false, items: [] }
+  const total = (w: Wrapper) => find(w, 'confirmed-consumptions-correction-total').text()
+
+  beforeEach(() => {
+    listAllocations.mockReset().mockResolvedValue({ items: [row(0)], total: 1 })
+    getAllocation.mockReset().mockResolvedValue(row(0))
+    listConfirmedConsumptions.mockReset().mockResolvedValue(consumptions)
+  })
+
+  async function open() {
+    const w = await mountPage()
+    await find(w, 'allocation-open-confirmed-1').trigger('click')
+    await flushPromises()
+    return w
+  }
+  async function reloadList(w: Wrapper) {
+    w.findComponent(DataTable).vm.$emit('page', { page: 0, rows: 20 })
+    await flushPromises()
+  }
+
+  it.each(['明細の取得中', '表示した後'])('%sに一覧の金額が変わったら取り直し、一致したら止まる', async (when) => {
+    let resolveFirst: (v: unknown) => void = () => {}
+    if (when === '明細の取得中') {
+      listConfirmedConsumptions.mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve }))
+    }
+    const w = await open()
+    listAllocations.mockResolvedValue({ items: [row(9600)], total: 1 })
+    getAllocation.mockResolvedValue(row(9600))
+    await reloadList(w)
+    resolveFirst(consumptions)
+    await flushPromises()
+
+    expect(total(w)).toContain('9,600')
+    expect(find(w, 'allocation-correction-mark-1').text()).toContain('9,600')
+    expect(getAllocation).toHaveBeenCalledTimes(2)
+    expect(listAllocations).toHaveBeenCalledTimes(2)
+  })
+
+  it('一覧と詳細が食い違ったままでも、取り直しは繰り返さない', async () => {
+    getAllocation.mockResolvedValue(row(1000))
+    listAllocations.mockResolvedValueOnce({ items: [row(0)], total: 1 })
+      .mockResolvedValue({ items: [row(3000)], total: 1 })
+    await open()
+    await flushPromises()
+    expect(getAllocation).toHaveBeenCalledTimes(2)
+    expect(listAllocations).toHaveBeenCalledTimes(3)
   })
 })

@@ -34,7 +34,6 @@ const SYSTEM_ADMIN_PAGES = [
   'reports.vue',
   'seasonal-wallpapers.vue',
   'storage-plans.vue',
-  'tax-settings.vue',
   'templates.vue',
   'users.vue',
   'villages/creation-requests.vue',
@@ -67,6 +66,7 @@ const GUARDED_MIN_ROLE: Record<string, 'DEPUTY_ADMIN' | 'ADMIN' | 'BUDGET_VIEW' 
   'proxy/records.vue': 'ANY_ORG_ADMIN',
   'shift-budget/alerts.vue': 'BUDGET_VIEW',
   'shift-budget/allocations.vue': 'BUDGET_VIEW',
+  'shift-budget/close-corrections.vue': 'BUDGET_VIEW',
   'shift-budget/dashboard.vue': 'BUDGET_VIEW',
   'shift-budget/failed-events.vue': 'BUDGET_VIEW',
   'shift-budget/settings.vue': 'BUDGET_VIEW',
@@ -91,6 +91,7 @@ const READY_GATED_PAGES = [
   'proxy/records.vue',
   'shift-budget/alerts.vue',
   'shift-budget/allocations.vue',
+  'shift-budget/close-corrections.vue',
   'shift-budget/dashboard.vue',
   'shift-budget/failed-events.vue',
   'shift-budget/settings.vue',
@@ -159,7 +160,8 @@ describe('admin 配下ページのガード網羅（番人）', () => {
   it('ready ゲートのページは、ガードの ready を受け取り、本文を v-if で隠し、判定前に API を呼ばない', () => {
     const bad = READY_GATED_PAGES.filter((p) => {
       const src = readFileSync(join(ROOT, p), 'utf8')
-      const receives = /const \{ ready \} = use(AdminScopeGuard|AdminAnyScopeGuard|ShiftBudgetViewGuard)\(/.test(src)
+      // ready の分割代入（取得失敗の表示に使う loadError・retry を併せて受け取る形を含む。CMP-261225-0902）。
+      const receives = /const \{ (?:[\w: ]+, )*ready(?:, [\w: ]+)* \} = use(AdminScopeGuard|AdminAnyScopeGuard|ShiftBudgetViewGuard)\(/.test(src)
       const hides = /v-if="ready"|v-if="!ready"|v-else-if/.test(src) && /\bready\b/.test(src.split('<template>')[1] ?? '')
       // onMounted の素の読み込み（判定と並走する）が残っていないこと。
       const racing = /onMounted\(\s*(load|loadData|\(\) => load\(\))\s*\)/.test(src)

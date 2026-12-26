@@ -310,7 +310,7 @@ onMounted(() => {
     >
       <div v-if="loading" class="py-12 text-center text-sm text-surface-500">
         <i class="pi pi-spin pi-spinner mr-2" aria-hidden="true" />
-        {{ t('email_outbox.load_failed') }}
+        {{ t('button.loading') }}
       </div>
       <DashboardErrorState v-else-if="loadFailed" testid="email-outbox-error-state" @retry="load" />
       <div v-else-if="items.length === 0" class="py-12 text-center text-sm text-surface-500">
@@ -396,12 +396,17 @@ onMounted(() => {
           class="flex items-center justify-between px-4 py-3 text-sm text-surface-600"
         >
           <span>
-            {{ meta.total }} 件中
-            {{ meta.page * meta.size + 1 }}〜{{ Math.min((meta.page + 1) * meta.size, meta.total) }} 件
+            {{
+              t('admin_system.email_outbox.range', {
+                total: meta.total,
+                from: meta.page * meta.size + 1,
+                to: Math.min((meta.page + 1) * meta.size, meta.total),
+              })
+            }}
           </span>
           <div class="flex gap-2">
             <Button
-              :label="t('email_outbox.action.back')"
+              :label="t('admin_system.email_outbox.previous')"
               icon="pi pi-chevron-left"
               size="small"
               severity="secondary"
@@ -409,6 +414,7 @@ onMounted(() => {
               @click="prevPage"
             />
             <Button
+              :aria-label="t('admin_system.email_outbox.next')"
               icon="pi pi-chevron-right"
               size="small"
               severity="secondary"

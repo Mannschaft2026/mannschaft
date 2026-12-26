@@ -41,15 +41,17 @@ public record ShiftBudgetCorrectionView(
 ) {
 
     /**
-     * 明細ごとの勤務時間・時給・金額と明細の差額を外した応答（Codex r2 P1-1・2026-12-16 マスター裁可:
+     * 明細ごとの勤務時間・時給・金額・差額・行ごとの増減額・対応する仕訳の番号を外した応答（Codex r2 P1-1・2026-12-16 マスター裁可:
      * 個人の時給・時間は組織 BUDGET_ADMIN の閲覧者にだけ返す。金額は時給×時間から時給を逆算できるので明細の金額・差額も外す）。
-     * 種別・日時・理由・操作者・勤務者・勤務日と、月合計の増減（{@code posted_delta}）は残す。
+     * 行ごとの増減額（{@code posted_delta}）は1行の増減額から個人の金額が分かるため外し、対応する仕訳の番号も
+     * 同じ理由で外す（2026-12-24 マスター裁可）。種別・日時・理由・操作者・勤務者・勤務日・摘要・行状態は残す。
+     * 月全体の増減の合計は締め事実（{@code close}）の側で返す。
      */
     public ShiftBudgetCorrectionView withoutPay() {
         return new ShiftBudgetCorrectionView(id, revision, kind, lineKind, consumptionId, addedLineId,
                 reversesCorrectionId, userId, workDate, slotId, shiftId, null, null, null, beforeLineStatus,
-                null, null, null, afterLineStatus, null, postedDelta, content, reason, actorUserId, createdAt,
-                budgetTransactionId);
+                null, null, null, afterLineStatus, null, null, content, reason, actorUserId, createdAt,
+                null);
     }
 
     public static ShiftBudgetCorrectionView from(BudgetMonthlyCloseCorrectionEntity e) {

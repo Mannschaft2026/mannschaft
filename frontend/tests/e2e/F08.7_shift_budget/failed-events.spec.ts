@@ -140,7 +140,7 @@ test.describe('F08.7 Phase 11-α: shift-budget/failed-events', () => {
             body: JSON.stringify({
               data: buildFailedEvent({
                 id: FAILED_EVENT_ID,
-                status: 'RETRYING',
+                status: 'SUCCEEDED',
                 retry_count: 4,
                 last_retried_at: '2026-04-16T12:00:00Z',
               }),

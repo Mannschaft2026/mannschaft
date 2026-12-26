@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { extendedScopeRejection } from '~/composables/useExtendedScopeView'
 import { FEATURE_DISPLAY_LABELS } from '~/constants/featureDisplay'
 import type { FeatureDisplayPolicy } from '~/types/feature-display'
 
@@ -63,7 +64,10 @@ async function save() {
     await policy.save(draft.value.map((feature) => ({ ...feature })))
     if (request === generation) notification.success(t('feature_display.save_success'))
   } catch (error) {
-    if (request === generation) saveError.value = error
+    if (request !== generation) return
+    // 画面が古い・閉鎖中の拒否は policy.save が取り直し済み。古い内容の再試行は出さない。
+    if (extendedScopeRejection(error)) notification.warn(t('extended_scope.reloaded'))
+    else saveError.value = error
   } finally {
     if (request === generation) saving.value = false
   }

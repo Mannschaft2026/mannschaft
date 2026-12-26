@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -91,4 +92,17 @@ public interface BudgetThresholdAlertRepository
      * 当該 allocation 配下のレコードしか返らないため、本メソッド単独で organization 絞込は不要。</p>
      */
     List<BudgetThresholdAlertEntity> findByAllocationIdOrderByTriggeredAtDesc(Long allocationId);
+
+    /**
+     * 警告へワークフロー申請 ID を書き戻す（CMP-260909-2152 β2）。未設定か同じ申請のときだけ書く条件付き UPDATE。
+     *
+     * <p>ワークフローの起動は警告の INSERT とは別に TX の外で行うため、書き戻しは別 TX で行う。並行・重複の起動が
+     * 同じ申請（連携元ごとに 1 件）を返しても結果は同じで、別の申請で上書きしない。</p>
+     *
+     * @return 更新行数（0 なら別の申請が書き戻し済み、または警告が不在）
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE BudgetThresholdAlertEntity a SET a.workflowRequestId = :requestId WHERE a.id = :alertId "
+            + "AND (a.workflowRequestId IS NULL OR a.workflowRequestId = :requestId)")
+    int linkWorkflowRequestIfUnset(@Param("alertId") Long alertId, @Param("requestId") Long requestId);
 }

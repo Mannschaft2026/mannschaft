@@ -1,0 +1,38 @@
+{
+  "queue": {
+    "title": "順番待ち",
+    "take_ticket": "受付する",
+    "tab_status": "待ち状況",
+    "counter_control": "窓口操作",
+    "admin": {
+      "called": "{ticket} を呼び出しました",
+      "call_failed": "呼び出しに失敗しました",
+      "cancelled": "{ticket} をキャンセルしました",
+      "cancel_failed": "キャンセルに失敗しました",
+      "serving": "対応中: {ticket}",
+      "idle": "待機中",
+      "call_next": "次を呼ぶ",
+      "empty": "窓口はまだ設定されていません"
+    },
+    "board": {
+      "total_waiting": "待ち人数",
+      "average_wait": "平均待ち時間",
+      "minutes": "{count}分",
+      "about_minutes": "約{count}分",
+      "waiting": "待ち: {count}人",
+      "open": "稼働中",
+      "stopped": "停止",
+      "now_serving": "現在対応中"
+    },
+    "form": {
+      "title": "受付",
+      "issued": "受付番号: {ticket}",
+      "failed": "受付に失敗しました",
+      "category": "カテゴリ",
+      "select": "選択",
+      "counter": "窓口（任意）",
+      "auto": "自動割当",
+      "phone": "電話番号（非会員用）"
+    }
+  }
+}

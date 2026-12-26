@@ -3,7 +3,8 @@ export interface LineBotConfigResponse {
   scopeType: string
   scopeId: string
   channelId: string
-  webhookSecret: string | null
+  /** LINE Developers の Webhook URL に設定する URL（BE が作る）。 */
+  webhookUrl: string
   botUserId: string | null
   isActive: boolean
   notificationEnabled: boolean
@@ -16,7 +17,6 @@ export interface CreateLineBotConfigRequest {
   channelId?: string
   channelSecret: string
   channelAccessToken: string
-  webhookSecret?: string
   botUserId?: string
   notificationEnabled?: boolean
 }
@@ -25,7 +25,6 @@ export interface UpdateLineBotConfigRequest {
   channelId?: string
   channelSecret?: string
   channelAccessToken?: string
-  webhookSecret?: string
   botUserId?: string
   notificationEnabled?: boolean
 }

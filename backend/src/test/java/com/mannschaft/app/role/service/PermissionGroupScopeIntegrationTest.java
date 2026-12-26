@@ -85,6 +85,12 @@ class PermissionGroupScopeIntegrationTest extends AbstractMySqlIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private com.mannschaft.app.role.security.BillingPermissionGroupGuard billingPermissionGroupGuard;
+
+    @Autowired
+    private com.mannschaft.app.role.repository.PermissionGroupPermissionRepository permissionGroupPermissionRepository;
+
     // ---------------------------------------------------------------------
     // 永続化ヘルパー
     // ---------------------------------------------------------------------
@@ -714,5 +720,59 @@ class PermissionGroupScopeIntegrationTest extends AbstractMySqlIntegrationTest {
         assertThat(largeSqlCount)
                 .as("宛先が 1 名から 10 名に増えても宛先解決の SQL 本数は増えてはならない（N+1 非退行）")
                 .isEqualTo(smallSqlCount);
+    }
+
+    @Test
+    @DisplayName("Codex再検分2: 割当拒否の判定に使う権限は要求先スコープのグループのものだけ（他組織のグループ ID は混ぜない）")
+    void codex2_拒否監査の権限取得は要求先スコープのグループに限る() {
+        Long ownOrg = persistOrganization();
+        Long otherOrg = persistOrganization();
+        Long ownPermission = persistPermission("CODEX2_OWN");
+        Long otherPermission = persistPermission("MANAGE_ORGANIZATION_BILLING");
+        Long ownGroup = persistOrgPermissionGroup(ownOrg);
+        addPermissionToGroup(ownGroup, ownPermission);
+        Long otherGroup = persistOrgPermissionGroup(otherOrg);
+        addPermissionToGroup(otherGroup, otherPermission);
+        flushClear();
+
+        assertThat(permissionGroupPermissionRepository.findByGroupIdInAndScope(
+                        List.of(ownGroup, otherGroup), null, ownOrg))
+                .extracting(PermissionGroupPermissionEntity::getPermissionId)
+                .containsExactly(ownPermission);
+        assertThat(permissionGroupPermissionRepository.findByGroupIdInAndScope(
+                        List.of(ownGroup, otherGroup), ownOrg, null))
+                .as("同じ数値 ID のチームとして引いても組織のグループは混ざらない").isEmpty();
+        // 他組織の課金グループ ID だけを要求先組織への割当として渡しても、課金拒否監査は残さない
+        assertThat(billingPermissionGroupGuard.recordAssignmentDenied(
+                persistActiveUser(), persistActiveUser(), ownOrg, "ORGANIZATION", List.of(otherGroup), List.of(otherGroup)))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("Codex再検分3: 割当拒否の判定の SQL 本数は要求グループ数に比例しない")
+    void codex3_拒否監査の判定のSQL本数はグループ数に比例しない() {
+        Long org = persistOrganization();
+        Long permission = persistPermission("CODEX3_PLAIN");
+        List<Long> groups = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            Long group = persistOrgPermissionGroup(org);
+            addPermissionToGroup(group, permission);
+            groups.add(group);
+        }
+        Long actor = persistActiveUser();
+        flushClear();
+
+        SqlIntentCounter.reset();
+        billingPermissionGroupGuard.recordAssignmentDenied(actor, actor, org, "ORGANIZATION",
+                List.of(), groups.subList(0, 1));
+        int oneGroup = SqlIntentCounter.totalCount();
+
+        SqlIntentCounter.reset();
+        billingPermissionGroupGuard.recordAssignmentDenied(actor, actor, org, "ORGANIZATION",
+                groups.subList(3, 6), groups.subList(0, 3));
+        int sixGroups = SqlIntentCounter.totalCount();
+
+        assertThat(oneGroup).as("計測機構が生きていること").isPositive();
+        assertThat(sixGroups).as("グループが 1 件から 6 件に増えても SQL 本数は増えない").isEqualTo(oneGroup);
     }
 }

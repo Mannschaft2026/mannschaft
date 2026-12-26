@@ -81,7 +81,13 @@ public enum ServiceRecordErrorCode implements ErrorCode {
      * 担当者（staff_user_id）がチームに MEMBER 種別で在籍する有効な ADMIN / DEPUTY_ADMIN でない（CMP-261216-1048。422）。
      * 判定はカルテの担当者（CHART_022）と同じ {@code ScopeContentAccessGate#isActiveTeamStaff}。
      */
-    STAFF_NOT_IN_TEAM("SERVICE_RECORD_023", "この利用者はこのチームのサービス記録の担当者に指定できません", Severity.WARN);
+    STAFF_NOT_IN_TEAM("SERVICE_RECORD_023", "この利用者はこのチームのサービス記録の担当者に指定できません", Severity.WARN),
+
+    /**
+     * 対象者（member_user_id）がチームに MEMBER 種別で在籍する有効な利用者でない（422）。
+     * 判定は {@code ScopeContentAccessGate#filterActiveMemberKindMembers}。存在しない利用者も同じ 422 にする。
+     */
+    TARGET_MEMBER_NOT_ELIGIBLE("SERVICE_RECORD_024", "この利用者はこのチームのサービス記録の対象者に指定できません", Severity.WARN);
 
     private final String code;
     private final String message;

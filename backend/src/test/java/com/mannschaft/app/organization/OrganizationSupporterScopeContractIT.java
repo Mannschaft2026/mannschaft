@@ -25,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -390,10 +391,35 @@ class OrganizationSupporterScopeContractIT extends AbstractMySqlIntegrationTest 
         }
 
         @Test
-        @DisplayName("非公開組織(PRIVATE)を部外者がフォローすると403")
-        void 非公開組織の部外者フォローは403() throws Exception {
+        @DisplayName("CMP-261010-1128 AC-05: 非公開組織(PRIVATE)・受け入れ有効を部外者が申請すると 201 PENDING（限定公開は常に手動承認。在籍は作らない）")
+        void 非公開組織の部外者申請は201PENDING() throws Exception {
             Long privateOrgId = insertOrganizationWithVisibility(
                     "ORGSP認可契約組織非公開", "PRIVATE", true);
+            String privateSlug = selectSlug(privateOrgId);
+            em.flush();
+            em.clear();
+
+            setAuthentication(outsiderId);
+            mockMvc.perform(post("/api/v1/organizations/{slug}/follow", privateSlug))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.data.status").value("PENDING"));
+            em.flush();
+            em.clear();
+            assertThat(((Number) em.createNativeQuery("SELECT COUNT(*) FROM supporter_applications "
+                    + "WHERE scope_type = 'ORGANIZATION' AND scope_id = :sid AND user_id = :uid AND status = 'PENDING'")
+                    .setParameter("sid", privateOrgId).setParameter("uid", outsiderId).getSingleResult()).longValue())
+                    .as("PENDING の申請が 1 行").isEqualTo(1L);
+            assertThat(((Number) em.createNativeQuery("SELECT COUNT(*) FROM memberships "
+                    + "WHERE scope_type = 'ORGANIZATION' AND scope_id = :sid AND user_id = :uid")
+                    .setParameter("sid", privateOrgId).setParameter("uid", outsiderId).getSingleResult()).longValue())
+                    .as("在籍は作られない").isZero();
+        }
+
+        @Test
+        @DisplayName("CMP-261010-1128 AC-05: 非公開組織(PRIVATE)・受け入れ無効を部外者が申請すると 403 VISIBILITY_001（部外者を拒否する元の意図を残す）")
+        void 非公開組織で受け入れ無効の部外者申請は403() throws Exception {
+            Long privateOrgId = insertOrganizationWithVisibility(
+                    "ORGSP認可契約組織非公開無効", "PRIVATE", false);
             String privateSlug = selectSlug(privateOrgId);
             em.flush();
             em.clear();

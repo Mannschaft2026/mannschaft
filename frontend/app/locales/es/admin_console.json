@@ -26,6 +26,10 @@
         "title": "Aprobaciones pendientes",
         "desc": "Revisa en un solo lugar las aprobaciones pendientes de reservas, turnos y emparejamientos"
       },
+      "dashboard": {
+        "title": "Panel de administración",
+        "desc": "Consulta las cifras de miembros y uso y qué funciones están activadas"
+      },
       "members": {
         "title": "Miembros",
         "desc": "Consulta los miembros, cambia sus roles y elimina miembros"
@@ -148,6 +152,40 @@
         "message": "No pudimos cargar qué funciones están activadas, por lo que se ocultan los enlaces a los ajustes que dependen de ellas. Inténtalo de nuevo."
       }
     },
+    "permissionGroups": {
+      "title": "Grupos de permisos",
+      "scopeTeam": "Equipo: {name}",
+      "scopeOrganization": "Organización: {name}",
+      "create": "Crear",
+      "loadError": "No se pudieron cargar los grupos de permisos",
+      "listRetry": "Volver a cargar",
+      "guardLoadError": "No se pudieron verificar sus permisos, por lo que no se pueden mostrar los grupos de permisos. Compruebe su conexión e inténtelo de nuevo",
+      "saved": "Grupo de permisos guardado",
+      "saveError": "No se pudo guardar",
+      "duplicated": "Grupo de permisos duplicado",
+      "duplicateError": "No se pudo duplicar",
+      "deleted": "Grupo de permisos eliminado",
+      "deleteError": "No se pudo eliminar",
+      "deleteConfirm": "¿Eliminar «{name}»?",
+      "assigned": "Grupo de permisos asignado al usuario",
+      "assignError": "No se pudo asignar",
+      "adminOnlyNotice": "Solo el propio administrador de este equipo/organización puede crear, editar, duplicar, asignar o eliminar grupos de permisos (los subadministradores solo pueden verlos)",
+      "editableLoadError": "No pudimos confirmar si puede gestionar los grupos de permisos. Compruebe su conexión e inténtelo de nuevo (crear, editar y las demás acciones permanecen ocultas hasta confirmarlo)",
+      "editableRetry": "Reintentar",
+      "empty": "No hay grupos de permisos",
+      "colName": "Nombre del grupo",
+      "colPermissions": "Permisos",
+      "permissionCount": "{count}",
+      "colCreatedAt": "Creado",
+      "colActions": "Acciones",
+      "edit": "Editar",
+      "duplicate": "Duplicar",
+      "assign": "Asignar",
+      "delete": "Eliminar",
+      "cancel": "Cancelar",
+      "assignTitle": "Asignar a usuario: {name}",
+      "userId": "ID de usuario"
+    },
     "personReports": {
     "destination": "Destino",
     "platform": "Administración",
@@ -176,6 +214,7 @@
       "block": "Bloquear",
       "blocked": "Ya bloqueado",
       "blockFailed": "No se pudo bloquear. El resultado no se actualizó.",
+      "blockAssignedAdminOnly": "Esta persona tiene asignaciones de grupos de permisos, por lo que solo un administrador de este equipo u organización puede bloquearla.",
       "blockWarning": "El bloqueo elimina a esta persona de este ámbito.",
       "resolve": "Resolver",
       "dismiss": "Desestimar",

@@ -74,14 +74,28 @@ public class ShiftBudgetUncountedShiftService {
         }
     }
 
-    /** 割当と重なる締め期間の一覧（他組織・不在の割当は 404）。 */
+    /**
+     * 割当と重なる締め期間と、この割当で締め済みの期間キー。
+     *
+     * @param periods    割当と重なる締め期間
+     * @param closedKeys CLOSED の締めイベントがある期間キー
+     */
+    public record AllocationPeriods(List<ShiftBudgetClosePeriodResolver.ResolvedPeriod> periods,
+                                    Set<YearMonth> closedKeys) {
+    }
+
+    /** 割当と重なる締め期間の一覧（他組織・不在の割当は 404）。締めイベントは割当単位で1回だけ読む。 */
     @Transactional(readOnly = true)
-    public List<ShiftBudgetClosePeriodResolver.ResolvedPeriod> periodsOfAllocation(Long organizationId, Long allocationId) {
+    public AllocationPeriods periodsOfAllocation(Long organizationId, Long allocationId) {
         ShiftBudgetAllocationEntity allocation = findAllocation(organizationId, allocationId);
         java.util.function.Function<YearMonth, Integer> closingDay = periodResolver.closingDayFunction(organizationId);
         YearMonth first = ShiftBudgetClosePeriodCalculator.periodKeyOf(allocation.getPeriodStart(), closingDay);
         YearMonth last = ShiftBudgetClosePeriodCalculator.periodKeyOf(allocation.getPeriodEnd(), closingDay);
-        return periodResolver.list(organizationId, first, last);
+        Set<YearMonth> closedKeys = eventRepository
+                .findByAllocationIdAndState(allocationId, ShiftBudgetCloseEventState.CLOSED).stream()
+                .map(e -> YearMonth.parse(e.getTargetMonth()))
+                .collect(java.util.stream.Collectors.toSet());
+        return new AllocationPeriods(periodResolver.list(organizationId, first, last), closedKeys);
     }
 
     /** 締め済み期間の未計上勤務。 */

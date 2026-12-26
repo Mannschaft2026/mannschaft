@@ -34,10 +34,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * <table>
  *   <tr><th>閲覧資格</th><th>受け入れ</th><th>在籍</th><th>期待値</th></tr>
- *   <tr><td>なし</td><td>ON/OFF</td><td>不問</td><td>403 VISIBILITY_001</td></tr>
+ *   <tr><td>なし</td><td>ON/OFF</td><td>不問</td><td>403 VISIBILITY_001（CMP-261010-1128: 限定公開 3 種 × ON の在籍なしは 201 PENDING）</td></tr>
  *   <tr><td>あり</td><td>OFF</td><td>なし・あり</td><td>403 MEMBERSHIP_SUPPORTER_DISABLED</td></tr>
  *   <tr><td>あり</td><td>ON</td><td>あり</td><td>409 SUPPORTER_002</td></tr>
- *   <tr><td>あり・限定公開</td><td>ON</td><td>なし</td><td>403 VISIBILITY_001（0159 の TEAM_073 を除く）</td></tr>
+ *   <tr><td>あり・限定公開</td><td>ON</td><td>なし</td><td>CMP-261010-1128: 201 PENDING（メンバー限定は 403 VISIBILITY_001）</td></tr>
  * </table>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -101,8 +101,9 @@ class SupporterSelfRegistrationGuardIT extends AbstractSupporterScopeIT {
     // ───────── AC-16 ─────────
 
     @Test
-    @DisplayName("AC-1127-16: 限定公開（チーム 3 値・組織 PRIVATE）× ON/OFF × 区分（部外者・在籍なし GUEST・在籍付き GUEST・MEMBER）の期待値（殿の補正 中-1）。どれも行は作られない")
-    void 限定公開への自己登録は1128を先取りしない() throws Exception {
+    @DisplayName("AC-1127-16 / CMP-261010-1128 AC-05: 限定公開（チーム 3 値・組織 PRIVATE）× ON/OFF × 区分（部外者・在籍なし GUEST・在籍付き GUEST・MEMBER）の期待値。"
+            + "限定公開 × ON × 在籍なしは 201 PENDING（在籍なし）、メンバー限定は VISIBILITY_001 だけ（TEAM_073 を出さない）。拒否は行を作らない")
+    void 限定公開への自己登録は申請として成り立つ() throws Exception {
         List<String> failures = new ArrayList<>();
         record Target(Scope scope, String visibility) { }
         List<Target> targets = List.of(new Target(Scope.TEAM, "GUESTS_AND_ABOVE"),
@@ -120,29 +121,42 @@ class SupporterSelfRegistrationGuardIT extends AbstractSupporterScopeIT {
                             userId).status() == 200;
                     boolean enrolled = activeMemberships(scope, userId) > 0;
                     boolean restricted = !"PUBLIC".equals(target.visibility());
+                    boolean membersOnly = "MEMBERS_AND_ABOVE".equals(target.visibility());
                     if (!restricted && !enrolled && enabled) {
                         continue; // PUBLIC・ON・在籍なしは AC-15 の範囲（登録が成り立つ）
                     }
                     long rowsBefore = rowsOf(scope, userId);
+                    long membershipsBefore = activeMemberships(scope, userId);
                     Resp resp = followAs(scope, userId);
-                    List<String> expected;
+                    String expected;
                     if (!viewable) {
-                        expected = List.of("403 VISIBILITY_001");
+                        // 閲覧できない人: 入口資格（限定公開 3 種・ON・メンバー限定でない）があれば申請が成り立つ
+                        expected = restricted && enabled && !membersOnly ? (enrolled ? "409 SUPPORTER_002" : "201 PENDING")
+                                : "403 VISIBILITY_001";
                     } else if (!enabled) {
-                        expected = List.of("403 MEMBERSHIP_SUPPORTER_DISABLED");
+                        expected = "403 MEMBERSHIP_SUPPORTER_DISABLED";
                     } else if (enrolled) {
-                        expected = List.of("409 SUPPORTER_002");
-                    } else if ("MEMBERS_AND_ABOVE".equals(target.visibility())) {
-                        expected = List.of("403 VISIBILITY_001", "403 TEAM_073");
+                        expected = "409 SUPPORTER_002";
+                    } else if (membersOnly) {
+                        expected = "403 VISIBILITY_001";
                     } else {
-                        expected = List.of("403 VISIBILITY_001");
+                        expected = "201 PENDING"; // 限定公開の閲覧者（在籍なし GUEST）も常に手動承認
                     }
-                    String actual = resp.status() + " " + resp.code();
-                    if (!expected.contains(actual) || rowsOf(scope, userId) != rowsBefore) {
+                    String actual = resp.status() + " " + (resp.status() == 201 ? resp.data().path("status").asText()
+                            : resp.code());
+                    long rowsAfter = rowsOf(scope, userId);
+                    boolean rowsOk = expected.startsWith("201")
+                            ? applications(scope, userId, "PENDING") == 1 && rowsAfter == rowsBefore + 1
+                                    && activeMemberships(scope, userId) == membershipsBefore
+                            : rowsAfter == rowsBefore;
+                    if (!expected.equals(actual) || !rowsOk) {
                         failures.add(String.format(Locale.ROOT, "%s %s ON=%s %s（閲覧=%s 在籍=%s）: 期待 %s / 実際 %s・行 %d→%d",
                                 scope, target.visibility(), enabled, actor, viewable, enrolled, expected, actual,
-                                rowsBefore, rowsOf(scope, userId)));
+                                rowsBefore, rowsAfter));
                     }
+                    // 成功した申請を次の組合せへ持ち越さない（同じ fixture の利用者を使い回すため）
+                    jdbc.update("DELETE FROM supporter_applications WHERE scope_type = ? AND scope_id = ? AND user_id = ?",
+                            scope.name(), fixture.scopeId(scope), userId);
                 }
             }
         }

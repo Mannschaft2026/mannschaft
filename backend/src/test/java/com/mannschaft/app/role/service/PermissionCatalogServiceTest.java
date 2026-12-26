@@ -57,8 +57,6 @@ class PermissionCatalogServiceTest {
         // 組織向けにも TEAM 分類の MANAGE_CONTENT が出る（組織 DEPUTY_ADMIN への委任に必要）
         assertThat(forOrg).extracting(PermissionCatalogItemResponse::getName).isEqualTo(
                 forTeam.stream().map(PermissionCatalogItemResponse::getName).toList());
-        assertThat(forTeam.get(2).isAdminOnlyGrantable()).isTrue();
-        assertThat(forTeam.get(0).isAdminOnlyGrantable()).isFalse();
         assertThat(forTeam.get(2).getId()).isEqualTo(1L);
         assertThat(forTeam.get(2).getDisplayName()).isEqualTo("MANAGE_ORG_AFFILIATION 表示名");
         assertThat(forTeam.get(2).getScope()).isEqualTo("TEAM");

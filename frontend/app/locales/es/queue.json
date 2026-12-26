@@ -1,0 +1,38 @@
+{
+  "queue": {
+    "title": "Cola de espera",
+    "take_ticket": "Sacar turno",
+    "tab_status": "Estado de la cola",
+    "counter_control": "Gestión de ventanillas",
+    "admin": {
+      "called": "Se ha llamado al {ticket}",
+      "call_failed": "No se pudo llamar",
+      "cancelled": "Se ha cancelado el {ticket}",
+      "cancel_failed": "No se pudo cancelar",
+      "serving": "Atendiendo: {ticket}",
+      "idle": "Libre",
+      "call_next": "Llamar al siguiente",
+      "empty": "Aún no hay ventanillas configuradas"
+    },
+    "board": {
+      "total_waiting": "Personas en espera",
+      "average_wait": "Espera media",
+      "minutes": "{count} min",
+      "about_minutes": "Unos {count} min",
+      "waiting": "En espera: {count}",
+      "open": "Abierta",
+      "stopped": "Cerrada",
+      "now_serving": "Atendiendo ahora"
+    },
+    "form": {
+      "title": "Recepción",
+      "issued": "Número de turno: {ticket}",
+      "failed": "No se pudo sacar turno",
+      "category": "Categoría",
+      "select": "Seleccionar",
+      "counter": "Ventanilla (opcional)",
+      "auto": "Asignación automática",
+      "phone": "Teléfono (para no miembros)"
+    }
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-0405",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 6246,
+    "sha": "ed05c89fbe0fec1254b2b9a06020d706069192c9",
+    "note": "重み表2ファイルと同じ内容は先に #6225 のマージで main に入っており、本 PR のマージで加わった差分は ExtendedScopeViewIT の後始末だけ"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "最新の成功 nightly-full の実測から、重み表と構成キー対応表を同じ run で再生成する（計測元 run 51191403487 は PR 作成時点の最新の成功 run）",
+      "tests": [
+        {
+          "name": "test_regen_shard_context_groups.py test_header_provenance_round_trip / test_runs_match",
+          "evidence": "backend/scripts/test_regen_shard_context_groups.py"
+        },
+        {
+          "name": "test_regen_shard_weights.py test_ac6c_success_records_every_run_id_head_and_attempt",
+          "evidence": "backend/scripts/test_regen_shard_weights.py"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "未掲載クラス数が上限を十分下回る（PR の CI 実測で 59 件、上限 100）。上限値は変えない",
+      "tests": [
+        {
+          "name": "ShardBalanceGuardTest AC-5i 未掲載数は閾値ちょうどで合格・閾値+1で失敗し再生成手順を示す",
+          "evidence": "backend/build-logic/src/test/kotlin/ShardBalanceGuardTest.kt"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "verifyShardCoverage の予測 max/avg 比が上限内（PR の CI 実測で full・migration 除外とも 1.0000、上限 1.10）",
+      "tests": [
+        {
+          "name": "ShardBalanceGuardTest AC-5ii 予測max-avg比は閾値ちょうどで合格・超過で失敗し再生成手順を示す",
+          "evidence": "backend/build-logic/src/test/kotlin/ShardBalanceGuardTest.kt"
+        },
+        {
+          "name": "ShardAssignmentTest AC-3a 実行側とcoverage guardが同じ集合を同じ関数に渡すと同じ割り当てになり全クラスがちょうど1shardで走る",
+          "evidence": "backend/build-logic/src/test/kotlin/ShardAssignmentTest.kt"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51473155764
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-0405/review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストの分割の重み表とテストの後始末だけの変更で、画面・API の挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストだけの変更で導線を変えない"
+    }
+  },
+  "regressions": []
+}

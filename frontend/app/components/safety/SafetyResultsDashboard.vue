@@ -5,6 +5,7 @@ const props = defineProps<{
 
 const safetyApi = useSafetyCheckApi()
 const notification = useNotification()
+const { t } = useI18n()
 
 interface Results {
   safetyCheck: {
@@ -52,29 +53,29 @@ async function loadResults() {
     const res = await safetyApi.getSafetyCheckResults(props.checkId)
     results.value = res.data as Results
   } catch {
-    notification.error('結果の取得に失敗しました')
+    notification.error(t('safetyCheck.results.load_failed'))
   } finally {
     loading.value = false
   }
 }
 
 async function closeSafetyCheck() {
-  if (!confirm('安否確認を終了しますか？')) return
+  if (!confirm(t('safetyCheck.results.end_confirm'))) return
   try {
     await safetyApi.closeSafetyCheck(props.checkId)
-    notification.success('安否確認を終了しました')
+    notification.success(t('safetyCheck.results.ended'))
     await loadResults()
   } catch {
-    notification.error('終了に失敗しました')
+    notification.error(t('safetyCheck.results.end_failed'))
   }
 }
 
 async function sendReminder() {
   try {
     await safetyApi.sendReminder(props.checkId)
-    notification.success('リマインダーを送信しました')
+    notification.success(t('safetyCheck.results.reminded'))
   } catch {
-    notification.error('送信に失敗しました')
+    notification.error(t('safetyCheck.results.remind_failed'))
   }
 }
 
@@ -91,28 +92,28 @@ onMounted(loadResults)
 
   <div v-else-if="results" class="space-y-6">
     <!-- ヘッダー -->
-    <div class="flex items-start justify-between">
+    <div class="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 class="text-xl font-bold">
-          <span v-if="results.safetyCheck.isDrill" class="text-yellow-600">【訓練】</span>
+          <span v-if="results.safetyCheck.isDrill" class="text-yellow-600">{{ $t('safetyCheck.drill') }}</span>
           {{ results.safetyCheck.title }}
         </h2>
         <Tag
-          :value="results.safetyCheck.status === 'ACTIVE' ? '受付中' : '終了'"
+          :value="results.safetyCheck.status === 'ACTIVE' ? $t('safetyCheck.active') : $t('safetyCheck.closed')"
           :severity="results.safetyCheck.status === 'ACTIVE' ? 'danger' : 'secondary'"
           rounded
         />
       </div>
-      <div v-if="results.safetyCheck.status === 'ACTIVE'" class="flex gap-2">
+      <div v-if="results.safetyCheck.status === 'ACTIVE'" class="flex flex-wrap gap-2">
         <Button
-          label="リマインダー送信"
+          :label="$t('safetyCheck.results.remind')"
           icon="pi pi-bell"
           size="small"
           outlined
           @click="sendReminder"
         />
         <Button
-          label="終了する"
+          :label="$t('safetyCheck.results.end')"
           icon="pi pi-times"
           size="small"
           severity="secondary"
@@ -125,35 +126,35 @@ onMounted(loadResults)
     <div class="grid grid-cols-2 gap-4 md:grid-cols-5">
       <div class="rounded-lg border border-surface-300 p-3 text-center dark:border-surface-600">
         <p class="text-2xl font-bold text-primary">{{ Math.round(responseRate) }}%</p>
-        <p class="text-xs text-surface-500">回答率</p>
+        <p class="text-xs text-surface-500">{{ $t('safetyCheck.results.rate') }}</p>
       </div>
       <div class="rounded-lg border border-surface-300 p-3 text-center dark:border-surface-600">
         <p class="text-2xl font-bold text-green-600">
           {{ results.safetyCheck.responseStats.safe }}
         </p>
-        <p class="text-xs text-surface-500">無事</p>
+        <p class="text-xs text-surface-500">{{ $t('safetyCheck.response.SAFE') }}</p>
       </div>
       <div class="rounded-lg border border-surface-300 p-3 text-center dark:border-surface-600">
         <p class="text-2xl font-bold text-red-600">
           {{ results.safetyCheck.responseStats.needSupport }}
         </p>
-        <p class="text-xs text-surface-500">支援必要</p>
+        <p class="text-xs text-surface-500">{{ $t('safetyCheck.response.NEED_SUPPORT') }}</p>
       </div>
       <div class="rounded-lg border border-surface-300 p-3 text-center dark:border-surface-600">
         <p class="text-2xl font-bold text-yellow-600">
           {{ results.safetyCheck.responseStats.other }}
         </p>
-        <p class="text-xs text-surface-500">その他</p>
+        <p class="text-xs text-surface-500">{{ $t('safetyCheck.response.OTHER') }}</p>
       </div>
       <div class="rounded-lg border border-surface-300 p-3 text-center dark:border-surface-600">
         <p class="text-2xl font-bold text-surface-400">{{ results.unrespondedMembers.length }}</p>
-        <p class="text-xs text-surface-500">未回答</p>
+        <p class="text-xs text-surface-500">{{ $t('safetyCheck.results.unresponded') }}</p>
       </div>
     </div>
 
     <!-- 回答一覧 -->
     <div>
-      <h3 class="mb-2 text-sm font-semibold">回答一覧</h3>
+      <h3 class="mb-2 text-sm font-semibold">{{ $t('safetyCheck.results.responses') }}</h3>
       <div class="space-y-2">
         <div
           v-for="res in results.responses"
@@ -171,7 +172,7 @@ onMounted(loadResults)
           </div>
           <Tag
             :value="
-              res.status === 'SAFE' ? '無事' : res.status === 'NEED_SUPPORT' ? '支援必要' : 'その他'
+              res.status === 'SAFE' ? $t('safetyCheck.response.SAFE') : res.status === 'NEED_SUPPORT' ? $t('safetyCheck.response.NEED_SUPPORT') : $t('safetyCheck.response.OTHER')
             "
             :severity="
               res.status === 'SAFE' ? 'success' : res.status === 'NEED_SUPPORT' ? 'danger' : 'warn'
@@ -185,7 +186,7 @@ onMounted(loadResults)
     <!-- 未回答者 -->
     <div v-if="results.unrespondedMembers.length > 0">
       <h3 class="mb-2 text-sm font-semibold text-red-600">
-        未回答（{{ results.unrespondedMembers.length }}名）
+        {{ $t('safetyCheck.results.unresponded_count', { count: results.unrespondedMembers.length }) }}
       </h3>
       <div class="flex flex-wrap gap-2">
         <div

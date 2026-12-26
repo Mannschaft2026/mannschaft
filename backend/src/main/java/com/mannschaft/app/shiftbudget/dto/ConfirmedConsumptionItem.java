@@ -6,6 +6,7 @@ import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -16,6 +17,9 @@ import java.time.LocalDateTime;
  * <p>{@code recorded_at}・{@code confirmed_at} は「起きた瞬間」なので {@link Instant}（UTC・{@code Z} 付き）で返す
  * （{@code docs/architecture/datetime_policy_utc_instant_vs_wallclock.md}）。Entity の値はサーバー既定ゾーン
  * （{@link UserZoneLocalDateTimeParser#SERVER_ZONE}）の壁時計として保持されているので、そのゾーンで瞬間へ変換する。</p>
+ *
+ * <p>CMP-260909-2152: {@code work_date} は勤務日、{@code close_period_key}（YYYY-MM）は明細が属する締め期間。
+ * 締めが無い・特定できない明細は null。</p>
  */
 public record ConfirmedConsumptionItem(
 
@@ -47,11 +51,17 @@ public record ConfirmedConsumptionItem(
         Instant recordedAt,
 
         @JsonProperty("confirmed_at")
-        Instant confirmedAt
+        Instant confirmedAt,
+
+        @JsonProperty("work_date")
+        LocalDate workDate,
+
+        @JsonProperty("close_period_key")
+        String closePeriodKey
 ) {
 
-    /** Entity から変換する。 */
-    public static ConfirmedConsumptionItem from(ShiftBudgetConsumptionEntity entity) {
+    /** Entity と、明細が属する締め期間キー（特定できなければ null）から変換する。 */
+    public static ConfirmedConsumptionItem from(ShiftBudgetConsumptionEntity entity, String closePeriodKey) {
         return new ConfirmedConsumptionItem(
                 entity.getId(),
                 entity.getShiftId(),
@@ -62,7 +72,9 @@ public record ConfirmedConsumptionItem(
                 entity.getAmount(),
                 entity.getCurrency(),
                 toInstant(entity.getRecordedAt()),
-                toInstant(entity.getConfirmedAt()));
+                toInstant(entity.getConfirmedAt()),
+                entity.getWorkDate(),
+                closePeriodKey);
     }
 
     private static Instant toInstant(LocalDateTime serverWallClock) {

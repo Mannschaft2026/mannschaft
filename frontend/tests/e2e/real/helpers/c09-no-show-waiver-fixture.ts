@@ -235,11 +235,11 @@ export async function prepareWaiverFixture(
   const deputy = await login(request, deputyRow)
   const target = await login(request, targetRow)
 
-  const catalog = await apiData<{ id: number, name: string, adminOnlyGrantable: boolean }[]>(
+  const catalog = await apiData<{ id: number, name: string }[]>(
     await api(request, aAdmin, 'GET', '/permissions?scopeType=' + a.type + '&scopeId=' + a.numericId, 200),
   )
   const permission = catalog.find(item => item.name === 'MANAGE_RECRUITMENT_PENALTIES')
-  expect(permission?.adminOnlyGrantable).toBe(true)
+  expect(permission).toBeDefined()
 
   const [modules] = await db.execute<{ id: number }[]>("SELECT id FROM module_definitions WHERE slug = 'recruitment'")
   expect(modules).toHaveLength(1)
@@ -256,7 +256,7 @@ export async function prepareWaiverFixture(
   // 組織は通常のグループだけを事前割当し、免除権限の作成・編集・追加割当は画面で行う。
   const isOrganization = a.type === 'ORGANIZATION'
   const initialPermission = isOrganization ? catalog.find(item => item.name === 'MANAGE_CONTENT') : permission
-  expect(initialPermission?.adminOnlyGrantable).toBe(!isOrganization)
+  expect(initialPermission).toBeDefined()
   const group = await apiData<{ id: number }>(
     await api(request, aAdmin, 'POST', scopePath(a) + '/permission-groups', 201, {
       name: tag + (isOrganization ? '-content' : '-waivers'),

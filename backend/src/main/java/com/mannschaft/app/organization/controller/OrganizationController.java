@@ -50,6 +50,9 @@ import com.mannschaft.app.supporter.dto.SupporterSettingsResponse;
 import com.mannschaft.app.supporter.dto.UpdateSupporterSettingsRequest;
 import com.mannschaft.app.supporter.service.SupporterApplicationListFacade;
 import com.mannschaft.app.supporter.service.SupporterService;
+import com.mannschaft.app.supporter.service.ApplicantProjection;
+import com.mannschaft.app.supporter.dto.SupporterEntryResponse;
+import com.mannschaft.app.common.SupporterEntryAccessGate;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -71,6 +74,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 import com.mannschaft.app.common.ErrorResponse;
+import com.mannschaft.app.common.ratelimit.RateLimitExceededResponse;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.supporter.SupporterApplicationStatus;
@@ -102,6 +106,8 @@ public class OrganizationController {
     private final PermissionGroupService permissionGroupService;
     private final BlockService blockService;
     private final SupporterService supporterService;
+    /** サポーター申請の入口の門（CMP-261010-1128。slug から入口資格までを固定の問い合わせで判定する）。 */
+    private final SupporterEntryAccessGate supporterEntryAccessGate;
     private final SupporterApplicationListFacade supporterApplicationListFacade;
     /** 運営アカウントの所属禁止の判定を取引の外で済ませる（organization / supporter の取引を role へ越境させない。D-3T）。 */
     private final PlatformAccountAffiliationPolicy platformAccountAffiliationPolicy;
@@ -350,22 +356,70 @@ public class OrganizationController {
     // フォロー（SUPPORTER）
     // ========================================
 
+    @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーターは範囲外（CMP-261010-1128 の入口もメソッド単位で閉じる）
+    @GetMapping("/{slug}/supporter-entry")
+    @Operation(operationId = "getOrganizationSupporterEntry", summary = "組織サポーター申請の入口（CMP-261010-1128）",
+            description = "組織を閲覧できない利用者にも、受け入れ ON の限定公開・PUBLIC の組織なら名前と本人の申請状態だけを返す。"
+                    + "資格が無ければ（不在・削除・アーカイブ・プロビジョニング前・受け入れ OFF・メンバー限定・ブロック済み）理由を問わず"
+                    + "不在の slug と同じ 404。呼び出し者のロールで応答は変わらない。入口 GET と申請 POST は利用者単位の共通枠で"
+                    + "1 時間 30 回まで（超過は 429）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "入口資格あり")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
+            description = "入口資格なし（不在の slug と同一の応答）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429",
+            description = "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
+            headers = @io.swagger.v3.oas.annotations.headers.Header(name = "Retry-After", description = "再試行までの秒数"),
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = RateLimitExceededResponse.class)))
+    public ResponseEntity<ApiResponse<SupporterEntryResponse>> getSupporterEntry(@PathVariable String slug) {
+        Long userId = SecurityUtils.getCurrentUserId();
+        // slug の解決から入口資格の判定までを門の固定の問い合わせ 1 本で行う（Controller で slug を解決しない。G3）
+        SupporterEntryAccessGate.SupporterEntryTarget target =
+                supporterEntryAccessGate.requireEntry(SCOPE_TYPE, slug, userId);
+        String followStatus = supporterService.getFollowStatus(userId, SCOPE_TYPE, target.scopeId()).getData().status();
+        return ResponseEntity.ok(ApiResponse.of(new SupporterEntryResponse(SCOPE_TYPE, target.name(), followStatus)));
+    }
+
     @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED") // 陣 A3-4: サポーター（個人→組織のフォロー）は範囲外
     @PostMapping("/{slug}/follow")
-    @Operation(summary = "組織サポーター申請（自動承認ON→即時承認、OFF→PENDING申請作成）")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "申請/承認成功")
+    @Operation(summary = "組織サポーター申請（PUBLIC は自動承認 ON→即時承認・OFF→PENDING、限定公開は常に PENDING）",
+            description = "PUBLIC の組織は自動承認の設定に従い、ON なら即時承認（SUPPORTER 在籍・status=APPROVED）、OFF なら PENDING の申請を作る。"
+                    + "限定公開（PRIVATE）で受け入れ ON の組織への申請は、自動承認の設定にかかわらず常に手動承認（status=PENDING。"
+                    + "CMP-261010-1128 御裁可 A1）。入口 GET と申請 POST は利用者単位の共通枠で 1 時間 30 回まで（超過は 429）")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
+            description = "申請成功（PUBLIC の自動承認 ON は APPROVED、それ以外は PENDING）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403",
-            description = "可視性レベル未満（当該組織を閲覧できない）/ サポーター受け入れが無効")
+            description = "閲覧できず入口資格もない、または限定公開の拒否（アーカイブ・メンバー限定・受け入れ OFF・ブロック済み）は VISIBILITY_001 / "
+                    + "PUBLIC のブロック済みは TEAM_004 / 閲覧者で受け入れ無効は MEMBERSHIP_SUPPORTER_DISABLED / "
+                    + "運営アカウントは MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404",
-            description = "組織が存在しない / 論理削除済み")
+            description = "組織が存在しない / 論理削除済み（ORG_001）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "在籍済み（SUPPORTER_002）/ 申請済み（SUPPORTER_001）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429",
+            description = "入口 GET と申請 POST の共通枠（利用者単位・1 時間 30 回）の超過。共通のレート制限フィルタが Controller より前に返す",
+            headers = @io.swagger.v3.oas.annotations.headers.Header(name = "Retry-After", description = "再試行までの秒数"),
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = RateLimitExceededResponse.class)))
     public ResponseEntity<ApiResponse<FollowStatusResponse>> followOrganization(@PathVariable String slug) {
         Long id = organizationService.resolveOrgId(slug);
         Long userId = SecurityUtils.getCurrentUserId();
-        // F00 正準: サポーター自己登録は「当該組織を閲覧できる利用者」に限る。
-        // 兄弟 EP getOrganization / getMembers と同じ visibility ラダーへ委譲し、独自述語を作らない。
-        contentVisibilityChecker.assertCanView(ReferenceType.ORGANIZATION, id, userId);
-        // 運営者が受け入れを無効化している組織への自己登録は拒否する。
-        organizationService.assertSupporterEnabled(id);
+        // F00 正準: サポーター自己登録は「当該組織を閲覧できる利用者」、または CMP-261010-1128 の入口資格（受け入れ ON の
+        // 限定公開）のある利用者に限る。閲覧の判定は兄弟 EP と同じ visibility ラダーへ委譲し、どちらでもなければ従来どおり 403。
+        // 入口資格での申請は受け入れ ON を門が確かめ済み。ブロック・公開範囲の最終判定は Service の関所がロックして読んだ値で行う。
+        if (supporterEntryAccessGate.requireViewerOrEntryEligible(SCOPE_TYPE, id, userId)
+                == SupporterEntryAccessGate.ApplicantAccess.VIEWER) {
+            // 運営者が受け入れを無効化している組織への閲覧者の自己登録は拒否する（従来どおり MEMBERSHIP_SUPPORTER_DISABLED）。
+            organizationService.assertSupporterEnabled(id);
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(PlatformAccountAffiliationPolicy.callJudged(
                         platformAccountAffiliationPolicy.judge(List.of(userId)),
@@ -449,9 +503,12 @@ public class OrganizationController {
             @PathVariable String slug, @PathVariable Long applicationId) {
         Long id = organizationService.resolveOrgId(slug);
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261010-1128 §2.3: スコープで絞った (applicationId, userId) の投影を取引の外で 1 回だけ取り、その申請者で運営アカウントを
+        // 判定し、同じ投影を承認へ渡す（判定した申請者と処理する申請者を構成上一致させる）。
+        ApplicantProjection projection = supporterService.findApplicantProjection(List.of(applicationId), SCOPE_TYPE, id);
         PlatformAccountAffiliationPolicy.runJudged(
-                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(List.of(applicationId))),
-                () -> supporterService.approve(applicationId, SCOPE_TYPE, id));
+                platformAccountAffiliationPolicy.judge(projection.userIds()),
+                () -> supporterService.approve(applicationId, SCOPE_TYPE, id, projection));
         return ResponseEntity.noContent().build();
     }
 
@@ -475,10 +532,12 @@ public class OrganizationController {
             @PathVariable String slug, @Valid @RequestBody BulkApproveRequest request) {
         Long id = organizationService.resolveOrgId(slug);
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), id, SCOPE_TYPE);
+        // CMP-261010-1128 §2.3: 個別承認と同じく、投影を 1 回だけ取り、判定と処理に同じ投影を使う。
+        ApplicantProjection projection = supporterService.findApplicantProjection(
+                request.getApplicationIds(), SCOPE_TYPE, id);
         PlatformAccountAffiliationPolicy.runJudged(
-                platformAccountAffiliationPolicy.judge(
-                        supporterService.findApplicantUserIds(request.getApplicationIds())),
-                () -> supporterService.bulkApprove(request, SCOPE_TYPE, id));
+                platformAccountAffiliationPolicy.judge(projection.userIds()),
+                () -> supporterService.bulkApprove(request, SCOPE_TYPE, id, projection));
         return ResponseEntity.noContent().build();
     }
 

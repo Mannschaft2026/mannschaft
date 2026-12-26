@@ -1,0 +1,45 @@
+{
+  "safetyCheck": {
+    "title": "安否確認",
+    "load_failed": "安否確認の取得に失敗しました",
+    "start": "安否確認を発動",
+    "drill": "【訓練】",
+    "active": "受付中",
+    "closed": "終了",
+    "list_rate": "回答率: {rate}%",
+    "empty": "安否確認の履歴はありません",
+    "select": "安否確認を選択してください",
+    "trigger": {
+      "started": "安否確認を発動しました",
+      "started_drill": "【訓練】安否確認を発動しました",
+      "failed": "安否確認の発動に失敗しました",
+      "warning": "この操作は全メンバーに通知が送信されます",
+      "name": "タイトル",
+      "name_placeholder": "例: 地震発生に伴う安否確認",
+      "details": "詳細説明",
+      "details_placeholder": "状況の説明（任意）",
+      "drill_mode": "訓練モード（【訓練】が付与されます）",
+      "submit": "発動する",
+      "submit_drill": "【訓練】発動する"
+    },
+    "results": {
+      "load_failed": "結果の取得に失敗しました",
+      "ended": "安否確認を終了しました",
+      "end_failed": "終了に失敗しました",
+      "reminded": "リマインダーを送信しました",
+      "remind_failed": "送信に失敗しました",
+      "remind": "リマインダー送信",
+      "end": "終了する",
+      "rate": "回答率",
+      "unresponded": "未回答",
+      "responses": "回答一覧",
+      "unresponded_count": "未回答（{count}名）",
+      "end_confirm": "安否確認を終了しますか？"
+    },
+    "response": {
+      "SAFE": "無事",
+      "NEED_SUPPORT": "支援必要",
+      "OTHER": "その他"
+    }
+  }
+}

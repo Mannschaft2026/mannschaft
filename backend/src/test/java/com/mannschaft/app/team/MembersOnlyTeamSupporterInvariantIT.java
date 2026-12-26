@@ -171,9 +171,11 @@ class MembersOnlyTeamSupporterInvariantIT extends AbstractMySqlIntegrationTest {
      * 取引の外で済ませてから承認する。
      */
     private void approve(Long applicationId, Long teamId) {
+        // CMP-261010-1128: スコープで絞った投影の申請者を判定し、同じ投影を承認へ渡す（本番の Controller と同じ配線）
+        com.mannschaft.app.supporter.service.ApplicantProjection projection = supporterService.findApplicantProjection(List.of(applicationId), "TEAM", teamId);
         PlatformAccountAffiliationPolicy.runJudged(
-                platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(List.of(applicationId))),
-                () -> supporterService.approve(applicationId, "TEAM", teamId));
+                platformAccountAffiliationPolicy.judge(projection.userIds()),
+                () -> supporterService.approve(applicationId, "TEAM", teamId, projection));
     }
 
     private Long roleId(String name) {

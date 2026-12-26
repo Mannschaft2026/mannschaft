@@ -645,9 +645,12 @@ class ReservationStaffMatrixIT extends AbstractMySqlIntegrationTest {
             } else {
                 expectStatus(result, row.status(), row.label());
                 assertTemplate(template, row.expectedStaff(), NEW_TITLE, row.label());
-                assertThat((Object) JsonPath.read(body(result), "$.data.template.staffUserId"))
+                // 利用者 ID は BIGINT。共有 DB では先行クラスの固定 ID（ScopeContentFixture の 9_590_000_000L 台など）で
+                // AUTO_INCREMENT が int の範囲を超えるため、JSON の数値（Integer か Long）を long に揃えて比べる。
+                Number staffInResponse = JsonPath.read(body(result), "$.data.template.staffUserId");
+                assertThat(staffInResponse == null ? null : staffInResponse.longValue())
                         .as("%s: 応答の担当", row.label())
-                        .isEqualTo(row.expectedStaff() == null ? null : row.expectedStaff().intValue());
+                        .isEqualTo(row.expectedStaff());
             }
         }
     }

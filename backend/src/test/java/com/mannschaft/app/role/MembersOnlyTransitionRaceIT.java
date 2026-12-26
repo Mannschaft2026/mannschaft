@@ -158,10 +158,11 @@ class MembersOnlyTransitionRaceIT extends InviteAcceptanceItSupport {
             UpdateTeamRequest req = toMembersOnly(team);
 
             // Controller と同じく申請者の運営アカウント判定（戦役 Z-A PR2）を取引の外で済ませてから承認する
+            // （CMP-261010-1128: スコープで絞った投影の申請者を判定し、同じ投影を承認へ渡す）
+            com.mannschaft.app.supporter.service.ApplicantProjection projection = supporterService.findApplicantProjection(List.of(application), "TEAM", team.id());
             Outcomes outcomes = race(() -> com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy.runJudged(
-                            platformAccountAffiliationPolicy.judge(supporterService.findApplicantUserIds(
-                                    List.of(application))),
-                            () -> supporterService.approve(application, "TEAM", team.id())),
+                            platformAccountAffiliationPolicy.judge(projection.userIds()),
+                            () -> supporterService.approve(application, "TEAM", team.id(), projection)),
                     () -> facade.updateTeam(team.id(), req, admin));
             assertThat(outcomes.entry()).as("round=%s 承認は成功するか業務上の拒否（関所の TEAM_073 等）だけ", round)
                     .satisfiesAnyOf(e -> assertThat(e).isNull(),

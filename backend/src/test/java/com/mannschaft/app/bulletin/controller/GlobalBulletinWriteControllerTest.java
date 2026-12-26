@@ -199,9 +199,14 @@ class GlobalBulletinWriteControllerTest {
         @Mock
         private BulletinReplyService replyService;
 
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinReplyWritePrecheck replyPrecheck;
+
         @Spy
         private BulletinReplyResponseEnricher responseEnricher = new BulletinReplyResponseEnricher(
-                org.mockito.Mockito.mock(NameResolverService.class));
+                org.mockito.Mockito.mock(NameResolverService.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
 
         @Mock
         private BulletinTournamentScopeAccessGuard tournamentScopeAccessGuard;
@@ -226,6 +231,7 @@ class GlobalBulletinWriteControllerTest {
         @Test
         @DisplayName("返信作成_parentId=nullでグローバル作成へ委譲して201")
         void 作成_201() {
+            given(replyPrecheck.precheckCreateGlobal(THREAD_ID, null, USER_ID)).willReturn(replyResponse());
             given(replyService.createReplyGlobal(THREAD_ID, null, USER_ID, "本文")).willReturn(replyResponse());
             GlobalCreateReplyRequest req = new GlobalCreateReplyRequest();
             req.setBody("本文");
@@ -239,6 +245,7 @@ class GlobalBulletinWriteControllerTest {
         @Test
         @DisplayName("ネスト返信作成_replyId経路でネスト作成へ委譲して201")
         void ネスト作成_201() {
+            given(replyPrecheck.precheckNestedCreate(REPLY_ID, USER_ID)).willReturn(replyResponse());
             given(replyService.createNestedReplyGlobal(REPLY_ID, USER_ID, "返信の返信")).willReturn(replyResponse());
             GlobalCreateReplyRequest req = new GlobalCreateReplyRequest();
             req.setBody("返信の返信");
@@ -252,6 +259,7 @@ class GlobalBulletinWriteControllerTest {
         @Test
         @DisplayName("返信更新_replyId経路でグローバル更新へ委譲して200")
         void 更新_200() {
+            given(replyPrecheck.precheckUpdateGlobal(REPLY_ID, USER_ID)).willReturn(replyResponse());
             given(replyService.updateReplyGlobal(REPLY_ID, USER_ID, "修正")).willReturn(replyResponse());
 
             ResponseEntity<ApiResponse<ReplyResponse>> response =
@@ -259,6 +267,52 @@ class GlobalBulletinWriteControllerTest {
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             verify(replyService).updateReplyGlobal(REPLY_ID, USER_ID, "修正");
+        }
+
+        @Test
+        @DisplayName("退会作者の返信更新は事前解決した匿名表示と更新本文を返す")
+        void 退会作者の返信更新は匿名のまま() {
+            ReplyResponse target = replyResponse().toBuilder().authorId(99L).build();
+            ReplyResponse anonymous = target.toBuilder().authorId(null)
+                    .author(new com.mannschaft.app.bulletin.dto.ReplyAuthorResponse(null, "名無しさん", null)).build();
+            given(replyPrecheck.precheckUpdateGlobal(REPLY_ID, USER_ID)).willReturn(target);
+            org.mockito.Mockito.doReturn(anonymous).when(responseEnricher).enrich(target);
+            given(replyService.updateReplyGlobal(REPLY_ID, USER_ID, "変更"))
+                    .willReturn(target.toBuilder().body("変更").build());
+            ReplyResponse result = controller.updateReply(REPLY_ID, new UpdateReplyRequest("変更")).getBody().getData();
+            assertThat(result.getAuthorId()).isNull();
+            assertThat(result.getAuthor().getId()).isNull();
+            assertThat(result.getAuthor().getDisplayName()).isEqualTo("名無しさん");
+            assertThat(result.getAuthor().getAvatarUrl()).isNull();
+            assertThat(result.getBody()).isEqualTo("変更");
+        }
+
+        @Test
+        @DisplayName("更新権限を拒否されたら作者照会も書込も行わない")
+        void 認可拒否では照会しない() {
+            given(replyPrecheck.precheckUpdateGlobal(REPLY_ID, USER_ID)).willThrow(new IllegalStateException("denied"));
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> controller.updateReply(REPLY_ID, new UpdateReplyRequest("変更")))
+                    .isInstanceOf(IllegalStateException.class);
+            org.mockito.Mockito.verifyNoInteractions(responseEnricher);
+            org.mockito.Mockito.verify(replyService, org.mockito.Mockito.never())
+                    .updateReplyGlobal(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                            org.mockito.ArgumentMatchers.any());
+        }
+
+        @Test
+        @DisplayName("作者照会に失敗したら返信を更新しない")
+        void 作者照会失敗では書き込まない() {
+            ReplyResponse target = replyResponse();
+            given(replyPrecheck.precheckUpdateGlobal(REPLY_ID, USER_ID)).willReturn(target);
+            org.mockito.Mockito.doThrow(new IllegalStateException("lookup failed"))
+                    .when(responseEnricher).enrich(target);
+            org.assertj.core.api.Assertions.assertThatThrownBy(
+                    () -> controller.updateReply(REPLY_ID, new UpdateReplyRequest("変更")))
+                    .isInstanceOf(IllegalStateException.class);
+            org.mockito.Mockito.verify(replyService, org.mockito.Mockito.never())
+                    .updateReplyGlobal(org.mockito.ArgumentMatchers.anyLong(),
+                            org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString());
         }
 
         @Test
@@ -281,6 +335,13 @@ class GlobalBulletinWriteControllerTest {
 
         @Mock
         private BulletinThreadService threadService;
+        @Mock private com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
+
+        @org.mockito.Spy
+        private com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor writeAuthor =
+                new com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor(
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup.class),
+                        org.mockito.Mockito.mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
 
         @Mock
         private BulletinReadStatusService readStatusService;

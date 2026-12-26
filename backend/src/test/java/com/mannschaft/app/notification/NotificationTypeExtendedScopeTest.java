@@ -17,11 +17,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("NotificationType の範囲内／範囲外の分類（A4-7 T2）")
 class NotificationTypeExtendedScopeTest {
 
-    /** 範囲外: 予約 8・ベータ特典 4・募集 4。 */
+    /** 範囲外: 予約 9（CMP-261216-1048 PR-3 のテンプレの担当者の警告を含む）・ベータ特典 4・募集 4。 */
     private static final Set<String> OUT_OF_SCOPE = Set.of(
             "RESERVATION_REMINDER", "RESERVATION_CONFIRMED", "RESERVATION_CANCELLED", "RESERVATION_RECEIVED",
             "RESERVATION_PENDING_APPROVAL", "RESERVATION_CANCELLED_BY_MEMBER", "RESERVATION_WAITLIST_OPENING",
-            "RESERVATION_PENDING_EXPIRED",
+            "RESERVATION_PENDING_EXPIRED", "RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE",
             "BETA_PERK_GRANTED", "BETA_PERK_REVOKED", "BETA_PERK_EXTENDED", "BETA_PERK_REVIEW_FLAGGED",
             "RECRUITMENT_PENALTY_LIFTED", "RECRUITMENT_WAIVER_RESULT", "RECRUITMENT_WAIVER_REPEAT_ALERT",
             "RECRUITMENT_PENALTY_APPLIED");
@@ -51,7 +51,7 @@ class NotificationTypeExtendedScopeTest {
     }
 
     @Test
-    @DisplayName("isExtendedScope は範囲外の 16 種別だけ true")
+    @DisplayName("isExtendedScope は範囲外の 17 種別だけ true")
     void 範囲外の印() {
         Set<String> marked = Arrays.stream(NotificationType.values())
                 .filter(NotificationType::isExtendedScope)

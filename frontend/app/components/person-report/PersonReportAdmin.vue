@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAssignedMemberAdminOnlyError } from '~/utils/loadError'
 const props = defineProps<{ scope: 'teams' | 'organizations'; slug: string }>()
 type Item = { id: string; status: string; reason: string | null; description: string | null; targetUserId: string | null; targetDisplayName: string | null; createdAt: string; reviewedAt: string | null; targetAlreadyBlocked?: boolean }
 const api = useApi()
@@ -42,8 +43,14 @@ async function block() {
   try {
     await api(`${base.value}/blocks`, { method: 'POST', body: { userId: current.value.targetUserId } })
     blocked.value = true; confirmBlock.value = false
-  } catch {
-    error.value = t('adminConsole.personReports.blockFailed')
+  } catch (blockError) {
+    // 対象が権限グループの割当を持つため ADMIN 本人だけがブロックできる（403 ROLE_021）ときは理由を出し、
+    // 再試行しても通らないので確認ダイアログを閉じる
+    const assignedAdminOnly = isAssignedMemberAdminOnlyError(blockError)
+    error.value = t(assignedAdminOnly
+      ? 'adminConsole.personReports.blockAssignedAdminOnly'
+      : 'adminConsole.personReports.blockFailed')
+    if (assignedAdminOnly) confirmBlock.value = false
     try {
       const result = await api<{ data: Item }>(`${base.value}/person-reports/${encodeURIComponent(current.value.id)}`)
       blocked.value = result.data.targetAlreadyBlocked === true

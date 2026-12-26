@@ -137,12 +137,18 @@
       "error": "PDF 生成失败"
     },
     "myShifts": {
-      "title": "我的排班申请",
+      "title": "我的排班意愿与换班记录",
       "empty": "没有班次",
       "fetchError": "排班信息获取失败",
-      "description": "查看已提交的申请及其审核状态",
+      "description": "查看已提交的排班意愿和换班申请记录",
       "scheduleDeleted": "排班表已删除",
-      "adminInput": "管理员录入"
+      "adminInput": "管理员录入",
+      "requestsTitle": "排班意愿记录",
+      "swapsTitle": "换班申请记录",
+      "swapsEmpty": "暂无换班申请",
+      "swapsFetchError": "无法获取换班申请记录",
+      "swapStatusOpenCall": "公开招募中",
+      "swapStatusClaimed": "已认领"
     },
     "page": {
       "title": "班次",

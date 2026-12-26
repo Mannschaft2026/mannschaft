@@ -57,7 +57,6 @@ public class ShiftBudgetConfirmedConsumptionService {
         Map<String, Object> metadata = new LinkedHashMap<>();
         metadata.put("allocation_id", result.allocationId());
         metadata.put("released_count", result.consumptionIds().size());
-        metadata.put("released_amount", result.releasedAmount());
         metadata.put("consumption_ids", result.consumptionIds());
         metadata.put("reason", reason.strip());
         auditLogService.recordSync(

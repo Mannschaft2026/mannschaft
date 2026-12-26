@@ -116,7 +116,22 @@
       "empty_history": "Keine Transfer-Historie",
       "target_org_id_hint": "(ID der Zielorganisation)",
       "message_optional": "Nachricht (optional)",
-      "rank_value": "Platz {rank}"
+      "rank_value": "Platz {rank}",
+      "promote_success": "Aufstieg wurde gesendet",
+      "promote_error": "Aufstieg konnte nicht gesendet werden",
+      "relegate_success": "Abstieg wurde gesendet",
+      "relegate_error": "Abstieg konnte nicht gesendet werden",
+      "approve_success": "Transfer genehmigt und zugewiesen",
+      "approve_error": "Transfer konnte nicht genehmigt und zugewiesen werden",
+      "decline_success": "Transfer abgelehnt",
+      "decline_error": "Transfer konnte nicht abgelehnt werden",
+      "cancel_success": "Transfer storniert",
+      "cancel_error": "Transfer konnte nicht storniert werden",
+      "tournaments_load_error": "Turniere konnten nicht geladen werden",
+      "candidates_load_error": "Kandidatenteams konnten nicht geladen werden",
+      "inbound_load_error": "Eingehende Transfers konnten nicht geladen werden",
+      "divisions_load_error": "Ziel-Ligen konnten nicht geladen werden",
+      "history_load_error": "Transfer-Historie konnte nicht geladen werden"
     },
     "roster": {
       "load_match": "Laden",

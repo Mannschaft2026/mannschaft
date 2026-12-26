@@ -1,0 +1,426 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-2206",
+  "scope": "app",
+  "implementation": {
+    "pr": 6314,
+    "sha": "40f0d19af8294c585491f860ec9a775843e781e5"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "非公開チームの元部長・元副部長のファイル書き込み R1〜R7（presign 001・確定 001・版の追加 002・名前と説明 002・移動〔移動元非公開 002、移動元公開で移動先だけ非公開 001〕・最低可視ロールと DL 禁止 002・削除 002）が、佐藤さん・存在しない ID と status・code・message まで一致する 404",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac01_fileWriteRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac01e_moveTargetPrivate",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "AC-1 の拒否で DB 不変（shared_files の各列、版の件数、storage_acl の pending の状態と期限、used_bytes）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac01_fileWriteRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果1（要求前後の DB 比較）",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "非公開チームの元管理者のフォルダ管理（チームフォルダの PATCH・単体 DELETE、DELETE /files/folders/{id}）が佐藤さんと同じ 403 COMMON_002、配下の deleted_at・used_bytes・ACL 不変（不在 ID との一致は CMP-261222-1959 へ持ち越し）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac03_manageRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果2",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "非公開チームの元管理者のリンクの一覧・作成・削除が佐藤さんと一致、shared_file_links 不変",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac03_manageRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果2",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "非公開では有効な pending があっても元管理者の版の追加は 404 FILE_SHARING_002、current_version 1 のまま、pending は claim されない（1725 の AC-6c の改訂）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac06c_privateVersionWriteRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果1 R3",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "非公開チームの在籍ありの部長・副部長は R1〜R11 が従来どおり（リンク作成は 403 FILE_SHARING_021）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac06_privateMemberAdmin",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果4",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "公開チームのロールだけの部長・副部長は R1〜R11 で status・業務項目・DB 効果が在籍ありの同ロールと一致",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac07_ac08_roleOnlyOpenScopes",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果4・5（公開）",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "組織のロールだけの ADMIN／DEPUTY_ADMIN は R1〜R7・R10・R11 で在籍ありの同ロールと一致",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac07_ac08_roleOnlyOpenScopes",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果4・5（組織）",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "MANAGE_FILES の山田さんは 3 スコープで R1〜R7 が通り R8〜R11 は 403 COMMON_002、権限なしの鈴木さんは R1〜R7 が 400 FILE_SHARING_015・R8〜R11 は 403 COMMON_002",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac09_manageFilesMember",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac09_noPermissionMember",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果6",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "部外者（佐藤さん・野球部の部長・チームロールの無い SYSTEM_ADMIN）の応答不変",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac10_outsidersManage",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileWriteAuthzIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "実機 結果3",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "SYSTEM_ADMIN を兼ねる非公開チームの元部長は書き込み・管理操作で佐藤さんと同じ。付帯機能の権限一覧 GET も 404、タグ一覧 GET は閲覧の免除で 200 のまま",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac01_fileWriteRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac06e_privateSysadminFormerAuxSameAsOutsider・ac06e_publicSysadminRoleOnlyAuxUnchanged",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "実機 結果1・2・7",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "凍結中・退会猶予中の公開チームのロールだけの部長は書き込みで従来どおり拒否",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac12_frozenOrWithdrawing",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "回帰: フォルダ作成は元管理者に 403 のまま、付帯機能の 404 不変、大会スコープ不変",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac13_folderCreateStaysClosed",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileRoleOnlyAdminViewIT ac06d_privateAuxSameAsOutsider",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminViewIT.java"
+        },
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果8",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "照会回数: 拒否の SQL 本数が配下件数に依存せず、部分木の取得・排他ロックをしない。成功時の照会は変更前と比べて増分が一定",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac14a_rejectionQueryCountIndependentOfSubtree",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac14b_rejectionDoesNotLockSubtree",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac14c_successQueryCount",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "番人: RoleOnlyAdminTeamGetParityIT、SysAdminBypassGuardTest（基準線不変）、CrossDomainTransactionalTransitiveArchTest（D-3T 新規なし）、AuthzControllerGuardArchTest、Mockito UT の差し替え",
+      "tests": [
+        {
+          "name": "RoleOnlyAdminTeamGetParityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/scopecontent/RoleOnlyAdminTeamGetParityIT.java"
+        },
+        {
+          "name": "SysAdminBypassGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        },
+        {
+          "name": "CrossDomainTransactionalTransitiveArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CrossDomainTransactionalTransitiveArchTest.java"
+        },
+        {
+          "name": "AuthzControllerGuardArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AuthzControllerGuardArchTest.java"
+        },
+        {
+          "name": "SharedFolderAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderAccessGuardTest.java"
+        },
+        {
+          "name": "SharedFileWritePermissionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/service/SharedFileWritePermissionTest.java"
+        },
+        {
+          "name": "ScopeContentAccessGateAdminWithoutExemptionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateAdminWithoutExemptionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "リンク一覧（GET）は、元管理者（SYSTEM_ADMIN 兼任を含む）とチームロールの無い SYSTEM_ADMIN に 403 COMMON_002（管理操作では SYSTEM_ADMIN の免除を効かせない）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac16_linkList",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果2・3 R11a",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "在籍行なしと left_at ありの元管理者で拒否結果が一致",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac01_fileWriteRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果1・2（両方の元管理者）",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "拒否で保存先 URL の発行・ストレージ操作を呼ばない",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac01_fileWriteRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果1（moto のオブジェクト一覧・操作記録・pending の行の前後比較）",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "pending は対象 fileKey ごとに状態・期限が変わらない。PATCH は説明だけ・複数項目同時も、移動は両フォルダとも不変",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac01_fileWriteRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果1 R2・R3・R4・R5",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "R9 は対象のみの論理削除で配下と使用量不変、R10 は配下ごとで容量が戻る。拒否時は対象自身と全子孫が不変",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac20_deleteScopes",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac03_manageRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果2・4",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "拒否後に別トランザクションから対象行を取れる（ロック残りなし）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac01_fileWriteRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "個人スコープの回帰（本人は書ける、他人は不在 ID と同じ 404）",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac22_personal",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果8 個人スコープ",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-23",
+      "description": "空フォルダと配下ありで認可結果が同じ",
+      "tests": [
+        {
+          "name": "SharedFileRoleOnlyAdminWriteIT ac03_manageRejected",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileRoleOnlyAdminWriteIT.java"
+        },
+        {
+          "name": "実機 結果2 R10（配下あり・空フォルダ）",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-E2E",
+      "description": "画面: 元部長・部外者・兼任の管理者は非公開チームのファイル画面が「見つかりません」、開いたまま抜けた部長の書き込みのボタンは断られ DB 不変、在籍ありの部長・MANAGE_FILES の部員は画面から書き込める",
+      "tests": [
+        {
+          "name": "実機 結果10 画面",
+          "evidence": "docs/evidence/CMP-261224-2206-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261224-2206-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51669453546
+    },
+    {
+      "runId": 51669453566
+    },
+    {
+      "runId": 51669453470
+    },
+    {
+      "runId": 51669453553
+    },
+    {
+      "runId": 51669453525
+    },
+    {
+      "runId": 51669453586
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6314"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-2206-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-2206-exploratory.md"
+    }
+  },
+  "regressions": []
+}

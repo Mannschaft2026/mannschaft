@@ -25,12 +25,12 @@ import PermissionGroupsPage from '~/pages/admin/permission-groups.vue'
  */
 
 const getDashboard = vi.fn()
-const listModules = vi.fn()
+const getModuleCatalog = vi.fn()
 const getFeedbacks = vi.fn()
 const apiMock = vi.fn()
 
 vi.mock('~/composables/useAdminDashboardApi', () => ({
-  useAdminDashboardApi: () => ({ getDashboard, listModules, toggleModule: vi.fn() }),
+  useAdminDashboardApi: () => ({ getDashboard, getModuleCatalog, toggleModule: vi.fn() }),
 }))
 vi.mock('~/composables/useAdminReportApi', () => ({
   useAdminReportApi: () => ({
@@ -46,6 +46,10 @@ vi.mock('~/composables/useAdminScopeGuard', async (importOriginal) => {
   return { ...actual, useAdminScopeGuard: () => ({ ready: ref(true) }) }
 })
 mockNuxtImport('useApi', () => () => apiMock)
+// permission-groups の操作はスコープの ADMIN 本人だけ（CMP-261211-1354）。所属の slug を返し、/me/permissions で可否を得る。
+mockNuxtImport('useMyAffiliationLookup', () => () => ({
+  findMyAffiliation: vi.fn(async () => ({ slug: 'scope-slug', role: 'ADMIN' })),
+}))
 
 async function settle() {
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -54,8 +58,8 @@ async function settle() {
 
 beforeEach(() => {
   getDashboard.mockReset().mockResolvedValue({})
-  listModules.mockReset().mockResolvedValue([])
-  getFeedbacks.mockReset().mockResolvedValue({ data: [] })
+  getModuleCatalog.mockReset().mockResolvedValue({ modules: [] })
+  getFeedbacks.mockReset().mockResolvedValue({ data: [], meta: { total: 0, page: 0, size: 20, totalPages: 0 } })
   apiMock.mockReset().mockResolvedValue({ data: [] })
 })
 
@@ -74,16 +78,16 @@ describe.each([
   ['AAP-DASH-002', 'team', '7', (s: ReturnType<typeof useScopeStore>) => s.setTeamScope(7, 'テストチーム')],
   ['AAP-DASH-003', 'organization', '9', (s: ReturnType<typeof useScopeStore>) => s.setOrganizationScope(9, 'テスト組織')],
 ])('pages/admin/dashboard — %s', (_id, type, id, setScope) => {
-  it(`${type}スコープで getDashboard / listModules を呼び、読み込みが完了する`, async () => {
+  it(`${type}スコープで getDashboard / getModuleCatalog を呼び、読み込みが完了する`, async () => {
     setScope(useScopeStore())
     getDashboard.mockResolvedValue({ totalMembers: 12 })
     const wrapper = await mountSuspended(DashboardPage)
     await settle()
     expect(getDashboard).toHaveBeenCalledWith(type, id)
-    expect(listModules).toHaveBeenCalledWith(type, id)
+    expect(getModuleCatalog).toHaveBeenCalledWith(type, id)
     expect(wrapper.findComponent({ name: 'PageLoading' }).exists()).toBe(false)
     expect(wrapper.find('[data-testid="personal-scope-unsupported"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('totalMembers')
+    expect(wrapper.find('[data-testid="dashboard-summary-totalMembers"]').text()).toContain('12')
   })
 })
 
@@ -138,6 +142,10 @@ describe.each(cases)(
 
 describe('pages/admin permission-groups — 複製・割り当てのパラメータ', () => {
   const group = { id: 3, name: 'G', description: null, permissions: [], memberCount: 0, createdAt: '2026-01-01T00:00:00' }
+  /** 一覧は group を返し、/me/permissions はスコープの ADMIN 本人（canGrantAdminOnlyPermissions=true）として返す。 */
+  const asScopeAdmin = (url: string) => Promise.resolve(String(url).includes('/me/permissions')
+    ? { data: { roleName: 'ADMIN', permissions: [], canGrantAdminOnlyPermissions: true } }
+    : { data: [group] })
   type PageVm = {
     duplicateGroup: (g: { id: number }) => Promise<void>
     openAssign: (g: { id: number }) => void
@@ -147,7 +155,7 @@ describe('pages/admin permission-groups — 複製・割り当てのパラメー
 
   it('AAP-PG-004: 複製は POST /api/v1/admin/permission-groups/{id}/duplicate', async () => {
     useScopeStore().setTeamScope(7, 'テストチーム')
-    apiMock.mockResolvedValue({ data: [group] })
+    apiMock.mockImplementation(asScopeAdmin)
     const wrapper = await mountSuspended(PermissionGroupsPage)
     await settle()
     apiMock.mockClear()
@@ -157,7 +165,7 @@ describe('pages/admin permission-groups — 複製・割り当てのパラメー
 
   it('AAP-PG-005: 割り当ては PATCH /{id}/assign/{userId} に scopeType・scopeId を付ける', async () => {
     useScopeStore().setOrganizationScope(9, 'テスト組織')
-    apiMock.mockResolvedValue({ data: [group] })
+    apiMock.mockImplementation(asScopeAdmin)
     const wrapper = await mountSuspended(PermissionGroupsPage)
     await settle()
     apiMock.mockClear()

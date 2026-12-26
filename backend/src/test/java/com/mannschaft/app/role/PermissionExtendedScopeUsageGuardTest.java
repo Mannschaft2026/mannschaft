@@ -51,11 +51,8 @@ class PermissionExtendedScopeUsageGuardTest {
             // 付与の守り（課金権限ガード）。認可の実効ではない
             "role/security/BillingPermissionGroupGuard.java: MANAGE_TEAM_BILLING",
             "role/security/BillingPermissionGroupGuard.java: MANAGE_ORGANIZATION_BILLING",
-            // ADMIN 専用の一覧（グループへの付与の守り）。認可の実効ではない
-            "role/service/PermissionGroupService.java: SEND_PAID_TIMELINE",
-            "role/service/PermissionGroupService.java: VIEW_TIMELINE_COST",
-            "role/service/PermissionGroupService.java: MANAGE_RECRUITMENT_PENALTIES",
-            "role/service/PermissionGroupService.java: RECEIPT_MANAGE",
+            // （旧: PermissionGroupService の ADMIN 専用の一覧 4 件。CMP-261211-1354 で一覧ごと撤去し、権限グループの操作は
+            // 権限名を問わずスコープ ADMIN 専用になったため、範囲外の権限名の参照も無くなった）
             // 既定権限の定義（画面と保存の対象）。認可の判定ではない
             "role/service/MemberDefaultPermissionService.java: MANAGE_FILES",
             // 範囲外機能（shiftbudget）の通知の宛先解決を権限所有側（role）で行う委譲（#6032 で shiftbudget から移設）。

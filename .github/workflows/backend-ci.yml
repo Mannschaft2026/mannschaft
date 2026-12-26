@@ -292,6 +292,12 @@ jobs:
           python3 scripts/test_verify_archunit_execution.py
           python3 -m unittest discover -s scripts -p 'test_*published_ci_diagnostics*.py'
 
+      # CMP-261223-1751: 依存キャッシュ検証スクリプト（全 shard が通る）の振る舞いを、Gradle を偽装して検証する。
+      # 数秒で終わり、スクリプトの変更は backend_changed の判定対象外なので、常に実行する。
+      - name: Gradle 依存キャッシュ検証スクリプトのテスト
+        working-directory: .
+        run: python3 .github/scripts/test_verify_gradle_dependency_cache.py
+
       - name: Set up Java ${{ env.JAVA_VERSION }}
         if: steps.changes.outputs.backend_changed == 'true'
         uses: actions/setup-java@v6
@@ -579,6 +585,9 @@ jobs:
       # cache-cleanup: never も同じ理由（未使用 jar だけを削る cleanup を止める）。
       # 復元直後に「Gradle 依存キャッシュの整合性検証」ステップで必要な構成を全て解決し、
       # jar 欠落があれば modules-2 を破棄して再取得する（失敗ジョブが壊れた状態を保存する経路への保険）。
+      # 注意: merge_group の実行が読めるのは main とその列の ref のキャッシュだけで、backend-ci は main で走らない。
+      # そのため列の shard は、main の push で書く ER drift-check のキャッシュを restore-key で復元する
+      # （shard 0 の書き込みが他の PR・列に効くわけではない。CMP-261223-1751）。
       # cache-encryption-key 等は使わず既定キーに任せる。
       - name: Set up Gradle（依存＋ビルドキャッシュ）
         uses: gradle/actions/setup-gradle@v4
@@ -595,7 +604,9 @@ jobs:
       - name: Grant Gradle wrapper execute permission
         run: chmod +x gradlew
 
-      # 復元した依存キャッシュの整合性を検証し、jar 欠落があれば破棄して再取得する（CMP-261120-1042）。
+      # 復元した依存キャッシュを検証し、不足分は online で取得、jar 欠落なら破棄して再取得する（CMP-261120-1042）。
+      # Gradle を上げた直後は全 shard が同時に不足分を取りに行くため、キャッシュは捨てずに差分だけを取り、
+      # 429/5xx は間隔を空けてやり直す（CMP-261223-1751。docs/development/ci_gradle_dependency_cache.md）。
       - name: Gradle 依存キャッシュの整合性検証
         run: bash ../.github/scripts/verify-gradle-dependency-cache.sh
 
@@ -750,6 +761,12 @@ jobs:
   #   1) Dockerfile（マルチステージ・docker-compose の dev-docker が使う）をビルド
   #   2) 1) のイメージから JAR を取り出し、Dockerfile.deploy（デプロイ用 runtime-only）をビルド
   #      （host の bootJar と同じ JAR を置いた状態を再現し、2度目の Gradle コンパイルを避ける）
+  #   3) イメージ内の JAR に lombok.config が効いていることを検査する（@Qualifier がコンストラクタ引数へ
+  #      写っていること。欠けてもビルドは通り、同一型の Bean を @Primary で取り違えたまま起動するため）
+  #   4) デプロイ用イメージを MySQL・Valkey と ci プロファイルで起動し、Flyway 適用後に /actuator/health が UP に
+  #      なることを確かめる（ビルドが通るだけでは「起動できるイメージ」の証明にならないため。CMP-261223-1443 の実機検証）。
+  #      イメージ既定の prod プロファイルでの起動は検証しない（application-prod.yml は SQS 等の AWS 資源を前提にし、
+  #      本番環境が未構築のため。CMP-260826-2129）。prod 専用の設定・Bean の起動失敗はこのジョブでは検出できない
   # shard（26〜46 分）と並列に走るため、PR の壁時計は延びない。
   # ---------------------------------------------------------------------------
   docker-image:
@@ -757,10 +774,36 @@ jobs:
     needs: detect
     if: needs.detect.outputs.backend_changed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 起動検証は Flyway の初回 migration に 4 分以上かかる（e2e-real-smoke.yml と同じ）ため、ビルドと合わせて余裕を持たせる
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ./backend
+    # 起動検証用。設定は e2e-real-smoke.yml と同じ（ci プロファイルの接続先 localhost:3306 / 6379 に合わせる）
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: mannschaft
+          MYSQL_USER: mannschaft
+          MYSQL_PASSWORD: mannschaft
+          MYSQL_ROOT_PASSWORD: root_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h localhost -u mannschaft -pmannschaft"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout source
         uses: actions/checkout@v7
@@ -776,9 +819,10 @@ jobs:
           push: false
           load: true
           tags: mannschaft-backend:ci-verify
-          # 依存取得層（./gradlew dependencies）は build ファイル・build-logic が変わらなければ再利用できる。
-          cache-from: type=gha,scope=backend-image
-          cache-to: type=gha,mode=max,scope=backend-image
+          # BuildKit の GHA キャッシュは使わない。この workflow は main への push で動かないため、PR・merge queue の
+          # ref ごとに builder ステージ全層（Gradle 依存層を含む大容量）を書き出しても他の ref からはほぼ再利用されず、
+          # リポジトリのキャッシュ枠を圧迫して shard の Gradle キャッシュを追い出す。キャッシュ無しの初回でも実測 約8分
+          # （shard と並列のため PR の壁時計は延びない）。
 
       - name: イメージから JAR を取り出す（Dockerfile.deploy の前提を再現）
         run: |
@@ -791,6 +835,67 @@ jobs:
 
       - name: Dockerfile.deploy（runtime-only）をビルド
         run: docker build --file Dockerfile.deploy --tag mannschaft-backend:ci-verify-deploy .
+
+      # lombok.config（copyableAnnotations += Qualifier）がイメージ内のコンパイルに効いたことを、
+      # @RequiredArgsConstructor + フィールドの @Qualifier("wallClock") を持つ実クラスで確かめる。
+      # フィールド側にも同じ注釈があるため、コンストラクタ（<init>）のブロックだけを見る。
+      - name: lombok.config の効き目を検査（@Qualifier がコンストラクタ引数へ写っていること）
+        run: |
+          set -euo pipefail
+          cls=com/mannschaft/app/actionmemo/service/ActionMemoPublishingService
+          unzip -p build/libs/app-0.0.1-SNAPSHOT.jar "BOOT-INF/classes/${cls}.class" > "${RUNNER_TEMP}/target.class"
+          test -s "${RUNNER_TEMP}/target.class"
+          javap -v "${RUNNER_TEMP}/target.class" > "${RUNNER_TEMP}/target.javap"
+          awk '/^  public com\.mannschaft\.app\.actionmemo\.service\.ActionMemoPublishingService\(/{f=1} f&&/^$/{exit} f' \
+            "${RUNNER_TEMP}/target.javap" > "${RUNNER_TEMP}/ctor.javap"
+          test -s "${RUNNER_TEMP}/ctor.javap" || { echo "::error::コンストラクタが見つからない"; exit 1; }
+          if grep -q 'RuntimeVisibleParameterAnnotations' "${RUNNER_TEMP}/ctor.javap" \
+             && grep -q 'org.springframework.beans.factory.annotation.Qualifier' "${RUNNER_TEMP}/ctor.javap"; then
+            echo "[OK] コンストラクタ引数に @Qualifier が付いている（lombok.config が効いている）"
+          else
+            echo "::error::コンストラクタ引数に @Qualifier が無い。lombok.config がイメージのビルドに含まれていない"
+            sed -n '1,40p' "${RUNNER_TEMP}/ctor.javap"
+            exit 1
+          fi
+
+      # 出荷するイメージ（Dockerfile.deploy）を実際に起動する。ただしプロファイルはイメージ既定の prod ではなく
+      # ci で上書きする（e2e-real-smoke.yml の jar 起動と同じ。DB・Valkey は services、JWT 等は CI 専用の固定値）。
+      # 確かめるのはイメージの中身（JAR・JRE・起動コマンド）が動くことで、prod プロファイルの設定は対象外。
+      # コンテナからは host network で接続する。
+      - name: MySQL を trigger/function 作成可能にする
+        run: |
+          mysql -h 127.0.0.1 -P 3306 -u root -proot_password -e \
+            "SET GLOBAL log_bin_trust_function_creators = 1;"
+
+      - name: デプロイ用イメージを起動し /actuator/health の UP を確かめる
+        run: |
+          set -euo pipefail
+          docker run -d --name backend-boot --network host \
+            -e SPRING_PROFILES_ACTIVE=ci \
+            -e MANNSCHAFT_ALLOWED_ORIGINS=http://localhost:8080 \
+            mannschaft-backend:ci-verify-deploy > /dev/null
+          for i in $(seq 1 60); do
+            if body=$(curl -sf http://localhost:8080/actuator/health); then
+              echo "health: ${body}"
+              if echo "${body}" | grep -q '"status":"UP"'; then
+                echo "[OK] コンテナが起動し health が UP（試行 ${i}/60）"
+                exit 0
+              fi
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' backend-boot)" != "true" ]; then
+              echo "::error::コンテナが起動途中で終了した（exit code: $(docker inspect -f '{{.State.ExitCode}}' backend-boot)）"
+              docker logs --tail 150 backend-boot || true
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "::error::10 分以内に health が UP にならなかった"
+          docker logs --tail 150 backend-boot || true
+          exit 1
+
+      - name: 起動ログの末尾を残す
+        if: always()
+        run: docker logs --tail 80 backend-boot 2>&1 || true
 
   # ---------------------------------------------------------------------------
   # gate: 必須チェック「Compile & Test」本体（集約ゲート）

@@ -40,8 +40,9 @@ import java.util.TreeMap;
  *
  * <p><strong>権限による表示切替</strong>:</p>
  * <ul>
- *   <li>{@code BUDGET_VIEW}: {@code by_user} に利用者別と勤務日別の時間・金額を返す</li>
- *   <li>{@code BUDGET_ADMIN} を併せ持つ場合: 記録時給別の実集計も返す</li>
+ *   <li>{@code BUDGET_VIEW} のみ: 合計と警告を返し、{@code by_user=[]}・{@code flags=["BY_USER_HIDDEN"]}
+ *       （人別の集計自体を行わない。仕様 AC-D05）</li>
+ *   <li>{@code BUDGET_ADMIN} を併せ持つ場合: {@code by_user} に利用者別・勤務日別・記録時給別の実集計を返す</li>
  *   <li>BUDGET_VIEW も無し: {@link ShiftBudgetErrorCode#BUDGET_VIEW_REQUIRED} (403)</li>
  * </ul>
  *
@@ -132,11 +133,11 @@ public class ShiftBudgetSummaryService {
         // alerts は権限によらず実集計（個人別時給は含まないため漏洩リスクなし）
         List<AlertResponse> alerts = aggregateAlerts(resolvedId);
 
-        // by_user は BUDGET_VIEW で人別・勤務日別まで、記録時給別は BUDGET_ADMIN のみ（CMP-260909-2148）。
+        // by_user は BUDGET_ADMIN のみ（AC-D05・CMP-261223-2218）。閲覧者には隠すための集計もしない。
         // 締め後訂正の値を重ねる（CMP-260909-2152）
-        List<UserConsumptionDto> byUser = aggregateByUser(resolvedId, budgetAdmin, overlay);
+        List<UserConsumptionDto> byUser = budgetAdmin ? aggregateByUser(resolvedId, overlay) : List.of();
 
-        return ConsumptionSummaryResponse.builder()
+        ConsumptionSummaryResponse response = ConsumptionSummaryResponse.builder()
                 .allocationId(resolvedId)
                 .allocatedAmount(allocated)
                 .consumedAmount(consumed)
@@ -150,17 +151,17 @@ public class ShiftBudgetSummaryService {
                 .alerts(alerts)
                 .byUser(byUser)
                 .build();
+        return budgetAdmin ? response : response.withByUserHidden();
     }
 
     /**
      * user_id と保存済みの勤務日・通貨ごとに消化額と勤務時間を集計する。
      *
      * <p>集計対象: {@code allocation_id} 配下の status PLANNED/CONFIRMED かつ生存レコード。
-     * 合算に使う日時は消化記録の {@code work_date}。予算管理権限があれば記録時給別にも同時に集計する。
+     * 合算に使う日時は消化記録の {@code work_date}。記録時給別にも同時に集計する。予算管理者向けの応答でだけ呼ぶ。
      * いずれも消化記録に保存された金額・時間・通貨を使う。</p>
      */
-    private List<UserConsumptionDto> aggregateByUser(Long allocationId, boolean budgetAdmin,
-                                                     ShiftBudgetCorrectionOverlay overlay) {
+    private List<UserConsumptionDto> aggregateByUser(Long allocationId, ShiftBudgetCorrectionOverlay overlay) {
         List<ShiftBudgetConsumptionEntity> consumptions = consumptionRepository
                 .findByAllocationIdAndStatusInAndDeletedAtIsNull(
                         allocationId,
@@ -184,14 +185,14 @@ public class ShiftBudgetSummaryService {
                 amount = corrected.amount();
             }
             grouped.computeIfAbsent(consumption.getUserId(), key -> new UserConsumptionTotals())
-                    .add(consumption.getWorkDate(), consumption.getCurrency(), rate, hours, amount, false, budgetAdmin);
+                    .add(consumption.getWorkDate(), consumption.getCurrency(), rate, hours, amount, false);
         }
         for (ShiftBudgetCorrectionOverlay.AddedLine added : overlay.addedLines()) {
             if (added.live()) {
                 // 締め後追加は予算仕訳（円建て）から作るため通貨は JPY（消化記録も Phase 9 は JPY 固定）
                 grouped.computeIfAbsent(added.userId(), key -> new UserConsumptionTotals())
                         .add(added.workDate(), ADDED_LINE_CURRENCY, added.hourlyRate(), added.hours(), added.amount(),
-                                true, budgetAdmin);
+                                true);
             }
         }
 
@@ -219,16 +220,14 @@ public class ShiftBudgetSummaryService {
         private ConsumptionTotals total = new ConsumptionTotals(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0);
 
         void add(LocalDate workDate, String currency, BigDecimal rate, BigDecimal hours, BigDecimal amount,
-                 boolean added, boolean budgetAdmin) {
+                 boolean added) {
             var sums = ConsumptionTotals.of(hours, amount, added);
             total = total.plus(sums);
             byDate.computeIfAbsent(workDate, key -> new TreeMap<>())
                     .merge(currency, sums, ConsumptionTotals::plus);
-            if (budgetAdmin) {
-                // TreeMap の数値比較により 1200.0 と 1200.00 は同じ時給にまとまる。
-                byRate.computeIfAbsent(currency, key -> new TreeMap<>())
-                        .merge(rate, sums, ConsumptionTotals::plus);
-            }
+            // TreeMap の数値比較により 1200.0 と 1200.00 は同じ時給にまとまる。
+            byRate.computeIfAbsent(currency, key -> new TreeMap<>())
+                    .merge(rate, sums, ConsumptionTotals::plus);
         }
 
         UserConsumptionDto toDto(Long userId) {

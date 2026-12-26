@@ -1439,16 +1439,18 @@ abstract class AuthzMatrixPatrolBase extends AbstractMySqlIntegrationTest {
         assertThat(names).containsAll(src.permissions().stream().map(PatrolPermissionSeed.Permission::name).toList())
                 .contains("MANAGE_CHARTS");
         if (!PatrolPermissionSeed.rolePermissionsDisabled()) {
+            // baseline の既定付与のうち、後の V が取り下げたもの（CMP-261224-1218）は「行が無い」ことを確かめる
             for (PatrolPermissionSeed.Grant g : src.grants()) {
+                boolean revoked = "DEPUTY_ADMIN".equals(g.role()) && "MANAGE_CONTENT".equals(g.permission());
                 Integer n = jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
                         + "JOIN permissions p ON p.id = rp.permission_id WHERE r.name = ? AND p.name = ? AND rp.is_default = ?",
                         Integer.class, g.role(), g.permission(), g.isDefault());
-                assertThat(n).as("role_permissions %s", g).isEqualTo(1);
+                assertThat(n).as("role_permissions %s", g).isEqualTo(revoked ? 0 : 1);
             }
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
                     + "JOIN permissions p ON p.id = rp.permission_id WHERE r.name = 'DEPUTY_ADMIN' AND rp.is_default = 1 "
                     + "AND p.name IN ('MANAGE_CONTENT', 'SEND_NOTIFICATION')", Integer.class))
-                    .as("B 型の DEPUTY_ADMIN の is_default=1（契約隊 §2.1）").isEqualTo(2);
+                    .as("B 型の DEPUTY_ADMIN の is_default=1 は SEND_NOTIFICATION だけ（契約隊 §2.1・CMP-261224-1218）").isEqualTo(1);
         }
     }
 

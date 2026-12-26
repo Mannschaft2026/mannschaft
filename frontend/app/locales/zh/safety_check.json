@@ -1,0 +1,45 @@
+{
+  "safetyCheck": {
+    "title": "安全确认",
+    "load_failed": "获取安全确认失败",
+    "start": "发起安全确认",
+    "drill": "【演练】",
+    "active": "进行中",
+    "closed": "已结束",
+    "list_rate": "回复率：{rate}%",
+    "empty": "暂无安全确认记录",
+    "select": "请选择安全确认",
+    "trigger": {
+      "started": "已发起安全确认",
+      "started_drill": "【演练】已发起安全确认",
+      "failed": "发起安全确认失败",
+      "warning": "此操作将向所有成员发送通知",
+      "name": "标题",
+      "name_placeholder": "例如：地震后的安全确认",
+      "details": "详细说明",
+      "details_placeholder": "情况说明（选填）",
+      "drill_mode": "演练模式（会添加“【演练】”）",
+      "submit": "发起",
+      "submit_drill": "【演练】发起"
+    },
+    "results": {
+      "load_failed": "获取结果失败",
+      "ended": "已结束安全确认",
+      "end_failed": "结束失败",
+      "reminded": "已发送提醒",
+      "remind_failed": "发送失败",
+      "remind": "发送提醒",
+      "end": "结束",
+      "rate": "回复率",
+      "unresponded": "未回复",
+      "responses": "回复列表",
+      "unresponded_count": "未回复（{count}人）",
+      "end_confirm": "要结束此安全确认吗？"
+    },
+    "response": {
+      "SAFE": "平安",
+      "NEED_SUPPORT": "需要帮助",
+      "OTHER": "其他"
+    }
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-1753",
+  "scope": "app",
+  "implementation": {
+    "pr": 6241,
+    "sha": "610170d923b970482d6a0c026f444553a9416fe4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "指名（recipientMode=SPECIFIC）の交代依頼は targetUserIds に含まれる人だけが承諾できる。指名外の人の承諾は、依頼を閲覧できる人（ADMIN・DEPUTY_ADMIN など）には 403 COMMON_002、閲覧できない人（一般メンバーなど）には存在しない ID と status・本文 JSON・Content-Type まで同じ 404 SHIFT_005。申請者本人は従来どおり 400 SHIFT_016、全体募集（OPEN_CALL。isOpenCall=true の旧行を含む）は従来どおり誰でも承諾できる。拒否時は DB を変えない",
+      "tests": [
+        { "name": "ShiftSwapAcceptDesignationContractIT「承諾の応答が期待表どおり_切替OFF / _切替ON」「複数指名の各人が承諾でき指名外は404」「PENDING以外の依頼の承諾」「一覧のPENDINGと承諾できる依頼が一致する」", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapAcceptDesignationContractIT.java" },
+        { "name": "ShiftSwapScopeContractIT「★CMP-261223-1753: 指名されていない一般メンバーは…」「★CMP-261223-1753: 指名されていない当該チームの ADMIN は…403 COMMON_002」", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapScopeContractIT.java" },
+        { "name": "ShiftTxFacadeRaceAndQueryIT「AC-18（CMP-261223-1753）」3 件（指名された人の承諾・指名外の一般メンバー・未公開の依頼を指名外の ADMIN が承諾）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftTxFacadeRaceAndQueryIT.java" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "宛先の判定は業務トランザクション内でもやり直し、複数指名の 2 人が同時に承諾しても成功は 1 回だけ",
+      "tests": [
+        { "name": "ShiftSwapAcceptDesignationConcurrencyIT「複数指名の2人が同時に承諾しても成功は1回だけ」（@RepeatedTest(5)）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapAcceptDesignationConcurrencyIT.java" },
+        { "name": "ShiftSwapServiceTest acceptSwapRequest の CMP-261223-1753 系", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "承認（resolve の APPROVE）でも受諾者の指名を確かめ、指名外の人が受諾していた依頼の承認は 403 COMMON_002（未公開のシフト表でも 409 より先）。却下（REJECT）はできる。拒否時は依頼・担当・割当の履歴のどれも変えない（修正前に残った依頼もこの判定で止まるため、データ移行はしない）",
+      "tests": [
+        { "name": "ShiftSwapAcceptDesignationContractIT「指名外の受諾は承認できず却下はできる」「未公開でも指名外の受諾の承認は403」「指名された受諾と全体募集の受諾は承認できる」", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapAcceptDesignationContractIT.java" },
+        { "name": "ShiftSwapApprovalAssignmentContractIT（受諾者がいる依頼の宛先を指名に揃えた既存の承認系）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapApprovalAssignmentContractIT.java" }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "募集モードが SPECIFIC・OPEN_CALL 以外（未知・空・null）の行は、宛先に含まれていても承諾・承認できず、一覧でも宛先として扱わない（申請者本人・受諾者本人には引き続き見える）。Codex 検分 P3 の指摘で、red（66 件中 9 件失敗）を確認してから green にした",
+      "tests": [
+        { "name": "ShiftSwapServiceTest「CMP-261223-1753: 未知の募集モードは宛先に本人が含まれても承諾できない（404）」「…承認できない（403）」「未知の募集モードは関係者だけに見える」（recipientMode=null・TEMPLATE・空）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "宛先（target_user_ids）は整数の配列だけを指名として読む（小数・指数表記・文字列の数値・真偽値・配列以外は空）。Service と ShiftMapper の解析を ShiftSwapTargetUserIds に一本化し、isOpenCall=true の旧行は応答で recipientMode=OPEN_CALL に正規化する",
+      "tests": [
+        { "name": "ShiftMapperTest「CMP-261223-1753: isOpenCall=true だけが立つ旧行…OPEN_CALL」「isOpenCall=false の SPECIFIC は SPECIFIC のまま（対照）」と宛先の解析", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftMapperTest.java" },
+        { "name": "ShiftSwapServiceTest（整数以外を含む宛先は指名扱いにしない）", "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSwapServiceTest.java" }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "画面（ShiftSwapList.vue）: 承諾ボタンは宛先に含まれる人だけ、承認ボタンは宛先内の人が受諾した依頼だけに出す（却下は従来どおり）。カードに宛先（全員募集・あなたへの指名・指名あり）を出し、指名外が受諾した依頼には管理者向けに承認できない理由を出す（6 言語）。768px 未満は縦積みにして本文列を潰さない",
+      "tests": [
+        { "name": "ShiftSwapList.spec.ts「CMP-261223-1753: 承諾ボタンは指名された人と全体募集だけ」「承認ボタンは指名された受諾者か全体募集だけ」「宛先と承認できない理由の表示」", "evidence": "frontend/tests/unit/components/shift/ShiftSwapList.spec.ts" }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "設計書 02（一覧の節の「申請者以外の誰でも承諾できる」）と 03 の試験表の食い違いを解消する（台帳の完了条件）",
+      "tests": [
+        { "name": "業務ロジック A-2（承諾・承認の指名確認）と試験表", "evidence": "docs/features/F03.5_shift/03_business_logic.md" },
+        { "name": "API 設計（一覧・承諾・承認のエラー表）", "evidence": "docs/features/F03.5_shift/02_api_design.md" },
+        { "name": "セキュリティ運用（承諾資格と、本番構築後の棚卸し）", "evidence": "docs/features/F03.5_shift/04_security_operations.md" }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "実機（実 BE・実 FE・専用 MySQL、モックなし。head 4e0a2fffca）で API 27 件・画面 12 件が期待どおり。表示の修正（7c790a72ed・ac1366ac5f）は 6 幅 × 2 言語で確認（指名外が受諾した行の見た目だけは一覧応答の差し替えで確認）。アリシゼーション 3 住民で PR 起因の確定不備 2 件を修正済み",
+      "tests": [
+        { "name": "実機E2E（承諾・承認の認可マトリクス、画面の出し分け、表示の幅別確認）", "evidence": "docs/evidence/CMP-261223-1753-real.md" },
+        { "name": "アリシゼーション（3 住民）と裏取り", "evidence": "docs/evidence/CMP-261223-1753-exploratory.md" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51378432924, "note": "実装 PR #6241 head 610170d9 の Backend — CI (PR Check) success" },
+    { "runId": 51378432787, "note": "PR #6241: Frontend — CI (PR Check) success" },
+    { "runId": 51378433997, "note": "PR #6241: Frontend — E2E (PR Check) success" },
+    { "runId": 51378433016, "note": "PR #6241: PR 軽量検査 success" },
+    { "runId": 51378432859, "note": "PR #6241: OpenAPI Drift Check success" },
+    { "runId": 51378433216, "note": "PR #6241: ER Diagram Drift Check success" },
+    { "runId": 51378433020, "note": "PR #6241: API Drift — Check (PR) success" }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6241" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261223-1753-real.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261223-1753-exploratory.md" }
+  },
+  "regressions": []
+}

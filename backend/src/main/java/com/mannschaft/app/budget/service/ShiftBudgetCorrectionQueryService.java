@@ -333,7 +333,7 @@ public class ShiftBudgetCorrectionQueryService {
      * 締め事実と訂正履歴（revision 昇順）。締め記録がまだ無い月（訂正前）は、原仕訳と shiftbudget の値から
      * 「締めた事実」を合成して返す（履歴は空）。月次締め仕訳が無ければ 404、複数あれば 409。
      *
-     * @param includePay 明細ごとの勤務時間・時給・金額・明細の差額を含めるか（組織 BUDGET_ADMIN の閲覧者だけ true。
+     * @param includePay 明細ごとの勤務時間・時給・金額・差額・行ごとの増減額・対応する仕訳の番号を含めるか（組織 BUDGET_ADMIN の閲覧者だけ true。
      *                   false なら {@link ShiftBudgetCorrectionView#withoutPay()} で外す）
      */
     public ShiftBudgetCorrectionHistoryView history(Long allocationId, String targetMonth, LocalDate monthEnd,

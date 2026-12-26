@@ -23,6 +23,13 @@ vi.mock('~/composables/useNotification', () => ({ useNotification: () => mocks }
 vi.mock('~/composables/useInviteTokenApi', () => ({ useInviteTokenApi: () => ({ downloadInviteTokenPdf: vi.fn() }) }))
 const fmt = { formatDate: (v: string) => v, formatDateTime: (v: string) => v, formatDateTimeSeconds: (v: string) => v }
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => fmt }))
+// CMP-261010-1128 AC-1128-38: 発行 UI は閉鎖中に SUPPORTER を出さない（閉鎖の判定は useExtendedScopeOpen）。
+// 本 spec は開放中の従来の挙動を見るので開にしておく（閉鎖中は InviteTokenList.cmp1128.spec.ts）。
+vi.mock('~/composables/useRouteAvailability', async (importOriginal) => {
+  const { computed } = await import('vue')
+  return { ...(await importOriginal<Record<string, unknown>>()), useExtendedScopeOpen: () => computed(() => true) }
+})
+vi.stubGlobal('useExtendedScopeOpen', () => computed(() => true))
 vi.stubGlobal('useApi', () => mocks.api)
 vi.stubGlobal('useNotification', () => mocks)
 vi.stubGlobal('useInviteTokenApi', () => ({ downloadInviteTokenPdf: vi.fn() }))

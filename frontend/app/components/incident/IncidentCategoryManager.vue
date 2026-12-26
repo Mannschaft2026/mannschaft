@@ -8,6 +8,7 @@ const props = defineProps<{
   scopeId: string
 }>()
 
+const { t } = useI18n()
 const { listCategories, createCategory, updateCategory, deleteCategory } = useIncidentApi()
 const { resolveScopeNumericId } = useScopeNumericId()
 const { success: showSuccess, error: showError } = useNotification()
@@ -35,7 +36,7 @@ async function loadCategories() {
     const res = await listCategories(props.scopeType, await resolveScopeNumericId(props.scopeType, props.scopeId))
     categories.value = res.data
   } catch {
-    showError('カテゴリの取得に失敗しました')
+    showError(t('incident.category.load_failed'))
   } finally {
     loading.value = false
   }
@@ -79,7 +80,7 @@ async function onSubmit() {
         isActive: formIsActive.value,
         sortOrder: formSortOrder.value,
       })
-      showSuccess('カテゴリを更新しました')
+      showSuccess(t('incident.category.updated'))
     } else {
       await createCategory({
         scopeType: props.scopeType,
@@ -91,12 +92,12 @@ async function onSubmit() {
         slaHours: formSlaHours.value,
         sortOrder: formSortOrder.value,
       })
-      showSuccess('カテゴリを作成しました')
+      showSuccess(t('incident.category.created'))
     }
     showForm.value = false
     loadCategories()
   } catch {
-    showError(isEdit.value ? '更新に失敗しました' : '作成に失敗しました')
+    showError(isEdit.value ? t('incident.page.update_failed') : t('incident.category.create_failed'))
   } finally {
     submitting.value = false
   }
@@ -105,10 +106,10 @@ async function onSubmit() {
 async function onDelete(cat: IncidentCategoryResponse) {
   try {
     await deleteCategory(cat.id)
-    showSuccess('カテゴリを削除しました')
+    showSuccess(t('incident.category.deleted'))
     loadCategories()
   } catch {
-    showError('削除に失敗しました')
+    showError(t('incident.page.delete_failed'))
   }
 }
 
@@ -118,12 +119,12 @@ watch(visible, (v) => {
 </script>
 
 <template>
-  <Dialog v-model:visible="visible" header="カテゴリ管理" modal class="w-full max-w-2xl">
+  <Dialog v-model:visible="visible" :header="$t('incident.page.category_manage')" modal class="w-full max-w-2xl">
     <!-- カテゴリ一覧 -->
     <div v-if="!showForm">
       <div class="mb-4 flex items-center justify-between">
-        <span class="text-sm text-surface-500">{{ categories.length }}件のカテゴリ</span>
-        <Button label="新規作成" icon="pi pi-plus" size="small" @click="openCreate" />
+        <span class="text-sm text-surface-500">{{ $t('incident.category.count', { count: categories.length }) }}</span>
+        <Button :label="$t('incident.category.create_new')" icon="pi pi-plus" size="small" @click="openCreate" />
       </div>
 
       <div v-if="loading" class="flex justify-center py-8">
@@ -151,11 +152,11 @@ watch(visible, (v) => {
                   v-if="!cat.isActive"
                   class="rounded bg-surface-200 px-1 py-0.5 text-xs text-surface-500 dark:bg-surface-600"
                 >
-                  無効
+                  {{ $t('incident.category.inactive') }}
                 </span>
               </div>
               <div class="text-xs text-surface-400">
-                <span v-if="cat.slaHours">SLA: {{ cat.slaHours }}時間</span>
+                <span v-if="cat.slaHours">{{ $t('incident.category.sla_hours_value', { hours: cat.slaHours }) }}</span>
                 <span v-if="cat.description"> / {{ cat.description }}</span>
               </div>
             </div>
@@ -174,7 +175,7 @@ watch(visible, (v) => {
       </div>
 
       <div v-if="!loading && categories.length === 0" class="py-8 text-center text-sm text-surface-400">
-        カテゴリがありません
+        {{ $t('incident.category.empty') }}
       </div>
     </div>
 
@@ -183,7 +184,7 @@ watch(visible, (v) => {
       <div class="mb-4">
         <Button
           icon="pi pi-arrow-left"
-          label="一覧に戻る"
+          :label="$t('incident.category.back_to_list')"
           text
           size="small"
           @click="showForm = false"
@@ -191,42 +192,42 @@ watch(visible, (v) => {
       </div>
       <div class="flex flex-col gap-4">
         <div>
-          <label class="mb-1 block text-sm font-medium">名前</label>
-          <InputText v-model="formName" class="w-full" placeholder="カテゴリ名" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.name') }}</label>
+          <InputText v-model="formName" class="w-full" :placeholder="$t('incident.category.name_placeholder')" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">説明</label>
-          <InputText v-model="formDescription" class="w-full" placeholder="カテゴリの説明" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('incident.page.description') }}</label>
+          <InputText v-model="formDescription" class="w-full" :placeholder="$t('incident.category.description_placeholder')" />
         </div>
         <div class="flex gap-4">
           <div class="flex-1">
-            <label class="mb-1 block text-sm font-medium">アイコン (PrimeIcon)</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.icon') }}</label>
             <InputText v-model="formIcon" class="w-full" placeholder="pi pi-tag" />
           </div>
           <div class="flex-1">
-            <label class="mb-1 block text-sm font-medium">カラー</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.color') }}</label>
             <InputText v-model="formColor" class="w-full" placeholder="#3B82F6" />
           </div>
         </div>
         <div class="flex gap-4">
           <div class="flex-1">
-            <label class="mb-1 block text-sm font-medium">SLA（時間）</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.sla_hours') }}</label>
             <InputNumber v-model="formSlaHours" class="w-full" placeholder="24" :min="0" />
           </div>
           <div class="flex-1">
-            <label class="mb-1 block text-sm font-medium">表示順</label>
+            <label class="mb-1 block text-sm font-medium">{{ $t('incident.category.sort_order') }}</label>
             <InputNumber v-model="formSortOrder" class="w-full" placeholder="0" :min="0" />
           </div>
         </div>
         <div v-if="isEdit" class="flex items-center gap-2">
           <ToggleSwitch v-model="formIsActive" />
-          <label class="text-sm">有効</label>
+          <label class="text-sm">{{ $t('incident.category.active') }}</label>
         </div>
       </div>
       <div class="mt-4 flex justify-end gap-2">
-        <Button label="キャンセル" text @click="showForm = false" />
+        <Button :label="$t('button.cancel')" text @click="showForm = false" />
         <Button
-          :label="isEdit ? '更新' : '作成'"
+          :label="isEdit ? $t('button.update') : $t('button.create')"
           :loading="submitting"
           :disabled="!formName.trim()"
           @click="onSubmit"

@@ -1,0 +1,271 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-0658",
+  "scope": "app",
+  "implementation": {
+    "pr": 6287,
+    "sha": "bebd796d5d263ec756d5d73c8e0200372f64d4dd"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "再実行で移行できると未解決エラーがすべて解消され errorCount が 0 になる",
+      "tests": [
+        {
+          "name": "再実行の成功で未解決エラーが解消される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "解消するのは同じ対象の未解決エラーだけ",
+      "tests": [
+        {
+          "name": "解消対象は同じ参照の未解決エラーだけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "再実行がまた失敗したら以前のエラーは未解決のまま残る",
+      "tests": [
+        {
+          "name": "再失敗では以前のエラーを解消しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "コピー成功後の失敗ではコピー先だけを削除し、旧キーは残す（5機能）",
+      "tests": [
+        {
+          "name": "コミット失敗ではコピー先だけを掃除する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        },
+        {
+          "name": "実機 項目1・2",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "コピー自体の失敗では削除しない",
+      "tests": [
+        {
+          "name": "コピー失敗では削除しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "コピー先のキーを作れないときは削除しない",
+      "tests": [
+        {
+          "name": "スコープ解決の失敗では削除しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7a",
+      "description": "別の行（論理削除済みを含む）が新キーを持つなら削除しない",
+      "tests": [
+        {
+          "name": "別の行がnewKeyを持つなら削除しない・論理削除済みの行がnewKeyを持つなら削除しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        },
+        {
+          "name": "実機 項目5",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7b",
+      "description": "別の行が同じ旧キーを持つなら削除しない",
+      "tests": [
+        {
+          "name": "別の行が同じoldKeyを持つなら削除しない・論理削除済みの行がoldKeyを持つなら削除しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7c",
+      "description": "版だけが新キーを持つなら削除しない",
+      "tests": [
+        {
+          "name": "版だけがnewKeyを持つなら削除しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        },
+        {
+          "name": "実機 項目5",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7d",
+      "description": "ACL だけが新キーを持つなら削除しない",
+      "tests": [
+        {
+          "name": "ACLだけがnewKeyを持つなら削除しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        },
+        {
+          "name": "実機 項目5",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "掃除に失敗しても次の行へ進み、両方の理由を残す",
+      "tests": [
+        {
+          "name": "掃除の失敗は記録して次へ進む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "参照確認に失敗したら削除せず次の行へ進む",
+      "tests": [
+        {
+          "name": "参照確認の失敗では削除せず次の行へ進む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationBatchServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "完了ログはコミット後に、成功した行だけに出る",
+      "tests": [
+        {
+          "name": "完了ログはコミット後にだけ出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        },
+        {
+          "name": "実機 項目3",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "走査後に消えた・論理削除された・キーが変わった行は対象外で、エラーも残さない",
+      "tests": [
+        {
+          "name": "走査後に消えた行は対象外・走査後にキーが変わった行は対象外・走査後に親ごと消えた行はエラーにしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "コピー中は対象行の行ロックを持つ",
+      "tests": [
+        {
+          "name": "コピー中は行ロックを持つ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        },
+        {
+          "name": "実機 項目7",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "コミット後の例外は移行成功として扱い、コピー先を削除しない",
+      "tests": [
+        {
+          "name": "コミット後の例外は移行成功として扱う",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "SYSTEM_ADMIN だけが run・status を使える",
+      "tests": [
+        {
+          "name": "実機 項目9",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "新キーが列長を超える行は掃除して次の行へ進む",
+      "tests": [
+        {
+          "name": "列長超過は掃除して次の行へ進む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationErrorRecoveryIT.java"
+        },
+        {
+          "name": "実機 項目6",
+          "evidence": "docs/evidence/CMP-261021-0658-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "エラー記録の保存に失敗しても元の理由を ERROR ログに出して次の行へ進む",
+      "tests": [
+        {
+          "name": "記録の保存が失敗しても次の行へ進む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationBatchServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "正常な移行とコピー失敗では参照確認が走らない",
+      "tests": [
+        {
+          "name": "正常とコピー失敗では参照確認しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/storage/migration/StoragePathMigrationBatchServiceTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51548438419 },
+    { "runId": 51548438843 },
+    { "runId": 51548438870 },
+    { "runId": 51548438812 }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6287"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0658-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-0658-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "失敗の記録が再実行の成功後も解消されず、コピー先の孤児が残り、完了ログがコミット前に出る不具合。実装前に受け入れテスト77件中28件が狙いどおりの理由で失敗し、実装後に全件成功した。",
+      "test": "StoragePathMigrationErrorRecoveryIT・StoragePathMigrationBatchServiceTest",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/22687fc4f29d07293a5c7c0c3a1a9d2daa342e08",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51548438419"
+    }
+  ]
+}

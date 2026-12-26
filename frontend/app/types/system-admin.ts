@@ -45,14 +45,20 @@ export interface FeatureFlagResponse {
 }
 
 // ===== Maintenance Schedules =====
+/** BE の MaintenanceMode / MaintenanceStatus と一致させる（食い違うと tests/unit/pages/admin/maintenance.spec.ts が落ちる）。 */
+export const MAINTENANCE_MODES = ['READ_ONLY', 'MAINTENANCE'] as const
+export type MaintenanceMode = (typeof MAINTENANCE_MODES)[number]
+export const MAINTENANCE_STATUSES = ['SCHEDULED', 'ACTIVE', 'COMPLETED', 'CANCELLED'] as const
+export type MaintenanceStatus = (typeof MAINTENANCE_STATUSES)[number]
+
 export interface MaintenanceScheduleResponse {
   id: number
   title: string
   message: string
-  mode: string
+  mode: MaintenanceMode
   startsAt: string
   endsAt: string
-  status: string
+  status: MaintenanceStatus
   createdBy: number
   createdAt: string
   updatedAt: string
@@ -61,7 +67,7 @@ export interface MaintenanceScheduleResponse {
 export interface CreateMaintenanceScheduleRequest {
   title?: string
   message?: string
-  mode?: string
+  mode?: MaintenanceMode
   startsAt: string
   endsAt: string
 }
@@ -69,34 +75,40 @@ export interface CreateMaintenanceScheduleRequest {
 export interface UpdateMaintenanceScheduleRequest {
   title?: string
   message?: string
-  mode?: string
+  mode?: MaintenanceMode
   startsAt?: string
   endsAt?: string
 }
 
 // ===== Templates =====
-export interface TemplateFieldValueResponse {
-  fieldId: number
-  fieldName: string
-  defaultValue: string
-}
-
+/** GET/POST/PATCH /api/v1/system-admin/templates の応答（BE の TemplateResponse） */
 export interface SystemTemplateResponse {
   id: number
   name: string
-  titleTemplate: string
-  noteTemplate: string
-  defaultDurationMinutes: number
-  sortOrder: number
-  scope: string
-  teamId: number | null
-  organizationId: number | null
-  customFieldValues: TemplateFieldValueResponse[]
+  slug: string
+  description: string | null
+  iconUrl: string | null
+  category: string | null
+  isActive: boolean
+  modules: ModuleSummaryResponse[]
+  createdAt: string
 }
 
 export interface CreateTemplateRequest {
+  name: string
+  slug: string
+  description?: string
+  category?: string
+  moduleIds?: number[]
+}
+
+/** 指定しない項目は変更しない。slug は変更できない。 */
+export interface UpdateTemplateRequest {
   name?: string
-  templateJson: string
+  description?: string
+  category?: string
+  isActive?: boolean
+  moduleIds?: number[]
 }
 
 // ===== Modules =====
@@ -323,24 +335,40 @@ export interface SystemAdminSafetyTemplateResponse {
 }
 
 // ===== Template Wallpapers =====
+export type WallpaperCategory = 'DEFAULT' | 'SEASONAL' | 'FUN'
+
 export interface WallpaperResponse {
   id: number
   templateSlug: string
   name: string
   imageUrl: string
   thumbnailUrl: string
-  category: string
+  category: WallpaperCategory
   sortOrder: number
   active: boolean
 }
 
+/** imageUrl / thumbnailUrl は upload-url で採番された R2 キーを指定する。 */
 export interface CreateWallpaperRequest {
-  templateSlug?: string
-  name?: string
-  imageUrl?: string
-  thumbnailUrl?: string
-  category?: string
-  sortOrder?: number
+  templateSlug: string
+  name: string
+  imageUrl: string
+  thumbnailUrl: string
+  category: WallpaperCategory
+  sortOrder: number
+}
+
+export interface WallpaperUploadUrlResponse {
+  r2Key: string
+  uploadUrl: string
+  expiresIn: number
+}
+
+/** 壁紙のテンプレート選択肢（GET /api/v1/templates の必要項目）。 */
+export interface WallpaperTemplateOption {
+  id: number
+  name: string
+  slug: string
 }
 
 // ===== Activity Template Presets =====

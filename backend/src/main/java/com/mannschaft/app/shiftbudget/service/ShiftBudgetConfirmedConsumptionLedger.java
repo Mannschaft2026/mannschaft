@@ -1,14 +1,18 @@
 package com.mannschaft.app.shiftbudget.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventOrigin;
+import com.mannschaft.app.shiftbudget.ShiftBudgetCloseEventState;
 import com.mannschaft.app.shiftbudget.ShiftBudgetConsumptionStatus;
 import com.mannschaft.app.shiftbudget.ShiftBudgetErrorCode;
 import com.mannschaft.app.shiftbudget.dto.ConfirmedConsumptionItem;
 import com.mannschaft.app.shiftbudget.dto.ConfirmedConsumptionListResponse;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetAllocationEntity;
 import com.mannschaft.app.shiftbudget.entity.ShiftBudgetConsumptionEntity;
+import com.mannschaft.app.shiftbudget.entity.ShiftBudgetMonthlyCloseEventEntity;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetAllocationRepository;
 import com.mannschaft.app.shiftbudget.repository.ShiftBudgetConsumptionRepository;
+import com.mannschaft.app.shiftbudget.repository.ShiftBudgetMonthlyCloseEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -19,6 +23,10 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * CMP-260910-1558: 確定済み消化の一覧と解除（shiftbudget ドメインの帳簿だけを読み書きする部分）。
@@ -58,6 +66,7 @@ public class ShiftBudgetConfirmedConsumptionLedger {
 
     private final ShiftBudgetAllocationRepository allocationRepository;
     private final ShiftBudgetConsumptionRepository consumptionRepository;
+    private final ShiftBudgetMonthlyCloseEventRepository closeEventRepository;
 
     @Qualifier("wallClock")
     private final Clock wallClock;
@@ -79,7 +88,7 @@ public class ShiftBudgetConfirmedConsumptionLedger {
                 .postedAmount(postedAmount)
                 .releasable(!confirmed.isEmpty() && postedAmount.signum() == 0
                         && allocationRepository.countLiveCloseEvents(allocation.getId()) == 0)
-                .items(confirmed.stream().map(ConfirmedConsumptionItem::from).toList())
+                .items(toItems(allocation.getId(), confirmed))
                 .build();
     }
 
@@ -126,6 +135,29 @@ public class ShiftBudgetConfirmedConsumptionLedger {
         log.info("F08.7 確定済み消化を解除しました: allocationId={}, count={}, amount={}",
                 allocation.getId(), ids.size(), releasedAmount);
         return new ReleaseResult(allocation.getId(), allocation.getTeamId(), ids, releasedAmount);
+    }
+
+    /**
+     * 明細に締め期間キーを付ける。締めイベントは割当単位で1回だけ読む（CMP-260909-2152）。
+     *
+     * <p>帰属の規則は {@link ShiftBudgetCorrectionSnapshotService} と同じ: 印（close_event_id）のある明細はその CLOSED の
+     * 締め、印の無い旧明細は旧締めの取り込み（LEGACY_IMPORT）がちょうど1件ならその締め。0件・2件以上は特定できず null。
+     * 期間の帰属だけを返し、訂正の可否（原仕訳との合計不一致など）は訂正側が判定する。</p>
+     */
+    private List<ConfirmedConsumptionItem> toItems(Long allocationId, List<ShiftBudgetConsumptionEntity> confirmed) {
+        List<ShiftBudgetMonthlyCloseEventEntity> closed = closeEventRepository.findByAllocationIdAndState(
+                allocationId, ShiftBudgetCloseEventState.CLOSED);
+        Map<UUID, String> keyByEvent = closed.stream().collect(Collectors.toMap(
+                ShiftBudgetMonthlyCloseEventEntity::getId, ShiftBudgetMonthlyCloseEventEntity::getTargetMonth));
+        List<String> legacyKeys = closed.stream()
+                .filter(e -> e.getOrigin() == ShiftBudgetCloseEventOrigin.LEGACY_IMPORT)
+                .map(ShiftBudgetMonthlyCloseEventEntity::getTargetMonth)
+                .toList();
+        String legacyKey = legacyKeys.size() == 1 ? legacyKeys.get(0) : null;
+        Function<ShiftBudgetConsumptionEntity, String> periodKey = c -> c.getCloseEventId() != null
+                ? keyByEvent.get(c.getCloseEventId())
+                : legacyKey;
+        return confirmed.stream().map(c -> ConfirmedConsumptionItem.from(c, periodKey.apply(c))).toList();
     }
 
     private ShiftBudgetAllocationEntity findLiveOrThrow(Long organizationId, Long allocationId) {

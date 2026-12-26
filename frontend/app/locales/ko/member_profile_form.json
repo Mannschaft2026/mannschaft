@@ -1,0 +1,28 @@
+{
+  "memberProfileForm": {
+    "updated": "멤버를 업데이트했습니다",
+    "created": "멤버를 추가했습니다",
+    "name": "이름",
+    "number": "등번호·번호",
+    "number_placeholder": "예: 10",
+    "position": "직책·포지션",
+    "position_placeholder": "예: FW",
+    "bio": "자기소개",
+    "bulk_placeholder": "김민수,10\n이지은,11",
+    "fields": {
+      "load_failed": "필드 목록을 불러오지 못했습니다",
+      "updated": "필드를 업데이트했습니다",
+      "created": "필드를 추가했습니다",
+      "save_failed": "저장하지 못했습니다",
+      "deactivated": "필드를 비활성화했습니다",
+      "delete_failed": "삭제하지 못했습니다",
+      "count": "필드 {count}개",
+      "required": "필수",
+      "optional": "선택 사항",
+      "type": "유형",
+      "required_check": "필수 항목으로 설정",
+      "options": "선택지(한 줄에 하나씩)",
+      "delete_confirm": "이 필드를 삭제할까요? 이 작업은 되돌릴 수 없습니다."
+    }
+  }
+}

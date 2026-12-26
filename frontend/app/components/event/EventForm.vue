@@ -79,7 +79,7 @@ watch(
         form.value.allowProxyAttendance = (d.registration as Record<string, unknown>)?.allowProxyAttendance as boolean ?? false
         form.value.isProxyAutoAccept = (d.registration as Record<string, unknown>)?.isProxyAutoAccept as boolean ?? false
       } catch {
-        notification.error('イベント情報の取得に失敗しました')
+        notification.error(t('event.page.load_failed'))
       }
     } else if (visible && !eventId) {
       resetForm()
@@ -90,7 +90,7 @@ watch(
 async function submit() {
   if (registrationStartsInvalid.value || registrationEndsInvalid.value) return
   if (!form.value.subtitle.trim()) {
-    fieldErrors.value = { subtitle: 'イベント名は必須です' }
+    fieldErrors.value = { subtitle: t('event.page.field.name_required') }
     return
   }
 
@@ -122,10 +122,10 @@ async function submit() {
   try {
     if (isEdit.value && props.eventId) {
       await eventApi.updateEvent(props.scopeType, props.scopeId, props.eventId, body)
-      notification.success('イベントを更新しました')
+      notification.success(t('event.page.updated'))
     } else {
       await eventApi.createEvent(props.scopeType, props.scopeId, body)
-      notification.success('イベントを作成しました')
+      notification.success(t('event.page.created'))
     }
     emit('saved')
     close()
@@ -171,7 +171,7 @@ function close() {
 <template>
   <Dialog
     :visible="visible"
-    :header="isEdit ? 'イベントを編集' : 'イベントを作成'"
+    :header="isEdit ? $t('event.page.edit_title') : $t('event.create')"
     :style="{ width: '600px' }"
     modal
     @update:visible="close"
@@ -179,42 +179,42 @@ function close() {
     <div class="flex flex-col gap-4">
       <div>
         <label class="mb-1 block text-sm font-medium"
-          >イベント名 <span class="text-red-500">*</span></label
+          >{{ $t('event.page.field.name') }} <span class="text-red-500">*</span></label
         >
         <InputText
           v-model="form.subtitle"
           class="w-full"
           :class="{ 'p-invalid': fieldErrors.subtitle }"
-          placeholder="イベントのタイトル"
+          :placeholder="$t('event.page.field.name_placeholder')"
           data-testid="team-event-title-input"
         />
         <small v-if="fieldErrors.subtitle" class="text-red-500">{{ fieldErrors.subtitle }}</small>
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">スラッグ</label>
-        <InputText v-model="form.slug" class="w-full" placeholder="URL用の識別子（任意）" />
+        <label class="mb-1 block text-sm font-medium">{{ $t('event.page.field.slug') }}</label>
+        <InputText v-model="form.slug" class="w-full" :placeholder="$t('event.page.field.slug_placeholder')" />
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">概要</label>
-        <Textarea v-model="form.summary" rows="3" class="w-full" placeholder="イベントの概要説明" />
+        <label class="mb-1 block text-sm font-medium">{{ $t('event.page.field.summary') }}</label>
+        <Textarea v-model="form.summary" rows="3" class="w-full" :placeholder="$t('event.page.field.summary_placeholder')" />
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label class="mb-1 block text-sm font-medium">会場名</label>
-          <InputText v-model="form.venueName" class="w-full" placeholder="開催場所" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('event.page.field.venue_name') }}</label>
+          <InputText v-model="form.venueName" class="w-full" :placeholder="$t('event.page.field.venue_name_placeholder')" />
         </div>
         <div>
-          <label class="mb-1 block text-sm font-medium">会場住所</label>
-          <InputText v-model="form.venueAddress" class="w-full" placeholder="住所" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('event.page.field.venue_address') }}</label>
+          <InputText v-model="form.venueAddress" class="w-full" :placeholder="$t('event.page.field.address_placeholder')" />
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label for="event-registration-starts-at" class="mb-1 block text-sm font-medium">受付開始日時</label>
+          <label for="event-registration-starts-at" class="mb-1 block text-sm font-medium">{{ $t('event.page.field.registration_starts_at') }}</label>
           <DatePicker
             v-model="form.registrationStartsAt"
             input-id="event-registration-starts-at"
@@ -231,7 +231,7 @@ function close() {
           </small>
         </div>
         <div>
-          <label for="event-registration-ends-at" class="mb-1 block text-sm font-medium">受付終了日時</label>
+          <label for="event-registration-ends-at" class="mb-1 block text-sm font-medium">{{ $t('event.page.field.registration_ends_at') }}</label>
           <DatePicker
             v-model="form.registrationEndsAt"
             input-id="event-registration-ends-at"
@@ -249,10 +249,10 @@ function close() {
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label class="mb-1 block text-sm font-medium">定員</label>
-          <InputNumber v-model="form.maxCapacity" class="w-full" placeholder="制限なし" :min="1" />
+          <label class="mb-1 block text-sm font-medium">{{ $t('event.page.field.capacity') }}</label>
+          <InputNumber v-model="form.maxCapacity" fluid class="w-full" :placeholder="$t('event.page.field.no_limit')" :min="1" />
         </div>
         <div class="flex flex-col justify-end gap-2">
           <div class="flex items-center gap-2">
@@ -261,7 +261,7 @@ function close() {
               :binary="true"
               input-id="isApprovalRequired"
             />
-            <label for="isApprovalRequired" class="text-sm">承認制</label>
+            <label for="isApprovalRequired" class="text-sm">{{ $t('event.page.field.requires_approval') }}</label>
           </div>
         </div>
       </div>
@@ -273,7 +273,7 @@ function close() {
           :options="visibilityOptions"
           option-label="label"
           option-value="value"
-          class="w-full"
+          class="w-full flex-wrap"
         />
       </div>
 
@@ -310,7 +310,7 @@ function close() {
       </div>
 
       <!-- アンケート -->
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <EventSurveyPicker
           v-model="form.preSurveyId"
           :label="$t('event.survey.preSurvey')"
@@ -323,9 +323,9 @@ function close() {
     </div>
 
     <template #footer>
-      <Button label="キャンセル" text @click="close" />
+      <Button :label="$t('button.cancel')" text @click="close" />
       <Button
-        :label="isEdit ? '更新' : '作成'"
+        :label="isEdit ? $t('button.update') : $t('button.create')"
         icon="pi pi-check"
         :loading="submitting"
         data-testid="team-event-form-submit"

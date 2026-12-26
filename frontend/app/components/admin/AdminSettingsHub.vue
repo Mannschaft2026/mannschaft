@@ -89,6 +89,7 @@ const menuItems = computed<AdminMenuCardItem[]>(() => {
     isScopeAdmin: isAdmin.value,
     isAdmin: isAdmin.value,
     isAdminOrDeputy: scopeManagerAccess.value,
+    canManageScope: scopeManagerAccess.value,
     can,
     enabledModuleSlugs: enabledModuleSlugs.value,
     memberLensActive: false,

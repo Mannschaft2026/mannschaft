@@ -12,6 +12,7 @@ import type { AllocationResponse, ConfirmedConsumptionListResponse } from '~/typ
  * BE の拒否理由は握りつぶさず表示する。
  */
 const api = vi.hoisted(() => ({
+  getAllocation: vi.fn(),
   listConfirmedConsumptions: vi.fn(),
   releaseConfirmedConsumptions: vi.fn(),
 }))
@@ -124,6 +125,7 @@ function mountDialog(renderTable = false) {
 describe('確定済み消化ダイアログ', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    api.getAllocation.mockResolvedValue(allocation)
   })
 
   it('会計未計上なら、理由を入れるまで解除できず、入れると解除して released を出す', async () => {
@@ -184,6 +186,22 @@ describe('確定済み消化ダイアログ', () => {
       .toBe('会計へ計上済みの確定済み消化は解除できません')
     expect(notify.error).toHaveBeenCalledWith('会計へ計上済みの確定済み消化は解除できません')
     expect(wrapper.emitted('released')).toBeUndefined()
+  })
+
+  it('一覧の金額が変わって取り直しても、入力中の解除理由は残す。同じ金額なら取り直さない', async () => {
+    api.listConfirmedConsumptions.mockResolvedValue(listResponse(true))
+    const wrapper = mountDialog()
+    await flushPromises()
+    await wrapper.find('[data-testid="confirmed-consumptions-reason"]').setValue('後始末')
+    await wrapper.setProps({ allocation: { ...allocation } })
+    await flushPromises()
+    expect(api.getAllocation).toHaveBeenCalledTimes(1)
+
+    await wrapper.setProps({ allocation: { ...allocation, confirmed_amount: 20000 } })
+    await flushPromises()
+    expect(api.getAllocation).toHaveBeenCalledTimes(2)
+    expect((wrapper.find('[data-testid="confirmed-consumptions-reason"]').element as HTMLTextAreaElement).value)
+      .toBe('後始末')
   })
 
   it('一覧の取得に失敗したら、理由を示す（空表示に化けさせない）', async () => {
