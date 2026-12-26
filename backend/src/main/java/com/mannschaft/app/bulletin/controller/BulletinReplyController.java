@@ -5,6 +5,7 @@ import com.mannschaft.app.bulletin.dto.CreateReplyRequest;
 import com.mannschaft.app.bulletin.dto.ReplyResponse;
 import com.mannschaft.app.bulletin.dto.UpdateReplyRequest;
 import com.mannschaft.app.bulletin.service.BulletinReplyService;
+import com.mannschaft.app.bulletin.service.BulletinReplyWritePrecheck;
 import com.mannschaft.app.bulletin.service.BulletinReplyResponseEnricher;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
 import com.mannschaft.app.common.ApiResponse;
@@ -38,6 +39,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class BulletinReplyController {
 
     private final BulletinReplyService replyService;
+    private final BulletinReplyWritePrecheck replyPrecheck;
     private final BulletinReplyResponseEnricher responseEnricher;
     private final BulletinScopeIdResolver scopeIdResolver;
 
@@ -76,8 +78,11 @@ public class BulletinReplyController {
             @Valid @RequestBody CreateReplyRequest request) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ReplyResponse response = responseEnricher.enrich(replyService.createReply(
-                type, resolvedScopeId, threadId, SecurityUtils.getCurrentUserId(), request));
+        Long userId = SecurityUtils.getCurrentUserId();
+        ReplyResponse author = responseEnricher.enrich(replyPrecheck.precheckCreate(
+                type, resolvedScopeId, threadId, userId, request.getParentId()));
+        ReplyResponse saved = replyService.createReply(type, resolvedScopeId, threadId, userId, request);
+        ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -95,8 +100,11 @@ public class BulletinReplyController {
             @Valid @RequestBody UpdateReplyRequest request) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ReplyResponse response = responseEnricher.enrich(replyService.updateReply(
-                type, resolvedScopeId, threadId, replyId, SecurityUtils.getCurrentUserId(), request));
+        Long userId = SecurityUtils.getCurrentUserId();
+        ReplyResponse author = responseEnricher.enrich(replyPrecheck.precheckUpdate(
+                type, resolvedScopeId, threadId, replyId, userId));
+        ReplyResponse saved = replyService.updateReply(type, resolvedScopeId, threadId, replyId, userId, request);
+        ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
