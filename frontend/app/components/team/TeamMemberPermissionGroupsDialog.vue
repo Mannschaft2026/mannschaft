@@ -9,7 +9,7 @@ import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
-import { useGenerationActivity } from '~/composables/useGenerationActivity'
+import { useGenerationActivity, useLatestRequest } from '~/composables/useGenerationActivity'
 import { isReadableFingerprint, permissionGroupFingerprint, refreshedBaseline } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
 import { assignmentKey, classifyGroupStaleness, classifyStaleness, STALE_MESSAGE_KEYS, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
@@ -123,7 +123,7 @@ const unconfirmed = ref<Set<number>>(new Set())
 let requestSeq = 0
 /** 最後に始めた取得の通し番号と、その完了。 */
 let startedTick = 0
-let latest: Promise<ReloadResult> = Promise.resolve('discarded')
+const requests = useLatestRequest<ReloadResult>('discarded')
 const flight = usePageFlight()
 const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
 const writes = useViewWriteOperations({
@@ -131,11 +131,7 @@ const writes = useViewWriteOperations({
   flight,
   reloadSince: async (mark) => {
     if (startedTick <= mark) void load()
-    for (;;) {
-      const awaited = latest
-      const result = await awaited
-      if (awaited === latest) return result
-    }
+    return requests.result()
   },
   scope: () => scope(),
   // メンバー一覧（親）は古いことがあるので、保存した相手を開き直すときはここで最新の割当を取りに行く。
@@ -417,8 +413,7 @@ function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadR
   }
   quiet = writes.announcingReload() || (saving.value && writes.notifiedReload())
   startedTick = nextLoadTick()
-  latest = fetchGroups(parentNotified, withRow)
-  return latest
+  return requests.start(() => fetchGroups(parentNotified, withRow))
 }
 
 /** 親の一覧の更新・送る直前の照合と比べる、選択の前提（ロールと割当の中身。割当が分からなければ `?`）。 */
@@ -542,7 +537,7 @@ async function refreshGroupList(mark: number) {
 }
 async function applyGroupList(mark: number) {
   // 読み込み中なら終わりを待つ。
-  if (loading.value && await latest !== 'applied') return
+  if (loading.value && await requests.result() !== 'applied') return
   // 書き込みの完了より後に始めた取得があれば、その結果を共有して取り直さない。
   if (listTick > mark) return
   const tick = ++listSeq

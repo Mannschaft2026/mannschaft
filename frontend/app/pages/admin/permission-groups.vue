@@ -92,9 +92,14 @@ const scopeKey = () => `${apiScopeType.value}:${apiScopeId.value}`
 
 const dismiss = useDialogDismissal()
 
+/** 操作可否の再確認の進行。一覧の取得とスコープの切り替えで失効する。 */
+const editableRetry = useGenerationActivity()
+
 /** 一覧と操作可否は、同じ取り直しで揃える（権限が変わった後に古い操作を出し続けない）。 */
 async function fetchGroupsWithEditable() {
   const scope = scopeKey()
+  // 一覧の取得は操作可否も取り直す。先に始めた再確認は役目を引き継がれたので失効させる（進行中の表示も解く）。
+  editableRetry.cancel()
   const [response, state] = await Promise.all([
     groupApi.getPermissionGroupsWithView(apiScope.value),
     resolveEditable(),
@@ -124,8 +129,6 @@ const editableState = computed<EditableState>(() =>
   resolvedEditable.value?.scope === scopeKey() ? resolvedEditable.value.state : 'checking')
 /** 作成・編集・複製・割当・削除を出してよいか（スコープの ADMIN 本人と確認できたときだけ true）。 */
 const editable = computed(() => editableState.value === 'editable')
-/** 操作可否の再確認の進行。スコープの切り替えで失効する。 */
-const editableRetry = useGenerationActivity()
 const retryingEditable = computed(() => editableRetry.isActive())
 /** 表示中のスコープの slug（メンバーの行の鍵に使う。一覧の画面は slug で持つ）。 */
 const adminSlug = ref<{ scope: string, slug: string } | null>(null)
@@ -165,18 +168,19 @@ async function resolveEditable(): Promise<Exclude<EditableState, 'checking'>> {
 
 /** 操作可否の確認だけを取り直す（取得失敗の表示の再試行ボタン）。 */
 async function retryEditable() {
+  // 一覧の取得中は、その取得が操作可否も取り直す。
+  if (listReloading.value) return
   // 再試行中も取得失敗の表示（と再試行ボタンの読み込み中表示）を残し、確認できるまで操作は出さない。
-  const done = editableRetry.begin()
+  const attempt = editableRetry.begin()
   try {
     const scope = scopeKey()
     const isSameScope = captureScope(scopeKey)
-    const listed = generation.value
     const state = await resolveEditable()
-    // 待つ間に一覧の取り直し（スコープ切替を含む）が始まっていれば、そちらの結果に任せる。
-    if (!loading.value && listed === generation.value && isSameScope()) resolvedEditable.value = { scope, state }
+    // 後の一覧の取得・再確認に引き継がれた答えと、切り替え前のスコープの答えは反映しない。
+    if (attempt.isCurrent() && isSameScope()) resolvedEditable.value = { scope, state }
   }
   finally {
-    done()
+    attempt()
   }
 }
 

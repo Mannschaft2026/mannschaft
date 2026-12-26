@@ -11,6 +11,7 @@
  * - `generation` は取得に成功するたびに進む。開いているダイアログはこれを見て選択を初期化する。
  */
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
+import { useLatestRequest } from '~/composables/useGenerationActivity'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { confirmAdopted, nextLoadTick, subscribeScopeWrites, type ReloadResult } from '~/composables/useViewWriteOperations'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
@@ -66,24 +67,20 @@ export function usePermissionGroupList<T, E = never>(
   let requestSeq = 0
   /** 最後に始めた取得の通し番号と、その完了。 */
   let startedTick = 0
-  let latest: Promise<ReloadResult> = Promise.resolve('discarded')
+  const requests = useLatestRequest<ReloadResult>('discarded')
   let disposed = false
   /** 進行中の `refresh` の要求番号（無ければ 0）。開閉の食い違いはその応答が解消するので、読み込み直さない。 */
   let refreshingSeq = 0
 
   function load(): Promise<ReloadResult> {
     startedTick = nextLoadTick()
-    latest = fetchList()
-    return latest
+    return requests.start(() => fetchList())
   }
 
   /** 後の取得に追い越されたら、最後の取得の結果を返す。 */
   async function latestResult(): Promise<ReloadResult> {
-    for (;;) {
-      const awaited = latest
-      const result = await awaited
-      if (awaited === latest) return disposed ? 'discarded' : result
-    }
+    const result = await requests.result()
+    return disposed ? 'discarded' : result
   }
 
   /** `mark` より後に始まった取得があれば待ち、無ければ取り直す。 */
@@ -94,7 +91,7 @@ export function usePermissionGroupList<T, E = never>(
 
   async function refresh(): Promise<ReloadResult> {
     startedTick = nextLoadTick()
-    latest = fetchList(true)
+    void requests.start(() => fetchList(true))
     const seq = requestSeq
     refreshingSeq = seq
     const result = await latestResult()
