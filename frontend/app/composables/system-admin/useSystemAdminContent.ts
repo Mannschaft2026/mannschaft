@@ -6,8 +6,6 @@ import type {
   SystemTemplateResponse,
   CreateTemplateRequest,
   UpdateTemplateRequest,
-  WallpaperResponse,
-  CreateWallpaperRequest,
   ActivityTemplatePresetResponse,
 } from '~/types/system-admin'
 
@@ -15,7 +13,7 @@ const BASE = '/api/v1/system-admin'
 
 /**
  * システム管理者向けコンテンツ管理 API。
- * 取り扱う対象: お知らせ / テンプレート / テンプレート壁紙 / アクティビティテンプレートプリセット / ギャラリー。
+ * 取り扱う対象: お知らせ / テンプレート / アクティビティテンプレートプリセット / ギャラリー。
  */
 export function useSystemAdminContent() {
   const api = useApi()
@@ -67,19 +65,6 @@ export function useSystemAdminContent() {
     return api(`${BASE}/templates/${id}`, { method: 'DELETE' })
   }
 
-  // ===== Template Wallpapers =====
-  async function getTemplateWallpapers() {
-    return api<{ data: WallpaperResponse[] }>(`${BASE}/template-wallpapers`)
-  }
-
-  async function createTemplateWallpaper(body: CreateWallpaperRequest) {
-    return api<{ data: WallpaperResponse }>(`${BASE}/template-wallpapers`, { method: 'POST', body })
-  }
-
-  async function deleteTemplateWallpaper(id: number) {
-    return api(`${BASE}/template-wallpapers/${id}`, { method: 'DELETE' })
-  }
-
   // ===== Activity Template Presets =====
   async function getActivityTemplatePresets() {
     return api<{ data: ActivityTemplatePresetResponse[] }>(`${BASE}/activity-template-presets`)
@@ -118,9 +103,6 @@ export function useSystemAdminContent() {
     createTemplate,
     updateTemplate,
     deleteTemplate,
-    getTemplateWallpapers,
-    createTemplateWallpaper,
-    deleteTemplateWallpaper,
     getActivityTemplatePresets,
     createActivityTemplatePreset,
     updateActivityTemplatePreset,

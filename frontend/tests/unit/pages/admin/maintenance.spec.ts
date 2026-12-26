@@ -31,12 +31,12 @@ mockNuxtImport('useConfirm', () => () => ({
 
 /** モード2つ・状態4つの訳（列挙の順）。 */
 const LABELS = {
-  ja: '読み取り専用|全面停止|予定|実施中|完了|キャンセル',
-  en: 'Read-only|Full outage|Scheduled|In progress|Completed|Cancelled',
-  zh: '只读|全面停机|已计划|进行中|已完成|已取消',
-  ko: '읽기 전용|전체 중단|예정|진행 중|완료|취소됨',
-  es: 'Solo lectura|Interrupción total|Programado|En curso|Completado|Cancelado',
-  de: 'Nur Lesezugriff|Vollständige Abschaltung|Geplant|Läuft|Abgeschlossen|Abgebrochen',
+  ja: '読み取り専用|完全メンテナンス|予定|実施中|完了|キャンセル',
+  en: 'Read-only|Full maintenance|Scheduled|In progress|Completed|Cancelled',
+  zh: '只读|完全维护|已计划|进行中|已完成|已取消',
+  ko: '읽기 전용|전체 유지보수|예정|진행 중|완료|취소됨',
+  es: 'Solo lectura|Mantenimiento total|Programado|En curso|Completado|Cancelado',
+  de: 'Nur Lesezugriff|Vollständige Wartung|Geplant|Läuft|Abgeschlossen|Abgebrochen',
 }
 const BASE = {
   id: 1, title: '定期メンテナンス', message: '本文', mode: 'READ_ONLY', status: 'SCHEDULED',
@@ -113,11 +113,11 @@ describe('運営のメンテナンス予定', () => {
     it('状態', () => expect([...MAINTENANCE_STATUSES].sort()).toEqual(readEnum('MaintenanceStatus').sort()))
   })
 
-  it('選択肢は読み取り専用と全面停止で、初期値の全面停止がオフセット付きの日時とともに送られる', async () => {
+  it('選択肢は読み取り専用と完全メンテナンスで、初期値の完全メンテナンスがオフセット付きの日時とともに送られる', async () => {
     const wrapper = await openCreate()
     expect(wrapper.findComponent(Select).props('options')).toEqual([
       { label: '読み取り専用', value: 'READ_ONLY' },
-      { label: '全面停止', value: 'MAINTENANCE' },
+      { label: '完全メンテナンス', value: 'MAINTENANCE' },
     ])
     await fill({
       'maintenance-title': 'T', 'maintenance-starts-at': '2099-01-01T10:00', 'maintenance-ends-at': '2099-01-01T12:00',

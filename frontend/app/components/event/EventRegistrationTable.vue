@@ -11,33 +11,34 @@ const emit = defineEmits<{
   approve: [regId: number]
   reject: [regId: number]
 }>()
+const { t } = useI18n()
 </script>
 
 <template>
   <DataTable :value="registrations" data-key="id" row-hover>
     <Column header="ID" field="id" style="width: 80px" />
-    <Column header="ユーザーID" style="width: 120px">
+    <Column header-class="whitespace-nowrap" :header="$t('event.page.column.user_id')" style="width: 120px">
       <template #body="{ data }">
         {{ data.userId || data.guestName || '—' }}
       </template>
     </Column>
-    <Column header="ステータス" style="width: 120px">
+    <Column header-class="whitespace-nowrap" :header="$t('event.page.column.status')" style="width: 120px">
       <template #body="{ data }">
-        <Tag :value="regStatusLabel(data.status)" :severity="regStatusSeverity(data.status)" />
+        <Tag class="whitespace-nowrap" :value="regStatusLabel(data.status, t)" :severity="regStatusSeverity(data.status)" />
       </template>
     </Column>
-    <Column header="数量" field="quantity" style="width: 80px" />
-    <Column header="メモ" field="note" style="min-width: 150px">
+    <Column header-class="whitespace-nowrap" :header="$t('event.page.column.quantity')" field="quantity" style="width: 80px" />
+    <Column header-class="whitespace-nowrap" :header="$t('event.page.column.note')" field="note" style="min-width: 150px">
       <template #body="{ data }">
         {{ data.note || '—' }}
       </template>
     </Column>
-    <Column header="登録日" style="width: 160px">
+    <Column header-class="whitespace-nowrap" :header="$t('event.page.column.registered')" style="width: 160px">
       <template #body="{ data }">
         {{ formatDateTime(data.createdAt) }}
       </template>
     </Column>
-    <Column v-if="canEdit" header="操作" style="width: 120px">
+    <Column v-if="canEdit" header-class="whitespace-nowrap" :header="$t('event.page.column.actions')" style="width: 120px">
       <template #body="{ data }">
         <div v-if="data.status === 'PENDING'" class="flex gap-1">
           <Button
@@ -60,7 +61,7 @@ const emit = defineEmits<{
       </template>
     </Column>
     <template #empty>
-      <DashboardEmptyState icon="pi pi-users" message="参加者はいません" />
+      <DashboardEmptyState icon="pi pi-users" :message="$t('event.page.empty.participants')" />
     </template>
   </DataTable>
 </template>

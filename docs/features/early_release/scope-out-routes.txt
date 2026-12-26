@@ -21,6 +21,7 @@
 /admin/receipt-settings                                          # api: 機械判定
 /admin/receipts                                                  # api: 機械判定
 /admin/reports                                                   # rule: 通報（moderation）は範囲外
+/admin/seasonal-wallpapers                                       # rule: テンプレート壁紙の管理（API は範囲外の family。CMP-261224-1648）
 /admin/shift-budget/alerts                                       # api: 機械判定
 /admin/shift-budget/allocations                                  # api: 機械判定
 /admin/shift-budget/close-corrections                            # api: 機械判定
