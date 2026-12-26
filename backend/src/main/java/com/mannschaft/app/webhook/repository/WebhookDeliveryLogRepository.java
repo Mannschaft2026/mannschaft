@@ -39,24 +39,6 @@ public interface WebhookDeliveryLogRepository extends JpaRepository<WebhookDeliv
     Optional<WebhookDeliveryLogEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
-     * 手動再送の認可と可否の判定に使う、配信ログの宛先を返す。
-     * 削除済みの宛先はエンティティの絞り込みで見えないので、SQL で引く。
-     *
-     * @param id 配信ログID
-     */
-    @Query(value = """
-            SELECT e.scope_type AS scopeType,
-                   e.scope_id AS scopeId,
-                   CASE WHEN e.deleted_at IS NOT NULL THEN 'DELETED'
-                        WHEN e.is_active THEN 'ACTIVE'
-                        ELSE 'INACTIVE' END AS endpointState
-              FROM webhook_delivery_logs l
-              JOIN webhook_endpoints e ON e.id = l.endpoint_id
-             WHERE l.id = :id
-            """, nativeQuery = true)
-    Optional<RetryTarget> findRetryTargetById(@Param("id") Long id);
-
-    /**
      * 複数エンドポイントの最新配信日時をまとめて返す。配信ログの無いエンドポイントは結果に含まれない。
      *
      * @param endpointIds エンドポイントIDの集合
@@ -70,19 +52,6 @@ public interface WebhookDeliveryLogRepository extends JpaRepository<WebhookDeliv
             """)
     List<EndpointLastDelivery> findLastDeliveredAtByEndpointIds(
             @Param("endpointIds") Collection<Long> endpointIds);
-
-    /**
-     * 手動再送の宛先。
-     */
-    interface RetryTarget {
-
-        String getScopeType();
-
-        Long getScopeId();
-
-        /** ACTIVE / INACTIVE / DELETED。 */
-        String getEndpointState();
-    }
 
     /**
      * エンドポイントごとの最新配信日時。

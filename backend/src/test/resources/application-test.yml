@@ -96,6 +96,10 @@ mannschaft:
   notification:
     outbox:
       nudge-enabled: false
+  # 送信 Webhook の起こしも止める。IT は WebhookDeliveryWorker#drain を同期で呼び、外部へは送らない。
+  webhook:
+    delivery:
+      wake-enabled: false
   jwt:
     secret: test-secret-key-that-is-at-least-256-bits-long-for-hmac-sha256-algorithm
     access-token-expiration: 900

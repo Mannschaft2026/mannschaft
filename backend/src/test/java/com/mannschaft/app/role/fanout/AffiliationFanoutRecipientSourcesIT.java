@@ -61,6 +61,8 @@ class AffiliationFanoutRecipientSourcesIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private TeamAffiliationOperatorsFanoutRecipientSource teamAffiliationOpsSource;
     @Autowired
+    private TeamAdminsFanoutRecipientSource teamAdminsSource;
+    @Autowired
     private FanoutRecipientSourceRegistry registry;
     @Autowired
     private NotificationFanoutJobService jobService;
@@ -170,6 +172,20 @@ class AffiliationFanoutRecipientSourcesIT extends AbstractMySqlIntegrationTest {
 
         List<Long> third = userIds(teamAffiliationOpsSource.nextPage(page(f.teamId, f.grantedMember, 2)));
         assertThat(third).isEmpty();
+    }
+
+    // =====================================================================
+    // TEAM_ADMINS（送信 Webhook の自動停止の通知。CMP-261225-1649）
+    // =====================================================================
+
+    @Test
+    @DisplayName("TEAM_ADMINS: チームの ADMIN だけを返す（権限を付与された DEPUTY・MEMBER、退会者、他チームの ADMIN は返さない）")
+    void チームADMINSはチームのADMINだけを返す() {
+        TeamFixture f = seedTeam();
+
+        assertThat(userIds(teamAdminsSource.nextPage(page(f.teamId, 0L, 100)))).containsExactly(f.admin);
+        assertThat(userIds(teamAdminsSource.nextPage(page(f.teamId, f.admin, 100)))).isEmpty();
+        assertThat(registry.resolve(TeamAdminsFanoutRecipientSource.SCOPE_TYPE)).containsSame(teamAdminsSource);
     }
 
     // =====================================================================
