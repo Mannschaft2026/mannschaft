@@ -29,4 +29,6 @@ public class WorkflowRequestResponse {
     private final LocalDateTime createdAt;
     private final LocalDateTime updatedAt;
     private final List<RequestStepResponse> steps;
+    /** 承認に電子印鑑が要るか（テンプレートの設定）。 */
+    private final Boolean isSealRequired;
 }

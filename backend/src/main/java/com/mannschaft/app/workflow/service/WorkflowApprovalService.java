@@ -3,30 +3,25 @@ package com.mannschaft.app.workflow.service;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
+import com.mannschaft.app.seal.spi.OwnedSeal;
 import com.mannschaft.app.workflow.ApprovalType;
 import com.mannschaft.app.workflow.ApproverDecision;
 import com.mannschaft.app.workflow.WorkflowErrorCode;
-import com.mannschaft.app.workflow.WorkflowMapper;
 import com.mannschaft.app.workflow.WorkflowScopes;
 import com.mannschaft.app.workflow.WorkflowStatus;
 import com.mannschaft.app.workflow.dto.ApprovalDecisionRequest;
-import com.mannschaft.app.workflow.dto.RequestStepResponse;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.entity.WorkflowRequestApproverEntity;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
 import com.mannschaft.app.workflow.entity.WorkflowRequestStepEntity;
-import com.mannschaft.app.workflow.entity.WorkflowTemplateEntity;
-import com.mannschaft.app.workflow.entity.WorkflowTemplateStepEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestApproverRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestStepRepository;
-import com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.Optional;
 
 /**
@@ -41,9 +36,8 @@ public class WorkflowApprovalService {
     private final WorkflowRequestRepository requestRepository;
     private final WorkflowRequestStepRepository requestStepRepository;
     private final WorkflowRequestApproverRepository approverRepository;
-    private final WorkflowTemplateStepRepository templateStepRepository;
     private final WorkflowTemplateService templateService;
-    private final WorkflowMapper workflowMapper;
+    private final WorkflowRequestResponseAssembler responseAssembler;
     /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
 
@@ -55,14 +49,19 @@ public class WorkflowApprovalService {
      * 非所属者には 404（REQUEST_NOT_FOUND）で存在秘匿する（申請ID列挙・なりすまし承認の根治）。
      * その上で、現在ステップの指定承認者でなければ 403（NOT_APPROVER）。</p>
      *
+     * <p>同じステップの承認者が同時に判断しても互いの判断を数え落とさないよう、最初の照会で申請の行をロックして
+     * 直列化する。これより前に照会を足さないこと（{@link WorkflowRequestRepository#findByIdForUpdate} 参照）。</p>
+     *
      * @param requestId 申請ID
      * @param userId    承認者ユーザーID
      * @param request   判断リクエスト
+     * @param ownedSeal 指定された印鑑を操作者本人の有効な印鑑として照合した結果（本人の印鑑でなければ空）
      * @return 更新された申請レスポンス
      */
     @Transactional
-    public WorkflowRequestResponse decide(Long requestId, Long userId, ApprovalDecisionRequest request) {
-        WorkflowRequestEntity requestEntity = requestRepository.findById(requestId)
+    public WorkflowRequestResponse decide(Long requestId, Long userId, ApprovalDecisionRequest request,
+                                          Optional<OwnedSeal> ownedSeal) {
+        WorkflowRequestEntity requestEntity = requestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND));
 
         String canonicalScope = WorkflowScopes.canonical(requestEntity.getScopeType());
@@ -91,15 +90,10 @@ public class WorkflowApprovalService {
             throw new BusinessException(WorkflowErrorCode.ALREADY_DECIDED);
         }
 
-        WorkflowTemplateEntity template = templateService.getTemplateEntity(requestEntity.getTemplateId());
-
         ApproverDecision decision = EnumInputParser.parse(ApproverDecision.class, request.getDecision(), "decision");
 
         if (decision == ApproverDecision.APPROVED) {
-            if (template.getIsSealRequired() && request.getSealId() == null) {
-                throw new BusinessException(WorkflowErrorCode.SEAL_REQUIRED);
-            }
-            approver.approve(request.getComment(), request.getSealId());
+            approver.approve(request.getComment(), resolveSealId(requestEntity, request, ownedSeal));
         } else if (decision == ApproverDecision.REJECTED) {
             approver.reject(request.getComment());
         } else {
@@ -112,34 +106,43 @@ public class WorkflowApprovalService {
 
         WorkflowRequestEntity saved = requestRepository.save(requestEntity);
         log.info("ワークフロー承認判断: requestId={}, userId={}, decision={}", requestId, userId, decision);
-        return buildRequestResponse(saved);
+        return responseAssembler.assemble(saved);
+    }
+
+    /**
+     * 承認に記録する印鑑を決める。押印必須なのに指定が無ければ {@code SEAL_REQUIRED}。指定があるときは、押印必須でなくても
+     * 本人の有効な印鑑だけを受け付け、他人の印鑑・不在・削除済みは区別せず {@code INVALID_SEAL} で拒む
+     * （存在のオラクルを作らない）。押印の要否は論理削除済みのテンプレートからも読む（F05.6 §3）。
+     */
+    private Long resolveSealId(WorkflowRequestEntity requestEntity, ApprovalDecisionRequest request,
+                               Optional<OwnedSeal> ownedSeal) {
+        if (request.getSealId() == null) {
+            if (templateService.isSealRequiredIncludingDeleted(requestEntity.getTemplateId())) {
+                throw new BusinessException(WorkflowErrorCode.SEAL_REQUIRED);
+            }
+            return null;
+        }
+        return ownedSeal.map(OwnedSeal::sealId)
+                .orElseThrow(() -> new BusinessException(WorkflowErrorCode.INVALID_SEAL));
     }
 
     /**
      * ステップの完了を評価し、次のステップへ進行または申請を完了する。
+     *
+     * <p>承認方式も次のステップも、提出時に写した申請側のステップだけで決める。提出後にテンプレートのステップを
+     * 変更・削除しても、進行中の申請は提出時の段数・方式で最後まで進む（CMP-261226-0021 AC-6）。</p>
      */
     private void evaluateStepCompletion(WorkflowRequestEntity requestEntity,
                                          WorkflowRequestStepEntity currentStep) {
-        List<WorkflowTemplateStepEntity> templateSteps =
-                templateStepRepository.findByTemplateIdOrderByStepOrderAsc(requestEntity.getTemplateId());
-
-        Optional<WorkflowTemplateStepEntity> currentTemplateStep = templateSteps.stream()
-                .filter(s -> s.getStepOrder().equals(currentStep.getStepOrder()))
-                .findFirst();
-
-        if (currentTemplateStep.isEmpty()) {
-            return;
-        }
-
-        ApprovalType approvalType = currentTemplateStep.get().getApprovalType();
+        ApprovalType approvalType = currentStep.effectiveApprovalType();
         long totalApprovers = approverRepository.countByRequestStepId(currentStep.getId());
         long approvedCount = approverRepository.countByRequestStepIdAndDecision(
                 currentStep.getId(), ApproverDecision.APPROVED);
         long rejectedCount = approverRepository.countByRequestStepIdAndDecision(
                 currentStep.getId(), ApproverDecision.REJECTED);
 
-        boolean stepApproved = false;
-        boolean stepRejected = false;
+        boolean stepApproved;
+        boolean stepRejected;
 
         if (approvalType == ApprovalType.ALL) {
             stepApproved = approvedCount == totalApprovers;
@@ -160,47 +163,18 @@ public class WorkflowApprovalService {
             currentStep.approve();
             requestStepRepository.save(currentStep);
 
-            Optional<WorkflowTemplateStepEntity> nextTemplateStep = templateSteps.stream()
-                    .filter(s -> s.getStepOrder() > currentStep.getStepOrder())
+            Optional<WorkflowRequestStepEntity> nextStep = requestStepRepository
+                    .findByRequestIdOrderByStepOrderAsc(requestEntity.getId()).stream()
+                    .filter(step -> step.getStepOrder() > currentStep.getStepOrder())
                     .findFirst();
 
-            if (nextTemplateStep.isPresent()) {
-                requestEntity.advanceStep(nextTemplateStep.get().getStepOrder());
-
-                WorkflowRequestStepEntity nextStep = requestStepRepository
-                        .findByRequestIdAndStepOrder(requestEntity.getId(), nextTemplateStep.get().getStepOrder())
-                        .orElseThrow(() -> new BusinessException(WorkflowErrorCode.STEP_NOT_FOUND));
-
-                nextStep.startProgress();
-                requestStepRepository.save(nextStep);
+            if (nextStep.isPresent()) {
+                requestEntity.advanceStep(nextStep.get().getStepOrder());
+                nextStep.get().startProgress();
+                requestStepRepository.save(nextStep.get());
             } else {
                 requestEntity.approve();
             }
         }
-    }
-
-    /**
-     * 申請レスポンスを組み立てる。
-     */
-    private WorkflowRequestResponse buildRequestResponse(WorkflowRequestEntity entity) {
-        List<WorkflowRequestStepEntity> steps =
-                requestStepRepository.findByRequestIdOrderByStepOrderAsc(entity.getId());
-
-        List<RequestStepResponse> stepResponses = steps.stream()
-                .map(step -> {
-                    List<WorkflowRequestApproverEntity> approvers =
-                            approverRepository.findByRequestStepId(step.getId());
-                    return new RequestStepResponse(
-                            step.getId(),
-                            step.getRequestId(),
-                            step.getStepOrder(),
-                            step.getStatus().name(),
-                            step.getCompletedAt(),
-                            step.getCreatedAt(),
-                            workflowMapper.toApproverResponseList(approvers));
-                })
-                .toList();
-
-        return workflowMapper.toRequestDetailResponse(entity, stepResponses);
     }
 }

@@ -4,7 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.workflow.dto.ApprovalDecisionRequest;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
-import com.mannschaft.app.workflow.service.WorkflowApprovalService;
+import com.mannschaft.app.workflow.service.WorkflowApprovalFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -27,7 +27,7 @@ import com.mannschaft.app.common.SecurityUtils;
 @RequiredArgsConstructor
 public class WorkflowApprovalController {
 
-    private final WorkflowApprovalService approvalService;
+    private final WorkflowApprovalFacade approvalFacade;
 
 
     /**
@@ -39,7 +39,7 @@ public class WorkflowApprovalController {
     public ResponseEntity<ApiResponse<WorkflowRequestResponse>> decide(
             @PathVariable Long requestId,
             @Valid @RequestBody ApprovalDecisionRequest request) {
-        WorkflowRequestResponse response = approvalService.decide(requestId, SecurityUtils.getCurrentUserId(), request);
+        WorkflowRequestResponse response = approvalFacade.decide(requestId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

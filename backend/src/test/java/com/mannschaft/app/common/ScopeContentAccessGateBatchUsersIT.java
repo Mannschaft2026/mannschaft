@@ -113,6 +113,30 @@ class ScopeContentAccessGateBatchUsersIT extends AbstractMySqlIntegrationTest {
         assertThat(countAll).isEqualTo(countTwo);
     }
 
+    @Test
+    @DisplayName("承認者の一括判定はチーム・組織とも、単体の閲覧判定・管理者判定・親チーム上限の組み合わせと一致する")
+    void 承認者の一括判定は単体判定の組み合わせと一致する() {
+        List<Long> all = Arrays.stream(Actor.values()).map(fixture::user).toList();
+        for (String visibility : List.of("MEMBERS_AND_ABOVE", "SUPPORTERS_AND_ABOVE")) {
+            tx.executeWithoutResult(t -> ScopeContentFixture.setTeamVisibility(em, fixture.teamId, visibility));
+            assertApproverBatchMatchesSingle(fixture.teamId, "TEAM", all, visibility);
+        }
+        assertApproverBatchMatchesSingle(fixture.parentOrgId, "ORGANIZATION", all, "親組織");
+        assertThat(gate.filterActiveContentReadersOrAdmins(fixture.parentOrgId, "ORGANIZATION", all))
+                .contains(fixture.user(Actor.PARENT_ORG_ADMIN))
+                .doesNotContain(fixture.user(Actor.OUTSIDER), fixture.user(Actor.SYSTEM_ADMIN));
+    }
+
+    private void assertApproverBatchMatchesSingle(Long scopeId, String scopeType, List<Long> userIds, String label) {
+        Set<Long> batch = gate.filterActiveContentReadersOrAdmins(scopeId, scopeType, userIds);
+        for (Long userId : userIds) {
+            boolean single = gate.canAccessScopeContentWithoutExemption(userId, scopeId, scopeType)
+                    || (gate.isScopeAdminOrAboveWithoutExemption(userId, scopeId, scopeType)
+                    && !gate.isBeyondTeamContentCap(userId, scopeId, scopeType));
+            assertThat(batch.contains(userId)).as("%s %s userId=%d", label, scopeType, userId).isEqualTo(single);
+        }
+    }
+
     private long count(Runnable action) {
         try (SqlIntentCounter.CurrentThreadCapture capture = SqlIntentCounter.captureCurrentThread()) {
             action.run();

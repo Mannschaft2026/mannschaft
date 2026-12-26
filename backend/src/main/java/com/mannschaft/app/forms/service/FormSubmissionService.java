@@ -3,6 +3,7 @@ package com.mannschaft.app.forms.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.common.storage.StorageErrorCode;
@@ -111,7 +112,7 @@ public class FormSubmissionService {
         Page<FormSubmissionEntity> page;
         if (status != null) {
             com.mannschaft.app.forms.SubmissionStatus submissionStatus =
-                    com.mannschaft.app.forms.SubmissionStatus.valueOf(status);
+                    EnumInputParser.parse(com.mannschaft.app.forms.SubmissionStatus.class, status, "status");
             page = submissionRepository.findByTemplateIdAndStatusOrderByCreatedAtDesc(
                     templateId, submissionStatus, pageable);
         } else {

@@ -10,6 +10,7 @@ import com.mannschaft.app.workflow.dto.WorkflowAttachmentResponse;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.service.WorkflowCommentService;
 import com.mannschaft.app.workflow.service.WorkflowRequestAttachmentService;
+import com.mannschaft.app.workflow.service.WorkflowApproverNameEnricher;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +58,9 @@ class WorkflowAttachmentControllerTest {
     @Mock
     private WorkflowRequestService requestService;
 
+    @Mock
+    private WorkflowApproverNameEnricher approverNameEnricher;
+
     private WorkflowCommentController commentController;
     private WorkflowRequestMyController myController;
 
@@ -69,7 +73,7 @@ class WorkflowAttachmentControllerTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of()));
         commentController = new WorkflowCommentController(commentService, attachmentService);
-        myController = new WorkflowRequestMyController(requestService);
+        myController = new WorkflowRequestMyController(requestService, approverNameEnricher);
     }
 
     @AfterEach
@@ -158,10 +162,11 @@ class WorkflowAttachmentControllerTest {
             // Given
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, 1L,
                     "TEAM", 1L, "休暇申請", "PENDING", USER_ID, null, null,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
             Page<WorkflowRequestResponse> page = new PageImpl<>(List.of(response));
             given(requestService.listMyRequests(eq(USER_ID), eq("PENDING"), any()))
                     .willReturn(page);
+            given(approverNameEnricher.enrich(page)).willReturn(page);
 
             // When
             ResponseEntity<?> result = myController.listMyRequests("PENDING", 0, 20);

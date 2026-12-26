@@ -1,6 +1,7 @@
 package com.mannschaft.app.workflow.entity;
 
 import com.mannschaft.app.common.BaseEntity;
+import com.mannschaft.app.workflow.ApprovalType;
 import com.mannschaft.app.workflow.StepStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -33,12 +34,28 @@ public class WorkflowRequestStepEntity extends BaseEntity {
     @Column(nullable = false)
     private Integer stepOrder;
 
+    /**
+     * 承認方式。提出時にテンプレートのステップから写す（提出後にテンプレートを変えても進行中の申請へ影響させない）。
+     * null は列の追加前に作られて補完できなかった行（{@link #effectiveApprovalType} で解決する）。
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 10)
+    private ApprovalType approvalType;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     @Builder.Default
     private StepStatus status = StepStatus.WAITING;
 
     private LocalDateTime completedAt;
+
+    /**
+     * 判定に使う承認方式を返す。未保存（null）の旧行は常に全員承認（{@link ApprovalType#ALL}）とみなす。
+     * 後から編集できるテンプレートは見ない（進行中の申請の判定を変えないため）。
+     */
+    public ApprovalType effectiveApprovalType() {
+        return approvalType != null ? approvalType : ApprovalType.ALL;
+    }
 
     /**
      * ステップを進行中にする。

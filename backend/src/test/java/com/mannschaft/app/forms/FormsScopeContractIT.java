@@ -19,12 +19,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -179,6 +182,60 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/form-templates", teamAId))
                     .andExpect(status().isOk());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 1b. 一覧の status の未定義値は 400（CMP-261226-0021 AC-1）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("1b. テンプレート一覧・提出一覧の status")
+    class ListStatusFilter {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"UNKNOWN", "published", ""})
+        @DisplayName("未定義値は400 COMMON_001 と fieldErrors")
+        void 未定義値は400(String value) throws Exception {
+            setAuth(adminAId);
+            for (String url : List.of("/api/v1/teams/" + teamAId + "/form-templates", submissionsUrl())) {
+                mockMvc.perform(get(url).param("status", value))
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_001"))
+                        .andExpect(jsonPath("$.error.fieldErrors[0].field").value("status"))
+                        .andExpect(jsonPath("$.error.fieldErrors[0].message").isNotEmpty());
+            }
+        }
+
+        @Test
+        @DisplayName("定義値と未指定は従来どおり絞り込む")
+        void 定義値と未指定は従来どおり() throws Exception {
+            setAuth(adminAId);
+            assertCount(get("/api/v1/teams/" + teamAId + "/form-templates"), 1);
+            assertCount(get("/api/v1/teams/" + teamAId + "/form-templates").param("status", "PUBLISHED"), 1);
+            assertCount(get("/api/v1/teams/" + teamAId + "/form-templates").param("status", "DRAFT"), 0);
+            assertCount(get(submissionsUrl()), 1);
+            assertCount(get(submissionsUrl()).param("status", "SUBMITTED"), 1);
+            assertCount(get(submissionsUrl()).param("status", "DRAFT"), 0);
+        }
+
+        @Test
+        @DisplayName("権限の無い人には未定義値でも403のまま")
+        void 権限の無い人は403のまま() throws Exception {
+            setAuth(outsiderId);
+            mockMvc.perform(get("/api/v1/teams/" + teamAId + "/form-templates").param("status", "UNKNOWN"))
+                    .andExpect(status().isForbidden());
+            setAuth(memberAId);
+            mockMvc.perform(get(submissionsUrl()).param("status", "UNKNOWN")).andExpect(status().isForbidden());
+        }
+
+        private String submissionsUrl() {
+            return "/api/v1/teams/" + teamAId + "/form-templates/" + templateAId + "/submissions";
+        }
+
+        private void assertCount(MockHttpServletRequestBuilder request, int expected) throws Exception {
+            mockMvc.perform(request).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(expected));
         }
     }
 
