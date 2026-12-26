@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
 import type { DutyRotationResponse, DutyRotationRequest, DutyTodayResponse } from '~/types/duty'
+import { parseApiError } from '~/utils/apiError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -10,14 +11,21 @@ const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const { listDuties, createDuty, updateDuty, deleteDuty, getTodayDuties } = useDutyApi()
-const { showError } = useNotification()
+const { showError, showWarn } = useNotification()
+const errorReport = useErrorReport()
 const { userTimezone } = useDatetime()
+const {
+  candidates,
+  status: candidateStatus,
+  load: loadCandidates,
+} = useDutyMemberCandidates(teamSlug)
 
 const duties = ref<DutyRotationResponse[]>([])
 const todayDuties = ref<DutyTodayResponse[]>([])
 const loading = ref(true)
 const showDialog = ref(false)
 const editingDuty = ref<DutyRotationResponse | null>(null)
+const saving = ref(false)
 
 const form = reactive<DutyRotationRequest>({
   dutyName: '',
@@ -32,7 +40,6 @@ const form = reactive<DutyRotationRequest>({
 const rotationTypes = computed(() => [
   { label: t('familyTeam.duty.rotation.DAILY'), value: 'DAILY' },
   { label: t('familyTeam.duty.rotation.WEEKLY'), value: 'WEEKLY' },
-  { label: t('familyTeam.duty.rotation.MONTHLY'), value: 'MONTHLY' },
 ])
 
 /** 既知の種別だけを訳し、未知のコードはそのまま出す */
@@ -64,6 +71,7 @@ function openCreate() {
     isEnabled: true,
   })
   showDialog.value = true
+  loadCandidates()
 }
 
 function openEdit(duty: DutyRotationResponse) {
@@ -77,9 +85,35 @@ function openEdit(duty: DutyRotationResponse) {
     isEnabled: duty.enabled,
   })
   showDialog.value = true
+  loadCandidates()
 }
 
+const memberOrder = computed({
+  get: () => form.memberOrder ?? [],
+  set: (value: number[]) => {
+    form.memberOrder = value
+  },
+})
+
+/** 候補の取得が済んだときだけ、担当にできないメンバーを判定できる */
+const hasUnavailableMember = computed(
+  () =>
+    candidateStatus.value === 'ready'
+    && memberOrder.value.some((id) => !candidates.value.some((m) => m.userId === id)),
+)
+
+const canSave = computed(
+  () =>
+    !saving.value
+    && Boolean(form.dutyName?.trim())
+    && Boolean(form.startDate)
+    && memberOrder.value.length > 0
+    && !hasUnavailableMember.value,
+)
+
 async function save() {
+  if (!canSave.value) return
+  saving.value = true
   try {
     if (editingDuty.value) {
       await updateDuty(teamSlug, editingDuty.value.id, form)
@@ -88,9 +122,24 @@ async function save() {
     }
     showDialog.value = false
     await load()
-  } catch {
-    showError(t('familyTeam.common.save_failed'))
+  } catch (error) {
+    const { status: httpStatus, code } = parseApiError(error)
+    errorReport.captureQuiet(error, { context: 'duty-save' })
+    if (httpStatus === 400 && code === 'FAMILY_033') {
+      showWarn(t('familyTeam.duty.form.member_reselect'))
+      // 候補が古くなっているので取り直し、担当にできない人を画面に示す
+      await loadCandidates()
+    } else {
+      showError(t('familyTeam.common.save_failed'))
+    }
+  } finally {
+    saving.value = false
   }
+}
+
+/** 保存中に閉じて別の当番を開くと、前の応答で入力中のダイアログが閉じるため、送信中は閉じない */
+function closeDialog() {
+  if (!saving.value) showDialog.value = false
 }
 
 async function remove(duty: DutyRotationResponse) {
@@ -177,15 +226,17 @@ onGateOk(async () => {
 
           <!-- 作成/編集ダイアログ -->
           <Dialog
-            v-model:visible="showDialog"
+            :visible="showDialog"
+            :closable="!saving"
             :header="editingDuty ? $t('familyTeam.duty.edit') : $t('familyTeam.duty.add')"
             modal
             class="w-full max-w-lg"
+            @update:visible="closeDialog"
           >
             <div class="flex flex-col gap-4">
               <div>
                 <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.name') }}</label>
-                <InputText v-model="form.dutyName" class="w-full" :placeholder="$t('familyTeam.duty.form.name_placeholder')" />
+                <InputText v-model="form.dutyName" data-testid="duty-name" class="w-full" :placeholder="$t('familyTeam.duty.form.name_placeholder')" />
               </div>
               <div>
                 <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.rotation_type') }}</label>
@@ -199,7 +250,7 @@ onGateOk(async () => {
               </div>
               <div>
                 <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.start_date') }}</label>
-                <InputText v-model="form.startDate" type="date" class="w-full" />
+                <InputText v-model="form.startDate" type="date" data-testid="duty-start-date" class="w-full" />
               </div>
               <div>
                 <label class="mb-1 block text-sm font-medium">{{ $t('familyTeam.duty.form.icon') }}</label>
@@ -209,10 +260,34 @@ onGateOk(async () => {
                 <Checkbox v-model="form.isEnabled" :binary="true" input-id="dutyEnabled" />
                 <label for="dutyEnabled" class="text-sm">{{ $t('familyTeam.duty.form.enabled') }}</label>
               </div>
+              <div>
+                <FamilyDutyMemberPicker
+                  v-model="memberOrder"
+                  :candidates="candidates"
+                  :status="candidateStatus"
+                  @retry="loadCandidates"
+                />
+                <p
+                  v-if="memberOrder.length === 0"
+                  class="mt-1 text-sm text-surface-500"
+                  data-testid="duty-members-required"
+                >
+                  {{ $t('familyTeam.duty.form.members_required') }}
+                </p>
+                <p v-else-if="hasUnavailableMember" class="mt-1 text-sm text-red-600 dark:text-red-400">
+                  {{ $t('familyTeam.duty.form.member_unavailable_remove') }}
+                </p>
+              </div>
             </div>
             <template #footer>
-              <Button :label="$t('button.cancel')" text @click="showDialog = false" />
-              <Button :label="editingDuty ? $t('button.update') : $t('button.create')" @click="save" />
+              <Button :label="$t('button.cancel')" text :disabled="saving" @click="closeDialog" />
+              <Button
+                :label="editingDuty ? $t('button.update') : $t('button.create')"
+                :disabled="!canSave"
+                :loading="saving"
+                data-testid="duty-save"
+                @click="save"
+              />
             </template>
           </Dialog>
         </div>

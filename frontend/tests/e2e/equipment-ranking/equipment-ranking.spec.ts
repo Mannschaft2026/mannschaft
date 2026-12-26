@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { mockFeatureFlags } from '../helpers/feature-flags'
 import { waitForHydration } from '../helpers/wait'
 import { TEAM_ID, mockTeam } from '../teams/helpers'
 
@@ -70,7 +71,7 @@ const MOCK_TRENDING_OPT_OUT_RESPONSE = {
 // ---------------------------------------------------------------------------
 
 /** 備品ランキング系 API をモックする（共通） */
-async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
+async function mockTrendingApis(page: Page, optOut = false, data: object = {}): Promise<void> {
   // キャッチオール
   await page.route('**/api/v1/**', async (route) => {
     await route.fulfill({
@@ -80,6 +81,8 @@ async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
     })
   })
 
+  // 受け皿の空配列のままだと備品画面が閉鎖中の扱いになる
+  await mockFeatureFlags(page, ['FEATURE_FACILITY_ENABLED'])
   await mockTeam(page)
 
   // 備品一覧（空）
@@ -110,7 +113,8 @@ async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
   })
 
   // ランキング取得
-  const response = optOut ? MOCK_TRENDING_OPT_OUT_RESPONSE : MOCK_TRENDING_RESPONSE
+  const base = optOut ? MOCK_TRENDING_OPT_OUT_RESPONSE : MOCK_TRENDING_RESPONSE
+  const response = { data: { ...base.data, ...data } }
   await page.route(
     `**/api/v1/teams/${TEAM_ID}/equipment/trending**`,
     async (route) => {
@@ -119,62 +123,6 @@ async function mockTrendingApis(page: Page, optOut = false): Promise<void> {
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify(response),
-        })
-      } else {
-        await route.continue()
-      }
-    },
-  )
-}
-
-/** ランキング未準備（503）をモックする */
-async function mockTrending503(page: Page): Promise<void> {
-  await page.route('**/api/v1/**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: [] }),
-    })
-  })
-
-  await mockTeam(page)
-
-  await page.route(`**/api/v1/teams/${TEAM_ID}/equipment**`, async (route) => {
-    if (
-      route.request().method() === 'GET' &&
-      !route.request().url().includes('trending')
-    ) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } }),
-      })
-    } else {
-      await route.continue()
-    }
-  })
-
-  await page.route(`**/api/v1/teams/${TEAM_ID}/me/permissions`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({
-        data: { roleName: 'ADMIN', permissions: ['member.manage'] },
-      }),
-    })
-  })
-
-  // ランキング: 503
-  await page.route(
-    `**/api/v1/teams/${TEAM_ID}/equipment/trending**`,
-    async (route) => {
-      if (route.request().method() === 'GET') {
-        await route.fulfill({
-          status: 503,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            error: { code: 'ERANK_001', message: 'ランキングデータが準備中です' },
-          }),
         })
       } else {
         await route.continue()
@@ -210,6 +158,9 @@ async function setupAuth(page: Page): Promise<void> {
 // テストケース
 // ---------------------------------------------------------------------------
 
+/** 画面は PC 用（右の欄）とスマホ用の 2 つを持つので、PC 用に絞る */
+const trending = (page: Page) => page.getByRole('complementary')
+
 test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', () => {
   test.beforeEach(async ({ page }) => {
     await setupAuth(page)
@@ -227,8 +178,8 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
 
     // ランキングアイテムが表示される
-    await expect(page.getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
-    await expect(page.getByText('コーン')).toBeVisible({ timeout: 10_000 })
+    await expect(trending(page).getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
+    await expect(trending(page).getByText('コーン')).toBeVisible({ timeout: 10_000 })
   })
 
   test('ERANK-002: カテゴリタブ切替でランキングが更新される', async ({ page }) => {
@@ -253,7 +204,7 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     }
 
     // ランキングデータが表示されていることを確認
-    await expect(page.getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
+    await expect(trending(page).getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
   })
 
   test('ERANK-003: opt-out ダイアログで opt-out 設定ができる', async ({ page }) => {
@@ -288,23 +239,14 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
 
     // ランキングが表示されている（opt-out ダイアログを開くボタンが存在する）
-    await expect(page.getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
+    await expect(trending(page).getByText('サッカーボール')).toBeVisible({ timeout: 10_000 })
 
-    // EquipmentTrendingHeader の opt-out ボタンを探す（存在する場合のみクリック）
-    const optOutButton = page.locator('[data-testid="opt-out-button"]')
-    const buttonCount = await optOutButton.count()
-    if (buttonCount > 0) {
-      await optOutButton.click()
-      // ダイアログが開く
-      const dialog = page.locator('[data-testid="opt-out-dialog"]')
-      const dialogCount = await dialog.count()
-      if (dialogCount > 0) {
-        await expect(dialog).toBeVisible({ timeout: 5_000 })
-      }
-    }
+    await trending(page).getByTitle('データ提供設定').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'データ提供を停止する' }).click()
+    await expect(page.getByText('データ提供を停止しました')).toBeVisible({ timeout: 10_000 })
   })
 
-  test('ERANK-004: opt-out 後は opt-out バナーが表示される', async ({ page }) => {
+  test('ERANK-004: 停止中は、設定を開くと「再開する」が出る', async ({ page }) => {
     // opt-out 状態でランキングを返す
     await mockTrendingApis(page, true)
 
@@ -314,16 +256,10 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('body')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
 
-    // opt-out 状態のUI要素が表示される（EquipmentTrendingHeader が optOut=true を受け取る）
-    // opt-out バナーまたはメッセージが表示されることを確認（実装のdata-testidまたはテキストで検索）
-    const optOutBanner = page.locator('[data-testid="opt-out-banner"]')
-    const bannerCount = await optOutBanner.count()
-    if (bannerCount > 0) {
-      await expect(optOutBanner).toBeVisible({ timeout: 5_000 })
-    }
-
-    // ページが正常に表示されていることを確認
-    await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
+    await trending(page).getByTitle('データ提供設定').click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: 'データ提供を再開する' })).toBeVisible({ timeout: 10_000 })
+    await expect(dialog.getByRole('button', { name: 'データ提供を停止する' })).toHaveCount(0)
   })
 
   test('ERANK-005: opt-in で opt-out が解除される', async ({ page }) => {
@@ -358,40 +294,17 @@ test.describe('ERANK-001〜006: F09.12 同類チーム備品ランキング', ()
     await expect(page.locator('body')).toBeVisible({ timeout: 10_000 })
     await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
 
-    // opt-in ボタンが存在する場合のみクリック
-    const optInButton = page.locator('[data-testid="opt-in-button"]')
-    const buttonCount = await optInButton.count()
-    if (buttonCount > 0) {
-      await optInButton.click()
-      // 正常に操作できることを確認
-      await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
-    }
-
-    // ページが正常に表示されている
-    await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
+    await trending(page).getByTitle('データ提供設定').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'データ提供を再開する' }).click()
+    await expect(page.getByText('データ提供を再開しました')).toBeVisible({ timeout: 10_000 })
   })
 
-  test('ERANK-006: ランキング未準備（503）時に「準備中」メッセージが表示される', async ({ page }) => {
-    await mockTrending503(page)
+  test('ERANK-006: まだ集計していない（calculatedAt が null）ときに「準備中」メッセージが表示される', async ({ page }) => {
+    await mockTrendingApis(page, false, { ranking: [], calculatedAt: null })
 
     await page.goto(`/teams/${TEAM_ID}/equipment`)
     await waitForHydration(page)
 
-    await expect(page.locator('body')).toBeVisible({ timeout: 10_000 })
-    await expect(page.locator('.p-progress-spinner')).toBeHidden({ timeout: 10_000 })
-
-    // 503 エラー時は EquipmentTrendingEmpty の is503=true で「準備中」メッセージを表示
-    // EquipmentTrendingEmpty コンポーネントがエラーメッセージを描画することを確認
-    const emptyComponent = page.locator('[data-testid="trending-empty"]')
-    const emptyCount = await emptyComponent.count()
-    if (emptyCount > 0) {
-      await expect(emptyComponent).toBeVisible({ timeout: 5_000 })
-    }
-
-    // 少なくともページ全体が崩れずに表示されることを確認
-    await expect(page.locator('body')).toBeVisible({ timeout: 5_000 })
-
-    // ページがエラー状態でないことを確認（500エラーページではない）
-    await expect(page.locator('h1')).not.toHaveText('500', { timeout: 3_000 })
+    await expect(trending(page).getByText('ランキングは現在準備中です')).toBeVisible({ timeout: 10_000 })
   })
 })
