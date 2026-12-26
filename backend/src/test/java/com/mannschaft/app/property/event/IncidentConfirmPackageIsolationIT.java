@@ -8,6 +8,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.RoleSeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -77,9 +78,7 @@ class IncidentConfirmPackageIsolationIT extends AbstractMySqlIntegrationTest {
     void setUp() {
         tx = new TransactionTemplate(txManager);
         tx.executeWithoutResult(s -> {
-            em.createNativeQuery("INSERT INTO roles (name, display_name, priority, is_system, created_at, updated_at) "
-                    + "SELECT 'ADMIN', '管理者', 2, 1, NOW(), NOW() FROM DUAL "
-                    + "WHERE NOT EXISTS (SELECT 1 FROM roles WHERE name = 'ADMIN')").executeUpdate();
+            RoleSeedSupport.ensureCanonical(em, "ADMIN");
             userId = insertUser("inc-iso-" + System.nanoTime() + "@example.com");
             teamId = insertTeam();
             MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
