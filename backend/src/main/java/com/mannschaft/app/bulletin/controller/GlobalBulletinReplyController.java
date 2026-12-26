@@ -5,6 +5,7 @@ import com.mannschaft.app.bulletin.dto.ReplyResponse;
 import com.mannschaft.app.bulletin.dto.UpdateReplyRequest;
 import com.mannschaft.app.bulletin.service.BulletinTournamentScopeAccessGuard;
 import com.mannschaft.app.bulletin.service.BulletinReplyService;
+import com.mannschaft.app.bulletin.service.BulletinReplyWritePrecheck;
 import com.mannschaft.app.bulletin.service.BulletinReplyResponseEnricher;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -58,6 +59,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class GlobalBulletinReplyController {
 
     private final BulletinReplyService replyService;
+    private final BulletinReplyWritePrecheck replyPrecheck;
     private final BulletinReplyResponseEnricher responseEnricher;
     /** 大会/ディビジョン連絡スペースの存在秘匿つき認可（取引外・D-3T 回避。CMP-261116-0726）。 */
     private final BulletinTournamentScopeAccessGuard tournamentScopeAccessGuard;
@@ -101,8 +103,9 @@ public class GlobalBulletinReplyController {
             @Valid @RequestBody GlobalCreateReplyRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
-        ReplyResponse response = responseEnricher.enrich(replyService.createReplyGlobal(
-                threadId, null, currentUserId, request.getBody()));
+        ReplyResponse author = responseEnricher.enrich(replyPrecheck.precheckCreateGlobal(threadId, null, currentUserId));
+        ReplyResponse saved = replyService.createReplyGlobal(threadId, null, currentUserId, request.getBody());
+        ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -123,8 +126,9 @@ public class GlobalBulletinReplyController {
             @Valid @RequestBody GlobalCreateReplyRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkReplyPost(replyId, currentUserId);
-        ReplyResponse response = responseEnricher.enrich(replyService.createNestedReplyGlobal(
-                replyId, currentUserId, request.getBody()));
+        ReplyResponse author = responseEnricher.enrich(replyPrecheck.precheckNestedCreate(replyId, currentUserId));
+        ReplyResponse saved = replyService.createNestedReplyGlobal(replyId, currentUserId, request.getBody());
+        ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -143,8 +147,10 @@ public class GlobalBulletinReplyController {
             @Valid @RequestBody UpdateReplyRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkReplyAuthorOrPost(replyId, currentUserId, true);
-        ReplyResponse response = responseEnricher.enrich(replyService.updateReplyGlobal(
-                replyId, currentUserId, request.getBody()));
+        ReplyResponse target = replyPrecheck.precheckUpdateGlobal(replyId, currentUserId);
+        ReplyResponse author = responseEnricher.enrich(target);
+        ReplyResponse saved = replyService.updateReplyGlobal(replyId, currentUserId, request.getBody());
+        ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

@@ -167,6 +167,9 @@ public class FormSubmissionService {
     /**
      * 提出を作成する。
      *
+     * <p>テンプレートは URL のスコープのものに限る。別スコープ・不在はいずれも
+     * {@link FormErrorCode#TEMPLATE_NOT_FOUND}（404）とする。</p>
+     *
      * @param scopeType スコープ種別
      * @param scopeId   スコープID
      * @param userId    提出者ユーザーID
@@ -177,7 +180,7 @@ public class FormSubmissionService {
     public FormSubmissionResponse createSubmission(
             String scopeType, Long scopeId, Long userId, CreateFormSubmissionRequest request) {
         scopeContentAccessGate.checkMembershipForWrite(userId, scopeId, FormScopes.canonical(scopeType));
-        FormTemplateEntity template = templateService.getTemplateEntity(request.getTemplateId());
+        FormTemplateEntity template = templateService.getTemplateEntityInScope(scopeType, scopeId, request.getTemplateId());
 
         if (template.getStatus() != FormStatus.PUBLISHED) {
             throw new BusinessException(FormErrorCode.TEMPLATE_NOT_PUBLISHED);
@@ -239,6 +242,9 @@ public class FormSubmissionService {
      * 新規作成せずに上書き再提出する（差し戻し再提出フロー）。SUBMITTED 以降の提出が既にある場合は
      * 認可・状態判定の責務を呼出元（tournament ファサード）に委ねるため、本メソッドは新規作成を行わず
      * 既存をそのまま返す前に上書きはしない（編集不可ステータスはここでは弾かず既存を返却）。</p>
+     *
+     * <p>テンプレートは主催組織のもので、提出スコープ（チーム）とは一致しない。提出枠の
+     * {@code form_template_id} との一致は呼出元が検証済みなので、ここではスコープを照合しない。</p>
      *
      * @param scopeType        スコープ種別（"TEAM" 固定想定）
      * @param scopeId          スコープ ID（提出チーム ID）
@@ -322,7 +328,7 @@ public class FormSubmissionService {
         FormSubmissionEntity entity = submissionRepository.findByIdAndSubmittedBy(submissionId, userId)
                 .orElseThrow(() -> new BusinessException(FormErrorCode.SUBMISSION_NOT_FOUND));
         if (!entity.isEditable()) {
-            FormTemplateEntity template = templateService.getTemplateEntity(entity.getTemplateId());
+            FormTemplateEntity template = findTemplateOf(entity);
             if (!Boolean.TRUE.equals(template.getAllowEditAfterSubmit())) {
                 throw new BusinessException(FormErrorCode.EDIT_AFTER_SUBMIT_NOT_ALLOWED);
             }
@@ -330,7 +336,7 @@ public class FormSubmissionService {
 
         if (Boolean.TRUE.equals(request.getSubmitImmediately()) && !entity.isSubmitted()) {
             entity.submit();
-            FormTemplateEntity template = templateService.getTemplateEntity(entity.getTemplateId());
+            FormTemplateEntity template = findTemplateOf(entity);
             template.incrementSubmissionCount();
         }
 
@@ -368,7 +374,7 @@ public class FormSubmissionService {
             throw new BusinessException(FormErrorCode.INVALID_SUBMISSION_STATUS);
         }
 
-        FormTemplateEntity template = templateService.getTemplateEntity(entity.getTemplateId());
+        FormTemplateEntity template = findTemplateOf(entity);
 
         if (template.getStatus() != FormStatus.PUBLISHED) {
             throw new BusinessException(FormErrorCode.TEMPLATE_NOT_PUBLISHED);
@@ -499,6 +505,19 @@ public class FormSubmissionService {
         entity.softDelete();
         submissionRepository.save(entity);
         log.info("提出削除: submissionId={}", submissionId);
+    }
+
+    /**
+     * 提出が指すテンプレートを取得する。提出と同じスコープのものに限り、不一致・不在は
+     * {@link FormErrorCode#TEMPLATE_NOT_FOUND}（404）とする。大会提出枠の提出だけは、チームが主催組織の
+     * テンプレートへ提出するため照合しない（{@link #createSubmissionForRequirement} 参照）。
+     */
+    private FormTemplateEntity findTemplateOf(FormSubmissionEntity entity) {
+        if (entity.getTournamentSubmissionRequirementId() != null) {
+            return templateService.getTemplateEntity(entity.getTemplateId());
+        }
+        return templateService.getTemplateEntityInScope(
+                entity.getScopeType(), entity.getScopeId(), entity.getTemplateId());
     }
 
     /**
