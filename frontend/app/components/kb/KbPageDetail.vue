@@ -14,7 +14,7 @@ const emit = defineEmits<{
   back: []
   edit: [page: KbPageResponse]
   deleted: []
-  updated: []
+  loaded: [page: KbPageResponse]
 }>()
 
 const {
@@ -32,113 +32,143 @@ const {
 const { t } = useI18n()
 const { success: showSuccess, error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
+const { confirmAction } = useConfirmDialog()
 
 const page = ref<KbPageResponse | null>(null)
+const loadFailed = ref(false)
 const revisions = ref<KbPageRevisionSummaryResponse[]>([])
+const revisionsLoaded = ref(false)
 const showRevisions = ref(false)
 const isPinned = ref(false)
 const isFavorited = ref(false)
 
+/** 後から出した取得があるとき、古い応答を捨てるための番号。 */
+let latestRequest = 0
+
 async function loadPage() {
+  const request = ++latestRequest
+  loadFailed.value = false
   try {
     const res = await getPage(props.scopeId, props.pageId)
+    if (request !== latestRequest) return
     page.value = res.data
+    // 初期状態は詳細の取得の値だけを使う（公開などの応答では null のことがある）
+    isPinned.value = res.data.pinned === true
+    isFavorited.value = res.data.favorited === true
+    emit('loaded', res.data)
   } catch {
+    if (request !== latestRequest) return
+    page.value = null
+    loadFailed.value = true
     showError(t('kb.common.load_failed'))
   }
 }
 
-async function onPublish() {
-  if (!page.value) return
+/** ページを操作して応答のページで表示を置き換える。応答が返る前に別のページへ移っていたら何もしない。 */
+async function applyPageAction(
+  action: () => Promise<{ data: KbPageResponse }>,
+  successMessage: string,
+  failureMessage: string,
+): Promise<boolean> {
+  const pageId = props.pageId
   try {
-    const res = await publishPage(props.scopeId, props.pageId)
+    const res = await action()
+    if (pageId !== props.pageId) return false
     page.value = res.data
-    showSuccess(t('kb.detail.published'))
-    emit('updated')
+    showSuccess(successMessage)
+    return true
   } catch {
-    showError(t('kb.detail.publish_failed'))
+    showError(failureMessage)
+    return false
   }
+}
+
+async function onPublish() {
+  await applyPageAction(
+    () => publishPage(props.scopeId, props.pageId),
+    t('kb.detail.published'),
+    t('kb.detail.publish_failed'),
+  )
 }
 
 async function onArchive() {
-  if (!page.value) return
-  try {
-    const res = await archivePage(props.scopeId, props.pageId)
-    page.value = res.data
-    showSuccess(t('kb.detail.archived'))
-    emit('updated')
-  } catch {
-    showError(t('kb.detail.archive_failed'))
-  }
+  await applyPageAction(
+    () => archivePage(props.scopeId, props.pageId),
+    t('kb.detail.archived'),
+    t('kb.detail.archive_failed'),
+  )
 }
 
-async function onDelete() {
-  try {
-    await deletePage(props.scopeId, props.pageId)
-    showSuccess(t('kb.detail.deleted'))
-    emit('deleted')
-  } catch {
-    showError(t('kb.detail.delete_failed'))
-  }
+function onDelete() {
+  const pageId = props.pageId
+  confirmAction({
+    header: t('kb.detail.delete_confirm_title'),
+    message: t('kb.detail.delete_confirm_message'),
+    onAccept: async () => {
+      try {
+        await deletePage(props.scopeId, pageId)
+        showSuccess(t('kb.detail.deleted'))
+        emit('deleted')
+      } catch {
+        showError(t('kb.detail.delete_failed'))
+      }
+    },
+  })
 }
 
 async function onTogglePin() {
+  const pageId = props.pageId
+  const pinned = isPinned.value
   try {
-    if (isPinned.value) {
-      await unpinPage(props.scopeId, props.pageId)
-      isPinned.value = false
-      showSuccess(t('kb.detail.unpinned'))
-    } else {
-      await pinPage(props.scopeId, props.pageId)
-      isPinned.value = true
-      showSuccess(t('kb.detail.pinned'))
-    }
+    if (pinned) await unpinPage(props.scopeId, pageId)
+    else await pinPage(props.scopeId, pageId)
+    if (pageId !== props.pageId) return
+    isPinned.value = !pinned
+    showSuccess(t(pinned ? 'kb.detail.unpinned' : 'kb.detail.pinned'))
   } catch {
     showError(t('kb.detail.operation_failed'))
   }
 }
 
 async function onToggleFavorite() {
+  const pageId = props.pageId
+  const favorited = isFavorited.value
   try {
-    if (isFavorited.value) {
-      await unfavoritePage(props.scopeId, props.pageId)
-      isFavorited.value = false
-      showSuccess(t('kb.detail.unfavorited'))
-    } else {
-      await favoritePage(props.scopeId, props.pageId)
-      isFavorited.value = true
-      showSuccess(t('kb.detail.favorited'))
-    }
+    if (favorited) await unfavoritePage(props.scopeId, pageId)
+    else await favoritePage(props.scopeId, pageId)
+    if (pageId !== props.pageId) return
+    isFavorited.value = !favorited
+    showSuccess(t(favorited ? 'kb.detail.unfavorited' : 'kb.detail.favorited'))
   } catch {
     showError(t('kb.detail.operation_failed'))
   }
 }
 
 async function loadRevisions() {
+  const pageId = props.pageId
   try {
-    const res = await getRevisions(props.scopeId, props.pageId)
+    const res = await getRevisions(props.scopeId, pageId)
+    if (pageId !== props.pageId) return
     revisions.value = res.data
+    revisionsLoaded.value = true
   } catch {
     showError(t('kb.detail.history_failed'))
   }
 }
 
 async function onRestoreRevision(revisionId: number) {
-  try {
-    const res = await restoreRevision(props.scopeId, props.pageId, revisionId)
-    page.value = res.data
-    showSuccess(t('kb.detail.restored'))
-    emit('updated')
-  } catch {
-    showError(t('kb.detail.restore_failed'))
-  }
+  const restored = await applyPageAction(
+    () => restoreRevision(props.scopeId, props.pageId, revisionId),
+    t('kb.detail.restored'),
+    t('kb.detail.restore_failed'),
+  )
+  // 復元すると、復元前の内容が履歴に積まれる
+  if (restored) await loadRevisions()
 }
 
 function toggleRevisions() {
   showRevisions.value = !showRevisions.value
-  if (showRevisions.value && revisions.value.length === 0) {
-    loadRevisions()
-  }
+  if (showRevisions.value) loadRevisions()
 }
 
 function getStatusClass(status: string): string {
@@ -171,9 +201,21 @@ function getAccessIcon(level: string): string {
 
 onMounted(() => loadPage())
 watch(() => props.pageId, () => {
+  page.value = null
+  isPinned.value = false
+  isFavorited.value = false
   showRevisions.value = false
   revisions.value = []
+  revisionsLoaded.value = false
   loadPage()
+})
+
+defineExpose({
+  /** 編集の保存の後などに、同じページを読み直す。 */
+  reload: async () => {
+    await loadPage()
+    if (showRevisions.value) await loadRevisions()
+  },
 })
 </script>
 
@@ -201,7 +243,7 @@ watch(() => props.pageId, () => {
         <!-- Admin actions -->
         <template v-if="canManage">
           <Button
-            :icon="isPinned ? 'pi pi-thumbtack' : 'pi pi-thumbtack'"
+            icon="pi pi-thumbtack"
             :label="isPinned ? $t('kb.detail.unpin') : $t('kb.detail.pin')"
             text
             size="small"
@@ -215,7 +257,7 @@ watch(() => props.pageId, () => {
             @click="emit('edit', page!)"
           />
           <Button
-            v-if="page.status === 'DRAFT'"
+            v-if="page.status === 'DRAFT' || page.status === 'ARCHIVED'"
             icon="pi pi-check-circle"
             :label="$t('kb.detail.publish')"
             text
@@ -272,7 +314,6 @@ watch(() => props.pageId, () => {
           </span>
           <span>{{ relativeTime(page.updatedAt) }}</span>
           <span><i class="pi pi-eye" /> {{ page.viewCount }}</span>
-          <span class="text-xs text-surface-300 dark:text-surface-500">v{{ page.version }}</span>
         </div>
       </div>
 
@@ -293,18 +334,23 @@ watch(() => props.pageId, () => {
     <!-- Revisions panel -->
     <div v-if="showRevisions" class="mt-4 rounded-xl border border-surface-300 bg-surface-0 p-4 dark:border-surface-600 dark:bg-surface-800">
       <h3 class="mb-3 text-sm font-semibold text-surface-500">{{ $t('kb.detail.history_heading') }}</h3>
-      <div v-if="revisions.length > 0" class="flex flex-col gap-2">
+      <div v-if="revisionsLoaded" class="mb-2 flex flex-col gap-2">
+        <!-- 履歴は「更新前の内容」だけを持つので、現行版の行は画面で足す（復元はできない） -->
+        <div class="rounded-lg border border-surface-100 p-3 text-sm dark:border-surface-700">
+          <span class="font-medium">{{ $t('kb.detail.current_version') }}</span>
+          <span class="ml-2 text-surface-400">{{ relativeTime(page.updatedAt) }}</span>
+        </div>
         <div
           v-for="rev in revisions"
           :key="rev.id"
           class="flex items-center justify-between rounded-lg border border-surface-100 p-3 dark:border-surface-700"
         >
           <div class="text-sm">
-            <span class="font-medium">v{{ rev.version }}</span>
+            <span class="font-medium">v{{ rev.revisionNumber }}</span>
             <span class="ml-2 text-surface-400">{{ relativeTime(rev.createdAt) }}</span>
           </div>
           <Button
-            v-if="canManage && rev.version !== page!.version"
+            v-if="canManage"
             :label="$t('kb.detail.restore')"
             text
             size="small"
@@ -312,8 +358,13 @@ watch(() => props.pageId, () => {
           />
         </div>
       </div>
-      <p v-else class="text-sm text-surface-400">{{ $t('kb.detail.no_history') }}</p>
+      <p v-if="revisions.length === 0" class="text-sm text-surface-400">{{ $t('kb.detail.no_history') }}</p>
     </div>
+  </div>
+
+  <div v-else-if="loadFailed" class="flex flex-col items-center gap-3 py-12">
+    <p class="text-surface-400">{{ $t('kb.common.load_failed') }}</p>
+    <Button icon="pi pi-arrow-left" :label="$t('kb.detail.back_to_list')" text @click="emit('back')" />
   </div>
 
   <div v-else class="flex justify-center py-12">

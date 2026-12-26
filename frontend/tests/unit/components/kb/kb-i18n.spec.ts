@@ -23,6 +23,8 @@ const { api, notice } = vi.hoisted(() => {
 })
 mockNuxtImport('useKnowledgeBaseApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
+// 削除は確認を挟むので、確認ダイアログは「実行」を押したものとする
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction: (o: { onAccept: () => void }) => o.onAccept() }))
 
 const AT = '2026-12-01T00:00:00'
 const kbPage = {
@@ -61,6 +63,7 @@ beforeAll(async () => {
 })
 beforeEach(() => {
   vi.resetAllMocks()
+  api.getPages.mockResolvedValue({ data: [] })
   api.getPage.mockResolvedValue({ data: kbPage })
   api.getRevisions.mockResolvedValue({ data: [] })
 })
@@ -133,7 +136,7 @@ describe('ページの詳細', () => {
     expect(notice.error).toHaveBeenLastCalledWith('履歴の取得に失敗しました')
     expect(text()).toMatch(/更新履歴 ?履歴がありません/)
     await click('履歴')
-    api.getRevisions.mockResolvedValue({ data: [{ id: 9, pageId: 1, version: 1, editedBy: 1, createdAt: AT }] })
+    api.getRevisions.mockResolvedValue({ data: [{ id: 9, revisionNumber: 1, editorId: 1, changeSummary: null, createdAt: AT }] })
     await click('履歴')
     await click('復元')
     expect(notice.error).toHaveBeenLastCalledWith('復元に失敗しました')

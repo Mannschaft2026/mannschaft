@@ -1,13 +1,9 @@
 <script setup lang="ts">
 import type { KbPageSummaryResponse } from '~/types/knowledgeBase'
-
-interface TreeNode {
-  page: KbPageSummaryResponse
-  children: TreeNode[]
-}
+import type { KbTreeNode } from '~/utils/kbTree'
 
 const props = defineProps<{
-  node: TreeNode
+  node: KbTreeNode
   expandedNodes: Set<number>
 }>()
 
@@ -41,7 +37,7 @@ function getStatusLabel(status: string): string {
   <div>
     <div
       class="group flex items-center gap-2 rounded-lg px-3 py-2 transition-colors hover:bg-surface-100 dark:hover:bg-surface-700"
-      :style="{ paddingLeft: `${node.page.depth * 20 + 12}px` }"
+      :style="{ paddingLeft: `${node.level * 20 + 12}px` }"
     >
       <!-- Expand/collapse toggle -->
       <button

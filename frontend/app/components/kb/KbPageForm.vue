@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { KbPageResponse, KbPageSummaryResponse, KbAccessLevel } from '~/types/knowledgeBase'
 import type { KbScopeType } from '~/composables/useKnowledgeBaseApi'
+import { buildKbTree, flattenKbTree } from '~/utils/kbTree'
+import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 const visible = defineModel<boolean>('visible', { default: false })
 
@@ -8,14 +10,15 @@ const props = defineProps<{
   scopeType: KbScopeType
   scopeId: string
   editPage?: KbPageResponse | null
-  pages?: KbPageSummaryResponse[]
 }>()
 
 const emit = defineEmits<{
   saved: []
+  /** 版の不一致。開いているページを読み直してほしい（入力を残すためダイアログは閉じない）。 */
+  stale: []
 }>()
 
-const { createPage, updatePage } = useKnowledgeBaseApi(props.scopeType)
+const { getPages, createPage, updatePage, movePage } = useKnowledgeBaseApi(props.scopeType)
 const { t } = useI18n()
 const { success: showSuccess, error: showError } = useNotification()
 
@@ -23,7 +26,8 @@ const title = ref('')
 const body = ref('')
 const icon = ref('')
 const accessLevel = ref<KbAccessLevel>('ALL_MEMBERS')
-const parentId = ref<number | undefined>(undefined)
+const parentId = ref<number | null>(null)
+const candidates = ref<KbPageSummaryResponse[]>([])
 const submitting = ref(false)
 
 const isEditing = computed(() => !!props.editPage)
@@ -36,31 +40,41 @@ const accessLevelOptions = computed(() => [
 ])
 
 const parentOptions = computed(() => {
-  const opts: { label: string; value: number | undefined }[] = [
-    { label: t('kb.form.no_parent'), value: undefined },
-  ]
-  if (props.pages) {
-    for (const p of props.pages) {
-      // Exclude the editing page itself and its children from parent options
-      if (props.editPage && (p.id === props.editPage.id || p.path.startsWith(props.editPage.path + '/'))) {
-        continue
-      }
-      const indent = '\u00A0\u00A0'.repeat(p.depth)
-      opts.push({
-        label: `${indent}${p.icon || ''} ${p.title}`.trim(),
-        value: p.id,
-      })
-    }
+  const editing = props.editPage
+  // 編集中のページ自身と子孫は親にできない
+  const selectable = editing
+    ? candidates.value.filter(p => p.id !== editing.id && !p.path.startsWith(`${editing.path}/`))
+    : candidates.value
+  const options: { label: string, value: number | null }[] = [{ label: t('kb.form.no_parent'), value: null }]
+  for (const { page, level } of flattenKbTree(buildKbTree(selectable))) {
+    const indent = '\u00A0\u00A0'.repeat(level)
+    options.push({
+      label: `${indent}${[page.icon, page.title].filter(Boolean).join(' ')}`,
+      value: page.id,
+    })
   }
-  return opts
+  return options
 })
+
+let latestCandidatesRequest = 0
+
+async function loadCandidates() {
+  const request = ++latestCandidatesRequest
+  candidates.value = []
+  try {
+    const res = await getPages(props.scopeId)
+    if (request === latestCandidatesRequest) candidates.value = res.data
+  } catch {
+    if (request === latestCandidatesRequest) showError(t('kb.common.load_failed'))
+  }
+}
 
 function resetForm() {
   title.value = ''
   body.value = ''
   icon.value = ''
   accessLevel.value = 'ALL_MEMBERS'
-  parentId.value = undefined
+  parentId.value = null
 }
 
 function populateFromEditPage() {
@@ -69,38 +83,73 @@ function populateFromEditPage() {
     body.value = props.editPage.body || ''
     icon.value = props.editPage.icon || ''
     accessLevel.value = props.editPage.accessLevel
-    parentId.value = props.editPage.parentId ?? undefined
+    parentId.value = props.editPage.parentId ?? null
   }
+}
+
+function close() {
+  visible.value = false
+  resetForm()
+  emit('saved')
+}
+
+async function update(target: KbPageResponse) {
+  const newParentId = parentId.value
+  try {
+    // 本文とアイコンは空文字も送る（省略すると元の値が残る）
+    await updatePage(props.scopeId, target.id, {
+      title: title.value.trim(),
+      body: body.value,
+      icon: icon.value,
+      accessLevel: accessLevel.value,
+      version: target.version,
+    })
+  } catch (e) {
+    if (getLoadErrorHttpStatus(e) === 409) {
+      showError(t('kb.form.version_conflict'))
+      emit('stale')
+    } else {
+      showError(t('kb.form.update_failed'))
+    }
+    return
+  }
+  if (newParentId !== (target.parentId ?? null)) {
+    try {
+      await movePage(props.scopeId, target.id, { newParentId })
+    } catch {
+      // 内容は保存済み。成功扱いにはせず、閉じて最新を読み直させる
+      showError(t('kb.form.move_failed'))
+      close()
+      return
+    }
+  }
+  showSuccess(t('kb.form.updated'))
+  close()
+}
+
+async function create() {
+  try {
+    await createPage(props.scopeId, {
+      title: title.value.trim(),
+      body: body.value || undefined,
+      icon: icon.value || undefined,
+      accessLevel: accessLevel.value,
+      parentId: parentId.value ?? undefined,
+    })
+  } catch {
+    showError(t('kb.form.create_failed'))
+    return
+  }
+  showSuccess(t('kb.form.created'))
+  close()
 }
 
 async function onSubmit() {
   if (!title.value.trim() || submitting.value) return
   submitting.value = true
   try {
-    if (isEditing.value && props.editPage) {
-      await updatePage(props.scopeId, props.editPage.id, {
-        title: title.value.trim(),
-        body: body.value || undefined,
-        icon: icon.value || undefined,
-        accessLevel: accessLevel.value,
-        version: props.editPage.version,
-      })
-      showSuccess(t('kb.form.updated'))
-    } else {
-      await createPage(props.scopeId, {
-        title: title.value.trim(),
-        body: body.value || undefined,
-        icon: icon.value || undefined,
-        accessLevel: accessLevel.value,
-        parentId: parentId.value,
-      })
-      showSuccess(t('kb.form.created'))
-    }
-    visible.value = false
-    resetForm()
-    emit('saved')
-  } catch {
-    showError(isEditing.value ? t('kb.form.update_failed') : t('kb.form.create_failed'))
+    if (props.editPage) await update(props.editPage)
+    else await create()
   } finally {
     submitting.value = false
   }
@@ -113,6 +162,7 @@ watch(visible, (v) => {
     } else {
       resetForm()
     }
+    void loadCandidates()
   }
 })
 </script>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { KbPageSummaryResponse } from '~/types/knowledgeBase'
+import type { KbPageStatus, KbPageSummaryResponse } from '~/types/knowledgeBase'
+import { buildKbTree } from '~/utils/kbTree'
 import type { KbScopeType } from '~/composables/useKnowledgeBaseApi'
 
 const props = defineProps<{
@@ -24,18 +25,26 @@ const { t } = useI18n()
 const { error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 
+/** 検索語の入力が止まってから検索するまでの待ち時間（ミリ秒）。 */
+const SEARCH_DEBOUNCE_MS = 300
+
 const pages = ref<KbPageSummaryResponse[]>([])
 const loading = ref(false)
 const searchQuery = ref('')
+/** いま表示している一覧の検索語（入力欄の値は、応答が届くまで表示と一致しない）。 */
+const shownKeyword = ref('')
 const activeTab = ref<'tree' | 'recent' | 'pinned' | 'favorites'>('tree')
 const expandedNodes = ref<Set<number>>(new Set())
 
-// Filter state
+// 状態の絞り込み（管理者だけ。取得済みの一覧を画面で絞る）
 const showFilter = ref(false)
-const filterAuthor = ref('')
-const filterStatus = ref<string | null>(null)
-const filterDateFrom = ref<Date | null>(null)
-const filterDateTo = ref<Date | null>(null)
+const filterStatus = ref<KbPageStatus | null>(null)
+/** 検索は公開ページだけが対象なので、検索中は絞り込まない。 */
+const appliedStatus = computed(() => (props.canManage && !shownKeyword.value ? filterStatus.value : null))
+const visiblePages = computed(() =>
+  appliedStatus.value ? pages.value.filter(page => page.status === appliedStatus.value) : pages.value,
+)
+const isTreeView = computed(() => activeTab.value === 'tree' && !shownKeyword.value && !appliedStatus.value)
 
 const statusOptions = computed(() => [
   { label: t('kb.tree.all'), value: null },
@@ -44,73 +53,51 @@ const statusOptions = computed(() => [
   { label: t('kb.common.status_archived'), value: 'ARCHIVED' },
 ])
 
-function clearFilter() {
-  filterAuthor.value = ''
-  filterStatus.value = null
-  filterDateFrom.value = null
-  filterDateTo.value = null
+const pageTree = computed(() => buildKbTree(pages.value))
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-// Build tree structure from flat list
-interface TreeNode {
-  page: KbPageSummaryResponse
-  children: TreeNode[]
-}
-
-const pageTree = computed<TreeNode[]>(() => {
-  const map = new Map<number | null, KbPageSummaryResponse[]>()
-  for (const page of pages.value) {
-    const parentId = page.parentId
-    if (!map.has(parentId)) map.set(parentId, [])
-    map.get(parentId)!.push(page)
-  }
-
-  function buildChildren(parentId: number | null): TreeNode[] {
-    const children = map.get(parentId) || []
-    return children.map(page => ({
-      page,
-      children: buildChildren(page.id),
-    }))
-  }
-
-  return buildChildren(null)
-})
-
+/** v-html へ渡すので、検索語の有無によらず必ずエスケープしてから <mark> だけを足す。 */
 function highlightText(text: string, query: string): string {
-  if (!query.trim()) return text
-  // XSS対策: テキストをHTMLエスケープしてから<mark>タグのみ挿入
-  const safeText = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  if (!query) return escapeHtml(text)
   const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return safeText.replace(new RegExp(`(${escapedQuery})`, 'gi'), '<mark>$1</mark>')
+  // 捕捉つきの split は、一致した部分が奇数番目に入る
+  return text
+    .split(new RegExp(`(${escapedQuery})`, 'gi'))
+    .map((part, i) => (i % 2 ? `<mark>${escapeHtml(part)}</mark>` : escapeHtml(part)))
+    .join('')
+}
+
+/** 後から出した要求があるとき、古い応答を捨てるための番号。 */
+let latestRequest = 0
+
+function requestPages(keyword: string) {
+  if (keyword) return searchPages(props.scopeId, keyword)
+  if (activeTab.value === 'recent') return getRecentPages(props.scopeId)
+  if (activeTab.value === 'pinned') return getPinnedPages(props.scopeId)
+  if (activeTab.value === 'favorites') return getFavoritePages(props.scopeId)
+  return getPages(props.scopeId)
 }
 
 async function loadPages() {
+  const request = ++latestRequest
+  const keyword = searchQuery.value.trim()
   loading.value = true
+  let loaded: KbPageSummaryResponse[] = []
   try {
-    let res: { data: KbPageSummaryResponse[] }
-    if (searchQuery.value.trim()) {
-      const params: Record<string, string> = { q: searchQuery.value.trim() }
-      if (filterAuthor.value) params.author = filterAuthor.value
-      if (filterStatus.value) params.status = filterStatus.value
-      if (filterDateFrom.value) params.date_from = toLocalDateString(filterDateFrom.value)
-      if (filterDateTo.value) params.date_to = toLocalDateString(filterDateTo.value)
-      res = await searchPages(props.scopeId, params)
-    } else if (activeTab.value === 'recent') {
-      res = await getRecentPages(props.scopeId)
-    } else if (activeTab.value === 'pinned') {
-      res = await getPinnedPages(props.scopeId)
-    } else if (activeTab.value === 'favorites') {
-      res = await getFavoritePages(props.scopeId)
-    } else {
-      res = await getPages(props.scopeId)
-    }
-    pages.value = res.data
+    loaded = (await requestPages(keyword)).data
   } catch {
-    showError(t('kb.tree.load_failed'))
-  } finally {
-    loading.value = false
+    if (request === latestRequest) showError(t('kb.tree.load_failed'))
   }
+  if (request !== latestRequest) return
+  pages.value = loaded
+  shownKeyword.value = keyword
+  loading.value = false
 }
+
+let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 function toggleNode(nodeId: number) {
   if (expandedNodes.value.has(nodeId)) {
@@ -139,8 +126,19 @@ function getAccessLabel(level: string): string {
   return labels[level] || level
 }
 
-watch([activeTab, searchQuery], () => loadPages())
+watch(() => searchQuery.value.trim(), () => {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(loadPages, SEARCH_DEBOUNCE_MS)
+})
+watch(activeTab, () => {
+  clearTimeout(searchTimer)
+  void loadPages()
+})
 onMounted(() => loadPages())
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer)
+  latestRequest++
+})
 
 defineExpose({ refresh: () => loadPages() })
 </script>
@@ -151,6 +149,7 @@ defineExpose({ refresh: () => loadPages() })
     <div class="mb-2 flex flex-wrap items-center gap-3">
       <InputText v-model="searchQuery" :placeholder="$t('kb.tree.search_placeholder')" class="w-48" />
       <Button
+        v-if="canManage"
         :label="showFilter ? $t('kb.tree.filter_open') : $t('kb.tree.filter_closed')"
         text
         size="small"
@@ -167,47 +166,18 @@ defineExpose({ refresh: () => loadPages() })
     </div>
 
     <!-- Filter Panel -->
-    <div v-if="showFilter" class="mb-4 rounded-xl border border-surface-300 bg-surface-50 p-4 dark:border-surface-600 dark:bg-surface-800">
-      <div class="flex flex-wrap gap-4">
-        <div class="min-w-40 flex-1">
-          <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('kb.tree.author') }}</label>
-          <InputText
-            v-model="filterAuthor"
-            :placeholder="$t('kb.tree.author_placeholder')"
-            class="w-full"
-            size="small"
-          />
-        </div>
-        <div class="min-w-40 flex-1">
-          <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('label.status') }}</label>
-          <Select
-            v-model="filterStatus"
-            :options="statusOptions"
-            option-label="label"
-            option-value="value"
-            class="w-full"
-          />
-        </div>
-        <div class="min-w-36 flex-1">
-          <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('kb.tree.period_from') }}</label>
-          <DatePicker
-            v-model="filterDateFrom"
-            date-format="yy/mm/dd"
-            placeholder="2024/01/01"
-            class="w-full"
-            show-icon
-          />
-        </div>
-        <div class="min-w-36 flex-1">
-          <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('kb.tree.period_to') }}</label>
-          <DatePicker
-            v-model="filterDateTo"
-            date-format="yy/mm/dd"
-            placeholder="2024/12/31"
-            class="w-full"
-            show-icon
-          />
-        </div>
+    <div v-if="canManage && showFilter" class="mb-4 rounded-xl border border-surface-300 bg-surface-50 p-4 dark:border-surface-600 dark:bg-surface-800">
+      <div class="max-w-60">
+        <label class="mb-1 block text-xs font-medium text-surface-500">{{ $t('label.status') }}</label>
+        <Select
+          v-model="filterStatus"
+          :options="statusOptions"
+          option-label="label"
+          option-value="value"
+          :placeholder="$t('kb.tree.all')"
+          :disabled="!!searchQuery.trim()"
+          class="w-full"
+        />
       </div>
       <div class="mt-3 flex justify-end">
         <Button
@@ -215,7 +185,7 @@ defineExpose({ refresh: () => loadPages() })
           text
           size="small"
           icon="pi pi-times"
-          @click="clearFilter"
+          @click="filterStatus = null"
         />
       </div>
     </div>
@@ -247,7 +217,7 @@ defineExpose({ refresh: () => loadPages() })
     </div>
 
     <!-- Tree View -->
-    <div v-else-if="activeTab === 'tree' && !searchQuery.trim()" class="flex flex-col gap-1">
+    <div v-else-if="isTreeView" class="flex flex-col gap-1">
       <template v-if="pageTree.length > 0">
         <KbPageTreeNode
           v-for="node in pageTree"
@@ -264,10 +234,10 @@ defineExpose({ refresh: () => loadPages() })
       </div>
     </div>
 
-    <!-- Flat list (search results, recent, pinned, favorites) -->
+    <!-- Flat list (search results, recent, pinned, favorites, status filter) -->
     <div v-else class="flex flex-col gap-2">
       <button
-        v-for="page in pages"
+        v-for="page in visiblePages"
         :key="page.id"
         class="flex items-start gap-3 rounded-xl border border-surface-300 bg-surface-0 p-4 text-left transition-shadow hover:shadow-sm dark:border-surface-600 dark:bg-surface-800"
         @click="emit('select', page)"
@@ -289,7 +259,7 @@ defineExpose({ refresh: () => loadPages() })
           </div>
 
           <!-- eslint-disable-next-line vue/no-v-html -->
-          <h3 class="text-sm font-semibold" v-html="highlightText(page.title, searchQuery)" />
+          <h3 class="text-sm font-semibold" v-html="highlightText(page.title, shownKeyword)" />
 
           <div class="mt-1 flex items-center gap-3 text-xs text-surface-400">
             <span>{{ relativeTime(page.updatedAt) }}</span>
@@ -298,7 +268,7 @@ defineExpose({ refresh: () => loadPages() })
         </div>
       </button>
 
-      <div v-if="pages.length === 0" class="py-12 text-center">
+      <div v-if="visiblePages.length === 0" class="py-12 text-center">
         <i class="pi pi-book mb-3 text-4xl text-surface-300" />
         <p class="text-surface-400">{{ $t('kb.tree.empty') }}</p>
       </div>
