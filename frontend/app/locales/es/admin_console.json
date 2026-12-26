@@ -215,6 +215,7 @@
       "blocked": "Ya bloqueado",
       "blockFailed": "No se pudo bloquear. El resultado no se actualizó.",
       "blockAssignedAdminOnly": "Esta persona tiene asignaciones de grupos de permisos, por lo que solo un administrador de este equipo u organización puede bloquearla.",
+      "blockHigherRole": "Esta persona está en tu mismo nivel o en uno superior, por lo que no puedes bloquearla.",
       "blockWarning": "El bloqueo elimina a esta persona de este ámbito.",
       "resolve": "Resolver",
       "dismiss": "Desestimar",

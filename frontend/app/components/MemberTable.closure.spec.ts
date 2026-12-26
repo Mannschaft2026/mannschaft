@@ -10,6 +10,8 @@ import ja from '~/locales/ja/common.json'
 // 先行リリース A4-5 T5（AC-1f・AC-1k・P2-11）: 帰省は範囲外。
 // 閉鎖・未取得・取得失敗ではメンバー表の帰省の列を描かず、一括取得（GET .../members/return-stay-plans）を 0 件にする。
 const h2 = vi.hoisted(() => ({ open: null as unknown as { value: boolean }, api: vi.fn(), memberCount: 1 }))
+// 操作者の判定（自分の行か）は認証ストアを読む。この検証には関係しないので未ログイン扱いで固定する（CMP-261225-1332）。
+mockNuxtImport('useAuthStore', () => () => ({ user: null }))
 mockNuxtImport('useExtendedScopeOpen', () => () => h2.open)
 vi.mock('~/composables/useApi', () => ({ useApi: () => h2.api }))
 vi.mock('~/composables/useNotification', () => ({ useNotification: () => ({ success: vi.fn(), error: vi.fn() }) }))

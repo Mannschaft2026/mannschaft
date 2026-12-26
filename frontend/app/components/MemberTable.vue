@@ -2,8 +2,14 @@
 import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
-import { classifyLoadError, isAssignedMemberAdminOnlyError } from '~/utils/loadError'
-const props = defineProps<{
+import {
+  classifyLoadError,
+  isAssignedMemberAdminOnlyError,
+  isHigherRoleBlockError,
+  isLastAdminError,
+  isPeerAdminOnlyError,
+} from '~/utils/loadError'
+const props = withDefaults(defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
   /** 紹介 API 用の数値スコープ ID。 */
@@ -18,7 +24,11 @@ const props = defineProps<{
    * （CMP-261211-1354・マスター裁定 2026-12-15）。未指定は従来どおり（行ごとの出し分けをしない）。
    */
   canManageAssignedMembers?: boolean
-}>()
+}>(), {
+  profileScopeId: null,
+  // 未指定を false（boolean の既定の扱い）にせず undefined のまま残し、「未指定は従来どおり」を守る。
+  canManageAssignedMembers: undefined,
+})
 
 const emit = defineEmits<{
   roleChanged: []
@@ -43,6 +53,7 @@ interface PagedMembers {
 }
 
 const api = useApi()
+const authStore = useAuthStore()
 const notification = useNotification()
 const { formatDate } = useDatetime()
 const { t } = useI18n()
@@ -228,24 +239,46 @@ const OPERABLE_ROLES: Record<string, number> = { DEPUTY_ADMIN: 3, MEMBER: 4, GUE
 function lockedByAssignment(member: Member): boolean {
   return props.canManageAssignedMembers === false && (member.permissionGroups?.length ?? 0) > 0
 }
-/** 除名・ロール変更の 403（COMMON_002）は、割当を持つメンバーの操作が ADMIN 専用であることを理由として示す。 */
+/**
+ * 副管理者（canManageAssignedMembers === false）には、管理者の行と自分以外の副管理者の行の除名・ロール変更を出さない
+ * （BE は 403 ROLE_022。CMP-261225-1332・マスター裁定 2026-12-25）。自分の行は自分の降格・除名が許されるので出す。
+ * 操作者が分からない（未ログイン扱い）ときは自分の行とみなさない。未指定は従来どおり（行ごとの出し分けをしない）。
+ */
+function lockedByPeerRank(member: Member): boolean {
+  if (props.canManageAssignedMembers !== false) return false
+  if (member.roleName === 'ADMIN') return true
+  return member.roleName === 'DEPUTY_ADMIN' && member.userId !== (authStore.user?.id ?? null)
+}
+/** この操作者に、その行の除名・ロール変更を出さないか。 */
+function operationLocked(member: Member): boolean {
+  return lockedByAssignment(member) || lockedByPeerRank(member)
+}
+/** 副管理者が除名・ロール変更を操作できる画面か（表の上に、管理者・副管理者は管理者だけが外せる旨を出す）。 */
+const showPeerAdminOnlyNotice = computed(() =>
+  (props.canChangeRole || props.canRemove) && props.canManageAssignedMembers === false,
+)
 /** 割当のために除名・ロール変更を出さない行があるか（あれば理由の全文を表の上に 1 回だけ出す）。 */
 const hasAssignmentLockedRow = computed(() =>
   (props.canChangeRole || props.canRemove) && members.value.some(member => lockedByAssignment(member)),
 )
 
+/**
+ * 理由の分かる拒否だけ理由を出す。割当起因（403 ROLE_021）・管理者と副管理者は管理者だけ（403 ROLE_022）・
+ * 最後の管理者（409 ROLE_004）・同じ立場以上（403 ROLE_005）。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
+ */
 function forbiddenReason(error: unknown): string | null {
-  // 割当起因の拒否（403 ROLE_021）だけ理由を出す。他の 403（ADMIN 昇格の権限不足・プラン外など）は汎用の失敗文言に任せる。
-  return isAssignedMemberAdminOnlyError(error)
-    ? t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
-    : null
+  if (isAssignedMemberAdminOnlyError(error)) return t('teamAffiliations.member_menu.assigned_admin_only_forbidden')
+  if (isPeerAdminOnlyError(error)) return t('teamAffiliations.member_menu.peer_admin_only_forbidden')
+  if (isLastAdminError(error)) return t('teamAffiliations.member_menu.last_admin_forbidden')
+  if (isHigherRoleBlockError(error)) return t('teamAffiliations.member_menu.higher_role_forbidden')
+  return null
 }
 /**
- * 表示後に別の管理者が割当を付けたため 403 ROLE_021 になったときは、一覧を取り直して割当を反映し、
- * その行の除名・ロール変更を出さないようにする（lockedByAssignment）。
+ * 理由の分かる拒否（forbiddenReason）のときは、表示後に割当やロールが変わったとみなして一覧を取り直し、
+ * その行の除名・ロール変更の出し分け（operationLocked）を最新にする。
  */
-async function reloadIfAssignedAdminOnly(error: unknown): Promise<void> {
-  if (!isAssignedMemberAdminOnlyError(error)) return
+async function reloadIfRefusedWithReason(error: unknown): Promise<void> {
+  if (forbiddenReason(error) === null) return
   await loadMembers()
   await awaitLatestMembersLoad()
 }
@@ -277,7 +310,7 @@ async function onChangeRole(userId: number, roleId: number) {
     roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
     notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : forbiddenReason(error) ?? t('member.roleChangeFailed'))
-    await reloadIfAssignedAdminOnly(error)
+    await reloadIfRefusedWithReason(error)
   }
   finally {
     changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
@@ -297,7 +330,7 @@ async function onRemoveMember(userId: number, displayName: string) {
   }
   catch (error) {
     notification.error(forbiddenReason(error) ?? t('member.removeFailed'))
-    await reloadIfAssignedAdminOnly(error)
+    await reloadIfRefusedWithReason(error)
   }
   finally {
     removingMemberId.value = null
@@ -359,6 +392,13 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
 
 <template>
   <Message
+    v-if="showPeerAdminOnlyNotice"
+    severity="info"
+    size="small"
+    class="mb-2"
+    data-testid="member-peer-admin-only-notice"
+  >{{ t('teamAffiliations.member_menu.peer_admin_only') }}</Message>
+  <Message
     v-if="hasAssignmentLockedRow"
     severity="info"
     size="small"
@@ -398,7 +438,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
         <div class="flex flex-col gap-1">
           <RoleBadge :role="data.roleName" />
           <Select
-            v-if="canChangeRole && currentRoleId(data.roleName) !== null && !lockedByAssignment(data)"
+            v-if="canChangeRole && currentRoleId(data.roleName) !== null && !operationLocked(data)"
             :key="`${data.userId}-${roleSelectRevisions[data.userId] ?? 0}`"
             :disabled="changingRoleUserIds.includes(data.userId)"
             :model-value="currentRoleId(data.roleName)"
@@ -487,7 +527,7 @@ defineExpose({ refresh: loadMembers, changeRole: onChangeRole })
             @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups })"
           />
           <Button
-            v-if="canRemove && !lockedByAssignment(data)"
+            v-if="canRemove && !operationLocked(data)"
             icon="pi pi-trash"
             severity="danger"
             text

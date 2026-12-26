@@ -1339,7 +1339,7 @@ class RoleServiceTest {
         }
 
         @Test
-        @DisplayName("changeRole: DEPUTY_ADMIN が現職 ADMIN を GUEST へ降格しようとすると、公開範囲より先に COMMON_002")
+        @DisplayName("changeRole: DEPUTY_ADMIN が現職 ADMIN を GUEST へ降格しようとすると、公開範囲より先に ROLE_022（CMP-261225-1332 で COMMON_002 から変更）")
         void changeRoleは降格権限が先() {
             stubDeputyActorAndAdminTarget();
 
@@ -1347,7 +1347,7 @@ class RoleServiceTest {
                     new RoleChangeRequest(GUEST_ROLE_ID), USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
-                    .isEqualTo("COMMON_002");
+                    .isEqualTo("ROLE_022");
             verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
         }
 
@@ -1393,7 +1393,7 @@ class RoleServiceTest {
         }
 
         @Test
-        @DisplayName("assignRole: DEPUTY_ADMIN が現職 ADMIN を GUEST で上書きしようとすると、公開範囲より先に COMMON_002")
+        @DisplayName("assignRole: DEPUTY_ADMIN が現職 ADMIN を GUEST で上書きしようとすると、公開範囲より先に ROLE_022（CMP-261225-1332 で COMMON_002 から変更）")
         void assignRoleは降格権限が先() {
             stubDeputyActorAndAdminTarget();
             given(userRoleRepository.isActiveUser(TARGET_USER_ID)).willReturn(true);
@@ -1401,7 +1401,7 @@ class RoleServiceTest {
             assertThatThrownBy(() -> roleService.assignRole(SCOPE_ID, "TEAM", TARGET_USER_ID, GUEST_ROLE_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
-                    .isEqualTo("COMMON_002");
+                    .isEqualTo("ROLE_022");
             verify(membersOnlyTeamEntryGuard, never()).assertSupporterEntryAllowed(any());
         }
     }

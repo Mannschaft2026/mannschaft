@@ -215,6 +215,7 @@
       "blocked": "已屏蔽",
       "blockFailed": "屏蔽失败，举报结果未更新。",
       "blockAssignedAdminOnly": "该对象拥有权限组分配，因此只有本团队／组织的管理员本人才能将其屏蔽。",
+      "blockHigherRole": "该对象与您同级或级别更高，因此无法屏蔽。",
       "blockWarning": "屏蔽将移除此人的成员资格。",
       "resolve": "标记为已处理",
       "dismiss": "驳回",

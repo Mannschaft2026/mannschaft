@@ -247,6 +247,8 @@ public class GlobalExceptionHandler {
             Map.entry("ROLE_020", HttpStatus.CONFLICT),
             // CMP-261211-1354: 割当を持つメンバーの除名・ロール変更・ブロックを ADMIN 以外が試みた（割当起因の 403）
             Map.entry("ROLE_021", HttpStatus.FORBIDDEN),
+            // CMP-261225-1332: ADMIN・別の DEPUTY_ADMIN の除名・降格を DEPUTY_ADMIN が試みた（規則 B。存在は隠さない 403）
+            Map.entry("ROLE_022", HttpStatus.FORBIDDEN),
             // F15.4 Phase 5-α: 店舗詳細 Public API（IDOR対策で 404）
             Map.entry("TEAM_001", HttpStatus.NOT_FOUND),
             // 組織不在は 404（Severity.WARN 既定の 400 を上書き）。兄弟の TEAM_001 と流儀を揃える。

@@ -215,6 +215,7 @@
       "blocked": "Already blocked",
       "blockFailed": "Block failed. The report outcome was not updated.",
       "blockAssignedAdminOnly": "This person holds permission-group assignments, so only an administrator of this team/organization can block them.",
+      "blockHigherRole": "This person is at the same or a higher level than you, so you cannot block them.",
       "blockWarning": "Blocking removes this person from this scope.",
       "resolve": "Resolve",
       "dismiss": "Dismiss",
