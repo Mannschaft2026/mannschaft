@@ -325,7 +325,7 @@ class IncidentLifecycleContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("canEdit は、実際に更新できる管理者・報告者だけ true")
         void canEditは更新可否と一致する() throws Exception {
             Long id = insertAssignedIncident("REPORTED");
-            for (Long actor : List.of(adminId, reporterId, assigneeId, systemAdminId)) {
+            for (Long actor : List.of(adminId, reporterId, assigneeId)) {
                 boolean canEdit = detail(actor, id).path("canEdit").booleanValue();
                 int code = update(actor, id, Map.of("title", "更新")).andReturn().getResponse().getStatus();
                 assertThat(code == 200).as("userId=%s の更新可否", actor).isEqualTo(canEdit);
@@ -335,13 +335,13 @@ class IncidentLifecycleContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("所属していない SYSTEM_ADMIN は閲覧できるが、選べる遷移は無く編集もできない")
-        void 非所属SYSTEM_ADMINは空とfalse() throws Exception {
-            JsonNode detail = detail(systemAdminId, insertAssignedIncident("REPORTED"));
-            assertThat(detail.path("allowedTransitions").isArray()).isTrue();
-            assertThat(detail.path("allowedTransitions")).isEmpty();
-            assertThat(detail.path("canEdit").isBoolean()).isTrue();
-            assertThat(detail.path("canEdit").booleanValue()).isFalse();
+        @DisplayName("所属していない SYSTEM_ADMIN は部外者と同じく詳細・更新・履歴とも 404（CMP-261225-1240）")
+        void 非所属SYSTEM_ADMINは404() throws Exception {
+            Long id = insertAssignedIncident("REPORTED");
+            authenticate(systemAdminId);
+            assertConcealed(mockMvc.perform(get("/api/v1/incidents/{id}", id)));
+            assertConcealed(update(systemAdminId, id, Map.of("title", "更新")));
+            assertConcealed(histories(systemAdminId, id));
         }
 
         @Test

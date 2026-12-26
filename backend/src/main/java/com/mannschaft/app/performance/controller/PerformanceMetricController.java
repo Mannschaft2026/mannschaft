@@ -14,6 +14,7 @@ import com.mannschaft.app.performance.dto.SortOrderRequest;
 import com.mannschaft.app.performance.dto.SortOrderResponse;
 import com.mannschaft.app.performance.dto.UpdateMetricRequest;
 import com.mannschaft.app.performance.service.PerformanceMetricService;
+import com.mannschaft.app.performance.service.PerformanceMetricViewScope;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -59,8 +60,10 @@ public class PerformanceMetricController {
             @PathVariable Long teamId) {
         // 読み取りの共通の門（親チーム上限を含む。F00 §20.5.1）。PerformanceMetricService はコンストラクタ署名が凍結ストア
         // （D-5）の照合キーに載っていて門を注入できないため、唯一の呼び出し元であるここで門を通す。
-        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), teamId, SCOPE_TEAM);
-        List<MetricResponse> metrics = metricService.listMetrics(teamId, SecurityUtils.getCurrentUserId());
+        Long actorUserId = SecurityUtils.getCurrentUserId();
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
+        List<MetricResponse> metrics = metricService.listMetrics(
+                teamId, PerformanceMetricViewScope.resolve(scopeContentAccessGate, actorUserId, teamId));
         return ResponseEntity.ok(ApiResponse.of(metrics));
     }
 
