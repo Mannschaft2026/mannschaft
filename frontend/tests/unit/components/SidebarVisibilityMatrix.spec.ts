@@ -18,6 +18,7 @@ import { ref } from 'vue'
 import type { SidebarCategory, SidebarItem } from '~/types/sidebar'
 import { isSidebarItemVisible, type SidebarItemVisibilityContext } from '~/composables/useSidebarItemVisibility'
 import { featureForSidebar } from '~/constants/featureDisplay'
+import { isLinkTargetOpen } from '~/constants/featureGates'
 import {
   ALL_PERSONAS,
   ORGANIZATION_EXPECTATIONS,
@@ -30,7 +31,8 @@ import {
 
 vi.setConfig({ testTimeout: 30000 })
 
-const { numericScopeId, adminMenuLoadError, school } = vi.hoisted(() => ({
+const { numericScopeId, adminMenuLoadError, school, closure } = vi.hoisted(() => ({
+  closure: { value: 'open' as 'open' | 'closed' },
   numericScopeId: { value: 42 as number | null },
   adminMenuLoadError: { value: null as unknown },
   school: { ready: true, canView: true, canRecordPeriod: true },
@@ -52,8 +54,12 @@ mockNuxtImport('useAttendancePermissions', () => () => ({
   canRecordPeriod: ref(school.canRecordPeriod),
   loadPermissions: vi.fn(),
 }))
+// 利用可否は本番と同じ判定関数（isLinkTargetOpen）で決める。機能別キーは全 ON にして、閉鎖状態だけを切り替える。
+function isOpenUnder(state: 'open' | 'closed', to: string): boolean {
+  return isLinkTargetOpen({ path: to.split(/[?#]/)[0]!, closure: state, enabled: () => true })
+}
 mockNuxtImport('useRouteAvailability', () => () => ({
-  isRouteAvailable: () => true,
+  isRouteAvailable: (to: string) => isOpenUnder(closure.value, to),
   filterAvailable: <T>(items: T[]) => items,
 }))
 
@@ -133,6 +139,7 @@ function byLabel(items: readonly SidebarItem[]): Map<string, SidebarItem> {
 }
 
 beforeEach(() => {
+  closure.value = 'open'
   numericScopeId.value = 42
   adminMenuLoadError.value = null
   school.ready = true
@@ -236,6 +243,30 @@ describe.each(['team', 'organization'] as const)('AC-1531-01: %s の期待可視
       for (const persona of ALL_PERSONAS) {
         const actual = isSidebarItemVisible(item, sidebarContext(scope, persona, { isRouteAvailable: to => to !== link }))
         if (actual !== allowed.has(persona)) mismatches.push(`${expectation.labelKey} × ${persona}（URL 利用不可）: 実際=${actual} 期待=${allowed.has(persona)}`)
+      }
+    }
+    expect(mismatches).toEqual([])
+  })
+
+  it("AC-1531-01: 全体が閉鎖中（closureState='closed'）なら、範囲外の画面の項目は全類型で出さず、範囲内の項目は基準のまま（全項目）", async () => {
+    const all = await definitions(scope)
+    expect(all).toHaveLength(scope === 'team' ? 56 : 60)
+    closure.value = 'closed'
+    const defs = byLabel(all)
+    // 閉鎖中に描画した定義（共通定義の /admin/* は定義の段階でも絞られる）
+    const closedDefs = byLabel(await definitions(scope))
+    const mismatches: string[] = []
+    for (const expectation of EXPECTATIONS[scope]) {
+      const item = defs.get(expectation.labelKey)
+      if (item === undefined) { mismatches.push(`${expectation.labelKey}: 定義が無い`); continue }
+      const allowed = expectation.closedByScope === true ? new Set<PersonaKey>() : personasOf(expectation.visibleTo)
+      for (const persona of ALL_PERSONAS) {
+        const context = sidebarContext(scope, persona, { isRouteAvailable: to => isOpenUnder('closed', to) })
+        const actual = isSidebarItemVisible(item, context)
+        if (actual !== allowed.has(persona)) mismatches.push(`${expectation.labelKey} × ${persona}（全体閉鎖）: 実際=${actual} 期待=${allowed.has(persona)}`)
+        const rendered = closedDefs.get(expectation.labelKey)
+        const shown = rendered !== undefined && isSidebarItemVisible(rendered, context)
+        if (shown !== allowed.has(persona)) mismatches.push(`${expectation.labelKey} × ${persona}（全体閉鎖・描画時の定義）: 実際=${shown} 期待=${allowed.has(persona)}`)
       }
     }
     expect(mismatches).toEqual([])

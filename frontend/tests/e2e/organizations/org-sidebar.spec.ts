@@ -69,6 +69,18 @@ async function mockPermissions(
   })
 }
 
+/**
+ * BE を立てずに認証済みの画面を開く。storageState は空（CI と同じ）なので、ログイン状態は localStorage に置き、
+ * 個別にモックしない API は空で返す。後から登録した route が優先されるため、各モックより先に呼ぶ。
+ */
+async function prepareSignedIn(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('currentUser', JSON.stringify({ id: 1, email: 'e2e-user@example.com', fullName: 'e2eユーザー', timezone: 'Asia/Tokyo' }))
+    localStorage.setItem('tokenExpiresAt', String(Date.now() + 3_600_000))
+  })
+  await page.route('**/api/v1/**', route => route.fulfill({ json: { data: [], meta: {} } }))
+}
+
 /** ハンバーガーボタンをクリックして Drawer サイドバーを開く */
 async function openSidebarDrawer(page: import('@playwright/test').Page) {
   const toggle = page.locator('[data-testid="scope-sidebar-toggle"]')
@@ -85,6 +97,7 @@ function sidebarNav(page: import('@playwright/test').Page) {
 
 test.describe('ORG-SB-001〜010: 組織サイドバーナビゲーション', () => {
   test.beforeEach(async ({ page }) => {
+    await prepareSignedIn(page)
     await mockOrg(page)
     await mockOrgFeatureApis(page)
     await mockModules(page)
@@ -216,6 +229,7 @@ test.describe('ORG-SB-011〜013: 組織の支払い管理リンクは ADMIN に�
     sidebarNav(page).locator(`a[href="/organizations/${ORG_ID}/payments"]`)
 
   test.beforeEach(async ({ page }) => {
+    await prepareSignedIn(page)
     await mockOrg(page)
     await mockOrgFeatureApis(page)
     await mockModules(page)
