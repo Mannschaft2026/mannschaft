@@ -421,36 +421,36 @@
   ],
   "ci": [
     {
-      "runId": 51767882941,
-      "note": "PR #6374 head c1702df: Backend — CI (PR Check) success"
+      "runId": 51911537237,
+      "note": "PR #6374 head 4f7d67a0: Backend — CI (PR Check) success"
     },
     {
-      "runId": 51767882587,
-      "note": "PR #6374 head c1702df: Frontend — CI (PR Check) success"
+      "runId": 51911537168,
+      "note": "PR #6374 head 4f7d67a0: Frontend — CI (PR Check) success"
     },
     {
-      "runId": 51767882452,
-      "note": "PR #6374 head c1702df: Frontend — E2E (PR Check) success"
+      "runId": 51911537132,
+      "note": "PR #6374 head 4f7d67a0: Frontend — E2E (PR Check) success"
     },
     {
-      "runId": 51767882505,
-      "note": "PR #6374 head c1702df: PR 軽量検査 success"
+      "runId": 51911537176,
+      "note": "PR #6374 head 4f7d67a0: PR 軽量検査 success"
     },
     {
-      "runId": 51767882618,
-      "note": "PR #6374 head c1702df: OpenAPI Drift Check success"
+      "runId": 51911537177,
+      "note": "PR #6374 head 4f7d67a0: OpenAPI Drift Check success"
     },
     {
-      "runId": 51767882521,
-      "note": "PR #6374 head c1702df: ER Diagram Drift Check success"
+      "runId": 51911537101,
+      "note": "PR #6374 head 4f7d67a0: ER Diagram Drift Check success"
     },
     {
-      "runId": 51767882488,
-      "note": "PR #6374 head c1702df: Lighthouse CI success"
+      "runId": 51911537096,
+      "note": "PR #6374 head 4f7d67a0: Lighthouse CI success"
     },
     {
-      "runId": 51767882441,
-      "note": "PR #6374 head c1702df: Task-List PR Gate (trigger) success"
+      "runId": 51911537178,
+      "note": "PR #6374 head 4f7d67a0: Task-List PR Gate (trigger) success"
     }
   ],
   "stages": {
