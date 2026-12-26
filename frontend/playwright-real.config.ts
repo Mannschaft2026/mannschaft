@@ -90,6 +90,8 @@ export default defineConfig({
         '**/real/cmp260901-1246-calendar-color.real.spec.ts',
         // 専用設定 playwright-cmp-261224-0933.config.ts でのみ実行（検証専用の使い捨て DB と後始末の SQL を使う）
         '**/real/cmp-261224-0933-family-team.real.spec.ts',
+        // 送信 Webhook の実配信（CMP-261225-1649）は、検証用の HTTPS 受信先と検証用 DB を環境変数で渡した時だけ流す。
+        ...(process.env.WEBHOOK_RECEIVER_CONTROL_URL ? [] : ['**/real/cmp-261225-1649-webhook-delivery.real.spec.ts']),
         ...(process.env.L1M_E2E === '1' ? [] : ['**/real/l1m-module-events.real.spec.ts']),
       ],
       dependencies: ['setup-real-user', 'setup-real-admin'],
