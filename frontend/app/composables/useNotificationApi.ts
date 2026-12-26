@@ -62,7 +62,7 @@ export function useNotificationApi() {
     return api<UnreadCountResponse>('/api/v1/notifications/unread-count')
   }
 
-  async function markAsRead(notificationId: number, options?: { keepalive?: boolean }) {
+  async function markAsRead(notificationId: number, options?: { keepalive?: boolean, userInitiated?: boolean }) {
     return api(`/api/v1/notifications/${notificationId}/read`, { method: 'POST', ...options })
   }
 

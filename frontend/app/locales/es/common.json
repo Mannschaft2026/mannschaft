@@ -4074,8 +4074,7 @@
       "maintenance": "Parada total"
     },
     "toast": {
-      "read_only": "No se pudo guardar",
-      "send_blocked": "No se pudo enviar"
+      "read_only": "No se pudo guardar"
     }
   }
 }

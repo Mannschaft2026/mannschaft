@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type {
   BulletinThreadResponse,
   BulletinReader,
@@ -145,7 +146,7 @@ export function useBulletinThreads() {
   }
 
   async function markRead(threadId: number) {
-    return api(`/api/v1/bulletin/threads/${threadId}/read`, { method: 'POST' })
+    return api(`/api/v1/bulletin/threads/${threadId}/read`, { method: 'POST', ...AUTOMATIC_WRITE })
   }
 
   async function getReaders(threadId: number, filter?: 'unread') {

@@ -4074,8 +4074,7 @@
       "maintenance": "전면 중단"
     },
     "toast": {
-      "read_only": "저장하지 못했습니다",
-      "send_blocked": "전송하지 못했습니다"
+      "read_only": "저장하지 못했습니다"
     }
   }
 }

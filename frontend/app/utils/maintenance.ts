@@ -42,3 +42,9 @@ export function isMaintenanceExemptPath(path: string): boolean {
   if (normalized === '/login' || normalized === '/2fa-verify') return true
   return ['/admin', '/system-admin'].some((p) => normalized === p || normalized.startsWith(`${p}/`))
 }
+
+/**
+ * 利用者の保存操作ではない書き込み（画面を開いた・通知を押しただけで走る既読化や計上）の指定。
+ * `useApi` の要求に展開すると、閲覧のみ・停止中に断られても何も知らせない（通常時の失敗の扱いは変えない）。
+ */
+export const AUTOMATIC_WRITE = { userInitiated: false } as const

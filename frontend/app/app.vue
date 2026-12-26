@@ -8,9 +8,6 @@ const { locale } = useI18n()
 useHead(() => ({
   htmlAttrs: { lang: locale.value },
 }))
-
-// メンテナンス中に WebSocket の送信が止められたら知らせる（F10.1）
-useMaintenanceSendErrors()
 </script>
 
 <template>

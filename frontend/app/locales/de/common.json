@@ -4074,8 +4074,7 @@
       "maintenance": "Vollständige Sperre"
     },
     "toast": {
-      "read_only": "Speichern nicht möglich",
-      "send_blocked": "Senden nicht möglich"
+      "read_only": "Speichern nicht möglich"
     }
   }
 }

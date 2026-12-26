@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE, isMaintenanceRejection } from '~/utils/maintenance'
 import type {
   AnnouncementFeedDto,
   AnnouncementFeedItem,
@@ -253,7 +254,7 @@ export function useAnnouncementFeed(scopeType: AnnouncementScopeType, scopeId: s
    * @param id announcement_feed ID
    */
   async function markAsRead(id: number): Promise<void> {
-    await api<ApiResponse<MarkReadResponse>>(`${itemPath(id)}/read`, { method: 'POST' })
+    await api<ApiResponse<MarkReadResponse>>(`${itemPath(id)}/read`, { method: 'POST', ...AUTOMATIC_WRITE })
     const idx = feed.value.findIndex(f => f.id === id)
     if (idx !== -1) {
       feed.value[idx] = { ...feed.value[idx]!, isRead: true }
@@ -338,6 +339,8 @@ export function useAnnouncementFeed(scopeType: AnnouncementScopeType, scopeId: s
       return true
     }
     catch (e) {
+      // 閲覧のみ・停止中は既読にできないのが正常なので、知らせずに遷移する
+      if (isMaintenanceRejection(e)) return true
       if (isAnnouncementGoneError(e)) {
         removeFromFeedLocally(item.id)
         showToast('warn', t('announcement.no_longer_available'))

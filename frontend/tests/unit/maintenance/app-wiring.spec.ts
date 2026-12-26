@@ -10,7 +10,7 @@ import ErrorPage from '~/error.vue'
 /**
  * CMP-261224-2207 第3陣: アプリ全体への組み込み。
  * - AC-29: app.vue が案内画面と予告を出す。API が 503 で SSR・ページ取得が落ちたエラーページ（app.vue を置き換える）でも出す。
- * - 接続済みの利用者の送信が止められた通知（/user/queue/errors）を購読して表示する。
+ * - 自動の送信しか無いため、/user/queue/errors は購読しない。
  */
 const external = vi.hoisted(() => ({
   fetchStatus: vi.fn(),
@@ -66,8 +66,6 @@ async function mountApp() {
 }
 const q = (testid: string) => document.querySelector<HTMLElement>(`[data-testid="${testid}"]`)
 const errorQueue = () => external.subscribeRaw.mock.calls.filter((c) => c[0] === '/user/queue/errors')
-const shown = (message: string) =>
-  external.toastAdd.mock.calls.filter((c) => JSON.stringify(c[0]).includes(message))
 const login = () => {
   useAuthStore().user = { id: 1, timezone: 'Asia/Tokyo' } as ReturnType<typeof useAuthStore>['user']
 }
@@ -117,45 +115,10 @@ describe('AC-29 アプリ全体への組み込み', () => {
   })
 })
 
-describe('AC-29 止められた送信の通知（/user/queue/errors）', () => {
-  const frame = (code: string, message: string) => JSON.stringify({ error: { code, message, fieldErrors: [] } })
-
-  it.each([
-    ['ADMIN_010', '現在は閲覧のみです'],
-    ['ADMIN_011', 'メンテナンス中です'],
-  ])('%s を受けたら文言を1回表示する', async (code, message) => {
+describe('WebSocket のエラー通知', () => {
+  it('送信エラーの購読で接続を増やさない（停止は REST の 503 と定期取得で分かる）', async () => {
     login()
-    await mountApp()
-    expect(errorQueue()).toHaveLength(1)
-    const receive = errorQueue()[0]![1] as (body: string) => void
-    receive(frame(code, message))
-    await flushPromises()
-    expect(shown(message)).toHaveLength(1)
-  })
-
-  it('壊れたフレームは落ちずに捨て、次の通知は表示する', async () => {
-    login()
-    await mountApp()
-    expect(errorQueue()).toHaveLength(1)
-    const receive = errorQueue()[0]![1] as (body: string) => void
-    for (const body of ['', 'not json', 'null', '{}', '{"error":null}']) expect(() => receive(body)).not.toThrow()
-    await flushPromises()
-    external.toastAdd.mockClear()
-    for (const body of ['', 'not json', 'null', '{}', '{"error":null}']) receive(body)
-    expect(external.toastAdd).not.toHaveBeenCalled()
-    receive(frame('ADMIN_010', '現在は閲覧のみです'))
-    await flushPromises()
-    expect(shown('現在は閲覧のみです')).toHaveLength(1)
-  })
-
-  it('ログインしている間だけ購読し、ログアウトで解除する', async () => {
     await mountApp()
     expect(errorQueue()).toHaveLength(0)
-    login()
-    await flushPromises()
-    expect(errorQueue()).toHaveLength(1)
-    useAuthStore().user = null
-    await flushPromises()
-    expect(external.unsubscribe).toHaveBeenCalledTimes(1)
   })
 })

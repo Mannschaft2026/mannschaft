@@ -70,6 +70,7 @@ afterEach(async () => {
   await vi.advanceTimersByTimeAsync(6000)
   vi.useRealTimers()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function send(method: 'GET' | 'POST' | 'DELETE', handle = true) {
@@ -124,6 +125,9 @@ describe('AC-29 useApi の 503（メンテナンス）', () => {
   })
 
   it('メンテナンスの 503 は、同時に起きた本物の 5xx の件数に混ぜない', async () => {
+    // 本物の 5xx はエラー報告も送る（useApi とは別の $fetch）。送信には成功を返し、送信失敗の記録を件数に混ぜない
+    const submit = vi.fn(async () => ({}))
+    vi.stubGlobal('$fetch', submit)
     external.fetch.mockResolvedValueOnce(stopped('ADMIN_011', 'メンテナンス中です'))
     external.fetch.mockResolvedValueOnce(new Response('{}', { status: 500, headers: { 'Content-Type': 'application/json' } }))
     const api = useApi()
@@ -132,5 +136,6 @@ describe('AC-29 useApi の 503（メンテナンス）', () => {
     expect(toasts()).toHaveLength(1)
     expect(toasts()[0]!.detail).toBe(tr('error.server_retry'))
     expect(reports()).toBe(1)
+    expect(submit).toHaveBeenCalledTimes(external.capture.mock.calls.length === 0 ? 1 : 0)
   })
 })

@@ -4074,8 +4074,7 @@
       "maintenance": "Full outage"
     },
     "toast": {
-      "read_only": "Could not save",
-      "send_blocked": "Could not send"
+      "read_only": "Could not save"
     }
   }
 }

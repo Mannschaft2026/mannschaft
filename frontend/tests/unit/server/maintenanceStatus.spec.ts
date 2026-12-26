@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMaintenanceStatusReader, type PublicMaintenanceStatus } from '../../../server/utils/maintenanceStatus'
 
 /**
@@ -6,6 +6,7 @@ import { createMaintenanceStatusReader, type PublicMaintenanceStatus } from '../
  * レート制限（未ログイン 300回/分/IP）に当たるため、SSR 側は短時間キャッシュして呼び出しを束ねる。
  */
 const TTL = 5_000
+const DEADLINE = 2_500
 const STOPPED: PublicMaintenanceStatus = { mode: 'MAINTENANCE', upcoming: [] }
 const NORMAL: PublicMaintenanceStatus = { mode: 'NORMAL', upcoming: [] }
 
@@ -13,7 +14,7 @@ function setup() {
   let now = 1_000_000
   const fetchStatus = vi.fn<() => Promise<PublicMaintenanceStatus | undefined>>().mockResolvedValue(STOPPED)
   const logFailure = vi.fn()
-  const read = createMaintenanceStatusReader({ fetchStatus, now: () => now, ttlMs: TTL, logFailure })
+  const read = createMaintenanceStatusReader({ fetchStatus, now: () => now, ttlMs: TTL, deadlineMs: DEADLINE, logFailure })
   return { read, fetchStatus, logFailure, advance: (ms: number) => { now += ms } }
 }
 
@@ -63,5 +64,89 @@ describe('SSR のメンテナンス状態の読み取り', () => {
     advance(TTL)
     await read()
     await vi.waitFor(async () => expect((await read())?.mode).toBe('MAINTENANCE'))
+  })
+})
+
+describe('決着しない取得（応答後に打ち切られる実行環境）', () => {
+  const never = () => new Promise<PublicMaintenanceStatus>(() => {})
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** 読み取りの結果を、待ちが抜けたかどうかと一緒に見る。 */
+  function track(pending: Promise<PublicMaintenanceStatus | null>) {
+    const result: { done: boolean; value?: PublicMaintenanceStatus | null } = { done: false }
+    void pending.then((value) => Object.assign(result, { done: true, value }))
+    return result
+  }
+
+  it('初回の取得が返らなくても待つ側は期限で抜け、次の要求で取り直す', async () => {
+    const { read, fetchStatus, logFailure, advance } = setup()
+    fetchStatus.mockImplementationOnce(never)
+    const first = track(read())
+    const joined = track(read())
+    advance(DEADLINE)
+    await vi.advanceTimersByTimeAsync(DEADLINE)
+    expect(first).toEqual({ done: true, value: null })
+    expect(joined).toEqual({ done: true, value: null })
+    expect(logFailure).toHaveBeenCalledTimes(1)
+    advance(TTL)
+    await read()
+    await vi.advanceTimersByTimeAsync(0)
+    expect((await read())?.mode).toBe('MAINTENANCE')
+    expect(fetchStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('30秒を過ぎて取り直しを待つ要求も、期限で直前の値を返して抜ける', async () => {
+    const { read, fetchStatus, advance } = setup()
+    await read()
+    fetchStatus.mockImplementation(never)
+    advance(30_000)
+    const waiting = track(read())
+    advance(DEADLINE)
+    await vi.advanceTimersByTimeAsync(DEADLINE)
+    expect(waiting.done).toBe(true)
+    expect(waiting.value?.mode).toBe('MAINTENANCE')
+  })
+
+  it('期限のタイマーが動かなくても（打ち切り）、期限を過ぎた次の要求が取り直す', async () => {
+    const { read, fetchStatus, advance } = setup()
+    fetchStatus.mockImplementationOnce(never)
+    void read()
+    advance(TTL)
+    expect((await read())?.mode).toBe('MAINTENANCE')
+    expect(fetchStatus).toHaveBeenCalledTimes(2)
+  })
+
+  it('見限った古い取得が後から返っても、新しい値を上書きしない', async () => {
+    const { read, fetchStatus, advance } = setup()
+    let late: (value: PublicMaintenanceStatus) => void = () => {}
+    fetchStatus.mockImplementationOnce(() => new Promise((resolve) => { late = resolve }))
+    void read()
+    advance(TTL)
+    fetchStatus.mockResolvedValue(NORMAL)
+    expect((await read())?.mode).toBe('NORMAL')
+    late(STOPPED)
+    await vi.advanceTimersByTimeAsync(0)
+    expect((await read())?.mode).toBe('NORMAL')
+  })
+
+  it('裏の取り直しは呼び出し元へ渡し（waitUntil 用）、返らなくても期限で決着する', async () => {
+    const { read, fetchStatus, advance } = setup()
+    await read()
+    fetchStatus.mockImplementation(never)
+    advance(TTL)
+    const keepAlive = vi.fn<(pending: Promise<unknown>) => void>()
+    expect((await read(keepAlive))?.mode).toBe('MAINTENANCE')
+    expect(keepAlive).toHaveBeenCalledTimes(1)
+    let settled = false
+    void keepAlive.mock.calls[0]![0].then(() => { settled = true })
+    advance(DEADLINE)
+    await vi.advanceTimersByTimeAsync(DEADLINE)
+    expect(settled).toBe(true)
   })
 })

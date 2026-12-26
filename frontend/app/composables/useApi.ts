@@ -3,7 +3,13 @@ import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/a
 import { resolveApiBaseUrl } from '~/composables/useApiBaseUrl'
 import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
 import { requestMaintenanceStatusRefresh } from '~/composables/useMaintenanceStatus'
-import { isMaintenanceErrorCode, SERVICE_READ_ONLY_CODE } from '~/utils/maintenance'
+import {
+  currentMaintenancePage,
+  MAINTENANCE_SSR_REFUSED_KEY,
+  notePageReadRefused,
+  notePageReadSucceeded,
+} from '~/composables/useMaintenancePageLoad'
+import { isMaintenanceErrorCode, SERVICE_READ_ONLY_CODE, SERVICE_UNDER_MAINTENANCE_CODE } from '~/utils/maintenance'
 import type { PaywallDetails } from '~/stores/usePaywallStore'
 
 /**
@@ -302,6 +308,7 @@ export function useApi() {
   const session = getAuthSessionContext(authStore)
   session.bindApp(nuxtApp)
   const errorReport = useErrorReport()
+  const isRead = (method: string | undefined) => (method ?? 'GET').toUpperCase() === 'GET'
 
   // useI18n() は setup コンテキスト外（イベントハンドラや Pinia アクション）では
   // 呼べないため、useNuxtApp().$i18n 経由でアクセスする。
@@ -319,8 +326,16 @@ export function useApi() {
     retry: 1,
     retryStatusCodes: [401],
 
+    onResponse({ options, response }) {
+      const meta = options as typeof options & { _maintenancePage?: number }
+      if (response.ok && isRead(options.method) && meta._maintenancePage !== undefined) {
+        notePageReadSucceeded(meta._maintenancePage)
+      }
+    },
+
     onRequest({ options }) {
-      const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot }
+      const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot, _maintenancePage?: number }
+      meta._maintenancePage ??= currentMaintenancePage()
       meta._authSessionSnapshot ??= session.capture()
       if (!session.current(meta._authSessionSnapshot) || options.signal?.aborted) throw new Error('AUTH_SESSION_CHANGED')
       // CMP-261113-1507: BE は未ログイン時に Accept-Language でエラー文言の言語を決める（ログイン済みは users.locale 優先）。
@@ -488,10 +503,17 @@ export function useApi() {
         : undefined
       if (stopped && isMaintenanceErrorCode(stopped.code)) {
         requestMaintenanceStatusRefresh()
+        const meta = options as typeof options & { userInitiated?: boolean, _maintenancePage?: number }
+        if (stopped.code === SERVICE_UNDER_MAINTENANCE_CODE && isRead(options.method) && meta._maintenancePage !== undefined) {
+          notePageReadRefused(meta._maintenancePage)
+          if (import.meta.server) {
+            await nuxtApp.runWithContext(() => { useState<boolean>(MAINTENANCE_SSR_REFUSED_KEY).value = true })
+          }
+        }
         const toast = nuxtApp.$toast as
           | { add: (opts: Record<string, unknown>) => void, remove: (opts: Record<string, unknown>) => void }
           | undefined
-        if (toast && stopped.code === SERVICE_READ_ONLY_CODE) {
+        if (toast && stopped.code === SERVICE_READ_ONLY_CODE && meta.userInitiated !== false) {
           if (_shownReadOnlyToast) toast.remove(_shownReadOnlyToast)
           _shownReadOnlyToast = {
             severity: 'warn',

@@ -137,12 +137,19 @@ describe('案内中の入力と、停止中に開いた画面', () => {
     expect(external.reload).not.toHaveBeenCalled()
   })
 
-  it('停止中に開いた画面は、復旧したら読み直す', async () => {
-    respond(status('MAINTENANCE'))
+  it.each([
+    ['通信断', () => Promise.reject(new TypeError('network'))],
+    ['壊れた応答', () => Promise.resolve({ data: undefined })],
+  ] as const)('最初の取得が%sで失敗した後に停止を知ったら、入力を残し読み直さない', async (_label, fail) => {
+    external.fetchStatus.mockImplementationOnce(fail)
     await mount()
+    respond(status('MAINTENANCE'))
+    await advance(60_000)
+    expect(q('maintenance-screen')).not.toBeNull()
     respond(status('NORMAL'))
     await advance(60_000)
-    expect(external.reload).toHaveBeenCalledTimes(1)
+    expect(q('maintenance-screen')).toBeNull()
+    expect(external.reload).not.toHaveBeenCalled()
   })
 
   it('覆っていない画面（/admin）は、復旧しても読み直さない', async () => {

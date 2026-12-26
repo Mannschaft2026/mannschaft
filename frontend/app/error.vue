@@ -130,7 +130,7 @@ const goHome = async () => {
 
 <template>
   <!-- 全面停止の 503 でこのページになったときも案内を出す（app.vue はこのページに置き換わる） -->
-  <MaintenanceGate external-links>
+  <MaintenanceGate error-page>
     <NuxtLayout name="auth">
       <div class="flex flex-col items-center gap-4 text-center" data-testid="error-page">
         <span v-if="isFeatureDisabled" class="hidden" data-testid="error-page-feature-disabled" />

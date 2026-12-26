@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type { components } from '~/types/generated'
 import type { GateCheckResponse, RequiredPaymentItem } from '~/types/payment'
 import { onScopeDispose, ref, shallowRef } from 'vue'
@@ -181,7 +182,7 @@ export function useAnnouncementPreview(callbacks: PreviewCallbacks = {}) {
     if (target.isRead || reads.has(readKey) || pendingReads.has(readKey)) return
     pendingReads.add(readKey)
     try {
-      await api(`${path(target)}/read`, { method: 'POST' })
+      await api(`${path(target)}/read`, { method: 'POST', ...AUTOMATIC_WRITE })
       reads.add(readKey)
       callbacks.onRead?.(target)
     }

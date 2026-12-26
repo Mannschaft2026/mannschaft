@@ -4074,8 +4074,7 @@
       "maintenance": "全面停止"
     },
     "toast": {
-      "read_only": "未能保存",
-      "send_blocked": "未能发送"
+      "read_only": "未能保存"
     }
   }
 }
