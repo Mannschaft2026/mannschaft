@@ -116,17 +116,23 @@ class PropertyWorkPackageSanitizedLengthIT extends AbstractMySqlIntegrationTest 
 
     @ParameterizedTest(name = "作成: {0}")
     @MethodSource("overflowing")
-    void 作成で上限を超えてもサーバーエラーにしない(String label, String field, String value) throws Exception {
-        MockHttpServletResponse response = create(field, value);
-        assertThat(response.getStatus()).as(sizes(field, value)).isLessThan(500);
+    void 作成で上限を超えたら入力エラーにして保存しない(String label, String field, String value) throws Exception {
+        assertInputError(create(field, value), field, value);
+        List<?> packageIds = tx.execute(s -> em.createNativeQuery(
+                        "SELECT id FROM property_work_packages WHERE scope_type = 'TEAM' AND scope_id = :id")
+                .setParameter("id", teamId).getResultList());
+        assertThat(packageIds).isEmpty();
     }
 
     @ParameterizedTest(name = "更新: {0}")
     @MethodSource("overflowing")
-    void 更新で上限を超えてもサーバーエラーにしない(String label, String field, String value) throws Exception {
+    void 更新で上限を超えたら入力エラーにして元の値を残す(String label, String field, String value) throws Exception {
         Long id = createdId(create("title", "元のタイトル"));
-        MockHttpServletResponse response = update(id, field, value);
-        assertThat(response.getStatus()).as(sizes(field, value)).isLessThan(500);
+        Object before = stored(id, field);
+
+        assertInputError(update(id, field, value), field, value);
+
+        assertThat(stored(id, field)).isEqualTo(before);
     }
 
     @ParameterizedTest(name = "作成・更新: {0}")
@@ -139,6 +145,12 @@ class PropertyWorkPackageSanitizedLengthIT extends AbstractMySqlIntegrationTest 
 
         assertThat(update(id, field, value).getStatus()).isEqualTo(200);
         assertThat(stored(id, field)).isEqualTo(sanitized(field, value));
+    }
+
+    private void assertInputError(MockHttpServletResponse response, String field, String value) throws Exception {
+        assertThat(response.getStatus()).as(sizes(field, value)).isEqualTo(400);
+        assertThat(objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8))
+                .at("/error/code").asText()).isEqualTo("PROPERTY_004");
     }
 
     /** 失敗時に、入力とサニタイズ後の大きさを示す。 */
