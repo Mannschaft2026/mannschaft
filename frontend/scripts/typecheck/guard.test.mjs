@@ -137,16 +137,25 @@ test('集約: matrix の結果一覧が分割一覧と一致しなければ失�
     put('unit-1', true)
     const expected = ['app-1', 'unit-1', 'e2e']
     let r = verifyResults(dir, expected)
-    assert.ok(r.errors.some((e) => e.includes('e2e')), JSON.stringify(r.errors))
+    assert.ok(
+      r.errors.some((e) => e.includes('e2e')),
+      JSON.stringify(r.errors),
+    )
     put('e2e', true)
     assert.deepEqual(verifyResults(dir, expected).errors, [])
     put('unit-9', true)
     r = verifyResults(dir, expected)
-    assert.ok(r.errors.some((e) => e.includes('unit-9')), JSON.stringify(r.errors))
+    assert.ok(
+      r.errors.some((e) => e.includes('unit-9')),
+      JSON.stringify(r.errors),
+    )
     rmSync(join(dir, 'typecheck-result-unit-9.json'))
     put('unit-1', false)
     r = verifyResults(dir, expected)
-    assert.ok(r.errors.some((e) => e.includes('unit-1')), JSON.stringify(r.errors))
+    assert.ok(
+      r.errors.some((e) => e.includes('unit-1')),
+      JSON.stringify(r.errors),
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -166,14 +175,28 @@ function write(root, rel, content) {
 function makeFakeProject({ vueExtensions } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tc-guard-'))
   const base = {
-    compilerOptions: { strict: true, allowJs: true, noEmit: true, module: 'preserve', moduleResolution: 'Bundler' },
+    compilerOptions: {
+      strict: true,
+      allowJs: true,
+      noEmit: true,
+      module: 'preserve',
+      moduleResolution: 'Bundler',
+    },
     include: ['**/*'],
     exclude: ['ignored/**', 'node_modules', 'gen'],
   }
   if (vueExtensions) base.vueCompilerOptions = { extensions: vueExtensions }
   write(root, 'tsconfig.json', JSON.stringify(base, null, 2))
-  write(root, 'app/app.vue', '<script setup lang="ts">\nconst a: number = 1\n</script>\n<template><div>{{ a }}</div></template>\n')
-  write(root, 'app/components/Foo.vue', '<script setup lang="ts">\nconst b = "x"\n</script>\n<template><p>{{ b }}</p></template>\n')
+  write(
+    root,
+    'app/app.vue',
+    '<script setup lang="ts">\nconst a: number = 1\n</script>\n<template><div>{{ a }}</div></template>\n',
+  )
+  write(
+    root,
+    'app/components/Foo.vue',
+    '<script setup lang="ts">\nconst b = "x"\n</script>\n<template><p>{{ b }}</p></template>\n',
+  )
   write(root, 'app/composables/useBar.ts', 'export const useBar = (): number => 1\n')
   write(root, 'app/components/Foo.spec.ts', 'export const fooSpec = 1\n')
   write(root, 'app/types/global.d.ts', 'declare const __FAKE__: string\n')
@@ -204,7 +227,13 @@ async function prepareFake(counts = { app: 1, unit: 3 }, opts = {}) {
   const toolchain = loadToolchain(frontendRoot)
   const baseConfig = join(root, 'tsconfig.json')
   const { files } = listConfigFiles(baseConfig, { root, toolchain })
-  const shardConfigs = writeShardConfigs({ root, outDir: join(root, 'gen'), baseConfig, files, counts })
+  const shardConfigs = writeShardConfigs({
+    root,
+    outDir: join(root, 'gen'),
+    baseConfig,
+    files,
+    counts,
+  })
   return { root, toolchain, baseConfig, shardConfigs, counts, files }
 }
 
@@ -245,7 +274,15 @@ test('番人（陽性対照）: 生成した構成は N=3,M=1 で合格し、.vu
 test('番人（陽性対照）: N=4,M=2 に変えても生成・番人が追従して合格する', async () => {
   const ctx = await prepareFake({ app: 2, unit: 4 })
   try {
-    assert.deepEqual(Object.keys(ctx.shardConfigs), ['app-1', 'app-2', 'unit-1', 'unit-2', 'unit-3', 'unit-4', 'e2e'])
+    assert.deepEqual(Object.keys(ctx.shardConfigs), [
+      'app-1',
+      'app-2',
+      'unit-1',
+      'unit-2',
+      'unit-3',
+      'unit-4',
+      'e2e',
+    ])
     const r = await guardFake(ctx)
     assert.deepEqual(r.errors, [])
   } finally {
@@ -261,7 +298,9 @@ test('番人: 漏れ（どの分割にも無いファイル）を失敗にする
     })
     const r = await guardFake(ctx)
     assert.ok(kinds(r).includes('leak'), JSON.stringify(r.errors))
-    assert.ok(r.errors.some((e) => e.kind === 'leak' && e.files.includes('app/composables/useBar.ts')))
+    assert.ok(
+      r.errors.some((e) => e.kind === 'leak' && e.files.includes('app/composables/useBar.ts')),
+    )
   } finally {
     rmSync(ctx.root, { recursive: true, force: true })
   }
@@ -279,7 +318,10 @@ test('番人: 余分（基準に無いファイル）を失敗にする', async 
       j.files.push('../outside/extra.ts')
     })
     const r = await guardFake(ctx)
-    assert.ok(kinds(r).some((k) => k === 'extra' || k === 'excluded'), JSON.stringify(r.errors))
+    assert.ok(
+      kinds(r).some((k) => k === 'extra' || k === 'excluded'),
+      JSON.stringify(r.errors),
+    )
     assert.ok(r.errors.some((e) => e.files?.includes('outside/extra.ts')))
   } finally {
     rmSync(ctx.root, { recursive: true, force: true })
@@ -327,7 +369,10 @@ test('番人: .vue 欠落（分割から .vue が抜ける）を失敗にする'
     const r = await guardFake(ctx)
     assert.ok(kinds(r).includes('leak'), JSON.stringify(r.errors))
     const leaked = r.errors.filter((e) => e.kind === 'leak').flatMap((e) => e.files)
-    assert.ok(leaked.includes('app/app.vue') && leaked.includes('app/components/Foo.vue'), JSON.stringify(leaked))
+    assert.ok(
+      leaked.includes('app/app.vue') && leaked.includes('app/components/Foo.vue'),
+      JSON.stringify(leaked),
+    )
   } finally {
     rmSync(ctx.root, { recursive: true, force: true })
   }
@@ -420,11 +465,31 @@ test('番人: 代表ファイルが基準に無い／想定の分割に無けれ
 test('番人: .d.ts 以外の declare module / declare global を失敗にする（.d.ts とコメントは対象外）', async () => {
   const ctx = await prepareFake()
   try {
-    write(ctx.root, 'app/types/ok.d.ts', "export {}\ndeclare module 'x-ok' {\n  interface A { a: 1 }\n}\n")
-    write(ctx.root, 'app/composables/commented.ts', '/**\n * declare module の説明\n * declare global {\n */\n// declare module "y"\nexport const c = 1\n')
-    write(ctx.root, 'app/composables/augment.ts', "declare module 'primevue/toast' {\n  interface T { data?: unknown }\n}\nexport const d = 1\n")
-    write(ctx.root, 'tests/e2e/win.spec.ts', 'declare global {\n  interface Window { __x?: number }\n}\nexport {}\n')
-    write(ctx.root, 'app/components/Aug.vue', '<script lang="ts">\nexport {}\ndeclare global { interface Window { __y?: number } }\n</script>\n<template><div /></template>\n')
+    write(
+      ctx.root,
+      'app/types/ok.d.ts',
+      "export {}\ndeclare module 'x-ok' {\n  interface A { a: 1 }\n}\n",
+    )
+    write(
+      ctx.root,
+      'app/composables/commented.ts',
+      '/**\n * declare module の説明\n * declare global {\n */\n// declare module "y"\nexport const c = 1\n',
+    )
+    write(
+      ctx.root,
+      'app/composables/augment.ts',
+      "declare module 'primevue/toast' {\n  interface T { data?: unknown }\n}\nexport const d = 1\n",
+    )
+    write(
+      ctx.root,
+      'tests/e2e/win.spec.ts',
+      'declare global {\n  interface Window { __x?: number }\n}\nexport {}\n',
+    )
+    write(
+      ctx.root,
+      'app/components/Aug.vue',
+      '<script lang="ts">\nexport {}\ndeclare global { interface Window { __y?: number } }\n</script>\n<template><div /></template>\n',
+    )
     const { listConfigFiles } = await loadGuard()
     const { writeShardConfigs } = await loadRun()
     const { files } = listConfigFiles(ctx.baseConfig, { root: ctx.root, toolchain: ctx.toolchain })
@@ -437,7 +502,11 @@ test('番人: .d.ts 以外の declare module / declare global を失敗にする
     })
     const r = await guardFake(ctx)
     const flagged = r.errors.filter((e) => e.kind === 'declare-outside-dts').flatMap((e) => e.files)
-    assert.deepEqual(flagged.sort(), ['app/components/Aug.vue', 'app/composables/augment.ts', 'tests/e2e/win.spec.ts'])
+    assert.deepEqual(flagged.sort(), [
+      'app/components/Aug.vue',
+      'app/composables/augment.ts',
+      'tests/e2e/win.spec.ts',
+    ])
   } finally {
     rmSync(ctx.root, { recursive: true, force: true })
   }
@@ -485,7 +554,8 @@ test('集約: 途中の分割が落ちても残りを流し、全体を非0に�
     jobs: 1,
     runOne: async (name) => {
       called.push(name)
-      if (name === 'unit-1') return { shard: name, ok: false, cause: 'シグナル SIGKILL', level: 'ok' }
+      if (name === 'unit-1')
+        return { shard: name, ok: false, cause: 'シグナル SIGKILL', level: 'ok' }
       if (name === 'unit-2') throw new Error('spawn に失敗')
       return { shard: name, ok: true, level: 'ok' }
     },
@@ -518,7 +588,10 @@ test('集約: 並列（jobs=2）でも全分割を流し、結果は分割順で
       return { shard: name, ok: true, level: 'ok' }
     },
   })
-  assert.deepEqual(results.map((r) => r.shard), ['a', 'b', 'c', 'd'])
+  assert.deepEqual(
+    results.map((r) => r.shard),
+    ['a', 'b', 'c', 'd'],
+  )
   assert.equal(peak, 2)
 })
 
@@ -542,8 +615,14 @@ test('閾値: 8192MB 上限の7割(5734MB)超で warning、9割(7373MB)超で失
   assert.equal(missing.level, 'warning')
   assert.ok(missing.messages.length > 0)
   // 閾値を下げると warning / 失敗に変わる
-  assert.equal(evaluateMetrics({ maxLiveMB: 3000, maxRssMB: 4000 }, { warnMB: 2000, failMB: 7373 }).level, 'warning')
-  assert.equal(evaluateMetrics({ maxLiveMB: 3000, maxRssMB: 4000 }, { warnMB: 1000, failMB: 2000 }).level, 'fail')
+  assert.equal(
+    evaluateMetrics({ maxLiveMB: 3000, maxRssMB: 4000 }, { warnMB: 2000, failMB: 7373 }).level,
+    'warning',
+  )
+  assert.equal(
+    evaluateMetrics({ maxLiveMB: 3000, maxRssMB: 4000 }, { warnMB: 1000, failMB: 2000 }).level,
+    'fail',
+  )
 })
 
 test('閾値: 既定より上げる上書きは拒否する', async () => {
