@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   ActivityAttachment,
   ActivityAttachmentDownloadUrl,
@@ -32,14 +33,6 @@ export interface CreateDraftActivityRequestBody {
 export function useActivityApi() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value))
-    }
-    return query.toString()
-  }
-
   /**
    * 活動記録一覧を取得する。
    *
@@ -47,7 +40,7 @@ export function useActivityApi() {
    * {@code limit}）。認可後の件数とページ情報は {@code meta} に返る。
    */
   async function getActivities(params: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params)
     return api<{
       data: ActivityRecordResponse[]
       meta: { total: number; page: number; size: number; totalPages: number }
@@ -85,7 +78,7 @@ export function useActivityApi() {
     scopeId: number,
     body: CreateActivityRequestBody,
   ) {
-    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
+    const qs = buildApiQuery({ scope_type: scopeType, scope_id: scopeId })
     return api<{ data: ActivityRecordResponse }>(`/api/v1/activities?${qs}`, {
       method: 'POST',
       body,
@@ -111,7 +104,7 @@ export function useActivityApi() {
     scopeId: number,
     body: CreateDraftActivityRequestBody,
   ) {
-    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
+    const qs = buildApiQuery({ scope_type: scopeType, scope_id: scopeId })
     return api<{ data: ActivityRecordResponse }>(`/api/v1/activities/draft?${qs}`, {
       method: 'POST',
       body,
@@ -148,7 +141,7 @@ export function useActivityApi() {
     scopeId: number,
     body: Record<string, unknown>,
   ) {
-    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
+    const qs = buildApiQuery({ scope_type: scopeType, scope_id: scopeId })
     return api<{ data: ActivityTemplate }>(`/api/v1/activity-templates?${qs}`, {
       method: 'POST',
       body,
@@ -245,7 +238,7 @@ export function useActivityApi() {
    * query で省略した項目は送らない（BE が既定の期間・集計単位を補う）。
    */
   async function getStats(scopeType: string, scopeId: number, query: ActivityStatsQuery = {}) {
-    const qs = buildQuery({
+    const qs = buildApiQuery({
       scope_type: scopeType,
       scope_id: scopeId,
       template_id: query.templateId,
@@ -258,7 +251,7 @@ export function useActivityApi() {
 
   /** 上位参加者の公開設定の取得（管理者のみ。F06.4 §15.3） */
   async function getStatsSettings(scopeType: string, scopeId: number) {
-    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
+    const qs = buildApiQuery({ scope_type: scopeType, scope_id: scopeId })
     return api<{ data: ActivityStatsSettings }>(`/api/v1/activities/stats/settings?${qs}`)
   }
 
@@ -268,7 +261,7 @@ export function useActivityApi() {
     scopeId: number,
     body: { topParticipantsVisibleToMembers: boolean; version: number | null },
   ) {
-    const qs = buildQuery({ scope_type: scopeType, scope_id: scopeId })
+    const qs = buildApiQuery({ scope_type: scopeType, scope_id: scopeId })
     return api<{ data: ActivityStatsSettings }>(`/api/v1/activities/stats/settings?${qs}`, {
       method: 'PUT',
       body,
@@ -278,14 +271,14 @@ export function useActivityApi() {
   // === Export ===
   /** 活動記録の CSV 出力（管理者のみ。F06.4 §15.5）。CSV 本文を Blob で受け取る */
   async function exportActivities(params: Record<string, unknown>): Promise<Blob> {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params)
     // 型引数 <Blob> を付けると ResponseType が 'json' に固定されるため、型引数なし + as const で Blob を推論させる
     return api(`/api/v1/activities/export?${qs}`, { responseType: 'blob' as const })
   }
 
   // === Stats Fields ===
   async function getStatsFields(params: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params)
     return api<{ data: Record<string, unknown> }>(`/api/v1/activities/stats/fields?${qs}`)
   }
 

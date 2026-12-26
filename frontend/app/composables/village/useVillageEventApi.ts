@@ -1,3 +1,4 @@
+import { buildVillageApiQuery } from './villageQuery'
 import type {
   VillageCalendarEventCreateRequest,
   VillageCalendarEventListParams,
@@ -29,17 +30,6 @@ import type {
 export function useVillageEventApi() {
   const api = useApi()
 
-  // クエリ文字列ヘルパー
-  function qs(params?: object | null): string {
-    if (!params) return ''
-    const u = new URLSearchParams()
-    for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
-      if (v !== undefined && v !== null && v !== '') u.set(k, String(v))
-    }
-    const s = u.toString()
-    return s ? `?${s}` : ''
-  }
-
   // =====================================================================
   // Phase 2: 歳時記カレンダー (VillageCalendarEventController)
   // /api/v1/villages/{villageId}/calendar-events
@@ -51,7 +41,7 @@ export function useVillageEventApi() {
     params?: VillageCalendarEventListParams,
   ) {
     const res = await api<{ data: VillageCalendarEventListResponse }>(
-      `/api/v1/villages/${villageId}/calendar-events${qs(params)}`,
+      `/api/v1/villages/${villageId}/calendar-events${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -109,7 +99,7 @@ export function useVillageEventApi() {
     params?: VillageCalendarEventLogListParams,
   ) {
     const res = await api<{ data: VillageCalendarEventLogResponse[] }>(
-      `/api/v1/villages/${villageId}/calendar-events/${eventId}/logs${qs(params)}`,
+      `/api/v1/villages/${villageId}/calendar-events/${eventId}/logs${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -147,7 +137,7 @@ export function useVillageEventApi() {
   /** お祭り一覧 */
   async function listFestivals(villageId: string, status?: VillageFestivalStatus) {
     const res = await api<{ data: VillageFestivalResponse[] }>(
-      `/api/v1/villages/${villageId}/festivals${qs({ status })}`,
+      `/api/v1/villages/${villageId}/festivals${buildVillageApiQuery({ status })}`,
     )
     return res.data
   }
@@ -232,7 +222,7 @@ export function useVillageEventApi() {
     params?: VillageFestivalRsvpListParams,
   ) {
     const res = await api<{ data: VillageFestivalRsvpResponse[] }>(
-      `/api/v1/villages/${villageId}/festivals/${festivalId}/rsvps${qs(params)}`,
+      `/api/v1/villages/${villageId}/festivals/${festivalId}/rsvps${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -275,7 +265,7 @@ export function useVillageEventApi() {
     params?: VillageEventArchiveListParams,
   ) {
     const res = await api<{ data: VillageEventArchiveResponse[] }>(
-      `/api/v1/villages/${villageId}/event-archives${qs(params)}`,
+      `/api/v1/villages/${villageId}/event-archives${buildVillageApiQuery(params)}`,
     )
     return res.data
   }

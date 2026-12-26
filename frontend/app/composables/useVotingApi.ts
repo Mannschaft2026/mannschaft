@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type { VoteSessionResponse, VoteSessionStatus } from '~/types/voting'
 import type { components } from '~/types/generated'
 
@@ -6,17 +7,9 @@ type SessionListQuery = ({ scope_type: 'TEAM'; team_id: number } | { scope_type:
 export function useVotingApi() {
   const api = useApi()
 
-  function qs(params: Record<string, unknown>): string {
-    const q = new URLSearchParams()
-    for (const [k, v] of Object.entries(params)) {
-      if (v !== undefined && v !== null) q.set(k, String(v))
-    }
-    return q.toString()
-  }
-
   // === Sessions ===
   async function getSessions(params: SessionListQuery) {
-    return api<components['schemas']['PagedResponseSessionListResponse']>(`/api/v1/proxy-votes?${qs(params)}`)
+    return api<components['schemas']['PagedResponseSessionListResponse']>(`/api/v1/proxy-votes?${buildApiQuery(params)}`)
   }
   async function getSession(id: number) {
     return api<{ data: VoteSessionResponse }>(`/api/v1/proxy-votes/${id}`)

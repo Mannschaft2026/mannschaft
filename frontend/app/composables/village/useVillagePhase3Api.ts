@@ -1,3 +1,4 @@
+import { buildVillageApiQuery } from './villageQuery'
 import type {
   VillageMeetupCreateRequest,
   VillageMeetupListParams,
@@ -38,16 +39,6 @@ import type {
 export function useVillagePhase3Api() {
   const api = useApi()
 
-  function qs(params?: object | null): string {
-    if (!params) return ''
-    const u = new URLSearchParams()
-    for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
-      if (v !== undefined && v !== null && v !== '') u.set(k, String(v))
-    }
-    const s = u.toString()
-    return s ? `?${s}` : ''
-  }
-
   // ==========================================================================
   // 寄合
   // ==========================================================================
@@ -62,7 +53,7 @@ export function useVillagePhase3Api() {
 
   async function listMeetups(villageId: string, params?: VillageMeetupListParams) {
     const res = await api<{ data: VillageMeetupResponse[] }>(
-      `/api/v1/villages/${villageId}/meetups${qs(params)}`,
+      `/api/v1/villages/${villageId}/meetups${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -181,7 +172,7 @@ export function useVillagePhase3Api() {
     params?: VillageMeetupSubResourceListParams,
   ) {
     const res = await api<{ data: VillageMeetupAttendanceResponse[] }>(
-      `/api/v1/villages/${villageId}/meetups/${meetupId}/attendances${qs(params)}`,
+      `/api/v1/villages/${villageId}/meetups/${meetupId}/attendances${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -193,7 +184,7 @@ export function useVillagePhase3Api() {
     params?: VillageMeetupSubResourceListParams,
   ) {
     const res = await api<{ data: VillageMeetupCommentResponse[] }>(
-      `/api/v1/villages/${villageId}/meetups/${meetupId}/comments${qs(params)}`,
+      `/api/v1/villages/${villageId}/meetups/${meetupId}/comments${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -226,7 +217,7 @@ export function useVillagePhase3Api() {
     params?: VillageMeetupSubResourceListParams,
   ) {
     const res = await api<{ data: VillageMeetupTodoResponse[] }>(
-      `/api/v1/villages/${villageId}/meetups/${meetupId}/todos${qs(params)}`,
+      `/api/v1/villages/${villageId}/meetups/${meetupId}/todos${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -330,7 +321,7 @@ export function useVillagePhase3Api() {
 
   async function listMyVisits(page?: number, size?: number) {
     const res = await api<{ data: VillagePilgrimageVisitResponse[] }>(
-      `/api/v1/me/pilgrimage/history${qs({ page, size })}`,
+      `/api/v1/me/pilgrimage/history${buildVillageApiQuery({ page, size })}`,
     )
     return res.data
   }

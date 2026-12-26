@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import {
   extendedScopeViewHeaders,
   fetchWithView,
@@ -35,19 +36,9 @@ interface NotificationListParams {
 export function useNotificationApi() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) {
-        query.set(key, String(value))
-      }
-    }
-    return query.toString()
-  }
-
   // === Notifications ===
   async function getNotifications(params?: NotificationListParams) {
-    const qs = buildQuery({
+    const qs = buildApiQuery({
       page: params?.page,
       size: params?.size,
       is_read: params?.isRead,

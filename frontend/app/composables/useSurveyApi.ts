@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   SurveyResponse,
   SurveyDetailResponse,
@@ -398,14 +399,6 @@ function adaptMyResponse(rows: SurveyResponseRowWire[]): MyResponseFe {
 export function useSurveyApi() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value))
-    }
-    return query.toString()
-  }
-
   /** Convert 'TEAM'/'ORGANIZATION' or 'teams'/'organizations' to path segment */
   function toPathSegment(scopeType: string): string {
     const s = scopeType.toLowerCase()
@@ -421,7 +414,7 @@ export function useSurveyApi() {
     params?: Record<string, unknown> | string,
   ) {
     const resolvedParams = typeof params === 'string' ? { status: params } : params || {}
-    const qs = buildQuery(resolvedParams)
+    const qs = buildApiQuery(resolvedParams)
     // 一覧は従来どおりフラットな SurveyResponse の配列。enum だけ FE 値へ写す。
     const raw = await api<{
       data: SurveyResponseWire[]
