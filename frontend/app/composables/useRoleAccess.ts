@@ -53,7 +53,7 @@ export function useRoleAccess(
   /**
    * クイック確認の管理可否（BE の判定値）と、その取得元スコープ。返さない旧 BE は allowed=null、未取得・取得失敗は null。
    * 反映のたびに新しい値か null で必ず上書きし、旧い true を残さない（CMP-261020-1531 AC-05(c)）。
-   * 取得元スコープを持つのは、watchScope:false でスコープが変わっても自動では破棄されないため（資格は一致する間だけ使う）。
+   * 取得元スコープを持つのは、異なるスコープの資格を使用しないための一致確認（資格は取得元と現在のスコープが一致する間だけ使う）。
    */
   const confirmableAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
   /**
