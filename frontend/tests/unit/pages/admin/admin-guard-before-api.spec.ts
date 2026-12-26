@@ -26,14 +26,14 @@ const navigateToMock = vi.hoisted(() => vi.fn())
 mockNuxtImport('navigateTo', () => navigateToMock)
 
 const getDashboard = vi.fn()
-const listModules = vi.fn()
+const getModuleCatalog = vi.fn()
 const getFeedbacks = vi.fn()
 const getPromotions = vi.fn()
 const createPromotion = vi.fn()
 const apiMock = vi.fn()
 
 vi.mock('~/composables/useAdminDashboardApi', () => ({
-  useAdminDashboardApi: () => ({ getDashboard, listModules, toggleModule: vi.fn() }),
+  useAdminDashboardApi: () => ({ getDashboard, getModuleCatalog, toggleModule: vi.fn() }),
 }))
 vi.mock('~/composables/useAdminReportApi', () => ({
   useAdminReportApi: () => ({
@@ -73,7 +73,7 @@ beforeEach(() => {
   useFeatureFlagStore().closureState = 'open'
   navigateToMock.mockReset()
   getDashboard.mockReset().mockResolvedValue({})
-  listModules.mockReset().mockResolvedValue([])
+  getModuleCatalog.mockReset().mockResolvedValue({ modules: [] })
   getFeedbacks.mockReset().mockResolvedValue({ data: [], meta: { total: 0, page: 0, size: 20, totalPages: 0 } })
   getPromotions.mockReset().mockResolvedValue({ data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } })
   createPromotion.mockReset().mockResolvedValue({ data: { status: 'DRAFT' } })

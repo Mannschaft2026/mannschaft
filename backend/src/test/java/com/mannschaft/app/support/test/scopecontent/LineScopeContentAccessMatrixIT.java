@@ -142,4 +142,31 @@ class LineScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
                     roleOnly, outsider).isTrue();
         }
     }
+
+    @Test
+    @DisplayName("AC-0159-25: BOT 設定の更新は在籍を失い ADMIN ロールだけ残った者を 403 で拒み、保存済みの Webhook URL を返さず、設定も書き換えない")
+    void 在籍なしロール残存の管理者はBOT設定を更新できない() throws Exception {
+        roleOnlyAdminId = new TransactionTemplate(tm).execute(t -> ScopeContentRoleOnlyAdmin.create(em, fixture));
+        String path = "/api/v1/teams/" + fixture.teamId + "/line/config";
+        String json = "{\"channelId\":\"x\"}";
+
+        Response roleOnly = ScopeContentRoleOnlyAdmin.put(mvc, objectMapper, path, json, roleOnlyAdminId);
+        assertThat(roleOnly.body()).as("保存済みの URL を返さない").doesNotContain(WEBHOOK_SECRET, "webhookUrl");
+        assertThat(roleOnly.status()).isEqualTo(403);
+        assertThat(roleOnly.code()).isEqualTo("COMMON_002");
+        assertThat(savedChannelId()).as("設定を書き換えない").isEqualTo("w7-channel");
+
+        // 対照: 在籍のある ADMIN は同じ本文で更新できる
+        Response admin = ScopeContentRoleOnlyAdmin.put(mvc, objectMapper, path, json, fixture.user(Actor.ADMIN));
+        assertThat(admin.status()).as("在籍のある ADMIN: %s", admin).isEqualTo(200);
+        assertThat(admin.body()).contains(WEBHOOK_SECRET);
+        assertThat(savedChannelId()).isEqualTo("x");
+    }
+
+    private Object savedChannelId() {
+        return em.createNativeQuery("SELECT channel_id FROM line_bot_configs "
+                        + "WHERE scope_type = 'TEAM' AND scope_id = :sid AND deleted_at IS NULL")
+                .setParameter("sid", fixture.teamId)
+                .getSingleResult();
+    }
 }
