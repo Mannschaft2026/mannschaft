@@ -3,7 +3,7 @@ import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
-import { beginMemberRowWrite, isMemberRowWriting, markMemberRowWritten, memberRowKey, memberRowScope, memberRowTick, memberRowsWrittenSince, subscribeMemberRowWrites } from '~/composables/useMemberRowWrites'
+import { beginMemberRowWrite, isMemberRowWriting, memberRowTick, memberRowsWrittenSince } from '~/composables/useMemberRowWrites'
 import { classifyLoadError, isAssignedMemberAdminOnlyError, isTransientLoadError, isUnknownWriteOutcome } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -143,16 +143,19 @@ const { markIfDenied } = useScopeNotFound()
  * 一覧の取得をまだ反映できていないものは、手元の値が古いので操作させない。取り直しに失敗したら、反映できるまで
  * 全部の行の操作を止める。
  */
-const rowScope = () => memberRowScope(props.scopeType, props.scopeId)
-const rowKey = (userId: number) => memberRowKey(props.scopeType, props.scopeId, userId)
+/** スコープの識別子（slug と、分かれば数値 ID）。 */
+const rowScopeIds = () => [props.scopeId, props.profileScopeId]
+const memberRow = (userId: number) => ({ scopeType: props.scopeType, scopeIds: rowScopeIds(), userId })
 /** 表示中の行を取った取得の時点の番号。 */
 const syncedTick = ref(memberRowTick())
+/** 最後に始めた取得の時点の番号。 */
+let fetchTick = memberRowTick()
 const resyncFailed = ref(false)
-const unsynced = computed(() => new Set(memberRowsWrittenSince(rowScope(), syncedTick.value)))
-const listStale = computed(() => unsynced.value.size > 0)
-const rowStale = (userId: number) => unsynced.value.has(userId) || resyncFailed.value
+const written = computed(() => memberRowsWrittenSince(props.scopeType, rowScopeIds(), syncedTick.value))
+const listStale = computed(() => written.value.userIds.size > 0)
+const rowStale = (userId: number) => written.value.userIds.has(userId) || resyncFailed.value
 /** 行の操作を始められない（古い・別の書き込みが進行中）。 */
-const rowBlocked = (userId: number) => rowStale(userId) || isMemberRowWriting(rowKey(userId))
+const rowBlocked = (userId: number) => rowStale(userId) || isMemberRowWriting(memberRow(userId))
 const removingMemberId = ref<number | null>(null)
 const page = ref(0)
 const rows = ref(20)
@@ -217,7 +220,10 @@ async function awaitLatestMembersLoad() {
   } while (observed !== latestMembersLoad)
 }
 
+/** 画面を離れた後は取りに行かない（書き込みの後の取り直しは、表示中の一覧がストアの印を見て行う）。 */
+let disposed = false
 function loadMembers(): Promise<void> {
+  if (disposed) return Promise.resolve()
   latestMembersLoad = fetchMembers()
   return latestMembersLoad
 }
@@ -232,6 +238,7 @@ async function fetchMembers() {
   const scopeKey = `${props.scopeType}:${props.scopeId}`
   /** この取得より前の書き込み。 */
   const since = memberRowTick()
+  fetchTick = since
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     const response = await api<PagedMembers>(
@@ -314,14 +321,9 @@ async function reloadIfChanged(error: unknown): Promise<void> {
   await loadMembers()
   await awaitLatestMembersLoad()
 }
-/** この一覧の外で行を書き換えた後（権限グループの割当の成功）の取り直し。 */
-function refreshAfterWrite(userId: number): Promise<void> {
-  markMemberRowWritten(rowKey(userId))
-  return loadMembers()
-}
-// 一覧の外の書き込みの結果が分からないときも取り直す（古い印は書き込みの出口が付けている）。
-subscribeMemberRowWrites((key) => {
-  if (key.startsWith(rowScope())) void loadMembers()
+// どの画面の書き込みでも、行が書き換わったら取り直す（自分の書き込みは直後に取り直すので、ここでは重ねない）。
+watch(() => written.value.latest, (latest) => {
+  if (latest > fetchTick) void loadMembers()
 })
 
 function currentRoleId(roleName: string): number | null {
@@ -334,7 +336,7 @@ const roleSelectRevisions = ref<Record<number, number>>({})
 
 async function onChangeRole(userId: number, roleId: number) {
   if (changingRoleUserIds.value.includes(userId) || rowStale(userId)) return
-  const done = beginMemberRowWrite(rowKey(userId))
+  const done = beginMemberRowWrite(memberRow(userId))
   if (!done) return
   changingRoleUserIds.value = [...changingRoleUserIds.value, userId]
   try {
@@ -366,7 +368,7 @@ async function onChangeRole(userId: number, roleId: number) {
 async function onRemoveMember(userId: number, displayName: string) {
   if (removingMemberId.value !== null || rowStale(userId)) return
   if (!confirm(t('member.remove.confirmMessage', { name: displayName }))) return
-  const done = beginMemberRowWrite(rowKey(userId))
+  const done = beginMemberRowWrite(memberRow(userId))
   if (!done) return
   removingMemberId.value = userId
   try {
@@ -390,7 +392,7 @@ async function onRemoveMember(userId: number, displayName: string) {
 
 async function onChangeCalendarColor(userId: number, calendarColor: string) {
   if (rowStale(userId)) return
-  const done = beginMemberRowWrite(rowKey(userId))
+  const done = beginMemberRowWrite(memberRow(userId))
   if (!done) return
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
@@ -414,7 +416,7 @@ async function onChangeCalendarColor(userId: number, calendarColor: string) {
 
 async function onResetCalendarColor(userId: number) {
   if (rowStale(userId)) return
-  const done = beginMemberRowWrite(rowKey(userId))
+  const done = beginMemberRowWrite(memberRow(userId))
   if (!done) return
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
@@ -463,7 +465,7 @@ watch(scopeOpen, (open) => {
   if (!open) { returnStayDetailVisible.value = false; selectedReturnStayPlan.value = null }
   void loadReturnStayPlans()
 })
-onBeforeUnmount(() => { memberController?.abort(); profileSequence++; profileDetailSequence++ })
+onBeforeUnmount(() => { disposed = true; memberController?.abort(); profileSequence++; profileDetailSequence++ })
 
 /** 一覧の今の行から、権限グループの割当の対象を作る（この一覧に居なければ null）。呼んだ computed は一覧の変化を追う。 */
 function permissionGroupTargetOf(userId: number) {
@@ -472,7 +474,7 @@ function permissionGroupTargetOf(userId: number) {
   return { userId, displayName: member.displayName, roleName: member.roleName, permissionGroups: member.permissionGroups, listPage: loadedPage.value }
 }
 
-defineExpose({ loading, loadFailed, refresh: loadMembers, refreshAfterWrite, changeRole: onChangeRole, permissionGroupTargetOf })
+defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
 </script>
 
 <template>

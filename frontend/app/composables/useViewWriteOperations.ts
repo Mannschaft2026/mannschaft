@@ -27,7 +27,7 @@
  * - 取り直しは「書き込みの完了より後に始まった取得」があればそれを待ち、無ければ始める（`reloadSince`）。開閉の監視が
  *   先に取り直していれば、同じ GET を重ねない。
  */
-import { beginMemberRowWrite, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
+import { beginMemberRowWrite, resetMemberRowWrites, type MemberRow } from '~/composables/useMemberRowWrites'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
 import { extendedScopeRejection, useExtendedScopeView } from '~/composables/useExtendedScopeView'
@@ -355,8 +355,11 @@ export interface ViewWriteRequest {
   onFailure: (current: boolean, error: unknown) => void
   /** 操作が今も有効なときだけ、最後に呼ぶ（送信中の表示を戻す）。 */
   onFinish?: () => void
-  /** メンバー 1 人の行も書き換える書き込みは、行のキー（`memberRowKey`）を渡す。 */
-  row?: string
+  /**
+   * メンバーに書き込む操作は、その行を渡す（`useMemberRowWrites`）。進行中の行へは送らず、成功と結果不明は
+   * 一覧へ知らせる。
+   */
+  row?: MemberRow
 }
 
 export function useViewWriteOperations(options: ViewWriteOptions) {
@@ -665,7 +668,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   async function perform(
     request: ViewWriteRequest,
     sending: string,
-    row: ((changed: boolean, notify?: boolean) => void) | null,
+    row: ((changed: boolean) => void) | null,
   ): Promise<void> {
     const operation = begin(request.target, request.hold)
     const startedPage = pageScope()
@@ -693,12 +696,13 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       phase = 'sent'
       await request.write()
       phase = 'settled'
+      row?.(true)
     }
     catch (error) {
       if (sent) {
         const unknown = !extendedScopeRejection(error) && isUnknownWriteOutcome(error)
         phase = unknown ? 'unknown' : 'settled'
-        row?.(unknown, true)
+        row?.(unknown)
       }
       if (!await (sent ? operation.failed(error) : operation.notSent(error)) && sameScope()) request.onFailure(operation.isCurrent(), error)
       if (operation.isCurrent()) request.onFinish?.()

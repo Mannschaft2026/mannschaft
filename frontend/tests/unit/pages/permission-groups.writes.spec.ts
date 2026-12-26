@@ -6,11 +6,12 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { computed, ref } from 'vue'
 import { flushPromises } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import TeamPermissionGroupsPage from '~/pages/teams/[slug]/permission-groups.vue'
 import OrgPermissionGroupsPage from '~/pages/organizations/[slug]/permission-groups.vue'
 import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
+import MemberTable from '~/components/MemberTable.vue'
 import TeamMemberPermissionGroupsDialog from '~/components/team/TeamMemberPermissionGroupsDialog.vue'
 import TeamPermissionGroupFormDialog from '~/components/team/TeamPermissionGroupFormDialog.vue'
 import { useTeamMembers } from '~/composables/team/useTeamMembers'
@@ -24,6 +25,9 @@ const boundary = vi.hoisted(() => ({ api: vi.fn(), warn: vi.fn(), error: vi.fn()
 mockNuxtImport('useApi', () => () => boundary.api)
 mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: boundary.flags, getPublicFlags: vi.fn() }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: boundary.error, warn: boundary.warn, info: vi.fn() }))
+vi.mock('~/composables/useMemberProfileApi', () => ({
+  useMemberProfileApi: () => ({ listPages: vi.fn().mockResolvedValue({ data: [], meta: { totalPages: 0 } }) }),
+}))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-1' }, query: {}, path: '/teams/team-1/permission-groups' }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 vi.mock('~/composables/useTeamShellContext', () => ({
@@ -1531,6 +1535,127 @@ describe('割当ダイアログの一覧の取り直し: 重ねて取らず、�
     expect(checked()).toBe(true)
     expect(w.find('[data-testid="pg-list-stale"]').exists()).toBe(false)
     expect(submit().disabled).toBe(false)
+  })
+})
+
+describe('メンバー 1 人への書き込みは、画面をまたいで同じロックと印を使う', () => {
+  type TableVm = { changeRole: (userId: number, roleId: number) => Promise<void> }
+  beforeEach(() => {
+    server.view = 'CLOSED'
+    server.assignments = { 42: [], 43: [] }
+    useTeamStore().myTeams = [{ id: 7, slug: 'team-1', role: 'ADMIN' }] as never
+    vi.stubGlobal('confirm', vi.fn(() => true))
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  async function mountTable() {
+    const w = await mountSuspended(MemberTable, {
+      props: { scopeType: 'team' as const, scopeId: 'team-1', profileScopeId: 7, canChangeRole: true, canRemove: true, canAssignPermissionGroups: true, canManageAssignedMembers: true },
+      global: { stubs },
+    })
+    await settle()
+    return w
+  }
+  type Table = Awaited<ReturnType<typeof mountTable>>
+  const off = (w: Table, testid: string) => (w.find(`[data-testid="${testid}"]`).element as HTMLButtonElement).disabled
+  const changeRole = (w: Table) => { void (w.vm as unknown as TableVm).changeRole(42, 3) }
+  const remove = (w: Table) => w.find('[data-testid="member-remove-42"]').trigger('click')
+  const color = (w: Table) => w.findAllComponents(primeStubs.Select)
+    .find(select => !select.attributes('data-testid'))!.vm.$emit('update:modelValue', '#ff0000')
+  const START = { role: changeRole, remove, color } as const
+  function expectRowOff(w: Table, expected: boolean) {
+    for (const testid of ['member-role-select-42', 'member-remove-42', 'member-permission-groups-42']) {
+      expect(off(w, testid), testid).toBe(expected)
+    }
+  }
+  async function adminAssign() {
+    const page = await mountPage(AdminPermissionGroupsPage)
+    const vm = page.vm as unknown as AdminVm
+    vm.openAssign({ id: 3 })
+    await settle()
+    vm.assignUserId = 42
+    await settle()
+    return { page, vm }
+  }
+
+  it.each(['role', 'remove', 'color'] as const)('一覧の %s の応答待ちの間は、管理画面から同じ利用者へ割り当てない', async (kind) => {
+    const table = await mountTable()
+    const release = holdNextWrite()
+    await START[kind](table)
+    await settle()
+    const { page, vm } = await adminAssign()
+    expect(assignDisabled(page)).toBe(true)
+    void vm.assignToUser()
+    await settle()
+    expect(sent()).toHaveLength(1)
+    await release()
+    expect(assignDisabled(page)).toBe(false)
+  })
+
+  it('管理画面の割当の応答待ちの間は、一覧から同じ利用者を書き換えない', async () => {
+    const table = await mountTable()
+    const { vm } = await adminAssign()
+    const release = holdNextWrite()
+    void vm.assignToUser()
+    await settle()
+    expectRowOff(table, true)
+    expect(off(table, 'member-remove-43')).toBe(false)
+    changeRole(table)
+    await remove(table)
+    await settle()
+    expect(sent()).toHaveLength(1)
+    await release()
+    expectRowOff(table, false)
+  })
+
+  describe.each(['role', 'remove', 'color', 'assign'] as const)('%s の応答待ちに一覧を離れて戻る', (kind) => {
+    async function leaveAndReturn() {
+      const left = await mountTable()
+      const release = holdNextWrite()
+      let dialog: Awaited<ReturnType<typeof mountMember>> | undefined
+      if (kind === 'assign') {
+        dialog = await mountMember(42, [])
+        await dialog.find('[data-testid="pg-check-3"]').setValue(true)
+        await dialog.find('[data-testid="pg-assign-submit"]').trigger('click')
+      }
+      else await START[kind](left)
+      await settle()
+      expect(sent()).toHaveLength(1)
+      left.unmount()
+      dialog?.unmount()
+      return { release, back: await mountTable() }
+    }
+
+    it.each(['success', 'unknown'] as const)('完了(%s)後に、戻った一覧が取り直して操作できる', async (outcome) => {
+      const { release, back } = await leaveAndReturn()
+      expectRowOff(back, true)
+      const before = server.gets.members
+      arrange(outcome)
+      await release()
+      expect(server.gets.members - before).toBe(1)
+      expectRowOff(back, false)
+    })
+
+    it('完了後の取り直しが失敗したら操作させず、再試行で解除する', async () => {
+      const { release, back } = await leaveAndReturn()
+      server.failMembers = true
+      await release()
+      expectRowOff(back, true)
+      expect(off(back, 'member-remove-43')).toBe(true)
+      server.failMembers = false
+      await back.find('[data-testid="member-list-retry"]').trigger('click')
+      await settle()
+      expectRowOff(back, false)
+    })
+
+    it('確定した拒否なら、取り直さずに操作できる', async () => {
+      const { release, back } = await leaveAndReturn()
+      const before = server.gets.members
+      arrange('failure')
+      await release()
+      expect(server.gets.members - before).toBe(0)
+      expectRowOff(back, false)
+    })
   })
 })
 

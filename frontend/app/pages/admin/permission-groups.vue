@@ -17,6 +17,7 @@ import { ViewMismatchError, StaleBaselineError,
   viewTargetKeys,
   type ViewScope,
 } from '~/composables/useViewWriteOperations'
+import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
@@ -117,6 +118,16 @@ const editableState = computed<EditableState>(() =>
 /** 作成・編集・複製・割当・削除を出してよいか（スコープの ADMIN 本人と確認できたときだけ true）。 */
 const editable = computed(() => editableState.value === 'editable')
 const retryingEditable = ref(false)
+/** 表示中のスコープの slug（メンバーの行の鍵に使う。一覧の画面は slug で持つ）。 */
+const adminSlug = ref<{ scope: string, slug: string } | null>(null)
+/** 表示中のスコープの、メンバー 1 人の行（`useMemberRowWrites`）。 */
+function memberRow(userId: number): MemberRow {
+  return {
+    scopeType: apiScopeType.value === 'TEAM' ? 'team' : 'organization',
+    scopeIds: [apiScopeId.value, adminSlug.value?.scope === scopeKey() ? adminSlug.value.slug : null],
+    userId,
+  }
+}
 /**
  * 操作者が権限グループを操作できるかを BE に問い合わせる。未所属・403/404 は閲覧専用（readonly）。
  * 所属一覧・/me/permissions の取得が通信断・5xx 等で失敗したときは権限なしと区別して failed にする（握りつぶさない）。
@@ -126,6 +137,7 @@ async function resolveEditable(): Promise<Exclude<EditableState, 'checking'>> {
   try {
     const affiliation = await findMyAffiliation(type, String(apiScopeId.value))
     if (!affiliation) return 'readonly'
+    adminSlug.value = { scope: scopeKey(), slug: affiliation.slug }
     const base = type === 'team' ? 'teams' : 'organizations'
     const res = await api<{ data: { canGrantAdminOnlyPermissions?: boolean } }>(
       `/api/v1/${base}/${affiliation.slug}/me/permissions`,
@@ -274,7 +286,7 @@ const keyOf = {
 }
 /** 同じメンバーの割当を書き換える応答を待っているか（どの画面からでも）。 */
 const assignWriting = computed(() =>
-  !!currentScope() && !!assignUserId.value && writes.isWriting(keyOf.member(assignUserId.value)))
+  !!currentScope() && !!assignUserId.value && isMemberRowWriting(memberRow(assignUserId.value)))
 /** 複製の前の取り直し中のグループ（二重の複製を防ぐ）。 */
 const resolving = reactive(new Set<number>())
 /** グループ本体の書き込み中・取り直し待ちは、そのグループの割当・複製を始めさせない。 */
@@ -457,6 +469,7 @@ async function assignToUser() {
   await whileSaving(() => writes.run({
     target: keyOf.member(userId),
     hold: 'foreign',
+    row: memberRow(userId),
     sendable: () => {
       const row = rowSendable(groupId, unrestricted)
       return row !== null && showAssignDialog.value && selectedGroup.value?.id === groupId && assignUserId.value === userId

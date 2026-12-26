@@ -412,7 +412,7 @@ describe.each([
 
   it('ロックを解く取得が表の行と違っても、表の取り直しは 1 回', async () => {
     const w = await mountPage()
-    // 表を出した後に、同じメンバーの割当を別の場所で保存する(表は古いまま、ロックは残る)。
+    // 表を出した後に、同じメンバーの割当を別の場所で保存する(ロックは残る)。
     const other = await mountSuspended(TeamMemberPermissionGroupsDialog, {
       props: {
         visible: true, canGrantAdminOnly: true, teamSlug: 'team-1',
@@ -426,6 +426,8 @@ describe.each([
     await other.find('[data-testid="pg-assign-submit"]').trigger('click')
     await settle()
     other.unmount()
+    // 保存の通知で表は取り直される。その後に別の操作者が割当を足して、表を古くする。
+    server.assignments = { 42: [1, 3] }
     const before = server.gets.members
     // ロックを解く取得より後の GET(表の取り直し)は、応答を遅らせる。
     let release!: () => void

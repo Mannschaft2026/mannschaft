@@ -7,7 +7,7 @@ import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeVi
 import { groupListScopes, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
-import { isMemberRowWriting, memberRowKey } from '~/composables/useMemberRowWrites'
+import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
 
@@ -58,8 +58,7 @@ const props = defineProps<{
 const visible = defineModel<boolean>('visible', { default: false })
 
 const emit = defineEmits<{
-  /** 割当を保存した相手。 */
-  assigned: [userId: number]
+  assigned: []
   /** 親の一覧の読み込み直し（対象の行が消えたとき）。 */
   reloadTarget: []
 }>()
@@ -139,6 +138,9 @@ interface MemberContext {
   readonly source: { id: number, name: string }[] | null
   readonly lockKey: ViewTargetKey
   readonly viewScope: ViewScope
+}
+function memberRow(scopeType: MemberRow['scopeType'], slug: string, id: number | null, userId: number): MemberRow {
+  return { scopeType, scopeIds: [slug, id], userId }
 }
 function scope(): ViewScope | null {
   return props.scopeId === null ? null : { type: props.scopeType ?? 'team', id: props.scopeId }
@@ -700,7 +702,7 @@ function adoptVerifiedRow(context: MemberContext, row: TargetRow) {
 
 /** 同じメンバーの行を、ほかの操作（ロール変更・除名など）が書き換えている。 */
 const rowWriting = computed(() => !saving.value && !!props.member
-  && isMemberRowWriting(memberRowKey(props.scopeType ?? 'team', props.teamSlug, props.member.userId)))
+  && isMemberRowWriting(memberRow(props.scopeType ?? 'team', props.teamSlug, props.scopeId, props.member.userId)))
 
 async function save() {
   if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || awaitingReconfirm.value.length > 0 || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0 || rowWriting.value) return
@@ -724,7 +726,7 @@ async function save() {
   await whileSaving(() => writes.run({
     target: context.lockKey,
     hold: 'refetch',
-    row: memberRowKey(context.scopeType, context.teamSlug, context.userId),
+    row: memberRow(context.scopeType, context.teamSlug, context.viewScope.id, context.userId),
     // 送るグループは、画面の一覧に出ているものに限る。
     sendable: () => groupIds.every(id => groups.value.some(g => g.id === id)) ? assignmentSendable() : null,
     // 全置換なので、選択の前提（ロール・割当・選んだグループの属性）が編集を始めたままであることを送る直前に確かめる
@@ -750,7 +752,7 @@ async function save() {
     write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
     onSuccess: (current) => {
       toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
-      emit('assigned', context.userId)
+      emit('assigned')
       if (current) visible.value = false
     },
     onFailure: (current, error) => {
