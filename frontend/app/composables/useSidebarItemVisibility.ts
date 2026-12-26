@@ -56,9 +56,8 @@ export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibili
   if (item.access === 'scope-admin') return !ctx.memberLensActive && ctx.isScopeAdmin
   // スコープの ADMIN・DEPUTY_ADMIN（BE の scopeAdminOrDeputy）。運営ロール単独には出さない（CMP-261211-1354 権限グループ）
   // モジュールを持つ項目（住民台帳。CMP-261226-0545）は、無効なスコープでは出さない。
-  if (item.access === 'scope-admin-or-deputy') {
-    return !ctx.memberLensActive && ctx.canManageScope && (item.moduleSlug === null || ctx.enabledModuleSlugs.has(item.moduleSlug))
-  }
+  if (item.access === 'scope-admin-or-deputy' && item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false
+  if (item.access === 'scope-admin-or-deputy') return !ctx.memberLensActive && ctx.canManageScope
   // シフト管理（CMP-261125-2114）: ADMIN、または MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
   if (item.access === 'shift-manage') return !ctx.memberLensActive && (ctx.isScopeAdmin || (ctx.roleName === 'DEPUTY_ADMIN' && ctx.can('MANAGE_SHIFTS')))
   // ブログ設定（CMP-261207-0833）: ADMIN、または MANAGE_CONTENT を持つ DEPUTY_ADMIN だけ（BE の BlogScopeSettingsAccessGuard と同じ）。
