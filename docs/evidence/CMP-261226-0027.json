@@ -1,0 +1,272 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0027",
+  "scope": "app",
+  "implementation": {
+    "pr": 6405,
+    "sha": "3f2c409c109b3b76a6ab880b18af9c87c19b70bb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チームと組織の画面から、数値の scopeId で安否確認を発動できる",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#発動すると対象者数が在籍者の数になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "安否確認の画面（実際の API の形）: %sを数値の scopeId で発動し、一覧に出る（本番・訓練）",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        },
+        {
+          "name": "実機E2E: 発動 → お知らせから回答 → 結果 → リマインダー → 終了を画面から通せる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0027-safety-check.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "訓練として発動でき、画面と通知に訓練と出る",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#訓練の印が残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckNotificationCommittedIT#訓練は件名に印が付く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationCommittedIT.java"
+        },
+        {
+          "name": "実機E2E: 訓練で発動すると、画面とお知らせに訓練と出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0027-safety-check.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "記録0件・回答0件・全員回答済みでも画面が崩れない",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#空の状態でも数値がそろう",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckLifecycleContractIT#全員回答済み",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "実機E2E: 記録 0 件と管理者 1 人だけのチームで崩れず、発動から全員回答まで進む",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0027-safety-check.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "一覧に回答率が出て、分母は回答できる在籍者の人数になる",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#発動すると対象者数が在籍者の数になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "安否確認の画面（実際の API の形）: 一覧に回答率を出す",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "回答一覧に氏名・アバター・件数が出て、未回答の件数と未回答者の一覧が一致する",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#回答が結果と一覧に反映される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckLifecycleContractIT#発動後の加入者は未回答者に出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckProfileAssemblerTest#結果に回答者の情報が付く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckProfileAssemblerTest.java"
+        },
+        {
+          "name": "安否確認の画面（実際の API の形）: 行を選ぶと、件数・回答者の氏名とメッセージ・未回答者が出る",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "リマインダーが未回答者だけに届き、5分以内の再送は拒否される",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationCommittedIT#リマインドは未回答者だけに届く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationCommittedIT.java"
+        },
+        {
+          "name": "SafetyCheckNotificationCommittedIT#未回答0人ならリマインド0件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationCommittedIT.java"
+        },
+        {
+          "name": "SafetyCheckLifecycleContractIT#リマインドの連打は拒否する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "管理者が終了でき、終了後の回答とリマインダーは拒否される。操作が重なっても終了は取り消されない",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#二重回答と終了後の操作は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckConcurrencyIT#終了中のリマインド",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckConcurrencyIT.java"
+        },
+        {
+          "name": "SafetyCheckConcurrencyIT#終了中の回答",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckConcurrencyIT.java"
+        },
+        {
+          "name": "安否確認の画面（実際の API の形）: 終了すると、詳細と一覧の札が両方変わり、操作が消える",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "一般メンバーが届いた安否確認に回答でき、結果に反映される。二重回答は理由を出す",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#回答が結果と一覧に反映される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "安否確認の画面（実際の API の形）: 回答でき、自分の回答と一覧の札に反映される",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        },
+        {
+          "name": "安否確認の画面（実際の API の形）: 別の端末で回答済みなら、理由を出して自分の回答を取り直す",
+          "evidence": "frontend/tests/unit/pages/safety-check-contract.spec.ts"
+        },
+        {
+          "name": "実機E2E: 発動 → お知らせから回答 → 結果 → リマインダー → 終了を画面から通せる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0027-safety-check.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "一般メンバーは管理操作ができず、集計と他人の回答も見えない。他のチーム・組織の利用者は閲覧も回答もできない",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#一般メンバーは管理操作ができない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckLifecycleContractIT#一般メンバーには自分の回答だけ見える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckLifecycleContractIT#他スコープの利用者は見えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "実機E2E: ロールごとに、URL 直打ちで見えるもの・できることが決まっている",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0027-safety-check.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "発動すると対象者全員に通知が届き、リンクから安否確認を開ける。通知が失敗しても発動は残る",
+      "tests": [
+        {
+          "name": "SafetyCheckNotificationCommittedIT#発動で対象者全員に通知",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationCommittedIT.java"
+        },
+        {
+          "name": "SafetyCheckNotificationCommittedIT#通知が失敗しても発動は残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckNotificationCommittedIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "一覧の照会数が件数に比例せず、回答のメッセージは200字まで",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT#一覧の照会数は件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "SafetyCheckLifecycleContractIT#メッセージの上限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "新しい文言が6言語でそろう",
+      "tests": [
+        {
+          "name": "nuxt.config.ts に ja と対象5言語が登録され、各言語に1件以上のファイルがある",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "実機E2E: 6 言語・360px とデスクトップで、管理者とメンバーの画面が読める",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0027-safety-check.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51944848153
+    },
+    {
+      "runId": 51944848198
+    },
+    {
+      "runId": 51944848277
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0027-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0027-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0027-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "画面が実際の API の要求・応答と食い違い、発動が 400 になり、記録があると真っ白になる",
+      "test": "safety-check-contract.spec.ts「安否確認（実際の API の形）」",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/7a9b62ca4f75a5cc938632f4bd70d1b2bf7bea93",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51944848198"
+    },
+    {
+      "description": "他チームのテンプレートを指定して発動すると、その本文が応答に入る（探索で発見）",
+      "test": "SafetyCheckNotificationCommittedIT#他スコープのテンプレートでは発動できない",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/8127ccbed3d6f0c7327da052caf65ceb404a04ed",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51944848153"
+    },
+    {
+      "description": "他スコープの ID で、結果の 403 が詳細の 404 より先に返ると案内が変わる（実機で発見）",
+      "test": "safety-check-contract.spec.ts「他のスコープの ID では、詳細の 404 が遅れて届いても『見つからない』と案内し、結果は取りに行かない」",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/9110ec246246688aabace247785d05d0269a4c87",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51944848198"
+    }
+  ]
+}
