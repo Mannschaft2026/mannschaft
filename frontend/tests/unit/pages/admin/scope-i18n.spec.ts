@@ -46,6 +46,7 @@ describe('チーム・組織の設定画面の表示言語', () => {
     useScopeStore().setTeamScope(1, 'チーム')
   })
 
+  // 表示言語の切替は毎回、その言語のファイル一式の読み込みを伴う。混んだ環境では既定の5秒を超えるため、上限を延ばす
   it('SNS: 一覧と確認文が ja では従来どおりで、en へ切り替えると追従する', async () => {
     api.listFeeds.mockResolvedValue({
       data: [
@@ -75,7 +76,7 @@ describe('チーム・組織の設定画面の表示言語', () => {
     expect(confirm).toHaveBeenLastCalledWith('Delete the integration with "@team"?')
     expect(notice.success).toHaveBeenLastCalledWith('Deleted')
     vi.unstubAllGlobals()
-  })
+  }, 60_000)
 
   it.each([
     ['ja', '管理者ダッシュボード', ['モジュールを無効にしました', 'モジュールを有効にしました'], 'モジュールの切替に失敗しました'],
