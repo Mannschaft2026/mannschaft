@@ -40,6 +40,8 @@ import com.mannschaft.app.common.SecurityUtils;
 public class TimelinePostController {
 
     private final TimelinePostService postService;
+    private final com.mannschaft.app.timeline.service.TimelineWithdrawnAuthor withdrawnAuthor;
+    private final com.mannschaft.app.timeline.service.TimelineEffortOperationGuard effortOperationGuard;
     private final com.mannschaft.app.timeline.service.TimelineRanchNativeOperationFacade ranchNative;
     private final jakarta.servlet.http.HttpServletRequest servletRequest;
     /** slug/Long 文字列 → 内部 Long ID の共有リゾルバ（フィード取得経路と共通）。 */
@@ -85,7 +87,7 @@ public class TimelinePostController {
         if (response == null) {
             throw new com.mannschaft.app.common.BusinessException(com.mannschaft.app.timeline.TimelineErrorCode.POST_NOT_FOUND);
         }
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnAuthor.detail(response)));
     }
 
     /**
@@ -143,7 +145,7 @@ public class TimelinePostController {
         int pageSize = limit > 0 ? limit : 20;
         com.mannschaft.app.timeline.service.TimelineVisiblePage page = effortReadGuard.fillVisiblePage(
                 cursor, pageSize, (position, count) -> postService.getReplies(id, position, count, userId), userId);
-        return ResponseEntity.ok(TimelineFeedResponse.ofVisiblePage(List.of(), page, pageSize));
+        return ResponseEntity.ok(withdrawnAuthor.feed(TimelineFeedResponse.ofVisiblePage(List.of(), page, pageSize)));
     }
 
     /**
@@ -157,7 +159,8 @@ public class TimelinePostController {
             @RequestParam boolean pinned) {
         Long userId = SecurityUtils.getCurrentUserId();
         ReachableTimelinePost post = postAccessGuard.requireReachableForManagement(id, userId, ManagementOperation.PIN);
+        var withdrawn = withdrawnAuthor.precheckPin(post, userId, postAccessGuard, effortOperationGuard);
         PostResponse response = postService.togglePin(post, pinned, userId);
-        return ResponseEntity.ok(ApiResponse.of(response));
+        return ResponseEntity.ok(ApiResponse.of(withdrawnAuthor.maskOne(response, withdrawn)));
     }
 }

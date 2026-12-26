@@ -51992,9 +51992,13 @@ export interface components {
             createdAt?: string;
             description?: string;
             eventTypes?: string[];
+            /** Format: int32 */
+            failureCount?: number;
             /** Format: int64 */
             id?: number;
             isActive?: boolean;
+            /** Format: date-time */
+            lastDeliveredAt?: string;
             name?: string;
             /** Format: int64 */
             scopeId?: number;
@@ -52533,7 +52537,7 @@ export interface components {
             displayName?: string;
             /**
              * Format: int64
-             * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
+             * @description 投稿者のユーザー ID。退会した作者やシステム投稿では null
              */
             id: number | null;
         };
@@ -52591,7 +52595,7 @@ export interface components {
         ReplyResponse: {
             author?: components["schemas"]["ReplyAuthorResponse"];
             /** Format: int64 */
-            authorId?: number;
+            authorId?: number | null;
             body?: string;
             children?: components["schemas"]["ReplyResponse"][];
             /** Format: date-time */
@@ -54175,6 +54179,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             isReactionEnabled?: boolean;
+            memberName?: string;
             /** Format: int64 */
             memberUserId?: number;
             myReaction?: string;
@@ -62153,12 +62158,12 @@ export interface components {
         };
         PostAuthorDto: {
             /** Format: int64 */
-            postedAsId?: number;
+            postedAsId?: number | null;
             postedAsType?: string;
             /** Format: int64 */
-            socialProfileId?: number;
+            socialProfileId?: number | null;
             /** Format: int64 */
-            userId?: number;
+            userId?: number | null;
         };
         PostContentDto: {
             content?: string;
@@ -62237,7 +62242,7 @@ export interface components {
             avatarUrl?: string;
             displayName?: string;
             /** Format: int64 */
-            id?: number;
+            id?: number | null;
         };
         TimelineAttachmentResponse: {
             attachmentType?: string;
@@ -65877,6 +65882,10 @@ export interface components {
             resultIndex?: number;
             sharedToChat?: boolean;
         };
+        CoinTossShareRequest: {
+            /** Format: int64 */
+            channelId: number;
+        };
         CreateDocumentRequest: {
             body?: string;
             circulationMode?: string;
@@ -69195,11 +69204,14 @@ export interface components {
             /** @description アバター画像URL。未設定のユーザーは null */
             avatarUrl?: string;
             displayName?: string;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * Format: int64
+             * @description 退会した作者は null
+             */
+            userId?: number | null;
         };
         ScheduleCommentResponse: {
-            /** @description 投稿者。削除済み・退会/匿名化済みユーザーは null */
+            /** @description 投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null */
             author?: components["schemas"]["CommentAuthorResponse"];
             /** @description 本文。削除済み（isDeleted=true）は null（本文を送らない・§5.3） */
             body?: string;
@@ -69445,7 +69457,7 @@ export interface components {
         };
         /** @description 公開投稿コメント。作者のユーザー ID は含まない（本人判定は mine）。 */
         PublicPostCommentResponse: {
-            /** @description 投稿者の表示名（退会者は「退会済みユーザー」） */
+            /** @description 投稿者の表示名（退会者は閲覧言語に応じた匿名表示） */
             authorDisplayName: string;
             /** @description コメント UUID */
             commentId: string;
@@ -70600,22 +70612,14 @@ export interface components {
         MonitoringCommitteeVisitCreateRequest: {
             /** Format: int64 */
             committeeId: number;
-            /** Format: uuid */
-            consentCovenantId?: string;
             considerationMemo?: string;
             contactResult?: string;
-            /** Format: int64 */
-            dwellingUnitId: number;
             /** Format: date */
             nextVisitRecommendedAt?: string;
             /** Format: int64 */
             residentRegistryId: number;
-            /** Format: int64 */
-            subjectUserId: number;
             /** Format: date-time */
             visitedAt: string;
-            /** Format: int64 */
-            visitorUserId: number;
         };
         CreateAnnualReviewRequest: {
             /** Format: date-time */
@@ -74981,9 +74985,10 @@ export interface components {
             /** Format: date */
             expiresAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiKeyIssuedResponse: {
@@ -74994,12 +74999,16 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             rawKey?: string;
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseApiKeyIssuedResponse: {
@@ -78906,6 +78915,8 @@ export interface components {
              */
             sourceType?: "PERSONAL_EFFORT_SHARE";
             stats?: components["schemas"]["PostStatsDto"];
+            /** @description 退会した作者の匿名表示。通常の詳細には含めない */
+            user?: components["schemas"]["PostUserDto"];
         };
         FeedData: {
             pinned?: components["schemas"]["PostResponse"][];
@@ -79883,8 +79894,11 @@ export interface components {
             metricId?: number;
             name?: string;
             ranking?: components["schemas"]["RankingEntry"][];
+            /** Format: int32 */
+            recordCount?: number;
             targetValue?: number;
             teamAvg?: number;
+            teamBest?: number;
             teamTotal?: number;
             unit?: string;
         };
@@ -80539,6 +80553,8 @@ export interface components {
         };
         PointSummaryResponse: {
             /** Format: int32 */
+            badgeCount?: number;
+            /** Format: int32 */
             monthlyPoints?: number;
             /** Format: int32 */
             totalPoints?: number;
@@ -80573,6 +80589,30 @@ export interface components {
         };
         ApiResponseListBadgeResponse: {
             data?: components["schemas"]["BadgeResponse"][];
+        };
+        ApiResponseListMyBadgeResponse: {
+            data?: components["schemas"]["MyBadgeResponse"][];
+        };
+        MyBadgeResponse: {
+            /** @enum {string} */
+            badgeType?: "STANDARD" | "MILESTONE" | "SPECIAL";
+            conditionPeriod?: string;
+            /** @enum {string} */
+            conditionType?: "ATTENDANCE_RATE" | "MONTHLY_RANK" | "CUMULATIVE_COUNT" | "CONSECUTIVE_DAYS" | "MANUAL";
+            /** Format: int32 */
+            conditionValue?: number;
+            /** Format: date */
+            earnedOn?: string;
+            iconEmoji?: string;
+            iconKey?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            isRepeatable?: boolean;
+            isSystem?: boolean;
+            name?: string;
+            /** Format: int64 */
+            version?: number;
         };
         Pagination: {
             hasNext: boolean;
@@ -90679,11 +90719,15 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseListApiKeyResponse: {
@@ -121224,7 +121268,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoinTossShareRequest"];
+            };
+        };
         responses: {
             /** @description 共有成功 */
             200: {
@@ -166964,7 +167012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListBadgeResponse"];
+                    "*/*": components["schemas"]["ApiResponseListMyBadgeResponse"];
                 };
             };
         };

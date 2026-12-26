@@ -6,7 +6,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -35,8 +34,40 @@ class PublicPostCommentResponseAssemblerTest {
     @Mock
     private UserStatusLookupService userStatusLookupService;
 
-    @InjectMocks
     private PublicPostCommentResponseAssembler assembler;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() {
+        var messages = new org.springframework.context.support.ResourceBundleMessageSource();
+        messages.setBasename("messages");
+        messages.setDefaultEncoding("UTF-8");
+        assembler = new PublicPostCommentResponseAssembler(userStatusLookupService,
+                new com.mannschaft.app.common.i18n.WithdrawnAuthorLabel(messages));
+        org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.JAPANESE);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void resetLocale() {
+        org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+    }
+
+    @Test
+    @DisplayName("退会したコメント作者は閲覧言語の共通匿名名で表示し、本人扱いしない")
+    void withdrawnAuthor_usesLocalizedAnonymousName() {
+        var names = Map.of("ja", "名無しさん", "en", "Anonymous", "zh", "匿名用户",
+                "ko", "익명", "es", "Anónimo", "de", "Anonym");
+        try {
+            names.forEach((language, name) -> {
+                org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.forLanguageTag(language));
+                var response = assembler.toResponses(page(row(0L, "本文")), 0L).getContent().get(0);
+                assertThat(response.authorDisplayName()).isEqualTo(name);
+                assertThat(response.mine()).isFalse();
+                assertThat(response.content()).isEqualTo("本文");
+            });
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+        }
+    }
 
     @Test
     @DisplayName("空ページでは著者を照会しない")
@@ -51,7 +82,7 @@ class PublicPostCommentResponseAssemblerTest {
     }
 
     @Test
-    @DisplayName("作者が全員 ID 0 / null のページは著者を照会せず、全員「退会済みユーザー」・mine=false")
+    @DisplayName("作者が全員 ID 0 / null のページは著者を照会せず、全員「名無しさん」・mine=false")
     void allZeroOrNullAuthors_doNotQuery() {
         Page<PublicPostCommentRow> rows = page(row(0L, "zero"), row(null, "null"));
 
@@ -59,7 +90,7 @@ class PublicPostCommentResponseAssemblerTest {
 
         verifyNoInteractions(userStatusLookupService);
         assertThat(result.getContent()).extracting(PublicPostCommentResponse::authorDisplayName)
-                .containsOnly(PublicPostCommentResponseAssembler.WITHDRAWN_DISPLAY_NAME);
+                .containsOnly("名無しさん");
         assertThat(result.getContent()).extracting(PublicPostCommentResponse::mine).containsOnly(false);
     }
 
@@ -101,14 +132,14 @@ class PublicPostCommentResponseAssemblerTest {
     }
 
     @Test
-    @DisplayName("照会で欠けた著者（退会済み）はその著者だけ「退会済みユーザー」")
+    @DisplayName("照会で欠けた著者（退会済み）はその著者だけ「名無しさん」")
     void missingAuthor_usesWithdrawnName() {
         given(userStatusLookupService.findDisplayNames(any())).willReturn(Map.of(101L, "Alice"));
 
         Page<PublicPostCommentResponse> result = assembler.toResponses(page(row(101L, "a"), row(404L, "orphan")), null);
 
         assertThat(result.getContent()).extracting(PublicPostCommentResponse::authorDisplayName)
-                .containsExactly("Alice", PublicPostCommentResponseAssembler.WITHDRAWN_DISPLAY_NAME);
+                .containsExactly("Alice", "名無しさん");
     }
 
     @Test

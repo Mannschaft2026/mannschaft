@@ -18,6 +18,7 @@ public class ReplyResponse {
     private final Long id;
     private final Long threadId;
     private final Long parentId;
+    @io.swagger.v3.oas.annotations.media.Schema(types = {"integer", "null"}, format = "int64")
     private final Long authorId;
     private final String body;
     private final Boolean isEdited;

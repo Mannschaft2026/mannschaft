@@ -312,6 +312,13 @@ const isScopeAdmin = computed(
 
 **お知らせへの適用（CMP-261224-0723・2026-12-24 実装）**: お知らせウィジェット（F02.6）の他人の投稿のお知らせ化・他人が登録したお知らせの解除・ピン留めは、チーム・組織の ADMIN と `MANAGE_CONTENT` を権限グループで付与された DEPUTY_ADMIN だけに許可する（`AnnouncementManageAuthority#canManage` → `ScopeContentAccessGate#isScopeAdminOrAbove` かつ `#hasScopeAdminOrEffectivePermission(…, "MANAGE_CONTENT")`）。所属の無い SYSTEM_ADMIN は部外者と同一の応答。元コンテンツの著者のお知らせ化と、登録者本人の解除は従来どおり。委員会スコープは委員会メンバーの判定のまま。仕様: `docs/features/F02.6_announcement_widget.md` §2。
 
+**インシデントへの適用（CMP-261225-1240・2026-12-25 実装）**: インシデント（F07.6）の閲覧から SYSTEM_ADMIN の素通しを撤去した。所属しない SYSTEM_ADMIN は、TEAM・ORGANIZATION とも部外者と同一の応答になる。
+- 詳細（`GET /api/v1/incidents/{id}`）・コメント（`GET /api/v1/incidents/{id}/comments`）は、不在 ID と同一の 404 `INCIDENT_002`。一覧（`GET /api/v1/incidents`）・カテゴリ一覧（`GET /api/v1/incidents/categories`）・保守予定一覧（`GET /api/v1/maintenance-schedules`）は 403 `COMMON_002`。
+- 判定は `IncidentAccessGuard`・`IncidentCategoryService#listCategories`（`ScopeContentAccessGate#canAccessScopeContentWithoutExemption`）と `MaintenanceScheduleService#listSchedules`（`checkAdminOrAbove` → `#isBeyondTeamContentCap`）。非公開チームの親チーム上限（F00 §20）も SYSTEM_ADMIN を免除しない（在籍を失って ADMIN ロールだけ残った者の保守予定一覧、SUPPORTER 在籍の者のカテゴリ一覧も 403）。
+- 変更系（報告・更新・状態変更・割当・削除、カテゴリと保守予定の作成・更新・削除、手動トリガー）には、もともと素通しは無い（共通の門の免除は書き込みの要求では効かない）。部外者と同じ拒否になることをテストで固定した。
+- スコープの割当を実際に持つ者は、SYSTEM_ADMIN かどうかに関係なく、その割当の権限で判定する。
+- 固定するテスト: `IncidentScopeContractIT`（`SystemAdminIsOutsider`）・`IncidentAccessGuardTest`。番人 `SysAdminBypassGuardTest` の基準線から 3 行を削った。
+
 **CMP-260930-0233 への適用**: 駐車場情報もこの方針に従い、SYSTEM_ADMIN 単独で全組織を閲覧する経路は認めない。この仕様判断は決着したが、実装・検証・戦役完了を意味しない。
 
 **運営アカウントは専用、テナントに所属しない（2026-11-26 マスター決定・所属禁止を実装）**: 運営（SYSTEM_ADMIN）は運営専用アカウントを使い、個人アカウントとの併用はしない。運営アカウントはチーム・組織・委員会・村に所属せず、サポーター（フォロー）にも、タイムライン上の個人フォローにもならない。停止中・非 ACTIVE の運営アカウントも対象とする（状態を問わず SYSTEM_ADMIN ロールを持つかで判定する）。所属行を作る全経路と、運営アカウント宛ての招待・参加申請・移管申し出を作る全経路は、`PlatformAccountAffiliationPolicy`（`role.service`）を通して `MEMBERSHIP_PLATFORM_ACCOUNT_FORBIDDEN`（403）で拒否する。経路の網羅表は [platform_account_affiliation_inventory.md](platform_account_affiliation_inventory.md)、番人は `PlatformAccountAffiliationPolicyGuardTest`（生成シンクを持つファイルが Policy を呼ぶことを CI で固定）。**唯一の例外（公式村だけ）**: 公式村（`OFFICIAL`）に限り、運営アカウントが村の作成者として村長（HEADMAN）に所属することを許す（村作成申請の作成時の所属のみ。公式村は運営が認定・運営する村であり、運営が村長として運用する必要があるため。マスター決定 2026-11-26）。例外は作成時の作成者所属に限り、運営アカウントが他の村や他の経路（招待受諾・参加申請・承認など）で所属すること、通常村（`COMMUNITY`）を作成して村長になることは引き続き 403。Policy の `assertAffiliatableAsOfficialVillageCreator` が唯一の入口で、点検 SQL も公式村の作成者としての村長所属は 0 件判定から除く。除外（運営によるプロビジョニング作成・チームの組織加盟など所属を作らない経路）は同表に理由付きで記録する。既に所属行を持つ運営アカウントの点検は同表「点検 SQL」を参照。
@@ -647,6 +654,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-25 | §3.6 に「インシデントへの適用」を追記（CMP-261225-1240）。インシデントの一覧・詳細・コメントと、カテゴリ・保守予定の一覧から SYSTEM_ADMIN の素通しを撤去し、部外者と同一の応答にした。 |
 | 2026-12-24 | §3.6 に「お知らせへの適用」（CMP-261224-0723）を追加 |
 | 2026-12-23 | 担当スタッフの権限（`SERVE_AS_STAFF`）の付与者を、権限グループの規則（CMP-261211-1354。含む権限にかかわらず ADMIN だけ）に揃えた（マスター裁定。裁定 A「DEPUTY_ADMIN も割り当てられる」を置き換え）。 |
 | 2026-12-16 | 古い兼任前提の記述を整理（docs のみ）。§3.3.1（`AccessGuard` の `isScopeAdmin` 等の「SYSTEM_ADMIN もしくは」・委譲先の `isSystemAdmin` OR）、§3.5（BE の SYSTEM_ADMIN 通過・`roleName` が SYSTEM_ADMIN になる兼任者・シフトの兼任者）、§3.6 冒頭（兼任者の業務利用）を、旧設計の記録として注記し現行実装（Z-A PR3 で短絡撤去済み）の事実に合わせた。実装が今もそうである事実の記述は残した。 |

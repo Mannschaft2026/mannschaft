@@ -25,7 +25,7 @@ import java.util.UUID;
  * F09.16 見守り委員による訪問記録。
  *
  * <p>F04.10 committee_members.role=WATCHER の委員が訪問結果を入力する。
- * MONITORING_CONSENT 同意者のみが対象（{@code consent_covenant_id} で F09.15 succession_covenants と紐付け）。</p>
+ * 有効な MONITORING_CONSENT 誓約があれば {@code consent_covenant_id} で F09.15 succession_covenants と紐付ける。</p>
  *
  * <p>{@code considerationMemoEncrypted} は {@link EncryptedStringConverter} により AES-256-GCM で透過暗号化される。</p>
  *
@@ -53,8 +53,8 @@ public class MonitoringCommitteeVisit extends UuidV7Entity {
     @Column(name = "resident_registry_id", nullable = false)
     private Long residentRegistryId;
 
-    /** 訪問対象ユーザー（クロスドメイン弱参照・FK なし） */
-    @Column(name = "subject_user_id", nullable = false)
+    /** 訪問対象ユーザー（クロスドメイン弱参照・FK なし）。アカウントを持たない居住者は null */
+    @Column(name = "subject_user_id")
     private Long subjectUserId;
 
     /** F04.10 committees.id（クロスドメイン弱参照・FK なし） */

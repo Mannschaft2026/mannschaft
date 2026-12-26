@@ -75,6 +75,15 @@ describe('pages/organizations/[slug]/forms/index.vue — 取得失敗時のエ�
     expect(listTemplates).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-testid="forms-list-error-state"]').exists()).toBe(false)
   })
+
+  it('FI-004: 404/403 の失敗でも再試行できる', async () => {
+    for (const statusCode of [404, 403]) {
+      listTemplates.mockReset().mockRejectedValue({ statusCode })
+      const wrapper = await mountSuspended(OrgFormsIndexPage)
+      await flushMicrotasks()
+      expect(wrapper.find('[data-testid="forms-list-error-state-retry"]').exists()).toBe(true)
+    }
+  })
 })
 
 async function flushMicrotasks() {

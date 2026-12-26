@@ -20,7 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *   <li>サポーター（REAL_NAME mode）→ realNameSnapshot または fullName + 実アバター + 所属表示</li>
  *   <li>メンバー / 本人 / システム管理者 → realNameSnapshot または fullName + 実アバター + 所属表示</li>
  *   <li>MINOR 上書きルール → 閲覧者ステータスにかかわらず汎用ラベル「投稿者」</li>
- *   <li>退会済みユーザー → 「退会済みユーザー」ラベル</li>
+ *   <li>退会済みユーザー → 「名無しさん」ラベル</li>
  *   <li>display_name が NULL → §4.6.4 フォールバック {@code 匿名のユーザー#XXXXX}</li>
  *   <li>fallback shortHash の決定論性（同一 userId で同じ値）</li>
  * </ul>
@@ -28,7 +28,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("IdentityVisibilityResolver Phase 2 仕様")
 class IdentityVisibilityResolverTest {
 
-    private final IdentityVisibilityResolver resolver = new IdentityVisibilityResolver();
+    private final IdentityVisibilityResolver resolver = createResolver();
+
+    private static IdentityVisibilityResolver createResolver() {
+        var gate = org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeGate.class);
+        org.mockito.Mockito.when(gate.isOpen()).thenReturn(true);
+        var messages = new org.springframework.context.support.ResourceBundleMessageSource();
+        messages.setBasename("messages");
+        messages.setDefaultEncoding("UTF-8");
+        return new IdentityVisibilityResolver(gate, new com.mannschaft.app.common.i18n.WithdrawnAuthorLabel(messages));
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void setJapaneseLocale() {
+        org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.JAPANESE);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void resetLocale() {
+        org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+    }
 
     /** Phase 2 テスト用: displayName のみ、fullName=null、minor=false */
     private static final PostAuthor SAMPLE_AUTHOR = PostAuthor.ofPhase1(
@@ -39,6 +58,27 @@ class IdentityVisibilityResolverTest {
     private static final ScopeRef TEAM_SCOPE = ScopeRef.ofTeam(100L);
     private static final ScopeSettings DISPLAY_NAME_MODE = ScopeSettings.defaultDisplayName();
     private static final ScopeSettings REAL_NAME_MODE = new ScopeSettings(NameDisclosureMode.REAL_NAME);
+
+    @Test
+    @DisplayName("退会した公開記事の作者は閲覧言語の共通匿名名と汎用アバターを返す")
+    void withdrawnAuthor_usesLocalizedAnonymousName() {
+        var names = java.util.Map.of("ja", "名無しさん", "en", "Anonymous", "de", "Anonym",
+                "es", "Anónimo", "ko", "익명", "zh", "匿名用户");
+        try {
+            names.forEach((language, name) -> {
+                org.springframework.context.i18n.LocaleContextHolder.setLocale(java.util.Locale.forLanguageTag(language));
+                DisplayIdentity identity = resolver.resolveIdentityForViewer(
+                        PostAuthor.ofPhase1(null, null, null, null), ViewerContext.anonymous(),
+                        TEAM_SCOPE, DISPLAY_NAME_MODE);
+                assertThat(identity.displayLabel()).isEqualTo(name);
+                assertThat(identity.avatarUrl()).isEqualTo(DisplayIdentity.ANONYMOUS_AVATAR_URL);
+                assertThat(identity.anonymized()).isTrue();
+                assertThat(identity.teamAffiliationVisible()).isFalse();
+            });
+        } finally {
+            org.springframework.context.i18n.LocaleContextHolder.resetLocaleContext();
+        }
+    }
 
     @Test
     @DisplayName("未ログイン: 汎用ラベル『投稿者』+ 汎用アバター + 所属非表示 + anonymized=true")
@@ -191,7 +231,7 @@ class IdentityVisibilityResolverTest {
     }
 
     @Test
-    @DisplayName("退会済みユーザー: authorId=null → 『退会済みユーザー』ラベル")
+    @DisplayName("退会済みユーザー: authorId=null → 『名無しさん』ラベル")
     void anonymizedAuthor_returnsWithdrawnLabel() {
         PostAuthor withdrawnAuthor = PostAuthor.ofPhase1(null, null, null, null);
         ViewerContext memberViewer = new ViewerContext(
@@ -200,7 +240,7 @@ class IdentityVisibilityResolverTest {
         DisplayIdentity identity = resolver.resolveIdentityForViewer(
                 withdrawnAuthor, memberViewer, TEAM_SCOPE, DISPLAY_NAME_MODE);
 
-        assertThat(identity.displayLabel()).isEqualTo("退会済みユーザー");
+        assertThat(identity.displayLabel()).isEqualTo("名無しさん");
         assertThat(identity.anonymized()).isTrue();
     }
 
@@ -436,7 +476,7 @@ class IdentityVisibilityResolverTest {
     }
 
     @Test
-    @DisplayName("退会済みユーザー: authorId=0 はセンチネル値として「退会済みユーザー」ラベル")
+    @DisplayName("退会済みユーザー: authorId=0 はセンチネル値として「名無しさん」ラベル")
     void anonymizedAuthorWithZeroId_returnsWithdrawnLabel() {
         PostAuthor withdrawnAuthor = new PostAuthor(0L, null, null, null, null, false);
         ViewerContext memberViewer = new ViewerContext(
@@ -445,7 +485,7 @@ class IdentityVisibilityResolverTest {
         DisplayIdentity identity = resolver.resolveIdentityForViewer(
                 withdrawnAuthor, memberViewer, TEAM_SCOPE, DISPLAY_NAME_MODE);
 
-        assertThat(identity.displayLabel()).isEqualTo("退会済みユーザー");
+        assertThat(identity.displayLabel()).isEqualTo("名無しさん");
         assertThat(identity.anonymized()).isTrue();
         // 退会済みユーザーのアバターは汎用アバター
         assertThat(identity.avatarUrl()).isEqualTo(DisplayIdentity.ANONYMOUS_AVATAR_URL);

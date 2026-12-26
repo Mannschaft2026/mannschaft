@@ -39,15 +39,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * CMP-261218-1621 PR2 試練: 公開記事（F19.1 {@code PublicPostQueryService} の一覧・詳細）で、退会受付中・パージ済み
- * （正の孤児 ID）の作者を「退会済みユーザー」固定で表示する（裁可 4）。
+ * （正の孤児 ID）の作者を「名無しさん」固定で表示する（裁可 4）。
  *
  * <p>現状は作者行が引けない（{@code UserEntity} の {@code @SQLRestriction("deleted_at IS NULL")}・物理削除）と
  * {@code PostAuthor(正の ID, null, 本名スナップショット, …)} になり、メンバー閲覧（実名表示経路）では本名スナップショットが、
  * スナップショットが無いと旧 ID 由来のハッシュ（{@code 匿名のユーザー#xxxx}）が出る。未ログイン・非メンバーには
- * 「投稿者」が出る。いずれも「退会済みユーザー」にそろえる（ID が null/0 の作者と同じ扱い）。</p>
+ * 「投稿者」が出る。いずれも「名無しさん」にそろえる（ID が null/0 の作者と同じ扱い）。</p>
  *
  * <ul>
- *   <li>AC-5: 受付中・パージ済みの作者は「退会済みユーザー」固定。本名スナップショット・旧 ID 由来ハッシュを出さない。
+ *   <li>AC-5: 受付中・パージ済みの作者は「名無しさん」固定。本名スナップショット・旧 ID 由来ハッシュを出さない。
  *       閲覧者は未ログイン・非所属・メンバー（チーム ADMIN＝実名表示経路）・SYSTEM_ADMIN。</li>
  *   <li>AC-7: 全作者 null のページで {@code Map.of().get(null)} の NPE（PublicPostQueryService の bulkLoadAuthors の
  *       空 Map）により 500 になる不具合を直す。全 0・全退会者・混在ページも 200。</li>
@@ -63,12 +63,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @DisplayName("CMP-261218-1621 PR2 公開記事の退会者の作者表示（試練）")
 class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
 
-    private static final String WITHDRAWN_LABEL = "退会済みユーザー";
+    private static final String WITHDRAWN_LABEL = "名無しさん";
     private static final String SNAPSHOT_NAME = "退会前本名スナップ";
     private static final String CURRENT_NAME_LAST = "退会者姓";
     private static final Pattern USERS_SELECT = Pattern.compile("(?is)\\bselect\\b.*\\bfrom\\s+`?users`?\\b");
 
-    /** 退会状態（ID 0 は従来から「退会済みユーザー」のため、正の孤児 ID の2形態を主対象とする）。 */
+    /** 退会状態（ID 0 は従来から「名無しさん」のため、正の孤児 ID の2形態を主対象とする）。 */
     enum Withdrawn { DELETED_AT, PURGED }
 
     @Autowired private MockMvc mockMvc;
@@ -106,7 +106,7 @@ class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(Withdrawn.class)
-    @DisplayName("AC-5: チームの公開一覧・詳細で、退会者の作者はどの閲覧者にも「退会済みユーザー」固定（本名スナップショット・旧 ID ハッシュを出さない）")
+    @DisplayName("AC-5: チームの公開一覧・詳細で、退会者の作者はどの閲覧者にも「名無しさん」固定（本名スナップショット・旧 ID ハッシュを出さない）")
     void ac5_チーム公開記事の退会者表示(Withdrawn state) throws Exception {
         Long withdrawn = withdrawnAuthor(state);
         BlogPostEntity post = savePost(teamId, null, withdrawn, SNAPSHOT_NAME);
@@ -153,7 +153,7 @@ class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════ AC-7 ═════════════════════════
 
     @Test
-    @DisplayName("AC-7: 全作者 null の公開一覧は 200（Map.of().get(null) の NPE で 500 にしない）で全員「退会済みユーザー」")
+    @DisplayName("AC-7: 全作者 null の公開一覧は 200（Map.of().get(null) の NPE で 500 にしない）で全員「名無しさん」")
     void ac7_全作者nullの公開一覧() throws Exception {
         savePost(teamId, null, null, null);
         savePost(teamId, null, null, null);
@@ -169,7 +169,7 @@ class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC-7: 全 0・全退会者・重複 ID・有効作者との混在ページも 200 で、欠落作者だけ「退会済みユーザー」")
+    @DisplayName("AC-7: 全 0・全退会者・重複 ID・有効作者との混在ページも 200 で、欠落作者だけ「名無しさん」")
     void ac7_混在ページ() throws Exception {
         Long deleted = withdrawnAuthor(Withdrawn.DELETED_AT);
         Long purged = withdrawnAuthor(Withdrawn.PURGED);
@@ -190,7 +190,7 @@ class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════ AC-8 ═════════════════════════
 
     @Test
-    @DisplayName("AC-8: 退会受付で「退会済みユーザー」→ 取消で本名に戻る → 再退会で再び「退会済みユーザー」（メンバー閲覧）")
+    @DisplayName("AC-8: 退会受付で「名無しさん」→ 取消で本名に戻る → 再退会で再び「名無しさん」（メンバー閲覧）")
     void ac8_受付取消再退会() throws Exception {
         Long author = saveUser("cycle", "周期", "作者");
         BlogPostEntity post = savePost(teamId, null, author, null);
@@ -242,7 +242,7 @@ class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
                 if (viewer != null) {
                     request.with(user(viewer.toString()));
                 }
-                assertThat(mockMvc.perform(request).andReturn().getResponse().getStatus())
+                assertThat(mockMvc.perform(request.locale(java.util.Locale.JAPANESE)).andReturn().getResponse().getStatus())
                         .as("詳細 post=" + post.getId() + " viewer=" + viewer).isEqualTo(404);
             }
         }
@@ -289,7 +289,7 @@ class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
 
     private Measured measure(MockHttpServletRequestBuilder request) throws Exception {
         try (var capture = SqlIntentCounter.captureCurrentThread()) {
-            MvcResult result = mockMvc.perform(request.with(user(memberViewerId.toString()))).andReturn();
+            MvcResult result = mockMvc.perform(request.locale(java.util.Locale.JAPANESE).with(user(memberViewerId.toString()))).andReturn();
             assertThat(result.getResponse().getStatus()).as("計測対象は 200 body=%s",
                     result.getResponse().getContentAsString()).isEqualTo(200);
             List<String> users = capture.capturedSqls().stream().filter(s -> USERS_SELECT.matcher(s).find()).toList();
@@ -314,7 +314,7 @@ class PublicPostWithdrawnAuthorIT extends AbstractMySqlIntegrationTest {
         if (viewer != null) {
             request.with(user(viewer.toString()));
         }
-        MvcResult result = mockMvc.perform(request).andReturn();
+        MvcResult result = mockMvc.perform(request.locale(java.util.Locale.JAPANESE)).andReturn();
         assertThat(result.getResponse().getStatus())
                 .as("200 を期待 viewer=%s body=%s", viewer, result.getResponse().getContentAsString()).isEqualTo(200);
         return objectMapper.readTree(result.getResponse().getContentAsString());

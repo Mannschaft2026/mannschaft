@@ -5,13 +5,27 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.Arrays;
 
 /** 旧照合鍵の DB アカウントに書込み権・残存接続・再接続経路がないことを確認する。 */
 public final class UserEmailRotationCoordinator {
+    /**
+     * 切断・ログイン拒否・KILL された接続が PROCESSLIST から消えるまで待つ上限。
+     * MySQL はクライアントへ切断やエラーを返した後にサーバー側のスレッドを片付けるため、
+     * 片付け途中のスレッドが同じ USER のまま一瞬残る（負荷が高いほど長い）。
+     */
+    static final Duration DEFAULT_DISCONNECT_GRACE = Duration.ofSeconds(3);
+    private static final long POLL_INTERVAL_MILLIS = 50;
+
     private UserEmailRotationCoordinator() { }
 
     public static void requireOldWriterStopped(Connection connection, String oldUser, String oldHost) throws SQLException {
+        requireOldWriterStopped(connection, oldUser, oldHost, DEFAULT_DISCONNECT_GRACE);
+    }
+
+    static void requireOldWriterStopped(Connection connection, String oldUser, String oldHost, Duration disconnectGrace)
+            throws SQLException {
         if (oldUser == null || !oldUser.matches("[A-Za-z0-9_$.-]{1,32}")
                 || oldHost == null || !oldHost.matches("[A-Za-z0-9.%:_-]{1,255}")) {
             throw new IllegalArgumentException("旧 writer の識別子が不正です");
@@ -47,14 +61,7 @@ public final class UserEmailRotationCoordinator {
                 }
             }
         }
-        try (PreparedStatement s = connection.prepareStatement(
-                "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER = ?")) {
-            s.setString(1, oldUser);
-            try (ResultSet r = s.executeQuery()) {
-                r.next();
-                if (r.getLong(1) != 0) throw new IllegalStateException("旧 writer の接続が残っています");
-            }
-        }
+        requireNoOldWriterSession(connection, oldUser, disconnectGrace);
         if (!locked) {
             throw new IllegalStateException("旧 writer の再接続が可能です");
         }
@@ -111,6 +118,35 @@ public final class UserEmailRotationCoordinator {
             }
         }
         if (!schemaGrant) throw new IllegalStateException("現行 writer のスキーマ権限を確認できません");
+    }
+
+    /**
+     * 旧 writer のスレッドが PROCESSLIST から消えたことを確認する。1件でも見えている間は通さない。
+     * 切断済みで片付け途中のスレッドは生きた接続と見分けられない（close 直後は Sleep のまま残る）ため、
+     * 上限まで消えるのを待ち、それでも残る接続を残存接続として拒否する。
+     */
+    private static void requireNoOldWriterSession(Connection connection, String oldUser, Duration grace)
+            throws SQLException {
+        long deadline = System.nanoTime() + grace.toNanos();
+        try (PreparedStatement s = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE USER = ?")) {
+            s.setString(1, oldUser);
+            while (true) {
+                try (ResultSet r = s.executeQuery()) {
+                    r.next();
+                    if (r.getLong(1) == 0) return;
+                }
+                if (System.nanoTime() - deadline >= 0) {
+                    throw new IllegalStateException("旧 writer の接続が残っています");
+                }
+                try {
+                    Thread.sleep(POLL_INTERVAL_MILLIS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("旧 writer の接続確認が中断されました", e);
+                }
+            }
+        }
     }
 
     private static void requireProcessVisibility(Connection connection) throws SQLException {

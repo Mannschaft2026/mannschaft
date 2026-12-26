@@ -35,7 +35,7 @@ class IdentityVisibilityResolverClosureTest {
         ExtendedScopeGate gate = mock(ExtendedScopeGate.class);
         when(gate.isOpen()).thenReturn(open);
         when(gate.isClosed()).thenReturn(!open);
-        return new IdentityVisibilityResolver(gate);
+        return new IdentityVisibilityResolver(gate, mock(com.mannschaft.app.common.i18n.WithdrawnAuthorLabel.class));
     }
 
     private static DisplayIdentity resolve(IdentityVisibilityResolver resolver, PostAuthor author,
@@ -132,7 +132,7 @@ class IdentityVisibilityResolverClosureTest {
     @Test
     @DisplayName("閉鎖判定を持たない既定構成（単体試験用）は従来どおり支援者に開示する")
     void 既定構成は従来どおり() {
-        DisplayIdentity identity = resolve(new IdentityVisibilityResolver(), AUTHOR,
+        DisplayIdentity identity = resolve(resolverWithGate(true), AUTHOR,
                 ViewerContext.supporter(SUPPORTER_ID, Set.of(TEAM_ID)), NameDisclosureMode.DISPLAY_NAME);
 
         assertThat(identity.displayLabel()).isEqualTo("やまだ");
