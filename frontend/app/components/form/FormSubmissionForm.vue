@@ -100,37 +100,46 @@ function validateFields(): boolean {
   return true
 }
 
-watch(
-  () => [props.visible, props.templateId],
-  async ([visible]) => {
-    if (visible) {
-      loading.value = true
-      try {
-        const res = await formApi.getTemplate(props.scopeType, props.scopeId, props.templateId)
-        template.value = res.data
-        initFieldValues(res.data.fields ?? [])
+/** 後から始めた読み込みだけを反映する（閉じて別のテンプレートを開いた直後の、遅い応答の上書きを防ぐ）。 */
+let loadSeq = 0
 
-        if (props.submissionId) {
-          const subRes = await formApi.getSubmission(
-            props.scopeType,
-            props.scopeId,
-            props.submissionId,
-          )
-          for (const val of subRes.data.values) {
-            fieldValues.value[val.fieldKey] = {
-              textValue: val.textValue ?? '',
-              numberValue: val.numberValue ?? null,
-              dateValue: parseDatePickerDate(val.dateValue),
-            }
+watch(
+  () => [props.visible, props.templateId] as const,
+  async ([visible]) => {
+    if (!visible) return
+    const seq = ++loadSeq
+    // 取得に失敗しても前のテンプレートを出したままにしない
+    template.value = null
+    loading.value = true
+    try {
+      const res = await formApi.getTemplate(props.scopeType, props.scopeId, props.templateId)
+      if (seq !== loadSeq) return
+      template.value = res.data
+      initFieldValues(res.data.fields ?? [])
+
+      if (props.submissionId) {
+        const subRes = await formApi.getSubmission(
+          props.scopeType,
+          props.scopeId,
+          props.submissionId,
+        )
+        if (seq !== loadSeq) return
+        for (const val of subRes.data.values) {
+          fieldValues.value[val.fieldKey] = {
+            textValue: val.textValue ?? '',
+            numberValue: val.numberValue ?? null,
+            dateValue: parseDatePickerDate(val.dateValue),
           }
         }
-      } catch {
-        notification.error(t('forms.load_template_failed'))
-      } finally {
-        loading.value = false
       }
+    } catch {
+      if (seq === loadSeq) notification.error(t('forms.load_template_failed'))
+    } finally {
+      if (seq === loadSeq) loading.value = false
     }
   },
+  // 画面はカードを押した時点で visible=true のまま新規マウントするため、初回も読み込む
+  { immediate: true },
 )
 
 function initFieldValues(fields: FormFieldResponse[]) {

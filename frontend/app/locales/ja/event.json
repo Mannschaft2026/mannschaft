@@ -151,6 +151,123 @@
       "notify_guardians_toggle": "保護者にも通知する",
       "dismissed_at": "解散済み（{sentAt} 送信）",
       "unsent_warning": "「{eventName}」が終了しましたが、解散通知が未送信です。"
+    },
+    "page": {
+      "title": "イベント",
+      "create": "イベント作成",
+      "edit_title": "イベントを編集",
+      "unnamed": "イベント #{id}",
+      "load_failed": "イベント情報の取得に失敗しました",
+      "delete_confirm": "このイベントを削除しますか？",
+      "deleted": "イベントを削除しました",
+      "delete_failed": "削除に失敗しました",
+      "updated": "イベントを更新しました",
+      "created": "イベントを作成しました",
+      "people": "{count}名",
+      "yes": "はい",
+      "no": "いいえ",
+      "all": "全て",
+      "field": {
+        "name": "イベント名",
+        "name_placeholder": "イベントのタイトル",
+        "name_required": "イベント名は必須です",
+        "slug": "スラッグ",
+        "slug_placeholder": "URL用の識別子（任意）",
+        "summary": "概要",
+        "summary_placeholder": "イベントの概要説明",
+        "venue": "会場",
+        "venue_name": "会場名",
+        "venue_name_placeholder": "開催場所",
+        "venue_address": "会場住所",
+        "address_placeholder": "住所",
+        "registration_starts_at": "受付開始日時",
+        "registration_ends_at": "受付終了日時",
+        "capacity": "定員",
+        "no_limit": "制限なし",
+        "requires_approval": "承認制"
+      },
+      "column": {
+        "status": "ステータス",
+        "participants": "参加者",
+        "registration_start": "受付開始",
+        "registration_end": "受付終了",
+        "created": "作成日",
+        "actions": "操作",
+        "type": "種別",
+        "checked_in_at": "チェックイン日時",
+        "note": "メモ",
+        "user_id": "ユーザーID",
+        "quantity": "数量",
+        "registered": "登録日",
+        "item_title": "タイトル",
+        "speaker": "登壇者",
+        "start": "開始",
+        "end": "終了",
+        "location": "場所",
+        "person_name": "氏名",
+        "answer": "回答",
+        "comment": "コメント",
+        "answered_at": "回答日時",
+        "checkin_count": "チェックイン数"
+      },
+      "tab": {
+        "checkins": "チェックイン",
+        "timetable": "タイムテーブル"
+      },
+      "empty": {
+        "checkins": "チェックインはありません",
+        "participants": "参加者はいません",
+        "timetable": "タイムテーブルはありません",
+        "answers": "まだ回答がありません"
+      },
+      "action": {
+        "publish": "公開",
+        "close": "受付終了",
+        "reopen": "受付再開",
+        "cancel": "キャンセル"
+      },
+      "notice": {
+        "publish_confirm": "このイベントを公開しますか？",
+        "published": "イベントを公開しました",
+        "publish_failed": "公開に失敗しました",
+        "cancel_confirm": "このイベントをキャンセルしますか？",
+        "cancelled": "イベントをキャンセルしました",
+        "cancel_failed": "キャンセルに失敗しました",
+        "registration_closed": "受付を終了しました",
+        "close_failed": "受付終了に失敗しました",
+        "registration_reopened": "受付を再開しました",
+        "reopen_failed": "受付再開に失敗しました",
+        "approved": "参加を承認しました",
+        "approve_failed": "承認に失敗しました",
+        "rejected": "参加を拒否しました",
+        "reject_failed": "拒否に失敗しました",
+        "answer_failed": "回答の送信に失敗しました",
+        "reminded": "主催者に{count}回リマインド済み"
+      },
+      "status": {
+        "DRAFT": "下書き",
+        "PUBLISHED": "公開中",
+        "REGISTRATION_OPEN": "受付中",
+        "REGISTRATION_CLOSED": "受付終了",
+        "IN_PROGRESS": "開催中",
+        "COMPLETED": "終了",
+        "CANCELLED": "キャンセル",
+        "CLOSED": "終了"
+      },
+      "registration_status": {
+        "PENDING": "保留中",
+        "APPROVED": "承認済",
+        "REJECTED": "拒否",
+        "CANCELLED": "キャンセル",
+        "WAITLISTED": "キャンセル待ち"
+      },
+      "checkin_type": {
+        "STAFF_SCAN": "スタッフ読み取り",
+        "SELF": "セルフ",
+        "ROLL_CALL": "点呼",
+        "ROLL_CALL_BATCH": "一括点呼",
+        "PROXY": "代理"
+      }
     }
   }
 }
