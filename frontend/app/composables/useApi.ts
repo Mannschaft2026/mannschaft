@@ -1,4 +1,5 @@
 import { ofetch } from 'ofetch'
+import { unprocessedRequestError } from '~/utils/loadError'
 import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/authSessionContext'
 import { resolveApiBaseUrl } from '~/composables/useApiBaseUrl'
 import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
@@ -316,7 +317,7 @@ export function useApi() {
     onRequest({ options }) {
       const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot }
       meta._authSessionSnapshot ??= session.capture()
-      if (!session.current(meta._authSessionSnapshot) || options.signal?.aborted) throw new Error('AUTH_SESSION_CHANGED')
+      if (!session.current(meta._authSessionSnapshot) || options.signal?.aborted) throw unprocessedRequestError('AUTH_SESSION_CHANGED')
       // CMP-261113-1507: BE は未ログイン時に Accept-Language でエラー文言の言語を決める（ログイン済みは users.locale 優先）。
       // 送らないとブラウザ既定（SSR ではサーバー側の値）に倒れて画面とエラー文言の言語が食い違うため、
       // 現在の UI 言語を全リクエストに付ける。呼び出し側が明示した値は上書きしない。
@@ -367,7 +368,11 @@ export function useApi() {
     async onResponseError({ options, request, response }) {
       const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot }
       const snapshot = meta._authSessionSnapshot
-      if (!snapshot || !session.current(snapshot) || options.signal?.aborted) throw new Error('AUTH_SESSION_CHANGED')
+      if (!snapshot || !session.current(snapshot) || options.signal?.aborted) {
+        // 4xx（408 を除く）の応答なら、サーバーは処理していない。5xx・408 は処理したかもしれない。
+        const rejected = response.status >= 400 && response.status < 500 && response.status !== 408
+        throw rejected ? unprocessedRequestError('AUTH_SESSION_CHANGED') : new Error('AUTH_SESSION_CHANGED')
+      }
       // 401: Refresh Token ローテーション
       // バックエンドは未認証リクエストに必ず 401 を返す（SecurityConfig.exceptionHandling 参照）。
       if (response.status === 401) {
@@ -378,7 +383,7 @@ export function useApi() {
 
         if (authStore.user) {
           const result = await performTokenRefresh(config, authStore)
-          if (!session.current(snapshot) || options.signal?.aborted || result === 'session_changed') throw new Error('AUTH_SESSION_CHANGED')
+          if (!session.current(snapshot) || options.signal?.aborted || result === 'session_changed') throw unprocessedRequestError('AUTH_SESSION_CHANGED')
           if (result === 'auth_failed') {
             // refresh_token が無効な本物の認証失敗。ログアウトして /login へ誘導する。
             // 先回りリフレッシュ経路（armProactiveRefresh の fire）と同じ single-flight ヘルパーを

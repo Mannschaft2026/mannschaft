@@ -4,7 +4,7 @@ import { useTeamMembers } from '~/composables/team/useTeamMembers'
 import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composables/usePermissionCatalogApi'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
-import { groupListScopes, observeGroupList, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { permissionLabel } from '~/utils/permissionLabel'
@@ -130,10 +130,6 @@ const roleOptions = computed(() => [
 let requestSeq = 0
 const flight = usePageFlight()
 const { saving, inputsLocked, dialogVisible, whileSaving } = useSavingDialog(flight, visible)
-/** このダイアログが内容を変える一覧のスコープ。 */
-function listScopes() {
-  return groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug)
-}
 const writes = useViewWriteOperations({
   flight,
   // 入力中の一覧・カタログ（対象と権限の選択肢）の取り直し。
@@ -144,7 +140,7 @@ const writes = useViewWriteOperations({
     return 'applied'
   },
   scope: () => scope(),
-  listScopes,
+  listScopes: () => groupListScopes(props.scopeType ?? 'team', props.teamId, props.teamSlug),
 })
 useInputRegistration(() => visible.value)
 function scope(): ViewScope | null {
@@ -501,7 +497,7 @@ async function save() {
   const fetchGroups = props.fetchGroups ?? (() => scopeApi.getPermissionGroupsWithView(teamSlug))
   /** 更新は権限を全置換するので、編集を始めた値のままであることを送る直前に確かめる。 */
   async function verifyUnchanged(id: number) {
-    const latest = await scopeFetch(() => observeGroupList(listScopes(), fetchGroups), leftScope())
+    const latest = await scopeFetch(fetchGroups, leftScope())
     // 表示版が違えば内容を比べられない。送るまでに開閉が戻ると BE の照合を通ってしまうので、ここで止める。
     if (latest.view !== view) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === id)

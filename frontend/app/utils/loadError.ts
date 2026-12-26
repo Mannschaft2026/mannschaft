@@ -73,10 +73,27 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
 }
 
 /**
- * 送った書き込みの結果が分からないか（反映されたかもしれない）。応答が無い・タイムアウト・5xx・HTTP 応答を持たない
- * 例外が当てはまる。4xx は確定した拒否（反映されていない）。
+ * `useApi` が認証の段階で投げる例外のうち、401 の後（再送していない）にしか出ないもの。サーバーは要求を処理していない。
+ */
+const REJECTED_AUTH_MESSAGES = ['token_refresh_failed', 'token_refresh_transient', 'not_authenticated']
+
+/**
+ * サーバーが要求を処理していないと分かる例外を作る（同じ文言が、処理したかもしれない場面でも出る場合に区別する印）。
+ */
+export function unprocessedRequestError(message: string): Error {
+  return Object.assign(new Error(message), { unprocessed: true })
+}
+
+/**
+ * 送った書き込みの結果が分からないか（サーバーが受け付けたかもしれないか）。応答が無い・タイムアウト・408・5xx・
+ * HTTP 応答を持たない例外が当てはまる。4xx は確定した拒否、401 の後の認証更新の失敗と `unprocessedRequestError` は
+ * 未処理で、どちらも反映されていない。読み込みの失敗の判定（`isTransientLoadError`）とは目的が違うので、流用しない。
  */
 export function isUnknownWriteOutcome(error: unknown): boolean {
+  if (error && typeof error === 'object') {
+    const { message, unprocessed } = error as { message?: string, unprocessed?: boolean }
+    if (unprocessed || REJECTED_AUTH_MESSAGES.includes(message ?? '')) return false
+  }
   const status = getLoadErrorHttpStatus(error)
   return status === undefined || status === 408 || status >= 500
 }

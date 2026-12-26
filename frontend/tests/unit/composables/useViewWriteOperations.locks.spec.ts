@@ -10,7 +10,8 @@ import { flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import {
-  observeGroupList,
+  confirmAdopted,
+  nextLoadTick,
   resetViewWriteLocks,
   useViewWriteOperations,
   viewTargetKeys,
@@ -195,7 +196,7 @@ describe('再同期だけで終わる操作は、知らせる', () => {
   })
 })
 
-describe('結果待ちの印は、書き込みより後に始めた一覧の取得で解消する', () => {
+describe('結果待ちの印は、書き込みより後に始めた取得の応答を採用したら解消する', () => {
   const scopes = ['team#1:groups']
   async function mountListed() {
     let writes!: Writes
@@ -219,17 +220,10 @@ describe('結果待ちの印は、書き込みより後に始めた一覧の取�
     ['書き込みの前に始めた取得', scopes, true, 1],
   ] as const)('%s', async (_, fetched, startedBefore, writesSent) => {
     const writes = await mountListed()
-    let answer!: () => void
-    const early = startedBefore ? observeGroupList([...fetched], () => new Promise<void>((resolve) => { answer = resolve })) : null
+    const early = startedBefore ? nextLoadTick() : null
     await writes.run(request('write', 'unknown'))
     await settle()
-    if (early) {
-      answer()
-      await early
-    }
-    else {
-      await observeGroupList([...fetched], async () => {})
-    }
+    confirmAdopted([...fetched], early ?? nextLoadTick())
     await writes.run(request('write', 'success'))
     expect(sent).toHaveBeenCalledTimes(writesSent)
   })

@@ -219,17 +219,15 @@ function sweep(key: string): void {
   if (!lock.stale || lock.owner?.disposed || (!lock.holdsValue && lock.owner?.left(key))) unlock(key)
 }
 /**
- * 権限グループの一覧の取得はすべてこれを通す（画面の読み込み・再試行・自動の取り直し・ダイアログ・送る直前の照合）。
- * 取得に成功すれば、同じ一覧を変えた書き込みのうち、この取得を始める前に終わったものの結果待ちの印を解消する。
+ * 画面が権限グループの一覧の応答を採用した（要求番号・世代・表示版の検査をすべて通して表示に反映した）ときにだけ呼ぶ。
+ * 同じ一覧を変えた書き込みのうち、その応答の取得を始める（`started`。`nextLoadTick`）前に終わったものの結果待ちの印を
+ * 解消する。取得に成功しただけの応答（捨てた応答・送る直前の照合）では呼ばない。
  */
-export async function observeGroupList<T>(scopes: string[], fetch: () => Promise<T>): Promise<T> {
-  const started = nextLoadTick()
-  const result = await fetch()
+export function confirmAdopted(scopes: string[], started: number): void {
   for (const key of [...unconfirmedKeys]) {
     const lock = locks.get(key)
     if (lock && !writingKeys.has(key) && started > lock.mark && lock.lists.some(scope => scopes.includes(scope))) confirmReloaded(key)
   }
-  return result
 }
 /** 書き込みより後の内容を読めた。結果待ちの印を外し、値を持たないロックは役目を終える。 */
 function confirmReloaded(key: string): void {
@@ -461,6 +459,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
    * 失効した取得は、成否にかかわらず共有ロックを書き換えない（解除済みのロックを作り直さない）。
    * `fetcher` は呼び出し側が固定した文脈だけを読み、`mark` より後の内容を返す。
    * `isSuperseded`（対象の切替・閉じた）なら undefined を返し、取りに行かず、取った値も反映しない。
+   * null 以外を返すとロックを解除するので、`fetcher` は画面が採用しない応答には null を返す。
    */
   async function fetchLatest<T extends object>(
     key: string,

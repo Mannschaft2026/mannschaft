@@ -4,7 +4,7 @@ import { useTeamMembers, type TeamPermissionGroup } from '~/composables/team/use
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
-import { groupListScopes, observeGroupList, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
+import { groupListScopes, confirmAdopted, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
@@ -251,6 +251,8 @@ async function readTarget(context: MemberContext): Promise<TargetRead> {
 interface Snapshot {
   readonly groups: TeamPermissionGroup[]
   readonly target: TargetRead
+  /** 一覧の取得を始めた番号。 */
+  readonly listStarted: number
 }
 /**
  * 表示に要るものをすべて取る。表示版は一覧のもので、整合（後の要求が無い・表示版と現在の開閉）は呼び出し側の
@@ -262,21 +264,22 @@ async function readSnapshot(context: MemberContext, needsRow: boolean): Promise<
   await pendingScopeWrites(listScopes())
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
   // この取得を始めた後に終わる書き込みは、完了の通知（`refreshGroupList`）が取り直す。
-  const list = await getGroupList(scopeApi, context.teamSlug) as Viewed<{ data: TeamPermissionGroup[] }>
+  const pending = getGroupList(scopeApi, context.teamSlug)
+  const listStarted = listTick
+  const list = await pending as Viewed<{ data: TeamPermissionGroup[] }>
   const groups = list.data.data
   // ロールの不一致で選べないグループがあるなら、親の行が古くないかを確かめる（古いままだと選び直せない）。
   const mismatched = groups.some(g => g.targetRole !== context.roleName)
   const target: TargetRead = needsRow || mismatched ? await readTarget(context) : { kind: 'unread' }
-  return { view: list.view, data: { groups, target } }
+  return { view: list.view, data: { groups, target, listStarted } }
 }
 /** グループ一覧の GET を最後に始めた通し番号。書き込みの完了より後なら、その結果で足りる。 */
 let listTick = 0
 function getGroupList(api: typeof teamApi | typeof orgApi, teamSlug: string) {
   listTick = nextLoadTick()
   const type = api === orgApi ? 'organization' : 'team'
-  const scopes = listScopes()
   return scopeFetch<Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>>(
-    () => observeGroupList<Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>>(scopes, () => api.getPermissionGroupsWithView(teamSlug)), leftScope(type, teamSlug))
+    () => api.getPermissionGroupsWithView(teamSlug), leftScope(type, teamSlug))
 }
 
 /**
@@ -441,7 +444,8 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
       // この相手の保存がまだ終わっていなければ終わりを待つ。対象の行まで含めて全部取れたときだけロックを解く。
       const released = await writes.fetchLatest(context.lockKey, async () => {
         const fetched = await fetchAll()
-        return fetched?.data.target.kind === 'present' ? fetched : null
+        // 取得の間に親が行を渡し直した結果は採用しないので、ロックも解かない。
+        return fetched?.data.target.kind === 'present' && parentRowUnchanged() ? fetched : null
       }, superseded)
       if (released === undefined) return 'discarded'
     }
@@ -467,6 +471,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
       // 今回取らなければ、前に取った行を(親が渡し直していない間は)引き継ぐ。
       read: read.kind === 'unread' ? currentRead.value : { target: read, parentGeneration: generation.value },
     }
+    confirmAdopted(listScopes(), fetched.data.listStarted)
     if (read.kind === 'present') notifyIfParentStale(read.row, context.userId, parentNotified)
     baselineKey = baselineOf(context.roleName, basis)
     // 割当が分からない（null）のは「割当なし」ではない。分かるときだけ基準の選択を作る。
@@ -536,8 +541,12 @@ async function applyGroupList(mark: number) {
   }
   const scopeApi = context.scopeType === 'organization' ? orgApi : teamApi
   try {
-    const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(
-      () => getGroupList(scopeApi, context.teamSlug), superseded)
+    let started = 0
+    const response = await fetchConsistent<{ data: TeamPermissionGroup[] }>(() => {
+      const pending = getGroupList(scopeApi, context.teamSlug)
+      started = listTick
+      return pending
+    }, superseded)
     if (!response) return
     listStale.value = false
     const existing = new Set(response.data.data.map(g => g.id))
@@ -553,6 +562,7 @@ async function applyGroupList(mark: number) {
     snapshot.value = { ...previous, view: response.view, groups: response.data.data, assigned: kept }
     baselineKey = baselineOf(context.roleName, kept)
     removedNames.value = [...removedNames.value, ...gone]
+    confirmAdopted(listScopes(), started)
   }
   catch (error) {
     if (superseded()) return
@@ -749,7 +759,7 @@ async function save() {
       const [row, list] = await Promise.all([
         fetchMemberRow(context),
         scopeFetch<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(
-          () => observeGroupList<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(listScopes(), () => scopeApi.getPermissionGroupsWithView(context.teamSlug)),
+          () => scopeApi.getPermissionGroupsWithView(context.teamSlug),
           leftScope(context.scopeType, context.teamSlug)),
       ])
       if (list.view !== savedView) throw new ViewMismatchError()
