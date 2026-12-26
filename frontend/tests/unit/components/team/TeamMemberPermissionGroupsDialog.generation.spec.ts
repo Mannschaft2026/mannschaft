@@ -191,3 +191,63 @@ describe('作成・編集ダイアログ: 対象の切り替え × 前の対象�
     expect(server.writes.map(write => write.url)).toEqual(['/api/v1/teams/team-1/permission-groups/1'])
   })
 })
+
+/** 保存前の照合の GET が返らないまま開閉が切り替わっても、保存中のままにしない。 */
+describe('保存前の照合中の開閉の切り替え × 返らない照合', () => {
+  async function switchToClosed() {
+    server.view = 'CLOSED'
+    useFeatureFlagStore().closureState = 'closed'
+    await settle()
+  }
+
+  it.each(outcomes)('割当ダイアログ × 古い照合が%s: すぐ閉じられて保存し直せ、後の応答は何も変えない', async (outcome) => {
+    const w = await mountMemberDialog()
+    await tick(w)
+    const old = held()
+    server.holdGroups = old.promise
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    await switchToClosed()
+    expect(disabled(w, 'pg-assign-cancel')).toBe(false)
+    if (!(w.find('[data-testid="pg-check-3"]').element as HTMLInputElement).checked) await tick(w)
+    await w.find('[data-testid="pg-assign-submit"]').trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(1)
+    const shown = w.text()
+    if (outcome === '成功') old.answer()
+    if (outcome === '失敗') old.fail()
+    await settle()
+    expect(server.writes).toHaveLength(1)
+    expect(w.text()).toBe(shown)
+  })
+
+  it.each(outcomes)('作成・編集ダイアログ × 古い照合が%s: すぐ閉じられて保存し直せ、後の応答は何も変えない', async (outcome) => {
+    const group = () => ({ ...server.stored[2]!, createdAt: '2026-01-01T00:00:00' })
+    const w = await mountSuspended(TeamPermissionGroupFormDialog, {
+      props: { visible: true, teamSlug: 'team-1', teamId: 7, group: group(), groupsView: 'OPEN', generation: 1, canGrantAdminOnly: true },
+      global: { stubs: primeStubs },
+    })
+    await settle()
+    const old = held()
+    server.holdGroups = old.promise
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    await switchToClosed()
+    // 画面と同じく、親が一覧を取り直す。
+    await w.setProps({ groupsReloading: true })
+    await w.setProps({ group: group(), groupsView: 'CLOSED', generation: 2, groupsReloading: false })
+    await settle()
+    const button = (testid: string) => w.find(`[data-testid="${testid}"]`).element as HTMLButtonElement
+    expect(button('pf-cancel').disabled).toBe(false)
+    expect(button('pf-submit').disabled).toBe(false)
+    await w.find('[data-testid="pf-submit"]').trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(1)
+    const shown = w.text()
+    if (outcome === '成功') old.answer()
+    if (outcome === '失敗') old.fail()
+    await settle()
+    expect(server.writes).toHaveLength(1)
+    expect(w.text()).toBe(shown)
+  })
+})

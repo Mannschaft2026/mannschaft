@@ -238,10 +238,12 @@ function notifyIfParentStale(row: TargetRow, userId: number, alreadyNotified = f
  * （BE はページごとに所属を全件走査するので、全ページは順に取らない）。そのページに居ない・返らないときは null
  * （置き換え保存をさせない。親の一覧が更新されれば、開き直しで新しいページを取る）。
  */
-async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberContext) {
+/** `isLapsed` は、この取得を使う操作をやめた後か（やめた後の失敗は、画面に反映しない）。 */
+async function fetchMemberRow({ scopeType, teamSlug, userId, listPage }: MemberContext, isLapsed: () => boolean = () => false) {
   const scopeApi = scopeType === 'organization' ? orgApi : teamApi
   const res = await scopeFetch(
-    () => scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size }), leftScope(scopeType, teamSlug))
+    () => scopeApi.getMembers(teamSlug, { page: listPage.page, size: listPage.size }),
+    () => isLapsed() || leftScope(scopeType, teamSlug)())
   return res.data.find(m => m.userId === userId) ?? null
 }
 /**
@@ -406,7 +408,7 @@ function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadR
     if (latestIntent) carried = latestIntent
     else releaseCarried('discarded-by-user')
   }
-  quiet = saving.value && writes.notifiedReload()
+  quiet = writes.announcingReload() || (saving.value && writes.notifiedReload())
   startedTick = nextLoadTick()
   latest = fetchGroups(parentNotified, withRow)
   return latest
@@ -778,10 +780,10 @@ async function save() {
     // （読めなければ送らない）。
     verify: async (isLapsed) => {
       const [row, list] = await Promise.all([
-        fetchMemberRow(context),
+        fetchMemberRow(context, isLapsed),
         scopeFetch<Awaited<ReturnType<typeof scopeApi.getPermissionGroupsWithView>>>(
           () => scopeApi.getPermissionGroupsWithView(context.teamSlug),
-          leftScope(context.scopeType, context.teamSlug)),
+          () => isLapsed() || leftScope(context.scopeType, context.teamSlug)()),
       ])
       // 対象を切り替えた後は、今の対象の状態を書き換えない。
       if (isLapsed()) return

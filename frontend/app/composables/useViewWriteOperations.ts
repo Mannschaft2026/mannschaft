@@ -403,19 +403,26 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   let disposed = false
   const self: LockOwner = { disposed: false, left: key => !inCurrentScope(key) }
 
-  /** 対象の切り替えで失効する、送る前の照合。 */
-  const target = useGenerationActivity()
+  /** 送る前の待機。`expire` で解く。 */
+  const beforeSend = useGenerationActivity()
+  /** 対象の切り替え・スコープの離脱・破棄のたびに進む（待たずに続ける処理が、知らせる相手が残っているかを見る）。 */
+  let targetGeneration = 0
   /** スコープの切り替えで失効する、書き込みの後の取り直し。 */
   const scopeGeneration = useGenerationActivity()
 
-  /** 操作を今の画面のものでなくする（送る前の判定・応答の反映に使う）。 */
-  const expire = (): void => {
+  /**
+   * 送る前の操作を失効させる唯一の出口。送信の条件が崩れた・対象を切り替えた・閉じた・スコープを離れた・破棄の、
+   * どれもここを通し、送る前の待機を応答を待たずに解く。「保存中」が操作を止めてよいのは、送った書き込みが
+   * 応答待ちの間だけ。
+   */
+  function expire(): void {
     session++
+    beforeSend.cancel()
   }
-  /** 対象を切り替えた・閉じた。送る前の操作は、照合の応答を待たずにやめる。 */
+  /** 対象を切り替えた・閉じた。 */
   function invalidate(): void {
+    targetGeneration++
     expire()
-    target.cancel()
   }
 
   /**
@@ -428,6 +435,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   /** 直近の書き込みの結末が、開閉に由来する取り直しを知らせるか（画面は同じ取り直しを重ねて知らせない）。 */
   let reloadNotified = false
   const notifiedReload = (): boolean => reloadNotified
+  /** 送らずに止めた書き込みの、知らせ付きの取り直しが進行中か（保存状態は解いているので、別に持つ）。 */
+  let announcing = 0
+  const announcingReload = (): boolean => announcing > 0
 
   /** 古い操作の成功を反映する。どれかの入力中は、入力を消さないよう閉じた後に回す。 */
   function applyWhenIdle(apply: () => unknown, skipped: () => void): void {
@@ -449,6 +459,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   if (isClientRuntime()) {
     watch(currentScope, () => {
       scopeGeneration.cancel()
+      invalidate()
       for (const key of [...locks.keys()]) sweep(key)
     })
   }
@@ -638,17 +649,33 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
        * 送信前の中止（照合の失敗・不一致、前提の変化、画面の破棄）。開閉に由来すれば公開フラグと一覧を取り直し、
        * 操作が今も有効なら知らせて true を返す。
        */
-      async notSent(error: unknown): Promise<boolean> {
+      notSent(error: unknown, sameScope: () => boolean, onSuperseded: () => void): boolean {
         abort(hold === 'refetch' && error instanceof StaleBaselineError)
         if (!extendedScopeRejection(error)) return false
+        if (!isCurrent()) return false
         reloadNotified = true
         // 公開フラグの取り直しで始まる一覧の取り直しを、下の `reloadSince` が共有できる印（`failed` と同じ）。
         const since = loadTick
-        await refreshClosure()
-        await nextTick()
-        if (!isCurrent()) return false
-        warn(t('extended_scope.reloaded'))
-        if (currentScope() === scope) await scopeGeneration.until(options.reloadSince(since))
+        const failedFor = targetGeneration
+        // 何も送っていないので、取り直しは待たせない（待つ間も閉じられ、一覧が揃えば保存し直せる）。
+        const reload = async () => {
+          announcing++
+          try {
+            await refreshClosure()
+            await nextTick()
+            if (disposed || targetGeneration !== failedFor) return false
+            warn(t('extended_scope.reloaded'))
+            if (currentScope() === scope) await options.reloadSince(since)
+            return true
+          }
+          finally {
+            announcing--
+          }
+        }
+        void reload().then((announced) => {
+          // 知らせる前に対象を切り替えた・閉じた場合も、送らなかったことは知らせる。
+          if (!announced && sameScope()) onSuperseded()
+        }, (reason: unknown) => console.error('[view-write] 取り直しに失敗しました', reason))
         return true
       },
       /**
@@ -689,9 +716,16 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
    * （別のスコープへの切替・画面の破棄で反映しなかった場合を除く）。
    */
   async function resync(key: string): Promise<void> {
-    const result = await options.reloadSince(loadTick)
+    const startedFor = targetGeneration
+    let result: ReloadResult = 'failed'
+    try {
+      result = await options.reloadSince(loadTick)
+    }
+    catch (error) {
+      console.error('[view-write] 取り直しに失敗しました', error)
+    }
     if (result === 'applied') confirmReloaded(key)
-    if (disposed || result === 'discarded') return
+    if (disposed || targetGeneration !== startedFor || result === 'discarded') return
     warn(t(result === 'applied' ? 'extended_scope.resynced_retry' : 'extended_scope.resync_failed'))
   }
 
@@ -704,7 +738,8 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const blocked = !isClientRuntime() || disposed || sending === null || isWriting(request.target)
     // 前の書き込みの結果をまだ確かめられていない対象は、送らずに取り直す。
     if (!blocked && unconfirmedKeys.has(request.target)) {
-      await resync(request.target)
+      // 何も送らないので、取り直しを待たせない。
+      void resync(request.target)
       request.onFinish?.()
       return
     }
@@ -749,10 +784,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     reloadNotified = false
     try {
       if (request.verify) {
-        let lapsed = false
-        const verified = await target.until(request.verify(() => lapsed)).finally(stop)
-        lapsed = verified === LAPSED
-        if (lapsed) throw new AbandonedWriteError()
+        const verifying = session
+        // 待ち受けを先に始める（照合の開始と同時に失効しても取りこぼさない）。
+        const verified = beforeSend.until(Promise.resolve().then(() => request.verify!(() => session !== verifying)))
+        if (await verified.finally(stop) === LAPSED) throw new AbandonedWriteError()
       }
       stop()
       // 送る直前の唯一の判定。照合の間に画面の破棄・`invalidate`・前提の変化があれば送らない
@@ -770,7 +805,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         phase = unknown ? 'unknown' : 'settled'
         row?.(unknown)
       }
-      if (!await (sent ? operation.failed(error) : operation.notSent(error)) && sameScope()) request.onFailure(operation.isCurrent(), error)
+      const handled = sent
+        ? await operation.failed(error)
+        : operation.notSent(error, sameScope, () => request.onFailure(false, error))
+      if (!handled && sameScope()) request.onFailure(operation.isCurrent(), error)
       if (operation.isCurrent()) request.onFinish?.()
       return
     }
@@ -791,7 +829,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     for (const key of [...locks.keys()]) sweep(key)
   })
 
-  return { run, invalidate, outcomeSettled, notifiedReload, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
+  return { run, invalidate, outcomeSettled, notifiedReload, announcingReload, isLocked, isWriting, isBusy, rewrittenElsewhere, written, settle, fetchLatest }
 }
 
 /** テストで、モジュール共有の状態に溜まっている件数を確かめる。 */

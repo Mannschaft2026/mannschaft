@@ -314,7 +314,7 @@ function applyReload({ quiet = false } = {}) {
   dismiss('refreshed', changedTarget && !outdated.value && !settled && !quiet)
   void init(keep, quiet)
 }
-watch(() => props.generation, () => applyReload())
+watch(() => props.generation, () => applyReload({ quiet: writes.announcingReload() }))
 watch(saving, (now) => {
   if (now || !deferred) return
   deferred = false
@@ -523,8 +523,9 @@ async function save() {
   const started = baseline
   const fetchGroups = props.fetchGroups ?? (() => scopeApi.getPermissionGroupsWithView(teamSlug))
   /** 更新は権限を全置換するので、編集を始めた値のままであることを送る直前に確かめる。 */
-  async function verifyUnchanged(id: number) {
-    const latest = await scopeFetch(fetchGroups, leftScope())
+  async function verifyUnchanged(id: number, isLapsed: () => boolean) {
+    const left = leftScope()
+    const latest = await scopeFetch(fetchGroups, () => isLapsed() || left())
     // 表示版が違えば内容を比べられない。送るまでに開閉が戻ると BE の照合を通ってしまうので、ここで止める。
     if (latest.view !== view) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === id)
@@ -542,7 +543,7 @@ async function save() {
       && allShown(body.permissionIds)
       ? `${props.scopeType ?? 'team'}:${props.teamId}:${props.teamSlug}:${groupId ?? 'create'}`
       : null,
-    verify: groupId === null ? undefined : () => verifyUnchanged(groupId),
+    verify: groupId === null ? undefined : isLapsed => verifyUnchanged(groupId, isLapsed),
     write: async () => {
       if (submit) return submit(groupId, body, view)
       return groupId === null

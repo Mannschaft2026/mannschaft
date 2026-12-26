@@ -253,7 +253,7 @@ watch(loading, (now) => {
   if (saving.value) {
     if (writes.outcomeSettled()) closeAssign()
   }
-  else if (!assignUserId.value) dismiss('reloaded', showAssignDialog.value, closeAssign)
+  else if (!assignUserId.value && !writes.announcingReload()) dismiss('reloaded', showAssignDialog.value, closeAssign)
   closingForReload = false
 })
 
@@ -497,8 +497,16 @@ async function assignToUser() {
 }
 
 // 操作できなくなったら、開いているダイアログと入力を捨てる(取得の失敗は画面の表示が理由になる)。
+/** 送る前の取り直し（操作可否の再確認・行の取り直し）を待たない。 */
+function lapsePreparations() {
+  editableRetry.cancel()
+  resolving.cancel()
+  assignSync.cancel()
+}
+onBeforeUnmount(lapsePreparations)
 watch(editable, (now) => {
   if (now) return
+  resolving.cancel()
   if (!loadFailed.value) {
     dismiss('forbidden', showForm.value, closeForm)
     dismiss('forbidden', showAssignDialog.value, closeAssign)
@@ -511,8 +519,7 @@ watch([showAssignDialog, selectedGroup], () => assignSync.cancel(), { flush: 'sy
 // スコープの切替は利用者の操作なので、知らせずに閉じる(操作可否や取り直しの監視より先に閉じる)。
 watch([apiScopeType, apiScopeId], () => {
   // 切替前のスコープの通信は、切替先の操作を止めない。
-  editableRetry.cancel()
-  resolving.cancel()
+  lapsePreparations()
   closeForm()
   closeAssign()
 }, { flush: 'sync' })
