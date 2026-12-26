@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
-import type { ServiceRecordResponse } from '~/types/service'
+import type { MemberResponse } from '~/types/member'
+import type { ServiceRecordResponse, ServiceRecordStatus } from '~/types/service'
+import { useTeamMembers } from '~/composables/team/useTeamMembers'
+import { getApiErrorCode } from '~/utils/loadError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
@@ -9,29 +12,57 @@ const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
 
 const { getRecords, createRecord } = useServiceRecordApi()
+const { getAllMembers } = useTeamMembers()
+// 記録の作成は管理者（ADMIN / DEPUTY_ADMIN）だけができる（BE は他を 403 にする）
+const { canManageScope, loadPermissions } = useRoleAccess('team', teamSlug)
 const notification = useNotification()
 const { markIfDenied } = useScopeNotFound()
-const authStore = useAuthStore()
 const { userTimezone } = useDatetime()
 
 const records = ref<ServiceRecordResponse[]>([])
 const loading = ref(false)
+const failed = ref(false)
+const loadError = shallowRef<unknown>()
 
 const showCreateDialog = ref(false)
 const saving = ref(false)
-const form = ref({
-  targetUserId: authStore.currentUser?.id ?? 0,
+/** 登録を一度押したか。押すまでは必須の表示を出さない */
+const submitted = ref(false)
+const newForm = () => ({
+  memberUserId: null as number | null,
   serviceDate: dayjs().tz(userTimezone.value).format('YYYY-MM-DD'),
   title: '',
-  body: '',
+  note: '',
+  status: 'DRAFT' as ServiceRecordStatus,
 })
+const form = ref(newForm())
+const statusOptions = computed(() => [
+  { label: t('teamBusiness.service_record.draft'), value: 'DRAFT' },
+  { label: t('teamBusiness.service_record.confirmed'), value: 'CONFIRMED' },
+])
+/** BE が「対象者にできない」と判定した利用者（在籍の無い管理者など）。候補からは見分けられない */
+const ineligibleUserId = ref<number | null>(null)
+const memberIneligible = computed(() => ineligibleUserId.value !== null && form.value.memberUserId === ineligibleUserId.value)
+const missing = computed(() => ({
+  member: submitted.value && form.value.memberUserId === null,
+  title: submitted.value && !form.value.title.trim(),
+  date: submitted.value && !form.value.serviceDate,
+}))
+
+const members = ref<MemberResponse[]>([])
+const membersLoading = ref(false)
+const membersFailed = ref(false)
+const membersError = shallowRef<unknown>()
 
 async function load() {
   loading.value = true
+  failed.value = false
   try {
     const res = await getRecords(teamSlug)
     records.value = res.data
   } catch (e) {
+    failed.value = true
+    loadError.value = e
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
     notification.error(t('teamBusiness.service_record.load_failed'))
@@ -40,37 +71,65 @@ async function load() {
   }
 }
 
-function openCreateDialog() {
-  form.value = {
-    targetUserId: authStore.currentUser?.id ?? 0,
-    serviceDate: dayjs().tz(userTimezone.value).format('YYYY-MM-DD'),
-    title: '',
-    body: '',
+async function loadAccess() {
+  const result = await loadPermissions()
+  if (result.ok || markIfDenied(result.error)) return
+  notification.error(t('teamBusiness.service_record.permission_load_failed'))
+}
+
+/** 対象者の候補。対象にできるのは正式メンバーだけなので、サポーターとゲストは除く（BE は 422 にする） */
+async function loadMembers() {
+  if (membersLoading.value) return
+  membersLoading.value = true
+  membersFailed.value = false
+  try {
+    const res = await getAllMembers(teamSlug)
+    members.value = res.data.filter(m => m.roleName !== 'SUPPORTER' && m.roleName !== 'GUEST')
+  } catch (e) {
+    membersFailed.value = true
+    membersError.value = e
+  } finally {
+    membersLoading.value = false
   }
+}
+
+function openCreateDialog() {
+  form.value = newForm()
+  submitted.value = false
+  ineligibleUserId.value = null
   showCreateDialog.value = true
+  void loadMembers()
 }
 
 async function handleCreate() {
-  if (!form.value.title.trim()) return
+  submitted.value = true
+  const { memberUserId, serviceDate, status } = form.value
+  const title = form.value.title.trim()
+  if (memberUserId === null || !title || !serviceDate) return
   saving.value = true
   try {
     await createRecord(teamSlug, {
-      targetUserId: form.value.targetUserId,
-      serviceDate: form.value.serviceDate,
-      title: form.value.title,
-      body: form.value.body || undefined,
+      memberUserId,
+      serviceDate,
+      title,
+      note: form.value.note.trim() || undefined,
+      status,
     })
     notification.success(t('teamBusiness.service_record.created'))
     showCreateDialog.value = false
     await load()
-  } catch {
+  } catch (e) {
+    if (getApiErrorCode(e) === 'SERVICE_RECORD_024') {
+      ineligibleUserId.value = memberUserId
+      return
+    }
     notification.error(t('teamBusiness.service_record.create_failed'))
   } finally {
     saving.value = false
   }
 }
 
-onGateOk(() => load())
+onGateOk(() => Promise.all([loadAccess(), load()]))
 </script>
 
 <template>
@@ -84,10 +143,11 @@ onGateOk(() => load())
   <div>
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
       <PageHeader :title="$t('teamBusiness.service_record.title')" />
-      <Button :label="$t('teamBusiness.service_record.add')" icon="pi pi-plus" size="small" class="shrink-0 whitespace-nowrap" @click="openCreateDialog" />
+      <Button v-if="canManageScope" :label="$t('teamBusiness.service_record.add')" icon="pi pi-plus" size="small" class="shrink-0 whitespace-nowrap" @click="openCreateDialog" />
     </div>
 
     <PageLoading v-if="loading" size="40px" />
+    <DashboardErrorState v-else-if="failed" :error="loadError" @retry="load" />
 
     <div v-else class="flex flex-col gap-2">
       <SectionCard
@@ -95,11 +155,11 @@ onGateOk(() => load())
         :key="rec.id"
         class="flex items-center gap-4"
       >
-        <Avatar :label="rec.targetUser?.displayName?.charAt(0) || '?'" shape="circle" />
+        <Avatar :label="rec.memberName?.charAt(0) || '?'" shape="circle" />
         <div class="min-w-0 flex-1">
           <h3 class="text-sm font-semibold">{{ rec.title }}</h3>
           <div class="flex flex-wrap items-center gap-x-2 text-xs text-surface-400">
-            <span>{{ rec.targetUser?.displayName }}</span>
+            <span>{{ rec.memberName ?? $t('teamBusiness.service_record.member_unknown') }}</span>
             <span>{{ rec.serviceDate }}</span>
             <span
               class="rounded px-1.5 py-0.5"
@@ -123,16 +183,48 @@ onGateOk(() => load())
     <Dialog v-model:visible="showCreateDialog" modal :header="$t('teamBusiness.service_record.form.title')" :style="{ width: '28rem' }">
       <div class="flex flex-col gap-4 py-2">
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.name') }} <span class="text-red-500">*</span></label>
-          <InputText v-model="form.title" :placeholder="$t('teamBusiness.service_record.form.name_placeholder')" class="w-full" />
+          <label for="service-record-member" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.member') }} <span class="text-red-500">*</span></label>
+          <DashboardErrorState
+            v-if="membersFailed"
+            :error="membersError"
+            :title="$t('teamBusiness.service_record.form.members_load_failed')"
+            show-retry
+            testid="service-record-members-error"
+            @retry="loadMembers"
+          />
+          <Select
+            v-else
+            v-model="form.memberUserId"
+            label-id="service-record-member"
+            :options="members"
+            option-label="displayName"
+            option-value="userId"
+            filter
+            :loading="membersLoading"
+            :invalid="missing.member || memberIneligible"
+            :placeholder="$t('teamBusiness.service_record.form.member_placeholder')"
+            class="w-full"
+          />
+          <p v-if="missing.member" role="alert" class="text-xs text-red-500">{{ $t('teamBusiness.service_record.form.member_required') }}</p>
+          <p v-if="memberIneligible" role="alert" class="text-xs text-red-500">{{ $t('teamBusiness.service_record.form.member_ineligible') }}</p>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.date') }} <span class="text-red-500">*</span></label>
-          <InputText v-model="form.serviceDate" type="date" class="w-full" />
+          <label for="service-record-title" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.name') }} <span class="text-red-500">*</span></label>
+          <InputText id="service-record-title" v-model="form.title" maxlength="200" :invalid="missing.title" :placeholder="$t('teamBusiness.service_record.form.name_placeholder')" class="w-full" />
+          <p v-if="missing.title" role="alert" class="text-xs text-red-500">{{ $t('teamBusiness.service_record.form.name_required') }}</p>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.memo') }}</label>
-          <Textarea v-model="form.body" rows="3" class="w-full" />
+          <label for="service-record-date" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.date') }} <span class="text-red-500">*</span></label>
+          <InputText id="service-record-date" v-model="form.serviceDate" type="date" :invalid="missing.date" class="w-full" />
+          <p v-if="missing.date" role="alert" class="text-xs text-red-500">{{ $t('teamBusiness.service_record.form.date_required') }}</p>
+        </div>
+        <div class="flex flex-col gap-1">
+          <label id="service-record-status" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.status') }}</label>
+          <SelectButton v-model="form.status" :options="statusOptions" option-label="label" option-value="value" :allow-empty="false" aria-labelledby="service-record-status" />
+        </div>
+        <div class="flex flex-col gap-1">
+          <label for="service-record-note" class="text-sm font-medium">{{ $t('teamBusiness.service_record.form.memo') }}</label>
+          <Textarea id="service-record-note" v-model="form.note" rows="3" class="w-full" />
         </div>
       </div>
       <template #footer>

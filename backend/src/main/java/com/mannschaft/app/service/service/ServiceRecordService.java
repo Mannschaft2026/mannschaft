@@ -137,8 +137,9 @@ public class ServiceRecordService {
                                                     Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        Specification<ServiceRecordEntity> spec =
-                (root, query, cb) -> cb.equal(root.get("teamId"), teamId);
+        // F07.1 §5「メンバー閲覧制限」: 管理者以外は見える記録だけに絞る（件数も絞り込み後になるよう検索条件に入れる）
+        Specification<ServiceRecordEntity> spec = viewScope(actorUserId, teamId).toSpecification()
+                .and((root, query, cb) -> cb.equal(root.get("teamId"), teamId));
 
         if (memberUserId != null) {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("memberUserId"), memberUserId));
@@ -171,6 +172,10 @@ public class ServiceRecordService {
         // （取得は findRecordOrThrow で path の teamId に束縛されるため、認可対象と取得対象のスコープは一致する）。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ServiceRecordEntity entity = findRecordOrThrow(teamId, id);
+        // F07.1 §5「メンバー閲覧制限」: 見えない記録は存在しない記録と同じ 404 にし、有無を漏らさない
+        if (!viewScope(actorUserId, teamId).canView(entity)) {
+            throw new BusinessException(ServiceRecordErrorCode.RECORD_NOT_FOUND);
+        }
         return toRecordResponse(entity, null);
     }
 
@@ -184,6 +189,7 @@ public class ServiceRecordService {
         requireAdminWithinCap(currentUserId, teamId, SCOPE_TEAM);
         // CMP-261216-1048: 担当者は null でなければ検証する（不成立は 422 SERVICE_RECORD_023。権限の 403 の後）
         requireStaffInTeam(request.getStaffUserId(), teamId);
+        requireTargetMemberIn(eligibleTargetMembers(teamId, List.of(request)), request.getMemberUserId());
         return createRecordAuthorized(teamId, request);
     }
 
@@ -229,6 +235,11 @@ public class ServiceRecordService {
         // CMP-261216-1048: 送られた担当者は、変えていなくても null でなければ毎回検証する
         //（カルテと同じ裁定。不成立は 422 SERVICE_RECORD_023 で行は変えない。記録の 404・権限の 403 の後）
         requireStaffInTeam(request.getStaffUserId(), entity.getTeamId());
+        // 対象者は変えたときだけ検証する（脱退した人の古い記録も、対象者を変えなければ直せる）
+        if (!Objects.equals(entity.getMemberUserId(), request.getMemberUserId())) {
+            requireTargetMemberIn(scopeContentAccessGate.filterActiveMemberKindMembers(
+                    entity.getTeamId(), List.of(request.getMemberUserId())), request.getMemberUserId());
+        }
 
         entity.update(
                 request.getMemberUserId(),
@@ -358,14 +369,18 @@ public class ServiceRecordService {
         Set<Long> eligibleStaff = scopeContentAccessGate.filterActiveTeamStaff(teamId,
                 request.getRecords().stream().filter(Objects::nonNull)
                         .map(CreateServiceRecordRequest::getStaffUserId).toList());
+        // 対象者も同じく入口で 1 回の一括判定にまとめる
+        Set<Long> eligibleMembers = eligibleTargetMembers(teamId, request.getRecords());
 
         if (mode == BulkCreateMode.ALL_OR_NOTHING) {
-            // 1 件でも担当者になれない人がいれば、1 行も保存せずに 422
+            // 1 件でも担当者・対象者になれない人がいれば、1 行も保存せずに 422
             request.getRecords().stream().filter(Objects::nonNull)
                     .forEach(req -> requireStaffIn(eligibleStaff, req.getStaffUserId()));
+            request.getRecords().stream().filter(Objects::nonNull)
+                    .forEach(req -> requireTargetMemberIn(eligibleMembers, req.getMemberUserId()));
             return bulkCreateAllOrNothing(teamId, currentUserId, request.getRecords());
         } else {
-            return bulkCreateBestEffort(teamId, currentUserId, request.getRecords(), eligibleStaff);
+            return bulkCreateBestEffort(teamId, currentUserId, request.getRecords(), eligibleStaff, eligibleMembers);
         }
     }
 
@@ -375,8 +390,10 @@ public class ServiceRecordService {
     public Page<ServiceRecordResponse> getMemberHistory(Long teamId, Long userId, Long actorUserId,
                                                          Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
-        Page<ServiceRecordEntity> page = recordRepository.findByTeamIdAndMemberUserId(teamId, userId, pageable);
-        return page.map(entity -> toRecordResponse(entity, null));
+        Specification<ServiceRecordEntity> spec = viewScope(actorUserId, teamId).toSpecification()
+                .and((root, query, cb) -> cb.equal(root.get("teamId"), teamId))
+                .and((root, query, cb) -> cb.equal(root.get("memberUserId"), userId));
+        return recordRepository.findAll(spec, pageable).map(entity -> toRecordResponse(entity, null));
     }
 
     /**
@@ -385,7 +402,10 @@ public class ServiceRecordService {
     public ServiceHistorySummaryResponse getMemberSummary(Long teamId, Long userId, Long actorUserId, int months) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         LocalDate fromDate = LocalDate.now().minusMonths(months);
-        List<ServiceRecordEntity> records = recordRepository.findForSummary(teamId, userId, fromDate);
+        // 見えない対象者は空の集計にする（findForSummary は確定済みだけを返すので、本人なら絞り込みは要らない）
+        List<ServiceRecordEntity> records = viewScope(actorUserId, teamId).canViewMember(userId)
+                ? recordRepository.findForSummary(teamId, userId, fromDate)
+                : List.of();
 
         long totalCount = records.size();
         long totalDuration = records.stream()
@@ -707,6 +727,10 @@ public class ServiceRecordService {
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.RECORD_NOT_FOUND));
     }
 
+    private ServiceRecordViewScope viewScope(Long actorUserId, Long teamId) {
+        return ServiceRecordViewScope.resolve(scopeContentAccessGate, settingsRepository, actorUserId, teamId);
+    }
+
     private void releaseAttachment(ServiceRecordAttachmentEntity attachment) {
         storageAclService.releaseClaimed(attachment.getFileKey(),
                 new StorageAclAttachmentBinding("SERVICE_RECORD_ATTACHMENT", attachment.getId().toString()));
@@ -910,16 +934,17 @@ public class ServiceRecordService {
 
     private BulkCreateResponse bulkCreateBestEffort(Long teamId, Long currentUserId,
                                                      List<CreateServiceRecordRequest> records,
-                                                     Set<Long> eligibleStaff) {
+                                                     Set<Long> eligibleStaff, Set<Long> eligibleMembers) {
         List<BulkCreateResponse.BulkResultEntry> results = new ArrayList<>();
         int created = 0;
         int failed = 0;
 
         for (int i = 0; i < records.size(); i++) {
             try {
-                // 担当者になれない人の行は FAILED（他の行は作る。CMP-261216-1048）。null 要素は従来どおり作成側で失敗させる
+                // 担当者・対象者になれない人の行は FAILED（他の行は作る。CMP-261216-1048）。null 要素は従来どおり作成側で失敗させる
                 if (records.get(i) != null) {
                     requireStaffIn(eligibleStaff, records.get(i).getStaffUserId());
+                    requireTargetMemberIn(eligibleMembers, records.get(i).getMemberUserId());
                 }
                 ServiceRecordResponse response = createRecordAuthorized(teamId, records.get(i));
                 results.add(BulkCreateResponse.BulkResultEntry.builder()
@@ -969,6 +994,20 @@ public class ServiceRecordService {
     private static void requireStaffIn(Set<Long> eligibleStaff, Long staffUserId) {
         if (staffUserId != null && !eligibleStaff.contains(staffUserId)) {
             throw new BusinessException(ServiceRecordErrorCode.STAFF_NOT_IN_TEAM);
+        }
+    }
+
+    /** 指定された対象者のうち、対象者になれる人（チームに MEMBER 種別で在籍する有効な利用者）を 1 回の照会で求める。 */
+    private Set<Long> eligibleTargetMembers(Long teamId, List<CreateServiceRecordRequest> requests) {
+        return scopeContentAccessGate.filterActiveMemberKindMembers(teamId, requests.stream()
+                .filter(Objects::nonNull).map(CreateServiceRecordRequest::getMemberUserId)
+                .filter(Objects::nonNull).distinct().toList());
+    }
+
+    /** 対象者になれない人なら 422（SERVICE_RECORD_024）。存在しない・他チーム・脱退・SUPPORTER を区別しない。 */
+    private static void requireTargetMemberIn(Set<Long> eligibleMembers, Long memberUserId) {
+        if (memberUserId == null || !eligibleMembers.contains(memberUserId)) {
+            throw new BusinessException(ServiceRecordErrorCode.TARGET_MEMBER_NOT_ELIGIBLE);
         }
     }
 

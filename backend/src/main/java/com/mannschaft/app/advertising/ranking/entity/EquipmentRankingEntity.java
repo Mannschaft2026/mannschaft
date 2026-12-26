@@ -34,10 +34,13 @@ public class EquipmentRankingEntity {
     @Column(name = "team_template", nullable = false, length = 50)
     private String teamTemplate;
 
-    /** カテゴリ（__ALL__ は全カテゴリ集計） */
+    /** 全カテゴリ横断の行が category に持つ番兵値。DB の中だけで使い、API の応答には出さない */
+    public static final String ALL_CATEGORIES = "__ALL__";
+
+    /** カテゴリ（{@link #ALL_CATEGORIES} は全カテゴリ集計） */
     @Column(name = "category", nullable = false, length = 100)
     @Builder.Default
-    private String category = "__ALL__";
+    private String category = ALL_CATEGORIES;
 
     /** カテゴリ内順位 */
     @Column(name = "`rank`", nullable = false)

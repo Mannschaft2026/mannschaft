@@ -25,11 +25,12 @@ mockNuxtImport('useWebhookApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
 
 const endpoint = {
-  id: 1, scopeType: 'TEAM', scopeId: '42', name: '通知先', url: 'https://example.com/hook', isActive: true,
+  id: 1, scopeType: 'TEAM', scopeId: 42, name: '通知先', url: 'https://example.com/hook', isActive: true,
   description: null, timeoutMs: 5000, eventTypes: ['team.member.joined', 'team.member.left'], createdAt: '2026-12-01T00:00:00',
+  lastDeliveredAt: null, failureCount: 0,
 }
 const incoming = { id: 2, name: '受け口', token: 'dummy-token', isActive: false, createdAt: '2026-12-01T00:00:00' }
-const apiKey = { id: 3, name: '連携キー', keyPrefix: 'mk_1', scopes: [], isActive: true, expiresAt: null, lastUsedAt: null }
+const apiKey = { id: 3, name: '連携キー', keyPrefix: 'mft_1', scopePermission: 'READ_ONLY', isActive: true, expiresAt: null, lastUsedAt: null }
 
 const Overlay = {
   props: ['visible', 'header'],
@@ -74,17 +75,17 @@ afterEach(() => {
 })
 
 describe('送信Webhook', () => {
-  it('配信ログの成功・失敗・タイムアウトとリトライの結果を日本語で出す', async () => {
-    const delivery = { endpointId: 1, event: 'team.member.joined', requestBody: '', responseBody: null, deliveredAt: '2026-12-01T00:00:00' }
+  it('配信ログの成功・失敗・応答なしとリトライの結果を日本語で出す', async () => {
+    const delivery = { endpointId: 1, eventType: 'team.member.joined', durationMs: null, sentAt: '2026-12-01T00:00:00' }
     api.getDeliveries.mockResolvedValue({ data: [
-      { ...delivery, id: 1, responseStatus: 200, success: true },
-      { ...delivery, id: 2, responseStatus: null, success: false },
+      { ...delivery, id: 1, statusCode: 200, status: 'SUCCESS' },
+      { ...delivery, id: 2, statusCode: null, status: 'FAILED' },
     ] })
     await mount(WebhookOutgoingTab)
     expect(text()).toContain('2件')
     await click('配信ログ')
     expect(text()).toContain('配信ログ: 通知先')
-    expect(text()).toMatch(/成功.*HTTP 200.*失敗.*タイムアウト/)
+    expect(text()).toMatch(/成功.*HTTP 200.*失敗.*応答なし/)
     api.retryDelivery.mockResolvedValueOnce({})
     await click('リトライ')
     expect(notice.success).toHaveBeenLastCalledWith('配信をリトライしました')
@@ -202,7 +203,7 @@ describe('APIキー', () => {
     wrapper!.unmount()
 
     await mount(WebhookApiKeyTab)
-    expect(text()).toMatch(/無期限.*未使用.*有効/)
+    expect(text()).toMatch(/読み取り専用.*無期限.*未使用.*有効/)
     api.deleteApiKey.mockImplementation(failing)
     await click('削除')
     expect(text()).toContain('「連携キー」を削除しますか？このキーを使用している連携は動作しなくなります。')
@@ -216,7 +217,7 @@ describe('APIキー', () => {
     await submit()
     await vi.waitFor(() => expect(notice.error).toHaveBeenLastCalledWith('APIキーの発行に失敗しました'))
 
-    api.issueApiKey.mockResolvedValueOnce({ apiKey, fullKey: 'mk_1_secret' })
+    api.issueApiKey.mockResolvedValueOnce({ data: { ...apiKey, rawKey: 'mft_1_secret' } })
     await submit()
     await vi.waitFor(() => expect(text()).toContain('APIキーが発行されました'))
     await wrapper!.get('button .pi-copy').trigger('click')

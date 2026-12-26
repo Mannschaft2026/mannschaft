@@ -1,23 +1,35 @@
+import type { components } from '~/types/generated'
+
 export type ServiceRecordStatus = 'DRAFT' | 'CONFIRMED'
 
+type ServiceRecordWire = components['schemas']['ServiceRecordResponse']
+
+/** 記録の応答（生成型から導く）。BE は氏名などを引けないとき null を返すので、その項目だけ null を許す。 */
 export interface ServiceRecordResponse {
-  id: number
-  teamId: number
-  targetUserId: number
-  targetUser: { id: number; displayName: string; avatarUrl: string | null }
-  recordedBy: { id: number; displayName: string } | null
-  serviceDate: string
-  title: string
-  body: string | null
+  id: NonNullable<ServiceRecordWire['id']>
+  teamId: NonNullable<ServiceRecordWire['teamId']>
+  teamName: ServiceRecordWire['teamName'] | null
+  memberUserId: NonNullable<ServiceRecordWire['memberUserId']>
+  /** 対象者の表示名。引けないときは null */
+  memberName: ServiceRecordWire['memberName'] | null
+  staffUserId: ServiceRecordWire['staffUserId'] | null
+  serviceDate: NonNullable<ServiceRecordWire['serviceDate']>
+  title: NonNullable<ServiceRecordWire['title']>
+  note: ServiceRecordWire['note'] | null
+  durationMinutes: ServiceRecordWire['durationMinutes'] | null
   status: ServiceRecordStatus
-  templateId: number | null
-  templateName: string | null
-  customFields: Array<{ fieldId: number; fieldName: string; fieldType: string; value: string | null }>
-  attachments: Array<{ id: number; fileName: string; fileSize: number; url: string }>
-  reactionSummary: Record<string, number>
-  myReactions: string[]
-  createdAt: string
-  updatedAt: string
+  customFields: ServiceRecordWire['customFields'] | null
+  attachments: ServiceRecordWire['attachments'] | null
+  duplicatedFrom: ServiceRecordWire['duplicatedFrom'] | null
+  myReaction: ServiceRecordWire['myReaction'] | null
+  reactionSummary: ServiceRecordWire['reactionSummary'] | null
+  isReactionEnabled: ServiceRecordWire['isReactionEnabled'] | null
+  createdAt: NonNullable<ServiceRecordWire['createdAt']>
+}
+
+export type CreateServiceRecordRequest = components['schemas']['CreateServiceRecordRequest'] & {
+  title: string
+  status: ServiceRecordStatus
 }
 
 export interface ServiceRecordTemplate {
