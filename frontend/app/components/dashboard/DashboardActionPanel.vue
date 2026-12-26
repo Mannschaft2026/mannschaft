@@ -96,7 +96,7 @@ async function load() {
 
       // 2. アンケート (チーム)
       ...teamStore.myTeams.slice(0, 5).map((team) =>
-        getSurveys('TEAM', String(team.id), { status: 'PUBLISHED', size: 10 }).then((res) => ({
+        getSurveys('TEAM', team.slug, { status: 'PUBLISHED', size: 10 }).then((res) => ({
           type: 'survey' as const,
           scopeId: team.slug,
           scopeName: team.nickname1 || team.name,
@@ -107,7 +107,7 @@ async function load() {
 
       // 3. アンケート (組織)
       ...orgStore.myOrganizations.slice(0, 5).map((org) =>
-        getSurveys('ORGANIZATION', String(org.id), { status: 'PUBLISHED', size: 10 }).then((res) => ({
+        getSurveys('ORGANIZATION', org.slug, { status: 'PUBLISHED', size: 10 }).then((res) => ({
           type: 'survey' as const,
           scopeId: org.slug,
           scopeName: org.nickname1 || org.name,
