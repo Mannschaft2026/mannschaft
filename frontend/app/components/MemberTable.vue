@@ -3,7 +3,7 @@ import type { MemberProfile, TeamPage } from '~/types/member-profile'
 import type { TeamReturnStayPlan } from '~/composables/returnStayPlan/useReturnStayPlanApi'
 import { MEMBER_CALENDAR_COLORS } from '~/utils/memberCalendarColor'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
-import { beginMemberRowWrite, isMemberRowWriting, memberRowTick, memberRowsWrittenSince, registerMemberList } from '~/composables/useMemberRowWrites'
+import { beginMemberRowWrite, isMemberRowWriting, memberWriteBusy, memberRowTick, memberRowsWrittenSince, registerMemberList } from '~/composables/useMemberRowWrites'
 import { classifyLoadError, isAssignedMemberAdminOnlyError, isTransientLoadError, isUnknownWriteOutcome } from '~/utils/loadError'
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -157,6 +157,14 @@ const listStale = computed(() => written.value.all || written.value.userIds.size
 const rowStale = (userId: number) => written.value.all || written.value.userIds.has(userId) || resyncFailed.value
 /** 行の操作を始められない（古い・別の書き込みが進行中）。 */
 const rowBlocked = (userId: number) => rowStale(userId) || isMemberRowWriting(memberRow(userId))
+/** 権限グループの保存・削除中で、行を操作できない（無効なボタンの理由として出す）。 */
+const groupWriting = computed(() => shownMembers.value.some(member => memberWriteBusy(memberRow(member.userId)) === 'group_writing'))
+/** 行の書き込みを始める。排他で始められなければ、理由を知らせて null。 */
+function beginRowWrite(userId: number) {
+  const busy = memberWriteBusy(memberRow(userId))
+  if (busy) notification.warn(t(`teamAffiliations.member_write_busy.${busy}`))
+  return beginMemberRowWrite(memberRow(userId))
+}
 const removingMemberId = ref<number | null>(null)
 const page = ref(0)
 const rows = ref(20)
@@ -338,7 +346,7 @@ const roleSelectRevisions = ref<Record<number, number>>({})
 
 async function onChangeRole(userId: number, roleId: number) {
   if (changingRoleUserIds.value.includes(userId) || rowStale(userId)) return
-  const done = beginMemberRowWrite(memberRow(userId))
+  const done = beginRowWrite(userId)
   if (!done) return
   changingRoleUserIds.value = [...changingRoleUserIds.value, userId]
   try {
@@ -370,7 +378,7 @@ async function onChangeRole(userId: number, roleId: number) {
 async function onRemoveMember(userId: number, displayName: string) {
   if (removingMemberId.value !== null || rowStale(userId)) return
   if (!confirm(t('member.remove.confirmMessage', { name: displayName }))) return
-  const done = beginMemberRowWrite(memberRow(userId))
+  const done = beginRowWrite(userId)
   if (!done) return
   removingMemberId.value = userId
   try {
@@ -394,7 +402,7 @@ async function onRemoveMember(userId: number, displayName: string) {
 
 async function onChangeCalendarColor(userId: number, calendarColor: string) {
   if (rowStale(userId)) return
-  const done = beginMemberRowWrite(memberRow(userId))
+  const done = beginRowWrite(userId)
   if (!done) return
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
@@ -418,7 +426,7 @@ async function onChangeCalendarColor(userId: number, calendarColor: string) {
 
 async function onResetCalendarColor(userId: number) {
   if (rowStale(userId)) return
-  const done = beginMemberRowWrite(memberRow(userId))
+  const done = beginRowWrite(userId)
   if (!done) return
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
@@ -487,6 +495,13 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
     class="mb-2"
     data-testid="member-assigned-admin-only-notice"
   >{{ t('teamAffiliations.member_menu.assigned_admin_only') }}</Message>
+  <Message
+    v-if="groupWriting"
+    severity="info"
+    size="small"
+    class="mb-2"
+    data-testid="member-write-busy"
+  >{{ t('teamAffiliations.member_write_busy.group_writing') }}</Message>
   <TeamDialogLoadError
     v-if="loadFailed"
     class="mb-2"

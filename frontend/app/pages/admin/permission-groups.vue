@@ -17,14 +17,14 @@ import { ViewMismatchError, StaleBaselineError,
   viewTargetKeys,
   type ViewScope,
 } from '~/composables/useViewWriteOperations'
-import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
+import { memberWriteBusy, type MemberRow } from '~/composables/useMemberRowWrites'
 import type { MemberScope } from '~/composables/writeResync'
 import { captureScope } from '~/utils/captureScope'
 import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
 import { classifyGroupStaleness, STALE_MESSAGE_KEYS } from '~/utils/classifyStaleBaseline'
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
-import { isReadableFingerprint, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+import { isReadableFingerprint, permissionCountSummary, permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /**
@@ -55,6 +55,13 @@ const { success, error: showError } = useNotification()
 const featureFlags = useFeatureFlagStore()
 const { formatDate } = useDatetime()
 const { t } = useI18n()
+/** 一覧の件数。分からない・隠れている権限があるときは、件数を言い切らない。 */
+function permissionCountLabel(group: object): string {
+  const { key, count } = permissionCountSummary(group)
+  return key === 'count'
+    ? t('adminConsole.permissionGroups.permissionCount', { count })
+    : t(`teamAffiliations.permission_group_list.${key}`, { count })
+}
 const { findMyAffiliation } = useMyAffiliationLookup()
 
 // admin API は scopeType・scopeId が必須（欠落は 400）。チーム／組織スコープのときだけ呼ぶ（CMP-261123-2129）。
@@ -376,8 +383,9 @@ const keyOf = {
   member: (userId: number) => viewTargetKeys.memberAssignment(currentScope()!, userId),
 }
 /** 同じメンバーの割当を書き換える応答を待っているか（どの画面からでも）。 */
-const assignWriting = computed(() =>
-  !!currentScope() && !!assignUserId.value && isMemberRowWriting(memberRow(assignUserId.value)))
+const assignBusy = computed(() =>
+  currentScope() && assignUserId.value ? memberWriteBusy(memberRow(assignUserId.value)) : null)
+const assignWriting = computed(() => assignBusy.value !== null)
 /** 複製の前の取り直し中のグループ（二重の複製を防ぐ）。 */
 const resolving = useGenerationActivity()
 /** 割当ダイアログの対象の取り直し。ダイアログを閉じた・対象が替わったら失効する。 */
@@ -727,7 +735,7 @@ whenAdminGuardReady(ready, () => {
         </Column>
         <Column :header="t('adminConsole.permissionGroups.colPermissions')" style="width: 140px">
           <template #body="{ data }">
-            <Tag :value="t('adminConsole.permissionGroups.permissionCount', { count: data.permissions?.length ?? 0 })" severity="info" />
+            <Tag :value="permissionCountLabel(data)" severity="info" :data-testid="`group-count-${data.id}`" />
           </template>
         </Column>
         <Column :header="t('adminConsole.permissionGroups.colCreatedAt')" style="width: 140px">
@@ -797,6 +805,10 @@ whenAdminGuardReady(ready, () => {
         />
         <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">
           {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
+        </Message>
+        <!-- 自分の割当の送信中は、ボタンの読み込み中表示が理由になる -->
+        <Message v-if="assignBusy && !saving" severity="info" data-testid="admin-pg-assign-busy">
+          {{ t(`teamAffiliations.member_write_busy.${assignBusy}`) }}
         </Message>
         <div v-if="assignBlocked" class="space-y-2">
           <Message severity="warn" data-testid="admin-pg-assign-unverified">

@@ -3,6 +3,7 @@ import type { PermissionGroupListItem } from '~/types/organization'
 import { useI18n } from 'vue-i18n'
 import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { permissionLabel, targetRoleLabel } from '~/utils/permissionLabel'
+import { permissionCountSummary } from '~/utils/permissionGroupFingerprint'
 
 /**
  * 権限グループの一覧表示。組織（/organizations/{slug}/permission-groups）とチーム
@@ -20,6 +21,10 @@ defineProps<{
 }>()
 
 const { t } = useI18n()
+function countLabel(group: PermissionGroupListItem): string {
+  const { key, count } = permissionCountSummary(group)
+  return t(`teamAffiliations.permission_group_list.${key}`, { count })
+}
 const emit = defineEmits<{
   edit: [group: PermissionGroupListItem]
 }>()
@@ -54,7 +59,7 @@ const emit = defineEmits<{
               :data-testid="`group-target-role-${group.id}`"
             />
             <Tag
-              v-if="group.permissions.includes(MANAGE_ORG_AFFILIATION)"
+              v-if="group.permissions?.includes(MANAGE_ORG_AFFILIATION)"
               :value="$t('teamAffiliations.permission_group_list.affiliation_mark')"
               severity="warn"
               icon="pi pi-sitemap"
@@ -72,7 +77,7 @@ const emit = defineEmits<{
               :data-testid="`group-edit-${group.id}`"
               @click="emit('edit', group)"
             />
-            <span class="text-sm text-gray-500" :data-testid="`group-count-${group.id}`">{{ $t('teamAffiliations.permission_group_list.count', { count: group.permissions.length }) }}</span>
+            <span class="text-sm text-gray-500" :data-testid="`group-count-${group.id}`">{{ countLabel(group) }}</span>
           </div>
         </div>
         <p

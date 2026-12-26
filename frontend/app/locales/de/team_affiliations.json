@@ -94,7 +94,10 @@
       "count": "{count} Berechtigungen",
       "target_role": "Ziel: {role}",
       "affiliation_mark": "Organisationsbeitritt verwalten",
-      "edit": "{name} bearbeiten"
+      "edit": "{name} bearbeiten",
+      "count_partial": "{count} Berechtigungen (es gibt weitere, die nicht angezeigt werden können)",
+      "count_hidden": "Hat Berechtigungen, die nicht angezeigt werden können",
+      "count_unknown": "Die Anzahl der Berechtigungen konnte nicht bestätigt werden"
     },
     "member_menu": {
       "permission_groups": "Berechtigungsgruppen",
@@ -170,7 +173,8 @@
       "current": "Berechtigungen: {permissions}",
       "none": "Keine Berechtigungen",
       "unknown": "Die Berechtigungen konnten nicht abgerufen werden",
-      "hidden": "Enthält auch Berechtigungen für derzeit nicht angebotene Funktionen (sie können nicht angezeigt werden)"
+      "hidden": "Enthält auch Berechtigungen für derzeit nicht angebotene Funktionen (sie können nicht angezeigt werden)",
+      "hidden_unconfirmed": "Enthält auch Berechtigungen, die nicht angezeigt werden können"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Mitgliederrollen ändern",
@@ -227,6 +231,11 @@
       "PROXY_CONSENT_APPROVE": "Vertretungs-Einwilligungen genehmigen",
       "PROXY_INPUT_EXECUTE": "Stellvertretende Eingaben ausführen",
       "VIEW_OWN_HOURLY_RATE": "Eigenen Stundenlohn einsehen"
+    },
+    "member_write_busy": {
+      "same_member": "Eine Aktion für dieses Mitglied wird gerade gesendet. Bitte versuchen Sie es nach Abschluss erneut",
+      "member_writing": "Berechtigungsgruppen können nicht gespeichert oder gelöscht werden, während eine Mitgliederaktion gesendet wird. Bitte versuchen Sie es nach Abschluss erneut",
+      "group_writing": "Mitglieder können nicht bearbeitet werden, während eine Berechtigungsgruppe gespeichert oder gelöscht wird. Bitte versuchen Sie es nach Abschluss erneut"
     }
   }
 }

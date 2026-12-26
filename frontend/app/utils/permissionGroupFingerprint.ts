@@ -112,3 +112,18 @@ export function groupContentChange(
     hidden: after.outOfScope === null || (current !== null && shown(current).length !== current.length),
   }
 }
+
+/**
+ * 一覧に出す権限の件数。分かる事実だけを言い切る: 権限が取得できなければ件数は不明（`count_unknown`）、応答から
+ * 隠れている権限があれば、見えている分だけ（`count_partial`）か、あることだけ（`count_hidden`）。
+ */
+export function permissionCountSummary(group: object): {
+  key: 'count' | 'count_partial' | 'count_hidden' | 'count_unknown'
+  count: number
+} {
+  const { current, hidden } = groupContentChange(undefined, group)
+  if (current === null) return { key: 'count_unknown', count: 0 }
+  const count = current.length
+  if (!hidden) return { key: 'count', count }
+  return { key: count > 0 ? 'count_partial' : 'count_hidden', count }
+}

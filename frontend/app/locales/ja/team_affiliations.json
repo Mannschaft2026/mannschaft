@@ -94,7 +94,10 @@
       "count": "{count}件の権限",
       "target_role": "対象: {role}",
       "affiliation_mark": "組織への加盟操作",
-      "edit": "{name} を編集"
+      "edit": "{name} を編集",
+      "count_partial": "{count}件の権限（ほかに表示できない権限があります）",
+      "count_hidden": "表示できない権限があります",
+      "count_unknown": "権限の件数は確認できません"
     },
     "member_menu": {
       "permission_groups": "権限グループ",
@@ -170,7 +173,8 @@
       "current": "権限: {permissions}",
       "none": "権限はありません",
       "unknown": "権限の内容を取得できませんでした",
-      "hidden": "現在提供していない機能の権限も含まれています（内容は表示できません）"
+      "hidden": "現在提供していない機能の権限も含まれています（内容は表示できません）",
+      "hidden_unconfirmed": "表示できない権限も含まれています"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "メンバーのロール変更",
@@ -227,6 +231,11 @@
       "PROXY_CONSENT_APPROVE": "代理同意書の承認",
       "PROXY_INPUT_EXECUTE": "代理入力の実行",
       "VIEW_OWN_HOURLY_RATE": "自分の時給の確認"
+    },
+    "member_write_busy": {
+      "same_member": "このメンバーの操作を送信中です。完了してからもう一度お試しください",
+      "member_writing": "メンバーの操作を送信している間は、権限グループの保存・削除はできません。完了してからもう一度お試しください",
+      "group_writing": "権限グループを保存・削除している間は、メンバーの操作はできません。完了してからもう一度お試しください"
     }
   }
 }

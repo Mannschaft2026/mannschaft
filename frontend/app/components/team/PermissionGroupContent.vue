@@ -14,6 +14,9 @@ const props = defineProps<{
 }>()
 
 const { t } = useI18n()
+const featureFlags = useFeatureFlagStore()
+/** 閉鎖中と分かっているときだけ「提供していない機能」と言う。開閉が分からなければ、表示できないことだけを言う。 */
+const hiddenKey = computed(() => featureFlags.closureState === 'closed' ? 'hidden' : 'hidden_unconfirmed')
 const change = computed(() => groupContentChange(props.previous, props.group, props.hideNames))
 const labels = (codes: readonly string[]) => codes.map(code => permissionLabel(t, code)).join(', ')
 </script>
@@ -35,16 +38,18 @@ const labels = (codes: readonly string[]) => codes.map(code => permissionLabel(t
     <p v-if="change.removed.length > 0" class="text-red-700 dark:text-red-400" :data-testid="`pg-content-removed-${group.id}`">
       {{ t('teamAffiliations.group_content.removed', { permissions: labels(change.removed) }) }}
     </p>
-    <p v-if="change.current" :data-testid="`pg-content-current-${group.id}`">
-      {{ change.current.length > 0
-        ? t('teamAffiliations.group_content.current', { permissions: labels(change.current) })
-        : t('teamAffiliations.group_content.none') }}
+    <p v-if="change.current && change.current.length > 0" :data-testid="`pg-content-current-${group.id}`">
+      {{ t('teamAffiliations.group_content.current', { permissions: labels(change.current) }) }}
     </p>
-    <p v-else :data-testid="`pg-content-unknown-${group.id}`">
+    <!-- 「無い」と言い切るのは、隠れている権限が無いと分かるときだけ -->
+    <p v-else-if="change.current && !change.hidden" :data-testid="`pg-content-current-${group.id}`">
+      {{ t('teamAffiliations.group_content.none') }}
+    </p>
+    <p v-else-if="!change.current" :data-testid="`pg-content-unknown-${group.id}`">
       {{ t('teamAffiliations.group_content.unknown') }}
     </p>
     <p v-if="change.hidden" class="text-amber-600" :data-testid="`pg-content-hidden-${group.id}`">
-      {{ t('teamAffiliations.group_content.hidden') }}
+      {{ t(`teamAffiliations.group_content.${hiddenKey}`) }}
     </p>
   </details>
 </template>

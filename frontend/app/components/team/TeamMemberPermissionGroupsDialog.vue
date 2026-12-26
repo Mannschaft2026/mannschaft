@@ -8,7 +8,7 @@ import { groupListScopes, confirmAdopted, pendingScopeWrites, subscribeScopeWrit
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
-import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
+import { memberWriteBusy, type MemberRow } from '~/composables/useMemberRowWrites'
 import { useGenerationActivity, useLatestRequest } from '~/composables/useGenerationActivity'
 import { isReadableFingerprint, permissionGroupFingerprint, refreshedBaseline } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
@@ -760,8 +760,10 @@ function adoptVerifiedRow(context: MemberContext, row: TargetRow) {
 }
 
 /** 同じメンバーの行を、ほかの操作（ロール変更・除名など）が書き換えている。 */
-const rowWriting = computed(() => !saving.value && !!props.member
-  && isMemberRowWriting(memberRow(props.scopeType ?? 'team', props.teamSlug, props.scopeId, props.member.userId)))
+const rowBusy = computed(() => !saving.value && props.member
+  ? memberWriteBusy(memberRow(props.scopeType ?? 'team', props.teamSlug, props.scopeId, props.member.userId))
+  : null)
+const rowWriting = computed(() => rowBusy.value !== null)
 
 async function save() {
   if (!props.member || reloading() || loadFailed.value || saving.value || flight.busy || !currentKnown.value || !changed.value || outdated.value || listStale.value || awaitingReconfirm.value.length > 0 || lockedByAssignedAdminOnly.value || mismatchedSelected.value.length > 0 || rowWriting.value) return
@@ -976,6 +978,10 @@ async function save() {
           </Message>
           <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load()" />
         </div>
+
+        <Message v-if="rowBusy" severity="info" data-testid="pg-assign-busy">
+          {{ t(`teamAffiliations.member_write_busy.${rowBusy}`) }}
+        </Message>
 
         <Message v-if="saveFailed" severity="error" data-testid="pg-assign-error">
           {{ t('teamAffiliations.member_menu.save_error') }}

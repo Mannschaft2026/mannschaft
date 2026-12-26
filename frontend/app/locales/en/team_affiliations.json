@@ -94,7 +94,10 @@
       "count": "{count} permissions",
       "target_role": "Target: {role}",
       "affiliation_mark": "Manage organization affiliation",
-      "edit": "Edit {name}"
+      "edit": "Edit {name}",
+      "count_partial": "{count} permissions (there are also permissions that cannot be shown)",
+      "count_hidden": "Has permissions that cannot be shown",
+      "count_unknown": "Could not confirm the number of permissions"
     },
     "member_menu": {
       "permission_groups": "Permission groups",
@@ -170,7 +173,8 @@
       "current": "Permissions: {permissions}",
       "none": "No permissions",
       "unknown": "Could not get the permissions",
-      "hidden": "Also includes permissions for features not currently offered (they cannot be shown)"
+      "hidden": "Also includes permissions for features not currently offered (they cannot be shown)",
+      "hidden_unconfirmed": "Also includes permissions that cannot be shown"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Change member roles",
@@ -227,6 +231,11 @@
       "PROXY_CONSENT_APPROVE": "Approve proxy consent forms",
       "PROXY_INPUT_EXECUTE": "Perform proxy input",
       "VIEW_OWN_HOURLY_RATE": "View your own hourly rate"
+    },
+    "member_write_busy": {
+      "same_member": "An operation on this member is being sent. Please try again after it finishes",
+      "member_writing": "Permission groups cannot be saved or deleted while a member operation is being sent. Please try again after it finishes",
+      "group_writing": "Members cannot be changed while a permission group is being saved or deleted. Please try again after it finishes"
     }
   }
 }

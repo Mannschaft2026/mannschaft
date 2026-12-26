@@ -94,7 +94,10 @@
       "count": "{count}개의 권한",
       "target_role": "대상: {role}",
       "affiliation_mark": "조직 가입 조작",
-      "edit": "{name} 편집"
+      "edit": "{name} 편집",
+      "count_partial": "{count}개의 권한(그 밖에 표시할 수 없는 권한이 있습니다)",
+      "count_hidden": "표시할 수 없는 권한이 있습니다",
+      "count_unknown": "권한 수를 확인할 수 없습니다"
     },
     "member_menu": {
       "permission_groups": "권한 그룹",
@@ -170,7 +173,8 @@
       "current": "권한: {permissions}",
       "none": "권한이 없습니다",
       "unknown": "권한 내용을 가져올 수 없습니다",
-      "hidden": "현재 제공하지 않는 기능의 권한도 포함되어 있습니다(내용은 표시할 수 없습니다)"
+      "hidden": "현재 제공하지 않는 기능의 권한도 포함되어 있습니다(내용은 표시할 수 없습니다)",
+      "hidden_unconfirmed": "표시할 수 없는 권한도 포함되어 있습니다"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "멤버 역할 변경",
@@ -227,6 +231,11 @@
       "PROXY_CONSENT_APPROVE": "대리 동의서 승인",
       "PROXY_INPUT_EXECUTE": "대리 입력 실행",
       "VIEW_OWN_HOURLY_RATE": "내 시급 확인"
+    },
+    "member_write_busy": {
+      "same_member": "이 멤버에 대한 작업을 전송 중입니다. 완료된 후 다시 시도해 주세요",
+      "member_writing": "멤버 작업을 전송하는 동안에는 권한 그룹을 저장하거나 삭제할 수 없습니다. 완료된 후 다시 시도해 주세요",
+      "group_writing": "권한 그룹을 저장하거나 삭제하는 동안에는 멤버를 조작할 수 없습니다. 완료된 후 다시 시도해 주세요"
     }
   }
 }

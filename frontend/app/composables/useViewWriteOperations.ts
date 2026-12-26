@@ -28,7 +28,7 @@
  *   先に取り直していれば、同じ GET を重ねない。
  */
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
-import { beginMemberRowWrite, beginMemberScopeWrite, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
+import { beginMemberRowWrite, beginMemberScopeWrite, memberWriteBusy, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
 import { WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import type { StaleKind } from '~/utils/classifyStaleBaseline'
@@ -409,6 +409,13 @@ export interface ViewWriteRequest {
   effect: PermissionWrite
 }
 
+/** メンバー行の排他が取れない理由（取る必要が無ければ null）。 */
+function memberBusyOf(effect: PermissionWrite) {
+  if ('row' in effect) return memberWriteBusy(effect.row)
+  if ('members' in effect) return memberWriteBusy({ ...effect.members, userId: null })
+  return null
+}
+
 /** メンバー行の書き込み中の印を始める。行が進行中で始められなければ null。 */
 function beginMemberWrite(effect: PermissionWrite): ((changed: boolean) => void) | null {
   switch (WRITE_RESYNC[effect.kind].memberRows) {
@@ -779,6 +786,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       request.onFinish?.()
       return
     }
+    // 他の書き込みと排他で送れないときは、理由を知らせる。
+    const busy = blocked ? null : memberBusyOf(request.effect)
+    if (busy) warn(t(`teamAffiliations.member_write_busy.${busy}`))
     const members = blocked ? null : beginMemberWrite(request.effect)
     const done = members ? flight.start() : null
     if (!members || !done) {

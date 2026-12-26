@@ -94,7 +94,10 @@
       "count": "{count} permisos",
       "target_role": "Destino: {role}",
       "affiliation_mark": "Gestionar afiliación a organizaciones",
-      "edit": "Editar {name}"
+      "edit": "Editar {name}",
+      "count_partial": "{count} permisos (hay además permisos que no se pueden mostrar)",
+      "count_hidden": "Tiene permisos que no se pueden mostrar",
+      "count_unknown": "No se pudo confirmar el número de permisos"
     },
     "member_menu": {
       "permission_groups": "Grupos de permisos",
@@ -170,7 +173,8 @@
       "current": "Permisos: {permissions}",
       "none": "Sin permisos",
       "unknown": "No se pudieron obtener los permisos",
-      "hidden": "También incluye permisos de funciones que no se ofrecen actualmente (no se pueden mostrar)"
+      "hidden": "También incluye permisos de funciones que no se ofrecen actualmente (no se pueden mostrar)",
+      "hidden_unconfirmed": "También incluye permisos que no se pueden mostrar"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Cambiar roles de miembros",
@@ -227,6 +231,11 @@
       "PROXY_CONSENT_APPROVE": "Aprobar formularios de consentimiento por representación",
       "PROXY_INPUT_EXECUTE": "Realizar entradas por representación",
       "VIEW_OWN_HOURLY_RATE": "Ver tu propia tarifa por hora"
+    },
+    "member_write_busy": {
+      "same_member": "Se está enviando una operación sobre este miembro. Inténtalo de nuevo cuando termine",
+      "member_writing": "No se pueden guardar ni eliminar grupos de permisos mientras se envía una operación sobre un miembro. Inténtalo de nuevo cuando termine",
+      "group_writing": "No se puede operar sobre los miembros mientras se guarda o elimina un grupo de permisos. Inténtalo de nuevo cuando termine"
     }
   }
 }
