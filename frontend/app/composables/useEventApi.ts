@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type {
   CheckinRequest,
   CheckinResponse,
@@ -30,10 +31,6 @@ interface EventListParams {
 
 export function useEventApi() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Events (scoped) ===
   async function listEvents(

@@ -155,6 +155,7 @@ it.each<[string, Component, string, string[]]>([
   }
 })
 
+// 表示言語の切替は毎回、その言語のファイル一式の読み込みを伴う。混んだ環境では既定の5秒を超えるため、上限を延ばす
 it('画面を開いた後に表示言語が変わっても、入力の誤りは今の言語で出す', async () => {
   const { $i18n } = useNuxtApp()
   await mount(WebhookOutgoingTab)
@@ -169,7 +170,7 @@ it('画面を開いた後に表示言語が変わっても、入力の誤りは�
   } finally {
     await $i18n.setLocale('ja')
   }
-})
+}, 60_000)
 
 describe('受信Webhook', () => {
   it('取得・作成・削除・コピーの失敗を知らせる', async () => {

@@ -1,0 +1,40 @@
+{
+  "system_admin_dashboard": {
+    "page": {
+      "title": "시스템 관리 대시보드",
+      "description": "플랫폼 전체의 상태를 관리합니다",
+      "reload": "다시 불러오기",
+      "load_failed": "데이터를 불러오지 못했습니다",
+      "re_reviews": "재심사 대기",
+      "re_reviews_empty": "처리할 재심사가 없습니다",
+      "unflag_requests": "플래그 해제 신청",
+      "unflag_requests_empty": "처리할 신청이 없습니다"
+    },
+    "moderation": {
+      "title": "모더레이션 현황",
+      "pending_reports": "미처리 신고",
+      "appeals": "이의 신청",
+      "escalated": "에스컬레이션",
+      "active_violations": "유효 위반 수",
+      "flagged_users": "고위험 사용자"
+    },
+    "errors": {
+      "title": "오류 보고서",
+      "new": "신규",
+      "investigating": "조사 중",
+      "reopened": "재오픈",
+      "today": "오늘 건수",
+      "top_errors": "자주 발생한 오류 TOP {count}",
+      "count": "{count}건"
+    },
+    "batch": {
+      "title": "배치 작업(최근)",
+      "processed": "{count}건 처리",
+      "empty": "배치 로그가 없습니다"
+    },
+    "pending": {
+      "show_all": "모두 보기",
+      "user": "사용자 #{id}"
+    }
+  }
+}

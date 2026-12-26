@@ -1,3 +1,4 @@
+import { buildVillageApiQuery } from './villageQuery'
 import type {
   CreationRequestListParams,
   JoinRequestCreateRequest,
@@ -27,17 +28,6 @@ import type {
 export function useVillageMembershipApi() {
   const api = useApi()
 
-  // クエリ文字列ヘルパー
-  function qs(params?: object | null): string {
-    if (!params) return ''
-    const u = new URLSearchParams()
-    for (const [k, v] of Object.entries(params as Record<string, unknown>)) {
-      if (v !== undefined && v !== null && v !== '') u.set(k, String(v))
-    }
-    const s = u.toString()
-    return s ? `?${s}` : ''
-  }
-
   // =====================================================================
   // メンバーシップ (VillageMembershipController)
   // /api/v1/villages/{villageId}/memberships
@@ -60,7 +50,7 @@ export function useVillageMembershipApi() {
   /** §4.4.3 メンバー一覧 */
   async function listMembers(villageId: string, params?: MembershipListParams) {
     const res = await api<{ data: MembershipListResponse }>(
-      `/api/v1/villages/${villageId}/memberships${qs(params)}`,
+      `/api/v1/villages/${villageId}/memberships${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -111,7 +101,7 @@ export function useVillageMembershipApi() {
    */
   async function listAdminCreationRequests(params?: CreationRequestListParams) {
     const res = await api<{ data: VillageCreationRequestPageResponse }>(
-      `/api/v1/admin/village-creation-requests${qs(params)}`,
+      `/api/v1/admin/village-creation-requests${buildVillageApiQuery(params)}`,
     )
     return res.data
   }
@@ -211,7 +201,7 @@ export function useVillageMembershipApi() {
     params?: JoinRequestListParams,
   ) {
     const res = await api<{ data: JoinRequestPageResponse }>(
-      `/api/v1/villages/${villageId}/join-requests${qs({ status, ...params })}`,
+      `/api/v1/villages/${villageId}/join-requests${buildVillageApiQuery({ status, ...params })}`,
     )
     return res.data
   }
