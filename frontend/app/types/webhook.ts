@@ -1,75 +1,68 @@
-export interface WebhookEndpoint {
+export type WebhookScopeType = 'ORGANIZATION' | 'TEAM'
+
+interface WebhookScoped {
   id: number
-  teamId: number
+  scopeType: WebhookScopeType
+  scopeId: number
   name: string
-  url: string
-  description: string | null
-  timeoutMs: number
-  events: string[]
-  eventTypes: string[]
-  secret: string
-  isActive: boolean
-  lastDeliveredAt: string | null
-  failureCount: number
   createdAt: string
 }
+
+export interface WebhookEndpointResponse extends WebhookScoped {
+  url: string
+  isActive: boolean
+  description: string | null
+  timeoutMs: number
+  eventTypes: string[]
+  lastDeliveredAt: string | null
+  failureCount: number
+}
+
+/** 作成の応答。配信の実績（最終配信・失敗回数）は含まない。 */
+export interface WebhookEndpointCreatedResponse
+  extends Omit<WebhookEndpointResponse, 'lastDeliveredAt' | 'failureCount'> {
+  signingSecret: string
+}
+
+/** RETRYING は、BE では「送信中」の扱い。 */
+export type WebhookDeliveryStatus = 'SUCCESS' | 'FAILED' | 'RETRYING'
 
 export interface WebhookDelivery {
   id: number
   endpointId: number
-  event: string
-  requestBody: string
-  responseStatus: number | null
-  responseBody: string | null
-  deliveredAt: string
-  success: boolean
+  eventType: string
+  /** 応答コード。応答を得られなかったとき・送信中は null。 */
+  statusCode: number | null
+  status: WebhookDeliveryStatus
+  durationMs: number | null
+  sentAt: string
 }
 
-export interface WebhookLog {
-  id: number
-  endpointId: number
-  event: string
-  requestBody: string
-  responseStatus: number | null
-  responseBody: string | null
-  deliveredAt: string
-  success: boolean
-}
-
-export interface IncomingWebhook {
-  id: number
-  teamId: number
-  name: string
-  description: string | null
+export interface IncomingWebhook extends WebhookScoped {
   token: string
-  allowedIps: string[]
-  targetChannel: string | null
   isActive: boolean
-  createdAt: string
-}
-
-export interface ApiKeyResponse {
-  id: number
-  teamId: number
-  name: string
   description: string | null
-  keyPrefix: string
-  scopes: string[]
-  permissions: string[]
-  expiresAt: string | null
-  lastUsedAt: string | null
-  isActive: boolean
-  createdAt: string
 }
 
-export interface ApiKeyIssueResult {
-  apiKey: ApiKeyResponse
-  fullKey: string
+export type ApiKeyScopePermission = 'READ_ONLY' | 'READ_WRITE'
+
+export interface ApiKeyResponse extends WebhookScoped {
+  keyPrefix: string
+  description: string | null
+  scopePermission: ApiKeyScopePermission
+  isActive: boolean
+  lastUsedAt: string | null
+  expiresAt: string | null
+}
+
+/** 発行の応答。キーの値（rawKey）は、このときだけ返る。 */
+export interface ApiKeyIssuedResponse extends ApiKeyResponse {
+  rawKey: string
 }
 
 export interface CreateEndpointBody {
-  scopeType: string
-  scopeId: string
+  scopeType: WebhookScopeType
+  scopeId: number
   name: string
   url: string
   description?: string
@@ -87,18 +80,18 @@ export interface UpdateEndpointBody {
 }
 
 export interface CreateIncomingWebhookBody {
-  scopeType: string
-  scopeId: string
+  scopeType: WebhookScopeType
+  scopeId: number
   name: string
   description?: string
   allowedIps?: string[]
 }
 
 export interface IssueApiKeyBody {
-  scopeType: string
-  scopeId: string
+  scopeType: WebhookScopeType
+  scopeId: number
   name: string
   description?: string
-  permissions: string[]
+  scopePermission: ApiKeyScopePermission
   expiresAt?: string
 }

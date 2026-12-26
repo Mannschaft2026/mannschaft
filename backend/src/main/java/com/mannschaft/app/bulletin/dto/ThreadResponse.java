@@ -73,7 +73,7 @@ public class ThreadResponse {
     public record AuthorDto(
             @JsonInclude(JsonInclude.Include.ALWAYS)
             @Schema(types = {"integer", "null"}, requiredMode = Schema.RequiredMode.REQUIRED,
-                    description = "投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null")
+                    description = "投稿者のユーザー ID。退会した作者やシステム投稿では null")
             Long id,
             String displayName,
             String avatarUrl) {}

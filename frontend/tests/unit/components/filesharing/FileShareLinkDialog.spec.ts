@@ -308,4 +308,48 @@ describe('FileShareLinkDialog.vue', () => {
     expect(dialog!.textContent).toContain('公開リンク')
     expect(dialog!.innerHTML).not.toContain('file_sharing.')
   })
+
+  // CMP-261222-1959 AC-18: BE は中身を見られるが権限の無い在籍者に 403 を返し続ける（マスター裁定 Q2=A）。
+  // 画面の「管理者のみ」の案内はこの 403 に結び付いているので、案内が変わらないことを固定する。
+  it('FSL-010: 一覧の読み込みが 403 なら「管理者・副管理者のみ」の案内を出し、発行フォームを出さない（CMP-261222-1959）', async () => {
+    mockGetFileLinks.mockRejectedValue({ response: { status: 403 } })
+    await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    await flushPromises()
+    const dialog = document.body.querySelector('[data-testid="file-share-link-dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog!.textContent).toContain('公開リンクの発行・管理は管理者・副管理者のみ可能です。')
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+
+  it('FSL-011: 発行が 403 なら「管理者・副管理者のみ」をエラー通知で出す（CMP-261222-1959）', async () => {
+    mockCreateFileLink.mockRejectedValue({ response: { status: 403 } })
+    const wrapper = await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    try {
+      const vm = wrapper.vm as unknown as { expiresAt: Date | null; onCreate: () => Promise<void> }
+      const expires = new Date()
+      expires.setDate(expires.getDate() + 3)
+      vm.expiresAt = expires
+      await vm.onCreate()
+      await flushPromises()
+      expect(mockShowError).toHaveBeenCalledWith('公開リンクの発行・管理は管理者・副管理者のみ可能です。')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('FSL-012: 一覧の読み込みが 404（中身を見られない者の存在秘匿）なら案内を出さず、読み込み失敗の通知だけを出す（CMP-261222-1959）', async () => {
+    mockGetFileLinks.mockRejectedValue({ response: { status: 404 } })
+    await mountSuspended(FileShareLinkDialog, {
+      props: { file: buildFile(), visible: true },
+    })
+    await flushPromises()
+    const dialog = document.body.querySelector('[data-testid="file-share-link-dialog"]')
+    expect(dialog!.textContent).not.toContain('公開リンクの発行・管理は管理者・副管理者のみ可能です。')
+    expect(mockShowError).toHaveBeenCalledTimes(1)
+    expect(mockShowError.mock.calls[0]?.[0]).not.toBe('公開リンクの発行・管理は管理者・副管理者のみ可能です。')
+  })
 })

@@ -40,7 +40,8 @@ public class PerformanceExportService {
                                     LocalDate dateFrom, LocalDate dateTo) {
         // 閲覧系（export）: checkMembership。teamId はエクスポート対象スコープそのもの（path由来で正当）。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
-        return recordRepository.countForExport(teamId, metricId, userId, dateFrom, dateTo);
+        return recordRepository.countForExport(teamId, metricId, userId, dateFrom, dateTo,
+                PerformanceMetricViewScope.resolve(scopeContentAccessGate, actorUserId, teamId).includesHidden());
     }
 
     /**
@@ -51,7 +52,8 @@ public class PerformanceExportService {
         // 閲覧系（export）: checkMembership。teamId はエクスポート対象スコープそのもの（path由来で正当）。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<PerformanceRecordEntity> records = recordRepository.findForExport(teamId, metricId, userId, dateFrom, dateTo);
+        List<PerformanceRecordEntity> records = recordRepository.findForExport(teamId, metricId, userId, dateFrom, dateTo,
+                PerformanceMetricViewScope.resolve(scopeContentAccessGate, actorUserId, teamId).includesHidden());
         List<PerformanceMetricEntity> metrics = metricService.getActiveMetrics(teamId);
         Map<Long, PerformanceMetricEntity> metricMap = metrics.stream()
                 .collect(Collectors.toMap(PerformanceMetricEntity::getId, m -> m));

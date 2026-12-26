@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-1818",
+  "scope": "app",
+  "implementation": {
+    "pr": 6326,
+    "sha": "6429c5e4b63e71a8b06b897ab8f5bcdff7be5682"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "「前へ」のボタンが「前へ」の文言と aria-label を持ち、「次へ」にも aria-label がある",
+      "tests": [
+        {
+          "name": "$locale: 送信キューの読み込み中とページ送り・バナーの編集ボタン・親カテゴリの「なし」",
+          "evidence": "frontend/tests/unit/pages/system-admin/system-admin-i18n.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-system-admin-i18n.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "読み込み中の表示は読み込み中の文言であり、「取得に失敗しました」が出ない",
+      "tests": [
+        {
+          "name": "$locale: 送信キューの読み込み中とページ送り・バナーの編集ボタン・親カテゴリの「なし」",
+          "evidence": "frontend/tests/unit/pages/system-admin/system-admin-i18n.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "6言語のロケールに反映され、日本語残りの番人が通る",
+      "tests": [
+        {
+          "name": "AC-1: en/de/es/ko の全文字列値に仮名・漢字が無い（許容リストを除く）／AC-2: zh の全文字列値に仮名が無い",
+          "evidence": "frontend/tests/unit/i18n/locale-no-japanese-residue.spec.ts"
+        },
+        {
+          "name": "SYSTEM_ADMIN: 6言語で8画面と操作の文言が訳で出る",
+          "evidence": "frontend/tests/e2e/real/cmp-260905-2214-system-admin-i18n.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51791313699
+    },
+    {
+      "runId": 51791313818
+    },
+    {
+      "runId": 51791313704
+    },
+    {
+      "runId": 51791313599
+    },
+    {
+      "runId": 51791313724
+    },
+    {
+      "runId": 51791313759
+    },
+    {
+      "runId": 51791313716
+    },
+    {
+      "runId": 51791313791
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6326"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0929-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-0929-exploratory.md"
+    }
+  },
+  "regressions": []
+}

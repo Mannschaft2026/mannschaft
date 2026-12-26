@@ -19,7 +19,7 @@ describe('CMP-260910-1557 APIキーの有効期限', () => {
   })
 
   it('不完全な手入力で発行せず、明示的な消去では期限を送らない', async () => {
-    issueApiKey.mockResolvedValue({})
+    issueApiKey.mockResolvedValue({ data: {} })
     const wrapper = await mountSuspended(WebhookApiKeyTab, {
       props: { scopeType: 'TEAM', scopeId: '42' },
       global: {

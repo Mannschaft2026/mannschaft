@@ -1,4 +1,4 @@
-import type { ServiceRecordResponse, ServiceRecordTemplate } from '~/types/service'
+import type { CreateServiceRecordRequest, ServiceRecordResponse, ServiceRecordTemplate } from '~/types/service'
 
 interface ServiceRecordField {
   id: number
@@ -40,7 +40,7 @@ export function useServiceRecordApi() {
     )
   }
 
-  async function createRecord(teamId: string, body: Record<string, unknown>) {
+  async function createRecord(teamId: string, body: CreateServiceRecordRequest) {
     return api<{ data: ServiceRecordResponse }>(`/api/v1/teams/${teamId}/service-records`, {
       method: 'POST',
       body,

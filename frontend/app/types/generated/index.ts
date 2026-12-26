@@ -13954,7 +13954,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** テンプレート管理一覧 */
+        get: operations["listSystemAdminTemplates"];
         put?: never;
         /** テンプレート作成 */
         post: operations["createTemplate_7"];
@@ -13976,6 +13977,23 @@ export interface paths {
         put?: never;
         /** 壁紙追加 */
         post: operations["createWallpaper"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 壁紙画像のアップロードURL発行 */
+        post: operations["generateSystemAdminWallpaperUploadUrl"];
         delete?: never;
         options?: never;
         head?: never;
@@ -29598,6 +29616,24 @@ export interface paths {
         head?: never;
         /** テンプレート更新 */
         patch: operations["updateTemplate_12"];
+        trace?: never;
+    };
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 壁紙削除 */
+        delete: operations["deleteWallpaper"];
+        options?: never;
+        head?: never;
+        /** 壁紙の公開状態切替 */
+        patch: operations["updateWallpaperStatus"];
         trace?: never;
     };
     "/api/v1/system-admin/security-incidents/{id}": {
@@ -50787,23 +50823,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 壁紙削除 */
-        delete: operations["deleteWallpaper"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/system-admin/fee-policy-assignments/{id}": {
         parameters: {
             query?: never;
@@ -51991,9 +52010,13 @@ export interface components {
             createdAt?: string;
             description?: string;
             eventTypes?: string[];
+            /** Format: int32 */
+            failureCount?: number;
             /** Format: int64 */
             id?: number;
             isActive?: boolean;
+            /** Format: date-time */
+            lastDeliveredAt?: string;
             name?: string;
             /** Format: int64 */
             scopeId?: number;
@@ -52532,7 +52555,7 @@ export interface components {
             displayName?: string;
             /**
              * Format: int64
-             * @description 投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null
+             * @description 投稿者のユーザー ID。退会した作者やシステム投稿では null
              */
             id: number | null;
         };
@@ -52590,7 +52613,7 @@ export interface components {
         ReplyResponse: {
             author?: components["schemas"]["ReplyAuthorResponse"];
             /** Format: int64 */
-            authorId?: number;
+            authorId?: number | null;
             body?: string;
             children?: components["schemas"]["ReplyResponse"][];
             /** Format: date-time */
@@ -54174,6 +54197,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             isReactionEnabled?: boolean;
+            memberName?: string;
             /** Format: int64 */
             memberUserId?: number;
             myReaction?: string;
@@ -54910,7 +54934,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         ApiResponseLineBotConfigResponse: {
             data?: components["schemas"]["LineBotConfigResponse"];
@@ -54931,7 +54954,7 @@ export interface components {
             scopeType?: string;
             /** Format: date-time */
             updatedAt?: string;
-            webhookSecret?: string;
+            webhookUrl?: string;
         };
         UpdateGamificationUserSettingRequest: {
             showBadges?: boolean;
@@ -62153,12 +62176,12 @@ export interface components {
         };
         PostAuthorDto: {
             /** Format: int64 */
-            postedAsId?: number;
+            postedAsId?: number | null;
             postedAsType?: string;
             /** Format: int64 */
-            socialProfileId?: number;
+            socialProfileId?: number | null;
             /** Format: int64 */
-            userId?: number;
+            userId?: number | null;
         };
         PostContentDto: {
             content?: string;
@@ -62237,7 +62260,7 @@ export interface components {
             avatarUrl?: string;
             displayName?: string;
             /** Format: int64 */
-            id?: number;
+            id?: number | null;
         };
         TimelineAttachmentResponse: {
             attachmentType?: string;
@@ -65133,7 +65156,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         KbUploadUrlRequest: {
             contentType?: string;
@@ -65877,6 +65899,10 @@ export interface components {
             /** Format: int32 */
             resultIndex?: number;
             sharedToChat?: boolean;
+        };
+        CoinTossShareRequest: {
+            /** Format: int64 */
+            channelId: number;
         };
         CreateDocumentRequest: {
             body?: string;
@@ -67280,6 +67306,20 @@ export interface components {
             sortOrder?: number;
             templateSlug?: string;
             thumbnailUrl?: string;
+        };
+        WallpaperUploadUrlRequest: {
+            contentType?: string;
+            /** Format: int64 */
+            fileSize: number;
+        };
+        ApiResponseWallpaperUploadUrlResponse: {
+            data?: components["schemas"]["WallpaperUploadUrlResponse"];
+        };
+        WallpaperUploadUrlResponse: {
+            /** Format: int64 */
+            expiresIn?: number;
+            r2Key?: string;
+            uploadUrl?: string;
         };
         SecurityIncidentCreateRequest: {
             description?: string;
@@ -69196,11 +69236,14 @@ export interface components {
             /** @description アバター画像URL。未設定のユーザーは null */
             avatarUrl?: string;
             displayName?: string;
-            /** Format: int64 */
-            userId?: number;
+            /**
+             * Format: int64
+             * @description 退会した作者は null
+             */
+            userId?: number | null;
         };
         ScheduleCommentResponse: {
-            /** @description 投稿者。削除済み・退会/匿名化済みユーザーは null */
+            /** @description 投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null */
             author?: components["schemas"]["CommentAuthorResponse"];
             /** @description 本文。削除済み（isDeleted=true）は null（本文を送らない・§5.3） */
             body?: string;
@@ -69455,7 +69498,7 @@ export interface components {
         };
         /** @description 公開投稿コメント。作者のユーザー ID は含まない（本人判定は mine）。 */
         PublicPostCommentResponse: {
-            /** @description 投稿者の表示名（退会者は「退会済みユーザー」） */
+            /** @description 投稿者の表示名（退会者は閲覧言語に応じた匿名表示） */
             authorDisplayName: string;
             /** @description コメント UUID */
             commentId: string;
@@ -70610,22 +70653,14 @@ export interface components {
         MonitoringCommitteeVisitCreateRequest: {
             /** Format: int64 */
             committeeId: number;
-            /** Format: uuid */
-            consentCovenantId?: string;
             considerationMemo?: string;
             contactResult?: string;
-            /** Format: int64 */
-            dwellingUnitId: number;
             /** Format: date */
             nextVisitRecommendedAt?: string;
             /** Format: int64 */
             residentRegistryId: number;
-            /** Format: int64 */
-            subjectUserId: number;
             /** Format: date-time */
             visitedAt: string;
-            /** Format: int64 */
-            visitorUserId: number;
         };
         CreateAnnualReviewRequest: {
             /** Format: date-time */
@@ -74046,7 +74081,7 @@ export interface components {
             data?: components["schemas"]["TransactionResponse"];
         };
         TransactionResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             /** Format: int64 */
             categoryId?: number;
@@ -74991,9 +75026,10 @@ export interface components {
             /** Format: date */
             expiresAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiKeyIssuedResponse: {
@@ -75004,12 +75040,16 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             rawKey?: string;
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseApiKeyIssuedResponse: {
@@ -76265,6 +76305,9 @@ export interface components {
         ReviewReReviewRequest: {
             reviewNote?: string;
             status?: string;
+        };
+        UpdateWallpaperStatusRequest: {
+            isActive: boolean;
         };
         SecurityIncidentUpdateRequest: {
             markDpaNotified?: boolean;
@@ -78916,6 +78959,8 @@ export interface components {
              */
             sourceType?: "PERSONAL_EFFORT_SHARE";
             stats?: components["schemas"]["PostStatsDto"];
+            /** @description 退会した作者の匿名表示。通常の詳細には含めない */
+            user?: components["schemas"]["PostUserDto"];
         };
         FeedData: {
             pinned?: components["schemas"]["PostResponse"][];
@@ -79893,8 +79938,11 @@ export interface components {
             metricId?: number;
             name?: string;
             ranking?: components["schemas"]["RankingEntry"][];
+            /** Format: int32 */
+            recordCount?: number;
             targetValue?: number;
             teamAvg?: number;
+            teamBest?: number;
             teamTotal?: number;
             unit?: string;
         };
@@ -80090,7 +80138,13 @@ export interface components {
             templateName?: string;
             /** Format: int32 */
             totalSteps?: number;
-            user?: components["schemas"]["UserSummary"];
+            user?: components["schemas"]["OnboardingUserSummary"];
+        };
+        OnboardingUserSummary: {
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
         };
         PagedResponseOnboardingProgressResponse: {
             data?: components["schemas"]["OnboardingProgressResponse"][];
@@ -80543,6 +80597,8 @@ export interface components {
         };
         PointSummaryResponse: {
             /** Format: int32 */
+            badgeCount?: number;
+            /** Format: int32 */
             monthlyPoints?: number;
             /** Format: int32 */
             totalPoints?: number;
@@ -80577,6 +80633,30 @@ export interface components {
         };
         ApiResponseListBadgeResponse: {
             data?: components["schemas"]["BadgeResponse"][];
+        };
+        ApiResponseListMyBadgeResponse: {
+            data?: components["schemas"]["MyBadgeResponse"][];
+        };
+        MyBadgeResponse: {
+            /** @enum {string} */
+            badgeType?: "STANDARD" | "MILESTONE" | "SPECIAL";
+            conditionPeriod?: string;
+            /** @enum {string} */
+            conditionType?: "ATTENDANCE_RATE" | "MONTHLY_RANK" | "CUMULATIVE_COUNT" | "CONSECUTIVE_DAYS" | "MANUAL";
+            /** Format: int32 */
+            conditionValue?: number;
+            /** Format: date */
+            earnedOn?: string;
+            iconEmoji?: string;
+            iconKey?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            isRepeatable?: boolean;
+            isSystem?: boolean;
+            name?: string;
+            /** Format: int64 */
+            version?: number;
         };
         Pagination: {
             hasNext: boolean;
@@ -86800,6 +86880,8 @@ export interface components {
             data?: components["schemas"]["OnboardingProgressDetailResponse"];
         };
         OnboardingProgressDetailResponse: {
+            /** Format: date-time */
+            completedAt?: string;
             /** Format: int32 */
             completedSteps?: number;
             completionRate?: number;
@@ -86822,6 +86904,7 @@ export interface components {
             welcomeMessage?: string;
         };
         StepProgressResponse: {
+            canComplete?: boolean;
             /** Format: date-time */
             completedAt?: string;
             /** @enum {string} */
@@ -86830,6 +86913,7 @@ export interface components {
             deadlineAt?: string;
             description?: string;
             isCompleted?: boolean;
+            isLocked?: boolean;
             /** Format: int64 */
             referenceId?: number;
             referenceUrl?: string;
@@ -86839,8 +86923,8 @@ export interface components {
             stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
             title?: string;
         };
-        ApiResponseListOnboardingProgressResponse: {
-            data?: components["schemas"]["OnboardingProgressResponse"][];
+        ApiResponseListOnboardingProgressDetailResponse: {
+            data?: components["schemas"]["OnboardingProgressDetailResponse"][];
         };
         ApiResponseListPresetCatalogResponse: {
             data?: components["schemas"]["PresetCatalogResponse"][];
@@ -86855,8 +86939,19 @@ export interface components {
             id?: number;
             isOrderEnforced?: boolean;
             name?: string;
-            stepsJson?: string;
+            steps?: components["schemas"]["PresetStepResponse"][];
             welcomeMessage?: string;
+        };
+        PresetStepResponse: {
+            /** Format: int32 */
+            deadlineOffsetDays?: number;
+            description?: string;
+            referenceUrl?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+            /** @enum {string} */
+            stepType?: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
+            title?: string;
         };
         PagedResponseNotificationResponse: {
             data?: components["schemas"]["NotificationResponse"][];
@@ -89749,7 +89844,7 @@ export interface components {
             data?: components["schemas"]["TransactionDetailResponse"];
         };
         TransactionDetailResponse: {
-            amount?: number;
+            amount?: number | null;
             approvalStatus?: string;
             approvedBy?: components["schemas"]["UserSummary"];
             attachments?: components["schemas"]["AttachmentResponse"][];
@@ -90687,11 +90782,15 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseListApiKeyResponse: {
@@ -121232,7 +121331,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoinTossShareRequest"];
+            };
+        };
         responses: {
             /** @description 共有成功 */
             200: {
@@ -124258,6 +124361,26 @@ export interface operations {
             };
         };
     };
+    listSystemAdminTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 取得成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListTemplateResponse"];
+                };
+            };
+        };
+    };
     createTemplate_7: {
         parameters: {
             query?: never;
@@ -124322,6 +124445,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseWallpaperResponse"];
+                };
+            };
+        };
+    };
+    generateSystemAdminWallpaperUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WallpaperUploadUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperUploadUrlResponse"];
                 };
             };
         };
@@ -153838,6 +153985,52 @@ export interface operations {
             };
         };
     };
+    deleteWallpaper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateWallpaperStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWallpaperStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperResponse"];
+                };
+            };
+        };
+    };
     update_60: {
         parameters: {
             query?: never;
@@ -166952,7 +167145,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListBadgeResponse"];
+                    "*/*": components["schemas"]["ApiResponseListMyBadgeResponse"];
                 };
             };
         };
@@ -178029,7 +178222,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressResponse"];
+                    "*/*": components["schemas"]["ApiResponseListOnboardingProgressDetailResponse"];
                 };
             };
         };
@@ -185968,26 +186161,6 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    deleteWallpaper: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 削除成功 */
-            204: {
                 headers: {
                     [name: string]: unknown;
                 };

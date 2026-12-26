@@ -8,6 +8,7 @@ import com.mannschaft.app.service.entity.ServiceRecordFieldEntity;
 import com.mannschaft.app.service.entity.ServiceRecordValueEntity;
 import com.mannschaft.app.service.repository.ServiceRecordFieldRepository;
 import com.mannschaft.app.service.repository.ServiceRecordRepository;
+import com.mannschaft.app.service.repository.ServiceRecordSettingsRepository;
 import com.mannschaft.app.service.repository.ServiceRecordValueRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +39,7 @@ public class ServiceRecordExportService {
     private final ServiceRecordRepository recordRepository;
     private final ServiceRecordFieldRepository fieldRepository;
     private final ServiceRecordValueRepository valueRepository;
+    private final ServiceRecordSettingsRepository settingsRepository;
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
 
@@ -57,7 +59,7 @@ public class ServiceRecordExportService {
         // 閲覧系（export）: checkMembership。teamId はエクスポート対象スコープそのもの（path由来で正当）。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<ServiceRecordEntity> records = recordRepository.findConfirmedByTeamId(teamId);
+        List<ServiceRecordEntity> records = findVisibleConfirmed(teamId, actorUserId);
 
         // フィルタ
         if (memberUserId != null) {
@@ -99,7 +101,7 @@ public class ServiceRecordExportService {
         // 閲覧系（export）: checkMembership。teamId はエクスポート対象スコープそのもの（path由来で正当）。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
 
-        List<ServiceRecordEntity> records = recordRepository.findConfirmedByTeamId(teamId);
+        List<ServiceRecordEntity> records = findVisibleConfirmed(teamId, actorUserId);
 
         if (memberUserId != null) {
             records = records.stream()
@@ -165,6 +167,13 @@ public class ServiceRecordExportService {
         } catch (Exception e) {
             log.error("CSV書き出しエラー: teamId={}", teamId, e);
         }
+    }
+
+    /** 確定済みの記録のうち、閲覧者に見えるものだけ（F07.1 §5「メンバー閲覧制限」。一覧・詳細と同じ規則）。 */
+    private List<ServiceRecordEntity> findVisibleConfirmed(Long teamId, Long actorUserId) {
+        ServiceRecordViewScope scope = ServiceRecordViewScope.resolve(
+                scopeContentAccessGate, settingsRepository, actorUserId, teamId);
+        return recordRepository.findConfirmedByTeamId(teamId).stream().filter(scope::canView).toList();
     }
 
     /**

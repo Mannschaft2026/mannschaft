@@ -32,8 +32,10 @@ import java.util.List;
  * 本サービスにも敷設した:</p>
  * <ul>
  *   <li><b>PERSONAL</b>: 所有者本人のみ。他人は {@code FOLDER_NOT_FOUND}（404・存在秘匿）</li>
- *   <li><b>TEAM / ORGANIZATION</b>: 閲覧＝{@code checkMembership}（非メンバー 403）、
- *       更新・削除＝{@code checkAdminOrAbove}（一般メンバー 403）</li>
+ *   <li><b>TEAM / ORGANIZATION</b>: 閲覧＝中身を見られない者（非メンバー・親チーム上限を越える在籍者・非公開チームの元管理者）は
+ *       不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}、更新・削除＝管理者のみで、中身を見られる一般メンバーは 403
+ *       {@code COMMON_002}・見られない者は 404 {@code FOLDER_NOT_FOUND}（CMP-261222-1959）。チーム ID 起点のルート一覧・作成は
+ *       従来どおり非メンバー 403</li>
  *   <li><b>TOURNAMENT / TOURNAMENT_DIVISION</b>: 従来どおり {@link FolderScopeAccessGuard} に委譲</li>
  * </ul>
  *
@@ -403,7 +405,11 @@ public class SharedFolderService {
     // ========================================
 
     /**
-     * フォルダ実体のスコープに応じた<b>閲覧認可</b>（{@code SharedFolderQueryService#authorizeBaseView} と同一方針）。
+     * フォルダ実体のスコープに応じた<b>閲覧認可</b>（{@code SharedFolderAccessGuard#authorizeBaseView} と同じく、中身を見られない者は
+     * 不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}。CMP-261222-1959 マスター裁定 Q1）。
+     *
+     * <p>TEAM / ORGANIZATION は {@link ScopeContentAccessGate#canAccessScopeContent}（親チーム上限つき）だけで判定し、管理者を
+     * 先に見ない（ロールだけの管理者もチーム指定の入口では開かない。CMP-261223-1725 Q3）。最低可視ロールはここでは当てない。</p>
      *
      * <p>ArchUnit 認可番人の委譲追跡は 2 ホップまでのため、{@link ScopeContentAccessGate} は
      * 本メソッドから<b>直接</b>呼ぶ（{@code SharedFolderQueryService} へ委譲すると番人から見えなくなる）。
@@ -415,9 +421,12 @@ public class SharedFolderService {
     private void checkFolderViewAccess(SharedFolderEntity folder, Long userId) {
         switch (folder.getScopeType()) {
             case PERSONAL -> checkPersonalOwner(folder, userId);
-            case TEAM -> scopeContentAccessGate.checkScopeContentAccess(userId, folder.getTeamId(), "TEAM");
-            case ORGANIZATION ->
-                    scopeContentAccessGate.checkScopeContentAccess(userId, folder.getOrganizationId(), "ORGANIZATION");
+            case TEAM, ORGANIZATION -> {
+                Long scopeId = folder.getScopeType() == FileScopeType.TEAM ? folder.getTeamId() : folder.getOrganizationId();
+                if (!scopeContentAccessGate.canAccessScopeContent(userId, scopeId, folder.getScopeType().name())) {
+                    throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
+                }
+            }
             case TOURNAMENT, TOURNAMENT_DIVISION ->
                     folderScopeAccessGuard.checkFolderViewByFolderId(folder.getId(), userId);
         }
@@ -427,8 +436,9 @@ public class SharedFolderService {
      * フォルダ実体のスコープに応じた<b>管理認可</b>（更新・削除）。閲覧より強い権限を要求する。
      *
      * <p>TEAM / ORGANIZATION は {@link SharedFolderAccessGuard#authorizeFolderManage} に委ねる（配下ごとの削除・公開リンク管理と
-     * 同じ判定を 1 か所に置き、写しを持たない。CMP-261224-2206）: ADMIN / DEPUTY_ADMIN だけ（一般 MEMBER は 403）、非公開チームでは
-     * 在籍を失ってロールだけが残った元管理者を部外者と同じ 403 {@code COMMON_002} にする（F00 §20.2 規則 9）。
+     * 同じ判定を 1 か所に置き、写しを持たない。CMP-261224-2206）: ADMIN / DEPUTY_ADMIN だけ（中身を見られる一般 MEMBER は 403）、中身を見られない者
+     * （部外者・非公開チームで在籍を失ってロールだけが残った元管理者）は不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}
+     * にする（F00 §20.2 規則 9・CMP-261222-1959）。
      * 個人・大会の分岐は従来どおり。</p>
      *
      * @param folder 対象フォルダ

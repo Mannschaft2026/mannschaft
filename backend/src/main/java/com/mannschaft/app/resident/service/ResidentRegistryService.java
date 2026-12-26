@@ -7,6 +7,7 @@ import com.mannschaft.app.common.EncryptionService;
 import com.mannschaft.app.resident.ResidentErrorCode;
 import com.mannschaft.app.resident.dto.CreateResidentRequest;
 import com.mannschaft.app.resident.dto.DwellingUnitResponse;
+import com.mannschaft.app.resident.dto.ResidentDwellingRef;
 import com.mannschaft.app.resident.dto.ResidentResponse;
 import com.mannschaft.app.resident.dto.UpdateResidentRequest;
 import com.mannschaft.app.resident.entity.DeathStatus;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 居住者管理サービス。
@@ -229,6 +231,20 @@ public class ResidentRegistryService {
                 .map(ResidentRegistryEntity::getUserId)
                 .map(userId::equals)
                 .orElse(false);
+    }
+
+    /**
+     * 組織の住戸に属する居住者の住戸 ID とユーザー ID を返す。
+     *
+     * <p>他ドメイン（例: residencestatus の訪問記録）からの越境呼び出しの受け口。Entity や個人情報は返さない。
+     * 居住者が存在しない場合と、別組織の住戸・チームの住戸の居住者である場合は、区別せず empty を返す（存在秘匿）。
+     * 操作者の権限はここでは検査しない。呼び出し側が組織の権限を先に確かめること。</p>
+     *
+     * @param residentRegistryId 居住者台帳 ID（信頼できない入力）
+     * @param organizationId     組織 ID
+     */
+    public Optional<ResidentDwellingRef> findDwellingRefInOrganization(Long residentRegistryId, Long organizationId) {
+        return residentRepository.findDwellingRefInOrganization(residentRegistryId, organizationId);
     }
 
     /**

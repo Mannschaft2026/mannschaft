@@ -25,6 +25,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("LineMapper 単体テスト")
 class LineMapperTest {
 
+    private static final String WEBHOOK_URL = "https://app.example.com/api/v1/line/webhook/webhook-secret";
+
     private LineMapperImpl mapper;
 
     @BeforeEach
@@ -76,14 +78,14 @@ class LineMapperTest {
             setCreatedAt(entity, now);
             setUpdatedAt(entity, now);
 
-            LineBotConfigResponse result = mapper.toLineBotConfigResponse(entity);
+            LineBotConfigResponse result = mapper.toLineBotConfigResponse(entity, WEBHOOK_URL);
 
             assertThat(result.getId()).isEqualTo(100L);
             assertThat(result.getScopeType()).isEqualTo("TEAM");
             assertThat(result.getScopeId()).isEqualTo(1L);
             assertThat(result.getChannelId()).isEqualTo("channel-001");
-            // webhookSecret は平文露出是正のため prefix マスクされる（先頭8文字+****+末尾4文字）
-            assertThat(result.getWebhookSecret()).isEqualTo("webhook-****cret");
+            // LINE へ貼る URL なので伏せずに全体を返す
+            assertThat(result.getWebhookUrl()).isEqualTo(WEBHOOK_URL);
             assertThat(result.getBotUserId()).isEqualTo("bot-user-001");
             assertThat(result.getIsActive()).isTrue();
             assertThat(result.getNotificationEnabled()).isTrue();
@@ -106,43 +108,18 @@ class LineMapperTest {
                     .build();
             setId(entity, 101L);
 
-            LineBotConfigResponse result = mapper.toLineBotConfigResponse(entity);
+            LineBotConfigResponse result = mapper.toLineBotConfigResponse(entity, WEBHOOK_URL);
 
             assertThat(result.getScopeType()).isEqualTo("ORGANIZATION");
             assertThat(result.getNotificationEnabled()).isFalse();
-            // 12文字未満のwebhookSecretは全体がマスクされる
-            assertThat(result.getWebhookSecret()).isEqualTo("**");
+            assertThat(result.getChannelId()).isEqualTo("ch-org");
+            assertThat(result.getWebhookUrl()).isEqualTo(WEBHOOK_URL);
         }
 
         @Test
         @DisplayName("null エンティティは null を返す")
         void null_エンティティは_null_を返す() {
-            assertThat(mapper.toLineBotConfigResponse(null)).isNull();
-        }
-    }
-
-    // ── maskSecret ──
-
-    @Nested
-    @DisplayName("maskSecret")
-    class MaskSecret {
-
-        @Test
-        @DisplayName("12文字以上は先頭8文字+****+末尾4文字にマスクされる")
-        void 長いシークレットはprefixマスクされる() {
-            assertThat(mapper.maskSecret("wh-team-a-secret-0001")).isEqualTo("wh-team-****0001");
-        }
-
-        @Test
-        @DisplayName("12文字未満は全文字がマスクされる")
-        void 短いシークレットは全文字マスクされる() {
-            assertThat(mapper.maskSecret("shortsec")).isEqualTo("********");
-        }
-
-        @Test
-        @DisplayName("nullはnullを返す")
-        void nullはnullを返す() {
-            assertThat(mapper.maskSecret(null)).isNull();
+            assertThat(mapper.toLineBotConfigResponse(null, null)).isNull();
         }
     }
 

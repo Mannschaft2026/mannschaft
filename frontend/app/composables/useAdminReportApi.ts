@@ -86,11 +86,7 @@ export function useAdminReportApi() {
     })
   }
 
-  // === Admin Dashboard (F10.1) ===
-  async function getAdminDashboard(scope: AdminApiScope) {
-    return api<{ data: unknown }>('/api/v1/admin/dashboard', { query: scope })
-  }
-
+  // === Admin Dashboard (F10.1) ===（集計の取得は useAdminDashboardApi.getDashboard）
   /** スコープ内ユーザー一覧。BE は scopeType・scopeId 必須（欠落は 400）。 */
   async function getAdminDashboardUsers(
     scope: AdminApiScope,
@@ -237,7 +233,6 @@ export function useAdminReportApi() {
     assignPermissionGroup,
     unassignPermissionGroup,
     duplicatePermissionGroup,
-    getAdminDashboard,
     getAdminDashboardUsers,
     getFeedbacks,
     respondToFeedback,

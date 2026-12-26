@@ -39,7 +39,9 @@
     "email_outbox": {
       "var_key": "键",
       "var_value": "值",
-      "range": "第 {from}–{to} 条，共 {total} 条"
+      "range": "第 {from}–{to} 条，共 {total} 条",
+      "previous": "上一页",
+      "next": "下一页"
     },
     "feedbacks": {
       "untitled": "（无标题）"
