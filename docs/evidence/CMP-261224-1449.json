@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1449",
+  "scope": "app",
+  "implementation": {
+    "pr": 6348,
+    "sha": "6653e3359eda2a829a65f1a1fc58d2a46bdb5695"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "一覧・詳細・メンバー履歴・サマリー・CSV が、管理者以外には本人の確定済みの記録だけを返し、管理者は従来どおり見られる",
+      "tests": [
+        {
+          "name": "一覧: 管理者は全件、管理者以外は共有が有効なら本人の確定済みだけ・無効なら 0 件（total も絞り込み後）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordBusinessScreenContractIT.java"
+        },
+        {
+          "name": "詳細: 見えない記録（他人・自分の下書き・共有が無効）は、存在しない記録と同じ 404 の応答になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordBusinessScreenContractIT.java"
+        },
+        {
+          "name": "メンバー履歴: 管理者は対象者の全件、管理者以外は本人の確定済みだけ・他人は 0 件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordBusinessScreenContractIT.java"
+        },
+        {
+          "name": "メンバー履歴サマリー: 他人・共有が無効なら空の集計（0 件・最終日なし・担当者なし）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordBusinessScreenContractIT.java"
+        },
+        {
+          "name": "CSV: 管理者は確定済みの全件、管理者以外は本人の確定済みだけ・共有が無効なら見出しだけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordBusinessScreenContractIT.java"
+        },
+        {
+          "name": "実機: 権限別の確認",
+          "evidence": "docs/evidence/CMP-261216-2253/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51816700308
+    },
+    {
+      "runId": 51816700410
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-2253/exploratory.md"
+    }
+  },
+  "regressions": []
+}
