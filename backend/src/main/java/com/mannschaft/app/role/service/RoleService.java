@@ -31,6 +31,7 @@ import com.mannschaft.app.role.dto.UserRoleOnlyDiffRow;
 import com.mannschaft.app.role.event.MembershipChangedEvent;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.MembershipEndCause;
+import com.mannschaft.app.membership.domain.MembershipJoinCause;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.MembershipCreateRequest;
@@ -309,7 +310,14 @@ public class RoleService {
         // 従来この直後に手動発火していた同イベントは二重発火回避のため削除し join に一本化した。
         boolean alreadyMember = membershipService.isActiveMember(
                 targetUserId, ScopeType.valueOf(scopeType), scopeId);
-        joinMembershipForRoleGrant(targetUserId, scopeId, scopeType, grantedBy, "ROLE_ASSIGN");
+        // 既にロールを持つ人の上書きと、正式メンバーでないロール（GUEST・SUPPORTER）の割当は、新しい参加として扱わない。
+        MembershipJoinCause joinCause = existingRole.isEmpty()
+                && membershipKindForRole(assignedRole.getName()) == RoleKind.MEMBER
+                ? MembershipJoinCause.NEW : MembershipJoinCause.BACKFILL;
+        MembershipCreateRequest joinReq = memberJoinRequest(
+                targetUserId, scopeId, scopeType, grantedBy, "ROLE_ASSIGN", joinCause);
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(List.of(targetUserId)), () -> membershipService.join(joinReq));
         boolean organizationAdminRevoked = "ORGANIZATION".equals(scopeType) && existingAdmin && !assignedAdmin;
         if (alreadyMember || organizationAdminRevoked) {
             eventPublisher.publishEvent(new MembershipChangedEvent(
@@ -493,6 +501,8 @@ public class RoleService {
                 joinReq.setRoleKind(targetKind);
                 joinReq.setInvitedBy(changedBy);
                 joinReq.setSource("ROLE_CHANGE");
+                // 利用者はもともとスコープにいるので「参加」として外部へ知らせない
+                joinReq.setJoinCause(MembershipJoinCause.ROLE_KIND_CHANGE);
                 // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。
                 PlatformAccountAffiliationPolicy.runJudged(
                         platformAccountAffiliationPolicy.judge(List.of(targetUserId)),
@@ -1210,9 +1220,23 @@ public class RoleService {
      * memberships に在籍行が必要となる。本ヘルパーは {@link MembershipService#join} を冪等に呼び出し、
      * 在籍行が無ければ作成、既にあれば何もしない。membership の role_kind は在籍有無のみを表すため
      * 常に {@link RoleKind#MEMBER} とし、権限の細分は user_roles 側が担う。</p>
+     *
+     * <p>ここで作られる在籍行は、本来あるはずの行の補填（BACKFILL）であり、「参加」として外部へ知らせない。</p>
      */
     private void joinMembershipForRoleGrant(Long userId, Long scopeId, String scopeType,
                                             Long invitedBy, String source) {
+        MembershipCreateRequest req = memberJoinRequest(
+                userId, scopeId, scopeType, invitedBy, source, MembershipJoinCause.BACKFILL);
+        // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。
+        // role の取引の中なので、ここで判定してから呼ぶ。
+        PlatformAccountAffiliationPolicy.runJudged(
+                platformAccountAffiliationPolicy.judge(List.of(userId)), () -> membershipService.join(req));
+    }
+
+    /** 権限ロールの付与に伴う MEMBER 在籍の入会リクエスト。 */
+    private static MembershipCreateRequest memberJoinRequest(Long userId, Long scopeId, String scopeType,
+                                                             Long invitedBy, String source,
+                                                             MembershipJoinCause joinCause) {
         MembershipCreateRequest req = new MembershipCreateRequest();
         req.setUserId(userId);
         req.setScopeType("TEAM".equals(scopeType) ? ScopeType.TEAM : ScopeType.ORGANIZATION);
@@ -1220,10 +1244,8 @@ public class RoleService {
         req.setRoleKind(RoleKind.MEMBER);
         req.setInvitedBy(invitedBy);
         req.setSource(source);
-        // memberships の合流点は判定結果だけを見る（membership の取引を role へ越境させない。D-3T）。
-        // role の取引の中なので、ここで判定してから呼ぶ。
-        PlatformAccountAffiliationPolicy.runJudged(
-                platformAccountAffiliationPolicy.judge(List.of(userId)), () -> membershipService.join(req));
+        req.setJoinCause(joinCause);
+        return req;
     }
 
     /**
