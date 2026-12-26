@@ -66,10 +66,10 @@ export type RawPageMeta = components['schemas']['PageMeta']
  *
  * `avatarUrl` は未設定のユーザーで null になる（`NameResolverService#resolveUserAvatarUrls` は
  * 解決不能なユーザーを結果 Map から除外するため、`ScheduleCommentService#loadAuthors` の結果が
- * null になる）。`userId`/`displayName` は BE が必ず埋めるため必須項目として扱う。
+ * null になる）。退会した著者の `userId` は null、`displayName` は匿名ラベル。
  */
 export interface ScheduleCommentAuthor {
-  userId: number
+  userId: number | null
   displayName: string
   avatarUrl: string | null
 }

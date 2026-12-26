@@ -563,7 +563,7 @@ POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		1
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		7
 DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		14
-GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		57
+GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		61
 PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		3
@@ -579,7 +579,7 @@ DELETE	/api/v1/organizations/{slug}/me	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/me/permissions	in	organization	OrganizationController		74
 GET	/api/v1/organizations/{slug}/members	in	organization	OrganizationController		17
 GET	/api/v1/organizations/{slug}/members/all	in	organization	OrganizationController		1
-DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		6
+DELETE	/api/v1/organizations/{slug}/members/{userId}	in	organization	OrganizationController		8
 PUT	/api/v1/organizations/{slug}/members/{userId}/permission-groups	in	organization	OrganizationController		2
 PATCH	/api/v1/organizations/{slug}/members/{userId}/role	in	organization	OrganizationController		2
 GET	/api/v1/organizations/{slug}/officers	in	organization	OrganizationExtendedProfileController		2
@@ -872,7 +872,7 @@ POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		4
 GET	/api/v1/teams/slug-available	in	team	TeamController		7
 DELETE	/api/v1/teams/{slug}	in	team	TeamController		14
-GET	/api/v1/teams/{slug}	in	team	TeamController		54
+GET	/api/v1/teams/{slug}	in	team	TeamController		58
 PATCH	/api/v1/teams/{slug}	in	team	TeamController		15
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
@@ -887,7 +887,7 @@ DELETE	/api/v1/teams/{slug}/me	in	team	TeamController		1
 GET	/api/v1/teams/{slug}/me/permissions	in	team	TeamController		72
 GET	/api/v1/teams/{slug}/members	in	team	TeamController		26
 GET	/api/v1/teams/{slug}/members/all	in	team	TeamController		3
-DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		7
+DELETE	/api/v1/teams/{slug}/members/{userId}	in	team	TeamController		8
 PUT	/api/v1/teams/{slug}/members/{userId}/permission-groups	in	team	TeamController		2
 PATCH	/api/v1/teams/{slug}/members/{userId}/role	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/officers	in	team	TeamExtendedProfileController		2

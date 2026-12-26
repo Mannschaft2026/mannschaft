@@ -28,7 +28,7 @@ watch(
   },
 )
 
-const responseOptions: { label: string; value: RsvpResponse; severity: string; icon: string }[] = [
+const responseOptions = computed<{ label: string; value: RsvpResponse; severity: string; icon: string }[]>(() => [
   {
     label: t('event.rsvp.attending'),
     value: 'ATTENDING',
@@ -47,7 +47,7 @@ const responseOptions: { label: string; value: RsvpResponse; severity: string; i
     severity: 'warn',
     icon: 'pi pi-question',
   },
-]
+])
 
 async function submit() {
   if (!selectedResponse.value) return
@@ -68,7 +68,7 @@ async function submit() {
     }
     emit('responded')
   } catch {
-    notification.error('回答の送信に失敗しました')
+    notification.error(t('event.page.notice.answer_failed'))
   } finally {
     submitting.value = false
   }
@@ -80,7 +80,7 @@ async function submit() {
     <h3 class="mb-3 text-base font-semibold">{{ $t('event.rsvp.title') }}</h3>
 
     <!-- サマリー -->
-    <div v-if="summary" class="mb-4 grid grid-cols-4 gap-2">
+    <div v-if="summary" class="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
       <div class="rounded-lg bg-green-50 p-2 text-center dark:bg-green-900/20">
         <p class="text-lg font-bold text-green-600">{{ summary.attending }}</p>
         <p class="text-xs text-surface-500">{{ $t('event.rsvp.summary.attending') }}</p>

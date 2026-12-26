@@ -17,7 +17,7 @@ import java.time.OffsetDateTime;
  * {@code mine} で返す。</p>
  *
  * @param commentId         コメント UUID（文字列形式）
- * @param authorDisplayName 投稿者の表示名（退会者は「退会済みユーザー」）
+ * @param authorDisplayName 投稿者の表示名（退会者は閲覧言語に応じた匿名表示）
  * @param content           コメント本文
  * @param createdAt         作成日時
  * @param mine              閲覧者が有効な投稿者本人なら true（未ログイン・他人・退会者の投稿は false）
@@ -26,7 +26,7 @@ import java.time.OffsetDateTime;
 public record PublicPostCommentResponse(
         @Schema(description = "コメント UUID", requiredMode = Schema.RequiredMode.REQUIRED)
         String commentId,
-        @Schema(description = "投稿者の表示名（退会者は「退会済みユーザー」）", requiredMode = Schema.RequiredMode.REQUIRED)
+        @Schema(description = "投稿者の表示名（退会者は閲覧言語に応じた匿名表示）", requiredMode = Schema.RequiredMode.REQUIRED)
         String authorDisplayName,
         @Schema(description = "コメント本文", requiredMode = Schema.RequiredMode.REQUIRED)
         String content,
