@@ -39,11 +39,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -68,6 +70,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("performance ドメイン（パフォーマンス管理）認可契約テスト（試練）")
 class PerformanceScopeContractIT extends AbstractMySqlIntegrationTest {
+
+    private static final Long ACTIVITY_ID = 950_001L;
 
     @Autowired
     private MockMvc mockMvc;
@@ -635,7 +639,7 @@ class PerformanceScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 13. パフォーマンス記録CSVエクスポート（閲覧系: checkMembership、他チーム成績窃取防止）
+    // 13. パフォーマンス記録CSVエクスポート（管理者だけ。他人・他チームの成績窃取防止）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -659,9 +663,17 @@ class PerformanceScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは200")
-        void 非ADMINメンバーは200() throws Exception {
+        @DisplayName("非ADMINメンバーは403")
+        void 非ADMINメンバーは403() throws Exception {
             setAuth(memberAId);
+            mockMvc.perform(get("/api/v1/teams/{teamId}/performance/records/export", teamAId))
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("正当ADMINは200")
+        void 正当ADMINは200() throws Exception {
+            setAuth(adminAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/performance/records/export", teamAId))
                     .andExpect(status().isOk());
         }
@@ -786,7 +798,7 @@ class PerformanceScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 17. スケジュール紐付きパフォーマンス（閲覧系: checkMembership）
+    // 17. スケジュール紐付きパフォーマンス（管理者は全員分、正式メンバーは自分の分だけ）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -802,16 +814,29 @@ class PerformanceScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは200")
-        void 非ADMINメンバーは200() throws Exception {
+        @DisplayName("非ADMINメンバーは200だが、他人の記録しか無ければ members は空で記録日も返さない")
+        void 非ADMINメンバーには他人の記録を返さない() throws Exception {
+            saveLinkedRecordOfAdmin();
             setAuth(memberAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/schedules/{scheduleId}/performance", teamAId, scheduleAId))
-                    .andExpect(status().isOk());
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.members").isEmpty())
+                    .andExpect(jsonPath("$.data.recordedDate").value(nullValue()));
+        }
+
+        @Test
+        @DisplayName("正当ADMINは200で全員分")
+        void 正当ADMINは200() throws Exception {
+            saveLinkedRecordOfAdmin();
+            setAuth(adminAId);
+            mockMvc.perform(get("/api/v1/teams/{teamId}/schedules/{scheduleId}/performance", teamAId, scheduleAId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.members[0].userId").value(adminAId));
         }
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 18. 活動記録紐付きパフォーマンス（閲覧系: checkMembership）
+    // 18. 活動記録紐付きパフォーマンス（管理者は全員分、正式メンバーは自分の分だけ）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -822,22 +847,50 @@ class PerformanceScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("非メンバーは403")
         void 非メンバーは403() throws Exception {
             setAuth(outsiderId);
-            mockMvc.perform(get("/api/v1/teams/{teamId}/activities/{activityId}/performance", teamAId, 1L))
+            mockMvc.perform(get("/api/v1/teams/{teamId}/activities/{activityId}/performance", teamAId, ACTIVITY_ID))
                     .andExpect(status().isForbidden());
         }
 
         @Test
-        @DisplayName("非ADMINメンバーは200")
-        void 非ADMINメンバーは200() throws Exception {
+        @DisplayName("非ADMINメンバーは200だが、他人の記録しか無ければ members は空で記録日も返さない")
+        void 非ADMINメンバーには他人の記録を返さない() throws Exception {
+            saveLinkedRecordOfAdmin();
             setAuth(memberAId);
-            mockMvc.perform(get("/api/v1/teams/{teamId}/activities/{activityId}/performance", teamAId, 1L))
-                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/v1/teams/{teamId}/activities/{activityId}/performance", teamAId, ACTIVITY_ID))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.members").isEmpty())
+                    .andExpect(jsonPath("$.data.recordedDate").value(nullValue()));
+        }
+
+        @Test
+        @DisplayName("正当ADMINは200で全員分")
+        void 正当ADMINは200() throws Exception {
+            saveLinkedRecordOfAdmin();
+            setAuth(adminAId);
+            mockMvc.perform(get("/api/v1/teams/{teamId}/activities/{activityId}/performance", teamAId, ACTIVITY_ID))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.members[0].userId").value(adminAId));
         }
     }
 
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    /** チーム A の ADMIN 本人の記録を、スケジュール A と活動記録に紐付けて 1 件作る。 */
+    private void saveLinkedRecordOfAdmin() {
+        recordRepository.saveAndFlush(PerformanceRecordEntity.builder()
+                .metricId(metricAId)
+                .userId(adminAId)
+                .scheduleId(scheduleAId)
+                .activityResultId(ACTIVITY_ID)
+                .recordedDate(LocalDate.now())
+                .value(new BigDecimal("8.0"))
+                .source(RecordSource.ADMIN)
+                .recordedBy(adminAId)
+                .build());
+        em.clear();
+    }
 
     private void setAuth(Long userId) {
         SecurityContextHolder.getContext().setAuthentication(

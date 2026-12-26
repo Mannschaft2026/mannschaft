@@ -98,7 +98,7 @@ class PerformanceTeamStatsContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("メンバー非公開の指標: 管理者には出し、管理者以外（MEMBER・SUPPORTER・チーム所属の SYSTEM_ADMIN）には出さない")
+    @DisplayName("メンバー非公開の指標: 管理者には出し、正式メンバー（チーム所属の SYSTEM_ADMIN を含む）には出さない")
     void hiddenMetric_onlyForAdmins() throws Exception {
         metric("公開", AggregationType.SUM, true);
         Long hidden = metric("非公開", AggregationType.SUM, false);
@@ -106,17 +106,19 @@ class PerformanceTeamStatsContractIT extends AbstractMySqlIntegrationTest {
 
         assertThat(names(stats(fx.admin, null, 200))).containsExactlyInAnyOrder("公開", "非公開");
         assertThat(names(stats(fx.admin, hidden, 200))).containsExactly("非公開");
-        for (Long actor : List.of(fx.member, fx.supporter, fx.systemAdminMember)) {
+        for (Long actor : List.of(fx.member, fx.systemAdminMember)) {
             assertThat(names(stats(actor, null, 200))).containsExactly("公開");
             assertThat(names(stats(actor, hidden, 200))).isEmpty();
         }
     }
 
     @Test
-    @DisplayName("他チームの ADMIN・無所属の SYSTEM_ADMIN は 403 COMMON_002")
-    void outsiders_areForbidden() throws Exception {
-        for (Long actor : List.of(fx.teamBAdmin, fx.systemAdmin)) {
+    @DisplayName("サポーター・他チームの ADMIN・無所属の SYSTEM_ADMIN は 403 COMMON_002（非公開の指標を指定しても同じ）")
+    void supporterAndOutsiders_areForbidden() throws Exception {
+        Long hidden = metric("非公開", AggregationType.SUM, false);
+        for (Long actor : List.of(fx.supporter, fx.teamBAdmin, fx.systemAdmin)) {
             assertThat((String) JsonPath.read(text(stats(actor, null, 403)), "$.error.code")).isEqualTo("COMMON_002");
+            assertThat((String) JsonPath.read(text(stats(actor, hidden, 403)), "$.error.code")).isEqualTo("COMMON_002");
         }
     }
 

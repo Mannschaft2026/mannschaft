@@ -29,7 +29,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * F07.2「メンバー非公開の指標」（{@code is_visible_to_members = false}）が、チーム統計以外の閲覧経路からも
- * 管理者以外へ漏れないこと（実 Security・実 MySQL。チーム統計は {@link PerformanceTeamStatsContractIT}）。
+ * 管理者以外へ漏れないこと（実 Security・実 MySQL。チーム統計は {@link PerformanceTeamStatsContractIT}、
+ * 誰の記録を見られるかは {@link PerformanceViewerScopeIT}）。
  *
  * <p>指標は 3 つ: 「公開」、「非公開」、「非公開の自己記録」（非公開だが本人が記録を入力できる）。
  * 記録はどの指標にも一般メンバー本人（member）の 1 件がある。</p>
@@ -66,7 +67,7 @@ class PerformanceHiddenMetricVisibilityIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("メンバー別成績: 管理者と本人には全指標、それ以外の閲覧者には公開の指標だけ")
+    @DisplayName("メンバー別成績: 管理者と本人には全指標、それ以外の閲覧者は 403")
     void memberPerformance() throws Exception {
         String path = TEAM + "/members/" + fx.member + "/performance";
         for (Long viewer : List.of(fx.admin, fx.member)) {
@@ -74,7 +75,7 @@ class PerformanceHiddenMetricVisibilityIT extends AbstractMySqlIntegrationTest {
                     .containsExactlyInAnyOrder("公開", "非公開", "非公開の自己記録");
         }
         for (Long viewer : List.of(fx.otherMember, fx.supporter, fx.systemAdminMember)) {
-            assertThat(names(call(viewer, path), "$.data.metrics[*].name")).as("viewer=%s", viewer).containsExactly("公開");
+            assertForbidden(viewer, path);
         }
     }
 
@@ -86,55 +87,58 @@ class PerformanceHiddenMetricVisibilityIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("スケジュール・活動記録の成績: 管理者には全指標、管理者以外（記録の本人を含む）には公開の指標だけ")
+    @DisplayName("スケジュール・活動記録の成績: 管理者には全指標、記録の本人には公開の指標だけ、他の正式メンバーには何も出さず、サポーターは 403")
     void scheduleAndActivityPerformance() throws Exception {
         for (String path : List.of(TEAM + "/schedules/" + SCHEDULE_ID + "/performance",
                 TEAM + "/activities/" + ACTIVITY_ID + "/performance")) {
             assertThat(names(call(fx.admin, path), "$.data..metricName"))
                     .containsExactlyInAnyOrder("公開", "非公開", "非公開の自己記録");
-            for (Long viewer : nonAdmins()) {
-                assertThat(names(call(viewer, path), "$.data..metricName")).as("%s viewer=%s", path, viewer)
-                        .containsExactly("公開");
+            assertThat(names(call(fx.member, path), "$.data..metricName")).as(path).containsExactly("公開");
+            for (Long viewer : List.of(fx.otherMember, fx.systemAdminMember)) {
+                assertThat(names(call(viewer, path), "$.data..metricName")).as("%s viewer=%s", path, viewer).isEmpty();
             }
+            assertForbidden(fx.supporter, path);
         }
     }
 
     @Test
-    @DisplayName("CSV: 管理者には全指標、管理者以外には公開の指標の行だけ。非公開の指標を指定したら見出しだけ")
+    @DisplayName("CSV: 管理者には全指標、管理者以外は 403（公開・非公開のどの指標を指定しても同じ）")
     void export_rows() throws Exception {
         String path = TEAM + "/performance/records/export";
         assertThat(call(fx.admin, path).lines()).hasSize(4);
         assertThat(call(fx.admin, path + "?metricId=" + hidden)).contains("非公開");
         for (Long viewer : nonAdmins()) {
-            assertThat(call(viewer, path)).as("viewer=%s", viewer).contains("公開").doesNotContain("非公開");
-            for (Long metricId : List.of(hidden, hiddenSelfRecordable)) {
-                assertThat(call(viewer, path + "?metricId=" + metricId).lines()).as("viewer=%s", viewer).hasSize(1);
+            assertForbidden(viewer, path);
+            for (Long metricId : List.of(visible, hidden, hiddenSelfRecordable)) {
+                assertForbidden(viewer, path + "?metricId=" + metricId);
             }
         }
     }
 
     @Test
-    @DisplayName("CSV の件数: 非公開の指標が 1,000 件を超えても、管理者以外は件数に数えず即時の CSV になる")
-    void export_countIsFilteredToo() throws Exception {
+    @DisplayName("CSV の件数: 1,000 件を超えると管理者は 202、管理者以外は 202 にも CSV にもならず 403（自分の記録に絞っても同じ）")
+    void export_overLimitIsForbiddenToo() throws Exception {
         recordRepository.saveAllAndFlush(IntStream.range(0, 1_000).mapToObj(i -> record(hidden)).toList());
         em.clear();
         String path = TEAM + "/performance/records/export?metricId=" + hidden;
         assertThat(status(fx.admin, path)).isEqualTo(202);
         for (Long viewer : nonAdmins()) {
-            assertThat(call(viewer, path).lines()).as("viewer=%s", viewer).hasSize(1);
+            assertForbidden(viewer, path);
+            assertForbidden(viewer, path + "&userId=" + viewer);
         }
     }
 
     @Test
-    @DisplayName("指標定義の一覧: 管理者以外には非公開の指標を返さない。ただし自己記録できる指標は入力に要るので返す")
+    @DisplayName("指標定義の一覧: 正式メンバーには非公開の指標を返さない。ただし自己記録できる指標は入力に要るので返す。サポーターは 403")
     void metricDefinitions() throws Exception {
         String path = TEAM + "/performance/metrics";
         assertThat(names(call(fx.admin, path), "$.data[*].definition.name"))
                 .containsExactlyInAnyOrder("公開", "非公開", "非公開の自己記録");
-        for (Long viewer : nonAdmins()) {
+        for (Long viewer : List.of(fx.member, fx.otherMember, fx.systemAdminMember)) {
             assertThat(names(call(viewer, path), "$.data[*].definition.name")).as("viewer=%s", viewer)
                     .containsExactlyInAnyOrder("公開", "非公開の自己記録");
         }
+        assertForbidden(fx.supporter, path);
     }
 
     private List<Long> nonAdmins() {
@@ -156,6 +160,13 @@ class PerformanceHiddenMetricVisibilityIT extends AbstractMySqlIntegrationTest {
 
     private int status(Long actor, String path) throws Exception {
         return mockMvc.perform(get(path, fx.teamA).with(user(actor.toString()))).andReturn().getResponse().getStatus();
+    }
+
+    private void assertForbidden(Long actor, String path) throws Exception {
+        var response = mockMvc.perform(get(path, fx.teamA).with(user(actor.toString()))).andReturn().getResponse();
+        String body = response.getContentAsString(StandardCharsets.UTF_8);
+        assertThat(response.getStatus()).as("%s actor=%s %s", path, actor, body).isEqualTo(403);
+        assertThat((String) JsonPath.read(body, "$.error.code")).isEqualTo("COMMON_002");
     }
 
     private String call(Long actor, String path) throws Exception {

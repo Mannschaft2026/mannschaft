@@ -1,4 +1,5 @@
 # CMP-261124-0159 PR-W6 パフォーマンス管理（F07.2）。権限あり=既存の認可どおり、権限なし=部外者と同一応答（403 COMMON_002）。
+# CMP-261224-1926: エクスポートは管理者だけ、メンバー別成績（userId=1 は他人）は管理者と本人だけなので MEMBER は 403。
 # 一覧・統計・エクスポートは対象データが無くても 200（権限ありの中身は PerformanceStatsServiceTest 等が固定）。
 package: performance
 routes:
@@ -22,7 +23,7 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      MEMBER: STATUS:403
   - id: R-performance-4
     method: GET
     path: /api/v1/teams/{teamId}/activities/{activityId}/performance
@@ -38,7 +39,7 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      MEMBER: STATUS:403
   - id: R-performance-6
     method: GET
     path: /api/v1/teams/{teamId}/schedules/{scheduleId}/performance
