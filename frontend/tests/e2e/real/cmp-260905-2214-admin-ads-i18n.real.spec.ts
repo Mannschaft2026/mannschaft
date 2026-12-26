@@ -8,8 +8,6 @@
  *   - ロール横断: 一般ユーザー・チーム ADMIN・未ログインは URL 直打ちで入れない
  * 言語の切替は「設定 > 言語とタイムゾーン」で行う（ログイン中はアカウント言語が正のため）。最後に ja へ戻す。
  *
- * 割引キャンペーンは BE に一覧 API が無く、取得失敗の通知と空の一覧が出るのが現状の挙動。ここでは文言だけを見る。
- *
  * 前提: 検証環境で FEATURE_PROMOTION_ENABLED と FEATURE_EXTENDED_SCOPE_ENABLED が両方とも開いていること
  *   （閉じていると、どのロールでも閉鎖表示になる）。
  *
@@ -18,7 +16,7 @@
  */
 import { expect, test } from '@playwright/test'
 import {
-  BE, LANGS, button, denyDirectAccess, expectTranslated, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
+  BE, LANGS, button, campaign, denyDirectAccess, expectTranslated, loginAsOperator, messages, open, shot, switchLanguage, type Lang,
 } from './helpers/admin-i18n'
 
 test.use({ storageState: { cookies: [], origins: [] } })
@@ -36,7 +34,6 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await switchLanguage(page, current, lang)
       current = lang
       const m = messages(lang, 'admin_ads')
-      const b = button(lang)
 
       for (const [path, ns] of [
         ['/admin/advertiser-accounts', 'advertiser_accounts'],
@@ -53,18 +50,16 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       }
 
       await open(page, '/admin/campaigns', lang)
-      const c = m.discount_campaigns!
+      const c = campaign(lang)
       await expect(page.getByRole('heading', { name: c.title!, exact: true })).toBeVisible({ timeout: 60_000 })
-      await expect(page.getByText(c.empty!, { exact: true })).toBeVisible()
+      await expect(page.getByRole('columnheader', { name: c.status!, exact: true })).toBeVisible()
       await expectTranslated(page, 'main', lang)
-      await page.getByRole('button', { name: c.create_new!, exact: true }).click()
-      const campaignDialog = page.getByRole('dialog', { name: c.create_dialog_title! })
+      await page.getByRole('button', { name: c.create!, exact: true }).click()
+      const campaignDialog = page.getByRole('dialog', { name: c.draft! })
       await expect(campaignDialog).toBeVisible()
       await expectTranslated(page, '.p-dialog', lang)
       await shot(page, info, `campaigns-${lang}`)
-      await campaignDialog.getByRole('button', { name: b.cancel!, exact: true }).click()
-      await page.getByRole('tab', { name: c.tab_coupons!, exact: true }).click()
-      await expect(page.getByText(c.select_campaign!, { exact: true })).toBeVisible()
+      await campaignDialog.getByRole('button', { name: c.cancel!, exact: true }).click()
 
       // アフィリエイト設定: 作成 → 切替 → プレビュー → 削除を画面だけで行う
       const a = m.affiliate_settings!
@@ -79,7 +74,7 @@ test('SYSTEM_ADMIN: 6言語で4画面とダイアログの文言が訳で出る'
       await shot(page, info, `affiliate-dialog-${lang}`)
       const [createResponse] = await Promise.all([
         page.waitForResponse((r) => r.url().endsWith(AFFILIATE_API) && r.request().method() === 'POST'),
-        dialog.getByRole('button', { name: b.create!, exact: true }).click(),
+        dialog.getByRole('button', { name: button(lang).create!, exact: true }).click(),
       ])
       createdId = ((await createResponse.json()) as { data: { id: number } }).data.id
       await expect(page.getByText(a.created!, { exact: true })).toBeVisible({ timeout: 30_000 })
@@ -117,5 +112,5 @@ denyDirectAccess({
   '/admin/advertiser-accounts': ja.advertiser_accounts!.title!,
   '/admin/ad-credit-limit-requests': ja.credit_limit_requests!.title!,
   '/admin/affiliate-settings': ja.affiliate_settings!.title!,
-  '/admin/campaigns': ja.discount_campaigns!.title!,
+  '/admin/campaigns': campaign('ja').title!,
 })

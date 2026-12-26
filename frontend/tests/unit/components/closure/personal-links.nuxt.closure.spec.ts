@@ -149,6 +149,25 @@ describe('PaywallModal のプラン CTA', () => {
   })
 })
 
+describe('PaywallModal の割引購入', () => {
+  it.each(CLOSED_STATES)('閉鎖状態 %s の有償アドオンでは割引購入を出さない', async (state) => {
+    setClosure(state)
+    usePaywallStore().$patch({ visible: true, message: null, details: { featureKey: 'x.y', addonAvailable: true, addonPriceJpy: 1000, scopeKind: 'USER', scopeId: 7 } })
+    const wrapper = await mountSuspended(PaywallModal)
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="paywall-campaign-option"]')).toBeNull()
+    wrapper.unmount()
+  })
+  it('開放中の有償アドオンでは割引購入を表示する', async () => {
+    setClosure('open')
+    usePaywallStore().$patch({ visible: true, message: null, details: { featureKey: 'x.y', addonAvailable: true, addonPriceJpy: 1000, scopeKind: 'USER', scopeId: 7 } })
+    const wrapper = await mountSuspended(PaywallModal)
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="paywall-campaign-option"]')).not.toBeNull()
+    wrapper.unmount()
+  })
+})
+
 describe('SpotlightSlot のアップグレード導線', () => {
   const item = { source: 'AFFILIATE', affiliate: { provider: 'AMAZON', affiliateUrl: 'https://example.invalid/a' } }
   const render = () => mountSuspended(SpotlightSlot, { props: { item: item as never, placement: 'DASHBOARD_TILE' } })

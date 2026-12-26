@@ -65,6 +65,9 @@ class BillingCheckoutControllerAuthorizationTest {
     private MockMvc mockMvc;
 
     @MockitoBean
+    private CampaignCheckoutService campaignCheckoutService;
+
+    @MockitoBean
     private BillingQuoteService quoteService;
     @MockitoBean
     private BillingCheckoutApplicationService checkoutApplicationService;

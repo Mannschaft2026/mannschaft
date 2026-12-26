@@ -25,6 +25,7 @@ const load = (lang: Lang, file: string) =>
   JSON.parse(readFileSync(resolve(process.cwd(), 'app/locales', lang, file), 'utf-8')) as Record<string, Messages>
 /** 名前空間1つ分の文言。最上位のキーがファイル名と違うときは root で渡す。 */
 export const messages = (lang: Lang, file: string, root = file) => load(lang, `${file}.json`)[root]!
+export const campaign = (lang: Lang) => (load(lang, 'common.json') as unknown as Messages).campaigns!
 export const button = (lang: Lang) => (load(lang, 'common.json') as unknown as Messages).button!
 
 export async function open(page: Page, path: string, lang: Lang): Promise<void> {
@@ -61,7 +62,7 @@ export async function expectTranslated(page: Page, target: string | Locator, lan
   const toLines = (texts: string[]) => texts.flatMap((t) => t.split(/[\n\t]/)).map((l) => l.trim()).filter(Boolean)
   const data = new Set(toLines(await region.locator(DATA_CELLS).allInnerTexts()))
   const lines = toLines([await region.innerText(), ...placeholders]).filter((l) => !data.has(l))
-  expect(lines.filter((l) => /admin_[a-z]+\.|^(button|label)\.\w+$/.test(l))).toEqual([])
+  expect(lines.filter((l) => /admin_[a-z]+\.|^(button|label|campaigns)\.\w+$/.test(l))).toEqual([])
   if (lang !== 'ja') expect(lines.filter((l) => (lang === 'zh' ? KANA : KANA_OR_KANJI).test(l))).toEqual([])
 }
 

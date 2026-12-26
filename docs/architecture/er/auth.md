@@ -193,6 +193,9 @@ erDiagram
 | [billing](billing.md) | `billing_payer_handover_requests` | `old_payer_user_id` | ID参照 | `users` |
 | [billing](billing.md) | `billing_price_band_versions` | `created_by` | ID参照 | `users` |
 | [billing](billing.md) | `billing_price_versions` | `created_by` | ID参照 | `users` |
+| [billing](billing.md) | `discount_campaign_revisions` | `created_by` | ID参照 | `users` |
+| [billing](billing.md) | `discount_campaigns` | `created_by` | ID参照 | `users` |
+| [billing](billing.md) | `discount_campaigns` | `updated_by` | ID参照 | `users` |
 | [billing](billing.md) | `entitlements` | `revoked_by` | ID参照 | `users` |
 | [budget](budget.md) | `budget_fiscal_years` | `created_by` | ID参照 | `users` |
 | [budget](budget.md) | `budget_monthly_close_corrections` | `actor_user_id` | ID参照 | `users` |

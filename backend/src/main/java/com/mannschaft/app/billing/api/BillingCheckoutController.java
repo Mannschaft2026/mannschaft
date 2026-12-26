@@ -18,6 +18,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -77,6 +79,7 @@ public class BillingCheckoutController {
     private final BillingCheckoutApplicationService checkoutApplicationService;
     private final BillingDurableIdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
+    private final CampaignCheckoutService campaignCheckoutService;
 
     /**
      * 見積り（quote）を発行する。有効期間は 10 分で、Checkout 直前に再照合される。
@@ -94,7 +97,9 @@ public class BillingCheckoutController {
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         Long actorId = SecurityUtils.getCurrentUserId();
         return idempotent(actorId, QUOTE_PATH, idempotencyKey, request, BillingQuoteResponse.class,
-                () -> quoteService.create(actorId, request, idempotencyKey));
+                () -> request.couponCode() == null || request.couponCode().isBlank()
+                        ? quoteService.create(actorId, request, idempotencyKey)
+                        : campaignCheckoutService.quote(quoteService.prepare(actorId, request), request.couponCode()));
     }
 
     /**
@@ -115,7 +120,23 @@ public class BillingCheckoutController {
         Long actorId = SecurityUtils.getCurrentUserId();
         return idempotent(actorId, CHECKOUT_PATH, idempotencyKey, request,
                 BillingCheckoutApplicationService.CheckoutSessionResponse.class,
-                () -> checkoutApplicationService.create(actorId, request, idempotencyKey));
+                () -> campaignCheckoutService.start(actorId, request.quoteId())
+                        .orElseGet(() -> checkoutApplicationService.create(actorId, request, idempotencyKey)));
+    }
+
+    @GetMapping("/me/billing/campaign-purchases/{id}")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<CampaignCheckoutService.Result> campaignPurchase(@PathVariable UUID id) {
+        return ApiResponse.of(campaignCheckoutService.status(SecurityUtils.getCurrentUserId(), id, false));
+    }
+
+    @PostMapping("/me/billing/campaign-purchases/{id}/confirm")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<CampaignCheckoutService.Result>> confirmCampaignPurchase(
+            @PathVariable UUID id, @RequestHeader("Idempotency-Key") String key) {
+        Long actor = SecurityUtils.getCurrentUserId();
+        return idempotent(actor, "/api/v1/me/billing/campaign-purchases/" + id + "/confirm", key, id,
+                CampaignCheckoutService.Result.class, () -> campaignCheckoutService.status(actor, id, true));
     }
 
     /**

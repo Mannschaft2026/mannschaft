@@ -58,6 +58,28 @@ class BillingContractServiceTest {
 
     private BillingContractService service;
 
+    @Test
+    void system停止は既払い期限を変えず検証済み更新のみ延長する() {
+        UUID id = UUID.randomUUID();
+        var contract = activeContract(id, EntitlementScopeKind.TEAM, 7L, ContractKind.ADDON, null);
+        contract.setPspCustomerRef("cus");
+        var initialEnd = java.time.LocalDateTime.of(2026, 8, 1, 0, 0);
+        contract.setCurrentPeriodEnd(initialEnd);
+        var grant = EntitlementEntity.builder().featureKey("feature").validUntil(initialEnd).build();
+        given(billingContractRepository.findByIdForUpdate(id)).willReturn(Optional.of(contract));
+        service.recordCampaignSystemStop(id, "cus");
+        assertThat(contract.getCurrentPeriodEnd()).isEqualTo(initialEnd);
+        assertThat(grant.getValidUntil()).isEqualTo(initialEnd);
+        assertThat(contract.getCancelledAt()).isNotNull();
+        assertThatThrownBy(() -> service.bindCampaignRenewal(id, "cus", "sub", Instant.parse("2026-09-01T00:00:00Z")))
+                .isInstanceOf(IllegalStateException.class);
+        given(entitlementRepository.findBySourceKindAndSourceRefIdAndRevokedAtIsNull(EntitlementSourceKind.ADDON, id))
+                .willReturn(List.of(grant));
+        service.bindCampaignRenewal(id, "cus", "sub", Instant.parse("2026-09-01T00:00:00Z"), true);
+        assertThat(grant.getValidUntil()).isEqualTo(java.time.LocalDateTime.of(2026, 9, 1, 0, 0));
+        assertThat(contract.getCancelledAt()).isNotNull();
+    }
+
     @BeforeEach
     void setUp() {
         // F20.3 リファクタ: entitlements 発行は EntitlementIssuanceService へ抽出済み。

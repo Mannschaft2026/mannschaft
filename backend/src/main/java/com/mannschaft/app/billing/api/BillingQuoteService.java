@@ -57,6 +57,10 @@ public class BillingQuoteService {
      *                       トランザクション境界は quote 保存アダプタ側にある。
      */
     public BillingQuoteResponse create(long actorId, CreateBillingQuoteRequest request, String idempotencyKey) {
+        return toResponse(quoteRepository.save(prepare(actorId, request)));
+    }
+
+    BillingQuoteSnapshot prepare(long actorId, CreateBillingQuoteRequest request) {
         validate(request);
 
         Instant now = clock.instant();
@@ -64,8 +68,7 @@ public class BillingQuoteService {
 
         scopeGuard.check(actorId, request.scopeKind(), request.scopeId());
         BillingQuoteSnapshot calculated = quoteCalculator.calculate(actorId, request, now);
-        BillingQuoteSnapshot saved = quoteRepository.save(withExpiry(calculated, now.plus(QUOTE_TTL)));
-        return toResponse(saved);
+        return withExpiry(calculated, now.plus(QUOTE_TTL));
     }
 
     /** scope/productKey の入力不備は 009（400）で fail-closed に拒否する。 */

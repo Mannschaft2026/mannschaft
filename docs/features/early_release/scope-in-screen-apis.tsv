@@ -679,8 +679,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		34
-GET	/api/v1/me/teams	in	role	MeController		35
+GET	/api/v1/me/organizations	in	role	MeController		35
+GET	/api/v1/me/teams	in	role	MeController		36
 GET	/api/v1/organizations/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -998,7 +998,9 @@ POST	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdmin
 DELETE	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	11
 PUT	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	11
 PATCH	/api/v1/system-admin/affiliate-configs/{id}/toggle	out	advertising	AffiliateConfigAdminController	A4	11
+POST	/api/v1/me/billing/checkout-sessions	out	billing	BillingCheckoutController	A3-2	1
 POST	/api/v1/me/billing/contracts	out	billing	BillingContractController	A3-2	1
+POST	/api/v1/me/billing/quotes	out	billing	BillingCheckoutController	A3-2	1
 POST	/api/v1/organizations/{orgId}/billing/contracts	out	billing	BillingContractController	A3-2	1
 GET	/api/v1/system-admin/billing/price-revisions	out	billing	PriceRevisionController	A3-2	1
 POST	/api/v1/system-admin/billing/price-revisions	out	billing	PriceRevisionController	A3-2	1

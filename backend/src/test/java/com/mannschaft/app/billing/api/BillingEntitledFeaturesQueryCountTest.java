@@ -69,7 +69,8 @@ class BillingEntitledFeaturesQueryCountTest {
         BillingEntitlementSummaryReader reader = new BillingEntitlementSummaryReader(
                 entitlementRepository, billingContractRepository, billingContractChangeRepository,
                 billingContractOperationRepository, planFeatureRepository, planRepository,
-                currentBandResolver, Clock.fixed(Instant.parse("2026-11-03T00:00:00Z"), ZoneId.of("Asia/Tokyo")));
+                currentBandResolver, Clock.fixed(Instant.parse("2026-11-03T00:00:00Z"), ZoneId.of("Asia/Tokyo")),
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository.class));
         service = new BillingEntitlementQueryService(entitlementQueryService, featureCatalogRepository,
                 planFeatureRepository, planRepository, accessControlService, billingAccessGuard,
                 scopeMemberCountService, reader);

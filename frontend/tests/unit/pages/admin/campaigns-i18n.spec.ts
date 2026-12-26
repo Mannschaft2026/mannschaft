@@ -4,8 +4,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import CampaignsPage from '~/pages/admin/campaigns.vue'
 
 /**
- * 割引キャンペーン一覧の金額・期間・状態・対象が、表示言語の切替に追従する（CMP-260905-2214）。
- * BE に一覧 API が無く実機では一覧の行を出せないため、行の表示はここで確かめる。
+ * 割引キャンペーン一覧の状態と割引率が、表示言語の切替に追従する（CMP-260905-2214）。
  */
 const getCampaigns = vi.fn()
 vi.mock('~/composables/useCampaignApi', () => ({ useCampaignApi: () => ({ getCampaigns }) }))
@@ -15,6 +14,7 @@ describe('pages/admin/campaigns.vue の表示言語', () => {
   beforeAll(async () => {
     const { $i18n } = useNuxtApp()
     await $i18n.setLocale('en')
+    await $i18n.setLocale('de')
     await $i18n.setLocale('ja')
   }, 60_000)
 
@@ -22,32 +22,39 @@ describe('pages/admin/campaigns.vue の表示言語', () => {
     getCampaigns.mockResolvedValue({
       data: [
         {
-          id: 1, name: 'Spring', description: null, discountType: 'FIXED_AMOUNT', discountValue: 1500,
-          target: 'MODULE', targetModuleId: 'CHAT', targetPackageId: null,
-          startDate: '2026-05-01', endDate: '2026-05-06', status: 'CANCELLED', createdAt: '2026-04-10T00:00:00Z',
+          id: 'campaign-1', name: 'Spring', version: 2, revision: 1,
+          products: [{ productKind: 'ADDON', productKey: 'CHAT' }], scopeKinds: ['ORG'],
+          startsAt: '2026-04-30T15:00:00Z', endsAt: '2026-05-06T15:00:00Z', status: 'PUBLISHED',
+          discountBps: 1250, duration: 'FIRST_INVOICE', months: null, usageLimit: null,
         },
       ],
+      meta: { hasNext: false, nextCursor: null },
     })
   })
 
-  it('ja の表示は従来と同じで、en へ切り替えると同じ画面のまま英語になる', async () => {
+  // Nuxt の初回描画と 3 言語の切替を含むため、この試験だけ CI の負荷に余裕を持たせる。
+  it('同じ画面のまま状態と割引率が選択言語に切り替わる', async () => {
     const { $i18n } = useNuxtApp()
     await $i18n.setLocale('ja')
     const wrapper = await mountSuspended(CampaignsPage)
     await flushPromises()
-    for (const text of ['1,500円', 'モジュール', 'キャンセル', '2026/05/01 〜 2026/05/06']) {
+    for (const text of ['公開済み', '12.5%']) {
       expect(wrapper.text()).toContain(text)
     }
 
     try {
       await $i18n.setLocale('en')
       await flushPromises()
-      for (const text of ['¥1,500', 'Module', 'Cancelled', '05/01/2026 – 05/06/2026']) {
+      for (const text of ['Published', '12.5%']) {
         expect(wrapper.text()).toContain(text)
       }
       expect(wrapper.text()).not.toMatch(/[぀-ヺー-ヿ一-鿿]/)
+      await $i18n.setLocale('de')
+      await flushPromises()
+      expect(wrapper.text()).toContain('Veröffentlicht')
+      expect(wrapper.text()).toMatch(/12,5\s*%/)
     } finally {
       await $i18n.setLocale('ja')
     }
-  })
+  }, 30_000)
 })

@@ -91,7 +91,7 @@ HTTP|com.mannschaft.app.auth.controller.ParentalConsentController|9|9
 HTTP|com.mannschaft.app.auth.controller.PostalCodePolicyController|1|1
 HTTP|com.mannschaft.app.auth.controller.UserController|10|12
 HTTP|com.mannschaft.app.auth.controller.UserOAuthLinkController|2|2
-HTTP|com.mannschaft.app.billing.api.BillingCheckoutController|0|2
+HTTP|com.mannschaft.app.billing.api.BillingCheckoutController|0|4
 HTTP|com.mannschaft.app.billing.api.BillingContractCancelResumeController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingContractController|0|9
 HTTP|com.mannschaft.app.billing.api.BillingCustomerPortalController|0|1
@@ -110,6 +110,7 @@ HTTP|com.mannschaft.app.billing.api.PublicBillingCatalogController|0|1
 HTTP|com.mannschaft.app.billing.api.SystemAdminBillingController|0|15
 HTTP|com.mannschaft.app.billing.beta.api.BetaPerkController|0|3
 HTTP|com.mannschaft.app.billing.beta.api.SystemAdminBetaPerkController|0|9
+HTTP|com.mannschaft.app.billing.campaign.DiscountCampaignAdminController|0|7
 HTTP|com.mannschaft.app.billing.tax.SystemAdminTaxCodeController|0|4
 HTTP|com.mannschaft.app.budget.controller.BudgetAllocationController|0|2
 HTTP|com.mannschaft.app.budget.controller.BudgetCategoryController|0|5
