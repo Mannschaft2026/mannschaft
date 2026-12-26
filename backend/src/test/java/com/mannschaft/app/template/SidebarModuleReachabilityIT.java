@@ -53,6 +53,21 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     private static final String SCOPE_ADMIN_OR_DEPUTY_BRANCH =
             "if (item.access === '" + SCOPE_ADMIN_OR_DEPUTY_ACCESS + "') return !ctx.memberLensActive && ctx.canManageScope";
     /**
+     * クイック確認（確認通知の管理）の access 種別（CMP-261020-1531 PR-A2）。資格は BE の
+     * {@code EffectivePermissionsResponse#canManageConfirmable}（hasAdminOrPermissionInScope(…, SEND_NOTIFICATION)）。
+     */
+    private static final String CONFIRMABLE_MANAGE_ACCESS = "confirmable-manage";
+    /**
+     * 共有の表示判定の confirmable-manage 分岐（メンバーレンズ中は出さず、BE の canManageConfirmable 由来の
+     * ctx.canManageConfirmable で判定。ロール段や permissions から組み立て直さない）。
+     */
+    private static final String CONFIRMABLE_MANAGE_BRANCH =
+            "if (item.access === '" + CONFIRMABLE_MANAGE_ACCESS + "') return !ctx.memberLensActive && ctx.canManageConfirmable";
+    /** チーム・組織のクイック確認の項目（labelKey）。 */
+    private static final Map<String, String> CONFIRMABLE_LABELS = Map.of(
+            "TEAM", "teamSidebar.item.confirmableNotifications",
+            "ORGANIZATION", "orgSidebar.confirmableNotifications");
+    /**
      * 表示判定のロールの許可リスト（CMP-261020-1531 PR-A1 §3.3）。機能ゲート・閉鎖の判定の直後、access の分岐より前で、
      * roleName が MEMBER・DEPUTY_ADMIN・ADMIN でなければ false を返す（未知のロール・null・SYSTEM_ADMIN・SUPPORTER・GUEST）。
      * 除外方式（SUPPORTER・GUEST を名指しで除く）は未知のロールを通すのでやめる。
@@ -118,6 +133,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
             // モジュールを持つ access 項目も、下の到達性検査（problems）でモジュールの有効化可否まで検査する。
             assertThat(items).as(scope + " の掲示板カテゴリ（content-manage・bulletin）")
                     .anyMatch(i -> "bulletin-categories".equals(i.label()) && "content-manage".equals(i.access()) && "bulletin".equals(i.module()));
+            // CMP-261020-1531 AC-05（PR-A2）: クイック確認は confirmable-manage（BE の判定値 canManageConfirmable）で、モジュールを持たない。
+            assertThat(items).as(scope + " のクイック確認（confirmable-manage）")
+                    .anyMatch(i -> CONFIRMABLE_LABELS.get(scope).equals(i.label()) && CONFIRMABLE_MANAGE_ACCESS.equals(i.access()) && i.module() == null);
             assertThat(problems(scope, items, definitions, scope.equals("TEAM") ? teamDefaults : orgDefaults)).isEmpty();
         }
     }
@@ -238,6 +256,23 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String inputSwapped = base.replace("canManageScope: canManageScope.value", "canManageScope: isAdminOrDeputy.value");
         assertThat(inputSwapped).isNotEqualTo(base);
         assertThatThrownBy(() -> verifyScopeAdminOrDeputyContract(visible, inputSwapped)).isInstanceOf(AssertionError.class);
+        // CMP-261020-1531 PR-A2: confirmable-manage の契約は、メンバーレンズの除外・判定式のすり替え（ロール段・permissions での代用）・
+        // 許可リストより前への移動・BaseSidebar の入力の差し替えを検出する
+        verifyConfirmableManageContract(visible, base);
+        String confirmableNoLens = visible.replace("return !ctx.memberLensActive && ctx.canManageConfirmable", "return ctx.canManageConfirmable");
+        assertThat(confirmableNoLens).isNotEqualTo(visible);
+        assertThatThrownBy(() -> verifyConfirmableManageContract(confirmableNoLens, base)).isInstanceOf(AssertionError.class);
+        String confirmableSwapped = visible.replace("!ctx.memberLensActive && ctx.canManageConfirmable",
+                "!ctx.memberLensActive && (ctx.isScopeAdmin || ctx.can('SEND_NOTIFICATION'))");
+        assertThat(confirmableSwapped).isNotEqualTo(visible);
+        assertThatThrownBy(() -> verifyConfirmableManageContract(confirmableSwapped, base)).isInstanceOf(AssertionError.class);
+        String confirmableMoved = visible.replace("  " + CONFIRMABLE_MANAGE_BRANCH + "\n", "")
+                .replace("  " + ALLOW_LIST_BRANCH, "  " + CONFIRMABLE_MANAGE_BRANCH + "\n  " + ALLOW_LIST_BRANCH);
+        assertThat(confirmableMoved).isNotEqualTo(visible);
+        assertThatThrownBy(() -> verifyConfirmableManageContract(confirmableMoved, base)).isInstanceOf(AssertionError.class);
+        String confirmableInputSwapped = base.replace("canManageConfirmable: canManageConfirmable.value", "canManageConfirmable: isAdminOrDeputy.value");
+        assertThat(confirmableInputSwapped).isNotEqualTo(base);
+        assertThatThrownBy(() -> verifyConfirmableManageContract(visible, confirmableInputSwapped)).isInstanceOf(AssertionError.class);
     }
 
     @Test void mutationsAndControls() throws Exception {
@@ -274,6 +309,14 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         // CMP-261211-1354: scope-admin-or-deputy（組織の権限グループ）は access で早期 return する種別として両スコープで成立する
         assertThat(problems("ORGANIZATION", List.of(new Item("permission groups", "x", null, "DEPUTY_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of())).isEmpty();
         assertThat(problems("TEAM", List.of(new Item("permission groups", "x", null, "DEPUTY_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of())).isEmpty();
+        // CMP-261020-1531 PR-A2: クイック確認の confirmable-manage は両スコープで成立する。モジュールを持たせた場合も到達性を検査する
+        // （壊れたモジュールの自己検査）
+        assertThat(problems("TEAM", List.of(new Item("quick confirm", "x", null, "DEPUTY_ADMIN", CONFIRMABLE_MANAGE_ACCESS)), defs, Map.of())).isEmpty();
+        assertThat(problems("ORGANIZATION", List.of(new Item("quick confirm", "x", null, "DEPUTY_ADMIN", CONFIRMABLE_MANAGE_ACCESS)), defs, Map.of())).isEmpty();
+        assertThat(problems("TEAM", List.of(new Item("quick confirm", "x", "optional", "DEPUTY_ADMIN", CONFIRMABLE_MANAGE_ACCESS)), defs, Map.of()))
+                .anyMatch(x -> x.contains("quick confirm") && x.contains("このスコープでは有効化不可"));
+        assertThat(problems("TEAM", List.of(new Item("quick confirm", "x", "no_such_module", "DEPUTY_ADMIN", CONFIRMABLE_MANAGE_ACCESS)), defs, Map.of()))
+                .anyMatch(x -> x.contains("quick confirm") && x.contains("定義なし又は無効"));
         assertThat(problems("TEAM", List.of(new Item("org only", "x", null, "MEMBER", "shift-budget-view")), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("org only", "x", null, "MEMBER", "shift-budget-view")), defs, Map.of())).isEmpty();
         // 領収書の access はモジュール到達性を引き続き検証する（早期 return 扱いにしない）
@@ -297,7 +340,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 // 領収書（CMP-261208-1107）: BaseSidebar はこの分岐の中でもモジュール有効判定を行うため、
                 // 早期 return 扱いにせず、通常ロールとモジュール到達性を下で検証する。
             } else if (item.access() != null) {
-                if (!Set.of("scope-admin", SCOPE_ADMIN_OR_DEPUTY_ACCESS, "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate").contains(item.access())) errors.add(prefix + "access が通常ロールで成立しない");
+                if (!Set.of("scope-admin", SCOPE_ADMIN_OR_DEPUTY_ACCESS, CONFIRMABLE_MANAGE_ACCESS, "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate").contains(item.access())) errors.add(prefix + "access が通常ロールで成立しない");
                 // access の分岐は早期 return するが、モジュール判定はその前にある（CMP-261020-1531 PR-A1）。
                 // モジュールを持つ access 項目（掲示板カテゴリの content-manage など）は、下でモジュールの到達性を検査する。
                 if (item.module() == null) continue;
@@ -394,9 +437,10 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         Matcher access = Pattern.compile("item\\.access\\s*===\\s*'([^']+)'").matcher(body);
         Set<String> branches = new HashSet<>();
         while (access.find()) branches.add(access.group(1));
-        assertThat(branches).contains("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate")
+        assertThat(branches).contains("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", CONFIRMABLE_MANAGE_ACCESS)
                 .allMatch(branch -> Set.of("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate", "shift-budget-view",
-                        RECEIPT_MANAGE_ACCESS, SCOPE_ADMIN_OR_DEPUTY_ACCESS).contains(branch));
+                        RECEIPT_MANAGE_ACCESS, SCOPE_ADMIN_OR_DEPUTY_ACCESS, CONFIRMABLE_MANAGE_ACCESS).contains(branch));
+        verifyConfirmableManageContract(body, base);
         if (branches.contains(RECEIPT_MANAGE_ACCESS)) verifyReceiptManageContract(body);
         if (branches.contains(SCOPE_ADMIN_OR_DEPUTY_ACCESS)) verifyScopeAdminOrDeputyContract(body, base);
         if (branches.contains("shift-budget-view")) {
@@ -437,6 +481,32 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                         + com.mannschaft.app.receipt.service.ReceiptManageAccessGuard.RECEIPT_MANAGE + "'");
         assertThat(access.replaceAll("\\s+", " ")).contains("return input.isScopeAdmin",
                 "(input.roleName === 'DEPUTY_ADMIN' && input.permissions.includes(RECEIPT_MANAGE_PERMISSION))");
+    }
+
+    /**
+     * confirmable-manage の access（CMP-261020-1531 PR-A2）の契約: 機能ゲートの後・ロールの許可リストより後で、access 群の中
+     * （ロール段の判定より前）で判定し、メンバーレンズ中は出さず、BE の canManageConfirmable と同じ判定（ctx.canManageConfirmable）を使う。
+     * BaseSidebar は useRoleAccess.canManageConfirmable を ctx.canManageConfirmable に渡す。useRoleAccess は /me/permissions の
+     * canManageConfirmable をそのまま使い（明示的な false を上書きしない）、値の無い旧 BE だけ isScopeAdmin と DEPUTY_ADMIN の
+     * SEND_NOTIFICATION で代用する。
+     */
+    private void verifyConfirmableManageContract(String body, String base) throws Exception {
+        int branch = body.indexOf(CONFIRMABLE_MANAGE_BRANCH);
+        assertThat(branch).as("confirmable-manage の分岐は、メンバーレンズ中は出さず canManageConfirmable で判定する").isNotNegative();
+        assertThat(branch).as("confirmable-manage の分岐は機能ゲートの後").isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
+        int allowList = body.indexOf(ALLOW_LIST_BRANCH);
+        assertThat(allowList).as("ロールの許可リストの分岐が存在する").isNotNegative();
+        assertThat(branch).as("confirmable-manage の分岐は許可リストの判定より後").isGreaterThan(allowList);
+        int roleTier = body.indexOf("item.requiredRole === 'DEPUTY_ADMIN'");
+        assertThat(roleTier).as("ロール段（requiredRole）の判定が存在する").isNotNegative();
+        assertThat(branch).as("confirmable-manage の分岐は access 群の中（ロール段の判定より前）").isLessThan(roleTier);
+        assertThat(base.replaceAll("\\s+", " ")).as("BaseSidebar は useRoleAccess.canManageConfirmable を渡す")
+                .contains("canManageConfirmable: canManageConfirmable.value,");
+        Path root = Files.exists(Path.of("../frontend")) ? Path.of("..") : Path.of(".");
+        String roleAccess = Files.readString(root.resolve("frontend/app/composables/useRoleAccess.ts"));
+        assertThat(roleAccess).as("useRoleAccess は /me/permissions の canManageConfirmable を読む").contains("canManageConfirmable");
+        String sidebarType = Files.readString(root.resolve("frontend/app/types/sidebar.ts"));
+        assertThat(sidebarType).as("SidebarItem.access の型に confirmable-manage がある").contains("'" + CONFIRMABLE_MANAGE_ACCESS + "'");
     }
 
     /**
