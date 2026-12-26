@@ -80,6 +80,8 @@ public enum AuditEventType {
     ACCOUNT_UNLOCKED(AuditEventCategory.ADMIN_ACTION),
     /** SYSTEM_ADMINによる牧場規則公開と運営制御の適用。最小metadataのみ。 */
     RANCH_ADMIN_ACTION_APPLIED(AuditEventCategory.ADMIN_ACTION),
+    /** CMP-261224-1648: SYSTEM_ADMIN がストレージプランの名前・容量を変えた。metadata は planId と前後の値。 */
+    STORAGE_PLAN_UPDATED(AuditEventCategory.ADMIN_ACTION),
 
     // ─── LIFECYCLE ───────────────────────────────────────────
     USER_ARCHIVED(AuditEventCategory.LIFECYCLE),

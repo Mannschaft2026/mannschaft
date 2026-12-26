@@ -26,6 +26,12 @@ public interface TeamRecipientAccessQuery {
      */
     Set<Long> findActiveExplicitAdmins(Long teamId, Collection<Long> userIds);
 
+    /** {@link #findActiveExplicitAdmins} の組織版（当該組織の ADMIN / DEPUTY_ADMIN ロールを持つ ACTIVE・非削除の利用者）。 */
+    Set<Long> findActiveExplicitOrganizationAdmins(Long organizationId, Collection<Long> userIds);
+
+    /** 実在し、未削除かつ ACTIVE な利用者。 */
+    Set<Long> findActiveUsers(Collection<Long> userIds);
+
     /** 担当スタッフになれる権限の名前（V308 でカタログへ登録。チームの MEMBER 向け権限グループ経由で MEMBER に付与する）。 */
     String SERVE_AS_STAFF_PERMISSION = "SERVE_AS_STAFF";
 
@@ -70,4 +76,11 @@ public interface TeamRecipientAccessQuery {
      * @param userId この利用者だけを判定する（null なら全員）
      */
     List<Long> findActiveRegularMemberIds(String scopeType, Long scopeId, Long userId);
+
+    /**
+     * {@link #findActiveMemberKindMembers} の向きを変えたもの: 1 人の利用者について、指定チーム群のうち MEMBER 種別で在籍する
+     * チームを一括で判定する（CMP-261225-0240。業務アラートの予約の件数の対象を予約管理の門と同じ在籍条件で絞る）。
+     * native クエリ 1 本で、チーム数に比例しない。在籍条件は {@link #findActiveMemberKindMembers} と同じ定数で組む。
+     */
+    Set<Long> findActiveMemberKindTeams(Long userId, Collection<Long> teamIds);
 }

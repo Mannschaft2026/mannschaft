@@ -4,6 +4,7 @@ import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
+import com.mannschaft.app.workflow.service.WorkflowApproverNameEnricher;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,6 +32,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 public class WorkflowRequestMyController {
 
     private final WorkflowRequestService requestService;
+    private final WorkflowApproverNameEnricher approverNameEnricher;
 
     /**
      * 自分の申請を組織横断で一覧取得する。
@@ -52,8 +54,8 @@ public class WorkflowRequestMyController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        Page<WorkflowRequestResponse> result = requestService.listMyRequests(
-                currentUserId, status, PageRequest.of(page, size));
+        Page<WorkflowRequestResponse> result = approverNameEnricher.enrich(requestService.listMyRequests(
+                currentUserId, status, PageRequest.of(page, size)));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
