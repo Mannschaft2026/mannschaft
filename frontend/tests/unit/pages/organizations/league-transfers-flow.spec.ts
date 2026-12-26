@@ -1206,3 +1206,90 @@ describe('送り出しの成功は、送信した大会・方向・チームの�
     expect(checked(w)).toEqual(only())
   })
 })
+
+describe('画面を離れた後の応答', () => {
+  it('部の取得が離脱後に失敗しても通知しない', async () => {
+    const w = await mountPage()
+    await openApproveDialog(w)
+    const response = deferred()
+    api.getDivisions.mockImplementationOnce(() => response.promise)
+    await chooseApproveTournament(w, 1)
+    w.unmount()
+    response.reject()
+    await flushPromises()
+
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('候補の取得が離脱後に失敗しても通知しない', async () => {
+    const w = await mountPage()
+    const response = deferred()
+    api.getCandidates.mockImplementation(() => response.promise)
+    await selectTournament(w, 1)
+    w.unmount()
+    response.reject()
+    await flushPromises()
+
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('受信箱の取得が離脱後に失敗しても通知しない', async () => {
+    const response = deferred()
+    api.getInboundTransfers.mockImplementationOnce(() => response.promise)
+    const w = await mountPage()
+    w.unmount()
+    response.reject()
+    await flushPromises()
+
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  type Actions = { doCancel: (transfer: typeof pending) => Promise<void> }
+  const operations: [string, (w: Wrapper) => Promise<void>][] = [
+    ['promote', async (w) => {
+      await selectTournament(w, 1)
+      await boxes(w)[1]!.trigger('change')
+      await sendVia(w, 'pi-arrow-up')
+    }],
+    ['relegate', async (w) => {
+      await selectTournament(w, 1)
+      await boxes(w)[3]!.trigger('change')
+      await sendVia(w, 'pi-arrow-down')
+    }],
+    ['approve', async (w) => {
+      await openApproveDialog(w)
+      await chooseApproveTournament(w, 1)
+      await chooseDivision(w, 100)
+      await buttons(w, 'pi-check').at(-1)!.trigger('click')
+    }],
+    ['decline', async (w) => {
+      await w.findAll('button')[1]!.trigger('click')
+      await buttons(w, 'pi-times')[0]!.trigger('click')
+    }],
+    ['cancel', async (w) => {
+      void (w.vm as unknown as Actions).doCancel(pending)
+    }],
+  ]
+
+  it.each(operations)('%s: 離脱後に成功したら結果は通知し、再取得はしない', async (action, start) => {
+    const response = deferred()
+    const request = api[action as 'promote' | 'relegate' | 'approve' | 'decline' | 'cancel']
+    request.mockImplementationOnce(() => response.promise)
+    const w = await mountPage()
+    await start(w)
+    await flushPromises()
+    expect(request).toHaveBeenCalledTimes(1)
+    w.unmount()
+    api.getCandidates.mockClear()
+    api.getInboundTransfers.mockClear()
+    api.getCandidates.mockRejectedValue(new Error('x'))
+    api.getInboundTransfers.mockRejectedValue(new Error('x'))
+    response.resolve({ data: [] })
+    await flushPromises()
+
+    expect(notify.success).toHaveBeenCalledWith(`tournament.transfer.${action}_success`)
+    expect(api.getCandidates).not.toHaveBeenCalled()
+    expect(api.getInboundTransfers).not.toHaveBeenCalled()
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+})
