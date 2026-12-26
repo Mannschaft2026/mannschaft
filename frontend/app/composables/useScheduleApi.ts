@@ -50,6 +50,8 @@ export function useScheduleApi() {
     deleteMyCalendarLayer: crud.deleteMyCalendarLayer,
     getCategories: crud.getCategories,
     createCategory: crud.createCategory,
+    updateCategory: crud.updateCategory,
+    deleteCategory: crud.deleteCategory,
     duplicateSchedule: crud.duplicateSchedule,
     // === Annual Schedule ===
     getAnnualSchedules: analytics.getAnnualSchedules,

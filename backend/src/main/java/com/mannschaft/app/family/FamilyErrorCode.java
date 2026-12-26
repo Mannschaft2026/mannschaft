@@ -107,7 +107,15 @@ public enum FamilyErrorCode implements ErrorCode {
     FAMILY_031("FAMILY_031", "既にアクティブなケアリンクです", Severity.WARN),
 
     /** チーム通知設定が見つからない */
-    FAMILY_032("FAMILY_032", "チーム通知設定が見つかりません", Severity.WARN);
+    FAMILY_032("FAMILY_032", "チーム通知設定が見つかりません", Severity.WARN),
+
+    // === 当番・コイントス共有（CMP-261224-0933）===
+
+    /** 当番の担当者に、チームの正式メンバーでない利用者が含まれる */
+    FAMILY_033("FAMILY_033", "担当メンバーはチームのメンバーから選んでください", Severity.WARN),
+
+    /** コイントスの共有先として使えないチャンネル（理由は区別しない） */
+    FAMILY_034("FAMILY_034", "共有先のチャンネルが見つかりません", Severity.WARN);
 
     private final String code;
     private final String message;

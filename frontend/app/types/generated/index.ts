@@ -51992,9 +51992,13 @@ export interface components {
             createdAt?: string;
             description?: string;
             eventTypes?: string[];
+            /** Format: int32 */
+            failureCount?: number;
             /** Format: int64 */
             id?: number;
             isActive?: boolean;
+            /** Format: date-time */
+            lastDeliveredAt?: string;
             name?: string;
             /** Format: int64 */
             scopeId?: number;
@@ -54175,6 +54179,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             isReactionEnabled?: boolean;
+            memberName?: string;
             /** Format: int64 */
             memberUserId?: number;
             myReaction?: string;
@@ -54911,7 +54916,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         ApiResponseLineBotConfigResponse: {
             data?: components["schemas"]["LineBotConfigResponse"];
@@ -54932,7 +54936,7 @@ export interface components {
             scopeType?: string;
             /** Format: date-time */
             updatedAt?: string;
-            webhookSecret?: string;
+            webhookUrl?: string;
         };
         UpdateGamificationUserSettingRequest: {
             showBadges?: boolean;
@@ -65134,7 +65138,6 @@ export interface components {
             channelId?: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
-            webhookSecret?: string;
         };
         KbUploadUrlRequest: {
             contentType?: string;
@@ -65878,6 +65881,10 @@ export interface components {
             /** Format: int32 */
             resultIndex?: number;
             sharedToChat?: boolean;
+        };
+        CoinTossShareRequest: {
+            /** Format: int64 */
+            channelId: number;
         };
         CreateDocumentRequest: {
             body?: string;
@@ -74983,9 +74990,10 @@ export interface components {
             /** Format: date */
             expiresAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiKeyIssuedResponse: {
@@ -74996,12 +75004,16 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             rawKey?: string;
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseApiKeyIssuedResponse: {
@@ -79885,8 +79897,11 @@ export interface components {
             metricId?: number;
             name?: string;
             ranking?: components["schemas"]["RankingEntry"][];
+            /** Format: int32 */
+            recordCount?: number;
             targetValue?: number;
             teamAvg?: number;
+            teamBest?: number;
             teamTotal?: number;
             unit?: string;
         };
@@ -80541,6 +80556,8 @@ export interface components {
         };
         PointSummaryResponse: {
             /** Format: int32 */
+            badgeCount?: number;
+            /** Format: int32 */
             monthlyPoints?: number;
             /** Format: int32 */
             totalPoints?: number;
@@ -80575,6 +80592,30 @@ export interface components {
         };
         ApiResponseListBadgeResponse: {
             data?: components["schemas"]["BadgeResponse"][];
+        };
+        ApiResponseListMyBadgeResponse: {
+            data?: components["schemas"]["MyBadgeResponse"][];
+        };
+        MyBadgeResponse: {
+            /** @enum {string} */
+            badgeType?: "STANDARD" | "MILESTONE" | "SPECIAL";
+            conditionPeriod?: string;
+            /** @enum {string} */
+            conditionType?: "ATTENDANCE_RATE" | "MONTHLY_RANK" | "CUMULATIVE_COUNT" | "CONSECUTIVE_DAYS" | "MANUAL";
+            /** Format: int32 */
+            conditionValue?: number;
+            /** Format: date */
+            earnedOn?: string;
+            iconEmoji?: string;
+            iconKey?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            isRepeatable?: boolean;
+            isSystem?: boolean;
+            name?: string;
+            /** Format: int64 */
+            version?: number;
         };
         Pagination: {
             hasNext: boolean;
@@ -90681,11 +90722,15 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseListApiKeyResponse: {
@@ -121226,7 +121271,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoinTossShareRequest"];
+            };
+        };
         responses: {
             /** @description 共有成功 */
             200: {
@@ -166966,7 +167015,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListBadgeResponse"];
+                    "*/*": components["schemas"]["ApiResponseListMyBadgeResponse"];
                 };
             };
         };

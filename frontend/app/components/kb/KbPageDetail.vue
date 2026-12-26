@@ -29,6 +29,7 @@ const {
   getRevisions,
   restoreRevision,
 } = useKnowledgeBaseApi(props.scopeType)
+const { t } = useI18n()
 const { success: showSuccess, error: showError } = useNotification()
 const { relativeTime } = useRelativeTime()
 
@@ -43,7 +44,7 @@ async function loadPage() {
     const res = await getPage(props.scopeId, props.pageId)
     page.value = res.data
   } catch {
-    showError('ページの取得に失敗しました')
+    showError(t('kb.common.load_failed'))
   }
 }
 
@@ -52,10 +53,10 @@ async function onPublish() {
   try {
     const res = await publishPage(props.scopeId, props.pageId)
     page.value = res.data
-    showSuccess('ページを公開しました')
+    showSuccess(t('kb.detail.published'))
     emit('updated')
   } catch {
-    showError('公開に失敗しました')
+    showError(t('kb.detail.publish_failed'))
   }
 }
 
@@ -64,20 +65,20 @@ async function onArchive() {
   try {
     const res = await archivePage(props.scopeId, props.pageId)
     page.value = res.data
-    showSuccess('ページをアーカイブしました')
+    showSuccess(t('kb.detail.archived'))
     emit('updated')
   } catch {
-    showError('アーカイブに失敗しました')
+    showError(t('kb.detail.archive_failed'))
   }
 }
 
 async function onDelete() {
   try {
     await deletePage(props.scopeId, props.pageId)
-    showSuccess('ページを削除しました')
+    showSuccess(t('kb.detail.deleted'))
     emit('deleted')
   } catch {
-    showError('削除に失敗しました')
+    showError(t('kb.detail.delete_failed'))
   }
 }
 
@@ -86,14 +87,14 @@ async function onTogglePin() {
     if (isPinned.value) {
       await unpinPage(props.scopeId, props.pageId)
       isPinned.value = false
-      showSuccess('ピン留めを解除しました')
+      showSuccess(t('kb.detail.unpinned'))
     } else {
       await pinPage(props.scopeId, props.pageId)
       isPinned.value = true
-      showSuccess('ピン留めしました')
+      showSuccess(t('kb.detail.pinned'))
     }
   } catch {
-    showError('操作に失敗しました')
+    showError(t('kb.detail.operation_failed'))
   }
 }
 
@@ -102,14 +103,14 @@ async function onToggleFavorite() {
     if (isFavorited.value) {
       await unfavoritePage(props.scopeId, props.pageId)
       isFavorited.value = false
-      showSuccess('お気に入りを解除しました')
+      showSuccess(t('kb.detail.unfavorited'))
     } else {
       await favoritePage(props.scopeId, props.pageId)
       isFavorited.value = true
-      showSuccess('お気に入りに追加しました')
+      showSuccess(t('kb.detail.favorited'))
     }
   } catch {
-    showError('操作に失敗しました')
+    showError(t('kb.detail.operation_failed'))
   }
 }
 
@@ -118,7 +119,7 @@ async function loadRevisions() {
     const res = await getRevisions(props.scopeId, props.pageId)
     revisions.value = res.data
   } catch {
-    showError('履歴の取得に失敗しました')
+    showError(t('kb.detail.history_failed'))
   }
 }
 
@@ -126,10 +127,10 @@ async function onRestoreRevision(revisionId: number) {
   try {
     const res = await restoreRevision(props.scopeId, props.pageId, revisionId)
     page.value = res.data
-    showSuccess('バージョンを復元しました')
+    showSuccess(t('kb.detail.restored'))
     emit('updated')
   } catch {
-    showError('復元に失敗しました')
+    showError(t('kb.detail.restore_failed'))
   }
 }
 
@@ -150,12 +151,12 @@ function getStatusClass(status: string): string {
 }
 
 function getStatusLabel(status: string): string {
-  const labels: Record<string, string> = { DRAFT: '下書き', PUBLISHED: '公開', ARCHIVED: 'アーカイブ' }
+  const labels: Record<string, string> = { DRAFT: t('kb.common.status_draft'), PUBLISHED: t('kb.common.status_published'), ARCHIVED: t('kb.common.status_archived') }
   return labels[status] || status
 }
 
 function getAccessLabel(level: string): string {
-  const labels: Record<string, string> = { ALL_MEMBERS: '全メンバー', ADMIN_ONLY: '管理者のみ', CUSTOM: 'カスタム' }
+  const labels: Record<string, string> = { ALL_MEMBERS: t('kb.common.access_all_members'), ADMIN_ONLY: t('kb.common.access_admin_only'), CUSTOM: t('kb.common.access_custom') }
   return labels[level] || level
 }
 
@@ -179,9 +180,9 @@ watch(() => props.pageId, () => {
 <template>
   <div v-if="page">
     <!-- Back button + Actions -->
-    <div class="mb-4 flex items-center justify-between">
-      <Button icon="pi pi-arrow-left" label="一覧へ戻る" text size="small" @click="emit('back')" />
-      <div class="flex items-center gap-1">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-1">
+      <Button icon="pi pi-arrow-left" :label="$t('kb.detail.back_to_list')" text size="small" @click="emit('back')" />
+      <div class="flex flex-wrap items-center gap-1">
         <!-- F02.9 ダッシュボードショートカット用お気に入り（F06.5 ブックマークとは別系統） -->
         <FavoriteToggleButton
           entity-type="KB_PAGE"
@@ -191,7 +192,7 @@ watch(() => props.pageId, () => {
         <!-- F06.5 KB 内ブックマーク (available to all) -->
         <Button
           :icon="isFavorited ? 'pi pi-bookmark-fill' : 'pi pi-bookmark'"
-          :label="isFavorited ? 'ブックマーク解除' : 'ブックマーク'"
+          :label="isFavorited ? $t('kb.detail.unbookmark') : $t('kb.detail.bookmark')"
           text
           size="small"
           @click="onToggleFavorite"
@@ -201,14 +202,14 @@ watch(() => props.pageId, () => {
         <template v-if="canManage">
           <Button
             :icon="isPinned ? 'pi pi-thumbtack' : 'pi pi-thumbtack'"
-            :label="isPinned ? 'ピン解除' : 'ピン留め'"
+            :label="isPinned ? $t('kb.detail.unpin') : $t('kb.detail.pin')"
             text
             size="small"
             @click="onTogglePin"
           />
           <Button
             icon="pi pi-pencil"
-            label="編集"
+            :label="$t('button.edit')"
             text
             size="small"
             @click="emit('edit', page!)"
@@ -216,7 +217,7 @@ watch(() => props.pageId, () => {
           <Button
             v-if="page.status === 'DRAFT'"
             icon="pi pi-check-circle"
-            label="公開"
+            :label="$t('kb.detail.publish')"
             text
             size="small"
             severity="success"
@@ -225,7 +226,7 @@ watch(() => props.pageId, () => {
           <Button
             v-if="page.status === 'PUBLISHED'"
             icon="pi pi-inbox"
-            label="アーカイブ"
+            :label="$t('kb.detail.archive')"
             text
             size="small"
             severity="warn"
@@ -233,14 +234,14 @@ watch(() => props.pageId, () => {
           />
           <Button
             icon="pi pi-history"
-            label="履歴"
+            :label="$t('kb.detail.history')"
             text
             size="small"
             @click="toggleRevisions"
           />
           <Button
             icon="pi pi-trash"
-            label="削除"
+            :label="$t('button.delete')"
             text
             size="small"
             severity="danger"
@@ -285,13 +286,13 @@ watch(() => props.pageId, () => {
       <!-- eslint-enable vue/no-v-html -->
       <div v-else class="py-8 text-center text-surface-400">
         <i class="pi pi-file mb-2 text-3xl" />
-        <p>まだ内容がありません</p>
+        <p>{{ $t('kb.detail.no_body') }}</p>
       </div>
     </div>
 
     <!-- Revisions panel -->
     <div v-if="showRevisions" class="mt-4 rounded-xl border border-surface-300 bg-surface-0 p-4 dark:border-surface-600 dark:bg-surface-800">
-      <h3 class="mb-3 text-sm font-semibold text-surface-500">更新履歴</h3>
+      <h3 class="mb-3 text-sm font-semibold text-surface-500">{{ $t('kb.detail.history_heading') }}</h3>
       <div v-if="revisions.length > 0" class="flex flex-col gap-2">
         <div
           v-for="rev in revisions"
@@ -304,14 +305,14 @@ watch(() => props.pageId, () => {
           </div>
           <Button
             v-if="canManage && rev.version !== page!.version"
-            label="復元"
+            :label="$t('kb.detail.restore')"
             text
             size="small"
             @click="onRestoreRevision(rev.id)"
           />
         </div>
       </div>
-      <p v-else class="text-sm text-surface-400">履歴がありません</p>
+      <p v-else class="text-sm text-surface-400">{{ $t('kb.detail.no_history') }}</p>
     </div>
   </div>
 

@@ -9,6 +9,7 @@ import com.mannschaft.app.family.dto.DutyRotationResponse;
 import com.mannschaft.app.family.entity.DutyRotationEntity;
 import com.mannschaft.app.family.repository.DutyRotationRepository;
 import com.mannschaft.app.family.service.DutyRotationService;
+import com.mannschaft.app.family.service.DutyRotationWriter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -26,6 +27,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 
 @ExtendWith(MockitoExtension.class)
@@ -34,6 +36,7 @@ class DutyRotationServiceTest {
 
     @Mock private DutyRotationRepository dutyRotationRepository;
     @Mock private AccessControlService accessControlService;
+    @Mock private DutyRotationWriter dutyRotationWriter;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
     @Spy private ObjectMapper objectMapper = new ObjectMapper();
     @InjectMocks private DutyRotationService service;
@@ -46,12 +49,13 @@ class DutyRotationServiceTest {
         @DisplayName("正常系: 当番ローテーションが作成される")
         void 作成_正常_保存() {
             // Given
-            given(dutyRotationRepository.countByTeamIdAndDeletedAtIsNull(1L)).willReturn(0L);
+            given(accessControlService.listActiveRegularMemberIds(1L, "TEAM")).willReturn(List.of(1L, 2L, 3L));
             DutyRotationEntity saved = DutyRotationEntity.builder()
                     .teamId(1L).dutyName("ゴミ出し").rotationType(RotationType.DAILY)
                     .memberOrder("[1,2,3]").startDate(LocalDate.now())
                     .isEnabled(true).createdBy(100L).build();
-            given(dutyRotationRepository.save(any(DutyRotationEntity.class))).willReturn(saved);
+            given(dutyRotationWriter.create(eq(1L), eq(100L), any(), eq(RotationType.DAILY), eq("[1,2,3]")))
+                    .willReturn(saved);
 
             DutyRotationRequest req = new DutyRotationRequest("ゴミ出し", "DAILY",
                     List.of(1L, 2L, 3L), LocalDate.now(), null, true);
@@ -70,8 +74,9 @@ class DutyRotationServiceTest {
             given(dutyRotationRepository.countByTeamIdAndDeletedAtIsNull(1L)).willReturn(10L);
 
             // When / Then
-            assertThatThrownBy(() -> service.createDuty(1L, 100L,
-                    new DutyRotationRequest("テスト", "DAILY", List.of(1L), LocalDate.now(), null, true)))
+            assertThatThrownBy(() -> new DutyRotationWriter(dutyRotationRepository).create(1L, 100L,
+                    new DutyRotationRequest("テスト", "DAILY", List.of(1L), LocalDate.now(), null, true),
+                    RotationType.DAILY, "[1]"))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FAMILY_017"));
