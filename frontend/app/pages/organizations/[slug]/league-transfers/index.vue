@@ -65,6 +65,8 @@ const approveDivisionsState = ref<LoadState>('idle')
 const tournamentsGuard = createLatestGuard()
 const approveTournamentsGuard = createLatestGuard()
 const approveDivisionsGuard = createLatestGuard()
+const candidatesGuard = createLatestGuard()
+const inboundGuard = createLatestGuard()
 const approveSaving = ref(false)
 
 // 却下・取消の処理中の移籍 id（別の移籍は並行して操作できる）
@@ -169,11 +171,15 @@ async function loadApproveDivisions() {
 
 // --- 候補チーム取得 ---
 async function loadCandidates() {
+  // 大会 ID の比較だけでは A→B→A の最初の応答を弾けないため、世代で判定する
+  const isLatest = candidatesGuard.next()
   const tId = selectedTournamentId.value
   selectedPromotionIds.value = []
   selectedRelegationIds.value = []
   if (!tId) {
     candidates.value = []
+    candidatesLoading.value = false
+    candidatesLoadFailed.value = false
     return
   }
   candidatesLoading.value = true
@@ -183,32 +189,34 @@ async function loadCandidates() {
       leagueTransfer.getCandidates(tId, 'PROMOTION'),
       leagueTransfer.getCandidates(tId, 'RELEGATION'),
     ])
-    // 取得中に大会が切り替わった場合、古い大会の候補は捨てる
-    if (tId !== selectedTournamentId.value) return
+    if (!isLatest()) return
     candidates.value = [...(promotion.data ?? []), ...(relegation.data ?? [])]
   } catch {
-    if (tId !== selectedTournamentId.value) return
+    if (!isLatest()) return
     notification.error(t('tournament.transfer.candidates_load_error'))
     candidates.value = []
     candidatesLoadFailed.value = true
   } finally {
-    if (tId === selectedTournamentId.value) candidatesLoading.value = false
+    if (isLatest()) candidatesLoading.value = false
   }
 }
 
 // --- 受信箱取得 ---
 async function loadInbound() {
+  const isLatest = inboundGuard.next()
   inboundLoading.value = true
   inboundLoadFailed.value = false
   try {
     const res = await leagueTransfer.getInboundTransfers()
+    if (!isLatest()) return
     inboundTransfers.value = res.data ?? []
   } catch {
+    if (!isLatest()) return
     notification.error(t('tournament.transfer.inbound_load_error'))
     inboundTransfers.value = []
     inboundLoadFailed.value = true
   } finally {
-    inboundLoading.value = false
+    if (isLatest()) inboundLoading.value = false
   }
 }
 
