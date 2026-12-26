@@ -182,6 +182,22 @@ export function findScopeAdminPageItem(scopeType: 'team' | 'organization', path:
   return items.find(item => item.requiresNumericScopeId && normalizeAdminPagePath(item.absolutePath ?? '') === normalized) ?? null
 }
 
+/**
+ * 管理メニュー（設定ハブ・サイドバー）には出さないが、クエリ付きリンクで開く /admin/* 画面と必要ロール。
+ * 管理者ダッシュボードは管理コンソールのカードから開く。
+ */
+const UNLISTED_ADMIN_PAGE_ROLES: ReadonlyMap<string, Role> = new Map([['/admin/dashboard', 'DEPUTY_ADMIN']])
+
+/**
+ * クエリ付きリンクで開いた /admin/* 画面の必要ロール。どこにも定義の無いページは null
+ * （呼び出し側は拒否する）。
+ */
+export function findAdminPageRequiredRole(scopeType: 'team' | 'organization', path: string): Role | null {
+  return UNLISTED_ADMIN_PAGE_ROLES.get(normalizeAdminPagePath(path))
+    ?? findScopeAdminPageItem(scopeType, path)?.requiredRole
+    ?? null
+}
+
 /** 項目のリンク先。absolutePath があればそれ、無ければスコープ配下の相対パス。 */
 export function resolveScopeAdminMenuLink(item: ScopeAdminMenuItem, scope: ScopeAdminMenuScope): string {
   if (item.absolutePath !== undefined) return item.absolutePath
