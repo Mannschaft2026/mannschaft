@@ -137,6 +137,19 @@ const listScope = ref('')
 /** 失敗した取得が要求したページ（再試行はこれを取りに行く）。 */
 let failedPage: { page: number, size: number } | null = null
 const { markIfDenied } = useScopeNotFound()
+/**
+ * 書き込んだ行のうち、その後に始めた一覧の取得をまだ反映できていないもの（行の利用者 → 書き込みの番号）。
+ * 手元の行は書き込み前の値なので操作させない。取り直しに失敗したら、反映できるまで全部の行の操作を止める。
+ */
+let writeTick = 0
+const unsynced = ref(new Map<number, number>())
+const resyncFailed = ref(false)
+const listStale = computed(() => unsynced.value.size > 0)
+const rowStale = (userId: number) => unsynced.value.has(userId) || resyncFailed.value
+/** 書き込んだ（結果が分からない場合を含む）。続けて一覧を取り直すこと。 */
+function markWritten(userId: number) {
+  unsynced.value = new Map(unsynced.value).set(userId, ++writeTick)
+}
 const removingMemberId = ref<number | null>(null)
 const page = ref(0)
 const rows = ref(20)
@@ -214,6 +227,8 @@ async function fetchMembers() {
   loadFailed.value = false
   const requested = { page: page.value, size: rows.value }
   const scopeKey = `${props.scopeType}:${props.scopeId}`
+  /** この取得より前の書き込み。 */
+  const since = writeTick
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     const response = await api<PagedMembers>(
@@ -225,6 +240,8 @@ async function fetchMembers() {
     listScope.value = scopeKey
     loadedPage.value = requested
     failedPage = null
+    unsynced.value = new Map([...unsynced.value].filter(([, tick]) => tick > since))
+    resyncFailed.value = false
     totalRecords.value = response.meta.total
     await loadReturnStayPlans()
   }
@@ -233,6 +250,7 @@ async function fetchMembers() {
     console.error('[MemberTable] failed to load members', error)
     loadFailed.value = true
     failedPage = requested
+    resyncFailed.value = listStale.value
     // 前の行を保つのは、同じスコープの一時的な失敗だけ。表示条件は行を取ったページへ戻して、表示と行を一致させる。
     // 403/404 は保たず、共通の「見つかりません」に寄せる。
     if (markIfDenied(error) || !isTransientLoadError(error) || listScope.value !== scopeKey) {
@@ -281,13 +299,20 @@ function forbiddenReason(error: unknown): string | null {
     : null
 }
 /**
- * 表示後に別の管理者が割当を付けたため 403 ROLE_021 になったときは、一覧を取り直して割当を反映し、
- * その行の除名・ロール変更を出さないようにする（lockedByAssignment）。
+ * 書き込みの失敗のうち、手元の行が古いと分かる・古いかもしれないものは一覧を取り直す。
+ * - 403 ROLE_021: 表示後に別の管理者が割当を付けた。取り直してその行の除名・ロール変更を出さない（lockedByAssignment）。
+ * - 一時的な失敗: サーバーで反映されたか分からない。
  */
-async function reloadIfAssignedAdminOnly(error: unknown): Promise<void> {
-  if (!isAssignedMemberAdminOnlyError(error)) return
+async function reloadAfterFailedWrite(userId: number, error: unknown): Promise<void> {
+  if (!isAssignedMemberAdminOnlyError(error) && !isTransientLoadError(error)) return
+  markWritten(userId)
   await loadMembers()
   await awaitLatestMembersLoad()
+}
+/** この一覧の外で行を書き換えた後（権限グループの割当）の取り直し。 */
+function refreshAfterWrite(userId: number): Promise<void> {
+  markWritten(userId)
+  return loadMembers()
 }
 
 function currentRoleId(roleName: string): number | null {
@@ -299,7 +324,7 @@ const changingRoleUserIds = ref<number[]>([])
 const roleSelectRevisions = ref<Record<number, number>>({})
 
 async function onChangeRole(userId: number, roleId: number) {
-  if (changingRoleUserIds.value.includes(userId)) return
+  if (changingRoleUserIds.value.includes(userId) || rowStale(userId)) return
   changingRoleUserIds.value = [...changingRoleUserIds.value, userId]
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
@@ -308,6 +333,7 @@ async function onChangeRole(userId: number, roleId: number) {
       body: { roleId },
     })
     notification.success(t('member.roleChanged'))
+    markWritten(userId)
     await loadMembers()
     await awaitLatestMembersLoad()
     emit('roleChanged')
@@ -317,7 +343,7 @@ async function onChangeRole(userId: number, roleId: number) {
     roleSelectRevisions.value = { ...roleSelectRevisions.value, [userId]: (roleSelectRevisions.value[userId] ?? 0) + 1 }
     const apiError = (error as { data?: { error?: { code?: string, message?: string } } } | null)?.data?.error
     notification.error(apiError?.code === 'TEAM_073' && apiError.message ? apiError.message : forbiddenReason(error) ?? t('member.roleChangeFailed'))
-    await reloadIfAssignedAdminOnly(error)
+    await reloadAfterFailedWrite(userId, error)
   }
   finally {
     changingRoleUserIds.value = changingRoleUserIds.value.filter(id => id !== userId)
@@ -325,19 +351,20 @@ async function onChangeRole(userId: number, roleId: number) {
 }
 
 async function onRemoveMember(userId: number, displayName: string) {
-  if (removingMemberId.value !== null) return
+  if (removingMemberId.value !== null || rowStale(userId)) return
   if (!confirm(t('member.remove.confirmMessage', { name: displayName }))) return
   removingMemberId.value = userId
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}`, { method: 'DELETE' })
     notification.success(t('member.removed'))
+    markWritten(userId)
     await loadMembers()
     emit('memberRemoved')
   }
   catch (error) {
     notification.error(forbiddenReason(error) ?? t('member.removeFailed'))
-    await reloadIfAssignedAdminOnly(error)
+    await reloadAfterFailedWrite(userId, error)
   }
   finally {
     removingMemberId.value = null
@@ -345,6 +372,7 @@ async function onRemoveMember(userId: number, displayName: string) {
 }
 
 async function onChangeCalendarColor(userId: number, calendarColor: string) {
+  if (rowStale(userId)) return
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}/calendar-color`, {
@@ -352,22 +380,27 @@ async function onChangeCalendarColor(userId: number, calendarColor: string) {
       body: { calendarColor },
     })
     notification.success(t('schedule.memberColor.updated'))
+    markWritten(userId)
     await loadMembers()
   }
-  catch {
+  catch (error) {
     notification.error(t('schedule.memberColor.updateFailed'))
+    await reloadAfterFailedWrite(userId, error)
   }
 }
 
 async function onResetCalendarColor(userId: number) {
+  if (rowStale(userId)) return
   try {
     const base = props.scopeType === 'team' ? 'teams' : 'organizations'
     await api(`/api/v1/${base}/${props.scopeId}/members/${userId}/calendar-color`, { method: 'DELETE' })
     notification.success(t('schedule.memberColor.resetDone'))
+    markWritten(userId)
     await loadMembers()
   }
-  catch {
+  catch (error) {
     notification.error(t('schedule.memberColor.updateFailed'))
+    await reloadAfterFailedWrite(userId, error)
   }
 }
 
@@ -410,7 +443,7 @@ function permissionGroupTargetOf(userId: number) {
   return { userId, displayName: member.displayName, roleName: member.roleName, permissionGroups: member.permissionGroups, listPage: loadedPage.value }
 }
 
-defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRole, permissionGroupTargetOf })
+defineExpose({ loading, loadFailed, refresh: loadMembers, refreshAfterWrite, changeRole: onChangeRole, permissionGroupTargetOf })
 </script>
 
 <template>
@@ -424,7 +457,7 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
   <TeamDialogLoadError
     v-if="loadFailed"
     class="mb-2"
-    :message="t('member.loadFailed')"
+    :message="listStale ? t('member.staleList') : t('member.loadFailed')"
     testid="member-list-load-error"
     retry-testid="member-list-retry"
     @retry="retryMembers"
@@ -465,7 +498,7 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
           <Select
             v-if="canChangeRole && currentRoleId(data.roleName) !== null && !lockedByAssignment(data)"
             :key="`${data.userId}-${roleSelectRevisions[data.userId] ?? 0}`"
-            :disabled="changingRoleUserIds.includes(data.userId)"
+            :disabled="changingRoleUserIds.includes(data.userId) || rowStale(data.userId)"
             :model-value="currentRoleId(data.roleName)"
             :options="roleChoices"
             :placeholder="t(`role.${data.roleName}`)"
@@ -499,6 +532,7 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
             :model-value="data.calendarColor ?? null"
             :options="MEMBER_CALENDAR_COLORS"
             :placeholder="t('schedule.memberColor.auto')"
+            :disabled="rowStale(data.userId)"
             class="min-w-0 flex-1"
             @update:model-value="(color) => color && onChangeCalendarColor(data.userId, color)"
           >
@@ -513,6 +547,7 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
             text
             rounded
             size="small"
+            :disabled="rowStale(data.userId)"
             @click="onResetCalendarColor(data.userId)"
           />
         </div>
@@ -549,7 +584,7 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
             :aria-label="t('teamAffiliations.member_menu.permission_groups_aria', { name: data.displayName })"
             :title="t('teamAffiliations.member_menu.permission_groups')"
             :data-testid="`member-permission-groups-${data.userId}`"
-            :disabled="permissionGroupsBusy"
+            :disabled="permissionGroupsBusy || rowStale(data.userId)"
             @click="emit('assignPermissionGroups', { userId: data.userId, displayName: data.displayName, roleName: data.roleName, permissionGroups: data.permissionGroups, listPage: loadedPage })"
           />
           <Button
@@ -561,7 +596,7 @@ defineExpose({ loading, loadFailed, refresh: loadMembers, changeRole: onChangeRo
             size="small"
             :aria-label="$t('member.removeAria', { name: data.displayName })"
             :data-testid="`member-remove-${data.userId}`"
-            :disabled="removingMemberId !== null"
+            :disabled="removingMemberId !== null || rowStale(data.userId)"
             :loading="removingMemberId === data.userId"
             @click="onRemoveMember(data.userId, data.displayName)"
           />

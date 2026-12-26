@@ -3149,6 +3149,7 @@
   },
   "member": {
     "loadFailed": "无法获取成员列表",
+    "staleList": "更改后的列表尚未获取，无法进行操作。请重试",
     "columns": {
       "name": "成员",
       "role": "角色",

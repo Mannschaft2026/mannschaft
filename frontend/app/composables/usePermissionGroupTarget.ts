@@ -17,6 +17,7 @@ export interface MemberListSource {
   readonly loading: boolean
   readonly loadFailed: boolean
   refresh: () => Promise<void>
+  refreshAfterWrite: (userId: number) => Promise<void>
   permissionGroupTargetOf: (userId: number) => PermissionGroupTarget | null
 }
 

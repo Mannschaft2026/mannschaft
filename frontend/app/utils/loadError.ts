@@ -72,13 +72,26 @@ export function classifyLoadError(error: unknown): LoadErrorKind {
   return 'generic'
 }
 
+/** ブラウザ・実行環境の fetch が通信できないときに投げる TypeError のメッセージ。 */
+const FETCH_NETWORK_MESSAGE = /failed to fetch|fetch failed|networkerror|load failed/i
+
 /**
- * 一時的な失敗（応答の無い通信エラー・タイムアウト・5xx）か。取得済みの内容を保ってよいのはこのときだけで、
- * 4xx（権限・不存在・閉鎖など）は保たない。
+ * 一時的な失敗か（取得済みの内容を保ってよいのはこのときだけ）。許可リスト方式で、次に当てはまるものだけを一時的とする。
+ * - HTTP 408・429・5xx
+ * - 応答の無い通信エラー（ofetch の FetchError、fetch の TypeError）とタイムアウト。呼び出し側の中断は含めない
+ * - `useApi` の `token_refresh_transient`（認証の更新が通信エラー・5xx 等で終わらなかった）
+ * それ以外（`useApi` の `AUTH_SESSION_CHANGED`・`token_refresh_failed`・`not_authenticated`、未知の例外を含む）は
+ * 一時的ではない。認証の例外の誘導は `useApi` 側の処理に任せる。
  */
 export function isTransientLoadError(error: unknown): boolean {
   const status = getLoadErrorHttpStatus(error)
-  return status === undefined || status === 408 || status >= 500
+  if (status !== undefined) return status === 408 || status === 429 || status >= 500
+  if (!error || typeof error !== 'object') return false
+  const { name, message, cause } = error as { name?: string, message?: string, cause?: { name?: string } }
+  if (name === 'FetchError') return cause?.name !== 'AbortError'
+  if (name === 'TimeoutError') return true
+  if (name === 'TypeError') return FETCH_NETWORK_MESSAGE.test(message ?? '')
+  return message === 'token_refresh_transient'
 }
 
 /**

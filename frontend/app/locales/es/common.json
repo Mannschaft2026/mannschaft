@@ -3149,6 +3149,7 @@
   },
   "member": {
     "loadFailed": "No se pudo cargar la lista de miembros",
+    "staleList": "No se pudo volver a cargar la lista tras el cambio, por lo que las acciones no están disponibles. Inténtalo de nuevo",
     "columns": {
       "name": "Miembro",
       "role": "Rol",

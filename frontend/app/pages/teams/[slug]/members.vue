@@ -105,7 +105,7 @@ async function onOfferResolved() {
         :can-grant-admin-only="canGrantAdminOnlyPermissions"
         :source-reloading="!!(memberTable?.loading || permissionsLoading)"
         @reload-target="memberTable?.refresh()"
-        @assigned="memberTable?.refresh()"
+        @assigned="(userId: number) => memberTable?.refreshAfterWrite(userId)"
       />
       <!-- オーナー委譲の打診は ADMIN 本人のみ。権限変更は相手の承諾時に行う。 -->
       <TransferOwnershipPanel

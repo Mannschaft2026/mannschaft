@@ -203,6 +203,105 @@ describe.each([
     expect(rowButton(w).exists()).toBe(true)
   })
 
+  const el = (w: Page, testid: string) => w.find(`[data-testid="${testid}"]`)
+  const disabled = (w: Page, testid: string) => (el(w, testid).element as HTMLButtonElement).disabled
+  const roleDisabled = (w: Page, userId: number) => disabled(w, `member-role-select-${userId}`)
+  const writesTo = (suffix: string) => server.writes.filter(write => write.url.endsWith(suffix))
+  async function changeRole(w: Page, userId: number, roleId: number) {
+    await (w.findComponent(MemberTable).vm as unknown as { changeRole: (u: number, r: number) => Promise<void> }).changeRole(userId, roleId)
+    await settle()
+  }
+  function expectAllLocked(w: Page) {
+    for (const userId of [42, 43]) {
+      expect(disabled(w, `member-remove-${userId}`)).toBe(true)
+      expect(disabled(w, `member-permission-groups-${userId}`)).toBe(true)
+      expect(roleDisabled(w, userId)).toBe(true)
+    }
+    expect(el(w, 'member-list-load-error').text()).toContain(useNuxtApp().$i18n.t('member.staleList'))
+  }
+  async function expectRecovered(w: Page) {
+    server.failMembers = false
+    await retryList(w)
+    for (const userId of [42, 43]) {
+      expect(disabled(w, `member-remove-${userId}`)).toBe(false)
+      expect(disabled(w, `member-permission-groups-${userId}`)).toBe(false)
+      expect(roleDisabled(w, userId)).toBe(false)
+    }
+    expect(el(w, 'member-list-load-error').exists()).toBe(false)
+  }
+
+  it('ロール変更の成功後に一覧の取り直しが失敗したら、古い行を操作させず、再試行で回復する', async () => {
+    server.assignments = { 42: [], 43: [] }
+    const w = await mountPage()
+    server.failMembersAfterWrite = true
+    server.membersFailure = 503
+    await changeRole(w, 42, 3)
+    expect(writesTo('/members/42/role')).toHaveLength(1)
+    expectAllLocked(w)
+    // 古い行の操作は、呼ばれても送らない。
+    await changeRole(w, 42, 4)
+    await changeRole(w, 43, 3)
+    expect(server.writes).toHaveLength(1)
+    await expectRecovered(w)
+    await changeRole(w, 42, 4)
+    expect(writesTo('/members/42/role')).toHaveLength(2)
+  })
+
+  it('除名の成功後に一覧の取り直しが失敗したら、除名した行を操作させない', async () => {
+    server.assignments = { 42: [], 43: [] }
+    vi.stubGlobal('confirm', vi.fn(() => true))
+    const w = await mountPage()
+    server.failMembersAfterWrite = true
+    server.membersFailure = 0
+    await el(w, 'member-remove-42').trigger('click')
+    await settle()
+    expect(writesTo('/members/42')).toHaveLength(1)
+    expectAllLocked(w)
+    await el(w, 'member-remove-42').trigger('click')
+    await settle()
+    expect(writesTo('/members/42')).toHaveLength(1)
+    await expectRecovered(w)
+    vi.unstubAllGlobals()
+  })
+
+  it('割当の保存の成功後に一覧の取り直しが失敗したら、古い行を操作させない', async () => {
+    server.assignments = { 42: [], 43: [] }
+    const w = await mountPage()
+    await open(w)
+    await checkbox(w, 3).setValue(true)
+    server.failMembersAfterWrite = true
+    await save(w)
+    expectAllLocked(w)
+    await expectRecovered(w)
+  })
+
+  it('書き込みの結果が分からない失敗では、取り直せるまで古い行を操作させない', async () => {
+    server.assignments = { 42: [], 43: [] }
+    const w = await mountPage()
+    server.rejectOnce = [503, 'COMMON_999']
+    server.failMembersAfterWrite = true
+    await changeRole(w, 42, 3)
+    expectAllLocked(w)
+    await expectRecovered(w)
+  })
+
+  it.each(['AUTH_SESSION_CHANGED', 'token_refresh_failed', 'not_authenticated', 'unexpected'])('取り直しが %s なら、前の行を保たない', async (message) => {
+    const w = await mountPage()
+    server.failMembers = true
+    server.membersFailure = message
+    await refreshTable(w)
+    expect(rowButton(w).exists()).toBe(false)
+  })
+
+  it.each<number | string>([0, 408, 429, 500, 'token_refresh_transient'])('取り直しが一時的な失敗(%s)なら、前の行を保つ', async (status) => {
+    const w = await mountPage()
+    server.failMembers = true
+    server.membersFailure = status
+    await refreshTable(w)
+    expect(rowButton(w).exists()).toBe(true)
+    expect(disabled(w, 'member-permission-groups-42')).toBe(false)
+  })
+
   it('ロックを解く取得が表の行と違っても、表の取り直しは 1 回', async () => {
     const w = await mountPage()
     // 表を出した後に、同じメンバーの割当を別の場所で保存する(表は古いまま、ロックは残る)。

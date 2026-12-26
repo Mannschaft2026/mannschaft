@@ -3149,6 +3149,7 @@
   },
   "member": {
     "loadFailed": "Could not load the member list",
+    "staleList": "The list could not be reloaded after your change, so actions are unavailable. Please retry",
     "columns": {
       "name": "Member",
       "role": "Role",

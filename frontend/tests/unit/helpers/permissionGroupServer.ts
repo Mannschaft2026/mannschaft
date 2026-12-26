@@ -14,7 +14,9 @@ const ALL_CATALOG = [
   { id: 7, name: 'MANAGE_RESERVATIONS' },
 ].map(item => ({ ...item, displayName: item.name, scope: 'TEAM', adminOnlyGrantable: false, assignableTargetRoles: ['DEPUTY_ADMIN', 'MEMBER'] }))
 
-function failure(status: number): Error {
+function failure(status: number | string): Error {
+  // 文字列は useApi などが投げる、HTTP 応答を持たない例外のメッセージ。
+  if (typeof status === 'string') return new Error(status)
   return status === 0
     ? Object.assign(new Error('fetch failed'), { name: 'FetchError' })
     : apiError(status, 'COMMON_999')
@@ -99,7 +101,9 @@ export function createPermissionGroupServer() {
     failMembers: false,
     /** `failGroups`・`failMembers` のときの HTTP ステータス（0 は応答の無い通信エラー）。 */
     groupsFailure: 500,
-    membersFailure: 500,
+    membersFailure: 500 as number | string,
+    /** 書き込みが届いた後のメンバー一覧 GET を失敗させる。 */
+    failMembersAfterWrite: false,
     /** メンバー一覧の総件数（null は返す行の数）。 */
     memberTotal: null as null | number,
     /** 削除の要求を保存内容と割当に反映する（既定は反映しない）。 */
@@ -135,6 +139,7 @@ export function createPermissionGroupServer() {
       server.failMembers = false
       server.groupsFailure = 500
       server.membersFailure = 500
+      server.failMembersAfterWrite = false
       server.memberTotal = null
       server.roles = {}
       server.applyDeletes = false
@@ -148,6 +153,7 @@ export function createPermissionGroupServer() {
       const method = options?.method ?? 'GET'
       if (method !== 'GET') {
         if (server.failGroupsAfterWrite) server.failGroups = true
+        if (server.failMembersAfterWrite) server.failMembers = true
         if (takesGroupBody(url, method)) validatePermissionGroupBody(options?.body)
         if (server.holdWrite) {
           const hold = server.holdWrite

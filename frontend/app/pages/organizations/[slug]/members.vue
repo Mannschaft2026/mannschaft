@@ -76,7 +76,7 @@ async function onOfferResolved() {
       :can-manage-assigned-members="canGrantAdminOnlyPermissions"
       :permission-groups-busy="permissionGroupFlight.busy" @assign-permission-groups="openPermissionGroups"
     />
-    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :scope-id="org?.numericId ?? null" :member="permissionGroupTarget" :target-missing="permissionGroupTargetMissing" :source-failed="permissionGroupSourceFailed" :source-reloading="!!(memberTable?.loading || permissionsLoading)" :can-grant-admin-only="canGrantAdminOnlyPermissions" @reload-target="memberTable?.refresh()" @assigned="memberTable?.refresh()" />
+    <TeamMemberPermissionGroupsDialog v-if="isAdmin && adminLens" v-model:visible="showPermissionGroups" scope-type="organization" :team-slug="orgSlug" :scope-id="org?.numericId ?? null" :member="permissionGroupTarget" :target-missing="permissionGroupTargetMissing" :source-failed="permissionGroupSourceFailed" :source-reloading="!!(memberTable?.loading || permissionsLoading)" :can-grant-admin-only="canGrantAdminOnlyPermissions" @reload-target="memberTable?.refresh()" @assigned="(userId: number) => memberTable?.refreshAfterWrite(userId)" />
     <!-- オーナー委譲の打診は ADMIN 本人のみ。権限変更は相手の承諾時に行う。 -->
     <TransferOwnershipPanel
       v-if="isAdmin"

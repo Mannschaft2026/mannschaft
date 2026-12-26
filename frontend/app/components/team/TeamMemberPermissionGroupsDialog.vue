@@ -57,7 +57,8 @@ const props = defineProps<{
 const visible = defineModel<boolean>('visible', { default: false })
 
 const emit = defineEmits<{
-  assigned: []
+  /** 割当を保存した相手。 */
+  assigned: [userId: number]
   /** 親の一覧の読み込み直し（対象の行が消えたとき）。 */
   reloadTarget: []
 }>()
@@ -743,7 +744,7 @@ async function save() {
     write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
     onSuccess: (current) => {
       toast.add({ severity: 'success', summary: t('teamAffiliations.member_menu.saved'), life: 3000 })
-      emit('assigned')
+      emit('assigned', context.userId)
       if (current) visible.value = false
     },
     onFailure: (current, error) => {

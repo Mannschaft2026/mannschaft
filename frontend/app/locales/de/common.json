@@ -3149,6 +3149,7 @@
   },
   "member": {
     "loadFailed": "Die Mitgliederliste konnte nicht geladen werden",
+    "staleList": "Die Liste konnte nach der Änderung nicht neu geladen werden, daher sind keine Aktionen möglich. Bitte erneut versuchen",
     "columns": {
       "name": "Mitglied",
       "role": "Rolle",
