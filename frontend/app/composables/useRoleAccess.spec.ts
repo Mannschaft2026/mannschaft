@@ -408,4 +408,22 @@ describe('useRoleAccess.canManageConfirmable', () => {
     expect(apiMock).toHaveBeenCalledTimes(1)
     expect(apiMock).toHaveBeenCalledWith('/api/v1/teams/team-a/me/permissions')
   })
+
+  // Codex 検分 中-2: watchScope:false（スコープ変更で自動の破棄・再取得をしない）でも、取得元スコープと現在のスコープが
+  // 一致しない間は、API の判定値も旧 BE の代用の式も使わず false にする（AC-1531-05(c)）。
+  it.each([
+    { label: '新 BE の副管理者（canManageConfirmable=true）', data: NEW_BE_DEPUTY },
+    { label: '旧 BE の ADMIN（代用の式で true）', data: { roleName: 'ADMIN', permissions: [] } },
+  ])('AC-1531-05(c) watchScope:false: $label でチーム A → B に切り替えたら、再取得前は false', async ({ data }) => {
+    apiMock.mockResolvedValue({ data })
+    const slug = ref('team-a')
+    const access = useRoleAccess('team', slug, { watchScope: false })
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    slug.value = 'team-b'
+    expect(access.canManageConfirmable.value).toBe(false)
+    await access.loadPermissions()
+    expect(access.canManageConfirmable.value).toBe(true)
+    expect(apiMock).toHaveBeenLastCalledWith('/api/v1/teams/team-b/me/permissions')
+  })
 })

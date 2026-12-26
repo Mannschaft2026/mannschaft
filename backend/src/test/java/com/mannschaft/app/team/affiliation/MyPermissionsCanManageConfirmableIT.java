@@ -265,6 +265,35 @@ class MyPermissionsCanManageConfirmableIT extends TeamAffiliationItSupport {
     }
 
     @Test
+    @DisplayName("キー照合（組織。Codex 検分 中-3）: DEPUTY の既定付与を外すと、委任なしの組織 D は scopeAdminOrDeputy=true・canManageConfirmable=false に分かれる")
+    void 結果が分かれる入力_組織_既定付与なし() throws Exception {
+        removeDeputyDefaultGrant();
+        long orgDeputyPlain = newUser();
+        long orgDeputyVotesOnly = newUser();
+        long orgDeputyNotificationOnly = newUser();
+        makeOrgDeputy(orgDeputyPlain);
+        makeOrgDeputy(orgDeputyVotesOnly);
+        MembershipTestHelper.assignPermissionGroup(em, orgDeputyVotesOnly, null, org.id(), "DEPUTY_ADMIN", MANAGE_VOTES);
+        makeOrgDeputy(orgDeputyNotificationOnly);
+        MembershipTestHelper.assignPermissionGroup(em, orgDeputyNotificationOnly, null, org.id(), "DEPUTY_ADMIN", SEND_NOTIFICATION);
+        em.flush();
+        em.clear();
+
+        // 組織の DTO で canManageConfirmable に scopeAdminOrDeputy（や canCreateVoteSession）を取り違えて渡すと赤になる
+        assertKeys("organizations", org.slug(), orgDeputyPlain, keys(false, false, true, false),
+                "組織 委任なしの D（既定付与なし）");
+        assertKeys("organizations", org.slug(), orgDeputyVotesOnly, keys(false, true, true, false),
+                "組織 MANAGE_VOTES だけの D（既定付与なし）");
+        assertKeys("organizations", org.slug(), orgDeputyNotificationOnly, keys(false, false, true, true),
+                "組織 SEND_NOTIFICATION を委任された D（既定付与なし）");
+        for (long actor : new long[] {orgDeputyPlain, orgDeputyVotesOnly, orgDeputyNotificationOnly}) {
+            assertThat(me("organizations", org.slug(), actor).path("canManageConfirmable").asBoolean())
+                    .as("actor=%d: 確認通知の門と一致（既定付与なし）", actor)
+                    .isEqualTo(accessControlService.hasAdminOrPermissionInScope(actor, org.id(), "ORGANIZATION", SEND_NOTIFICATION));
+        }
+    }
+
+    @Test
     @DisplayName("キー照合: 閲覧上限の超過（非公開チームで在籍を失ってロールだけ残った ADMIN）は canManageConfirmable も false")
     void 閲覧上限の超過() throws Exception {
         em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")

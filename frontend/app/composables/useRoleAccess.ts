@@ -51,10 +51,11 @@ export function useRoleAccess(
   /** 予約の管理可否（BE の門の値）。取得したスコープと組で持ち、別スコープの値を使わない。 */
   const manageReservationsAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
   /**
-   * クイック確認の管理可否（BE の判定値）。返さない旧 BE・未取得・取得失敗は null。
+   * クイック確認の管理可否（BE の判定値）と、その取得元スコープ。返さない旧 BE は allowed=null、未取得・取得失敗は null。
    * 反映のたびに新しい値か null で必ず上書きし、旧い true を残さない（CMP-261020-1531 AC-05(c)）。
+   * 取得元スコープを持つのは、watchScope:false でスコープが変わっても自動では破棄されないため（資格は一致する間だけ使う）。
    */
-  const confirmableFromApi = ref<boolean | null>(null)
+  const confirmableAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
   const loading = ref(false)
   /**
    * ロール解決が完了したか（成功・失敗いずれでも true）。roleName=null は「読込中」「未所属」
@@ -123,9 +124,10 @@ export function useRoleAccess(
           scopeId: requestedId,
           allowed: typeof response.data.canManageReservations === 'boolean' ? response.data.canManageReservations : null,
         }
-        confirmableFromApi.value = typeof response.data.canManageConfirmable === 'boolean'
-          ? response.data.canManageConfirmable
-          : null
+        confirmableAccess.value = {
+          scopeId: requestedId,
+          allowed: typeof response.data.canManageConfirmable === 'boolean' ? response.data.canManageConfirmable : null,
+        }
       }
       result = { ok: true }
     }
@@ -141,7 +143,7 @@ export function useRoleAccess(
         voteCreationAccess.value = null
         scopeAdminOrDeputyFromApi.value = null
         manageReservationsAccess.value = null
-        confirmableFromApi.value = null
+        confirmableAccess.value = null
       }
       result = { ok: false, error }
     }
@@ -211,13 +213,17 @@ export function useRoleAccess(
    * {@code canManageConfirmable}（送信・宛先プレビューの門 hasAdminOrPermissionInScope(…, SEND_NOTIFICATION) と同じ値）を
    * そのまま使い、明示的な false を代用の式で上書きしない。値を返さない旧 BE だけ
    * isScopeAdmin || (DEPUTY_ADMIN && SEND_NOTIFICATION) で代用する（委任なしの DEPUTY_ADMIN は false になる既知の制約）。
+   * 未取得・取得失敗、または取得元スコープが現在のスコープと一致しない間（watchScope:false でのスコープ変更後、再取得前）は、
+   * API の値も代用の式も使わず false にする。
    * サイドバー（access 'confirmable-manage'）・画面ガード（confirmable-notification-guard）・
    * 導線（ConfirmableCirculationGuide の表示）がここを参照し、判定を二重定義しない。
    */
-  const canManageConfirmable = computed(() =>
-    confirmableFromApi.value
-    ?? (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('SEND_NOTIFICATION'))),
-  )
+  const canManageConfirmable = computed(() => {
+    const access = confirmableAccess.value
+    if (access === null || access.scopeId !== resolvedId.value) return false
+    return access.allowed
+      ?? (isScopeAdmin.value || (roleName.value === 'DEPUTY_ADMIN' && can('SEND_NOTIFICATION')))
+  })
 
   /** ADMIN/DEPUTY_ADMIN/MEMBER は書き込み可（SUPPORTER/GUEST は不可） */
   const isMember = computed(() =>
@@ -235,7 +241,7 @@ export function useRoleAccess(
     voteCreationAccess.value = null
     scopeAdminOrDeputyFromApi.value = null
     manageReservationsAccess.value = null
-    confirmableFromApi.value = null
+    confirmableAccess.value = null
     roleResolved.value = false
     roleLoadFailed.value = false
     loading.value = false

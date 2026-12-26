@@ -51,7 +51,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   <li>送信・宛先プレビュー・設定の更新・宛先グループの作成／更新／削除（{@code checkAdminOrHasPermissionInScope(…, SEND_NOTIFICATION)}）:
  *       A・D−・D+ は許可（403 にならない）。M・M+N・S・G・X・他A・SA は 403 COMMON_002。未認証は 2xx にならない。</li>
  *   <li>一覧・設定の取得・宛先グループの一覧（{@code checkScopeContentAccess}）: 在籍の M・M+N・D・A は 200。公開チームの S は 200、
- *       MEMBERS_AND_ABOVE の S/G は 403。X・他A は 403。SA・未認証は 2xx にならない（既存の status は変えない）。</li>
+ *       MEMBERS_AND_ABOVE の S/G は 403。X・他A は 403。SA・未認証は 2xx にならない（既存の status は変えない）。
+ *       組織は在籍（memberships）で判定し、在籍の S は 200、G（GUEST の user_roles だけで在籍なし）は 403。</li>
  * </ul>
  *
  * <p>公開チームの G（memberships 無し）の閲覧は §4.2 の記述と実装が食い違う既知の点（CMP-261227-0044 で裁可）で、ここでは固定しない。</p>
@@ -172,9 +173,11 @@ class ConfirmableManageRoleMatrixContractIT extends AbstractMySqlIntegrationTest
     }
 
     @Test
-    @DisplayName("組織: 一覧・設定取得・宛先グループ一覧は在籍の M・M+N・S・D・A が 200、X・他A は 403、SA・未認証は 2xx にならない")
+    @DisplayName("組織: 一覧・設定取得・宛先グループ一覧は在籍の M・M+N・S・D・A が 200、G（在籍なし）・X・他A は 403、SA・未認証は 2xx にならない")
     void 組織の閲覧() throws Exception {
-        verifyReadOperations(orgCast(), "組織", List.of("M", "M+N", "S", "D-", "D+", "A"), List.of("X", "OTHER_A"));
+        // G は GUEST の user_roles だけで memberships（在籍）が無い（RoleKind に GUEST は無く、GUEST は在籍を持てない）。
+        // 組織の閲覧系は在籍（checkMembership = memberships）で判定するため 403（Codex 検分 中-4。現行実装の実測で確定）。
+        verifyReadOperations(orgCast(), "組織", List.of("M", "M+N", "S", "D-", "D+", "A"), List.of("G", "X", "OTHER_A"));
     }
 
     private void verifyReadOperations(Cast cast, String label, List<String> allowed, List<String> denied) throws Exception {
@@ -306,6 +309,7 @@ class ConfirmableManageRoleMatrixContractIT extends AbstractMySqlIntegrationTest
         MembershipTestHelper.assignPermissionGroup(em, memberWithNotification, null, orgId, "MEMBER", SEND_NOTIFICATION);
         actors.put("M+N", memberWithNotification);
         actors.put("S", membership(ScopeType.ORGANIZATION, orgId, RoleKind.SUPPORTER));
+        // G: GUEST の user_roles だけ。memberships（在籍）は無い（GUEST は在籍を持てない）
         long guest = newUser();
         MembershipTestHelper.insertUserRole(em, guest, "GUEST", null, orgId);
         actors.put("G", guest);
