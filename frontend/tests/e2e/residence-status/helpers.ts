@@ -1,9 +1,11 @@
 import type { Page } from '@playwright/test'
+import { mockExtendedScopeOpen } from '../helpers/feature-flags'
 import type {
   AnnualReviewResponse,
   MonitoringVisitResponse,
   ResidenceStatusDashboard,
 } from '../../../app/types/residenceStatus'
+import type { DwellingUnit, ResidentResponse } from '../../../app/types/resident'
 
 /**
  * F09.16 居住実態管理・見守り E2E テスト — 共通ヘルパー。
@@ -186,6 +188,9 @@ export async function setupLayoutMocks(page: Page, opts: AuthRole): Promise<void
       },
     })
   })
+
+  // 範囲外機能の閉鎖を開にする（返さないと対象の画面が 503 になる）
+  await mockExtendedScopeOpen(page)
 }
 
 // ---------------------------------------------------------------------------
@@ -203,11 +208,36 @@ export async function setupResidenceStatusMocks(
     dashboard?: Partial<ResidenceStatusDashboard>
     reviews?: AnnualReviewResponse[]
     visits?: MonitoringVisitResponse[]
+    units?: Pick<DwellingUnit, 'id' | 'unitNumber'>[]
+    residents?: Record<number, Pick<ResidentResponse, 'id' | 'lastName' | 'firstName' | 'moveOutDate'>[]>
+    committees?: { id: number, name: string, viewLevel: 'FULL' | 'LIMITED' }[]
   } = {},
 ): Promise<void> {
   const dashboard = buildDashboard(opts.dashboard)
   const reviews = opts.reviews ?? []
   const visits = opts.visits ?? []
+  const units = opts.units ?? []
+  const residents = opts.residents ?? {}
+  const committees = opts.committees ?? []
+
+  // 訪問記録フォームの選択肢（住戸・委員会は実 BE と同じく1ページ最大100件で返す）
+  const pageOf = <T>(rows: T[], url: URL) => {
+    const page = Number(url.searchParams.get('page') ?? 0)
+    const size = Math.min(Number(url.searchParams.get('size') ?? 20), 100)
+    return { rows: rows.slice(page * size, (page + 1) * size), page, size, total: rows.length, totalPages: Math.ceil(rows.length / size) }
+  }
+  await page.route(`**/api/v1/organizations/${orgId}/dwelling-units?**`, async (route) => {
+    const { rows, ...meta } = pageOf(units, new URL(route.request().url()))
+    await route.fulfill({ status: 200, json: { data: rows, meta } })
+  })
+  await page.route(`**/api/v1/organizations/${orgId}/dwelling-units/*/residents`, async (route) => {
+    const unitId = Number(new URL(route.request().url()).pathname.split('/').at(-2))
+    await route.fulfill({ status: 200, json: { data: residents[unitId] ?? [] } })
+  })
+  await page.route(`**/api/v1/organizations/${orgId}/committees?**`, async (route) => {
+    const { rows, page: number, size, total, totalPages } = pageOf(committees, new URL(route.request().url()))
+    await route.fulfill({ status: 200, json: { data: { content: rows, number, size, totalElements: total, totalPages } } })
+  })
 
   // ダッシュボード統計
   await page.route(`**/api/v1/organizations/${orgId}/residence-status/dashboard**`, async (route) => {

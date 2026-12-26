@@ -249,6 +249,11 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 - 判定は**トランザクションの外**で行い、判定部品は例外の catch で分岐せず、Repository と `AccessControlService` の真偽値で決める（tx 内で例外を握ると rollback-only で 500 になるため）。tx 内の `checkPost` は多層防御として残す。
 - 子リソース ID を直接指定するファイル共有 EP のうち、タグ・コメントの ID 指定の更新／削除は、パスの `fileId` で閲覧認可を当て、子をその `fileId` に縛って解決するよう是正済み（CMP-261222-1602。TEAM / ORGANIZATION / PERSONAL の認可欠落も同戦役で是正）。権限の ID 指定の削除は従来どおり権限の対象で投稿認可を当てる。リンクの ID 指定の削除の `fileId` 不照合は未是正で、別戦役の対象。
 
+**ファイル共有（チーム・組織・個人）の ID 起点の経路への適用（CMP-261222-1959）**: フォルダ・ファイル・リンクの ID を起点とする経路では、そのスコープの中身を見られない者（非所属者・他チーム／他組織の利用者・チームロールの無い SYSTEM_ADMIN・非公開チームのサポーターと、在籍を失ってロールだけ残った元管理者）への応答を、不在 ID への応答と完全一致（status・`error.code`・`error.message`）させる。対象は、フォルダ ID 起点の読み取り（フォルダ詳細・子フォルダ一覧・フォルダ内ファイル一覧・チーム指定の入口の詳細と子一覧。404 `FILE_SHARING_001`）、フォルダの更新・削除・配下ごとの削除（404 `FILE_SHARING_001`）、共有リンクの一覧・作成（404 `FILE_SHARING_002`）と削除（404 `FILE_SHARING_007`。リンクのファイル・フォルダが既に無い場合も 007）。ファイル ID 起点の読み取り・書き込みは先行戦役で不在と同一（`FILE_SHARING_002`）。他人の個人フォルダ・ファイルも同じ不在コードにする。
+- 中身を見られる者の、同じスコープの中での権限不足は 403 `COMMON_002` のまま: 最低可視ロールが足りない所属者（フォルダ・ファイルの名前が一覧で所属者に見えているため。子フォルダの列挙が最低可視ロールで絞られない件は別戦役）と、管理権限の無い在籍者の管理操作。管理操作の「見られるか」は SYSTEM_ADMIN の免除を効かせない区分 (b) の `ScopeContentAccessGate#canAccessScopeContentWithoutExemption` で判定する。拒否は部分木の収集・行ロックより前に起き、照会の本数は配下の件数に依存しない。
+- スコープ（チーム・組織）ID 起点の経路（ルート一覧・作成）は §3.3.1 のとおり 403 のまま。
+- 範囲外（別戦役）: 大会スコープの共有リンク削除で、閲覧権の無い者への応答と不在リンク ID への応答が割れる件。SYSTEM_ADMIN を兼ねる非公開チームの元管理者が、読み取りの SYSTEM_ADMIN 免除によりフォルダ ID 起点の読み取りで中身を見られる件。
+
 **委員会（F04.10）への適用（CMP-261125-2349・実装済み）**: 委員会のスコープは**委員会**（`committee_members` の現役行）であり、親組織の所属とは別軸のため、`ScopeConcealingAccessGate` の判定順（生存確認 → `isAdminOrAbove` → 個別条件 → 所属判定）に準拠して委員会側の判定（`CommitteeAccessGuard` の `requireVisible`（読取）・`requireWritable`（書込の入口）・`requireInvitationCanceller`（招集状 ID 指定）を拡張）を置く。別の Guard は新設しない。**判定順の 2 段目「SYSTEM_ADMIN は通す」は委員会では置かない**（戦役Z・[03_role_authority_model.md §3.6](03_role_authority_model.md)。マスター追加決定 2026-12-02）。組織に所属しない SYSTEM_ADMIN は他テナントと同じ扱い＝不在と等価の 404。共通の `ScopeConcealingAccessGate` 本体の SYSTEM_ADMIN 段は本件では変えていない（別戦役）。
 
 - 「存在を知り得る」利用者（**可視**）= 親組織の ADMIN・DEPUTY_ADMIN（`isAdminOrAbove`。user_roles のみの者を含む）/ 親組織の在籍メンバー（`isMember`）で、かつ次のいずれかを満たす者: 「委員会の現役メンバー」／「その委員会が草案（`DRAFT` / `CANCELLED_DRAFT`）で、自分が作成者」／「`visibility_to_org` が HIDDEN でも草案でもない」。HIDDEN・草案は、現役委員・親組織 ADMIN・草案の作成者本人以外には存在を見せない（F04.10 §7-6a と一致）。委員会メンバーでも親組織に在籍していない者（残存所属）は不可視（PR #4424 の「詳細で親組織所属必須」を可視判定に含める）。
@@ -312,7 +317,7 @@ matcher 式は行挿入で腐らず、`SecurityConfig` を Ctrl+F すれば人�
 | `/api/v1/webhooks/stripe/ad-invoices` | `/api/v1/webhooks/stripe/*` | POST | `advertising/StripeAdInvoiceWebhookController`（`@PostMapping("/ad-invoices")`） | `Stripe-Signature` ヘッダー |
 | `/api/v1/webhooks/stripe/connect` | `/api/v1/webhooks/stripe/*`（**既存 `*` で被覆済・新規許可不要・SecurityConfig 変更不要**） | POST | `payment/StripeWebhookController`（`@PostMapping("/stripe/connect")`・F22.1 謝礼決済 P2-a 実装済） | `Stripe-Signature` ヘッダー（Connect 用シークレット `STRIPE_CONNECT_WEBHOOK_SECRET` で**別シークレット**として検証） |
 | ~~`/api/v1/webhooks/ses`~~ | **廃止（F09.6 Phase 8a）** | — | — | **SQS 内部認証へ移行**（下記注記参照） |
-| `/api/v1/line/webhook/{webhookSecret}` | `/api/v1/line/webhook/*` | POST | `line/LineWebhookController`（`@PostMapping("/{webhookSecret}")`） | LINE 署名（`X-Line-Signature`）+ パスシークレット |
+| `/api/v1/line/webhook/{webhookSecret}` | `/api/v1/line/webhook/*` | POST | `line/LineWebhookController`（`@PostMapping("/{webhookSecret}")`） | LINE 署名（`X-Line-Signature`）+ パスシークレット（BE が作る 32 バイトの乱数。LINE へ貼る URL として ADMIN / DEPUTY_ADMIN にだけ表示する） |
 | `/incoming/{token}` | `/incoming/*` | POST | `webhook/IncomingWebhookController`（`@PostMapping("/incoming/{token}")`） | パストークン（DB 照合）。**トップレベルパス（`/api/` 配下でない）に注意** |
 
 > **SES バウンス/苦情通知の SQS 移行（F09.6 Phase 8a）**: 旧 `POST /api/v1/webhooks/ses`（permitAll・SNS 署名検証なし）は廃止し、`SES → SNS Topic → SQS Queue → @SqsListener`（`directmail/listener/SesNotificationSqsListener`）方式へ移行した。HTTP 受け口を排したことで偽造バウンス注入・SubscribeURL の SSRF が構造的に不可能になり、アプリ側の SNS 署名検証も不要化した。SQS は AWS 内部認証（SigV4）+ キューアクセスポリシー（送信元 SNS Topic を限定）で認証する。SecurityConfig の当該 permitAll 行は撤去済み（deny-by-default 対象に復帰）。
@@ -426,6 +431,7 @@ deny-by-default 反転は以下を実装時に確認してから行う（いず�
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-25 | §3.3.2 に「ファイル共有（チーム・組織・個人）の ID 起点の経路への適用」を追記（CMP-261222-1959）。フォルダ ID 起点の読み取り、フォルダ管理、共有リンクの一覧・作成・削除で、中身を見られない者を不在 ID と同一の 404 にし、同じスコープ内の権限不足（最低可視ロール不足・管理権限の無い在籍者）は 403 のまま |
 | 2026-12-07 | §3.3.2 に「お知らせ化の元投稿 ID への適用」を追記（CMP-261202-1137）。お知らせ作成 API の `sourceId` の拒否（不在・非公開・他スコープ・個人ブログ・作成資格なし）を不在 ID と同一の 404 `ANNOUNCE_006` にそろえ、`ANNOUNCE_005`・`ANNOUNCE_007` を欠番にした。作成資格の判定を重複判定の前へ移した。作成 API 入口の門・在籍要件は別台帳 |
 | 2026-12-06 | §3.3.2 に公開ページの記事一覧の titleHidden 除外を追記（CMP-261125-2120 ALIC-1）。一覧・詳細・コメントで見える範囲を一致させ、件数からも存在が分からないようにする |
 | 2026-12-05 | §3.3.2 にブログ記事の読取の ID 経路（みたよ！・公開コメント）の適用を追記（CMP-261125-2120）。slug 詳細・公開ページ詳細と同じ判定（スコープ・記事の F00・titleHidden の有料ゲート）を `BlogPostIdReadGate` に置き、拒否を不存在と完全一致させる |

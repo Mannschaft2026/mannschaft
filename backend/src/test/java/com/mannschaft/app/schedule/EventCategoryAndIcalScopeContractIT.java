@@ -31,9 +31,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
@@ -351,6 +353,49 @@ class EventCategoryAndIcalScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(memberOrgAId);
             mockMvc.perform(get("/api/v1/organizations/{orgId}/event-categories", orgAId))
                     .andExpect(status().isOk());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 3-2. POST /api/v1/teams|organizations/{id}/event-categories（作成）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("3-2. POST /api/v1/teams|organizations/{id}/event-categories（作成）")
+    class CreateCategory {
+
+        @Test
+        @DisplayName("チーム作成: isDayOffCategory省略は201でfalseが保存される")
+        void チーム作成_休日区分省略は201() throws Exception {
+            setAuth(adminTeamAId);
+            mockMvc.perform(post("/api/v1/teams/{teamId}/event-categories", teamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"W6EC 新規チーム\",\"color\":\"#000000\"}"))
+                    .andExpect(status().isCreated());
+
+            em.flush();
+            em.clear();
+            assertThat(categoryRepository.findByTeamIdOrderBySortOrder(teamAId))
+                    .filteredOn(c -> c.getName().equals("W6EC 新規チーム"))
+                    .singleElement()
+                    .satisfies(c -> assertThat(c.getIsDayOffCategory()).isFalse());
+        }
+
+        @Test
+        @DisplayName("組織作成: isDayOffCategory省略は201でfalseが保存される")
+        void 組織作成_休日区分省略は201() throws Exception {
+            setAuth(adminOrgAId);
+            mockMvc.perform(post("/api/v1/organizations/{orgId}/event-categories", orgAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"W6EC 新規組織\",\"color\":\"#000000\"}"))
+                    .andExpect(status().isCreated());
+
+            em.flush();
+            em.clear();
+            assertThat(categoryRepository.findByOrganizationIdOrderBySortOrder(orgAId))
+                    .filteredOn(c -> c.getName().equals("W6EC 新規組織"))
+                    .singleElement()
+                    .satisfies(c -> assertThat(c.getIsDayOffCategory()).isFalse());
         }
     }
 

@@ -1,0 +1,108 @@
+{
+  "forms": {
+    "title": "폼",
+    "manage_templates": "템플릿 관리",
+    "submission_count": "제출 수: {count}",
+    "submission_count_target": "제출 수: {count} / {target}",
+    "deadline_value": "기한: {date}",
+    "empty": "공개 중인 폼이 없습니다",
+    "my_submissions": "내 제출",
+    "templates_title": "폼 템플릿",
+    "back_to_forms": "폼으로 돌아가기",
+    "create_template": "템플릿 만들기",
+    "load_template_failed": "템플릿 정보를 불러오지 못했습니다",
+    "delete_failed": "삭제하지 못했습니다",
+    "signature_clear": "지우기",
+    "column": {
+      "name": "폼 이름",
+      "description": "설명",
+      "status": "상태",
+      "submissions": "제출 수",
+      "deadline": "기한",
+      "created": "생성일",
+      "updated": "수정일",
+      "actions": "작업",
+      "submitter": "제출자",
+      "attempts": "제출 횟수"
+    },
+    "answer": {
+      "required": "{label}: 필수 항목입니다",
+      "updated": "응답을 업데이트했습니다",
+      "submitted": "응답을 제출했습니다",
+      "edit_title": "응답 편집",
+      "submit_title": "응답 제출",
+      "select": "선택하세요",
+      "submit_now": "바로 제출하기",
+      "submit": "제출"
+    },
+    "submission": {
+      "user": "사용자 #{id}",
+      "approved": "제출을 승인했습니다",
+      "approve_failed": "승인하지 못했습니다",
+      "rejected": "제출을 반려했습니다",
+      "reject_failed": "반려하지 못했습니다",
+      "returned": "제출을 돌려보냈습니다",
+      "return_failed": "돌려보내지 못했습니다",
+      "delete_confirm": "이 제출을 삭제하시겠습니까?",
+      "deleted": "제출을 삭제했습니다",
+      "approve": "승인",
+      "reject": "반려",
+      "return": "돌려보내기",
+      "empty": "제출이 없습니다"
+    },
+    "submission_status": {
+      "DRAFT": "초안",
+      "SUBMITTED": "제출됨",
+      "APPROVED": "승인됨",
+      "REJECTED": "반려됨",
+      "RETURNED": "돌려보냄"
+    },
+    "template": {
+      "all": "전체",
+      "published": "폼을 공개했습니다",
+      "publish_failed": "공개하지 못했습니다",
+      "closed": "폼을 종료했습니다",
+      "close_failed": "종료하지 못했습니다",
+      "delete_confirm": "이 템플릿을 삭제하시겠습니까?",
+      "deleted": "템플릿을 삭제했습니다",
+      "publish": "공개",
+      "close": "종료",
+      "empty": "폼 템플릿이 없습니다"
+    },
+    "template_status": {
+      "DRAFT": "초안",
+      "PUBLISHED": "공개 중",
+      "CLOSED": "종료"
+    },
+    "editor": {
+      "name_required": "폼 이름은 필수입니다",
+      "min_one": "1 이상의 값을 입력하세요",
+      "updated": "템플릿을 업데이트했습니다",
+      "created": "템플릿을 만들었습니다",
+      "edit_title": "폼 템플릿 편집",
+      "create_title": "폼 템플릿 만들기",
+      "description_placeholder": "폼 설명",
+      "target_count": "목표 제출 수",
+      "max_per_user": "1인당 최대 제출 횟수",
+      "requires_approval": "승인제",
+      "allow_edit": "제출 후 편집 허용",
+      "fields": "필드",
+      "add_field": "필드 추가",
+      "field_number": "필드 {number}",
+      "field_key": "필드 키",
+      "field_label": "라벨",
+      "required": "필수",
+      "placeholder": "입력 안내 문구",
+      "no_fields": "추가된 필드가 없습니다"
+    },
+    "field_type": {
+      "TEXT": "텍스트",
+      "TEXTAREA": "여러 줄 텍스트",
+      "NUMBER": "숫자",
+      "DATE": "날짜",
+      "SELECT": "선택",
+      "CHECKBOX": "체크박스",
+      "FILE": "파일"
+    }
+  }
+}

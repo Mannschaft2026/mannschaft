@@ -108,7 +108,7 @@ class FormSubmissionServiceTest {
             CreateFormSubmissionRequest request = new CreateFormSubmissionRequest(
                     TEMPLATE_ID, null, null);
 
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
+            given(templateService.getTemplateEntityInScope(SCOPE_TYPE, SCOPE_ID, TEMPLATE_ID)).willReturn(template);
 
             // When & Then
             assertThatThrownBy(() -> formSubmissionService.createSubmission(SCOPE_TYPE, SCOPE_ID, USER_ID, request))
@@ -127,7 +127,7 @@ class FormSubmissionServiceTest {
             CreateFormSubmissionRequest request = new CreateFormSubmissionRequest(
                     TEMPLATE_ID, null, null);
 
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
+            given(templateService.getTemplateEntityInScope(SCOPE_TYPE, SCOPE_ID, TEMPLATE_ID)).willReturn(template);
             given(submissionRepository.countByTemplateIdAndSubmittedBy(TEMPLATE_ID, USER_ID)).willReturn(1L);
 
             // When & Then
@@ -295,7 +295,7 @@ class FormSubmissionServiceTest {
             FormTemplateEntity template = createPublishedTemplate();
             given(submissionRepository.findByIdAndSubmittedBy(SUBMISSION_ID, USER_ID))
                     .willReturn(Optional.of(entity));
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
+            given(templateService.getTemplateEntityInScope(SCOPE_TYPE, SCOPE_ID, TEMPLATE_ID)).willReturn(template);
             given(submissionRepository.save(entity)).willReturn(entity);
             given(valueRepository.findBySubmissionId(SUBMISSION_ID)).willReturn(List.of());
             FormSubmissionResponse stub = FormSubmissionResponse.builder()
@@ -357,13 +357,30 @@ class FormSubmissionServiceTest {
             // publish() 呼ばず DRAFT のまま
             given(submissionRepository.findByIdAndSubmittedBy(SUBMISSION_ID, USER_ID))
                     .willReturn(Optional.of(entity));
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
+            given(templateService.getTemplateEntityInScope(SCOPE_TYPE, SCOPE_ID, TEMPLATE_ID)).willReturn(template);
 
             // When & Then
             assertThatThrownBy(() -> formSubmissionService.submit(SUBMISSION_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(FormErrorCode.TEMPLATE_NOT_PUBLISHED));
+        }
+    
+        @Test
+        @DisplayName("提出実行_大会提出枠の提出は主催組織のテンプレートのまま提出できる")
+        void 提出実行_大会提出枠の提出は主催組織のテンプレートのまま提出できる() {
+            FormSubmissionEntity entity = createDraftSubmission().toBuilder()
+                    .tournamentSubmissionRequirementId(java.util.UUID.randomUUID()).build();
+            FormTemplateEntity template = createPublishedTemplate();
+            given(submissionRepository.findByIdAndSubmittedBy(SUBMISSION_ID, USER_ID))
+                    .willReturn(Optional.of(entity));
+            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
+            given(submissionRepository.save(entity)).willReturn(entity);
+
+            formSubmissionService.submit(SUBMISSION_ID, USER_ID);
+
+            assertThat(entity.getStatus()).isEqualTo(SubmissionStatus.SUBMITTED);
+            assertThat(template.getSubmissionCount()).isEqualTo(1);
         }
     }
 

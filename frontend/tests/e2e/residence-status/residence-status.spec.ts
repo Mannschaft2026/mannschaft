@@ -14,7 +14,7 @@ import {
 /**
  * F09.16 居住実態管理・見守り E2E テスト
  *
- * テストID: RS-001〜RS-014
+ * テストID: RS-001〜RS-021
  *
  * 方針:
  * - API モックを使用してバックエンドへの依存を排除（page.route() を使用）
@@ -121,7 +121,7 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
       await expect(page.getByRole('heading', { name: '居住実態管理' })).toBeVisible({
         timeout: 10_000,
       })
-      expect(dashboardApiCalled).toBe(true)
+      await expect.poll(() => dashboardApiCalled).toBe(true)
     })
   })
 
@@ -361,10 +361,14 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
       await expect(page.getByText('接触結果').first()).toBeVisible({ timeout: 10_000 })
       // 考慮メモラベルが表示される
       await expect(page.getByText('考慮メモ').first()).toBeVisible({ timeout: 10_000 })
-      // 居住者台帳ID・住戸ユニットID・委員会IDのフィールドが表示される
-      await expect(page.getByText('居住者台帳ID').first()).toBeVisible({ timeout: 10_000 })
-      await expect(page.getByText('住戸ユニットID').first()).toBeVisible({ timeout: 10_000 })
-      await expect(page.getByText('委員会ID').first()).toBeVisible({ timeout: 10_000 })
+      // 住戸・居住者・委員会は一覧から選ぶ欄で、必須と分かる。番号の手入力欄は無い
+      for (const name of ['住戸 *', '居住者 *', '委員会 *']) {
+        await expect(page.getByRole('combobox', { name, exact: true })).toHaveAttribute('aria-required', 'true')
+      }
+      await expect(page.locator('main input[type="number"]')).toHaveCount(0)
+      // 0件のときは、選べない理由が出る
+      await expect(page.getByText('この組織には住戸が登録されていません', { exact: false })).toBeVisible()
+      await expect(page.getByText('この組織には委員会がありません', { exact: false })).toBeVisible()
     })
 
     // ------------------------------------------------------------------------
@@ -382,6 +386,94 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
       const submitButton = page.getByRole('button', { name: '登録する' })
       await expect(submitButton).toBeVisible({ timeout: 10_000 })
       await expect(submitButton).toBeDisabled()
+    })
+
+    // ------------------------------------------------------------------------
+    // RS-021: 一覧から選んで登録する（360px 幅・101件目の住戸・失敗後の送り直し）
+    // ------------------------------------------------------------------------
+    test('RS-021: スマートフォンの幅で住戸・居住者・委員会を選び、失敗の理由を見て送り直せる', async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 800 })
+      await setupAuth(page, ADMIN_USER)
+      await setupLayoutMocks(page, ADMIN_USER)
+      const longName = '高齢者見守りと居住実態の確認を担当するとても長い名前の合同委員会'
+      await setupResidenceStatusMocks(page, ORG_ID, {
+        units: Array.from({ length: 101 }, (_, i) => ({ id: i + 1, unitNumber: `U-${i + 1}` })),
+        residents: { 101: [
+          { id: 1001, lastName: '山田', firstName: '太郎', moveOutDate: null },
+          { id: 1002, lastName: '佐藤', firstName: '花子', moveOutDate: '2026-01-31' },
+        ] },
+        committees: [{ id: 5, name: longName, viewLevel: 'LIMITED' }],
+      })
+      const bodies: Record<string, unknown>[] = []
+      await page.route(`**/api/v1/organizations/${ORG_ID}/residence-status/monitoring-visits`, async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        bodies.push(route.request().postDataJSON())
+        if (bodies.length > 1) return route.fallback()
+        await route.fulfill({ status: 409, json: { error: { code: 'RESIDENCE_STATUS_011', message: 'x' } } })
+      })
+
+      await page.goto(`/organizations/${ORG_ID}/residence-status/monitoring-visit-form`)
+      await waitForHydration(page)
+      const noOverflow = async () =>
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+
+      await page.getByRole('combobox', { name: '住戸 *', exact: true }).click()
+      await page.getByRole('searchbox').fill('U-101')
+      await page.getByRole('option', { name: 'U-101', exact: true }).click()
+      await page.getByRole('combobox', { name: '居住者 *', exact: true }).click()
+      await expect(page.getByRole('option')).toHaveText(['山田 太郎', '佐藤 花子（転出済み）'])
+      await page.getByRole('option', { name: '山田 太郎', exact: true }).click()
+      await page.getByRole('combobox', { name: '委員会 *', exact: true }).click()
+      await noOverflow()
+      await page.getByRole('option', { name: longName }).click()
+      await noOverflow()
+
+      const visitedAt = page.getByLabel('訪問日時')
+      await visitedAt.fill('12/01/2026 10:30')
+      await visitedAt.press('Tab')
+      await expect(visitedAt).toHaveValue('12/01/2026 10:30')
+
+      const submitButton = page.getByRole('button', { name: '登録する' })
+      await submitButton.click()
+      await expect(page.getByRole('alert').filter({ hasText: '見守りの同意を撤回しています' })).toBeVisible()
+      await expect(page.getByRole('combobox', { name: '居住者 *', exact: true })).toHaveText('山田 太郎')
+      await noOverflow()
+
+      await submitButton.click()
+      await expect(page).toHaveURL(/\/residence-status\/dashboard$/)
+      await expect(page.getByText('訪問記録を登録しました')).toBeVisible()
+      expect(bodies).toHaveLength(2)
+      expect(bodies[1]).toEqual({
+        committeeId: 5,
+        residentRegistryId: 1001,
+        visitedAt: await page.evaluate(() => new Date(2026, 11, 1, 10, 30).toISOString()),
+        contactResult: 'MET',
+        considerationMemo: null,
+        nextVisitRecommendedAt: null,
+      })
+    })
+
+    // ------------------------------------------------------------------------
+    // RS-022: 一般メンバーには住戸・居住者を読み込まず、権限が無い旨だけを出す
+    // ------------------------------------------------------------------------
+    test('RS-022: 一般メンバーには権限が無い旨を出し、住戸・居住者・委員会を読み込まない', async ({ page }) => {
+      const member = { userId: 2, displayName: 'E2E Member', role: 'MEMBER' } as const
+      await page.setViewportSize({ width: 360, height: 800 })
+      await setupAuth(page, member)
+      await setupLayoutMocks(page, member)
+      await setupResidenceStatusMocks(page, ORG_ID)
+      const loaded: string[] = []
+      page.on('request', (r) => { if (/\/api\/.*\/(dwelling-units|residents|committees)(\/|\?|$)/.test(r.url())) loaded.push(r.url()) })
+
+      await page.goto(`/organizations/${ORG_ID}/residence-status/monitoring-visit-form`)
+      await waitForHydration(page)
+      await expect(page.getByTestId('visit-access-denied')).toContainText('訪問記録を登録する権限がありません')
+      await expect(page.getByRole('combobox', { name: '住戸 *', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '登録する' })).toHaveCount(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0)
+      expect(loaded).toEqual([])
+      await page.getByTestId('visit-access-back').click()
+      await expect(page).toHaveURL(new RegExp(`/organizations/${ORG_ID}/?$`))
     })
   })
 

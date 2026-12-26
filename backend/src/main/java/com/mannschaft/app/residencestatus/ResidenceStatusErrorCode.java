@@ -66,7 +66,15 @@ public enum ResidenceStatusErrorCode implements ErrorCode {
 
     /** 訪問記録を作成するには WATCHER ロールが必要 */
     INVALID_VISITOR_ROLE("RESIDENCE_STATUS_017",
-            "訪問記録を作成するには WATCHER ロールが必要です", Severity.WARN);
+            "訪問記録を作成するには WATCHER ロールが必要です", Severity.WARN),
+
+    /** 訪問先の居住者が見つからない（別組織・チームの住戸の居住者も同一コードに畳んで存在秘匿する） */
+    MONITORING_VISIT_RESIDENT_NOT_FOUND("RESIDENCE_STATUS_018",
+            "居住者が見つかりません", Severity.WARN),
+
+    /** 同じ居住者・訪問者・訪問日時の訪問記録が既にある */
+    MONITORING_VISIT_DUPLICATED("RESIDENCE_STATUS_019",
+            "同じ訪問記録が既に登録されています", Severity.WARN);
 
     private final String code;
     private final String message;

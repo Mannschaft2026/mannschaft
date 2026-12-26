@@ -103,6 +103,9 @@ public interface CommitteeRepository extends JpaRepository<CommitteeEntity, Long
      */
     boolean existsByOrganizationIdAndName(Long organizationId, String name);
 
+    /** 委員会がその組織に存在するか（論理削除済みは含まない）。 */
+    boolean existsByIdAndOrganizationId(Long id, Long organizationId);
+
     /** 通常の委員会書込みで親行を最初にロックする。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM CommitteeEntity c WHERE c.id = :committeeId")

@@ -10,6 +10,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -40,6 +42,13 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class MonitoringCommitteeVisitController {
 
+    /** 訪問結果に使える値（DB の {@code chk_mcv_contact_result} と同じ 7 値） */
+    private static final String CONTACT_RESULT_PATTERN =
+            "MET|NO_RESPONSE|MAILBOX_ABNORMAL|METER_ABNORMAL|NEIGHBOR_INFO|REFUSED|OTHER";
+
+    /** 配慮事項メモの最大文字数 */
+    private static final int MEMO_MAX_LENGTH = 2000;
+
     private final MonitoringCommitteeVisitService visitService;
 
     /**
@@ -55,14 +64,10 @@ public class MonitoringCommitteeVisitController {
                 orgId,
                 request.committeeId(),
                 request.residentRegistryId(),
-                request.dwellingUnitId(),
-                request.subjectUserId(),
-                request.visitorUserId(),
                 request.visitedAt(),
                 request.contactResult(),
                 request.considerationMemo(),
                 request.nextVisitRecommendedAt(),
-                request.consentCovenantId(),
                 userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(dto));
     }
@@ -127,26 +132,24 @@ public class MonitoringCommitteeVisitController {
 
     /**
      * 訪問記録作成リクエスト。
+     *
+     * <p>対象者・住戸・訪問者・同意はサーバーが決めるので受け取らない（CMP-261224-1541）。</p>
      */
     public record MonitoringCommitteeVisitCreateRequest(
             @NotNull Long committeeId,
             @NotNull Long residentRegistryId,
-            @NotNull Long dwellingUnitId,
-            @NotNull Long subjectUserId,
-            @NotNull Long visitorUserId,
             @NotNull LocalDateTime visitedAt,
-            @NotBlank String contactResult,
-            String considerationMemo,
-            LocalDate nextVisitRecommendedAt,
-            UUID consentCovenantId
+            @NotBlank @Pattern(regexp = CONTACT_RESULT_PATTERN) String contactResult,
+            @Size(max = MEMO_MAX_LENGTH) String considerationMemo,
+            LocalDate nextVisitRecommendedAt
     ) {}
 
     /**
      * 訪問記録更新リクエスト。
      */
     public record MonitoringCommitteeVisitUpdateRequest(
-            @NotBlank String contactResult,
-            String considerationMemo,
+            @NotBlank @Pattern(regexp = CONTACT_RESULT_PATTERN) String contactResult,
+            @Size(max = MEMO_MAX_LENGTH) String considerationMemo,
             LocalDate nextVisitRecommendedAt
     ) {}
 }

@@ -59,7 +59,8 @@ export interface MonitoringVisitResponse {
   committeeId: number
   residentRegistryId: number
   dwellingUnitId: number
-  subjectUserId: number
+  /** 居住者にアカウントが無いときは null。 */
+  subjectUserId: number | null
   visitorUserId: number
   visitedAt: string
   contactResult: ContactResult
@@ -69,17 +70,14 @@ export interface MonitoringVisitResponse {
   createdAt: string
 }
 
+/** 訪問記録の登録。対象者・住戸・訪問者・同意はサーバーが決めるので送らない。 */
 export interface MonitoringVisitCreateRequest {
   committeeId: number
   residentRegistryId: number
-  dwellingUnitId: number
-  subjectUserId: number
-  visitorUserId: number
   visitedAt: string
   contactResult: ContactResult
   considerationMemo?: string | null
   nextVisitRecommendedAt?: string | null
-  consentCovenantId?: string | null
 }
 
 // 横展開安否確認
