@@ -9,12 +9,14 @@ import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -25,7 +27,10 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * CMP-261020-1531 PR-A3: 組織の副管理者（委任の有無を問わない）が Stripe 支払いの返金を完遂できることを固定する。
  *
  * <p>ADMIN の返金成功は {@code PaymentScopeContractIT}、拒否は {@code ScopeSidebarAuthzGapContractIT} が固定する。
+ * ただし SYSTEM_ADMIN の拒否は、返金可能な Stripe 支払いでも返金 API が呼ばれないことをここで固定する。
  * 構成キーを増やさないため、{@code PaymentScopeContractIT} と同じコンテキスト構成を使う。</p>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -67,20 +73,11 @@ class OrganizationPaymentDeputyRefundContractIT extends AbstractMySqlIntegration
         }
         MembershipTestHelper.insertMembership(em, payee, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
 
-        em.createNativeQuery("INSERT INTO payment_items (organization_id, name, type, amount, currency, is_active, "
-                        + "display_order, grace_period_days, is_recurring, created_at, updated_at) "
-                        + "VALUES (:oid, '返金契約の項目', 'ITEM', 1000, 'JPY', TRUE, 0, 0, FALSE, NOW(), NOW())")
-                .setParameter("oid", orgId).executeUpdate();
-        Long itemId = lastId();
+        Long itemId = newItem(orgId);
         // member_payments の PaymentIntent ID・返金 ID は本番で一意なので、実行ごとに別の値にする
         String paymentIntent = "pi_deputy_" + suffix;
         String refundId = "re_deputy_" + suffix;
-        em.createNativeQuery("INSERT INTO member_payments (user_id, payment_item_id, amount_paid, currency, "
-                        + "payment_method, status, stripe_payment_intent_id, paid_at, created_at, updated_at) "
-                        + "VALUES (:uid, :item, 1000, 'JPY', 'STRIPE', 'PAID', :pi, NOW(), NOW(), NOW())")
-                .setParameter("uid", payee).setParameter("item", itemId)
-                .setParameter("pi", paymentIntent).executeUpdate();
-        Long paymentId = lastId();
+        Long paymentId = newStripePayment(itemId, payee, paymentIntent);
         em.flush();
         em.clear();
         given(stripePaymentProvider.createRefund(paymentIntent, paymentId, deputy)).willReturn(refundId);
@@ -98,6 +95,48 @@ class OrganizationPaymentDeputyRefundContractIT extends AbstractMySqlIntegration
                         "SELECT status, stripe_refund_id FROM member_payments WHERE id = :id")
                 .setParameter("id", paymentId).getSingleResult();
         assertThat(row).containsExactly("REFUNDED", refundId);
+    }
+
+    @Test
+    @DisplayName("SYSTEM_ADMIN は返金可能な Stripe 支払いでも返金できず、返金 API を呼ばない")
+    void SYSTEM_ADMINの返金拒否() throws Exception {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        Long orgId = TeamOrgFixtureHelper.insertOrganization(em, "返金契約組織" + suffix, "rf-" + suffix);
+        Long systemAdmin = newUser();
+        Long payee = newUser();
+        MembershipTestHelper.insertUserRole(em, systemAdmin, "SYSTEM_ADMIN", null, null);
+        MembershipTestHelper.insertMembership(em, payee, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        Long itemId = newItem(orgId);
+        Long paymentId = newStripePayment(itemId, payee, "pi_sa_" + suffix);
+        em.flush();
+        em.clear();
+        // 実フィルタが JWT から作るのと同じ権限を与える
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                systemAdmin.toString(), null, List.of(new SimpleGrantedAuthority("ROLE_SYSTEM_ADMIN"))));
+
+        int status = mockMvc.perform(post("/api/v1/organizations/{id}/payment-items/{i}/payments/{p}/refund",
+                        orgId, itemId, paymentId))
+                .andReturn().getResponse().getStatus();
+
+        assertThat(status / 100).isNotEqualTo(2);
+        verify(stripePaymentProvider, never()).createRefund(anyString(), anyLong(), anyLong());
+    }
+
+    private Long newItem(Long orgId) {
+        em.createNativeQuery("INSERT INTO payment_items (organization_id, name, type, amount, currency, is_active, "
+                        + "display_order, grace_period_days, is_recurring, created_at, updated_at) "
+                        + "VALUES (:oid, '返金契約の項目', 'ITEM', 1000, 'JPY', TRUE, 0, 0, FALSE, NOW(), NOW())")
+                .setParameter("oid", orgId).executeUpdate();
+        return lastId();
+    }
+
+    private Long newStripePayment(Long itemId, Long payee, String paymentIntent) {
+        em.createNativeQuery("INSERT INTO member_payments (user_id, payment_item_id, amount_paid, currency, "
+                        + "payment_method, status, stripe_payment_intent_id, paid_at, created_at, updated_at) "
+                        + "VALUES (:uid, :item, 1000, 'JPY', 'STRIPE', 'PAID', :pi, NOW(), NOW(), NOW())")
+                .setParameter("uid", payee).setParameter("item", itemId)
+                .setParameter("pi", paymentIntent).executeUpdate();
+        return lastId();
     }
 
     private Long newUser() {
