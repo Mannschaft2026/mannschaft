@@ -27,7 +27,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -300,27 +299,37 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
         subscribe(users.getFirst());
         Long reminderId = reminderRunner.commitReminders(notificationId, users, true, now)
                 .notifications().getFirst().getId();
-        Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
 
-        var original = pushDeliveries.claimNext(claimedAt).orElseThrow();
+        var original = pushDeliveries.claimNext().orElseThrow();
         assertThat(original.notificationId()).isEqualTo(reminderId);
         assertThat(original.id().version()).isEqualTo(7);
-        assertThat(pushDeliveries.isClaimActive(original, claimedAt)).isTrue();
-        assertThat(pushDeliveries.claimNext(original.leaseUntil().minusMillis(1))).isEmpty();
+        assertThat(pushDeliveries.isClaimActive(original)).isTrue();
+        assertThat(pushDeliveries.claimNext()).isEmpty();
 
-        var recovered = pushDeliveries.claimNext(original.leaseUntil()).orElseThrow();
+        jdbc.update("""
+                UPDATE confirmable_reminder_push_deliveries
+                   SET lease_until = UTC_TIMESTAMP(6) WHERE notification_id = ?
+                """, reminderId);
+        var recovered = pushDeliveries.claimNext().orElseThrow();
         assertThat(recovered.id()).isEqualTo(original.id());
         assertThat(recovered.claimToken()).isNotEqualTo(original.claimToken());
-        assertThat(pushDeliveries.isEligibleOnPrimary(original, original.leaseUntil())).isFalse();
-        assertThat(pushDeliveries.isEligibleOnPrimary(recovered, original.leaseUntil())).isTrue();
-        assertThat(pushDeliveries.markSent(original, original.leaseUntil())).isFalse();
-        assertThat(pushDeliveries.markSent(recovered, original.leaseUntil())).isTrue();
-        assertThat(pushDeliveries.claimNext(original.leaseUntil().plusSeconds(1))).isEmpty();
+        assertThat(pushDeliveries.isEligibleOnPrimary(original)).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(recovered)).isTrue();
+        assertThat(pushDeliveries.markSent(original)).isFalse();
+        assertThat(pushDeliveries.markSent(recovered)).isTrue();
+        assertThat(pushDeliveries.claimNext()).isEmpty();
 
-        Instant retentionEnds = original.leaseUntil().plus(Duration.ofDays(7));
-        pushDeliveries.sweep(retentionEnds.minusMillis(1));
+        jdbc.update("""
+                UPDATE confirmable_reminder_push_deliveries
+                   SET finished_at = TIMESTAMPADD(DAY, -6, UTC_TIMESTAMP(6)) WHERE notification_id = ?
+                """, reminderId);
+        pushDeliveries.sweep();
         assertThat(countPushReservations()).isEqualTo(1);
-        pushDeliveries.sweep(retentionEnds);
+        jdbc.update("""
+                UPDATE confirmable_reminder_push_deliveries
+                   SET finished_at = TIMESTAMPADD(DAY, -7, UTC_TIMESTAMP(6)) WHERE notification_id = ?
+                """, reminderId);
+        pushDeliveries.sweep();
         assertThat(countPushReservations()).isZero();
     }
 
@@ -332,20 +341,23 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
         subscribe(users.getFirst());
         subscribe(users.getFirst());
         reminderRunner.commitReminders(notificationId, users, true, now);
-        Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
 
-        var first = pushDeliveries.claimNext(claimedAt).orElseThrow();
-        var second = pushDeliveries.claimNext(claimedAt).orElseThrow();
-        Instant retryAt = claimedAt.plusSeconds(30);
-        assertThat(pushDeliveries.markSent(first, claimedAt)).isTrue();
-        assertThat(pushDeliveries.reschedule(second, claimedAt, retryAt, "TRANSIENT")).isTrue();
-        assertThat(pushDeliveries.claimNext(retryAt.minusMillis(1))).isEmpty();
+        var first = pushDeliveries.claimNext().orElseThrow();
+        var second = pushDeliveries.claimNext().orElseThrow();
+        assertThat(pushDeliveries.markSent(first)).isTrue();
+        assertThat(pushDeliveries.reschedule(second, Duration.ofMinutes(30), "TRANSIENT")).isTrue();
+        assertThat(pushDeliveries.claimNext()).isEmpty();
 
-        var retry = pushDeliveries.claimNext(retryAt).orElseThrow();
+        jdbc.update("""
+                UPDATE confirmable_reminder_push_deliveries
+                   SET next_attempt_at = UTC_TIMESTAMP(6)
+                 WHERE notification_id = ? AND subscription_id = ?
+                """, second.notificationId(), second.subscriptionId());
+        var retry = pushDeliveries.claimNext().orElseThrow();
         assertThat(retry.subscriptionId()).isEqualTo(second.subscriptionId()).isNotEqualTo(first.subscriptionId());
         assertThat(retry.attemptCount()).isEqualTo(1);
-        assertThat(pushDeliveries.markSkipped(retry, retryAt, "READ")).isTrue();
-        assertThat(pushDeliveries.claimNext(retryAt.plusSeconds(30))).isEmpty();
+        assertThat(pushDeliveries.markSkipped(retry, "READ")).isTrue();
+        assertThat(pushDeliveries.claimNext()).isEmpty();
         assertThat(countReminderNotifications()).isEqualTo(1);
     }
 
@@ -362,14 +374,21 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
                 ConfirmableFanoutFixture.toUtcColumnValue(deadline), notificationId);
         reminderRunner.commitReminders(notificationId, users, true, now);
 
-        Instant beforeExpiry = exactExpiry.minusMillis(1);
-        var claimed = pushDeliveries.claimNext(beforeExpiry).orElseThrow();
+        var claimed = pushDeliveries.claimNext().orElseThrow();
         assertThat(claimed.expiresAt()).isEqualTo(exactExpiry);
-        assertThat(pushDeliveries.isClaimActive(claimed, beforeExpiry)).isTrue();
-        assertThat(pushDeliveries.isEligibleOnPrimary(claimed, beforeExpiry)).isTrue();
-        assertThat(pushDeliveries.isClaimActive(claimed, exactExpiry)).isFalse();
-        assertThat(pushDeliveries.isEligibleOnPrimary(claimed, exactExpiry)).isFalse();
-        assertThat(pushDeliveries.claimNext(exactExpiry)).isEmpty();
+        assertThat(pushDeliveries.isClaimActive(claimed)).isTrue();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claimed)).isTrue();
+        jdbc.update("""
+                UPDATE confirmable_notifications SET deadline_at = UTC_TIMESTAMP(6) WHERE id = ?
+                """, notificationId);
+        assertThat(pushDeliveries.isEligibleOnPrimary(claimed)).isFalse();
+        jdbc.update("""
+                UPDATE confirmable_reminder_push_deliveries
+                   SET expires_at = UTC_TIMESTAMP(6) WHERE notification_id = ?
+                """, claimed.notificationId());
+        assertThat(pushDeliveries.isClaimActive(claimed)).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claimed)).isFalse();
+        assertThat(pushDeliveries.claimNext()).isEmpty();
     }
 
     @Test
@@ -380,7 +399,6 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
         subscribe(users.getFirst());
         subscribe(users.getFirst());
         reminderRunner.commitReminders(notificationId, users, true, now);
-        Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
 
         TransactionTemplate competitor = new TransactionTemplate(transactionManager);
         competitor.setIsolationLevel(TransactionTemplate.ISOLATION_READ_COMMITTED);
@@ -391,9 +409,9 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
                      WHERE status = 'PENDING'
                      ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE
                     """, Long.class);
-            assertThat(pushDeliveries.claimNext(claimedAt).orElseThrow().subscriptionId()).isNotEqualTo(lockedSubscription);
+            assertThat(pushDeliveries.claimNext().orElseThrow().subscriptionId()).isNotEqualTo(lockedSubscription);
         });
-        assertThat(pushDeliveries.claimNext(claimedAt)).isPresent();
+        assertThat(pushDeliveries.claimNext()).isPresent();
     }
 
     @Test
@@ -403,35 +421,34 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
         List<Long> users = seed(2, now.minusMinutes(10));
         subscribe(users.getFirst());
         reminderRunner.commitReminders(notificationId, users, true, now);
-        Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
-        var claim = pushDeliveries.claimNext(claimedAt).orElseThrow();
-        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isTrue();
+        var claim = pushDeliveries.claimNext().orElseThrow();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim)).isTrue();
 
         jdbc.update("UPDATE notifications SET is_read = TRUE WHERE id = ?", claim.notificationId());
-        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim)).isFalse();
         jdbc.update("UPDATE notifications SET is_read = FALSE WHERE id = ?", claim.notificationId());
 
         jdbc.update("""
                 UPDATE confirmable_notification_recipients SET is_confirmed = TRUE
                  WHERE confirmable_notification_id = ? AND user_id = ?
                 """, notificationId, users.getFirst());
-        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim)).isFalse();
         jdbc.update("""
                 UPDATE confirmable_notification_recipients SET is_confirmed = FALSE, excluded_at = UTC_TIMESTAMP(6)
                  WHERE confirmable_notification_id = ? AND user_id = ?
                 """, notificationId, users.getFirst());
-        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim)).isFalse();
         jdbc.update("""
                 UPDATE confirmable_notification_recipients SET excluded_at = NULL
                  WHERE confirmable_notification_id = ? AND user_id = ?
                 """, notificationId, users.getFirst());
 
         jdbc.update("UPDATE confirmable_notifications SET status = 'CANCELLED' WHERE id = ?", notificationId);
-        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim)).isFalse();
         jdbc.update("UPDATE confirmable_notifications SET status = 'ACTIVE' WHERE id = ?", notificationId);
 
         jdbc.update("UPDATE push_subscriptions SET user_id = ? WHERE id = ?", users.getLast(), claim.subscriptionId());
-        assertThat(pushDeliveries.isEligibleOnPrimary(claim, claimedAt)).isFalse();
+        assertThat(pushDeliveries.isEligibleOnPrimary(claim)).isFalse();
     }
 
     private int countPushReservations() {

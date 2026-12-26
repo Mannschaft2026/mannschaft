@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -28,16 +29,17 @@ import java.util.UUID;
 public class ConfirmableReminderPushDeliveryRepository {
 
     private static final Duration LEASE_DURATION = Duration.ofSeconds(60);
-    private static final Duration TERMINAL_RETENTION = Duration.ofDays(7);
+    private static final Duration MAX_RETRY_DELAY = Duration.ofHours(24);
+    private static final int TERMINAL_RETENTION_DAYS = 7;
     private static final int INSERT_BATCH_SIZE = 500;
     private static final int SWEEP_LIMIT = 500;
 
     private static final String OWNED_CLAIM = """
-            WHERE id = ? AND status = 'CLAIMED' AND claim_token = ? AND lease_until > ?
+            WHERE id = ? AND status = 'CLAIMED' AND claim_token = ? AND lease_until > UTC_TIMESTAMP(6)
             """;
 
     private static final String SELECT_CLAIM = """
-            SELECT id, notification_id, subscription_id, attempt_count, expires_at
+            SELECT id
               FROM confirmable_reminder_push_deliveries
             """;
 
@@ -56,7 +58,7 @@ public class ConfirmableReminderPushDeliveryRepository {
      * 購読解除との競合では元の購読を共有ロックし、予約後の解除なら外部キーで予約ごと削除する。
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void enqueue(List<NotificationEntity> notifications, Instant now, Instant expiresAt) {
+    public void enqueue(List<NotificationEntity> notifications) {
         if (notifications.isEmpty()) {
             return;
         }
@@ -73,68 +75,81 @@ public class ConfirmableReminderPushDeliveryRepository {
                 """, Map.of("ids", notificationIds),
                 (rs, row) -> new Target(rs.getLong("notification_id"), rs.getLong("subscription_id")));
         for (int from = 0; from < targets.size(); from += INSERT_BATCH_SIZE) {
-            insertTargets(targets.subList(from, Math.min(targets.size(), from + INSERT_BATCH_SIZE)), now, expiresAt);
+            insertTargets(targets.subList(from, Math.min(targets.size(), from + INSERT_BATCH_SIZE)));
         }
     }
 
-    private void insertTargets(List<Target> targets, Instant now, Instant expiresAt) {
-        // 受信者ごとの INSERT は使わず、500購読ずつ一度に保存する。
-        String rows = String.join(",", Collections.nCopies(targets.size(), "(?,?,?,'PENDING',?,?)"));
-        Object[] args = new Object[targets.size() * 5];
+    private void insertTargets(List<Target> targets) {
+        // 購読先をまとめて書き、予約期限は通知の保存時刻と親の期限から求める。
+        String rows = String.join(",", Collections.nCopies(targets.size(), "ROW(?,?,?)"));
+        Object[] args = new Object[targets.size() * 3];
         int index = 0;
         for (Target target : targets) {
             args[index++] = uuidBytes(UuidV7.generate());
             args[index++] = target.notificationId();
             args[index++] = target.subscriptionId();
-            args[index++] = utc(now);
-            args[index++] = utc(expiresAt);
         }
-        jdbc.update("""
+        int inserted = jdbc.update("""
                 INSERT INTO confirmable_reminder_push_deliveries
                     (id, notification_id, subscription_id, status, next_attempt_at, expires_at)
-                VALUES
-                """ + rows, args);
+                SELECT target.id, n.id, target.subscription_id, 'PENDING', UTC_TIMESTAMP(6),
+                       LEAST(TIMESTAMPADD(HOUR, 24, n.created_at),
+                             COALESCE(c.deadline_at, TIMESTAMPADD(HOUR, 24, n.created_at)))
+                  FROM (VALUES %s) AS target(id, notification_id, subscription_id)
+                  JOIN notifications n ON n.id = target.notification_id
+                  JOIN confirmable_notifications c ON c.id = n.source_id
+                """.formatted(rows), args);
+        if (inserted != targets.size()) {
+            throw new IllegalStateException("自動リマインドの配信予約の保存件数が購読先の件数と一致しません");
+        }
     }
 
     /** 行ロックを送信に持ち越さず、停止した処理の取得期限が過ぎたら別世代で取り直す。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
-    public Optional<Claim> claimNext(Instant now) {
-        UUID token = UUID.randomUUID();
-        Instant leaseUntil = now.plus(LEASE_DURATION);
-        Optional<Claim> selected = selectClaim("""
-                WHERE status = 'CLAIMED' AND lease_until <= ? AND expires_at > ?
+    public Optional<Claim> claimNext() {
+        Optional<byte[]> selected = selectClaimId("""
+                WHERE status = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6)
                 ORDER BY lease_until, id
                 LIMIT 1 FOR UPDATE SKIP LOCKED
-                """, now, token, leaseUntil);
+                """);
         if (selected.isEmpty()) {
-            selected = selectClaim("""
-                    WHERE status = 'PENDING' AND next_attempt_at <= ? AND expires_at > ?
+            selected = selectClaimId("""
+                    WHERE status = 'PENDING' AND next_attempt_at <= UTC_TIMESTAMP(6) AND expires_at > UTC_TIMESTAMP(6)
                     ORDER BY next_attempt_at, id
                     LIMIT 1 FOR UPDATE SKIP LOCKED
-                    """, now, token, leaseUntil);
+                    """);
         }
-        selected.ifPresent(claim -> jdbc.update("""
+        return selected.map(this::claim);
+    }
+
+    private Optional<byte[]> selectClaimId(String predicate) {
+        return jdbc.query(SELECT_CLAIM + predicate, (rs, row) -> rs.getBytes("id")).stream().findFirst();
+    }
+
+    private Claim claim(byte[] id) {
+        UUID token = UUID.randomUUID();
+        jdbc.update("""
                 UPDATE confirmable_reminder_push_deliveries
-                   SET status = 'CLAIMED', claim_token = ?, lease_until = ?
+                   SET status = 'CLAIMED', claim_token = ?, lease_until = TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6))
                  WHERE id = ?
-                """, uuidBytes(token), utc(leaseUntil), uuidBytes(claim.id())));
-        return selected;
-    }
-
-    private Optional<Claim> selectClaim(String predicate, Instant now, UUID token, Instant leaseUntil) {
-        return jdbc.query(SELECT_CLAIM + predicate,
-                (rs, row) -> new Claim(
-                        readUuid(rs.getBytes("id")), rs.getLong("notification_id"), rs.getLong("subscription_id"),
+                """, uuidBytes(token), LEASE_DURATION.toSeconds(), id);
+        return jdbc.queryForObject("""
+                SELECT notification_id, subscription_id, attempt_count, expires_at, lease_until
+                  FROM confirmable_reminder_push_deliveries
+                 WHERE id = ?
+                """, (rs, row) -> new Claim(
+                        readUuid(id), rs.getLong("notification_id"), rs.getLong("subscription_id"),
                         token, rs.getInt("attempt_count"),
-                        rs.getObject("expires_at", LocalDateTime.class).toInstant(ZoneOffset.UTC), leaseUntil),
-                utc(now), utc(now)).stream().findFirst();
+                        rs.getObject("expires_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
+                        rs.getObject("lease_until", LocalDateTime.class).toInstant(ZoneOffset.UTC)),
+                id);
     }
 
-    public boolean isClaimActive(Claim claim, Instant now) {
+    public boolean isClaimActive(Claim claim) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM confirmable_reminder_push_deliveries
-                """ + OWNED_CLAIM + "AND expires_at > ?)", Boolean.class,
-                uuidBytes(claim.id()), uuidBytes(claim.claimToken()), utc(now), utc(now)));
+                """ + OWNED_CLAIM + "AND expires_at > UTC_TIMESTAMP(6))", Boolean.class,
+                uuidBytes(claim.id()), uuidBytes(claim.claimToken())));
     }
 
     /**
@@ -144,7 +159,7 @@ public class ConfirmableReminderPushDeliveryRepository {
      * 親の deadline_at も JDBC 格納値は UTC のため、取引の期限と同じ基準で直接比較する。
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
-    public boolean isEligibleOnPrimary(Claim claim, Instant now) {
+    public boolean isEligibleOnPrimary(Claim claim) {
         return Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT EXISTS (
                     SELECT 1
@@ -156,78 +171,83 @@ public class ConfirmableReminderPushDeliveryRepository {
                         ON r.confirmable_notification_id = c.id AND r.user_id = n.user_id
                      WHERE d.id = ? AND d.claim_token = ? AND d.status = 'CLAIMED'
                        AND d.notification_id = ? AND d.subscription_id = ?
-                       AND d.lease_until > ? AND d.expires_at > ?
+                       AND d.lease_until > UTC_TIMESTAMP(6) AND d.expires_at > UTC_TIMESTAMP(6)
                        AND n.is_read = FALSE
                        AND n.source_type = 'CONFIRMABLE_NOTIFICATION'
                        AND n.notification_type IN ('CONFIRMABLE_NOTIFICATION_REMINDER_1',
                                                    'CONFIRMABLE_NOTIFICATION_REMINDER_2')
                        AND n.scope_type = CASE WHEN c.scope_type = 'PLATFORM' THEN 'SYSTEM' ELSE c.scope_type END
                        AND n.scope_id <=> c.scope_id
-                       AND c.status = 'ACTIVE' AND (c.deadline_at IS NULL OR c.deadline_at > ?)
+                       AND c.status = 'ACTIVE' AND (c.deadline_at IS NULL OR c.deadline_at > UTC_TIMESTAMP(6))
                        AND r.is_confirmed = FALSE AND r.excluded_at IS NULL
                 )
                 """, Boolean.class, uuidBytes(claim.id()), uuidBytes(claim.claimToken()),
-                claim.notificationId(), claim.subscriptionId(), utc(now), utc(now), utc(now)));
+                claim.notificationId(), claim.subscriptionId()));
     }
 
-    public boolean markSent(Claim claim, Instant now) {
-        return complete(claim, now, "SENT", null, true);
+    public boolean markSent(Claim claim) {
+        return complete(claim, "SENT", null, true);
     }
 
-    public boolean markSkipped(Claim claim, Instant now, String code) {
-        return complete(claim, now, "SKIPPED", code, false);
+    public boolean markSkipped(Claim claim, String code) {
+        return complete(claim, "SKIPPED", code, false);
     }
 
-    public boolean markFailed(Claim claim, Instant now, String code) {
-        return complete(claim, now, "FAILED", code, true);
+    public boolean markFailed(Claim claim, String code) {
+        return complete(claim, "FAILED", code, true);
     }
 
-    private boolean complete(Claim claim, Instant now, String status, String code, boolean attempted) {
+    private boolean complete(Claim claim, String status, String code, boolean attempted) {
         return jdbc.update("""
                 UPDATE confirmable_reminder_push_deliveries
-                   SET status = ?, attempt_count = attempt_count + ?, finished_at = ?,
-                       sent_at = CASE WHEN ? = 'SENT' THEN ? ELSE NULL END,
+                   SET status = ?, attempt_count = attempt_count + ?, finished_at = UTC_TIMESTAMP(6),
+                       sent_at = CASE WHEN ? = 'SENT' THEN UTC_TIMESTAMP(6) ELSE NULL END,
                        failure_code = ?, lease_until = NULL, claim_token = NULL
                 """ + OWNED_CLAIM,
-                status, attempted ? 1 : 0, utc(now), status, utc(now), code,
-                uuidBytes(claim.id()), uuidBytes(claim.claimToken()), utc(now)) == 1;
+                status, attempted ? 1 : 0, status, code,
+                uuidBytes(claim.id()), uuidBytes(claim.claimToken())) == 1;
     }
 
-    public boolean reschedule(Claim claim, Instant now, Instant nextAttemptAt, String code) {
+    /** 再試行予定が予約期限に達する場合はその場で終了する。 */
+    public boolean reschedule(Claim claim, Duration delay, String code) {
+        // 24時間以上の待ち時間は配信期限内に収まらないため、SQLの期限比較に必要な範囲に丸める。
+        Duration boundedDelay = delay.compareTo(MAX_RETRY_DELAY) > 0 ? MAX_RETRY_DELAY : delay;
+        long micros = boundedDelay.isNegative() ? 0 : boundedDelay.dividedBy(ChronoUnit.MICROS.getDuration());
         return jdbc.update("""
                 UPDATE confirmable_reminder_push_deliveries
-                   SET status = 'PENDING', attempt_count = attempt_count + 1, next_attempt_at = ?,
-                       failure_code = ?, lease_until = NULL, claim_token = NULL
-                """ + OWNED_CLAIM,
-                utc(nextAttemptAt), code, uuidBytes(claim.id()), uuidBytes(claim.claimToken()), utc(now)) == 1;
+                   SET status = IF(TIMESTAMPADD(MICROSECOND, ?, UTC_TIMESTAMP(6)) < expires_at, 'PENDING', 'FAILED'),
+                       attempt_count = attempt_count + 1,
+                       next_attempt_at = TIMESTAMPADD(MICROSECOND, ?, UTC_TIMESTAMP(6)),
+                       finished_at = IF(TIMESTAMPADD(MICROSECOND, ?, UTC_TIMESTAMP(6)) < expires_at,
+                                        NULL, UTC_TIMESTAMP(6)),
+                       failure_code = IF(TIMESTAMPADD(MICROSECOND, ?, UTC_TIMESTAMP(6)) < expires_at, ?, 'EXPIRED'),
+                       lease_until = NULL, claim_token = NULL
+                """ + OWNED_CLAIM, micros, micros, micros, micros, code,
+                uuidBytes(claim.id()), uuidBytes(claim.claimToken())) == 1;
     }
 
     /** 期限が過ぎた予約を終了し、保持期限を超えた終了行を小分けに削除する。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
-    public void sweep(Instant now) {
+    public void sweep() {
         jdbc.update("""
                 UPDATE confirmable_reminder_push_deliveries
-                   SET status = 'SKIPPED', failure_code = 'EXPIRED', finished_at = ?,
+                   SET status = 'SKIPPED', failure_code = 'EXPIRED', finished_at = UTC_TIMESTAMP(6),
                        lease_until = NULL, claim_token = NULL
-                 WHERE status = 'PENDING' AND expires_at <= ?
+                 WHERE status = 'PENDING' AND expires_at <= UTC_TIMESTAMP(6)
                  ORDER BY expires_at, id LIMIT ?
-                """, utc(now), utc(now), SWEEP_LIMIT);
+                """, SWEEP_LIMIT);
         jdbc.update("""
                 UPDATE confirmable_reminder_push_deliveries
-                   SET status = 'SKIPPED', failure_code = 'EXPIRED', finished_at = ?,
+                   SET status = 'SKIPPED', failure_code = 'EXPIRED', finished_at = UTC_TIMESTAMP(6),
                        lease_until = NULL, claim_token = NULL
-                 WHERE status = 'CLAIMED' AND lease_until <= ? AND expires_at <= ?
+                 WHERE status = 'CLAIMED' AND lease_until <= UTC_TIMESTAMP(6) AND expires_at <= UTC_TIMESTAMP(6)
                  ORDER BY lease_until, id LIMIT ?
-                """, utc(now), utc(now), utc(now), SWEEP_LIMIT);
+                """, SWEEP_LIMIT);
         jdbc.update("""
                 DELETE FROM confirmable_reminder_push_deliveries
-                 WHERE finished_at <= ?
+                 WHERE finished_at <= TIMESTAMPADD(DAY, ?, UTC_TIMESTAMP(6))
                  ORDER BY finished_at, id LIMIT ?
-                """, utc(now.minus(TERMINAL_RETENTION)), SWEEP_LIMIT);
-    }
-
-    private static LocalDateTime utc(Instant instant) {
-        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
+                """, -TERMINAL_RETENTION_DAYS, SWEEP_LIMIT);
     }
 
     private static byte[] uuidBytes(UUID id) {

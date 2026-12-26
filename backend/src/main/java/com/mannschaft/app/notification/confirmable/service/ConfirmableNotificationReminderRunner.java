@@ -1,6 +1,5 @@
 package com.mannschaft.app.notification.confirmable.service;
 
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.notification.NotificationPriority;
 import com.mannschaft.app.notification.NotificationScopeType;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationEntity;
@@ -22,9 +21,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
-import java.time.Clock;
-import java.time.Duration;
-import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,14 +48,11 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class ConfirmableNotificationReminderRunner {
 
-    private static final Duration PUSH_DELIVERY_WINDOW = Duration.ofHours(24);
-
     private final ConfirmableNotificationRepository notificationRepository;
     private final ConfirmableNotificationRecipientRepository recipientRepository;
     private final ConfirmableNotificationSettingsRepository settingsRepository;
     private final JdbcTemplate jdbcTemplate;
     private final ConfirmableReminderPushDeliveryRepository pushDeliveries;
-    private final Clock clock;
 
     /**
      * commit 済みのリマインド結果。
@@ -119,16 +112,8 @@ public class ConfirmableNotificationReminderRunner {
                         "リマインドバッチ: 確認通知が見つからない notificationId=" + notificationId));
         List<Long> confirmedUserIds = confirmed.stream().map(ConfirmableNotificationRecipientEntity::getRecipientUserId).toList();
         List<NotificationEntity> inserted = insertReminderNotifications(notification, confirmedUserIds, isFirstReminder, now);
-        Instant queuedAt = clock.instant();
-        Instant deliveryExpiresAt = queuedAt.plus(PUSH_DELIVERY_WINDOW);
-        if (notification.getDeadlineAt() != null) {
-            Instant deadline = notification.getDeadlineAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant();
-            if (deadline.isBefore(deliveryExpiresAt)) {
-                deliveryExpiresAt = deadline;
-            }
-        }
         // 通知・受信者の更新とコミットを共有し、停止でプッシュ予約だけ失われる間隔を残さない。
-        pushDeliveries.enqueue(inserted, queuedAt, deliveryExpiresAt);
+        pushDeliveries.enqueue(inserted);
         return new ReminderCommit(confirmedUserIds, inserted);
     }
 

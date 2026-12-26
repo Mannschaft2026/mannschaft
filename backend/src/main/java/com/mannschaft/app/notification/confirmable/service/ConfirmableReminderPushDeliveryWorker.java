@@ -41,6 +41,7 @@ public class ConfirmableReminderPushDeliveryWorker {
 
     private static final int MAX_ATTEMPTS = 10;
     private static final Duration MIN_SEND_LEASE = Duration.ofSeconds(12);
+    private static final Duration MAX_DELIVERY_WINDOW = Duration.ofHours(24);
     private static final Duration MAX_BACKOFF = Duration.ofHours(1);
     private static final Duration POLL_BUDGET = Duration.ofSeconds(30);
 
@@ -70,7 +71,7 @@ public class ConfirmableReminderPushDeliveryWorker {
         try {
             long startedAt = System.nanoTime();
             while (!Thread.currentThread().isInterrupted() && System.nanoTime() - startedAt < POLL_BUDGET.toNanos()) {
-                var claim = deliveries.claimNext(clock.instant());
+                var claim = deliveries.claimNext();
                 if (claim.isEmpty()) {
                     return;
                 }
@@ -92,7 +93,7 @@ public class ConfirmableReminderPushDeliveryWorker {
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "配信終了後にグローバルな予約を保持期限で削除する")
     public void sweep() {
-        deliveries.sweep(clock.instant());
+        deliveries.sweep();
     }
 
     void process(Claim claim) {
@@ -103,7 +104,7 @@ public class ConfirmableReminderPushDeliveryWorker {
             log.warn("リマインドプッシュの処理失敗: deliveryId={}, errorType={}",
                     claim.id(), failure.getClass().getSimpleName());
             try {
-                retry(claim, clock.instant(), null, "PROCESSING");
+                retry(claim, null, "PROCESSING");
             } catch (RuntimeException markFailure) {
                 log.error("リマインドプッシュの結果記録失敗: deliveryId={}, errorType={}",
                         claim.id(), markFailure.getClass().getSimpleName());
@@ -114,7 +115,7 @@ public class ConfirmableReminderPushDeliveryWorker {
     private void sendIfEligible(Claim claim) {
         NotificationEntity notification = notifications.findById(claim.notificationId()).orElse(null);
         if (!isReminder(notification)) {
-            deliveries.markSkipped(claim, clock.instant(), "INELIGIBLE");
+            deliveries.markSkipped(claim, "INELIGIBLE");
             return;
         }
 
@@ -126,30 +127,30 @@ public class ConfirmableReminderPushDeliveryWorker {
                     && denied.getErrorCode() != FeatureGateErrorCode.FEATURE_GATE_001) {
                 throw denied;
             }
-            deliveries.markSkipped(claim, clock.instant(), "INELIGIBLE");
+            deliveries.markSkipped(claim, "INELIGIBLE");
             return;
         }
         if (!isActiveRecipient(notification, recipient, clock.instant())) {
-            deliveries.markSkipped(claim, clock.instant(), "INELIGIBLE");
+            deliveries.markSkipped(claim, "INELIGIBLE");
             return;
         }
 
         PushSubscriptionEntity subscription = subscriptions.findById(claim.subscriptionId()).orElse(null);
         if (subscription == null || !Objects.equals(subscription.getUserId(), notification.getUserId())) {
-            deliveries.markSkipped(claim, clock.instant(), "SUBSCRIPTION");
+            deliveries.markSkipped(claim, "SUBSCRIPTION");
             return;
         }
 
         Instant now = clock.instant();
         if (!now.isBefore(claim.expiresAt()) || now.plus(MIN_SEND_LEASE).isAfter(claim.leaseUntil())
-                || !deliveries.isClaimActive(claim, now)) {
+                || !deliveries.isClaimActive(claim)) {
             return;
         }
 
         // 既読と未読のどちらへの変更も、レプリカの過去値では終了を決めない。
         // 認可・購読の照合後、HTTP の直前にプライマリで現在値を確かめる。
-        if (!deliveries.isEligibleOnPrimary(claim, now)) {
-            deliveries.markSkipped(claim, clock.instant(), "INELIGIBLE");
+        if (!deliveries.isEligibleOnPrimary(claim)) {
+            deliveries.markSkipped(claim, "INELIGIBLE");
             return;
         }
         Instant beforeSend = clock.instant();
@@ -159,7 +160,7 @@ public class ConfirmableReminderPushDeliveryWorker {
         }
         PushAttempt result = dispatch.sendReminderPushOnce(
                 ReminderPushNotification.from(notification), ReminderPushSubscription.from(subscription));
-        recordResult(claim, result, clock.instant());
+        recordResult(claim, result);
     }
 
     private static boolean isReminder(NotificationEntity notification) {
@@ -182,22 +183,22 @@ public class ConfirmableReminderPushDeliveryWorker {
                 && (recipient.getDeadlineAt() == null || now.isBefore(recipient.getDeadlineAt().toInstant()));
     }
 
-    private void recordResult(Claim claim, PushAttempt result, Instant now) {
+    private void recordResult(Claim claim, PushAttempt result) {
         metrics.counter("mannschaft.notification.reminder.push.attempt", "status", result.status().name()).increment();
         switch (result.status()) {
-            case ACCEPTED -> deliveries.markSent(claim, now);
-            case RETRYABLE -> retry(claim, now, result.retryAfter(), "TRANSIENT");
-            case EXPIRED_SUBSCRIPTION -> deliveries.markSkipped(claim, now, "SUBSCRIPTION");
+            case ACCEPTED -> deliveries.markSent(claim);
+            case RETRYABLE -> retry(claim, result.retryAfter(), "TRANSIENT");
+            case EXPIRED_SUBSCRIPTION -> deliveries.markSkipped(claim, "SUBSCRIPTION");
             case PERMANENT_FAILURE -> {
-                deliveries.markFailed(claim, now, "PROVIDER");
+                deliveries.markFailed(claim, "PROVIDER");
                 log.warn("リマインドプッシュの恒久失敗: deliveryId={}", claim.id());
             }
         }
     }
 
-    private void retry(Claim claim, Instant now, Duration retryAfter, String code) {
+    private void retry(Claim claim, Duration retryAfter, String code) {
         if (claim.attemptCount() + 1 >= MAX_ATTEMPTS) {
-            deliveries.markFailed(claim, now, code);
+            deliveries.markFailed(claim, code);
             log.warn("リマインドプッシュの再送上限: deliveryId={}", claim.id());
             return;
         }
@@ -206,10 +207,11 @@ public class ConfirmableReminderPushDeliveryWorker {
             backoff = MAX_BACKOFF;
         }
         Duration delay = retryAfter != null && retryAfter.compareTo(backoff) > 0 ? retryAfter : backoff;
-        if (delay.compareTo(Duration.between(now, claim.expiresAt())) >= 0) {
-            deliveries.markFailed(claim, now, "EXPIRED");
+        // 予約の最大有効時間以上の待機は、残時間にかかわらず再送できない。
+        if (delay.compareTo(MAX_DELIVERY_WINDOW) >= 0) {
+            deliveries.markFailed(claim, "EXPIRED");
             return;
         }
-        deliveries.reschedule(claim, now, now.plus(delay), code);
+        deliveries.reschedule(claim, delay, code);
     }
 }

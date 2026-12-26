@@ -55,8 +55,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
         when(reader.read(5L, 3L)).thenReturn(MyConfirmableNotificationResponse.builder()
                 .id(5L).scopeType(ScopeType.TEAM).scopeId(4L)
                 .status(ConfirmableNotificationStatus.ACTIVE).isConfirmed(false).build());
-        when(deliveries.isClaimActive(claim, NOW)).thenReturn(true);
-        when(deliveries.isEligibleOnPrimary(any(), any())).thenReturn(true);
+        when(deliveries.isClaimActive(claim)).thenReturn(true);
+        when(deliveries.isEligibleOnPrimary(any())).thenReturn(true);
     }
 
     @Test
@@ -69,7 +69,7 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
         verify(dispatch).sendReminderPushOnce(
                 ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription));
-        verify(deliveries).markSent(claim, NOW);
+        verify(deliveries).markSent(claim);
     }
 
     @Test
@@ -79,7 +79,7 @@ class ConfirmableReminderPushDeliveryWorkerTest {
         worker.process(claim);
 
         verify(dispatch, never()).sendReminderPushOnce(any(), any());
-        verify(deliveries).markSkipped(claim, NOW, "INELIGIBLE");
+        verify(deliveries).markSkipped(claim, "INELIGIBLE");
     }
 
     @Test
@@ -90,17 +90,17 @@ class ConfirmableReminderPushDeliveryWorkerTest {
         worker.process(claim);
 
         verify(dispatch, never()).sendReminderPushOnce(any(), any());
-        verify(deliveries).markSkipped(claim, NOW, "SUBSCRIPTION");
+        verify(deliveries).markSkipped(claim, "SUBSCRIPTION");
     }
 
     @Test
     void staleLeaseCannotSend() {
-        when(deliveries.isClaimActive(claim, NOW)).thenReturn(false);
+        when(deliveries.isClaimActive(claim)).thenReturn(false);
 
         worker.process(claim);
 
         verify(dispatch, never()).sendReminderPushOnce(any(), any());
-        verify(deliveries, never()).markSent(any(), any());
+        verify(deliveries, never()).markSent(any());
     }
 
     @Test
@@ -111,8 +111,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
         worker.process(claim);
 
-        verify(deliveries).reschedule(claim, NOW, NOW.plusSeconds(120), "TRANSIENT");
-        verify(deliveries, never()).markSent(any(), any());
+        verify(deliveries).reschedule(claim, Duration.ofMinutes(2), "TRANSIENT");
+        verify(deliveries, never()).markSent(any());
     }
 
     @Test
@@ -125,7 +125,7 @@ class ConfirmableReminderPushDeliveryWorkerTest {
         worker.process(claim);
 
         verify(dispatch, never()).sendReminderPushOnce(any(), any());
-        verify(deliveries).markSkipped(claim, NOW, "INELIGIBLE");
+        verify(deliveries).markSkipped(claim, "INELIGIBLE");
     }
 
     @Test
@@ -141,7 +141,7 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
         worker.process(claim);
 
-        verify(deliveries).markSent(claim, NOW);
+        verify(deliveries).markSent(claim);
     }
 
     @Test
@@ -153,8 +153,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
         worker.process(claim);
 
-        verify(deliveries).markFailed(claim, NOW, "EXPIRED");
-        verify(deliveries, never()).reschedule(any(), any(), any(), any());
+        verify(deliveries).markFailed(claim, "EXPIRED");
+        verify(deliveries, never()).reschedule(any(), any(), any());
     }
 
     @Test
@@ -171,39 +171,39 @@ class ConfirmableReminderPushDeliveryWorkerTest {
     void retryBackoffCapsAtOneHour() {
         Claim repeated = new Claim(claim.id(), 1L, 2L, claim.claimToken(), 8,
                 NOW.plusSeconds(7200), claim.leaseUntil());
-        when(deliveries.isClaimActive(repeated, NOW)).thenReturn(true);
+        when(deliveries.isClaimActive(repeated)).thenReturn(true);
         when(dispatch.sendReminderPushOnce(
                 ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.RETRYABLE, null));
 
         worker.process(repeated);
 
-        verify(deliveries).reschedule(repeated, NOW, NOW.plusSeconds(3600), "TRANSIENT");
+        verify(deliveries).reschedule(repeated, Duration.ofHours(1), "TRANSIENT");
     }
 
     @Test
     void tenthFailedAttemptEndsTheReservation() {
         Claim ninthFailure = new Claim(claim.id(), 1L, 2L, claim.claimToken(), 9,
                 NOW.plusSeconds(7200), claim.leaseUntil());
-        when(deliveries.isClaimActive(ninthFailure, NOW)).thenReturn(true);
+        when(deliveries.isClaimActive(ninthFailure)).thenReturn(true);
         when(dispatch.sendReminderPushOnce(
                 ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.RETRYABLE, null));
 
         worker.process(ninthFailure);
 
-        verify(deliveries).markFailed(ninthFailure, NOW, "TRANSIENT");
-        verify(deliveries, never()).reschedule(any(), any(), any(), any());
+        verify(deliveries).markFailed(ninthFailure, "TRANSIENT");
+        verify(deliveries, never()).reschedule(any(), any(), any());
     }
 
     @Test
     void primaryDatabaseCanSuppressSendingWhenReplicaStillShowsUnread() {
-        when(deliveries.isEligibleOnPrimary(claim, NOW)).thenReturn(false);
+        when(deliveries.isEligibleOnPrimary(claim)).thenReturn(false);
 
         worker.process(claim);
 
         verify(dispatch, never()).sendReminderPushOnce(any(), any());
-        verify(deliveries).markSkipped(claim, NOW, "INELIGIBLE");
+        verify(deliveries).markSkipped(claim, "INELIGIBLE");
     }
 
     @Test
@@ -216,7 +216,7 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
         worker.process(claim);
 
-        verify(deliveries).markSent(claim, NOW);
+        verify(deliveries).markSent(claim);
     }
 
 }
