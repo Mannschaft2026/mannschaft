@@ -29,7 +29,7 @@ public class ScopeLifecycleLockEntity extends UuidV7Entity {
     @Column(name = "scope_kind", nullable = false, length = 12)
     private String scopeKind;
 
-    @Column(name = "scope_id", nullable = false)
+    @Column(name = "scope_id", nullable = false, columnDefinition = "BIGINT UNSIGNED")
     private Long scopeId;
 
     @Column(name = "generation", nullable = false, columnDefinition = "BIGINT NOT NULL DEFAULT 0")

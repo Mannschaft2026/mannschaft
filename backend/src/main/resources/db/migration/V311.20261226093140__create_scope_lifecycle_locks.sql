@@ -4,7 +4,7 @@
 CREATE TABLE scope_lifecycle_locks (
     id BINARY(16) NOT NULL,
     scope_kind VARCHAR(12) NOT NULL COMMENT 'TEAM / ORGANIZATION',
-    scope_id BIGINT NOT NULL COMMENT 'スコープID（業務ドメインへのFKなし）',
+    scope_id BIGINT UNSIGNED NOT NULL COMMENT 'スコープID（業務ドメインへのFKなし）',
     generation BIGINT NOT NULL DEFAULT 0 COMMENT '論理削除専用世代',
     PRIMARY KEY (id),
     UNIQUE KEY uq_scope_lifecycle_locks_scope (scope_kind, scope_id)
