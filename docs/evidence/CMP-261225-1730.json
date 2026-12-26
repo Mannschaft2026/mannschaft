@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261225-1730",
+  "scope": "app",
+  "implementation": {
+    "pr": 6402,
+    "sha": "2a1b7709669cf0db8300e0ca1227be9b08392a83"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "一覧の総件数は組織の削除されていない割当の実件数で、一覧と同じ読み取り専用トランザクションで数える",
+      "tests": [
+        {
+          "name": "ShiftBudgetViewTransactionIT#割当一覧の合計は生存割当の実件数で全ページを通して重複も欠けも無い",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        },
+        {
+          "name": "ShiftBudgetViewTransactionIT#割当の一覧と件数は同じ読み取り専用トランザクションで読む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        },
+        {
+          "name": "ShiftBudgetAllocationServiceTest#一覧_正常",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/service/ShiftBudgetAllocationServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "並びは開始日の降順・同じ開始日は ID の降順で、全ページを通して重複も欠けも無い",
+      "tests": [
+        {
+          "name": "ShiftBudgetViewTransactionIT#割当一覧の合計は生存割当の実件数で全ページを通して重複も欠けも無い",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "他組織と削除済みの割当は一覧にも総件数にも入らず、予算の閲覧権限が無い利用者は拒否される",
+      "tests": [
+        {
+          "name": "ShiftBudgetViewTransactionIT#割当一覧の合計は生存割当の実件数で全ページを通して重複も欠けも無い",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        },
+        {
+          "name": "ShiftBudgetViewTransactionIT#予算の閲覧権限が無い会員は割当一覧を拒否される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "範囲外のページは空で、総件数は実件数のまま返る",
+      "tests": [
+        {
+          "name": "ShiftBudgetViewTransactionIT#範囲外のページは空で合計は実件数のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetViewTransactionIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "21件以上でページ送りが出て、2ページ目の行の操作が使える",
+      "tests": [
+        {
+          "name": "allocations.spec.ts#total が 1ページ分を超えるとページ送りが出て、2ページ目の行の操作が使える",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "削除で今のページが範囲外になったら残っている最後のページを表示し、組織の切替では先頭ページから読む",
+      "tests": [
+        {
+          "name": "allocations.spec.ts#最後のページの最後の1件を削除したら、前のページへ戻る",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.spec.ts"
+        },
+        {
+          "name": "allocations.spec.ts#ほかの人の削除でページが何ページ分も消えていたら、残っている最後のページを出す",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.spec.ts"
+        },
+        {
+          "name": "allocations.spec.ts#組織を切り替えたら、新しい組織は先頭ページから読む",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "遅れて返った古い応答で、表示やページが巻き戻らない",
+      "tests": [
+        {
+          "name": "allocations.spec.ts#組織の切替後に2ページ目へ移ってから、前の組織の範囲外ページの空応答が返っても、新しい組織の2ページ目のまま",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.spec.ts"
+        },
+        {
+          "name": "allocations.spec.ts#続けてページを移ったとき、遅れて返った古いページの応答で表示が巻き戻らない",
+          "evidence": "frontend/app/pages/admin/shift-budget/allocations.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51848136542
+    },
+    {
+      "runId": 51848136612
+    },
+    {
+      "runId": 51848136552
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1730/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1730/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261225-1730/exploratory.md"
+    }
+  },
+  "regressions": []
+}

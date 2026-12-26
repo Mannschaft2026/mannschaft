@@ -2623,6 +2623,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/storage-plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** ストレージプランの名前と容量の変更 */
+        put: operations["updateSystemAdminStoragePlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/receipt-settings": {
         parameters: {
             query?: never;
@@ -39060,6 +39077,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/storage-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全スコープのストレージ使用状況 */
+        get: operations["getSystemAdminStorageUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/storage-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** ストレージプラン一覧 */
+        get: operations["getPlans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/storage-migration/status": {
         parameters: {
             query?: never;
@@ -56595,6 +56646,32 @@ export interface components {
             name?: string;
             parentId?: string;
         };
+        UpdateStoragePlanRequest: {
+            /** Format: int64 */
+            expectedIncludedBytes: number;
+            expectedName: string;
+            /** Format: int64 */
+            includedBytes: number;
+            name: string;
+        };
+        ApiResponseStoragePlanAdminResponse: {
+            data?: components["schemas"]["StoragePlanAdminResponse"];
+        };
+        /** @description 運営向けストレージプラン */
+        StoragePlanAdminResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int64 */
+            includedBytes?: number;
+            isDefault?: boolean;
+            /** Format: int64 */
+            maxBytes?: number;
+            name?: string;
+            /** @enum {string} */
+            scopeLevel?: "ORGANIZATION" | "TEAM" | "PERSONAL";
+            /** Format: int32 */
+            sortOrder?: number;
+        };
         UpdateIssuerSettingsRequest: {
             address?: string;
             autoResetNumber?: boolean;
@@ -69298,6 +69375,12 @@ export interface components {
         ApiResponseSafetyCheckResponse: {
             data?: components["schemas"]["SafetyCheckResponse"];
         };
+        MySafetyResponse: {
+            message?: string;
+            /** Format: date-time */
+            respondedAt?: string;
+            status?: string;
+        };
         SafetyCheckResponse: {
             /** Format: date-time */
             closedAt?: string;
@@ -69311,8 +69394,11 @@ export interface components {
             id?: number;
             isDrill?: boolean;
             message?: string;
+            myResponse?: components["schemas"]["MySafetyResponse"];
             /** Format: int32 */
             reminderIntervalMinutes?: number;
+            /** Format: int64 */
+            respondedCount?: number;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -82562,6 +82648,32 @@ export interface components {
             sizeBytes?: number;
             type?: string;
         };
+        PagedResponseSystemStorageUsageResponse: {
+            data?: components["schemas"]["SystemStorageUsageResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        /** @description 運営向けストレージ使用量 */
+        SystemStorageUsageResponse: {
+            /** Format: int32 */
+            fileCount?: number;
+            /** Format: int64 */
+            includedBytes?: number;
+            /** Format: int64 */
+            planId?: number;
+            planName?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeName?: string;
+            /** @enum {string} */
+            scopeType?: "PERSONAL" | "TEAM" | "ORGANIZATION";
+            /** Format: double */
+            usagePercent?: number;
+            /** Format: int64 */
+            usedBytes?: number;
+        };
+        ApiResponseListStoragePlanAdminResponse: {
+            data?: components["schemas"]["StoragePlanAdminResponse"][];
+        };
         ApiResponseStorageMigrationStatus: {
             data?: components["schemas"]["StorageMigrationStatus"];
         };
@@ -84846,12 +84958,31 @@ export interface components {
             data?: components["schemas"]["UnrespondedUserResponse"][];
         };
         UnrespondedUserResponse: {
+            avatarUrl?: string;
             displayName?: string;
             /** Format: int64 */
             userId?: number;
         };
         ApiResponseSafetyCheckResultsResponse: {
             data?: components["schemas"]["SafetyCheckResultsResponse"];
+        };
+        SafetyCheckResultItemResponse: {
+            avatarUrl?: string;
+            displayName?: string;
+            gpsLatitude?: number;
+            gpsLongitude?: number;
+            gpsShared?: boolean;
+            /** Format: int64 */
+            id?: number;
+            message?: string;
+            messageSource?: string;
+            /** Format: date-time */
+            respondedAt?: string;
+            /** Format: int64 */
+            safetyCheckId?: number;
+            status?: string;
+            /** Format: int64 */
+            userId?: number;
         };
         SafetyCheckResultsResponse: {
             /** Format: int64 */
@@ -84860,7 +84991,7 @@ export interface components {
             otherCount?: number;
             /** Format: int64 */
             respondedCount?: number;
-            responses?: components["schemas"]["SafetyResponseResponse"][];
+            responses?: components["schemas"]["SafetyCheckResultItemResponse"][];
             /** Format: int64 */
             safeCount?: number;
             /** Format: int64 */
@@ -98711,6 +98842,32 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    updateSystemAdminStoragePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStoragePlanRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseStoragePlanAdminResponse"];
+                };
             };
         };
     };
@@ -169851,6 +170008,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListSystemLogFileResponse"];
+                };
+            };
+        };
+    };
+    getSystemAdminStorageUsage: {
+        parameters: {
+            query?: {
+                scopeType?: "ORGANIZATION" | "TEAM" | "PERSONAL";
+                overOnly?: boolean;
+                sort?: "USAGE_RATE" | "USED_BYTES";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["PagedResponseSystemStorageUsageResponse"];
+                };
+            };
+        };
+    };
+    getPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListStoragePlanAdminResponse"];
                 };
             };
         };
