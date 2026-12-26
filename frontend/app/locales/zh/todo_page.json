@@ -1,0 +1,60 @@
+{
+  "todo_page": {
+    "my_title": "我的待办",
+    "create": "创建待办",
+    "edit_title": "编辑待办",
+    "hide_completed": "隐藏已完成",
+    "show_completed": "显示已完成",
+    "progress": "已完成 {completed} / {total}",
+    "none": "无",
+    "add": "添加",
+    "empty": "暂无待办",
+    "actions": "操作",
+    "filter_all": "全部",
+    "description_placeholder": "详细说明（可选）",
+    "title_required": "标题为必填项",
+    "scope": {
+      "all": "全部",
+      "personal": "个人",
+      "team": "团队",
+      "organization": "组织"
+    },
+    "status": {
+      "OPEN": "未开始",
+      "IN_PROGRESS": "进行中",
+      "COMPLETED": "已完成"
+    },
+    "group": {
+      "overdue": "已逾期",
+      "today": "今天",
+      "week": "本周",
+      "later": "以后",
+      "no_due": "无截止日期",
+      "done": "已完成"
+    },
+    "next": {
+      "IN_PROGRESS": "标记为进行中",
+      "COMPLETED": "标记为完成",
+      "OPEN": "恢复为未开始"
+    },
+    "notice": {
+      "load_failed": "获取待办信息失败",
+      "updated": "已更新待办",
+      "status_changed": "已更改状态",
+      "status_change_failed": "更改状态失败",
+      "status_update_failed": "更新状态失败",
+      "bulk_failed": "批量更改失败",
+      "delete_from_detail": "请在待办详情页删除团队或组织的待办"
+    },
+    "comment": {
+      "title": "评论",
+      "empty": "暂无评论",
+      "placeholder": "输入评论...",
+      "post_failed": "发表评论失败",
+      "update_failed": "更新评论失败",
+      "delete_confirm": "确定要删除此评论吗？",
+      "deleted": "已删除评论",
+      "delete_failed": "删除评论失败"
+    }
+  }
+}

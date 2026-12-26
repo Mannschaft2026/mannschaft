@@ -1,0 +1,60 @@
+{
+  "todo_page": {
+    "my_title": "내 할 일",
+    "create": "TODO 만들기",
+    "edit_title": "TODO 편집",
+    "hide_completed": "완료 항목 숨기기",
+    "show_completed": "완료 항목 표시",
+    "progress": "완료 {completed} / {total}건",
+    "none": "없음",
+    "add": "추가",
+    "empty": "TODO가 없습니다",
+    "actions": "작업",
+    "filter_all": "전체",
+    "description_placeholder": "자세한 설명(선택)",
+    "title_required": "제목은 필수입니다",
+    "scope": {
+      "all": "전체",
+      "personal": "개인",
+      "team": "팀",
+      "organization": "조직"
+    },
+    "status": {
+      "OPEN": "시작 전",
+      "IN_PROGRESS": "진행 중",
+      "COMPLETED": "완료"
+    },
+    "group": {
+      "overdue": "기한 지남",
+      "today": "오늘",
+      "week": "이번 주",
+      "later": "이후",
+      "no_due": "기한 없음",
+      "done": "완료됨"
+    },
+    "next": {
+      "IN_PROGRESS": "진행 중으로 표시",
+      "COMPLETED": "완료로 표시",
+      "OPEN": "시작 전으로 되돌리기"
+    },
+    "notice": {
+      "load_failed": "TODO 정보를 불러오지 못했습니다",
+      "updated": "TODO를 업데이트했습니다",
+      "status_changed": "상태를 변경했습니다",
+      "status_change_failed": "상태를 변경하지 못했습니다",
+      "status_update_failed": "상태를 업데이트하지 못했습니다",
+      "bulk_failed": "일괄 변경하지 못했습니다",
+      "delete_from_detail": "팀·조직 TODO는 상세 화면에서 삭제해 주세요"
+    },
+    "comment": {
+      "title": "댓글",
+      "empty": "아직 댓글이 없습니다",
+      "placeholder": "댓글을 입력하세요...",
+      "post_failed": "댓글을 등록하지 못했습니다",
+      "update_failed": "댓글을 수정하지 못했습니다",
+      "delete_confirm": "이 댓글을 삭제하시겠습니까?",
+      "deleted": "댓글을 삭제했습니다",
+      "delete_failed": "댓글을 삭제하지 못했습니다"
+    }
+  }
+}

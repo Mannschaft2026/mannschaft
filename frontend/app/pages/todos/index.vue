@@ -57,13 +57,13 @@ onMounted(load)
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
         <Button icon="pi pi-arrow-left" text rounded @click="router.back()" />
-        <h1 class="text-2xl font-bold">マイTODO</h1>
+        <h1 class="text-2xl font-bold">{{ $t('todo_page.my_title') }}</h1>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <Button
           v-if="viewMode !== 'gantt'"
           :icon="showCompleted ? 'pi pi-eye-slash' : 'pi pi-eye'"
-          :label="showCompleted ? '完了を隠す' : '完了を表示'"
+          :label="showCompleted ? $t('todo_page.hide_completed') : $t('todo_page.show_completed')"
           text
           size="small"
           severity="secondary"
@@ -105,7 +105,7 @@ onMounted(load)
           </button>
         </div>
         <Button
-          label="作成"
+          :label="$t('button.create')"
           icon="pi pi-plus"
           data-testid="personal-todo-create"
           @click="showCreateDialog = true"
@@ -118,8 +118,10 @@ onMounted(load)
       <div class="flex flex-col gap-2">
         <div class="flex items-center justify-between text-sm">
           <span class="font-medium text-surface-600 dark:text-surface-300">
-            完了 <span class="font-bold text-primary">{{ progress.completed }}</span> /
-            {{ progress.total }}件
+            <i18n-t keypath="todo_page.progress" scope="global">
+              <template #completed><span class="font-bold text-primary">{{ progress.completed }}</span></template>
+              <template #total>{{ progress.total }}</template>
+            </i18n-t>
           </span>
           <span class="font-bold text-primary">{{ progress.pct }}%</span>
         </div>
@@ -130,14 +132,14 @@ onMounted(load)
     <!-- スコープタブ（一覧・カンバン用） -->
     <div
       v-if="viewMode !== 'gantt'"
-      class="mb-5 flex gap-1 rounded-lg border border-surface-300 bg-surface-100 p-1 w-fit dark:border-surface-600 dark:bg-surface-700"
+      class="mb-5 flex max-w-full flex-wrap gap-1 rounded-lg border border-surface-300 bg-surface-100 p-1 w-fit dark:border-surface-600 dark:bg-surface-700"
     >
       <button
         v-for="tab in [
-          { key: 'all', label: 'すべて' },
-          { key: 'personal', label: '個人' },
-          { key: 'team', label: 'チーム' },
-          { key: 'organization', label: '組織' },
+          { key: 'all', label: $t('todo_page.scope.all') },
+          { key: 'personal', label: $t('todo_page.scope.personal') },
+          { key: 'team', label: $t('todo_page.scope.team') },
+          { key: 'organization', label: $t('todo_page.scope.organization') },
         ]"
         :key="tab.key"
         class="rounded-md px-4 py-1.5 text-sm font-medium transition-colors"

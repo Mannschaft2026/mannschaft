@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { MyTodo, ListGroup } from '~/composables/useTodoList'
-import { priorityBorder, priorityLabel, priorityClass } from '~/composables/useTodoList'
+import { priorityBorder, priorityClass, todoPriorityLabel } from '~/composables/useTodoList'
 import type { TodoStatusLabel, TodoStatusLabelInfo } from '~/types/todoStatusLabel'
 
 /**
@@ -256,7 +256,7 @@ void props
               class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold"
               :class="priorityClass[todo.priority]"
             >
-              {{ priorityLabel[todo.priority] }}
+              {{ todoPriorityLabel(todo.priority, t) }}
             </span>
             <!-- 削除ボタン -->
             <button

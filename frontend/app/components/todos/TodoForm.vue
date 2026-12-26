@@ -14,6 +14,7 @@ const emit = defineEmits<{
 
 const todoApi = useTodoApi()
 const notification = useNotification()
+const { t } = useI18n()
 const { handleApiError, getFieldErrors } = useErrorHandler()
 
 const submitting = ref(false)
@@ -32,12 +33,8 @@ const form = ref({
   assigneeIds: [] as number[],
 })
 
-const priorityOptions = [
-  { label: '低', value: 'LOW' },
-  { label: '中', value: 'MEDIUM' },
-  { label: '高', value: 'HIGH' },
-  { label: '緊急', value: 'URGENT' },
-]
+const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
+const priorityOptions = computed(() => PRIORITIES.map(value => ({ label: t(`todo.priorityValue.${value}`), value })))
 
 // 編集時にデータ読み込み
 watch(
@@ -60,7 +57,7 @@ watch(
         form.value.assigneeIds = res.data.assignees.map((a: { userId: number }) => a.userId)
         editLoaded.value = true
       } catch {
-        if (current) notification.error('TODO情報の取得に失敗しました')
+        if (current) notification.error(t('todo_page.notice.load_failed'))
       }
     }
   },
@@ -70,7 +67,7 @@ watch(
 async function submit() {
   if (submitting.value || dueDateValidation.invalid.value || (isEdit.value && !editLoaded.value)) return
   if (!form.value.title.trim()) {
-    fieldErrors.value = { title: 'タイトルは必須です' }
+    fieldErrors.value = { title: t('todo_page.title_required') }
     return
   }
 
@@ -92,10 +89,10 @@ async function submit() {
         startDate: form.value.startDate,
         dueTime: form.value.dueTime,
       })
-      notification.success('TODOを更新しました')
+      notification.success(t('todo_page.notice.updated'))
     } else {
       await todoApi.createTodo(props.scopeType, props.scopeId, body)
-      notification.success('TODOを作成しました')
+      notification.success(t('todo.create.create_success'))
     }
     emit('saved')
     close()
@@ -124,7 +121,7 @@ function close() {
 <template>
   <Dialog
     :visible="visible"
-    :header="isEdit ? 'TODOを編集' : 'TODOを作成'"
+    :header="isEdit ? $t('todo_page.edit_title') : $t('todo.create.dialog_title')"
     :style="{ width: '500px' }"
     modal
     @update:visible="close"
@@ -132,30 +129,30 @@ function close() {
     <div class="flex flex-col gap-4">
       <div>
         <label class="mb-1 block text-sm font-medium"
-          >タイトル <span class="text-red-500">*</span></label
+          >{{ $t('todo.field.title') }} <span class="text-red-500">*</span></label
         >
         <InputText
           v-model="form.title"
           class="w-full"
           :class="{ 'p-invalid': fieldErrors.title }"
-          placeholder="TODOのタイトル"
+          :placeholder="$t('todo.create.title_placeholder')"
         />
         <small v-if="fieldErrors.title" class="text-red-500">{{ fieldErrors.title }}</small>
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">説明</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('todo.field.description') }}</label>
         <Textarea
           v-model="form.description"
           rows="3"
           class="w-full"
-          placeholder="詳細な説明（任意）"
+          :placeholder="$t('todo_page.description_placeholder')"
         />
       </div>
 
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
-          <label class="mb-1 block text-sm font-medium">優先度</label>
+          <label class="mb-1 block text-sm font-medium">{{ $t('todo.field.priority') }}</label>
           <Select
             v-model="form.priority"
             :options="priorityOptions"
@@ -165,7 +162,7 @@ function close() {
           />
         </div>
         <div>
-          <label for="todo-due-date" class="mb-1 block text-sm font-medium">期限</label>
+          <label for="todo-due-date" class="mb-1 block text-sm font-medium">{{ $t('todo.field.dueDate') }}</label>
           <DatePicker
             v-model="form.dueDate"
             input-id="todo-due-date"
@@ -183,9 +180,9 @@ function close() {
     </div>
 
     <template #footer>
-      <Button label="キャンセル" text @click="close" />
+      <Button :label="$t('button.cancel')" text @click="close" />
       <Button
-        :label="isEdit ? '更新' : '作成'"
+        :label="isEdit ? $t('button.update') : $t('button.create')"
         icon="pi pi-check"
         :loading="submitting"
         :disabled="isEdit && !editLoaded"
