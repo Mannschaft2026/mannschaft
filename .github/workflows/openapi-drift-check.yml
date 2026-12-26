@@ -221,7 +221,7 @@ jobs:
       # 書き込みは行わない（read-only。CMP-261120-1042）。
       - name: Set up Gradle（依存＋ビルドキャッシュ）
         if: steps.changes.outputs.openapi_related == 'true'
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           # 書き込みは main への push だけに限る（CMP-261120-1042。使用範囲の違うジョブが書くと jar 欠落の部分集合が復元される）。
           cache-read-only: true
