@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import type { EquipmentHistory, EquipmentResponse } from '~/types/equipment'
+import type { MemberResponse } from '~/types/member'
 
 const props = defineProps<{ scopeType: 'team' | 'organization'; scopeId: string; equipmentId: number; canManage: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const api = useApi()
 const auth = useAuthStore()
 const equipmentApi = useEquipmentApi()
+const organizationApi = useOrganizationApi()
 const item = ref<EquipmentResponse | null>(null)
 const history = ref<EquipmentHistory[]>([])
 const members = ref<{ userId: number; displayName: string }[]>([])
@@ -51,10 +53,22 @@ async function refresh() {
 async function loadMembers() {
   if (!props.canManage) return
   try {
-    const base = props.scopeType === 'team' ? 'teams' : 'organizations'
-    const suffix = props.scopeType === 'organization' ? '?scope=ORGANIZATION' : ''
-    const res = await api<{ data: { userId: number; displayName: string; role?: string; roleName?: string }[] }>(`/api/v1/${base}/${props.scopeId}/members/all${suffix}`)
-    members.value = res.data.filter(m => ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(m.role ?? m.roleName ?? ''))
+    let candidates: MemberResponse[]
+    if (props.scopeType === 'team') {
+      const res = await api<{ data: MemberResponse[] }>(`/api/v1/teams/${props.scopeId}/members/all`)
+      candidates = res.data
+    } else {
+      candidates = []
+      let memberPage = 0
+      let totalPages: number
+      do {
+        const res = await organizationApi.getMembers(props.scopeId, { page: memberPage, size: 100 })
+        candidates.push(...res.data)
+        totalPages = res.meta.totalPages
+        memberPage++
+      } while (memberPage < totalPages)
+    }
+    members.value = candidates.filter(m => m.displayName && ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER'].includes(m.roleName))
   } catch {
     membersError.value = true
   }

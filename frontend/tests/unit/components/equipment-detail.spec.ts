@@ -8,7 +8,9 @@ const getHistory = vi.fn()
 const assignEquipment = vi.fn()
 const returnEquipment = vi.fn()
 const api = vi.fn()
+const getMembers = vi.fn()
 mockNuxtImport('useEquipmentApi', () => () => ({ getEquipment, getHistory, assignEquipment, returnEquipment }))
+mockNuxtImport('useOrganizationApi', () => () => ({ getMembers }))
 mockNuxtImport('useApi', () => () => (...args: unknown[]) => api(...args))
 mockNuxtImport('useAuthStore', () => () => ({ user: { id: 7 }, loadFromStorage: vi.fn() }))
 
@@ -17,8 +19,8 @@ const record = { assignmentId: 11, assignedToUserId: 7, assignedToDisplayName: n
 const dialog = { template: '<div><slot /></div>' }
 const button = { props: ['label', 'disabled'], template: '<button :disabled="disabled"><slot />{{ label }}</button>' }
 
-async function render(canManage = true) {
-  return mountSuspended(EquipmentDetail, { props: { scopeType: 'team', scopeId: 'alpha', equipmentId: 3, canManage }, global: { stubs: { Dialog: dialog, Button: button } } })
+async function render(canManage = true, scopeType: 'team' | 'organization' = 'team') {
+  return mountSuspended(EquipmentDetail, { props: { scopeType, scopeId: 'alpha', equipmentId: 3, canManage }, global: { stubs: { Dialog: dialog, Button: button } } })
 }
 
 describe('備品詳細', () => {
@@ -34,6 +36,7 @@ describe('備品詳細', () => {
     const wrapper = await render()
     await flushPromises()
     expect(wrapper.findAll('#equipment-member option')).toHaveLength(2)
+    expect(api).toHaveBeenCalledWith('/api/v1/teams/alpha/members/all')
     await wrapper.find('#equipment-member').setValue('7')
     await wrapper.find('#equipment-quantity').setValue('2')
     await wrapper.find('form').trigger('submit')
@@ -41,6 +44,28 @@ describe('備品詳細', () => {
     expect(assignEquipment).toHaveBeenCalledWith('team', 'alpha', 3, { assignedToUserId: 7, quantity: 2, expectedReturnAt: undefined, note: undefined })
     expect(getEquipment).toHaveBeenCalledTimes(2)
     expect(getHistory).toHaveBeenCalledTimes(2)
+  })
+  it('組織の直属メンバー全ページを取得し、正式メンバーだけを候補にする', async () => {
+    getMembers.mockResolvedValueOnce({ data: [{ userId: 8, displayName: 'Supporter', roleName: 'SUPPORTER' }, { userId: 9, displayName: null, roleName: 'MEMBER' }], meta: { page: 0, totalPages: 2 } })
+      .mockResolvedValueOnce({ data: [{ userId: 7, displayName: 'Member', roleName: 'MEMBER' }], meta: { page: 1, totalPages: 2 } })
+    const wrapper = await render(true, 'organization')
+    await flushPromises()
+    expect(getMembers.mock.calls).toEqual([['alpha', { page: 0, size: 100 }], ['alpha', { page: 1, size: 100 }]])
+    expect(api).not.toHaveBeenCalled()
+    expect(wrapper.findAll('#equipment-member option')).toHaveLength(2)
+    await wrapper.find('#equipment-member').setValue('7')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+    expect(assignEquipment).toHaveBeenCalledWith('organization', 'alpha', 3, { assignedToUserId: 7, quantity: 1, expectedReturnAt: undefined, note: undefined })
+  })
+  it('組織メンバー取得途中の失敗では部分的な候補を表示しない', async () => {
+    getMembers.mockResolvedValueOnce({ data: [{ userId: 7, displayName: 'Member', roleName: 'MEMBER' }], meta: { page: 0, totalPages: 2 } })
+      .mockRejectedValueOnce(new Error('network'))
+    const wrapper = await render(true, 'organization')
+    await flushPromises()
+    expect(wrapper.findAll('#equipment-member option')).toHaveLength(1)
+    expect(wrapper.find('[data-testid="equipment-assign"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
   })
   it('本人返却とページ移動は対象IDとページを渡す', async () => {
     const wrapper = await render(false)
