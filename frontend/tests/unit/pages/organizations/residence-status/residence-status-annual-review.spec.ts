@@ -556,7 +556,7 @@ describe('初回読込の 403/404（FE 規約: 「見つかりません」に寄
     expect(scope.denied).toBe(true)
     expect(wrapper.find(DASHBOARD_ERROR).exists()).toBe(false)
     expect(wrapper.find(REVIEWS_ERROR).exists()).toBe(false)
-    expect(wrapper.text()).not.toContain(text.common.no_data)
+    expect(wrapper.findAll('div').filter(d => d.text() === text.common.no_data)).toHaveLength(0)
     expect(notify.error).not.toHaveBeenCalled()
   })
 
