@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type {
   SharedMemoListResponse,
   PersonalMemo,
@@ -8,12 +9,6 @@ import type {
 
 export function useTodoMemo() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team'
-      ? `/api/v1/teams/${scopeId}`
-      : `/api/v1/organizations/${scopeId}`
-  }
 
   // === 共有メモ ===
 

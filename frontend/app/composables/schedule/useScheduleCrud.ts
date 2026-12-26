@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 /**
  * 共有スケジュール CRUD / カテゴリ / 招待 / カレンダー月次 / グローバル操作。
  *
@@ -25,10 +26,6 @@ export type CalendarLayerScopeType = 'PERSONAL' | 'TEAM' | 'ORGANIZATION'
 export function useScheduleCrud() {
   const api = useApi()
   const { buildDayStartStr, buildDayEndStr } = useDatetime()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Shared Schedule CRUD ===
   async function listSchedules(

@@ -13,6 +13,7 @@
  *   - GET  /api/v1/me/village-creation-requests
  *   - POST /api/v1/admin/village-creation-requests/{id}/withdraw
  */
+import { extractVillageApiError } from '~/utils/villageApiError'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
@@ -131,32 +132,10 @@ const canSubmit = computed<boolean>(() => {
 })
 
 // =============================================================================
-// エラー抽出
+// 村エラーの表示文言
 // =============================================================================
 
-interface ApiErrorBody {
-  errorCode?: string
-  message?: string
-  code?: string
-}
 
-interface ApiErrorEnvelope {
-  data?: ApiErrorBody
-  status?: number
-  statusCode?: number
-  response?: { status?: number; _data?: ApiErrorBody }
-}
-
-function extractApiError(err: unknown): { code: string | null; status: number | null } {
-  if (typeof err !== 'object' || err === null) {
-    return { code: null, status: null }
-  }
-  const e = err as ApiErrorEnvelope
-  const body: ApiErrorBody | undefined = e.data ?? e.response?._data
-  const code = body?.errorCode ?? body?.code ?? null
-  const status = e.status ?? e.statusCode ?? e.response?.status ?? null
-  return { code, status }
-}
 
 /**
  * エラーコードに対応する i18n キーがあれば翻訳メッセージを返す。
@@ -186,7 +165,7 @@ async function loadRequests() {
     const res = await villageApi.listMyCreationRequests()
     myRequests.value = res
   } catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   } finally {
     listLoading.value = false
@@ -231,7 +210,7 @@ async function submit() {
     resetForm()
     await loadRequests()
   } catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     // ガイドライン未同意（VILLAGE_014）はバリデーション側でも防ぐが、
     // バックエンドが返した場合は警告として表示
     if (code === 'VILLAGE_014') {
@@ -258,7 +237,7 @@ async function withdraw(req: VillageCreationRequestResponse) {
     showSuccess(t('village.creationRequest.withdrawn'))
     await loadRequests()
   } catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   } finally {
     withdrawingIds.value.delete(req.id)

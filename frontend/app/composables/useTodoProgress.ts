@@ -1,13 +1,8 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type { UpdateProgressRequest, UpdateProgressModeRequest } from '~/types/todo'
 
 export function useTodoProgress() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team'
-      ? `/api/v1/teams/${scopeId}`
-      : `/api/v1/organizations/${scopeId}`
-  }
 
   /**
    * 進捗率を手動更新する

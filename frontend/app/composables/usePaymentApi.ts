@@ -1,3 +1,4 @@
+import { buildApiScopeBase as base } from '~/utils/apiScope'
 import type {
   PaymentItemResponse,
   MemberPaymentResponse,
@@ -15,10 +16,6 @@ import type { PagedResponse } from '~/types/api'
 
 export function usePaymentApi() {
   const api = useApi()
-
-  function base(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Payment Items ===
   async function getPaymentItems(scopeType: 'team' | 'organization', scopeId: string) {

@@ -1,11 +1,8 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type { DirectMailResponse, DirectMailTemplate } from '~/types/line'
 
 export function useDirectMailApi() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Templates ===
   async function getTemplates(scopeType: 'team' | 'organization', scopeId: string) {

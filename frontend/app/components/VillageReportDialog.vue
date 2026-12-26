@@ -13,6 +13,7 @@
  *     設計書 §4.11 サンプル "harassment" に準拠。
  *   - 「通報は匿名で扱われる」旨を必ず明示する（§6.2 通報者非開示）。
  */
+import { extractVillageApiError } from '~/utils/villageApiError'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import Select from 'primevue/select'
@@ -98,32 +99,8 @@ const canSubmit = computed<boolean>(() => {
 })
 
 // =============================================================================
-// エラー抽出（FE3 の create-request.vue と同形）
+// 村エラーの表示文言
 // =============================================================================
-
-interface ApiErrorBody {
-  errorCode?: string
-  message?: string
-  code?: string
-}
-
-interface ApiErrorEnvelope {
-  data?: ApiErrorBody
-  status?: number
-  statusCode?: number
-  response?: { status?: number; _data?: ApiErrorBody }
-}
-
-function extractApiError(err: unknown): { code: string | null, status: number | null } {
-  if (typeof err !== 'object' || err === null) {
-    return { code: null, status: null }
-  }
-  const e = err as ApiErrorEnvelope
-  const body: ApiErrorBody | undefined = e.data ?? e.response?._data
-  const code = body?.errorCode ?? body?.code ?? null
-  const status = e.status ?? e.statusCode ?? e.response?.status ?? null
-  return { code, status }
-}
 
 function translateApiError(code: string | null, status: number | null): string {
   // レートリミット (429) は VILLAGE_009 として案内
@@ -162,7 +139,7 @@ async function submit() {
     closeDialog()
   }
   catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     // レートリミットは警告レベルで表示
     if (status === 429 || code === 'VILLAGE_009') {
       showWarn(t('village.error.VILLAGE_009'))
