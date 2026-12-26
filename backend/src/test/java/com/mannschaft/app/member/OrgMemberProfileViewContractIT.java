@@ -24,13 +24,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +44,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -180,6 +184,34 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         assertThat(accessControlService.isAdminOrAbove(admId, orgBId, "ORGANIZATION")).isFalse();
     }
 
+    @Test
+    @DisplayName("CMP-261226-0221: 組織の紹介も、閲覧できない利用者には不在IDと同じ応答（GET/PUT/DELETE）")
+    void 組織の紹介は閲覧できなければ不在IDと区別できない() throws Exception {
+        record Target(Long actor, Long profileId) {
+        }
+        for (Target target : List.of(
+                new Target(outId, visAId), new Target(sysId, visAId),
+                new Target(memId, visDrId), new Target(supId, visMoId))) {
+            setAuth(target.actor());
+            for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.PUT, HttpMethod.DELETE)) {
+                var existing = callProfile(method, target.profileId());
+                var missing = callProfile(method, 999_999_999L);
+                assertThat(existing.getStatus()).as("%s %s", method, target)
+                        .isEqualTo(missing.getStatus()).isEqualTo(404);
+                assertThat(existing.getContentAsString(StandardCharsets.UTF_8)).as("%s %s", method, target)
+                        .isEqualTo(missing.getContentAsString(StandardCharsets.UTF_8))
+                        .contains("MEMBER_003");
+            }
+        }
+        assertThat(profileRepository.existsById(visAId)).isTrue();
+    }
+
+    private MockHttpServletResponse callProfile(HttpMethod method, Long profileId) throws Exception {
+        return mockMvc.perform(request(method, "/api/v1/team/members/{id}", profileId)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"改ざん\"}"))
+                .andReturn().getResponse();
+    }
+
     // ═════════════════════════════════════════════════════════════════════
     // B. 閲覧経路（V1〜V4）では緩和が効く
     // ═════════════════════════════════════════════════════════════════════
@@ -259,9 +291,9 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-04 V4: 表示中プロフィールでもページ判定で 404(MEMBER_001)")
-        void AC04_V4_404_001() throws Exception {
-            expect404(getProfile(visMoId), "MEMBER_001");
+        @DisplayName("AC-04 V4: 表示中プロフィールでもページ判定で拒否し、不在と同じ 404(MEMBER_003)")
+        void AC04_V4_404_003() throws Exception {
+            expect404(getProfile(visMoId), "MEMBER_003");
         }
     }
 
@@ -395,7 +427,7 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Nested
-    @DisplayName("AC-09: MEM × DRAFT → V1〜V4 404(MEMBER_001)")
+    @DisplayName("AC-09: MEM × DRAFT → V1〜V3 404(MEMBER_001)・V4 404(MEMBER_003)")
     class MemberDraft {
 
         @BeforeEach
@@ -422,9 +454,9 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-09 V4: 下書き配下の表示中プロフィールも 404(MEMBER_001)")
-        void AC09_V4_404_001() throws Exception {
-            expect404(getProfile(visDrId), "MEMBER_001");
+        @DisplayName("AC-09 V4: 下書き配下の表示中プロフィールも 404(MEMBER_003)")
+        void AC09_V4_404_003() throws Exception {
+            expect404(getProfile(visDrId), "MEMBER_003");
         }
     }
 
@@ -521,9 +553,9 @@ class OrgMemberProfileViewContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("AC-11 V4 会員限定ページ配下の非表示プロフィール: ページ判定で 404(MEMBER_001)")
+        @DisplayName("AC-11 V4 会員限定ページ配下の非表示プロフィール: 不在と同じ 404(MEMBER_003)")
         void AC11_V4_非表示404() throws Exception {
-            expect404(getProfile(hidMoId), "MEMBER_001");
+            expect404(getProfile(hidMoId), "MEMBER_003");
         }
     }
 
