@@ -13,7 +13,7 @@ import ko from '~/locales/ko/kb.json'
 import zh from '~/locales/zh/kb.json'
 
 /**
- * ナレッジベースの FE/BE 契約（CMP-261227-0017）。useApi を差し替え、HTTP のメソッド・URL・本文まで確かめる。
+ * ナレッジベースの FE/BE 契約（CMP-261227-0646）。useApi を差し替え、HTTP のメソッド・URL・本文まで確かめる。
  */
 interface Options {
   method?: string

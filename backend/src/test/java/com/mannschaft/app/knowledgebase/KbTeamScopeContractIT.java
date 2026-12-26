@@ -11,9 +11,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** CMP-261227-0017: チームのナレッジベースの契約と認可。テンプレートと画像 URL はチームだけにある。 */
+/** CMP-261227-0646: チームのナレッジベースの契約と認可。テンプレートと画像 URL はチームだけにある。 */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@DisplayName("CMP-261227-0017: チームのナレッジベースの契約と認可（AC-1〜AC-26）")
+@DisplayName("CMP-261227-0646: チームのナレッジベースの契約と認可（AC-1〜AC-26）")
 class KbTeamScopeContractIT extends AbstractKbScopeContractIT {
 
     @Override

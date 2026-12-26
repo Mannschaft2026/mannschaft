@@ -3,7 +3,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import OrgKbPage from '~/pages/organizations/[slug]/kb.vue'
 
-/** ナレッジベースの画面の入口（組織の入場判定と、URL の query で開く導線。CMP-261227-0017）。 */
+/** ナレッジベースの画面の入口（組織の入場判定と、URL の query で開く導線。CMP-261227-0646）。 */
 const { http, notice, role } = vi.hoisted(() => ({
   http: vi.fn(),
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
