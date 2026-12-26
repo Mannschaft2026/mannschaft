@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1541",
+  "scope": "app",
+  "implementation": {
+    "pr": 6413,
+    "sha": "80c993f265b01b597c2d53a7a204369bcc2c5d6c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "住戸・居住者・委員会を一覧から選んで登録できる",
+      "tests": [
+        {
+          "name": "番号の手入力欄が無く、選び終えるまで登録できない／101件目以降の住戸と委員会も選べる",
+          "evidence": "frontend/app/pages/organizations/[slug]/residence-status/monitoring-visit-form.spec.ts"
+        },
+        {
+          "name": "管理者は画面から登録でき、対象者・住戸・訪問者が正しい",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1541-monitoring-visit.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "対象者は居住者台帳から、訪問者は操作した本人をサーバーが入れ、番号0は保存されない",
+      "tests": [
+        {
+          "name": "対象者・住戸は台帳から、訪問者は操作者から決まり、本文の番号0は保存されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/residencestatus/controller/MonitoringCommitteeVisitFlywayIT.java"
+        },
+        {
+          "name": "契約の項目だけを送り、対象者・訪問者・住戸・同意は送らない",
+          "evidence": "frontend/app/pages/organizations/[slug]/residence-status/monitoring-visit-form.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "居住者・住戸・委員会がその組織のものでなければ断り、権限の無い人は登録できない",
+      "tests": [
+        {
+          "name": "不在・別組織・チーム住戸の居住者はすべて同じ 404 RESIDENCE_STATUS_018／不在・別組織の委員会は同じ 404 RESIDENCE_STATUS_016／一般メンバー・他組織の管理者は 403。居住者の有無を応答から見分けられない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/residencestatus/controller/MonitoringCommitteeVisitFlywayIT.java"
+        },
+        {
+          "name": "別組織の居住者・委員会の番号を直接送ると404になる／一般メンバーには権限が無い旨だけを出し、住戸・居住者を読み込まない。APIへ直接送っても403になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1541-monitoring-visit.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "見守り同意を撤回した人は断る",
+      "tests": [
+        {
+          "name": "見守り同意を撤回済みで有効な同意が無ければ 409 RESIDENCE_STATUS_011",
+          "evidence": "backend/src/test/java/com/mannschaft/app/residencestatus/controller/MonitoringCommitteeVisitFlywayIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "アカウントの無い居住者も登録できる",
+      "tests": [
+        {
+          "name": "アカウントの無い居住者は対象者 null で保存され、一覧・by-watcher でも返る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/residencestatus/controller/MonitoringCommitteeVisitFlywayIT.java"
+        },
+        {
+          "name": "管理者は画面から登録でき、対象者・住戸・訪問者が正しい",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1541-monitoring-visit.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "二度押しや同時の登録で同じ記録が2件できない",
+      "tests": [
+        {
+          "name": "2つの登録がともに重複確認を終えてから保存に進んでも1件だけ残り、他方は 409 RESIDENCE_STATUS_019／同じ登録が同時に6つ来ても1件だけ残り、500にならない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/residencestatus/controller/MonitoringCommitteeVisitFlywayIT.java"
+        },
+        {
+          "name": "続けて2回押しても1回しか送らない（ボタンの無効化に頼らない）",
+          "evidence": "frontend/app/pages/organizations/[slug]/residence-status/monitoring-visit-form.spec.ts"
+        },
+        {
+          "name": "登録をダブルクリックしても、画面を開き直して同じ訪問を登録しても、1件だけになる",
+          "evidence": "frontend/tests/e2e/real/cmp-261224-1541-monitoring-visit.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "失敗の理由が画面に出る",
+      "tests": [
+        {
+          "name": "CMP-261224-1541 登録の失敗／CMP-261224-1541 選べないときの案内",
+          "evidence": "frontend/app/pages/organizations/[slug]/residence-status/monitoring-visit-form.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51845778415
+    },
+    {
+      "runId": 51845778431
+    },
+    {
+      "runId": 51845778638
+    },
+    {
+      "runId": 51845778439
+    },
+    {
+      "runId": 51845778422
+    },
+    {
+      "runId": 51845778477
+    },
+    {
+      "runId": 51845778530
+    },
+    {
+      "runId": 51845778444
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6413"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1541-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1541-exploratory.md"
+    }
+  },
+  "regressions": []
+}
