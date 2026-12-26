@@ -5,13 +5,14 @@ import { MANAGE_ORG_AFFILIATION } from '~/utils/teamAffiliationAccess'
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import type { ExtendedScopeView, Viewed } from '~/composables/useExtendedScopeView'
 import { groupListScopes, confirmAdopted, pendingScopeWrites, subscribeScopeWrites, nextLoadTick, StaleBaselineError, ViewMismatchError, useInputRegistration, useViewWriteOperations, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ViewTargetKey, type ReloadResult } from '~/composables/useViewWriteOperations'
+import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { useGenerationActivity } from '~/composables/useGenerationActivity'
 import { permissionGroupFingerprint, refreshedBaseline, sameGroupContent } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
-import { assignmentKey, classifyStaleness, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
+import { assignmentKey, classifyStaleness, STALE_MESSAGE_KEYS, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -111,6 +112,8 @@ function stillAgreed(group: TeamPermissionGroup): boolean {
   agreed.set(group.id, refreshedBaseline(seen, now))
   return true
 }
+/** 前に同意した内容。`agreed` は反応性を持たないので、書き換わる契機（`unconfirmed` の更新）の後で読む。 */
+const agreedFingerprint = (id: number) => agreed.get(id)
 /** 取り直しで内容が変わり、選んだ変更を戻したグループ。 */
 const unconfirmed = ref<Set<number>>(new Set())
 
@@ -676,6 +679,11 @@ const isDisabled = (g: TeamPermissionGroup) =>
   || (!selected.value.has(g.id) && isRoleMismatch(g))
   // 閉鎖中の範囲外を含むグループは、開いた時点で付いていなければ付けられない（BE は既存の割当を残すのは許す）。
   || (g.restrictedByExtendedScope === true && !current.value.has(g.id) && !selected.value.has(g.id))
+/** 割当の前提が変わった（保存を止める）ときの案内。親の行の変化だけで分かった場合は `target`。 */
+const staleMessageKey = computed(() => {
+  const kind = staleness.value?.kind
+  return STALE_MESSAGE_KEYS.assignment[kind === undefined || kind === 'none' ? 'target' : kind]
+})
 /** 利用者がいま操作できるグループか。 */
 const operable = (id: number) => groups.value.some(g => g.id === id && !isDisabled(g))
 /**
@@ -799,7 +807,7 @@ async function save() {
         seenGroups: consented,
         latestGroups,
       })
-      if (staleness.value.kind !== 'none') throw new StaleBaselineError()
+      if (staleness.value.kind !== 'none') throw new StaleBaselineError(staleness.value.kind)
     },
     write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
     onSuccess: (current) => {
@@ -812,7 +820,7 @@ async function save() {
       const stale = error instanceof StaleBaselineError
       // 失効した操作は知らせるだけで、何も書き換えない。
       if (!current) {
-        notifyError(t(stale ? 'teamAffiliations.member_menu.assigned_changed' : 'teamAffiliations.member_menu.save_error'))
+        notifyError(t(error instanceof StaleBaselineError ? STALE_MESSAGE_KEYS.assignment[error.kind] : 'teamAffiliations.member_menu.save_error'))
         return
       }
       if (roleChanged && parentRowUnchanged()) adoptVerifiedRow(context, roleChanged)
@@ -905,6 +913,13 @@ async function save() {
               />
             </span>
           </label>
+          <!-- 選び直すと同意になるので、前に同意した内容との差分と今の内容を、その場で見せる -->
+          <PermissionGroupContent
+            v-if="unconfirmed.has(group.id) && !isDisabled(group)"
+            :group="group"
+            :previous="agreedFingerprint(group.id)"
+            class="ml-7 mt-1"
+          />
         </li>
       </ul>
 
@@ -953,9 +968,7 @@ async function save() {
 
         <div v-if="outdated" class="space-y-2">
           <Message severity="warn" data-testid="pg-assigned-changed">
-            {{ t(staleness?.kind === 'groups'
-            ? 'teamAffiliations.member_menu.groups_changed_reload'
-            : 'teamAffiliations.member_menu.assigned_changed') }}
+            {{ t(staleMessageKey) }}
           </Message>
           <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load()" />
         </div>

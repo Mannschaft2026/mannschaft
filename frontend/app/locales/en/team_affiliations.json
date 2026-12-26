@@ -157,8 +157,20 @@
       "role_reverted": "The target role and permission selection were reverted because some permissions cannot be removed right now. Please check them",
       "input_restored": "Your changes were restored now that the feature is confirmed to be available",
       "held_shown": "Permissions this group already has are now shown, so they were added to your selection. Please check them",
+      "unverified_reload": "Could not verify the current content, so nothing was sent. Please reload and try again",
       "changed_elsewhere": "This permission group was changed elsewhere. Reload it and try again.",
       "reload": "Reload"
+    },
+    "group_content": {
+      "title": "Contents of \"{name}\"",
+      "name_changed": "Name: {before} → {after}",
+      "role_changed": "Target role: {before} → {after}",
+      "added": "Added permissions: {permissions}",
+      "removed": "Removed permissions: {permissions}",
+      "current": "Permissions: {permissions}",
+      "none": "No permissions",
+      "unknown": "Could not get the permissions",
+      "hidden": "Also includes permissions for features not currently offered (they cannot be shown)"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "Change member roles",

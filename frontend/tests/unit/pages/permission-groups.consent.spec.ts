@@ -1,0 +1,90 @@
+/**
+ * 陣 A4-7 T8a（CMP-261217-2355）: 管理画面の割当は、割り当てるグループの権限をその場で見せる。内容が変わって閉じた
+ * 後に開き直すと、前回見ていた内容との差分を示す。
+ */
+import { ref } from 'vue'
+import { flushPromises } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
+import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
+import { primeStubs } from '../components/organization/member-teams/stubs'
+import { createPermissionGroupServer } from '../helpers/permissionGroupServer'
+
+const server = createPermissionGroupServer()
+const boundary = vi.hoisted(() => ({ api: vi.fn(), flags: vi.fn(), error: vi.fn() }))
+
+mockNuxtImport('useApi', () => () => boundary.api)
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: boundary.flags, getPublicFlags: vi.fn() }))
+mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: boundary.error, warn: vi.fn(), info: vi.fn() }))
+mockNuxtImport('useMyAffiliationLookup', () => () => ({ findMyAffiliation: async () => ({ slug: 'team-a', role: 'ADMIN' }) }))
+vi.mock('~/composables/useAdminScopeGuard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('~/composables/useAdminScopeGuard')>()
+  return { ...actual, useAdminScopeGuard: () => ({ ready: ref(true) }) }
+})
+
+const stubs = { ...primeStubs, NuxtLink: true, PageHeader: true }
+
+async function settle() {
+  for (let i = 0; i < 6; i++) {
+    await flushPromises()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+}
+const i18n = (key: string) => useNuxtApp().$i18n.t(`teamAffiliations.${key}`)
+const label = (code: string) => i18n(`permission_names.${code}`)
+
+beforeEach(() => {
+  server.reset()
+  server.view = 'OPEN'
+  resetViewWriteLocks()
+  boundary.error.mockReset()
+  boundary.api.mockReset().mockImplementation((url: string, o) => server.api(url, o))
+  boundary.flags.mockReset().mockImplementation(async () => server.flags())
+  useFeatureFlagStore().closureState = 'unknown'
+  useScopeStore().setTeamScope(7, 'チームA')
+})
+
+describe('管理画面の割当', () => {
+  async function mountPage() {
+    const w = await mountSuspended(AdminPermissionGroupsPage, { global: { stubs } })
+    await settle()
+    return w
+  }
+  type Page = Awaited<ReturnType<typeof mountPage>>
+  async function open(w: Page, id: number) {
+    await w.find(`[data-testid="permission-group-assign-${id}"]`).trigger('click')
+    ;(w.vm as unknown as { assignUserId: number }).assignUserId = 42
+    await settle()
+  }
+  const text = (w: Page, testid: string) => w.find(`[data-testid="${testid}"]`).exists() ? w.find(`[data-testid="${testid}"]`).text() : null
+
+  it('開いた時点で権限を示し、変わって閉じた後に開き直すと差分を示す', async () => {
+    const w = await mountPage()
+    await open(w, 3)
+    expect(text(w, 'pg-content-current-3')).toContain(label('MANAGE_SCHEDULES'))
+    expect(w.find('[data-testid="pg-content-added-3"]').exists()).toBe(false)
+
+    server.stored[2]!.permissions = ['MANAGE_POSTS']
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(0)
+    await open(w, 3)
+    expect(text(w, 'pg-content-added-3')).toContain(label('MANAGE_POSTS'))
+    expect(text(w, 'pg-content-removed-3')).toContain(label('MANAGE_SCHEDULES'))
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(1)
+  })
+
+  it('照合で権限が読めなければ、変わったと断定せず確認できなかったと知らせる', async () => {
+    const w = await mountPage()
+    await open(w, 3)
+    server.omitPermissions = true
+    await w.find('#admin-pg-assign-submit').trigger('click')
+    await settle()
+    expect(server.writes).toHaveLength(0)
+    expect(boundary.error).toHaveBeenCalledWith(i18n('group_form.unverified_reload'))
+    expect(boundary.error).not.toHaveBeenCalledWith(i18n('group_form.changed_elsewhere'))
+  })
+})

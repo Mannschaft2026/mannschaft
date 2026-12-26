@@ -9,9 +9,9 @@
  * `reloaded`: 一覧の取り直しで閉じた／`forbidden`: 操作できることを確かめられなくなった／
  * `pruned`: 取り直しで使えなくなった分を入力・選択から外した（閉じない）／
  * `roleReverted`: 保持する権限に合わせて対象ロールと選択を戻した／`inputRestored`: 開放を確認できて利用者の入力に戻した／
- * `heldShown`: 隠れていた持ち分が表示されたので選択に加えた。
+ * `heldShown`: 隠れていた持ち分が表示されたので選択に加えた／`unverified`: 対象の今の内容を確かめられず閉じた。
  */
-export type DismissReason = 'gone' | 'changed' | 'refreshed' | 'reloaded' | 'forbidden' | 'pruned' | 'roleReverted' | 'inputRestored' | 'heldShown'
+export type DismissReason = 'gone' | 'changed' | 'refreshed' | 'reloaded' | 'forbidden' | 'pruned' | 'roleReverted' | 'inputRestored' | 'heldShown' | 'unverified'
 
 const MESSAGES: Record<DismissReason, { key: string, severity: 'error' | 'warn' }> = {
   gone: { key: 'teamAffiliations.group_form.closed_deleted', severity: 'error' },
@@ -22,6 +22,7 @@ const MESSAGES: Record<DismissReason, { key: string, severity: 'error' | 'warn' 
   pruned: { key: 'teamAffiliations.group_form.pruned_selection', severity: 'warn' },
   roleReverted: { key: 'teamAffiliations.group_form.role_reverted', severity: 'warn' },
   inputRestored: { key: 'teamAffiliations.group_form.input_restored', severity: 'warn' },
+  unverified: { key: 'teamAffiliations.group_form.unverified_reload', severity: 'error' },
   heldShown: { key: 'teamAffiliations.group_form.held_shown', severity: 'warn' },
 }
 

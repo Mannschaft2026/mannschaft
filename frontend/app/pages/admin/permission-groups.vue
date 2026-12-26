@@ -19,8 +19,10 @@ import { ViewMismatchError, StaleBaselineError,
 } from '~/composables/useViewWriteOperations'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { captureScope } from '~/utils/captureScope'
+import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
+import { classifyGroupStaleness, STALE_MESSAGE_KEYS } from '~/utils/classifyStaleBaseline'
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
-import { permissionGroupFingerprint, sameGroupContent } from '~/utils/permissionGroupFingerprint'
+import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { getLoadErrorHttpStatus } from '~/utils/loadError'
 
 /**
@@ -257,6 +259,19 @@ watch(loading, (now) => {
   closingForReload = false
 })
 
+/** 割当ダイアログで前に見て、その後に変わったグループの内容（開き直したときに差分を見せる）。 */
+const seenBefore = reactive(new Map<number, string>())
+function rememberSeen(group: AdminPermissionGroup) {
+  if (!seenBefore.has(group.id)) seenBefore.set(group.id, permissionGroupFingerprint(group))
+}
+/** 見ていた内容と今の内容が違う・確かめられないなら、閉じて知らせる。 */
+function dismissChanged(seen: AdminPermissionGroup, found: AdminPermissionGroup, isOpen: boolean) {
+  const kind = classifyGroupStaleness(permissionGroupFingerprint(seen), found)
+  if (kind === 'none' || !isOpen) return
+  rememberSeen(seen)
+  dismiss(kind === 'unknown' ? 'unverified' : 'changed', true, closeAssign)
+}
+
 /** 取り直した一覧で、開いている割当の対象を確かめる。 */
 function reconcileAssignGroup() {
   const seen = selectedGroup.value
@@ -265,7 +280,7 @@ function reconcileAssignGroup() {
   if (!found) dismiss('gone', true, closeAssign)
   // 割当禁止になった場合は、開いたまま理由を出す(送れない)。見た内容の基準は差し替えない。
   else if (found.restrictedByExtendedScope) return
-  else if (!sameGroupContent(permissionGroupFingerprint(seen), permissionGroupFingerprint(found))) dismiss('changed', true, closeAssign)
+  else dismissChanged(seen, found, true)
 }
 
 /** このページの単一進行。進行中は、ほかの書き込みの開始を止める。 */
@@ -322,9 +337,7 @@ async function syncAssignGroup(groupId: number) {
   if (found && seen) {
     // 開いたときに見ていた内容が同意の基準。変わっていたら差し替えて進めず、選び直してもらう。
     // 割当禁止になった場合は、開いたまま理由を出す(送れない)。見た内容の基準は差し替えない。
-    if (!found.restrictedByExtendedScope && !sameGroupContent(permissionGroupFingerprint(seen), permissionGroupFingerprint(found))) {
-      dismiss('changed', showAssignDialog.value, closeAssign)
-    }
+    if (!found.restrictedByExtendedScope) dismissChanged(seen, found, showAssignDialog.value)
     return
   }
   if (latest !== null) {
@@ -363,7 +376,8 @@ function verifyShown(shown: AdminPermissionGroup, shownView: ExtendedScopeView |
     const latest = await groupApi.getPermissionGroupsWithView(scope)
     if (latest.view !== shownView) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === shown.id)
-    if (!found || !sameGroupContent(seen, permissionGroupFingerprint(found))) throw new StaleBaselineError()
+    const kind = classifyGroupStaleness(seen, found)
+    if (kind !== 'none') throw new StaleBaselineError(kind)
   }
 }
 /** 見た内容と違って送らなかったことを知らせて、一覧を取り直す。それ以外の失敗は `message`。 */
@@ -372,7 +386,7 @@ function onRowFailure(error: unknown, message: string) {
     showError(message)
     return
   }
-  showError(t('teamAffiliations.group_form.changed_elsewhere'))
+  showError(t(STALE_MESSAGE_KEYS.group[error.kind]))
   // 理由は今知らせたので、下の取り直しで割当ダイアログをもう一度知らせて閉じない。
   closeAssign()
   void load()
@@ -401,8 +415,9 @@ async function resolveGroup(
       showError(rejection)
       return false
     }
-    if (found && sameGroupContent(seen, permissionGroupFingerprint(found))) return true
-    showError(t('teamAffiliations.group_form.changed_elsewhere'))
+    const kind = classifyGroupStaleness(seen, found)
+    if (kind === 'none') return true
+    showError(t(STALE_MESSAGE_KEYS.group[kind]))
     return false
   }
   finally {
@@ -489,10 +504,14 @@ async function assignToUser() {
     verify: verifyShown(shown, formView),
     write: () => groupApi.assignPermissionGroup(scope, groupId, userId, formView),
     onSuccess: (current) => {
+      seenBefore.delete(groupId)
       success(t('adminConsole.permissionGroups.assigned'))
       if (current) showAssignDialog.value = false
     },
-    onFailure: (_, error) => onRowFailure(error, t('adminConsole.permissionGroups.assignError')),
+    onFailure: (_, error) => {
+      if (error instanceof StaleBaselineError) rememberSeen(shown)
+      onRowFailure(error, t('adminConsole.permissionGroups.assignError'))
+    },
   }))
 }
 
@@ -677,6 +696,13 @@ whenAdminGuardReady(ready, () => {
           <label for="admin-pg-assign-user" class="mb-1 block text-sm font-medium">{{ t('adminConsole.permissionGroups.userId') }}</label>
           <InputNumber v-model="assignUserId" input-id="admin-pg-assign-user" class="w-full" :disabled="inputsLocked" />
         </div>
+        <!-- 割り当てると同意になるので、付く権限をその場で見せる -->
+        <PermissionGroupContent
+          v-if="selectedGroup"
+          :group="selectedGroup"
+          :previous="seenBefore.get(selectedGroup.id)"
+          :hide-names="fileOptionsAvailable ? [] : ['MANAGE_FILES']"
+        />
         <Message v-if="assignRestricted" severity="warn" data-testid="admin-pg-assign-restricted">
           {{ t('teamAffiliations.group_form.extended_scope_restricted') }}
         </Message>

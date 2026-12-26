@@ -9,7 +9,7 @@ import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { permissionGroupFingerprint, refreshedBaseline, sameGroupContent } from '~/utils/permissionGroupFingerprint'
-import { classifyStaleness } from '~/utils/classifyStaleBaseline'
+import { classifyGroupStaleness, STALE_MESSAGE_KEYS, type StaleKind } from '~/utils/classifyStaleBaseline'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
 /**
@@ -107,6 +107,8 @@ const selected = ref<Set<number>>(new Set())
 const saveFailed = ref(false)
 /** 別の場所で変わっていて送らなかった（読み直すまで保存させない）。 */
 const outdated = ref(false)
+/** 送らなかった理由（案内文に使う）。 */
+const outdatedKind = ref<StaleKind>('target')
 /** 編集を始めた時点の値（`permissionGroupFingerprint`）。 */
 let baseline: string | null = null
 /** 入力欄を初期化し終えてカタログを表示した（残す入力がある）。取り直しに失敗しても下りない。 */
@@ -529,12 +531,9 @@ async function save() {
     // 表示版が違えば内容を比べられない。送るまでに開閉が戻ると BE の照合を通ってしまうので、ここで止める。
     if (latest.view !== view) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === id)
-    // 全置換する対象そのものなので、定義の変更も消失も `target`（入力を捨てて読み込み直す）。
-    const staleness = classifyStaleness({
-      target: () => ({ seen: started, latest: found ? permissionGroupFingerprint(found) : '' }),
-      sameTarget: sameGroupContent,
-    })
-    if (staleness.kind !== 'none') throw new StaleBaselineError()
+    // 全置換する対象そのものなので、定義の変更も消失も `target`（入力を捨てて読み込み直す）。読めなければ `unknown`。
+    const kind = classifyGroupStaleness(started ?? '', found)
+    if (kind !== 'none') throw new StaleBaselineError(kind)
   }
   await whileSaving(() => writes.run({
     target,
@@ -558,9 +557,12 @@ async function save() {
     },
     onFailure: (current, error) => {
       // 失敗は残して示す（作成・更新できたように見せない）。閉じた後は、今のフォームではなく通知で知らせる。
-      const stale = error instanceof StaleBaselineError
-      if (!current) notifyError(t(stale ? 'teamAffiliations.group_form.changed_elsewhere' : 'teamAffiliations.group_form.save_error'))
-      else if (stale) outdated.value = true
+      const stale = error instanceof StaleBaselineError ? error.kind : null
+      if (!current) notifyError(t(stale ? STALE_MESSAGE_KEYS.group[stale] : 'teamAffiliations.group_form.save_error'))
+      else if (stale) {
+        outdated.value = true
+        outdatedKind.value = stale
+      }
       else saveFailed.value = true
     },
   }))
@@ -716,7 +718,7 @@ function submitByClick(event?: Event) {
 
           <div v-if="outdated" class="space-y-2">
             <Message severity="warn" data-testid="pf-changed">
-              {{ t('teamAffiliations.group_form.changed_elsewhere') }}
+              {{ t(STALE_MESSAGE_KEYS.group[outdatedKind]) }}
             </Message>
             <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pf-reload" @click="emit('reload')" />
           </div>

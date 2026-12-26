@@ -51,3 +51,30 @@ export function classifyStaleness(input: {
   if (!same) return { kind: 'target' }
   return gone.length || changed.length ? { kind: 'groups', changed, gone } : { kind: 'none' }
 }
+
+/** 同意の対象がグループそのものの照合（編集・管理画面の割当・複製・削除）。`latest` は今の一覧の行（無ければ消えた）。 */
+export function classifyGroupStaleness(seen: string, latest: object | undefined): 'none' | 'target' | 'unknown' {
+  if (!latest) return 'target'
+  if (sameGroupContent(seen, permissionGroupFingerprint(latest))) return 'none'
+  // 違いがあっても、権限が読めない応答では「変わった」と言えない。
+  return Array.isArray((latest as { permissions?: unknown }).permissions) ? 'target' : 'unknown'
+}
+
+export type StaleKind = Exclude<Staleness['kind'], 'none'>
+
+/**
+ * 照合の分類と案内文の対応（この 1 か所だけ）。確かめられていない（`unknown`）ことを「変わった」と言わない。
+ * `assignment`: メンバーの割当の置き換え／`group`: 権限グループそのもの。
+ */
+export const STALE_MESSAGE_KEYS: Readonly<Record<'assignment' | 'group', Readonly<Record<StaleKind, string>>>> = {
+  assignment: {
+    target: 'teamAffiliations.member_menu.assigned_changed',
+    groups: 'teamAffiliations.member_menu.groups_changed_reload',
+    unknown: 'teamAffiliations.member_menu.current_unknown',
+  },
+  group: {
+    target: 'teamAffiliations.group_form.changed_elsewhere',
+    groups: 'teamAffiliations.group_form.changed_elsewhere',
+    unknown: 'teamAffiliations.group_form.unverified_reload',
+  },
+}

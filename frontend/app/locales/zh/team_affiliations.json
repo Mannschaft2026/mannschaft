@@ -157,8 +157,20 @@
       "role_reverted": "由于存在无法移除的权限，已将对象角色和权限选择恢复原状。请确认",
       "input_restored": "已确认功能开放，已恢复您正在编辑的内容",
       "held_shown": "该组已拥有的权限现在可以显示，已将其加入您的选择。请确认",
+      "unverified_reload": "无法确认当前内容，因此未发送。请重新加载后再操作",
       "changed_elsewhere": "此权限组已在其他位置更改。请重新加载后再试。",
       "reload": "重新加载"
+    },
+    "group_content": {
+      "title": "“{name}”的内容",
+      "name_changed": "名称：{before} → {after}",
+      "role_changed": "对象角色：{before} → {after}",
+      "added": "新增的权限：{permissions}",
+      "removed": "移除的权限：{permissions}",
+      "current": "权限：{permissions}",
+      "none": "没有权限",
+      "unknown": "无法获取权限内容",
+      "hidden": "还包含当前未提供功能的权限（无法显示内容）"
     },
     "permission_names": {
       "CHANGE_MEMBER_ROLES": "变更成员角色",

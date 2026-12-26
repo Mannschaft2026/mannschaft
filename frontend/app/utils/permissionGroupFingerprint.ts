@@ -54,3 +54,53 @@ export function sameGroupContent(seen: string, latest: string): boolean {
 export function refreshedBaseline(previous: string, latest: string): string {
   return parse(latest)?.outOfScope === null ? previous : latest
 }
+
+export interface GroupContentChange {
+  readonly name?: readonly [string, string]
+  readonly targetRole?: readonly [string, string]
+  readonly added: readonly string[]
+  readonly removed: readonly string[]
+  /** 今の権限。応答に含まれず分からなければ null。 */
+  readonly current: readonly string[] | null
+  /** 名前を出せない権限がある（応答から隠れている・画面で出さない）。 */
+  readonly hidden: boolean
+}
+
+const contentValue = (fingerprint: Fingerprint, key: string): unknown =>
+  fingerprint.content.find(([name]) => name === key)?.[1]
+
+/**
+ * 同意の根拠に見せる内容。`previous`（前に見た内容の指紋）があれば差分も返す。範囲外の権限は、前と今の両方で
+ * 見えているときだけ差分にする（隠れていて分からなかったものを「追加」と言わない）。
+ */
+export function groupContentChange(
+  previous: string | undefined,
+  group: object,
+  hideNames: readonly string[] = [],
+): GroupContentChange {
+  const before = previous ? parse(previous) : null
+  const after = parse(permissionGroupFingerprint(group))!
+  const shown = (names: readonly string[]) => names.filter(name => !hideNames.includes(name))
+  const namesIn = (value: Fingerprint, both: boolean) =>
+    [...namesOf(contentValue(value, 'permissions')), ...(both ? value.outOfScope ?? [] : [])]
+  const known = (value: Fingerprint) => contentValue(value, 'permissionsKnown') === true
+  const current = known(after) ? namesIn(after, true) : null
+  const changedText = (key: string): readonly [string, string] | undefined => {
+    if (!before) return undefined
+    const from = String(contentValue(before, key) ?? '')
+    const to = String(contentValue(after, key) ?? '')
+    return from === to ? undefined : [from, to]
+  }
+  const comparable = !!before && known(before) && known(after)
+  const both = comparable && before.outOfScope !== null && after.outOfScope !== null
+  const earlier = comparable ? namesIn(before, both) : []
+  const later = comparable ? namesIn(after, both) : []
+  return {
+    name: changedText('name'),
+    targetRole: changedText('targetRole'),
+    added: shown(later.filter(name => !earlier.includes(name))),
+    removed: shown(earlier.filter(name => !later.includes(name))),
+    current: current && shown(current),
+    hidden: after.outOfScope === null || (current !== null && shown(current).length !== current.length),
+  }
+}

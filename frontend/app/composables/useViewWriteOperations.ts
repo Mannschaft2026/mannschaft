@@ -30,6 +30,7 @@
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { beginMemberRowWrite, resetMemberRowWrites, type MemberRow } from '~/composables/useMemberRowWrites'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
+import type { StaleKind } from '~/utils/classifyStaleBaseline'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
 import { extendedScopeRejection, useExtendedScopeView } from '~/composables/useExtendedScopeView'
 import { isClientRuntime } from '~/utils/isClientRuntime'
@@ -64,7 +65,8 @@ export const viewTargetKeys = {
 class AbandonedWriteError extends Error {}
 
 export class StaleBaselineError extends Error {
-  constructor() {
+  /** `kind` は照合の分類（案内文は `STALE_MESSAGE_KEYS`）。 */
+  constructor(readonly kind: StaleKind = 'target') {
     super('the target changed since editing started')
     this.name = 'StaleBaselineError'
   }
