@@ -19,7 +19,7 @@ import org.hibernate.annotations.ColumnDefault;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 /** 自動リマインドの通知行・購読先ごとのプッシュ配信予約。状態遷移は予約リポジトリの条件付きSQLで行う。 */
@@ -51,23 +51,27 @@ public class ConfirmableReminderPushDeliveryEntity extends UuidV7Entity {
     @Column(nullable = false, length = 16)
     private String status;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "INT UNSIGNED")
     @ColumnDefault("0")
     private int attemptCount;
 
-    @Column(nullable = false)
-    private LocalDateTime nextAttemptAt;
+    @Column(nullable = false, columnDefinition = "DATETIME(6)")
+    private Instant nextAttemptAt;
 
-    @Column(nullable = false)
-    private LocalDateTime expiresAt;
+    @Column(nullable = false, columnDefinition = "DATETIME(6)")
+    private Instant expiresAt;
 
-    private LocalDateTime leaseUntil;
+    @Column(columnDefinition = "DATETIME(6)")
+    private Instant leaseUntil;
 
+    @Column(columnDefinition = "BINARY(16)")
     private UUID claimToken;
 
-    private LocalDateTime sentAt;
+    @Column(columnDefinition = "DATETIME(6)")
+    private Instant sentAt;
 
-    private LocalDateTime finishedAt;
+    @Column(columnDefinition = "DATETIME(6)")
+    private Instant finishedAt;
 
     @Column(length = 32)
     private String failureCode;

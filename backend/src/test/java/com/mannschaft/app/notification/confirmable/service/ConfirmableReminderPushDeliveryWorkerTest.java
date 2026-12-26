@@ -160,4 +160,41 @@ class ConfirmableReminderPushDeliveryWorkerTest {
         verify(deliveries, never()).reschedule(any(), any(), any(), any());
     }
 
+    @Test
+    void sendIsSkippedWhenLeaseCannotCoverTheRequest() {
+        Claim nearlyExpired = new Claim(claim.id(), 1L, 2L, claim.claimToken(), 0,
+                claim.expiresAt(), NOW.plusSeconds(11));
+
+        worker.process(nearlyExpired);
+
+        verify(dispatch, never()).sendReminderPushOnce(any(), any());
+    }
+
+    @Test
+    void retryBackoffCapsAtOneHour() {
+        Claim repeated = new Claim(claim.id(), 1L, 2L, claim.claimToken(), 8,
+                NOW.plusSeconds(7200), claim.leaseUntil());
+        when(deliveries.isClaimActive(repeated, NOW)).thenReturn(true);
+        when(dispatch.sendReminderPushOnce(unread, subscription))
+                .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.RETRYABLE, null));
+
+        worker.process(repeated);
+
+        verify(deliveries).reschedule(repeated, NOW, NOW.plusSeconds(3600), "TRANSIENT");
+    }
+
+    @Test
+    void tenthFailedAttemptEndsTheReservation() {
+        Claim ninthFailure = new Claim(claim.id(), 1L, 2L, claim.claimToken(), 9,
+                NOW.plusSeconds(7200), claim.leaseUntil());
+        when(deliveries.isClaimActive(ninthFailure, NOW)).thenReturn(true);
+        when(dispatch.sendReminderPushOnce(unread, subscription))
+                .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.RETRYABLE, null));
+
+        worker.process(ninthFailure);
+
+        verify(deliveries).markFailed(ninthFailure, NOW, "TRANSIENT");
+        verify(deliveries, never()).reschedule(any(), any(), any(), any());
+    }
+
 }

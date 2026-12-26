@@ -26,6 +26,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -344,6 +345,51 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
         assertThat(pushDeliveries.markSkipped(retry, retryAt, "READ")).isTrue();
         assertThat(pushDeliveries.claimNext(retryAt.plusSeconds(30))).isEmpty();
         assertThat(countReminderNotifications()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("CMP-261012-2345: 確認期限と同時刻からは取得済み・未取得のどちらも送信できない")
+    void expiresAtTheConfirmationDeadline() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime deadline = now.plusHours(1).withNano(0);
+        Instant exactExpiry = deadline.atZone(ZoneId.systemDefault()).toInstant();
+        List<Long> users = seed(1, now.minusMinutes(10));
+        subscribe(users.getFirst());
+        subscribe(users.getFirst());
+        jdbc.update("UPDATE confirmable_notifications SET deadline_at = ? WHERE id = ?",
+                ConfirmableFanoutFixture.toUtcColumnValue(deadline), notificationId);
+        reminderRunner.commitReminders(notificationId, users, true, now);
+
+        Instant beforeExpiry = exactExpiry.minusMillis(1);
+        var claimed = pushDeliveries.claimNext(beforeExpiry).orElseThrow();
+        assertThat(claimed.expiresAt()).isEqualTo(exactExpiry);
+        assertThat(pushDeliveries.isClaimActive(claimed, beforeExpiry)).isTrue();
+        assertThat(pushDeliveries.isClaimActive(claimed, exactExpiry)).isFalse();
+        assertThat(pushDeliveries.claimNext(exactExpiry)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("CMP-261012-2345: 別取引が取得候補をロック中でも次の予約を取得する")
+    void skipsTheDeliveryLockedByAnotherTransaction() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> users = seed(1, now.minusMinutes(10));
+        subscribe(users.getFirst());
+        subscribe(users.getFirst());
+        reminderRunner.commitReminders(notificationId, users, true, now);
+        Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MILLIS).plusMillis(1);
+
+        TransactionTemplate competitor = new TransactionTemplate(transactionManager);
+        competitor.setIsolationLevel(TransactionTemplate.ISOLATION_READ_COMMITTED);
+        competitor.executeWithoutResult(status -> {
+            // 外側の取引のロックを保持したまま、REQUIRES_NEW の別接続が次の予約を取得する。
+            Long lockedSubscription = jdbc.queryForObject("""
+                    SELECT subscription_id FROM confirmable_reminder_push_deliveries
+                     WHERE status = 'PENDING'
+                     ORDER BY next_attempt_at, id LIMIT 1 FOR UPDATE
+                    """, Long.class);
+            assertThat(pushDeliveries.claimNext(claimedAt).orElseThrow().subscriptionId()).isNotEqualTo(lockedSubscription);
+        });
+        assertThat(pushDeliveries.claimNext(claimedAt)).isPresent();
     }
 
     private int countPushReservations() {
