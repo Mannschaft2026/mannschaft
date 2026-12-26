@@ -92,7 +92,7 @@ async function submit() {
       notification.success(t('todo_page.notice.updated'))
     } else {
       await todoApi.createTodo(props.scopeType, props.scopeId, body)
-      notification.success(t('todo.create.create_success'))
+      notification.success(t('todo_page.notice.created'))
     }
     emit('saved')
     close()
@@ -121,7 +121,7 @@ function close() {
 <template>
   <Dialog
     :visible="visible"
-    :header="isEdit ? $t('todo_page.edit_title') : $t('todo.create.dialog_title')"
+    :header="isEdit ? $t('todo_page.edit_title') : $t('todo_page.create_title')"
     :style="{ width: '500px' }"
     modal
     @update:visible="close"
@@ -135,7 +135,7 @@ function close() {
           v-model="form.title"
           class="w-full"
           :class="{ 'p-invalid': fieldErrors.title }"
-          :placeholder="$t('todo.create.title_placeholder')"
+          :placeholder="$t('todo_page.title_placeholder')"
         />
         <small v-if="fieldErrors.title" class="text-red-500">{{ fieldErrors.title }}</small>
       </div>

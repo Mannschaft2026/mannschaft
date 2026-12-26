@@ -25,7 +25,7 @@
       "COMPLETED": "已完成"
     },
     "group": {
-      "overdue": "已逾期",
+      "overdue": "已过期",
       "today": "今天",
       "week": "本周",
       "later": "以后",
@@ -44,7 +44,8 @@
       "status_change_failed": "更改状态失败",
       "status_update_failed": "更新状态失败",
       "bulk_failed": "批量更改失败",
-      "delete_from_detail": "请在待办详情页删除团队或组织的待办"
+      "delete_from_detail": "请在待办详情页删除团队或组织的待办",
+      "created": "已创建待办"
     },
     "comment": {
       "title": "评论",
@@ -55,6 +56,9 @@
       "delete_confirm": "确定要删除此评论吗？",
       "deleted": "已删除评论",
       "delete_failed": "删除评论失败"
-    }
+    },
+    "create_title": "创建待办",
+    "title_placeholder": "待办标题",
+    "filter_all_priority": "全部"
   }
 }

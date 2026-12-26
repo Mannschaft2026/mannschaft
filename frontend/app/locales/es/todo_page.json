@@ -43,8 +43,9 @@
       "status_changed": "Estado cambiado",
       "status_change_failed": "No se pudo cambiar el estado",
       "status_update_failed": "No se pudo actualizar el estado",
-      "bulk_failed": "No se pudo realizar el cambio masivo",
-      "delete_from_detail": "Elimina los TODO de equipos y organizaciones desde su página de detalles"
+      "bulk_failed": "No se pudo realizar el cambio en lote",
+      "delete_from_detail": "Elimina los TODO de equipos y organizaciones desde su página de detalles",
+      "created": "TODO creado"
     },
     "comment": {
       "title": "Comentarios",
@@ -55,6 +56,9 @@
       "delete_confirm": "¿Eliminar este comentario?",
       "deleted": "Comentario eliminado",
       "delete_failed": "No se pudo eliminar el comentario"
-    }
+    },
+    "create_title": "Crear TODO",
+    "title_placeholder": "Título del TODO",
+    "filter_all_priority": "Todas"
   }
 }

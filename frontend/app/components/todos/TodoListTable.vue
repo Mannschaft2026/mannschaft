@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { createLatestGuard } from '~/utils/latestRequest'
-import dayjs from 'dayjs'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
@@ -18,9 +18,8 @@ const emit = defineEmits<{
 const todoApi = useTodoApi()
 const notification = useNotification()
 const { showUndoToast } = useUndoToast()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { markIfDenied } = useScopeNotFound()
-const { userTimezone } = useDatetime()
 const confirm = useConfirm()
 
 /** 一括変更 API の1回の上限（BE の TodoStatusService.MAX_BULK_SIZE と揃える） */
@@ -88,7 +87,7 @@ const statusOptions = computed(() => [
 
 const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT']
 const priorityOptions = computed(() => [
-  { label: t('todo_page.filter_all'), value: '' },
+  { label: t('todo_page.filter_all_priority'), value: '' },
   ...PRIORITIES.map(value => ({ label: t(`todo.priorityValue.${value}`), value })),
 ])
 
@@ -256,11 +255,6 @@ function isOverdue(todo: Todo): boolean {
   )
 }
 
-function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—'
-  return dayjs.tz(dateStr, userTimezone.value).format('YYYY/MM/DD')
-}
-
 watch([statusFilter, priorityFilter, sortType], () => {
   page.value = 0
   loadTodos()
@@ -393,7 +387,7 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
       <Column header-class="whitespace-nowrap" :header="$t('todo.field.dueDate')" field="schedule.dueDate" style="width: 120px">
         <template #body="{ data }">
           <span :class="{ 'font-semibold text-red-500': isOverdue(data) }">
-            {{ formatDate(data.schedule?.dueDate) }}
+            {{ formatNumericLocalDate(data.schedule?.dueDate, locale) || '—' }}
           </span>
         </template>
       </Column>

@@ -203,7 +203,7 @@ onMounted(async () => {
     </div>
 
     <!-- メタ情報 -->
-    <div class="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+    <div class="mb-6 grid grid-cols-1 gap-4 min-[400px]:grid-cols-2 md:grid-cols-4">
       <div class="rounded-lg border border-surface-400 p-3 dark:border-surface-600">
         <p class="text-xs text-surface-500">{{ t('todo.field.status') }}</p>
         <div class="mt-1">

@@ -44,7 +44,8 @@
       "status_change_failed": "Failed to change the status",
       "status_update_failed": "Failed to update the status",
       "bulk_failed": "Bulk change failed",
-      "delete_from_detail": "Delete team and organization TODOs from their detail page"
+      "delete_from_detail": "Delete team and organization TODOs from their detail page",
+      "created": "TODO created"
     },
     "comment": {
       "title": "Comments",
@@ -55,6 +56,9 @@
       "delete_confirm": "Delete this comment?",
       "deleted": "Comment deleted",
       "delete_failed": "Failed to delete the comment"
-    }
+    },
+    "create_title": "Create TODO",
+    "title_placeholder": "TODO title",
+    "filter_all_priority": "All"
   }
 }

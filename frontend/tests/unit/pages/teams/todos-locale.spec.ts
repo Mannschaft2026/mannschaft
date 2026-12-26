@@ -12,7 +12,12 @@ import { createI18n } from 'vue-i18n'
 import MyTodos from '~/pages/todos/index.vue'
 import TeamTodos from '~/pages/teams/[slug]/todos/index.vue'
 import OrgTodos from '~/pages/organizations/[slug]/todos/index.vue'
+import TodoHandoffTimeline from '~/components/todo/TodoHandoffTimeline.vue'
 import TodoSharedMemo from '~/components/todo/TodoSharedMemo.vue'
+import TodoListView from '~/components/todo/TodoListView.vue'
+import TodoStatusLabelManagement from '~/components/todo/TodoStatusLabelManagement.vue'
+import TeamTodo from '~/pages/teams/[slug]/todos/[todoId].vue'
+import OrgTodo from '~/pages/organizations/[slug]/todos/[todoId].vue'
 import TodoComments from '~/components/todos/TodoComments.vue'
 import TodoForm from '~/components/todos/TodoForm.vue'
 import TodoListTable from '~/components/todos/TodoListTable.vue'
@@ -35,13 +40,13 @@ const api = vi.hoisted(() => new Proxy({} as Record<string, Mock<(...args: unkno
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const pick = vi.hoisted(() => (names: string[]) => Object.fromEntries(names.map(n => [n, (...a: unknown[]) => api[n]!(...a)])))
 
-mockNuxtImport('useRoute', () => () => ({ params: { slug: 's' }, query: {}, path: '/' }))
+mockNuxtImport('useRoute', () => () => ({ params: { slug: 's', todoId: '1' }, query: {}, path: '/' }))
 mockNuxtImport('useRouter', () => () => ({ push: vi.fn(), back: vi.fn() }))
 mockNuxtImport('useNotification', () => () => notify)
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn(), getFieldErrors: () => ({}) }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: ref(true), isAdminOrDeputy: ref(true), isMember: ref(true), loadPermissions: vi.fn() }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
-mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, userTimezone: ref('Asia/Tokyo') }))
+mockNuxtImport('useDatetime', () => () => ({ formatDate: (v: string) => v, formatDateTime: (v: string) => v, userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 1 } }))
 mockNuxtImport('useUndoToast', () => () => ({ showUndoToast: vi.fn() }))
 mockNuxtImport('useConfirm', () => () => ({ require: vi.fn(), close: vi.fn() }))
@@ -49,10 +54,11 @@ mockNuxtImport('useHolidays', () => () => ({ getHoliday: () => null }))
 mockNuxtImport('useTeamStore', () => () => ({ myTeams: [{ id: 't1', name: 'Reds' }], fetchMyTeams: vi.fn() }))
 mockNuxtImport('useOrganizationStore', () => () => ({ myOrganizations: [{ id: 'o1', name: 'Club' }], fetchMyOrganizations: vi.fn() }))
 mockNuxtImport('useTodoGantt', () => () => pick(['getPersonalGanttTodos', 'getGanttTodos']))
+mockNuxtImport('useTodoProgress', () => () => pick(['updateProgress', 'updateProgressMode']))
 mockNuxtImport('useTodoMemo', () => () => pick(['getSharedMemos']))
 mockNuxtImport('useTodoStatusLabelApi', () => () => pick(['listLabels']))
 mockNuxtImport('useTodoApi', () => () => pick(['getMyTodos', 'listTodos', 'getTodo', 'createTodo', 'updateTodo', 'changeTodoStatus', 'changeTodoStatusById', 'bulkChangeTodoStatus',
-  'getComments', 'addComment', 'updateComment', 'deleteComment']))
+  'getHandoffHistory', 'getComments', 'addComment', 'updateComment', 'deleteComment']))
 
 type Tree = { [key: string]: string | Tree }
 const locales = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
@@ -78,7 +84,7 @@ const passthrough = (name: string) => defineComponent({
     'onClick': attrs.onClick,
   }, [slots.default?.(), slots.footer?.()]),
 })
-const NAMES = ['PageHeader', 'Button', 'Tag', 'Avatar', 'Dialog', 'InputText', 'Textarea', 'Select', 'SelectButton', 'DatePicker', 'PageLoading', 'Skeleton', 'ProgressBar', 'Popover',
+const NAMES = ['PageHeader', 'Button', 'Tag', 'Avatar', 'Dialog', 'InputText', 'Textarea', 'Select', 'SelectButton', 'DatePicker', 'PageLoading', 'Skeleton', 'ProgressBar', 'SectionCard', 'ColorPicker', 'InputNumber', 'TodoHandoffDialog', 'TodoProgressControl', 'TodoPersonalMemo',
   'DashboardEmptyState', 'DashboardErrorState', 'DashboardWidgetCard', 'NuxtLink', 'TodoCreateDialog']
 /** 列見出しと、行ごとの本文スロットを描く表。 */
 const DataTable = defineComponent({
@@ -96,12 +102,14 @@ const Column = defineComponent({
   },
 })
 
+const Popover = defineComponent({ name: 'PopoverStub', setup: (_, { slots, expose }) => { expose({ show: () => {}, hide: () => {} }); return () => h('div', { class: 'popover' }, slots.default?.()) } })
+
 const i18nFor = (locale: Locale) => createI18n({ legacy: false, locale, fallbackLocale: false, missingWarn: false, messages: messages as never })
 async function render(component: Parameters<typeof mount>[0], locale: Locale, props: Record<string, unknown> = {}) {
   const i18n = i18nFor(locale)
   const wrapper = mount(component, {
     props,
-    global: { plugins: [i18n], directives: { tooltip: {} }, stubs: { ...Object.fromEntries(NAMES.map(n => [n, passthrough(n)])), DataTable, Column } },
+    global: { plugins: [i18n], directives: { tooltip: {} }, stubs: { ...Object.fromEntries(NAMES.map(n => [n, passthrough(n)])), DataTable, Column, Popover } },
   })
   await flushPromises()
   assertClean(wrapper, locale)
@@ -111,7 +119,7 @@ async function render(component: Parameters<typeof mount>[0], locale: Locale, pr
 function assertClean(wrapper: ReturnType<typeof mount>, locale: Locale) {
   const html = wrapper.html().replace(/<!--[\s\S]*?-->/g, '')
   expect(html).not.toMatch(/\b(?:todo_page|todo|button)\.[a-zA-Z_]+/)
-  if (locale !== 'ja') expect(html).not.toMatch(/[ぁ-んァ-ヶ]/)
+  if (locale !== 'ja') expect(html).not.toMatch(locale === 'zh' ? /[ぁ-んァ-ヶ]/ : /[ぁ-んァ-ヶ一-龠]/)
 }
 type Wrapper = Awaited<ReturnType<typeof render>>['wrapper']
 
@@ -176,12 +184,13 @@ describe.each(locales)('TODO（%s）', (locale) => {
   })
 
   it('一覧の列見出し・絞り込み・優先度', async () => {
-    api.listTodos!.mockResolvedValue({ data: [...PRIORITIES, 'NEW_CODE'].map((priority, i) => my(i + 1, { priority })), meta: { total: 5 } })
+    api.listTodos!.mockResolvedValue({ data: [...PRIORITIES, 'NEW_CODE'].map((priority, i) => my(i + 1, { priority, schedule: { dueDate: '2026-12-26' } })), meta: { total: 5 } })
     const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, canEdit: true, canDelete: true })
     expect(attr(wrapper, 'column')).toEqual([...['title', 'status', 'priority', 'dueDate'].map(k => c(`todo.field.${k}`)), p('actions')])
     expect(options(wrapper, 0)).toEqual([[p('filter_all'), ''], ...STATUSES.map(v => [p(`status.${v}`), v])])
-    expect(options(wrapper, 1)).toEqual([[p('filter_all'), ''], ...priorities])
+    expect(options(wrapper, 1)).toEqual([[p('filter_all_priority'), ''], ...priorities])
     expect(wrapper.findAll('[data-stub="Tag"]').map(t => t.attributes('data-value'))).toEqual([...priorities.map(x => x[0]), 'NEW_CODE'])
+    expect(wrapper.text()).toContain({ ja: '2026/12/26', en: '12/26/2026', zh: '2026/12/26', ko: '2026. 12. 26.', es: '26/12/2026', de: '26.12.2026' }[locale])
   })
 
   it('一覧の状態変更と一括変更の通知', async () => {
@@ -215,20 +224,46 @@ describe.each(locales)('TODO（%s）', (locale) => {
     api.listLabels!.mockResolvedValue({ data: labels })
     const { wrapper } = await render(TodoStatusLabelSelect, locale, { scopeType: 'TEAM', scopeId: 's', modelValue: 1 })
     expect((wrapper.findComponent({ name: 'Select' }).vm.$attrs.options as { name: string }[]).map(o => o.name)).toEqual(names)
+    api.getHandoffHistory!.mockResolvedValue({ data: [{ id: 1, createdAt: '', fromUser: { displayName: 'A' }, toAssignees: [], message: null, previousStatusLabel: { ...labels[0], deleted: false }, newStatusLabel: { ...labels[3], deleted: false } }] })
+    const history = (await render(TodoHandoffTimeline, locale, { ...SCOPE, todoId: 1 })).wrapper
+    expect(history.findAll('.rounded-md').map(x => x.text())).toEqual([names[0], 'Mine'])
+    api.listLabels!.mockResolvedValue({ data: labels.map(l => ({ ...l, isSystemDefault: l.id !== 40 })) })
+    const management = (await render(TodoStatusLabelManagement, locale, { scope: 'me', canEdit: false })).wrapper
+    names.forEach((name, i) => expect(management.findAll('p.font-medium')[i]!.text()).toContain(name))
+    const list = { listGroups: [{ key: 'x', label: 'x', icon: '', color: '', headerBg: '', todos: [my(1)] }], scopeDisplayName: () => 'x', scopeColor: () => '', formatDate: () => '', isOverdue: () => false }
+    const view = (await render(TodoListView, locale, list)).wrapper
+    await click(view, `button[title="${c('todo.list.changeLabelHint')}"]`)
+    expect(view.findAll('.popover button').map(b => b.text())).toEqual(names)
+  })
+
+  it.each([['チーム', TeamTodo], ['組織', OrgTodo]])('%sの詳細で、状態変更の確認文と通知に訳した名前を出す', async (_, page) => {
+    const label = (id: number, bucket: string, name: string) => ({ id, bucket, name, color: null })
+    api.getTodo!.mockResolvedValue({ data: { ...my(1), statusLabel: label(1, 'OPEN', '未着手') } })
+    api.listLabels!.mockResolvedValue({ data: [label(1, 'OPEN', '未着手'), label(3, 'COMPLETED', '完了')] })
+    const { wrapper } = await render(page, locale)
+    await setModel(wrapper, 'Select', 3)
+    // 確認ダイアログの実行ボタンと訳が同じ言語があるので、先頭（適用ボタン）を押す
+    await wrapper.find(`[data-label="${c('todo.statusChange.applyButton')}"]`).trigger('click')
+    await flushPromises()
+    const [from, to] = ['OPEN', 'COMPLETED'].map(v => c(`todo.statusLabel.bucket.${v}`))
+    expect(wrapper.text()).toContain(text(locale, 'todo.statusChange.confirmBody', { from: from!, to: to! }))
+    api.getTodo!.mockResolvedValue({ data: { ...my(1), statusLabel: label(3, 'COMPLETED', '完了') } })
+    await click(wrapper, `[data-label="${c('todo.statusChange.confirmButton')}"]`)
+    expect(last('success')).toBe(text(locale, 'todo.statusChange.success', { name: to! }))
   })
 
   it('作成フォームの欄と通知', async () => {
     const { wrapper } = await render(TodoForm, locale, { ...SCOPE, visible: true })
-    expect(attr(wrapper, 'header')).toEqual([c('todo.create.dialog_title')])
+    expect(attr(wrapper, 'header')).toEqual([p('create_title')])
     expect(wrapper.findAll('label').map(l => squash(l.text()))).toEqual([`${c('todo.field.title')} *`, ...['description', 'priority', 'dueDate'].map(k => c(`todo.field.${k}`))])
-    expect(attr(wrapper, 'placeholder')).toEqual([c('todo.create.title_placeholder'), p('description_placeholder')])
+    expect(attr(wrapper, 'placeholder')).toEqual([p('title_placeholder'), p('description_placeholder')])
     expect(options(wrapper)).toEqual(priorities)
     expect(attr(wrapper, 'label')).toEqual([c('button.cancel'), c('button.create')])
     await click(wrapper, '[data-testid="team-todo-form-submit"]')
     expect(wrapper.find('small').text()).toBe(p('title_required'))
     await setModel(wrapper, 'InputText', 'A')
     await click(wrapper, '[data-testid="team-todo-form-submit"]')
-    expect(last('success')).toBe(c('todo.create.create_success'))
+    expect(last('success')).toBe(p('notice.created'))
   })
 
   it('編集フォームの見出しと通知', async () => {
@@ -345,6 +380,10 @@ it('日本語の文言は変更前と同じ', () => {
     empty: 'TODOはありません',
     actions: '操作',
     filter_all: '全て',
+    filter_all_priority: '全て',
+    create_title: 'TODOを作成',
+    title_placeholder: 'TODOのタイトル',
+    'notice.created': 'TODOを作成しました',
     description_placeholder: '詳細な説明（任意）',
     title_required: 'タイトルは必須です',
     'scope.all': 'すべて',
@@ -379,7 +418,7 @@ it('日本語の文言は変更前と同じ', () => {
     'comment.deleted': 'コメントを削除しました',
     'comment.delete_failed': 'コメントの削除に失敗しました',
   })
-  expect(['todo.create.dialog_title', 'todo.create.title_placeholder', 'todo.create.create_success', 'todo.field.title', 'todo.field.description', 'todo.field.status', 'todo.field.priority', 'todo.field.dueDate',
+  expect(['todo.field.title', 'todo.field.description', 'todo.field.status', 'todo.field.priority', 'todo.field.dueDate',
     ...PRIORITIES.map(v => `todo.priorityValue.${v}`), 'button.save', 'button.cancel', 'button.create', 'button.update'].map(k => text('ja', k))).toEqual(
-    ['TODOを作成', 'TODOのタイトル', 'TODOを作成しました', 'タイトル', '説明', 'ステータス', '優先度', '期限', '低', '中', '高', '緊急', '保存', 'キャンセル', '作成', '更新'])
+    ['タイトル', '説明', 'ステータス', '優先度', '期限', '低', '中', '高', '緊急', '保存', 'キャンセル', '作成', '更新'])
 })

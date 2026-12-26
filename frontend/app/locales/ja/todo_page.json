@@ -44,7 +44,8 @@
       "status_change_failed": "ステータス変更に失敗しました",
       "status_update_failed": "ステータスの更新に失敗しました",
       "bulk_failed": "一括変更に失敗しました",
-      "delete_from_detail": "チーム・組織TODOの削除はTODO詳細画面から行ってください"
+      "delete_from_detail": "チーム・組織TODOの削除はTODO詳細画面から行ってください",
+      "created": "TODOを作成しました"
     },
     "comment": {
       "title": "コメント",
@@ -55,6 +56,9 @@
       "delete_confirm": "このコメントを削除しますか？",
       "deleted": "コメントを削除しました",
       "delete_failed": "コメントの削除に失敗しました"
-    }
+    },
+    "create_title": "TODOを作成",
+    "title_placeholder": "TODOのタイトル",
+    "filter_all_priority": "全て"
   }
 }

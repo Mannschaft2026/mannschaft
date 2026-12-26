@@ -44,7 +44,8 @@
       "status_change_failed": "Status konnte nicht geändert werden",
       "status_update_failed": "Status konnte nicht aktualisiert werden",
       "bulk_failed": "Sammeländerung fehlgeschlagen",
-      "delete_from_detail": "TODOs von Teams und Organisationen bitte auf der Detailseite löschen"
+      "delete_from_detail": "TODOs von Teams und Organisationen bitte auf der Detailseite löschen",
+      "created": "TODO erstellt"
     },
     "comment": {
       "title": "Kommentare",
@@ -55,6 +56,9 @@
       "delete_confirm": "Diesen Kommentar löschen?",
       "deleted": "Kommentar gelöscht",
       "delete_failed": "Kommentar konnte nicht gelöscht werden"
-    }
+    },
+    "create_title": "TODO erstellen",
+    "title_placeholder": "TODO-Titel",
+    "filter_all_priority": "Alle"
   }
 }
