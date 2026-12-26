@@ -109,6 +109,7 @@
       "diff_add": "Hinzufügen: {groups}",
       "diff_remove": "Entfernen: {groups}",
       "assigned_changed": "Die Zuweisung dieses Mitglieds wurde aktualisiert. Bitte neu laden und die Änderungen erneut vornehmen",
+      "groups_changed_reload": "Die ausgewählten Gruppen haben sich geändert. Laden Sie neu, um nur die geänderten erneut auszuwählen",
       "removed_groups": "Gelöschte Gruppen wurden aus der Auswahl entfernt: {groups}",
       "changed_groups": "Diese Gruppen wurden geändert: {groups}. Bitte prüfen und erneut auswählen",
       "unassignable_groups": "Diese Gruppen wurden geändert und können nicht mehr zugewiesen werden. Die Auswahl wurde aufgehoben: {groups}",

@@ -109,6 +109,7 @@
       "diff_add": "추가: {groups}",
       "diff_remove": "삭제: {groups}",
       "assigned_changed": "이 멤버의 할당이 변경되었습니다. 다시 불러온 후 다시 조작해 주세요",
+      "groups_changed_reload": "선택한 그룹의 내용이 변경되었습니다. 다시 불러오면 변경된 부분만 다시 선택할 수 있습니다",
       "removed_groups": "삭제된 그룹을 선택에서 제외했습니다: {groups}",
       "changed_groups": "내용이 변경된 그룹이 있습니다: {groups}. 내용을 확인한 후 다시 선택해 주세요",
       "unassignable_groups": "내용이 변경되어 할당할 수 없게 된 그룹은 선택을 해제했습니다: {groups}",

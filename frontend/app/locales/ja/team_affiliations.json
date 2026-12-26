@@ -109,6 +109,7 @@
       "diff_add": "追加: {groups}",
       "diff_remove": "削除: {groups}",
       "assigned_changed": "メンバーの割当が更新されました。読み込み直してからもう一度操作してください",
+      "groups_changed_reload": "選んだグループの内容が変わりました。読み込み直すと、変わった分だけを選び直せます",
       "removed_groups": "削除されたグループを選択から外しました: {groups}",
       "changed_groups": "内容が変わったグループがあります: {groups}。内容を確認して、もう一度選び直してください",
       "unassignable_groups": "内容が変わって割り当てできなくなったグループは、選択を取り消しました: {groups}",

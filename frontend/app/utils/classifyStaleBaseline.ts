@@ -1,0 +1,49 @@
+/**
+ * 保存直前の照合で見つかった前提の食い違いの分類（陣 A4-7 T8a。CMP-261217-2355）。「照合して送らない（`outdated`）」
+ * 経路はすべてこれで判定し、画面は結果の `kind` だけで扱いを分ける。
+ *
+ * - `none`: 食い違いなし。送ってよい。
+ * - `target`: 書き換える対象そのもの（割当・ロール、編集中のグループ）が変わった。入力を捨てて基準を取り直す。
+ * - `groups`: 対象は同じで、同意の根拠にしたグループの定義が変わった（`changed`）か、グループが消えた・見えなくなった
+ *   （`gone`）。入力を持ち越し、変わった分だけを選び直し、消えた分だけを外す。
+ * - `unknown`: 対象の今の値が読めず判別できない。入力を持ち越し、読めた時点で全体を見直してもらう。
+ */
+import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+
+export type Staleness =
+  | { readonly kind: 'none' | 'target' | 'unknown' }
+  | { readonly kind: 'groups', readonly changed: number[], readonly gone: number[] }
+
+/** 割当の置き換えの対象（ロールと割当の中身）。割当が分からなければ `?`。 */
+export function assignmentKey(roleName: string, ids: readonly number[] | null | undefined): string {
+  return `${roleName}:${ids ? [...ids].sort((a, b) => a - b).join(',') : '?'}`
+}
+
+/** `assignmentKey` から、消えたグループを除く（グループの削除に伴う割当の減少は、割当の変更とは数えない）。 */
+export function withoutGroups(key: string, gone: ReadonlySet<number>): string {
+  const at = key.lastIndexOf(':')
+  const ids = key.slice(at + 1)
+  if (ids === '?') return key
+  return assignmentKey(key.slice(0, at), ids.split(',').filter(Boolean).map(Number).filter(id => !gone.has(id)))
+}
+
+export function classifyStaleness(input: {
+  /** 書き換える対象の、見た値と今の値（今の値が読めなければ null）。`gone` は消えたグループ。 */
+  target: (gone: ReadonlySet<number>) => { seen: string | null, latest: string | null }
+  /** 同意の根拠にしたグループ（ID と、見た内容の指紋）。 */
+  seenGroups?: ReadonlyArray<readonly [number, string | undefined]>
+  latestGroups?: ReadonlyArray<{ id: number }>
+}): Staleness {
+  const latest = new Map((input.latestGroups ?? []).map(group => [group.id, group]))
+  const gone: number[] = []
+  const changed: number[] = []
+  for (const [id, seen] of input.seenGroups ?? []) {
+    const now = latest.get(id)
+    if (!now) gone.push(id)
+    else if (permissionGroupFingerprint(now) !== seen) changed.push(id)
+  }
+  const target = input.target(new Set(gone))
+  if (target.latest === null) return { kind: 'unknown' }
+  if (target.seen !== target.latest) return { kind: 'target' }
+  return gone.length || changed.length ? { kind: 'groups', changed, gone } : { kind: 'none' }
+}

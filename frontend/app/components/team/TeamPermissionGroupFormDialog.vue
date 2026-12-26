@@ -9,6 +9,7 @@ import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import TeamDialogLoadError from '~/components/team/TeamDialogLoadError.vue'
 import { permissionLabel } from '~/utils/permissionLabel'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
+import { classifyStaleness } from '~/utils/classifyStaleBaseline'
 import { OUT_OF_SCOPE_PERMISSION_NAMES } from '~/constants/permissionExtendedScope.generated'
 
 /**
@@ -504,7 +505,9 @@ async function save() {
     // 表示版が違えば内容を比べられない。送るまでに開閉が戻ると BE の照合を通ってしまうので、ここで止める。
     if (latest.view !== view) throw new ViewMismatchError()
     const found = latest.data.data.find(group => group.id === id)
-    if (!found || permissionGroupFingerprint(found) !== started) throw new StaleBaselineError()
+    // 全置換する対象そのものなので、定義の変更も消失も `target`（入力を捨てて読み込み直す）。
+    const staleness = classifyStaleness({ target: () => ({ seen: started, latest: found ? permissionGroupFingerprint(found) : '' }) })
+    if (staleness.kind !== 'none') throw new StaleBaselineError()
   }
   await whileSaving(() => writes.run({
     target,

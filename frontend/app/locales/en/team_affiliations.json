@@ -109,6 +109,7 @@
       "diff_add": "Add: {groups}",
       "diff_remove": "Remove: {groups}",
       "assigned_changed": "This member's assignment has been updated. Reload and make your changes again",
+      "groups_changed_reload": "The selected groups have changed. Reload to reselect only the ones that changed",
       "removed_groups": "Deleted groups were removed from the selection: {groups}",
       "changed_groups": "These groups have changed: {groups}. Check them and select again",
       "unassignable_groups": "These groups changed and can no longer be assigned, so they were deselected: {groups}",

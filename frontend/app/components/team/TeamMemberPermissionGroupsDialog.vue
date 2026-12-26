@@ -10,6 +10,7 @@ import { useDialogDismissal } from '~/composables/useDialogDismissal'
 import { isMemberRowWriting, type MemberRow } from '~/composables/useMemberRowWrites'
 import { permissionGroupFingerprint } from '~/utils/permissionGroupFingerprint'
 import { isTransientLoadError } from '~/utils/loadError'
+import { assignmentKey, classifyStaleness, withoutGroups, type Staleness } from '~/utils/classifyStaleBaseline'
 
 /**
  * F01.2.1 8-D — メンバー一覧の操作メニュー「権限グループ」ダイアログ（設計書 §3.2・AC-P03〜P05）。
@@ -297,17 +298,18 @@ interface Intent {
 let carried: Intent | null = null
 /** 画面の選択が、分かっている割当を基準にしている（このとき退避分の正は画面の選択）。 */
 let screenSelection = false
-/** 送る直前の照合で割当が分からなかった。 */
-let unverified = false
+/** 送る直前の照合で見つかった食い違い（照合で止まっていなければ null）。 */
+const staleness = shallowRef<Staleness | null>(null)
 /** 書き込みの結末がこの取り直しを知らせ済み（外した分があっても重ねて知らせない。画面内の表示は出る）。 */
 let quiet = false
 function releaseCarried(_reason: 'reconciled' | 'discarded-by-user' | 'write-outcome') {
   carried = null
 }
 function captureIntent(): Intent | null {
-  // 別の場所の変更を表示済み（`outdated`）なら、読み込み直しは利用者が入力を捨てる操作になる。
-  // 照合で割当が分からなかっただけ（`unverified`）の場合は、捨てる操作ではない。
-  if (baselineKey === null || (outdated.value && !unverified) || !(changed.value || unconfirmed.value.size > 0)) return null
+  // 割当そのものの変更を表示済み（`outdated`）なら、読み込み直しは利用者が入力を捨てる操作になる。
+  // 照合で止まった理由がグループの定義・削除だけか、判別できない場合は、入力を持ち越す。
+  const discards = outdated.value && (staleness.value === null || staleness.value.kind === 'target')
+  if (baselineKey === null || discards || !(changed.value || unconfirmed.value.size > 0)) return null
   return { basis: baselineKey, add: added.value, remove: removed.value, unconfirmed: [...unconfirmed.value] }
 }
 /** 利用者が入力を捨てた（閉じた・別の相手を開いた）。 */
@@ -321,21 +323,25 @@ function forgetInput() {
   outdated.value = false
   baselineKey = null
   screenSelection = false
-  unverified = false
+  staleness.value = null
 }
 /** 照合の結果。前提が 1 つでも分からなければ `unknown`（不一致とは扱わない）。 */
 type Match = 'match' | 'mismatch' | 'unknown'
-function matchBasis(intent: Intent, basisKnown: boolean): Match {
+function matchBasis(intent: Intent, basisKnown: boolean, gone: ReadonlySet<number>): Match {
   // 対象の行が取れない・割当が返らない・一覧に無い割当がある間は、現在の割当が分からない。
-  if (!basisKnown || unknownIds.value) return 'unknown'
-  return intent.basis === baselineKey ? 'match' : 'mismatch'
+  if (!basisKnown || unknownIds.value || baselineKey === null) return 'unknown'
+  return withoutGroups(intent.basis, gone) === withoutGroups(baselineKey, gone) ? 'match' : 'mismatch'
 }
 /**
  * 取り直した一覧に、残せる選択を戻す。使えなくなった分は戻さず、1 回だけ知らせる。
  * 内容が変わった分は、続く `invalidateChanged` が取り消して再確認を求める。
  */
 function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[], basisKnown: boolean) {
-  const match = matchBasis(intent, basisKnown)
+  // 選んでいた・付いていたグループのうち、一覧から消えた分。
+  const listedIds = new Set(latestGroups.map(g => g.id))
+  const basisIds = (intent.basis.slice(intent.basis.lastIndexOf(':') + 1).match(/\d+/g) ?? []).map(Number)
+  const removedByOthers = new Set([...basisIds, ...intent.add, ...intent.remove].filter(id => !listedIds.has(id)))
+  const match = matchBasis(intent, basisKnown, removedByOthers)
   if (match === 'unknown') return
   releaseCarried('reconciled')
   if (match === 'mismatch') {
@@ -344,16 +350,17 @@ function restoreIntent(intent: Intent, latestGroups: TeamPermissionGroup[], basi
   }
   const next = new Set(selected.value)
   const reverted = new Set(intent.unconfirmed.filter(id => latestGroups.some(g => g.id === id)))
-  const gone: string[] = []
-  let dropped = false
+  const gone = [...removedByOthers].map(id => agreedNames.get(id) ?? String(id))
+  let dropped = gone.length > 0
+  // 消えた分は一度だけ知らせる（次の取り直しでは、同意の基準に残さない）。
+  for (const id of removedByOthers) {
+    agreed.delete(id)
+    agreedNames.delete(id)
+  }
   for (const id of [...intent.add, ...intent.remove]) {
     const group = latestGroups.find(g => g.id === id)
     const adding = intent.add.includes(id)
-    if (!group) {
-      gone.push(agreedNames.get(id) ?? String(id))
-      dropped = true
-      continue
-    }
+    if (!group) continue
     if (agreed.get(id) !== permissionGroupFingerprint(group)) dropped = true
     if (adding && isDisabled(group)) {
       reverted.add(id)
@@ -392,7 +399,7 @@ function load({ parentNotified = false, withRow = false } = {}): Promise<ReloadR
 
 /** 親の一覧の更新・送る直前の照合と比べる、選択の前提（ロールと割当の中身。割当が分からなければ `?`）。 */
 const baselineOf = (roleName: string, groupsOfMember: { id: number }[] | null | undefined) =>
-  `${roleName}:${groupsOfMember ? groupsOfMember.map(g => g.id).sort((a, b) => a - b).join(',') : '?'}`
+  assignmentKey(roleName, groupsOfMember?.map(g => g.id))
 /** いま基準にしている割当の中身（読み込み中は、開いたときに親が渡した値）。 */
 let baselineKey: string | null = null
 /** 操作した後で親の割当が変わった（保存を止める）。 */
@@ -407,7 +414,7 @@ async function fetchGroups(parentNotified: boolean, withRow: boolean): Promise<R
   selected.value = new Set()
   current.value = new Set()
   screenSelection = false
-  unverified = false
+  staleness.value = null
   unknownIds.value = false
   unconfirmed.value = new Set()
   outdated.value = false
@@ -748,15 +755,16 @@ async function save() {
       if (list.view !== savedView) throw new ViewMismatchError()
       roleChanged = row && row.roleName !== context.roleName ? row : null
       const latestGroups = list.data.data as TeamPermissionGroup[]
-      const unchanged = ([id, seen]: readonly [number, string | undefined]) => {
-        const now = latestGroups.find(g => g.id === id)
-        return !!now && permissionGroupFingerprint(now) === seen
-      }
-      // 対象の行・割当が取れなければ一致も不一致も判定できない。送らずに読み込み直しを案内し、選択は判定できるまで持つ。
-      if (!row?.permissionGroups) unverified = true
-      if (!row?.permissionGroups || baselineOf(row.roleName, row.permissionGroups) !== started || !consented.every(unchanged)) {
-        throw new StaleBaselineError()
-      }
+      // 対象の行・割当が取れなければ一致も不一致も判定できない（`unknown`）。送らずに読み込み直しを案内する。
+      staleness.value = classifyStaleness({
+        target: gone => ({
+          seen: started === null ? null : withoutGroups(started, gone),
+          latest: row?.permissionGroups ? withoutGroups(baselineOf(row.roleName, row.permissionGroups), gone) : null,
+        }),
+        seenGroups: consented,
+        latestGroups,
+      })
+      if (staleness.value.kind !== 'none') throw new StaleBaselineError()
     },
     write: () => scopeApi.assignPermissionGroups(context.teamSlug, context.userId, groupIds, savedView),
     onSuccess: (current) => {
@@ -910,7 +918,9 @@ async function save() {
 
         <div v-if="outdated" class="space-y-2">
           <Message severity="warn" data-testid="pg-assigned-changed">
-            {{ t('teamAffiliations.member_menu.assigned_changed') }}
+            {{ t(staleness?.kind === 'groups'
+            ? 'teamAffiliations.member_menu.groups_changed_reload'
+            : 'teamAffiliations.member_menu.assigned_changed') }}
           </Message>
           <Button :label="t('loadErrorState.retry')" size="small" outlined data-testid="pg-reload" @click="load()" />
         </div>
