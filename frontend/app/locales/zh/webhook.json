@@ -62,11 +62,8 @@
     "outgoing": {
       "event_member_joined": "成员加入",
       "event_member_left": "成员退出",
-      "event_event_created": "活动创建",
+      "event_event_created": "活动发布",
       "event_schedule_updated": "日程更新",
-      "event_payment_received": "收到付款",
-      "event_post_published": "帖子发布",
-      "event_form_submitted": "表单提交",
       "url_invalid": "请输入有效的 URL",
       "timeout_required": "请输入超时时间",
       "timeout_min": "请指定1000毫秒以上",
@@ -78,7 +75,7 @@
       "delete_confirm": "要删除“{name}”吗？",
       "deleted": "已删除 Webhook 端点",
       "deliveries_load_failed": "获取投递日志失败",
-      "retried": "已重试投递",
+      "retried": "已受理重试请求",
       "retry_failed": "重试失败",
       "intro": "管理用于向外部服务通知事件的 Webhook 端点。",
       "empty": "暂无端点",
@@ -99,7 +96,19 @@
       "create_title": "添加 Webhook 端点",
       "name_placeholder": "例：Slack 通知",
       "timeout_ms": "超时（ms）",
-      "event_types": "事件类型"
+      "event_types": "事件类型",
+      "pending": "等待投递",
+      "retry_waiting": "等待重试",
+      "retry_count": "自动重试：{count}次",
+      "next_attempt": "下次投递时间：{date}",
+      "retry_not_failed": "只能重试失败的投递。将显示最新状态",
+      "retry_endpoint_inactive": "无法向无效或已删除的端点重试投递",
+      "retry_disabled": "此端点当前无效，无法重试。请先恢复端点。",
+      "auto_disabled": "自动停止",
+      "auto_disabled_at": "因连续失败，已于 {date} 自动停止",
+      "resume": "恢复",
+      "resumed": "已恢复 Webhook 端点",
+      "resume_failed": "恢复失败"
     }
   }
 }

@@ -31,7 +31,11 @@ const apiKey = {
 const endpoint = {
   id: 1, scopeType: 'TEAM', scopeId: 42, name: '通知先', url: 'https://example.com/hook', isActive: true,
   description: null, timeoutMs: 5000, eventTypes: ['team.member.joined'], createdAt,
-  lastDeliveredAt: null as string | null, failureCount: 0,
+  lastDeliveredAt: null as string | null, failureCount: 0, autoDisabledAt: null as string | null,
+}
+const log = {
+  id: 1, endpointId: 1, eventType: 'team.member.joined', statusCode: null as number | null, status: 'FAILED',
+  retryCount: 0, nextAttemptAt: null as string | null, durationMs: null, sentAt: '2026-12-20T10:00:00',
 }
 let lists: { endpoints: unknown[]; deliveries: unknown[]; incoming: unknown[]; keys: unknown[] }
 
@@ -55,6 +59,21 @@ async function click(label: string) {
 }
 const text = () => wrapper!.text().replace(/\s+/g, ' ')
 const posted = () => request.mock.calls.filter(([, o]) => (o as Options | undefined)?.method === 'POST')
+const put = () => request.mock.calls.filter(([, o]) => (o as Options | undefined)?.method === 'PUT')
+const gets = (path: string) => request.mock.calls.filter(([url, o]) => !o && (url as string).startsWith(path)).length
+const deliveryRows = () => wrapper!.findAll('[data-testid="webhook-delivery"]')
+const button = (label: string) => wrapper!.findAll('button').find((b) => b.text() === label)
+/** 指定の操作だけを失敗させ、ほかの API は既定の応答のままにする。 */
+function rejectOnce(method: string, error: unknown, before?: () => void) {
+  const base = request.getMockImplementation()!
+  request.mockImplementation(async (url: string, options?: Options) => {
+    if (options?.method !== method) return base(url, options)
+    before?.()
+    throw error
+  })
+}
+const conflict = (code: string) =>
+  Object.assign(new Error(code), { statusCode: 409, data: { error: { code, message: 'BE の文言' } } })
 const submit = () => wrapper!.get('form').trigger('submit')
 
 beforeAll(async () => {
@@ -69,7 +88,7 @@ beforeEach(() => {
     if (options?.method === 'POST' && url === '/api/api-keys') {
       return { data: { ...apiKey, ...options.body, rawKey: RAW_KEY } }
     }
-    if (options?.method === 'POST') return { data: {} }
+    if (options?.method === 'POST' || options?.method === 'PUT') return { data: {} }
     if (url.includes('/deliveries')) return { data: lists.deliveries }
     if (url.startsWith('/api/webhooks/endpoints')) return { data: lists.endpoints }
     if (url.startsWith('/api/webhooks/incoming')) return { data: lists.incoming }
@@ -186,24 +205,187 @@ describe('送信Webhook', () => {
     expect(cells[4]).toBe('4')
   })
 
-  it('配信ログに種別の訳と 成功・失敗・送信中 を出し、再送は失敗だけに出す', async () => {
-    const log = { endpointId: 1, durationMs: null, sentAt: '2026-12-20T10:00:00' }
+  it('配信ログに種別の訳と5つの状態を出し、再送は失敗だけに出す', async () => {
     lists.deliveries = [
-      { ...log, id: 1, eventType: 'team.member.joined', statusCode: 200, status: 'SUCCESS' },
-      { ...log, id: 2, eventType: 'team.member.left', statusCode: null, status: 'FAILED' },
-      { ...log, id: 3, eventType: 'team.unknown.happened', statusCode: null, status: 'RETRYING' },
-      { ...log, id: 4, eventType: 'team.member.joined', statusCode: 500, status: 'FAILED' },
+      { ...log, id: 1, statusCode: 200, status: 'SUCCESS' },
+      { ...log, id: 2, eventType: 'team.member.left' },
+      { ...log, id: 3, eventType: 'team.unknown.happened', status: 'RETRYING' },
+      { ...log, id: 4, statusCode: 500 },
+      { ...log, id: 5, eventType: 'team.event.created', status: 'PENDING' },
+      { ...log, id: 6, status: 'SENDING' },
     ]
     await mount(WebhookOutgoingTab)
     await click('配信ログ')
-    const rows = wrapper!.findAll('[data-testid="webhook-delivery"]')
-    const shown = rows.map((r) => r.text().replace(/\s+/g, ' '))
+    const shown = deliveryRows().map((r) => r.text().replace(/\s+/g, ' '))
     expect(shown[0]).toMatch(/メンバー参加.*成功.*HTTP 200.*2026\/12\/20/)
     expect(shown[1]).toMatch(/メンバー退出.*失敗.*応答なし.*2026\/12\/20/)
-    expect(shown[2]).toMatch(/team\.unknown\.happened.*送信中.*2026\/12\/20/)
-    expect(shown[2]).not.toMatch(/失敗|応答なし/)
+    expect(shown[2]).toMatch(/team\.unknown\.happened.*リトライ待ち.*2026\/12\/20/)
+    expect(shown[2]).not.toMatch(/失敗|応答なし|送信中/)
     expect(shown[3]).toMatch(/失敗.*HTTP 500/)
+    expect(shown[4]).toMatch(/イベントの公開.*送信待ち/)
+    expect(shown[5]).toMatch(/送信中/)
+    for (const row of [shown[4], shown[5]]) expect(row).not.toContain('応答なし')
     expect(text()).not.toContain('タイムアウト')
-    expect(shown.map((s) => s.includes('リトライ'))).toEqual([false, true, false, true])
+    expect(deliveryRows().map((r) => r.findAll('button').length)).toEqual([0, 1, 0, 1, 0, 0])
+  })
+
+  it('画面が知らない状態が返っても、値をそのまま出して他の行も表示する', async () => {
+    lists.deliveries = [{ ...log, id: 1, status: 'PAUSED' }, { ...log, id: 2 }]
+    await mount(WebhookOutgoingTab)
+    await click('配信ログ')
+    const rows = deliveryRows()
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.text()).toContain('PAUSED')
+    expect(rows[0]!.find('button').exists()).toBe(false)
+    expect(rows[1]!.text()).toContain('失敗')
+  })
+
+  it('配信ログに自動リトライの回数を出し、次の送信予定は待っている行だけに出す', async () => {
+    const nextAttemptAt = '2026-12-21T01:30:00Z'
+    const statuses = ['PENDING', 'RETRYING', 'SENDING', 'SUCCESS', 'FAILED']
+    lists.deliveries = [
+      ...statuses.map((status, i) => ({ ...log, id: i + 1, status, retryCount: i, nextAttemptAt })),
+      { ...log, id: 9, status: 'RETRYING', nextAttemptAt: null },
+    ]
+    await mount(WebhookOutgoingTab)
+    await click('配信ログ')
+    const shown = deliveryRows().map((r) => r.text().replace(/\s+/g, ' '))
+    statuses.forEach((_, i) => expect(shown[i]).toContain(`自動リトライ: ${i}回`))
+    expect(shown.map((s) => s.includes('次の送信予定'))).toEqual([true, true, false, false, false, false])
+    expect(shown[0]).toContain('次の送信予定: 2026/12/21 10:30')
+  })
+
+  it.each([['TEAM', 'team'], ['ORGANIZATION', 'organization']] as const)(
+    '選べる種別は4つだけ（%s）', async (scopeType, prefix) => {
+      await mount(WebhookOutgoingTab, scopeType)
+      await click('追加')
+      const choices = wrapper!.findAll('label[for^="evt-"]')
+      expect(choices.map((c) => [c.attributes('for'), c.text()])).toEqual([
+        [`evt-${prefix}.member.joined`, 'メンバー参加'],
+        [`evt-${prefix}.member.left`, 'メンバー退出'],
+        [`evt-${prefix}.event.created`, 'イベントの公開'],
+        [`evt-${prefix}.schedule.updated`, 'スケジュール更新'],
+      ])
+    })
+
+  it('有効・無効・自動停止を見分けられ、再開は止まっている宛先だけに出す', async () => {
+    lists.endpoints = [
+      endpoint,
+      { ...endpoint, id: 2, isActive: false },
+      { ...endpoint, id: 3, isActive: false, failureCount: 10, autoDisabledAt: '2026-12-21T01:30:00Z' },
+    ]
+    await mount(WebhookOutgoingTab)
+    const rows = wrapper!.findAll('tbody tr')
+    expect(rows.map((r) => r.findAll('td')[2]!.get('.p-tag').text())).toEqual(['有効', '無効', '自動停止'])
+    expect(rows.map((r) => r.text().includes('失敗が続いたため、2026/12/21 10:30 に自動停止しました'))).toEqual([false, false, true])
+    expect(rows.map((r) => r.findAll('button').some((b) => b.text() === '再開'))).toEqual([false, true, true])
+  })
+
+  it('止まっている宛先を再開すると、有効にする指定だけを送り、一覧を取り直す', async () => {
+    lists.endpoints = [{ ...endpoint, isActive: false, autoDisabledAt: '2026-12-21T01:30:00Z' }]
+    await mount(WebhookOutgoingTab)
+    lists.endpoints = [endpoint]
+    await click('再開')
+    expect(put()).toEqual([['/api/webhooks/endpoints/1', { method: 'PUT', body: { isActive: true } }]])
+    expect(notice.success).toHaveBeenLastCalledWith('Webhookエンドポイントを再開しました')
+    expect(wrapper!.get('tbody tr').text()).toContain('有効')
+    expect(button('再開')).toBeUndefined()
+  })
+
+  it('再開に失敗したら知らせ、止まった表示のまま残す', async () => {
+    lists.endpoints = [{ ...endpoint, isActive: false }]
+    await mount(WebhookOutgoingTab)
+    rejectOnce('PUT', new Error('x'))
+    await click('再開')
+    expect(notice.error).toHaveBeenLastCalledWith('再開に失敗しました')
+    expect(notice.success).not.toHaveBeenCalled()
+    expect(button('再開')).toBeDefined()
+  })
+
+  it('宛先が止まっていれば、リトライを押せず、理由を出す', async () => {
+    lists.endpoints = [{ ...endpoint, isActive: false }]
+    lists.deliveries = [log]
+    await mount(WebhookOutgoingTab)
+    await click('配信ログ')
+    expect(button('リトライ')!.attributes('disabled')).toBeDefined()
+    expect(text()).toContain('このエンドポイントは無効のため、リトライできません。先に再開してください。')
+  })
+
+  it('リトライは受け付けたことを知らせ、配信ログを取り直す', async () => {
+    lists.deliveries = [log]
+    await mount(WebhookOutgoingTab)
+    await click('配信ログ')
+    expect(text()).not.toContain('このエンドポイントは無効のため')
+    lists.deliveries = [{ ...log, status: 'PENDING', nextAttemptAt: '2026-12-21T01:30:00Z' }]
+    await click('リトライ')
+    expect(posted().map(([url]) => url)).toEqual(['/api/webhooks/deliveries/1/retry'])
+    expect(notice.success).toHaveBeenLastCalledWith('リトライを受け付けました')
+    expect(deliveryRows()[0]!.text()).toContain('送信待ち')
+    expect(button('リトライ')).toBeUndefined()
+  })
+
+  it('受け付けた後の取り直しだけが失敗したら、リトライの失敗とは言わない', async () => {
+    lists.deliveries = [log]
+    await mount(WebhookOutgoingTab)
+    await click('配信ログ')
+    const base = request.getMockImplementation()!
+    request.mockImplementation(async (url: string, options?: Options) => {
+      if (url.endsWith('/deliveries')) throw new Error('x')
+      return base(url, options)
+    })
+    await click('リトライ')
+    expect(notice.success).toHaveBeenLastCalledWith('リトライを受け付けました')
+    expect(notice.error.mock.calls).toEqual([['配信ログの取得に失敗しました']])
+  })
+
+  it('失敗でなくなっていた配信（WEBHOOK_017）は、理由を知らせて配信ログを取り直す', async () => {
+    lists.deliveries = [log]
+    await mount(WebhookOutgoingTab)
+    await click('配信ログ')
+    rejectOnce('POST', conflict('WEBHOOK_017'), () => { lists.deliveries = [{ ...log, statusCode: 200, status: 'SUCCESS' }] })
+    await click('リトライ')
+    expect(notice.error.mock.calls).toEqual([['リトライできるのは失敗した配信だけです。最新の状態を表示します']])
+    expect(deliveryRows()[0]!.text()).toContain('成功')
+    expect(button('リトライ')).toBeUndefined()
+  })
+
+  it('止まっていた宛先（WEBHOOK_018）は、理由を知らせて一覧と配信ログを取り直す', async () => {
+    lists.deliveries = [log]
+    await mount(WebhookOutgoingTab)
+    await click('配信ログ')
+    const before = [gets('/api/webhooks/endpoints?'), gets('/api/webhooks/endpoints/1/deliveries')]
+    rejectOnce('POST', conflict('WEBHOOK_018'), () => { lists.endpoints = [{ ...endpoint, isActive: false }] })
+    await click('リトライ')
+    expect(notice.error.mock.calls).toEqual([['無効または削除済みのエンドポイントにはリトライできません']])
+    expect([gets('/api/webhooks/endpoints?'), gets('/api/webhooks/endpoints/1/deliveries')]).toEqual(before.map((n) => n + 1))
+    expect(button('リトライ')!.attributes('disabled')).toBeDefined()
+    expect(button('再開')).toBeDefined()
+  })
+
+  it('削除済みの宛先（WEBHOOK_018）は、一覧から消えたら配信ログも閉じる', async () => {
+    lists.deliveries = [log]
+    await mount(WebhookOutgoingTab)
+    await click('配信ログ')
+    rejectOnce('POST', conflict('WEBHOOK_018'), () => { lists.endpoints = [] })
+    await click('リトライ')
+    expect(notice.error.mock.calls).toEqual([['無効または削除済みのエンドポイントにはリトライできません']])
+    expect(deliveryRows()).toHaveLength(0)
+    expect(wrapper!.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it.each([
+    [999, '1000ms以上を指定してください'], [1000, null], [30000, null], [30001, '30000ms以下を指定してください'],
+  ])('タイムアウト %i の入力検査は BE の 1000〜30000 と同じ', async (timeoutMs, message) => {
+    lists.endpoints = [{ ...endpoint, timeoutMs }]
+    await mount(WebhookOutgoingTab)
+    await click('編集')
+    await submit()
+    if (message) {
+      await vi.waitFor(() => expect(text()).toContain(message))
+      expect(put()).toEqual([])
+    } else {
+      await vi.waitFor(() => expect(put()).toHaveLength(1))
+      expect((put()[0]![1] as Options).body).toMatchObject({ timeoutMs })
+    }
   })
 })

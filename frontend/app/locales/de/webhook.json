@@ -62,11 +62,8 @@
     "outgoing": {
       "event_member_joined": "Mitglied beigetreten",
       "event_member_left": "Mitglied ausgetreten",
-      "event_event_created": "Veranstaltung erstellt",
+      "event_event_created": "Veranstaltung veröffentlicht",
       "event_schedule_updated": "Terminplan aktualisiert",
-      "event_payment_received": "Zahlung erhalten",
-      "event_post_published": "Beitrag veröffentlicht",
-      "event_form_submitted": "Formular gesendet",
       "url_invalid": "Geben Sie eine gültige URL ein",
       "timeout_required": "Geben Sie ein Zeitlimit ein",
       "timeout_min": "Geben Sie mindestens 1000 ms an",
@@ -78,7 +75,7 @@
       "delete_confirm": "„{name}“ löschen?",
       "deleted": "Webhook-Endpunkt gelöscht",
       "deliveries_load_failed": "Zustellprotokoll konnte nicht geladen werden",
-      "retried": "Zustellung erneut versucht",
+      "retried": "Erneuter Versuch angenommen",
       "retry_failed": "Erneuter Versuch fehlgeschlagen",
       "intro": "Verwalten Sie die Webhook-Endpunkte, die externe Dienste über Ereignisse benachrichtigen.",
       "empty": "Keine Endpunkte vorhanden",
@@ -99,7 +96,19 @@
       "create_title": "Webhook-Endpunkt hinzufügen",
       "name_placeholder": "z. B. Slack-Benachrichtigungen",
       "timeout_ms": "Zeitlimit (ms)",
-      "event_types": "Ereignistypen"
+      "event_types": "Ereignistypen",
+      "pending": "Wartet auf Versand",
+      "retry_waiting": "Wartet auf erneuten Versuch",
+      "retry_count": "Automatische Wiederholungen: {count}",
+      "next_attempt": "Nächster Versuch: {date}",
+      "retry_not_failed": "Nur fehlgeschlagene Zustellungen können erneut versucht werden. Der aktuelle Status wird angezeigt",
+      "retry_endpoint_inactive": "Zustellungen an inaktive oder gelöschte Endpunkte können nicht erneut versucht werden",
+      "retry_disabled": "Dieser Endpunkt ist inaktiv, daher sind keine erneuten Versuche möglich. Setzen Sie ihn zuerst fort.",
+      "auto_disabled": "Automatisch gestoppt",
+      "auto_disabled_at": "Am {date} nach wiederholten Fehlern automatisch gestoppt",
+      "resume": "Fortsetzen",
+      "resumed": "Webhook-Endpunkt fortgesetzt",
+      "resume_failed": "Fortsetzen fehlgeschlagen"
     }
   }
 }
