@@ -19,6 +19,7 @@ const selectedTemplateId = ref<number | null>(null)
 const submissionListRef = ref<{ refresh: () => void } | null>(null)
 /** 取得失敗は「フォームなし」ではない。空状態へフォールバックせずエラー状態を出す。 */
 const loadFailed = ref(false)
+const loadError = ref<unknown>(null)
 
 async function loadPublishedTemplates() {
   loading.value = true
@@ -29,8 +30,9 @@ async function loadPublishedTemplates() {
       size: 100,
     })
     templates.value = res.data
-  } catch {
+  } catch (error) {
     templates.value = []
+    loadError.value = error
     loadFailed.value = true
   } finally {
     loading.value = false
@@ -92,6 +94,8 @@ onMounted(async () => {
 
     <DashboardErrorState
       v-else-if="loadFailed"
+      :error="loadError"
+      :show-retry="true"
       testid="forms-list-error-state"
       @retry="loadPublishedTemplates"
     />
