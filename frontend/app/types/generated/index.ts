@@ -52111,9 +52111,13 @@ export interface components {
             createdAt?: string;
             description?: string;
             eventTypes?: string[];
+            /** Format: int32 */
+            failureCount?: number;
             /** Format: int64 */
             id?: number;
             isActive?: boolean;
+            /** Format: date-time */
+            lastDeliveredAt?: string;
             name?: string;
             /** Format: int64 */
             scopeId?: number;
@@ -75199,9 +75203,10 @@ export interface components {
             /** Format: date */
             expiresAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiKeyIssuedResponse: {
@@ -75212,12 +75217,16 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             rawKey?: string;
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseApiKeyIssuedResponse: {
@@ -90951,11 +90960,15 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
+            isActive?: boolean;
             keyPrefix?: string;
+            /** Format: date-time */
+            lastUsedAt?: string;
             name?: string;
-            permissions?: string[];
             /** Format: int64 */
             scopeId?: number;
+            /** @enum {string} */
+            scopePermission?: "READ_ONLY" | "READ_WRITE";
             scopeType?: string;
         };
         ApiResponseListApiKeyResponse: {
