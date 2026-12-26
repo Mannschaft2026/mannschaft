@@ -136,8 +136,9 @@ export function usePageFlight(): PageFlight {
 
 /**
  * 書き込みを持つダイアログの保存状態。保存中は入力欄を無効にし、利用者の操作（× ボタン・Esc・外側クリック）で閉じさせない。
- * 保存状態を解くのは書き込みの完了（成功・拒否・失敗）だけで、入力や監視対象の変化では解かない。送る前の照合と
- * 書き込み後の別スコープの取り直しは、失効すれば `run` が待たずに終えるので、ここも解ける。
+ * 保存状態を解くのは書き込みの完了（成功・拒否・失敗）だけで、入力や監視対象の変化では解かない。送る前の照合は、
+ * 失効すれば `run` が待たずに終える。応答が届いた後の取り直しは、スコープの離脱・破棄で `run` が待たずに終えるので、
+ * ここも解ける。
  * 親が `open` を直接閉じる場合（対象や権限が無くなった等）は別。
  */
 export function useSavingDialog(flight: PageFlight, open: Ref<boolean>) {
@@ -445,8 +446,36 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   const beforeSend = useGenerationActivity()
   /** 対象の切り替え・スコープの離脱・破棄のたびに進む（待たずに続ける処理が、知らせる相手が残っているかを見る）。 */
   let targetGeneration = 0
-  /** スコープの切り替えで失効する、書き込みの後の取り直し。 */
+  /** スコープの切り替えと破棄で失効する待機。 */
   const scopeGeneration = useGenerationActivity()
+  /** スコープの離脱・破棄の回数。 */
+  let departures = 0
+  function depart(): void {
+    departures++
+    scopeGeneration.cancel()
+  }
+  /**
+   * `run` の下の待機の失効。不変条件: `run` の下で待つもの（照合・公開フラグや一覧の取り直し・再同期）は、すべて
+   * スコープの離脱・破棄で解除し、共有の進行（ページ内の排他・知らせ中）を切替先へ持ち越さない。`run` は操作の全体を
+   * ここで待つので、操作の中の待機はまとめて解除される。操作そのものは続き、ロックと行の印は結末が確定した時点で
+   * 後始末する。例外は送った書き込みの応答だけで、届くまでは離脱しても進行を持つ（`run`）。
+   * `left` は開始より後の離脱（離脱した後に始まる待機も解除する）。
+   */
+  function departureSince() {
+    const started = departures
+    const left = () => departures !== started
+    return {
+      left,
+      until<T>(work: Promise<T>): Promise<T | typeof LAPSED> {
+        const waited = scopeGeneration.until(work)
+        if (!left()) return waited
+        // 失効済み。待たないが、失敗は記録する。
+        waited.catch((error: unknown) => console.error('[view-write] 離脱した後の処理に失敗しました', error))
+        return Promise.resolve(LAPSED)
+      },
+    }
+  }
+  type Departure = ReturnType<typeof departureSince>
 
   /**
    * 送る前の操作を失効させる唯一の出口。送信の条件が崩れた・対象を切り替えた・閉じた・スコープを離れた・破棄の、
@@ -496,7 +525,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
 
   if (isClientRuntime()) {
     watch(currentScope, () => {
-      scopeGeneration.cancel()
+      depart()
       invalidate()
       for (const key of [...locks.keys()]) sweep(key)
     })
@@ -577,7 +606,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     return Array.isArray(done)
   }
 
-  function begin(key: string, hold: ViewWriteRequest['hold'], effect: PermissionWrite) {
+  function begin(key: string, hold: ViewWriteRequest['hold'], effect: PermissionWrite, departure: Departure) {
     const started = session
     const isCurrent = () => started === session
     const scope = currentScope()
@@ -696,7 +725,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         abort(hold === 'refetch' && error instanceof StaleBaselineError)
         if (!extendedScopeRejection(error)) return false
         if (!isCurrent()) return false
-        reloadNotified = true
+        if (!departure.left()) reloadNotified = true
         // 公開フラグの取り直しで始まる一覧の取り直しを、下の `reloadSince` が共有できる印（`failed` と同じ）。
         const since = loadTick
         const failedFor = targetGeneration
@@ -704,11 +733,12 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         const reload = async () => {
           announcing++
           try {
-            await refreshClosure()
+            // 別のスコープに「知らせ中」を持ち越さない。
+            if (await departure.until(refreshClosure()) === LAPSED) return false
             await nextTick()
             if (disposed || targetGeneration !== failedFor) return false
             warn(t('extended_scope.reloaded'))
-            if (currentScope() === scope) await options.reloadSince(since)
+            if (currentScope() === scope) await departure.until(options.reloadSince(since))
             return true
           }
           finally {
@@ -739,8 +769,9 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
           if (disposed) notifyScopeWritten(notified, mark)
           return false
         }
-        reloadNotified = true
-        await refreshClosure()
+        if (!departure.left()) reloadNotified = true
+        // 離脱した操作は待たずにロックを解く（公開フラグの取り直しは続く）。
+        await departure.until(refreshClosure())
         // 監視（pre）と親から子への反映を待つ。
         await nextTick()
         const current = isCurrent()
@@ -796,12 +827,21 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       request.onFinish?.()
       return
     }
+    const departure = departureSince()
+    /** 送った書き込みの応答が届く（成否は `perform` が扱う）まで。送っていなければ解決済み。 */
+    let response: Promise<void> = Promise.resolve()
+    const sent = (write: Promise<unknown>) => {
+      const arrived = () => {}
+      response = write.then(arrived, arrived)
+    }
+    // 行の印は、離脱で待つのをやめても、操作の結末が確定するまで持つ。送らなかった・確定した拒否は、行を変えていない。
+    const operation = perform({ ...request, sendable }, sending!, members, departure, sent).finally(() => members(false))
     try {
-      await perform({ ...request, sendable }, sending!, members)
+      await departure.until(operation)
+      // 離脱しても、送った書き込みの応答待ちの間は、次の書き込みを始めさせない。
+      await response
     }
     finally {
-      // 送らなかった・確定した拒否は、行を変えていない。
-      members(false)
       phase = 'idle'
       done()
     }
@@ -811,8 +851,14 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     request: ViewWriteRequest,
     sending: string,
     members: (changed: boolean) => void,
+    departure: Departure,
+    track: (write: Promise<unknown>) => void,
   ): Promise<void> {
-    const operation = begin(request.target, request.hold, request.effect)
+    const operation = begin(request.target, request.hold, request.effect, departure)
+    /** 離脱した操作は、切替先の操作の段階を書き換えない。 */
+    const advance = (next: typeof phase) => {
+      if (!departure.left()) phase = next
+    }
     const startedPage = pageScope()
     const startedView = currentScope()
     /** スコープを切り替えた後の結果は、切替先の通知・入力に出さない。 */
@@ -826,7 +872,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     }, { flush: 'sync' })
     /** 送信を始めたか。結末は「未送信・成功・失敗または不明」で、ロックと印を書き換えるのは送信した場合だけ。 */
     let sent = false
-    phase = 'unsent'
+    advance('unsent')
     reloadNotified = false
     try {
       if (request.verify) {
@@ -846,15 +892,17 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       // （送らなかったことは失敗として知らせる）。
       if (disposed || !operation.isCurrent() || request.sendable() !== sending) throw new AbandonedWriteError()
       sent = true
-      phase = 'sent'
-      await request.write()
-      phase = 'settled'
+      advance('sent')
+      const writing = request.write()
+      track(writing)
+      await writing
+      advance('settled')
       members(true)
     }
     catch (error) {
       if (sent) {
         const unknown = !extendedScopeRejection(error) && isUnknownWriteOutcome(error)
-        phase = unknown ? 'unknown' : 'settled'
+        advance(unknown ? 'unknown' : 'settled')
         members(unknown)
       }
       const handled = sent
@@ -877,7 +925,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     disposed = true
     self.disposed = true
     invalidate()
-    scopeGeneration.cancel()
+    depart()
     for (const key of [...locks.keys()]) sweep(key)
   })
 
