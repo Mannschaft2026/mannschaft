@@ -7,6 +7,7 @@
  *     どの言語でも未解決のキーが出ない
  *   - ロール横断: 一般メンバーには公開中かつ全メンバー向けのページだけが見え、管理の操作が出ず、API でも書き込めない。
  *     部外者・SYSTEM_ADMIN・未ログインは、URL を直打ちしてもページの情報を得られない
+ *   - スマホ幅で長い題名が横にはみ出さず、ダッシュボードのお気に入りからページと編集画面を開ける
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-kb-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
@@ -427,3 +428,46 @@ test('チームの ADMIN: 390px 幅で、空白のない長い題名とアイコ
     await cleanUp(page, base, mark)
   }
 })
+
+for (const kind of ['teams', 'organizations'] as const) {
+  test(`${kind === 'teams' ? 'チーム' : '組織'}の ADMIN: ダッシュボードのお気に入りから、ナレッジベースのページと編集画面を開ける`, async ({ page }, info) => {
+    await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+    const slug = await adminSlug(page, kind)
+    const base = kbUrl(kind, slug)
+    const title = `kbfav${Date.now()}`
+    const heading = page.getByRole('heading', { name: title, exact: true })
+    const favorites = messages('ja', 'common', 'favorites') as unknown as Record<string, string>
+    try {
+      const id = await createPage(page, base, title, 'ALL_MEMBERS', true)
+      const toggle = page.getByTestId(`favorite-toggle-KB_PAGE-${id}`)
+      const card = page.getByTestId('widget-favorites-list').locator('[data-testid^="favorite-card-"]').filter({ hasText: title })
+
+      await open(page, `/${kind}/${slug}/kb?page=${id}`, 'ja')
+      await expect(heading).toBeVisible({ timeout: 60_000 })
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+
+      await open(page, '/dashboard', 'ja')
+      await expect(card).toBeVisible({ timeout: 60_000 })
+      await shot(page, info, `${kind}-favorite`)
+      await named(card, `${favorites.open} ${title}`).click()
+      await page.waitForURL(`**/${kind}/${slug}/kb?page=${id}`)
+      await expect(heading).toBeVisible({ timeout: 60_000 })
+
+      await open(page, '/dashboard', 'ja')
+      await expect(card).toBeVisible({ timeout: 60_000 })
+      await named(card, `${favorites.edit} ${title}`).click()
+      const form$ = page.getByRole('dialog').filter({ has: page.locator('textarea') })
+      await expect(form$.locator('input').first()).toHaveValue(title, { timeout: 60_000 })
+      await named(form$, button('ja').cancel!).click()
+
+      // 後始末: 登録を外す（上限20件を消費し続けない）
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    } finally {
+      await cleanUp(page, base, title)
+    }
+  })
+}
