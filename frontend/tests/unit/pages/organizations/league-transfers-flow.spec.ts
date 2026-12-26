@@ -63,10 +63,12 @@ const allTournaments = [
   { id: 4, content: { name: '中止大会' }, structure: { status: 'CANCELLED' } },
   { id: 5, content: { name: '保管大会' }, structure: { status: 'ARCHIVED' } },
 ]
-// チーム 10 は昇格・降格の両方の候補に居る
+// チーム 10 は昇格・降格の両方の候補に居る。送り先は決まっている（未解決は league-transfers-unresolved.spec.ts）
+const candidate = (teamId: number, direction: 'PROMOTION' | 'RELEGATION') =>
+  ({ teamId, direction, resolvedTargetOrganizationId: 500 })
 const candidates = {
-  PROMOTION: [{ teamId: 10, direction: 'PROMOTION' }, { teamId: 11, direction: 'PROMOTION' }],
-  RELEGATION: [{ teamId: 10, direction: 'RELEGATION' }, { teamId: 20, direction: 'RELEGATION' }],
+  PROMOTION: [candidate(10, 'PROMOTION'), candidate(11, 'PROMOTION')],
+  RELEGATION: [candidate(10, 'RELEGATION'), candidate(20, 'RELEGATION')],
 }
 const pending = { id: 'tr-1', teamId: 30, status: 'DISPATCHED', direction: 'PROMOTION' }
 
@@ -381,6 +383,7 @@ describe('通知の文言の辞書', () => {
     ...['promote', 'relegate', 'approve', 'decline', 'cancel'].flatMap(a => [`${a}_success`, `${a}_error`]),
     'tournaments_load_error', 'candidates_load_error', 'inbound_load_error', 'divisions_load_error', 'history_load_error',
     'empty_tournaments', 'empty_approve_tournaments', 'empty_divisions',
+    'unresolved_promotion_target', 'unresolved_relegation_target',
   ]
 
   it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'])('%s に全キーがあり、互いに別の文言', async (locale) => {
@@ -812,7 +815,7 @@ describe('古い応答は新しい状態を上書きしない', () => {
 const spinning = (w: Wrapper) => w.find('i.pi-spinner.text-xl').exists()
 
 describe('候補の応答順（A→B→A と素早く切り替える）', () => {
-  const stale = { data: [{ teamId: 99, direction: 'PROMOTION' }] }
+  const stale = { data: [candidate(99, 'PROMOTION')] }
   const fresh = (i: number) => ({ data: i === 0 ? candidates.PROMOTION : candidates.RELEGATION })
 
   /** 1回の取得は昇格・降格の2要求。返す配列は [A(1回目), B, A(2回目)] の順の組。 */
