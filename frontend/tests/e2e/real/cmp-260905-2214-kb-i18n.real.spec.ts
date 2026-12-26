@@ -1,20 +1,12 @@
 /**
- * ナレッジベース画面（チーム・組織の /kb）の i18n（直書きの解消）— 実機 E2E（CMP-260905-2214）
+ * ナレッジベース画面（チーム・組織の /kb）— 実機 E2E（CMP-260905-2214 の i18n、CMP-261227-0017 の契約と認可）
  *
  * API モックなし。実 BE・実 FE・実ブラウザで次を確かめる。
- *   - チームの ADMIN が、一覧・タブ・絞り込み欄・新規ページの入力欄を開き、ページの編集・ブックマーク・ピン留め・
- *     履歴の復元・削除を画面から行い、6言語それぞれで文言と通知が訳で出る。ja 以外に日本語が残らず、
+ *   - チームと組織の ADMIN が、作成・公開・検索・絞り込み・ブックマーク・ピン留め・編集・移動・履歴の復元・
+ *     アーカイブ・再公開・削除をすべて画面から行い、6言語それぞれで文言と通知が訳で出る。ja 以外に日本語が残らず、
  *     どの言語でも未解決のキーが出ない
- *   - 組織の画面の見出しと、一覧の取得の失敗の通知が6言語で訳で出る
- *   - ロール横断: チームの一般メンバーには管理の操作が出ない。部外者・SYSTEM_ADMIN・未ログインは、URL を直打ちしても
- *     ページの情報を得られない
- *
- * 次は i18n とは別の既存の不具合で、画面から行えない。ページの作成と公開は API で行い、文言は単体テスト
- * （kb-i18n.spec.ts）で確かめる。直ったら、ここでも画面から操作する。
- *   - 作成: BE で必須の slug を画面が送らないため 400 になる
- *   - 公開・アーカイブ: BE は PATCH だが画面は POST で送る
- *   - 検索: BE の必須の引数は keyword だが画面は q で送るため 400 になる（絞り込みの条件も BE が受け取らない）
- *   - 組織: BE に組織用の API が無く、一覧の取得が失敗する
+ *   - ロール横断: 一般メンバーには公開中かつ全メンバー向けのページだけが見え、管理の操作が出ず、API でも書き込めない。
+ *     部外者・SYSTEM_ADMIN・未ログインは、URL を直打ちしてもページの情報を得られない
  *
  * 実行: BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> npx playwright test \
  *   tests/e2e/real/cmp-260905-2214-kb-i18n.real.spec.ts -c playwright-real.config.ts --project chromium-real
@@ -49,167 +41,285 @@ const named = (scope: Page | Locator, name: string) => scope.getByRole('button',
 const tab = (page: Page, label: string) =>
   page.getByRole('main').last().locator('button').filter({ has: page.locator('i.pi'), hasText: new RegExp(`^\\s*${label}\\s*$`) })
 
+type Kind = 'teams' | 'organizations'
 type Scope = { slug: string; role: string }
+type KbPage = { id: number; title: string; slug: string; status: string; parentId: number | null; body: string | null; version: number }
+
 /** ログイン中の利用者が ADMIN を務めるチーム・組織の slug。 */
-async function adminSlug(page: Page, kind: 'teams' | 'organizations'): Promise<string> {
+async function adminSlug(page: Page, kind: Kind): Promise<string> {
   const res = await page.request.get(`${BE}/api/v1/me/${kind}`)
   expect(res.ok()).toBe(true)
   const scope = ((await res.json()) as { data: Scope[] }).data.find((s) => s.role === 'ADMIN')
   expect(scope, `ADMIN を務める ${kind}`).toBeDefined()
   return scope!.slug
 }
-async function createPage(page: Page, team: string, title: string): Promise<number> {
-  const pages = `${BE}/api/v1/teams/${team}/knowledge-base/pages`
-  const res = await page.request.post(pages, { data: { title, slug: `i18n-${Date.now()}`, accessLevel: 'ALL_MEMBERS' } })
-  expect(res.ok(), `作成 ${res.status()}`).toBe(true)
-  const id = ((await res.json()) as { data: { id: number } }).data.id
-  const published = await page.request.patch(`${pages}/${id}/publish`)
-  expect(published.ok(), `公開 ${published.status()}`).toBe(true)
+const kbUrl = (kind: Kind, slug: string) => `${BE}/api/v1/${kind}/${slug}/knowledge-base`
+
+/** 前提データの作成（ロール横断のテスト用。画面からの作成は操作のテストで確かめる）。 */
+async function createPage(page: Page, base: string, title: string, accessLevel: string, publish: boolean): Promise<number> {
+  const res = await page.request.post(`${base}/pages`, { data: { title, body: `<p>${title}</p>`, accessLevel } })
+  expect(res.status(), '作成').toBe(201)
+  const { id } = ((await res.json()) as { data: KbPage }).data
+  if (publish) expect((await page.request.patch(`${base}/pages/${id}/publish`)).status(), '公開').toBe(200)
   return id
 }
-const removePage = (page: Page, team: string, id: number) =>
-  page.request.delete(`${BE}/api/v1/teams/${team}/knowledge-base/pages/${id}`)
-
-test('チームの ADMIN: 6言語でナレッジベースの操作の文言が訳で出る', async ({ page }, info) => {
-  await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
-  const team = await adminSlug(page, 'teams')
-  const org = await adminSlug(page, 'organizations')
-  const main = page.getByRole('main').last()
-  const dialog = page.getByRole('dialog')
-  let current: Lang = 'ja'
-  let left: number | null = null
-  try {
-    for (const lang of LANGS) {
-      await switchLanguage(page, current, lang)
-      current = lang
-      const m = messages(lang, 'kb')
-      const [common, tree, form, detail] = [m.common!, m.tree!, m.form!, m.detail!]
-      const b = button(lang)
-      const name = `i18n ${lang} ${Date.now()}`
-      left = await createPage(page, team, name)
-
-      // 一覧: 絞り込み欄・タブ・新規ページの入力欄
-      await open(page, `/teams/${team}/kb`, lang)
-      await expect(page.getByRole('heading', { name: common.title!, exact: true })).toBeVisible({ timeout: 60_000 })
-      const item = main.getByRole('button').filter({ hasText: name })
-      await expect(item).toContainText(common.status_published!)
-      await named(page, tree.filter_closed!).click()
-      await expect(named(page, tree.filter_open!)).toBeVisible()
-      for (const text of [tree.author!, tree.period_from!, tree.period_to!, tree.clear_filter!]) await expect(main).toContainText(text)
-      await expectTranslated(page, main, lang)
-      await shot(page, info, `${lang}-list`)
-      await tab(page, tree.tab_recent!).click()
-      await expect(item).toContainText(tree.access_everyone!)
-      await expectTranslated(page, main, lang)
-      await shot(page, info, `${lang}-recent`)
-      await tab(page, tree.tab_pinned!).click()
-      await expect(item).toHaveCount(0)
-      await expect(main).toContainText(tree.empty!)
-      await named(page, common.new_page!).click()
-      await expect(dialog).toContainText(form.parent!)
-      await dialog.locator('.p-select').first().click()
-      await page.getByRole('option', { name: common.access_custom!, exact: true }).click()
-      await expect(dialog).toContainText(form.custom_notice!)
-      await expectTranslated(page, dialog, lang)
-      await shot(page, info, `${lang}-form`)
-      await named(dialog, b.cancel!).click()
-      await expect(dialog).toHaveCount(0)
-
-      // 詳細: ブックマーク・ピン留め・編集・履歴の復元・削除
-      await tab(page, tree.tab_tree!).click()
-      await item.click()
-      await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
-      await expect(main).toContainText(detail.no_body!)
-      await expect(main).toContainText(common.access_all_members!)
-      await expect(named(main, detail.archive!)).toBeVisible()
-      await named(main, detail.bookmark!).click()
-      await toast(page, detail.favorited!)
-      await named(main, detail.unbookmark!).click()
-      await toast(page, detail.unfavorited!)
-      await named(main, detail.pin!).click()
-      await toast(page, detail.pinned!)
-      await named(main, detail.unpin!).click()
-      await toast(page, detail.unpinned!)
-      await named(main, b.edit!).click()
-      await expect(dialog).toContainText(form.edit_title!)
-      await dialog.getByPlaceholder(form.body_placeholder!, { exact: true }).fill('OK')
-      await expectTranslated(page, dialog, lang)
-      await named(dialog, b.update!).click()
-      await toast(page, form.updated!)
-      await expect(main).toContainText('OK')
-      await named(main, detail.history!).click()
-      await expect(main).toContainText(detail.history_heading!)
-      await expect(named(main, detail.restore!).first()).toBeVisible()
-      await expectTranslated(page, main, lang)
-      await shot(page, info, `${lang}-detail`)
-      await named(main, detail.restore!).last().click()
-      await toast(page, detail.restored!)
-      await page.getByRole('heading', { name, exact: true }).waitFor()
-      await expect(named(main, b.delete!)).toBeVisible()
-      await named(main, b.delete!).click()
-      await toast(page, detail.deleted!)
-      left = null
-      await expect(item).toHaveCount(0)
-
-      // 組織（一覧の取得は既存の不具合で失敗するので、見出しと失敗の通知だけを見る）
-      await open(page, `/organizations/${org}/kb`, lang)
-      await expect(page.getByRole('heading', { name: common.title!, exact: true })).toBeVisible({ timeout: 60_000 })
-      await toast(page, tree.load_failed!)
-      await expectTranslated(page, main, lang)
-    }
-  } finally {
-    if (left) await removePage(page, team, left)
-    await switchLanguage(page, current, 'ja')
+async function listPages(page: Page, base: string): Promise<KbPage[]> {
+  const res = await page.request.get(`${base}/pages`)
+  expect(res.ok()).toBe(true)
+  return ((await res.json()) as { data: KbPage[] }).data
+}
+/** このテストが作ったページだけを、題名の目印で消す。 */
+async function cleanUp(page: Page, base: string, mark: string) {
+  for (const { id } of (await listPages(page, base)).filter((p) => p.title.includes(mark))) {
+    const status = (await page.request.delete(`${base}/pages/${id}`)).status()
+    expect([204, 404]).toContain(status)
   }
-})
+}
 
-test('一般メンバーに管理の操作は出ず、部外者・SYSTEM_ADMIN・未ログインはページの情報を得られない', async ({ page, browser }) => {
-  await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
-  const team = await adminSlug(page, 'teams')
-  const { common, detail } = messages('ja', 'kb') as Record<string, Record<string, string>>
-  const title = `i18n role ${Date.now()}`
-  const id = await createPage(page, team, title)
-  const edit = button('ja').edit!
-  try {
-    // e2e-user はこのチームの一般メンバー
-    for (const email of [MEMBER, OUTSIDER, OPERATOR, null]) {
-      const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
-      const other = await context.newPage()
-      if (email) await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
-      const statuses: number[] = []
-      other.on('response', (r) => {
-        if (r.url().includes('/knowledge-base/') && r.request().method() !== 'OPTIONS') statuses.push(r.status())
-      })
-      // ボタンの出し分けは権限の取得後に決まるので、応答を待ってから確かめる
-      const permissions = email === MEMBER
-        ? other.waitForResponse((r) => r.url().endsWith('/me/permissions'), { timeout: 60_000 })
-        : null
-      await other.goto(`/teams/${team}/kb`, { waitUntil: 'domcontentloaded', timeout: 180_000 })
-      if (!email) await other.waitForURL(/\/login/, { timeout: 60_000 })
-      else if (email === MEMBER) {
-        await other.getByRole('button').filter({ hasText: title }).click({ timeout: 60_000 })
-        await expect(named(other, detail!.bookmark!)).toBeVisible()
-        await permissions
-        for (const name of [edit, detail!.archive!, detail!.pin!, detail!.history!]) await expect(named(other, name)).toHaveCount(0)
-        await named(other, detail!.back_to_list!).click()
-        await expect(other.getByRole('button').filter({ hasText: title })).toBeVisible()
-      } else {
-        // 画面ごと「見つかりません」になるか、画面の枠は開いても（SYSTEM_ADMIN）中身の取得を BE が拒む
-        await expect.poll(async () => statuses.length > 0 || await other.getByTestId('scope-not-found').isVisible(), { timeout: 60_000 }).toBe(true)
-      }
-      if (email !== MEMBER) {
-        // 画面の判定によらず、API が拒むことを直接も確かめる
-        for (const path of ['pages', `pages/${id}`]) {
-          const res = await other.request.get(`${BE}/api/v1/teams/${team}/knowledge-base/${path}`)
-          expect(email ? [403, 404] : [401], `${email} ${path}`).toContain(res.status())
+for (const kind of ['teams', 'organizations'] as const) {
+  const label = kind === 'teams' ? 'チーム' : '組織'
+
+  test(`${label}の ADMIN: 6言語でナレッジベースの操作をすべて画面から行える`, async ({ page }, info) => {
+    await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+    const slug = await adminSlug(page, kind)
+    const base = kbUrl(kind, slug)
+    const main = page.getByRole('main').last()
+    const mark = `kbui${Date.now()}`
+    let current: Lang = 'ja'
+    try {
+      for (const lang of LANGS) {
+        await switchLanguage(page, current, lang)
+        current = lang
+        const m = messages(lang, 'kb')
+        const [common, tree, form, detail] = [m.common!, m.tree!, m.form!, m.detail!]
+        const b = button(lang)
+        const parent = `${mark} ${lang} parent`
+        const name = `${mark} ${lang} page`
+        const form$ = page.getByRole('dialog').filter({ has: page.locator('textarea') })
+        const heading = (title: string) => page.getByRole('heading', { name: title, exact: true })
+        const item = (title: string) => main.getByRole('button').filter({ hasText: title })
+        const find = async (title: string) => (await listPages(page, base)).find((p) => p.title === title)
+        const create = async (title: string) => {
+          await named(page, common.new_page!).click()
+          await form$.getByPlaceholder(form.title_placeholder!, { exact: true }).fill(title)
+          await named(form$, b.create!).click()
+          await toast(page, form.created!)
+          await expect(form$).toHaveCount(0)
         }
-        await expect(other.getByText(title)).toHaveCount(0)
-        expect(statuses.filter((s) => s < 400), String(email)).toEqual([])
+
+        // 作成（入力欄の文言もここで見る）と、サーバーが採番した slug
+        await open(page, `/${kind}/${slug}/kb`, lang)
+        await expect(heading(common.title!)).toBeVisible({ timeout: 60_000 })
+        await create(parent)
+        await named(page, common.new_page!).click()
+        await form$.locator('.p-select').first().click()
+        await page.getByRole('option', { name: common.access_custom!, exact: true }).click()
+        await expect(form$).toContainText(form.custom_notice!)
+        await expectTranslated(page, form$, lang)
+        await shot(page, info, `${kind}-${lang}-form`)
+        await named(form$, b.cancel!).click()
+        await expect(form$).toHaveCount(0)
+        await create(name)
+        expect((await find(name))!.slug).toMatch(/^[a-z0-9-]+$/)
+
+        // 絞り込み: 下書きだけ・公開中だけ
+        await named(page, tree.filter_closed!).click()
+        const status = main.locator('.p-select').first()
+        await status.click()
+        await page.getByRole('option', { name: common.status_draft!, exact: true }).click()
+        await expect(item(name)).toBeVisible()
+        await expectTranslated(page, main, lang)
+        await shot(page, info, `${kind}-${lang}-list`)
+        await status.click()
+        await page.getByRole('option', { name: tree.status_public!, exact: true }).click()
+        await expect(item(name)).toHaveCount(0)
+        await named(page, tree.clear_filter!).click()
+
+        // 公開
+        await item(name).click()
+        await expect(heading(name)).toBeVisible()
+        await expect(main).toContainText(detail.no_body!)
+        await expect(main).toContainText(common.access_all_members!)
+        await named(main, detail.publish!).click()
+        await toast(page, detail.published!)
+        expect((await find(name))!.status).toBe('PUBLISHED')
+
+        // ブックマーク・ピン留めは、開き直しても設定済みに見える
+        await named(main, detail.bookmark!).click()
+        await toast(page, detail.favorited!)
+        await named(main, detail.pin!).click()
+        await toast(page, detail.pinned!)
+        await named(main, detail.back_to_list!).click()
+        for (const text of [tree.tab_pinned!, tree.tab_favorites!, tree.tab_recent!]) {
+          await tab(page, text).click()
+          await expect(item(name)).toBeVisible()
+          await expectTranslated(page, main, lang)
+        }
+        await item(name).click()
+        await named(main, detail.unbookmark!).click()
+        await toast(page, detail.unfavorited!)
+        await named(main, detail.unpin!).click()
+        await toast(page, detail.unpinned!)
+
+        // 編集: 本文を入れ、親ページを選ぶ
+        await named(main, b.edit!).click()
+        await expect(form$).toContainText(form.edit_title!)
+        await form$.getByPlaceholder(form.body_placeholder!, { exact: true }).fill('OK C++')
+        await form$.locator('.p-select').last().click()
+        await expect(page.getByRole('option').filter({ hasText: name })).toHaveCount(0)
+        await page.getByRole('option').filter({ hasText: parent }).click()
+        await expectTranslated(page, form$, lang)
+        await named(form$, b.update!).click()
+        await toast(page, form.updated!)
+        await expect(form$).toHaveCount(0)
+        await expect(main).toContainText('OK C++')
+        expect((await find(name))!.parentId).toBe((await find(parent))!.id)
+
+        // 編集: 本文を空に戻せる
+        await named(main, b.edit!).click()
+        await form$.getByPlaceholder(form.body_placeholder!, { exact: true }).fill('')
+        await named(form$, b.update!).click()
+        await expect(form$).toHaveCount(0)
+        await expect(main).toContainText(detail.no_body!)
+
+        // 履歴: 版番号が出て、現行版の行に復元は無い。v2（本文あり）を復元する
+        await named(main, detail.history!).click()
+        await expect(main).toContainText(detail.history_heading!)
+        await expect(main.getByText('v1', { exact: true })).toBeVisible()
+        await expect(main.getByText('v2', { exact: true })).toBeVisible()
+        await expect(main.getByText('v', { exact: true })).toHaveCount(0)
+        await expect(main).toContainText(detail.current_version!)
+        await expect(named(main, detail.restore!)).toHaveCount(2)
+        await expectTranslated(page, main, lang)
+        await shot(page, info, `${kind}-${lang}-detail`)
+        await named(main, detail.restore!).first().click()
+        await toast(page, detail.restored!)
+        await expect(main).toContainText('OK C++')
+
+        // 検索: 題名の語と、記号を含む本文の語
+        await named(main, detail.back_to_list!).click()
+        const search = main.getByPlaceholder(tree.search_placeholder!, { exact: true })
+        for (const word of [mark, 'C++']) {
+          await search.fill(word)
+          await expect(item(name)).toBeVisible()
+          // 下書きの親ページは検索に出ない
+          await expect(item(parent)).toHaveCount(0)
+        }
+        await expectTranslated(page, main, lang)
+        await item(name).click()
+
+        // アーカイブと再公開
+        await named(main, detail.archive!).click()
+        await toast(page, detail.archived!)
+        await expect(main).toContainText(common.status_archived!)
+        await named(main, detail.publish!).click()
+        await expect(named(main, detail.archive!)).toBeVisible()
+
+        // 削除: 確認を取り消すと消えず、親を消すと子も消える
+        await named(main, detail.back_to_list!).click()
+        await item(parent).click()
+        await expect(heading(parent)).toBeVisible()
+        await named(main, b.delete!).click()
+        const confirm = page.getByRole('alertdialog')
+        await expect(confirm).toContainText(detail.delete_confirm_message!)
+        await expect(confirm).toContainText(detail.delete_confirm_title!)
+        await expectTranslated(page, confirm, lang)
+        await shot(page, info, `${kind}-${lang}-delete`)
+        await confirm.locator('.p-confirmdialog-reject-button').click()
+        await expect(confirm).toHaveCount(0)
+        expect(await find(parent)).toBeDefined()
+        await named(main, b.delete!).click()
+        await confirm.locator('.p-confirmdialog-accept-button').click()
+        await toast(page, detail.deleted!)
+        await expect(item(parent)).toHaveCount(0)
+        expect(await find(name)).toBeUndefined()
       }
-      await expect(named(other, common!.new_page!)).toHaveCount(0)
-      await context.close()
+    } finally {
+      await cleanUp(page, base, mark)
+      await switchLanguage(page, current, 'ja')
     }
-  } finally {
-    await removePage(page, team, id)
-  }
-})
+  })
+
+  test(`${label}: 一般メンバーは公開ページだけを読め、部外者・SYSTEM_ADMIN・未ログインはページの情報を得られない`, async ({ page, browser }, info) => {
+    await loginViaApi(page, { email: TEAM_ADMIN, password: PASSWORD }, { apiBaseUrl: BE })
+    const slug = await adminSlug(page, kind)
+    const base = kbUrl(kind, slug)
+    const { common, detail } = messages('ja', 'kb') as Record<string, Record<string, string>>
+    const mark = `kbrole${Date.now()}`
+    const shown = `${mark} open`
+    const hidden = { draft: `${mark} draft`, admin: `${mark} admin`, custom: `${mark} custom` }
+    try {
+      const id = await createPage(page, base, shown, 'ALL_MEMBERS', true)
+      const hiddenIds = [
+        await createPage(page, base, hidden.draft, 'ALL_MEMBERS', false),
+        await createPage(page, base, hidden.admin, 'ADMIN_ONLY', true),
+        await createPage(page, base, hidden.custom, 'CUSTOM', true),
+      ]
+      for (const pinned of [id, hiddenIds[1]!]) expect((await page.request.post(`${base}/pages/${pinned}/pin`)).ok()).toBe(true)
+
+      for (const email of [MEMBER, OUTSIDER, OPERATOR, null]) {
+        const context = await browser.newContext({ storageState: { cookies: [], origins: [] } })
+        const other = await context.newPage()
+        if (email) await loginViaApi(other, { email, password: PASSWORD }, { apiBaseUrl: BE })
+        const statuses: number[] = []
+        other.on('response', (r) => {
+          if (r.url().includes('/knowledge-base/') && r.request().method() !== 'OPTIONS') statuses.push(r.status())
+        })
+        // ボタンの出し分けは権限の取得後に決まるので、応答を待ってから確かめる
+        const permissions = email === MEMBER
+          ? other.waitForResponse((r) => r.url().endsWith('/me/permissions'), { timeout: 60_000 })
+          : null
+        await other.goto(`/${kind}/${slug}/kb`, { waitUntil: 'domcontentloaded', timeout: 180_000 })
+        if (!email) await other.waitForURL(/\/login/, { timeout: 60_000 })
+        else if (email === MEMBER) {
+          const row = other.getByRole('button').filter({ hasText: shown })
+          await expect(row).toBeVisible({ timeout: 60_000 })
+          await permissions
+          for (const text of [messages('ja', 'kb').tree!.tab_recent!, messages('ja', 'kb').tree!.tab_pinned!]) {
+            await tab(other, text).click()
+            await expect(row).toBeVisible()
+            for (const title of Object.values(hidden)) await expect(other.getByText(title)).toHaveCount(0)
+          }
+          await row.click()
+          await expect(named(other, detail!.bookmark!)).toBeVisible()
+          for (const name of [button('ja').edit!, button('ja').delete!, detail!.archive!, detail!.pin!, detail!.history!]) await expect(named(other, name)).toHaveCount(0)
+          await shot(other, info, `${kind}-member`)
+          // 見えないページは URL で直接開いても中身が出ない
+          await other.goto(`/${kind}/${slug}/kb?page=${hiddenIds[1]}&mode=edit`, { waitUntil: 'domcontentloaded' })
+          await expect(named(other, detail!.back_to_list!)).toBeVisible({ timeout: 60_000 })
+          await expect(other.getByText(hidden.admin)).toHaveCount(0)
+          await expect(other.getByRole('dialog')).toHaveCount(0)
+        } else {
+          await expect(other.getByTestId('scope-not-found')).toBeVisible({ timeout: 60_000 })
+        }
+        await expect(named(other, common!.new_page!)).toHaveCount(0)
+
+        // 画面の判定によらず、API が拒むことを直接も確かめる
+        const denied = email ? [403, 404] : [401]
+        const reads = [...hiddenIds.map((h) => `pages/${h}`), ...(email === MEMBER ? [] : ['pages', `pages/${id}`, 'recent', 'pins', 'favorites', `search?keyword=${mark}`])]
+        for (const path of reads) expect(denied, `${email} GET ${path}`).toContain((await other.request.get(`${base}/${path}`)).status())
+        const target = `${base}/pages/${id}`
+        const writes = [
+          await other.request.post(`${base}/pages`, { data: { title: `${mark} x` } }),
+          await other.request.patch(target, { data: { title: `${mark} y`, version: 1 } }),
+          await other.request.patch(`${target}/move`, { data: { newParentId: null } }),
+          await other.request.patch(`${target}/archive`),
+          await other.request.patch(`${base}/pages/${hiddenIds[0]}/publish`),
+          await other.request.delete(target),
+        ]
+        expect(writes.map((r) => denied.includes(r.status())), `${email} 書き込み ${writes.map((r) => r.status())}`).not.toContain(false)
+        if (email !== MEMBER) {
+          await expect(other.getByText(mark)).toHaveCount(0)
+          expect(statuses.filter((s) => s < 400), String(email)).toEqual([])
+        }
+        await context.close()
+      }
+      const after = (await listPages(page, base)).filter((p) => p.title.includes(mark))
+      expect(after.map((p) => [p.title, p.status]).sort()).toEqual([
+        [hidden.admin, 'PUBLISHED'], [hidden.custom, 'PUBLISHED'], [hidden.draft, 'DRAFT'], [shown, 'PUBLISHED'],
+      ])
+    } finally {
+      await cleanUp(page, base, mark)
+    }
+  })
+}
