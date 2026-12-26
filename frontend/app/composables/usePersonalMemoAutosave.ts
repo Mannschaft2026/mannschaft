@@ -38,7 +38,8 @@ const isDirty = (session: MemoSession) => session.saved !== contentOf(session)
 /**
  * TODO の個人メモの取得と自動保存。
  *
- * 保存は1本ずつ送り、送信中の追加入力は続けて送る。離脱（unmount・対象の切替）では未保存分を元の TODO 宛に送り、
+ * 保存は1本ずつ送り、送信中の追加入力は続けて送る。離脱（unmount・対象の切替）と、KeepAlive で隠れるときは
+ * 未保存分を元の TODO 宛に送る。隠れている間も本文と失敗の状態を保ち、戻ると再試行できる。
  * 再読込・タブ閉じでは未保存（保存失敗中・変換中の未確定文字を含む）のときだけブラウザの警告を出す。
  */
 export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
@@ -61,6 +62,7 @@ export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
   })
   const session = shallowRef(createSession())
 
+  let phase: 'visible' | 'hidden' | 'left' = 'visible'
   let autosaveTimer: ReturnType<typeof setTimeout> | undefined
   let noticeTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -130,7 +132,10 @@ export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
   async function saveBeforeLeave(target: MemoSession) {
     await target.running
     if (isDirty(target)) await save(target)
-    if (isDirty(target)) notification.error(t('todo_page.memo.leave_save_failed'))
+    // 送っている間に戻って見えているなら、欄のそばの失敗表示で分かる
+    if (!isDirty(target) || (target === session.value && phase === 'visible')) return
+    const kept = target === session.value && phase === 'hidden'
+    notification.error(t(kept ? 'todo_page.memo.hidden_save_failed' : 'todo_page.memo.leave_save_failed'))
   }
 
   function leave(target: MemoSession): Promise<void> {
@@ -173,7 +178,14 @@ export function usePersonalMemoAutosave(getTarget: () => PersonalMemoTarget) {
     session.value = createSession()
     void load(session.value)
   })
+  onActivated(() => { phase = 'visible' })
+  onDeactivated(() => {
+    if (phase === 'left') return
+    phase = 'hidden'
+    void leave(session.value)
+  })
   onBeforeUnmount(() => {
+    phase = 'left'
     // 離脱時の保存を送り終えるまでは、タブ閉じの警告を残す
     void leave(session.value).finally(() => window.removeEventListener('beforeunload', onBeforeUnload))
   })

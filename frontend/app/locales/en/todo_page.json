@@ -63,7 +63,9 @@
     "filter_all_priority": "All",
     "memo": {
       "save_failed": "Could not save. Your text is still in this field.",
-      "leave_save_failed": "Could not save your personal memo. Your latest changes were not saved."
+      "leave_save_failed": "Could not save your personal memo. Your latest changes were not saved.",
+      "hidden_save_failed": "Could not save your personal memo. Your text is still in the personal memo tab.",
+      "refresh_failed": "Could not load the latest shared memos"
     },
     "gantt": {
       "scopes_failed": "Could not load your teams and organizations"

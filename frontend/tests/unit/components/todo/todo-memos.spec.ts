@@ -37,7 +37,7 @@ mockNuxtImport('useNotification', () => () => notify)
 mockNuxtImport('useErrorReport', () => () => ({ captureQuiet }))
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
-mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(true), loadPermissions: vi.fn() }))
+mockNuxtImport('useRoleAccess', () => () => ({ isAdminOrDeputy: ref(false), loadPermissions: vi.fn() }))
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 mockNuxtImport('useDatetime', () => () => ({ formatDate: () => '', formatDateTime: () => '', userTimezone: ref('Asia/Tokyo') }))
 

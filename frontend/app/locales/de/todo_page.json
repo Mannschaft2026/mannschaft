@@ -63,7 +63,9 @@
     "filter_all_priority": "Alle",
     "memo": {
       "save_failed": "Speichern fehlgeschlagen. Dein Text steht weiterhin in diesem Feld.",
-      "leave_save_failed": "Deine persönliche Notiz konnte nicht gespeichert werden. Die letzten Änderungen sind nicht gespeichert."
+      "leave_save_failed": "Deine persönliche Notiz konnte nicht gespeichert werden. Die letzten Änderungen sind nicht gespeichert.",
+      "hidden_save_failed": "Deine persönliche Notiz konnte nicht gespeichert werden. Dein Text steht weiterhin im Tab „Persönliche Notiz“.",
+      "refresh_failed": "Die neuesten gemeinsamen Notizen konnten nicht geladen werden"
     },
     "gantt": {
       "scopes_failed": "Deine Teams und Organisationen konnten nicht geladen werden"
