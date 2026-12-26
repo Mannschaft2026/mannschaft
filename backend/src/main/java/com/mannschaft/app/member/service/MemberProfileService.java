@@ -77,8 +77,11 @@ public class MemberProfileService {
      */
     public MemberProfileResponse getProfile(Long actorUserId, Long profileId) {
         MemberProfileEntity entity = findProfileOrThrow(profileId);
-        TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        pageService.checkPageViewableOrNotFound(actorUserId, page);
+        TeamPageEntity page = ProfilePageConcealment.conceal(() -> {
+            TeamPageEntity found = pageService.findPageOrThrow(entity.getTeamPageId());
+            pageService.checkPageViewableOrNotFound(actorUserId, found);
+            return found;
+        });
         // 検分修正（3巡目・P1）: 組織スコープの非管理者には非表示（is_visible=false）プロフィールを見せない。
         // 個別 id を直打ちされても存在を漏らさないため、見つからない場合と同じ 404 秘匿にする
         // （Wave3-B2 BOLA対策のパターンを踏襲）。PR #3387 裁可3: チームスコープには適用しない。
@@ -126,8 +129,8 @@ public class MemberProfileService {
      */
     public MemberProfileResponse updateProfile(Long actorUserId, Long profileId, UpdateMemberProfileRequest request) {
         Long pageId = findProfileOrThrow(profileId).getTeamPageId();
-        TeamPageEntity page = pageService.findPageOrThrow(pageId);
-        boolean draftAllowed = pageService.checkPageAdminOrNotFound(actorUserId, page);
+        boolean draftAllowed = ProfilePageConcealment.conceal(() ->
+                pageService.checkPageAdminOrNotFound(actorUserId, pageService.findPageOrThrow(pageId)));
 
         return pageWriter.write(pageId, draftAllowed, locked -> {
             MemberProfileEntity entity = findProfileOrThrow(profileId);
@@ -147,13 +150,16 @@ public class MemberProfileService {
     /** 本人の在籍・閲覧権限とページ設定を確認し、許可項目だけを部分更新する。 */
     public MemberProfileResponse selfEditProfile(Long actorUserId, Long profileId, SelfEditMemberProfileRequest request) {
         MemberProfileEntity entity = findProfileOrThrow(profileId);
-        TeamPageEntity page = pageService.findPageOrThrow(entity.getTeamPageId());
-        if (page.getTeamId() == null || !actorUserId.equals(entity.getUserId())) {
-            throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
-        }
-        pageService.checkActiveTeamMemberOrNotFound(actorUserId, page);
-        pageService.checkPageMemberRoleOrNotFound(actorUserId, page);
-        pageService.checkPageViewableOrNotFound(actorUserId, page);
+        TeamPageEntity page = ProfilePageConcealment.conceal(() -> {
+            TeamPageEntity found = pageService.findPageOrThrow(entity.getTeamPageId());
+            if (found.getTeamId() == null || !actorUserId.equals(entity.getUserId())) {
+                throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
+            }
+            pageService.checkActiveTeamMemberOrNotFound(actorUserId, found);
+            pageService.checkPageMemberRoleOrNotFound(actorUserId, found);
+            pageService.checkPageViewableOrNotFound(actorUserId, found);
+            return found;
+        });
         if (!Boolean.TRUE.equals(page.getAllowSelfEdit())) {
             throw new BusinessException(MemberErrorCode.SELF_EDIT_NOT_ALLOWED);
         }
@@ -165,8 +171,8 @@ public class MemberProfileService {
      */
     public void deleteProfile(Long actorUserId, Long profileId) {
         Long pageId = findProfileOrThrow(profileId).getTeamPageId();
-        TeamPageEntity page = pageService.findPageOrThrow(pageId);
-        boolean draftAllowed = pageService.checkProfileDeleteOrNotFound(actorUserId, page);
+        boolean draftAllowed = ProfilePageConcealment.conceal(() ->
+                pageService.checkProfileDeleteOrNotFound(actorUserId, pageService.findPageOrThrow(pageId)));
         pageWriter.write(pageId, draftAllowed, locked -> {
             profileRepository.delete(findProfileOrThrow(profileId));
             log.info("プロフィール削除: profileId={}", profileId);
