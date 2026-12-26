@@ -410,7 +410,7 @@ describe('個人メモ', () => {
     personal = { 2: '2のメモ' }
     const w = await render(TodoPersonalMemo)
     await type(w, '1のメモ', 10)
-    await w.setProps({ todoId: 2 })
+    await w.setProps({ todoId: 2 } as never)
     await flushPromises()
     vi.advanceTimersByTime(5000)
     await flushPromises()
