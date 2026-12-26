@@ -23,6 +23,12 @@ beforeEach(() => {
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'x', numericId: 1 } }) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'sample' } }))
+// 素の mount では Nuxt のルーターが無いので、数値スコープ ID の解決は差し替える（ダッシュボードのカードは別テスト）
+mockNuxtImport('useAlignedScopeNumericId', () => () => ({
+  alignedNumericScopeId: ref(null),
+  loadError: ref(null),
+  ensureLoaded: vi.fn().mockResolvedValue({ ok: true }),
+}))
 mockComponent('NuxtLink', async () => (await import('vue-router')).RouterLink)
 
 mockNuxtImport('useRoleAccess', () => () => ({

@@ -92,10 +92,10 @@ class WallpaperServiceTest {
 
         @ParameterizedTest
         @CsvSource({"image/gif,10", "text/html,10", "image/png,0", "image/png,-1", "image/png,10485761"})
-        @DisplayName("許可しない形式・サイズは FAMILY_033")
+        @DisplayName("許可しない形式・サイズは FAMILY_035")
         void 拒否(String contentType, long fileSize) {
             assertCode(() -> service.generateUploadUrl(new WallpaperUploadUrlRequest(contentType, fileSize)),
-                    "FAMILY_033");
+                    "FAMILY_035");
             verifyNoInteractions(r2StorageService);
         }
     }
@@ -128,34 +128,34 @@ class WallpaperServiceTest {
                 "data:image/png;base64,AAAA", "https://example.com/a.png", STATIC_PATH,
                 "profile/user/1/icon/a.png", "template-wallpapers/../a.png", KEY + "/..",
         })
-        @DisplayName("採番キー以外は FAMILY_034（画像・サムネイルとも）")
+        @DisplayName("採番キー以外は FAMILY_036（画像・サムネイルとも）")
         void キー拒否(String value) {
-            assertCode(() -> service.createWallpaper(createRequest(value, value)), "FAMILY_034");
+            assertCode(() -> service.createWallpaper(createRequest(value, value)), "FAMILY_036");
             verify(templateWallpaperRepository, never()).save(any());
         }
 
         @Test
-        @DisplayName("サムネイルだけが不正でも FAMILY_034")
+        @DisplayName("サムネイルだけが不正でも FAMILY_036")
         void サムネイル拒否() {
             given(r2StorageService.objectExists(KEY)).willReturn(true);
             given(r2StorageService.getObjectSize(KEY)).willReturn(100L);
-            assertCode(() -> service.createWallpaper(createRequest(KEY, "https://example.com/a.png")), "FAMILY_034");
+            assertCode(() -> service.createWallpaper(createRequest(KEY, "https://example.com/a.png")), "FAMILY_036");
             verify(templateWallpaperRepository, never()).save(any());
         }
 
         @Test
-        @DisplayName("実体が無ければ FAMILY_034")
+        @DisplayName("実体が無ければ FAMILY_036")
         void 実体なし() {
             given(r2StorageService.objectExists(KEY)).willReturn(false);
-            assertCode(() -> service.createWallpaper(createRequest(KEY, KEY)), "FAMILY_034");
+            assertCode(() -> service.createWallpaper(createRequest(KEY, KEY)), "FAMILY_036");
         }
 
         @Test
-        @DisplayName("実体が上限超過なら FAMILY_033")
+        @DisplayName("実体が上限超過なら FAMILY_035")
         void 実体超過() {
             given(r2StorageService.objectExists(KEY)).willReturn(true);
             given(r2StorageService.getObjectSize(KEY)).willReturn(10L * 1024 * 1024 + 1);
-            assertCode(() -> service.createWallpaper(createRequest(KEY, KEY)), "FAMILY_033");
+            assertCode(() -> service.createWallpaper(createRequest(KEY, KEY)), "FAMILY_035");
         }
     }
 

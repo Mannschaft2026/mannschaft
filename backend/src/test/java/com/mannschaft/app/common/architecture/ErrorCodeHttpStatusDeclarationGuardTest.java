@@ -99,13 +99,7 @@ class ErrorCodeHttpStatusDeclarationGuardTest {
      * <p>運用ルールはクラス Javadoc の「例外リストの運用ルール」を必ず読むこと。
      * 理由なしの追加・「番人が赤いから足す」は禁止。</p>
      */
-    private static final Map<String, String> DECLARATION_EXCEPTIONS = Map.of(
-        "ERANK_001",
-        "暫定・要再判断: F09.12 設計書と FE の E2E モックは 503 を宣言しているが、"
-            + "5xx は GlobalExceptionHandler で error_reports 記録と Slack エスカレーションの"
-            + "経路に乗るため、「初回バッチ未実行」という平常状態を障害として通知してよいかは"
-            + "運用判断が必要。別チケットで 503 登録か宣言側の見直しかを決める。"
-    );
+    private static final Map<String, String> DECLARATION_EXCEPTIONS = Map.of();
 
     /** 走査が壊れていないことを担保する下限（実測: 123 enum / 2,162 定数 / 818 エントリ）。 */
     private static final int MIN_ERROR_CODE_ENUMS = 100;

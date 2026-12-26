@@ -25,7 +25,7 @@ public class DutyRotationRequest {
     private final String rotationType;
 
     @NotEmpty(message = "メンバーを1人以上指定してください")
-    private final List<Long> memberOrder;
+    private final List<@NotNull(message = "メンバーを指定してください") Long> memberOrder;
 
     @NotNull(message = "開始日を指定してください")
     private final LocalDate startDate;

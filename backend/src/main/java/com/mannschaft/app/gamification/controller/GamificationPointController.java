@@ -59,7 +59,8 @@ public class GamificationPointController {
                 result.totalPoints(),
                 result.weeklyPoints(),
                 result.monthlyPoints(),
-                result.yearlyPoints()
+                result.yearlyPoints(),
+                result.badgeCount()
         );
         return ApiResponse.of(response);
     }

@@ -146,7 +146,8 @@ public class EquipmentRankingController {
         return new EquipmentTrendingItemResponse(
                 entity.getRank(),
                 entity.getItemName(),
-                entity.getCategory(),
+                // 全カテゴリ横断の行は分類を持たない（番兵値を画面へ漏らさない）
+                EquipmentRankingEntity.ALL_CATEGORIES.equals(entity.getCategory()) ? null : entity.getCategory(),
                 entity.getTeamCount(),
                 entity.getConsumeEventCount(),
                 entity.getAmazonAsin(),
