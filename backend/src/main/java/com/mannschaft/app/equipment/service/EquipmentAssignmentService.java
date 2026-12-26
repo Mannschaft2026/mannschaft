@@ -240,7 +240,10 @@ public class EquipmentAssignmentService {
             return assignmentRepository.findByEquipmentItemIdOrderByAssignedAtDescIdDesc(itemId, pageable)
                     .map(equipmentMapper::toAssignmentResponse);
         }
-        accessControlService.checkRegularMemberOrAbove(actorUserId, scopeId, scopeType.name());
+        if (!accessControlService.isRegularMemberOrAbove(actorUserId, scopeId, scopeType.name())) {
+            // 閲覧上限が許すサポーターには、履歴データを公開せずページ取得の契約を維持する。
+            return Page.empty(pageable);
+        }
         return assignmentRepository.findByEquipmentItemIdAndAssignedToUserIdOrderByAssignedAtDescIdDesc(
                         itemId, actorUserId, pageable)
                 .map(equipmentMapper::toAssignmentResponse);

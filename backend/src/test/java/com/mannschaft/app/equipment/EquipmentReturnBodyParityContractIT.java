@@ -370,11 +370,13 @@ class EquipmentReturnBodyParityContractIT extends AbstractMySqlIntegrationTest {
         long firstOwnAssignment = organization ? orgOwnAssignment : ownAssignment;
         long secondOwnAssignment = assignment(itemId, member, deputy);
         long otherBorrower = organization ? orgAdmin : admin;
+        // 改修前にサポーターへ貸し出された記録があっても履歴には公開しない。
+        assignment(itemId, supporter, deputy);
         long latestAssignment = assignment(itemId, otherBorrower, deputy);
         em.flush();
         em.clear();
         JsonNode fullHistory = history(organization, deputy, 0);
-        assertThat(fullHistory.path("meta").path("total").asInt()).isEqualTo(3);
+        assertThat(fullHistory.path("meta").path("total").asInt()).isEqualTo(4);
         assertThat(fullHistory.path("data").get(0).path("assignmentId").asLong()).isEqualTo(latestAssignment);
         JsonNode firstPage = history(organization, member, 0);
         JsonNode secondPage = history(organization, member, 1);
@@ -383,6 +385,9 @@ class EquipmentReturnBodyParityContractIT extends AbstractMySqlIntegrationTest {
         assertThat(firstPage.path("data").get(0).path("assignmentId").asLong()).isEqualTo(secondOwnAssignment);
         assertThat(secondPage.path("data").get(0).path("assignmentId").asLong()).isEqualTo(firstOwnAssignment);
         assertThat(history(organization, member, 2).path("data").isEmpty()).isTrue();
+        JsonNode supporterHistory = history(organization, supporter, 0);
+        assertThat(supporterHistory.path("meta").path("total").asInt()).isZero();
+        assertThat(supporterHistory.path("data").isEmpty()).isTrue();
     }
 
     private String equipmentPath(boolean organization) {
