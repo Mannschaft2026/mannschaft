@@ -60,8 +60,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * {@code TeamAdvertiserScopeContractIT}・{@code AdvertisingScopeContentAccessMatrixIT}（advertising.yaml）。</p>
  *
  * <p>期待表（陣立て書 §4.2）と現行が食い違う、または期待表に記載が無いため、ここでは固定していない組合せ:
- * 公開チームの G の掲示板カテゴリ一覧・サイネージ参照（現行 403）、非公開チームの D のサイネージトークン発行
- * （現行 403 SIGNAGE_009）、組織の在籍サポーターの掲示板カテゴリ一覧と支払い参照（現行 200）。</p>
+ * 公開チームの G の掲示板カテゴリ一覧・サイネージ参照（現行 403）、組織の在籍サポーターの掲示板カテゴリ一覧と支払い参照
+ * （現行 200）。仕様は台帳 CMP-261227-0044 で裁可する。</p>
  */
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -142,7 +142,7 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         setVisibility(visibility);
         boolean open = PUBLIC.equals(visibility);
         // BulletinScopeContractIT(AC-B37: 公開の M) / bulletin.yaml R-bulletin-4(非公開の A・D−・M・S・G・X・他A)。
-        // 公開チームの G（user_roles の GUEST のみ）は固定しない（期待表との食い違いを殿の判断に回す）
+        // 公開チームの G（user_roles の GUEST のみ）は固定しない（仕様は CMP-261227-0044）
         Set<Who> skip = open ? EnumSet.of(Who.M, Who.G)
                 : EnumSet.of(Who.A, Who.D_NONE, Who.M, Who.S, Who.G, Who.X, Who.OTHER_A);
         Set<Who> allowed = EnumSet.copyOf(REGULAR_MEMBERS);
@@ -203,7 +203,7 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
     @DisplayName("組織の支払い項目一覧・集計・支払い明細: 在籍の M・D・A は 200、非所属は 403")
     void 組織の支払いの参照() throws Exception {
         Long item = newItem();
-        // 在籍サポーターの参照は期待表に記載が無いため固定しない（現行は 200。殿の判断に回す）
+        // 在籍サポーターの参照は期待表に記載が無いため固定しない（現行は 200。CMP-261227-0044）
         verify(org, REGULAR_MEMBERS, 200, EnumSet.of(Who.S, Who.M, Who.X, Who.OTHER_A),
                 who -> get("/api/v1/organizations/{id}/payment-items", orgId));
         verify(org, REGULAR_MEMBERS, 200, EnumSet.of(Who.S, Who.M, Who.X),
@@ -311,7 +311,7 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         setVisibility(visibility);
         boolean open = PUBLIC.equals(visibility);
         // 非公開の A・D−・M・S・G・X・他A と公開の S は SignageMembersOnlyTeamCeilingIT、公開の M・X は SignageScopeContractIT。
-        // 公開チームの G（user_roles の GUEST のみ）は固定しない（期待表との食い違いを殿の判断に回す）
+        // 公開チームの G（user_roles の GUEST のみ）は固定しない（仕様は CMP-261227-0044）
         Set<Who> skip = open ? EnumSet.of(Who.M, Who.S, Who.X, Who.G)
                 : EnumSet.of(Who.A, Who.D_NONE, Who.M, Who.S, Who.G, Who.X, Who.OTHER_A);
         Set<Who> allowed = EnumSet.copyOf(REGULAR_MEMBERS);
@@ -358,7 +358,7 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {PUBLIC, MEMBERS_ONLY})
-    @DisplayName("サイネージのトークン一覧・無効化・発行: 一覧と無効化は A・D、発行は公開チームの A・D")
+    @DisplayName("サイネージのトークン一覧・無効化・発行: 一覧と無効化は A・D、発行は公開チームの A・D（非公開の D は SIGNAGE_009）")
     void サイネージのトークン(String visibility) throws Exception {
         setVisibility(visibility);
         boolean open = PUBLIC.equals(visibility);
@@ -369,11 +369,21 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         verify(team, ADMINS, 204, skip,
                 who -> delete("/api/v1/signage/screens/tokens/{t}", newToken(newScreen())));
         // 発行。非公開チームは管理者でも SIGNAGE_009（SignageMembersOnlyTeamCeilingIT が A・M を固定）。
-        // 非公開の D は期待表と食い違うため固定しない（殿の判断に回す）
         Set<Who> issueSkip = open ? EnumSet.of(Who.A, Who.M, Who.X, Who.OTHER_A, Who.ANON)
                 : EnumSet.of(Who.A, Who.M, Who.D_NONE, Who.D_PLUS);
         verify(team, ADMINS, 201, issueSkip,
                 who -> json(post("/api/v1/signage/screens/{id}/tokens", newScreen()), Map.of("name", "発行" + who)));
+        if (!open) {
+            // 非公開チームは D も認可の通過後に公開範囲で拒否される
+            verifyEach(team, EnumSet.of(Who.D_NONE, Who.D_PLUS),
+                    EnumSet.complementOf(EnumSet.of(Who.D_NONE, Who.D_PLUS)),
+                    who -> json(post("/api/v1/signage/screens/{id}/tokens", newScreen()),
+                            Map.of("name", "発行" + who)),
+                    (soft, label, status, code) -> {
+                        soft.assertThat(status).as(label).isEqualTo(403);
+                        soft.assertThat(code).as(label).isEqualTo("SIGNAGE_009");
+                    });
+        }
     }
 
     // ═════════════════════════════════════════════════════════════
