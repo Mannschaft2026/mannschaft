@@ -4,7 +4,7 @@
   "scope": "app",
   "implementation": {
     "pr": 6374,
-    "sha": "c1702dfe402b5810130bd732c8d8856d8873be1c",
+    "sha": "4f7d67a0ce9749fb5ea4fe5c043b1497bb1c9b01",
     "note": "本戦役は 3 本の PR で実装した。PR-1 #6195（BE、head 7e70a40e、merge 31d9a4c6）、PR-2 #6313（FE、head 79815ff6、merge e77bf356）、修正 PR #6374（実機・アリシゼーションで見つかった本戦役起因の欠陥 3 件の修正）。証拠の実装 PR は最後の修正 PR #6374 とする"
   },
   "implementationLineage": {
@@ -24,7 +24,8 @@
       {
         "pr": 6374,
         "role": "修正（HEAD のレート制限・409 の後の取り直し・フォーカス）",
-        "head": "c1702dfe402b5810130bd732c8d8856d8873be1c"
+        "head": "4f7d67a0ce9749fb5ea4fe5c043b1497bb1c9b01",
+        "mergeCommit": "2d53992666710e77948495ec685832cd2ec794b1"
       }
     ]
   },
