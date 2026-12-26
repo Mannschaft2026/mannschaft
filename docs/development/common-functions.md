@@ -11,11 +11,11 @@
 
 | 順 | 対象・担当 | 契約・作業 | 実績・完了基準 |
 |---|---|---|---|
-| 1 | FE通常14・FE担当 | AST一致を初回対象に、Activity、Blog、FileSharing、QuickMemo、Skill、Survey、Tag、bulletin Categories/Threads、chatQuery、Notification、Timeline。Matching/Votingも同仕様として採用。null/undefinedのみ省略し、空文字・0・falseを保持、`?`なし。順序、String変換、符号化、chat既存exportを維持。 | 実装: `buildQueryParams`。通常クエリテストで入力不変、値の保持・省略、完成URLとexportを確認。FE正規Nuxt 12ファイル55件合格（1 worker、`hookTimeout=600000`）、変更TS23件lint合格、旧20関数92比較一致。独立検分指摘0。 |
-| 2 | FE村6・FE担当 | `useVillageApi`、`useVillageEventApi`、`useVillageFeatureApi`、`useVillageMatchApi`、`useVillageMembershipApi`、`useVillagePhase3Api`。空文字も省略し、非空時だけ`?`。引数null可。 | 実装: `buildVillageQueryParams`。村クエリテストで入力不変、null/空/値、代表URLを確認。上記FE検証を実施。 |
-| 3 | BE repairplan・BE担当 | Item/Scenario/QuoteKanban/BoardHandoverPack共通ヘルパ単体では大小混在の`team(s)`、`organization(s)`、`org(s)`を許可し`Locale.ROOT`を使う。`@RequireRepairPlanModule`のGuardが`org(s)`を先に拒否するAOP順を維持し、HTTP受理範囲を広げない。 | 実装: `RepairPlanScopeNormalizer.normalizeScope`。`RepairPlanScopeNormalizerTest`、`RepairPlanScopeGuardTest`で単体契約、Guard先行、`INVALID_SCOPE`、例外順を確認。 |
-| 4 | BE Dashboard/Timeline・BE担当 | 別ヘルパで既定ロケール小文字化を維持し、単体では`org(s)`拒否。Guard/AOP順とHTTP受理範囲を維持。 | 実装: `DashboardTimelineScopeNormalizer.normalizeScope`。`DashboardTimelineScopeNormalizerTest`、`DashboardTimelineScopeGuardTest`で許可値、`COMMON_001`、Guard先行、If-Match不変を確認。 |
-| 5 | 統合・殿 | 変更範囲、契約、試験結果を統合。 | FE/BE製品コード合計197行純減。BEと実機・CIの最終結果は実装PRに記録。 |
+| 1 | FE通常14・FE担当（AC1） | AST一致を初回対象に、Activity、Blog、FileSharing、QuickMemo、Skill、Survey、Tag、bulletin Categories/Threads、chatQuery、Notification、Timeline。Matching/Votingも同仕様として採用。null/undefinedのみ省略し、空文字・0・falseを保持、`?`なし。順序、String変換、符号化、chat既存exportを維持。 | 実装: `buildApiQuery`。`frontend/app/utils/apiQuery.spec.ts`で入力不変、値の保持・省略、完成URLとexportを確認。FE正規Nuxt 12ファイル55件合格（1 worker、`hookTimeout=600000`）、変更TS23件lint合格、旧20関数92比較一致。独立検分指摘0。 |
+| 2 | FE村6・FE担当（AC2） | `useVillageApi`、`useVillageEventApi`、`useVillageFeatureApi`、`useVillageMatchApi`、`useVillageMembershipApi`、`useVillagePhase3Api`。空文字も省略し、非空時だけ`?`。引数null可。 | 実装: `buildVillageApiQuery`。`frontend/app/utils/apiQuery.spec.ts`で入力不変、null/空/値、代表URLを確認。上記FE検証を実施。 |
+| 3 | BE repairplan・BE担当（AC3） | Item/Scenario/QuoteKanban/BoardHandoverPack共通ヘルパ単体では大小混在の`team(s)`、`organization(s)`、`org(s)`を許可し`Locale.ROOT`を使う。`@RequireRepairPlanModule`のGuardが`org(s)`を先に拒否するAOP順を維持し、HTTP受理範囲を広げない。 | 実装: `RepairPlanScopeNormalizer.normalizeScope`。`RepairPlanScopeNormalizerTest`で`normalizeScope`と`normalizeScopePathSegment`の単体契約を確認。Guard/AOP・If-Match等は6 Controllerの既存25メソッドとクラス注釈のAST一致を確認。 |
+| 4 | BE Dashboard/Timeline・BE担当（AC4） | 別ヘルパで既定ロケール小文字化を維持し、単体では`org(s)`拒否。Guard/AOP順とHTTP受理範囲を維持。 | 実装: `RepairPlanScopeNormalizer.normalizeScopePathSegment`。`RepairPlanScopeNormalizerTest`で単体契約を確認。Guard/AOP・If-Match等は6 Controllerの既存25メソッドとクラス注釈のAST一致を確認。 |
+| 5 | 統合・殿（AC5） | 変更範囲、契約、試験結果を統合。 | FE/BE製品コード合計197行純減。BEと実機・CIの最終結果は実装PRに記録。 |
 
 FE通常と村では省略・URL規則が異なり、BEのスコープ2系統も許容値・大小文字・エラー仕様が異なるため別関数とする。認可、DB、APIインターフェース、例外順序は維持し、I/Oを増やさない。途中失敗は純関数内に閉じ、既存例外を伝搬する。
 
