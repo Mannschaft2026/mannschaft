@@ -32,6 +32,7 @@ import com.mannschaft.app.schedule.dto.ScheduleTargetResponse;
 import com.mannschaft.app.schedule.dto.UpdateScheduleRequest;
 import com.mannschaft.app.schedule.entity.ScheduleEntity;
 import com.mannschaft.app.schedule.event.ScheduleCancelledEvent;
+import com.mannschaft.app.schedule.event.ScheduleContentUpdatedReliableEvent;
 import com.mannschaft.app.schedule.event.ScheduleCreatedEvent;
 import com.mannschaft.app.schedule.event.ScheduleUpdatedEvent;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
@@ -42,6 +43,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
@@ -52,6 +54,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.ArrayList;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiFunction;
 
 /**
  * スケジュールサービス。スケジュールのCRUD・横断調整を担当するファサード。
@@ -302,19 +306,31 @@ public class ScheduleService {
         Long originalParentScheduleId = schedule.getParentScheduleId();
         ScheduleSnapshot before = ScheduleSnapshot.from(schedule);
 
+        // 実際に書き換えた行を1行ずつ前後比較し、どれか1行でも中身が変わったかを記録する。繰り返しの「すべて」では
+        // 操作した回と親の開始日時がもともと違うため、両者を比べると中身の変わらない保存まで変更に見える。
+        AtomicBoolean contentChanged = new AtomicBoolean();
+        BiFunction<ScheduleEntity, UpdateScheduleRequest, ScheduleEntity> applyUpdate = (source, update) -> {
+            ScheduleSnapshot rowBefore = ScheduleSnapshot.from(source);
+            ScheduleEntity updated = applyUpdateToSchedule(source, update);
+            if (!rowBefore.equals(ScheduleSnapshot.from(updated))) {
+                contentChanged.set(true);
+            }
+            return updated;
+        };
+
         long affectedCount = 1;
         List<Long> updatedScheduleIds = new ArrayList<>(1);
         updatedScheduleIds.add(schedule.getId());
         if (schedule.isRecurring() || schedule.getParentScheduleId() != null) {
             ScheduleRecurrenceService.RecurringScheduleUpdateResult result = recurrenceService
-                    .updateRecurringSchedule(schedule, req, updateScope, this::applyUpdateToSchedule);
+                    .updateRecurringSchedule(schedule, req, updateScope, applyUpdate);
             schedule = result.selectedSchedule();
             affectedCount = result.affectedCount();
             updatedScheduleIds = result.updatedScheduleIds();
         } else {
             // F03.18: 戻り値で schedule 参照を差し替える（applyUpdateToSchedule は新インスタンスを
             // 構築するため、差し替えないと呼び出し元からは更新前の値のまま見えてしまう）。
-            schedule = applyUpdateToSchedule(schedule, req);
+            schedule = applyUpdate.apply(schedule, req);
         }
 
         schedule = updateTargetsForRecurrenceScope(schedule, req, updatedScheduleIds);
@@ -355,8 +371,32 @@ public class ScheduleService {
         publishScheduleUpdateActivity(before, schedule, updateScope, originalId, originalParentScheduleId,
                 affectedCount, userId);
 
+        if (contentChanged.get()) {
+            publishContentUpdated(schedule, updateScope, originalId, originalParentScheduleId);
+        }
+
         log.info("スケジュール更新: id={}, updateScope={}", id, updateScope);
         return toScheduleResponse(schedule);
+    }
+
+    /**
+     * 外部へ知らせる「予定の更新」（送信 Webhook。F09.9）を、1 回の更新操作につき 1 件発行する。
+     *
+     * <p>対象の予定はアクティビティフィードと同じ（{@code updateScope = ALL} は親、それ以外は操作した予定）。外部へ送っては
+     * いけない予定（個人・対象者限定・管理者のみ・カスタム公開範囲）は、更新後の状態で判定して発行しない。</p>
+     */
+    private void publishContentUpdated(ScheduleEntity schedule, String updateScope, Long originalId,
+                                       Long originalParentScheduleId) {
+        ScheduleEntity target = schedule;
+        Long targetId = originalId;
+        if (UPDATE_SCOPE_ALL.equals(updateScope) && originalParentScheduleId != null) {
+            targetId = originalParentScheduleId;
+            target = findScheduleOrThrow(targetId);
+        }
+        if (target.isExternallyShareable()) {
+            eventPublisher.publishEvent(ScheduleContentUpdatedReliableEvent.of(
+                    targetId, target.getTeamId(), target.getOrganizationId(), Instant.now()));
+        }
     }
 
     /**
@@ -440,7 +480,8 @@ public class ScheduleService {
      * F03.18: 予定 CRUD 操作の前後スナップショット（フィード差分算出用）。
      *
      * <p>{@code description} は値の比較（変更有無の判定）にのみ用い、JSON へは決して積まない
-     * （AC-06。値そのものは {@link #buildFieldDiff} が絶対に読み書きしない）。</p>
+     * （AC-06。値そのものは {@link #buildFieldDiff} が絶対に読み書きしない）。項目は {@link #buildFieldDiff} と一致させる
+     * （送信 Webhook の「中身が変わったか」は本 record の equals で判定する）。</p>
      */
     private record ScheduleSnapshot(String title, String description, OffsetDateTime startAt, OffsetDateTime endAt,
                                      Boolean allDay, String location, ScheduleStatus status) {

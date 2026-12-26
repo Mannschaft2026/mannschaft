@@ -163860,7 +163860,9 @@
           },
           "timeoutMs": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 30000,
+            "minimum": 1000
           },
           "url": {
             "type": "string"
@@ -163878,6 +163880,10 @@
       "WebhookEndpointResponse": {
         "type": "object",
         "properties": {
+          "autoDisabledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -185704,7 +185710,9 @@
           },
           "timeoutMs": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "maximum": 30000,
+            "minimum": 1000
           },
           "url": {
             "type": "string"
@@ -234194,6 +234202,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "nextAttemptAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "retryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "sentAt": {
             "type": "string",
             "format": "date-time"
@@ -234201,6 +234217,8 @@
           "status": {
             "type": "string",
             "enum": [
+              "PENDING",
+              "SENDING",
               "SUCCESS",
               "FAILED",
               "RETRYING"

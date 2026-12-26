@@ -9,6 +9,7 @@ import com.mannschaft.app.membership.domain.EffortShareDisposition;
 import com.mannschaft.app.membership.domain.LeaveReason;
 import com.mannschaft.app.membership.domain.MembershipBasisErrorCode;
 import com.mannschaft.app.membership.domain.MembershipEndCause;
+import com.mannschaft.app.membership.domain.MembershipJoinCause;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.dto.AssignPositionRequest;
@@ -23,6 +24,8 @@ import com.mannschaft.app.membership.dto.MembershipUserRoleKind;
 import com.mannschaft.app.membership.entity.MemberPositionEntity;
 import com.mannschaft.app.membership.entity.MembershipEntity;
 import com.mannschaft.app.membership.entity.PositionEntity;
+import com.mannschaft.app.membership.event.MemberJoinedReliableEvent;
+import com.mannschaft.app.membership.event.MemberLeftReliableEvent;
 import com.mannschaft.app.membership.event.MembershipEndedEvent;
 import com.mannschaft.app.membership.event.MembershipRoleKindTransferredEvent;
 import com.mannschaft.app.membership.event.TeamEffortMembershipRevokedEvent;
@@ -96,6 +99,7 @@ public class MembershipService {
      *   <li>異なる role_kind なら 409 ACTIVE_EXISTS</li>
      *   <li>memberships に INSERT</li>
      *   <li>MembershipChangedEvent(ASSIGNED) を発火</li>
+     *   <li>正式メンバーの新しい参加（{@link MembershipJoinCause#NEW}）なら {@link MemberJoinedReliableEvent} を発行</li>
      * </ol>
      *
      * <p><b>入口の関所</b>（CMP-261124-0159・F01.2 03「入口の関所」）: 在籍行を作る唯一の場所なので、ここで
@@ -174,6 +178,13 @@ public class MembershipService {
             }
         }
 
+        // 外部へ知らせる「参加」（送信 Webhook。F09.9）。正式メンバーの新しい参加だけを対象にし、役割変更に伴う付け替えと
+        // 在籍行の補填は理由（joinCause）で除く。監査イベントは役割変更でも JOINED を出すので、参加の判定には使えない。
+        if (saved.getRoleKind() == RoleKind.MEMBER && req.getJoinCause() == MembershipJoinCause.NEW) {
+            eventPublisher.publishEvent(MemberJoinedReliableEvent.of(
+                    saved.getId(), teamIdOf(saved), organizationIdOf(saved), Instant.now()));
+        }
+
         log.info("入会完了: membershipId={}, userId={}, scopeType={}, scopeId={}, roleKind={}, isRejoin={}, source={}",
                 saved.getId(), req.getUserId(), req.getScopeType(), req.getScopeId(),
                 saved.getRoleKind(), isRejoin, req.getSource());
@@ -192,6 +203,7 @@ public class MembershipService {
      *   <li>memberships UPDATE SET left_at=NOW(), leave_reason=...</li>
      *   <li>紐付く現役 member_positions を自動 ended_at セット</li>
      *   <li>MembershipChangedEvent(REMOVED) を発火</li>
+     *   <li>正式メンバーの在籍が終わったなら {@link MemberLeftReliableEvent} を発行</li>
      * </ol>
      *
      * <p>F06.4.1（データ設計 §8）: 加入期間を終える理由は {@link MembershipLeaveRequest#getEndCause()}（既定は明示終了
@@ -289,6 +301,14 @@ public class MembershipService {
             }
         }
 
+        // 外部へ知らせる「退出」（送信 Webhook。F09.9）。在籍が実際に終わったここだけで発行し、共有の扱いだけを上書きする
+        // 早期 return では出さない。
+        if (entity.getUserId() != null && entity.getRoleKind() == RoleKind.MEMBER) {
+            eventPublisher.publishEvent(MemberLeftReliableEvent.of(
+                    entity.getId(), teamIdOf(entity), organizationIdOf(entity),
+                    now.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
+        }
+
         log.info("退会完了: membershipId={}, userId={}, scopeType={}, scopeId={}, leaveReason={}, removedBy={}",
                 entity.getId(), entity.getUserId(), entity.getScopeType(), entity.getScopeId(),
                 entity.getLeaveReason(), req.getRemovedBy());
@@ -361,6 +381,14 @@ public class MembershipService {
         req.setLeaveReason(LeaveReason.SELF);
         leave(active.get().getId(), req);
         return true;
+    }
+
+    private static Long teamIdOf(MembershipEntity entity) {
+        return entity.getScopeType() == ScopeType.TEAM ? entity.getScopeId() : null;
+    }
+
+    private static Long organizationIdOf(MembershipEntity entity) {
+        return entity.getScopeType() == ScopeType.ORGANIZATION ? entity.getScopeId() : null;
     }
 
     private void lockUser(Long userId) {

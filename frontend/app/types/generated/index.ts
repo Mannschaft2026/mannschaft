@@ -52007,6 +52007,8 @@ export interface components {
         };
         WebhookEndpointResponse: {
             /** Format: date-time */
+            autoDisabledAt?: string;
+            /** Format: date-time */
             createdAt?: string;
             description?: string;
             eventTypes?: string[];
@@ -77591,9 +77593,13 @@ export interface components {
             /** Format: int64 */
             id?: number;
             /** Format: date-time */
+            nextAttemptAt?: string;
+            /** Format: int32 */
+            retryCount?: number;
+            /** Format: date-time */
             sentAt?: string;
             /** @enum {string} */
-            status?: "SUCCESS" | "FAILED" | "RETRYING";
+            status?: "PENDING" | "SENDING" | "SUCCESS" | "FAILED" | "RETRYING";
             /** Format: int32 */
             statusCode?: number;
         };
