@@ -6,6 +6,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.workflow.dto.CreateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.dto.UpdateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
+import com.mannschaft.app.workflow.service.WorkflowApproverNameEnricher;
 import com.mannschaft.app.workflow.service.WorkflowRequestService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -37,6 +38,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class WorkflowRequestController {
 
     private final WorkflowRequestService requestService;
+    private final WorkflowApproverNameEnricher approverNameEnricher;
 
 
     /**
@@ -51,8 +53,8 @@ public class WorkflowRequestController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        Page<WorkflowRequestResponse> result = requestService.listRequests(
-                scopeType, scopeId, SecurityUtils.getCurrentUserId(), status, PageRequest.of(page, size));
+        Page<WorkflowRequestResponse> result = approverNameEnricher.enrich(requestService.listRequests(
+                scopeType, scopeId, SecurityUtils.getCurrentUserId(), status, PageRequest.of(page, size)));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -68,8 +70,8 @@ public class WorkflowRequestController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long requestId) {
-        WorkflowRequestResponse response = requestService.getRequest(
-                scopeType, scopeId, requestId, SecurityUtils.getCurrentUserId());
+        WorkflowRequestResponse response = approverNameEnricher.enrich(requestService.getRequest(
+                scopeType, scopeId, requestId, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -83,8 +85,8 @@ public class WorkflowRequestController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @Valid @RequestBody CreateWorkflowRequestRequest request) {
-        WorkflowRequestResponse response = requestService.createRequestAsUser(
-                scopeType, scopeId, SecurityUtils.getCurrentUserId(), request);
+        WorkflowRequestResponse response = approverNameEnricher.enrich(requestService.createRequestAsUser(
+                scopeType, scopeId, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -99,8 +101,8 @@ public class WorkflowRequestController {
             @PathVariable Long scopeId,
             @PathVariable Long requestId,
             @Valid @RequestBody UpdateWorkflowRequestRequest request) {
-        WorkflowRequestResponse response = requestService.updateRequest(
-                scopeType, scopeId, requestId, SecurityUtils.getCurrentUserId(), request);
+        WorkflowRequestResponse response = approverNameEnricher.enrich(requestService.updateRequest(
+                scopeType, scopeId, requestId, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -114,8 +116,8 @@ public class WorkflowRequestController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long requestId) {
-        WorkflowRequestResponse response = requestService.submitRequestAsUser(
-                scopeType, scopeId, requestId, SecurityUtils.getCurrentUserId());
+        WorkflowRequestResponse response = approverNameEnricher.enrich(requestService.submitRequestAsUser(
+                scopeType, scopeId, requestId, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -129,8 +131,8 @@ public class WorkflowRequestController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long requestId) {
-        WorkflowRequestResponse response = requestService.withdrawRequest(
-                scopeType, scopeId, requestId, SecurityUtils.getCurrentUserId());
+        WorkflowRequestResponse response = approverNameEnricher.enrich(requestService.withdrawRequest(
+                scopeType, scopeId, requestId, SecurityUtils.getCurrentUserId()));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

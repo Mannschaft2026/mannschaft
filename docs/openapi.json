@@ -58254,6 +58254,37 @@
         }
       }
     },
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+      "post": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙画像のアップロードURL発行",
+        "operationId": "generateSystemAdminWallpaperUploadUrl",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WallpaperUploadUrlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWallpaperUploadUrlResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/storage-migration/run": {
       "post": {
         "tags": [
@@ -106273,6 +106304,71 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTemplateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+      "delete": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙削除",
+        "operationId": "deleteWallpaper",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "削除成功"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙の公開状態切替",
+        "operationId": "updateWallpaperStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWallpaperStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "切替成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWallpaperResponse"
                 }
               }
             }
@@ -161561,31 +161657,6 @@
         }
       }
     },
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-      "delete": {
-        "tags": [
-          "壁紙管理（SYSTEM_ADMIN）"
-        ],
-        "summary": "壁紙削除",
-        "operationId": "deleteWallpaper",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "削除成功"
-          }
-        }
-      }
-    },
     "/api/v1/system-admin/fee-policy-assignments/{id}": {
       "delete": {
         "tags": [
@@ -164493,7 +164564,9 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           },
           "version": {
             "type": "integer",
@@ -164502,6 +164575,7 @@
         },
         "required": [
           "isSealRequired",
+          "steps",
           "version"
         ]
       },
@@ -164678,6 +164752,9 @@
       "ApproverResponse": {
         "type": "object",
         "properties": {
+          "approverDisplayName": {
+            "type": "string"
+          },
           "approverUserId": {
             "type": "integer",
             "format": "int64"
@@ -164713,6 +164790,9 @@
       "RequestStepResponse": {
         "type": "object",
         "properties": {
+          "approvalType": {
+            "type": "string"
+          },
           "approvers": {
             "type": "array",
             "items": {
@@ -164761,6 +164841,9 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "isSealRequired": {
+            "type": "boolean"
           },
           "requestedAt": {
             "type": "string",
@@ -185777,11 +185860,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           }
         },
         "required": [
-          "isSealRequired"
+          "isSealRequired",
+          "steps"
         ]
       },
       "CreateWorkflowRequestRequest": {
@@ -205545,6 +205631,45 @@
             "type": "string"
           },
           "thumbnailUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "WallpaperUploadUrlRequest": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "fileSize"
+        ]
+      },
+      "ApiResponseWallpaperUploadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WallpaperUploadUrlResponse"
+          }
+        }
+      },
+      "WallpaperUploadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "r2Key": {
+            "type": "string"
+          },
+          "uploadUrl": {
             "type": "string"
           }
         }
@@ -230379,6 +230504,17 @@
             "minLength": 1
           }
         }
+      },
+      "UpdateWallpaperStatusRequest": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ]
       },
       "SecurityIncidentUpdateRequest": {
         "type": "object",

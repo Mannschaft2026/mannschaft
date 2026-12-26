@@ -13983,6 +13983,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 壁紙画像のアップロードURL発行 */
+        post: operations["generateSystemAdminWallpaperUploadUrl"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/storage-migration/run": {
         parameters: {
             query?: never;
@@ -29599,6 +29616,24 @@ export interface paths {
         head?: never;
         /** テンプレート更新 */
         patch: operations["updateTemplate_12"];
+        trace?: never;
+    };
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 壁紙削除 */
+        delete: operations["deleteWallpaper"];
+        options?: never;
+        head?: never;
+        /** 壁紙の公開状態切替 */
+        patch: operations["updateWallpaperStatus"];
         trace?: never;
     };
     "/api/v1/system-admin/security-incidents/{id}": {
@@ -50788,23 +50823,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 壁紙削除 */
-        delete: operations["deleteWallpaper"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/system-admin/fee-policy-assignments/{id}": {
         parameters: {
             query?: never;
@@ -52219,7 +52237,7 @@ export interface components {
             name?: string;
             /** Format: int32 */
             sortOrder?: number;
-            steps?: components["schemas"]["TemplateStepRequest"][];
+            steps: components["schemas"]["TemplateStepRequest"][];
             /** Format: int64 */
             version: number;
         };
@@ -52289,6 +52307,7 @@ export interface components {
             data?: components["schemas"]["WorkflowRequestResponse"];
         };
         ApproverResponse: {
+            approverDisplayName?: string;
             /** Format: int64 */
             approverUserId?: number;
             /** Format: date-time */
@@ -52305,6 +52324,7 @@ export interface components {
             sealId?: number;
         };
         RequestStepResponse: {
+            approvalType?: string;
             approvers?: components["schemas"]["ApproverResponse"][];
             /** Format: date-time */
             completedAt?: string;
@@ -52326,6 +52346,7 @@ export interface components {
             fieldValues?: string;
             /** Format: int64 */
             id?: number;
+            isSealRequired?: boolean;
             /** Format: date-time */
             requestedAt?: string;
             /** Format: int64 */
@@ -60159,7 +60180,7 @@ export interface components {
             name?: string;
             /** Format: int32 */
             sortOrder?: number;
-            steps?: components["schemas"]["TemplateStepRequest"][];
+            steps: components["schemas"]["TemplateStepRequest"][];
         };
         CreateWorkflowRequestRequest: {
             fieldValues?: string;
@@ -67288,6 +67309,20 @@ export interface components {
             sortOrder?: number;
             templateSlug?: string;
             thumbnailUrl?: string;
+        };
+        WallpaperUploadUrlRequest: {
+            contentType?: string;
+            /** Format: int64 */
+            fileSize: number;
+        };
+        ApiResponseWallpaperUploadUrlResponse: {
+            data?: components["schemas"]["WallpaperUploadUrlResponse"];
+        };
+        WallpaperUploadUrlResponse: {
+            /** Format: int64 */
+            expiresIn?: number;
+            r2Key?: string;
+            uploadUrl?: string;
         };
         SecurityIncidentCreateRequest: {
             description?: string;
@@ -76264,6 +76299,9 @@ export interface components {
         ReviewReReviewRequest: {
             reviewNote?: string;
             status?: string;
+        };
+        UpdateWallpaperStatusRequest: {
+            isActive: boolean;
         };
         SecurityIncidentUpdateRequest: {
             markDpaNotified?: boolean;
@@ -124386,6 +124424,30 @@ export interface operations {
             };
         };
     };
+    generateSystemAdminWallpaperUploadUrl: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WallpaperUploadUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description 発行成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperUploadUrlResponse"];
+                };
+            };
+        };
+    };
     runMigration: {
         parameters: {
             query?: never;
@@ -153894,6 +153956,52 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseTemplateResponse"];
+                };
+            };
+        };
+    };
+    deleteWallpaper: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 削除成功 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateWallpaperStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWallpaperStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 切替成功 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWallpaperResponse"];
                 };
             };
         };
@@ -186028,26 +186136,6 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    deleteWallpaper: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 削除成功 */
-            204: {
                 headers: {
                     [name: string]: unknown;
                 };
