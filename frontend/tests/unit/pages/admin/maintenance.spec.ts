@@ -38,7 +38,7 @@ mockNuxtImport('useConfirm', () => () => ({
 /** モード2つ・状態4つの訳（列挙の順）。 */
 const LABELS = {
   ja: '読み取り専用|全面停止|予定|実施中|完了|キャンセル',
-  en: 'Read-only|Full outage|Scheduled|In progress|Completed|Cancelled',
+  en: 'Read-only|Fully unavailable|Scheduled|In progress|Completed|Cancelled',
   zh: '只读|全面停机|已计划|进行中|已完成|已取消',
   ko: '읽기 전용|전체 중단|예정|진행 중|완료|취소됨',
   es: 'Solo lectura|Interrupción total|Programado|En curso|Completado|Cancelado',

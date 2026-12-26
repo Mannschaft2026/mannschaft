@@ -4059,7 +4059,7 @@
   "maintenance_mode": {
     "screen": {
       "title": "Wartungsarbeiten",
-      "description": "Entschuldigen Sie die Unannehmlichkeiten. Nach der Wartung kehrt diese Seite automatisch zurück.",
+      "description": "Entschuldigen Sie die Unannehmlichkeiten. Sobald die Wartung abgeschlossen ist, geht es hier von selbst weiter.",
       "ends_at": "Voraussichtliches Ende: {time}",
       "admin_link": "Betriebsmodus verwalten",
       "operator_login": "Anmeldung für Betreiber"

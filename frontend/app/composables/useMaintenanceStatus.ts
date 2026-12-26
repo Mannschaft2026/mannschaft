@@ -22,6 +22,8 @@ let lastStartedAt = 0
 /** 全部品が外れた後に届いた応答を捨てるための世代。 */
 let generation = 0
 let refresh: (() => Promise<void>) | null = null
+/** 直近に取れたモード。 */
+let lastMode: MaintenanceStatus['mode'] | null = null
 
 function stop(): void {
   generation++
@@ -32,23 +34,34 @@ function stop(): void {
   inFlight = null
   lastStartedAt = 0
   refresh = null
+  lastMode = null
+}
+
+/** 直前の取得から最短間隔を空けて、1回だけ取り直す。 */
+function scheduleRefresh(): void {
+  if (trailingTimer !== null) return
+  const wait = Math.max(0, lastStartedAt + MAINTENANCE_REFRESH_MIN_INTERVAL_MS - Date.now())
+  trailingTimer = setTimeout(() => {
+    trailingTimer = null
+    void (inFlight ?? Promise.resolve()).then(() => refresh?.())
+  }, wait)
 }
 
 /**
- * API が 503 の ADMIN_010・ADMIN_011 を返したときに、次の見直しを待たず状態を取り直す。
- * 取得中ならそれに任せ、直前の取得から間がなければ1回だけ後ろへまとめる。
+ * API が 503 の ADMIN_010・ADMIN_011 を返したときや運営の切替後に、次の見直しを待たず状態を取り直す。
+ * 取得中・直前の取得から間がないときは1回だけ後ろへまとめる。取り直しても `expected`（省略時は通常以外）に
+ * ならなければ、サーバー側の反映待ちとみて、もう一度だけ取り直す。
  */
-export function requestMaintenanceStatusRefresh(): void {
-  if (refresh === null || inFlight !== null || trailingTimer !== null) return
-  const wait = lastStartedAt + MAINTENANCE_REFRESH_MIN_INTERVAL_MS - Date.now()
-  if (wait <= 0) {
-    void refresh()
+export function requestMaintenanceStatusRefresh(expected?: MaintenanceStatus['mode']): void {
+  if (refresh === null || trailingTimer !== null) return
+  if (inFlight !== null || lastStartedAt + MAINTENANCE_REFRESH_MIN_INTERVAL_MS > Date.now()) {
+    scheduleRefresh()
     return
   }
-  trailingTimer = setTimeout(() => {
-    trailingTimer = null
-    void refresh?.()
-  }, wait)
+  void refresh().then(() => {
+    const settled = expected === undefined ? lastMode !== 'NORMAL' : lastMode === expected
+    if (!settled) scheduleRefresh()
+  })
 }
 
 export function useMaintenanceStatus() {
@@ -64,8 +77,12 @@ export function useMaintenanceStatus() {
         const response = await fetchStatus()
         const next = parseMaintenanceStatus(response?.data)
         if (started !== generation) return
-        if (next) status.value = next
-        else console.warn('[maintenance-status] 応答を解釈できないため、直前の状態を保ちます')
+        if (next) {
+          status.value = next
+          lastMode = next.mode
+        } else {
+          console.warn('[maintenance-status] 応答を解釈できないため、直前の状態を保ちます')
+        }
       } catch (error) {
         // 公開 API の失敗で画面の状態を解除しない（次の見直しで取り直す）。
         console.warn('[maintenance-status] 状態を取得できないため、直前の状態を保ちます', error)

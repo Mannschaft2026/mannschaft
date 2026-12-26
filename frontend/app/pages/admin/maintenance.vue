@@ -117,6 +117,8 @@ function requestSwitch(mode: SwitchTarget) {
     rejectLabel: t('button.cancel'),
     acceptProps: { severity: 'danger' },
     rejectProps: { severity: 'secondary', outlined: true },
+    // Enter の連打で切り替わらないよう、初期フォーカスは取消側に置く
+    defaultFocus: 'reject',
     accept: () => {
       if (accepted) return
       accepted = true
@@ -131,7 +133,7 @@ async function switchMode(mode: SwitchTarget) {
   try {
     await systemAdminApi.updateMaintenanceMode({ mode })
     success(t('admin_platform.maintenance.switched'))
-    requestMaintenanceStatusRefresh()
+    requestMaintenanceStatusRefresh(mode)
   } catch (e) {
     handleApiError(e, 'admin-maintenance-switch', t('admin_platform.maintenance.switch_failed'))
   }
@@ -261,6 +263,7 @@ function requestActivate(item: MaintenanceScheduleResponse) {
     rejectLabel: t('button.cancel'),
     acceptProps: { severity: 'danger' },
     rejectProps: { severity: 'secondary', outlined: true },
+    defaultFocus: 'reject',
     accept: () => activate(item.id),
   })
 }

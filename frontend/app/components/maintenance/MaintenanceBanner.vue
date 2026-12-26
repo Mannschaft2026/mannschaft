@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { isMaintenanceExemptPath } from '~/utils/maintenance'
+
 /**
  * 閲覧のみのバナーと、メンテナンスの予告バナー（F10.1。CMP-261224-2207）。
  *
@@ -14,7 +16,11 @@ const notices = computed(() =>
   (status.value?.upcoming ?? []).filter((n) => !(Date.parse(n.endsAt ?? '') <= now.value)),
 )
 const readOnly = computed(() => status.value?.mode === 'READ_ONLY')
-const readOnlyEndsAt = computed(() => formatDateTime(status.value?.endsAt))
+const route = useRoute()
+// 案内で覆わない画面（管理画面・ログインなど）では、停止中であることをバナーで示す
+const stoppedNotice = computed(() => status.value?.mode === 'MAINTENANCE' && isMaintenanceExemptPath(route.path))
+const ended = useHasPassed(() => status.value?.endsAt)
+const endsAtLabel = computed(() => (ended.value ? '' : formatDateTime(status.value?.endsAt)))
 
 let expiryTimer: ReturnType<typeof setTimeout> | null = null
 function scheduleExpiry() {
@@ -43,12 +49,21 @@ function modeLabel(mode: string | undefined) {
 </script>
 
 <template>
-  <div v-if="readOnly || notices.length > 0" class="my-2 flex flex-col gap-2">
+  <div v-if="stoppedNotice || readOnly || notices.length > 0" class="my-2 flex flex-col gap-2">
+    <Message v-if="stoppedNotice" severity="warn" icon="pi pi-wrench" data-testid="maintenance-stopped-banner">
+      <div class="min-w-0 [overflow-wrap:anywhere]">
+        <p class="font-semibold">{{ $t('maintenance_mode.screen.title') }}</p>
+        <p class="text-sm">{{ $t('maintenance_mode.screen.description') }}</p>
+        <p v-if="endsAtLabel" class="text-sm" data-allow-mismatch="text">
+          {{ $t('maintenance_mode.screen.ends_at', { time: endsAtLabel }) }}
+        </p>
+      </div>
+    </Message>
     <Message v-if="readOnly" severity="warn" icon="pi pi-lock" data-testid="maintenance-read-only-banner">
       <div class="min-w-0 [overflow-wrap:anywhere]">
         <p class="font-semibold">{{ $t('maintenance_mode.banner.read_only') }}</p>
-        <p v-if="readOnlyEndsAt" class="text-sm" data-allow-mismatch="text">
-          {{ $t('maintenance_mode.screen.ends_at', { time: readOnlyEndsAt }) }}
+        <p v-if="endsAtLabel" class="text-sm" data-allow-mismatch="text">
+          {{ $t('maintenance_mode.screen.ends_at', { time: endsAtLabel }) }}
         </p>
       </div>
     </Message>

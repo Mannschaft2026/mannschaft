@@ -11,7 +11,7 @@ import MaintenancePage from '~/pages/admin/maintenance.vue'
  * - data-testid: maintenance-current-mode / maintenance-mode-load-error / maintenance-mode-switch-{NORMAL|READ_ONLY|MAINTENANCE}
  * - 確認は useConfirm().require
  */
-type Confirmation = { message: string; accept: () => void; reject?: () => void }
+type Confirmation = { message: string; defaultFocus?: string; accept: () => void; reject?: () => void }
 const { api, success, showError, confirmations } = vi.hoisted(() => ({
   api: {
     getMaintenanceSchedules: vi.fn(),
@@ -149,6 +149,7 @@ describe('AC-32 確認ダイアログ', () => {
     await click(switchButton(mode))
     expect(asked()).toHaveLength(1)
     expect(asked()[0]!.message.trim()).not.toBe('')
+    expect(asked()[0]!.defaultFocus).toBe('reject')
     expect(api.updateMaintenanceMode).not.toHaveBeenCalled()
     asked()[0]!.reject?.()
     await flushPromises()
@@ -189,6 +190,7 @@ describe('AC-32 確認ダイアログ', () => {
     expect(api.activateMaintenanceSchedule).not.toHaveBeenCalled()
     expect(asked()).toHaveLength(1)
     expect(asked()[0]!.message).toContain('定期メンテナンス')
+    expect(asked()[0]!.defaultFocus).toBe('reject')
     asked()[0]!.reject?.()
     await flushPromises()
     expect(api.activateMaintenanceSchedule).not.toHaveBeenCalled()

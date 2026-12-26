@@ -146,6 +146,7 @@ export const useErrorReport = () => {
    */
   const captureQuiet = (error: unknown, meta?: { context?: string; requestId?: string }): void => {
     if (import.meta.server) return
+    if (isMaintenanceRejection(error)) return
     if (isErrorReportBlockedByParentalConsent()) return
     const err = error instanceof Error ? error : new Error(String(error))
 

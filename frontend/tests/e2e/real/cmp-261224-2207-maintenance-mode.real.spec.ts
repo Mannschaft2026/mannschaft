@@ -147,6 +147,26 @@ test('AC-29 全面停止で案内画面になり、復旧後60秒以内に同じ
   await context.close()
 })
 
+test('AC-29 閲覧のみから全面停止・復旧まで、入力中の下書きが残る', async ({ browser }) => {
+  const { context, page } = await openAs(browser, 'MEMBER')
+  await goto(page, '/settings/profile')
+  const field = page.locator('input[type="text"]').first()
+  await expect(field).toBeVisible()
+  const draft = `下書き-${Date.now()}`
+  await field.fill(draft)
+
+  await setMode('READ_ONLY')
+  await expect(page.getByTestId('maintenance-read-only-banner')).toBeVisible({ timeout: 75_000 })
+  await expect(field).toHaveValue(draft)
+  await setMode('MAINTENANCE')
+  await expect(page.getByTestId('maintenance-screen')).toBeVisible({ timeout: 75_000 })
+  await setMode('NORMAL')
+  await expect(page.getByTestId('maintenance-screen')).toHaveCount(0, { timeout: 66_000 })
+  await expect(page.getByTestId('maintenance-read-only-banner')).toHaveCount(0)
+  await expect(field).toHaveValue(draft)
+  await context.close()
+})
+
 test('AC-29 公開ページは SSR の HTML（JavaScript 無効）でも案内を出す', async ({ browser }) => {
   await setMode('MAINTENANCE')
   await waitPublicMode('MAINTENANCE')
@@ -194,7 +214,9 @@ test('AC-30 全面停止中に /login から /admin/maintenance まで進み、�
   await expect(page.getByTestId('maintenance-current-mode')).toContainText('全面停止')
   await page.getByTestId('maintenance-mode-switch-NORMAL').click()
   const dialog = page.getByRole('alertdialog')
-  if (await dialog.isVisible({ timeout: 2_000 }).catch(() => false)) await dialog.getByRole('button').last().click()
+  // 通常へ戻すときも確認ダイアログは必ず出る
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button').last().click()
   await expect.poll(currentMode).toBe('NORMAL')
   await expect(page.getByTestId('maintenance-current-mode')).toContainText('通常')
   await context.close()

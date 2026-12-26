@@ -4059,7 +4059,7 @@
   "maintenance_mode": {
     "screen": {
       "title": "Under maintenance",
-      "description": "Sorry for the inconvenience. This screen will return automatically when maintenance is over.",
+      "description": "Sorry for the inconvenience. This page will come back on its own once the maintenance is finished.",
       "ends_at": "Expected to end: {time}",
       "admin_link": "Open the operation mode settings",
       "operator_login": "Operator sign-in"
@@ -4071,7 +4071,7 @@
     },
     "mode": {
       "read_only": "Read-only",
-      "maintenance": "Full outage"
+      "maintenance": "Fully unavailable"
     },
     "toast": {
       "read_only": "Could not save"

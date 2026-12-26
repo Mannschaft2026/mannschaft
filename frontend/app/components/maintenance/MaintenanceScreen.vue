@@ -14,7 +14,13 @@ onMounted(() => {
   mounted.value = true
 })
 
-const endsAtLabel = computed(() => formatDateTime(props.endsAt))
+// 過ぎた終了予定は、遅れていることが分かるだけなので出さない
+const ended = useHasPassed(() => props.endsAt)
+const endsAtLabel = computed(() => (ended.value ? '' : formatDateTime(props.endsAt)))
+
+const overlay = ref<HTMLElement | null>(null)
+const heading = ref<HTMLElement | null>(null)
+useBlockBehindOverlay(overlay, heading)
 /** 案内画面からの導線。ログイン済みの運営者以外（一般の利用者・組織の管理者）には出さない。 */
 function recoveryLink() {
   if (!mounted.value || !authStore.isAuthenticated) {
@@ -29,20 +35,22 @@ const link = computed(recoveryLink)
 
 <template>
   <div
+    ref="overlay"
     data-testid="maintenance-screen"
     class="fixed inset-0 z-[3000] overflow-y-auto bg-surface-100 dark:bg-surface-900"
-    role="alert"
   >
-    <div class="flex min-h-full items-center justify-center p-4">
+    <main class="flex min-h-full items-center justify-center p-4">
       <SectionCard class="w-full max-w-md">
         <div class="flex flex-col items-center gap-4 py-4 text-center [overflow-wrap:anywhere]">
           <i class="pi pi-wrench text-4xl text-amber-500" aria-hidden="true" />
-          <h1 class="text-xl font-bold text-surface-900 dark:text-surface-100">
-            {{ $t('maintenance_mode.screen.title') }}
-          </h1>
-          <p class="text-sm text-surface-600 dark:text-surface-300">
-            {{ $t('maintenance_mode.screen.description') }}
-          </p>
+          <div role="alert" class="flex flex-col items-center gap-4">
+            <h1 ref="heading" tabindex="-1" class="outline-none text-xl font-bold text-surface-900 dark:text-surface-100">
+              {{ $t('maintenance_mode.screen.title') }}
+            </h1>
+            <p class="text-sm text-surface-600 dark:text-surface-300">
+              {{ $t('maintenance_mode.screen.description') }}
+            </p>
+          </div>
           <p
             v-if="endsAtLabel"
             data-testid="maintenance-screen-ends-at"
@@ -61,6 +69,6 @@ const link = computed(recoveryLink)
           </NuxtLink>
         </div>
       </SectionCard>
-    </div>
+    </main>
   </div>
 </template>

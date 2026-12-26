@@ -48,6 +48,7 @@ const tr = (key: string) => useNuxtApp().$i18n.t(key)
 let consoleError: ReturnType<typeof vi.spyOn>
 const reports = () =>
   external.capture.mock.calls.length
+  + external.captureQuiet.mock.calls.length
   + consoleError.mock.calls.filter((c: unknown[]) => String(c[0]).startsWith('[ErrorReport')).length
 
 beforeEach(() => {
@@ -137,5 +138,18 @@ describe('AC-29 useApi の 503（メンテナンス）', () => {
     expect(toasts()[0]!.detail).toBe(tr('error.server_retry'))
     expect(reports()).toBe(1)
     expect(submit).toHaveBeenCalledTimes(external.capture.mock.calls.length === 0 ? 1 : 0)
+  })
+})
+
+describe('AC-29 captureQuiet もメンテナンスの 503 は送らない', () => {
+  it.each(['ADMIN_010', 'ADMIN_011'])('%s', async (code) => {
+    const submit = vi.fn(async () => ({}))
+    vi.stubGlobal('$fetch', submit)
+    const { useErrorReport: actual } = await vi.importActual<typeof import('~/composables/useErrorReport')>('~/composables/useErrorReport')
+    const report = actual()
+    report.captureQuiet(Object.assign(new Error('503'), { statusCode: 503, data: { error: { code } } }))
+    expect(submit).not.toHaveBeenCalled()
+    report.captureQuiet(new Error('別の失敗'))
+    expect(submit).toHaveBeenCalledTimes(1)
   })
 })

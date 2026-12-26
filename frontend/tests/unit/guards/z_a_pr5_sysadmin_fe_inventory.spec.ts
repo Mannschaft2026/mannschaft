@@ -143,7 +143,7 @@ describe('戦役Z-A PR5: FE の SYSTEM_ADMIN 判定の分類表', () => {
     }
   })
 
-  it('INV-02: code 行の分類件数（i=36 / ii=29 / iii=5。Z-C1 で blog 編集画面の iii を 1 件除去し、main 由来の初期棚卸しで ii を 8 件・i を 5 件追加）。付け替えは PR 差分で検分する', () => {
+  it('INV-02: code 行の分類件数（i=36 / ii=30 / iii=5。Z-C1 で blog 編集画面の iii を 1 件除去し、main 由来の初期棚卸しで ii を 8 件・i を 5 件追加）。付け替えは PR 差分で検分する', () => {
     const rows = loadInventory().filter((r) => r.kind === 'code')
     const n = (c: string) => rows.filter((r) => r.cls === c).length
     expect({ i: n('i'), ii: n('ii'), iii: n('iii') }).toEqual({ i: 36, ii: 30, iii: 5 })
