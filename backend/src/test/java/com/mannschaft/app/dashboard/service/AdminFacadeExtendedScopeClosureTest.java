@@ -60,6 +60,7 @@ class AdminFacadeExtendedScopeClosureTest {
         @Mock private ReservationAdminQueryService reservationAdminQueryService;
         @Mock private ShiftRequestAdminQueryService shiftRequestAdminQueryService;
         @Mock private ShiftManageAccessGate shiftManageAccessGate;
+        @Mock private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
         @Mock private MatchingAdminQueryService matchingAdminQueryService;
         @Mock private PaymentAdminQueryService paymentAdminQueryService;
         @Mock private PendingInviteAdminQueryService pendingInviteAdminQueryService;
@@ -85,7 +86,8 @@ class AdminFacadeExtendedScopeClosureTest {
                     .containsExactly("INVITE_REISSUE");
             assertThat(res.totalPending()).isEqualTo(2);
             verifyNoInteractions(reservationAdminQueryService, shiftRequestAdminQueryService,
-                    shiftManageAccessGate, matchingAdminQueryService, paymentAdminQueryService);
+                    shiftManageAccessGate, reservationManageAccessGate, matchingAdminQueryService,
+                    paymentAdminQueryService);
         }
 
         @Test
@@ -126,6 +128,7 @@ class AdminFacadeExtendedScopeClosureTest {
         @Mock private ReservationAdminQueryService reservationAdminQueryService;
         @Mock private BudgetAdminSummaryQueryService budgetAdminSummaryQueryService;
         @Mock private ExtendedScopeGate extendedScopeGate;
+        @Mock private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
         @InjectMocks private AdminLensSummaryFacade facade;
 
         @BeforeEach
@@ -167,13 +170,14 @@ class AdminFacadeExtendedScopeClosureTest {
             assertThat(org.newReservations()).isNull();
             String json = new ObjectMapper().writeValueAsString(team);
             assertThat(json).doesNotContain("new_reservations").contains("\"unread_inquiries\":4");
-            verifyNoInteractions(reservationAdminAlertQueryService);
+            verifyNoInteractions(reservationAdminAlertQueryService, reservationManageAccessGate);
         }
 
         @Test
         @DisplayName("開いていれば従来どおり予約件数を返す")
         void 開いていれば予約件数を返す() throws Exception {
             given(extendedScopeGate.isOpen()).willReturn(true);
+            given(reservationManageAccessGate.canManage(USER_ID, TEAM_ID)).willReturn(true);
             given(reservationAdminAlertQueryService.newReservationsForTeam(TEAM_ID)).willReturn(3L);
             given(inquiryAlertQueryService.unreadInquiriesForTeam(any(), any())).willReturn(0L);
 

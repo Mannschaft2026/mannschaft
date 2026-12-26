@@ -1,7 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
@@ -98,7 +97,6 @@ public class ReservationGroupService {
     private final ReservationPolicyService reservationPolicyService;
     /** 機能B: 予約不可枠の overlap 判定を共有する単一ユーティリティ（§5.2-g・別実装厳禁）。 */
     private final ReservationUnavailabilityChecker unavailabilityChecker;
-    private final AccessControlService accessControlService;
     private final ApplicationEventPublisher eventPublisher;
     private final AuditLogService auditLogService;
     /** F03.4.5 §6.1: 予約成立時に同一 (slot, user) のキャンセル待ちを CONVERTED へ消し込む。 */
@@ -343,12 +341,15 @@ public class ReservationGroupService {
     // ========================================
 
     /**
-     * グループ詳細を取得する（本人 or ADMIN。非該当は 404 = RESERVATION_040 で存在秘匿・§4）。
+     * グループ詳細を取得する（本人 or 予約を管理できる人。非該当は 404 = RESERVATION_040 で存在秘匿・§4）。
+     *
+     * @param canManage 操作者が予約を管理できるか（CMP-261225-0240。tx の外で {@link ReservationManageAccessGate#canManage}
+     *                  を評価した結果を Controller が渡す。tx の中では判定しない＝D-3T）
      */
     @Transactional(readOnly = true)
-    public ReservationGroupResponse getGroup(Long teamId, UUID groupId, Long currentUserId) {
+    public ReservationGroupResponse getGroup(Long teamId, UUID groupId, Long currentUserId, boolean canManage) {
         List<ReservationEntity> rows = findGroupRowsOrThrow(teamId, groupId);
-        assertOwnerOrAdmin(rows, teamId, currentUserId);
+        assertOwnerOrManager(rows, currentUserId, canManage);
         return buildGroupResponse(rows, loadSlots(rows));
     }
 
@@ -357,19 +358,21 @@ public class ReservationGroupService {
     // ========================================
 
     /**
-     * グループ全枠を一括キャンセルする（本人=締切内 / ADMIN=常時・§5.4）。
+     * グループ全枠を一括キャンセルする（本人=締切内 / 予約を管理できる人=常時・§5.4）。
      *
      * <p>キャンセル期限の基準時刻 = <b>先頭枠（最小 slot_date + start_time）の開始</b>。
      * 「後半の枠だけまだ締切前」という部分判定はしない（グループ = 1 来店）。</p>
+     *
+     * @param canManage 操作者が予約を管理できるか（CMP-261225-0240。tx の外で {@link ReservationManageAccessGate#canManage}
+     *                  を評価した結果を Controller が渡す。tx の中では判定しない＝D-3T）
      */
     @Transactional
     public ReservationGroupCancelResponse cancelGroup(
-            Long teamId, UUID groupId, Long currentUserId, String cancelReason) {
+            Long teamId, UUID groupId, Long currentUserId, String cancelReason, boolean canManage) {
         List<ReservationEntity> rows = findGroupRowsForUpdateOrThrow(teamId, groupId);
         ReservationEntity primary = primaryRow(rows);
-        boolean isAdmin = accessControlService.isAdminOrAbove(currentUserId, teamId, "TEAM");
         boolean isOwner = currentUserId.equals(primary.getUserId());
-        if (!isAdmin && !isOwner) {
+        if (!canManage && !isOwner) {
             throw new BusinessException(ReservationErrorCode.GROUP_NOT_FOUND);
         }
 
@@ -380,9 +383,9 @@ public class ReservationGroupService {
         List<ReservationSlotEntity> slots = loadSlots(rows);
         ReservationSlotEntity firstSlot = slots.get(0);
 
-        // 本人キャンセルのみ締切適用（ADMIN は常時可・§5.4。単枠 cancelByUser と同じ規則を先頭枠基準で適用）
+        // 本人キャンセルのみ締切適用（予約を管理できる人は常時可・§5.4。単枠 cancelByUser と同じ規則を先頭枠基準で適用）
         CancelledBy cancelledBy;
-        if (isAdmin) {
+        if (canManage) {
             cancelledBy = CancelledBy.ADMIN;
         } else {
             // Issue #2526（表に無い同型バグとして監査で発見）: deadline は firstStartAt
@@ -522,18 +525,15 @@ public class ReservationGroupService {
     }
 
     /**
-     * 本人 or ADMIN のみ許可。非該当は 404 = RESERVATION_040（存在秘匿・403 と異なり UUID 列挙に存在を漏らさない）。
+     * 本人 or 予約を管理できる人のみ許可。非該当は 404 = RESERVATION_040（存在秘匿・403 と異なり UUID 列挙に存在を漏らさない）。
      *
-     * <p>予約者本人は本人の資産なので親チーム上限の対象外（従来の本人判定のまま）。管理者として閲覧する経路だけ
-     * 上限（CMP-261124-0159 PR-W2・AC-0159-94）を AND し、在籍を失って user_roles に ADMIN だけ残った者は
-     * 通さず、部外者と同じ 404 にする。SYSTEM_ADMIN の成否は従来どおり。</p>
+     * <p>予約者本人は本人の資産なので親チーム上限の対象外（従来の本人判定のまま。殿裁定 2026-12-08）。管理者の腕は
+     * {@link ReservationManageAccessGate#canManage}（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN。CMP-261225-0240）を
+     * tx の外で評価した結果。権限のない DEPUTY_ADMIN・在籍を失ってロールだけ残った ADMIN・SYSTEM_ADMIN は部外者と同じ 404。</p>
      */
-    private void assertOwnerOrAdmin(List<ReservationEntity> rows, Long teamId, Long currentUserId) {
+    private void assertOwnerOrManager(List<ReservationEntity> rows, Long currentUserId, boolean canManage) {
         boolean isOwner = currentUserId.equals(primaryRow(rows).getUserId());
-        // 予約者本人は本人の資産なので上限の対象外（従来の本人判定のまま。殿裁定 2026-12-08）。管理者として閲覧する経路だけ
-        // 上限を AND する（SYSTEM_ADMIN の成否は従来どおり）。
-        // 管理者判定は PR-SA の門（上限 AND 済み・SYSTEM_ADMIN は従来どおり）
-        boolean permitted = isOwner || viewAccessGuard.isScopeAdminOrAbove(teamId, currentUserId);
+        boolean permitted = isOwner || canManage;
         if (!permitted) {
             throw new BusinessException(ReservationErrorCode.GROUP_NOT_FOUND);
         }

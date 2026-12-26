@@ -56,6 +56,7 @@ describe('管理画面（メンテナンス・組織）の表示言語', () => {
     expect(success.mock.calls.map(([message]) => message)).toEqual(notices)
   })
 
+  // 表示言語の切替は毎回、その言語のファイル一式の読み込みを伴う。混んだ環境では既定の5秒を超えるため、上限を延ばす
   it('組織の種別・公開・状態が ja では従来どおりで、en へ切り替えると追従する', async () => {
     const types = ['SCHOOL', 'COMPANY', 'NPO', 'COMMUNITY', 'GOVERNMENT', 'OTHER']
     api.getDashboardOrganizations.mockResolvedValue({
@@ -83,7 +84,7 @@ describe('管理画面（メンテナンス・組織）の表示言語', () => {
       ['School', 'Private', 'Active'], ['Company', 'Public', 'Frozen'], ['NPO', 'Public', 'Deleted'],
       ['Community', 'Public', 'Active'], ['Government', 'Public', 'Active'], ['Other', 'Public', 'Active'],
     ])
-  })
+  }, 60_000)
 
   it.each([
     ['ja', ['凍結', '凍結解除'], ['組織を凍結しました', '組織の凍結を解除しました']],
