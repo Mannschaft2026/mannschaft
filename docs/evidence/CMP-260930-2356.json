@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260930-2356",
+  "scope": "app",
+  "implementation": { "pr": 6044, "sha": "249cbcd4bbe3df794544ed393f353d3db3584088" },
+  "acceptanceCriteria": [
+    {
+      "id": "予約制約と移行",
+      "description": "既存予約を保持したまま複数予約を許可し、同じ開始境界では並行作成を拒否する。",
+      "tests": [
+        { "name": "既存予約を残した MySQL の移行", "evidence": "backend/src/test/java/com/mannschaft/app/billing/migration/FlywayExistingDataBillingPriceReservationMigrationTest.java" },
+        { "name": "予約の並行作成と境界の重複拒否", "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/PriceRevisionMultipleFutureConcurrencyIT.java" }
+      ]
+    },
+    {
+      "id": "確定と料金適用",
+      "description": "開始日時順に確定し、明示終了を延長せず、空白期間の新規販売を止める。既存契約に紐付く価格を保持する。",
+      "tests": [
+        { "name": "確定順と予約期間の境界", "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/PriceRevisionActivationServiceTest.java" },
+        { "name": "価格が空白の期間に期限切れ予約を退役させる", "evidence": "backend/src/test/java/com/mannschaft/app/billing/BillingPricePromotionServiceTest.java" },
+        { "name": "有償価格未準備のときは販売不可", "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingPublicCatalogQueryServiceTest.java" },
+        { "name": "既存契約に紐付く価格の参照", "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/BillingCurrentBandResolverExistingContractTest.java" }
+      ]
+    },
+    {
+      "id": "AC-07",
+      "description": "同一商品・スコープの2本を運営画面で作成し、Stripe テストモードで準備して開始日時順に確定する。",
+      "tests": [
+        { "name": "複数予約の作成・確定順・実 Stripe Price の照合", "evidence": "docs/evidence/CMP-260930-2356/ac-07.md" },
+        { "name": "画面経由の複数予約 Playwright spec", "evidence": "frontend/tests/e2e/real/cmp-260930-2356-price-reservations.real.spec.ts" }
+      ]
+    }
+  ],
+  "ci": [{ "runId": 50798542616 }, { "runId": 50798542624 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6044" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-260930-2356/ac-07.md" },
+    "exploratory": { "status": "passed", "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6044" }
+  },
+  "regressions": []
+}
