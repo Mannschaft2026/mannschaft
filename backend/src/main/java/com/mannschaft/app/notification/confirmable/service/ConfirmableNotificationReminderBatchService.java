@@ -12,6 +12,7 @@ import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotific
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.ReminderCommit;
 import com.mannschaft.app.notification.confirmable.service.ConfirmableNotificationReminderRunner.SenderAlertContext;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderWebSocketMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
@@ -192,7 +193,8 @@ public class ConfirmableNotificationReminderBatchService {
         ReminderCommit commit = reminderRunner.commitReminders(notificationId, userIds, isFirst, now);
         if (!commit.notifications().isEmpty()) {
             try {
-                dispatchService.dispatchReminderWebSocketBatch(commit.notifications());
+                dispatchService.dispatchReminderWebSocketBatch(commit.notifications().stream()
+                        .map(ReminderWebSocketMessage::from).toList());
             } catch (Exception e) {
                 // 通知行は commit 済みで受信箱に残る。WebSocket だけが欠ける。
                 log.error("リマインド通知のリアルタイム配信の起動に失敗（通知行は作成済み）: notificationId={}, count={}",

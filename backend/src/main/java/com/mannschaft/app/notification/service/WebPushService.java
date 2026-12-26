@@ -12,9 +12,11 @@ import nl.martijndwars.webpush.Subscription;
 import nl.martijndwars.webpush.Subscription.Keys;
 import org.apache.http.Header;
 import org.apache.http.HttpResponse;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.security.Security;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZonedDateTime;
@@ -95,6 +97,10 @@ public class WebPushService {
         String privateKey = vapidConfig.getPrivateKey();
         if (StringUtils.hasText(publicKey) && StringUtils.hasText(privateKey)) {
             try {
+                // web-push-java は VAPID 鍵の読み込みでプロバイダー名 BC を指定する。
+                if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
+                    Security.addProvider(new BouncyCastleProvider());
+                }
                 pushService = new PushService(publicKey, privateKey);
                 log.info("WebPushService: VAPID鍵を読み込みました（公開鍵の先頭10文字={}...）",
                         publicKey.substring(0, Math.min(10, publicKey.length())));
@@ -207,7 +213,7 @@ public class WebPushService {
      * 永続再送ワーカー向けに HTTP を一度だけ試行する。ワーカーが再試行するたびに
      * 認可と既読を確認できるよう、この経路は待機や内部再試行を行わない。
      */
-    public PushAttempt sendPushOnce(PushSubscriptionEntity subscription, String jsonPayload) {
+    PushAttempt sendPushOnce(PushSubscriptionEntity subscription, String jsonPayload) {
         if (pushService == null) {
             log.warn("WebPush未設定のため配信保留: subscriptionId={}", subscription.getId());
             return new PushAttempt(PushStatus.RETRYABLE, null);

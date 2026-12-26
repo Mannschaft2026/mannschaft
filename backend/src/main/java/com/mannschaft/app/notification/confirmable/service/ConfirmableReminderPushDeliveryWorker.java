@@ -16,6 +16,8 @@ import com.mannschaft.app.notification.entity.PushSubscriptionEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import com.mannschaft.app.notification.repository.PushSubscriptionRepository;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderPushNotification;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderPushSubscription;
 import com.mannschaft.app.notification.service.WebPushService.PushAttempt;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
@@ -147,7 +149,8 @@ public class ConfirmableReminderPushDeliveryWorker {
                 || !isActiveRecipient(notification, recipient, beforeSend)) {
             return;
         }
-        PushAttempt result = dispatch.sendReminderPushOnce(notification, subscription);
+        PushAttempt result = dispatch.sendReminderPushOnce(
+                ReminderPushNotification.from(notification), ReminderPushSubscription.from(subscription));
         recordResult(claim, result, clock.instant());
     }
 

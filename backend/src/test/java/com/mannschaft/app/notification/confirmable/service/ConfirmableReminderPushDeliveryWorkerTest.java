@@ -12,6 +12,8 @@ import com.mannschaft.app.notification.entity.PushSubscriptionEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
 import com.mannschaft.app.notification.repository.PushSubscriptionRepository;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderPushNotification;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderPushSubscription;
 import com.mannschaft.app.notification.service.WebPushService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -59,12 +61,14 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
     @Test
     void providerAcceptanceIsRecordedForThisSubscription() {
-        when(dispatch.sendReminderPushOnce(unread, subscription))
+        when(dispatch.sendReminderPushOnce(
+                ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.ACCEPTED, null));
 
         worker.process(claim);
 
-        verify(dispatch).sendReminderPushOnce(unread, subscription);
+        verify(dispatch).sendReminderPushOnce(
+                ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription));
         verify(deliveries).markSent(claim, NOW);
     }
 
@@ -101,7 +105,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
     @Test
     void retryAfterDelaysOnlyThisSubscription() {
-        when(dispatch.sendReminderPushOnce(unread, subscription))
+        when(dispatch.sendReminderPushOnce(
+                ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.RETRYABLE, Duration.ofMinutes(2)));
 
         worker.process(claim);
@@ -130,7 +135,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
         when(reader.read(5L, 3L)).thenReturn(MyConfirmableNotificationResponse.builder()
                 .id(5L).scopeType(ScopeType.PLATFORM)
                 .status(ConfirmableNotificationStatus.ACTIVE).isConfirmed(false).build());
-        when(dispatch.sendReminderPushOnce(systemNotification, subscription))
+        when(dispatch.sendReminderPushOnce(
+                ReminderPushNotification.from(systemNotification), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.ACCEPTED, null));
 
         worker.process(claim);
@@ -140,7 +146,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
 
     @Test
     void providerDelayBeyondExpiryEndsTheReservation() {
-        when(dispatch.sendReminderPushOnce(unread, subscription))
+        when(dispatch.sendReminderPushOnce(
+                ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.RETRYABLE,
                         Duration.ofSeconds(Long.MAX_VALUE)));
 
@@ -165,7 +172,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
         Claim repeated = new Claim(claim.id(), 1L, 2L, claim.claimToken(), 8,
                 NOW.plusSeconds(7200), claim.leaseUntil());
         when(deliveries.isClaimActive(repeated, NOW)).thenReturn(true);
-        when(dispatch.sendReminderPushOnce(unread, subscription))
+        when(dispatch.sendReminderPushOnce(
+                ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.RETRYABLE, null));
 
         worker.process(repeated);
@@ -178,7 +186,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
         Claim ninthFailure = new Claim(claim.id(), 1L, 2L, claim.claimToken(), 9,
                 NOW.plusSeconds(7200), claim.leaseUntil());
         when(deliveries.isClaimActive(ninthFailure, NOW)).thenReturn(true);
-        when(dispatch.sendReminderPushOnce(unread, subscription))
+        when(dispatch.sendReminderPushOnce(
+                ReminderPushNotification.from(unread), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.RETRYABLE, null));
 
         worker.process(ninthFailure);
@@ -201,7 +210,8 @@ class ConfirmableReminderPushDeliveryWorkerTest {
     void primaryUnreadStateAllowsSendingIfReplicaStillShowsRead() {
         NotificationEntity stale = unread.toBuilder().isRead(true).build();
         when(notifications.findById(1L)).thenReturn(Optional.of(stale));
-        when(dispatch.sendReminderPushOnce(stale, subscription))
+        when(dispatch.sendReminderPushOnce(
+                ReminderPushNotification.from(stale), ReminderPushSubscription.from(subscription)))
                 .thenReturn(new WebPushService.PushAttempt(WebPushService.PushStatus.ACCEPTED, null));
 
         worker.process(claim);

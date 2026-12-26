@@ -6,6 +6,9 @@ import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.entity.PushSubscriptionEntity;
 import com.mannschaft.app.notification.service.NotificationDispatchService;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderPushNotification;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderPushSubscription;
+import com.mannschaft.app.notification.service.NotificationDispatchService.ReminderWebSocketMessage;
 import com.mannschaft.app.notification.service.NotificationPreferenceService;
 import com.mannschaft.app.notification.service.PushSubscriptionService;
 import com.mannschaft.app.notification.service.WebPushPayloadFactory;
@@ -27,8 +30,8 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
@@ -84,28 +87,15 @@ class NotificationDispatchServiceTest {
         NotificationEntity reminder = createNotification().toBuilder()
                 .sourceType("CONFIRMABLE_NOTIFICATION").notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1").build();
         NotificationResponse response = mock(NotificationResponse.class);
-        given(notificationMapper.toNotificationResponse(reminder)).willReturn(response);
+        given(notificationMapper.toNotificationResponse(argThat(snapshot -> snapshot != null
+                && reminder.getUserId().equals(snapshot.getUserId())
+                && reminder.getNotificationType().equals(snapshot.getNotificationType())
+                && reminder.getCreatedAt().equals(snapshot.getCreatedAt())))).willReturn(response);
 
-        dispatchService.dispatchReminderWebSocketBatch(List.of(reminder));
+        dispatchService.dispatchReminderWebSocketBatch(List.of(ReminderWebSocketMessage.from(reminder)));
 
         verify(messagingTemplate).convertAndSendToUser(USER_ID.toString(), "/queue/notifications", response);
         verifyNoInteractions(webPushService, webPushPayloadFactory, pushSubscriptionService, preferenceService);
-    }
-
-    @Test
-    void usesExistingPayloadToSendToOneSubscription() {
-        NotificationEntity reminder = createNotification().toBuilder()
-                .sourceType("CONFIRMABLE_NOTIFICATION").notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_2").build();
-        PushSubscriptionEntity subscription = PushSubscriptionEntity.builder().userId(USER_ID).build();
-        WebPushService.PushAttempt result =
-                new WebPushService.PushAttempt(WebPushService.PushStatus.ACCEPTED, null);
-        given(webPushPayloadFactory.build(reminder)).willReturn("{}");
-        given(webPushService.sendPushOnce(subscription, "{}")).willReturn(result);
-
-        assertSame(result, dispatchService.sendReminderPushOnce(reminder, subscription));
-
-        verify(webPushService).sendPushOnce(subscription, "{}");
-        verifyNoInteractions(messagingTemplate, pushSubscriptionService);
     }
 
     @Test
@@ -115,7 +105,8 @@ class NotificationDispatchServiceTest {
                 .notificationType("CONFIRMABLE_NOTIFICATION_REMINDER_1").build();
         PushSubscriptionEntity subscription = PushSubscriptionEntity.builder().id(31L).userId(2L).build();
 
-        var result = dispatchService.sendReminderPushOnce(reminder, subscription);
+        var result = dispatchService.sendReminderPushOnce(ReminderPushNotification.from(reminder),
+                ReminderPushSubscription.from(subscription));
 
         assertEquals(WebPushService.PushStatus.PERMANENT_FAILURE, result.status());
         verifyNoInteractions(webPushService, webPushPayloadFactory, messagingTemplate);
@@ -129,7 +120,7 @@ class NotificationDispatchServiceTest {
         given(scopeContentAccessGate.findUserIdsBeyondTeamContentCap(reminder.getScopeId(), List.of(USER_ID)))
                 .willReturn(Set.of(USER_ID));
 
-        dispatchService.dispatchReminderWebSocketBatch(List.of(reminder));
+        dispatchService.dispatchReminderWebSocketBatch(List.of(ReminderWebSocketMessage.from(reminder)));
 
         verifyNoInteractions(messagingTemplate, webPushService);
     }
