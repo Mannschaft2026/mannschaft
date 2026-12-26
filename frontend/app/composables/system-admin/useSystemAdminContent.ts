@@ -5,6 +5,7 @@ import type {
   UpdateAnnouncementRequest,
   SystemTemplateResponse,
   CreateTemplateRequest,
+  UpdateTemplateRequest,
   WallpaperResponse,
   CreateWallpaperRequest,
   ActivityTemplatePresetResponse,
@@ -47,11 +48,15 @@ export function useSystemAdminContent() {
   }
 
   // ===== Templates =====
+  async function getSystemTemplates() {
+    return api<{ data: SystemTemplateResponse[] }>(`${BASE}/templates`)
+  }
+
   async function createTemplate(body: CreateTemplateRequest) {
     return api<{ data: SystemTemplateResponse }>(`${BASE}/templates`, { method: 'POST', body })
   }
 
-  async function updateTemplate(id: number, body: Record<string, unknown>) {
+  async function updateTemplate(id: number, body: UpdateTemplateRequest) {
     return api<{ data: SystemTemplateResponse }>(`${BASE}/templates/${id}`, {
       method: 'PATCH',
       body,
@@ -109,6 +114,7 @@ export function useSystemAdminContent() {
     updateAnnouncement,
     deleteAnnouncement,
     publishAnnouncement,
+    getSystemTemplates,
     createTemplate,
     updateTemplate,
     deleteTemplate,

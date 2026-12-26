@@ -1,0 +1,108 @@
+{
+  "forms": {
+    "title": "表单",
+    "manage_templates": "管理模板",
+    "submission_count": "提交数：{count}",
+    "submission_count_target": "提交数：{count} / {target}",
+    "deadline_value": "截止日期：{date}",
+    "empty": "暂无已发布的表单",
+    "my_submissions": "我的提交",
+    "templates_title": "表单模板",
+    "back_to_forms": "返回表单",
+    "create_template": "新建模板",
+    "load_template_failed": "获取模板信息失败",
+    "delete_failed": "删除失败",
+    "signature_clear": "清除",
+    "column": {
+      "name": "表单名称",
+      "description": "说明",
+      "status": "状态",
+      "submissions": "提交数",
+      "deadline": "截止日期",
+      "created": "创建日期",
+      "updated": "更新日期",
+      "actions": "操作",
+      "submitter": "提交者",
+      "attempts": "提交次数"
+    },
+    "answer": {
+      "required": "{label}为必填项",
+      "updated": "已更新回答",
+      "submitted": "已提交回答",
+      "edit_title": "编辑回答",
+      "submit_title": "提交回答",
+      "select": "请选择",
+      "submit_now": "立即提交",
+      "submit": "提交"
+    },
+    "submission": {
+      "user": "用户 #{id}",
+      "approved": "已批准提交",
+      "approve_failed": "批准失败",
+      "rejected": "已拒绝提交",
+      "reject_failed": "拒绝失败",
+      "returned": "已退回提交",
+      "return_failed": "退回失败",
+      "delete_confirm": "确定要删除此提交吗？",
+      "deleted": "已删除提交",
+      "approve": "批准",
+      "reject": "拒绝",
+      "return": "退回",
+      "empty": "暂无提交"
+    },
+    "submission_status": {
+      "DRAFT": "草稿",
+      "SUBMITTED": "已提交",
+      "APPROVED": "已批准",
+      "REJECTED": "已拒绝",
+      "RETURNED": "已退回"
+    },
+    "template": {
+      "all": "全部",
+      "published": "已发布表单",
+      "publish_failed": "发布失败",
+      "closed": "已结束表单",
+      "close_failed": "结束失败",
+      "delete_confirm": "确定要删除此模板吗？",
+      "deleted": "已删除模板",
+      "publish": "发布",
+      "close": "结束",
+      "empty": "暂无表单模板"
+    },
+    "template_status": {
+      "DRAFT": "草稿",
+      "PUBLISHED": "已发布",
+      "CLOSED": "已结束"
+    },
+    "editor": {
+      "name_required": "表单名称为必填项",
+      "min_one": "请输入大于或等于 1 的值",
+      "updated": "已更新模板",
+      "created": "已创建模板",
+      "edit_title": "编辑表单模板",
+      "create_title": "新建表单模板",
+      "description_placeholder": "表单说明",
+      "target_count": "目标提交数",
+      "max_per_user": "每人最多提交次数",
+      "requires_approval": "需要审批",
+      "allow_edit": "允许提交后编辑",
+      "fields": "字段",
+      "add_field": "添加字段",
+      "field_number": "字段 {number}",
+      "field_key": "字段键",
+      "field_label": "标签",
+      "required": "必填",
+      "placeholder": "占位文本",
+      "no_fields": "尚未添加字段"
+    },
+    "field_type": {
+      "TEXT": "文本",
+      "TEXTAREA": "多行文本",
+      "NUMBER": "数字",
+      "DATE": "日期",
+      "SELECT": "选择",
+      "CHECKBOX": "复选框",
+      "FILE": "文件"
+    }
+  }
+}

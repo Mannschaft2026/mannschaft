@@ -25,7 +25,7 @@
  * 判定が済むまで admin API を呼ばせないため、戻り値の `ready` を返す（方式: 判定 ready フラグ）。
  * `ready` は「判定が通った（または対象外）」ときだけ true。判定中・拒否・取得失敗は false。
  * ページは本文を `v-if="ready"` で隠し、初回読み込みも `ready` が true になってから走らせる
- * （`whenAdminGuardReady`）。route middleware 化は slug を持たない横断ルートの既存ページにも
+ * （`whenAdminGuardReady`）。取得失敗（`loadError`）は本文を隠したままにせず、失敗の表示と `retry` を出す。route middleware 化は slug を持たない横断ルートの既存ページにも
  * 波及するため今回は採らない。
  */
 
@@ -103,6 +103,8 @@ export interface AdminScopeGuardSource {
  * 要求ロールを満たさなければダッシュボードへ戻す（トースト付き）。
  * 所属一覧の取得に失敗したとき（通信失敗・5xx）は「権限なし」と断定せず、追い出さずに `loadError` を立てて
  * エラーのトーストを出す（`ready` は false のまま。本文も読み込みも出さない）。
+ * `ready` だけで本文を `v-if` するページは、取得失敗のとき本文が空白のまま戻れなくなる。ページは `loadError` を読んで
+ * 失敗を表示し、`retry` で判定をやり直せるようにすること（CMP-261225-0902）。
  * ページの `<script setup>` 冒頭で呼ぶこと。
  *
  * @param minRole 要求する最低ロール（既定 DEPUTY_ADMIN）
@@ -202,11 +204,19 @@ export function useAdminScopeGuard(
     else deny()
   }
 
+  /**
+   * 判定をやり直す（所属一覧の取得失敗の表示に置く再試行ボタン用）。取得できれば ready が立ち、
+   * `whenAdminGuardReady` で登録した読み込みが走る（ブラウザの再読み込みなしで回復する）。
+   */
+  function retry(): Promise<void> {
+    return check()
+  }
+
   onMounted(() => {
     void check()
   })
   watch([scopeType, scopeId], () => { void check() })
-  return { ready, loadError }
+  return { ready, loadError, retry }
 }
 
 /**

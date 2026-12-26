@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { OnboardingTemplate, OnboardingProgress, OnboardingPreset } from '~/types/onboarding'
+import type { OnboardingTemplate, OnboardingPreset, CreateTemplateRequest } from '~/types/onboarding'
 
 definePageMeta({
   layout: 'organization',
@@ -15,23 +15,28 @@ const { markIfDenied } = useScopeNotFound()
 const { isAdmin, loadPermissions } = useRoleAccess('organization', orgSlug)
 
 const templates = ref<OnboardingTemplate[]>([])
-const progresses = ref<OnboardingProgress[]>([])
+const {
+  progresses, total: progressTotal, page: progressPage, status: progressStatus, loading: progressLoading,
+  load: loadProgresses, changePage, changeStatus,
+} = useOnboardingProgressList('organization', orgSlug)
 const presets = ref<OnboardingPreset[]>([])
 const loading = ref(true)
 const activeTab = ref('0')
 const showTemplateDialog = ref(false)
 const editingTemplate = ref<OnboardingTemplate | undefined>()
+/** 開くたびに編集フォームを作り直し、前の対象の値を残さない */
+const dialogSession = ref(0)
+const saving = ref(false)
 
 async function loadData() {
   loading.value = true
   try {
     await loadPermissions()
-    const [tmpl, prog] = await Promise.all([
+    const [tmpl] = await Promise.all([
       onboardingApi.listTemplates('organization', orgSlug.value),
-      onboardingApi.listProgresses('organization', orgSlug.value),
+      loadProgresses(),
     ])
     templates.value = tmpl
-    progresses.value = prog
     if (isAdmin.value) {
       presets.value = await onboardingApi.listPresets()
     }
@@ -46,28 +51,33 @@ async function loadData() {
 
 function openCreate() {
   editingTemplate.value = undefined
+  dialogSession.value++
   showTemplateDialog.value = true
 }
 
 function openEdit(template: OnboardingTemplate) {
   editingTemplate.value = template
+  dialogSession.value++
   showTemplateDialog.value = true
 }
 
-async function handleSave(data: { name: string; description: string; deadlineDays: number | null; reminderDaysBefore: number | null; isOrderEnforced: boolean; isAdminNotifiedOnComplete: boolean; isTimelinePostedOnComplete: boolean; presetId?: number; steps: import('~/types/onboarding').CreateStepRequest[] }) {
-  const body = { ...data, deadlineDays: data.deadlineDays ?? undefined, reminderDaysBefore: data.reminderDaysBefore ?? undefined }
+async function handleSave(data: CreateTemplateRequest) {
+  if (saving.value) return
+  saving.value = true
   try {
     if (editingTemplate.value) {
-      await onboardingApi.updateTemplate(editingTemplate.value.id, body)
+      await onboardingApi.updateTemplate(editingTemplate.value.id, data)
       notification.success(t('onboarding.template.updated'))
     } else {
-      await onboardingApi.createTemplate('organization', orgSlug.value, body)
+      await onboardingApi.createTemplate('organization', orgSlug.value, data)
       notification.success(t('onboarding.template.created'))
     }
     showTemplateDialog.value = false
     await loadData()
   } catch {
     notification.error(t('onboarding.template.save_failed'))
+  } finally {
+    saving.value = false
   }
 }
 
@@ -130,12 +140,12 @@ onMounted(loadData)
                 @click="openCreate"
               />
             </div>
-            <DataTable :value="templates" data-key="id" striped-rows>
+            <DataTable :value="templates" data-key="id" striped-rows table-style="min-width: 40rem">
               <template #empty>
                 <div class="py-8 text-center text-surface-500">{{ $t('onboarding.template.empty') }}</div>
               </template>
               <Column field="name" :header="$t('onboarding.template.name')" />
-              <Column :header="$t('onboarding.status_label')">
+              <Column :header="$t('onboarding.status_label')" header-class="whitespace-nowrap">
                 <template #body="{ data }">
                   <Badge
                     class="shrink-0 whitespace-nowrap"
@@ -144,7 +154,7 @@ onMounted(loadData)
                   />
                 </template>
               </Column>
-              <Column :header="$t('onboarding.template.step_count')">
+              <Column :header="$t('onboarding.template.step_count')" header-class="whitespace-nowrap">
                 <template #body="{ data }">{{ data.steps?.length ?? 0 }}</template>
               </Column>
               <Column v-if="isAdmin" :header="$t('onboarding.template.actions')" style="width: 200px">
@@ -153,6 +163,7 @@ onMounted(loadData)
                     <Button
                       v-if="data.status === 'DRAFT'"
                       icon="pi pi-pencil"
+                      :aria-label="$t('onboarding.template.edit')"
                       size="small"
                       text
                       @click="openEdit(data)"
@@ -160,6 +171,7 @@ onMounted(loadData)
                     <Button
                       v-if="data.status === 'DRAFT'"
                       icon="pi pi-check"
+                      :aria-label="$t('onboarding.template.activate')"
                       size="small"
                       text
                       severity="success"
@@ -168,6 +180,7 @@ onMounted(loadData)
                     <Button
                       v-if="data.status === 'ACTIVE'"
                       icon="pi pi-inbox"
+                      :aria-label="$t('onboarding.template.archive')"
                       size="small"
                       text
                       severity="warn"
@@ -179,7 +192,16 @@ onMounted(loadData)
             </DataTable>
           </TabPanel>
           <TabPanel value="1">
-            <OnboardingProgressList :progresses="progresses" @remind="handleRemind" />
+            <OnboardingProgressList
+              :progresses="progresses"
+              :loading="progressLoading"
+              :total="progressTotal"
+              :page="progressPage"
+              :status="progressStatus"
+              @page="changePage"
+              @update:status="changeStatus"
+              @remind="handleRemind"
+            />
           </TabPanel>
         </TabPanels>
       </Tabs>
@@ -191,6 +213,8 @@ onMounted(loadData)
         class="w-full max-w-2xl"
       >
         <OnboardingTemplateBuilder
+          :key="dialogSession"
+          :saving="saving"
           :template="editingTemplate"
           :presets="presets"
           @save="handleSave"

@@ -1,8 +1,8 @@
-import type { FeedbackResponse } from '~/types/feedback'
+import type { FeedbackResponse, FeedbackStatus } from '~/types/feedback'
 import type { PagedResponse, ApiResponse } from '~/types/api'
 
 export interface SystemAdminFeedbackParams {
-  status?: string
+  status?: FeedbackStatus
   page?: number
   size?: number
   sort?: string
@@ -40,7 +40,7 @@ export function useSystemAdminFeedbackApi() {
   /**
    * 目安箱のステータスを変更する。
    */
-  async function updateFeedbackStatus(id: number, body: { status: string }) {
+  async function updateFeedbackStatus(id: number, body: { status: FeedbackStatus }) {
     return api<ApiResponse<FeedbackResponse>>(`/api/v1/system-admin/feedbacks/${id}/status`, {
       method: 'PATCH',
       body,

@@ -12,6 +12,7 @@ const emit = defineEmits<{
   saved: []
 }>()
 
+const { t } = useI18n()
 const workflowApi = useWorkflowApi()
 const notification = useNotification()
 const { handleApiError, getFieldErrors } = useErrorHandler()
@@ -51,7 +52,7 @@ async function loadTemplates() {
 
 async function submit() {
   if (!form.value.templateId) {
-    fieldErrors.value = { templateId: 'テンプレートを選択してください' }
+    fieldErrors.value = { templateId: t('workflow.form.template_required') }
     return
   }
 
@@ -64,7 +65,7 @@ async function submit() {
       title: form.value.title.trim() || undefined,
       fieldValues: form.value.fieldValues.trim() || undefined,
     })
-    notification.success('申請を作成しました')
+    notification.success(t('workflow.form.created'))
     emit('saved')
     close()
   } catch (error) {
@@ -91,7 +92,7 @@ function close() {
 <template>
   <Dialog
     :visible="visible"
-    header="新規申請"
+    :header="$t('workflow.common.new_request')"
     :style="{ width: '500px' }"
     modal
     @update:visible="close"
@@ -99,7 +100,7 @@ function close() {
     <div class="flex flex-col gap-4">
       <div>
         <label class="mb-1 block text-sm font-medium"
-          >テンプレート <span class="text-red-500">*</span></label
+          >{{ $t('workflow.form.template') }} <span class="text-red-500">*</span></label
         >
         <Select
           v-model="form.templateId"
@@ -108,7 +109,7 @@ function close() {
           option-value="id"
           class="w-full"
           :class="{ 'p-invalid': fieldErrors.templateId }"
-          placeholder="テンプレートを選択"
+          :placeholder="$t('workflow.form.template_placeholder')"
           :loading="loadingTemplates"
         />
         <small v-if="fieldErrors.templateId" class="text-red-500">{{
@@ -117,24 +118,24 @@ function close() {
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">タイトル</label>
-        <InputText v-model="form.title" class="w-full" placeholder="申請タイトル（任意）" />
+        <label class="mb-1 block text-sm font-medium">{{ $t('workflow.common.title') }}</label>
+        <InputText v-model="form.title" class="w-full" :placeholder="$t('workflow.form.title_placeholder')" />
       </div>
 
       <div>
-        <label class="mb-1 block text-sm font-medium">入力値（JSON）</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('workflow.form.values') }}</label>
         <Textarea
           v-model="form.fieldValues"
           rows="5"
           class="w-full"
-          placeholder="フィールド値（JSON形式、任意）"
+          :placeholder="$t('workflow.form.values_placeholder')"
         />
       </div>
     </div>
 
     <template #footer>
-      <Button label="キャンセル" text @click="close" />
-      <Button label="作成" icon="pi pi-check" :loading="submitting" @click="submit" />
+      <Button :label="$t('button.cancel')" text @click="close" />
+      <Button :label="$t('button.create')" icon="pi pi-check" :loading="submitting" @click="submit" />
     </template>
   </Dialog>
 </template>

@@ -19,4 +19,11 @@ public record OnboardingProgressResponse(
         LocalDateTime deadlineAt,
         LocalDateTime startedAt,
         LocalDateTime completedAt
-) {}
+) {
+
+    /** 氏名・アバター（他ドメインの値）を補った写しを返す。 */
+    public OnboardingProgressResponse withUser(UserSummary summary) {
+        return new OnboardingProgressResponse(id, summary, templateName, status, totalSteps, completedSteps,
+                completionRate, deadlineAt, startedAt, completedAt);
+    }
+}

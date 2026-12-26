@@ -43,7 +43,6 @@ public interface OnboardingMapper {
 
     List<PresetResponse> toPresetResponseList(List<SystemOnboardingPresetEntity> entities);
 
-    PresetCatalogResponse toPresetCatalogResponse(SystemOnboardingPresetEntity entity);
-
-    List<PresetCatalogResponse> toPresetCatalogResponseList(List<SystemOnboardingPresetEntity> entities);
+    @Mapping(target = "steps", source = "steps")
+    PresetCatalogResponse toPresetCatalogResponse(SystemOnboardingPresetEntity entity, List<PresetStepResponse> steps);
 }

@@ -20,11 +20,11 @@ onMounted(() => loadPermissions())
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
-      <PageHeader title="フォームテンプレート" :back-to="`/organizations/${orgSlug}/forms`" back-label="フォームに戻る" />
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <PageHeader :title="$t('forms.templates_title')" :back-to="`/organizations/${orgSlug}/forms`" :back-label="$t('forms.back_to_forms')" />
       <Button
         v-if="isAdminOrDeputy"
-        label="テンプレート作成"
+        :label="$t('forms.create_template')"
         icon="pi pi-plus"
         @click="showCreateDialog = true"
       />

@@ -30,6 +30,7 @@
     },
     "appeals": {
       "all": "Todas",
+      "invited": "Pendiente de apelación",
       "pending": "Pendiente",
       "accepted": "Aceptada",
       "rejected": "Rechazada",
@@ -40,7 +41,7 @@
       "title": "Gestión de apelaciones",
       "empty": "No hay apelaciones",
       "column_target": "Elemento denunciado",
-      "violation_ref": "Infracción #{id}",
+      "report_ref": "Denuncia #{id}",
       "column_applicant": "Solicitante",
       "column_reason": "Motivo",
       "column_created_at": "Fecha de creación",
@@ -57,7 +58,7 @@
     },
     "feedbacks": {
       "all": "Todos",
-      "status_new": "Nuevo",
+      "status_open": "Abierto",
       "status_in_progress": "En progreso",
       "status_responded": "Respondido",
       "status_closed": "Cerrado",

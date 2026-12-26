@@ -37,6 +37,7 @@ public class GamificationPointService {
     private final PointRuleRepository pointRuleRepository;
     private final PointTransactionRepository pointTransactionRepository;
     private final PointTransactionQueryRepository pointTransactionQueryRepository;
+    private final GamificationBadgeService gamificationBadgeService;
 
     /**
      * ポイントサマリー結果レコード。
@@ -45,7 +46,8 @@ public class GamificationPointService {
             int totalPoints,
             int weeklyPoints,
             int monthlyPoints,
-            int yearlyPoints
+            int yearlyPoints,
+            int badgeCount
     ) {}
 
     /**
@@ -85,7 +87,8 @@ public class GamificationPointService {
         int yearlyPoints = pointTransactionQueryRepository.sumPointsByUserAndPeriod(
                 userId, scopeType, scopeId, yearStart, yearEnd);
 
-        return ApiResponse.of(new PointSummaryResult(totalPoints, weeklyPoints, monthlyPoints, yearlyPoints));
+        return ApiResponse.of(new PointSummaryResult(totalPoints, weeklyPoints, monthlyPoints, yearlyPoints,
+                gamificationBadgeService.countEarnedBadges(userId, scopeType, scopeId)));
     }
 
     /**

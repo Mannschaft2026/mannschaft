@@ -81,28 +81,34 @@ export interface UpdateMaintenanceScheduleRequest {
 }
 
 // ===== Templates =====
-export interface TemplateFieldValueResponse {
-  fieldId: number
-  fieldName: string
-  defaultValue: string
-}
-
+/** GET/POST/PATCH /api/v1/system-admin/templates の応答（BE の TemplateResponse） */
 export interface SystemTemplateResponse {
   id: number
   name: string
-  titleTemplate: string
-  noteTemplate: string
-  defaultDurationMinutes: number
-  sortOrder: number
-  scope: string
-  teamId: number | null
-  organizationId: number | null
-  customFieldValues: TemplateFieldValueResponse[]
+  slug: string
+  description: string | null
+  iconUrl: string | null
+  category: string | null
+  isActive: boolean
+  modules: ModuleSummaryResponse[]
+  createdAt: string
 }
 
 export interface CreateTemplateRequest {
+  name: string
+  slug: string
+  description?: string
+  category?: string
+  moduleIds?: number[]
+}
+
+/** 指定しない項目は変更しない。slug は変更できない。 */
+export interface UpdateTemplateRequest {
   name?: string
-  templateJson: string
+  description?: string
+  category?: string
+  isActive?: boolean
+  moduleIds?: number[]
 }
 
 // ===== Modules =====

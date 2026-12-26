@@ -3,6 +3,7 @@ import { mountSuspended } from '@nuxt/test-utils/runtime'
 import LineSettingsPage from '~/pages/admin/line-settings.vue'
 import ScheduleSettingsPage from '~/pages/admin/schedule-settings.vue'
 import SnsSettingsPage from '~/pages/admin/sns-settings.vue'
+import type { LineBotConfigResponse } from '~/composables/useLineConfigApi'
 
 /**
  * CMP-260903-1358 スコープ設定画面群の個人スコープガード。
@@ -11,7 +12,7 @@ import SnsSettingsPage from '~/pages/admin/sns-settings.vue'
  * 個人スコープ（scopeId = null）で開くと loading が true のまま解除されず永久スピナーになっていた。
  * 個人スコープでは対象外の案内を出し、API を呼ばず、操作ボタンも出さない。
  *
- * affiliate-settings / tax-settings は SYSTEM_ADMIN 専用でスコープに依存しない
+ * affiliate-settings は SYSTEM_ADMIN 専用でスコープに依存しない
  * （/api/v1/system-admin/*）ため対象外。reservation 設定は admin 配下に存在しない。
  *
  * テストケース一覧:
@@ -36,10 +37,24 @@ vi.mock('~/composables/useSnsFeedApi', () => ({
 }))
 vi.mock('~/composables/useAdminScopeGuard', () => ({ useAdminScopeGuard: () => undefined }))
 
+const lineConfig: LineBotConfigResponse = {
+  id: 1,
+  scopeType: 'TEAM',
+  scopeId: '1',
+  channelId: '1234567890',
+  webhookUrl: 'https://app.example.com/api/v1/line/webhook/abc',
+  botUserId: null,
+  isActive: true,
+  notificationEnabled: true,
+  configuredBy: 1,
+  createdAt: '2026-01-01T00:00:00',
+  updatedAt: '2026-01-01T00:00:00',
+}
+
 const pages = [
-  { name: 'LINE', page: LineSettingsPage, api: getConfig },
-  { name: 'SCHEDULE', page: ScheduleSettingsPage, api: getCategories },
-  { name: 'SNS', page: SnsSettingsPage, api: listFeeds },
+  { name: 'LINE', page: LineSettingsPage, api: getConfig, data: lineConfig },
+  { name: 'SCHEDULE', page: ScheduleSettingsPage, api: getCategories, data: [] },
+  { name: 'SNS', page: SnsSettingsPage, api: listFeeds, data: [] },
 ]
 
 async function settle() {
@@ -49,7 +64,7 @@ async function settle() {
 
 const OPERATIONS = /保存|削除|カテゴリを追加|アカウントを追加/
 
-describe.each(pages)('pages/admin $name 設定 — 個人スコープガード', ({ name, page, api }) => {
+describe.each(pages)('pages/admin $name 設定 — 個人スコープガード', ({ name, page, api, data }) => {
   // 操作ボタンの有無を日本語の文言で確かめるため、表示言語を固定する
   let restoreLocale: () => Promise<void>
   beforeAll(async () => {
@@ -62,7 +77,7 @@ describe.each(pages)('pages/admin $name 設定 — 個人スコープガード',
 
   beforeEach(() => {
     api.mockReset()
-    api.mockResolvedValue({ data: [] })
+    api.mockResolvedValue({ data })
   })
 
   it(`PSG-${name}-001: 個人スコープでは案内を出し、スピナーも API 呼び出しも無い`, async () => {

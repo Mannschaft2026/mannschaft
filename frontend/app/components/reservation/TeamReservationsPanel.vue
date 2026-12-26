@@ -27,11 +27,18 @@ const props = withDefaults(defineProps<{
 const { t } = useI18n()
 const { team } = useTeamShellContext()
 const teamTimezone = computed(() => props.teamTimezone ?? team.value?.timezone ?? 'Asia/Tokyo')
-const { isAdmin, isAdminOrDeputy, isMember, roleName, loadPermissions } = useRoleAccess('team', computed(() => props.teamId))
+const { canManageReservation, isDeputyWithoutManage, isMember, roleName, loadPermissions }
+  = useReservationPermission(computed(() => props.teamId))
 
-/** 管理者レンズがメンバー表示のときは、実ロールが管理者でも利用者向けUIへ切り替える。 */
-const isManagementView = computed(() => props.managementView && isAdminOrDeputy.value)
-const isFullAdminView = computed(() => props.managementView && isAdmin.value)
+/**
+ * 管理者レンズがメンバー表示のときは、実ロールが管理者でも利用者向けUIへ切り替える。
+ * 管理操作を出すのは ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ（CMP-261225-0240。両者は同じ操作）。
+ */
+const isManagementView = computed(() => props.managementView && canManageReservation.value)
+/** MANAGE_RESERVATIONS を持たない DEPUTY_ADMIN: 予約対象タブで呼び方の設定と案内文だけを出す（Q1）。 */
+const isResourceNameOnlyView = computed(() => props.managementView && isDeputyWithoutManage.value)
+/** 予約対象タブ（呼び方の設定を含む）を出すか。 */
+const isManageTabVisible = computed(() => isManagementView.value || isResourceNameOnlyView.value)
 
 /** 呼称の動的差し込み（F03.4.5 §5.2）: 管理タブ名・件数バッジに使う。 */
 const { resourceName, load: loadResourceName } = useResourceName(computed(() => props.teamId))
@@ -39,7 +46,7 @@ const { resourceName, load: loadResourceName } = useResourceName(computed(() => 
 const permissionsLoaded = ref(false)
 // nullは初期・取得失敗・未所属のいずれでも管理権限の確定に使わない。book/listは常に選択可能。
 const permissionsResolved = computed(() => permissionsLoaded.value && roleName.value !== null)
-const activeTab = useReservationTab(isManagementView, permissionsResolved)
+const activeTab = useReservationTab(isManageTabVisible, permissionsResolved, isManagementView)
 
 /** 使い方ガイドモーダルの表示状態。 */
 const showGuide = ref(false)
@@ -291,8 +298,9 @@ onMounted(async () => {
         <!-- メンバー表示（実ロールの非管理者・SUPPORTER含む）は「自分の予約」。
              管理者表示（mode=team）は従来通り「予約一覧」。 -->
         <Tab :value="1">{{ isManagementView ? t('reservation.tab.list') : t('reservation.tab.my_reservations') }}</Tab>
-        <!-- ②予約対象タブ: ADMIN は全機能、DEPUTY_ADMIN は呼称のみ（マスター裁可 2026-07-11）。タブ自体は両者に開放 -->
-        <Tab v-if="isManagementView" :value="2">{{ t('reservation.tab.line_manage', { resourceName }) }}</Tab>
+        <!-- ②予約対象タブ: ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN は全機能、持たない DEPUTY_ADMIN は
+             呼び方の設定のみ（CMP-261225-0240）。緊急休業タブは管理できる人だけ -->
+        <Tab v-if="isManageTabVisible" :value="2">{{ t('reservation.tab.line_manage', { resourceName }) }}</Tab>
         <Tab v-if="isManagementView" :value="3">{{ t('reservation.tab.emergency_closure') }}</Tab>
       </TabList>
       <TabPanels>
@@ -308,7 +316,7 @@ onMounted(async () => {
               ref="slotMatrixPickerRef"
               :team-id="props.teamId"
               :team-timezone="teamTimezone"
-              :is-admin="isFullAdminView"
+              :can-manage-reservation="isManagementView"
               :scope-not-found-on-denied="props.scopeNotFoundOnDenied"
               @slot-selected="onSlotSelected"
               @manage-lines="activeTab = 2"
@@ -353,11 +361,11 @@ onMounted(async () => {
           />
         </TabPanel>
 
-        <!-- ②予約対象タブ: ADMIN=全管理機能 / DEPUTY_ADMIN=呼称設定のみ（マスター裁可 2026-07-11）。
-             管理者表示でのみ開放し、中身をロールで出し分ける（ライン/メニュー管理は ADMIN 限定を維持）。 -->
-        <TabPanel v-if="isManagementView" :value="2">
-          <!-- ADMIN: ライン管理 + メニュー管理 + 週間テンプレート + 枠管理 + 詳細設定アコーディオン（従来どおり） -->
-          <template v-if="isFullAdminView">
+        <!-- ②予約対象タブ: 管理できる人（ADMIN・MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN）=全管理機能 /
+             持たない DEPUTY_ADMIN=呼び方の設定のみ（CMP-261225-0240）。 -->
+        <TabPanel v-if="isManageTabVisible" :value="2">
+          <!-- 管理できる人: ライン管理 + メニュー管理 + 週間テンプレート + 枠管理 + 詳細設定アコーディオン -->
+          <template v-if="isManagementView">
           <!-- 管理セクション群（初期は全閉・ADHD配慮で脳内摩擦削減。件数バッジ付き）
                並び順は初期セットアップの思考順（F03.4.5 §3.2 確定）:
                ①営業時間 → ②予約対象 → ③メニュー → ④週間スケジュール → ⑤例外日カレンダー → ⑥詳細設定（Accordion外・下部）。 -->
@@ -405,7 +413,7 @@ onMounted(async () => {
                 <ReservationBusinessHoursManager
                   ref="businessHoursManagerRef"
                   :team-id="props.teamId"
-                  :disabled="!isAdmin"
+                  :disabled="!canManageReservation"
                   @saved="onBusinessHoursSaved"
                 />
             </section>
@@ -413,7 +421,7 @@ onMounted(async () => {
             <!-- ②予約対象（呼称設定＋LineManager。呼称設定は F03.4.5 §5.1: セクション先頭に配置） -->
             <section v-show="selectedManagementSection === 'lines'">
                 <div class="mb-4">
-                  <!-- 呼称設定は ADMIN・DEPUTY_ADMIN とも編集可（マスター裁可 2026-07-11・設計§2）。ライン管理は ADMIN のみ -->
+                  <!-- 呼称設定は DEPUTY_ADMIN なら MANAGE_RESERVATIONS が無くても編集可（CMP-261225-0240 Q1）。ライン管理は ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ -->
                   <ReservationResourceNameSettings
                     :team-id="props.teamId"
                     :disabled="!isManagementView"
@@ -451,7 +459,7 @@ onMounted(async () => {
             </section>
           </div>
 
-          <!-- 詳細設定（ADMIN限定・既定 collapsed）-->
+          <!-- 詳細設定（ADMIN と MANAGE_RESERVATIONS を持つ DEPUTY_ADMIN だけ・既定 collapsed）-->
           <div v-show="selectedManagementSection === 'advanced'" class="mt-6">
             <Accordion v-model:value="advancedSettingsValue">
               <AccordionPanel value="advanced">
@@ -469,7 +477,7 @@ onMounted(async () => {
                       </p>
                       <ReservationPublicToggle
                         :team-id="props.teamId"
-                        :disabled="!isAdmin"
+                        :disabled="!canManageReservation"
                         @changed="onPublicToggleChanged"
                       />
                     </div>
@@ -483,7 +491,7 @@ onMounted(async () => {
                       </p>
                       <ReservationPolicySettings
                         :team-id="props.teamId"
-                        :disabled="!isAdmin"
+                        :disabled="!canManageReservation"
                         @changed="onPolicyChanged"
                       />
                     </div>
@@ -498,7 +506,7 @@ onMounted(async () => {
                       <ReservationUnavailabilityManager
                         :team-id="props.teamId"
                         :team-timezone="teamTimezone"
-                        :disabled="!isAdmin"
+                        :disabled="!canManageReservation"
                       />
                     </div>
 
@@ -511,7 +519,7 @@ onMounted(async () => {
                       </p>
                       <ReservationNotificationRecipientsManager
                         :team-id="props.teamId"
-                        :disabled="!isAdmin"
+                        :disabled="!canManageReservation"
                       />
                     </div>
 
@@ -532,16 +540,16 @@ onMounted(async () => {
           </div>
           </template>
 
-          <!-- DEPUTY_ADMIN: 呼称設定のみ（ライン/メニュー/営業時間等の管理は ADMIN 限定のため非表示）。
-               タブラベルは「{resourceName}の管理」だが副管理者は呼称のみ変更可のため、その旨を明示する。 -->
+          <!-- MANAGE_RESERVATIONS を持たない DEPUTY_ADMIN: 呼び方の設定のみ（ライン/メニュー/営業時間等は非表示）。
+               タブラベルは「{resourceName}の管理」だが呼び方しか変えられないため、その理由と権限の付け方を明示する。 -->
           <template v-else>
             <div class="space-y-3">
-              <p class="text-sm text-surface-600 dark:text-surface-300">
+              <p class="text-sm text-surface-600 dark:text-surface-300" data-testid="reservation-deputy-hint">
                 {{ t('reservation.resource_name.deputy_hint') }}
               </p>
               <ReservationResourceNameSettings
                 :team-id="props.teamId"
-                :disabled="!isManagementView"
+                :disabled="!isResourceNameOnlyView"
                 @changed="onResourceNameChanged"
               />
             </div>
@@ -569,8 +577,7 @@ onMounted(async () => {
     <TeamReservationGuideModal
       v-model:visible="showGuide"
       :team-id="props.teamId"
-      :is-admin="isFullAdminView"
-      :is-admin-or-deputy="isManagementView"
+      :can-manage-reservation="isManagementView"
       :active-tab="activeTab"
       :management-section="managementGuideSection"
     />

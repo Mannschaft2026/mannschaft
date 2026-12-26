@@ -2,6 +2,7 @@
   "incident": {
     "page": {
       "title": "Incident management",
+      "team_load_failed": "Failed to load the team information.",
       "org_load_failed": "Failed to load the organization information.",
       "retry": "Retry",
       "status_open": "Open",

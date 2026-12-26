@@ -28,7 +28,11 @@
       "configured": "LINE 연동이 설정되어 있습니다(Channel ID: {id})",
       "api_settings": "API 설정",
       "only_when_changing": "(변경할 때만 입력)",
-      "optional": "(선택)",
+      "webhook_url_copy": "복사",
+      "webhook_url_copied": "Webhook URL을 복사했습니다",
+      "webhook_url_copy_failed": "복사하지 못했습니다",
+      "webhook_url_hint": "LINE Developers의 Webhook URL에 설정하세요.",
+      "webhook_url_after_save": "Webhook URL은 저장하면 자동으로 생성되어 여기에 표시됩니다.",
       "notification_settings": "알림 설정",
       "notification_enabled": "알림 활성화"
     },
@@ -49,10 +53,10 @@
       "dialog_edit_title": "카테고리 편집",
       "dialog_add_title": "카테고리 추가",
       "name_placeholder": "예: 연습",
-      "color": "색상"
+      "color": "색상",
+      "organization_category_locked": "조직의 카테고리입니다. 조직 관리 화면에서 변경할 수 있습니다"
     },
     "sns_settings": {
-      "provider_x": "X(구 Twitter)",
       "load_failed": "SNS 피드를 불러오지 못했습니다",
       "updated": "SNS 피드를 업데이트했습니다",
       "created": "SNS 피드를 추가했습니다",
@@ -79,7 +83,6 @@
       "account_placeholder": "예: example_team({'@'} 제외)"
     },
     "dashboard": {
-      "load_failed": "관리 대시보드를 불러오지 못했습니다",
       "module_enabled": "모듈을 활성화했습니다",
       "module_disabled": "모듈을 비활성화했습니다",
       "module_toggle_failed": "모듈을 전환하지 못했습니다",
@@ -88,7 +91,17 @@
       "tab_modules": "모듈 관리",
       "tab_reports": "신고 관리",
       "no_data": "데이터가 없습니다",
-      "to_reports": "신고·모더레이션 관리로 이동"
+      "to_reports": "신고·모더레이션 관리로 이동",
+      "summary_load_failed": "집계를 가져오지 못했습니다",
+      "modules_load_failed": "모듈 목록을 가져오지 못했습니다",
+      "module_toggle_admin_only": "모듈 전환은 관리자만 할 수 있습니다",
+      "summary": {
+        "totalMembers": "멤버 수",
+        "activeMembers": "최근 30일 동안 이용한 멤버",
+        "pendingFeedbacks": "처리되지 않은 피드백",
+        "openReports": "처리되지 않은 신고",
+        "upcomingSchedules": "예정된 일정"
+      }
     }
   }
 }

@@ -11,6 +11,9 @@ export type ModuleCatalogItem =
   | NonNullable<components['schemas']['TeamModuleCatalog']['modules']>[number]
   | NonNullable<components['schemas']['OrgModuleCatalog']['modules']>[number]
 
+/** 管理者ダッシュボードの集計（生成型）。openReports は通報機能の閉鎖中は項目ごと無い。 */
+export type AdminDashboardSummary = components['schemas']['AdminDashboardResponse']
+
 type ModuleListEntry = { moduleId: number; moduleName: string; moduleSlug: string; isEnabled: boolean }
 
 function toModuleListItems(modules: ModuleListEntry[]) {
@@ -29,9 +32,9 @@ export function useAdminDashboardApi() {
   }
 
   async function getDashboard(scopeType: 'team' | 'organization', scopeId: string) {
-    const res = await api<{ data: Record<string, unknown> }>(
-      `${scopeBase(scopeType, scopeId)}/admin/dashboard`,
-    )
+    const res = await api<{ data: AdminDashboardSummary }>('/api/v1/admin/dashboard', {
+      query: { scopeType: scopeType === 'team' ? 'TEAM' : 'ORGANIZATION', scopeId: Number(scopeId) },
+    })
     return res.data
   }
 

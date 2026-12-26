@@ -1,7 +1,7 @@
 import type {
   PerformanceMetric,
   PerformanceRecord,
-  PerformanceStats,
+  TeamPerformanceStats,
   MemberPerformance,
 } from '~/types/performance'
 
@@ -107,7 +107,7 @@ export function usePerformanceApi() {
   // === Stats ===
   async function getTeamStats(teamId: string, params?: Record<string, unknown>) {
     const qs = buildQuery(params)
-    return api<{ data: PerformanceStats[] }>(`/api/v1/teams/${teamId}/performance/stats?${qs}`)
+    return api<{ data: TeamPerformanceStats }>(`/api/v1/teams/${teamId}/performance/stats?${qs}`)
   }
 
   async function getMemberPerformance(

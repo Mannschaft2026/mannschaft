@@ -86,8 +86,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * <ul>
  *   <li>R1〜R7: 元管理者・佐藤さん・不在 ID の三者で status・error.code・error.message が一致（R1・R2 はフォルダ ID 起点の
  *       404 FILE_SHARING_001、R3〜R7 はファイル ID 起点の 404 FILE_SHARING_002。docs/security/01_authorization_baseline.md §3.3.2）。</li>
- *   <li>R8〜R11（リンク一覧 GET を含む）: 元管理者と佐藤さんの二者一致で 403 COMMON_002。<b>不在 ID（404）との一致は
- *       CMP-261222-1959 へ持ち越し</b>のため、本 IT では検証しない（Q1・Codex 軍議検分 medium-2）。</li>
+ *   <li>R8〜R11（リンク一覧 GET を含む）: 元管理者・佐藤さん・不在 ID の三者一致（CMP-261222-1959 で 2206 から持ち越した分を解消。
+ *       R8〜R10 は 404 FILE_SHARING_001、R11a・b は 404 FILE_SHARING_002、R11c は不在リンクと同一の 404 FILE_SHARING_007）。
+ *       中身を見られるが権限の無い在籍者（MANAGE_FILES の有無によらない）は 403 COMMON_002 のまま（1959 Q2=A）。</li>
  *   <li>SYSTEM_ADMIN を兼ねる元部長も R1〜R11 すべて佐藤さんと同じ（Q3: 管理操作は要求の種類によらず免除を効かせない。
  *       リンク一覧 GET も断る）。</li>
  *   <li>拒否時は DB（ファイル・版・ACL の状態と期限・使用量・フォルダ・子孫・リンク）が変わらず、外部ストレージ
@@ -123,6 +124,7 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
     private static final String FOLDER_NOT_FOUND = "404 FILE_SHARING_001";
     private static final String FILE_NOT_FOUND = "404 FILE_SHARING_002";
     private static final String NOT_MEMBER = "403 COMMON_002";
+    private static final String LINK_NOT_FOUND = "404 FILE_SHARING_007";
     private static final String NO_PERMISSION = "400 FILE_SHARING_015";
     private static final String LINK_MEMBERS_ONLY = "403 FILE_SHARING_021";
     private static final long FILE_SIZE = 40L;
@@ -221,12 +223,16 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
             return this == R8_FOLDER_PATCH || this == R9_FOLDER_DELETE;
         }
 
-        /** 拒否時に期待する応答の接頭辞。 */
+        /**
+         * 中身を見られない者（部外者・非公開チームの元管理者）の拒否で期待する応答の接頭辞。R8〜R11 も不在 ID と同一
+         * （CMP-261222-1959: R8〜R10 はフォルダの 001、R11a・b はファイルの 002、R11c はリンクの 007）。
+         */
         String rejection() {
-            if (!fileWrite()) {
-                return NOT_MEMBER;
-            }
-            return folderKeyed() ? FOLDER_NOT_FOUND : FILE_NOT_FOUND;
+            return switch (this) {
+                case R1_PRESIGN, R2_CREATE, R8_FOLDER_PATCH, R9_FOLDER_DELETE, R10_FOLDER_CASCADE -> FOLDER_NOT_FOUND;
+                case R11C_LINK_DELETE -> LINK_NOT_FOUND;
+                default -> FILE_NOT_FOUND;
+            };
         }
 
         /** 成功時の status。 */
@@ -511,10 +517,9 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "[{0} {1} 配下あり={2}]")
     @MethodSource("manageCases")
-    @DisplayName("AC-3／4／16／20／23 非公開チームの元管理者のフォルダ管理（R8〜R10）・リンク管理（R11a〜c）は、佐藤さんと同じ 403 COMMON_002"
-            + "（不在 ID との一致は CMP-261222-1959 へ持ち越し）で、対象自身・子孫・使用量・ACL・リンクが変わらない")
+    @DisplayName("AC-3／4／16／20／23 非公開チームの元管理者のフォルダ管理（R8〜R10）・リンク管理（R11a〜c）は、佐藤さん・不在 ID と"
+            + "status・code・message が一致し（CMP-261222-1959）、対象自身・子孫・使用量・ACL・リンクが変わらない")
     void ac03_manageRejected(Route route, Former former, boolean withContents) throws Exception {
-        // 不在 ID（404）との一致は CMP-261222-1959 の残存課題（マスター裁定 Q1）。ここでは元管理者と佐藤さんの二者一致だけを見る。
         World w = world(Scope.PRIVATE_TEAM, Role.ADMIN);
         Long actor = former(former);
         Fixture f = fixture(w, actor, withContents);
@@ -523,11 +528,13 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
 
         MvcResult outsiderResult = http(request(route, w, f, false), sato);
         String outsider = fingerprint(outsiderResult);
+        String absent = fingerprint(http(request(route, w, f, true), actor));
         MvcResult gotResult = http(request(route, w, f, false), actor);
 
         SoftAssertions soft = new SoftAssertions();
-        soft.assertThat(outsider).as("前提: 佐藤さん").startsWith(NOT_MEMBER);
-        soft.assertThat(fingerprint(gotResult)).as("元管理者 %s の %s は佐藤さんと同一", former, route).isEqualTo(outsider);
+        soft.assertThat(outsider).as("前提: 佐藤さん").startsWith(route.rejection());
+        soft.assertThat(absent).as("前提: 不在 ID").isEqualTo(outsider);
+        soft.assertThat(fingerprint(gotResult)).as("元管理者 %s の %s は佐藤さん・不在 ID と同一", former, route).isEqualTo(outsider);
         soft.assertThat(gotResult.getResponse().getContentAsString()).as("リンク・フォルダの中身を返さない")
                 .doesNotContain("\"data\"");
         soft.assertThat(snapshot()).as("対象フォルダ自身・子孫フォルダ・ファイル・版・ACL・使用量・リンクは変わらない").isEqualTo(before);
@@ -539,7 +546,7 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
     @ParameterizedTest(name = "[{0}]")
     @EnumSource(Former.class)
     @DisplayName("AC-16 リンク一覧（GET）: 在籍ありの部長は 200 で 1 件、元管理者（SYSTEM_ADMIN 兼任を含む）とチームロールの無い SYSTEM_ADMIN は"
-            + "佐藤さんと同じ 403 COMMON_002 でリンクを返さない（Q3: 管理操作は GET でも免除を効かせない）")
+            + "佐藤さん・不在ファイルと同じ 404 FILE_SHARING_002 でリンクを返さない（Q3: 管理操作は GET でも免除を効かせない。CMP-261222-1959）")
     void ac16_linkList(Former former) throws Exception {
         World w = world(Scope.PRIVATE_TEAM, Role.ADMIN);
         Fixture f = fixture(w, null, true);
@@ -547,9 +554,11 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
         assertThat(outcome(base)).as("前提: 在籍ありの部長").isEqualTo("200");
         assertThat(ids(base)).as("前提: リンクの ID 集合").containsExactly(f.link());
         String outsider = fingerprint(http(get("/api/v1/files/{id}/links", f.file()), sato));
-        assertThat(outsider).as("前提: 佐藤さん").startsWith(NOT_MEMBER);
+        assertThat(outsider).as("前提: 佐藤さん").startsWith(FILE_NOT_FOUND);
         SoftAssertions soft = new SoftAssertions();
         for (Long actor : List.of(former(former), sysadmin)) {
+            soft.assertThat(fingerprint(http(get("/api/v1/files/{id}/links", absentId()), actor))).as("不在ファイル actor=" + actor)
+                    .isEqualTo(outsider);
             MvcResult got = http(get("/api/v1/files/{id}/links", f.file()), actor);
             soft.assertThat(fingerprint(got)).as("actor=" + actor).isEqualTo(outsider);
             soft.assertThat(got.getResponse().getContentAsString()).as("リンクを返さない").doesNotContain("\"data\"");
@@ -637,15 +646,17 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
     @ParameterizedTest(name = "[{0}]")
     @EnumSource(value = Route.class, names = {"R8_FOLDER_PATCH", "R9_FOLDER_DELETE", "R10_FOLDER_CASCADE",
             "R11A_LINK_LIST", "R11B_LINK_CREATE", "R11C_LINK_DELETE"})
-    @DisplayName("AC-10 佐藤さん・野球部の部長・チームロールの無い SYSTEM_ADMIN の公開チームのフォルダ管理・リンク管理は 403 COMMON_002 のまま"
-            + "（R1〜R7 は SharedFileWriteAuthzIT）")
+    @DisplayName("AC-10 佐藤さん・野球部の部長・チームロールの無い SYSTEM_ADMIN の公開チームのフォルダ管理・リンク管理は不在 ID と同一の 404"
+            + "（CMP-261222-1959。R1〜R7 は SharedFileWriteAuthzIT）")
     void ac10_outsidersManage(Route route) throws Exception {
         World w = world(Scope.PUBLIC_TEAM, Role.ADMIN);
         Fixture f = fixture(w, null, true);
         String before = snapshot();
         SoftAssertions soft = new SoftAssertions();
         for (Long actor : List.of(sato, yakyuBucho, sysadmin)) {
-            soft.assertThat(fingerprint(http(request(route, w, f, false), actor))).as("actor=" + actor).startsWith(NOT_MEMBER);
+            String absent = fingerprint(http(request(route, w, f, true), actor));
+            soft.assertThat(fingerprint(http(request(route, w, f, false), actor))).as("actor=" + actor)
+                    .isEqualTo(absent).startsWith(route.rejection());
         }
         soft.assertThat(snapshot()).isEqualTo(before);
         soft.assertAll();
@@ -655,14 +666,16 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "[{0}]")
     @EnumSource(Route.class)
-    @DisplayName("AC-12 公開チームのロールだけの部長が凍結中・退会猶予中なら、R1〜R11 で佐藤さんと同じ拒否（従来どおり）")
+    @DisplayName("AC-12 公開チームのロールだけの部長が凍結中・退会猶予中なら、R1〜R11 で佐藤さん・不在 ID と同じ拒否"
+            + "（R8〜R11 の不在 ID との一致は CMP-261222-1959）")
     void ac12_frozenOrWithdrawing(Route route) throws Exception {
         World w = world(Scope.PUBLIC_TEAM, Role.ADMIN);
         Fixture f = fixture(w, frozenRoleOnlyBucho, true);
         String before = snapshot();
         String outsider = fingerprint(http(request(route, w, f, false), sato));
         SoftAssertions soft = new SoftAssertions();
-        soft.assertThat(outsider).as("前提: 佐藤さん").doesNotStartWith("2");
+        soft.assertThat(outsider).as("前提: 佐藤さん").startsWith(route.rejection())
+                .isEqualTo(fingerprint(http(request(route, w, f, true), sato)));
         for (Long actor : List.of(frozenRoleOnlyBucho, withdrawingRoleOnlyBucho)) {
             soft.assertThat(fingerprint(http(request(route, w, f, false), actor))).as("actor=" + actor).isEqualTo(outsider);
         }
@@ -711,13 +724,13 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-14b／21 非公開チームの元部長の配下ごと削除（R10）の拒否は、部分木の排他ロックを取りに行かない（別取引が子フォルダの行を"
-            + "ロックしていても待たずに佐藤さんと同じ 403 を返す）")
+            + "ロックしていても待たずに佐藤さんと同じ 404 FILE_SHARING_001 を返す。CMP-261222-1959）")
     void ac14b_rejectionDoesNotLockSubtree() throws Exception {
         World w = world(Scope.PRIVATE_TEAM, Role.ADMIN);
         long root = subtree(w, 3);
         List<Long> children = jdbc.queryForList("SELECT id FROM shared_folders WHERE parent_id = ?", Long.class, root);
         String outsider = fingerprint(http(delete("/api/v1/files/folders/{id}", root), sato));
-        assertThat(outsider).as("前提: 佐藤さん").startsWith(NOT_MEMBER);
+        assertThat(outsider).as("前提: 佐藤さん（CMP-261222-1959 で不在フォルダと同一）").startsWith(FOLDER_NOT_FOUND);
 
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -818,7 +831,8 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
 
     @Test
     @DisplayName("AC-22 個人フォルダ: 所有者本人は配下ごと削除・リンク一覧ができ、他人（非公開チームの元部長・在籍ありの部長・佐藤さん）は"
-            + "従来どおり 404 FILE_SHARING_001 で何も変わらない（R1〜R7 は SharedFileWriteAuthzIT.PersonalScope）")
+            + "配下ごと削除が従来どおり 404 FILE_SHARING_001、リンク一覧は不在ファイルと同一の 404 FILE_SHARING_002（CMP-261222-1959）で何も変わらない"
+            + "（R1〜R7 は SharedFileWriteAuthzIT.PersonalScope）")
     void ac22_personal() throws Exception {
         Long owner = privYamada;
         subscription("PERSONAL", owner);
@@ -831,7 +845,8 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
             soft.assertThat(fingerprint(http(delete("/api/v1/files/folders/{id}", personal), other)))
                     .as("他人の配下ごと削除 actor=" + other).startsWith(FOLDER_NOT_FOUND);
             soft.assertThat(fingerprint(http(get("/api/v1/files/{id}/links", fileId), other)))
-                    .as("他人のリンク一覧 actor=" + other).startsWith(FOLDER_NOT_FOUND);
+                    .as("他人のリンク一覧 actor=" + other).startsWith(FILE_NOT_FOUND)
+                    .isEqualTo(fingerprint(http(get("/api/v1/files/{id}/links", absentId()), other)));
         }
         soft.assertThat(snapshot()).as("他人の操作で何も変わらない").isEqualTo(before);
         soft.assertThat(outcome(http(get("/api/v1/files/{id}/links", fileId), owner))).as("所有者のリンク一覧").isEqualTo("200");
@@ -844,7 +859,8 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
     /**
      * 経路の要求を作る（呼ぶたびに作り直す）。
      *
-     * @param absent true なら対象 ID を不在 ID にする（R1・R2 はフォルダ、R3〜R7 はファイル。R8〜R11 は使わない）
+     * @param absent true なら対象 ID を不在 ID にする（R1・R2・R8〜R10 はフォルダ、R3〜R7・R11a・b はファイル、R11c はリンク。
+     *               R11c のパスの fileId はリンクの照合に使われないので実在のまま〔CMP-261223-0911〕）
      */
     private MockHttpServletRequestBuilder request(Route route, World w, Fixture f, boolean absent) {
         long folderId = absent ? absentId() : f.folder();
@@ -871,7 +887,8 @@ class SharedFileRoleOnlyAdminWriteIT extends AbstractMySqlIntegrationTest {
             case R11A_LINK_LIST -> get("/api/v1/files/{id}/links", fileId);
             case R11B_LINK_CREATE -> json(post("/api/v1/files/{id}/links", fileId),
                     Map.of("expiresAt", LocalDateTime.now().plusDays(7).withNano(0).toString(), "downloadAllowed", false));
-            case R11C_LINK_DELETE -> delete("/api/v1/files/{id}/links/{linkId}", fileId, f.link());
+            case R11C_LINK_DELETE -> delete("/api/v1/files/{id}/links/{linkId}",
+                    f.file() == null ? absentId() : f.file(), absent ? absentId() : f.link());
         };
     }
 

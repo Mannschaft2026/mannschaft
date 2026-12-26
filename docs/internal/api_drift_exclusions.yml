@@ -61,7 +61,7 @@ exclude_patterns:
   #   - 🐞 スキャナ偽陽性 (約 90+ 件): 設計書 F10.1 §4 と実装が一致しているのに baseline で二重カウント
   #     （sample #1〜#4 と同じスキャナ v2 のバグ。{id} と {_} 展開の不整合、@PostMapping path 未指定見落とし等）
   #   - 🟡 設計書更新要 (約 10〜20 件): 実装側が /dashboard 等のプレフィックス追加でリファクタ済み、F10.1 設計書未追随
-  #   - 🔵 Phase 10 未着工 (約 20 件): discount-campaigns / storage-plans / seasonal-themes / tax-settings /
+  #   - 🔵 Phase 10 未着工 (約 20 件): discount-campaigns / storage-plans / seasonal-themes /
   #     org-count-billing 等、F10.1 設計書記載のあるエンドポイントだが実装ファイル不存在
   # スキャナ v3 で偽陽性根治 + 🔵 マーカ機能追加までの暫定措置として一括除外する。
   # スキャナ v3 完成後は除外解除し、改めて Phase 10 着工時に triage する。

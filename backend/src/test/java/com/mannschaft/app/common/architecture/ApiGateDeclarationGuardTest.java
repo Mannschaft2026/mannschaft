@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3867);   // 3867 = 3865 + CMP-261010-1128 サポーター申請の入口 GET 2本
+                .isEqualTo(3868);   // 3868 = 3867 + CMP-261224-1648 運営のテンプレート一覧 GET /system-admin/templates 1本
+                                    //   （SystemAdminTemplateController。運営専用で同クラスの既存 API と同じく feature gate 未宣言。3|3 → 4|4）。
+                                    // 3867 = 3865 + CMP-261010-1128 サポーター申請の入口 GET 2本
                                     //   （TeamController・OrganizationController の getSupporterEntry。メソッド単位の閉鎖キー
                                     //   @RequireFeature(FEATURE_EXTENDED_SCOPE_ENABLED) で宣言済み、未宣言増加 0。29|40 → 29|41、30|40 → 30|41）。
                                     // 3865 = 3864 + CMP-260903-0653 本人の交代申請履歴 GET /api/v1/shifts/my/swap-requests 1本

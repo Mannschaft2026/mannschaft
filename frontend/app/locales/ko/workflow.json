@@ -1,0 +1,101 @@
+{
+  "workflow": {
+    "common": {
+      "back_to_list": "신청 목록으로 돌아가기",
+      "status_draft": "임시 저장",
+      "status_submitted": "신청 중",
+      "status_approved": "승인됨",
+      "status_rejected": "반려됨",
+      "status_withdrawn": "철회됨",
+      "status_pending": "보류 중",
+      "status_completed": "완료",
+      "decision_approved": "승인",
+      "decision_rejected": "반려",
+      "decision_none": "미처리",
+      "approve": "승인",
+      "reject": "반려",
+      "request_fallback": "신청 #{id}",
+      "comment": "댓글",
+      "title": "제목",
+      "new_request": "새 신청",
+      "delete_failed": "삭제하지 못했습니다"
+    },
+    "list": {
+      "heading": "워크플로 신청",
+      "manage_templates": "템플릿 관리",
+      "all": "전체",
+      "step": "단계",
+      "requested_at": "신청일",
+      "created_at": "생성일",
+      "empty": "신청이 없습니다"
+    },
+    "form": {
+      "template_required": "템플릿을 선택해 주세요",
+      "created": "신청을 생성했습니다",
+      "template": "템플릿",
+      "template_placeholder": "템플릿 선택",
+      "title_placeholder": "신청 제목(선택)",
+      "values": "입력값(JSON)",
+      "values_placeholder": "필드 값(JSON 형식, 선택)"
+    },
+    "detail": {
+      "approval_flow": "승인 흐름",
+      "no_steps": "승인 단계가 없습니다",
+      "approver": "승인자 #{id}:",
+      "quoted_comment": "“{comment}”",
+      "load_failed": "신청 정보를 가져오지 못했습니다",
+      "submit_confirm": "이 신청을 제출하시겠습니까?",
+      "submitted": "신청을 제출했습니다",
+      "submit_failed": "제출하지 못했습니다",
+      "withdraw_confirm": "이 신청을 철회하시겠습니까?",
+      "withdrawn": "신청을 철회했습니다",
+      "withdraw_failed": "철회하지 못했습니다",
+      "approved": "승인했습니다",
+      "rejected": "반려했습니다",
+      "process_failed": "처리하지 못했습니다",
+      "comment_added": "댓글을 추가했습니다",
+      "comment_add_failed": "댓글을 추가하지 못했습니다",
+      "comment_deleted": "댓글을 삭제했습니다",
+      "submit": "제출",
+      "withdraw": "철회",
+      "requested_at": "신청일: {date}",
+      "values": "입력 내용"
+    },
+    "comment": {
+      "delete_confirm": "이 댓글을 삭제하시겠습니까?",
+      "placeholder": "댓글을 입력하세요...",
+      "heading": "댓글 ({count})",
+      "user": "사용자 #{id}",
+      "send": "댓글 등록"
+    },
+    "decision": {
+      "approve_confirm": "이 신청을 승인하시겠습니까?",
+      "reject_confirm": "이 신청을 반려하시겠습니까?",
+      "seal": "전자 도장",
+      "seal_placeholder": "도장 선택",
+      "comment_placeholder": "댓글(선택)"
+    },
+    "template": {
+      "delete_confirm": "이 템플릿을 삭제하시겠습니까?",
+      "deleted": "템플릿을 삭제했습니다",
+      "deactivated": "템플릿을 비활성화했습니다",
+      "activated": "템플릿을 활성화했습니다",
+      "operation_failed": "작업에 실패했습니다",
+      "created": "템플릿을 생성했습니다",
+      "create_failed": "생성하지 못했습니다",
+      "updated": "템플릿을 업데이트했습니다",
+      "update_failed": "업데이트하지 못했습니다",
+      "heading": "워크플로 템플릿",
+      "create_title": "템플릿 만들기",
+      "edit_title": "템플릿 편집",
+      "name": "템플릿 이름",
+      "description": "설명",
+      "description_placeholder": "설명(선택)",
+      "active": "활성",
+      "inactive": "비활성",
+      "seal": "날인",
+      "seal_required": "날인 필수",
+      "empty": "템플릿이 없습니다"
+    }
+  }
+}

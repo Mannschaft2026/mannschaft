@@ -29,7 +29,6 @@
 /admin/shift-budget/settings                                     # api: 機械判定
 /admin/sns-settings                                              # api: 機械判定
 /admin/storage-plans                                             # rule: マスター裁可 2026-12-06: 範囲外で確定。ストレージプラン（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
-/admin/tax-settings                                              # rule: マスター裁可 2026-12-06: 範囲外で確定。税設定（課金設定）。決済を使わないため閉じる（API は admin で開いたまま）
 /admin/vendors                                                   # api: 機械判定
 /admin/villages/creation-requests                                # api: 機械判定
 /ads/unsubscribe                                                 # api: 機械判定

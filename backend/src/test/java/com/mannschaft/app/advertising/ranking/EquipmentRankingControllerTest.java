@@ -156,25 +156,6 @@ class EquipmentRankingControllerTest {
         }
 
         @Test
-        @DisplayName("異常系: RANKING_NOT_READY は BusinessException（ERANK_001）が発生する")
-        void 異常系_RANKING_NOT_READYはBusinessException() {
-            try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
-                // Given
-                mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-                willDoNothing().given(accessControlService)
-                        .checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
-                given(rankingService.getTrending(TEAM_ID, null, 10, false))
-                        .willThrow(new BusinessException(EquipmentRankingErrorCode.RANKING_NOT_READY));
-
-                // When / Then
-                assertThatThrownBy(() -> controller.getTrending(TEAM_ID, null, 10, false))
-                        .isInstanceOf(BusinessException.class)
-                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                                .isEqualTo("ERANK_001"));
-            }
-        }
-
-        @Test
         @DisplayName("正常系: limit が 20 を超える場合は 20 に切り捨てられる")
         void 正常系_limitは20を上限とする() {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {

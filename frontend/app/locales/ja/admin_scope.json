@@ -28,7 +28,11 @@
       "configured": "LINE連携が設定されています（Channel ID: {id}）",
       "api_settings": "API設定",
       "only_when_changing": "（変更する場合のみ入力）",
-      "optional": "（任意）",
+      "webhook_url_copy": "コピー",
+      "webhook_url_copied": "Webhook URL をコピーしました",
+      "webhook_url_copy_failed": "コピーできませんでした",
+      "webhook_url_hint": "LINE Developers の Webhook URL に設定してください。",
+      "webhook_url_after_save": "Webhook URL は、保存すると自動で作られてここに表示されます。",
       "notification_settings": "通知設定",
       "notification_enabled": "通知を有効にする"
     },
@@ -49,10 +53,10 @@
       "dialog_edit_title": "カテゴリ編集",
       "dialog_add_title": "カテゴリ追加",
       "name_placeholder": "例: 練習",
-      "color": "カラー"
+      "color": "カラー",
+      "organization_category_locked": "組織のカテゴリです。組織の管理画面で変更できます"
     },
     "sns_settings": {
-      "provider_x": "X（旧Twitter）",
       "load_failed": "SNSフィードの取得に失敗しました",
       "updated": "SNSフィードを更新しました",
       "created": "SNSフィードを追加しました",
@@ -79,7 +83,6 @@
       "account_placeholder": "例: example_team（{'@'}不要）"
     },
     "dashboard": {
-      "load_failed": "管理ダッシュボードの取得に失敗しました",
       "module_enabled": "モジュールを有効にしました",
       "module_disabled": "モジュールを無効にしました",
       "module_toggle_failed": "モジュールの切替に失敗しました",
@@ -88,7 +91,17 @@
       "tab_modules": "モジュール管理",
       "tab_reports": "通報管理",
       "no_data": "データがありません",
-      "to_reports": "通報・モデレーション管理へ"
+      "to_reports": "通報・モデレーション管理へ",
+      "summary_load_failed": "集計の取得に失敗しました",
+      "modules_load_failed": "モジュール一覧の取得に失敗しました",
+      "module_toggle_admin_only": "モジュールを切り替えられるのは管理者のみです",
+      "summary": {
+        "totalMembers": "メンバー数",
+        "activeMembers": "直近30日に利用したメンバー",
+        "pendingFeedbacks": "未対応のフィードバック",
+        "openReports": "未対応の通報",
+        "upcomingSchedules": "今後の予定"
+      }
     }
   }
 }

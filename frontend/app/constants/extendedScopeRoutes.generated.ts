@@ -33,7 +33,6 @@ export const EXTENDED_SCOPE_CLOSED_ROUTES = [
   '/admin/shift-budget/settings',
   '/admin/sns-settings',
   '/admin/storage-plans',
-  '/admin/tax-settings',
   '/admin/vendors',
   '/admin/villages/creation-requests',
   '/ads/unsubscribe',

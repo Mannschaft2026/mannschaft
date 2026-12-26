@@ -170,6 +170,8 @@ class SharedFolderServiceAdditionalTest {
             SharedFolderEntity entity = createFolder(FileScopeType.TEAM);
             // 認可根治 Wave7: 親フォルダ実体のスコープで閲覧認可を当てるため findById が必要。
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(entity));
+            // CMP-261222-1959: チーム指定の入口は中身の閲覧判定（真偽版）で通し、偽なら不在と同一の 404
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(folderRepository.findByParentIdOrderByNameAsc(FOLDER_ID))
                     .willReturn(List.of(entity));
             given(fileSharingMapper.toFolderResponseList(any()))
@@ -206,12 +208,27 @@ class SharedFolderServiceAdditionalTest {
         void フォルダ詳細_正常() {
             SharedFolderEntity entity = createFolder(FileScopeType.TEAM);
             given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(entity));
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
             given(fileSharingMapper.toFolderResponse(entity))
                     .willReturn(mockFolderResponse("TEAM"));
 
             FolderResponse result = service.getFolder(FOLDER_ID, USER_ID);
 
             assertThat(result.getName()).isEqualTo("テストフォルダ");
+        }
+
+        @Test
+        @DisplayName("CMP-261222-1959: 中身を見られない者は不在フォルダと同一の FOLDER_NOT_FOUND（403 にしない）")
+        void フォルダ詳細_見られない者_404() {
+            SharedFolderEntity entity = createFolder(FileScopeType.TEAM);
+            given(folderRepository.findById(FOLDER_ID)).willReturn(Optional.of(entity));
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+
+            assertThatThrownBy(() -> service.getFolder(FOLDER_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+            verify(fileSharingMapper, never()).toFolderResponse(any());
         }
 
         @Test
