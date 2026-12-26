@@ -3,6 +3,8 @@ package com.mannschaft.app.repairplan.controller;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.repairplan.RepairPlanErrorCode;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -21,6 +23,25 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("修繕計画スコープ正規化")
 @ResourceLock(Resources.LOCALE)
 class RepairPlanScopeNormalizerTest {
+
+    private Locale originalLocale;
+    private Locale originalDisplayLocale;
+    private Locale originalFormatLocale;
+
+    @BeforeEach
+    void setLocale() {
+        originalLocale = Locale.getDefault();
+        originalDisplayLocale = Locale.getDefault(Locale.Category.DISPLAY);
+        originalFormatLocale = Locale.getDefault(Locale.Category.FORMAT);
+        Locale.setDefault(Locale.ROOT);
+    }
+
+    @AfterEach
+    void restoreLocale() {
+        Locale.setDefault(originalLocale);
+        Locale.setDefault(Locale.Category.DISPLAY, originalDisplayLocale);
+        Locale.setDefault(Locale.Category.FORMAT, originalFormatLocale);
+    }
 
     @ParameterizedTest
     @CsvSource({
@@ -70,24 +91,15 @@ class RepairPlanScopeNormalizerTest {
     @Test
     @DisplayName("トルコ語ロケールでも編集系は ROOT を使い表示系は既定ロケールを維持する")
     void normalizers_preserveSeparateLocaleContracts() {
-        Locale original = Locale.getDefault();
-        Locale originalDisplay = Locale.getDefault(Locale.Category.DISPLAY);
-        Locale originalFormat = Locale.getDefault(Locale.Category.FORMAT);
-        try {
-            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+        Locale.setDefault(Locale.forLanguageTag("tr-TR"));
 
-            assertThat(RepairPlanScopeNormalizer.normalizeScope("organization")).isEqualTo("ORGANIZATION");
-            assertThat(RepairPlanScopeNormalizer.normalizeScope("organizations")).isEqualTo("ORGANIZATION");
-            assertThat(RepairPlanScopeNormalizer.normalizeScopePathSegment("organization"))
-                    .isEqualTo("ORGANIZATION");
-            assertThatThrownBy(() -> RepairPlanScopeNormalizer.normalizeScopePathSegment("ORGANIZATION"))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting("errorCode")
-                    .isEqualTo(CommonErrorCode.COMMON_001);
-        } finally {
-            Locale.setDefault(original);
-            Locale.setDefault(Locale.Category.DISPLAY, originalDisplay);
-            Locale.setDefault(Locale.Category.FORMAT, originalFormat);
-        }
+        assertThat(RepairPlanScopeNormalizer.normalizeScope("organization")).isEqualTo("ORGANIZATION");
+        assertThat(RepairPlanScopeNormalizer.normalizeScope("organizations")).isEqualTo("ORGANIZATION");
+        assertThat(RepairPlanScopeNormalizer.normalizeScopePathSegment("organization"))
+                .isEqualTo("ORGANIZATION");
+        assertThatThrownBy(() -> RepairPlanScopeNormalizer.normalizeScopePathSegment("ORGANIZATION"))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.COMMON_001);
     }
 }
