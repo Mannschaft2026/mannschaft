@@ -1,0 +1,418 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1829",
+  "scope": "app",
+  "implementation": {
+    "pr": 6504,
+    "sha": "b4eb0859916d56f4e1cf18f685ec097b0f521ecb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "TEAM・別スコープ: 非公開サッカー部に同名ルートがあっても野球部に作れる（P1・P4 とも 201、1 行増える）",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac1_P1_別チームの同名ルートは201・ac1_P4_別チームの同名ルートは201",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "TEAM・同スコープ: 既存ルートと同名（英字の大小だけ違う名前も）は 409 FILE_SHARING_013",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac2_同じチームの同名ルートは409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "ORGANIZATION: 別組織の同名は 201、同じ組織は 409。数値 ID が同じチームと組織は互いに妨げない",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac3_別組織の同名ルートは201・ac3_同じ組織の同名ルートは409・ac3_数値IDが同じチームと組織の同名ルートは互いに妨げない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果2",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "PERSONAL: 他スコープと同名の個人フォルダは 201、自分の同名は 409（P3・P4）",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac4_他スコープと同名の個人フォルダは201・ac4_自分の個人フォルダの同名は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果3",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "存在オラクルの解消: 部外者の個人フォルダ作成は、同名のルートが他スコープに有っても無くても同じ 201・同じ本文（P3・P4 を別々に構造比較）",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac5_P3_他スコープの同名の有無で応答が変わらない・ac5_P4_他スコープの同名の有無で応答が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果4",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民2",
+          "evidence": "docs/evidence/CMP-261224-1829-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "大会系: 別大会・別ディビジョンの同名は 201、同じ大会・ディビジョンの自動付帯と同名は 409、数値の同じ大会とディビジョンは互いに妨げない",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ac6_別大会の同名ルートは201・ac6_別ディビジョンの同名ルートは201・ac6_同じ大会の自動付帯と同名は409・ac6_数値の同じ大会とディビジョンの同名ルートは互いに妨げない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果5",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "自動付帯の巻き添えの解消: 大会があってもチーム・組織（主催組織を含む）・個人で「大会要項」「規約」のルートを作れる",
+      "tests": [
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ac7_自動付帯の名前でもチーム組織個人のルートを作れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果6・結果10（山田さんの画面）",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8a",
+      "description": "配下は同じ親の中だけで判定（同じ親の同名 409、別の親 201。TEAM・ORG・PERSONAL・大会）",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac8a_配下は同じ親の中だけで判定",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ac8a_大会の配下は同じ親の中だけで判定",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果7",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8b",
+      "description": "P1〜P4 で他スコープ・不在・論理削除済みの親は、同名の有無によらず 404 FILE_SHARING_001",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac8b_他スコープの親は同名の有無によらず404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果7",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        },
+        {
+          "name": "アリシゼーション 住民2",
+          "evidence": "docs/evidence/CMP-261224-1829-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "論理削除済みの同名（ルート・同じ親の子）は数えない（Q1）",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac9_論理削除済みの同名は数えない・ac20_論理削除済みはどのスコープの判定にも当たらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ac9_大会の論理削除済みの同名は数えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果7",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "409 のとき shared_folders の総件数とそのスコープの行（論理削除行を含む）が変わらない",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac10_409ではDBが変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 全群（要求の前後で全行を比較）",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "認可が先: 部外者は同名・別名で同じ 403 COMMON_002、大会は閲覧不可 404 TOUR_029・閲覧可で投稿不可 403 TOUR_031 を同名・別名で同じに",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac11_部外者は同名でも別名でも同じ403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT ac11_大会の認可拒否は同名でも別名でも同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "実機 結果8",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "照会回数: 名前判定の SELECT は 1 本で WHERE に作成先スコープの列を含み、SQL 本数は他スコープのルート 0 件と 30 件で同じ",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac12_P1・ac12_P2・ac12_P3・ac12_P4_名前判定はスコープ内の1本",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "回帰: 既存のファイル共有の契約 IT と provisionDefaultFolder の冪等",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "TournamentScopedFileSharingOracleContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/TournamentScopedFileSharingOracleContractIT.java"
+        },
+        {
+          "name": "SharedFileWriteAuthzIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFileWriteAuthzIT.java"
+        },
+        {
+          "name": "FileSharingAuthzScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/FileSharingAuthzScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "UT: Service の認可・親の確認 → Validator → 保存の順、ルート作成で existsByParentIdAndName を呼ばない。Validator のスコープ別の照会と引数・409・null 防御",
+      "tests": [
+        {
+          "name": "SharedFolderNameValidatorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderNameValidatorTest.java"
+        },
+        {
+          "name": "SharedFolderServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderServiceTest.java"
+        },
+        {
+          "name": "SharedFolderServiceAdditionalTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderServiceAdditionalTest.java"
+        },
+        {
+          "name": "SharedFolderQueryServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderQueryServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "名前変更・移動は今のまま（同名への名前変更 200、同名の子がいる親への移動 200）",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac15_名前変更と移動は今のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果7",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "番人と文書: AuthzControllerGuardArchTest・CrossDomainTransactionalTransitiveArchTest・FlywayFromScratchMigrationTest、F05.5 の改訂",
+      "tests": [
+        {
+          "name": "AuthzControllerGuardArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AuthzControllerGuardArchTest.java"
+        },
+        {
+          "name": "CrossDomainTransactionalTransitiveArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CrossDomainTransactionalTransitiveArchTest.java"
+        },
+        {
+          "name": "FlywayFromScratchMigrationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/migration/FlywayFromScratchMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "名前の境界値: 1 文字・255 文字は 201、再作成は 409、256 文字・空・空白・null は 400 で照会も保存もしない。親 ID の省略と null は同じ",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac17_名前の境界値と親IDの省略・ac17_不正な名前は400で照会も保存もしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果9",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "ルートと配下の名前空間は別",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac18_ルートと配下の名前空間は別",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果7",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "判定途中の失敗: 重複で保存しない、照会の例外を握りつぶさない、scopeType・必須スコープ ID の欠落で照会も保存も 0 回",
+      "tests": [
+        {
+          "name": "SharedFolderNameValidatorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderNameValidatorTest.java"
+        },
+        {
+          "name": "SharedFolderServiceAdditionalTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderServiceAdditionalTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "scope_type だけ違う行・組織と主催大会は判定を分ける",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac20_scope_typeだけ違う行は判定を分ける・ac20_組織と主催大会は判定を分ける",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果2・結果5・結果6",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "認可拒否時は名前の照会も保存もせず DB 不変（P4 PERSONAL の他人の scopeId は 404 FILE_SHARING_001、P4 の大会系は 404）",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac21_認可拒否では名前を照会しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果3・結果8",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "照合順序: Report/report・Cafe/Café は同じスコープで 409、別スコープで 201",
+      "tests": [
+        {
+          "name": "SharedFolderScopeContractIT ac22_同じスコープでは照合順序で同名・ac22_別スコープでは照合順序で同名でも201",
+          "evidence": "backend/src/test/java/com/mannschaft/app/filesharing/SharedFolderScopeContractIT.java"
+        },
+        {
+          "name": "実機 結果1",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-E2E",
+      "description": "画面: チーム・組織・個人のファイル共有の画面で、別スコープに同名があっても作れ、同じスコープの同名はエラー表示。部外者の直打ちは見つかりません",
+      "tests": [
+        {
+          "name": "実機 結果10 画面",
+          "evidence": "docs/evidence/CMP-261224-1829-real.md"
+        },
+        {
+          "name": "アリシゼーション",
+          "evidence": "docs/evidence/CMP-261224-1829-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52010772380
+    },
+    {
+      "runId": 52010772320
+    },
+    {
+      "runId": 52010772286
+    },
+    {
+      "runId": 52010772349
+    },
+    {
+      "runId": 52010772485
+    },
+    {
+      "runId": 52010772319
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6504"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1829-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1829-exploratory.md"
+    }
+  },
+  "regressions": []
+}
