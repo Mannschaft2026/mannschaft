@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260925-0904",
+  "scope": "app",
+  "implementation": {
+    "pr": 6557,
+    "sha": "5d2c24c439fc8e12db500ee74608005599e96087"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "`calendar.vue`・`board.vue`・`join-request.vue` の各取得失敗時の挙動を是正すること",
+      "tests": [
+        {
+          "name": "calendar.spec.ts",
+          "evidence": "frontend/app/pages/calendar.spec.ts"
+        },
+        {
+          "name": "board.spec.ts",
+          "evidence": "frontend/app/pages/teams/[slug]/shifts/[scheduleId]/board.spec.ts"
+        },
+        {
+          "name": "join-request.spec.ts",
+          "evidence": "frontend/app/pages/villages/[id]/join-request.spec.ts"
+        },
+        {
+          "name": "cmp-260925-0904-load-failure.real.spec.ts",
+          "evidence": "frontend/tests/e2e/real/cmp-260925-0904-load-failure.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52117695537
+    },
+    {
+      "runId": 52117695478
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0904-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0904-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0904-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "同時失敗の誤案内を防ぎ、失敗したレイヤーも再取得する",
+      "test": "frontend/app/pages/calendar.spec.ts",
+      "redEvidence": "docs/evidence/CMP-260925-0904-exploratory.md",
+      "greenEvidence": "docs/evidence/CMP-260925-0904-exploratory.md"
+    }
+  ]
+}
