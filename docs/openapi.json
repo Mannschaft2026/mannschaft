@@ -221648,7 +221648,10 @@
             "type": "integer",
             "format": "int32"
           }
-        }
+        },
+        "required": [
+          "name"
+        ]
       },
       "TriageTargetRequest": {
         "type": "object",

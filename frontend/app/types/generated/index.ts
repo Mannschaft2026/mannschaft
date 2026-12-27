@@ -72621,7 +72621,7 @@ export interface components {
             color?: string;
             description?: string;
             icon?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
