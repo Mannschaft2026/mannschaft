@@ -2,7 +2,7 @@
 /**
  * チーム・組織で共通のナレッジベース画面の本体（一覧・詳細・作成と編集）。
  * URL の `?page={id}` でそのページを開き、`&mode=edit` なら管理者にだけ編集を開く
- * （お気に入りウィジェットのリンク先。CMP-261227-0646 AC-27）。
+ * （お気に入りウィジェットのリンク先。CMP-261227-1423 AC-27）。
  */
 import type { KbPageSummaryResponse, KbPageResponse } from '~/types/knowledgeBase'
 import type { KbScopeType } from '~/composables/useKnowledgeBaseApi'

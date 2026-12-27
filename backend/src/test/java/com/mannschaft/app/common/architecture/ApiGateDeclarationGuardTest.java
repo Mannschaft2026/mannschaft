@@ -44,7 +44,7 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3892);   // 3892 = 3873 + CMP-261227-0646 組織のナレッジベース API 19本
+                .isEqualTo(3892);   // 3892 = 3873 + CMP-261227-1423 組織のナレッジベース API 19本
                                     //   （OrganizationKb{Page,Revision,Favorite,Search}Controller。クラス単位の閉鎖キーで宣言済み）。
                                     // 3873 = 3870 + CMP-261224-1648 運営のストレージプラン一覧・変更・使用状況の3本
                                     //   （SystemAdminStoragePlanController。全て @AlwaysReachable(PLATFORM_INFRA) で宣言済み、新規 0|3）。

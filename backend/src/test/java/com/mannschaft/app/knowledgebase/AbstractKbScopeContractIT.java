@@ -56,7 +56,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
 /**
- * CMP-261227-0646: ナレッジベースの契約と認可の IT。チームと組織は仕様が同一なので、同じ検査を
+ * CMP-261227-1423: ナレッジベースの契約と認可の IT。チームと組織は仕様が同一なので、同じ検査を
  * {@link KbTeamScopeContractIT} と {@link KbOrganizationScopeContractIT} の両方で走らせる。
  *
  * <p>同時作成・楽観ロックの番号・全文検索はコミット後の値で確かめる必要があるため、試験をトランザクションで包まず、

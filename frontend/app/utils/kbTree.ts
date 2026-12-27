@@ -9,7 +9,7 @@ export interface KbTreeNode {
 
 /**
  * 平らなページ一覧を階層に組み立てる。兄弟の並びは入力の順。
- * 親が一覧に含まれない（閲覧できない）ページは、消さずに最上位へ出す（CMP-261227-0646 AC-19）。
+ * 親が一覧に含まれない（閲覧できない）ページは、消さずに最上位へ出す（CMP-261227-1423 AC-19）。
  */
 export function buildKbTree(pages: KbPageSummaryResponse[]): KbTreeNode[] {
   const ids = new Set(pages.map(page => page.id))
