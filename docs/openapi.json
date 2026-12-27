@@ -3278,6 +3278,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "承認・却下の後（FORM_005）、または提出後の編集を許可していないフォームの提出済み（FORM_008）。即時提出（submitImmediately）のときは、未公開（FORM_006）・提出回数の上限（FORM_007）・締切超過（FORM_012）も",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       },
@@ -3318,6 +3328,16 @@
         "responses": {
           "204": {
             "description": "削除成功"
+          },
+          "409": {
+            "description": "下書きでない提出は削除できない（FORM_005）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -120228,6 +120248,26 @@
             }
           },
           {
+            "name": "templateId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "required": false,
@@ -165602,6 +165642,9 @@
           "autoFillEnabled": {
             "type": "boolean"
           },
+          "clearDeadline": {
+            "type": "boolean"
+          },
           "color": {
             "type": "string",
             "maxLength": 7,
@@ -165632,7 +165675,8 @@
           },
           "maxSubmissionsPerUser": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "name": {
             "type": "string",
@@ -165648,7 +165692,8 @@
           },
           "targetCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "workflowTemplateId": {
             "type": "integer",
@@ -165906,6 +165951,42 @@
           }
         }
       },
+      "CommonErrorDetail": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "fieldErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldError"
+            }
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/CommonErrorDetail"
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
       "ApiResponseFormSubmissionResponse": {
         "type": "object",
         "properties": {
@@ -165941,6 +166022,9 @@
           "templateId": {
             "type": "integer",
             "format": "int64"
+          },
+          "templateName": {
+            "type": "string"
           },
           "version": {
             "type": "integer",
@@ -188136,7 +188220,8 @@
           },
           "maxSubmissionsPerUser": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "name": {
             "type": "string",
@@ -188156,7 +188241,8 @@
           },
           "targetCount": {
             "type": "integer",
-            "format": "int32"
+            "format": "int32",
+            "minimum": 0
           },
           "workflowTemplateId": {
             "type": "integer",
@@ -192913,17 +192999,6 @@
           }
         }
       },
-      "FieldError": {
-        "type": "object",
-        "properties": {
-          "field": {
-            "type": "string"
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
       "DeclineOrgInviteRequest": {
         "type": "object",
         "properties": {
@@ -195979,31 +196054,6 @@
           "slotDate",
           "startTime"
         ]
-      },
-      "CommonErrorDetail": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "fieldErrors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FieldError"
-            }
-          },
-          "message": {
-            "type": "string"
-          }
-        }
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "$ref": "#/components/schemas/CommonErrorDetail"
-          }
-        }
       },
       "ApiResponseReservationSlotResponse": {
         "type": "object",

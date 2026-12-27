@@ -1,0 +1,79 @@
+{
+  "sha": "b8f11bdc87c9648165c220090555732a5650c351",
+  "status": "pass",
+  "matrixCount": 288,
+  "phases": [
+    "pending",
+    "purged"
+  ],
+  "locales": [
+    "ja",
+    "en",
+    "de",
+    "es",
+    "ko",
+    "zh"
+  ],
+  "viewports": [
+    "desktop",
+    "mobile",
+    "narrowMobile"
+  ],
+  "surfaces": [
+    "bulletin",
+    "bulletin-reply",
+    "timeline",
+    "schedule",
+    "public-article",
+    "public-comment",
+    "preview-normal",
+    "preview-delegated"
+  ],
+  "purge": {
+    "type": "purge",
+    "withdrawalAccepted": true,
+    "singleCandidate": true,
+    "batchStatus": 200,
+    "userRemoved": true,
+    "domains": [
+      "cms",
+      "publicview",
+      "schedule",
+      "timeline"
+    ]
+  },
+  "coverage": [
+    {
+      "file": "acceptance.jsonl",
+      "sha256": "8dbc56ca740063654747087ddab4b85f5f73f78788c7c61f36a5a0d53787f73f"
+    },
+    {
+      "file": "acceptance-continuation.jsonl",
+      "sha256": "50daa821a9c19482028d775e2659977f8d68ee60d59a6e77161d4b63d0f47090"
+    },
+    {
+      "file": "acceptance-continuation-recovered.jsonl",
+      "sha256": "10ef91512c956e9527688b4d6ea67768ddad8250a61886001b79b030647b390a"
+    }
+  ],
+  "permissions": [
+    {
+      "type": "role-ui",
+      "phase": "pending",
+      "anonymousArticle": true,
+      "commentIdHidden": true,
+      "commentMineFalse": true,
+      "managerPreview": true,
+      "externalTenantCardHidden": true
+    },
+    {
+      "type": "role-ui",
+      "phase": "purged",
+      "anonymousArticle": true,
+      "commentIdHidden": true,
+      "commentMineFalse": true,
+      "managerPreview": true,
+      "externalTenantCardHidden": true
+    }
+  ]
+}

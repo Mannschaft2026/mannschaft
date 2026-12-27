@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261125-2042",
+  "scope": "app",
+  "implementation": {
+    "pr": 4909,
+    "sha": "bc9d2d3ce75b0cbc3b9fe4de0587e54a4becbf68"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "組織ページ（組織ごと）と個人ダッシュボード（ユーザーごと）の開閉状態を sessionStorage に保存し、子ページから戻ったときや再読み込みのあとも直前の開閉が復元される。タブを閉じれば消えてよい。別の組織・別のユーザーの状態と混ざらない。SSR で hydration mismatch を起こさない。storage が使えない環境でも従来の初期値で動く。単体テストと実機で確認する",
+      "tests": [
+        {
+          "name": "開閉状態の保存・分離と復元",
+          "evidence": "frontend/app/composables/useSessionOpenSections.spec.ts"
+        },
+        {
+          "name": "組織とチームの開閉状態",
+          "evidence": "frontend/app/components/dashboard/DashboardScopeAccordion.spec.ts"
+        },
+        {
+          "name": "個人ダッシュボードの開閉状態",
+          "evidence": "frontend/tests/unit/components/dashboard/DashboardPersonalAccordion.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45626071647
+    },
+    {
+      "runId": 45626072006
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2042-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4909"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4909"
+    }
+  },
+  "regressions": []
+}

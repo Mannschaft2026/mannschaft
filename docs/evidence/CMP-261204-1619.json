@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-1619",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 5288,
+    "sha": "673da2e3ec94c1897f2e59b3a20eff2f2850666e"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "マージ前に開始した検査の最終結果を採用し、失敗・未完了を拒否して規則を文書化する。",
+      "tests": [
+        {
+          "name": "AC-9 マージ時点で実行中だった check の最終判定",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        },
+        {
+          "name": "マージ時点の世代の規則",
+          "evidence": "docs/development/completion-evidence.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 47330552324
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261204-1619-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "完了証拠の判定スクリプト・規約・テストだけの変更で、利用者向けの画面や API に変更はない。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "完了証拠の判定スクリプト・規約・テストだけの変更で、利用者向けの画面や API に変更はない。"
+    }
+  },
+  "regressions": []
+}
