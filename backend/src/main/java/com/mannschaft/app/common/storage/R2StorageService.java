@@ -99,6 +99,11 @@ public class R2StorageService implements StorageService {
     }
 
     @Override
+    public String generateDownloadUrl(String r2Key, Duration ttl, String downloadFileName) {
+        throw new UnsupportedOperationException("CMP-261225-1536: 未実装（試練の骨格）");
+    }
+
+    @Override
     public void upload(String r2Key, byte[] data, String contentType) {
         try {
             PutObjectRequest request = PutObjectRequest.builder()

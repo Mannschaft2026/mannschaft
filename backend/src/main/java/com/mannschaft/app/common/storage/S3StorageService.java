@@ -86,6 +86,11 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
+    public String generateDownloadUrl(String s3Key, Duration ttl, String downloadFileName) {
+        throw new UnsupportedOperationException("CMP-261225-1536: 未実装（試練の骨格）");
+    }
+
+    @Override
     public void upload(String s3Key, byte[] data, String contentType) {
         try {
             PutObjectRequest request = PutObjectRequest.builder()
