@@ -3,12 +3,14 @@
     "common": {
       "back_to_list": "Zurück zu den Anträgen",
       "status_draft": "Entwurf",
-      "status_submitted": "Eingereicht",
+      "status_pending": "Eingereicht",
+      "status_in_progress": "In Prüfung",
       "status_approved": "Genehmigt",
       "status_rejected": "Abgelehnt",
+      "status_cancelled": "Abgebrochen",
       "status_withdrawn": "Zurückgezogen",
-      "status_pending": "Ausstehend",
-      "status_completed": "Abgeschlossen",
+      "status_waiting": "Wartend",
+      "status_skipped": "Übersprungen",
       "decision_approved": "Genehmigt",
       "decision_rejected": "Abgelehnt",
       "decision_none": "Offen",
@@ -27,16 +29,19 @@
       "step": "Schritt",
       "requested_at": "Beantragt am",
       "created_at": "Erstellt am",
-      "empty": "Keine Anträge"
+      "empty": "Keine Anträge",
+      "view": "Antrag ansehen"
     },
     "form": {
       "template_required": "Wählen Sie eine Vorlage aus",
       "created": "Antrag erstellt",
       "template": "Vorlage",
       "template_placeholder": "Vorlage auswählen",
-      "title_placeholder": "Titel des Antrags (optional)",
+      "title_placeholder": "Titel des Antrags",
       "values": "Eingabewerte (JSON)",
-      "values_placeholder": "Feldwerte (JSON-Format, optional)"
+      "values_placeholder": "Feldwerte (JSON-Format, optional)",
+      "title_required": "Bitte geben Sie einen Titel ein",
+      "title_too_long": "Der Titel darf höchstens 200 Zeichen lang sein"
     },
     "detail": {
       "approval_flow": "Genehmigungsablauf",
@@ -59,21 +64,25 @@
       "submit": "Einreichen",
       "withdraw": "Zurückziehen",
       "requested_at": "Beantragt am: {date}",
-      "values": "Eingaben"
+      "values": "Eingaben",
+      "approver_named": "{name}:"
     },
     "comment": {
       "delete_confirm": "Diesen Kommentar löschen?",
       "placeholder": "Kommentar eingeben...",
       "heading": "Kommentare ({count})",
       "user": "Benutzer #{id}",
-      "send": "Kommentar posten"
+      "send": "Kommentar posten",
+      "delete": "Kommentar löschen"
     },
     "decision": {
       "approve_confirm": "Diesen Antrag genehmigen?",
       "reject_confirm": "Diesen Antrag ablehnen?",
       "seal": "Elektronisches Siegel",
       "seal_placeholder": "Siegel auswählen",
-      "comment_placeholder": "Kommentar (optional)"
+      "comment_placeholder": "Kommentar (optional)",
+      "no_seal": "Sie haben noch kein Siegel. Erstellen Sie zuerst ein Siegel.",
+      "create_seal": "Siegel erstellen"
     },
     "template": {
       "delete_confirm": "Diese Vorlage löschen?",
@@ -95,7 +104,35 @@
       "inactive": "Inaktiv",
       "seal": "Siegel",
       "seal_required": "Siegel erforderlich",
-      "empty": "Keine Vorlagen"
+      "empty": "Keine Vorlagen",
+      "edit_action": "Vorlage bearbeiten",
+      "delete_action": "Vorlage löschen",
+      "activate_action": "Vorlage aktivieren",
+      "deactivate_action": "Vorlage deaktivieren",
+      "name_required": "Bitte geben Sie einen Vorlagennamen ein"
+    },
+    "step": {
+      "heading": "Genehmigungsschritte",
+      "add": "Schritt hinzufügen",
+      "max": "Höchstens 3",
+      "number": "Schritt {number}",
+      "name": "Name",
+      "approvers": "Genehmigende",
+      "approvers_placeholder": "Mitglieder nach Namen suchen und auswählen",
+      "condition": "Abschlussbedingung",
+      "all": "Zustimmung aller",
+      "any": "Zustimmung einer Person",
+      "move_up": "Nach oben",
+      "move_down": "Nach unten",
+      "remove": "Schritt entfernen",
+      "name_required": "Bitte geben Sie einen Schrittnamen ein",
+      "approvers_required": "Bitte wählen Sie Genehmigende aus",
+      "condition_required": "Bitte wählen Sie eine Abschlussbedingung",
+      "count_error": "Legen Sie 1 bis 3 Genehmigungsschritte fest",
+      "role_based": "Dieser Schritt legt Genehmigende über eine Rolle fest. Bitte wählen Sie die Genehmigenden neu aus",
+      "absent_option": "Benutzer #{id} (kein Mitglied mehr)",
+      "absent_warning": "Einige Genehmigende sind keine Mitglieder mehr. Entfernen Sie sie und wählen Sie neu aus",
+      "members_load_failed": "Mitglieder konnten nicht geladen werden"
     }
   }
 }

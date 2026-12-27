@@ -52672,6 +52672,7 @@ export interface components {
         UpdateFormTemplateRequest: {
             allowEditAfterSubmit?: boolean;
             autoFillEnabled?: boolean;
+            clearDeadline?: boolean;
             color?: string;
             /** Format: date-time */
             deadline?: string;
@@ -52786,6 +52787,18 @@ export interface components {
             submitImmediately?: boolean;
             values?: components["schemas"]["SubmissionValueRequest"][];
         };
+        CommonErrorDetail: {
+            code?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ErrorResponse: {
+            error?: components["schemas"]["CommonErrorDetail"];
+        };
+        FieldError: {
+            field?: string;
+            message?: string;
+        };
         ApiResponseFormSubmissionResponse: {
             data?: components["schemas"]["FormSubmissionResponse"];
         };
@@ -52802,6 +52815,7 @@ export interface components {
             submittedBy?: number;
             /** Format: int64 */
             templateId?: number;
+            templateName?: string;
             /** Format: int64 */
             version?: number;
             /** Format: int64 */
@@ -62803,10 +62817,6 @@ export interface components {
             /** @description エラーメッセージ */
             message?: string;
         };
-        FieldError: {
-            field?: string;
-            message?: string;
-        };
         DeclineOrgInviteRequest: {
             block?: boolean;
         };
@@ -63903,14 +63913,6 @@ export interface components {
             /** @example 14:30:00 */
             startTime: string;
             title?: string;
-        };
-        CommonErrorDetail: {
-            code?: string;
-            fieldErrors?: components["schemas"]["FieldError"][];
-            message?: string;
-        };
-        ErrorResponse: {
-            error?: components["schemas"]["CommonErrorDetail"];
         };
         ApiResponseReservationSlotResponse: {
             data?: components["schemas"]["ReservationSlotResponse"];
@@ -73392,8 +73394,11 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
             status?: string;
-            /** Format: int64 */
-            submittedBy?: number;
+            /**
+             * Format: int64
+             * @description 匿名投稿では常に null
+             */
+            submittedBy?: number | null;
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -91772,6 +91777,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFormSubmissionResponse"];
                 };
             };
+            /** @description 承認・却下の後（FORM_005）、または提出後の編集を許可していないフォームの提出済み（FORM_008）。即時提出（submitImmediately）のときは、未公開（FORM_006）・提出回数の上限（FORM_007）・締切超過（FORM_012）も */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteSubmission: {
@@ -91793,6 +91807,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 下書きでない提出は削除できない（FORM_005） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -163061,6 +163084,8 @@ export interface operations {
     listMySubmissions: {
         parameters: {
             query?: {
+                templateId?: number;
+                status?: string[];
                 page?: number;
                 size?: number;
             };

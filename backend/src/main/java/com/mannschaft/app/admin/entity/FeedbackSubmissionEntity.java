@@ -25,6 +25,12 @@ import java.time.LocalDateTime;
 @SuperBuilder(toBuilder = true)
 public class FeedbackSubmissionEntity extends BaseEntity {
 
+    /**
+     * 運営（プラットフォーム全体）宛ての宛先種別。scopeId を持たない。
+     * 宛先種別で絞り込む側が文字列を直書きすると保存値とずれるため、必ずこの定数を使う。
+     */
+    public static final String GENERAL_SCOPE_TYPE = "GENERAL";
+
     @Column(nullable = false, length = 20)
     private String scopeType;
 
@@ -61,6 +67,22 @@ public class FeedbackSubmissionEntity extends BaseEntity {
     @Column(nullable = false)
     @Builder.Default
     private Boolean isPublicResponse = false;
+
+    /** 運営宛て（GENERAL かつ scopeId なし）か。scopeId を伴う GENERAL は壊れた宛先なので含めない。 */
+    public boolean isGeneral() {
+        return GENERAL_SCOPE_TYPE.equals(scopeType) && scopeId == null;
+    }
+
+    /**
+     * 公開された回答が付いているか。
+     *
+     * <p>status は見ない。回答後に CLOSED や IN_PROGRESS へ変えても公開した回答は残り、逆に状態変更 API は
+     * 回答を伴わずに RESPONDED へ進められるため、status では「回答がある」ことを表せない。
+     * 回答の実在（adminResponse と respondedAt。どちらも {@link #respond} だけが入れる）と公開フラグで判定する。</p>
+     */
+    public boolean hasPublicResponse() {
+        return Boolean.TRUE.equals(isPublicResponse) && adminResponse != null && respondedAt != null;
+    }
 
     /**
      * 管理者が回答する。

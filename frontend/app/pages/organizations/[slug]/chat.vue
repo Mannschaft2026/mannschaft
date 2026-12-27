@@ -53,7 +53,7 @@ onMounted(() => loadPermissions())
 <template>
   <div>
     <div class="mb-4">
-      <PageHeader title="チャット" />
+      <PageHeader :title="$t('orgSidebar.chat')" />
     </div>
 
     <div class="flex h-[calc(100vh-12rem)] overflow-hidden rounded-xl border-2 border-surface-400 dark:border-surface-500">
@@ -76,7 +76,7 @@ onMounted(() => loadPermissions())
           :organization-id="orgSlug"
           @channel-created="onChannelCreated"
         />
-        <DashboardEmptyState v-else icon="pi pi-comments" message="チャンネルを選択してください" />
+        <DashboardEmptyState v-else icon="pi pi-comments" :message="$t('teamChat.selectChannel')" />
       </div>
     </div>
 
