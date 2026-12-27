@@ -5,7 +5,7 @@
  * 消えない。消えるのは次の場合だけ。
  * - その内容が、送った後に取得した一覧で確認できた（送る前から一覧にあったグループは数えない）。
  * - 利用者がその記録を消した。
- * - スコープを離れた。
+ * スコープや画面を離れても消さない（戻ったときも確認を求める）。別のスコープの画面には出さない。
  * ページを読み込み直すと消える（FE だけの対応の限界）。
  */
 export interface CreatedContent {
@@ -56,7 +56,6 @@ function removeWhere(matches: (record: UnknownCreation) => boolean): void {
   }
 }
 export const dismissUnknownCreation = (id: number): void => removeWhere(record => record.id === id)
-export const dropUnknownCreations = (scope: string): void => removeWhere(record => record.scope === scope)
 export const clearUnknownCreations = (): void => removeWhere(() => true)
 
 function isCreated(record: UnknownCreation, group: ListedGroup): boolean {
@@ -74,4 +73,16 @@ export function confirmUnknownCreations(scopes: readonly string[], started: numb
     record.confirmed = true
     return true
   })
+}
+
+/**
+ * 表示中の記録のうち、一覧で確認できて解消されたものを受け取る。解消した直後に同期して呼ぶので、受け手は
+ * その時点の入力を見比べられる。
+ */
+export function onUnknownCreationConfirmed(records: () => UnknownCreation[], handle: (record: UnknownCreation) => void): void {
+  watch(records, (_, before) => {
+    for (const record of before) {
+      if (record.confirmed) handle(record)
+    }
+  }, { flush: 'sync' })
 }

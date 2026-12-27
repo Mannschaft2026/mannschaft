@@ -5,7 +5,7 @@ import { usePermissionCatalogApi, type PermissionCatalogItem } from '~/composabl
 import { useConsistentViewFetch } from '~/composables/useConsistentViewFetch'
 import { useExtendedScopeView, type ExtendedScopeView, type Viewed } from '~/composables/useExtendedScopeView'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
-import type { UnknownCreation } from '~/composables/unknownCreations'
+import { onUnknownCreationConfirmed, type UnknownCreation } from '~/composables/unknownCreations'
 import { FILE_PERMISSION_NAMES } from '~/constants/extendedScopeView'
 import { UNKNOWN_OUTCOME_KEYS } from '~/composables/writeResync'
 import { groupListScopes, StaleBaselineError, useInputRegistration, useViewWriteOperations, ViewMismatchError, viewTargetKeys, usePageFlight, useSavingDialog, type ViewScope, type ReloadResult } from '~/composables/useViewWriteOperations'
@@ -125,8 +125,6 @@ const selected = ref<Set<number>>(new Set())
 const saveFailed = ref(false)
 /** 作成の結果が分からないまま、利用者が送り直しを選んだ。 */
 const resendAllowed = ref(false)
-/** このダイアログで送って、反映されたか分からない作成の記録。 */
-const sentUnknown = shallowRef<UnknownCreation | null>(null)
 /** 別の場所で変わっていて送らなかった（読み直すまで保存させない）。 */
 const outdated = ref(false)
 /** 送らなかった理由（案内文に使う）。 */
@@ -190,9 +188,19 @@ const unknownRecords = computed(() => props.group ? [] : writes.unknownCreations
 const resendBlocked = computed(() => unknownRecords.value.length > 0 && !resendAllowed.value)
 /** 取り直した一覧の、記録と同じ名前のグループ（作成されたかを確かめられるようにする）。 */
 const sameNameGroups = computed(() => (props.groups ?? []).filter(item => unknownRecords.value.some(record => record.name === item.name)))
-// このダイアログで送った作成が一覧で確認できたら、作成済みにする（送り直させない）。
-watch(() => sentUnknown.value?.confirmed, (confirmed) => {
-  if (confirmed) savedOk.value = true
+/** 後から作成を確認できたが、入力は別の内容になっている場合の、その作成の名前。 */
+const confirmedName = ref<string | null>(null)
+/** 今の入力が、記録の作成を送ったときの内容と同じか。 */
+function inputMatches(record: UnknownCreation): boolean {
+  const names = catalog.value.filter(item => selected.value.has(item.id)).map(item => item.name)
+  return name.value.trim() === record.name && targetRole.value === record.targetRole
+    && names.length === record.permissions.length && record.permissions.every(permission => names.includes(permission))
+}
+// 成功の表示に切り替えるのは、今の入力が送った内容のままのときだけ。違えば入力を残して知らせる。
+onUnknownCreationConfirmed(() => unknownRecords.value, (record) => {
+  if (!visible.value || savedOk.value) return
+  if (inputMatches(record)) savedOk.value = true
+  else confirmedName.value = record.name
 })
 // 確認は送信 1 回分。
 watch(saving, (now) => {
@@ -329,7 +337,7 @@ watch(
     // 保存の失敗の表示は、同じ対象の取り直し（`generation`）では消さない。
     saveFailed.value = false
     resendAllowed.value = false
-    sentUnknown.value = null
+    confirmedName.value = null
     deferred = false
     writes.invalidate()
     if (visible.value) void init()
@@ -598,7 +606,6 @@ async function save() {
       : { kind: 'groupUpdate', members },
     onUnknown: (record) => {
       unknown = record
-      sentUnknown.value = record
     },
     sendable: () => visible.value && props.canGrantAdminOnly && (props.group?.id ?? null) === groupId
       && allShown(body.permissionIds)
@@ -789,6 +796,10 @@ function submitByClick(event?: Event) {
             </Message>
             <Button :label="t('teamAffiliations.group_form.reload')" size="small" outlined data-testid="pf-reload" @click="emit('reload')" />
           </div>
+
+          <Message v-if="confirmedName !== null" severity="info" data-testid="pf-confirmed">
+            {{ t('teamAffiliations.unknown_outcome.confirmed', { name: confirmedName }) }}
+          </Message>
 
           <div v-if="unknownRecords.length > 0" class="space-y-2" data-testid="pf-result-unknown">
             <Message severity="warn">

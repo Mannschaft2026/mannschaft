@@ -237,17 +237,106 @@ describe.each(PAGES)('%sの画面: 作成の結果が分からない', (_, page)
   })
 })
 
-describe('スコープを離れたら、記録は消える', () => {
-  it('管理画面でスコープを切り替えて戻る', async () => {
+const i18nWith = (key: string, name: string) => useNuxtApp().$i18n.t(`teamAffiliations.unknown_outcome.${key}`, { name })
+const nameInput = (w: Page) => w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').element as HTMLInputElement
+const checked = (w: Page) => (w.find('[data-testid="pf-perm-2"]').element as HTMLInputElement).checked
+
+describe.each(PAGES)('%sの画面: 後から作成を確認した', (_, page) => {
+  /** [入力の変え方, 仕込み, 残る名前, 残る選択] */
+  it.each([
+    ['名前を変えた', (w: Page) => w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]').setValue('次のグループ'), '次のグループ', true],
+    ['権限を変えた', (w: Page) => w.find('[data-testid="pf-perm-2"]').setValue(false), '新しいグループ', false],
+  ] as const)('%s: 入力を残し、前の作成だけを解消して知らせる', async (_, change, name, selected) => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    await change(w)
+    await settle()
+    applyLate()
+    await reload(w)
+    expect(find(w, 'pf-saved').exists()).toBe(false)
+    expect(nameInput(w).value).toBe(name)
+    expect(checked(w)).toBe(selected)
+    expect(find(w, 'pf-result-unknown').exists()).toBe(false)
+    expect(find(w, 'pf-confirmed').text()).toBe(i18nWith('confirmed', '新しいグループ'))
+    await reopen(w)
+    expect(find(w, 'pf-confirmed').exists()).toBe(false)
+  })
+
+  it('送ったときの内容のままなら、作成できたと示す', async () => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    applyLate()
+    await reload(w)
+    expect(find(w, 'pf-saved').exists()).toBe(true)
+    expect(find(w, 'pf-confirmed').exists()).toBe(false)
+  })
+})
+
+/** 画面を離れて（破棄して）戻る。 */
+async function remount(w: Page, page: (typeof PAGES)[number][1]) {
+  w.unmount()
+  await settle()
+  return mountPage(page)
+}
+
+describe.each(PAGES)('%sの画面: スコープや画面を離れても記録は残る', (_, page) => {
+  /** [離れる順序, 戻った画面を返す手順] */
+  it.each([
+    ['結果が分かってから離れる', async (w: Page) => {
+      await failBeforeApplied(w)
+      return remount(w, page)
+    }],
+    ['応答が届く前に離れる', async (w: Page) => {
+      let release = () => {}
+      server.holdWrite = new Promise<void>((resolve) => { release = resolve })
+      await failBeforeApplied(w)
+      w.unmount()
+      release()
+      await settle()
+      return mountPage(page)
+    }],
+  ] as const)('%s', async (_, leave) => {
+    const back = await leave(await mountPage(page))
+    await fillCreate(back)
+    expect(records(back)).toHaveLength(1)
+    expect(disabled(back)).toBe(true)
+  })
+
+  it('離れている間に反映されていれば、戻った画面の一覧で解消する', async () => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    w.unmount()
+    applyLate()
+    const back = await mountPage(page)
+    await fillCreate(back)
+    expect(find(back, 'pf-result-unknown').exists()).toBe(false)
+    expect(disabled(back)).toBe(false)
+  })
+})
+
+describe('記録は、そのスコープの画面にだけ出す', () => {
+  it('管理画面でスコープを切り替えると出ず、戻ると出る', async () => {
     const w = await mountPage(AdminPermissionGroupsPage)
     await failBeforeApplied(w)
     await find(w, 'pf-cancel').trigger('click')
     useScopeStore().setTeamScope(8, 'チームB')
     await settle()
+    await fillCreate(w)
+    expect(find(w, 'pf-result-unknown').exists()).toBe(false)
+    await find(w, 'pf-cancel').trigger('click')
     useScopeStore().setTeamScope(7, 'チームA')
     await settle()
     await fillCreate(w)
-    expect(find(w, 'pf-result-unknown').exists()).toBe(false)
+    expect(records(w)).toHaveLength(1)
+  })
+
+  it('チームの記録は、組織の画面には出ない', async () => {
+    const w = await mountPage(PAGES[0][1])
+    await failBeforeApplied(w)
+    w.unmount()
+    const org = await mountPage(PAGES[1][1])
+    await fillCreate(org)
+    expect(find(org, 'pf-result-unknown').exists()).toBe(false)
   })
 })
 
@@ -335,5 +424,16 @@ describe('管理画面の複製の結果が分からない', () => {
     await duplicate(w)
     expect(vi.mocked(confirm)).not.toHaveBeenCalled()
     expect(posts()).toBe(before + 1)
+  })
+
+  it('後から確認できたら、その複製が作成されていたと知らせる', async () => {
+    const w = await mountPage(AdminPermissionGroupsPage)
+    server.rejectOnce = [503, 'COMMON_999']
+    await duplicate(w)
+    const source = server.stored.find(group => group.id === 3)!
+    server.stored.push({ ...source, id: 90, name: `${source.name} (コピー)` })
+    await reload(w)
+    expect(find(w, 'admin-pg-duplicate-unknown').exists()).toBe(false)
+    expect(boundary.success).toHaveBeenCalledWith(i18nWith('confirmed', `${source.name} (コピー)`))
   })
 })

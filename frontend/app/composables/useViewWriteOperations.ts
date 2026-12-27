@@ -30,7 +30,7 @@
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { beginMemberRowWrite, beginMemberScopeWrite, memberWriteBusy, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
 import { WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
-import { clearUnknownCreations, confirmUnknownCreations, dismissUnknownCreation, dropUnknownCreations, recordUnknownCreation, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
+import { clearUnknownCreations, confirmUnknownCreations, dismissUnknownCreation, recordUnknownCreation, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import type { StaleKind } from '~/utils/classifyStaleBaseline'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
@@ -546,11 +546,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
   }
 
   if (isClientRuntime()) {
-    /** 読み込み中の一時的な「不明」は、離れたことにしない。 */
-    let lastScope = currentScope()
-    watch(currentScope, (now) => {
-      if (now !== null && lastScope !== null && now !== lastScope) dropUnknownCreations(lastScope)
-      lastScope = now ?? lastScope
+    watch(currentScope, () => {
       depart()
       invalidate()
       for (const key of [...locks.keys()]) sweep(key)

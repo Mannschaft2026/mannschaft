@@ -8,7 +8,8 @@
       "duplicate_confirm": "No sabemos si la duplicación anterior de «{name}» se completó. Tras revisar la lista, ¿quieres duplicarlo de nuevo?",
       "record": "Creación de «{name}»",
       "dismiss": "He revisado la lista; quitar este registro",
-      "duplicate_record": "No sabemos si «{name}» se ha creado."
+      "duplicate_record": "No sabemos si «{name}» se ha creado.",
+      "confirmed": "«{name}», enviado antes, sí se creó."
     },
     "title": "Gestión de organizaciones",
     "discover": "Buscar organizaciones a las que unirse",

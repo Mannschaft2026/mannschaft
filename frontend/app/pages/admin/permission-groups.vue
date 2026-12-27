@@ -21,7 +21,7 @@ import { memberWriteBusy, type MemberRow } from '~/composables/useMemberRowWrite
 import type { MemberScope } from '~/composables/writeResync'
 import { captureScope } from '~/utils/captureScope'
 import { useDialogRetention, useRetainedRow } from '~/composables/useDialogRetention'
-import type { UnknownCreation } from '~/composables/unknownCreations'
+import { onUnknownCreationConfirmed, type UnknownCreation } from '~/composables/unknownCreations'
 import { isFileSharingShown } from '~/constants/extendedScopeView'
 import { DUPLICATE_NAME_SUFFIX, UNKNOWN_OUTCOME_KEYS } from '~/composables/writeResync'
 import PermissionGroupContent from '~/components/team/PermissionGroupContent.vue'
@@ -556,6 +556,11 @@ async function duplicateGroup(group: AdminPermissionGroup) {
 
 /** 反映されたか分からない複製。 */
 const duplicateRecords = computed(() => writes.unknownCreations('groupDuplicate'))
+/** 送信の処理がまだ終わっていない複製の記録（結末はその処理が知らせる）。 */
+const settlingRecords = new Set<number>()
+onUnknownCreationConfirmed(() => duplicateRecords.value, (record) => {
+  if (!settlingRecords.has(record.id)) success(t('teamAffiliations.unknown_outcome.confirmed', { name: record.name }))
+})
 
 async function duplicate(group: AdminPermissionGroup) {
   const formView = view.value
@@ -579,12 +584,14 @@ async function duplicate(group: AdminPermissionGroup) {
     effect: { kind: 'groupDuplicate', content },
     onUnknown: (record) => {
       unknown = record
+      settlingRecords.add(record.id)
     },
     sendable: () => rowSendable(group.id, unrestricted),
     verify: verifyShown(shownRow(group), formView),
     write: () => groupApi.duplicatePermissionGroup(group.id, formView),
     onSuccess: () => success(t('adminConsole.permissionGroups.duplicated')),
     onFailure: (_, error) => {
+      if (unknown) settlingRecords.delete(unknown.id)
       if (unknown?.confirmed) success(t('adminConsole.permissionGroups.duplicated'))
       else onRowFailure(error, unknown ? t(UNKNOWN_OUTCOME_KEYS.groupDuplicate) : t('adminConsole.permissionGroups.duplicateError'))
     },

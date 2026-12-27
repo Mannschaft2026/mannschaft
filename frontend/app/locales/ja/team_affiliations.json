@@ -8,7 +8,8 @@
       "duplicate_confirm": "「{name}」の前の複製は、できたかどうか分かりません。一覧を確かめたうえで、もう一度複製しますか？",
       "record": "「{name}」の作成",
       "dismiss": "一覧を確認したので、この記録を消す",
-      "duplicate_record": "「{name}」が作成されたかどうか分かりません"
+      "duplicate_record": "「{name}」が作成されたかどうか分かりません",
+      "confirmed": "先ほどの「{name}」は作成されていました。"
     },
     "title": "所属組織の管理",
     "discover": "加盟先の組織を探す",

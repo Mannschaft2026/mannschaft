@@ -8,7 +8,8 @@
       "duplicate_confirm": "Es ist unklar, ob das vorige Duplizieren von „{name}“ erfolgreich war. Möchten Sie es nach Prüfung der Liste erneut duplizieren?",
       "record": "Erstellen von „{name}“",
       "dismiss": "Liste geprüft, diesen Eintrag entfernen",
-      "duplicate_record": "Es ist unklar, ob „{name}“ erstellt wurde."
+      "duplicate_record": "Es ist unklar, ob „{name}“ erstellt wurde.",
+      "confirmed": "Das zuvor gesendete „{name}“ wurde erstellt."
     },
     "title": "Zugehörige Organisationen verwalten",
     "discover": "Organisationen zum Beitreten finden",
