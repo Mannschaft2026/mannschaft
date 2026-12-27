@@ -392,6 +392,78 @@ class SharedFolderServiceAdditionalTest {
                             .isEqualTo(FileSharingErrorCode.FOLDER_NAME_DUPLICATE));
             verify(folderRepository, never()).save(any());
         }
+
+        // ── CMP-261226-2317 AC-15: 親は同じ大会（ディビジョン）のフォルダに限る（試練） ──
+
+        @Test
+        @DisplayName("CMP-261226-2317 AC-15: parentId ありは 親の取得 → ガード（作成先の種別・大会 ID）→ 名前判定 → 保存 の順（red）")
+        void 大会フォルダ作成_親ありは親を確かめてから名前判定と保存() {
+            CreateFolderRequest request = new CreateFolderRequest("子", null, 50L, null, null, null, null);
+            SharedFolderEntity parent = SharedFolderEntity.builder().scopeType(FileScopeType.TOURNAMENT)
+                    .organizationId(ORG_ID).scopeRefId(300L).name("大会要項").createdBy(USER_ID).build();
+            SharedFolderEntity savedEntity = createFolder(FileScopeType.TOURNAMENT);
+            given(folderRepository.findById(50L)).willReturn(Optional.of(parent));
+            given(folderRepository.save(any())).willReturn(savedEntity);
+            given(fileSharingMapper.toFolderResponse(savedEntity)).willReturn(mockFolderResponse("TOURNAMENT"));
+
+            service.createTournamentScopedFolder(FileScopeType.TOURNAMENT, ORG_ID, 300L, USER_ID, request);
+
+            InOrder order = inOrder(folderRepository, folderAccessGuard, folderNameValidator);
+            order.verify(folderRepository).findById(50L);
+            order.verify(folderAccessGuard).requireParentWithinScope(parent, FileScopeType.TOURNAMENT, 300L);
+            order.verify(folderNameValidator).requireUniqueAmongSiblings(any(SharedFolderEntity.class));
+            order.verify(folderRepository).save(any(SharedFolderEntity.class));
+        }
+
+        @Test
+        @DisplayName("CMP-261226-2317 AC-15: ガードが 404 なら名前判定も保存もしない（red）")
+        void 大会フォルダ作成_ガードの404で名前判定も保存もしない() {
+            CreateFolderRequest request = new CreateFolderRequest("子", null, 50L, null, null, null, null);
+            SharedFolderEntity foreignParent = SharedFolderEntity.builder().scopeType(FileScopeType.TEAM)
+                    .teamId(999L).name("合宿資料").createdBy(USER_ID).build();
+            given(folderRepository.findById(50L)).willReturn(Optional.of(foreignParent));
+            willThrow(new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND))
+                    .given(folderAccessGuard)
+                    .requireParentWithinScope(foreignParent, FileScopeType.TOURNAMENT_DIVISION, 400L);
+
+            assertThatThrownBy(() -> service.createTournamentScopedFolder(
+                    FileScopeType.TOURNAMENT_DIVISION, ORG_ID, 400L, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+            verify(folderNameValidator, never()).requireUniqueAmongSiblings(any());
+            verify(folderRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261226-2317 AC-15: 親が不在（論理削除済みを含む）なら 404 で、ガード・名前判定・保存を呼ばない（red）")
+        void 大会フォルダ作成_親不在は404でガードを呼ばない() {
+            CreateFolderRequest request = new CreateFolderRequest("子", null, 50L, null, null, null, null);
+            given(folderRepository.findById(50L)).willReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.createTournamentScopedFolder(
+                    FileScopeType.TOURNAMENT, ORG_ID, 300L, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NOT_FOUND));
+            verify(folderAccessGuard, never()).requireParentWithinScope(any(), any(), any());
+            verify(folderNameValidator, never()).requireUniqueAmongSiblings(any());
+            verify(folderRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("CMP-261226-2317 AC-15: parentId なし（ルート）は親の取得もガードも呼ばない（green 固定）")
+        void 大会フォルダ作成_ルートは親を引かない() {
+            CreateFolderRequest request = new CreateFolderRequest("資料", null, null, null, null, null, null);
+            SharedFolderEntity savedEntity = createFolder(FileScopeType.TOURNAMENT);
+            given(folderRepository.save(any())).willReturn(savedEntity);
+            given(fileSharingMapper.toFolderResponse(savedEntity)).willReturn(mockFolderResponse("TOURNAMENT"));
+
+            service.createTournamentScopedFolder(FileScopeType.TOURNAMENT, ORG_ID, 300L, USER_ID, request);
+
+            verify(folderRepository, never()).findById(any());
+            verify(folderAccessGuard, never()).requireParentWithinScope(any(), any(), any());
+        }
     }
 
     // ========================================
