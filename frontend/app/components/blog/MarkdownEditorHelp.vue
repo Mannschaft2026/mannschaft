@@ -28,7 +28,7 @@ defineEmits<{
             class="flex h-5 w-5 items-center justify-center rounded-full bg-green-500 text-xs font-bold text-white"
             >?</span
           >
-          <span class="text-sm font-bold text-green-800">使い方ガイド</span>
+          <span class="text-sm font-bold text-green-800">{{ $t('markdown_editor.help.title') }}</span>
         </div>
         <button
           type="button"
