@@ -1,0 +1,21 @@
+{
+  "id": "C-9cccf4b7-2fd0-42c3-b8e8-3b37e8a490b4",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/components/organization/OrgInfoTab.vue",
+    "frontend/app/components/organization/OrgTeamGrid.vue",
+    "frontend/app/components/organization/OrgExtendedProfileDisplay.vue",
+    "frontend/app/components/team/TeamExtendedProfileDisplay.vue",
+    "frontend/app/components/SupporterManagementPanel.vue",
+    "frontend/app/components/supporter/SupporterApplicationList.vue",
+    "frontend/app/components/supporter/SupporterListGrid.vue",
+    "frontend/app/components/admin/SupporterNameDisclosureWarningDialog.vue",
+    "frontend/app/components/sns/SnsFeedDisplay.vue",
+    "frontend/app/layouts/team.vue",
+    "frontend/app/layouts/organization.vue"
+  ],
+  "summary": "チームと組織の詳細画面の部品とレイアウトの6言語化",
+  "claimedAt": "2026-12-27T10:54:20.172Z",
+  "reviewAt": "2026-12-28T10:54:20.172Z"
+}
