@@ -15,7 +15,10 @@ import type { SafetyCheck, SafetyCheckResults, SafetyResponder, SafetyUnresponde
  *  - GUEST（在籍行が残っていても）は一覧 403 SAFETY_010・個別の安否確認への操作はすべて 404 SAFETY_001
  *  - 閲覧者が入っていないスコープの安否確認は、詳細・回答・results / unresponded / respond/bulk / remind / close のすべてが
  *    404 SAFETY_001（存在しない ID と同じ応答。CMP-261226-0028）
- *  - 同じスコープの一般メンバーの results / unresponded / remind / close / 発動は 403
+ *  - 同じスコープの一般メンバーの results / unresponded / respond/bulk / remind / close / 発動は 403
+ *  - respond/bulk は items（1〜100件。userId・status 必須、message は200字まで）が要る。無い・空などの不備は、
+ *    認可や ID の有無より先に 400 COMMON_001（BulkRespondRequest の検証）
+ *  - respond/bulk は 201 で、登録できた回答だけの配列を返す（対象者でない人・回答済みの人は飛ばす）
  */
 export type FakeStatus = 'SAFE' | 'NEED_SUPPORT' | 'OTHER'
 export interface FakeAnswer { userId: number, status: FakeStatus, message: string | null }
@@ -35,6 +38,7 @@ export interface FakeCheck {
   /** 閲覧者が入っていないスコープ（他チームなど）の安否確認か。 */
   foreign?: boolean
 }
+interface BulkItem { userId: number, status: string, message?: string }
 export interface FakeCall { method: string, path: string, body?: Record<string, unknown> }
 
 export const NUMERIC_SCOPE_ID = 42
@@ -65,6 +69,13 @@ export function createSafetyCheckServer() {
   const isAdmin = () => state.role === 'ADMIN' || state.role === 'DEPUTY_ADMIN'
   const requireAdmin = () => {
     if (!isAdmin()) throw new FakeApiError(403, 'COMMON_002')
+  }
+  /** BulkRespondRequest の検証（Controller の認可より先に働く）。 */
+  const requireBulkItems = (items: unknown): BulkItem[] => {
+    const valid = Array.isArray(items) && items.length >= 1 && items.length <= 100
+      && items.every((i: Partial<BulkItem>) => typeof i.userId === 'number' && !!i.status?.trim() && (i.message?.length ?? 0) <= 200)
+    if (!valid) throw new FakeApiError(400, 'COMMON_001')
+    return items as BulkItem[]
   }
   const find = (id: number) => {
     const check = state.checks.find(c => c.id === id)
@@ -145,6 +156,7 @@ export function createSafetyCheckServer() {
 
     const matched = path.match(/^\/api\/v1\/safety-checks\/(\d+)(?:\/([\w/]+))?$/)
     if (!matched) throw new Error(`想定外の API: ${method} ${path}`)
+    const bulkItems = matched[2] === 'respond/bulk' ? requireBulkItems(body.items) : []
     const check = find(Number(matched[1]))
     if (state.guest || check.foreign) throw new FakeApiError(404, 'SAFETY_001')
     switch (matched[2]) {
@@ -166,6 +178,20 @@ export function createSafetyCheckServer() {
         if (check.status === 'CLOSED') throw new FakeApiError(409, 'SAFETY_002')
         check.status = 'CLOSED'
         return { data: toResponse(check) }
+      case 'respond/bulk': {
+        requireAdmin()
+        if (check.status === 'CLOSED') throw new FakeApiError(409, 'SAFETY_002')
+        const added: FakeAnswer[] = []
+        for (const item of bulkItems) {
+          if (!check.targets.includes(item.userId) || [...check.answers, ...added].some(a => a.userId === item.userId)) continue
+          if (!['SAFE', 'NEED_SUPPORT', 'OTHER'].includes(item.status)) throw new FakeApiError(400, 'SAFETY_004')
+          added.push({ userId: item.userId, status: item.status as FakeStatus, message: item.message ?? null })
+        }
+        check.answers.push(...added)
+        return {
+          data: added.map((a, index) => ({ id: index + 1, safetyCheckId: check.id, ...a, messageSource: null, gpsShared: false, gpsLatitude: null, gpsLongitude: null, respondedAt: RESPONDED_AT })),
+        }
+      }
       case 'respond': {
         if (check.status === 'CLOSED') throw new FakeApiError(409, 'SAFETY_002')
         if (check.answers.some(a => a.userId === ME)) throw new FakeApiError(409, 'SAFETY_003')

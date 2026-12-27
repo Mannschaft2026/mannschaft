@@ -210,7 +210,8 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
 
     it('擬似サーバーは、入っていないスコープの ID に実際の API と同じ失敗を返す', async () => {
       server.state.checks = [check(scopeType, { scopeId: NUMERIC_SCOPE_ID + 1, foreign: true })]
-      const failure = (path: string, method = 'GET') => server.api(`/api/v1/safety-checks/5${path}`, { method, body: { status: 'SAFE' } })
+      const bulk = { items: [{ userId: 4, status: 'SAFE' }] }
+      const failure = (path: string, method = 'GET', body: Record<string, unknown> = path === '/respond/bulk' ? bulk : { status: 'SAFE' }) => server.api(`/api/v1/safety-checks/5${path}`, { method, body })
         .then(() => 'ok', (e: FakeApiError) => `${e.statusCode} ${e.data.error.code}`)
       const operations = [['', 'GET'], ['/respond', 'POST'], ['/results', 'GET'], ['/unresponded', 'GET'], ['/respond/bulk', 'POST'], ['/remind', 'POST'], ['/close', 'POST']] as const
       for (const [path, method] of operations) {
@@ -223,10 +224,16 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
       }
       server.state.guest = false
       server.state.role = 'MEMBER'
-      for (const [path, method] of [['/results', 'GET'], ['/unresponded', 'GET'], ['/remind', 'POST'], ['/close', 'POST']] as const) {
+      for (const [path, method] of [['/results', 'GET'], ['/unresponded', 'GET'], ['/respond/bulk', 'POST'], ['/remind', 'POST'], ['/close', 'POST']] as const) {
         expect(await failure(path, method), `一般メンバー ${method} ${path}`).toBe('403 COMMON_002')
       }
+      for (const body of [{}, { items: [] }]) {
+        expect(await failure('/respond/bulk', 'POST', body), `items 不備 ${JSON.stringify(body)}`).toBe('400 COMMON_001')
+      }
       expect(server.state.checks[0]).toMatchObject({ status: 'ACTIVE', answers: check(scopeType).answers })
+      server.state.role = 'ADMIN'
+      expect(await failure('/respond/bulk', 'POST')).toBe('ok')
+      expect(server.state.checks[0]!.answers).toContainEqual({ userId: 4, status: 'SAFE', message: null })
     })
 
     it('他のスコープの ID では、詳細の 404 が遅れて届いても「見つからない」と案内し、結果は取りに行かない', async () => {
@@ -333,7 +340,7 @@ describe.each(SCOPES)('%sの安否確認（実際の API の形）', (_, page, s
 
   describe('一般メンバー', () => {
     beforeEach(() => { server.state.role = 'MEMBER' })
-    const adminCalls = () => server.state.calls.filter((c: FakeCall) => /(results|unresponded|remind|close)$/.test(c.path))
+    const adminCalls = () => server.state.calls.filter((c: FakeCall) => /(results|unresponded|respond\/bulk|remind|close)$/.test(c.path))
 
     it('AC-10・12: 回答でき、自分の回答と一覧の札に反映される。結果 API は呼ばず、回答率も出さない', async () => {
       server.state.checks = [check(scopeType)]

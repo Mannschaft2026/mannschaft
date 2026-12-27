@@ -123,7 +123,7 @@ public class SafetyCheckController {
     public ResponseEntity<ApiResponse<SafetyResponseResponse>> respond(
             @PathVariable Long safetyCheckId,
             @Valid @RequestBody RespondRequest request) {
-        readGate.requireNotGuest(SecurityUtils.getCurrentUserId(), safetyCheckId);
+        readGate.requireRespondable(SecurityUtils.getCurrentUserId(), safetyCheckId);
         SafetyResponseResponse response = responseService.respond(
                 safetyCheckId, request, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));

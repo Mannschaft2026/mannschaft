@@ -64,13 +64,14 @@ public class SafetyCheckReadGate {
     }
 
     /**
-     * 回答: 明示の GUEST ロールを持つ人は在籍行があっても対象外なので、部外者と同一の 404 で拒否する
-     * （F03.6。在籍の確認は {@link SafetyResponseService#respond} が行う）。ロールの照会が安否確認の
+     * 回答: {@code GROUP} の安否確認（所属を解決できない）と、明示の GUEST ロールを持つ人（在籍行があっても対象外）は、
+     * 不在・部外者と同一の 404 で拒否する（F03.6。在籍の確認は {@link SafetyResponseService#respond} が行う）。ロールの照会が安否確認の
      * トランザクションから他ドメインの Repository へ届かないよう、Service ではなくここに置く（番人 D-3T）。
      */
-    public void requireNotGuest(Long userId, Long safetyCheckId) {
+    public void requireRespondable(Long userId, Long safetyCheckId) {
         safetyCheckRepository.findById(safetyCheckId).ifPresent(entity -> {
-            if (audienceResolver.isGuest(userId, entity.getScopeType(), entity.getScopeId())) {
+            if (entity.getScopeType() == SafetyCheckScopeType.GROUP
+                    || audienceResolver.isGuest(userId, entity.getScopeType(), entity.getScopeId())) {
                 throw new BusinessException(SafetyCheckErrorCode.SAFETY_CHECK_NOT_FOUND);
             }
         });

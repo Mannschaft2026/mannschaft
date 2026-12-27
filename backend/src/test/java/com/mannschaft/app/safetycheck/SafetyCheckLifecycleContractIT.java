@@ -464,7 +464,7 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest
     @EnumSource(ScopeType.class)
-    @DisplayName("フォローアップ更新: 管理者以外は回答した本人・一般メンバー・GUEST も含め、不在と同じ 404 SAFETY_008（要支援者の有無を見分けさせない）")
+    @DisplayName("フォローアップ更新: 在籍する管理者以外は回答した本人・一般メンバー・GUEST・在籍行の無い ADMIN / DEPUTY_ADMIN も含め、不在と同じ 404 SAFETY_008（要支援者の有無を見分けさせない）")
     void フォローアップは管理者以外に存在を見せない(ScopeType scopeType) throws Exception {
         SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
         SafetyCheckTestFixtures other = SafetyCheckTestFixtures.create(em, scopeType);
@@ -477,7 +477,7 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
         Map<String, Object> body = Map.of("followupStatus", "COMPLETED");
 
         for (Long userId : List.of(f.memberAId(), f.memberBId(), f.supporterId(), f.guestId(), f.outsiderId(),
-                f.leftMemberId(), other.adminId())) {
+                f.leftMemberId(), f.roleOnlyId(), other.adminId())) {
             String refused = send(userId, json(patch(url, followupId), body));
             assertThat(refused).startsWith("404|SAFETY_008|")
                     .isEqualTo(send(userId, json(patch(url, followupId + ABSENT_OFFSET), body)));
@@ -485,6 +485,14 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
         assertThat(count("SELECT COUNT(*) FROM safety_response_followups WHERE id = :id "
                 + "AND followup_status = 'PENDING'", followupId)).isEqualTo(1);
         call(f.adminId(), json(patch(url, followupId), body), 200);
+
+        // ADMIN ロールが残っていても、在籍を閉じれば更新できない
+        assertThat(executeOnMembership(f, f.adminId(), "SET m.left_at = c.created_at", id)).isEqualTo(1);
+        Map<String, Object> reopen = Map.of("followupStatus", "IN_PROGRESS");
+        assertThat(send(f.adminId(), json(patch(url, followupId), reopen))).startsWith("404|SAFETY_008|")
+                .isEqualTo(send(f.adminId(), json(patch(url, followupId + ABSENT_OFFSET), reopen)));
+        assertThat(count("SELECT COUNT(*) FROM safety_response_followups WHERE id = :id "
+                + "AND followup_status = 'COMPLETED'", followupId)).isEqualTo(1);
     }
 
     /** 実在 ID への応答が、絶対値（404 SAFETY_001）でも不在 ID への応答との比較でもそろう。 */
