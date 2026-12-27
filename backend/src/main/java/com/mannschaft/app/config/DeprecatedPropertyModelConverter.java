@@ -15,6 +15,7 @@ import io.swagger.v3.oas.models.media.Schema;
 import org.springdoc.core.converters.SchemaPropertyDeprecatingConverter;
 import org.springdoc.core.properties.SpringDocConfigProperties;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.lang.annotation.Annotation;
@@ -37,8 +38,16 @@ import java.util.Map;
  * {@code @Deprecated}（springdoc が非推奨とみなす注釈）または {@code @Schema(deprecated = true)} の有無を求め、
  * 生成した schema の {@code deprecated} と食い違えば、共有を切るために複製してから直す。
  * 一致していれば何もしないので、何度かけても結果は変わらない。</p>
+ *
+ * <p><b>bean の条件:</b> springdoc 2.8.17 の {@link SpringDocConfigProperties} は
+ * {@code springdoc.api-docs.enabled}（既定 true）が有効なときだけ作られる。本番（{@code application-prod.yml}）は
+ * api-docs を無効にするので、条件なしで受けると起動に失敗する。api-docs が無効なら OpenAPI を生成せず
+ * この変換も要らないため、springdoc と同じ条件でだけ bean にする（コンポーネントスキャンの bean では
+ * {@code @ConditionalOnBean} は登録順に左右されて当てにならないので、プロパティで判定する）。
+ * 回帰試験: {@code OpenApiBeansApiDocsDisabledStartupTest}。</p>
  */
 @Component
+@ConditionalOnProperty(name = "springdoc.api-docs.enabled", havingValue = "true", matchIfMissing = true)
 public class DeprecatedPropertyModelConverter implements ModelConverter {
 
     private static final String COMPONENT_PREFIX = "#/components/schemas/";
