@@ -89,7 +89,7 @@ export interface SidebarExpectation {
   numeric?: true
 }
 
-/** チーム（学校テンプレートで最大 56 項目） */
+/** チーム（学校テンプレートで最大 57 項目） */
 export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   // 学校（資格がある場合だけ現れる）
   { labelKey: 'school.attendance.dailyRollCall.title', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
@@ -142,6 +142,7 @@ export const TEAM_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'teamSidebar.item.vendors', moduleSlug: 'repair_longterm_plan', visibleTo: 'DEPUTY_UP', numeric: true, closedByScope: true },
   // データ
   { labelKey: 'teamSidebar.item.files', moduleSlug: 'file_sharing', visibleTo: 'MEMBER_UP', closedByScope: true },
+  { labelKey: 'orgSidebar.kb', moduleSlug: 'knowledge_base', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.analytics', moduleSlug: 'analytics', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'teamSidebar.item.audit_logs', moduleSlug: 'audit_log', visibleTo: 'ADMIN' },
   { labelKey: 'teamSidebar.item.leagueTransfers', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
