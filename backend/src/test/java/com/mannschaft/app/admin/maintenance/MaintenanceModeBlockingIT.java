@@ -32,10 +32,14 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
@@ -48,6 +52,7 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
 
     private static final String ORIGIN = "http://localhost:3000";
     private static final String ME = "/api/v1/users/me";
+    private static final String LINE_CHANNEL_SECRET = "secret";
 
     @Autowired private LineBotConfigRepository lineBotConfigs;
     @Autowired private IncomingWebhookTokenRepository incomingTokens;
@@ -379,7 +384,7 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
         String lineSecret = "maintenance-" + UUID.randomUUID();
         LineBotConfigEntity bot = lineBotConfigs.save(LineBotConfigEntity.builder().scopeType(ScopeType.TEAM)
                 .scopeId(990_778L).channelId("maintenance").webhookSecret(lineSecret).configuredBy(operatorId)
-                .channelSecretEnc(encryption.encryptBytes("secret".getBytes(StandardCharsets.UTF_8)))
+                .channelSecretEnc(encryption.encryptBytes(LINE_CHANNEL_SECRET.getBytes(StandardCharsets.UTF_8)))
                 .channelAccessTokenEnc(encryption.encryptBytes("token".getBytes(StandardCharsets.UTF_8))).build());
         IncomingWebhookTokenEntity incoming = incomingTokens.save(IncomingWebhookTokenEntity.builder()
                 .scopeType("TEAM").scopeId(990_778L).token(UUID.randomUUID().toString()).name("メンテナンス試練")
@@ -395,7 +400,7 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
             assertBlocked(post("/api/v1/webhooks/stripe/connect", null, stripeBody), target, "Stripe Connect");
             assertBlocked(post("/api/v1/webhooks/stripe/ad-invoices", null, stripeBody), target, "Stripe 広告請求");
             assertBlocked(post("/api/v1/webhooks/google-calendar", null, null), target, "Google カレンダー");
-            assertBlocked(post("/api/v1/line/webhook/" + lineSecret, null, "{\"events\":[]}"), target, "LINE");
+            assertBlocked(line(lineSecret, "{\"events\":[]}"), target, "LINE");
             assertBlocked(post("/incoming/" + incoming.getToken(), null, "{\"a\":1}"), target, "Incoming Webhook");
             assertThat(count(stripeRows)).as("Stripe の受信記録").isZero();
             assertThat(count(lineRows)).as("LINE の受信記録").isZero();
@@ -404,7 +409,7 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
             // 対照: 復旧後に同じ内容が再送されれば受け取り、記録する。
             mode.enter(SystemOperationMode.NORMAL);
             assertThat(statusOf(stripe(stripeBody))).isEqualTo(200);
-            assertThat(statusOf(post("/api/v1/line/webhook/" + lineSecret, null, "{\"events\":[]}"))).isEqualTo(200);
+            assertThat(statusOf(line(lineSecret, "{\"events\":[]}"))).isEqualTo(200);
             assertThat(statusOf(post("/incoming/" + incoming.getToken(), null, "{\"a\":1}"))).isEqualTo(200);
             assertThat(count(stripeRows)).isEqualTo(1);
             assertThat(count(lineRows)).isEqualTo(1);
@@ -421,6 +426,17 @@ class MaintenanceModeBlockingIT extends AbstractMaintenanceModeIT {
         String path = "/api/v1/webhooks/stripe";
         return mockMvc.perform(request(HttpMethod.POST, path).servletPath(path)
                 .header("Stripe-Signature", StripeWebhookPayloadFixture.signature(body, stripeSecret))
+                .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+    }
+
+    /** 正しい署名を付けて送る（署名が無いと稼働モードに関係なく 400 で拒否され、遮断の検査にならない）。 */
+    private MvcResult line(String webhookSecret, String body) throws Exception {
+        String path = "/api/v1/line/webhook/" + webhookSecret;
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(LINE_CHANNEL_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String signature = Base64.getEncoder().encodeToString(mac.doFinal(body.getBytes(StandardCharsets.UTF_8)));
+        return mockMvc.perform(request(HttpMethod.POST, path).servletPath(path)
+                .header("X-Line-Signature", signature)
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
     }
 
