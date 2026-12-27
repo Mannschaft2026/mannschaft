@@ -10,6 +10,7 @@ import com.mannschaft.app.circulation.CirculationStatus;
 import com.mannschaft.app.circulation.StampDisplayStyle;
 import com.mannschaft.app.circulation.dto.AddRecipientsRequest;
 import com.mannschaft.app.circulation.dto.AttachmentResponse;
+import com.mannschaft.app.circulation.dto.CirculationAttachmentDownloadUrlResponse;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignRequest;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignResponse;
 import com.mannschaft.app.circulation.RecipientStatus;
@@ -46,6 +47,7 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
 import com.mannschaft.app.common.storage.S3ObjectDeleteEvent;
+import com.mannschaft.app.common.storage.StorageErrorCode;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclContentReference;
 import com.mannschaft.app.common.storage.acl.StorageAccessService;
@@ -60,6 +62,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
@@ -68,6 +71,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -83,6 +87,9 @@ public class CirculationService {
 
     /** F13 Phase 5-a: presigned URL の有効期限。 */
     private static final Duration PRESIGN_TTL = Duration.ofMinutes(15);
+
+    /** CMP-261225-1536: 添付ダウンロード URL の有効期限（押した直後に使う）。 */
+    private static final Duration DOWNLOAD_TTL = Duration.ofMinutes(5);
 
     private final CirculationDocumentRepository documentRepository;
     private final CirculationRecipientRepository recipientRepository;
@@ -650,11 +657,52 @@ public class CirculationService {
                         new StorageAclContentReference("CIRCULATION_DOCUMENT", documentId.toString()),
                         new StorageAclAttachmentBinding("CIRCULATION_ATTACHMENT", attachment.getId().toString())))
                 .toList();
-        Map<String, String> readableKeys = storageAccessService.generateDownloadUrlsForList(requests, PRESIGN_TTL);
+        // CMP-261225-1536: 一覧は URL を返さないので署名せず、照合だけする
+        Set<String> readableKeys = storageAccessService.filterClaimedContentBound(requests);
         return attachments.stream()
-                .filter(attachment -> readableKeys.containsKey(attachment.getFileKey()))
+                .filter(attachment -> readableKeys.contains(attachment.getFileKey()))
                 .map(circulationMapper::toAttachmentResponse)
                 .toList();
+    }
+
+    /**
+     * 添付ファイル1件のダウンロード URL を発行する（CMP-261225-1536）。保存名は添付の元の名前。
+     *
+     * <p>読取の定義は一覧と同じ。保存先への存在確認を DB トランザクションの中で待たせないため、ここではトランザクションを
+     * 開かない（{@code SUPPORTS}。各照会は個別のトランザクションになる）。</p>
+     *
+     * @param documentId   文書 ID
+     * @param attachmentId 添付ファイル ID
+     * @return ダウンロード URL と有効期限
+     * @throws BusinessException 文書が読めない（{@code DOCUMENT_NOT_FOUND}）／添付が無い・台帳と一致しない・
+     *                           実体が無い（{@code ATTACHMENT_NOT_FOUND}）
+     */
+    @Transactional(propagation = Propagation.SUPPORTS)
+    public CirculationAttachmentDownloadUrlResponse generateAttachmentDownloadUrl(Long documentId,
+                                                                                 Long attachmentId) {
+        Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
+        CirculationDocumentEntity document = findDocumentById(documentId, viewerId);
+        if (!CirculationReadAccess.canRead(document, viewerId, scopeContentAccessGate, contentVisibilityChecker)) {
+            throw new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND);
+        }
+        CirculationAttachmentEntity attachment = attachmentRepository
+                .findByIdAndDocumentId(attachmentId, documentId)
+                .orElseThrow(() -> new BusinessException(CirculationErrorCode.ATTACHMENT_NOT_FOUND));
+        try {
+            String url = storageAccessService.generateDownloadUrl(
+                    attachment.getFileKey(),
+                    aclScope(document.getScopeType(), document.getScopeId(), document.getCreatedBy()),
+                    new StorageAclContentReference("CIRCULATION_DOCUMENT", documentId.toString()),
+                    new StorageAclAttachmentBinding("CIRCULATION_ATTACHMENT", attachmentId.toString()),
+                    DOWNLOAD_TTL, attachment.getOriginalFilename(), r2StorageService::objectExists);
+            return new CirculationAttachmentDownloadUrlResponse(url, DOWNLOAD_TTL.toSeconds());
+        } catch (BusinessException e) {
+            // 台帳の不一致・実体なしだけを添付の不在に変換する。署名・存在確認の障害は 5xx のまま返す
+            if (e.getErrorCode() != StorageErrorCode.ACL_NOT_FOUND) {
+                throw e;
+            }
+            throw new BusinessException(CirculationErrorCode.ATTACHMENT_NOT_FOUND, e);
+        }
     }
 
     /**

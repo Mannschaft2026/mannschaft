@@ -668,6 +668,7 @@ seed は**マスタ**（スコープの持ち物ではない）。組ごとの�
 | POST | `/api/v1/chat/messages/{messageId}/reactions` | SCOPE_MEMBER | messageId | チャット メッセージ | 要 | 秘匿済み |
 | GET | `/api/v1/chat/messages/{messageId}/thread` | SCOPE_MEMBER | messageId | チャット メッセージ | 要 | 秘匿済み |
 | GET | `/api/v1/circulations/{documentId}/attachments` | SCOPE_MEMBER | documentId | 回覧 | 要 | 秘匿済み |
+| GET | `/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url` | SCOPE_MEMBER | documentId,attachmentId | 回覧 添付 | 要 | 秘匿済み |
 | GET | `/api/v1/circulations/{documentId}/comments` | SCOPE_MEMBER | documentId | 回覧 | 要 | 秘匿済み |
 | POST | `/api/v1/circulations/{documentId}/comments` | SCOPE_MEMBER | documentId | 回覧 | 要 | 秘匿済み |
 | GET | `/api/v1/circulations/{documentId}/recipients` | SCOPE_MEMBER | documentId | 回覧 | 要 | 秘匿済み |
