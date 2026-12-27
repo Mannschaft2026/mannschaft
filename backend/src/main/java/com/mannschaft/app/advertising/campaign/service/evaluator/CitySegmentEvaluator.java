@@ -8,6 +8,7 @@ import com.mannschaft.app.advertising.campaign.exception.AdCampaignErrorCode;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.postal.PostalRegionCodeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -41,6 +42,7 @@ public class CitySegmentEvaluator implements AdSegmentEvaluator {
     private final ObjectMapper objectMapper;
     private final EncryptionService encryptionService;
     private final UserRepository userRepository;
+    private final PostalRegionCodeService postalRegionCodeService;
 
     @Override
     public boolean supports(AdSegmentType type) {
@@ -90,7 +92,8 @@ public class CitySegmentEvaluator implements AdSegmentEvaluator {
 
         // segment_value: {"codes":["13113"]}
         // city_code は AES-256-GCM 暗号化済みのため HMAC ブラインドインデックス (city_code_hash) で検索する
-        return codes.stream()
+        // 利用者は区のコードで保存されるため、政令指定都市の市コードは区コードへ展開してから検索する。
+        return postalRegionCodeService.expandDesignatedCityCodes(codes).stream()
                 .map(encryptionService::hmac)
                 .toList();
     }

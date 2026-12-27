@@ -30,7 +30,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
@@ -63,9 +62,9 @@ import static org.awaitility.Awaitility.await;
  * CHECK違反によるrollbackで二重減算が隠れる検体にはしない。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
-@TestPropertySource(properties = "feature.shift-budget.enabled=true")
 @DisplayName("0717 消化取消の並行冪等性・原子性（実DB）")
 class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
+    @Autowired private ShiftBudgetProperties shiftBudgetProperties;
     private static final BigDecimal FIRST = new BigDecimal("9600");
     private static final BigDecimal SECOND = new BigDecimal("12000");
     private static final BigDecimal OTHER_SHIFT = new BigDecimal("30000");
@@ -94,6 +93,9 @@ class ShiftBudgetConsumptionCancelRaceIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        assertThat(shiftBudgetProperties.isEnabled())
+                .as("シフト予算機能は test プロファイルで有効")
+                .isTrue();
         String nonce = UUID.randomUUID().toString().replace("-", "").substring(0, 20);
         fixture = transactionTemplate.execute(tx -> {
             orgId = TeamOrgFixtureHelper.insertOrganization(em, "0717組織", "o-" + nonce);

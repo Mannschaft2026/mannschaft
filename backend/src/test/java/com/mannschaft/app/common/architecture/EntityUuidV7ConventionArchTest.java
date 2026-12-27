@@ -60,6 +60,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
  *   <li>{@code publicview.PublicPostCommentEntity}（CMP-019 Wave7）— 既存 DDL の主キーが
  *       {@code CHAR(36)} のため、同じ UUIDv7 を文字列で保存する
  *       {@code UuidV7CharEntity} を継承する。既存行を保つための互換例外。</li>
+ *   <li>{@code postal.entity.PostalCodeRegionEntity}（CMP-261216-1824・2026-12-23 マスター裁可）— 日本郵便 KEN_ALL の
+ *       「郵便番号→地方公共団体コード」マスタ。全テナント共通の公開参照データで、引き当ては必ず
+ *       {@code (postal_code, city_code)} の複合自然キーで行う。CLAUDE.md 原則 #6 のマスタ例外に該当し、
+ *       既存の {@code weather.entity.PostalCodeEntity}（GeoNames マスタ）と同じ扱いの設計是認例外。</li>
  * </ul>
  */
 @AnalyzeClasses(

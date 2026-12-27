@@ -589,7 +589,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 7. GET /teams/{teamId}/workflow-requests/{id}（詳細: 所有者/メンバー可視、BOLA404）
+    // 7. GET /teams/{teamId}/workflow-requests/{id}（詳細: 申請者本人・承認者・管理者だけ可視、BOLA404）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -621,10 +621,18 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非所有者でもスコープメンバーは200（承認者候補のため可視）")
-        void 非所有者スコープメンバーは200() throws Exception {
+        @DisplayName("申請者でも承認者でもないスコープメンバーは404（存在秘匿）")
+        void 無関係のスコープメンバーは404() throws Exception {
             setAuth(otherMemberTeamAId);
             mockMvc.perform(get("/api/v1/teams/{teamId}/workflow-requests/{id}", teamAId, draftRequestId))
+                    .andExpect(status().isNotFound());
+        }
+
+        @Test
+        @DisplayName("承認者に指定されたスコープメンバーは200")
+        void 承認者は200() throws Exception {
+            setAuth(otherMemberTeamAId);
+            mockMvc.perform(get("/api/v1/teams/{teamId}/workflow-requests/{id}", teamAId, inProgressRequestId))
                     .andExpect(status().isOk());
         }
     }
@@ -776,7 +784,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 10. GET/POST /workflow-requests/{id}/comments（コメント: entity由来メンバー判定）
+    // 10. GET/POST /workflow-requests/{id}/comments（コメント: 申請を見られる人だけ）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -792,8 +800,8 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("一覧: スコープメンバーは200")
-        void 一覧スコープメンバーは200() throws Exception {
+        @DisplayName("一覧: 承認者は200")
+        void 一覧承認者は200() throws Exception {
             setAuth(otherMemberTeamAId);
             mockMvc.perform(get("/api/v1/workflow-requests/{id}/comments", inProgressRequestId))
                     .andExpect(status().isOk());
@@ -810,8 +818,8 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("作成: スコープメンバーは201")
-        void 作成スコープメンバーは201() throws Exception {
+        @DisplayName("作成: 承認者は201")
+        void 作成承認者は201() throws Exception {
             setAuth(otherMemberTeamAId);
             mockMvc.perform(post("/api/v1/workflow-requests/{id}/comments", inProgressRequestId)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -900,7 +908,7 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 12. GET/POST 添付ファイル一覧・presign・登録（entity由来メンバー判定）
+    // 12. GET/POST 添付ファイル一覧・presign・登録（申請を見られる人だけ）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -916,8 +924,8 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("一覧: スコープメンバーは200")
-        void 一覧スコープメンバーは200() throws Exception {
+        @DisplayName("一覧: 承認者は200")
+        void 一覧承認者は200() throws Exception {
             setAuth(otherMemberTeamAId);
             mockMvc.perform(get("/api/v1/workflow-requests/{id}/attachments", inProgressRequestId))
                     .andExpect(status().isOk());
@@ -934,8 +942,8 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("presign: スコープメンバーは200")
-        void presignスコープメンバーは200() throws Exception {
+        @DisplayName("presign: 承認者は200")
+        void presign承認者は200() throws Exception {
             setAuth(otherMemberTeamAId);
             mockMvc.perform(post("/api/v1/workflow-requests/{id}/upload-url", inProgressRequestId)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -954,8 +962,8 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("登録: スコープメンバーは201")
-        void 登録スコープメンバーは201() throws Exception {
+        @DisplayName("登録: 承認者は201")
+        void 登録承認者は201() throws Exception {
             setAuth(otherMemberTeamAId);
             String fileKey = presignAttachmentFileKey(inProgressRequestId);
             mockMvc.perform(post("/api/v1/workflow-requests/{id}/attachments", inProgressRequestId)
@@ -984,15 +992,23 @@ class WorkflowScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("アップロード者でも申請者でもADMINでもない別メンバーは403")
-        void 無関係メンバーは403() throws Exception {
-            // otherMemberTeamAId がアップロード者、memberTeamAId が申請者本人。
-            // いずれでもない scope メンバー thirdMemberTeamAId は削除不可（403）。
+        @DisplayName("申請を見られる承認者でも、アップロード者でも申請者でもADMINでもなければ403")
+        void 削除できない承認者は403() throws Exception {
+            Long attachmentId = registerAttachment(memberTeamAId);
+            setAuth(otherMemberTeamAId);
+            mockMvc.perform(delete("/api/v1/workflow-requests/{id}/attachments/{attachmentId}",
+                            inProgressRequestId, attachmentId))
+                    .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("申請者でも承認者でもない別メンバーは404（存在秘匿）")
+        void 無関係メンバーは404() throws Exception {
             Long attachmentId = registerAttachment(otherMemberTeamAId);
             setAuth(thirdMemberTeamAId);
             mockMvc.perform(delete("/api/v1/workflow-requests/{id}/attachments/{attachmentId}",
                             inProgressRequestId, attachmentId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound());
         }
 
         @Test

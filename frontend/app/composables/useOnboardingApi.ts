@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildScopeBase } from '~/utils/apiScope'
 import type {
   OnboardingTemplate,
   OnboardingProgressSummary,
@@ -11,12 +12,6 @@ import type { PagedResponse } from '~/types/api'
 
 export function useOnboardingApi() {
   const api = useApi()
-
-  function buildScopeBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team'
-      ? `/api/v1/teams/${scopeId}`
-      : `/api/v1/organizations/${scopeId}`
-  }
 
   // --- プリセットカタログ ---
 

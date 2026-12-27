@@ -1,6 +1,7 @@
 import type {
   IncidentSummaryResponse,
   IncidentResponse,
+  IncidentAssignee,
   IncidentCategoryResponse,
   IncidentCommentResponse,
   ReportIncidentRequest,
@@ -60,6 +61,10 @@ export function useIncidentApi() {
     return api<{ data: IncidentResponse }>(`${BASE}/${id}/assign`, { method: 'POST', body })
   }
 
+  async function listAssigneeCandidates(id: number) {
+    return api<{ data: IncidentAssignee[] }>(`${BASE}/${id}/assignee-candidates`)
+  }
+
   async function getComments(id: number) {
     return api<{ data: IncidentCommentResponse[] }>(`${BASE}/${id}/comments`)
   }
@@ -96,6 +101,7 @@ export function useIncidentApi() {
     deleteIncident,
     changeStatus,
     assignIncident,
+    listAssigneeCandidates,
     getComments,
     listCategories,
     createCategory,

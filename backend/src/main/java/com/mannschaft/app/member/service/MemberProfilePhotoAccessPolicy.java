@@ -25,9 +25,12 @@ class MemberProfilePhotoAccessPolicy {
     /** 本人アップロード用に、TEAMページ・現所属・本人・セルフ編集許可を確認する。 */
     AuthorizedProfile requireSelfEditableTeamProfile(Long profileId, Long actorUserId) {
         AuthorizedProfile authorized = loadTeamProfile(profileId);
-        pageService.checkActiveTeamMemberOrNotFound(actorUserId, authorized.page());
-        pageService.checkPageMemberRoleOrNotFound(actorUserId, authorized.page());
-        pageService.checkPageViewableOrNotFound(actorUserId, authorized.page());
+        ProfilePageConcealment.conceal(() -> {
+            pageService.checkActiveTeamMemberOrNotFound(actorUserId, authorized.page());
+            pageService.checkPageMemberRoleOrNotFound(actorUserId, authorized.page());
+            pageService.checkPageViewableOrNotFound(actorUserId, authorized.page());
+            return null;
+        });
         if (!actorUserId.equals(authorized.profile().getUserId())) {
             throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
         }
@@ -44,7 +47,10 @@ class MemberProfilePhotoAccessPolicy {
     /** 表示用に既存の紹介ページ閲覧境界を確認する。 */
     AuthorizedProfile requireViewableTeamProfile(Long profileId, Long actorUserId) {
         AuthorizedProfile authorized = loadTeamProfile(profileId);
-        pageService.checkPageViewableOrNotFound(actorUserId, authorized.page());
+        ProfilePageConcealment.conceal(() -> {
+            pageService.checkPageViewableOrNotFound(actorUserId, authorized.page());
+            return null;
+        });
         if ((authorized.page().getStatus() != PageStatus.PUBLISHED
                 || !Boolean.TRUE.equals(authorized.profile().getIsVisible()))
                 && !pageService.isPageAdmin(actorUserId, authorized.page())) {
@@ -56,7 +62,8 @@ class MemberProfilePhotoAccessPolicy {
     private AuthorizedProfile loadTeamProfile(Long profileId) {
         MemberProfileEntity profile = profileRepository.findById(profileId)
                 .orElseThrow(() -> new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND));
-        TeamPageEntity page = pageService.findPageOrThrow(profile.getTeamPageId());
+        TeamPageEntity page = ProfilePageConcealment.conceal(
+                () -> pageService.findPageOrThrow(profile.getTeamPageId()));
         if (page.getTeamId() == null) {
             throw new BusinessException(MemberErrorCode.PROFILE_NOT_FOUND);
         }

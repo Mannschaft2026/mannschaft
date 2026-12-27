@@ -78,6 +78,17 @@ class TeamRecipientAccessQueryMembershipParityIT extends AbstractMySqlIntegratio
                 .containsExactlyInAnyOrderElementsOf(expectedStaff);
         assertThat(query.findActiveMemberKindMembers(teamId, List.of())).isEmpty();
         assertThat(query.findActiveMemberKindMembers(null, all)).isEmpty();
+
+        // CMP-261225-0240: 向きを変えた一括判定（利用者 1 人 × チーム群）も同じ在籍条件。別チームの在籍は数えない
+        Long otherTeamId = insertTeam("RAPARITY B " + UUID.randomUUID().toString().substring(0, 8));
+        for (Long id : all) {
+            boolean expected = expectedMember.contains(id);
+            assertThat(query.findActiveMemberKindTeams(id, List.of(teamId, otherTeamId)))
+                    .as("チーム群の在籍判定: " + labels.get(id))
+                    .isEqualTo(expected ? java.util.Set.of(teamId) : java.util.Set.of());
+        }
+        assertThat(query.findActiveMemberKindTeams(all.get(0), List.of())).isEmpty();
+        assertThat(query.findActiveMemberKindTeams(null, List.of(teamId))).isEmpty();
     }
 
     private Long create(Long teamId, Kind kind, State state) {

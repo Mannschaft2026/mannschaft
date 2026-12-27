@@ -111,6 +111,14 @@ describe('テンプレート管理画面', () => {
     expect(testid('template-slug')).not.toBeNull()
   })
 
+  it('編集の 409 は slug の重複とは出さない（編集では slug を送らない）', async () => {
+    api.updateTemplate.mockRejectedValue(httpError(409))
+    await mount()
+    await press(testid('template-edit-1'))
+    await press(testid('template-submit'))
+    expect(messages(notice.error)).toEqual(['保存に失敗しました'])
+  })
+
   it('編集では slug を変えられず、更新内容だけを送る', async () => {
     await mount()
     await press(testid('template-edit-1'))

@@ -825,6 +825,8 @@ public class GlobalExceptionHandler {
             // F13 ストレージクォータ統合機構（Phase 4-α）
             Map.entry("STORAGE_QUOTA_001", HttpStatus.CONFLICT),             // QUOTA_EXCEEDED (容量超過)
             Map.entry("STORAGE_QUOTA_002", HttpStatus.INTERNAL_SERVER_ERROR), // SUBSCRIPTION_NOT_FOUND
+            Map.entry("STORAGE_QUOTA_003", HttpStatus.NOT_FOUND),             // PLAN_NOT_FOUND
+            Map.entry("STORAGE_QUOTA_004", HttpStatus.CONFLICT),              // PLAN_CONFLICT (編集の競合)
             // F04.2 チャット（認可根治 Wave6: 閲覧・参加・投稿の認可敷設に伴う status 明示。
             //   未マップだと Severity.WARN 既定の 400 になり、403/404 の秘匿が看板倒れになる）
             Map.entry("CHAT_001", HttpStatus.NOT_FOUND),                     // CHANNEL_NOT_FOUND（不在チャンネル → 404）
@@ -2510,6 +2512,7 @@ public class GlobalExceptionHandler {
             Map.entry("INCIDENT_005", HttpStatus.CONFLICT),              // バージョン不一致（楽観ロック）
             Map.entry("INCIDENT_007", HttpStatus.NOT_FOUND),             // コメントが見つからない
             Map.entry("INCIDENT_008", HttpStatus.NOT_FOUND),             // 担当者が見つからない
+            Map.entry("INCIDENT_011", HttpStatus.CONFLICT),              // 既に担当者として割り当て済み
 
             // F13.1 求人マッチング（JobmatchingErrorCode）の残り未登録分（状態競合のみ）。
             Map.entry("JOB_NOT_OPEN", HttpStatus.CONFLICT),

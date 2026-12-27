@@ -5,9 +5,12 @@
       "team_load_failed": "Failed to load the team information.",
       "org_load_failed": "Failed to load the organization information.",
       "retry": "Retry",
-      "status_open": "Open",
+      "status_reported": "Reported",
+      "status_acknowledged": "Acknowledged",
       "status_in_progress": "In progress",
       "status_resolved": "Resolved",
+      "status_confirmed": "Confirmed",
+      "status_reopened": "Reopened",
       "status_closed": "Closed",
       "priority_low": "Low",
       "priority_medium": "Medium",
@@ -37,6 +40,7 @@
       "updated": "Incident updated",
       "reported": "Incident reported",
       "report_failed": "Failed to report",
+      "category_unavailable": "The selected category is no longer available. Choose another one and report again",
       "title": "Title",
       "title_placeholder": "Incident title",
       "category": "Category",
@@ -63,10 +67,18 @@
       "comment_optional": "Comment (optional)",
       "status_reason": "Reason for the status change...",
       "change": "Change",
-      "user_id": "User ID",
-      "user_id_placeholder": "Assignee's user ID",
       "assign_submit": "Assign",
-      "not_found": "Not found, or you do not have permission to view it"
+      "not_found": "Not found, or you do not have permission to view it",
+      "assignees": "Assignees",
+      "unassigned": "Unassigned",
+      "unknown_user": "Unknown user",
+      "assignee": "Assignee",
+      "assignee_placeholder": "Select an assignee",
+      "candidates_failed": "Could not load assignee candidates",
+      "no_candidates": "There is no one available to assign",
+      "assign_not_eligible": "This person cannot be assigned. They are not a member or do not have an eligible role",
+      "assign_duplicate": "This person is already assigned",
+      "delete_confirm": "Delete the incident \"{title}\"?"
     },
     "category": {
       "load_failed": "Failed to load the categories",
@@ -87,7 +99,8 @@
       "color": "Color",
       "sla_hours": "SLA (hours)",
       "sort_order": "Display order",
-      "active": "Active"
+      "active": "Active",
+      "delete_confirm": "Delete the category \"{name}\"?"
     }
   }
 }
