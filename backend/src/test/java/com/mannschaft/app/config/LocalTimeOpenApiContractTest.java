@@ -54,7 +54,7 @@ class LocalTimeOpenApiContractTest {
     }
 
     /**
-     * springdoc 2.8.17（swagger-core 2.2.3x）の OpenAPI 3.1 生成では、引数のスキーマは type ではなく
+     * springdoc 2.8.17（swagger-core 2.2.47）の OpenAPI 3.1 生成では、引数のスキーマは type ではなく
      * types（JSON Schema の型集合）に "string" を持つ。type だけを見ると date-time が付かず、
      * docs/openapi.json の 6 つの時刻クエリから format が落ちた（CMP-261225-2113 で判明）。
      */

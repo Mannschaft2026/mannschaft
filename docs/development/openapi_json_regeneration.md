@@ -16,6 +16,21 @@ queue では event base の `docs/openapi.json` と checkout 済み head を HTT
 3 Controllerの21メソッド中38変数が対象で、試合記録のURL別名を含む生成物では48変数になる。
 テンプレート適用の `Long orgId` など数値専用の変数は従来の `integer/int64` を維持する。
 
+## OpenAPI 3.1 生成の注意（springdoc 2.8.17 / swagger-core 2.2.47）
+
+生成物は OAS 3.1（JSON Schema の `type` 配列）で出る。OAS 3.0 の `nullable` は使わない。CMP-261225-2113 で
+次の扱いに揃え、それぞれ `docs/openapi.json` を直接読む番人テストで守っている。
+
+| 事象 | 扱い | 番人 |
+|---|---|---|
+| `@Schema(nullable = true)` は元の型の `type` に `"null"` を足す（例 `["integer", "null"]`）。参照では `{"$ref": X, "type": "null"}`（「X かつ null」でどの値も通らない）になる | 全体 customizer `config/ReferenceNullTypeOpenApiCustomizer` が、参照に並ぶ null 型を外して `anyOf: [{$ref: X}, {type: "null"}]` に包む（anyOf / oneOf の要素なら null 分岐を並びへ足す）。冪等で、個別 customizer との前後は問わない | `ReferenceNullTypeOpenApiContractTest`（`$ref` と `type` が並ぶ箇所 0 件） |
+| 個別 customizer（牧場・チームポイント・告知プレビュー・点呼開始候補）が `anyOf` の null 分岐を作るとき、元の分岐に `"null"` が残ると FE の生成型が `(number \| null) \| null` になる | 元の分岐からは `"null"` を外す（各 customizer の `withoutNullType`）。null は第2分岐 `{type: "null"}` だけが表す | 同上の「null 分岐を持つ anyOf の他の分岐は null 型を持たない」 |
+| `Object` 型のプロパティへ `@Schema(type = "object", nullable = true)` と書くと `["string", "null"]` に崩れる（3.0 用の `type` が効かない） | 3.1 用の `types = {"object", "null"}` で書く。型を書かない `Object` は `{}`（任意の値。FE では `unknown`）になる | `FreeFormObjectOpenApiContractTest`（更新前に `type: object` だった schema の一覧 `backend/src/test/resources/openapi_contract/free-form-object-baseline.txt` が別の型に化けていない） |
+| `@Deprecated` のプロパティと、型と名前が同じ非推奨でないプロパティが同じ schema を共有し、`deprecated: true` が落ちたり非推奨でない側へ漏れたりする（swagger-core 2.2.47 の `AnnotatedType` の等価判定が `java.*` の注釈を無視するため） | `config/DeprecatedPropertyModelConverter` がモデルの解決後にプロパティごとの `@Deprecated` と突き合わせ、食い違えば複製して直す | `DeprecatedPropertyOpenApiContractTest`（ソースの `@Deprecated` と生成物の `deprecated` の全体照合） |
+
+番人は `docs/openapi.json` をタスク入力として宣言しているので（`backend/build.gradle.kts` の `tasks.named<Test>("test")`）、
+再生成すれば前回結果は再利用されない。
+
 ## 手順
 
 ```bash
