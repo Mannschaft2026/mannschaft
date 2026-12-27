@@ -40,7 +40,8 @@ routes:
     expect:
       ADMIN: ALLOW
       DEPUTY_ADMIN: ALLOW
-      MEMBER: ALLOW
+      # 提出者（SUPPORTER）でも管理者でもないので、他人の回答は404（CMP-261226-0551 B3）
+      MEMBER: STATUS:404
   - id: R-forms-6
     method: GET
     path: /api/v1/teams/{teamId}/form-submissions/my

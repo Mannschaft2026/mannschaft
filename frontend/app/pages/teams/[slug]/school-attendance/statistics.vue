@@ -157,7 +157,7 @@ onGateOk(loadPage)
               :options="monthOptions"
               option-label="label"
               option-value="value"
-              class="w-20"
+              class="w-24"
               :disabled="!canQuery"
               data-testid="statistics-month"
             />
@@ -292,13 +292,13 @@ onGateOk(loadPage)
                 <thead class="bg-surface-50 dark:bg-surface-800">
                   <tr>
                     <th class="text-left px-4 py-2 text-surface-500 font-medium">
-                      教科
+                      {{ $t('school.statistics.subject') }}
                     </th>
                     <th class="text-right px-4 py-2 text-surface-500 font-medium">
                       {{ $t('school.statistics.presentCount') }}
                     </th>
                     <th class="text-right px-4 py-2 text-surface-500 font-medium">
-                      合計時限
+                      {{ $t('school.statistics.totalPeriods') }}
                     </th>
                     <th class="text-right px-4 py-2 text-surface-500 font-medium">
                       {{ $t('school.statistics.attendanceRate') }}

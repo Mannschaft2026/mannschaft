@@ -1,31 +1,50 @@
 package com.mannschaft.app.line;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.read.ListAppender;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.line.service.LineMessagingApiClient;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.MockClientHttpResponse;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClient;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -73,6 +92,8 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
     /** teamA の BOT 設定 webhookSecret（手入力していた頃の値）。 */
     private static final String TEAM_A_WEBHOOK_SECRET = "wh-team-a-secret-0001";
     private static final String WEBHOOK_PATH = "/api/v1/line/webhook/";
+    /** {@link #botConfigBody()} で登録する channel secret（署名の鍵）。 */
+    private static final String CHANNEL_SECRET = "channel-secret-raw";
 
     @Value("${app.base-url}")
     private String baseUrl;
@@ -245,10 +266,7 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
             assertThat(url.substring((baseUrl + WEBHOOK_PATH).length())).matches("[0-9a-f]{64}");
 
             // LINE からの受信: 返ったパスへそのまま POST すると、この設定の受信ログが残る
-            mockMvc.perform(post(URI.create(url).getRawPath())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content("{\"events\":[]}"))
-                    .andExpect(status().isOk());
+            assertThat(deliver(url, CHANNEL_SECRET, "{\"events\":[]}").getStatus()).isEqualTo(200);
             em.flush();
             assertThat(((Number) em.createNativeQuery(
                             "SELECT COUNT(*) FROM line_message_logs l JOIN line_bot_configs c "
@@ -366,36 +384,26 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
         void 削除後の再作成で新しいURLになる() throws Exception {
             // seed の資格情報は復号できずイベント処理まで進まないので、最初の設定も API で作る
             setAuthentication(adminBId);
-            String oldUrl = createTeamBConfig();
+            String oldUrl = createTeamBConfig(CHANNEL_SECRET);
 
             // 対照: 削除前は旧URLのイベントが処理される
-            receiveMessage(oldUrl, "削除前");
+            assertThat(receiveMessage(oldUrl, "削除前")).isEqualTo(200);
             assertThat(inboundTexts()).isEqualTo(List.of("削除前"));
 
             mockMvc.perform(delete("/api/v1/teams/{teamId}/line/config", teamBId))
                     .andExpect(status().isNoContent());
-            String newUrl = createTeamBConfig();
+            String newUrl = createTeamBConfig(CHANNEL_SECRET);
             assertThat(newUrl).startsWith(baseUrl + WEBHOOK_PATH).isNotEqualTo(oldUrl);
 
-            receiveMessage(newUrl, "新URL");
-            receiveMessage(oldUrl, "旧URL");
+            assertThat(receiveMessage(newUrl, "新URL")).isEqualTo(200);
+            assertThat(receiveMessage(oldUrl, "旧URL")).isEqualTo(400);
             assertThat(inboundTexts()).isEqualTo(List.of("削除前", "新URL"));
         }
 
-        private String createTeamBConfig() throws Exception {
-            return webhookUrlOf(mockMvc.perform(post("/api/v1/teams/{teamId}/line/config", teamBId)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(botConfigBody())))
-                    .andExpect(status().isCreated())
-                    .andReturn());
-        }
-
-        /** LINE からのメッセージイベントを送る（replyToken を付けないので自動応答の外部通信は起きない）。 */
-        private void receiveMessage(String url, String text) throws Exception {
-            mockMvc.perform(post(URI.create(url).getRawPath())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"events\":[{\"type\":\"message\",\"source\":{\"userId\":\"U1\"},"
-                            + "\"message\":{\"type\":\"text\",\"text\":\"" + text + "\"}}]}"));
+        /** 正しい署名を付けてメッセージイベントを送り、応答の状態を返す（replyToken を付けないので自動応答はしない）。 */
+        private int receiveMessage(String url, String text) throws Exception {
+            return deliver(url, CHANNEL_SECRET, "{\"events\":[{\"type\":\"message\",\"source\":{\"userId\":\"U1\"},"
+                    + "\"message\":{\"type\":\"text\",\"text\":\"" + text + "\"}}]}").getStatus();
         }
 
         /** teamB の設定（削除済みを含む）で処理されたメッセージ本文。 */
@@ -496,6 +504,268 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // LineWebhookService（LINE からの受信。X-Line-Signature の検証）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("Webhook受信の署名検証")
+    class WebhookSignature {
+
+        /** message イベント。replyToken があるので、処理されれば自動応答まで進む。 */
+        private static final String MESSAGE = "{\"events\":[{\"type\":\"message\",\"replyToken\":\"rt-1\","
+                + "\"source\":{\"userId\":\"U1\"},\"message\":{\"type\":\"text\",\"text\":\"こんにちは😀𠮷野家\"}}]}";
+
+        @Autowired
+        private LineMessagingApiClient lineMessagingApiClient;
+
+        /** LINE へ送ろうとした自動応答の本文。実際の通信はしない。 */
+        private final List<String> replies = new ArrayList<>();
+        private Object originalRestClient;
+        private String url;
+
+        @BeforeEach
+        void setUpTeamBConfig() throws Exception {
+            Object client = AopTestUtils.getTargetObject(lineMessagingApiClient);
+            originalRestClient = ReflectionTestUtils.getField(client, "restClient");
+            ReflectionTestUtils.setField(client, "restClient", RestClient.builder()
+                    .requestInterceptor((request, body, execution) -> {
+                        replies.add(new String(body, StandardCharsets.UTF_8));
+                        return new MockClientHttpResponse(new byte[0], HttpStatus.OK);
+                    }).build());
+            setAuthentication(adminBId);
+            url = createTeamBConfig(CHANNEL_SECRET);
+        }
+
+        @AfterEach
+        void restoreRestClient() {
+            Object client = AopTestUtils.getTargetObject(lineMessagingApiClient);
+            ReflectionTestUtils.setField(client, "restClient", originalRestClient);
+        }
+
+        @Test
+        @DisplayName("正しい署名は200で処理され、日本語・絵文字の本文がそのまま記録され、自動応答する")
+        void 正しい署名は処理される() throws Exception {
+            assertThat(deliver(url, CHANNEL_SECRET, MESSAGE).getStatus()).isEqualTo(200);
+
+            assertProcessed(1);
+            assertThat(storedSummaries("TEXT")).isEqualTo(List.of("こんにちは😀𠮷野家"));
+        }
+
+        @Test
+        @DisplayName("記録の上限（500文字）の境目に絵文字がある本文も、正しい署名なら200で処理される")
+        void 上限の境目の絵文字も処理される() throws Exception {
+            String body = MESSAGE.replace("こんにちは😀𠮷野家", "あ".repeat(499) + "😀");
+
+            assertThat(deliver(url, CHANNEL_SECRET, body).getStatus()).isEqualTo(200);
+            assertProcessed(1);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"application/json;charset=Shift_JIS", "application/json;charset=ISO-8859-1", "text/plain"})
+        @DisplayName("Content-Typeに別のcharsetが付いても、受け取ったバイト列の署名で通り、本文はUTF-8として読む")
+        void 別のcharsetでも生バイトで検証する(String contentType) throws Exception {
+            byte[] body = utf8(MESSAGE);
+
+            assertThat(deliver(url, sign(CHANNEL_SECRET, body), body, contentType).getStatus()).isEqualTo(200);
+
+            assertProcessed(1);
+            assertThat(storedSummaries("TEXT")).isEqualTo(List.of("こんにちは😀𠮷野家"));
+        }
+
+        @Test
+        @DisplayName("eventsが空（LINEの「検証」ボタン）でも、正しい署名なら200でログが1件増える")
+        void eventsが空でも200() throws Exception {
+            assertThat(deliver(url, CHANNEL_SECRET, "{\"destination\":\"U1\",\"events\":[]}").getStatus()).isEqualTo(200);
+
+            assertThat(totalLogs()).isEqualTo(1);
+            assertThat(replies).isEmpty();
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(BadDelivery.class)
+        @DisplayName("署名が正しくない通信は400（LINE_003）で、記録も自動応答もしない。同じ設定・同じ本文で署名が正しければ処理する")
+        void 署名が正しくない通信は拒否する(BadDelivery bad) throws Exception {
+            // teamA を復号できる別の鍵で設定し直す（その鍵は teamA の URL では通る＝鍵として有効である）
+            setAuthentication(adminAId);
+            Map<String, Object> teamA = botConfigBody();
+            teamA.put("channelSecret", "team-a-channel-secret");
+            mockMvc.perform(put("/api/v1/teams/{teamId}/line/config", teamAId)
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(teamA)))
+                    .andExpect(status().isOk());
+            assertThat(deliver(baseUrl + WEBHOOK_PATH + TEAM_A_WEBHOOK_SECRET, "team-a-channel-secret",
+                    "{\"events\":[]}").getStatus()).isEqualTo(200);
+            long before = totalLogs();
+
+            byte[] body = utf8(MESSAGE);
+            byte[] sent = body.clone();
+            String signature = switch (bad) {
+                case MISMATCH -> "INVALID_SIGNATURE";
+                case MISSING -> null;
+                case EMPTY -> "";
+                case BLANK -> "   ";
+                case TAMPERED_ONE_BYTE -> {
+                    int i = MESSAGE.indexOf("rt-1") + 3;
+                    sent[i] = '2';
+                    yield sign(CHANNEL_SECRET, body);
+                }
+                case OTHER_TEAM_KEY -> sign("team-a-channel-secret", body);
+            };
+            assertRejected(deliver(url, signature, sent, MediaType.APPLICATION_JSON_VALUE));
+            assertThat(totalLogs()).isEqualTo(before);
+            assertThat(replies).isEmpty();
+
+            assertThat(deliver(url, CHANNEL_SECRET, MESSAGE).getStatus()).isEqualTo(200);
+            assertThat(totalLogs()).isEqualTo(before + 2);
+            assertThat(replies).hasSize(1);
+        }
+
+        @Test
+        @DisplayName("存在しないURL・削除済み設定のURL・復号できない設定のURLは、正しい鍵の署名でも、署名の不一致と見分けがつかない400")
+        void 拒否の応答は理由によらず同じ() throws Exception {
+            MockHttpServletResponse mismatch = deliver(url, "INVALID_SIGNATURE", utf8(MESSAGE), "application/json");
+            assertRejected(mismatch);
+            // 対照: この鍵と本文の組は、削除前なら通る
+            assertThat(deliver(url, CHANNEL_SECRET, MESSAGE).getStatus()).isEqualTo(200);
+            assertProcessed(1);
+
+            MockHttpServletResponse unknown = deliver(baseUrl + WEBHOOK_PATH + "0".repeat(64), CHANNEL_SECRET, MESSAGE);
+            // seed の teamA は channel secret が復号できない
+            MockHttpServletResponse undecryptable =
+                    deliver(baseUrl + WEBHOOK_PATH + TEAM_A_WEBHOOK_SECRET, CHANNEL_SECRET, MESSAGE);
+            mockMvc.perform(delete("/api/v1/teams/{teamId}/line/config", teamBId)).andExpect(status().isNoContent());
+            em.flush();
+            em.clear();
+            MockHttpServletResponse deleted = deliver(url, CHANNEL_SECRET, MESSAGE);
+
+            for (MockHttpServletResponse other : List.of(unknown, undecryptable, deleted)) {
+                assertRejected(other);
+                assertThat(other.getContentAsByteArray()).isEqualTo(mismatch.getContentAsByteArray());
+                assertThat(headersOf(other)).isEqualTo(headersOf(mismatch));
+            }
+            assertProcessed(1);
+        }
+
+        @Test
+        @DisplayName("無効な設定は、正しい署名なら200で何も処理せず、不正な署名なら400")
+        void 無効な設定() throws Exception {
+            setTeamBActive(false);
+            assertThat(deliver(url, CHANNEL_SECRET, MESSAGE).getStatus()).isEqualTo(200);
+            assertRejected(deliver(url, "INVALID_SIGNATURE", utf8(MESSAGE), "application/json"));
+            assertProcessed(0);
+
+            // 対照: 有効に戻せば同じ通信が処理される
+            setTeamBActive(true);
+            assertThat(deliver(url, CHANNEL_SECRET, MESSAGE).getStatus()).isEqualTo(200);
+            assertProcessed(1);
+        }
+
+        @Test
+        @DisplayName("channel secretを更新すると、新しい鍵の署名だけが通る")
+        void 更新後は新しい鍵だけ通る() throws Exception {
+            assertThat(deliver(url, CHANNEL_SECRET, MESSAGE).getStatus()).isEqualTo(200);
+            Map<String, Object> body = botConfigBody();
+            body.put("channelSecret", "channel-secret-rotated");
+            mockMvc.perform(put("/api/v1/teams/{teamId}/line/config", teamBId)
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isOk());
+
+            assertRejected(deliver(url, CHANNEL_SECRET, MESSAGE));
+            assertProcessed(1);
+            assertThat(deliver(url, "channel-secret-rotated", MESSAGE).getStatus()).isEqualTo(200);
+            assertProcessed(2);
+        }
+
+        @ParameterizedTest(name = "{0}")
+        @ValueSource(strings = {"{\"events\":[", "BROKEN", "null", "[]", "{\"events\":[null]}"})
+        @DisplayName("正しい署名なら、本文のJSONが壊れていても200で、受信ログだけが1件増える")
+        void 壊れたJSONでも200(String broken) throws Exception {
+            assertThat(deliver(url, CHANNEL_SECRET, broken).getStatus()).isEqualTo(200);
+
+            assertThat(totalLogs()).isEqualTo(1);
+            assertThat(replies).isEmpty();
+        }
+
+        @Test
+        @DisplayName("受理・拒否のどちらでも、URLの合言葉・署名・本文・postbackのdataをログに出さず、拒否は設定IDと理由をWARNに残す")
+        void ログに秘密と本文を出さない() throws Exception {
+            String urlSecret = url.substring((baseUrl + WEBHOOK_PATH).length());
+            String unknownSecret = "f".repeat(64);
+            byte[] message = utf8(MESSAGE.replace("こんにちは", "SENTINEL-TEXT"));
+            byte[] postback = utf8("{\"events\":[{\"type\":\"postback\",\"postback\":{\"data\":\"SENTINEL-DATA\"}}]}");
+            byte[] broken = utf8("{\"events\":[SENTINEL_BROKEN");
+            Number configId = (Number) em.createNativeQuery("SELECT id FROM line_bot_configs WHERE webhook_secret = :s")
+                    .setParameter("s", urlSecret).getSingleResult();
+
+            List<String> lines = new ArrayList<>();
+            Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+            ListAppender<ILoggingEvent> appender = new ListAppender<>();
+            appender.start();
+            root.addAppender(appender);
+            try {
+                for (byte[] body : List.of(message, postback, broken)) {
+                    assertThat(deliver(url, sign(CHANNEL_SECRET, body), body, "application/json").getStatus())
+                            .isEqualTo(200);
+                }
+                assertRejected(deliver(url, "SENTINEL-SIGNATURE", message, "application/json"));
+                assertRejected(deliver(url, null, message, "application/json"));
+                assertRejected(deliver(baseUrl + WEBHOOK_PATH + unknownSecret, "SENTINEL-SIGNATURE", message,
+                        "application/json"));
+            } finally {
+                root.detachAppender(appender);
+            }
+            appender.list.forEach(e -> lines.add(e.getLevel() + " " + e.getFormattedMessage()
+                    + (e.getThrowableProxy() == null ? "" : ThrowableProxyUtil.asString(e.getThrowableProxy()))));
+
+            assertThat(lines).noneMatch(l -> l.contains("SENTINEL") || l.contains(urlSecret) || l.contains(unknownSecret)
+                    || l.contains(CHANNEL_SECRET) || l.contains(sign(CHANNEL_SECRET, message)));
+            assertThat(lines).filteredOn(l -> l.startsWith("WARN") && l.contains("botConfigId=" + configId)
+                    && l.contains("拒否")).hasSize(2);
+        }
+
+        /** message イベントが n 回処理された（1回につき受信ログ2件・自動応答1件）。 */
+        private void assertProcessed(int times) {
+            assertThat(totalLogs()).isEqualTo(2L * times);
+            assertThat(replies).hasSize(times);
+        }
+
+        private void assertRejected(MockHttpServletResponse response) throws Exception {
+            assertThat(response.getStatus()).isEqualTo(400);
+            assertThat(objectMapper.readTree(response.getContentAsByteArray()).at("/error/code").asText())
+                    .isEqualTo("LINE_003");
+        }
+
+        private Map<String, List<String>> headersOf(MockHttpServletResponse response) {
+            Map<String, List<String>> headers = new LinkedHashMap<>();
+            response.getHeaderNames().forEach(name -> headers.put(name, response.getHeaders(name)));
+            return headers;
+        }
+
+        private void setTeamBActive(boolean active) {
+            em.flush();
+            em.createNativeQuery("UPDATE line_bot_configs SET is_active = :a "
+                            + "WHERE scope_type = 'TEAM' AND scope_id = :sid")
+                    .setParameter("a", active).setParameter("sid", teamBId).executeUpdate();
+            em.clear();
+        }
+
+        /** 全設定の受信ログの件数（どの設定に付いた記録も見落とさない）。 */
+        private long totalLogs() {
+            em.flush();
+            return ((Number) em.createNativeQuery("SELECT COUNT(*) FROM line_message_logs").getSingleResult())
+                    .longValue();
+        }
+
+        private List<?> storedSummaries(String messageType) {
+            em.flush();
+            return em.createNativeQuery("SELECT content_summary FROM line_message_logs WHERE message_type = :t ORDER BY id")
+                    .setParameter("t", messageType).getResultList();
+        }
+    }
+
+    /** 正しい署名が付いていない通信の種類。 */
+    enum BadDelivery { MISMATCH, MISSING, EMPTY, BLANK, TAMPERED_ONE_BYTE, OTHER_TEAM_KEY }
+
+    // ═════════════════════════════════════════════════════════════════════
     // SnsFeedConfigService（フィード設定: 閲覧=membership / 変更=ADMIN・id越境はLINE_007→404）
     // ═════════════════════════════════════════════════════════════════════
 
@@ -588,6 +858,47 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
     // リクエストボディ組み立て
     // ═════════════════════════════════════════════════════════════════════
 
+    private String createTeamBConfig(String channelSecret) throws Exception {
+        Map<String, Object> body = botConfigBody();
+        body.put("channelSecret", channelSecret);
+        return webhookUrlOf(mockMvc.perform(post("/api/v1/teams/{teamId}/line/config", teamBId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isCreated())
+                .andReturn());
+    }
+
+    private static byte[] utf8(String text) {
+        return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** LINE と同じ Base64(HMAC-SHA256) の署名を作る。 */
+    private static String sign(String channelSecret, byte[] body) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(utf8(channelSecret), "HmacSHA256"));
+            return Base64.getEncoder().encodeToString(mac.doFinal(body));
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** LINE からの受信: その鍵で正しく作った署名を付けて送る。 */
+    private MockHttpServletResponse deliver(String url, String channelSecret, String body) throws Exception {
+        return deliver(url, sign(channelSecret, utf8(body)), utf8(body), MediaType.APPLICATION_JSON_VALUE);
+    }
+
+    /** signature が null ならヘッダを付けない。 */
+    private MockHttpServletResponse deliver(String url, String signature, byte[] body, String contentType)
+            throws Exception {
+        MockHttpServletRequestBuilder request = post(URI.create(url).getRawPath())
+                .header("Content-Type", contentType).content(body);
+        if (signature != null) {
+            request.header("X-Line-Signature", signature);
+        }
+        return mockMvc.perform(request).andReturn().getResponse();
+    }
+
     private String webhookUrlOf(MvcResult result) throws Exception {
         return objectMapper.readTree(result.getResponse().getContentAsByteArray())
                 .path("data").path("webhookUrl").asText();
@@ -596,7 +907,7 @@ class LineScopeContractIT extends AbstractMySqlIntegrationTest {
     private Map<String, Object> botConfigBody() {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("channelId", "ch-contract");
-        body.put("channelSecret", "channel-secret-raw");
+        body.put("channelSecret", CHANNEL_SECRET);
         body.put("channelAccessToken", "channel-access-token-raw");
         body.put("notificationEnabled", true);
         return body;

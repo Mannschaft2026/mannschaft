@@ -3474,7 +3474,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ） */
+        /** チーム加盟の申請受付・グループ設定の取得（組織 ADMIN） */
         get: operations["getSettings_10"];
         /** チーム加盟の申請受付・グループ設定の更新（組織 ADMIN のみ。全項目の置き換え） */
         put: operations["updateSettings_10"];
@@ -47258,6 +47258,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/incidents/{id}/status-histories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listStatusHistories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/incidents/{id}/comments": {
         parameters: {
             query?: never;
@@ -52448,6 +52464,7 @@ export interface components {
         UpdateFormTemplateRequest: {
             allowEditAfterSubmit?: boolean;
             autoFillEnabled?: boolean;
+            clearDeadline?: boolean;
             color?: string;
             /** Format: date-time */
             deadline?: string;
@@ -52562,6 +52579,18 @@ export interface components {
             submitImmediately?: boolean;
             values?: components["schemas"]["SubmissionValueRequest"][];
         };
+        CommonErrorDetail: {
+            code?: string;
+            fieldErrors?: components["schemas"]["FieldError"][];
+            message?: string;
+        };
+        ErrorResponse: {
+            error?: components["schemas"]["CommonErrorDetail"];
+        };
+        FieldError: {
+            field?: string;
+            message?: string;
+        };
         ApiResponseFormSubmissionResponse: {
             data?: components["schemas"]["FormSubmissionResponse"];
         };
@@ -52578,6 +52607,7 @@ export interface components {
             submittedBy?: number;
             /** Format: int64 */
             templateId?: number;
+            templateName?: string;
             /** Format: int64 */
             version?: number;
             /** Format: int64 */
@@ -59393,7 +59423,9 @@ export interface components {
             userId?: number;
         };
         IncidentResponse: {
+            allowedTransitions?: string[];
             assignees?: components["schemas"]["IncidentAssigneeResponse"][];
+            canEdit?: boolean;
             /** Format: int64 */
             categoryId?: number;
             /** Format: date-time */
@@ -62579,10 +62611,6 @@ export interface components {
             /** @description エラーメッセージ */
             message?: string;
         };
-        FieldError: {
-            field?: string;
-            message?: string;
-        };
         DeclineOrgInviteRequest: {
             block?: boolean;
         };
@@ -63679,14 +63707,6 @@ export interface components {
             /** @example 14:30:00 */
             startTime: string;
             title?: string;
-        };
-        CommonErrorDetail: {
-            code?: string;
-            fieldErrors?: components["schemas"]["FieldError"][];
-            message?: string;
-        };
-        ErrorResponse: {
-            error?: components["schemas"]["CommonErrorDetail"];
         };
         ApiResponseReservationSlotResponse: {
             data?: components["schemas"]["ReservationSlotResponse"];
@@ -73166,8 +73186,11 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
             status?: string;
-            /** Format: int64 */
-            submittedBy?: number;
+            /**
+             * Format: int64
+             * @description 匿名投稿では常に null
+             */
+            submittedBy?: number | null;
             title?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -77322,6 +77345,10 @@ export interface components {
             workLocationType?: "ONSITE" | "ONLINE" | "HYBRID";
             /** Format: date-time */
             workStartAt?: string;
+        };
+        ChangeIncidentStatusRequest: {
+            comment?: string;
+            status: string;
         };
         UpdateFileRequest: {
             description?: string;
@@ -88896,6 +88923,24 @@ export interface components {
             data?: components["schemas"]["IncidentSummaryResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
+        ApiResponseListIncidentStatusHistoryResponse: {
+            data?: components["schemas"]["IncidentStatusHistoryResponse"][];
+        };
+        IncidentStatusHistoryResponse: {
+            comment?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            fromStatus?: string;
+            /** Format: int64 */
+            id?: number;
+            toStatus?: string;
+            user?: components["schemas"]["IncidentStatusHistoryUserResponse"];
+        };
+        IncidentStatusHistoryUserResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
+        };
         ApiResponseListIncidentCommentResponse: {
             data?: components["schemas"]["IncidentCommentResponse"][];
         };
@@ -91546,6 +91591,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseFormSubmissionResponse"];
                 };
             };
+            /** @description 承認・却下の後（FORM_005）、または提出後の編集を許可していないフォームの提出済み（FORM_008）。即時提出（submitImmediately）のときは、未公開（FORM_006）・提出回数の上限（FORM_007）・締切超過（FORM_012）も */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteSubmission: {
@@ -91567,6 +91621,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 下書きでない提出は削除できない（FORM_005） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -101164,7 +101227,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseTeamAffiliationSettingsResponse"];
                 };
             };
-            /** @description 組織は見えるが ADMIN ではない（SYSTEM_ADMIN を含む。COMMON_002） */
+            /** @description 組織は見えるが ADMIN ではない（所属の無い SYSTEM_ADMIN を含む。COMMON_002） */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -141665,6 +141728,7 @@ export interface operations {
             query: {
                 scopeType: string;
                 scopeId: number;
+                includeInactive?: boolean;
             };
             header?: never;
             path?: never;
@@ -159570,7 +159634,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChangeStatusRequest"];
+                "application/json": components["schemas"]["ChangeIncidentStatusRequest"];
             };
         };
         responses: {
@@ -162533,6 +162597,8 @@ export interface operations {
     listMySubmissions: {
         parameters: {
             query?: {
+                templateId?: number;
+                status?: string[];
                 page?: number;
                 size?: number;
             };
@@ -181467,6 +181533,28 @@ export interface operations {
                 };
                 content: {
                     "image/png": string;
+                };
+            };
+        };
+    };
+    listStatusHistories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListIncidentStatusHistoryResponse"];
                 };
             };
         };

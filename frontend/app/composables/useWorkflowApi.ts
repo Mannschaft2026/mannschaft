@@ -1,4 +1,4 @@
-import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
+import { buildApiScopeBase } from '~/utils/apiScope'
 import type {
   ApprovalDecisionRequest,
   CreateWorkflowRequestRequest,
@@ -21,6 +21,12 @@ interface WorkflowListParams {
 
 export function useWorkflowApi() {
   const api = useApi()
+  const { resolveScopeNumericId } = useScopeNumericId()
+
+  // BE は /{scopeType}/{scopeId}（種類が変数のパス）で数値 ID のみ受ける。slug は数値へ解決して組み立てる
+  async function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
+    return buildApiScopeBase(scopeType, String(await resolveScopeNumericId(scopeType, scopeId)))
+  }
 
   // === Workflow Templates ===
   async function listTemplates(
@@ -32,7 +38,7 @@ export function useWorkflowApi() {
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 20))
     return api<{ data: WorkflowTemplateResponse[]; meta: PageMeta }>(
-      `${buildBase(scopeType, scopeId)}/workflow-templates?${query}`,
+      `${await buildBase(scopeType, scopeId)}/workflow-templates?${query}`,
     )
   }
 
@@ -42,7 +48,7 @@ export function useWorkflowApi() {
     templateId: number,
   ) {
     return api<{ data: WorkflowTemplateResponse }>(
-      `${buildBase(scopeType, scopeId)}/workflow-templates/${templateId}`,
+      `${await buildBase(scopeType, scopeId)}/workflow-templates/${templateId}`,
     )
   }
 
@@ -52,7 +58,7 @@ export function useWorkflowApi() {
     body: CreateWorkflowTemplateRequest,
   ) {
     return api<{ data: WorkflowTemplateResponse }>(
-      `${buildBase(scopeType, scopeId)}/workflow-templates`,
+      `${await buildBase(scopeType, scopeId)}/workflow-templates`,
       { method: 'POST', body },
     )
   }
@@ -64,7 +70,7 @@ export function useWorkflowApi() {
     body: UpdateWorkflowTemplateRequest,
   ) {
     return api<{ data: WorkflowTemplateResponse }>(
-      `${buildBase(scopeType, scopeId)}/workflow-templates/${templateId}`,
+      `${await buildBase(scopeType, scopeId)}/workflow-templates/${templateId}`,
       { method: 'PUT', body },
     )
   }
@@ -74,7 +80,7 @@ export function useWorkflowApi() {
     scopeId: string,
     templateId: number,
   ) {
-    return api(`${buildBase(scopeType, scopeId)}/workflow-templates/${templateId}`, {
+    return api(`${await buildBase(scopeType, scopeId)}/workflow-templates/${templateId}`, {
       method: 'DELETE',
     })
   }
@@ -84,7 +90,7 @@ export function useWorkflowApi() {
     scopeId: string,
     templateId: number,
   ) {
-    return api(`${buildBase(scopeType, scopeId)}/workflow-templates/${templateId}/activate`, {
+    return api(`${await buildBase(scopeType, scopeId)}/workflow-templates/${templateId}/activate`, {
       method: 'POST',
     })
   }
@@ -94,7 +100,7 @@ export function useWorkflowApi() {
     scopeId: string,
     templateId: number,
   ) {
-    return api(`${buildBase(scopeType, scopeId)}/workflow-templates/${templateId}/deactivate`, {
+    return api(`${await buildBase(scopeType, scopeId)}/workflow-templates/${templateId}/deactivate`, {
       method: 'POST',
     })
   }
@@ -110,7 +116,7 @@ export function useWorkflowApi() {
     query.set('page', String(params?.page ?? 0))
     query.set('size', String(params?.size ?? 20))
     return api<{ data: WorkflowRequestResponse[]; meta: PageMeta }>(
-      `${buildBase(scopeType, scopeId)}/workflow-requests?${query}`,
+      `${await buildBase(scopeType, scopeId)}/workflow-requests?${query}`,
     )
   }
 
@@ -120,7 +126,7 @@ export function useWorkflowApi() {
     requestId: number,
   ) {
     return api<{ data: WorkflowRequestResponse }>(
-      `${buildBase(scopeType, scopeId)}/workflow-requests/${requestId}`,
+      `${await buildBase(scopeType, scopeId)}/workflow-requests/${requestId}`,
     )
   }
 
@@ -130,7 +136,7 @@ export function useWorkflowApi() {
     body: CreateWorkflowRequestRequest,
   ) {
     return api<{ data: WorkflowRequestResponse }>(
-      `${buildBase(scopeType, scopeId)}/workflow-requests`,
+      `${await buildBase(scopeType, scopeId)}/workflow-requests`,
       { method: 'POST', body },
     )
   }
@@ -142,7 +148,7 @@ export function useWorkflowApi() {
     body: UpdateWorkflowRequestRequest,
   ) {
     return api<{ data: WorkflowRequestResponse }>(
-      `${buildBase(scopeType, scopeId)}/workflow-requests/${requestId}`,
+      `${await buildBase(scopeType, scopeId)}/workflow-requests/${requestId}`,
       { method: 'PUT', body },
     )
   }
@@ -152,7 +158,7 @@ export function useWorkflowApi() {
     scopeId: string,
     requestId: number,
   ) {
-    return api(`${buildBase(scopeType, scopeId)}/workflow-requests/${requestId}`, {
+    return api(`${await buildBase(scopeType, scopeId)}/workflow-requests/${requestId}`, {
       method: 'DELETE',
     })
   }
@@ -163,7 +169,7 @@ export function useWorkflowApi() {
     requestId: number,
   ) {
     return api<{ data: WorkflowRequestResponse }>(
-      `${buildBase(scopeType, scopeId)}/workflow-requests/${requestId}/submit`,
+      `${await buildBase(scopeType, scopeId)}/workflow-requests/${requestId}/submit`,
       { method: 'POST' },
     )
   }
@@ -174,7 +180,7 @@ export function useWorkflowApi() {
     requestId: number,
   ) {
     return api<{ data: WorkflowRequestResponse }>(
-      `${buildBase(scopeType, scopeId)}/workflow-requests/${requestId}/withdraw`,
+      `${await buildBase(scopeType, scopeId)}/workflow-requests/${requestId}/withdraw`,
       { method: 'POST' },
     )
   }

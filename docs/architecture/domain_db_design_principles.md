@@ -111,6 +111,8 @@ CMP-261217-2355（陣 A4-7 T3a）では、管理用の権限グループ単件�
 
 - `PermissionGroupService#addUserPermissionGroup`・`#removeUserPermissionGroup`（→ `auth.repository.UserRepository`・`membership.repository.MembershipRepository`・`auth.repository.AuditLogRepository`）: 操作者と対象の users 行を `UserRowLockService#lockAll` でロックし、ロックの下で在籍・実効ロールを `AccessControlService` で読み、課金権限グループの割当の拒否・成功を `BillingPermissionGroupGuard` が `AuditLogService` で監査する。書き込みは自ドメインの user_permission_groups だけ。(user_id, group_id) に一意制約が無いため、ロックの下で割当の有無を確かめて重複行を作らない（全件置換の入口と同じ型。全件置換の入口は凍結済みの負債のままで、免除しない）。
 
+**ドメインをまたぐ処理順序の制御（CMP-261004-1821）**: チーム・組織の論理削除と対応する業務書き込みは、双方が自ドメインのトランザクション内で `scope_lifecycle_locks` の同じスコープ行を先にロックする。行を識別するのは `(scope_kind, scope_id)` の一意キーで、主キーは UUIDv7。技術テーブルは業務データや外部キーを持たない。親スコープの生存確認はトランザクション外で所有ドメインに委ねる。論理削除が進めた世代を業務トランザクションの先頭で認可前の値と照合し、世代をまたいだ操作を拒否する。アーカイブはこの世代に含めず、復元でも世代は巻き戻さない。
+
 ### 6. 新規テーブルの主キーは UuidV7Entity を継承する（2026-05-11〜）
 **新規に作成するテーブルの Entity** は `UuidV7Entity` を継承し、主キーを UUIDv7 にすること。既存テーブルの BIGINT ID は原則として変更しない。変更する場合は、公開APIと参照先を同一リリースで一括移行し、既存行を保全する実DB migrationテストを必須とする。CMP-008 では `csp_reports` と `schedule_media_uploads` にこの条件を適用した。
 

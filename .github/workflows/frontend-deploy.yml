@@ -147,7 +147,7 @@ jobs:
       # - name: Lint
       #   run: npm run lint
       # - name: Type check
-      #   run: npx nuxi typecheck
+      #   run: npm run typecheck
 
       # ---- AWS / ECR / ECS --------------------------------------------------
 

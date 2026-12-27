@@ -43,7 +43,7 @@ beforeEach(() => {
 })
 afterEach(() => { wrapper?.unmount(); wrapper = undefined })
 function render() {
-  wrapper = mount(Page, { global: { stubs: { TimelineFeed: Feed, TimelinePostForm: Form, PageLoading: true, PageHeader: true } } })
+  wrapper = mount(Page, { global: { mocks: { $t: (key: string) => key }, stubs: { TimelineFeed: Feed, TimelinePostForm: Form, PageLoading: true, PageHeader: true } } })
   return wrapper
 }
 
