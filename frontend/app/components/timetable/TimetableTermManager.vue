@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toHalfWidthDigits } from '~/utils/digitText'
 /**
  * 時間割 — 学期の管理（一覧・追加・削除）
  *
@@ -67,7 +68,7 @@ const ACADEMIC_YEAR_MAX = 2100
 
 /** 全角数字を半角へ正規化し、前後の空白を除く（「２０２７」→「2027」）。 */
 function normalizeYearText(text: string): string {
-  return text.normalize('NFKC').trim()
+  return toHalfWidthDigits(text).trim()
 }
 
 /** 年度の入力を整数に解釈する。範囲外を丸めず、そのままエラーとして示すため null を返す。 */
