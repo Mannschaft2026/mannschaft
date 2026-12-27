@@ -47482,6 +47482,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/incidents/{id}/status-histories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listStatusHistories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/incidents/{id}/comments": {
         parameters: {
             query?: never;
@@ -59631,7 +59647,9 @@ export interface components {
             userId?: number;
         };
         IncidentResponse: {
+            allowedTransitions?: string[];
             assignees?: components["schemas"]["IncidentAssigneeResponse"][];
+            canEdit?: boolean;
             /** Format: int64 */
             categoryId?: number;
             /** Format: date-time */
@@ -77554,6 +77572,10 @@ export interface components {
             /** Format: date-time */
             workStartAt?: string;
         };
+        ChangeIncidentStatusRequest: {
+            comment?: string;
+            status: string;
+        };
         UpdateFileRequest: {
             description?: string;
             downloadDisabled?: boolean;
@@ -89126,6 +89148,24 @@ export interface components {
         PagedResponseIncidentSummaryResponse: {
             data?: components["schemas"]["IncidentSummaryResponse"][];
             meta?: components["schemas"]["PageMeta"];
+        };
+        ApiResponseListIncidentStatusHistoryResponse: {
+            data?: components["schemas"]["IncidentStatusHistoryResponse"][];
+        };
+        IncidentStatusHistoryResponse: {
+            comment?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            fromStatus?: string;
+            /** Format: int64 */
+            id?: number;
+            toStatus?: string;
+            user?: components["schemas"]["IncidentStatusHistoryUserResponse"];
+        };
+        IncidentStatusHistoryUserResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            id?: number;
         };
         ApiResponseListIncidentCommentResponse: {
             data?: components["schemas"]["IncidentCommentResponse"][];
@@ -142074,6 +142114,7 @@ export interface operations {
             query: {
                 scopeType: string;
                 scopeId: number;
+                includeInactive?: boolean;
             };
             header?: never;
             path?: never;
@@ -160121,7 +160162,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChangeStatusRequest"];
+                "application/json": components["schemas"]["ChangeIncidentStatusRequest"];
             };
         };
         responses: {
@@ -182157,6 +182198,28 @@ export interface operations {
                 };
                 content: {
                     "image/png": string;
+                };
+            };
+        };
+    };
+    listStatusHistories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListIncidentStatusHistoryResponse"];
                 };
             };
         };

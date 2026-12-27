@@ -19,7 +19,8 @@ public class IncidentQueryRepository {
 
     /**
      * SLA超過対象のインシデントIDを返す。
-     * sla_deadline < now かつ is_sla_breached = 0 かつ status が未完了状態のものを対象とする。
+     * sla_deadline < now かつ is_sla_breached = 0 かつ status が未解決（RESOLVED / CONFIRMED / CLOSED 以外。
+     * 再オープンを含む）のものを対象とする。
      *
      * @param now 現在日時
      * @return SLA超過対象のインシデントIDリスト
@@ -29,7 +30,7 @@ public class IncidentQueryRepository {
                 SELECT id FROM incidents
                 WHERE sla_deadline < ?
                   AND is_sla_breached = 0
-                  AND status IN ('REPORTED', 'ACKNOWLEDGED', 'IN_PROGRESS')
+                  AND status NOT IN ('RESOLVED', 'CONFIRMED', 'CLOSED')
                   AND deleted_at IS NULL
                 """;
         return jdbcTemplate.queryForList(sql, Long.class, now);
