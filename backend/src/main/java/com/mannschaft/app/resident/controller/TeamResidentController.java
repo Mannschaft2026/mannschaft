@@ -41,7 +41,8 @@ public class TeamResidentController {
     @Operation(summary = "居住者一覧")
     public ResponseEntity<ApiResponse<List<ResidentResponse>>> listByUnit(
             @PathVariable Long teamId, @PathVariable Long unitId) {
-        return ResponseEntity.ok(ApiResponse.of(residentService.listByUnit(SecurityUtils.getCurrentUserId(), unitId)));
+        return ResponseEntity.ok(ApiResponse.of(residentService.listByTeamUnit(
+                SecurityUtils.getCurrentUserId(), teamId, unitId)));
     }
 
     @PostMapping("/api/v1/teams/{teamId}/dwelling-units/{unitId}/residents")

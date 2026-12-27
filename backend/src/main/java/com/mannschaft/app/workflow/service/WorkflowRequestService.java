@@ -61,6 +61,7 @@ public class WorkflowRequestService {
     private final WorkflowTemplateService templateService;
     private final WorkflowRequestResponseAssembler responseAssembler;
     private final WorkflowApproverEligibility approverEligibility;
+    private final WorkflowRequestAccessGuard requestAccessGuard;
     private final AccessControlService accessControlService;
     /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
@@ -68,8 +69,8 @@ public class WorkflowRequestService {
     /**
      * スコープ内の申請一覧をページング取得する。
      *
-     * <p>認可: スコープメンバーのみ（Wave 2 トランシェ2C。非メンバーは 403）。
-     * 指定承認者は非 ADMIN メンバーでもあり得るため、メンバー可視とする。</p>
+     * <p>認可: スコープメンバーのみ（非メンバーは 403）。管理者には全件、それ以外の人には本人の申請と、
+     * 自分が承認者に登録された申請だけを返す（総件数も同じ。{@link WorkflowRequestAccessGuard}）。</p>
      *
      * @param scopeType   スコープ種別
      * @param scopeId     スコープID
@@ -81,13 +82,17 @@ public class WorkflowRequestService {
     public Page<WorkflowRequestResponse> listRequests(String scopeType, Long scopeId, Long actorUserId,
                                                       String status, Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
+        WorkflowStatus workflowStatus =
+                status == null ? null : EnumInputParser.parse(WorkflowStatus.class, status, "status");
         Page<WorkflowRequestEntity> page;
-        if (status != null) {
-            WorkflowStatus workflowStatus = EnumInputParser.parse(WorkflowStatus.class, status, "status");
-            page = requestRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+        if (!requestAccessGuard.canSeeAllInScope(actorUserId, scopeType, scopeId)) {
+            page = requestRepository.findRequestedByOrAssignedTo(
+                    scopeType, scopeId, actorUserId, workflowStatus, pageable);
+        } else if (workflowStatus != null) {
+            page = requestRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
                     scopeType, scopeId, workflowStatus, pageable);
         } else {
-            page = requestRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(scopeType, scopeId, pageable);
+            page = requestRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(scopeType, scopeId, pageable);
         }
         return assemblePage(page);
     }
@@ -126,8 +131,7 @@ public class WorkflowRequestService {
     /**
      * 申請詳細を取得する。
      *
-     * <p>認可: 申請者本人、または entity 由来スコープのメンバー/ADMIN のみ。
-     * それ以外は 404 で存在秘匿（BOLA対策・Wave 2 トランシェ2C）。</p>
+     * <p>認可: 申請者本人・承認者・管理者のみ。それ以外は 404 で存在秘匿（{@link WorkflowRequestAccessGuard}）。</p>
      *
      * @param scopeType   スコープ種別
      * @param scopeId     スコープID
@@ -137,7 +141,7 @@ public class WorkflowRequestService {
      */
     public WorkflowRequestResponse getRequest(String scopeType, Long scopeId, Long requestId, Long actorUserId) {
         WorkflowRequestEntity entity = findRequestOrThrow(scopeType, scopeId, requestId);
-        checkRequestVisibility(entity, actorUserId);
+        requestAccessGuard.checkVisible(entity, actorUserId);
         return responseAssembler.assemble(entity);
     }
 
@@ -453,28 +457,6 @@ public class WorkflowRequestService {
     public WorkflowRequestEntity getRequestEntity(Long requestId) {
         return requestRepository.findById(requestId)
                 .orElseThrow(() -> new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND));
-    }
-
-    /**
-     * 申請の可視性を検証する（★BOLA厳禁★・Wave 2 トランシェ2C）。
-     *
-     * <p>申請者本人・entity 由来スコープのメンバー・ADMIN のいずれでもない場合は
-     * 404（REQUEST_NOT_FOUND）で存在秘匿する。ADMIN 判定は user_roles 系統のため、
-     * memberships 系統の isMember と両方を見る。</p>
-     */
-    private void checkRequestVisibility(WorkflowRequestEntity entity, Long actorUserId) {
-        String canonicalScope = WorkflowScopes.canonical(entity.getScopeType());
-        if (scopeContentAccessGate.canAccessScopeContent(actorUserId, entity.getScopeId(), canonicalScope)) {
-            return;
-        }
-        // 申請者本人・ADMIN の「高速パス」にも親チーム上限を AND する（在籍を失い user_roles に ADMIN だけ残った人や、
-        // 退会後の申請者に、非公開チームの申請を読ませない。CMP-261124-0159 PR-W8）。
-        boolean requester = actorUserId != null && actorUserId.equals(entity.getRequestedBy());
-        if ((requester || scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, entity.getScopeId(), canonicalScope))
-                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, entity.getScopeId(), canonicalScope)) {
-            return;
-        }
-        throw new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND);
     }
 
     /**
