@@ -181,6 +181,14 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 4. **検証**: CI（ビルド・テスト）通過 + 必要に応じ実機確認
 5. **記録**: 重大なものは監査ログ / セキュリティスキャン状態表示（`GITHUB_API_TOKEN` 経由、system_admin_security_scan）で可視化
 
+### 5.1 バックエンドの Dependency-Check の抑制と BOM の上書き（CMP-261225-2113）
+
+- **抑制ファイル**: `backend/owasp-suppression.xml`。`backend/build.gradle.kts` の `dependencyCheck.suppressionFile` から読む。抑制してよいのは「このアプリでは到達しない」とコードで確かめた CVE だけで、版上げで消せるものは版上げで消す。
+- **抑制の書き方**: 1 つの `<suppress>` に `<notes>`（① CVE の要旨 ② 到達しない根拠＝使っていないクラス・設定名 ③ 解除条件）を必ず書き、`<cve>` で 1 件ずつ名指しし、`<packageUrl>` で対象のライブラリと解決後の版を絞る。`<cpe>` や packageUrl だけの全面抑制は禁止。到達しうる CVE（CVE-2026-59282・CVE-2026-65637）は抑制しない。
+- **番人**: `backend/build-logic/src/test/kotlin/OwaspSuppressionFileTest.kt`（CI の `./gradlew -p build-logic test`）が、notes の有無・CVE の名指し・packageUrl の有無・到達しうる CVE の抑制・suppressionFile の配線を検査する。
+- **BOM の上書き**: Spring Boot 3.5.16 の BOM の既定版に CVE が残るものは、`backend/build-logic/src/main/kotlin/mannschaft.backend-conventions.gradle.kts` の `extra["tomcat.version"]`・`extra["netty.version"]`・`extra["log4j2.version"]` で上書きし、web-push 5.1.1 の推移依存（jose4j・async-http-client）は constraints で上げる。いずれも Boot 4 移行で BOM が追いついたら消す。
+- **H2**: openapi-gen 用の H2 は `developmentOnly`（bootRun・generateOpenApiDocs の runtimeClasspath には入るが、本番 bootJar の productionRuntimeClasspath には入らない）と `testRuntimeOnly` で宣言する。
+
 ---
 
 ## 6. 今後の拡張（スコープ外・意思決定済み）
@@ -194,6 +202,7 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 
 | 日付 | 変更 |
 |---|---|
+| 2026-12-27 | §5.1 を追加。Boot 3.5.16 へ更新し、Tomcat・Netty・Log4j2 の BOM 上書き、web-push の推移依存の上書き、Dependency-Check の抑制ファイルの配線と番人、H2 の本番 jar からの除外を記録（CMP-261225-2113） |
 | 2026-11-18 | §4.3 に picomatch（GHSA-fc5q-39xc-vjpf、修正版なし）の期限付き例外を再導入（CMP-261118-0628）。@dxup/nuxt 等の high は同 advisory の伝播 |
 | 2026-11-03 | §4.3/§4.4 の node-forge・braces 個別例外と `EXEMPTIONS` を撤去済みの現状へ改め、経緯を履歴化（CMP-261003-1229）。high/critical は無条件で拒否 |
 | 2026-10-24 | 静的到達性の再評価とユーザー再承認によりnode-forgeの当該GHSAだけ10月30日UTC当日まで再承認。braces期限・対象・経路・拒否条件は不変 |
