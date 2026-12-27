@@ -1,5 +1,8 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -71,6 +74,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class OrgTodoController {
 
     private final TodoService todoService;
+    private final TodoWriteLifecycleService writeLifecycleService;
     private final TodoStatusService todoStatusService;
     private final TodoAssigneeService todoAssigneeService;
     private final TodoCommentService commentService;
@@ -113,10 +117,12 @@ public class OrgTodoController {
             @PathVariable Long orgId,
             @Valid @RequestBody CreateTodoRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         // 認可根治（Wave5 todo硬化A）: scope 級 membership 検証（非メンバー 403）。
         todoAccessGuard.requireScopeMember(TodoScopeType.ORGANIZATION, orgId, userId);
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(todoService.createTodo(TodoScopeType.ORGANIZATION, orgId, request, userId));
+                .body(todoService.createTodo(TodoScopeType.ORGANIZATION, orgId, request, userId, mutationScope));
     }
 
     /**
@@ -157,9 +163,11 @@ public class OrgTodoController {
             @PathVariable Long orgId,
             @PathVariable Long id,
             @Valid @RequestBody UpdateTodoRequest request) {
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         // 認可根治（Wave5 todo硬化A）: scope 束縛（404 秘匿）＋ membership 検証（非メンバー 403）。
         todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(todoService.updateTodo(id, request));
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(todoService.updateTodo(id, request, mutationScope));
     }
 
     /**

@@ -1,5 +1,6 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
@@ -56,6 +57,7 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("TodoService 単体テスト")
 class TodoServiceTest {
+    @Mock private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @Mock
     private TodoRepository todoRepository;
@@ -352,7 +354,7 @@ class TodoServiceTest {
 
             // When
             ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("新規TODO");
@@ -382,7 +384,7 @@ class TodoServiceTest {
 
             // When
             ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("プロジェクトTODO");
@@ -409,7 +411,7 @@ class TodoServiceTest {
                     .willAnswer(invocation -> invocation.getArgument(0));
 
             // When
-            todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+            todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
 
             // Then
             verify(assigneeRepository).save(any(TodoAssigneeEntity.class));
@@ -439,7 +441,7 @@ class TodoServiceTest {
             given(projectService.findProjectOrThrow(PROJECT_ID)).willReturn(project);
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_011"));
@@ -455,7 +457,7 @@ class TodoServiceTest {
                     null, null, null, null);
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_013"));
@@ -475,7 +477,7 @@ class TodoServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_012"));
@@ -500,7 +502,7 @@ class TodoServiceTest {
 
             // When
             ApiResponse<TodoResponse> response = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
 
             // Then
             assertThat(response.getData().getPriority()).isEqualTo("MEDIUM");
@@ -523,7 +525,7 @@ class TodoServiceTest {
             UpdateTodoRequest request = new UpdateTodoRequest(
                     "更新タイトル", "更新説明", null, null, "URGENT",
                     null, LocalDate.now().plusDays(3), LocalTime.of(12, 0), 5, null);
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
+            given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.of(todo));
             given(todoRepository.save(any(TodoEntity.class)))
                     .willAnswer(invocation -> {
                         TodoEntity e = invocation.getArgument(0);
@@ -534,7 +536,7 @@ class TodoServiceTest {
                     });
 
             // When
-            ApiResponse<TodoResponse> response = todoService.updateTodo(TODO_ID, request);
+            ApiResponse<TodoResponse> response = todoService.updateTodo(TODO_ID, request, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
 
             // Then
             assertThat(response.getData().getTitle()).isEqualTo("更新タイトル");
@@ -561,11 +563,11 @@ class TodoServiceTest {
                     .build();
             UpdateTodoRequest request = new UpdateTodoRequest(
                     "更新", null, PROJECT_ID, null, null, null, null, null, null, null);
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
+            given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.of(todo));
             given(projectService.findProjectOrThrow(PROJECT_ID)).willReturn(wrongScopeProject);
 
             // When / Then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_011"));
@@ -577,10 +579,10 @@ class TodoServiceTest {
             // Given
             UpdateTodoRequest request = new UpdateTodoRequest(
                     "更新", null, null, null, null, null, null, null, null, null);
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.empty());
+            given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -858,7 +860,7 @@ class TodoServiceTest {
 
             // when
             ApiResponse<TodoResponse> result = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
 
             // then
             assertThat(result.getData().getDepth()).isEqualTo(1);
@@ -886,7 +888,7 @@ class TodoServiceTest {
 
             // when
             ApiResponse<TodoResponse> result = todoService.createTodo(
-                    SCOPE_TYPE, SCOPE_ID, request, USER_ID);
+                    SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L));
 
             // then
             assertThat(result.getData().getDepth()).isEqualTo(2);
@@ -904,7 +906,7 @@ class TodoServiceTest {
                     .willReturn(Optional.of(grandChild));
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_020"));
@@ -933,7 +935,7 @@ class TodoServiceTest {
                     .willReturn(Optional.of(otherScopeParent));
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -952,7 +954,7 @@ class TodoServiceTest {
             given(todoRepository.countByParentIdAndDeletedAtIsNull(PARENT_TODO_ID)).willReturn(50L);
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_022"));
@@ -969,7 +971,7 @@ class TodoServiceTest {
                     .willReturn(Optional.empty());
 
             // when / then
-            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID))
+            assertThatThrownBy(() -> todoService.createTodo(SCOPE_TYPE, SCOPE_ID, request, USER_ID, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_010"));
@@ -982,11 +984,11 @@ class TodoServiceTest {
             TodoEntity todo = createParentTodo();
             UpdateTodoRequest request = new UpdateTodoRequest(
                     "更新タイトル", null, PROJECT_ID, null, null, null, null, null, null, null);
-            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
+            given(todoRepository.findByIdForUpdate(TODO_ID)).willReturn(Optional.of(todo));
             given(todoRepository.countByParentIdAndDeletedAtIsNull(TODO_ID)).willReturn(3L);
 
             // when / then
-            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request))
+            assertThatThrownBy(() -> todoService.updateTodo(TODO_ID, request, new TodoMutationScope(SCOPE_TYPE, SCOPE_ID, 0L)))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_011"));

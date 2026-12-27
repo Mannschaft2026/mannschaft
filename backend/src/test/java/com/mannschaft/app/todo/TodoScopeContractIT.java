@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo;
 
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.transaction.TransactionDefinition;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.team.service.TeamService;
@@ -84,6 +86,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("todo scope 束縛＋membership／owner-or-admin 認可契約テスト（試練 Wave5 PR-A）")
 class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
+    @Autowired private PlatformTransactionManager lifecycleFixtureTransactionManager;
+    private final java.util.Map<Long, String> committedParentTeams = new java.util.LinkedHashMap<>();
+    private final java.util.Map<Long, String> committedParentOrganizations = new java.util.LinkedHashMap<>();
+
 
     @Autowired private PlatformTransactionManager lifecycleTransactionManager;
     @Autowired private TeamService lifecycleTeamService;
@@ -385,7 +391,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("1. GET /todos/{id}（詳細取得・scope 束縛＋membership）")
-    class GetTodo {
+    class GetTodo extends CommittedParentCleanup {
 
         @Test
         @DisplayName("Team: 未認証は401")
@@ -466,7 +472,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("2. GET /todos/{id}/children（子一覧・scope 束縛＋membership）")
-    class GetChildTodos {
+    class GetChildTodos extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非メンバーは403")
@@ -499,7 +505,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("3. 変更系 EP（changeStatus / addAssignee・scope 束縛＋membership）")
-    class WriteWithMembership {
+    class WriteWithMembership extends CommittedParentCleanup {
 
         @Test
         @DisplayName("changeStatus Team: 非メンバーは403")
@@ -588,7 +594,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("4. scope 級 EP（listTodos / createTodo / gantt・membership のみ）")
-    class ScopeLevel {
+    class ScopeLevel extends CommittedParentCleanup {
 
         @Test
         @DisplayName("listTodos Team: 非メンバーは403")
@@ -673,7 +679,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("5. deleteTodo / restoreTodo（作成者 or ADMIN）")
-    class OwnerOrAdmin {
+    class OwnerOrAdmin extends CommittedParentCleanup {
 
         @Test
         @DisplayName("deleteTodo Team: 作成者本人は204")
@@ -754,7 +760,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("6. PATCH /todos/bulk-status（membership ＋ scope 絞り）")
-    class BulkChangeStatus {
+    class BulkChangeStatus extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非メンバーは403")
@@ -839,7 +845,7 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("7. ロットA追加404: milestone / assignee / shared-memo / personal-memo")
-    class LotAAdditionalNotFound {
+    class LotAAdditionalNotFound extends CommittedParentCleanup {
 
         @Test
         @DisplayName("MILESTONE_NOT_FOUND(TODO_007): 他プロジェクトのmidを指定した削除は404")
@@ -913,6 +919,15 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
+        if (!TestTransaction.isActive()) {
+            return insertTeamRow(name, slug);
+        }
+        Long id = committedParentFixture().execute(status -> insertTeamRow(name, slug));
+        committedParentTeams.put(id, slug);
+        return id;
+    }
+
+    private Long insertTeamRow(String name, String slug) {
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
@@ -926,6 +941,15 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertOrganization(String name, String slug) {
+        if (!TestTransaction.isActive()) {
+            return insertOrganizationRow(name, slug);
+        }
+        Long id = committedParentFixture().execute(status -> insertOrganizationRow(name, slug));
+        committedParentOrganizations.put(id, slug);
+        return id;
+    }
+
+    private Long insertOrganizationRow(String name, String slug) {
         em.createNativeQuery(
                         "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
                                 + "supporter_enabled, version, slug, created_at, updated_at) "
@@ -937,4 +961,42 @@ class TodoScopeContractIT extends AbstractMySqlIntegrationTest {
                 .setParameter("slug", slug)
                 .getSingleResult()).longValue();
     }
+    /** owner PRIMARY照会に必要な親だけcommitする。その他のfixtureは従来のrollbackを保つ。 */
+    private TransactionTemplate committedParentFixture() {
+        TransactionTemplate tx = new TransactionTemplate(lifecycleFixtureTransactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return tx;
+    }
+
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanupParentsAfterNestedRollback() {
+            TodoScopeContractIT.this.cleanupCommittedParents();
+        }
+    }
+
+    @AfterTransaction
+    void cleanupCommittedParents() {
+        committedParentFixture().executeWithoutResult(status -> {
+            for (var entry : committedParentTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("自作親のIDとslugが一致する").isEqualTo(1);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", entry.getKey());
+                em.createNativeQuery("DELETE FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+            for (var entry : committedParentOrganizations.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM organizations WHERE id=:id AND slug=:slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("自作親のIDとslugが一致する").isEqualTo(1);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "ORGANIZATION", entry.getKey());
+                em.createNativeQuery("DELETE FROM organizations WHERE id=:id AND slug=:slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedParentTeams.clear();
+        committedParentOrganizations.clear();
+    }
+
 }

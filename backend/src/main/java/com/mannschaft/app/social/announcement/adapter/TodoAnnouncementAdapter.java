@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.announcement.adapter;
 
+import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.social.announcement.AnnouncementContentRequest;
 import com.mannschaft.app.social.announcement.AnnouncementSourceType;
@@ -35,6 +36,13 @@ public class TodoAnnouncementAdapter implements AnnouncementChannelAdapter {
     @Override
     public Long createContent(AnnouncementContentRequest content, String scopeType,
                               Long scopeId, String visibility, Long userId) {
+        throw new IllegalStateException("TODO告知は認可済みの書込contextを持つ入口から呼び出してください");
+    }
+
+    @Override
+    public Long createContentWithMutationScope(AnnouncementContentRequest content, String scopeType, Long scopeId,
+            String visibility, Long userId, boolean audienceControlledByBroadcast, TodoMutationScope mutationScope) {
+        java.util.Objects.requireNonNull(mutationScope, "TODO告知の書込contextが必要です");
         TodoScopeType todoScopeType = TodoScopeType.valueOf(scopeType);
 
         CreateTodoRequest request = new CreateTodoRequest(
@@ -55,7 +63,7 @@ public class TodoAnnouncementAdapter implements AnnouncementChannelAdapter {
         );
 
         ApiResponse<TodoResponse> response = todoService.createTodo(
-                todoScopeType, scopeId, request, userId);
+                todoScopeType, scopeId, request, userId, mutationScope);
 
         Long todoId = response.getData().getId();
         log.info("TODO作成完了 todoId={}, scopeType={}, scopeId={}", todoId, scopeType, scopeId);
