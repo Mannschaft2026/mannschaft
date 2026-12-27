@@ -121,8 +121,12 @@ erDiagram
 | `scope_type` | `varchar(50)` | NO | （なし） |  |
 | `scope_id` | `bigint unsigned` | NO | （なし） |  |
 | `name` | `varchar(100)` | NO | （なし） |  |
+| `description` | `varchar(500)` | YES | NULL | カテゴリの説明 |
+| `icon` | `varchar(30)` | YES | NULL | アイコン（絵文字またはアイコン名） |
+| `color` | `varchar(7)` | YES | NULL | テーマカラー（#RRGGBB） |
 | `sla_hours` | `int` | NO | `72` | デフォルトSLA時間 |
 | `is_active` | `tinyint(1)` | NO | `1` |  |
+| `sort_order` | `int` | NO | `0` | 表示順（昇順） |
 | `created_by` | `bigint unsigned` | NO | （なし） |  |
 | `version` | `bigint` | NO | `0` |  |
 | `created_at` | `datetime` | NO | （なし） |  |

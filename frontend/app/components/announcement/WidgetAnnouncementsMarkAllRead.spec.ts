@@ -17,13 +17,14 @@ import { toAnnouncementItem } from '~/utils/announcementAdapter'
  *   AC-D17     1回目押下 → 自動再取得 → 2回目押下で、2回目の read-all も呼ばれる（initialItems あり／composable 経路）
  */
 const { api, handleApiError, toastAdd } = vi.hoisted(() => ({ api: vi.fn(), handleApiError: vi.fn(), toastAdd: vi.fn() }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string, named?: { count?: number }) => named?.count !== undefined ? `${key}:${named.count}` : key }) }))
 vi.mock('nuxt/app', () => ({ useNuxtApp: () => ({ $i18n: { t: (key: string) => key }, $toast: { add: toastAdd } }) }))
 vi.mock('~/composables/useErrorReport', () => ({ useErrorReport: () => ({ captureQuiet: vi.fn() }) }))
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError }) }))
-vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isAdmin: false }) }))
+vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isScopeAdmin: ref(false), roleName: ref(null), can: () => false, loadPermissions: () => Promise.resolve({ ok: true }) }) }))
 vi.mock('~/composables/useAnnouncementPreview', () => ({ useAnnouncementPreview: () => ({
   state: ref('CLOSED'), preview: ref(null), paywall: ref(null), item: ref(null), error: ref(null), trigger: ref(null),
   open: vi.fn(), close: vi.fn(), retry: vi.fn(), markDisplayed: vi.fn(),
@@ -63,7 +64,8 @@ function sixUnreadOrgItems(): AnnouncementFeedItem[] {
 }
 
 function mountWithItems(items: AnnouncementFeedItem[]) {
-  wrapper = mount(Widget, { props: { scopeType: 'TEAM', scopeId: '2', initialItems: items }, global: { stubs } })
+  // 実画面は必ず slug を渡す（全件ページがあるチームはピン枠3件）
+  wrapper = mount(Widget, { props: { scopeType: 'TEAM', scopeId: '2', scopeSlug: 'alpha', initialItems: items }, global: { stubs } })
   return wrapper
 }
 const markAllButton = (view: VueWrapper) => view.find('button[data-label="announcement.mark_all_read"]')

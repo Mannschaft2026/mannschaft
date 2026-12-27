@@ -106,7 +106,7 @@ nuxt-security による CSP を強制適用済み。実装時にブラウザ実�
 
 **🟠 認可 deny-by-default の疎通（staging 推奨）**
 
-- [ ] webhook 4 系統（`POST /api/v1/webhooks/stripe`・`/api/v1/webhooks/ses`・`/api/v1/line/webhook/{x}`・`/incoming/{x}`）が無認証で到達する（認証起因の 401/403 にならない）
+- [ ] webhook 4 系統（`POST /api/v1/webhooks/stripe`・`/api/v1/webhooks/ses`・`/api/v1/line/webhook/{x}`・`/incoming/{x}`）が無認証で到達する（認証起因の 401/403 にならない。LINE は正しい署名が無い要求に 400 `LINE_003` を返すので、疎通確認の 400 は到達の証拠として正常）
 - [ ] 一般 API が未認証で 401、`/api/v1/system-admin/**` が一般権限で 403
 - [ ] WebSocket（`/ws`）ハンドシェイクが成功する
 

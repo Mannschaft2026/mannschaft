@@ -44,9 +44,11 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3875);   // 3875 = 3874 + CMP-261225-1536 回覧の添付のダウンロード URL
+                .isEqualTo(3876);   // 3876 = 3875 + CMP-261225-1536 回覧の添付のダウンロード URL
                                     //   GET /circulations/{documentId}/attachments/{attachmentId}/download-url 1本
                                     //   （CirculationAttachmentController は同クラスの既存 API と同じく feature gate 未宣言。4|4 → 5|5）。
+                                    // 3875 = 3874 + CMP-261226-0548 インシデントのステータス変更履歴 GET /incidents/{id}/status-histories 1本
+                                    //   （IncidentController はクラス単位の閉鎖キーで宣言済み。0|9 → 0|10）。
                                     // 3874 = 3873 + CMP-261225-2346 インシデントの担当者候補 GET /incidents/{id}/assignee-candidates 1本
                                     //   （IncidentController はクラス単位の閉鎖キーで宣言済み。0|8 → 0|9）。
                                     // 3873 = 3870 + CMP-261224-1648 運営のストレージプラン一覧・変更・使用状況の3本

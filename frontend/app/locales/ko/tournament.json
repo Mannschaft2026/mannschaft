@@ -131,7 +131,12 @@
       "candidates_load_error": "후보 팀을 불러오지 못했습니다",
       "inbound_load_error": "수신함을 불러오지 못했습니다",
       "divisions_load_error": "배정 디비전을 불러오지 못했습니다",
-      "history_load_error": "이적 이력을 불러오지 못했습니다"
+      "history_load_error": "이적 이력을 불러오지 못했습니다",
+      "empty_tournaments": "팀을 보낼 수 있는 종료된 대회가 없습니다",
+      "empty_approve_tournaments": "배속할 수 있는 대회가 없습니다",
+      "empty_divisions": "이 대회에는 디비전이 없습니다",
+      "unresolved_promotion_target": "상위 조직이 설정되지 않아 보낼 곳을 정할 수 없으므로 송출할 수 없습니다",
+      "unresolved_relegation_target": "하위 협회 소속이 하나로 정해지지 않아 보낼 곳을 정할 수 없으므로 송출할 수 없습니다"
     },
     "roster": {
       "load_match": "불러오기",

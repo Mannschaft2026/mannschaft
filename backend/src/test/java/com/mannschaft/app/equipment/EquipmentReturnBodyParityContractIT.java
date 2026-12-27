@@ -20,6 +20,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
@@ -29,6 +31,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -44,7 +47,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /**
  * CMP-260821-1027 T3: 備品返却（PATCH /teams/{teamId}/equipment/{id}/return）の存在オラクル本文正規化（試練）。
@@ -55,7 +60,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * で本文が割れており RED になる（ステータスはどちらも404で既に一致）。</p>
  *
  * <p>金型: {@link EquipmentTeamDetailHttpContractIT}（実JWT・実Securityフィルタ・共通MySQL）。
- * 組織経路（/organizations/{orgId}/equipment/{id}/return）も同じ {@code doReturn} を通る。</p>
+ * 組織経路（/organizations/{orgId}/equipment/{id}/return）も同じ書き込みサービスを通る。</p>
  */
 @AutoConfigureMockMvc
 @Transactional
@@ -75,6 +80,10 @@ class EquipmentReturnBodyParityContractIT extends AbstractMySqlIntegrationTest {
 
     private long teamA;
     private long admin;
+    private long teamMember;
+    private long supporter;
+    private long deputy;
+    private long systemAdmin;
     private long item;
     private long otherItem;
     private long foreignItem;
@@ -103,24 +112,34 @@ class EquipmentReturnBodyParityContractIT extends AbstractMySqlIntegrationTest {
         teamA = team();
         long teamB = team();
         admin = user();
-        long borrower = user();
+        teamMember = user();
+        supporter = user();
+        deputy = user();
+        systemAdmin = user();
+        MembershipTestHelper.insertUserRole(em, systemAdmin, "SYSTEM_ADMIN", null, null);
         long foreignAdmin = user();
         MembershipTestHelper.insertMembership(em, admin, ScopeType.TEAM, teamA, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamA, null);
-        MembershipTestHelper.insertMembership(em, borrower, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, teamMember, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+        MembershipTestHelper.insertMembership(em, supporter, ScopeType.TEAM, teamA, RoleKind.SUPPORTER);
+        MembershipTestHelper.insertMembership(em, deputy, ScopeType.TEAM, teamA, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", teamA, null);
         MembershipTestHelper.insertMembership(em, foreignAdmin, ScopeType.TEAM, teamB, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, foreignAdmin, "ADMIN", teamB, null);
         item = item(teamA);
         otherItem = item(teamA);
         foreignItem = item(teamB);
-        ownAssignment = assignment(item, borrower, admin);
-        otherItemAssignment = assignment(otherItem, borrower, admin);
+        ownAssignment = assignment(item, teamMember, admin);
+        otherItemAssignment = assignment(otherItem, teamMember, admin);
         foreignAssignment = assignment(foreignItem, foreignAdmin, foreignAdmin);
         // 組織経路（閲覧ガード EquipmentAssignmentViewAccessGuard を通る HTTP 経路）の fixture。
         orgA = organization();
         long orgB = organization();
         orgAdmin = user();
         orgMember = user();
+        MembershipTestHelper.insertMembership(em, supporter, ScopeType.ORGANIZATION, orgA, RoleKind.SUPPORTER);
+        MembershipTestHelper.insertMembership(em, deputy, ScopeType.ORGANIZATION, orgA, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", null, orgA);
         long orgForeignAdmin = user();
         MembershipTestHelper.insertMembership(em, orgAdmin, ScopeType.ORGANIZATION, orgA, RoleKind.MEMBER);
         MembershipTestHelper.insertUserRole(em, orgAdmin, "ADMIN", null, orgA);
@@ -264,6 +283,151 @@ class EquipmentReturnBodyParityContractIT extends AbstractMySqlIntegrationTest {
         em.flush();
         assertThat(jdbcTemplate.queryForObject("SELECT returned_at IS NOT NULL FROM equipment_assignments WHERE id = ?",
                 Boolean.class, orgOwnAssignment)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AC-0349-2・3: 正式メンバーへの貸出、本人返却、在庫反映と再返却の拒否")
+    void AC_0349_本人の貸出返却(boolean organization) throws Exception {
+        long itemId = organization ? orgItem : item;
+        long member = organization ? orgMember : teamMember;
+        MvcResult assigned = assignCall(organization, deputy, Map.of("assignedToUserId", member, "quantity", 4,
+                "note", "貸".repeat(300), "expectedReturnAt", LocalDateTime.now().toLocalDate().plusDays(3).toString()));
+        assertThat(assigned.getResponse().getStatus()).isEqualTo(201);
+        long assignmentId = body(assigned).path("data").path("assignmentId").asLong();
+        assertThat(assignmentId).isPositive();
+        assertThat(stock(itemId)).isZero();
+
+        MvcResult returned = singleReturn(organization, member, assignmentId);
+        assertThat(returned.getResponse().getStatus()).isEqualTo(200);
+        assertThat(body(returned).path("data").path("availableQuantity").asInt()).isEqualTo(4);
+        assertThat(stock(itemId)).isEqualTo(4);
+        assertThat(jdbcTemplate.queryForObject("SELECT returned_by_user_id FROM equipment_assignments WHERE id = ?",
+                Long.class, assignmentId)).isEqualTo(member);
+        assertThat(singleReturn(organization, member, assignmentId).getResponse().getStatus()).isEqualTo(409);
+        assertThat(stock(itemId)).isEqualTo(4);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AC-0349-2: 所属外・SUPPORTER・値の不備・権限不足の貸出は在庫・履歴に書き込まない")
+    void AC_0349_貸出拒否(boolean organization) throws Exception {
+        long actor = organization ? orgAdmin : admin;
+        long member = organization ? orgMember : teamMember;
+        long outsider = organization ? teamMember : orgMember;
+        Map<String, List<Map<String, Object>>> before = organization ? orgSnapshot() : snapshot();
+        for (long target : List.of(outsider, supporter)) {
+            MvcResult result = assignCall(organization, actor, Map.of("assignedToUserId", target, "quantity", 1));
+            assertThat(result.getResponse().getStatus()).isEqualTo(422);
+        }
+        for (Map<String, ?> payload : List.of(
+                Map.of("assignedToUserId", member),
+                Map.of("assignedToUserId", member, "quantity", 0),
+                Map.of("assignedToUserId", member, "quantity", -1),
+                Map.of("assignedToUserId", member, "quantity", 1, "note", "貸".repeat(301)))) {
+            assertThat(assignCall(organization, actor, payload).getResponse().getStatus()).isEqualTo(400);
+        }
+        var payload = Map.of("assignedToUserId", member, "quantity", 5);
+        assertThat(assignCall(organization, actor, payload).getResponse().getStatus()).isEqualTo(409);
+        assertThat(assignCall(organization, member, payload).getResponse().getStatus()).isEqualTo(403);
+        assertThat(organization ? orgSnapshot() : snapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AC-0349-4: 他人の返却済みも403、他備品・不在は404")
+    void AC_0349_返却認可と状態診断の順序(boolean organization) throws Exception {
+        long member = organization ? orgMember : teamMember;
+        long actor = organization ? orgAdmin : admin;
+        long sameItem = organization ? orgOwnAssignment : ownAssignment;
+        long otherEquipment = organization ? orgOtherItemAssignment : otherItemAssignment;
+        long foreignMember = organization ? teamMember : orgMember;
+        assertThat(singleReturn(organization, deputy, sameItem).getResponse().getStatus()).isEqualTo(200);
+        long otherBorrowerAssignment = assignment(organization ? orgItem : item, actor, actor);
+        assertThat(singleReturn(organization, actor, otherBorrowerAssignment).getResponse().getStatus()).isEqualTo(200);
+        Map<String, List<Map<String, Object>>> before = organization ? orgSnapshot() : snapshot();
+
+        MvcResult otherBorrower = singleReturn(organization, member, otherBorrowerAssignment);
+        assertThat(otherBorrower.getResponse().getStatus()).isEqualTo(403);
+        for (long unauthorized : List.of(foreignMember, supporter, systemAdmin)) {
+            assertThat(singleReturn(organization, unauthorized, sameItem).getResponse().getStatus()).isEqualTo(403);
+            assertThat(singleReturn(organization, unauthorized, MISSING).getResponse().getStatus()).isEqualTo(403);
+        }
+        assertThat(singleReturn(organization, member, MISSING).getResponse().getStatus()).isEqualTo(404);
+        assertThat(singleReturn(organization, member, otherEquipment).getResponse().getStatus()).isEqualTo(404);
+        jdbcTemplate.update("UPDATE memberships SET left_at = NOW() WHERE user_id = ? AND scope_type = ? AND scope_id = ?",
+                member, organization ? "ORGANIZATION" : "TEAM", organization ? orgA : teamA);
+        assertThat(singleReturn(organization, member, sameItem).getResponse().getStatus()).isEqualTo(403);
+        assertThat(organization ? orgSnapshot() : snapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("AC-0349-1: 管理者は全件、MEMBERは本人分のみページングされる")
+    void AC_0349_履歴の絞り込みとページング(boolean organization) throws Exception {
+        long itemId = organization ? orgItem : item;
+        long member = organization ? orgMember : teamMember;
+        long firstOwnAssignment = organization ? orgOwnAssignment : ownAssignment;
+        long secondOwnAssignment = assignment(itemId, member, deputy);
+        long otherBorrower = organization ? orgAdmin : admin;
+        // 改修前にサポーターへ貸し出された記録があっても履歴には公開しない。
+        assignment(itemId, supporter, deputy);
+        long latestAssignment = assignment(itemId, otherBorrower, deputy);
+        em.flush();
+        em.clear();
+        JsonNode fullHistory = history(organization, deputy, 0);
+        assertThat(fullHistory.path("meta").path("total").asInt()).isEqualTo(4);
+        assertThat(fullHistory.path("data").get(0).path("assignmentId").asLong()).isEqualTo(latestAssignment);
+        JsonNode firstPage = history(organization, member, 0);
+        JsonNode secondPage = history(organization, member, 1);
+        assertThat(firstPage.path("meta").path("total").asInt()).isEqualTo(2);
+        assertThat(firstPage.path("meta").path("totalPages").asInt()).isEqualTo(2);
+        assertThat(firstPage.path("data").get(0).path("assignmentId").asLong()).isEqualTo(secondOwnAssignment);
+        assertThat(secondPage.path("data").get(0).path("assignmentId").asLong()).isEqualTo(firstOwnAssignment);
+        assertThat(history(organization, member, 2).path("data").isEmpty()).isTrue();
+        JsonNode supporterHistory = history(organization, supporter, 0);
+        assertThat(supporterHistory.path("meta").path("total").asInt()).isZero();
+        assertThat(supporterHistory.path("data").isEmpty()).isTrue();
+    }
+
+    private String equipmentPath(boolean organization) {
+        return organization ? "/api/v1/organizations/" + orgA + "/equipment/" + orgItem
+                : "/api/v1/teams/" + teamA + "/equipment/" + item;
+    }
+
+    private MvcResult assignCall(boolean organization, long actor, Map<String, ?> payload) throws Exception {
+        String url = equipmentPath(organization) + "/assign";
+        return call(post(url).servletPath(url).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(payload)), actor);
+    }
+
+    private MvcResult singleReturn(boolean organization, long actor, long assignmentId) throws Exception {
+        String url = equipmentPath(organization) + "/return";
+        return call(patch(url).servletPath(url).contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("assignmentId", assignmentId))), actor);
+    }
+
+    private JsonNode history(boolean organization, long actor, int page) throws Exception {
+        String url = equipmentPath(organization) + "/history";
+        MvcResult result = call(get(url).servletPath(url).param("page", String.valueOf(page)).param("size", "1"), actor);
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        return body(result);
+    }
+
+    private MvcResult call(MockHttpServletRequestBuilder request,
+                           long actor) throws Exception {
+        try {
+            return mockMvc.perform(request.header("Authorization", "Bearer " + tokens.issueAccessToken(actor, List.of("USER"))))
+                    .andReturn();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private int stock(long itemId) {
+        em.flush();
+        return jdbcTemplate.queryForObject("SELECT quantity - assigned_quantity FROM equipment_items WHERE id = ?",
+                Integer.class, itemId);
     }
 
     private MvcResult orgCall(String token, String suffix, Map<String, ?> payload) throws Exception {

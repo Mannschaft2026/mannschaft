@@ -22,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -366,15 +367,20 @@ public class PropertyWorkPackageService {
      *
      * <p>設計書 §5.2 により、Incident 確定時に {@code workType=INCIDENT} の
      * パッケージを {@code status=PLANNED} で自動生成する。</p>
+     *
+     * <p>サニタイズで伸びたタイトル・経緯が列の上限を超えるときは、収まる長さに縮めて末尾に {@code …} を付ける
+     * （全文は Incident 側に残る）。</p>
+     *
+     * <p>発行元のコミット後（{@code AFTER_COMMIT}）に呼ばれるため、必ず {@code REQUIRES_NEW} で動かす。
+     * 既定の {@code REQUIRED} では完了済みのトランザクションに参加し、書き込みがコミットされない。</p>
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Optional<PropertyWorkPackageEntity> createFromIncident(
             Long incidentId, String scopeType, Long scopeId, Long createdBy,
             String title, LocalDate incidentDate, String incidentNarrative) {
         // 重複チェック: 既に同一 incidentId のパッケージがあればスキップ
-        Optional<PropertyWorkPackageEntity> existing =
-                packageRepository.findByIncidentIdAndDeletedAtIsNull(incidentId);
-        if (existing.isPresent()) {
+        // （一意制約は無く、パッケージ API からも同じ incidentId で作れるため、複数件ありうる）
+        if (packageRepository.existsByIncidentIdAndDeletedAtIsNull(incidentId)) {
             log.debug("F07.6 Incident 起点パッケージは既存のためスキップ: incidentId={}", incidentId);
             return Optional.empty();
         }
@@ -384,10 +390,11 @@ public class PropertyWorkPackageService {
                 .scopeType(scopeType)
                 .scopeId(scopeId)
                 .workType(WorkType.INCIDENT)
-                .title(HtmlSanitizer.sanitizePlainText(title))
+                .title(SanitizedTextLimiter.plainTextWithin(title, TITLE_MAX_LENGTH))
                 .incidentId(incidentId)
                 .incidentDate(incidentDate)
-                .incidentNarrative(HtmlSanitizer.sanitizeBasic(incidentNarrative))
+                .incidentNarrative(SanitizedTextLimiter.basicHtmlWithin(
+                        incidentNarrative, SanitizedTextLimiter.TEXT_MAX_BYTES))
                 .currency("JPY")
                 .isDisclosable(true)
                 .visibility(WorkPackageVisibility.ADMINS_ONLY)
