@@ -34,6 +34,10 @@
       "RESPONDED": "Responded",
       "CLOSED": "Closed"
     },
+    "kpi": {
+      "title": "Feedback",
+      "open": "Open feedback"
+    },
     "inbox": {
       "title": "Feedback Inbox (Global)",
       "description": "View and respond to all GENERAL scope feedback",

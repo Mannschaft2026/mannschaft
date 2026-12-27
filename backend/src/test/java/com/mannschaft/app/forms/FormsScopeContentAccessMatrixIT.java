@@ -100,4 +100,14 @@ class FormsScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT
                     .as("%s 公開チームのサポーター（PDF は未生成なので、閲覧は通って 409）", id).isEqualTo(409);
         }
     }
+
+    @Test
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターは自分の提出の詳細を従来どおり見られる（AC-0159-22・CMP-261226-0551 B3）")
+    void 公開チームの在籍サポーターは自分の提出の詳細を見られる() throws Exception {
+        // 他人の詳細は MEMBER でも404になったため、MEMBER が ALLOW の経路を回す publicTeamSupporterKeepsAccess では検査されない
+        setTeamVisibility("SUPPORTERS_AND_ABOVE");
+        ScopeContentMatrixTable.Route route = ScopeContentMatrixTable.load(matrixFile()).routes().stream()
+                .filter(r -> r.id().equals("R-forms-5")).findFirst().orElseThrow();
+        assertThat(perform(route, ScopeContentFixture.Actor.SUPPORTER).status()).isEqualTo(200);
+    }
 }

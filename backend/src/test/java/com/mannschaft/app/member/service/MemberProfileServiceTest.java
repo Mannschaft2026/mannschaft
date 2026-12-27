@@ -329,8 +329,8 @@ class MemberProfileServiceTest {
         }
 
         @Test
-        @DisplayName("AC-09(V4): ページ判定（閲覧）が 404(MEMBER_001) を投げたらそのまま伝わる")
-        void AC09_V4_ページ判定の404が伝わる() {
+        @DisplayName("AC-09(V4): ページ判定（閲覧）の 404 は紹介の不在と同じ MEMBER_003 になる")
+        void AC09_V4_ページ判定の404は紹介の不在に揃える() {
             TeamPageEntity page = orgPage(500L);
             MemberProfileEntity entity = MemberProfileEntity.builder()
                     .teamPageId(10L).displayName("表示太郎").isVisible(true).build();
@@ -340,7 +340,7 @@ class MemberProfileServiceTest {
                     .when(pageService).checkPageViewableOrNotFound(ACTOR, page);
 
             assertThatThrownBy(() -> service.getProfile(ACTOR, 1L))
-                    .satisfies(ex -> assertCode(ex, "MEMBER_001"));
+                    .satisfies(ex -> assertCode(ex, "MEMBER_003"));
             verify(memberMapper, never()).toMemberProfileResponse(any());
         }
 
