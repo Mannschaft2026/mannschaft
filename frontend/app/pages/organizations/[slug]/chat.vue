@@ -29,7 +29,9 @@ const listRef = ref<{
 // null は未取得。読み込み中に「チャンネルがありません」を出さないため、0件と区別する。
 const mobileChannelCount = ref<number | null>(null)
 
-function onChannelListLoaded(count: number) {
+/** 取得に失敗したときは件数が分からないので、前の表示のままにする（失敗は一覧が通知する） */
+function onChannelListLoaded(count: number, failed = false) {
+  if (failed) return
   mobileChannelCount.value = count
 }
 
