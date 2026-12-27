@@ -208,6 +208,13 @@ export default {
       "createListing": "Ausschreibung erstellen",
       "cancellationPolicies": "Stornierungsbedingungen"
     },
+    "detail": {
+      "backToList": "Zurück zu den Ausschreibungen",
+      "notFound": {
+        "title": "Ausschreibung nicht gefunden",
+        "message": "Sie wurde möglicherweise gelöscht, ist nicht veröffentlicht oder die URL ist falsch."
+      }
+    },
     "page": {
       "myRecruitmentListings": "Meine kommenden Teilnahmen",
       "teamRecruitmentListings": "Ausschreibungsverwaltung",

@@ -5,7 +5,7 @@ import type {
   RecruitmentListingResponse,
   RecruitmentParticipantResponse,
 } from '~/types/recruitment'
-import { isScopeNotFound } from '~/utils/loadError'
+import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
 import { canPublishToRecruitmentTargets, canSaveRecruitmentTargets, getRecruitmentVisibilityKey } from '~/utils/recruitmentDistribution'
 
 definePageMeta({ key: route => route.path })
@@ -23,6 +23,8 @@ const listing = ref<RecruitmentListingResponse | null>(null)
 const loading = ref(false)
 const myParticipation = ref<RecruitmentParticipantResponse | null>(null)
 const cancelling = ref(false)
+const loadError = shallowRef<unknown>(null)
+const loadErrorNotFound = computed(() => getLoadErrorHttpStatus(loadError.value) === 404)
 
 const scopedDraft = computed(() => listing.value?.status === 'DRAFT'
   && (listing.value.scopeType === 'TEAM' || listing.value.scopeType === 'ORGANIZATION'))
@@ -86,6 +88,7 @@ const isOwner = computed(
 
 async function load() {
   loading.value = true
+  loadError.value = null
   try {
     const result = await api.getListing(listingId.value)
     listing.value = result.data
@@ -101,7 +104,15 @@ async function load() {
     }
   }
   catch (e) {
-    error(String(e))
+    // 初回の失敗と、再取得で見られなくなった場合（403/404）は画面の表示を置き換える。
+    // それ以外の再取得の失敗は、表示中の内容を残して通知する。
+    if (!listing.value || isScopeNotFound(e)) {
+      listing.value = null
+      loadError.value = e
+    }
+    else {
+      handleApiError(e)
+    }
   }
   finally {
     loading.value = false
@@ -256,6 +267,17 @@ onMounted(() => load())
       v-if="isOwner"
       class="mt-6 border-t border-gray-200 pt-6"
       :listing-id="listingId"
+    />
+  </div>
+
+  <div v-else-if="loadError" class="container mx-auto max-w-3xl p-4">
+    <BackButton to="/recruitment-listings" :label="t('recruitment.detail.backToList')" />
+    <DashboardErrorState
+      :error="loadError"
+      :title="loadErrorNotFound ? t('recruitment.detail.notFound.title') : undefined"
+      :message="loadErrorNotFound ? t('recruitment.detail.notFound.message') : undefined"
+      testid="recruitment-detail-load-error"
+      @retry="load"
     />
   </div>
 </template>

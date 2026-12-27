@@ -208,6 +208,13 @@ export default {
       "createListing": "Crear convocatoria",
       "cancellationPolicies": "Políticas de cancelación"
     },
+    "detail": {
+      "backToList": "Volver a las convocatorias",
+      "notFound": {
+        "title": "Convocatoria no encontrada",
+        "message": "Puede que se haya eliminado, que no esté publicada o que la URL sea incorrecta."
+      }
+    },
     "page": {
       "myRecruitmentListings": "Mis próximas participaciones",
       "teamRecruitmentListings": "Gestión de convocatorias",

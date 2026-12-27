@@ -208,6 +208,13 @@ export default {
       "createListing": "创建招募",
       "cancellationPolicies": "取消政策"
     },
+    "detail": {
+      "backToList": "返回招募列表",
+      "notFound": {
+        "title": "未找到该招募",
+        "message": "该招募可能已被删除、尚未公开，或链接地址有误。"
+      }
+    },
     "page": {
       "myRecruitmentListings": "我的参加预定",
       "teamRecruitmentListings": "招募管理",

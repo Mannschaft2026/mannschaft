@@ -256,6 +256,13 @@ export default {
         }
       }
     },
+    "detail": {
+      "backToList": "募集一覧へ戻る",
+      "notFound": {
+        "title": "募集が見つかりません",
+        "message": "削除された、公開されていない、またはURLが間違っている可能性があります。"
+      }
+    },
     "page": {
       "myRecruitmentListings": "自分の参加予定",
       "teamRecruitmentListings": "募集枠管理",

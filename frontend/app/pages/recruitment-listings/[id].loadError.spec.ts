@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
+import ListingDetailPage from './[id].vue'
+
+/**
+ * 募集詳細の取得失敗時の表示（CMP-261217-1435）。白紙にせず、原因に応じた案内と一覧への導線を出す。
+ */
+const { getListing, listMyActiveParticipations, notifyError } = vi.hoisted(() => ({
+  getListing: vi.fn(),
+  listMyActiveParticipations: vi.fn(),
+  notifyError: vi.fn(),
+}))
+mockNuxtImport('useRecruitmentApi', () => () => ({
+  getListing,
+  listMyActiveParticipations,
+  getDistributionTargets: vi.fn().mockResolvedValue({ data: [] }),
+}))
+mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: vi.fn() }))
+mockNuxtImport('useRoute', () => () => ({ params: { id: '1' }, path: '/recruitment-listings/1', query: {} }))
+
+const STATE = '[data-testid="recruitment-detail-load-error"]'
+const RETRY = '[data-testid="recruitment-detail-load-error-retry"]'
+const BACK = 'a[href="/recruitment-listings"]'
+
+const listing = {
+  id: 1, title: 'ttl-loaded', description: null, status: 'OPEN', participationType: 'INDIVIDUAL', scopeType: 'PERSONAL',
+  startAt: '2026-10-05T15:30:00Z', endAt: '2026-10-05T17:30:00Z', applicationDeadline: '2026-10-04T15:30:00Z',
+  capacity: 5, confirmedCount: 0, waitlistCount: 0, location: null, paymentEnabled: false, price: null,
+  visibility: 'PUBLIC', createdBy: 999,
+}
+
+function httpError(statusCode: number, code?: string) {
+  return Object.assign(new Error(`HTTP ${statusCode}`), {
+    name: 'FetchError', statusCode, data: code ? { error: { code } } : undefined,
+  })
+}
+
+async function mountPage() {
+  const wrapper = await mountSuspended(ListingDetailPage)
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(() => {
+  getListing.mockReset()
+  notifyError.mockReset()
+  listMyActiveParticipations.mockReset()
+  listMyActiveParticipations.mockResolvedValue({ data: [] })
+})
+
+describe('募集詳細 取得失敗（CMP-261217-1435）', () => {
+  it('404: 募集が見つからない旨と一覧への導線を出し、再読み込みは出さない', async () => {
+    getListing.mockRejectedValue(httpError(404))
+    const wrapper = await mountPage()
+    const state = wrapper.find(STATE)
+    expect(state.exists()).toBe(true)
+    expect(state.text()).toContain(useNuxtApp().$i18n.t('recruitment.detail.notFound.title'))
+    expect(state.text()).toContain(useNuxtApp().$i18n.t('recruitment.detail.notFound.message'))
+    expect(useNuxtApp().$i18n.te('recruitment.detail.notFound.title')).toBe(true)
+    expect(wrapper.find(RETRY).exists()).toBe(false)
+    expect(wrapper.find(BACK).exists()).toBe(true)
+  })
+
+  it('403: 権限がない旨と一覧への導線を出し、再読み込みは出さない', async () => {
+    getListing.mockRejectedValue(httpError(403, 'COMMON_002'))
+    const wrapper = await mountPage()
+    expect(wrapper.find(STATE).text()).toContain(useNuxtApp().$i18n.t('loadErrorState.states.forbidden.title'))
+    expect(wrapper.find(RETRY).exists()).toBe(false)
+    expect(wrapper.find(BACK).exists()).toBe(true)
+  })
+
+  it('500: エラー表示・再読み込み・一覧への導線を出し、再読み込みで内容が出る', async () => {
+    getListing.mockRejectedValueOnce(httpError(500)).mockResolvedValue({ data: listing })
+    const wrapper = await mountPage()
+    expect(wrapper.find(STATE).text()).toContain(useNuxtApp().$i18n.t('loadErrorState.states.server.title'))
+    expect(wrapper.find(BACK).exists()).toBe(true)
+
+    await wrapper.find(RETRY).trigger('click')
+    await flushPromises()
+    expect(getListing).toHaveBeenCalledTimes(2)
+    expect(wrapper.find(STATE).exists()).toBe(false)
+    expect(wrapper.find('h1').text()).toBe('ttl-loaded')
+  })
+
+  it('表示後の再取得が 404 になったら古い内容を消して見つからない表示にする', async () => {
+    getListing.mockResolvedValueOnce({ data: listing }).mockRejectedValue(httpError(404))
+    const wrapper = await mountPage()
+    wrapper.findComponent({ name: 'RecruitmentApplicationButton' }).vm.$emit('applied')
+    await flushPromises()
+    expect(wrapper.find('h1').exists()).toBe(false)
+    expect(wrapper.find(STATE).exists()).toBe(true)
+  })
+
+  it('表示後の再取得がそれ以外のエラー（400）のときは内容を残し、エラーを通知する', async () => {
+    getListing.mockResolvedValueOnce({ data: listing }).mockRejectedValue(httpError(400, 'COMMON_001'))
+    const wrapper = await mountPage()
+    wrapper.findComponent({ name: 'RecruitmentApplicationButton' }).vm.$emit('applied')
+    await flushPromises()
+    expect(wrapper.find('h1').text()).toBe('ttl-loaded')
+    expect(notifyError).toHaveBeenCalledTimes(1)
+  })
+})

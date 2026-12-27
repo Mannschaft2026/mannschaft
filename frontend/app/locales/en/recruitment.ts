@@ -208,6 +208,13 @@ export default {
       "createListing": "Create listing",
       "cancellationPolicies": "Cancellation policies"
     },
+    "detail": {
+      "backToList": "Back to listings",
+      "notFound": {
+        "title": "Listing not found",
+        "message": "It may have been deleted, may not be published, or the URL may be incorrect."
+      }
+    },
     "page": {
       "myRecruitmentListings": "My upcoming participations",
       "teamRecruitmentListings": "Recruitment management",
