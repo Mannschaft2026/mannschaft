@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type { CreateServiceRecordRequest, ServiceRecordResponse, ServiceRecordTemplate } from '~/types/service'
 
 interface ServiceRecordField {
@@ -16,18 +17,9 @@ interface ServiceRecordSettings {
 export function useServiceRecordApi() {
   const api = useApi()
 
-  function buildQuery(params?: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v !== undefined && v !== null) query.set(k, String(v))
-      }
-    return query.toString()
-  }
-
   // === Records ===
   async function getRecords(teamId: string, params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api<{
       data: ServiceRecordResponse[]
       meta: { page: number; size: number; total: number; totalPages: number }
@@ -74,7 +66,7 @@ export function useServiceRecordApi() {
   }
 
   async function exportRecords(teamId: string, params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api(`/api/v1/teams/${teamId}/service-records/export?${qs}`)
   }
 
@@ -227,7 +219,7 @@ export function useServiceRecordApi() {
     userId: number,
     params?: Record<string, unknown>,
   ) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api<{ data: ServiceRecordResponse[] }>(
       `/api/v1/teams/${teamId}/members/${userId}/service-history${qs ? `?${qs}` : ''}`,
     )

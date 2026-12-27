@@ -34,6 +34,10 @@
       "RESPONDED": "Respondido",
       "CLOSED": "Cerrado"
     },
+    "kpi": {
+      "title": "Buzón de comentarios",
+      "open": "Comentarios abiertos"
+    },
     "inbox": {
       "title": "Buzón de comentarios (Global)",
       "description": "Ver y responder a todos los comentarios del ámbito GENERAL",

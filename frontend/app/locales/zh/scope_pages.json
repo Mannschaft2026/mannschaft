@@ -1,0 +1,22 @@
+{
+  "scope_pages": {
+    "annual_plan": {
+      "copied_badge": "已复制",
+      "shift_note": "（{note}）",
+      "nth_weekday": {
+        "1": "当月第1个{weekday}",
+        "2": "当月第2个{weekday}",
+        "3": "当月第3个{weekday}",
+        "4": "当月第4个{weekday}",
+        "5": "当月第5个{weekday}"
+      },
+      "moved_to_last": "{note}，已调整为当月最后一个{weekday}"
+    },
+    "budget": {
+      "load_error": "获取预算信息失败",
+      "total_income": "收入合计",
+      "total_expense": "支出合计",
+      "empty": "暂无预算数据"
+    }
+  }
+}

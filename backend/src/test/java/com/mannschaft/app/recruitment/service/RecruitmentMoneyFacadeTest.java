@@ -43,6 +43,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 @DisplayName("RecruitmentMoneyFacade 単体テスト（認可の外出し）")
 class RecruitmentMoneyFacadeTest {
 
+    @Mock private com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService scopeLifecycleLockService;
+    @Mock private com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+    @Mock private com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery organizationLifecycleQuery;
+
     @Mock private RecruitmentCancellationFeeWaiveService waiveService;
     @Mock private RecruitmentPenaltyService penaltyService;
     @Mock private RecruitmentListingService listingService;
@@ -66,7 +70,7 @@ class RecruitmentMoneyFacadeTest {
     private RecruitmentMoneyFacade facade() {
         return new RecruitmentMoneyFacade(
                 waiveService, penaltyService, listingService, policyService, accessControlService,
-                connectChargeService, scopeContentAccessGate);
+                connectChargeService, scopeContentAccessGate, scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery);
     }
 
     private static ErrorCode errorOf(Throwable t) {
@@ -308,6 +312,8 @@ class RecruitmentMoneyFacadeTest {
         @Test
         @DisplayName("ポリシー GET・PATCH・archive: 同じ判定。越境者は LISTING_NOT_FOUND、管理者は tx 本体へ")
         void policy_threeEndpointsShareTheCheck() {
+            given(teamLifecycleQuery.readCommittedState(TEAM_ID))
+                    .willReturn(Optional.of(new com.mannschaft.app.common.ScopeClosureState(false, 0L)));
             given(policyService.resolvePolicyScope(9L))
                     .willReturn(new RecruitmentCancellationPolicyService.PolicyScope(
                             RecruitmentScopeType.TEAM, TEAM_ID));
@@ -320,8 +326,8 @@ class RecruitmentMoneyFacadeTest {
             facade().updatePolicy(9L, ADMIN_ID, null);
             facade().archivePolicy(9L, ADMIN_ID);
             verify(policyService).getPolicy(9L);
-            verify(policyService).updatePolicy(9L, null);
-            verify(policyService).archivePolicy(9L);
+            verify(policyService).updatePolicy(9L, null, new RecruitmentCancellationPolicyService.PolicyScope(RecruitmentScopeType.TEAM, TEAM_ID), 0L);
+            verify(policyService).archivePolicy(9L, new RecruitmentCancellationPolicyService.PolicyScope(RecruitmentScopeType.TEAM, TEAM_ID), 0L);
 
             assertThatThrownBy(() -> facade().getPolicy(9L, OUTSIDER_ID))
                     .satisfies(e -> assertThat(errorOf(e)).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND));

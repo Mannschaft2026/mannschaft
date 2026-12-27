@@ -1,5 +1,6 @@
 package com.mannschaft.app.digest;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -15,15 +16,20 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.LongFunction;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -45,10 +51,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <ul>
  *   <li>DigestGenerationService generate/regenerate/publish/discard/edit（変更系）:
  *       checkAdminOrAbove。ID 直指定エンドポイントは entity 由来 scope で検証（BOLA対策）</li>
- *   <li>DigestGenerationService list/getDetail（閲覧系）: checkMembership</li>
+ *   <li>DigestGenerationService list/getDetail（閲覧系）: checkMembership（詳細の所属外は404）</li>
  *   <li>DigestConfigService getConfig（閲覧系）=checkMembership、
  *       createOrUpdateConfig/deleteConfig（変更系）=checkAdminOrAbove</li>
  *   <li>DIGEST_011/DIGEST_014 の 404 マッピング（GlobalExceptionHandler・存在秘匿）</li>
+ *   <li>ID 直指定の操作は、所属外には実在 ID でも不在と同じ 404 DIGEST_011（CMP-261226-0124）</li>
  *   <li>DigestAdminController(/api/v1/system-admin/**) は SecurityConfig の
  *       hasRole("SYSTEM_ADMIN") 包括ルールが既に適用済みのため本 IT の対象外</li>
  * </ul>
@@ -201,24 +208,25 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("非メンバーの詳細取得は403")
-        void 非メンバーの詳細は403() throws Exception {
+        @DisplayName("非メンバーの詳細取得は不在と同じ404")
+        void 非メンバーの詳細は404() throws Exception {
             Long digestId = insertDigest(teamAId, "GENERATED");
 
             setAuthentication(outsiderId);
             mockMvc.perform(get("/api/v1/timeline-digest/{id}", digestId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("DIGEST_011"));
         }
 
         @Test
-        @DisplayName("他チームADMINがチームAのダイジェストIDを直指定して閲覧すると403（BOLA: entity由来scopeで検証）")
-        void 他チームADMINの越境詳細は403() throws Exception {
+        @DisplayName("他チームADMINがチームAのダイジェストIDを直指定して閲覧すると404（BOLA: entity由来scopeで検証・実在秘匿）")
+        void 他チームADMINの越境詳細は404() throws Exception {
             Long digestId = insertDigest(teamAId, "GENERATED");
 
             setAuthentication(adminBId);
             mockMvc.perform(get("/api/v1/timeline-digest/{id}", digestId))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("DIGEST_011"));
         }
 
         @Test
@@ -265,15 +273,16 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("他チームADMINがチームAのダイジェストを公開しようとすると403（BOLA）")
-        void 他チームADMINの越境公開は403() throws Exception {
+        @DisplayName("他チームADMINがチームAのダイジェストを公開しようとすると404（BOLA・実在秘匿）")
+        void 他チームADMINの越境公開は404() throws Exception {
             Long digestId = insertDigest(teamAId, "GENERATED");
 
             setAuthentication(adminBId);
             mockMvc.perform(post("/api/v1/timeline-digest/{id}/publish", digestId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("DIGEST_011"));
         }
 
         @Test
@@ -358,8 +367,8 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
-        @DisplayName("他チームADMINがチームAのダイジェストを編集しようとすると403（BOLA）")
-        void 他チームADMINの越境編集は403() throws Exception {
+        @DisplayName("他チームADMINがチームAのダイジェストを編集しようとすると404（BOLA・実在秘匿）")
+        void 他チームADMINの越境編集は404() throws Exception {
             Long digestId = insertDigest(teamAId, "GENERATED");
 
             setAuthentication(adminBId);
@@ -369,6 +378,19 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
             mockMvc.perform(patch("/api/v1/timeline-digest/{id}", digestId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(body)))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("DIGEST_011"));
+        }
+
+        @Test
+        @DisplayName("非ADMINメンバーの編集は403")
+        void 非ADMINメンバーの編集は403() throws Exception {
+            Long digestId = insertDigest(teamAId, "GENERATED");
+
+            setAuthentication(memberAId);
+            mockMvc.perform(patch("/api/v1/timeline-digest/{id}", digestId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"generatedTitle\":\"書換\"}"))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("COMMON_002"));
         }
@@ -387,6 +409,91 @@ class DigestScopeContractIT extends AbstractMySqlIntegrationTest {
                             .content(objectMapper.writeValueAsString(body)))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.generatedTitle").value("修正後タイトル"));
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 所属外からの実在秘匿（CMP-261226-0124）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("所属外の利用者には実在IDと不在IDが同じ応答になる(CMP-261226-0124)")
+    class Concealment {
+
+        private static final long ABSENT_ID = 999_999_999L;
+
+        @Test
+        @DisplayName("詳細取得")
+        void 詳細取得は実在と不在が一致() throws Exception {
+            assertSameAsAbsent(id -> get("/api/v1/timeline-digest/{id}", id));
+        }
+
+        @Test
+        @DisplayName("公開")
+        void 公開は実在と不在が一致() throws Exception {
+            assertSameAsAbsent(id -> post("/api/v1/timeline-digest/{id}/publish", id)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{}"));
+        }
+
+        @Test
+        @DisplayName("破棄")
+        void 破棄は実在と不在が一致() throws Exception {
+            assertSameAsAbsent(id -> delete("/api/v1/timeline-digest/{id}", id));
+        }
+
+        @Test
+        @DisplayName("再生成")
+        void 再生成は実在と不在が一致() throws Exception {
+            assertSameAsAbsent(id -> post("/api/v1/timeline-digest/{id}/regenerate", id)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"digestStyle\":\"TEMPLATE\"}"));
+        }
+
+        @Test
+        @DisplayName("編集")
+        void 編集は実在と不在が一致() throws Exception {
+            assertSameAsAbsent(id -> patch("/api/v1/timeline-digest/{id}", id)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"generatedTitle\":\"書換\"}"));
+        }
+
+        @Test
+        @DisplayName("在籍行を持たずロールだけの管理者は所属外扱いにしない（詳細は403のまま・破棄は従来どおり200）")
+        void ロールだけの管理者は所属外にしない() throws Exception {
+            Long roleOnlyAdmin = insertUser("dg-authz-role-only-admin@example.com");
+            MembershipTestHelper.insertUserRole(em, roleOnlyAdmin, "ADMIN", teamAId, null);
+            Long digestId = insertDigest(teamAId, "GENERATED");
+            em.flush();
+
+            setAuthentication(roleOnlyAdmin);
+            mockMvc.perform(get("/api/v1/timeline-digest/{id}", digestId))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            mockMvc.perform(delete("/api/v1/timeline-digest/{id}", digestId))
+                    .andExpect(status().isOk());
+        }
+
+        /** 部外者と他チームADMINで、実在IDと不在IDの status・code・message が一致する。 */
+        private void assertSameAsAbsent(LongFunction<MockHttpServletRequestBuilder> request) throws Exception {
+            Long digestId = insertDigest(teamAId, "GENERATED");
+
+            for (Long actor : List.of(outsiderId, adminBId)) {
+                setAuthentication(actor);
+                List<Object> existing = errorResponse(request.apply(digestId));
+                List<Object> absent = errorResponse(request.apply(ABSENT_ID));
+
+                assertThat(absent.get(0)).isEqualTo(404);
+                assertThat(absent.get(1)).isEqualTo("DIGEST_011");
+                assertThat(existing).isEqualTo(absent);
+            }
+        }
+
+        /** [status, error.code, error.message]。 */
+        private List<Object> errorResponse(MockHttpServletRequestBuilder request) throws Exception {
+            MockHttpServletResponse response = mockMvc.perform(request).andReturn().getResponse();
+            JsonNode error = objectMapper.readTree(response.getContentAsString(StandardCharsets.UTF_8)).path("error");
+            return List.of(response.getStatus(), error.path("code").asText(), error.path("message").asText());
         }
     }
 

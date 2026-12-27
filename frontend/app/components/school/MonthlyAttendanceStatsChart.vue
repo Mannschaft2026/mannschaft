@@ -46,7 +46,7 @@ const chartOptions = computed(() => ({
     },
     tooltip: {
       callbacks: {
-        label: (context: { label: string; raw: number }) => `${context.label}: ${context.raw}人`,
+        label: (context: { label: string; raw: number }) => t('school.statistics.peopleCount', { label: context.label, count: context.raw }),
       },
     },
   },

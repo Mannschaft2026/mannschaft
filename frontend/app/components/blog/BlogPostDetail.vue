@@ -84,7 +84,7 @@ const formattedPublishedAt = computed(() => {
       <span class="text-sm text-blue-700 dark:text-blue-300">
         {{ $t('blog.post.series') }}: <strong>{{ post.seriesName }}</strong>
         <span v-if="post.seriesOrder" class="ml-1 text-blue-500">
-          ({{ post.seriesOrder }}話目)
+          ({{ $t('blog_pages.detail.series_order', { order: post.seriesOrder }) }})
         </span>
       </span>
     </div>

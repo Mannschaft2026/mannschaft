@@ -34,7 +34,7 @@
 gh pr merge <PR> --repo Mannschaft2026/mannschaft --squash
 ```
 
-- **予約は PR の全チェック（必須でない検査を含む）が完了し失敗 0 になってから打つ**。FE の「Install」ジョブ（`frontend-ci.yml`。lint・型検査・vitest を含む）は main の必須チェックではないため、完了前に `gh pr merge --squash` で auto-merge を予約すると、必須チェックだけが緑になった時点で Install が赤でも queue に入りマージされる（2026-12-09 に #5530・#5521 がこの形で main の FE 単体テストを約1日赤にした）。「Install を必須チェックに加える」案は、merge_group で走らない・paths 絞りで FE 外の PR が止まる・CI 枠を食うため退け（2026-12-10 マスター裁可）、マージ手順側で防ぐ。判定は `gh pr view <PR> --repo Mannschaft2026/mannschaft --json statusCheckRollup` で失敗 0・未完了 0 を確認する（`gh pr checks` のテキスト要約に頼らない）。`Task-List PR Gate` は commit status なので `status`/`conclusion` が無い。`state` を読む（SUCCESS＝合格、PENDING/EXPECTED＝未完了、FAILURE/ERROR＝失敗）。
+- **予約は PR の全チェック（必須でない検査を含む）が完了し失敗 0 になってから打つ**。FE の「Install」ジョブ（`frontend-ci.yml`。lint・型検査の番人・vitest を含む）、型検査の分割ジョブ `Type check (app-1)` などと集約ジョブ `Type check`（CMP-261224-2242）は main の必須チェックではないため、完了前に `gh pr merge --squash` で auto-merge を予約すると、必須チェックだけが緑になった時点でこれらが赤や未完了でも queue に入りマージされる（2026-12-09 に #5530・#5521 がこの形で main の FE 単体テストを約1日赤にした）。「Install を必須チェックに加える」案は、merge_group で走らない・paths 絞りで FE 外の PR が止まる・CI 枠を食うため退け（2026-12-10 マスター裁可）、マージ手順側で防ぐ。判定は `gh pr view <PR> --repo Mannschaft2026/mannschaft --json statusCheckRollup` で失敗 0・未完了 0 を確認する（`gh pr checks` のテキスト要約に頼らない）。`Task-List PR Gate` は commit status なので `status`/`conclusion` が無い。`state` を読む（SUCCESS＝合格、PENDING/EXPECTED＝未完了、FAILURE/ERROR＝失敗）。
 - **auto-merge はリポジトリで有効**（2026-11-23 `allow_auto_merge=true`）。予約後は追従も投入も不要で、queue が最新 main との合成で検証してからマージする。
 - `gh pr merge` が失敗したときの代替として、GraphQL で直接投入できる（必須チェック緑の後）:
   ```bash

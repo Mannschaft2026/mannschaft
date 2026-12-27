@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261011-0124",
+  "scope": "app",
+  "implementation": {
+    "pr": 6283,
+    "sha": "378465bfa36d6a04bf163f390ed9a2293d35a0a8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "受付中と実パージ後の共有記録で6言語の匿名ラベル・本文保持を確認する。通常と委任のお知らせ本文プレビューも対象とする。",
+      "tests": [
+        {
+          "name": "6言語・3画面幅・8表示面の実機288件",
+          "evidence": "docs/evidence/CMP-261011-0124/acceptance-result.json"
+        },
+        {
+          "name": "通常と委任の本文プレビューの作者表示",
+          "evidence": "frontend/app/components/announcement/AnnouncementDetailModal.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "取消後に現在の作者表示が戻り、撤回済みの公開写しと掲載申請は復活しない。凍結中・同名の別人を維持する。",
+      "tests": [
+        {
+          "name": "本人の再ログイン取消と現在の作者表示の復元",
+          "evidence": "docs/evidence/CMP-261011-0124/real.md"
+        },
+        {
+          "name": "取り消した公開写しと掲載申請を復活させない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogPublicationWithdrawalCascadeIT.java"
+        },
+        {
+          "name": "同名別人を消去対象に含めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/publication/BlogAuthorSnapshotPurgeIT.java"
+        },
+        {
+          "name": "凍結と退会取消の公開表示",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/PublicPostWithdrawnAuthorIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "旧識別情報を隠し、公開コメントの作者ID非返却と mine=false、閲覧権限とテナント境界を維持する。",
+      "tests": [
+        {
+          "name": "旧識別情報の非表示と役割別権限の実機照合",
+          "evidence": "docs/evidence/CMP-261011-0124/acceptance-result.json"
+        },
+        {
+          "name": "旧ID由来のハッシュと公開記事の作者情報",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/PublicPostWithdrawnAuthorIT.java"
+        },
+        {
+          "name": "公開コメントの作者ID非返却",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/PublicPostCommentAuthorIdContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "退会中・欠損・0の作者IDを匿名表示に解決し、特殊投稿と削除済みコメントの意味を維持する。",
+      "tests": [
+        {
+          "name": "空・欠損・0・null・負数・重複の作者ID",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/i18n/SharedAuthorWithdrawalLookupTest.java"
+        },
+        {
+          "name": "特殊な作者区分と既存契約の照合",
+          "evidence": "docs/evidence/CMP-261011-0124/review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "作者照会の異常を伝え、認可と帰属の確定後にドメイントランザクション外で照会し、失敗時の書込みを防ぐ。",
+      "tests": [
+        {
+          "name": "照会失敗の伝播",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/i18n/SharedAuthorWithdrawalLookupTest.java"
+        },
+        {
+          "name": "掲示板の書込み帰属と判定順序",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/service/BulletinThreadWriteAuthorTest.java"
+        },
+        {
+          "name": "プレビューのトランザクション境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/service/PreviewReadTransactionBoundaryTest.java"
+        },
+        {
+          "name": "お知らせ書込みの失敗時に状態を変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementWriteWithdrawnAuthorBoundaryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "ページ内の退会照会を一括化し、作者別タイムラインの候補を1回の判定で除外して空応答を返す仕様を今回の裁可に従って受け入れる。",
+      "tests": [
+        {
+          "name": "作者別タイムラインの退会者除外と照会回数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/timeline/service/TimelineWithdrawnAuthorTest.java"
+        },
+        {
+          "name": "お知らせ本文プレビューの退会判定回数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementWithdrawnAuthorQueryCountIT.java"
+        },
+        {
+          "name": "予定コメントの既存の照会上限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleCommentPerformanceContractIT.java"
+        },
+        {
+          "name": "お知らせ一覧のカーソルと未読数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementFeedWithdrawnAuthorIT.java"
+        },
+        {
+          "name": "AC6の裁可と独立検分",
+          "evidence": "docs/evidence/CMP-261011-0124/review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "通常掲示板の nullable 作者IDを今回の裁可に従って受け入れ、OpenAPI・生成型を一致させ、公開コメントの作者ID非返却を維持する。",
+      "tests": [
+        {
+          "name": "AC7の裁可と利用側の移行方法",
+          "evidence": "docs/evidence/CMP-261011-0124/review.md"
+        },
+        {
+          "name": "通常掲示板と公開コメントの採用後実機",
+          "evidence": "docs/evidence/CMP-261011-0124/real.md"
+        },
+        {
+          "name": "公開コメントレスポンスの契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/PublicPostCommentAuthorIdContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51878699474
+    },
+    {
+      "runId": 51878699437
+    },
+    {
+      "runId": 51878699494
+    },
+    {
+      "runId": 51878699620
+    },
+    {
+      "runId": 51878699400
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261011-0124/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261011-0124/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261011-0124/exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "通常・委任のお知らせ本文ダイアログに認可済みAPIの退会作者ラベルが出ない",
+      "test": "frontend/app/components/announcement/AnnouncementDetailModal.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261011-0124/real.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/51936725899"
+    }
+  ]
+}

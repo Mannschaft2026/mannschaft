@@ -8,7 +8,8 @@
       "re_reviews": "再審査待ち",
       "re_reviews_empty": "対応待ちの再審査はありません",
       "unflag_requests": "フラグ解除申請",
-      "unflag_requests_empty": "対応待ちの申請はありません"
+      "unflag_requests_empty": "対応待ちの申請はありません",
+      "menu": "管理メニュー"
     },
     "moderation": {
       "title": "モデレーション状況",
