@@ -22,6 +22,8 @@ import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.team.repository.TeamRepository;
+import com.mannschaft.app.tournament.ContactSpaceKind;
+import com.mannschaft.app.tournament.ContactSpaceScopeType;
 import com.mannschaft.app.tournament.TournamentContactOracleFixture;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -932,7 +934,8 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
      *
      * <p>親（K1〜K13）は試験内で作り、ID を {@link #owned2317} で追跡して所有行だけを消す。非公開の野球部は
      * fixture の失格チーム X（ADMIN = xAdmin）の公開範囲を MEMBERS_AND_ABOVE に変えて使う。D1b（T1 の別ディビジョン）と
-     * 主催組織 A の DEPUTY_ADMIN は直挿しし、所有 ID で後始末する。AC-17（親子のスコープの食い違いが無いこと）は
+     * D2 の公開 BULLETIN は fixture の {@code addDivision}・{@code addContactSpace} で作り、fixture の後始末に乗せる。
+     * 主催組織 A の DEPUTY_ADMIN は Repository で作り、所有 ID で後始末する。AC-17（親子のスコープの食い違いが無いこと）は
      * 各テストの処理の後・所有行の削除前に {@link #ac17_親子のスコープが食い違う生きた行が無い()} で確かめる（M-5）。</p>
      */
     @Nested
@@ -940,9 +943,7 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
     class ParentScope2317 {
 
         private final List<Long> owned2317 = new ArrayList<>();
-        private final List<Long> ownedDivisions2317 = new ArrayList<>();
         private final List<Long> ownedUsers2317 = new ArrayList<>();
-        private final List<UUID> ownedSpaces2317 = new ArrayList<>();
 
         /** T1（非公開）を作成先とする P5 の URL・D1（非公開）を作成先とする P6 の URL。 */
         private String p5;
@@ -993,10 +994,8 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
             baseballAdminId = f.xAdminId;
             f.tx(() -> {
                 jdbc.update("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = ?", baseballTeamId);
-                d1b = insertReturningId("INSERT INTO tournament_divisions (tournament_id, name, level, promotion_slots, "
-                        + "relegation_slots, playoff_promotion_slots, sort_order, created_at, updated_at) VALUES ("
-                        + f.t1 + ", '2317 D1b " + suffix + "', 2, 0, 0, 0, 1, NOW(), NOW())");
-                ownedDivisions2317.add(d1b);
+                // D1b は fixture が作り、f.divisionIds() に加わる（大会スコープの写像・AC-17 の範囲・後始末に入る）。
+                d1b = f.addDivision(f.t1, "2317 D1b " + suffix);
                 orgDeputyId = users.save(UserEntity.builder().email("cmp2317-" + UUID.randomUUID() + "@example.com")
                         .lastName("試練").firstName("主催副管理者").displayName("主催副管理者").isSearchable(false)
                         .status(UserEntity.UserStatus.ACTIVE).locale("ja").timezone("Asia/Tokyo").build()).getId();
@@ -1048,14 +1047,6 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
                 jdbc.update("DELETE FROM shared_folders WHERE parent_id IN (" + idList(owned2317) + ")"
                         + " AND created_by IN (" + idList(allUsers2317()) + ")");
                 jdbc.update("DELETE FROM shared_folders WHERE id IN (" + idList(owned2317) + ")");
-                for (Long d : ownedDivisions2317) {
-                    jdbc.update("DELETE FROM shared_folders WHERE scope_type = 'TOURNAMENT_DIVISION' AND scope_ref_id = ?"
-                            + " AND created_by IN (" + idList(allUsers2317()) + ")", d);
-                    jdbc.update("DELETE FROM tournament_divisions WHERE id = ?", d);
-                }
-                for (UUID s : ownedSpaces2317) {
-                    jdbc.update("DELETE FROM tournament_contact_space WHERE id = UNHEX(REPLACE(?, '-', ''))", s.toString());
-                }
                 for (Long u : ownedUsers2317) {
                     jdbc.update("DELETE FROM shared_folders WHERE created_by = ?", u);
                     jdbc.update("DELETE FROM storage_acls WHERE owner_id = ?", u);
@@ -1227,11 +1218,8 @@ class TournamentScopedFileSharingOracleContractIT extends AbstractMySqlIntegrati
                 + "帰属不一致のパスは、親が K1・K8b・K11・K12 のどれでも同一の応答。親の SELECT・名前照会・INSERT 0、DB 不変")
         void ac8_認可が親の検証より先() throws Exception {
             // M-1: D2 には BULLETIN が無いので、公開時の P6 を確かめるため公開 BULLETIN を試験内で作る。
-            UUID d2Bulletin = UUID.randomUUID();
-            jdbc.update("INSERT INTO tournament_contact_space (id, scope_type, scope_id, space_kind, ref_id, is_public, "
-                    + "created_at, updated_at, deleted_at) VALUES (UNHEX(REPLACE(?, '-', '')), 'TOURNAMENT_DIVISION', ?, "
-                    + "'BULLETIN', 0, TRUE, NOW(), NOW(), NULL)", d2Bulletin.toString(), f.d2);
-            ownedSpaces2317.add(d2Bulletin);
+            // 後始末は fixture の cleanup（D2 のスペースをスコープ単位で消す）に乗る。
+            f.addContactSpace(ContactSpaceScopeType.TOURNAMENT_DIVISION, f.d2, ContactSpaceKind.BULLETIN, true);
             Map<String, Object> before = snapshot();
             long totalBefore = count("SELECT COUNT(*) FROM shared_folders");
 
