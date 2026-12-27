@@ -16,8 +16,8 @@ import TeamIncidentsPage from '~/pages/teams/[slug]/incidents.vue'
 const { api, notice, confirmAction, closeConfirm, role } = vi.hoisted(() => {
   const names = [
     'listIncidents', 'getIncident', 'reportIncident', 'updateIncident', 'deleteIncident', 'changeStatus',
-    'assignIncident', 'listAssigneeCandidates', 'getComments', 'listCategories', 'createCategory',
-    'updateCategory', 'deleteCategory',
+    'assignIncident', 'listAssigneeCandidates', 'getComments', 'getStatusHistories', 'listCategories',
+    'createCategory', 'updateCategory', 'deleteCategory',
   ] as const
   return {
     api: Object.fromEntries(names.map((n) => [n, vi.fn()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn>>,
@@ -49,7 +49,8 @@ const LANGS = ['ja', 'en', 'zh', 'ko', 'es', 'de'] as const
 const incident = {
   id: 1, scopeType: 'TEAM', scopeId: '42', categoryId: null, title: '停電', description: null, status: 'REPORTED',
   priority: 'HIGH', slaDeadline: null, isSlaBreached: false, reportedBy: 1, workflowRequestId: null,
-  createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00', assignees: [],
+  createdAt: '2026-12-01T00:00:00', updatedAt: '2026-12-01T00:00:00',
+  allowedTransitions: ['ACKNOWLEDGED', 'CLOSED'], canEdit: true, assignees: [],
 }
 const emptyPage = { data: [], meta: { page: 0, size: 20, total: 0, totalPages: 0 } }
 const candidates = [{ userId: 9, displayName: '佐藤' }, { userId: 10, displayName: '鈴木' }]
@@ -88,6 +89,7 @@ beforeEach(() => {
   api.listIncidents.mockResolvedValue(emptyPage)
   api.getIncident.mockResolvedValue({ data: incident })
   api.getComments.mockResolvedValue({ data: [] })
+  api.getStatusHistories.mockResolvedValue({ data: [] })
   api.listCategories.mockResolvedValue({ data: [] })
   api.listAssigneeCandidates.mockResolvedValue({ data: candidates })
 })
@@ -123,7 +125,8 @@ describe('報告とカテゴリ管理の出し分け', () => {
 })
 
 describe('状態', () => {
-  it('絞り込みと変更の選択肢は7状態（OPEN なし）で、6言語の訳が出る', async () => {
+  it('絞り込みと変更（BE が全部を許したとき）の選択肢は7状態（OPEN なし）で、6言語の訳が出る', async () => {
+    api.getIncident.mockResolvedValue({ data: { ...incident, allowedTransitions: STATUSES } })
     const { $i18n } = useNuxtApp()
     try {
       for (const lang of LANGS) {
