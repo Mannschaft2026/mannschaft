@@ -49,7 +49,8 @@ public class DisclosureFormTemplateService {
      * 利用可能様式の一覧を取得する。
      *
      * <p>システム提供のアクティブ様式 + 当該組織のカスタム様式を統合して返す。
-     * {@code prefectureCode} 指定時は当該都道府県および全国共通（NULL）のみに絞り込む。</p>
+     * {@code prefectureCode} 指定時は当該都道府県および全国共通（NULL）のみに絞り込む。
+     * 在籍する管理者・副管理者だけが読める（CMP-261226-1810）。</p>
      *
      * @param scopeType       スコープ種別（ORGANIZATION のみ許容、null 時は全国共通のみ返す）
      * @param scopeId         組織 ID
@@ -61,6 +62,7 @@ public class DisclosureFormTemplateService {
         validateScope(scopeType);
         if (SCOPE_ORGANIZATION.equals(scopeType) && scopeId != null) {
             scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
+            scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
         }
 
         // 1. システム提供 / 都道府県共通アクティブ様式
@@ -104,6 +106,7 @@ public class DisclosureFormTemplateService {
         validateScope(scopeType);
         if (SCOPE_ORGANIZATION.equals(scopeType) && scopeId != null) {
             scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
+            scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(userId, scopeId, SCOPE_ORGANIZATION);
         }
         DisclosureFormTemplateEntity entity = templateRepository
                 .findByIdAndDeletedAtIsNull(templateId)

@@ -158,6 +158,9 @@ public class DisclosureFormTemplateEditService {
         if (organizationId == null || templateId == null) {
             throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
         }
+        // 認可根治戦役 Wave3-B4: カスタム様式更新は ADMIN/DEPUTY_ADMIN 以上のみ許可する。
+        // 対象の検索より先に確かめ、権限の無い人に番号の有無を見せない（CMP-261226-1810）
+        accessControlService.checkAdminOrAbove(userId, organizationId, SCOPE_ORGANIZATION);
 
         DisclosureFormTemplateEntity entity = templateRepository
                 .findByIdAndDeletedAtIsNull(templateId)
@@ -165,8 +168,6 @@ public class DisclosureFormTemplateEditService {
 
         ensureCustomTemplate(entity);
         ensureSameOrganization(entity, organizationId);
-        // 認可根治戦役 Wave3-B4: カスタム様式更新は ADMIN/DEPUTY_ADMIN 以上のみ許可する
-        accessControlService.checkAdminOrAbove(userId, organizationId, SCOPE_ORGANIZATION);
 
         // 楽観的ロック検査（事前チェック。saveAndFlush でも発火するが、明示的に投げる）
         if (request.versionLock() == null) {
@@ -234,6 +235,9 @@ public class DisclosureFormTemplateEditService {
         if (organizationId == null || templateId == null) {
             throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
         }
+        // 認可根治戦役 Wave3-B4: カスタム様式削除は ADMIN/DEPUTY_ADMIN 以上のみ許可する。
+        // 対象の検索より先に確かめ、権限の無い人に番号の有無を見せない（CMP-261226-1810）
+        accessControlService.checkAdminOrAbove(userId, organizationId, SCOPE_ORGANIZATION);
 
         DisclosureFormTemplateEntity entity = templateRepository
                 .findByIdAndDeletedAtIsNull(templateId)
@@ -241,8 +245,6 @@ public class DisclosureFormTemplateEditService {
 
         ensureCustomTemplate(entity);
         ensureSameOrganization(entity, organizationId);
-        // 認可根治戦役 Wave3-B4: カスタム様式削除は ADMIN/DEPUTY_ADMIN 以上のみ許可する
-        accessControlService.checkAdminOrAbove(userId, organizationId, SCOPE_ORGANIZATION);
 
         entity.softDelete();
         templateRepository.save(entity);

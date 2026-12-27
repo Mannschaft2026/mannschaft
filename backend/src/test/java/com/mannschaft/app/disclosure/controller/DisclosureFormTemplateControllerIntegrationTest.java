@@ -76,9 +76,9 @@ class DisclosureFormTemplateControllerIntegrationTest extends AbstractDisclosure
         userId = insertUser("dft-test-" + System.nanoTime() + "@example.jp");
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
-        // 認証済ユーザは ORG_ID の MEMBER として所属させておく
-        // （本フェーズでは Service 層の権限判定はしないが、E2E 整合性のため）
+        // 様式を読めるのは在籍する管理者・副管理者だけ（CMP-261226-1810）
         MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, ORG_ID, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, ORG_ID);
         em.flush();
 
         systemTemplateId = saveSystemTemplate("MLIT_STANDARD_2024_TEST", "2024.1", null);

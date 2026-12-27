@@ -2,6 +2,7 @@ package com.mannschaft.app.disclosure.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.disclosure.DisclosureErrorCode;
 import com.mannschaft.app.disclosure.dto.DisclosureExportRequest;
 import com.mannschaft.app.disclosure.dto.DisclosureExportResponse;
@@ -192,6 +193,17 @@ class DisclosureExpiryControllerIntegrationTest extends AbstractDisclosureIntegr
         Long exportId = createExportedRecord();
         LocalDateTime newExpiresAt = LocalDateTime.now().plusDays(30);
 
+        // URL の組織の管理者でなければ、番号の有無によらず 403（CMP-261226-1810）
+        assertThatThrownBy(() -> controller.extendExpiry(
+                ORG_OTHER_ID, exportId, new ExtendExpiryRequest(newExpiresAt)))
+                .isInstanceOf(BusinessException.class)
+                .extracting("errorCode")
+                .isEqualTo(CommonErrorCode.COMMON_002);
+
+        // URL の組織に在籍する管理者なら、別組織の番号として断る
+        MembershipTestHelper.insertMembership(em, userId, ScopeType.ORGANIZATION, ORG_OTHER_ID, RoleKind.MEMBER);
+        MembershipTestHelper.insertUserRole(em, userId, "ADMIN", null, ORG_OTHER_ID);
+        em.flush();
         assertThatThrownBy(() -> controller.extendExpiry(
                 ORG_OTHER_ID, exportId, new ExtendExpiryRequest(newExpiresAt)))
                 .isInstanceOf(BusinessException.class)

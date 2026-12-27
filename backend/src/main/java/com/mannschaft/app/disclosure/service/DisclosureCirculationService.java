@@ -85,6 +85,9 @@ public class DisclosureCirculationService {
     public DisclosureCirculationStartResponse startCirculation(
             Long scopeId, Long exportId, Long userId, DisclosureCirculationStartRequest request) {
 
+        // 対象の検索・入力の検証より先に確かめ、権限の無い人に番号の有無を見せない（CMP-261226-1810）
+        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
+
         if (request == null
                 || request.recipientUserIds() == null
                 || request.recipientUserIds().isEmpty()) {
@@ -96,7 +99,6 @@ public class DisclosureCirculationService {
                 .findByIdAndDeletedAtIsNull(exportId)
                 .orElseThrow(() -> new BusinessException(DisclosureErrorCode.DISCLOSURE_001));
         ensureScope(exportEntity.getScopeType(), exportEntity.getScopeId(), scopeId);
-        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
 
         // 2. 二重起動防止
         if (exportEntity.getCirculationDocumentId() != null) {

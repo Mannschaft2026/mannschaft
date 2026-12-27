@@ -109,7 +109,7 @@ public class DisclosureExportService {
      *
      * @param scopeId       組織 ID
      * @param draftId       対象ドラフト ID
-     * @param format        出力形式（PDF/EXCEL）。Phase 1 では PDF のみが推奨
+     * @param format        出力形式（PDF/EXCEL/WORD）。{@code null} は不正な形式として DISCLOSURE_004
      * @param userId        操作者ユーザー ID
      * @param recipientNote 提出先メモ（任意）
      * @return 出力レスポンス（presigned ダウンロード URL 含む）
@@ -118,6 +118,9 @@ public class DisclosureExportService {
     public DisclosureExportResponse exportDraft(Long scopeId, Long draftId,
                                                 DisclosureOutputFormat format, Long userId,
                                                 String recipientNote, boolean allowPersonalInfo) {
+        // 認可根治戦役 Wave3-B4: Export は ADMIN/DEPUTY_ADMIN 以上のみ許可する。
+        // 対象の検索・入力の検証より先に確かめ、権限の無い人に番号の有無を見せない（CMP-261226-1810）
+        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
         if (format == null) {
             throw new BusinessException(DisclosureErrorCode.DISCLOSURE_004);
         }
@@ -125,8 +128,6 @@ public class DisclosureExportService {
         // 1. ドラフトとテンプレート取得
         DisclosureFormDraftEntity draft = draftService.findDraftOrThrow(draftId);
         validationService.ensureScope(draft.getScopeType(), draft.getScopeId(), scopeId);
-        // 認可根治戦役 Wave3-B4: Export は ADMIN/DEPUTY_ADMIN 以上のみ許可する
-        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
 
         DisclosureFormTemplateEntity template = templateService.getEntityOrThrow(draft.getTemplateId());
 
@@ -248,7 +249,7 @@ public class DisclosureExportService {
      * スコープ別の出力履歴一覧を取得する。
      */
     public Page<DisclosureExportResponse> listExports(Long scopeId, Long userId, Pageable pageable) {
-        draftService.checkScopeContentAccess(userId, scopeId);
+        draftService.checkScopeAdminContentAccess(userId, scopeId);
         Pageable safePageable = pageable != null ? pageable : PageRequest.of(0, 20);
         return exportRepository
                 .findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByCreatedAtDesc(
@@ -260,9 +261,9 @@ public class DisclosureExportService {
      * 出力履歴詳細を取得する。
      */
     public DisclosureExportResponse getExport(Long scopeId, Long userId, Long exportId) {
+        draftService.checkScopeAdminContentAccess(userId, scopeId);
         DisclosureExportEntity entity = findExportOrThrow(exportId);
         validationService.ensureScope(entity.getScopeType(), entity.getScopeId(), scopeId);
-        draftService.checkScopeContentAccess(userId, scopeId);
         return DisclosureExportResponse.fromHistory(entity, deserializeIds(entity.getReferencedPackageIds()));
     }
 
@@ -284,10 +285,10 @@ public class DisclosureExportService {
      * {@code circulation_document_id} が NULL の場合（電子印鑑なし出力）は SHA-256 のみ検証。</p>
      */
     public DisclosureExportResponse generateDownloadUrl(Long scopeId, Long userId, Long exportId) {
-        DisclosureExportEntity entity = findExportOrThrow(exportId);
-        validationService.ensureScope(entity.getScopeType(), entity.getScopeId(), scopeId);
         // 認可根治戦役 Wave3-B4: 実ファイルダウンロードは Export と同格の ADMIN/DEPUTY_ADMIN 以上のみ許可する
         accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
+        DisclosureExportEntity entity = findExportOrThrow(exportId);
+        validationService.ensureScope(entity.getScopeType(), entity.getScopeId(), scopeId);
 
         SharedFileEntity sharedFile = storageService.findSharedFileOrThrow(entity.getSharedFileId());
 
@@ -413,6 +414,8 @@ public class DisclosureExportService {
     @Transactional
     public DisclosureExportResponse extendExpiry(Long scopeId, Long userId, Long exportId,
                                                  LocalDateTime newExpiresAt) {
+        // 認可根治戦役 Wave3-B4: 期限延長は ADMIN/DEPUTY_ADMIN 以上のみ許可する（設計書 §5.7）
+        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
         if (newExpiresAt == null) {
             throw new BusinessException(DisclosureErrorCode.DISCLOSURE_011);
         }
@@ -429,8 +432,6 @@ public class DisclosureExportService {
 
         DisclosureExportEntity entity = findExportOrThrow(exportId);
         validationService.ensureScope(entity.getScopeType(), entity.getScopeId(), scopeId);
-        // 認可根治戦役 Wave3-B4: 期限延長は ADMIN のみ許可する（設計書 §5.7）
-        accessControlService.checkAdminOrAbove(userId, scopeId, SCOPE_ORGANIZATION);
 
         entity.extendExpiresAt(newExpiresAt);
         DisclosureExportEntity saved = exportRepository.save(entity);
