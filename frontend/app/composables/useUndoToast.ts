@@ -1,16 +1,7 @@
 import { useToast } from 'primevue/usetoast'
 
-/**
- * PrimeVue の {@code ToastMessageOptions} は任意プロパティを実行時に保持して
- * {@code #message} スロットへ渡すが、型定義には {@code data} フィールドが無いため
- * ここで型拡張して結線する（{@code any} は使わず {@code unknown} で受ける）。
- */
-declare module 'primevue/toast' {
-  interface ToastMessageOptions {
-    /** カスタムペイロード（Undo Toast では {@link UndoToastData}）。#message スロットで参照する */
-    data?: unknown
-  }
-}
+// PrimeVue の ToastMessageOptions への data フィールドの型拡張は app/types/primevue-toast.d.ts にある
+// （declare module は .d.ts に置く: CMP-261224-2242）。
 
 /**
  * ADHD フレンドリー UX 基盤: 「元に戻す」ボタン付き Toast composable。

@@ -7,10 +7,22 @@
 ### 正式 v3 検証の現在地
 
 恐竜牧場の担当 4 spec は 808 件通過、担当差分 32 TS/Vue files の ESLint は通過。
-全体 `nuxt typecheck` は 4096 MiB の heap 上限で OOM / exit 1 となり、型検査は未通過。
+当時は全体 `nuxt typecheck` が heap 上限で OOM となり型検査は未通過だった。現在の型検査は下の「型検査」の分割方式で流す。
 固定 Unicode 17 境界は `unicode-segmenter=0.17.3` と共有公式 fixture で検証し、native Intl fallback を使わない。
 検証 head/UTC/exit と実機・素材・生成 DTO・Settings/locale 登録の残件は `docs/ranch-phase1-worker-report.md` を参照。
 本番 64 mapping/assets と診断 master の承認・実 API の検分が揃うまで有効化しない。
+
+## 型検査
+
+型検査は分割して別プロセスで流す（全体を1つの `vue-tsc` で検査すると 8192MB の上限に届くため）。方式・閾値・分割数の増やし方は [コーディング規約](FRONTEND_CODING_CONVENTION.md) §10。
+
+```bash
+npm run typecheck                        # nuxt prepare → 番人 → 全分割を順に
+TYPECHECK_JOBS=2 npm run typecheck       # 2分割ずつ並列（1分割あたり最大約 6GB の RSS を使うので、空きメモリに合わせる）
+npm run typecheck:shard -- unit-2        # 指定の分割だけ（カンマ区切りで複数可。分割名は app-1 / unit-1..3 / e2e）
+npm run typecheck:guard                  # 分割 tsconfig の生成と番人だけ
+npm run typecheck:full                   # 分割しない nuxt typecheck（大メモリ機での比較専用。CI では使わない）
+```
 
 ## 予定の代理出席設定
 

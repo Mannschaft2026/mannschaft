@@ -8,7 +8,8 @@
       "re_reviews": "Awaiting re-review",
       "re_reviews_empty": "No re-reviews to handle",
       "unflag_requests": "Flag removal requests",
-      "unflag_requests_empty": "No requests to handle"
+      "unflag_requests_empty": "No requests to handle",
+      "menu": "Administration menu"
     },
     "moderation": {
       "title": "Moderation status",
