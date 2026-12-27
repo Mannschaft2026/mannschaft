@@ -1,40 +1,14 @@
 <script setup lang="ts">
-import type { DwellingUnit } from '~/types/resident'
-
 definePageMeta({ layout: 'team', middleware: 'auth' })
 const { t } = useI18n()
 const route = useRoute()
 const teamSlug = String(route.params.slug)
 const { state: gateState, error: gateError, load: reloadGate, onOk: onGateOk } = useTeamAccessGate(teamSlug)
-const { getUnits } = useResidentApi()
-const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
-const units = ref<DwellingUnit[]>([])
-const loading = ref(true)
-const loadFailed = ref(false)
+// 管理者・副管理者と確定するまで、居室の一覧を読み込まない
+const { accessState, accessError, loadAccess, units, unitsLoading, unitsError, loadUnits } = useDwellingUnitRegistry('team', teamSlug)
 const createDialogVisible = ref(false)
 
-async function load() {
-  loading.value = true
-  loadFailed.value = false
-  try {
-    const res = await getUnits('team', teamSlug)
-    units.value = res.data ?? []
-  } catch {
-    units.value = []
-    loadFailed.value = true
-  } finally {
-    loading.value = false
-  }
-}
-
-async function onCreated() {
-  await load()
-}
-
-onGateOk(async () => {
-  await loadPermissions()
-  await load()
-})
+onGateOk(loadAccess)
 </script>
 
 <template>
@@ -49,15 +23,35 @@ onGateOk(async () => {
     <div class="mb-4 flex items-center justify-between">
       <PageHeader :title="t('property.residents.title')" />
       <Button
-        v-if="isAdminOrDeputy"
+        v-if="accessState === 'allowed'"
         :label="t('property.residents.create')"
         icon="pi pi-plus"
         data-testid="dwelling-unit-create-button"
         @click="createDialogVisible = true"
       />
     </div>
-    <PageLoading v-if="loading" size="40px" />
-    <DashboardErrorState v-else-if="loadFailed" testid="dwelling-units-error-state" @retry="load" />
+    <PageLoading
+      v-if="accessState === 'loading' || accessState === 'outsider' || unitsLoading"
+      size="40px"
+      data-testid="residents-loading"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'error'"
+      :error="accessError ?? undefined"
+      testid="residents-access-error"
+      @retry="loadAccess"
+    />
+    <DashboardErrorState
+      v-else-if="accessState === 'denied'"
+      kind="forbidden"
+      testid="residents-access-denied"
+    />
+    <DashboardErrorState
+      v-else-if="unitsError"
+      :error="unitsError"
+      testid="dwelling-units-error-state"
+      @retry="loadUnits"
+    />
     <div v-else-if="units.length > 0" class="flex flex-col gap-2">
       <SectionCard v-for="u in units" :key="u.id" class="flex items-center gap-4">
         <div
@@ -87,11 +81,11 @@ onGateOk(async () => {
     </div>
     <DashboardEmptyState v-else icon="pi pi-building" :message="t('property.residents.empty')" />
     <DwellingUnitCreateDialog
-      v-if="isAdminOrDeputy"
+      v-if="accessState === 'allowed'"
       v-model:visible="createDialogVisible"
       scope-type="team"
       :scope-id="teamSlug"
-      @created="onCreated"
+      @created="loadUnits"
     />
   </div>
     </template>

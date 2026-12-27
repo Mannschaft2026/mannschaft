@@ -41,19 +41,43 @@ public class ResidentRegistryService {
     private final AccessControlService accessControlService;
 
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final OwnUnitAccessGuard ownUnitAccessGuard;
 
     /**
-     * 居室の居住者一覧を取得する。
-     * 認可: 居室が実在するスコープ（entity由来）のメンバーのみ閲覧可能。
+     * チームの居室の居住者一覧を取得する。
+     * 認可: 指定チームの ADMIN/DEPUTY_ADMIN は退去者を含む全項目、自室の会員は現居住者の限られた項目。他は 403。
      */
-    public List<ResidentResponse> listByUnit(Long actorUserId, Long unitId) {
-        DwellingUnitEntity unit = dwellingUnitRepository.findById(unitId)
-                .orElseThrow(() -> new BusinessException(ResidentErrorCode.DWELLING_UNIT_NOT_FOUND));
-        scopeContentAccessGate.checkScopeContentAccess(actorUserId, unit.resolveScopeId(), unit.getScopeType());
+    public List<ResidentResponse> listByTeamUnit(Long actorUserId, Long teamId, Long unitId) {
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
+        return listVisibleResidents(actorUserId, teamId, "TEAM",
+                dwellingUnitRepository.findByIdAndTeamId(unitId, teamId));
+    }
 
-        List<ResidentRegistryEntity> entities =
-                residentRepository.findByDwellingUnitIdOrderByIsPrimaryDescMoveInDateAsc(unitId);
-        return residentMapper.toResidentResponseList(entities);
+    /**
+     * 組織の居室の居住者一覧を取得する。
+     * 認可: 指定組織の ADMIN/DEPUTY_ADMIN は退去者を含む全項目、自室の会員は現居住者の限られた項目。他は 403。
+     */
+    public List<ResidentResponse> listByOrganizationUnit(Long actorUserId, Long orgId, Long unitId) {
+        scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
+        return listVisibleResidents(actorUserId, orgId, "ORGANIZATION",
+                dwellingUnitRepository.findByIdAndOrganizationId(unitId, orgId));
+    }
+
+    /** 在籍を確かめた後の、対象のスコープ・役割の判定と項目の絞り込み（F09.1 §2「閲覧できる範囲」）。 */
+    private List<ResidentResponse> listVisibleResidents(Long actorUserId, Long scopeId, String scopeType,
+                                                        Optional<DwellingUnitEntity> unitInScope) {
+        Long unitId = unitInScope
+                .orElseThrow(() -> new BusinessException(ResidentErrorCode.DWELLING_UNIT_NOT_FOUND)).getId();
+        if (scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, scopeId, scopeType)) {
+            return residentMapper.toResidentResponseList(
+                    residentRepository.findByDwellingUnitIdOrderByIsPrimaryDescMoveInDateAsc(unitId));
+        }
+        ownUnitAccessGuard.checkOwnUnit(actorUserId, scopeId, scopeType, unitId);
+        return residentRepository.findByDwellingUnitIdAndMoveOutDateIsNullOrderByIdAsc(unitId).stream()
+                .map(resident -> actorUserId.equals(resident.getUserId())
+                        ? residentMapper.toOwnResidentResponseForMember(resident)
+                        : residentMapper.toCohabitantResponseForMember(resident))
+                .toList();
     }
 
     /**
@@ -181,23 +205,23 @@ public class ResidentRegistryService {
     }
 
     /**
-     * ユーザーの自室情報を取得する。
+     * ユーザーの自室情報を取得する（管理者用の備考は返さない）。
      */
     public DwellingUnitResponse getMyUnit(Long userId) {
         ResidentRegistryEntity resident = residentRepository.findActiveByUserId(userId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.MY_UNIT_NOT_FOUND));
         DwellingUnitEntity unit = dwellingUnitRepository.findById(resident.getDwellingUnitId())
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.DWELLING_UNIT_NOT_FOUND));
-        return residentMapper.toDwellingUnitResponse(unit);
+        return residentMapper.toDwellingUnitResponseWithoutNotes(unit);
     }
 
     /**
-     * ユーザーの居住者情報を取得する。
+     * ユーザーの居住者情報を取得する（本人の連絡先は返し、管理者用の備考は返さない）。
      */
     public ResidentResponse getMyResidentInfo(Long userId) {
         ResidentRegistryEntity entity = residentRepository.findActiveByUserId(userId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.RESIDENT_NOT_FOUND));
-        return residentMapper.toResidentResponse(entity);
+        return residentMapper.toResidentResponseWithoutNotes(entity);
     }
 
     /**

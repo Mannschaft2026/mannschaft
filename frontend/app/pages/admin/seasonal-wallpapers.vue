@@ -178,6 +178,8 @@ async function remove(item: WallpaperResponse) {
     await load()
   } catch {
     showError(t('admin_catalog.seasonal_wallpapers.delete_failed'))
+    // 他の人が先に消した場合などに一覧を実際の状態へ合わせる
+    await load()
   }
 }
 
