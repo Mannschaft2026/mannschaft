@@ -3,7 +3,8 @@
  *
  * 排他のロック（対象ごと。`useViewWriteOperations`）とは別に、作った内容ごとに持つ。別の作成の成功・拒否・結果不明で
  * 消えない。消えるのは次の場合だけ。
- * - その内容が、送った後に取得した一覧で確認できた（送る前から一覧にあったグループは数えない）。
+ * - その内容が、送った後に取得した一覧で確認できた（送る前から一覧にあったグループは数えない）。一覧の 1 グループ
+ *   （ID）で解消できる記録は 1 件だけで、古い記録から対応付ける。応答で作成できたと分かったグループは対応付けない。
  * - 利用者がその記録を消した。
  * - 利用者のセッションが終わった（ログアウト・強制ログアウト・別の利用者への切替。`useAuthStore`）。記録は
  *   その利用者のもので、前の利用者の応答が後から届いても作り直さない。
@@ -70,8 +71,14 @@ function removeWhere(matches: (record: UnknownCreation) => boolean): void {
   }
 }
 export const dismissUnknownCreation = (id: number): void => removeWhere(record => record.id === id)
+/** 記録の解消に使った、または確定した作成でできたグループの ID。二度は対応付けない。 */
+const claimedGroupIds = new Set<number>()
+export const claimCreatedGroup = (groupId: number): void => {
+  claimedGroupIds.add(groupId)
+}
 export function clearUnknownCreations(): void {
   session++
+  claimedGroupIds.clear()
   removeWhere(() => true)
 }
 
@@ -84,9 +91,18 @@ function isCreated(record: UnknownCreation, group: ListedGroup): boolean {
 
 /** 画面が採用した一覧（`started` に取得を始めた）で、作られたと確認できた記録を解消する。 */
 export function confirmUnknownCreations(scopes: readonly string[], started: number, groups: readonly ListedGroup[]): void {
+  const listed = [...groups].sort((a, b) => a.id - b.id)
+  // 記録は古い順に並んでいる。先に対応付けを決めてから解消する。
+  const confirmed = new Set<UnknownCreation>()
+  for (const record of records) {
+    if (started <= record.tick || !record.lists.some(scope => scopes.includes(scope))) continue
+    const group = listed.find(item => !claimedGroupIds.has(item.id) && isCreated(record, item))
+    if (!group) continue
+    claimedGroupIds.add(group.id)
+    confirmed.add(record)
+  }
   removeWhere((record) => {
-    if (started <= record.tick || !record.lists.some(scope => scopes.includes(scope))) return false
-    if (!groups.some(group => isCreated(record, group))) return false
+    if (!confirmed.has(record)) return false
     record.confirmed = true
     return true
   })

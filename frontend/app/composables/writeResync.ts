@@ -43,6 +43,16 @@ export const WRITE_RESYNC: Readonly<Record<PermissionWrite['kind'], Resync>> = {
   assignmentAdd: { groupLists: true, memberRows: 'row' },
 }
 
+/** グループを新しく作る書き込みか（応答の `data.id` が作ったグループ）。 */
+export const WRITE_CREATES: Readonly<Record<PermissionWrite['kind'], boolean>> = {
+  groupCreate: true,
+  groupDuplicate: true,
+  groupUpdate: false,
+  groupDelete: false,
+  assignmentReplace: false,
+  assignmentAdd: false,
+}
+
 /** 作成・複製（送り直すと重複ができる書き込み。`unknownCreations`）の結果が分からないときの案内。 */
 export const UNKNOWN_OUTCOME_KEYS = {
   groupCreate: 'teamAffiliations.unknown_outcome.create',

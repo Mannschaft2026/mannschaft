@@ -29,8 +29,8 @@
  */
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { beginMemberRowWrite, beginMemberScopeWrite, memberWriteBusy, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
-import { WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
-import { clearUnknownCreations, confirmUnknownCreations, dismissUnknownCreation, recordUnknownCreation, unknownCreationSession, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
+import { WRITE_CREATES, WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
+import { claimCreatedGroup, clearUnknownCreations, confirmUnknownCreations, dismissUnknownCreation, recordUnknownCreation, unknownCreationSession, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import type { StaleKind } from '~/utils/classifyStaleBaseline'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
@@ -910,7 +910,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
       sentTick = loadTick
       const writing = request.write()
       track(writing)
-      await writing
+      const response = await writing as { data?: { id?: unknown } } | null | undefined
+      // 作成・複製でできたグループは、結果が分からない別の作成の確認に使わない。
+      const createdId = response?.data?.id
+      if (WRITE_CREATES[request.effect.kind] && typeof createdId === 'number') claimCreatedGroup(createdId)
       advance('settled')
       members(true)
     }

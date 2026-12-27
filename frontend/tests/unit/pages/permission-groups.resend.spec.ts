@@ -9,6 +9,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import TeamPermissionGroupsPage from '~/pages/teams/[slug]/permission-groups.vue'
 import OrgPermissionGroupsPage from '~/pages/organizations/[slug]/permission-groups.vue'
 import AdminPermissionGroupsPage from '~/pages/admin/permission-groups.vue'
+import { recordUnknownCreation, unknownCreationSession } from '~/composables/unknownCreations'
 import { resetViewWriteLocks } from '~/composables/useViewWriteOperations'
 import { primeStubs } from '../components/organization/member-teams/stubs'
 import type { FakeRequest } from '../helpers/extendedScopeApi'
@@ -367,6 +368,82 @@ describe.each(PAGES)('%sの画面: 記録は、その利用者のセッション
     const back = await mountPage(page)
     await fillCreate(back)
     expect(records(back)).toHaveLength(1)
+  })
+})
+
+const permission = (name: string) => useNuxtApp().$i18n.t(`teamAffiliations.permission_names.${name}`)
+const memberRole = () => useNuxtApp().$i18n.t('teamAffiliations.group_form.target_role_member')
+
+describe.each(PAGES)('%sの画面: 記録は 1 件ずつ', (_, page) => {
+  /** 同じ内容を 2 回送り、どちらも結果が分からない。 */
+  async function twice(w: Page) {
+    await failBeforeApplied(w)
+    await allow(w)
+    server.rejectOnce = [503, 'COMMON_999']
+    await save(w)
+  }
+
+  it('同じ内容の記録が 2 件で、一致するグループが 1 件なら、1 件だけ解消する', async () => {
+    const w = await mountPage(page)
+    await twice(w)
+    expect(records(w)).toHaveLength(2)
+    applyLate()
+    await reload(w)
+    // 入力が送った内容のままなので、作成できたと示す。もう 1 件は残る。
+    expect(find(w, 'pf-saved').exists()).toBe(true)
+    await reload(w)
+    await reopen(w)
+    expect(records(w)).toHaveLength(1)
+  })
+
+  it('確定した作成でできたグループでは、前の記録を解消しない', async () => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    await allow(w)
+    await save(w)
+    await reopen(w)
+    expect(records(w)).toHaveLength(1)
+  })
+
+  it('内容の違う記録は、それぞれの対象ロールと権限を示し、選んだ 1 件だけ消す', async () => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    await allow(w)
+    await w.find('[data-testid="pf-perm-2"]').setValue(false)
+    await w.find('[data-testid="pf-perm-4"]').setValue(true)
+    await settle()
+    server.rejectOnce = [503, 'COMMON_999']
+    await save(w)
+    const [first, second] = records(w)
+    expect(first).toContain(permission('MANAGE_SCHEDULES'))
+    expect(second).not.toContain(permission('MANAGE_SCHEDULES'))
+    for (const record of [first, second]) {
+      expect(record).toContain(memberRole())
+      expect(record).toContain(i18n('unknown_outcome.record_unconfirmed'))
+    }
+    await w.findAll('[data-testid="pf-unknown-dismiss"]')[1]!.trigger('click')
+    await settle()
+    expect(records(w)).toHaveLength(1)
+    expect(records(w)[0]).toContain(permission('MANAGE_SCHEDULES'))
+  })
+})
+
+describe.each([
+  ['open', 'OPEN', true],
+  ['closed', 'CLOSED', false],
+] as const)('記録の権限の表示（開閉 %s）', (_, view, shown) => {
+  it('範囲外の権限の名前は、開放が確かめられたときだけ出す', async () => {
+    server.view = view
+    const w = await mountPage(PAGES[0][1])
+    recordUnknownCreation({
+      kind: 'groupCreate', scope: 'team:77', lists: ['team#77:groups'], tick: 0, name: '記録', targetRole: 'MEMBER',
+      permissions: ['MANAGE_FILES', 'BUDGET_VIEW', 'MANAGE_SCHEDULES'], knownIds: null,
+    }, unknownCreationSession())
+    await fillCreate(w)
+    const text = records(w)[0]!
+    expect(text).toContain(permission('MANAGE_SCHEDULES'))
+    expect(text.includes(permission('MANAGE_FILES'))).toBe(shown)
+    expect(text.includes(permission('BUDGET_VIEW'))).toBe(shown)
   })
 })
 

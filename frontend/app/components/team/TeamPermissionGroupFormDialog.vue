@@ -805,17 +805,17 @@ function submitByClick(event?: Event) {
             <Message severity="warn">
               {{ t(UNKNOWN_OUTCOME_KEYS.groupCreate) }}
             </Message>
-            <div v-for="record in unknownRecords" :key="record.id" class="flex items-center justify-between gap-2" data-testid="pf-unknown-record">
-              <span>{{ t('teamAffiliations.unknown_outcome.record', { name: record.name }) }}</span>
-              <Button
-                :label="t('teamAffiliations.unknown_outcome.dismiss')"
-                size="small"
-                text
-                :disabled="saving"
-                data-testid="pf-unknown-dismiss"
-                @click="writes.dismissUnknownCreation(record.id)"
-              />
-            </div>
+            <UnknownCreationRecord
+              v-for="record in unknownRecords"
+              :key="record.id"
+              :record="record"
+              :view="groupsView ?? null"
+              :label="t('teamAffiliations.unknown_outcome.record', { name: record.name })"
+              dismiss-testid="pf-unknown-dismiss"
+              :disabled="saving"
+              data-testid="pf-unknown-record"
+              @dismiss="writes.dismissUnknownCreation(record.id)"
+            />
             <template v-if="sameNameGroups.length > 0">
               <p>{{ t('teamAffiliations.unknown_outcome.same_name') }}</p>
               <PermissionGroupContent v-for="item in sameNameGroups" :key="item.id" :group="item" :view="groupsView ?? null" />

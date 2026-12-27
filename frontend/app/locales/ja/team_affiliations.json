@@ -9,7 +9,8 @@
       "record": "「{name}」の作成",
       "dismiss": "一覧を確認したので、この記録を消す",
       "duplicate_record": "「{name}」が作成されたかどうか分かりません",
-      "confirmed": "先ほどの「{name}」は作成されていました。"
+      "confirmed": "先ほどの「{name}」は作成されていました。",
+      "record_unconfirmed": "一覧ではまだ確認できていません"
     },
     "title": "所属組織の管理",
     "discover": "加盟先の組織を探す",

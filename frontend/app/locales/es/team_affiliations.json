@@ -9,7 +9,8 @@
       "record": "Creación de «{name}»",
       "dismiss": "He revisado la lista; quitar este registro",
       "duplicate_record": "No sabemos si «{name}» se ha creado.",
-      "confirmed": "«{name}», enviado antes, sí se creó."
+      "confirmed": "«{name}», enviado antes, sí se creó.",
+      "record_unconfirmed": "Aún no confirmado en la lista"
     },
     "title": "Gestión de organizaciones",
     "discover": "Buscar organizaciones a las que unirse",

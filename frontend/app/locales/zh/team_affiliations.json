@@ -9,7 +9,8 @@
       "record": "创建“{name}”",
       "dismiss": "已确认列表，删除此记录",
       "duplicate_record": "无法确认“{name}”是否已创建。",
-      "confirmed": "之前的“{name}”已创建成功。"
+      "confirmed": "之前的“{name}”已创建成功。",
+      "record_unconfirmed": "尚未在列表中确认"
     },
     "title": "所属组织管理",
     "discover": "寻找可加入的组织",

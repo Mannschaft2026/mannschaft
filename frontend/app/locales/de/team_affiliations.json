@@ -9,7 +9,8 @@
       "record": "Erstellen von „{name}“",
       "dismiss": "Liste geprüft, diesen Eintrag entfernen",
       "duplicate_record": "Es ist unklar, ob „{name}“ erstellt wurde.",
-      "confirmed": "Das zuvor gesendete „{name}“ wurde erstellt."
+      "confirmed": "Das zuvor gesendete „{name}“ wurde erstellt.",
+      "record_unconfirmed": "Noch nicht in der Liste bestätigt"
     },
     "title": "Zugehörige Organisationen verwalten",
     "discover": "Organisationen zum Beitreten finden",

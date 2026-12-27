@@ -772,16 +772,13 @@ whenAdminGuardReady(ready, () => {
         {{ t('adminConsole.permissionGroups.adminOnlyNotice') }}
       </Message>
       <Message v-for="record in duplicateRecords" :key="record.id" severity="warn" data-testid="admin-pg-duplicate-unknown">
-        <div class="flex items-center justify-between gap-2">
-          <span>{{ t('teamAffiliations.unknown_outcome.duplicate_record', { name: record.name }) }}</span>
-          <Button
-            :label="t('teamAffiliations.unknown_outcome.dismiss')"
-            size="small"
-            text
-            data-testid="admin-pg-duplicate-unknown-dismiss"
-            @click="writes.dismissUnknownCreation(record.id)"
-          />
-        </div>
+        <UnknownCreationRecord
+          :record="record"
+          :view="view"
+          :label="t('teamAffiliations.unknown_outcome.duplicate_record', { name: record.name })"
+          dismiss-testid="admin-pg-duplicate-unknown-dismiss"
+          @dismiss="writes.dismissUnknownCreation(record.id)"
+        />
       </Message>
       <DataTable :value="groups" striped-rows data-key="id">
         <template #empty>

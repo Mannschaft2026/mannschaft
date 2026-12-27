@@ -188,7 +188,10 @@ export function createPermissionGroupServer() {
           const [, groupId, userId] = added.map(Number)
           server.assignments[userId!] = [...new Set([...(server.assignments[userId!] ?? []), groupId!])].sort((a, b) => a - b)
         }
+        /** 作成・複製で追加したグループ（応答で ID を返す）。 */
+        let created: { id: number } | null = null
         if (method === 'POST' && /\/permission-groups$/.test(url)) {
+          created = { id: server.stored.length + 1 }
           const body = options?.body as { name: string, targetRole: string, permissionIds: number[] }
           server.stored.push({
             id: server.stored.length + 1,
@@ -200,6 +203,7 @@ export function createPermissionGroupServer() {
         const copied = server.duplicateApplies && url.match(/\/permission-groups\/(\d+)\/duplicate$/)
         if (copied) {
           const source = server.stored.find(g => g.id === Number(copied[1]))!
+          created = { id: server.stored.length + 1 }
           server.stored.push({ ...source, id: server.stored.length + 1, name: `${source.name} (コピー)` })
         }
         // 削除は保存内容と割当から外す。
@@ -221,7 +225,7 @@ export function createPermissionGroupServer() {
           server.applyThenFail = null
           throw failure(status)
         }
-        return { data: null }
+        return { data: created }
       }
       // 管理画面の操作可否の確認（CMP-261211-1354）。一覧の GET には数えない。
       if (url.endsWith('/me/permissions')) {

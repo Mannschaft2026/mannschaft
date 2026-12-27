@@ -9,7 +9,8 @@
       "record": "Creating \"{name}\"",
       "dismiss": "I checked the list; remove this record",
       "duplicate_record": "We could not tell whether \"{name}\" was created.",
-      "confirmed": "\"{name}\", sent earlier, was created."
+      "confirmed": "\"{name}\", sent earlier, was created.",
+      "record_unconfirmed": "Not yet confirmed in the list"
     },
     "title": "Affiliated organizations",
     "discover": "Find organizations to join",
