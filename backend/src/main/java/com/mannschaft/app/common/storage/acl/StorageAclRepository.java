@@ -52,6 +52,25 @@ public interface StorageAclRepository extends JpaRepository<StorageAclEntity, UU
                      @Param("bindingType") String bindingType,
                      @Param("bindingKey") String bindingKey);
 
+    /**
+     * ストレージパス移行で、添付そのものに束縛された ACL のキーを付け替える。状態や期限は変えない。
+     * 同じ旧キーでも別の添付に束縛された ACL・束縛の無い ACL は、持ち主側が開けなくなるため動かさない。
+     * native SQL なのは、キーと binding を MySQL の BINARY で厳密照合する（大文字小文字を区別する）ため。
+     */
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE storage_acls
+               SET file_key = :newKey, updated_at = UTC_TIMESTAMP()
+             WHERE file_key = :oldKey AND BINARY file_key = BINARY :oldKey
+               AND acl_mode = 'CONTENT_BOUND'
+               AND BINARY attachment_binding_type = BINARY :bindingType
+               AND BINARY attachment_binding_key IN (:bindingKeys)
+            """, nativeQuery = true)
+    int moveFileKey(@Param("oldKey") String oldKey,
+                    @Param("newKey") String newKey,
+                    @Param("bindingType") String bindingType,
+                    @Param("bindingKeys") Collection<String> bindingKeys);
+
     /** 添付そのものに束縛された ACL だけを失効させる。親やスコープ単位では解放しない。 */
     @Modifying(flushAutomatically = true)
     @Query(value = """

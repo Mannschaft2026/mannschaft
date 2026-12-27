@@ -21,6 +21,7 @@ const selectedTemplateId = ref<number | null>(null)
 const submissionListRef = ref<{ refresh: () => void } | null>(null)
 /** 取得失敗は「フォームなし」ではない。空状態へフォールバックせずエラー状態を出す。 */
 const loadFailed = ref(false)
+const loadError = ref<unknown>(null)
 
 async function loadPublishedTemplates() {
   loading.value = true
@@ -28,8 +29,9 @@ async function loadPublishedTemplates() {
   try {
     const res = await formApi.listTemplates('team', teamSlug, { status: 'PUBLISHED', size: 100 })
     templates.value = res.data
-  } catch {
+  } catch (error) {
     templates.value = []
+    loadError.value = error
     loadFailed.value = true
   } finally {
     loading.value = false
@@ -60,10 +62,10 @@ onGateOk(async () => {
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
       <div>
-        <div class="mb-4 flex items-center justify-between">
-          <PageHeader title="フォーム" />
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <PageHeader :title="$t('forms.title')" />
           <NuxtLink :to="`/teams/${teamSlug}/forms/templates`">
-            <Button label="テンプレート管理" icon="pi pi-cog" outlined />
+            <Button :label="$t('forms.manage_templates')" icon="pi pi-cog" outlined />
           </NuxtLink>
         </div>
 
@@ -88,14 +90,9 @@ onGateOk(async () => {
             </template>
             <template #content>
               <p v-if="tpl.content?.description" class="mb-2 text-sm text-surface-500">{{ tpl.content.description }}</p>
-              <div class="flex items-center justify-between text-xs text-surface-400">
-                <span
-                  >提出数: {{ tpl.stats?.submissionCount
-                  }}<span v-if="tpl.stats?.targetCount"> / {{ tpl.stats.targetCount }}</span></span
-                >
-                <span v-if="tpl.timeline?.deadline"
-                  >期限: {{ formatDate(tpl.timeline.deadline) }}</span
-                >
+              <div class="flex flex-wrap items-center justify-between gap-x-2 text-xs text-surface-400">
+                <span>{{ tpl.stats?.targetCount ? $t('forms.submission_count_target', { count: tpl.stats.submissionCount, target: tpl.stats.targetCount }) : $t('forms.submission_count', { count: tpl.stats?.submissionCount }) }}</span>
+                <span v-if="tpl.timeline?.deadline">{{ $t('forms.deadline_value', { date: formatDate(tpl.timeline.deadline) }) }}</span>
               </div>
             </template>
           </Card>
@@ -103,14 +100,16 @@ onGateOk(async () => {
 
         <DashboardErrorState
           v-else-if="loadFailed"
+          :error="loadError"
+          :show-retry="true"
           testid="forms-list-error-state"
           @retry="loadPublishedTemplates"
         />
 
-        <DashboardEmptyState v-else icon="pi pi-file-edit" message="公開中のフォームはありません" />
+        <DashboardEmptyState v-else icon="pi pi-file-edit" :message="$t('forms.empty')" />
 
         <!-- 自分の提出一覧 -->
-        <h2 class="mb-3 text-lg font-bold">自分の提出</h2>
+        <h2 class="mb-3 text-lg font-bold">{{ $t('forms.my_submissions') }}</h2>
         <FormSubmissionList
           ref="submissionListRef"
           scope-type="team"

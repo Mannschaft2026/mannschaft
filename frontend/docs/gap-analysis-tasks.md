@@ -19,7 +19,7 @@
 |--------|--------|------|
 | `app/pages/teams/[id]/anniversaries.vue` | 記念日管理 | チームの記念日（設立記念等）を登録・リマインド通知。年次繰り返し対応 |
 | `app/pages/teams/[id]/coin-toss.vue` | コイントス・抽選ツール | コイン/サイコロ/カスタム選択肢の3モード。結果をチャットに共有可能 |
-| `app/pages/teams/[id]/duties.vue` | 当番ローテーション管理 | 日次/週次/月次の当番ローテーション。メンバー割り当て・有効/無効切替 |
+| `app/pages/teams/[id]/duties.vue` | 当番ローテーション管理 | 日次/週次の当番ローテーション。メンバー割り当て・有効/無効切替 |
 | `app/pages/teams/[id]/presence.vue` | 在席管理 | メンバーの外出/帰着ステータス追跡。行き先・帰着予定時刻・履歴・統計 |
 | `app/pages/teams/[id]/shopping-lists.vue` | 買い物リスト | 複数リスト管理、テンプレート、チェックボックス、数量・メモ、アーカイブ |
 

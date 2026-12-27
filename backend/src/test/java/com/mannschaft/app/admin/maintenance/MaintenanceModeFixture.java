@@ -8,6 +8,7 @@ import com.mannschaft.app.admin.repository.AdminMaintenanceScheduleRepository;
 import com.mannschaft.app.admin.service.MaintenanceModeStateHolder;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import org.springframework.context.ApplicationContext;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.time.Duration;
@@ -16,6 +17,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 稼働モードの試練の共通部品（CMP-261224-2207）。
@@ -31,12 +34,14 @@ public final class MaintenanceModeFixture {
     private final JdbcTemplate jdbc;
     private final MaintenanceModeStateHolder holder;
     private final AdminMaintenanceScheduleRepository schedules;
+    private final StringRedisTemplate redisTemplate;
     private final List<Long> ownedSchedules = new ArrayList<>();
 
     public MaintenanceModeFixture(ApplicationContext context) {
         this.jdbc = context.getBean(JdbcTemplate.class);
         this.holder = context.getBean(MaintenanceModeStateHolder.class);
         this.schedules = context.getBean(AdminMaintenanceScheduleRepository.class);
+        this.redisTemplate = context.getBean(StringRedisTemplate.class);
     }
 
     /** そのモードで期待するエラーコード。 */
@@ -44,8 +49,17 @@ public final class MaintenanceModeFixture {
         return mode == SystemOperationMode.READ_ONLY ? READ_ONLY_CODE : MAINTENANCE_CODE;
     }
 
-    /** 正本（DB）の状態を直接置き、このサーバーに読み直させる。切替の経路には依存しない。 */
+    /**
+     * 正本（DB）の状態を直接置き、このサーバーに読み直させる。切替の経路には依存しない。
+     * 切替の経路なら上書きされる Valkey の写しは、ここでは消す（値を持つ代役・実 Valkey の構成で古い写しを読まないため）。
+     */
     public void enter(SystemOperationMode mode, Long scheduleId) {
+        redisTemplate.delete(MaintenanceModeStateHolder.VALKEY_KEY);
+        enterInDatabaseOnly(mode, scheduleId);
+    }
+
+    /** Valkey に触らずに正本だけを置く。Valkey を止めて試す場合に使う。 */
+    public void enterInDatabaseOnly(SystemOperationMode mode, Long scheduleId) {
         jdbc.update("""
                 INSERT INTO maintenance_mode_state (id, singleton_key, mode, schedule_id, message, changed_by, changed_at)
                 VALUES (UNHEX(REPLACE(?, '-', '')), 1, ?, ?, NULL, NULL, UTC_TIMESTAMP(6))
@@ -62,6 +76,9 @@ public final class MaintenanceModeFixture {
     /** 通常稼働へ戻し、作った予定を消す。 */
     public void restoreNormal() {
         enter(SystemOperationMode.NORMAL);
+        // ここで読み直しておく。テストの保持時間は長いので、古い状態が残ると同じ context の他のテストが止まり、
+        // 期限切れのまま残すと次のテストの最初の要求に読み直しの SQL が混ざる。
+        assertThat(holder.current().mode()).as("後始末: 通常稼働に戻る").isEqualTo(SystemOperationMode.NORMAL);
         ownedSchedules.forEach(id -> jdbc.update("DELETE FROM maintenance_schedules WHERE id = ?", id));
         ownedSchedules.clear();
     }

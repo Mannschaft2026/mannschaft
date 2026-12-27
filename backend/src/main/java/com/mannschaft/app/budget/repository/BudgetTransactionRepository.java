@@ -48,6 +48,11 @@ public interface BudgetTransactionRepository extends JpaRepository<BudgetTransac
     List<BudgetTransactionEntity> findByFiscalYearIdAndApprovalStatus(Long fiscalYearId, BudgetApprovalStatus approvalStatus);
 
     /**
+     * 年度に指定のソースの取引があるか（CMP-261224-1312: 並び指定の扱いの判定）。
+     */
+    boolean existsByFiscalYearIdAndSourceType(Long fiscalYearId, String sourceType);
+
+    /**
      * ソースで取引を検索する。
      */
     List<BudgetTransactionEntity> findBySourceTypeAndSourceId(String sourceType, Long sourceId);

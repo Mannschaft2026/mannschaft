@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>認可順序（§6.1 一意定義）を宣言レベルで固定する:
  * <ul>
- *   <li>件数取得（{@code count}）は ADMIN self-gate（{@code isScopeAdmin}）＝非 ADMIN は 403 が先。
+ *   <li>件数取得（{@code count}）は 予約管理の self-gate（{@code reservationManageAccessGate.canManage}）＝非 ADMIN は 403 が先。
  *       他チーム slot の 404 秘匿は Service 層（{@code findByIdAndTeamId}）が担い、403→404 の順になる。</li>
  *   <li>登録・取消・本人一覧は会員/公開フローのため {@code @PreAuthorize} を付けない
  *       （view ゲート・本人解決は Service 層）。</li>
@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("キャンセル待ち 認可宣言テスト（F03.4.5 §6.1）")
 class ReservationWaitlistAuthorizationDeclarationTest {
 
-    private static final String ADMIN_GATE = "@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')";
+    private static final String ADMIN_GATE = "@reservationManageAccessGate.canManage(authentication, #teamId)";
 
     private static PreAuthorize annotationOf(Class<?> controller, String method, Class<?>... params) {
         try {
@@ -33,7 +33,7 @@ class ReservationWaitlistAuthorizationDeclarationTest {
     }
 
     @Test
-    @DisplayName("件数取得(count)は isScopeAdmin ゲート（非 ADMIN は 403 が先）")
+    @DisplayName("件数取得(count)は予約管理ゲート（非 ADMIN は 403 が先）")
     void count_is_admin_gated() {
         PreAuthorize pa = annotationOf(ReservationWaitlistController.class, "count", Long.class, Long.class);
         assertThat(pa).as("count に @PreAuthorize が付与されていること").isNotNull();

@@ -116,7 +116,22 @@
       "empty_history": "移籍履歴がありません",
       "target_org_id_hint": "(送り先組織ID)",
       "message_optional": "メッセージ（任意）",
-      "rank_value": "{rank}位"
+      "rank_value": "{rank}位",
+      "promote_success": "昇格の送り出しが完了しました",
+      "promote_error": "昇格の送り出しに失敗しました",
+      "relegate_success": "降格の送り出しが完了しました",
+      "relegate_error": "降格の送り出しに失敗しました",
+      "approve_success": "移籍を承認・配属しました",
+      "approve_error": "移籍の承認・配属に失敗しました",
+      "decline_success": "移籍を却下しました",
+      "decline_error": "移籍の却下に失敗しました",
+      "cancel_success": "移籍を取り消しました",
+      "cancel_error": "移籍の取り消しに失敗しました",
+      "tournaments_load_error": "大会一覧を取得できませんでした",
+      "candidates_load_error": "候補チームを取得できませんでした",
+      "inbound_load_error": "受信箱を取得できませんでした",
+      "divisions_load_error": "配属先ディビジョンを取得できませんでした",
+      "history_load_error": "移籍履歴を取得できませんでした"
     },
     "roster": {
       "load_match": "読み込む",

@@ -2347,6 +2347,7 @@
       "betaPerks": "Beta perk management",
       "villageCreationRequests": "Village Creation Requests",
       "seasonalWallpapers": "Seasonal Wallpapers",
+      "storagePlans": "Storage Plans",
       "pointCardSynonyms": "Point Card Synonyms",
       "appeals": "Appeals"
     },
@@ -3743,7 +3744,7 @@
   },
   "integrationSettings": {
     "lineSubtitle": "Configure the LINE Messaging API integration",
-    "snsSubtitle": "Manage Instagram and X feed integrations"
+    "snsSubtitle": "Manage Instagram feed integration"
   },
   "secret_token": {
     "issued_dialog": {

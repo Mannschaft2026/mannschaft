@@ -27,7 +27,10 @@ public enum TemplateErrorCode implements ErrorCode {
     TMPL_005("TMPL_005", "このレベルではモジュールを利用できません", Severity.WARN),
 
     /** DEFAULTモジュールは設定を変更できません */
-    TMPL_006("TMPL_006", "DEFAULTモジュールは設定を変更できません", Severity.WARN);
+    TMPL_006("TMPL_006", "DEFAULTモジュールは設定を変更できません", Severity.WARN),
+
+    /** 同じスラッグのテンプレートが既に存在します（論理削除済みを含む） */
+    TMPL_007("TMPL_007", "同じスラッグのテンプレートが既に存在します", Severity.WARN);
 
     private final String code;
     private final String message;

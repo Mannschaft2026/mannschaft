@@ -175,6 +175,7 @@ HTTP|com.mannschaft.app.committee.controller.CommitteeInvitationController|0|5
 HTTP|com.mannschaft.app.committee.controller.CommitteeMinutesController|0|1
 HTTP|com.mannschaft.app.common.i18n.SupportedLocalesController|1|1
 HTTP|com.mannschaft.app.common.pdf.verify.PdfSignatureVerifyController|1|1
+HTTP|com.mannschaft.app.common.storage.quota.controller.SystemAdminStoragePlanController|0|3
 HTTP|com.mannschaft.app.common.storage.quota.controller.StorageUsageController|1|1
 HTTP|com.mannschaft.app.contact.controller.ContactController|2|2
 HTTP|com.mannschaft.app.contact.controller.ContactHandleController|4|4
@@ -250,7 +251,7 @@ HTTP|com.mannschaft.app.family.controller.PresenceIconController|0|2
 HTTP|com.mannschaft.app.family.controller.PublicCareLinkController|0|3
 HTTP|com.mannschaft.app.family.controller.RoleAliasController|0|2
 HTTP|com.mannschaft.app.family.controller.ShoppingListController|0|13
-HTTP|com.mannschaft.app.family.controller.SystemAdminWallpaperController|0|3
+HTTP|com.mannschaft.app.family.controller.SystemAdminWallpaperController|0|5
 HTTP|com.mannschaft.app.family.controller.TeamCareOverrideController|0|3
 HTTP|com.mannschaft.app.family.controller.WallpaperController|0|1
 HTTP|com.mannschaft.app.faq.controller.AdminFaqController|0|4
@@ -698,7 +699,7 @@ HTTP|com.mannschaft.app.template.controller.ModuleController|2|2
 HTTP|com.mannschaft.app.template.controller.OrganizationFeatureDisplayPolicyController|0|2
 HTTP|com.mannschaft.app.template.controller.OrganizationModuleController|3|3
 HTTP|com.mannschaft.app.template.controller.SystemAdminModuleController|5|5
-HTTP|com.mannschaft.app.template.controller.SystemAdminTemplateController|3|3
+HTTP|com.mannschaft.app.template.controller.SystemAdminTemplateController|4|4
 HTTP|com.mannschaft.app.template.controller.TeamFeatureDisplayPolicyController|0|2
 HTTP|com.mannschaft.app.template.controller.TeamModuleController|4|4
 HTTP|com.mannschaft.app.template.controller.TemplateController|3|3

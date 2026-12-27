@@ -1,5 +1,6 @@
 package com.mannschaft.app.incident;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -15,15 +16,21 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -50,6 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>ID 直指定 EP（get/{id} put/{id} patch/{id}/status post/{id}/assign delete/{id} 等）:
  *       entity を先に fetch → 呼び出し元が entity 由来 scope のメンバーでない場合は
  *       存在秘匿のため 404（BOLA是正）。メンバーだが権限不足（非報告者/非ADMIN/非担当者）の場合は 403</li>
+ *   <li>SYSTEM_ADMIN は運用管理専用で、所属が無ければ部外者と同一の応答（CMP-261225-1240）</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -820,6 +828,231 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
+    // ═════════════════════════════════════════════════════════════════════
+    // SYSTEM_ADMIN は運用管理専用（docs/security/03_role_authority_model.md §3.6）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("SYSTEM_ADMIN は部外者と同一の応答（CMP-261225-1240）")
+    class SystemAdminIsOutsider {
+
+        private static final long MISSING_ID = 999_999_999L;
+
+        private Long systemAdminId;
+
+        @BeforeEach
+        void setUpSystemAdmin() {
+            systemAdminId = insertSystemAdmin("inc-authz-sysadmin@example.com");
+            em.flush();
+        }
+
+        @Test
+        @DisplayName("AC-1: 所属しない SYSTEM_ADMIN の一覧は TEAM・ORGANIZATION とも部外者と同じ403")
+        void 一覧は部外者と同じ403() throws Exception {
+            for (Scope scope : scopes()) {
+                insertIncident(scope.type(), scope.id(), memberAId, "REPORTED");
+                em.flush();
+                assertSameAsOutsider(() -> listRequest("/api/v1/incidents", scope), 403, "COMMON_002");
+            }
+        }
+
+        @Test
+        @DisplayName("AC-2: 詳細・コメントは TEAM・ORGANIZATION とも部外者・不在IDと本文まで同じ404")
+        void 詳細とコメントは不在IDと同じ404() throws Exception {
+            for (Scope scope : scopes()) {
+                Long incidentId = insertIncident(scope.type(), scope.id(), memberAId, "REPORTED");
+                insertIncidentComment(incidentId, memberAId, "public", false);
+                insertIncidentComment(incidentId, memberAId, "internal", true);
+                em.flush();
+                for (String path : List.of("/api/v1/incidents/{id}", "/api/v1/incidents/{id}/comments")) {
+                    assertConcealed(id -> get(path, id), incidentId, "INCIDENT_002");
+                }
+            }
+        }
+
+        @Test
+        @DisplayName("AC-3: インシデントの報告・更新・状態変更・割当・削除は部外者と同じ拒否で、行も変わらない")
+        void インシデントの変更系は部外者と同じ拒否() throws Exception {
+            for (Scope scope : scopes()) {
+                Long incidentId = insertIncident(scope.type(), scope.id(), memberAId, "REPORTED");
+                em.flush();
+                String before = snapshot("incidents", scope);
+
+                assertSameAsOutsider(() -> json(post("/api/v1/incidents"), scoped(reportBody(scope.id()), scope)),
+                        403, "COMMON_002");
+                assertConcealed(id -> json(put("/api/v1/incidents/{id}", id), updateBody("運営による変更")),
+                        incidentId, "INCIDENT_002");
+                assertConcealed(id -> json(patch("/api/v1/incidents/{id}/status", id), statusBody("ACKNOWLEDGED")),
+                        incidentId, "INCIDENT_002");
+                assertConcealed(id -> json(post("/api/v1/incidents/{id}/assign", id), assignBody(systemAdminId)),
+                        incidentId, "INCIDENT_002");
+                assertConcealed(id -> delete("/api/v1/incidents/{id}", id), incidentId, "INCIDENT_002");
+
+                assertThat(snapshot("incidents", scope)).isEqualTo(before);
+                assertThat(((Number) em.createNativeQuery(
+                                "SELECT COUNT(*) FROM incident_assignments WHERE incident_id = :id")
+                        .setParameter("id", incidentId).getSingleResult()).longValue()).isZero();
+            }
+        }
+
+        @Test
+        @DisplayName("AC-3: カテゴリの一覧・作成・更新・削除は部外者と同じ拒否で、行も変わらない")
+        void カテゴリは部外者と同じ拒否() throws Exception {
+            for (Scope scope : scopes()) {
+                Long categoryId = insertIncidentCategory(scope.type(), scope.id(), adminAId, "設備");
+                em.flush();
+                String before = snapshot("incident_categories", scope);
+
+                assertSameAsOutsider(() -> listRequest("/api/v1/incidents/categories", scope), 403, "COMMON_002");
+                assertSameAsOutsider(() -> json(post("/api/v1/incidents/categories"),
+                        scoped(categoryCreateBody(scope.id(), "運営が作成"), scope)), 403, "COMMON_002");
+                assertConcealed(id -> json(put("/api/v1/incidents/categories/{id}", id), categoryUpdateBody()),
+                        categoryId, "INCIDENT_001");
+                assertConcealed(id -> delete("/api/v1/incidents/categories/{id}", id), categoryId, "INCIDENT_001");
+
+                assertThat(snapshot("incident_categories", scope)).isEqualTo(before);
+            }
+        }
+
+        @Test
+        @DisplayName("AC-3: 保守予定の一覧・作成・更新・削除・手動トリガーは部外者と同じ拒否で、行も変わらない")
+        void 保守予定は部外者と同じ拒否() throws Exception {
+            for (Scope scope : scopes()) {
+                Long scheduleId = insertMaintenanceSchedule(scope.type(), scope.id(), adminAId);
+                em.flush();
+                String before = snapshot("incident_maintenance_schedules", scope);
+                String incidentsBefore = snapshot("incidents", scope);
+
+                assertSameAsOutsider(() -> listRequest("/api/v1/maintenance-schedules", scope), 403, "COMMON_002");
+                assertSameAsOutsider(() -> json(post("/api/v1/maintenance-schedules"),
+                        scoped(scheduleCreateBody(scope.id()), scope)), 403, "COMMON_002");
+                assertConcealed(id -> json(put("/api/v1/maintenance-schedules/{id}", id), scheduleUpdateBody()),
+                        scheduleId, "INCIDENT_009");
+                assertConcealed(id -> delete("/api/v1/maintenance-schedules/{id}", id), scheduleId, "INCIDENT_009");
+                assertConcealed(id -> post("/api/v1/maintenance-schedules/{id}/trigger", id),
+                        scheduleId, "INCIDENT_009");
+
+                assertThat(snapshot("incident_maintenance_schedules", scope)).isEqualTo(before);
+                assertThat(snapshot("incidents", scope)).isEqualTo(incidentsBefore);
+            }
+        }
+
+        @Test
+        @DisplayName("AC-4(a): 非公開チームで在籍が無く ADMIN ロールだけ残った SYSTEM_ADMIN の保守予定一覧は403")
+        void 非公開チームのロール残存は保守予定一覧で403() throws Exception {
+            makeMembersOnly(teamAId);
+            MembershipTestHelper.insertUserRole(em, systemAdminId, "ADMIN", teamAId, null);
+            em.flush();
+
+            assertSameAsOutsider(() -> listRequest("/api/v1/maintenance-schedules", new Scope("TEAM", teamAId)),
+                    403, "COMMON_002");
+        }
+
+        @Test
+        @DisplayName("AC-4(b): 非公開チームに SUPPORTER で在籍する SYSTEM_ADMIN のカテゴリ一覧は403")
+        void 非公開チームのサポーター在籍はカテゴリ一覧で403() throws Exception {
+            makeMembersOnly(teamAId);
+            MembershipTestHelper.insertMembership(em, systemAdminId, ScopeType.TEAM, teamAId, RoleKind.SUPPORTER);
+            em.flush();
+
+            assertSameAsOutsider(() -> listRequest("/api/v1/incidents/categories", new Scope("TEAM", teamAId)),
+                    403, "COMMON_002");
+        }
+
+        @Test
+        @DisplayName("AC-4(c): 非公開チームに SUPPORTER で在籍する SYSTEM_ADMIN の一覧は403、詳細・コメントは404")
+        void 非公開チームのサポーター在籍は一覧で403詳細とコメントで404() throws Exception {
+            makeMembersOnly(teamAId);
+            MembershipTestHelper.insertMembership(em, systemAdminId, ScopeType.TEAM, teamAId, RoleKind.SUPPORTER);
+            Long incidentId = insertIncident(teamAId, memberAId, "REPORTED");
+            em.flush();
+
+            assertSameAsOutsider(() -> listRequest("/api/v1/incidents", new Scope("TEAM", teamAId)),
+                    403, "COMMON_002");
+            assertConcealed(id -> get("/api/v1/incidents/{id}", id), incidentId, "INCIDENT_002");
+            assertConcealed(id -> get("/api/v1/incidents/{id}/comments", id), incidentId, "INCIDENT_002");
+        }
+
+        @Test
+        @DisplayName("AC-5: チームの ADMIN（在籍あり）を兼ねる SYSTEM_ADMIN は、その割当の権限で一覧・詳細・内部コメントを見られる")
+        void チームADMINを兼ねる場合は割当の権限で見られる() throws Exception {
+            MembershipTestHelper.insertUserRole(em, systemAdminId, "ADMIN", teamAId, null);
+            MembershipTestHelper.insertMembership(em, systemAdminId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);
+            Long incidentId = insertIncident(teamAId, memberAId, "REPORTED");
+            insertIncidentComment(incidentId, adminAId, "internal", true);
+            em.flush();
+
+            setAuthentication(systemAdminId);
+            mockMvc.perform(listRequest("/api/v1/incidents", new Scope("TEAM", teamAId)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].id").value(incidentId));
+            mockMvc.perform(get("/api/v1/incidents/{id}", incidentId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.id").value(incidentId));
+            mockMvc.perform(get("/api/v1/incidents/{id}/comments", incidentId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data[0].isInternal").value(true));
+        }
+
+        private List<Scope> scopes() {
+            return List.of(new Scope("TEAM", teamAId),
+                    new Scope("ORGANIZATION", insertOrganization("INC認可契約組織")));
+        }
+
+        /** SYSTEM_ADMIN の応答が、期待した拒否であり、かつ部外者の応答と本文まで同じであること。 */
+        private void assertSameAsOutsider(Supplier<MockHttpServletRequestBuilder> request,
+                                          int expectedStatus, String expectedCode) throws Exception {
+            Response actual = performAs(systemAdminId, request.get());
+            assertThat(actual.status()).as("SYSTEM_ADMIN の応答: %s", actual).isEqualTo(expectedStatus);
+            assertThat(objectMapper.readTree(actual.body()).at("/error/code").asText()).isEqualTo(expectedCode);
+            assertThat(actual).isEqualTo(performAs(outsiderId, request.get()));
+        }
+
+        /** {@link #assertSameAsOutsider} に加え、実在 ID への応答が不在 ID への応答とも同じであること。 */
+        private void assertConcealed(Function<Long, MockHttpServletRequestBuilder> request, Long id, String code)
+                throws Exception {
+            assertSameAsOutsider(() -> request.apply(id), 404, code);
+            assertThat(performAs(systemAdminId, request.apply(id)))
+                    .isEqualTo(performAs(systemAdminId, request.apply(MISSING_ID)));
+        }
+
+        private Response performAs(Long userId, MockHttpServletRequestBuilder request) throws Exception {
+            setAuthentication(userId);
+            MockHttpServletResponse response = mockMvc.perform(request).andReturn().getResponse();
+            return new Response(response.getStatus(), response.getContentAsString(StandardCharsets.UTF_8));
+        }
+
+        private MockHttpServletRequestBuilder listRequest(String path, Scope scope) {
+            return get(path).param("scopeType", scope.type()).param("scopeId", scope.id().toString());
+        }
+
+        private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder request, Map<String, Object> body) {
+            try {
+                return request.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body));
+            } catch (JsonProcessingException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
+        private Map<String, Object> scoped(Map<String, Object> body, Scope scope) {
+            body.put("scopeType", scope.type());
+            return body;
+        }
+
+        /** スコープ内の行（件数・版・論理削除）を文字列にする。未 flush の変更も拾うため先に flush する。 */
+        private String snapshot(String table, Scope scope) {
+            em.flush();
+            List<?> rows = em.createNativeQuery("SELECT CONCAT_WS(':', id, version, IFNULL(deleted_at, 'alive')) FROM "
+                            + table + " WHERE scope_type = :st AND scope_id = :sid ORDER BY id")
+                    .setParameter("st", scope.type()).setParameter("sid", scope.id()).getResultList();
+            return rows.toString();
+        }
+    }
+
+    private record Scope(String type, Long id) {}
+
+    private record Response(int status, String body) {}
+
     private Map<String, Object> reportBody(Long scopeId) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("scopeType", "TEAM");
@@ -920,6 +1153,33 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
         return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
+    /** プラットフォームの SYSTEM_ADMIN（user_roles の team_id・organization_id とも NULL）を作る。所属は持たない。 */
+    private Long insertSystemAdmin(String email) {
+        Long userId = insertUser(email);
+        MembershipTestHelper.insertUserRole(em, userId, "SYSTEM_ADMIN", null, null);
+        return userId;
+    }
+
+    /** チームを非公開（中身は正式メンバー以上だけ）にする。 */
+    private void makeMembersOnly(Long teamId) {
+        em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", teamId)
+                .executeUpdate();
+    }
+
+    private Long insertOrganization(String name) {
+        em.createNativeQuery(
+                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
+                                + "supporter_enabled, version, slug, created_at, updated_at) "
+                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
+                                + "CONCAT('inc-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
+                .setParameter("name", name)
+                .executeUpdate();
+        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
+                .setParameter("name", name)
+                .getSingleResult()).longValue();
+    }
+
     private Long insertTeam(String name) {
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
@@ -938,11 +1198,16 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
      * is_sla_breached/reported_by/version/created_at/updated_at をすべて明示）。
      */
     private Long insertIncident(Long scopeId, Long reportedBy, String status) {
+        return insertIncident("TEAM", scopeId, reportedBy, status);
+    }
+
+    private Long insertIncident(String scopeType, Long scopeId, Long reportedBy, String status) {
         em.createNativeQuery(
                         "INSERT INTO incidents (scope_type, scope_id, title, description, status, priority, "
                                 + "is_sla_breached, reported_by, version, created_at, updated_at) "
-                                + "VALUES ('TEAM', :sid, '契約テスト用インシデント', '本文', :status, 'MEDIUM', "
+                                + "VALUES (:st, :sid, '契約テスト用インシデント', '本文', :status, 'MEDIUM', "
                                 + "0, :reportedBy, 0, NOW(), NOW())")
+                .setParameter("st", scopeType)
                 .setParameter("sid", scopeId)
                 .setParameter("status", status)
                 .setParameter("reportedBy", reportedBy)
@@ -975,11 +1240,16 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
      * is_active/created_by/version/created_at/updated_at をすべて明示）。
      */
     private Long insertIncidentCategory(Long scopeId, Long createdBy, String name) {
+        return insertIncidentCategory("TEAM", scopeId, createdBy, name);
+    }
+
+    private Long insertIncidentCategory(String scopeType, Long scopeId, Long createdBy, String name) {
         em.createNativeQuery(
                         "INSERT INTO incident_categories (scope_type, scope_id, name, sla_hours, is_active, "
                                 + "created_by, version, created_at, updated_at) "
-                                + "VALUES ('TEAM', :sid, :name, 72, 1, "
+                                + "VALUES (:st, :sid, :name, 72, 1, "
                                 + ":createdBy, 0, NOW(), NOW())")
+                .setParameter("st", scopeType)
                 .setParameter("sid", scopeId)
                 .setParameter("name", name)
                 .setParameter("createdBy", createdBy)
@@ -993,13 +1263,18 @@ class IncidentScopeContractIT extends AbstractMySqlIntegrationTest {
      * すべて明示）。
      */
     private Long insertMaintenanceSchedule(Long scopeId, Long createdBy) {
+        return insertMaintenanceSchedule("TEAM", scopeId, createdBy);
+    }
+
+    private Long insertMaintenanceSchedule(String scopeType, Long scopeId, Long createdBy) {
         em.createNativeQuery(
                         "INSERT INTO incident_maintenance_schedules (scope_type, scope_id, name, description, "
                                 + "cron_expression, next_execution_date, is_active, created_by, version, "
                                 + "created_at, updated_at) "
-                                + "VALUES ('TEAM', :sid, '定期点検', '説明', "
+                                + "VALUES (:st, :sid, '定期点検', '説明', "
                                 + "'0 0 3 * * MON', DATE_ADD(CURDATE(), INTERVAL 1 DAY), 1, :createdBy, 0, "
                                 + "NOW(), NOW())")
+                .setParameter("st", scopeType)
                 .setParameter("sid", scopeId)
                 .setParameter("createdBy", createdBy)
                 .executeUpdate();

@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.common.token.SecretTokenVault;
 import com.mannschaft.app.line.LineErrorCode;
 import com.mannschaft.app.line.LineMapper;
 import com.mannschaft.app.line.LineMessageType;
@@ -20,15 +21,20 @@ import com.mannschaft.app.line.entity.LineMessageLogEntity;
 import com.mannschaft.app.line.repository.LineBotConfigRepository;
 import com.mannschaft.app.line.repository.LineMessageLogRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+import org.springframework.web.util.UriUtils;
+
+import java.nio.charset.StandardCharsets;
 
 /**
  * LINE BOT設定サービス。
  *
- * <p>認可（認可根治戦役 Wave2 トランシェ2C）: BOT 設定は webhookSecret・チャネル資格情報を扱う
+ * <p>認可（認可根治戦役 Wave2 トランシェ2C）: BOT 設定は Webhook URL・チャネル資格情報を扱う
  * 管理機能のため、閲覧・変更とも {@code checkAdminOrAbove} で保護する（先行 #2259 webhook ドメインの
  * トークン管理と同方針）。BOT 設定はスコープと 1:1 で path に entity ID を持たないため、
  * path scope での認可＝entity 由来 scope での認可となり、ID ベースの BOLA は構造上存在しない。
@@ -39,6 +45,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class LineBotConfigService {
 
+    /** 受信口（{@code LineWebhookController}）のパス。 */
+    private static final String WEBHOOK_PATH = "/api/v1/line/webhook/";
+
     private final LineBotConfigRepository lineBotConfigRepository;
     private final LineMessageLogRepository lineMessageLogRepository;
     private final LineMapper lineMapper;
@@ -46,12 +55,16 @@ public class LineBotConfigService {
     private final LineMessagingApiClient lineMessagingApiClient;
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final SecretTokenVault secretTokenVault;
+
+    /** Webhook URL の起点（正準プロパティ app.base-url。本番は FE と同一オリジンで /api/** が BE へ流れる）。 */
+    @Value("${app.base-url}")
+    private String baseUrl;
 
     /**
      * BOT設定を取得する。
      *
-     * <p>webhookSecret を含むためADMIN/DEPUTY_ADMINのみ閲覧可（応答内のwebhookSecretは
-     * {@link LineMapper#maskSecret(String)} でprefixマスクされる）。</p>
+     * <p>LINE に登録する Webhook URL を含むためADMIN/DEPUTY_ADMINのみ閲覧可。</p>
      *
      * @param actorUserId 操作者ユーザーID（認可検証用）
      */
@@ -59,11 +72,11 @@ public class LineBotConfigService {
         rejectBeyondTeamContentCap(actorUserId, scopeId, scopeType);
         accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
         LineBotConfigEntity entity = findByScope(scopeType, scopeId);
-        return lineMapper.toLineBotConfigResponse(entity);
+        return lineMapper.toLineBotConfigResponse(entity, webhookUrl(entity));
     }
 
     /**
-     * BOT設定を作成する。
+     * BOT設定を作成する。Webhook URL に含めるシークレット（32バイトの乱数の hex 64文字）もここで作る。
      */
     @Transactional
     public LineBotConfigResponse create(ScopeType scopeType, Long scopeId, Long userId,
@@ -79,7 +92,7 @@ public class LineBotConfigService {
                 .channelId(request.getChannelId())
                 .channelSecretEnc(encrypt(request.getChannelSecret()))
                 .channelAccessTokenEnc(encrypt(request.getChannelAccessToken()))
-                .webhookSecret(request.getWebhookSecret())
+                .webhookSecret(secretTokenVault.issue().plaintext())
                 .botUserId(request.getBotUserId())
                 .notificationEnabled(request.getNotificationEnabled() != null
                         ? request.getNotificationEnabled() : true)
@@ -87,29 +100,36 @@ public class LineBotConfigService {
                 .build();
 
         LineBotConfigEntity saved = lineBotConfigRepository.save(entity);
-        return lineMapper.toLineBotConfigResponse(saved);
+        return lineMapper.toLineBotConfigResponse(saved, webhookUrl(saved));
     }
 
     /**
      * BOT設定を更新する。
+     *
+     * <p>秘密情報（channelSecret・channelAccessToken）は省略・空欄なら、
+     * botUserId は省略（null）なら、保存済みの値を保つ。Webhook URL は更新では変わらない。</p>
+     *
+     * <p>応答に保存済みの Webhook URL を含むため、取得と同じく親チーム上限を重ねる。</p>
      *
      * @param actorUserId 操作者ユーザーID（認可検証用）
      */
     @Transactional
     public LineBotConfigResponse update(ScopeType scopeType, Long scopeId, Long actorUserId,
                                          UpdateLineBotConfigRequest request) {
+        rejectBeyondTeamContentCap(actorUserId, scopeId, scopeType);
         accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType.name());
         LineBotConfigEntity entity = findByScope(scopeType, scopeId);
         entity.update(
                 request.getChannelId(),
-                encrypt(request.getChannelSecret()),
-                encrypt(request.getChannelAccessToken()),
-                request.getWebhookSecret(),
-                request.getBotUserId(),
+                isBlank(request.getChannelSecret())
+                        ? entity.getChannelSecretEnc() : encrypt(request.getChannelSecret()),
+                isBlank(request.getChannelAccessToken())
+                        ? entity.getChannelAccessTokenEnc() : encrypt(request.getChannelAccessToken()),
+                request.getBotUserId() != null ? request.getBotUserId() : entity.getBotUserId(),
                 request.getNotificationEnabled() != null
                         ? request.getNotificationEnabled() : entity.getNotificationEnabled()
         );
-        return lineMapper.toLineBotConfigResponse(entity);
+        return lineMapper.toLineBotConfigResponse(entity, webhookUrl(entity));
     }
 
     /**
@@ -169,7 +189,7 @@ public class LineBotConfigService {
     }
 
     /**
-     * 管理者専用の読み取りにも親チーム上限（CMP-261124-0159 PR-W7）を重ねる。
+     * 管理者専用の読み取りと、保存済みの値を応答に返す更新にも親チーム上限（CMP-261124-0159 PR-W7）を重ねる。
      * 在籍を失い user_roles だけに ADMIN が残った者を、非公開チームの設定・ログへ通さない（拒否は従来と同じ 403 COMMON_002）。
      */
     private void rejectBeyondTeamContentCap(Long actorUserId, Long scopeId, ScopeType scopeType) {
@@ -184,6 +204,20 @@ public class LineBotConfigService {
     }
 
     /**
+     * LINE Developers に設定する Webhook URL を組み立てる。シークレットを含むためログに出さないこと。
+     *
+     * <p>手入力していた頃のシークレットは任意の文字列なので、パスの1区切りとして符号化する。</p>
+     */
+    private String webhookUrl(LineBotConfigEntity entity) {
+        return StringUtils.trimTrailingCharacter(baseUrl, '/') + WEBHOOK_PATH
+                + UriUtils.encode(entity.getWebhookSecret(), StandardCharsets.UTF_8);
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /**
      * 文字列をAES-256-GCMで暗号化し、バイト列を返す。
      */
     private byte[] encrypt(String plainText) {
@@ -191,6 +225,6 @@ public class LineBotConfigService {
             return null;
         }
         return encryptionService.encryptBytes(
-                plainText.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                plainText.getBytes(StandardCharsets.UTF_8));
     }
 }

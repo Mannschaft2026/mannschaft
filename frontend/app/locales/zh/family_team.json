@@ -6,7 +6,8 @@
       "delete_failed": "删除失败",
       "delete_confirm": "确定要删除“{name}”吗？",
       "history_load_failed": "获取历史记录失败",
-      "history_empty": "暂无历史记录"
+      "history_empty": "暂无历史记录",
+      "retry": "重试"
     },
     "presence": {
       "title": "在家状态",
@@ -77,7 +78,19 @@
       "options": "选项",
       "option_placeholder": "选项 {number}",
       "add_option": "添加选项",
-      "share": "分享到聊天"
+      "share": "分享到聊天",
+      "share_dialog_title": "分享到聊天",
+      "share_channel_label": "发送到的频道",
+      "share_channels_loading": "正在加载频道...",
+      "share_channels_load_failed": "获取频道失败",
+      "share_no_channel": "没有可分享的团队频道",
+      "share_open_chat": "打开团队聊天",
+      "share_submit": "分享",
+      "share_succeeded": "已分享到聊天",
+      "shared": "已分享",
+      "share_view_chat": "在聊天中查看",
+      "share_already": "该结果已经分享过了",
+      "share_channel_not_found": "找不到该频道，请重新选择"
     },
     "anniversary": {
       "title": "纪念日",
@@ -95,7 +108,8 @@
         "date": "日期",
         "repeat": "每年重复",
         "notify_days": "通知（提前天数）"
-      }
+      },
+      "today": "今天"
     },
     "duty": {
       "title": "值班管理",
@@ -109,8 +123,7 @@
       "empty": "尚未登记值班",
       "rotation": {
         "DAILY": "每日轮换",
-        "WEEKLY": "每周轮换",
-        "MONTHLY": "每月轮换"
+        "WEEKLY": "每周轮换"
       },
       "form": {
         "name": "值班名称",
@@ -118,7 +131,19 @@
         "rotation_type": "轮换类型",
         "start_date": "开始日期",
         "icon": "图标",
-        "enabled": "启用"
+        "enabled": "启用",
+        "members": "值日成员（轮换顺序）",
+        "members_required": "请至少选择一名成员",
+        "members_loading": "正在加载成员...",
+        "members_load_failed": "获取成员失败",
+        "members_empty": "没有可指派的成员",
+        "member_unavailable": "无法指派的成员",
+        "member_unavailable_remove": "请移除无法指派的成员",
+        "member_reselect": "包含无法指派的成员，请重新选择值日成员",
+        "member_add": "将{name}加入值日",
+        "member_up": "上移{name}",
+        "member_down": "下移{name}",
+        "member_remove": "移除{name}"
       }
     },
     "shopping": {

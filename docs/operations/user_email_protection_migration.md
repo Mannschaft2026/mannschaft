@@ -31,7 +31,7 @@
 ./gradlew rotateUserEmailLookup --args="backfill $schema $operation_id $epoch 100"
 ```
 
-1. 両書き対応版の配備準備を確認する。旧 writer と直接書込み用 seed のアカウントを閉じ、DB を保守停止にして残った接続をなくす。旧 writer の user と host、新版専用 writer の user と host を `begin` に渡し、アカウント確認結果と操作 ID を保持する。
+1. 両書き対応版の配備準備を確認する。旧 writer と直接書込み用 seed のアカウントを閉じ、DB を保守停止にして残った接続をなくす。旧 writer の user と host、新版専用 writer の user と host を `begin` に渡し、アカウント確認結果と操作 ID を保持する。`begin` と `backfill` は旧 writer の接続が `information_schema.PROCESSLIST` から消えたことを確かめる。切断・ログイン拒否・KILL の直後は、MySQL がサーバー側のスレッドを片付け終えるまで同じ user のまま一覧に残るため、最大3秒待ってから判定する。それを過ぎても残る接続は残存接続として拒否する。
 2. 両書き対応のアプリだけを戻し、`backfill` を有限ページで繰り返す。進捗は同じトランザクションで保存され、同じ操作・epoch で再開する。補完後は再び全 writer を停止する。本手順の後続操作は停止下で行う。
 3. `verify` は退会済みとシステム用の行を含めた全件を対象にする。停止後に確定した件数を指定し、`make-target-not-null` と `mark-verified` で新列の制約と検算結果を確定する。DDL は暗黙コミットを伴うため、応答が失われたときは状態行・操作行・列制約を調べ、その段階の操作を再試行する。表示の失敗だけを根拠に操作を進めない。
 4. `promote` は新鍵 ID、将来の保持期限、承認記録の参照を渡して明示的に実行する。旧値と旧鍵が保持されている間に、新を current、旧を next にして通常 writer を起動し、代表既存アカウントの照合、同値登録の拒否とプロフィール更新を確認する。切戻しは保持期間中の旧値消去前に全 writer を停止し、`cut-back` に以前の鍵 ID、切戻し後の保持期限、承認参照を指定する。次の通常起動では照合状態の active に合わせ current と next を入れ替える。

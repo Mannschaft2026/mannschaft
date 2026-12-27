@@ -12,13 +12,15 @@ import java.util.Map;
  * サービス記録レスポンス。
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class ServiceRecordResponse {
 
     private Long id;
     private Long teamId;
     private String teamName;
     private Long memberUserId;
+    /** 対象者の実名。利用者が居なければ null。 */
+    private String memberName;
     private Long staffUserId;
     private LocalDate serviceDate;
     private String title;

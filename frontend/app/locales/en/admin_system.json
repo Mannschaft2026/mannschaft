@@ -39,7 +39,9 @@
     "email_outbox": {
       "var_key": "Key",
       "var_value": "Value",
-      "range": "{from}–{to} of {total}"
+      "range": "{from}–{to} of {total}",
+      "previous": "Previous",
+      "next": "Next"
     },
     "feedbacks": {
       "untitled": "(No title)"

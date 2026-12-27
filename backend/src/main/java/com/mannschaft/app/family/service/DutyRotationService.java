@@ -16,24 +16,29 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.mannschaft.app.common.timezone.TimezoneContextHolder;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
-@Slf4j
+/**
+ * 当番ローテーションの段取り役。権限・担当メンバーの確認と、今日の担当者の計算を行う。
+ *
+ * <p>他ドメイン（role / membership）の読み取りを自ドメインの TX に巻き込まないため、本クラスは
+ * {@code @Transactional} を持たない（BACKEND_CODING_CONVENTION の例外規定・番人 D-3T）。
+ * 書き込みは {@link DutyRotationWriter} の TX で行う。</p>
+ */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class DutyRotationService {
 
-    private static final int MAX_DUTIES_PER_TEAM = 10;
     private static final String SCOPE_TYPE_TEAM = "TEAM";
     private final DutyRotationRepository dutyRotationRepository;
+    private final DutyRotationWriter dutyRotationWriter;
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final ObjectMapper objectMapper;
@@ -45,44 +50,28 @@ public class DutyRotationService {
         return ApiResponse.of(duties.stream().map(this::toResponse).toList());
     }
 
-    @Transactional
     public ApiResponse<DutyRotationResponse> createDuty(Long teamId, Long userId, DutyRotationRequest request) {
         // 認可根治 Wave2-2C: 当番作成は ADMIN 用 EP（既存仕様）のため checkAdminOrAbove
         accessControlService.checkAdminOrAbove(userId, teamId, SCOPE_TYPE_TEAM);
-        long count = dutyRotationRepository.countByTeamIdAndDeletedAtIsNull(teamId);
-        if (count >= MAX_DUTIES_PER_TEAM) { throw new BusinessException(FamilyErrorCode.FAMILY_017); }
-        RotationType rotationType = request.getRotationType() != null
-                ? EnumInputParser.parse(
-                        RotationType.class, request.getRotationType().toUpperCase(), "rotationType")
-                : RotationType.DAILY;
-        DutyRotationEntity entity = DutyRotationEntity.builder()
-                .teamId(teamId).dutyName(request.getDutyName()).rotationType(rotationType)
-                .memberOrder(toJson(request.getMemberOrder())).startDate(request.getStartDate())
-                .icon(request.getIcon()).isEnabled(request.getIsEnabled() != null ? request.getIsEnabled() : true)
-                .createdBy(userId).build();
-        return ApiResponse.of(toResponse(dutyRotationRepository.save(entity)));
+        requireRegularMembers(teamId, request.getMemberOrder());
+        RotationType rotationType = parseRotationType(request.getRotationType());
+        return ApiResponse.of(toResponse(dutyRotationWriter.create(teamId, userId, request,
+                rotationType != null ? rotationType : RotationType.DAILY, toJson(request.getMemberOrder()))));
     }
 
-    @Transactional
     public ApiResponse<DutyRotationResponse> updateDuty(Long teamId, Long dutyId, Long actorUserId,
                                                         DutyRotationRequest request) {
-        DutyRotationEntity entity = findDutyInTeamOrThrow(teamId, dutyId);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TYPE_TEAM);
-        RotationType rotationType = request.getRotationType() != null
-                ? EnumInputParser.parse(
-                        RotationType.class, request.getRotationType().toUpperCase(), "rotationType")
-                : entity.getRotationType();
-        entity.update(request.getDutyName(), rotationType, toJson(request.getMemberOrder()),
-                request.getStartDate(), request.getIcon(),
-                request.getIsEnabled() != null ? request.getIsEnabled() : entity.getIsEnabled());
-        return ApiResponse.of(toResponse(entity));
+        requireDutyInTeam(teamId, dutyId);
+        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        requireRegularMembers(teamId, request.getMemberOrder());
+        return ApiResponse.of(toResponse(dutyRotationWriter.update(teamId, dutyId, request,
+                parseRotationType(request.getRotationType()), toJson(request.getMemberOrder()))));
     }
 
-    @Transactional
     public void deleteDuty(Long teamId, Long dutyId, Long actorUserId) {
-        DutyRotationEntity entity = findDutyInTeamOrThrow(teamId, dutyId);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), SCOPE_TYPE_TEAM);
-        entity.softDelete();
+        requireDutyInTeam(teamId, dutyId);
+        accessControlService.checkAdminOrAbove(actorUserId, teamId, SCOPE_TYPE_TEAM);
+        dutyRotationWriter.delete(teamId, dutyId);
     }
 
     public ApiResponse<List<DutyTodayResponse>> getTodayDuties(Long teamId, Long actorUserId) {
@@ -107,16 +96,30 @@ public class DutyRotationService {
     }
 
     /**
-     * 当番を取得し、entity 由来の teamId とパス teamId の一致を検証する。
-     * 不一致（他チームの当番 ID 指定 = BOLA）は存在秘匿のため FAMILY_016（404）を返す。
+     * 当番がパスのチームのものかを確かめる。不在も他チームの当番 ID 指定（BOLA）も、存在秘匿のため
+     * FAMILY_016（404）を返す。書き込みの直前には {@link DutyRotationWriter} がもう一度確かめる。
      */
-    private DutyRotationEntity findDutyInTeamOrThrow(Long teamId, Long dutyId) {
-        DutyRotationEntity entity = dutyRotationRepository.findByIdAndDeletedAtIsNull(dutyId)
+    private void requireDutyInTeam(Long teamId, Long dutyId) {
+        dutyRotationRepository.findByIdAndDeletedAtIsNull(dutyId)
+                .filter(duty -> duty.getTeamId().equals(teamId))
                 .orElseThrow(() -> new BusinessException(FamilyErrorCode.FAMILY_016));
-        if (!entity.getTeamId().equals(teamId)) {
-            throw new BusinessException(FamilyErrorCode.FAMILY_016);
+    }
+
+    /**
+     * 担当者が全員、チームの正式メンバー（SUPPORTER を除く在籍者）であることを1回の一括取得で確かめる。
+     * null 要素も正式メンバーではないものとして拒む。
+     */
+    private void requireRegularMembers(Long teamId, List<Long> memberOrder) {
+        Set<Long> regularMemberIds =
+                new HashSet<>(accessControlService.listActiveRegularMemberIds(teamId, SCOPE_TYPE_TEAM));
+        if (!regularMemberIds.containsAll(memberOrder)) {
+            throw new BusinessException(FamilyErrorCode.FAMILY_033);
         }
-        return entity;
+    }
+
+    /** 種別が省略されていれば null。 */
+    private static RotationType parseRotationType(String value) {
+        return value == null ? null : EnumInputParser.parse(RotationType.class, value.toUpperCase(), "rotationType");
     }
 
     private DutyRotationResponse toResponse(DutyRotationEntity entity) {

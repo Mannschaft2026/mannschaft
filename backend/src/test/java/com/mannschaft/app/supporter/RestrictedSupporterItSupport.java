@@ -9,6 +9,7 @@ import com.mannschaft.app.support.test.scopecontent.AbstractSupporterScopeIT;
 import com.mannschaft.app.support.test.scopecontent.SupporterScopeFixture.Actor;
 import com.mannschaft.app.support.test.scopecontent.SupporterScopeFixture.Scope;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -66,6 +67,19 @@ abstract class RestrictedSupporterItSupport extends AbstractSupporterScopeIT {
     static Stream<Restricted> restrictedPerScope() {
         return Stream.of(new Restricted(Scope.TEAM, "SUPPORTERS_AND_ABOVE"),
                 new Restricted(Scope.ORGANIZATION, "PRIVATE"));
+    }
+
+    /**
+     * {@code users} の統計を実際の行数にそろえる（CMP-261225-1104）。
+     *
+     * <p>一括承認は申請者の行を {@code WHERE id IN (...) ORDER BY id FOR UPDATE} で取る。表の作り直しの直後は統計が実際の行数に
+     * 追いつかず、4 行以下と見積もられると MySQL は範囲検索ではなく主キーの全走査を選ぶ（{@code FORCE INDEX} でも変わらない）。
+     * そのときブロック側が握る ADMIN の行で先に待つため、対象者の行の待ちを見る {@link #awaitUsersRowLockWait} が成立しない。
+     * fixture の利用者は 5 人以上いるので、作った後に統計を取り直せば範囲検索に決まる。</p>
+     */
+    @BeforeEach
+    void refreshUsersStatistics() {
+        jdbc.queryForList("ANALYZE TABLE users");
     }
 
     @AfterEach

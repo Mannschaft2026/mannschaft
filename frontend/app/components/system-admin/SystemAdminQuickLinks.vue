@@ -222,7 +222,7 @@ const quickLinks: QuickLink[] = [
     color: 'text-fuchsia-500',
     bg: 'bg-fuchsia-50 dark:bg-fuchsia-900/20',
   },
-  // CMP-260909-1141 Phase 3: 孤立ページのナビ接続（SYSTEM_ADMIN 向け4枚）
+  // CMP-260909-1141 Phase 3: 孤立ページのナビ接続（SYSTEM_ADMIN 向け）
   {
     label: t('admin.quickLinks.villageCreationRequests'),
     icon: 'pi pi-home',
@@ -236,6 +236,13 @@ const quickLinks: QuickLink[] = [
     to: '/admin/seasonal-wallpapers',
     color: 'text-sky-500',
     bg: 'bg-sky-50 dark:bg-sky-900/20',
+  },
+  {
+    label: t('admin.quickLinks.storagePlans'),
+    icon: 'pi pi-database',
+    to: '/admin/storage-plans',
+    color: 'text-slate-500',
+    bg: 'bg-slate-50 dark:bg-slate-900/20',
   },
   {
     label: t('admin.quickLinks.pointCardSynonyms'),
@@ -257,6 +264,28 @@ const quickLinks: QuickLink[] = [
     to: '/system-admin/email-outbox',
     color: 'text-blue-500',
     bg: 'bg-blue-50 dark:bg-blue-900/20',
+  },
+  // CMP-261225-0929: URL 直打ちでしか開けなかった3画面。分析と村カテゴリは先行リリースの閉鎖中は隠れる
+  {
+    label: t('admin_system.analytics.title'),
+    icon: 'pi pi-chart-line',
+    to: '/system-admin/analytics',
+    color: 'text-cyan-500',
+    bg: 'bg-cyan-50 dark:bg-cyan-900/20',
+  },
+  {
+    label: t('admin_system.nav_features.title'),
+    icon: 'pi pi-compass',
+    to: '/system-admin/nav-features',
+    color: 'text-purple-500',
+    bg: 'bg-purple-50 dark:bg-purple-900/20',
+  },
+  {
+    label: t('village.categoryManagement.title'),
+    icon: 'pi pi-sitemap',
+    to: '/system-admin/village-categories',
+    color: 'text-green-500',
+    bg: 'bg-green-50 dark:bg-green-900/20',
   },
 ]
 
@@ -282,7 +311,7 @@ const visibleQuickLinks = computed(() => filterAvailable(quickLinks, (link) => l
         <div class="flex h-10 w-10 items-center justify-center rounded-lg" :class="link.bg">
           <i :class="[link.icon, link.color, 'text-lg']" />
         </div>
-        <span class="text-xs font-medium text-surface-600 dark:text-surface-300">{{
+        <span class="w-full hyphens-auto break-words text-xs font-medium text-surface-600 dark:text-surface-300">{{
           link.label
         }}</span>
       </NuxtLink>

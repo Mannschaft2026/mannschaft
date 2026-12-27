@@ -1,5 +1,6 @@
 package com.mannschaft.app.auth.service;
 
+import com.mannschaft.app.auth.event.UserProfileUpdatedEvent;
 import com.mannschaft.app.auth.AuthErrorCode;
 import com.mannschaft.app.auth.DmReceiveFrom;
 import com.mannschaft.app.auth.entity.EmailChangeTokenEntity;
@@ -424,12 +425,16 @@ public class UserService {
                 !Objects.equals(oldTimezone, user.getTimezone()),
                 !Objects.equals(oldLocale, user.getLocale()));
 
-        // F02.10: postalCode または countryCode が変化した場合に WeatherLocationEventListener を起動
+        // F02.10: postalCode / countryCode が変化した場合に天気地点を再導出する。
+        // CMP-261216-1824: locale も実効国（countryCode が NULL の場合）を変えるため、地域コードの再計算に含める。
         if (!Objects.equals(oldPostalCode, user.getPostalCode())
-                || !Objects.equals(oldCountryCode, user.getCountryCode())) {
+                || !Objects.equals(oldCountryCode, user.getCountryCode())
+                || !Objects.equals(oldLocale, user.getLocale())) {
             eventPublisher.publish(new UserPostalCodeUpdatedEvent(userId));
             log.debug("UserPostalCodeUpdatedEvent 発行: userId={}", userId);
         }
+
+        eventPublisher.publish(new UserProfileUpdatedEvent(userId));
 
         return getUserProfile(userId);
     }

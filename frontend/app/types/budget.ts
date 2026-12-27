@@ -34,7 +34,8 @@ export interface BudgetTransactionResponse {
   fiscalYearId: number
   categoryId: number
   categoryName: string
-  amount: number
+  // 締め後訂正の差額仕訳は、予算管理者（BUDGET_ADMIN）でない閲覧者には null
+  amount: number | null
   description: string
   transactionDate: string
   isAutoRecorded: boolean

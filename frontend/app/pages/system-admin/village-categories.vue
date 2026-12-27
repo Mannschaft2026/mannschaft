@@ -383,11 +383,13 @@ function levelSeverity(level: number): 'success' | 'info' | 'secondary' {
           <label class="mb-1 block text-sm font-medium">
             {{ t('village.categoryManagement.parentLabel') }}
           </label>
+          <!-- PrimeVue の Select は値が null だと選択肢を引かず placeholder を出すため、「なし（ルート）」を渡す -->
           <Select
             v-model="formParentId"
             :options="parentOptions"
             option-label="name"
             option-value="id"
+            :placeholder="t('village.categoryManagement.parentNone')"
             class="w-full"
           />
         </div>

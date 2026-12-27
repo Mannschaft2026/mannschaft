@@ -16,7 +16,8 @@ public class LineBotConfigResponse {
     private final String scopeType;
     private final Long scopeId;
     private final String channelId;
-    private final String webhookSecret;
+    /** LINE Developers の Webhook URL に設定する URL。 */
+    private final String webhookUrl;
     private final String botUserId;
     private final Boolean isActive;
     private final Boolean notificationEnabled;

@@ -43,13 +43,18 @@ import java.util.Set;
  * <b>同一の認可マトリクス</b>を持つ。本サービスは引き続き汎用 EP（{@code /api/v1/files/folders}）の
  * 窓口として、パンくず・カスケード削除・容量戻し・最低可視ロール（B）といった付加ロジックを担当する。</p>
  *
- * <p>認可マトリクス:</p>
+ * <p>認可マトリクス（フォルダ ID・ファイル ID・リンク ID 起点の経路。CMP-261222-1959）:</p>
  * <ul>
- *   <li>PERSONAL: 所有者本人以外は {@code FOLDER_NOT_FOUND}（404・存在隠蔽）</li>
- *   <li>TEAM: {@link AccessControlService#checkMembership} で TEAM メンバー必須（403 COMMON_002）</li>
- *   <li>ORGANIZATION: 同上 ORGANIZATION メンバー必須（403）</li>
+ *   <li>PERSONAL: 所有者本人以外は不在 ID と同一の 404（フォルダ起点 {@code FOLDER_NOT_FOUND}・ファイル起点
+ *       {@code FILE_NOT_FOUND}・リンク起点 {@code LINK_NOT_FOUND}。存在秘匿）</li>
+ *   <li>TEAM / ORGANIZATION: そのスコープの中身を見られない者（非所属者・他チーム／他組織の利用者・チームロールの無い
+ *       SYSTEM_ADMIN・親チーム上限を越える在籍者・非公開チームの元管理者）は、読み取り・管理操作とも不在 ID と同一の 404。
+ *       中身を見られる在籍者の権限不足（最低可視ロール未満・管理者でない者の管理操作）は 403 {@code COMMON_002}</li>
  *   <li>TOURNAMENT / TOURNAMENT_DIVISION: {@link FolderScopeAccessGuard} へ委譲（連絡スペース閲覧認可流用）</li>
  * </ul>
+ *
+ * <p>スコープ ID 起点の経路（{@code scope_type}・{@code scope_id} だけのルート一覧・作成）は、チーム ID の実在が機密でないため
+ * 従来どおり非メンバー 403 {@code COMMON_002}（F00 §20.4、docs/security/01_authorization_baseline.md §3.3.1）。</p>
  */
 @Slf4j
 @Service
@@ -248,8 +253,8 @@ public class SharedFolderQueryService {
      * 引き続き本メソッドを使う。）本メソッドは:</p>
      * <ul>
      *   <li><b>認可</b>: {@link #authorizeDelete} で「閲覧より強い」削除権限を当てる
-     *       （他人個人=404・TEAM/ORG は<b>管理者(ADMIN/DEPUTY_ADMIN)のみ</b>・一般メンバーは 403・
-     *       大会=編集認可）。IDOR / クロススコープ削除に加え、一般メンバーによる破壊操作も防ぐ。</li>
+     *       （他人個人=404・TEAM/ORG は<b>管理者(ADMIN/DEPUTY_ADMIN)のみ</b>・中身を見られる一般メンバーは 403・
+     *       見られない者は不在フォルダと同一の 404 {@code FOLDER_NOT_FOUND}〔CMP-261222-1959〕・大会=編集認可）。IDOR / クロススコープ削除に加え、一般メンバーによる破壊操作も防ぐ。</li>
      *   <li><b>カスケード</b>: 当該フォルダを根とする部分木（自身＋全サブフォルダ）を再帰収集し、
      *       配下の全ファイルと全フォルダを soft-delete する。循環・異常データに備え
      *       {@value #MAX_DELETE_FOLDER_COUNT} 件の安全弁と訪問済み集合で無限ループを防ぐ。</li>
@@ -342,11 +347,12 @@ public class SharedFolderQueryService {
      *
      * <p>ファイル単位のダウンロード URL 発行など、ファイル → フォルダの順で解決したうえで
      * フォルダスコープ別の閲覧認可を当てたいケースで {@link SharedFileService} から呼ぶ。
-     * {@link #authorizeView} と同一の漏洩防止ポリシー（PERSONAL=本人以外404 /
-     * TEAM・ORG=checkMembership 403 / 大会=連絡スペース認可）を適用する。</p>
+     * {@link #authorizeView} と同一の漏洩防止ポリシー（PERSONAL=本人以外 404 /
+     * TEAM・ORG=中身を見られない者は不在と同一の 404 {@code FOLDER_NOT_FOUND}、最低可視ロール未満の所属者は 403 /
+     * 大会=連絡スペース認可）を適用する（CMP-261222-1959）。</p>
      *
      * @param folderId フォルダ ID
-     * @param userId   操作ユーザー ID（未認証は null。null は所有者不一致扱いで PERSONAL 404・TEAM/ORG 403）
+     * @param userId   操作ユーザー ID（未認証は null。null は見られない者として 404）
      */
     public void authorizeFolderViewById(Long folderId, Long userId) {
         SharedFolderEntity folder = findFolderOrThrow(folderId);
@@ -357,7 +363,7 @@ public class SharedFolderQueryService {
      * ファイル ID からファイル → フォルダを解決し、ファイル単位の閲覧認可を当てる（B: 最低可視ロール対応）。
      *
      * <p>{@link SharedFileService#getFile} / {@link SharedFileService#presignDownload} から呼ぶ。
-     * 認可は「①フォルダスコープの基本認可（PERSONAL 本人以外404 / TEAM・ORG 非メンバー403 / 大会 連絡スペース認可）
+     * 認可は「①フォルダスコープの基本認可（PERSONAL 本人以外・TEAM・ORG の中身を見られない者はファイル不在と同一の 404 {@code FILE_NOT_FOUND} / 大会 連絡スペース認可）
      * ②B: 最低可視ロール（ファイル値優先 → フォルダ継承）」の順で当てる。ファイル個別値が {@code NULL} なら
      * フォルダ値を継承し、フォルダも {@code NULL} なら判定スキップ（所属者全員可視＝従来挙動）。</p>
      *
@@ -398,10 +404,12 @@ public class SharedFolderQueryService {
      * {@link SharedFileLinkService} からはこのメソッドを介して全スコープに一貫適用する。</p>
      *
      * <ul>
-     *   <li>PERSONAL: 所有者本人のみ。他人は {@code FOLDER_NOT_FOUND}（404・存在隠蔽）。</li>
-     *   <li>TEAM / ORGANIZATION: ADMIN / DEPUTY_ADMIN のみ・一般は 403。非公開チームの元管理者（在籍を失いロールだけ残った者）は
-     *       要求の種類（一覧の GET を含む）によらず部外者と同じ 403 {@code COMMON_002}（{@link SharedFolderAccessGuard#authorizeDelete}。
-     *       CMP-261224-2206）。認可は一覧の取得・非公開チームの発行制限（{@code FILE_SHARING_021}）より先に当てる。</li>
+     *   <li>PERSONAL: 所有者本人のみ。他人は不在ファイルと同一の {@code FILE_NOT_FOUND}（404・存在秘匿。CMP-261222-1959）。</li>
+     *   <li>TEAM / ORGANIZATION: ADMIN / DEPUTY_ADMIN のみ。中身を見られる在籍者（一般メンバー・サポーター）は 403
+     *       {@code COMMON_002}。見られない者（部外者・チームロールの無い SYSTEM_ADMIN・在籍を失いロールだけ残った非公開チームの
+     *       元管理者）は要求の種類（一覧の GET を含む）によらず不在ファイルと同一の 404 {@code FILE_NOT_FOUND}
+     *       （{@link SharedFolderAccessGuard#authorizeDelete}。CMP-261224-2206・CMP-261222-1959）。
+     *       認可は一覧の取得・非公開チームの発行制限（{@code FILE_SHARING_021}）より先に当てる。</li>
      *   <li>TOURNAMENT / TOURNAMENT_DIVISION: 既存の編集認可（実質管理者）に委譲。</li>
      * </ul>
      *
@@ -418,7 +426,8 @@ public class SharedFolderQueryService {
             folderAccessGuard.authorizeTournamentFilePost(file.getId(), userId);
             return;
         }
-        folderAccessGuard.authorizeDelete(folder, userId);
+        // 中身を見られない者・他人の個人ファイルはファイル不在と同一の 404（CMP-261222-1959）
+        folderAccessGuard.authorizeDelete(folder, userId, FileSharingErrorCode.FILE_NOT_FOUND);
     }
 
     /**
@@ -514,8 +523,9 @@ public class SharedFolderQueryService {
      * <ul>
      *   <li>PERSONAL: 本人以外は {@code FOLDER_NOT_FOUND}（404・存在隠蔽）。view と同一。</li>
      *   <li>TEAM / ORGANIZATION: view はメンバーなら可だが、delete は管理者に引き上げる
-     *       （{@link SharedFolderAccessGuard#authorizeDelete}: <b>ADMIN と DEPUTY_ADMIN の両方を許可</b>し、一般 MEMBER 以下は
-     *       403（COMMON_002）で弾く。非公開チームでは在籍を失ってロールだけ残った元管理者も同じ 403。CMP-261224-2206）。</li>
+     *       （{@link SharedFolderAccessGuard#authorizeDelete}: <b>ADMIN と DEPUTY_ADMIN の両方を許可</b>し、中身を見られる一般 MEMBER 以下は
+     *       403（COMMON_002）で弾く。見られない者〔部外者・非公開チームで在籍を失ってロールだけ残った元管理者〕は不在フォルダと同一の
+     *       404 {@code FOLDER_NOT_FOUND}。CMP-261224-2206・CMP-261222-1959）。</li>
      *   <li>TOURNAMENT / TOURNAMENT_DIVISION: 既存どおり編集認可
      *       {@link FolderScopeAccessGuard#checkFolderPostByFolderId}（実質管理者）に委譲。</li>
      * </ul>

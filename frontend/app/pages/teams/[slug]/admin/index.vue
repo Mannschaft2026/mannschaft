@@ -8,6 +8,7 @@
 // **そのままネイティブ要素名として描画される**ので、`<nuxtlink>` という未知要素（href 無し・
 // クリックしても遷移しない死んだリンク）が静かに出来上がる。TypeScript も lint も検知しない。
 import type { Component } from 'vue'
+import { buildAdminScopeQuery } from '~/composables/useScopeAdminMenuItems'
 import { NuxtLink } from '#components'
 
 /**
@@ -76,7 +77,15 @@ async function loadAdminActionRequired() {
 onGateOk(() => {
   void loadPermissions()
   void loadAdminActionRequired()
+  void ensureNumericScopeId()
 })
+
+// 管理者ダッシュボード（/admin/*）は現在スコープの数値 ID で動くため、ID が確定してからカードを出す。
+const {
+  alignedNumericScopeId,
+  loadError: scopeListError,
+  ensureLoaded: ensureNumericScopeId,
+} = useAlignedScopeNumericId('team', teamSlug, () => isAdminOrDeputy.value)
 
 const base = computed(() => `/teams/${teamSlug.value}`)
 
@@ -114,6 +123,15 @@ const allCards = computed<AdminConsoleCard[]>(() => [
     to: null,
     showApprovalsBadge: true,
   },
+  ...(alignedNumericScopeId.value === null
+    ? []
+    : [{
+        key: 'dashboard',
+        titleKey: 'adminConsole.cards.dashboard.title',
+        descKey: 'adminConsole.cards.dashboard.desc',
+        icon: 'pi pi-chart-bar',
+        to: `/admin/dashboard?${buildAdminScopeQuery('team', alignedNumericScopeId.value)}`,
+      }]),
   {
     key: 'members',
     titleKey: 'adminConsole.cards.members.title',
@@ -170,6 +188,17 @@ function cardTag(card: AdminConsoleCard): Component | string {
                 {{ t('adminConsole.team.subtitle') }}
               </p>
             </header>
+
+            <!-- 数値 ID を得られずダッシュボードのカードを出せないときは、黙って消さず理由を示す -->
+            <DashboardErrorState
+              v-if="scopeListError !== null"
+              testid="admin-console-scope-list-error"
+              :error="scopeListError"
+              :title="t('adminConsole.sidebarAdminMenu.loadError.title')"
+              :message="t('adminConsole.sidebarAdminMenu.loadError.message')"
+              :show-retry="true"
+              @retry="ensureNumericScopeId"
+            />
 
             <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <component

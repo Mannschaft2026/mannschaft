@@ -3,6 +3,7 @@ package com.mannschaft.app.auth.service;
 import com.mannschaft.app.auth.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.util.Collection;
 import java.util.HashMap;
@@ -72,5 +73,14 @@ public class UserStatusLookupService {
         return userRepository.findMemberSummariesByIds(ids).stream()
                 .collect(Collectors.toMap(UserRepository.MemberSummary::getId,
                         UserRepository.MemberSummary::getDisplayName, (a, b) -> a, HashMap::new));
+    }
+
+    /**
+     * 表示名とアバターの両方が登録済みか。論理削除済み・存在しない利用者は {@code false}。
+     */
+    public boolean hasDisplayNameAndAvatar(Long userId) {
+        return userRepository.findMemberSummaryById(userId)
+                .filter(user -> StringUtils.hasText(user.getDisplayName()) && StringUtils.hasText(user.getAvatarUrl()))
+                .isPresent();
     }
 }

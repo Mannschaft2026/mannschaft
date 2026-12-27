@@ -29,13 +29,11 @@ const emit = defineEmits<{
 /** 現在のステータス（未選択時は undefined）。 */
 const currentStatus = computed<RollCallStatus | undefined>(() => props.modelValue?.status)
 
+const { t } = useI18n()
+
 /** ABSENT 理由の選択肢。 */
-const absenceReasonOptions: { label: string; value: AbsenceReason }[] = [
-  { label: '体調不良', value: 'SICK' },
-  { label: '個人都合', value: 'PERSONAL_REASON' },
-  { label: '未到着・連絡なし', value: 'NOT_ARRIVED' },
-  { label: 'その他', value: 'OTHER' },
-]
+const ABSENCE_REASONS: AbsenceReason[] = ['SICK', 'PERSONAL_REASON', 'NOT_ARRIVED', 'OTHER']
+const absenceReasonOptions = computed(() => ABSENCE_REASONS.map(value => ({ label: t(`event.rollCall.absenceReasonOptions.${value}`), value })))
 
 /**
  * ステータス切替時に補助項目をリセットして emit する。
