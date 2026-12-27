@@ -80,11 +80,48 @@ public interface RecruitmentListingRepository extends JpaRepository<RecruitmentL
         java.time.Instant getModerationHiddenAt();
     }
 
-    Page<RecruitmentListingEntity> findByScopeTypeAndScopeIdOrderByStartAtDesc(
-            RecruitmentScopeType scopeType, Long scopeId, Pageable pageable);
-
-    Page<RecruitmentListingEntity> findByScopeTypeAndScopeIdAndStatusOrderByStartAtDesc(
-            RecruitmentScopeType scopeType, Long scopeId, RecruitmentListingStatus status, Pageable pageable);
+    /**
+     * スコープ（TEAM / ORGANIZATION）の募集一覧（CMP-261217-1435）。閲覧者が見られない下書き（DRAFT）を DB 側で除き、
+     * 件数（totalElements）にも数えない。下書きを見られるのは、募集を管理できる人（{@code manager}。判定は tx の外の
+     * Facade が募集管理の門で行う）と在籍中の作成者本人（{@code draftOwnerId}。在籍していなければ呼び出し側が null を渡す）。
+     *
+     * <p>並びは開始日時の降順、同時刻は id の降順（ページの切れ目を安定させる。PagingTieBreakerGuardTest）。
+     * 論理削除・モデレーション非表示はエンティティの {@code @SQLRestriction} で除かれる。</p>
+     *
+     * @param scopeType    スコープ種別
+     * @param scopeId      スコープ ID
+     * @param status       状態の絞り込み（null なら全状態）
+     * @param manager      閲覧者が募集を管理できるか（真ならすべての下書きを含める）
+     * @param draftOwnerId 下書きを含めてよい作成者（在籍中の閲覧者本人。null なら作成者の腕は効かない）
+     * @param pageable     ページ指定
+     * @return 閲覧者が見られる募集のページ
+     */
+    @Query(value = """
+            SELECT l FROM RecruitmentListingEntity l
+            WHERE l.scopeType = :scopeType
+              AND l.scopeId = :scopeId
+              AND (:status IS NULL OR l.status = :status)
+              AND (l.status <> com.mannschaft.app.recruitment.RecruitmentListingStatus.DRAFT
+                   OR :manager = TRUE
+                   OR l.createdBy = :draftOwnerId)
+            ORDER BY l.startAt DESC, l.id DESC
+            """,
+            countQuery = """
+            SELECT COUNT(l) FROM RecruitmentListingEntity l
+            WHERE l.scopeType = :scopeType
+              AND l.scopeId = :scopeId
+              AND (:status IS NULL OR l.status = :status)
+              AND (l.status <> com.mannschaft.app.recruitment.RecruitmentListingStatus.DRAFT
+                   OR :manager = TRUE
+                   OR l.createdBy = :draftOwnerId)
+            """)
+    Page<RecruitmentListingEntity> findVisibleByScope(
+            @Param("scopeType") RecruitmentScopeType scopeType,
+            @Param("scopeId") Long scopeId,
+            @Param("status") RecruitmentListingStatus status,
+            @Param("manager") boolean manager,
+            @Param("draftOwnerId") Long draftOwnerId,
+            Pageable pageable);
 
     Optional<RecruitmentListingEntity> findByIdAndScopeTypeAndScopeIdAndCreatedBy(
             Long id, RecruitmentScopeType scopeType, Long scopeId, Long createdBy);

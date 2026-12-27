@@ -67,7 +67,8 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
     void setUp() {
         facade = new RecruitmentListingFacade(listingService, participantService, templateService,
                 accessControlService, visibilityChecker, scopeContentAccessGate,
-                // CMP-261217-1436: 募集管理の門（下書きの閲覧は PR-2 の範囲で、この試験では呼ばれない）
+                // CMP-261217-1436: 募集管理の門。CMP-261217-1435 で下書きの閲覧にも使うが、この試験の主体はだれも管理できない
+                // （モックの既定 false）
                 org.mockito.Mockito.mock(RecruitmentManageAccessGate.class));
         given(accessControlService.isSystemAdmin(PLATFORM)).willReturn(true);
         given(accessControlService.isSystemAdmin(OUTSIDER)).willReturn(false);
@@ -77,6 +78,9 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
                 .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)));
         given(scopeContentAccessGate.canAccessScopeContent(any(), anyLong(), anyString()))
                 .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)));
+        // CMP-261217-1435: 下書きの作成者本人は「在籍中」（SYSTEM_ADMIN の免除なしの在籍判定）のときだけ閲覧できる
+        given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(any(), anyLong(), anyString()))
+                .willAnswer(inv -> TEAM_MEMBER.equals(inv.getArgument(0)) || CREATOR.equals(inv.getArgument(0)));
         given(listingService.findAuthorizedDraftListing(LISTING_ID))
                 .willReturn(Optional.of(mock(RecruitmentListingResponse.class)));
     }
@@ -107,7 +111,7 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
     }
 
     @Test
-    @DisplayName("A(requireDraftViewer・TEAM): チームの下書き募集は、所属の無い運営アカウントに 404 R001（部外者と同じ）。在籍メンバーは従来どおり 403 R020")
+    @DisplayName("A(requireDraftViewer・TEAM): チームの下書き募集は、所属の無い運営アカウントに 404 R001（部外者と同じ）。在籍メンバーも 404 R001（CMP-261217-1435）")
     void teamDraft_platformIsConcealed() {
         given(listingService.resolveListingScope(LISTING_ID)).willReturn(new ListingAccessScope(
                 RecruitmentScopeType.TEAM, TEAM_ID, CREATOR,
@@ -116,9 +120,11 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
         assertThat(outcome(() -> facade.getListing(LISTING_ID, OUTSIDER))).isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
         assertThat(outcome(() -> facade.getListing(LISTING_ID, PLATFORM)))
                 .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
+        // CMP-261217-1435（マスター御裁可）: 旧テストは在籍メンバーに 403 R020（存在を知り得る者への書き分け）を期待していた。
+        // 下書きを見られない人には在籍者でも存在しない ID と同じ 404 R001 を返す（下書きの存在を知らせない）。
         assertThat(outcome(() -> facade.getListing(LISTING_ID, TEAM_MEMBER)))
-                .as("回帰: 在籍メンバーは存在を知り得るので 403 R020 のまま")
-                .isEqualTo(RecruitmentErrorCode.DRAFT_VIEW_DENIED);
+                .as("在籍メンバー（作成者でも管理者でもない）は不在と同一の 404 R001")
+                .isEqualTo(RecruitmentErrorCode.LISTING_NOT_FOUND);
         assertThat(outcome(() -> facade.getListing(LISTING_ID, CREATOR))).as("回帰: 作成者は閲覧可").isEqualTo("許可");
     }
 }

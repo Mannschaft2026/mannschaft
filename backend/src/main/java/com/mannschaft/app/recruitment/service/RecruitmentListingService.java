@@ -125,26 +125,27 @@ public class RecruitmentListingService {
     // ===========================================
 
     /**
-     * スコープの募集枠一覧を返す。
+     * スコープの募集枠一覧を返す。閲覧者が見られない下書き（DRAFT）は DB 側で除き、件数にも数えない（CMP-261217-1435）。
      *
-     * <p><b>認可は呼び出し側（Controller）の責務</b>（CMP-261124-0159 PR-W9）。閲覧には共通の門
-     * {@code ScopeContentAccessGate#checkScopeContentAccess}（従来の {@code checkMembership} に親チーム上限を足したもの）を
-     * 通すが、本クラスはコンストラクタ署名が凍結ストア（D-3）の照合キーに載っているため依存を増やせず、
-     * 門は {@code TeamRecruitmentListingController} / {@code OrganizationRecruitmentListingController} が呼ぶ。
-     * 認可の入力だった {@code userId} 引数は死んだ引数になるため削除した。</p>
+     * <p><b>認可は呼び出し側（{@link RecruitmentListingFacade#listByScope}。tx の外）の責務</b>。一覧の閲覧そのものの判定
+     * （共通の門 {@code ScopeContentAccessGate#checkScopeContentAccess}）と、下書きを見られるかの判定（募集管理の門と
+     * 在籍中の作成者本人）は Facade が行い、結果だけを引数で受け取る（D-3T: tx の中から門を呼ばない。本クラスは
+     * コンストラクタ署名が凍結ストア（D-3）の照合キーに載っているため依存も増やせない）。</p>
+     *
+     * @param scopeType    スコープ種別
+     * @param scopeId      スコープ ID
+     * @param status       状態の絞り込み（null なら全状態）
+     * @param manager      閲覧者が募集を管理できるか（真ならすべての下書きを含める）
+     * @param draftOwnerId 下書きを含めてよい作成者（在籍中の閲覧者本人。含めないなら null）
+     * @param pageable     ページ指定
+     * @return 閲覧者が見られる募集のページ
      */
     public Page<RecruitmentListingSummaryResponse> listByScope(
-            RecruitmentScopeType scopeType, Long scopeId, String status, Pageable pageable) {
-        Page<RecruitmentListingEntity> page;
-        if (status != null) {
-            RecruitmentListingStatus parsed = RecruitmentListingStatus.valueOf(status);
-            page = listingRepository.findByScopeTypeAndScopeIdAndStatusOrderByStartAtDesc(
-                    scopeType, scopeId, parsed, pageable);
-        } else {
-            page = listingRepository.findByScopeTypeAndScopeIdOrderByStartAtDesc(
-                    scopeType, scopeId, pageable);
-        }
-        return page.map(mapper::toListingSummaryResponse);
+            RecruitmentScopeType scopeType, Long scopeId, String status,
+            boolean manager, Long draftOwnerId, Pageable pageable) {
+        RecruitmentListingStatus parsed = status != null ? RecruitmentListingStatus.valueOf(status) : null;
+        return listingRepository.findVisibleByScope(scopeType, scopeId, parsed, manager, draftOwnerId, pageable)
+                .map(mapper::toListingSummaryResponse);
     }
 
     /**

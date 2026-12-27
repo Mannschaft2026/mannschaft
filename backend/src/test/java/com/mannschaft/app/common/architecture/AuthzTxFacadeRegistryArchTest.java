@@ -212,6 +212,12 @@ class AuthzTxFacadeRegistryArchTest {
                 REC + "service.RecruitmentListingFacade", "create");
         add(list, "1436", REC + "controller.RecruitmentTemplateController", REC + "service.RecruitmentListingFacade",
                 "createForTeam", "createForOrg", "createFromTemplateForTeam", "createFromTemplateForOrg");
+        // 1435: CMP-261217-1435 チーム・組織の募集一覧も Facade で閲覧の門と下書きの閲覧範囲（募集管理の門・在籍中の作成者）を判定し、
+        // 結果だけを tx 本体 RecruitmentListingService#listByScope へ渡す（旧: Controller が共通の門を呼び、Service を直接呼んでいた）
+        add(list, "1435", REC + "controller.TeamRecruitmentListingController", REC + "service.RecruitmentListingFacade",
+                "list");
+        add(list, "1435", REC + "controller.OrganizationRecruitmentListingController",
+                REC + "service.RecruitmentListingFacade", "list");
         // W6a: schedules・slots・remind・PDF
         add(list, "W6a", SHIFT + "controller.ShiftScheduleController", SHIFT + "service.ShiftScheduleFacade",
                 "listSchedules", "getSchedule", "createSchedule", "updateSchedule", "deleteSchedule", "transitionStatus",
@@ -380,6 +386,7 @@ class AuthzTxFacadeRegistryArchTest {
         Map<String, Long> byWave = ENTRIES.stream()
                 .collect(Collectors.groupingBy(Entry::wave, TreeMap::new, Collectors.counting()));
         assertThat(byWave).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
+                Map.entry("1435", 2L), // CMP-261217-1435: チーム・組織の募集一覧 2（下書きの閲覧範囲を Facade で判定）
                 Map.entry("1436", 6L), // CMP-261217-1436: 募集の作成 2・テンプレートの作成 2・テンプレートからの作成 2
                 Map.entry("2114", 5L),
                 Map.entry("2259", 1L),
@@ -397,8 +404,8 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W7", 4L),
                 Map.entry("W8", 22L),
                 Map.entry("CMP1559", 1L))); // CMP1559: summary認可/TX分離で +1 / 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(114); // 1436: CMP-261217-1436 の +6。 CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(114);
+        assertThat(ENTRIES).hasSize(116); // 1435: CMP-261217-1435 の +2。 1436: CMP-261217-1436 の +6。 CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(116);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }

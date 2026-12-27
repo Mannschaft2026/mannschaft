@@ -83,9 +83,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *
  * ■ GET /recruitment-listings/{id}（DRAFT・PERSONAL のみ。限定公開の非 DRAFT は範囲外）
  *   TEAM DRAFT × 部外者・他チームADMIN         | 403 R020 → 404 R001
- *   TEAM DRAFT × 同スコープ一般メンバー        | 403 R020 → 403 R020（回帰型 b: C002 に寄せない）
- *   TEAM DRAFT × 作成者・ADMIN・user_roles のみ ADMIN | 200 → 200
+ *   TEAM DRAFT × 同スコープ一般メンバー        | 403 R020 → 403 R020（回帰型 b: C002 に寄せない）→ CMP-261217-1435 で 404 R001
+ *   TEAM DRAFT × 作成者・ADMIN・user_roles のみ ADMIN | 200 → 200 → CMP-261217-1435 で user_roles のみ ADMIN は 404 R001
  *   TEAM DRAFT × SYSTEM_ADMIN（非メンバー／メンバー） | 403 R020 → 403 R020（戦役 Z-C1: 非メンバーは 404 R001）
+ *                                              → CMP-261217-1435 でメンバー SYSTEM_ADMIN も 404 R001
+ *   （CMP-261217-1435 マスター御裁可: 下書きを見られるのは募集を管理できる人と在籍中の作成者本人だけ。見られない人には
+ *     在籍者を含めて不在と同一の 404 R001。主体×経路の網羅は RecruitmentDraftVisibilityContractIT）
  *   PERSONAL DRAFT × 本人 / 部外者 / SYSTEM_ADMIN | 200 / 403 R020 / 403 R020 → 200 / 404 R001 / 403 R020（戦役 Z-C1: SYSTEM_ADMIN は 404 R001）
  *   PERSONAL 非 DRAFT × 誰でも（本人・部外者・SYSTEM_ADMIN）| 404 MARKET_404 → 404 R001
  *   TEAM PUBLIC OPEN × 部外者                  | 200 → 200（AC-4）
@@ -117,6 +120,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   部外者・他チームADMIN × SCOPE_ONLY の OPEN / DRAFT / 締切超過 / CANCELLED
  *                                              | 403 V001 / 409 R103 / 400 R101 / 409 R100 → 404 R001（4 つとも不在と完全一致）
  *   同スコープメンバー × OPEN / 締切超過       | 201 / R101 → 同じ
+ *   同スコープ × DRAFT                         | 409 R103 → 同じ → CMP-261217-1435 で見られない人（一般メンバー・
+ *                                                user_roles のみ ADMIN）は 404 R001、見られる人（作成者の ADMIN）は 409 R103
  *   部外者 × PUBLIC OPEN                       | 201 → 201
  *   非メンバー SYSTEM_ADMIN × SCOPE_ONLY OPEN  | 201 → 201（F00 の SystemAdmin 高速パス。是正前から許可）
  * </pre>
@@ -136,7 +141,6 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
     private static final String C002 = CommonErrorCode.COMMON_002.getCode();
     private static final String V001 = VisibilityErrorCode.VISIBILITY_001.getCode();
     private static final String R001 = RecruitmentErrorCode.LISTING_NOT_FOUND.getCode();
-    private static final String R020 = RecruitmentErrorCode.DRAFT_VIEW_DENIED.getCode();
     private static final String R101 = RecruitmentErrorCode.DEADLINE_EXCEEDED.getCode();
     private static final String R103 = RecruitmentErrorCode.DRAFT_NOT_APPLICABLE.getCode();
     private static final String R102 = RecruitmentErrorCode.ALREADY_CANCELLED.getCode();
@@ -497,29 +501,35 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
         }
 
         @Test
-        @DisplayName("AC-2: TEAM DRAFT は同スコープ一般メンバーに403 R020のまま（C002 に寄せない）")
-        void TEAM_DRAFTの同スコープ一般メンバーは403_R020() throws Exception {
+        @DisplayName("TEAM DRAFT は同スコープ一般メンバーに不在と同一の404 R001（CMP-261217-1435）")
+        void TEAM_DRAFTの同スコープ一般メンバーは不在と同一() throws Exception {
+            // CMP-261217-1435（マスター御裁可）: 旧テストは在籍メンバーに 403 R020（存在を知り得る者への書き分け）を期待していた。
+            // 下書きを見られない人には在籍者でも存在しない ID と同じ 404 R001 を返す（下書きの存在を知らせない）。
             setAuth(memberAId);
-            expectError(getListing(listingDraftAId), 403, R020);
+            assertSameAsMissing(getListing(listingDraftAId), getListing(MISSING_ID), 404, R001);
         }
 
         @Test
-        @DisplayName("TEAM DRAFT は作成者（ADMIN）・user_roles のみの ADMIN に200（非回帰）")
+        @DisplayName("TEAM DRAFT は作成者（在籍中の ADMIN）に200。user_roles のみの ADMIN は不在と同一の404 R001（CMP-261217-1435）")
         void TEAM_DRAFTの許可主体は200() throws Exception {
-            for (Long actor : List.of(adminAId, urAdminAId)) {
-                setAuth(actor);
-                expectStatus(getListing(listingDraftAId), 200);
-            }
+            setAuth(adminAId);
+            expectStatus(getListing(listingDraftAId), 200);
+            // CMP-261217-1435（マスター御裁可）: 旧テストは在籍の無い user_roles のみの ADMIN にも 200 を期待していた。
+            // 下書きを見られるのは募集を管理できる人（在籍中であることを要求する募集管理の門）と在籍中の作成者本人だけ。
+            setAuth(urAdminAId);
+            assertSameAsMissing(getListing(listingDraftAId), getListing(MISSING_ID), 404, R001);
         }
 
         @Test
-        @DisplayName("TEAM DRAFT（Z-C1）: 非メンバー SYSTEM_ADMIN は部外者と同じ不在と同一の404 R001、在籍のあるメンバー SYSTEM_ADMIN は403 R020")
+        @DisplayName("TEAM DRAFT（Z-C1）: 非メンバー SYSTEM_ADMIN は部外者と同じ不在と同一の404 R001。在籍のあるメンバー SYSTEM_ADMIN も404 R001（CMP-261217-1435。旧 403 R020）")
         void TEAM_DRAFTのSYSTEM_ADMIN() throws Exception {
             // 戦役 Z-C1: 旧テストは非メンバー SYSTEM_ADMIN にも 403 R020 を期待していた（存在の開示）。
             setAuth(systemAdminId);
             assertSameAsMissing(getListing(listingDraftAId), getListing(MISSING_ID), 404, R001);
+            // CMP-261217-1435: 在籍のあるメンバー SYSTEM_ADMIN も、管理できる人・作成者でなければ一般メンバーと同じ不在の 404 R001
+            // （旧: 403 R020）。
             setAuth(memberSystemAdminId);
-            expectError(getListing(listingDraftAId), 403, R020);
+            assertSameAsMissing(getListing(listingDraftAId), getListing(MISSING_ID), 404, R001);
         }
 
         @Test
@@ -836,14 +846,16 @@ class RecruitmentListingTemplateScopeContractIT extends AbstractMySqlIntegration
         }
 
         @Test
-        @DisplayName("殿の判断(a): 同スコープメンバーが DRAFT の募集に申し込むと、是正前の409 R103のまま（可視性で落とすのはスコープ外の者だけ）")
-        void 同スコープメンバーのDRAFT申込は409_R103() throws Exception {
+        @DisplayName("DRAFT の募集への申込: 見られる人（作成者の ADMIN）は409 R103、見られない人（一般メンバー・user_roles のみ ADMIN）は不在と同一の404 R001（CMP-261217-1435）")
+        void 同スコープのDRAFT申込は見られる人だけ409_R103() throws Exception {
+            // CMP-261217-1435（マスター御裁可）: 旧テスト（殿の判断(a)）は同スコープの全員に 409 R103 を期待していた。
+            // 状態の判定（下書き）で下書きの存在が分かるため、見られない人には不在と同一の 404 R001 を返す。
             setAuth(memberAId);
-            expectError(apply(listingDraftAId), 409, R103);
+            assertSameAsMissing(apply(listingDraftAId), apply(MISSING_ID), 404, R001);
             setAuth(adminAId);
             expectError(apply(listingDraftAId), 409, R103);
             setAuth(urAdminAId);
-            expectError(apply(listingDraftAId), 409, R103);
+            assertSameAsMissing(apply(listingDraftAId), apply(MISSING_ID), 404, R001);
         }
 
         @Test
