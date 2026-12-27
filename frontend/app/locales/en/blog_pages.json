@@ -1,0 +1,57 @@
+{
+  "blog_pages": {
+    "create": {
+      "title": "Create a blog post",
+      "title_placeholder": "Post title",
+      "scope": "Post to",
+      "scope_personal": "Personal",
+      "scope_team": "Team: {name}",
+      "scope_organization": "Organization: {name}",
+      "draft_note": "* Saved as a draft. You can publish it from the blog edit page.",
+      "submit": "Create and Edit",
+      "retry_later": "Please try again later"
+    },
+    "detail": {
+      "series_order": "Part {order}",
+      "related_failed": "Failed to load related posts",
+      "series_failed": "Failed to load the posts in this series",
+      "previous": "Previous post",
+      "next": "Next post",
+      "fallback_title": "Blog post"
+    },
+    "edit": {
+      "title": "Edit blog post",
+      "save_shortcut": "Ctrl+S to save",
+      "saved": "Saved",
+      "publish_now": "Publish now",
+      "published": "Post published",
+      "publish_failed": "Failed to publish",
+      "announcement_failed": "Failed to add the post to announcements. Please add it manually later.",
+      "rejection_reason": "■ Reason for rejection",
+      "self_review_note": "The author needs to do a final check.",
+      "submit": "Request publication",
+      "submitted": "Publication requested",
+      "submit_failed": "Failed to request publication",
+      "to_draft": "Revert to draft",
+      "reverted": "Reverted to draft",
+      "operation_failed": "The operation failed",
+      "delete": "Delete",
+      "delete_confirm": "Delete this post? This cannot be undone.",
+      "deleted": "Post deleted",
+      "title_placeholder": "Enter a title",
+      "announcement_note": "* Added when you press “Publish now”"
+    },
+    "settings": {
+      "display_name": "Display name",
+      "display_name_placeholder": "Name shown on your blog",
+      "bio": "Bio",
+      "bio_placeholder": "Introduce yourself on your blog",
+      "avatar_url": "Avatar URL",
+      "avatar_preview": "Avatar preview",
+      "self_review_enable": "Enable self review",
+      "review_hours": "Review period (hours)",
+      "hours_unit": "h",
+      "review_hours_note": "After you request publication, the post is published automatically once this time has passed (up to 7 days)"
+    }
+  }
+}

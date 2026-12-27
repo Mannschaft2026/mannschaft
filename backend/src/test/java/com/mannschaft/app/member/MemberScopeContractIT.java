@@ -23,18 +23,24 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -638,6 +644,73 @@ class MemberScopeContractIT extends AbstractMySqlIntegrationTest {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("displayName", "更新後の名前");
             return body;
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261226-0221: 紹介の存在秘匿（実在IDと不在IDの応答一致）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("CMP-261226-0221: 閲覧できない利用者には実在IDと不在IDが同じ応答になる")
+    class ProfileExistenceConcealment {
+
+        private static final long MISSING_ID = 999_999_999L;
+
+        private final Map<String, Function<Long, MockHttpServletRequestBuilder>> operations = Map.of(
+                "GET", id -> get("/api/v1/team/members/{id}", id),
+                "PUT", id -> put("/api/v1/team/members/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"displayName\":\"改ざん\"}"),
+                "DELETE", id -> delete("/api/v1/team/members/{id}", id),
+                "PATCH self", id -> patch("/api/v1/team/members/{id}/self", id)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"bio\":\"改ざん\"}"),
+                "GET photo", id -> get("/api/v1/team/members/{id}/photo", id),
+                "POST photo", id -> multipart("/api/v1/team/members/{id}/photo", id)
+                        .file(new MockMultipartFile("file", "a.png", "image/png", new byte[] {1})));
+
+        @Test
+        void 非所属者と他チーム管理者は全操作で不在IDと区別できない() throws Exception {
+            for (Long actor : List.of(outsiderId, adminBId)) {
+                setAuth(actor);
+                for (var operation : operations.entrySet()) {
+                    assertSameAsMissing(operation.getKey(), operation.getValue(), profileAId);
+                }
+            }
+            MemberProfileEntity untouched = profileRepository.findById(profileAId).orElseThrow();
+            assertThat(untouched.getDisplayName()).isEqualTo("MBAUTHZ 選手A");
+        }
+
+        @Test
+        void 在籍していない本人の紹介も不在IDと区別できない() throws Exception {
+            Long ownId = profileRepository.saveAndFlush(MemberProfileEntity.builder()
+                    .teamPageId(pageAId).userId(outsiderId).displayName("MBAUTHZ 退会者").build()).getId();
+            em.clear();
+            setAuth(outsiderId);
+            for (var operation : operations.entrySet()) {
+                assertSameAsMissing(operation.getKey(), operation.getValue(), ownId);
+            }
+        }
+
+        @Test
+        void 閲覧できるが編集できない会員は詳細200で更新と削除は不在IDと同じ応答() throws Exception {
+            setAuth(memberAId);
+            mockMvc.perform(get("/api/v1/team/members/{id}", profileAId))
+                    .andExpect(status().isOk());
+            for (String name : List.of("PUT", "DELETE")) {
+                assertSameAsMissing(name, operations.get(name), profileAId);
+            }
+            assertThat(profileRepository.existsById(profileAId)).isTrue();
+        }
+
+        private void assertSameAsMissing(
+                String name, Function<Long, MockHttpServletRequestBuilder> operation, Long existingId)
+                throws Exception {
+            MockHttpServletResponse existing = mockMvc.perform(operation.apply(existingId)).andReturn().getResponse();
+            MockHttpServletResponse missing = mockMvc.perform(operation.apply(MISSING_ID)).andReturn().getResponse();
+            assertThat(existing.getStatus()).as(name).isEqualTo(missing.getStatus()).isEqualTo(404);
+            assertThat(existing.getContentAsString(StandardCharsets.UTF_8)).as(name)
+                    .isEqualTo(missing.getContentAsString(StandardCharsets.UTF_8))
+                    .contains("MEMBER_003");
         }
     }
 

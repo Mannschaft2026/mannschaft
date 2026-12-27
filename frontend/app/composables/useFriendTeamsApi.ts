@@ -1,3 +1,4 @@
+import { buildApiQuerySuffix } from '~/utils/apiQuery'
 import type {
   FriendRequestSourceTeamListResponse,
   IncomingTeamFollowListResponse,
@@ -23,17 +24,6 @@ import type {
  */
 export function useFriendTeamsApi() {
   const api = useApi()
-
-  /** クエリパラメータを URLSearchParams 文字列に変換する。 */
-  function buildQuery(params: Record<string, unknown> | undefined): string {
-    if (!params) return ''
-    const qs = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) qs.set(key, String(value))
-    }
-    const s = qs.toString()
-    return s ? `?${s}` : ''
-  }
 
   async function issueFollowOperation(teamId: string, target: FollowTeamTarget): Promise<FriendFollowOperation> {
     const result = await api<{ data: FriendFollowOperation }>(
@@ -91,7 +81,7 @@ export function useFriendTeamsApi() {
     params?: { page?: number; size?: number },
   ): Promise<TeamFriendListResponse> {
     return api<TeamFriendListResponse>(
-      `/api/v1/teams/${teamId}/friends${buildQuery(params)}`,
+      `/api/v1/teams/${teamId}/friends${buildApiQuerySuffix(params)}`,
     )
   }
 
@@ -101,7 +91,7 @@ export function useFriendTeamsApi() {
     params?: { page?: number; size?: number },
   ): Promise<PendingTeamFollowListResponse> {
     return api<PendingTeamFollowListResponse>(
-      `/api/v1/teams/${teamId}/friends/pending${buildQuery(params)}`,
+      `/api/v1/teams/${teamId}/friends/pending${buildApiQuerySuffix(params)}`,
     )
   }
 
@@ -124,11 +114,11 @@ export function useFriendTeamsApi() {
   }
 
   async function listSourceTeams(targetTeamSlug: string, params: { page: number; size: number }): Promise<FriendRequestSourceTeamListResponse> {
-    return api<FriendRequestSourceTeamListResponse>('/api/v1/me/friend-request-source-teams' + buildQuery({ targetTeamSlug, ...params }))
+    return api<FriendRequestSourceTeamListResponse>('/api/v1/me/friend-request-source-teams' + buildApiQuerySuffix({ targetTeamSlug, ...params }))
   }
 
   async function listIncomingFollows(teamId: string, params: { page: number; size: number }): Promise<IncomingTeamFollowListResponse> {
-    return api<IncomingTeamFollowListResponse>(`/api/v1/teams/${teamId}/friends/incoming${buildQuery(params)}`)
+    return api<IncomingTeamFollowListResponse>(`/api/v1/teams/${teamId}/friends/incoming${buildApiQuerySuffix(params)}`)
   }
 
   return {

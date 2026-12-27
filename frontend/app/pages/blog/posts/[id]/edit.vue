@@ -1,7 +1,7 @@
 <script setup lang="ts">
 definePageMeta({ middleware: 'auth' })
 
-const { t: $t } = useI18n()
+const { t: $t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const postId = Number(route.params.id)
@@ -109,7 +109,7 @@ function reportSaveFailure(kind: 'save' | 'autoSave') {
 let disposed = false
 
 function formatTime(date: Date): string {
-  return date.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return date.toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
 function onAutoSaveToggle() {
@@ -275,7 +275,7 @@ async function save(): Promise<boolean> {
     if (result === 'ok') {
       if (sent) visibilityDraft.commit(sent)
       saveFailure.value = null
-      success('保存しました')
+      success($t('blog_pages.edit.saved'))
     } else if (result === 'error') {
       reportSaveFailure('save')
     }
@@ -309,13 +309,13 @@ async function publish() {
         sourceType: 'BLOG_POST',
         sourceId: postId,
       }).catch(() => {
-        showError('お知らせへの登録に失敗しました。後から手動で登録してください。')
+        showError($t('blog_pages.edit.announcement_failed'))
       })
     }
-    success('記事を公開しました')
+    success($t('blog_pages.edit.published'))
     await navigateTo(publishRedirectPath())
   } catch {
-    showError('公開に失敗しました')
+    showError($t('blog_pages.edit.publish_failed'))
   } finally {
     publishing.value = false
   }
@@ -353,9 +353,9 @@ async function selfReviewPublish() {
     if (!(await saveAll())) return
     await editVersion.patch(() => selfReviewPost(postId, { action: 'PUBLISH' }))
     status.value = 'PENDING_REVIEW'
-    success('公開申請しました')
+    success($t('blog_pages.edit.submitted'))
   } catch {
-    showError('公開申請に失敗しました')
+    showError($t('blog_pages.edit.submit_failed'))
   } finally {
     selfReviewing.value = false
   }
@@ -367,9 +367,9 @@ async function selfReviewDraft() {
   try {
     await editVersion.patch(() => selfReviewPost(postId, { action: 'DRAFT' }))
     status.value = 'DRAFT'
-    success('下書きに戻しました')
+    success($t('blog_pages.edit.reverted'))
   } catch {
-    showError('操作に失敗しました')
+    showError($t('blog_pages.edit.operation_failed'))
   } finally {
     selfReviewing.value = false
   }
@@ -377,14 +377,14 @@ async function selfReviewDraft() {
 
 // セルフレビュー: 削除
 async function selfReviewDelete() {
-  if (!confirm('この投稿を削除してよろしいですか？この操作は取り消せません。')) return
+  if (!confirm($t('blog_pages.edit.delete_confirm'))) return
   selfReviewing.value = true
   try {
     await editVersion.patch(() => selfReviewPost(postId, { action: 'DELETE' }))
-    success('投稿を削除しました')
+    success($t('blog_pages.edit.deleted'))
     await navigateTo(publishRedirectPath())
   } catch {
-    showError('削除に失敗しました')
+    showError($t('blog.post.deleteFailed'))
   } finally {
     selfReviewing.value = false
   }
@@ -450,7 +450,7 @@ onUnmounted(() => {
     <div class="mb-3 flex items-center justify-between gap-3">
       <div class="flex items-center gap-2">
         <Button icon="pi pi-arrow-left" text rounded @click="router.back()" />
-        <span class="text-base font-semibold text-surface-600">ブログ編集</span>
+        <span class="text-base font-semibold text-surface-600">{{ $t('blog_pages.edit.title') }}</span>
         <Tag
           v-if="!loading && !loadError"
           :value="statusLabel"
@@ -459,7 +459,7 @@ onUnmounted(() => {
         />
       </div>
       <div v-if="!loading && !loadError" class="flex items-center gap-2">
-        <span class="hidden text-xs text-surface-400 lg:block">Ctrl+S で保存</span>
+        <span class="hidden text-xs text-surface-400 lg:block">{{ $t('blog_pages.edit.save_shortcut') }}</span>
         <Button
           :label="$t('blog.duplicate.button')"
           icon="pi pi-copy"
@@ -471,7 +471,7 @@ onUnmounted(() => {
           @click="duplicate(postId)"
         />
         <Button
-          label="保存"
+          :label="$t('button.save')"
           icon="pi pi-save"
           outlined
           size="small"
@@ -481,7 +481,7 @@ onUnmounted(() => {
         <!-- 通常の公開ボタン: DRAFT または REJECTED 時に表示 -->
         <Button
           v-if="status === 'DRAFT' || status === 'REJECTED'"
-          label="今すぐ公開"
+          :label="$t('blog_pages.edit.publish_now')"
           icon="pi pi-send"
           size="small"
           :loading="publishing"
@@ -542,7 +542,7 @@ onUnmounted(() => {
 
       <!-- 却下理由表示 (REJECTED ステータス時) -->
       <div v-if="status === 'REJECTED' && rejectionReason" class="rounded-lg border border-red-200 bg-red-50 p-4">
-        <p class="mb-1 font-semibold text-red-700">■ 却下理由</p>
+        <p class="mb-1 font-semibold text-red-700">{{ $t('blog_pages.edit.rejection_reason') }}</p>
         <p class="text-sm text-red-600">{{ rejectionReason }}</p>
       </div>
 
@@ -563,11 +563,11 @@ onUnmounted(() => {
 
       <!-- セルフレビューセクション (PENDING_SELF_REVIEW 時) -->
       <div v-if="status === 'PENDING_SELF_REVIEW' && canSelfReview" data-testid="blog-self-review" class="rounded-lg border border-yellow-200 bg-yellow-50 p-4">
-        <p class="mb-1 font-semibold text-yellow-800">■ セルフレビュー</p>
-        <p class="mb-3 text-sm text-yellow-700">投稿者本人による最終確認が必要です。</p>
+        <p class="mb-1 font-semibold text-yellow-800">■ {{ $t('blog.post.selfReview') }}</p>
+        <p class="mb-3 text-sm text-yellow-700">{{ $t('blog_pages.edit.self_review_note') }}</p>
         <div class="flex flex-wrap gap-2">
           <Button
-            label="公開申請する"
+            :label="$t('blog_pages.edit.submit')"
             icon="pi pi-check"
             size="small"
             severity="success"
@@ -576,7 +576,7 @@ onUnmounted(() => {
             @click="selfReviewPublish"
           />
           <Button
-            label="下書きに戻す"
+            :label="$t('blog_pages.edit.to_draft')"
             icon="pi pi-undo"
             size="small"
             severity="secondary"
@@ -585,7 +585,7 @@ onUnmounted(() => {
             @click="selfReviewDraft"
           />
           <Button
-            label="削除する"
+            :label="$t('blog_pages.edit.delete')"
             icon="pi pi-trash"
             size="small"
             severity="danger"
@@ -599,7 +599,7 @@ onUnmounted(() => {
       <!-- タイトル入力 -->
       <InputText
         v-model="title"
-        placeholder="タイトルを入力してください"
+        :placeholder="$t('blog_pages.edit.title_placeholder')"
         class="w-full border-0 border-b-2 border-surface-200 bg-transparent px-1 py-2 text-2xl font-bold shadow-none outline-none focus:border-primary focus:ring-0"
         :unstyled="true"
         style="box-shadow: none"
@@ -684,7 +684,7 @@ onUnmounted(() => {
       <div v-if="isTeamOrOrgScope" class="rounded-lg border border-surface-200 p-3 dark:border-surface-700">
         <AnnouncementToggle v-model="displayInAnnouncement" />
         <p class="ml-6 mt-1 text-xs text-surface-400">
-          ※「公開する」ボタン押下時に登録されます
+          {{ $t('blog_pages.edit.announcement_note') }}
         </p>
       </div>
     </div>

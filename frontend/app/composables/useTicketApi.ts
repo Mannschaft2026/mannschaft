@@ -1,17 +1,9 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type { TicketProductResponse, TicketBookResponse, TicketStats } from '~/types/ticket'
 
 export function useTicketApi() {
   const api = useApi()
   const b = (teamId: string) => `/api/v1/teams/${teamId}`
-
-  function buildQuery(params?: Record<string, unknown>): string {
-    const q = new URLSearchParams()
-    if (params)
-      for (const [k, v] of Object.entries(params)) {
-        if (v !== undefined && v !== null) q.set(k, String(v))
-      }
-    return q.toString()
-  }
 
   // === Products ===
   async function getProducts(teamId: string) {
@@ -38,7 +30,7 @@ export function useTicketApi() {
 
   // === Books ===
   async function getBooks(teamId: string, params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api<{ data: TicketBookResponse[] }>(`${b(teamId)}/ticket-books?${qs}`)
   }
   async function getBook(teamId: string, bookId: number) {
@@ -76,7 +68,7 @@ export function useTicketApi() {
     return api<{ data: TicketStats }>(`${b(teamId)}/ticket-books/stats`)
   }
   async function exportStats(teamId: string, params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api(`${b(teamId)}/ticket-books/stats/export?${qs}`)
   }
   async function getUserTicketSummary(teamId: string, userId: number) {
@@ -118,14 +110,14 @@ export function useTicketApi() {
     return api(`/api/v1/events/${eventId}/ticket-types/${ticketTypeId}`, { method: 'PATCH', body })
   }
   async function getEventTickets(eventId: number, params?: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api(`/api/v1/events/${eventId}/tickets?${qs}`)
   }
   async function getEventTicket(eventId: number, ticketId: number) {
     return api(`/api/v1/events/${eventId}/tickets/${ticketId}`)
   }
   async function getEventTicketByQr(eventId: number, params: Record<string, unknown>) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params ?? {})
     return api(`/api/v1/events/${eventId}/tickets/by-qr?${qs}`)
   }
   async function cancelEventTicket(eventId: number, ticketId: number) {

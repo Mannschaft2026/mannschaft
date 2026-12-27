@@ -1,3 +1,4 @@
+import { buildNonEmptyApiQuerySuffix } from '~/utils/apiQuery'
 import type {
   TranslationResponse,
   TranslationListResponse,
@@ -9,21 +10,13 @@ import type {
 export function useTranslationApi() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null && value !== '') query.set(key, String(value))
-    }
-    return query.toString()
-  }
-
   async function listTranslations(
     orgId: string,
     params?: { status?: string; language?: string; sourceType?: string; page?: number; size?: number }
   ): Promise<TranslationListResponse> {
-    const qs = buildQuery(params ?? {})
+    const qs = buildNonEmptyApiQuerySuffix(params)
     return api<TranslationListResponse>(
-      `/api/v1/organizations/${orgId}/translations${qs ? '?' + qs : ''}`
+      `/api/v1/organizations/${orgId}/translations${qs}`
     )
   }
 

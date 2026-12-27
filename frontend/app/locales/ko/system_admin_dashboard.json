@@ -8,7 +8,8 @@
       "re_reviews": "재심사 대기",
       "re_reviews_empty": "처리할 재심사가 없습니다",
       "unflag_requests": "플래그 해제 신청",
-      "unflag_requests_empty": "처리할 신청이 없습니다"
+      "unflag_requests_empty": "처리할 신청이 없습니다",
+      "menu": "관리 메뉴"
     },
     "moderation": {
       "title": "모더레이션 현황",
