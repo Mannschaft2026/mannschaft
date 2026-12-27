@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { defineComponent, h, ref } from 'vue'
@@ -32,7 +32,7 @@ mockNuxtImport('useOrgShellContext', () => () => ({ org: ref({ numericId: 2 }) }
 function channel(id: number): ChatChannelResponse {
   return {
     id,
-    identity: { channelType: 'ORGANIZATION_PUBLIC', teamId: null, organizationId: 2 },
+    identity: { channelType: 'ORG_PUBLIC', teamId: null, organizationId: 2 },
     meta: { name: `room-${id}`, iconKey: null, description: null },
     settings: { isPrivate: false, isInquiryChannel: false, isArchived: false, version: 1 },
     lastMessage: { lastMessageAt: null, lastMessagePreview: null },
@@ -77,6 +77,7 @@ beforeEach(() => {
 async function mountPage() {
   const wrapper = await mountSuspended(OrgChatPage, {
     shallow: true,
+    attachTo: document.body, // v-show の可視判定（isVisible）は document に付いていないと働かない
     global: {
       stubs: {
         ChatChannelList: ChatChannelListStub,
@@ -88,9 +89,15 @@ async function mountPage() {
     },
   })
   await flushPromises()
+  mounted = wrapper
   return wrapper
 }
 type Page = Awaited<ReturnType<typeof mountPage>>
+let mounted: { unmount: () => void } | null = null
+afterEach(() => {
+  mounted?.unmount()
+  mounted = null
+})
 
 const t = (key: string) => useNuxtApp().$i18n.t(key)
 const list = (w: Page) => w.findComponent({ name: 'ChatChannelList' })
