@@ -157,7 +157,7 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     void clearAuth() {
         SecurityContextHolder.clearContext();
         if (teamId != null) {
-            jdbc.update("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id = ?", teamId);
+            jdbcTemplate.update("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id = ?", teamId);
         }
     }
 
