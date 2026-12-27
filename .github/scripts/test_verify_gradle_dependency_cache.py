@@ -210,6 +210,32 @@ class VerifyGradleDependencyCacheTest(unittest.TestCase):
                 self.assertIn(name, out)
 
 
+class BackendCacheWriterTest(unittest.TestCase):
+    """detect の終了時保存を後続ジョブが利用でき、手動実行は書かない。"""
+
+    WORKFLOW = Path(__file__).resolve().parent.parent / "workflows" / "backend-ci.yml"
+
+    def test_detect_だけが_PR_と_merge_group_で書き込む(self):
+        text = self.WORKFLOW.read_text()
+        detect = text.split("\n  detect:\n", 1)[1].split("\n  arch-test:\n", 1)[0]
+        setup = detect.split("uses: gradle/actions/setup-gradle@v4", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("cache-read-only: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' }}", setup)
+        self.assertIn("cache-cleanup: never", setup)
+        self.assertLess(detect.index("uses: gradle/actions/setup-gradle@v4"), detect.index("verify-gradle-dependency-cache.sh\n"))
+        self.assertLess(detect.index("verify-gradle-dependency-cache.sh\n"), detect.index("./gradlew -p build-logic test"))
+        self.assertLess(detect.index("./gradlew -p build-logic test"), detect.index("./gradlew verifyShardCoverage --no-daemon --build-cache"))
+        for job in ("arch-test", "non-jst-timezone", "shard", "sidebar-reachability"):
+            with self.subTest(job=job):
+                block = text.split(f"\n  {job}:\n", 1)[1].split("\n  # ---", 1)[0]
+                self.assertIn("needs: detect", block)
+                self.assertIn("cache-read-only: true", block)
+                self.assertIn("cache-cleanup: never", block)
+
+        shard = text.split("\n  shard:\n", 1)[1].split("\n  # ---", 1)[0]
+        self.assertIn("run: bash ../.github/scripts/verify-gradle-dependency-cache.sh", shard)
+        self.assertIn("run: ./gradlew compileJava compileTestJava --no-daemon --build-cache", shard)
+
+
 class MainCacheWriterConcurrencyTest(unittest.TestCase):
     """CMP-261224-0936: main の Gradle キャッシュの唯一の書き手（ER drift-check の push）を取り消さない。"""
 

@@ -78,8 +78,8 @@ const menuScope = computed(() => ({
 }))
 
 // 項目の定義はサイドバーと共通（useScopeAdminMenuItems）、可視判定もサイドバーと同じ関数（isSidebarItemVisible）を通す
-// （CMP-260902-1016）。運営（SYSTEM_ADMIN）の素通しは持たない（operatorBypass は常に false。
-// docs/security/03_role_authority_model.md §3.6）。要求ロールは「スコープの ADMIN / DEPUTY_ADMIN」で判定する。
+// （CMP-260902-1016）。運営（SYSTEM_ADMIN）の素通しは持たない（docs/security/03_role_authority_model.md §3.6）。
+// 要求ロールは「スコープの ADMIN / DEPUTY_ADMIN」で判定する。
 const menuItems = computed<AdminMenuCardItem[]>(() => {
   if (!scopeManagerAccess.value) return []
   const scope = menuScope.value
@@ -93,7 +93,6 @@ const menuItems = computed<AdminMenuCardItem[]>(() => {
     can,
     enabledModuleSlugs: enabledModuleSlugs.value,
     memberLensActive: false,
-    operatorBypass: false,
     deputyHourlyRateViewEnabled: false,
     loyaltyAllowed: false,
     isFeatureVisible: () => true,

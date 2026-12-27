@@ -6,7 +6,7 @@
  * ## 実装側が満たすべきこと（このテストが正本）
  * - AdminSettingsHub.vue（props は従来どおり `{ scopeType, slug }`）が
  *   getScopeAdminMenuItems（composables/useScopeAdminMenuItems.ts）で項目を得て、
- *   isSidebarItemVisible（composables/useSidebarItemVisibility.ts。operatorBypass は常に false）で絞り、
+ *   isSidebarItemVisible（composables/useSidebarItemVisibility.ts。運営の素通し入力は持たない）で絞り、
  *   AdminMenuCardGroups.vue（data-admin-menu-group / data-admin-menu-item / data-testid="admin-menu-empty"）で描画する。
  *   既存5項目（settings/*）の可視規則は現ハブのまま（shift は DEPUTY_ADMIN にも出す、todo は副管理者に閲覧のみ注記 等）。
  * - 数値スコープ ID は所属一覧（GET /api/v1/me/teams・/api/v1/me/organizations。useTeamStore / useOrganizationStore）
@@ -186,10 +186,14 @@ describe('AC-4: SYSTEM_ADMIN 単独には項目を出さない', () => {
     expect(wrapper.findAll('a[data-admin-menu-item]')).toHaveLength(0)
   })
 
-  it('AC-4: SYSTEM_ADMIN でもスコープ ADMIN を兼任していれば ADMIN として全項目を出す', async () => {
+  // CMP-261020-1531 PR-A1（§6）: 旧テスト「SYSTEM_ADMIN がスコープ ADMIN を兼任していれば全項目」を削除し置き換える。
+  // 兼任は発生しない前提（03 §3.6、2026-12-16 の裁可）で、表示判定は roleName の許可リスト（MEMBER・DEPUTY_ADMIN・ADMIN）で落とす。
+  it.each(['team', 'organization'] as const)('CMP-261020-1531 AC-01: %s で roleName=SYSTEM_ADMIN は scopeAdmin=true でも管理メニュー項目が 0 件', async (scope) => {
+    myScopes = [{ id: 42, slug: 'sample' }]
     permissionBySlug.sample = { roleName: 'SYSTEM_ADMIN', scopeAdmin: true, scopeAdminOrDeputy: true }
-    const wrapper = await mountHub('team')
-    expect(itemKeys(wrapper)).toEqual(expect.arrayContaining(ADMIN_PAGE_KEYS))
+    const wrapper = await mountHub(scope)
+    expect(wrapper.findAll('a[data-admin-menu-item]')).toHaveLength(0)
+    expect(wrapper.findAll('a[href^="/admin/"]')).toHaveLength(0)
   })
 })
 
@@ -201,7 +205,19 @@ describe('AC-5: DEPUTY_ADMIN には ADMIN 限定を出さない', () => {
     const keys = itemKeys(wrapper)
     expect(keys).not.toContain('member-permissions')
     expect(keys).not.toContain('receipts')
-    expect(keys).toEqual(expect.arrayContaining(['line-settings', 'sns-settings', 'schedule-settings', 'bulletin-categories', 'receipt-settings', 'vendors']))
+    // CMP-261020-1531 AC-04: 掲示板カテゴリは ADMIN と MANAGE_CONTENT を委任された DEPUTY_ADMIN だけ（委任なしの D には出さない）
+    expect(keys).not.toContain('bulletin-categories')
+    expect(keys).toEqual(expect.arrayContaining(['line-settings', 'sns-settings', 'schedule-settings', 'receipt-settings', 'vendors']))
+  })
+
+  it.each(['team', 'organization'] as const)('CMP-261020-1531 AC-04: %s で MANAGE_CONTENT を委任された DEPUTY_ADMIN には掲示板カテゴリを出す（member-permissions・receipts は出さない）', async (scope) => {
+    myScopes = [{ id: 42, slug: 'sample' }]
+    permissionBySlug.sample = { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, permissions: ['MANAGE_CONTENT'] }
+    const wrapper = await mountHub(scope)
+    const keys = itemKeys(wrapper)
+    expect(keys).toContain('bulletin-categories')
+    expect(keys).not.toContain('member-permissions')
+    expect(keys).not.toContain('receipts')
   })
 
   it('AC-5: RECEIPT_MANAGE を委譲された DEPUTY_ADMIN には receipts を出す（member-permissions は出さない）', async () => {
