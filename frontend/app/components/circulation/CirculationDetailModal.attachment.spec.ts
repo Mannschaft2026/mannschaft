@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => ({
   getCirculationAttachmentDownloadUrl: vi.fn(),
   stampDocument: vi.fn(),
   showError: vi.fn(),
+  getTeamMembers: vi.fn(),
+  getSeals: vi.fn(),
 }))
 
 mockNuxtImport('useCirculationApi', () => () => ({
@@ -37,7 +39,7 @@ mockNuxtImport('useCirculationApi', () => () => ({
   stampDocument: mocks.stampDocument,
 }))
 mockNuxtImport('useOrganizationApi', () => () => ({ getMembers: vi.fn() }))
-mockNuxtImport('useSealApi', () => () => ({ getSeals: vi.fn().mockResolvedValue([]) }))
+mockNuxtImport('useSealApi', () => () => ({ getSeals: mocks.getSeals }))
 mockNuxtImport('useNotification', () => () => ({
   showError: mocks.showError,
   showSuccess: vi.fn(),
@@ -46,7 +48,7 @@ mockNuxtImport('useRelativeTime', () => () => ({ relativeTime: () => '' }))
 mockNuxtImport('useAuthStore', () => () => ({ currentUser: { id: 9 } }))
 vi.mock('~/composables/team/useTeamMembers', () => ({
   useTeamMembers: () => ({
-    getMembers: vi.fn().mockResolvedValue({ data: [] }),
+    getMembers: mocks.getTeamMembers,
     loading: ref(false),
   }),
 }))
@@ -131,6 +133,8 @@ beforeEach(() => {
     data: [attachment(1, '議事録.pdf'), attachment(2, '予算.xlsx')],
   })
   mocks.getCirculationAttachmentDownloadUrl.mockResolvedValue(urlResponse())
+  mocks.getTeamMembers.mockResolvedValue({ data: [] })
+  mocks.getSeals.mockResolvedValue([])
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
     this: HTMLAnchorElement,
   ) {
@@ -413,7 +417,7 @@ describe('回覧詳細モーダル: 切り替え前の読み込みが遅れて�
     },
   )
 
-  it('古いあて先・コメントが後から届いても反映せず、新しい表示の loading も消さない', async () => {
+  it('古いあて先・コメントの応答は、読み込み中の新しい表示の loading を消さない', async () => {
     const recipients = deferred<{ data: unknown[] }>()
     const comments = deferred<{ data: unknown[] }>()
     mocks.getRecipients.mockReturnValueOnce(recipients.promise)
@@ -434,6 +438,50 @@ describe('回覧詳細モーダル: 切り替え前の読み込みが遅れて�
     await flushPromises()
     expect(w.text()).not.toContain('古いコメント')
     expect(w.find('[data-testid="stamp-open"]').exists()).toBe(true)
+  })
+
+  const comment = (body: string) => ({ id: 1, userId: 9, body, createdAt: '2026-12-01T00:00:00' })
+
+  it('新しい回覧の表示が終わった後に届く古いあて先・コメント・表示名・印鑑で上書きしない', async () => {
+    const recipients = deferred<{ data: unknown[] }>()
+    const comments = deferred<{ data: unknown[] }>()
+    const members = deferred<{ data: { userId: number; displayName: string }[] }>()
+    const seals = deferred<unknown[]>()
+    const seal = (sealId: number, displayText: string) => ({
+      sealId,
+      displayText,
+      svgData: '<svg></svg>',
+      variant: 'LAST_NAME',
+    })
+    mocks.getRecipients.mockReturnValueOnce(recipients.promise)
+    mocks.getComments.mockReturnValueOnce(comments.promise)
+    mocks.getTeamMembers.mockReturnValueOnce(members.promise)
+    mocks.getSeals.mockReturnValueOnce(seals.promise)
+    mocks.getTeamMembers.mockResolvedValue({ data: [{ userId: 9, displayName: '新しい表示名' }] })
+    mocks.getSeals.mockResolvedValue([seal(2, '新しい印鑑'), seal(3, '新しい印鑑2')])
+    const w = await mountModal()
+
+    mocks.getRecipients.mockResolvedValue({
+      data: [{ id: 2, userId: 9, status: 'PENDING', stampedAt: null }],
+    })
+    mocks.getComments.mockResolvedValue({ data: [comment('新しいコメント')] })
+    await w.setProps({ documentId: 56 })
+    await flushPromises()
+    expect(w.text()).toContain('新しいコメント')
+
+    recipients.resolve({ data: [] })
+    comments.resolve({ data: [comment('古いコメント')] })
+    members.resolve({ data: [{ userId: 9, displayName: '古い表示名' }] })
+    seals.resolve([seal(1, '古い印鑑')])
+    await flushPromises()
+
+    expect(w.text()).toContain('新しいコメント')
+    expect(w.text()).not.toContain('古いコメント')
+    expect(w.text()).toContain('新しい表示名')
+    expect(w.text()).not.toContain('古い表示名')
+    await w.get('[data-testid="stamp-open"]').trigger('click')
+    expect(w.text()).toContain('新しい印鑑')
+    expect(w.text()).not.toContain('古い印鑑')
   })
 })
 

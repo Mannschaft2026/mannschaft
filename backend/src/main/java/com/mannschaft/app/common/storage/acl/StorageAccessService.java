@@ -53,12 +53,13 @@ public class StorageAccessService {
      * 存在確認の通信障害は呼び出し元へそのまま伝える。</p>
      *
      * <p>存在確認は外部の保存先への通信なので、このメソッドは自分ではトランザクションを開かない
-     * （呼び出し側にトランザクションが無ければ、ACL の照会だけが個別のトランザクションになる）。</p>
+     * （呼び出し側にトランザクションが無ければ、ACL の照会は派生クエリなのでトランザクションなしで実行される）。
+     * {@code readOnly = true} は付けない（レプリカへ振り分けられ、登録直後の添付が未反映で 404 になる。一覧と同じくプライマリを読む）。</p>
      *
      * @param downloadFileName 保存名
      * @param objectExists     保存先に実体があるかの確認
      */
-    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    @Transactional(propagation = Propagation.SUPPORTS)
     public String generateDownloadUrl(String fileKey, StorageAclScope expectedScope,
                                       StorageAclContentReference expectedParent,
                                       StorageAclAttachmentBinding expectedBinding,

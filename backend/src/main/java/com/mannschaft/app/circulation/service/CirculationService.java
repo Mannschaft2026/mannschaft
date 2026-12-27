@@ -671,7 +671,8 @@ public class CirculationService {
      * <p>読取の定義は一覧と同じ。保存先への存在確認を DB トランザクションの中で待たせないため、ここではトランザクションを
      * 開かない（{@code SUPPORTS}。呼び出し元の Controller にもトランザクションは無い）。照会はまとめて1つにはならず、
      * それぞれリポジトリ側の指定で完結する（{@code findById} のような標準メソッドはその呼び出しだけの読取トランザクション、
-     * 添付・ACL の派生クエリはトランザクションなし）。</p>
+     * 添付・ACL の派生クエリはトランザクションなし）。{@code readOnly = true} は付けない（レプリカへ振り分けられ、
+     * 登録直後の添付が未反映で 404 になる。一覧と同じくプライマリを読む）。</p>
      *
      * @param documentId   文書 ID
      * @param attachmentId 添付ファイル ID
@@ -679,7 +680,7 @@ public class CirculationService {
      * @throws BusinessException 文書が読めない（{@code DOCUMENT_NOT_FOUND}）／添付が無い・台帳と一致しない・
      *                           実体が無い（{@code ATTACHMENT_NOT_FOUND}）
      */
-    @Transactional(propagation = Propagation.SUPPORTS, readOnly = true)
+    @Transactional(propagation = Propagation.SUPPORTS)
     public CirculationAttachmentDownloadUrlResponse generateAttachmentDownloadUrl(Long documentId,
                                                                                  Long attachmentId) {
         Long viewerId = SecurityUtils.getCurrentUserIdOrNull();
