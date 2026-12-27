@@ -11,9 +11,11 @@ import nl.martijndwars.webpush.PushService;
 import nl.martijndwars.webpush.Subscription;
 import nl.martijndwars.webpush.Subscription.Keys;
 import org.apache.http.HttpResponse;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.security.Security;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -89,6 +91,7 @@ public class WebPushService {
         String privateKey = vapidConfig.getPrivateKey();
         if (StringUtils.hasText(publicKey) && StringUtils.hasText(privateKey)) {
             try {
+                registerBouncyCastleProvider();
                 pushService = new PushService(publicKey, privateKey);
                 log.info("WebPushService: VAPID鍵を読み込みました（公開鍵の先頭10文字={}...）",
                         publicKey.substring(0, Math.min(10, publicKey.length())));
@@ -99,6 +102,18 @@ public class WebPushService {
         } else {
             log.warn("WebPushService: VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY が未設定です。" +
                     "Web Push は送信されません（開発環境）。");
+        }
+    }
+
+    /**
+     * web-push は VAPID 鍵の読み込み・通知の暗号化で JCA プロバイダ名 "BC" を名指しする
+     * （{@code KeyFactory.getInstance("ECDH", "BC")} など）。BouncyCastle を登録しないと
+     * {@code NoSuchProviderException: no such provider: BC} で init が失敗し、Web Push が黙って無効になる
+     * （CMP-261225-2113 の送信経路の試験 {@code WebPushServiceDeliveryTest} で判明）。未登録のときだけ登録する。
+     */
+    private static void registerBouncyCastleProvider() {
+        if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
+            Security.addProvider(new BouncyCastleProvider());
         }
     }
 
