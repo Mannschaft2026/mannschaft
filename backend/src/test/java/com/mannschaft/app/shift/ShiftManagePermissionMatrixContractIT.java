@@ -50,6 +50,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -275,13 +276,17 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
     private Long positionId;
     private Long memberHourlyRateId;
 
+    @BeforeTransaction
+    void commitParentTeams() {
+        teamId = saveTeam();
+        teamSlug = teamRepository.findById(teamId).orElseThrow().getSlug();
+        otherTeamId = saveTeam();
+    }
+
     @BeforeEach
     void setUp() {
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_ENABLED");
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_SHIFT_AUTO_ASSIGN_ENABLED");
-        teamId = saveTeam();
-        teamSlug = teamRepository.findById(teamId).orElseThrow().getSlug();
-        otherTeamId = saveTeam();
         for (Actor actor : Actor.values()) {
             long id = UUID.randomUUID().getMostSignificantBits() & Long.MAX_VALUE;
             MembershipTestHelper.insertActiveUser(em, id);
@@ -358,7 +363,8 @@ class ShiftManagePermissionMatrixContractIT extends AbstractMySqlIntegrationTest
     }
 
     @AfterTransaction
-    void clearFlagCaches() {
+    void clearCommittedParentsAndFlagCaches() {
+        teamRepository.deleteAllByIdInBatch(List.of(teamId, otherTeamId));
         FeatureFlagTestSupport.clearFlagCaches(cacheManager);
     }
 

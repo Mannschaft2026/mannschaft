@@ -1,0 +1,22 @@
+{
+  "scope_pages": {
+    "annual_plan": {
+      "copied_badge": "Copiado",
+      "shift_note": "({note})",
+      "nth_weekday": {
+        "1": "1.º {weekday} del mes",
+        "2": "2.º {weekday} del mes",
+        "3": "3.º {weekday} del mes",
+        "4": "4.º {weekday} del mes",
+        "5": "5.º {weekday} del mes"
+      },
+      "moved_to_last": "{note}, cambiado al último {weekday}"
+    },
+    "budget": {
+      "load_error": "No se pudo cargar la información del presupuesto",
+      "total_income": "Total de ingresos",
+      "total_expense": "Total de gastos",
+      "empty": "No hay datos de presupuesto"
+    }
+  }
+}
