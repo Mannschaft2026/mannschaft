@@ -127,12 +127,23 @@ public class OpenApiConfig {
                     && methodParameter.getParameterType() == LocalTime.class
                     && methodParameter.hasParameterAnnotation(RequestParam.class)
                     && parameterModel.getSchema() != null
-                    && "string".equals(parameterModel.getSchema().getType())
+                    && isStringOnly(parameterModel.getSchema())
                     && parameterModel.getSchema().getFormat() == null) {
                 parameterModel.getSchema().setFormat("date-time");
             }
             return parameterModel;
         };
+    }
+
+    /**
+     * スキーマの型が string だけかを判定する。OpenAPI 3.1 の生成（springdoc 2.8.17 以降の swagger-core）では
+     * 型を {@code type} ではなく {@code types}（JSON Schema の型集合）に持つので両方を見る（CMP-261225-2113）。
+     */
+    private static boolean isStringOnly(Schema<?> schema) {
+        if ("string".equals(schema.getType())) {
+            return true;
+        }
+        return schema.getTypes() != null && schema.getTypes().equals(Set.of("string"));
     }
 
     /**
