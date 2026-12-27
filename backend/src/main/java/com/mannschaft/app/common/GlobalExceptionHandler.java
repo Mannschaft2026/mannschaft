@@ -2471,8 +2471,10 @@ public class GlobalExceptionHandler {
             Map.entry("EQUIPMENT_003", HttpStatus.CONFLICT),             // INSUFFICIENT_STOCK
             Map.entry("EQUIPMENT_004", HttpStatus.CONFLICT),             // ALREADY_RETURNED
             Map.entry("EQUIPMENT_005", HttpStatus.CONFLICT),             // NOT_CONSUMABLE（備品種別と操作の不整合）
+            Map.entry("EQUIPMENT_007", HttpStatus.UNPROCESSABLE_ENTITY), // USER_NOT_IN_SCOPE
             Map.entry("EQUIPMENT_008", HttpStatus.CONFLICT),             // HAS_ACTIVE_ASSIGNMENTS
             Map.entry("EQUIPMENT_014", HttpStatus.CONFLICT),             // ITEM_NOT_AVAILABLE
+            Map.entry("EQUIPMENT_015", HttpStatus.FORBIDDEN),            // NOT_OWN_ASSIGNMENT
 
             // ErrorCode ステータス写像是正ロットH: 残り未登録 enum の一括是正。
             // throw 元の実コードを確認し、not-found/存在秘匿は 404、状態競合は 409、
