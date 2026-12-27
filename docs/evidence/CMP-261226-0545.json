@@ -1,0 +1,146 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0545",
+  "scope": "app",
+  "implementation": {
+    "pr": 6483,
+    "sha": "bb0e153de09c8f9f7e2cb5acbe9c70cb0a7da9bd"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "居住者一覧は管理者・副管理者が全項目、正式な会員は自室だけを限られた項目で読め、退去者は会員に出さない",
+      "tests": [
+        {
+          "name": "居住者一覧: 管理者・副管理者と自室の会員だけが読め、他は 403 COMMON_002／管理者・副管理者には退去者を含む全員の全項目を返す／自室の会員には現居住者だけを、自分と同居人で決めた項目だけ返す（他の項目は null）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/resident/ResidentDisclosureContractTest.java"
+        },
+        {
+          "name": "自室の会員は API で自室だけを、見せる項目に限って取れる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0545-resident-privacy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "居住者の書類一覧と居室の一覧は管理者・副管理者だけ",
+      "tests": [
+        {
+          "name": "書類一覧: 管理者・副管理者だけ（居住者本人にも 403）／居室の一覧: 管理者・副管理者だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/resident/ResidentDisclosureContractTest.java"
+        },
+        {
+          "name": "会員の他室・居室の一覧・書類・問い合わせの一覧は403になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0545-resident-privacy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "居室の詳細は管理者・副管理者と自室の会員だけで、会員には備考を出さない",
+      "tests": [
+        {
+          "name": "居室の詳細: 管理者・副管理者は備考を含む全項目、会員は自室だけで備考は null",
+          "evidence": "backend/src/test/java/com/mannschaft/app/resident/ResidentDisclosureContractTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "物件の問い合わせ一覧は在籍する投稿者と管理者・副管理者だけ",
+      "tests": [
+        {
+          "name": "物件の問い合わせ一覧: 管理者・副管理者と、正式な会員である投稿者本人だけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/resident/ResidentDisclosureContractTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "本人用の自室・居住者情報は備考を返さない",
+      "tests": [
+        {
+          "name": "本人用 API: 本人の電話番号は返し、管理者用の備考は居住者・居室とも null",
+          "evidence": "backend/src/test/java/com/mannschaft/app/resident/ResidentDisclosureContractTest.java"
+        },
+        {
+          "name": "本人用 API は自分の電話番号を返し、備考を返さない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0545-resident-privacy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "在籍しない人（ロールだけ残った元管理者を含む）は403で、対象の有無が分からない",
+      "tests": [
+        {
+          "name": "在籍の無い人には、実在の対象と不在の番号で同じ応答（403 COMMON_002）を返す／在籍のある人が URL のスコープに属さない対象を引くと、不在の番号と同じ 404 を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/resident/ResidentDisclosureContractTest.java"
+        },
+        {
+          "name": "別スコープの管理者は画面でも API でも見られず、番号の有無も分からない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0545-resident-privacy.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "居住者画面とメニューは管理者・副管理者だけで、それ以外には一覧を読み込まない",
+      "tests": [
+        {
+          "name": "権限が確定するまでは読み込み中のままで、一覧 API を呼ばない",
+          "evidence": "frontend/app/pages/residents.access.spec.ts"
+        },
+        {
+          "name": "メンバーのプレビュー中と、住民台帳の機能が無効な組織では、管理者にも出さない",
+          "evidence": "frontend/tests/unit/components/OrganizationSidebarResidents.spec.ts"
+        },
+        {
+          "name": "会員・サポーターが URL 直打ちで開いても権限が無い旨だけで、居室の一覧を要求しない／メニューの居住者の項目は組織の管理者・副管理者にだけ出る",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0545-resident-privacy.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51970441171
+    },
+    {
+      "runId": 51970441244
+    },
+    {
+      "runId": 51970441181
+    },
+    {
+      "runId": 51970441169
+    },
+    {
+      "runId": 51970441175
+    },
+    {
+      "runId": 51970441185
+    },
+    {
+      "runId": 51970441183
+    },
+    {
+      "runId": 51970441172
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6483"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0545-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0545-exploratory.md"
+    }
+  },
+  "regressions": []
+}
