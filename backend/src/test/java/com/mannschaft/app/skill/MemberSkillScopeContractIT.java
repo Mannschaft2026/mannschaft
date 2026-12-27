@@ -1,31 +1,50 @@
 package com.mannschaft.app.skill;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.skill.entity.MemberSkillEntity;
 import com.mannschaft.app.skill.repository.MemberSkillRepository;
+import com.mannschaft.app.skill.service.MemberSkillFacade;
+import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -70,6 +89,15 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private MemberSkillRepository memberSkillRepository;
+
+    @Autowired
+    private MemberSkillFacade memberSkillFacade;
+
+    @Autowired
+    private TeamService teamService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @PersistenceContext
     private EntityManager em;
@@ -377,6 +405,151 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("CMP-261004-1821: 実認可後に親チーム削除がcommitした資格更新は404でDB不変")
+    void 認可後に親削除が確定した更新は保存しない() throws Exception {
+        Object[] before = (Object[]) em.createNativeQuery(
+                        "SELECT name, version, updated_at FROM member_skills WHERE id = :id")
+                .setParameter("id", skillTeamAId).getSingleResult();
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+
+        // contextを増やすSpyBeanは使わず、このFacadeの実認可呼出しだけに割込みを設ける。
+        MemberSkillFacade target = AopTestUtils.getUltimateTargetObject(memberSkillFacade);
+        ScopeConcealingAccessGate originalGate = (ScopeConcealingAccessGate)
+                ReflectionTestUtils.getField(target, "accessGate");
+        AtomicBoolean intercepted = new AtomicBoolean();
+        AtomicBoolean deletionCommitted = new AtomicBoolean();
+        ProxyFactory interception = new ProxyFactory(originalGate);
+        interception.setProxyTargetClass(true);
+        interception.addAdvice((MethodInterceptor) invocation -> {
+            Object result = invocation.proceed();
+            Object[] args = invocation.getArguments();
+            if (invocation.getMethod().getName().equals("requireOwnerOrAdminOrConceal")
+                    && memberTeamAId.equals(args[0]) && teamAId.equals(args[1])
+                    && intercepted.compareAndSet(false, true)) {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+                // 戻り値や認可結果は差し替えず、実サービスの独立TXで削除を確定させる。
+                teamService.deleteTeam(teamAId, adminTeamAId);
+                deletionCommitted.set(true);
+            }
+            return result;
+        });
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        try {
+            ReflectionTestUtils.setField(target, "accessGate", interception.getProxy());
+            setAuth(memberTeamAId);
+            var response = mockMvc.perform(put("/api/v1/teams/{teamId}/skills/{id}", teamAId, skillTeamAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "name", "削除後には保存しない資格名", "version", skillVersion))))
+                    .andReturn().getResponse();
+            Object[] after = tx.execute(status -> (Object[]) em.createNativeQuery(
+                            "SELECT name, version, updated_at FROM member_skills WHERE id = :id")
+                    .setParameter("id", skillTeamAId).getSingleResult());
+            Number deleted = tx.execute(status -> (Number) em.createNativeQuery(
+                            "SELECT COUNT(*) FROM teams WHERE id = :id AND deleted_at IS NOT NULL")
+                    .setParameter("id", teamAId).getSingleResult());
+            Number generation = tx.execute(status -> (Number) em.createNativeQuery(
+                            "SELECT generation FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id = :id")
+                    .setParameter("id", teamAId).getSingleResult());
+            assertAll(
+                    () -> assertThat(intercepted).isTrue(),
+                    () -> assertThat(deletionCommitted).isTrue(),
+                    () -> assertThat(deleted.longValue()).isEqualTo(1L),
+                    () -> assertThat(generation.longValue()).isEqualTo(1L),
+                    () -> assertThat(response.getStatus()).isEqualTo(404),
+                    () -> assertThat(objectMapper.readTree(response.getContentAsString(
+                                    java.nio.charset.StandardCharsets.UTF_8)).path("error").path("code").asText())
+                            .isEqualTo("SKILL_002"),
+                    () -> assertThat(after).containsExactly(before));
+        } finally {
+            ReflectionTestUtils.setField(target, "accessGate", originalGate);
+            SecurityContextHolder.clearContext();
+            cleanupCommittedRaceFixtures(deletionCommitted.get());
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-261004-1821: 資格更新の保存先行では実親削除が業務commitまで共通行で待つ")
+    void scopeLifecycle_資格更新先行は親削除を待たせる() throws Exception {
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        AtomicBoolean deletionCommitted = new AtomicBoolean();
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                    sql -> sql.startsWith("update member_skills "), () -> {
+                        try {
+                            setAuth(memberTeamAId);
+                            return mockMvc.perform(put("/api/v1/teams/{teamId}/skills/{id}", teamAId, skillTeamAId)
+                                            .contentType(MediaType.APPLICATION_JSON)
+                                            .content(objectMapper.writeValueAsString(Map.of(
+                                                    "name", "保存先行の資格更新", "version", skillVersion))))
+                                    .andExpect(status().isOk()).andReturn();
+                        } catch (Exception failure) {
+                            throw new IllegalStateException(failure);
+                        } finally {
+                            SecurityContextHolder.clearContext();
+                        }
+                    }, () -> {
+                        teamService.deleteTeam(teamAId, adminTeamAId);
+                        deletionCommitted.set(true);
+                    });
+            TransactionTemplate tx = new TransactionTemplate(transactionManager);
+            Object[] row = tx.execute(status -> (Object[]) em.createNativeQuery(
+                            "SELECT name, version FROM member_skills WHERE id = :id")
+                    .setParameter("id", skillTeamAId).getSingleResult());
+            assertThat(row[0]).isEqualTo("保存先行の資格更新");
+            assertThat(((Number) row[1]).longValue()).isEqualTo(skillVersion + 1);
+            assertThat(deletionCommitted).isTrue();
+        } finally {
+            executor.shutdownNow();
+            try {
+                assertThat(executor.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                cleanupCommittedRaceFixtures(deletionCommitted.get());
+            }
+        }
+    }
+
+    private void cleanupCommittedRaceFixtures(boolean deletionCommitted) {
+        SecurityContextHolder.clearContext();
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        try {
+            if (deletionCommitted) {
+                // 実削除の非同期監査が所有fixtureのcleanup後に書き戻されないよう、確定を待つ。
+                await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
+                    Long audits = tx.execute(status -> ((Number) em.createNativeQuery(
+                                    "SELECT COUNT(*) FROM audit_logs "
+                                            + "WHERE team_id = :team AND event_type = 'TEAM_DELETED'")
+                            .setParameter("team", teamAId).getSingleResult()).longValue());
+                    assertThat(audits).isPositive();
+                });
+            }
+        } finally {
+            // この試験でcommitした親2件・利用者4件とその従属行だけを消す。
+            tx.executeWithoutResult(status -> {
+                List<Long> teams = List.of(teamAId, teamBId);
+                em.createNativeQuery("DELETE FROM member_skills WHERE id = :id")
+                        .setParameter("id", skillTeamAId).executeUpdate();
+                em.createNativeQuery("DELETE FROM audit_logs WHERE team_id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+                em.createNativeQuery("DELETE FROM user_roles WHERE team_id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+                em.createNativeQuery("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+                em.createNativeQuery("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+                em.createNativeQuery("DELETE FROM teams WHERE id IN (:ids)")
+                        .setParameter("ids", teams).executeUpdate();
+                em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
+                        .setParameter("ids", List.of(adminTeamAId, adminTeamBId,
+                                memberTeamAId, otherMemberTeamAId)).executeUpdate();
+            });
+        }
+    }
 
     /** 応答を「status|error.code|error.message」へ畳む（存在オラクルは status だけでなく本文でも割れるため）。 */
     private String statusCodeMessage(org.springframework.mock.web.MockHttpServletResponse response) throws Exception {

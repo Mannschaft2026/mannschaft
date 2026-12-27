@@ -155,6 +155,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private ShiftScheduleFacade scheduleFacade;
     @Autowired
+    private com.mannschaft.app.shift.service.ShiftPositionFacade lifecyclePositionFacade;
+    @Autowired
     private TeamService teamService;
     @Autowired
     private ShiftChangeRequestFacade changeRequestFacade;
@@ -235,6 +237,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
             deleteWhere("shift_slots", "schedule_id = :sid");
             deleteWhere("shift_schedules", "id = :sid");
             em.createNativeQuery("DELETE FROM shift_schedules WHERE team_id = :tid")
+                    .setParameter("tid", teamId).executeUpdate();
+            em.createNativeQuery("DELETE FROM shift_positions WHERE team_id = :tid")
                     .setParameter("tid", teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM user_roles WHERE team_id = :tid").setParameter("tid", teamId)
                     .executeUpdate();
@@ -318,6 +322,103 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         return Boolean.TRUE.equals(tx.execute(status -> ((Number) em.createNativeQuery(
                 "SELECT COUNT(*) FROM teams WHERE id = :id AND deleted_at IS NOT NULL")
                 .setParameter("id", teamId).getSingleResult()).longValue() == 1));
+    }
+
+    /** 先行4保存に続く、共通スコープロックの横展開対象。実Facade・実認可・実SQLだけを使う。 */
+    private enum LifecycleFollowupSave {
+        POSITION_CREATE("insert into shift_positions", CommonErrorCode.COMMON_002),
+        SCHEDULE_UPDATE("update shift_schedules", ShiftErrorCode.SHIFT_SCHEDULE_NOT_FOUND);
+
+        private final String dml;
+        private final com.mannschaft.app.common.ErrorCode rejection;
+
+        LifecycleFollowupSave(String dml, com.mannschaft.app.common.ErrorCode rejection) {
+            this.dml = dml;
+            this.rejection = rejection;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleFollowupSave.class)
+    @DisplayName("CMP-261004-1821追撃: 生存照会後の削除先行は保存を拒否し業務行を変えない")
+    void scopeLifecycleFollowup_削除先行は保存しない(LifecycleFollowupSave save) {
+        String before = lifecycleFollowupSnapshot();
+        var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+        setAuth(adminId);
+        Throwable failure;
+        // 前製品では最初の業務DML、修正後では生存照会後の共通ロック取得直前へ割り込む。
+        // 共通ロックを取る前なので、削除は別接続で確定できる。SQL自体は変更しない。
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+            String normalized = sql.toLowerCase(java.util.Locale.ROOT);
+            if ((normalized.contains(save.dml) || normalized.contains("insert into scope_lifecycle_locks"))
+                    && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> teamService.deleteTeam(teamId, adminId));
+            }
+        })) {
+            failure = org.assertj.core.api.Assertions.catchThrowable(() -> lifecycleFollowupSave(save));
+        }
+        // REDでも、同期点が実際に走り、チームの削除がcommitしたことを先に確認する。
+        assertThat(deleted).as("保存直前に実削除を確定した").isTrue();
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        assertThat(failure).isInstanceOfSatisfying(BusinessException.class,
+                error -> assertThat(error.getErrorCode()).isEqualTo(save.rejection));
+        assertThat(lifecycleFollowupSnapshot()).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @EnumSource(LifecycleFollowupSave.class)
+    @DisplayName("CMP-261004-1821追撃: 保存先行は業務commitまでチーム削除を共通行で待たせる")
+    void scopeLifecycleFollowup_保存先行は削除を待たせる(LifecycleFollowupSave save) throws Exception {
+        ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor, transactionManager, em,
+                sql -> sql.contains(save.dml),
+                () -> {
+                    setAuth(adminId);
+                    try {
+                        return lifecycleFollowupSave(save);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                },
+                () -> teamService.deleteTeam(teamId, adminId));
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        if (save == LifecycleFollowupSave.POSITION_CREATE) {
+            Long count = tx.execute(status -> ((Number) em.createNativeQuery(
+                    "SELECT COUNT(*) FROM shift_positions WHERE team_id = :team AND name = :name")
+                    .setParameter("team", teamId).setParameter("name", lifecycleFollowupTitle())
+                    .getSingleResult()).longValue());
+            assertThat(count).isEqualTo(1L);
+        } else {
+            Object title = tx.execute(status -> em.createNativeQuery("SELECT title FROM shift_schedules WHERE id = :id")
+                    .setParameter("id", scheduleId).getSingleResult());
+            assertThat(title).isEqualTo(lifecycleFollowupTitle());
+        }
+    }
+
+    private Object lifecycleFollowupSave(LifecycleFollowupSave save) {
+        return switch (save) {
+            case POSITION_CREATE -> lifecyclePositionFacade.createPosition(teamId,
+                    new com.mannschaft.app.shift.dto.CreatePositionRequest(lifecycleFollowupTitle(), 0), adminId);
+            case SCHEDULE_UPDATE -> scheduleFacade.updateSchedule(scheduleId,
+                    new com.mannschaft.app.shift.dto.UpdateShiftScheduleRequest(
+                            lifecycleFollowupTitle(), null, null, null, null, null), adminId);
+        };
+    }
+
+    private String lifecycleFollowupTitle() {
+        return "CMP1821-followup-" + suffix;
+    }
+
+    private String lifecycleFollowupSnapshot() {
+        return tx.execute(status -> {
+            List<?> schedules = em.createNativeQuery("SELECT * FROM shift_schedules WHERE team_id = :id ORDER BY id")
+                    .setParameter("id", teamId).getResultList();
+            List<?> positions = em.createNativeQuery("SELECT * FROM shift_positions WHERE team_id = :id ORDER BY id")
+                    .setParameter("id", teamId).getResultList();
+            return Stream.concat(schedules.stream(), positions.stream())
+                    .map(row -> Arrays.deepToString((Object[]) row)).collect(Collectors.joining("\n"));
+        });
     }
 
     // ═════════════════════════════════════════════════════════════════════
