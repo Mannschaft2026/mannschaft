@@ -173,6 +173,7 @@ HTTP|com.mannschaft.app.committee.controller.CommitteeInvitationController|0|5
 HTTP|com.mannschaft.app.committee.controller.CommitteeMinutesController|0|1
 HTTP|com.mannschaft.app.common.i18n.SupportedLocalesController|1|1
 HTTP|com.mannschaft.app.common.pdf.verify.PdfSignatureVerifyController|1|1
+HTTP|com.mannschaft.app.common.storage.quota.controller.SystemAdminStoragePlanController|0|3
 HTTP|com.mannschaft.app.common.storage.quota.controller.StorageUsageController|1|1
 HTTP|com.mannschaft.app.contact.controller.ContactController|2|2
 HTTP|com.mannschaft.app.contact.controller.ContactHandleController|4|4
