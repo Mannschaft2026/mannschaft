@@ -19,7 +19,7 @@ import deCirculation from '~/locales/de/circulation.json'
 
 const mocks = vi.hoisted(() => ({
   getAttachments: vi.fn(),
-  getAttachmentDownloadUrl: vi.fn(),
+  getCirculationAttachmentDownloadUrl: vi.fn(),
   stampDocument: vi.fn(),
   showError: vi.fn(),
 }))
@@ -34,7 +34,7 @@ mockNuxtImport('useCirculationApi', () => () => ({
   getComments: vi.fn().mockResolvedValue({ data: [] }),
   createComment: vi.fn(),
   getAttachments: mocks.getAttachments,
-  getAttachmentDownloadUrl: mocks.getAttachmentDownloadUrl,
+  getCirculationAttachmentDownloadUrl: mocks.getCirculationAttachmentDownloadUrl,
   stampDocument: mocks.stampDocument,
 }))
 mockNuxtImport('useOrganizationApi', () => () => ({ getMembers: vi.fn() }))
@@ -120,7 +120,7 @@ beforeEach(() => {
   mocks.getAttachments.mockResolvedValue({
     data: [attachment(1, '議事録.pdf'), attachment(2, '予算.xlsx')],
   })
-  mocks.getAttachmentDownloadUrl.mockResolvedValue(urlResponse())
+  mocks.getCirculationAttachmentDownloadUrl.mockResolvedValue(urlResponse())
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
     this: HTMLAnchorElement,
   ) {
@@ -147,8 +147,8 @@ describe('回覧詳細モーダル: 添付の保存', () => {
     await item(w, 1).trigger('click')
     await flushPromises()
 
-    expect(mocks.getAttachmentDownloadUrl).toHaveBeenCalledTimes(1)
-    expect(mocks.getAttachmentDownloadUrl).toHaveBeenCalledWith(55, 1)
+    expect(mocks.getCirculationAttachmentDownloadUrl).toHaveBeenCalledTimes(1)
+    expect(mocks.getCirculationAttachmentDownloadUrl).toHaveBeenCalledWith(55, 1)
     expect(clicks).toEqual([{ href: SIGNED_URL, target: '' }])
     expect(open).not.toHaveBeenCalled()
     expect(fetchSpy).not.toHaveBeenCalled()
@@ -175,13 +175,13 @@ describe('回覧詳細モーダル: 添付の保存', () => {
 
   it('9c: 処理中は同じ添付を二重に呼ばず処理中と示し、別の添付と押印は止めない', async () => {
     const first = deferred<ReturnType<typeof urlResponse>>()
-    mocks.getAttachmentDownloadUrl.mockReturnValueOnce(first.promise)
+    mocks.getCirculationAttachmentDownloadUrl.mockReturnValueOnce(first.promise)
     const w = await mountModal()
 
     await item(w, 1).trigger('click')
     await item(w, 1).trigger('click')
 
-    expect(mocks.getAttachmentDownloadUrl).toHaveBeenCalledTimes(1)
+    expect(mocks.getCirculationAttachmentDownloadUrl).toHaveBeenCalledTimes(1)
     expect(item(w, 1).attributes('aria-busy')).toBe('true')
     expect(item(w, 1).attributes('aria-disabled')).toBe('true')
     expect(item(w, 1).attributes('aria-label')).toBe('議事録.pdf の保存を準備中')
@@ -191,7 +191,7 @@ describe('回覧詳細モーダル: 添付の保存', () => {
 
     await item(w, 2).trigger('click')
     await flushPromises()
-    expect(mocks.getAttachmentDownloadUrl).toHaveBeenLastCalledWith(55, 2)
+    expect(mocks.getCirculationAttachmentDownloadUrl).toHaveBeenLastCalledWith(55, 2)
     expect(clicks).toHaveLength(1)
 
     first.resolve(urlResponse())
@@ -215,7 +215,7 @@ describe('回覧詳細モーダル: 添付の保存', () => {
   it.each([404, undefined])(
     '10a: URL 取得の失敗（status=%s）はエラーを1回出し、モーダルは開いたまま再試行できる',
     async (status) => {
-      mocks.getAttachmentDownloadUrl.mockRejectedValueOnce({ statusCode: status })
+      mocks.getCirculationAttachmentDownloadUrl.mockRejectedValueOnce({ statusCode: status })
       const w = await mountModal()
 
       await item(w, 1).trigger('click')
@@ -236,7 +236,7 @@ describe('回覧詳細モーダル: 添付の保存', () => {
   )
 
   it('10a: 5xx は共通トースト（useApi）に任せ、重ねて出さない', async () => {
-    mocks.getAttachmentDownloadUrl.mockRejectedValueOnce({
+    mocks.getCirculationAttachmentDownloadUrl.mockRejectedValueOnce({
       statusCode: 500,
       response: { status: 500 },
     })
@@ -254,7 +254,7 @@ describe('回覧詳細モーダル: 添付の保存', () => {
     ['別の回覧に切り替えた', { documentId: 56 }],
   ])('境界: 処理中にモーダルを%s場合、遅れた応答で保存を始めない', async (_label, props) => {
     const pending = deferred<ReturnType<typeof urlResponse>>()
-    mocks.getAttachmentDownloadUrl.mockReturnValueOnce(pending.promise)
+    mocks.getCirculationAttachmentDownloadUrl.mockReturnValueOnce(pending.promise)
     const w = await mountModal()
     await item(w, 1).trigger('click')
 
@@ -269,7 +269,7 @@ describe('回覧詳細モーダル: 添付の保存', () => {
 
   it('境界: 切り替え後に届いた失敗はエラーを出さない', async () => {
     const pending = deferred<ReturnType<typeof urlResponse>>()
-    mocks.getAttachmentDownloadUrl.mockReturnValueOnce(pending.promise)
+    mocks.getCirculationAttachmentDownloadUrl.mockReturnValueOnce(pending.promise)
     const w = await mountModal()
     await item(w, 1).trigger('click')
 
@@ -283,7 +283,7 @@ describe('回覧詳細モーダル: 添付の保存', () => {
 
   it('境界: 画面から外れた後に届いた応答で保存を始めない', async () => {
     const pending = deferred<ReturnType<typeof urlResponse>>()
-    mocks.getAttachmentDownloadUrl.mockReturnValueOnce(pending.promise)
+    mocks.getCirculationAttachmentDownloadUrl.mockReturnValueOnce(pending.promise)
     const w = await mountModal()
     await item(w, 1).trigger('click')
 

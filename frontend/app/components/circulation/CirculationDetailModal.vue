@@ -54,7 +54,7 @@ const {
   getComments,
   createComment,
   getAttachments,
-  getAttachmentDownloadUrl,
+  getCirculationAttachmentDownloadUrl,
   stampDocument,
   skipStamp,
   adminSkipRecipient,
@@ -176,7 +176,7 @@ async function downloadAttachment(attachmentId: number) {
   const generation = displayGeneration
   downloadingIds.value.add(attachmentId)
   try {
-    const res = await getAttachmentDownloadUrl(docId, attachmentId)
+    const res = await getCirculationAttachmentDownloadUrl(docId, attachmentId)
     // モーダルを閉じた・別の回覧に切り替えた後の応答では保存を始めない。
     if (generation === displayGeneration) startDownload(res.data.downloadUrl)
   } catch (err) {

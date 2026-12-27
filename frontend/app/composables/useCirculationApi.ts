@@ -113,7 +113,7 @@ export function useCirculationApi() {
     return api<{ data: CirculationAttachment[] }>(`/api/v1/circulations/${documentId}/attachments`)
   }
 
-  async function getAttachmentDownloadUrl(documentId: number, attachmentId: number) {
+  async function getCirculationAttachmentDownloadUrl(documentId: number, attachmentId: number) {
     return api<{ data: CirculationAttachmentDownloadUrl }>(
       `/api/v1/circulations/${documentId}/attachments/${attachmentId}/download-url`,
     )
@@ -196,7 +196,7 @@ export function useCirculationApi() {
     getCirculationStats,
     getMyCreatedCirculations,
     getAttachments,
-    getAttachmentDownloadUrl,
+    getCirculationAttachmentDownloadUrl,
     createAttachment,
     presignAttachmentUpload,
     getComments,
