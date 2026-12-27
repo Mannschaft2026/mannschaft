@@ -3474,7 +3474,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ） */
+        /** チーム加盟の申請受付・グループ設定の取得（組織 ADMIN） */
         get: operations["getSettings_10"];
         /** チーム加盟の申請受付・グループ設定の更新（組織 ADMIN のみ。全項目の置き換え） */
         put: operations["updateSettings_10"];
@@ -101227,7 +101227,7 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseTeamAffiliationSettingsResponse"];
                 };
             };
-            /** @description 組織は見えるが ADMIN ではない（SYSTEM_ADMIN を含む。COMMON_002） */
+            /** @description 組織は見えるが ADMIN ではない（所属の無い SYSTEM_ADMIN を含む。COMMON_002） */
             403: {
                 headers: {
                     [name: string]: unknown;

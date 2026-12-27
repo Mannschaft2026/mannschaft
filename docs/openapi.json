@@ -18524,7 +18524,7 @@
         "tags": [
           "チーム加盟（F01.2.1）"
         ],
-        "summary": "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN。SYSTEM_ADMIN は閲覧のみ）",
+        "summary": "チーム加盟の申請受付・グループ設定の取得（組織 ADMIN）",
         "operationId": "getSettings_10",
         "parameters": [
           {
@@ -18617,7 +18617,7 @@
             }
           },
           "403": {
-            "description": "組織は見えるが ADMIN ではない（SYSTEM_ADMIN を含む。COMMON_002）",
+            "description": "組織は見えるが ADMIN ではない（所属の無い SYSTEM_ADMIN を含む。COMMON_002）",
             "content": {
               "*/*": {
                 "schema": {
