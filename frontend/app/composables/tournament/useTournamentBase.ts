@@ -21,7 +21,9 @@ export function useTournamentBase() {
       for (const [k, v] of Object.entries(params)) {
         if (v !== undefined && v !== null) q.set(k, String(v))
       }
-    return api<{ data: TournamentResponse[] }>(`${b(orgId)}/tournaments?${q}`)
+    return api<{ data: TournamentResponse[]; meta?: components['schemas']['PageMeta'] }>(
+      `${b(orgId)}/tournaments?${q}`,
+    )
   }
   async function getTournament(orgId: string, id: number) {
     return api<{ data: TournamentResponse }>(`${b(orgId)}/tournaments/${id}`)

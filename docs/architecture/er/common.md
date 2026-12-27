@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 6
+- テーブル数: 7
 - ビュー数: 0
 
 ## ER 図
@@ -14,6 +14,9 @@ erDiagram
     duplicate_name_locks {
         varchar scope_kind PK
         varchar name_key PK
+    }
+    scope_lifecycle_locks {
+        binary id PK
     }
     storage_acls {
         binary id PK
@@ -57,6 +60,7 @@ erDiagram
 
 | テーブル | 列 | 理由 |
 | --- | --- | --- |
+| `scope_lifecycle_locks` | `scope_id` | 参照先テーブルを特定できない |
 | `storage_acls` | `owner_id` | 参照先テーブルを特定できない |
 | `storage_usage_logs` | `actor_id` | 参照先テーブルを特定できない |
 
@@ -69,6 +73,15 @@ erDiagram
 | `scope_kind` | `varchar(32)` | NO | （なし） | DuplicateNameScopeKind（ORGANIZATION/TEAM） |
 | `name_key` | `varchar(100)` | NO | （なし） | trim済みの生の名称（organizations/teams.nameと同じ列長）。テーブルのutf8mb4_0900_ai_ci照合により候補検索と同じ同名判定になる |
 | `created_at` | `timestamp(6)` | NO | `CURRENT_TIMESTAMP(6)` （式） |  |
+
+### `scope_lifecycle_locks`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `binary(16)` | NO | （なし） |  |
+| `scope_kind` | `varchar(12)` | NO | （なし） | TEAM / ORGANIZATION |
+| `scope_id` | `bigint unsigned` | NO | （なし） | スコープID（業務ドメインへのFKなし） |
+| `generation` | `bigint` | NO | `0` | 論理削除専用世代 |
 
 ### `storage_acls`
 

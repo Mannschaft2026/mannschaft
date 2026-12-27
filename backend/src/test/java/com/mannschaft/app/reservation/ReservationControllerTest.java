@@ -587,6 +587,10 @@ class ReservationControllerTest {
         @Mock
         private com.mannschaft.app.auth.service.AuditLogService auditLogService;
 
+        /** CMP-261225-0240 Q1: 呼び方以外の項目の予約管理の門（@InjectMocks の供給漏れ防止）。 */
+        @Mock
+        private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
+
         @InjectMocks
         private ReservationBusinessHourController controller;
 
@@ -819,6 +823,8 @@ class ReservationControllerTest {
 
                 assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
                 assertThat(result.getBody().getData().isAllowPublicReservation()).isTrue();
+                // 公開フラグは呼び方以外の項目なので、書き込みの前に予約管理の門を通す（CMP-261225-0240 Q1）
+                verify(reservationManageAccessGate).requireManage(USER_ID, TEAM_ID);
                 verify(teamSettingService).updateAllowPublic(TEAM_ID, true);
                 // policy フィールドが全て null なので updatePolicy は呼ばれない（据え置き）。
                 org.mockito.Mockito.verify(policyService, org.mockito.Mockito.never())
@@ -908,6 +914,8 @@ class ReservationControllerTest {
         void 予約公開設定更新_管理者限定宣言() throws NoSuchMethodException {
             // @PreAuthorize の SpEL が 管理者＋副管理者（isScopeAdmin）であることを宣言レベルで保証する。
             // F03.4 認可漏れ根治で isScopeStrictAdmin（ADMIN のみ）→ isScopeAdmin（ADMIN+DEPUTY_ADMIN）へ揃えた。
+            // CMP-261225-0240 Q1: これは呼び方の腕（在籍中の ADMIN / DEPUTY_ADMIN。検分指摘 2 で在籍を要求）。
+            // 呼び方以外の項目は本体で予約管理の門（requireManage）を通す。
             // 実際の認可強制は @EnableMethodSecurity + AccessGuard（AccessGuardTest で検証済み）が担う。
             java.lang.reflect.Method method = ReservationBusinessHourController.class.getMethod(
                     "updateReservationSetting", Long.class,
@@ -916,7 +924,7 @@ class ReservationControllerTest {
                     method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
             assertThat(preAuthorize).isNotNull();
             assertThat(preAuthorize.value())
-                    .isEqualTo("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')");
+                    .isEqualTo("@reservationManageAccessGate.canEditResourceName(authentication, #teamId)");
         }
     }
 

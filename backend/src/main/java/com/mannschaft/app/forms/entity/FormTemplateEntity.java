@@ -220,6 +220,13 @@ public class FormTemplateEntity extends BaseEntity {
     }
 
     /**
+     * 締切を解除する（{@link #applyUpdate} の null は「変更なし」のため、解除は別に扱う）。
+     */
+    public void clearDeadline() {
+        this.deadline = null;
+    }
+
+    /**
      * 論理削除を行う。
      */
     public void softDelete() {

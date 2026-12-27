@@ -73,8 +73,9 @@ class PreviewReadTransactionBoundaryTest {
             dependency(context, BulletinAttachmentService.class);
             var accessGuard = dependency(context, BulletinAccessGuard.class);
             var visibility = dependency(context, ContentVisibilityChecker.class);
-            dependency(context, TeamService.class);
-            dependency(context, OrganizationService.class);
+            // この2つは実サービス内部の依存注入が不要な代替。TXを検証する他のBeanは従来どおりプロキシ化する。
+            context.getBeanFactory().registerSingleton("teamService", mock(TeamService.class));
+            context.getBeanFactory().registerSingleton("organizationService", mock(OrganizationService.class));
             // 委任経路（ALIC-1）の依存。この試験は通常経路の境界を見るので未使用だが Facade の生成に要る
             dependency(context, com.mannschaft.app.bulletin.visibility.BulletinThreadVisibilityResolver.class);
             dependency(context, BulletinAnnouncementPreviewReader.class);

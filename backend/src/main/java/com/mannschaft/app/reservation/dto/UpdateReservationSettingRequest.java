@@ -99,4 +99,22 @@ public class UpdateReservationSettingRequest {
     @Schema(description = "仮押さえ自動失効を無効化するか（true=自動失効しない。pendingExpireHours より優先）",
             example = "false", nullable = true)
     private final Boolean clearPendingExpireHours;
+
+    /**
+     * 呼び方（{@code resourceNameType} / {@code resourceNameCustom}）以外の項目が 1 つでも入っているか
+     * （CMP-261225-0240 Q1。入っていれば予約の管理権限 MANAGE_RESERVATIONS が要る）。
+     *
+     * <p>項目を足したときは、呼び方でない限りここにも足すこと（{@code UpdateReservationSettingRequestTest} が
+     * 全項目を列挙して固定する）。</p>
+     *
+     * @return 呼び方以外の項目を含むなら true
+     */
+    public boolean touchesManagedSettings() {
+        return allowPublicReservation != null
+                || approvalMode != null
+                || cancelDeadlineHours != null
+                || remindBeforeHours != null
+                || pendingExpireHours != null
+                || clearPendingExpireHours != null;
+    }
 }

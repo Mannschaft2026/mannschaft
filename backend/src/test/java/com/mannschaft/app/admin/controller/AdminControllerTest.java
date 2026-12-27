@@ -10,6 +10,7 @@ import com.mannschaft.app.admin.dto.MaintenanceScheduleResponse;
 import com.mannschaft.app.admin.dto.UpdateAnnouncementRequest;
 import com.mannschaft.app.admin.dto.UpdateMaintenanceScheduleRequest;
 import com.mannschaft.app.admin.service.FeedbackService;
+import com.mannschaft.app.admin.service.FeedbackVoteService;
 import com.mannschaft.app.admin.service.MaintenanceScheduleService;
 import com.mannschaft.app.admin.service.PlatformAnnouncementService;
 import com.mannschaft.app.common.BusinessException;
@@ -418,6 +419,9 @@ public class AdminControllerTest {
         private FeedbackService feedbackService;
 
         @MockitoBean
+        private FeedbackVoteService feedbackVoteService;
+
+        @MockitoBean
         private com.mannschaft.app.auth.service.AuthTokenService authTokenService;
 
         // F11.3: UserLocaleFilter の依存解決用（@WebMvcTest コンテキストで必要）
@@ -490,7 +494,7 @@ public class AdminControllerTest {
         @Test
         @DisplayName("POST /feedbacks/{id}/votes — 正常系: 201 を返却する")
         void vote_success_returns201() throws Exception {
-            doNothing().when(feedbackService).vote(anyLong(), anyLong());
+            doNothing().when(feedbackVoteService).vote(anyLong(), anyLong());
 
             mockMvc.perform(post("/api/v1/feedbacks/1/votes"))
                     .andExpect(status().isCreated());

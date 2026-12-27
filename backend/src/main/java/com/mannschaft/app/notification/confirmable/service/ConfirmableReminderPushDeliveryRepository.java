@@ -127,19 +127,20 @@ public class ConfirmableReminderPushDeliveryRepository {
     }
 
     private Claim claim(byte[] id) {
-        UUID token = UUID.randomUUID();
+        // claim_token は認証に使わない内部の取得世代。ロック中にDBで採番し、同じ取引で読み戻す。
         jdbc.update("""
                 UPDATE confirmable_reminder_push_deliveries
-                   SET status = 'CLAIMED', claim_token = ?, lease_until = TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6))
+                   SET status = 'CLAIMED', claim_token = UUID_TO_BIN(UUID()),
+                       lease_until = TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6))
                  WHERE id = ?
-                """, uuidBytes(token), LEASE_DURATION.toSeconds(), id);
+                """, LEASE_DURATION.toSeconds(), id);
         return jdbc.queryForObject("""
-                SELECT notification_id, subscription_id, attempt_count, expires_at, lease_until
+                SELECT notification_id, subscription_id, claim_token, attempt_count, expires_at, lease_until
                   FROM confirmable_reminder_push_deliveries
                  WHERE id = ?
                 """, (rs, row) -> new Claim(
                         readUuid(id), rs.getLong("notification_id"), rs.getLong("subscription_id"),
-                        token, rs.getInt("attempt_count"),
+                        readUuid(rs.getBytes("claim_token")), rs.getInt("attempt_count"),
                         rs.getObject("expires_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
                         rs.getObject("lease_until", LocalDateTime.class).toInstant(ZoneOffset.UTC)),
                 id);

@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 /**
  * 年次計画 / 出欠統計（チーム・組織・個人）。
  *
@@ -13,10 +14,6 @@ import type {
 
 export function useScheduleAnalytics() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Annual Schedule ===
   async function getAnnualSchedules(

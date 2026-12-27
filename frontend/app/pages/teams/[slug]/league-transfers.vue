@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { components } from '~/types/generated/index'
 import { useTeamLeagueTransfer } from '~/composables/tournament/useTeamLeagueTransfer'
+import { classifyLoadError } from '~/utils/loadError'
 
 definePageMeta({ layout: 'team', middleware: 'auth' })
 
@@ -31,7 +32,8 @@ async function load() {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
     loadFailed.value = true
-    notification.error(t('tournament.transfer.history_load_error'))
+    // 5xx のトーストは useApi が一元的に出すため、重ねて出さない（規約 §12）
+    if (classifyLoadError(e) !== 'server') notification.error(t('tournament.transfer.history_load_error'))
   } finally {
     loading.value = false
   }

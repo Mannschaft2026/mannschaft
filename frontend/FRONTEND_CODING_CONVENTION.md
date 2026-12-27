@@ -210,6 +210,12 @@ const created = await api<ApiResponse<TeamDetailResponse>>(
 - **機能別 Composable への分散**: 具体的・機能的なAPI呼び出し（例：`fetchOrders`, `updateProfile` 等）は、各機能ごとの `composables/use[Feature].ts` に定義する。
 - **理由**: `useApi.ts` が巨大な一枚岩（モノリス）になるのを防ぎ、機能単位でのテストやメンテナンスを容易にするため。
 
+### APIクエリ文字列の共通化
+
+通常APIのクエリは `utils/apiQuery.ts` の `buildApiQuery` を使う（`Record<string, unknown>`、null/undefinedのみ省略、空文字・0・falseを保持、`?`なし）。引数省略可のAPIは呼び出し側で `params ?? {}` を渡す。完成URLに空時の `?` を付けるかは各APIの既存契約を保つ。チャットの `chatQuery.buildQuery` は同関数の再公開。
+
+フレンドAPIのように空文字を保持し非空時のみ `?` を付ける場合は `buildApiQuerySuffix` を使う。村・翻訳APIのように空文字も省略し非空時のみ `?` を付ける場合は `buildNonEmptyApiQuerySuffix` を使う（引数省略/null可）。村の `composables/village/villageQuery.ts` は既存名 `buildVillageApiQuery` で再公開する。配列は既存どおり `String` 変換し、変換失敗は伝搬する。Inboxの配列appendなど、異なる省略・配列規則のAPIへ一律適用しない。
+
 ### 表示版（`X-Extended-Scope-View`）を持つ API **【必須】**（CMP-261217-2355）
 
 BE が範囲外の内容を隠して返す GET は、応答ヘッダで取得時の開閉（`OPEN`／`CLOSED`）を示す。部品は `composables/useExtendedScopeView.ts`。
@@ -420,7 +426,12 @@ watch(isDragging, (dragging, wasDragging) => {
 - **`<ClientOnly>`**: SSR 不要なコンポーネント（チャート、地図、WebSocket 接続 UI 等）は `<ClientOnly>` でラップし、サーバー側レンダリングをスキップする。
 - **SEO メタタグ**: SSR ページでは `useHead` / `useSeoMeta` を使用して `title`, `description`, OGP タグを設定する。SPA ページでも `useHead` で基本的な `title` を設定すること。
 - **STOMP（WebSocket）接続の認証**: CONNECT ヘッダは `~/composables/stomp/stompAuth` の `buildStompConnectHeaders(accessToken)` で組み立てる。`Authorization: Bearer ${token ?? ''}` のような**空 Bearer の直書きは禁止**（トークンが無いときはヘッダを付けず Cookie 認証に任せる）。ERROR フレームは `x-error-code` を `handleStompErrorFrame` / `readStompErrorCode` で読み分け、`FORBIDDEN` / `INVALID_DESTINATION` は再接続を止めて「閲覧権限なし」、`UNAUTHENTICATED` は既存の `performTokenRefresh` で 1 回だけ更新して再接続（失敗時は `handleAuthFailureLogout`）、未知のコードは従来どおり自動再接続とする。匿名で成り立つ接続ではログアウトさせない。詳細: `docs/architecture/websocket_external_broker_valkey.md` §2.3.3。
-- **型検査のメモリ（`npm run typecheck`）**: CI は `--max-old-space-size=8192` で型検査しており、全体で上限近くまで使っている。数千行を超える生成データ・素材台帳を TS に置くときは `as const` を付けず `satisfies` か型注釈で受ける（要素ごとに readonly タプルとリテラル型が作られ、数百MB 単位でメモリを食う）。巨大な JSON を `import` しても推論型を使わない場合は、同名の `*.d.json.ts`（`allowArbitraryExtensions`）で必要な形だけ宣言する（例: `app/utils/ranch-development-*-manifest.d.json.ts`）。`*.d.json.ts` は実体を持たないので `nuxt.config.ts` の `ignore` で自動インポートの走査から外してある。
+- **型検査は分割して流す（`npm run typecheck`）**: 全体を1つの `vue-tsc` で検査すると old space 上限 8192MB に届く（OOM）ため、`scripts/typecheck/run.mjs` が検査対象を `app-1..M`（テスト以外）/ `unit-1..N`（`tests/**`（`tests/e2e` を除く）と `app/**` の同居テスト）/ `e2e` に分け、分割ごとに別プロセスで検査する。`.d.ts` と `.nuxt` の生成物は全分割に入る。**上限 8192MB は上げない**（`NODE_OPTIONS` の `--max-old-space-size` は子プロセスでは無視される）。
+  - **閾値**: 各分割の全 GC 後の最大生存ヒープが上限の7割（5734MB）超で `::warning::`、9割（7373MB）超で失敗。指標が取れないときは `::warning::`。閾値と上限は環境変数では下げる方向にしか変えられない。
+  - **分割数の増やし方**: 7割を超えたら `scripts/typecheck/shards.mjs` の `DEFAULT_COUNTS`（`unit` が N、`app` が M）を増やす。CI の matrix と番人は自動で追従する。手元の試行は `TYPECHECK_UNIT_SHARDS` / `TYPECHECK_APP_SHARDS` で上書きできる（CI では設定しない）。
+  - **番人**（`scripts/typecheck/guard.mjs`。`npm run typecheck` は型検査の前に実行する。単独なら `npm run typecheck:guard`）: 生成した分割 tsconfig を読み、分割の和集合が `tsconfig.json` の対象と一致すること（漏れ・余分なし）、テストがちょうど1分割に入ることなどを検査する。回帰試験は `node --test scripts/typecheck/guard.test.mjs`。
+  - **`declare module` / `declare global` は `.d.ts` に置く**: 分割すると、別の分割の `.ts` / `.vue` に書いた型拡張は見えない。`.d.ts` 以外に書くと番人が失敗する（例: `app/types/primevue-toast.d.ts`）。
+- **型検査のメモリ**: 分割しても、型の総量が増えれば分割ごとの上限に近づく。数千行を超える生成データ・素材台帳を TS に置くときは `as const` を付けず `satisfies` か型注釈で受ける（要素ごとに readonly タプルとリテラル型が作られ、数百MB 単位でメモリを食う）。巨大な JSON を `import` しても推論型を使わない場合は、同名の `*.d.json.ts`（`allowArbitraryExtensions`）で必要な形だけ宣言する（例: `app/utils/ranch-development-*-manifest.d.json.ts`）。`*.d.json.ts` は実体を持たないので `nuxt.config.ts` の `ignore` で自動インポートの走査から外してある。
 
 ## 11. テスト (Testing)
 - **基本ツール**: **Vitest** と **Vue Test Utils** を採用する。

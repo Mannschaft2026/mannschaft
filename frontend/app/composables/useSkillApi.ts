@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   MemberSkillResponse,
   SkillSearchItem,
@@ -11,14 +12,6 @@ import type {
 
 export function useSkillApi() {
   const api = useApi()
-
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value))
-    }
-    return query.toString()
-  }
 
   // === Skills ===
   async function getSkill(teamId: string, skillId: number) {
@@ -59,7 +52,7 @@ export function useSkillApi() {
   }
 
   async function searchSkills(teamId: string, params: Record<string, unknown> = {}) {
-    const qs = buildQuery(params)
+    const qs = buildApiQuery(params)
     return api<{ data: SkillSearchItem[] }>(
       `/api/v1/teams/${teamId}/skills/search${qs ? `?${qs}` : ''}`,
     )

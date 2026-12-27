@@ -87,7 +87,7 @@ watch(() => props.visible, (open) => {
 // ラベル選択変更時、ラベル名をローカルに反映
 watch(selectedLabelId, (id) => {
   const found = allLabels.value.find((l) => l.id === id)
-  selectedLabelName.value = found?.name ?? ''
+  selectedLabelName.value = todoStatusLabelName(found, t)
 })
 
 const selectedUserNames = computed(() => {

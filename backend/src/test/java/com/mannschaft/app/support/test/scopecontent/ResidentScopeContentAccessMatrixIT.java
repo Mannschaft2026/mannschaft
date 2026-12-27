@@ -28,9 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * CMP-261124-0159 PR-W1: 居住者・居室・物件掲示板（resident）の読み取り経路の親チーム上限 Matrix IT（F00 §20.9 AC-0159-25 への寄与）。
  *
- * <p>表: {@code scope_content_matrix/resident.yaml}。非公開チーム（MEMBERS_AND_ABOVE）で、権限あり（ADMIN / DEPUTY_ADMIN / MEMBER）は
- * 従来の許可どおり 2xx、在籍サポーター・GUEST・部外者・他チーム・他組織は部外者と同一応答（status・error.code・error.message）。
- * 居住者・書類・問い合わせは居室由来のスコープで認可する（居室の実在を先に引く既存の順序は変えない）。</p>
+ * <p>表: {@code scope_content_matrix/resident.yaml}。非公開チーム（MEMBERS_AND_ABOVE）で、権限あり（管理者と、物件掲示の一覧・詳細の MEMBER）は 2xx、在籍サポーター・GUEST・部外者・他チーム・他組織は部外者と同一応答（status・error.code・error.message）。
+ * 居住者・書類・問い合わせも URL のチームへの在籍を最初に確かめるので、対象の有無が分からない（CMP-261226-0545）。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261124-0159 PR-W1 resident の親チーム上限 Matrix IT（AC-0159-25）")
@@ -104,6 +103,10 @@ class ResidentScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
             assertOtherScopeIdIsConcealed("/api/v1/teams/{teamId}/dwelling-units/{x}", "x", String.valueOf(otherUnitId), actor);
             assertOtherScopeIdIsConcealed("/api/v1/teams/{teamId}/property-listings/{x}", "x",
                     String.valueOf(otherListingId), actor);
+            assertOtherScopeIdIsConcealed("/api/v1/teams/{teamId}/dwelling-units/{x}/residents", "x",
+                    String.valueOf(otherUnitId), actor);
+            assertOtherScopeIdIsConcealed("/api/v1/teams/{teamId}/property-listings/{x}/inquiries", "x",
+                    String.valueOf(otherListingId), actor);
         }
     }
 
@@ -111,6 +114,12 @@ class ResidentScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
     @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）では在籍サポーターの結果が本戦役前と同一（AC-0159-25）")
     Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
         return publicTeamSupporterKeepsAccess();
+    }
+
+    @TestFactory
+    @DisplayName("在籍を失ってロールだけ残った元管理者は、全経路で部外者と同一応答")
+    Stream<DynamicTest> 元管理者は部外者と同じ() {
+        return roleOnlyAdminIsConcealed();
     }
 
     /** 作成したテストデータだけを消す（フィクスチャ本体の後始末は基底クラス）。 */

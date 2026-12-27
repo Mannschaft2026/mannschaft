@@ -55,6 +55,37 @@ public interface SharedFolderRepository extends JpaRepository<SharedFolderEntity
     boolean existsByParentIdAndName(Long parentId, String name);
 
     /**
+     * チームのルート直下に同名フォルダが存在するか確認する（CMP-261224-1829）。
+     *
+     * <p>ルート直下の同名判定は作成先スコープの中だけで行う。{@code existsByParentIdAndName(null, name)} は
+     * 全スコープのルートを横断するため使わない。引数に null を渡さないこと（Spring Data が {@code IS NULL} にする）。
+     * 呼び出しは {@code SharedFolderNameValidator} に集約する。</p>
+     */
+    boolean existsByScopeTypeAndTeamIdAndParentIdIsNullAndName(FileScopeType scopeType, Long teamId, String name);
+
+    /**
+     * 組織のルート直下に同名フォルダが存在するか確認する（CMP-261224-1829）。
+     *
+     * <p>主催大会のフォルダ（organization_id に主催組織を持つ）と混ざらないよう、{@code scope_type} と
+     * {@code scope_ref_id IS NULL} で組織自身のフォルダに限る。</p>
+     */
+    boolean existsByScopeTypeAndOrganizationIdAndScopeRefIdIsNullAndParentIdIsNullAndName(
+            FileScopeType scopeType, Long organizationId, String name);
+
+    /**
+     * 個人のルート直下に同名フォルダが存在するか確認する（CMP-261224-1829）。
+     */
+    boolean existsByScopeTypeAndUserIdAndParentIdIsNullAndName(FileScopeType scopeType, Long userId, String name);
+
+    /**
+     * 大会／ディビジョンのルート直下に同名フォルダが存在するか確認する（CMP-261224-1829）。
+     *
+     * <p>{@code idx_shared_folders_tournament(organization_id, scope_type, scope_ref_id, parent_id, name)} に乗る。</p>
+     */
+    boolean existsByScopeTypeAndOrganizationIdAndScopeRefIdAndParentIdIsNullAndName(
+            FileScopeType scopeType, Long organizationId, Long scopeRefId, String name);
+
+    /**
      * チームIDとフォルダIDで取得する。
      */
     Optional<SharedFolderEntity> findByIdAndTeamId(Long id, Long teamId);

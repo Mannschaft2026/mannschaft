@@ -6,9 +6,11 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -16,10 +18,21 @@ import java.util.List;
  */
 public interface EquipmentAssignmentRepository extends JpaRepository<EquipmentAssignmentEntity, Long> {
 
+    /** 照合する貸出記録のうち、対象備品に属する件数を返す。 */
+    long countByEquipmentItemIdAndIdIn(Long equipmentItemId, Collection<Long> ids);
+
     /**
      * 備品IDで貸出履歴をページング取得する。
      */
-    Page<EquipmentAssignmentEntity> findByEquipmentItemIdOrderByAssignedAtDesc(Long equipmentItemId, Pageable pageable);
+    @Transactional(readOnly = true)
+    Page<EquipmentAssignmentEntity> findByEquipmentItemIdOrderByAssignedAtDescIdDesc(Long equipmentItemId, Pageable pageable);
+
+    /**
+     * 備品と貸出先で絞り込んでから履歴をページングする。
+     */
+    @Transactional(readOnly = true)
+    Page<EquipmentAssignmentEntity> findByEquipmentItemIdAndAssignedToUserIdOrderByAssignedAtDescIdDesc(
+            Long equipmentItemId, Long assignedToUserId, Pageable pageable);
 
     /**
      * 備品IDで未返却の貸出一覧を取得する。

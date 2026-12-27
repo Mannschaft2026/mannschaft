@@ -222,7 +222,7 @@ const quickLinks: QuickLink[] = [
     color: 'text-fuchsia-500',
     bg: 'bg-fuchsia-50 dark:bg-fuchsia-900/20',
   },
-  // CMP-260909-1141 Phase 3: 孤立ページのナビ接続（SYSTEM_ADMIN 向け4枚）
+  // CMP-260909-1141 Phase 3: 孤立ページのナビ接続（SYSTEM_ADMIN 向け）
   {
     label: t('admin.quickLinks.villageCreationRequests'),
     icon: 'pi pi-home',
@@ -236,6 +236,13 @@ const quickLinks: QuickLink[] = [
     to: '/admin/seasonal-wallpapers',
     color: 'text-sky-500',
     bg: 'bg-sky-50 dark:bg-sky-900/20',
+  },
+  {
+    label: t('admin.quickLinks.storagePlans'),
+    icon: 'pi pi-database',
+    to: '/admin/storage-plans',
+    color: 'text-slate-500',
+    bg: 'bg-slate-50 dark:bg-slate-900/20',
   },
   {
     label: t('admin.quickLinks.pointCardSynonyms'),
@@ -292,7 +299,7 @@ const visibleQuickLinks = computed(() => filterAvailable(quickLinks, (link) => l
     <h2
       class="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-surface-400"
     >
-      <i class="pi pi-th-large" />管理メニュー
+      <i class="pi pi-th-large" />{{ $t('system_admin_dashboard.page.menu') }}
     </h2>
     <div class="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
       <NuxtLink

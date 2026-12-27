@@ -81,6 +81,13 @@ class AuthzTxFacadeRegistryArchTest {
      */
     static final String SHIFT_GATE = "com.mannschaft.app.shift.service.ShiftManageAccessGate";
 
+    /**
+     * 予約管理の認可クラス（CMP-261225-0240）。ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN だけに予約の管理を許す。
+     * R3 では予約詳細の Facade がここへ届くことを、R4 では tx 本体がここへ届かない（判定は Facade・Controller で行い引数で渡す）
+     * ことを検査する。SYSTEM_ADMIN を特別扱いしないので、Facade が {@code AccessControlService} を直接引かない形もある。
+     */
+    static final String RESERVATION_GATE = "com.mannschaft.app.reservation.service.ReservationManageAccessGate";
+
     private static final String SHIFT = "com.mannschaft.app.shift.";
     private static final String REC = "com.mannschaft.app.recruitment.";
     private static final String RSV = "com.mannschaft.app.reservation.";
@@ -342,8 +349,8 @@ class AuthzTxFacadeRegistryArchTest {
                     + "findOrThrow・estimateFee は認可を持たない参照。W5 の対象外（試算の作り替えは別課題）で、"
                     + "tx 本体の直呼びが残るため R1 に通せない");
 
-    static final Rules RULES = new Rules(ENTRIES, TX_BODIES, Set.of(ACCESS_CONTROL, GATE, CHAT_GUARD, SHIFT_GATE, SHIFT_BUDGET_POLICY,
-            SHIFT_BUDGET_SUMMARY_POLICY), ACCESS_CONTROL,
+    static final Rules RULES = new Rules(ENTRIES, TX_BODIES, Set.of(ACCESS_CONTROL, GATE, CHAT_GUARD, SHIFT_GATE, RESERVATION_GATE,
+            SHIFT_BUDGET_POLICY, SHIFT_BUDGET_SUMMARY_POLICY), ACCESS_CONTROL,
             THROW_FORM_ALLOWLIST, UNREGISTERED_FACADE_CALLERS);
 
     private final JavaClasses classes = ProductionClasses.get();
