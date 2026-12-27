@@ -314,6 +314,62 @@ describe.each(PAGES)('%sの画面: スコープや画面を離れても記録は
   })
 })
 
+type AuthStore = ReturnType<typeof useAuthStore>
+type AuthUser = Parameters<AuthStore['setUser']>[0]
+const user = (id: number): AuthUser => ({ id, email: `u${id}@example.com`, fullName: `u${id}`, profileImageUrl: null })
+
+/** 利用者のセッションが終わる操作。 */
+const SESSION_ENDS = [
+  ['ログアウト', async (auth: AuthStore) => { await auth.logout() }],
+  ['認証切れの強制ログアウト', async (auth: AuthStore) => { await auth.logout({ reason: 'session_expired' }) }],
+  ['別の利用者のログイン', async (auth: AuthStore) => { await auth.setUser(user(2)) }],
+  ['別の利用者の復元', async (auth: AuthStore) => {
+    localStorage.setItem('currentUser', JSON.stringify(user(2)))
+    auth.loadFromStorage()
+  }],
+] as const
+
+describe.each(PAGES)('%sの画面: 記録は、その利用者のセッションのもの', (_, page) => {
+  beforeEach(async () => {
+    await useAuthStore().setUser(user(1))
+  })
+
+  it.each(SESSION_ENDS)('%sの後は、記録が無い', async (_, end) => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    w.unmount()
+    await end(useAuthStore())
+    const back = await mountPage(page)
+    await fillCreate(back)
+    expect(find(back, 'pf-result-unknown').exists()).toBe(false)
+    expect(disabled(back)).toBe(false)
+  })
+
+  it.each(SESSION_ENDS)('%sの後に前の利用者の応答が届いても、記録は復活しない', async (_, end) => {
+    const w = await mountPage(page)
+    let release = () => {}
+    server.holdWrite = new Promise<void>((resolve) => { release = resolve })
+    await failBeforeApplied(w)
+    w.unmount()
+    await end(useAuthStore())
+    release()
+    await settle()
+    const back = await mountPage(page)
+    await fillCreate(back)
+    expect(find(back, 'pf-result-unknown').exists()).toBe(false)
+  })
+
+  it('同じ利用者の情報の更新では、記録は残る', async () => {
+    const w = await mountPage(page)
+    await failBeforeApplied(w)
+    w.unmount()
+    await useAuthStore().setUser(user(1))
+    const back = await mountPage(page)
+    await fillCreate(back)
+    expect(records(back)).toHaveLength(1)
+  })
+})
+
 describe('記録は、そのスコープの画面にだけ出す', () => {
   it('管理画面でスコープを切り替えると出ず、戻ると出る', async () => {
     const w = await mountPage(AdminPermissionGroupsPage)

@@ -5,9 +5,13 @@
  * 消えない。消えるのは次の場合だけ。
  * - その内容が、送った後に取得した一覧で確認できた（送る前から一覧にあったグループは数えない）。
  * - 利用者がその記録を消した。
- * スコープや画面を離れても消さない（戻ったときも確認を求める）。別のスコープの画面には出さない。
+ * - 利用者のセッションが終わった（ログアウト・強制ログアウト・別の利用者への切替。`useAuthStore`）。記録は
+ *   その利用者のもので、前の利用者の応答が後から届いても作り直さない。
+ * 同じ利用者のセッションの中では、スコープや画面を離れても消さない（戻ったときも確認を求める）。別のスコープの画面には出さない。
  * ページを読み込み直すと消える（FE だけの対応の限界）。
  */
+import { reactive, shallowReactive, watch } from 'vue'
+
 export interface CreatedContent {
   readonly name: string
   readonly targetRole: string
@@ -40,8 +44,18 @@ interface ListedGroup {
 
 const records = shallowReactive<UnknownCreation[]>([])
 let sequence = 0
+/** 記録をまとめて消した回数（利用者のセッションの区切り）。 */
+let session = 0
 
-export function recordUnknownCreation(creation: Omit<UnknownCreation, 'id' | 'confirmed'>): UnknownCreation {
+/** 送信を始めた利用者のセッション。結果が分からなかったときの記録に添える。 */
+export const unknownCreationSession = (): number => session
+
+/** `startedSession` の後に利用者のセッションが終わっていれば、記録しない（null）。 */
+export function recordUnknownCreation(
+  creation: Omit<UnknownCreation, 'id' | 'confirmed'>,
+  startedSession: number,
+): UnknownCreation | null {
+  if (startedSession !== session) return null
   const record = reactive({ ...creation, id: ++sequence, confirmed: false }) as UnknownCreation
   records.push(record)
   return record
@@ -56,7 +70,10 @@ function removeWhere(matches: (record: UnknownCreation) => boolean): void {
   }
 }
 export const dismissUnknownCreation = (id: number): void => removeWhere(record => record.id === id)
-export const clearUnknownCreations = (): void => removeWhere(() => true)
+export function clearUnknownCreations(): void {
+  session++
+  removeWhere(() => true)
+}
 
 function isCreated(record: UnknownCreation, group: ListedGroup): boolean {
   if (!record.knownIds || record.knownIds.has(group.id)) return false

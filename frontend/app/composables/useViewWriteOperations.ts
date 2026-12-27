@@ -30,7 +30,7 @@
 import { LAPSED, useGenerationActivity } from '~/composables/useGenerationActivity'
 import { beginMemberRowWrite, beginMemberScopeWrite, memberWriteBusy, resetMemberRowWrites } from '~/composables/useMemberRowWrites'
 import { WRITE_RESYNC, type PermissionWrite } from '~/composables/writeResync'
-import { clearUnknownCreations, confirmUnknownCreations, dismissUnknownCreation, recordUnknownCreation, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
+import { clearUnknownCreations, confirmUnknownCreations, dismissUnknownCreation, recordUnknownCreation, unknownCreationSession, unknownCreationsOf, type UnknownCreation } from '~/composables/unknownCreations'
 import { isUnknownWriteOutcome } from '~/utils/loadError'
 import type { StaleKind } from '~/utils/classifyStaleBaseline'
 import { computed, inject, provide, ref, type InjectionKey, type Ref } from 'vue'
@@ -872,6 +872,7 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
     const startedView = currentScope()
     const startedLists = options.listScopes?.() ?? []
     let sentTick = 0
+    const startedSession = unknownCreationSession()
     /** スコープを切り替えた後の結果は、切替先の通知・入力に出さない。 */
     const sameScope = () => {
       const view = currentScope()
@@ -920,9 +921,10 @@ export function useViewWriteOperations(options: ViewWriteOptions) {
         members(unknown)
         const startedScope = startedView
         if (unknown && startedScope !== null && (request.effect.kind === 'groupCreate' || request.effect.kind === 'groupDuplicate')) {
-          request.onUnknown?.(recordUnknownCreation({
+          const record = recordUnknownCreation({
             ...request.effect.content, kind: request.effect.kind, scope: startedScope, lists: startedLists, tick: sentTick,
-          }))
+          }, startedSession)
+          if (record) request.onUnknown?.(record)
         }
       }
       const handled = sent
