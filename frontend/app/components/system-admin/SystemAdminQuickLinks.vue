@@ -299,7 +299,7 @@ const visibleQuickLinks = computed(() => filterAvailable(quickLinks, (link) => l
     <h2
       class="mb-3 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-surface-400"
     >
-      <i class="pi pi-th-large" />管理メニュー
+      <i class="pi pi-th-large" />{{ $t('system_admin_dashboard.page.menu') }}
     </h2>
     <div class="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-6">
       <NuxtLink

@@ -1,7 +1,7 @@
 // @vitest-environment nuxt
 // CMP-261206-0729: 公開中（PUBLISHED・ARCHIVED）の記事では、編集画面が自動保存を送らない。
 // BE は公開中の記事への自動保存を 409 CMS_030 で拒否する。画面は CMS_030 を競合として扱わず、自動保存だけを止める。
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import BlogEditPage from '~/pages/blog/posts/[id]/edit.vue'
@@ -60,6 +60,11 @@ async function tick() {
 function pressSave(wrapper: VueWrapper) {
   return wrapper.find('div').trigger('keydown', { key: 's', ctrlKey: true })
 }
+
+// 文言を日本語で確かめるため、表示言語を固定する
+beforeAll(async () => {
+  await useNuxtApp().$i18n.setLocale('ja')
+})
 
 beforeEach(() => {
   calls.length = 0

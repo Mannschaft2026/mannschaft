@@ -39,6 +39,7 @@ public interface IncidentMapper {
     @Mapping(target = "workflowRequestId", source = "workflowRequestId")
     @Mapping(target = "createdAt",        source = "createdAt")
     @Mapping(target = "updatedAt",        source = "updatedAt")
+    @Mapping(target = "assignees",        expression = "java(java.util.List.of())")
     IncidentResponse toIncidentResponse(IncidentEntity entity);
 
     // ========================================
