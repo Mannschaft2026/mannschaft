@@ -70,6 +70,10 @@ class ReservationSettingsValidationTest {
     @Mock
     private ReservationViewAccessGuard viewAccessGuard;
 
+    /** CMP-261225-0240 Q1: 呼び方以外の項目の予約管理の門（本テストは入力検証が対象なので素通しの mock）。 */
+    @Mock
+    private com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate;
+
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -97,7 +101,7 @@ class ReservationSettingsValidationTest {
         MessageSource ms = new StaticMessageSource();
         ReservationBusinessHourController controller = new ReservationBusinessHourController(
                 businessHourService, teamSettingService, policyService, templateService,
-                auditLogService, viewAccessGuard);
+                auditLogService, viewAccessGuard, reservationManageAccessGate);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))

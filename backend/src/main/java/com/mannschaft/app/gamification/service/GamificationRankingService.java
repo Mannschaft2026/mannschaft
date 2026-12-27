@@ -12,8 +12,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.temporal.IsoFields;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -75,14 +73,6 @@ public class GamificationRankingService {
      * @return 期間ラベル文字列
      */
     public String buildPeriodLabel(PeriodType periodType, LocalDate date) {
-        return switch (periodType) {
-            case WEEKLY -> {
-                int week = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR);
-                int year = date.get(IsoFields.WEEK_BASED_YEAR);
-                yield String.format("%d-W%02d", year, week);
-            }
-            case MONTHLY -> date.format(DateTimeFormatter.ofPattern("yyyy-MM"));
-            case YEARLY -> String.valueOf(date.getYear());
-        };
+        return RankingPeriodLabel.build(periodType, date);
     }
 }

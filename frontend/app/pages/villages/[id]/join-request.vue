@@ -27,6 +27,7 @@
  *  3. 非メンバー         … 申請フォーム（送信後は申請済みパネル＋取下げ）
  *  4. 村人（審査権限なし）… すでに村人である旨の案内（BE は VILLAGE_006 で拒否する）
  */
+import { extractVillageApiError } from '~/utils/villageApiError'
 import type {
   JoinRequestCreateRequest,
   JoinRequestResponse,
@@ -83,32 +84,8 @@ const isFreeVillage = computed<boolean>(() => village.value?.joinPolicy === 'FRE
 const isReviewer = computed<boolean>(() => perms.value.isAdmin)
 
 // =============================================================================
-// エラー抽出（members.vue / create-request.vue と同形）
+// 村エラーの表示文言
 // =============================================================================
-
-interface ApiErrorBody {
-  errorCode?: string
-  message?: string
-  code?: string
-}
-
-interface ApiErrorEnvelope {
-  data?: ApiErrorBody
-  status?: number
-  statusCode?: number
-  response?: { status?: number, _data?: ApiErrorBody }
-}
-
-function extractApiError(err: unknown): { code: string | null, status: number | null } {
-  if (typeof err !== 'object' || err === null) {
-    return { code: null, status: null }
-  }
-  const e = err as ApiErrorEnvelope
-  const body: ApiErrorBody | undefined = e.data ?? e.response?._data
-  const code = body?.errorCode ?? body?.code ?? null
-  const status = e.status ?? e.statusCode ?? e.response?.status ?? null
-  return { code, status }
-}
 
 function translateApiError(code: string | null, status: number | null): string {
   if (status === 429) return t('village.error.VILLAGE_009')
@@ -170,7 +147,7 @@ async function loadMyRequest() {
   catch (err) {
     myPendingRequest.value = null
     myRequestLoadFailed.value = true
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   }
   finally {
@@ -195,7 +172,7 @@ async function submit() {
     showSuccess(t('village.joinRequest.submitted'))
   }
   catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     // すでに村人 / 審査待ち重複 / FREE 村は「操作ミス」であってシステム障害ではないため警告表示。
     if (code === 'VILLAGE_006' || code === 'VILLAGE_039' || code === 'VILLAGE_041') {
       showWarn(translateApiError(code, status))
@@ -224,7 +201,7 @@ async function withdrawMine() {
     showSuccess(t('village.joinRequest.withdrawSuccess'))
   }
   catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
     // 取下げ失敗（既に審査済み等）は BE の実状態へ寄せる
     await loadMyRequest()
@@ -274,7 +251,7 @@ async function loadRequests() {
     requests.value = []
     totalElements.value = 0
     requestsLoadFailed.value = true
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   }
   finally {
@@ -333,7 +310,7 @@ async function submitApprove() {
     await loadRequests()
   }
   catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   }
   finally {
@@ -362,7 +339,7 @@ async function submitReject() {
     await loadRequests()
   }
   catch (err) {
-    const { code, status } = extractApiError(err)
+    const { code, status } = extractVillageApiError(err)
     showError(translateApiError(code, status))
   }
   finally {

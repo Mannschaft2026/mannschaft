@@ -1,3 +1,4 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
 import type { components } from '~/types/generated'
 import type {
@@ -165,10 +166,6 @@ export function useTodoApi() {
   }
 
   // === Team TODO CRUD ===
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
-
   async function listTodos(
     scopeType: 'team' | 'organization',
     scopeId: string,
