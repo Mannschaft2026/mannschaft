@@ -47,6 +47,8 @@ import {
 interface World {
   XA: Actor
   XD: Actor
+  /** 権限グループを割り当てた組織Xの副管理者（XD+）。XD は割当なし（XD−）。 */
+  XDP: Actor
   XM: Actor
   TA: Actor
   TD: Actor
@@ -60,6 +62,8 @@ interface World {
   T: Scope
   U: Scope
   P: Scope
+  /** 非公開の組織。XA が ADMIN、XD・XDP が副管理者、XM がメンバー。 */
+  Xprv: Scope
 }
 
 // 失敗でワーカーが再起動しても同じ世界を使い続ける（親プロセス単位でキャッシュ）。
@@ -70,6 +74,7 @@ let w: World
 async function buildWorld(): Promise<World> {
   const XA = await createActor('XA', 'aff')
   const XD = await createActor('XD', 'aff')
+  const XDP = await createActor('XDP', 'aff')
   const XM = await createActor('XM', 'aff')
   const TA = await createActor('TA', 'aff')
   const TD = await createActor('TD', 'aff')
@@ -86,6 +91,24 @@ async function buildWorld(): Promise<World> {
   const P = await createTeam(UA, `実機非公開P ${RUN}`, 'MEMBERS_AND_ABOVE')
   await joinScope('organizations', XA, X.slug, XD, 'DEPUTY_ADMIN')
   await joinScope('organizations', XA, X.slug, XM, 'MEMBER')
+  // 非公開組織（CMP-261020-1558 AC-7）。所属者は X と同じ顔ぶれにする
+  const Xprv = await createOrg(XA, `実機非公開組織X ${RUN}`, 'PRIVATE')
+  await joinScope('organizations', XA, Xprv.slug, XD, 'DEPUTY_ADMIN')
+  await joinScope('organizations', XA, Xprv.slug, XM, 'MEMBER')
+  // XD+: 公開・非公開の両組織で、権限グループを割り当てた副管理者
+  await joinScope('organizations', XA, X.slug, XDP, 'DEPUTY_ADMIN')
+  await joinScope('organizations', XA, Xprv.slug, XDP, 'DEPUTY_ADMIN')
+  const contentPermissionId = Number(sql(`SELECT id FROM permissions WHERE name='MANAGE_CONTENT';`))
+  for (const org of [X, Xprv]) {
+    const group = await must(XA, 'POST', `/api/v1/organizations/${org.slug}/permission-groups`, {
+      name: `XD+ ${RUN}`,
+      permissionIds: [contentPermissionId],
+      targetRole: 'DEPUTY_ADMIN',
+    })
+    await must(XA, 'PUT', `/api/v1/organizations/${org.slug}/members/${XDP.id}/permission-groups`, {
+      groupIds: [group.data.id],
+    })
+  }
   await joinScope('teams', TA, T.slug, TD, 'DEPUTY_ADMIN')
   await joinScope('teams', TA, T.slug, TM, 'MEMBER')
   await joinScope('teams', TA, T.slug, TG, 'MEMBER')
@@ -96,7 +119,7 @@ async function buildWorld(): Promise<World> {
     applicationGroupMode: 'OFF',
   })
   await affiliate(YA, Y.slug, UA, U.slug)
-  return { XA, XD, XM, TA, TD, TM, TG, YA, UA, N, X, Y, T, U, P }
+  return { XA, XD, XDP, XM, TA, TD, TM, TG, YA, UA, N, X, Y, T, U, P, Xprv }
 }
 
 test.describe.configure({ mode: 'default' })
@@ -286,6 +309,45 @@ test.describe('F01.2.1 加盟の実機E2E', () => {
       await expect(guest.page).toHaveURL(/\/login/, { timeout: 30_000 })
     } finally {
       await close(guest)
+    }
+  })
+
+  test('ORGAFF-02b [CMP-261020-1558 AC-7] 公開・非公開の組織の設定画面を ADMIN 以外（XD+・XD−・XM・YA・N・SA）が直打ちすると、URL はそのままで「見つかりません」になり、設定 GET を呼ばない', async ({ browser }) => {
+    test.setTimeout(900_000)
+    for (const org of [w.X, w.Xprv]) {
+      const screenPath = `/organizations/${org.slug}/settings/team-affiliation`
+      const settingsApiPath = `/api/v1/organizations/${org.slug}/team-affiliation-settings`
+
+      // 陽性対照: XA にはフォームが出て、同じ監視が設定 GET を数える（0 回の判定が空振りでないことの確認）
+      const admin = await openAs(browser, w.XA, screenPath, undefined, [settingsApiPath])
+      try {
+        await expect(admin.page.getByTestId('team-affiliation-settings-form')).toBeVisible({ timeout: 30_000 })
+        expect(admin.watched.length, `XA ${org.slug}: 設定 GET を監視できている`).toBeGreaterThan(0)
+      } finally {
+        await close(admin)
+      }
+
+      const denied: Array<[string, Actor]> = [
+        ['XD+', w.XDP],
+        ['XD−', w.XD],
+        ['XM', w.XM],
+        ['YA', w.YA],
+        ['N', w.N],
+        ['SA', systemAdmin],
+      ]
+      for (const [role, actor] of denied) {
+        const label = `${role} ${org.slug}`
+        const s = await openAs(browser, actor, screenPath, undefined, [settingsApiPath])
+        try {
+          await expect(s.page.getByTestId('scope-not-found'), label).toBeVisible({ timeout: 30_000 })
+          await expect(s.page, label).toHaveURL(new RegExp(`${screenPath}$`))
+          await expect(s.page.getByTestId('team-affiliation-settings-form'), label).toHaveCount(0)
+          await expect(s.page.locator('.p-toast-message'), `${label}: トーストなし`).toHaveCount(0)
+          expect(s.watched, `${label}: 設定 GET は 0 回`).toHaveLength(0)
+        } finally {
+          await close(s)
+        }
+      }
     }
   })
 
