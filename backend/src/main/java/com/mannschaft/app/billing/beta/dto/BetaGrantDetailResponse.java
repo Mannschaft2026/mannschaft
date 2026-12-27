@@ -58,9 +58,9 @@ public class BetaGrantDetailResponse {
     @Schema(description = "付与時アクティブ人数スナップショット（INDIVIDUAL は null）", nullable = true)
     private final Integer activeMemberCountSnapshot;
 
-    // Object は型を推論できず、springdoc 2.8.17 の OpenAPI 3.1 生成では nullable だけが残って type: null になるため、
-    // JSON オブジェクトであることを明示する（CMP-261225-2113）。
-    @Schema(description = "付与時の実測値/閾値の焼き付け（JSON 相当）", type = "object", nullable = true)
+    // Object は型を推論できない。swagger-core 2.2.47 の OpenAPI 3.1 生成は OAS 3.0 用の type / nullable を
+    // ["string", "null"] に崩すため、3.1 用の types で「JSON オブジェクトまたは null」を明示する（CMP-261225-2113）。
+    @Schema(description = "付与時の実測値/閾値の焼き付け（JSON 相当）", types = {"object", "null"})
     private final Object criteriaSnapshot;
 
     @Schema(description = "審査待ちフラグ", example = "false")
