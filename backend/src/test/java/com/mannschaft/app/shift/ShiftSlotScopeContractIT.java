@@ -23,6 +23,12 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.test.context.transaction.AfterTransaction;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -73,6 +79,10 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
     @PersistenceContext
     private EntityManager em;
 
+    @Autowired
+    private PlatformTransactionManager lifecycleTransactionManager;
+    private final java.util.Map<Long, String> committedLifecycleTeams = new java.util.LinkedHashMap<>();
+
     private Long teamAId;
     private Long teamBId;
 
@@ -89,10 +99,14 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long scheduleAId;       // TEAM A のシフトスケジュール
     private Long slotAId;           // TEAM A のシフト枠
 
-    @BeforeEach
-    void setUp() {
+    @BeforeTransaction
+    void createCommittedLifecycleParents() {
         teamAId = insertTeam("WAVE6 シフト枠 チームA");
         teamBId = insertTeam("WAVE6 シフト枠 チームB");
+    }
+
+    @BeforeEach
+    void setUp() {
 
         adminTeamAId = insertUser("wave6-slot-admin-team-a@example.com");
         adminTeamBId = insertUser("wave6-slot-admin-team-b@example.com");
@@ -148,7 +162,7 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("1. GET /shifts/schedules/{scheduleId}/slots（一覧）")
-    class ListSlots {
+    class ListSlots extends CommittedParentCleanup {
 
         @Test
         // CMP-260917-1137: /slots は兄弟エンドポイント GET /schedules/{id} と同じ scheduleId を
@@ -203,7 +217,7 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("2. POST /shifts/schedules/{scheduleId}/slots（作成）")
-    class CreateSlot {
+    class CreateSlot extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -253,7 +267,7 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("3. POST /shifts/schedules/{scheduleId}/slots/bulk（一括作成）")
-    class BulkCreateSlots {
+    class BulkCreateSlots extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -301,7 +315,7 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("4. PATCH /shifts/slots/{slotId}（更新）")
-    class UpdateSlot {
+    class UpdateSlot extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -350,7 +364,7 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("5. PATCH /shifts/slots/{slotId}/assignments（差分割当）")
-    class PatchSlotAssignments {
+    class PatchSlotAssignments extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403（自分を勝手に割り当てられない）")
@@ -406,7 +420,7 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("6. DELETE /shifts/slots/{slotId}（削除）")
-    class DeleteSlot {
+    class DeleteSlot extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMINメンバーは403")
@@ -448,7 +462,7 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("7. user_rolesのみのADMIN（membershipsの在籍行なし）は在籍が無いので全EPで所属者向けの403")
-    class UserRolesOnlyAdmin {
+    class UserRolesOnlyAdmin extends CommittedParentCleanup {
 
         @Test
         @DisplayName("GET /schedules/{id}/slots（一覧）は403")
@@ -552,15 +566,55 @@ class ShiftSlotScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return insertTeam(name, "PUBLIC");
     }
+
+    /** CMP-260923-1642: 非公開 visibility のチームを作るための拡張版。 */
+    private Long insertTeam(String name, String visibility) {
+        String slug = "c1821-t-" + java.util.UUID.randomUUID().toString().substring(0, 22);
+        Long id = committedLifecycleFixture().execute(status -> {
+            em.createNativeQuery("""
+                    INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, created_at, updated_at)
+                    VALUES (:name, :visibility, 1, 0, 0, :slug, NOW(), NOW())
+                    """).setParameter("name", name).setParameter("visibility", visibility).setParameter("slug", slug).executeUpdate();
+            return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
+                    .setParameter("slug", slug).getSingleResult()).longValue();
+        });
+        committedLifecycleTeams.put(id, slug);
+        return id;
+    }
+    /** Springのトランザクション前後のコールバックをNestedに継承させる。 */
+    abstract class CommittedParentCleanup {
+        @BeforeTransaction
+        void createCommittedParentsBeforeNestedTransaction() {
+            ShiftSlotScopeContractIT.this.createCommittedLifecycleParents();
+        }
+
+        @AfterTransaction
+        void cleanupCommittedParentsAfterNestedRollback() {
+            ShiftSlotScopeContractIT.this.cleanCommittedLifecycleParents();
+        }
+    }
+
+    /** PRIMARYの独立照会から見える親だけをcommitする。ユーザー・業務行は従来どおりテストTXでrollbackする。 */
+    private TransactionTemplate committedLifecycleFixture() {
+        TransactionTemplate template = new TransactionTemplate(lifecycleTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
+    }
+
+    @AfterTransaction
+    void cleanCommittedLifecycleParents() {
+        committedLifecycleFixture().executeWithoutResult(status -> {
+            for (var entry : committedLifecycleTeams.entrySet()) {
+                long owned = ((Number) em.createNativeQuery("SELECT COUNT(*) FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).getSingleResult()).longValue();
+                assertThat(owned).as("この試験がcommitしたチームのIDとslugが一致する").isEqualTo(1L);
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id AND slug = :slug")
+                        .setParameter("id", entry.getKey()).setParameter("slug", entry.getValue()).executeUpdate();
+            }
+        });
+        committedLifecycleTeams.clear();
+    }
+
 }

@@ -94,9 +94,9 @@ class ShiftSlotPositionTeamBoundaryIT extends AbstractMySqlIntegrationTest {
     void 作成は他チームのポジションを拒否() {
         long before = slotRepository.count();
 
-        assertPositionNotFound(catchThrowable(() -> slotService.createSlot(scheduleId, create(foreignPosition))));
+        assertPositionNotFound(catchThrowable(() -> slotService.createSlot(scheduleId, create(foreignPosition), slotService.resolveScheduleScope(scheduleId).teamId(), 0L)));
         assertThat(slotRepository.count()).isEqualTo(before);
-        assertThat(slotService.createSlot(scheduleId, create(ownPosition)).getPosition().positionName())
+        assertThat(slotService.createSlot(scheduleId, create(ownPosition), slotService.resolveScheduleScope(scheduleId).teamId(), 0L).getPosition().positionName())
                 .isEqualTo("自チームのポジション");
     }
 
@@ -106,7 +106,7 @@ class ShiftSlotPositionTeamBoundaryIT extends AbstractMySqlIntegrationTest {
         long before = slotRepository.count();
 
         assertPositionNotFound(catchThrowable(() -> slotService.bulkCreateSlots(scheduleId,
-                new BulkCreateShiftSlotRequest(List.of(create(ownPosition), create(foreignPosition))))));
+                new BulkCreateShiftSlotRequest(List.of(create(ownPosition), create(foreignPosition))), slotService.resolveScheduleScope(scheduleId).teamId(), 0L)));
         assertThat(slotRepository.count()).isEqualTo(before);
     }
 
@@ -115,7 +115,7 @@ class ShiftSlotPositionTeamBoundaryIT extends AbstractMySqlIntegrationTest {
     void 更新は他チームのポジションを拒否() {
         UpdateShiftSlotRequest req = new UpdateShiftSlotRequest(null, null, null, foreignPosition, null, null, null);
 
-        assertPositionNotFound(catchThrowable(() -> slotService.updateSlot(slotId, req, 1L, ids -> { })));
+        assertPositionNotFound(catchThrowable(() -> slotService.updateSlot(slotId, req, 1L, ids -> { }, slotService.resolveSlotTeamId(slotId), 0L)));
     }
 
     @Test
