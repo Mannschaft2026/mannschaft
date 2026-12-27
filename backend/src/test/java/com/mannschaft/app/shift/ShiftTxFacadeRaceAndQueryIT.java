@@ -39,6 +39,9 @@ import com.mannschaft.app.shift.service.ShiftSwapService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.shift.dto.CreateShiftScheduleRequest;
+import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.hibernate.SessionFactory;
@@ -152,6 +155,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private ShiftScheduleFacade scheduleFacade;
     @Autowired
+    private TeamService teamService;
+    @Autowired
     private ShiftChangeRequestFacade changeRequestFacade;
 
     /** 認可の「後」に割り込むための spy（実処理は呼んだ上で、直後にフックを走らせる）。 */
@@ -229,6 +234,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
             deleteWhere("shift_change_requests", "schedule_id = :sid");
             deleteWhere("shift_slots", "schedule_id = :sid");
             deleteWhere("shift_schedules", "id = :sid");
+            em.createNativeQuery("DELETE FROM shift_schedules WHERE team_id = :tid")
+                    .setParameter("tid", teamId).executeUpdate();
             em.createNativeQuery("DELETE FROM user_roles WHERE team_id = :tid").setParameter("tid", teamId)
                     .executeUpdate();
             em.createNativeQuery("DELETE FROM memberships WHERE scope_type = 'TEAM' AND scope_id = :tid")
@@ -237,12 +244,80 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
             if (!userIds.isEmpty()) em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)")
                     .setParameter("ids", userIds).executeUpdate();
             em.createNativeQuery("DELETE FROM teams WHERE id = :tid").setParameter("tid", teamId).executeUpdate();
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamId);
         });
     }
 
     private void deleteWhere(String table, String where) {
         em.createNativeQuery("DELETE FROM " + table + " WHERE " + where).setParameter("sid", scheduleId)
                 .executeUpdate();
+    }
+
+    @Test
+    @DisplayName("CMP-261004-1821: シフト本体TX入口でチーム削除が確定したら403・シフト行不変")
+    void scopeLifecycle_削除先行はシフトを作成しない() {
+        Long before = countTeamSchedules();
+        var deleted = new java.util.concurrent.atomic.AtomicBoolean();
+        setAuth(adminId);
+        // 旧製品の最初のINSERT、修正後の共通ロック取得SQLの直前は、いずれもFacadeの生存照会後・本体の保存前。
+        // StatementInspectorは実SQLを書き換えない。新しいSpring spy/contextを増やさず、この境界だけで割り込む。
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+            String normalized = sql.toLowerCase(java.util.Locale.ROOT);
+            if ((normalized.startsWith("insert into shift_schedules")
+                    || normalized.startsWith("insert into scope_lifecycle_locks")) && deleted.compareAndSet(false, true)) {
+                TransactionTemplate deletion = new TransactionTemplate(transactionManager);
+                deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                deletion.executeWithoutResult(status -> teamService.deleteTeam(teamId, adminId));
+            }
+        })) {
+            assertThatThrownBy(() -> scheduleFacade.createSchedule(teamId, lifecycleCreateRequest(), adminId))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            error -> assertThat(error.getErrorCode()).isEqualTo(CommonErrorCode.COMMON_002));
+        }
+        assertThat(deleted).isTrue();
+        assertThat(countTeamSchedules()).isEqualTo(before);
+        assertThat(lifecycleTeamDeleted()).isTrue();
+    }
+
+    @Test
+    @DisplayName("CMP-261004-1821: シフト作成が先ならチーム削除は業務TXのcommitまで共通ロックで待つ")
+    void scopeLifecycle_シフト作成先行はチーム削除を待たせる() throws Exception {
+        var created = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(
+                executor, transactionManager, em,
+                sql -> sql.startsWith("insert into shift_schedules"),
+                () -> {
+                    setAuth(adminId);
+                    try {
+                        return scheduleFacade.createSchedule(teamId, lifecycleCreateRequest(), adminId);
+                    } finally {
+                        SecurityContextHolder.clearContext();
+                    }
+                },
+                () -> teamService.deleteTeam(teamId, adminId));
+        // REDでも保持を必ず解き、作成された自分の行だけを後始末する。
+        assertThat(created.getId()).isNotNull();
+        assertThat(lifecycleTeamDeleted()).isTrue();
+        Long savedRows = tx.execute(status -> ((Number) em.createNativeQuery(
+                "SELECT COUNT(*) FROM shift_schedules WHERE id = :id AND team_id = :team")
+                .setParameter("id", created.getId()).setParameter("team", teamId).getSingleResult()).longValue());
+        assertThat(savedRows).isEqualTo(1L);
+    }
+
+    private CreateShiftScheduleRequest lifecycleCreateRequest() {
+        return new CreateShiftScheduleRequest("CMP-261004-1821 " + suffix, "WEEKLY",
+                LocalDate.of(2027, 1, 4), LocalDate.of(2027, 1, 10), null, null);
+    }
+
+    private Long countTeamSchedules() {
+        return tx.execute(status -> ((Number) em.createNativeQuery(
+                "SELECT COUNT(*) FROM shift_schedules WHERE team_id = :id")
+                .setParameter("id", teamId).getSingleResult()).longValue());
+    }
+
+    private boolean lifecycleTeamDeleted() {
+        return Boolean.TRUE.equals(tx.execute(status -> ((Number) em.createNativeQuery(
+                "SELECT COUNT(*) FROM teams WHERE id = :id AND deleted_at IS NOT NULL")
+                .setParameter("id", teamId).getSingleResult()).longValue() == 1));
     }
 
     // ═════════════════════════════════════════════════════════════════════
