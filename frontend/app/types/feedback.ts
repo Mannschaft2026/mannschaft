@@ -8,7 +8,8 @@ export interface FeedbackResponse {
   title: string
   body: string
   isAnonymous: boolean
-  submittedBy: number
+  /** 投稿者 ID。匿名投稿では常に null（BE が返さない） */
+  submittedBy: number | null
   status: FeedbackStatus
   adminResponse: string | null
   respondedBy: number | null

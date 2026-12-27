@@ -8,11 +8,11 @@ import java.util.List;
 /**
  * 有効権限レスポンス。ロール由来 + 権限グループ由来の統合リスト。
  *
- * <p>{@code roleName} は「表示用の最強ロール」で、SYSTEM_ADMIN を最優先で返す。そのため
- * SYSTEM_ADMIN と対象スコープ ADMIN の兼任者は {@code roleName=SYSTEM_ADMIN} になり、これだけでは
- * 「対象スコープの ADMIN 割当があるか」を判定できない。{@code scopeAdmin} がその判定結果で、
- * {@code AccessControlService#isAdmin}（対象スコープの割当を直接確認）と同じ値を返す。
- * スコープ ADMIN 専用の画面・操作の出し分けには {@code roleName} ではなくこちらを使うこと。</p>
+ * <p>{@code roleName} は「表示用の最強ロール」で、対象スコープの権限ロール（user_roles）と所属ロール（memberships）のうち
+ * 最も強いもの。SYSTEM_ADMIN はスコープのロールに含めないため返さない（所属の無い SYSTEM_ADMIN は {@code null}）。
+ * {@code scopeAdmin} は対象スコープの ADMIN 割当があるかを直接確認した結果で、
+ * {@code AccessControlService#isAdmin} と同じ値を返す。
+ * スコープ ADMIN 専用の画面・操作の出し分けにはこちらを使う。</p>
  *
  * <p>権限グループの操作（作成・更新・複製・削除・割当）の可否は {@code canGrantAdminOnlyPermissions} で別に返す（SYSTEM_ADMIN 兼任者は不可）。</p>
  */
@@ -37,7 +37,7 @@ public class EffectivePermissionsResponse {
     /**
      * 対象スコープの ADMIN または DEPUTY_ADMIN か（{@code AccessControlService#isAdminOrAbove} の結果）。
      * SYSTEM_ADMIN 単独（対象スコープの割当なし）は false、SYSTEM_ADMIN とスコープ ADMIN/DEPUTY_ADMIN の兼任は true。
-     * FE の {@code useRoleAccess().canManageScope} が管理者 UI の出し分けに使う（roleName は SYSTEM_ADMIN 優先のため判定に使えない）。
+     * FE の {@code useRoleAccess().canManageScope} が管理者 UI の出し分けに使う。
      */
     private final boolean scopeAdminOrDeputy;
 

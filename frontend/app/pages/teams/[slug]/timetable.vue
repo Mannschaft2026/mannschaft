@@ -70,15 +70,9 @@ interface ChangePayload {
 }
 
 const DAY_KEYS: DayOfWeekKey[] = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
-const dayLabels: Record<DayOfWeekKey, string> = {
-  MON: '月',
-  TUE: '火',
-  WED: '水',
-  THU: '木',
-  FRI: '金',
-  SAT: '土',
-  SUN: '日',
-}
+const dayLabels = computed(() => Object.fromEntries(
+  DAY_KEYS.map(key => [key, t(`personalTimetable.day_${key.toLowerCase()}`)]),
+) as Record<DayOfWeekKey, string>)
 
 function statusLabel(s: TimetableStatus | string) {
   return (
@@ -335,9 +329,9 @@ watch(activeTab, (tab) => {
     <DashboardErrorState v-else-if="gateState === 'error'" :error="gateError" @retry="reloadGate" />
     <template v-else>
       <div class="mx-auto max-w-6xl">
-        <div class="mb-6 flex items-center justify-between">
+        <div class="mb-6 flex flex-wrap items-center justify-between gap-2">
           <PageHeader :title="$t('timetable.title')" />
-          <div class="flex gap-2">
+          <div class="flex flex-wrap gap-2">
             <Button
               v-if="canManage"
               :label="$t('timetable.create_timetable')"

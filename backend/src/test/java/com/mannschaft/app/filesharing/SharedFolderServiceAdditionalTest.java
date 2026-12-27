@@ -10,11 +10,14 @@ import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderAccessGuard;
+import com.mannschaft.app.filesharing.service.SharedFolderNameValidator;
 import com.mannschaft.app.filesharing.service.SharedFolderService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -28,6 +31,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -61,6 +66,10 @@ class SharedFolderServiceAdditionalTest {
      */
     @Mock
     private SharedFolderAccessGuard folderAccessGuard;
+
+    /** CMP-261224-1829: 作成時の名前の重複判定。判定の中身は SharedFolderNameValidatorTest が担う。 */
+    @Mock
+    private SharedFolderNameValidator folderNameValidator;
 
     @InjectMocks
     private SharedFolderService service;
@@ -256,7 +265,6 @@ class SharedFolderServiceAdditionalTest {
         void 組織フォルダ作成_正常() {
             CreateFolderRequest request = new CreateFolderRequest("組織フォルダ", null, null, "ORGANIZATION", null, null, null);
             SharedFolderEntity savedEntity = createFolder(FileScopeType.ORGANIZATION);
-            given(folderRepository.existsByParentIdAndName(null, "組織フォルダ")).willReturn(false);
             given(folderRepository.save(any())).willReturn(savedEntity);
             given(fileSharingMapper.toFolderResponse(savedEntity))
                     .willReturn(mockFolderResponse("ORGANIZATION"));
@@ -264,6 +272,31 @@ class SharedFolderServiceAdditionalTest {
             FolderResponse result = service.createOrgFolder(ORG_ID, USER_ID, request);
 
             assertThat(result).isNotNull();
+            // CMP-261224-1829: 認可 → 名前判定 → 保存。判定には組織スコープのエンティティを渡す
+            ArgumentCaptor<SharedFolderEntity> judged = ArgumentCaptor.forClass(SharedFolderEntity.class);
+            InOrder order = inOrder(scopeContentAccessGate, folderNameValidator, folderRepository);
+            order.verify(scopeContentAccessGate).checkMembershipForWrite(USER_ID, ORG_ID, "ORGANIZATION");
+            order.verify(folderNameValidator).requireUniqueAmongSiblings(judged.capture());
+            order.verify(folderRepository).save(judged.getValue());
+            assertThat(judged.getValue().getScopeType()).isEqualTo(FileScopeType.ORGANIZATION);
+            assertThat(judged.getValue().getOrganizationId()).isEqualTo(ORG_ID);
+            assertThat(judged.getValue().getScopeRefId()).isNull();
+            assertThat(judged.getValue().getName()).isEqualTo("組織フォルダ");
+            verify(folderRepository, never()).existsByParentIdAndName(any(), anyString());
+        }
+
+        @Test
+        @DisplayName("名前が重複すると 409 を伝播し、保存しない（CMP-261224-1829）")
+        void 組織フォルダ作成_重複() {
+            CreateFolderRequest request = new CreateFolderRequest("組織フォルダ", null, null, "ORGANIZATION", null, null, null);
+            willThrow(new BusinessException(FileSharingErrorCode.FOLDER_NAME_DUPLICATE))
+                    .given(folderNameValidator).requireUniqueAmongSiblings(any(SharedFolderEntity.class));
+
+            assertThatThrownBy(() -> service.createOrgFolder(ORG_ID, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NAME_DUPLICATE));
+            verify(folderRepository, never()).save(any());
         }
     }
 
@@ -280,7 +313,6 @@ class SharedFolderServiceAdditionalTest {
         void 個人フォルダ作成_正常() {
             CreateFolderRequest request = new CreateFolderRequest("個人フォルダ", null, null, "PERSONAL", null, null, null);
             SharedFolderEntity savedEntity = createFolder(FileScopeType.PERSONAL);
-            given(folderRepository.existsByParentIdAndName(null, "個人フォルダ")).willReturn(false);
             given(folderRepository.save(any())).willReturn(savedEntity);
             given(fileSharingMapper.toFolderResponse(savedEntity))
                     .willReturn(mockFolderResponse("PERSONAL"));
@@ -288,6 +320,77 @@ class SharedFolderServiceAdditionalTest {
             FolderResponse result = service.createPersonalFolder(USER_ID, request);
 
             assertThat(result).isNotNull();
+            // CMP-261224-1829: 判定には本人の個人スコープのエンティティを渡し、同じものを保存する
+            ArgumentCaptor<SharedFolderEntity> judged = ArgumentCaptor.forClass(SharedFolderEntity.class);
+            InOrder order = inOrder(folderNameValidator, folderRepository);
+            order.verify(folderNameValidator).requireUniqueAmongSiblings(judged.capture());
+            order.verify(folderRepository).save(judged.getValue());
+            assertThat(judged.getValue().getScopeType()).isEqualTo(FileScopeType.PERSONAL);
+            assertThat(judged.getValue().getUserId()).isEqualTo(USER_ID);
+            assertThat(judged.getValue().getTeamId()).isNull();
+            assertThat(judged.getValue().getName()).isEqualTo("個人フォルダ");
+            verify(folderRepository, never()).existsByParentIdAndName(any(), anyString());
+        }
+
+        @Test
+        @DisplayName("親フォルダが自分の個人フォルダでなければ、名前判定も保存もしない（CMP-261224-1829）")
+        void 個人フォルダ作成_親拒否_名前判定しない() {
+            CreateFolderRequest request = new CreateFolderRequest("個人フォルダ", null, 77L, "PERSONAL", null, null, null);
+            SharedFolderEntity foreignParent = createFolder(FileScopeType.TEAM);
+            given(folderRepository.findById(77L)).willReturn(Optional.of(foreignParent));
+            willThrow(new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND))
+                    .given(folderAccessGuard).requireParentWithinScope(foreignParent, FileScopeType.PERSONAL, USER_ID);
+
+            assertThatThrownBy(() -> service.createPersonalFolder(USER_ID, request))
+                    .isInstanceOf(BusinessException.class);
+            verify(folderNameValidator, never()).requireUniqueAmongSiblings(any());
+            verify(folderRepository, never()).save(any());
+        }
+    }
+
+    // ========================================
+    // createTournamentScopedFolder
+    // ========================================
+
+    @Nested
+    @DisplayName("createTournamentScopedFolder")
+    class CreateTournamentScopedFolder {
+
+        @Test
+        @DisplayName("正常系: 主催組織 ID と大会 ID を持つエンティティで名前判定し、同じものを保存する（CMP-261224-1829）")
+        void 大会フォルダ作成_正常() {
+            CreateFolderRequest request = new CreateFolderRequest("資料", null, null, null, null, null, null);
+            SharedFolderEntity savedEntity = createFolder(FileScopeType.TOURNAMENT);
+            given(folderRepository.save(any())).willReturn(savedEntity);
+            given(fileSharingMapper.toFolderResponse(savedEntity)).willReturn(mockFolderResponse("TOURNAMENT"));
+
+            service.createTournamentScopedFolder(FileScopeType.TOURNAMENT, ORG_ID, 300L, USER_ID, request);
+
+            ArgumentCaptor<SharedFolderEntity> judged = ArgumentCaptor.forClass(SharedFolderEntity.class);
+            InOrder order = inOrder(folderNameValidator, folderRepository);
+            order.verify(folderNameValidator).requireUniqueAmongSiblings(judged.capture());
+            order.verify(folderRepository).save(judged.getValue());
+            assertThat(judged.getValue().getScopeType()).isEqualTo(FileScopeType.TOURNAMENT);
+            assertThat(judged.getValue().getOrganizationId()).isEqualTo(ORG_ID);
+            assertThat(judged.getValue().getScopeRefId()).isEqualTo(300L);
+            assertThat(judged.getValue().getParentId()).isNull();
+            assertThat(judged.getValue().getName()).isEqualTo("資料");
+            verify(folderRepository, never()).existsByParentIdAndName(any(), anyString());
+        }
+
+        @Test
+        @DisplayName("名前が重複すると 409 を伝播し、保存しない（CMP-261224-1829）")
+        void 大会フォルダ作成_重複() {
+            CreateFolderRequest request = new CreateFolderRequest("規約", null, null, null, null, null, null);
+            willThrow(new BusinessException(FileSharingErrorCode.FOLDER_NAME_DUPLICATE))
+                    .given(folderNameValidator).requireUniqueAmongSiblings(any(SharedFolderEntity.class));
+
+            assertThatThrownBy(() -> service.createTournamentScopedFolder(
+                    FileScopeType.TOURNAMENT_DIVISION, ORG_ID, 400L, USER_ID, request))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(FileSharingErrorCode.FOLDER_NAME_DUPLICATE));
+            verify(folderRepository, never()).save(any());
         }
     }
 
