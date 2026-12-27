@@ -391,8 +391,8 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("GROUP の安否確認は、同じ番号の組織・チームの ADMIN にも管理操作をさせない（不在と同じ 404 SAFETY_001）")
-    void GROUPの安否確認は管理できない() throws Exception {
+    @DisplayName("GROUP の安否確認は、同じ番号の組織・チームの ADMIN にも管理操作をさせず、誰も回答できない（不在と同じ 404 SAFETY_001）")
+    void GROUPの安否確認は管理も回答もできない() throws Exception {
         for (ScopeType scopeType : ScopeType.values()) {
             SafetyCheckTestFixtures f = SafetyCheckTestFixtures.create(em, scopeType);
             SafetyCheckEntity check = SafetyCheckEntity.builder().scopeType(SafetyCheckScopeType.GROUP)
@@ -401,6 +401,12 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
             em.persist(check);
 
             assertManagementConcealed(f, List.of(f.adminId()), check.getId());
+            Map<String, Object> answer = Map.of("status", "SAFE");
+            for (Long userId : List.of(f.adminId(), f.memberAId(), f.outsiderId())) {
+                String refused = send(userId, json(post(BASE + "/{id}/respond", check.getId()), answer));
+                assertThat(refused).as("回答・利用者 %d", userId).startsWith("404|SAFETY_001|").isEqualTo(
+                        send(userId, json(post(BASE + "/{id}/respond", check.getId() + ABSENT_OFFSET), answer)));
+            }
             assertThat(checkState(check.getId())).containsExactly("ACTIVE", null, 0L);
         }
     }
