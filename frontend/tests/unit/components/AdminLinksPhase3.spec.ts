@@ -12,7 +12,7 @@ import { scopeRouteMountOptions, signOutFromScopeRoute, warmUpScopeRoute } from 
  * <p>運営管理ページ群への導線を2系統で検証する:</p>
  * <ul>
  *   <li>テナント ADMIN 向け5枚 → TeamSidebar / OrganizationSidebar の absolutePath</li>
- *   <li>SYSTEM_ADMIN 向け4枚 → SystemAdminQuickLinks の quickLinks</li>
+ *   <li>SYSTEM_ADMIN 向け5枚 → SystemAdminQuickLinks の quickLinks</li>
  * </ul>
  *
  * テストケース一覧:
@@ -22,7 +22,7 @@ import { scopeRouteMountOptions, signOutFromScopeRoute, warmUpScopeRoute } from 
  *  P3-TEAM-004: DEPUTY_ADMIN なら line/sns/schedule-settings が絶対パスで出る（委任なしでは bulletin-categories を出さない）
  *  P3-TEAM-005: MANAGE_CONTENT を委任された DEPUTY_ADMIN には bulletin-categories が出る
  *  P3-ORG-001: 組織サイドバーでも vendors がクエリ付きで出る（repair_longterm_plan は ORGANIZATION でも有効）
- *  P3-QL-001: SYSTEM_ADMIN 向け4枚が SystemAdminQuickLinks に出る
+ *  P3-QL-001: SYSTEM_ADMIN 向け5枚が SystemAdminQuickLinks に出る
  */
 
 const roleName = ref<string | null>('ADMIN')
@@ -160,20 +160,22 @@ describe('Phase 3 SYSTEM_ADMIN クイックリンク', () => {
     return mountSuspended(SystemAdminQuickLinks)
   }
 
-  it('P3-QL-001: 4枚のリンクがすべて出る', async () => {
+  it('P3-QL-001: 5枚のリンクがすべて出る', async () => {
     useFeatureFlagStore().closureState = 'open'
     const wrapper = await mountQuickLinks()
     const html = wrapper.html()
     expect(html).toContain('href="/admin/villages/creation-requests"')
     expect(html).toContain('href="/admin/seasonal-wallpapers"')
+    expect(html).toContain('href="/admin/storage-plans"')
     expect(html).toContain('href="/admin/point-card-synonyms"')
     expect(html).toContain('href="/admin/appeals"')
   })
 
-  it('P3-QL-002: 先行リリースの閉鎖中は季節壁紙のリンクを出さない', async () => {
+  it('P3-QL-002: 先行リリースの閉鎖中は季節壁紙・ストレージプランのリンクを出さない', async () => {
     useFeatureFlagStore().closureState = 'closed'
     const wrapper = await mountQuickLinks()
     expect(wrapper.html()).not.toContain('href="/admin/seasonal-wallpapers"')
+    expect(wrapper.html()).not.toContain('href="/admin/storage-plans"')
     expect(wrapper.html()).toContain('href="/admin/feature-flags"')
   })
 })

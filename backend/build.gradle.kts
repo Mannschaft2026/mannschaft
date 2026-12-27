@@ -133,6 +133,24 @@ tasks.register<JavaExec>("importPostalCodes") {
     dependsOn("compileJava")
 }
 
+// CMP-261216-1824: 日本郵便 KEN_ALL（郵便番号→地方公共団体コード）取り込みタスク。
+// 使い方: ./gradlew importPostalCodeRegions
+tasks.register<JavaExec>("importPostalCodeRegions") {
+    group = "application"
+    description = "日本郵便 KEN_ALL（utf_ken_all.zip）を取り込み postal_code_regions を更新する"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.mannschaft.app.MannschaftApplication")
+    workingDir = projectDir
+    systemProperty("spring.profiles.active", "postal-region-import")
+    jvmArgs(
+        "-Xmx1g",
+        "-XX:+UseG1GC",
+        "-XX:+HeapDumpOnOutOfMemoryError",
+        "-XX:HeapDumpPath=logs/heap-dump.hprof"
+    )
+    dependsOn("compileJava")
+}
+
 tasks.register<JavaExec>("rotateUserEmailLookup") {
     group = "application"
     description = "専用管理接続でメール照合鍵の保守操作を一つ実行する"

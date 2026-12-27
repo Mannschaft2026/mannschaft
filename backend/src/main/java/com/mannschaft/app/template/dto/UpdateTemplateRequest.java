@@ -17,7 +17,7 @@ public class UpdateTemplateRequest {
 
     /** null は変更なし。指定する場合は空文字・空白のみを許さない。 */
     @Size(max = 100)
-    @Pattern(regexp = "(?s).*\\S.*", message = "名前を空にすることはできません")
+    @Pattern(regexp = "(?Us).*\\S.*", message = "名前を空にすることはできません")
     private final String name;
 
     @Size(max = 500)

@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   TagResponse,
   PagedTags,
@@ -9,14 +10,6 @@ type TagScope = 'personal' | 'team' | 'organization'
 
 export function useTagApi() {
   const api = useApi()
-
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value))
-    }
-    return query.toString()
-  }
 
   function basePath(scope: TagScope, scopeId?: string): string {
     if (scope === 'personal') return '/api/v1/me/tags'
@@ -31,7 +24,7 @@ export function useTagApi() {
     scopeId?: string,
     params: { page?: number; size?: number } = {},
   ) {
-    const qs = buildQuery({ page: 1, size: 50, ...params })
+    const qs = buildApiQuery({ page: 1, size: 50, ...params })
     return api<PagedTags>(`${basePath(scope, scopeId)}?${qs}`)
   }
 

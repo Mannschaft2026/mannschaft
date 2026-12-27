@@ -57,7 +57,7 @@ export function isSidebarItemVisible(item: SidebarItem, ctx: SidebarItemVisibili
   if (to !== null && !ctx.isRouteAvailable(to)) return false
   // MEMBER 以上の許可リスト。access の分岐より前で落とし、個別判定の材料がそろっていても他のロールには出さない。
   if (ctx.roleName === null || !SCOPE_MEMBER_ROLES.includes(ctx.roleName)) return false
-  // モジュール判定も access の分岐より前（掲示板カテゴリのように access とモジュールの両方を持つ項目がある）。
+  // モジュール判定も access の分岐より前（掲示板カテゴリや住民台帳〔CMP-261226-0545〕のように access とモジュールの両方を持つ項目がある）。
   if (item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false
   if (item.access === 'scope-admin') return !ctx.memberLensActive && ctx.isScopeAdmin
   // スコープの ADMIN・DEPUTY_ADMIN（BE の scopeAdminOrDeputy）。運営ロール単独には出さない（CMP-261211-1354 権限グループ）

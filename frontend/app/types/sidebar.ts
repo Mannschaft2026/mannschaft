@@ -17,7 +17,8 @@ export interface SidebarItem {
   /**
    * 個別の可視判定。`receipt-manage` は領収書（CMP-261208-1107）: ADMIN、または RECEIPT_MANAGE を委譲された DEPUTY_ADMIN だけ
    * （moduleSlug の判定は残す）。`scope-admin-or-deputy` は対象スコープの ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。
-   * SYSTEM_ADMIN 単独は不可）。権限グループ一覧（CMP-261211-1354）のように副管理者も閲覧できる画面用。
+   * SYSTEM_ADMIN 単独は不可。moduleSlug の判定は残す）。権限グループ一覧（CMP-261211-1354）・住民台帳（CMP-261226-0545）のように
+   * 副管理者も閲覧できる画面用。
    */
   access?: 'loyalty-operate' | 'scope-admin' | 'scope-admin-or-deputy' | 'shift-manage' | 'shift-hourly-rate' | 'content-manage' | 'receipt-manage' | 'shift-budget-view'
 }

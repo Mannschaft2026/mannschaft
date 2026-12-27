@@ -67,6 +67,8 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
      */
     private static final String MODULE_BRANCH =
             "if (item.moduleSlug !== null && !ctx.enabledModuleSlugs.has(item.moduleSlug)) return false";
+    /** 表示判定の関数直下（字下げ2つ）に置いた共通モジュール判定の行。分岐の中の判定は含めない。 */
+    private static final String TOP_LEVEL_MODULE_LINE = "\n  " + MODULE_BRANCH + "\n";
     /** 管理系項目の共通定義の実行結果（TeamSidebar / OrganizationSidebar が adminItems で展開する。FE の番人が生成・ドリフト検査する）。 */
     private static final String SHARED_ADMIN_MENU_SNAPSHOT = "frontend/tests/unit/guards/scope-admin-menu-items.json";
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -238,6 +240,27 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
         String inputSwapped = base.replace("canManageScope: canManageScope.value", "canManageScope: isAdminOrDeputy.value");
         assertThat(inputSwapped).isNotEqualTo(base);
         assertThatThrownBy(() -> verifyScopeAdminOrDeputyContract(visible, inputSwapped)).isInstanceOf(AssertionError.class);
+        // CMP-261226-0545: モジュール判定の削除・反転・return の後ろへの移動・別の access への限定を検出する
+        // （CMP-261020-1531 で判定は access の分岐より前の共通判定になったので、その行を変異させる）
+        String withoutModule = visible.replace(TOP_LEVEL_MODULE_LINE, "\n");
+        assertThat(withoutModule).isNotEqualTo(visible);
+        for (String moduleMutated : List.of(
+                withoutModule,
+                visible.replace(TOP_LEVEL_MODULE_LINE,
+                        TOP_LEVEL_MODULE_LINE.replace("!ctx.enabledModuleSlugs.has", "ctx.enabledModuleSlugs.has")),
+                withoutModule.replace("  " + SCOPE_ADMIN_OR_DEPUTY_BRANCH + "\n",
+                        "  " + SCOPE_ADMIN_OR_DEPUTY_BRANCH + "\n  " + MODULE_BRANCH + "\n"),
+                visible.replace(TOP_LEVEL_MODULE_LINE,
+                        TOP_LEVEL_MODULE_LINE.replace("if (item.moduleSlug", "if (item.access === 'scope-admin' && item.moduleSlug")))) {
+            assertThat(moduleMutated).isNotEqualTo(visible);
+            assertThatThrownBy(() -> verifyScopeAdminOrDeputyContract(moduleMutated, base)).as("モジュール判定の変異: %s", moduleMutated)
+                    .isInstanceOf(AssertionError.class);
+        }
+        // 住民台帳（組織メニュー）のモジュール指定を未知値へ差し替えると、access を持つ項目でも到達性の検査が検出する
+        String unknownResidentModule = orgSource.replace("moduleSlug: 'resident_register'", "moduleSlug: 'unknown_guard_slug'");
+        assertThat(unknownResidentModule).isNotEqualTo(orgSource);
+        assertThat(problems("ORGANIZATION", parseItems("fixture", "ORGANIZATION", unknownResidentModule, shared), definitions, orgDefaults))
+                .anyMatch(message -> message.contains("orgSidebar.residents") && message.contains("unknown_guard_slug"));
     }
 
     @Test void mutationsAndControls() throws Exception {
@@ -271,9 +294,14 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
                 .anyMatch(x -> x.contains("bulletin categories") && x.contains("定義なし又は無効"));
         assertThat(problems("TEAM", List.of(new Item("bulletin categories", "x", "default", "DEPUTY_ADMIN", "content-manage")), defs, Map.of("default", true))).isEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("bulletin categories", "x", "optional", "DEPUTY_ADMIN", "content-manage")), defs, Map.of())).isEmpty();
-        // CMP-261211-1354: scope-admin-or-deputy（組織の権限グループ）は access で早期 return する種別として両スコープで成立する
+        // CMP-261211-1354: scope-admin-or-deputy（組織の権限グループ）は両スコープで成立する
         assertThat(problems("ORGANIZATION", List.of(new Item("permission groups", "x", null, "DEPUTY_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of())).isEmpty();
         assertThat(problems("TEAM", List.of(new Item("permission groups", "x", null, "DEPUTY_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of())).isEmpty();
+        // CMP-261226-0545: scope-admin-or-deputy はモジュール到達性を引き続き検証する（早期 return 扱いにしない）
+        assertThat(problems("TEAM", List.of(new Item("residents", "x", "optional", "DEPUTY_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of()))
+                .anyMatch(x -> x.contains("residents") && x.contains("このスコープでは有効化不可"));
+        assertThat(problems("ORGANIZATION", List.of(new Item("residents", "x", "optional", "DEPUTY_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of())).isEmpty();
+        assertThat(problems("TEAM", List.of(new Item("residents", "x", null, "SYSTEM_ADMIN", SCOPE_ADMIN_OR_DEPUTY_ACCESS)), defs, Map.of())).isNotEmpty();
         assertThat(problems("TEAM", List.of(new Item("org only", "x", null, "MEMBER", "shift-budget-view")), defs, Map.of())).isNotEmpty();
         assertThat(problems("ORGANIZATION", List.of(new Item("org only", "x", null, "MEMBER", "shift-budget-view")), defs, Map.of())).isEmpty();
         // 領収書の access はモジュール到達性を引き続き検証する（早期 return 扱いにしない）
@@ -293,11 +321,11 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
             String prefix = scope + " " + item.label() + " (" + item.path() + ") module=" + item.module() + ": ";
             if ("shift-budget-view".equals(item.access())) {
                 if (!scope.equals("ORGANIZATION")) errors.add(prefix + "組織限定の access");
-            } else if (RECEIPT_MANAGE_ACCESS.equals(item.access())) {
-                // 領収書（CMP-261208-1107）: BaseSidebar はこの分岐の中でもモジュール有効判定を行うため、
+            } else if (RECEIPT_MANAGE_ACCESS.equals(item.access()) || SCOPE_ADMIN_OR_DEPUTY_ACCESS.equals(item.access())) {
+                // 領収書（CMP-261208-1107）・scope-admin-or-deputy（CMP-261226-0545）: 表示判定はこれらの access でもモジュール有効判定を行うため、
                 // 早期 return 扱いにせず、通常ロールとモジュール到達性を下で検証する。
             } else if (item.access() != null) {
-                if (!Set.of("scope-admin", SCOPE_ADMIN_OR_DEPUTY_ACCESS, "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate").contains(item.access())) errors.add(prefix + "access が通常ロールで成立しない");
+                if (!Set.of("scope-admin", "shift-manage", "content-manage", "shift-hourly-rate", "loyalty-operate").contains(item.access())) errors.add(prefix + "access が通常ロールで成立しない");
                 // access の分岐は早期 return するが、モジュール判定はその前にある（CMP-261020-1531 PR-A1）。
                 // モジュールを持つ access 項目（掲示板カテゴリの content-manage など）は、下でモジュールの到達性を検査する。
                 if (item.module() == null) continue;
@@ -442,6 +470,7 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     /**
      * scope-admin-or-deputy の access（CMP-261211-1354）の契約: 機能ゲートの後・ロールの許可リストより後で、access 群の中
      * （ロール段の判定より前）で判定し（CMP-261020-1531 PR-A1 で「素通し分岐より前」から置き換えた）、メンバーレンズ中は出さず、
+     * moduleSlug を持つ項目は、その前の共通モジュール判定でモジュール有効を確かめる（CMP-261226-0545。住民台帳）。
      * BE の scopeAdminOrDeputy と同じ判定を使う。
      * BaseSidebar は useRoleAccess.canManageScope を ctx.canManageScope に渡し、FE の canManageScope は /me/permissions の
      * scopeAdminOrDeputy をそのまま使い、旧 BE だけ roleName の ADMIN／DEPUTY_ADMIN で代用する（SYSTEM_ADMIN の roleName では成立しない）。
@@ -449,6 +478,9 @@ class SidebarModuleReachabilityIT extends AbstractFlywaySchemaIntegrationTest {
     private void verifyScopeAdminOrDeputyContract(String body, String base) throws Exception {
         int branch = body.indexOf(SCOPE_ADMIN_OR_DEPUTY_BRANCH);
         assertThat(branch).as("scope-admin-or-deputy の分岐は、メンバーレンズ中は出さず canManageScope で判定する").isNotNegative();
+        int moduleBranch = body.indexOf(TOP_LEVEL_MODULE_LINE);
+        assertThat(moduleBranch).as("moduleSlug を持つ項目のモジュール有効を、条件を付けずに確かめる").isNotNegative();
+        assertThat(branch).as("モジュール判定は scope-admin-or-deputy の return より前").isGreaterThan(moduleBranch);
         assertThat(branch).as("scope-admin-or-deputy の分岐は機能ゲートの後").isGreaterThan(body.indexOf(ROUTE_GATE_BRANCH));
         int allowList = body.indexOf(ALLOW_LIST_BRANCH);
         assertThat(allowList).as("ロールの許可リストの分岐が存在する").isNotNegative();

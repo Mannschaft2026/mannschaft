@@ -46,7 +46,8 @@ public class OrgResidentDocumentController {
     public ResponseEntity<ApiResponse<List<ResidentDocumentResponse>>> list(
             @PathVariable Long orgId, @PathVariable Long residentId) {
         return ResponseEntity.ok(
-                ApiResponse.of(documentService.listByResident(SecurityUtils.getCurrentUserId(), residentId)));
+                ApiResponse.of(documentService.listByOrganizationResident(
+                        SecurityUtils.getCurrentUserId(), orgId, residentId)));
     }
 
     @DeleteMapping("/api/v1/organizations/{orgId}/residents/{residentId}/documents/{docId}")

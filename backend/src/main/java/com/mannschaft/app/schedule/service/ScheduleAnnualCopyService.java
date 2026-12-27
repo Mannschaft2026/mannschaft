@@ -275,13 +275,7 @@ public class ScheduleAnnualCopyService {
      * @throws BusinessException 範囲外の場合
      */
     public void validateAcademicYearRange(LocalDateTime startAt, int academicYear) {
-        LocalDate yearStart = LocalDate.of(academicYear, 4, 1);
-        LocalDate yearEnd = LocalDate.of(academicYear + 1, 3, 31);
-        LocalDate startDate = startAt.toLocalDate();
-
-        if (startDate.isBefore(yearStart) || startDate.isAfter(yearEnd)) {
-            throw new BusinessException(ScheduleEventCategoryErrorCode.ACADEMIC_YEAR_DATE_MISMATCH);
-        }
+        AcademicYearRange.validate(startAt, academicYear);
     }
 
     // ── Private methods ──

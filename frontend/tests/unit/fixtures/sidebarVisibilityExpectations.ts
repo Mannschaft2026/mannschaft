@@ -201,7 +201,8 @@ export const ORGANIZATION_EXPECTATIONS: readonly SidebarExpectation[] = [
   { labelKey: 'orgSidebar.signage', moduleSlug: null, visibleTo: 'ADMIN', closedByScope: true },
   { labelKey: 'orgSidebar.vendors', moduleSlug: 'repair_longterm_plan', visibleTo: 'DEPUTY_UP', numeric: true, closedByScope: true },
   // 住民
-  { labelKey: 'orgSidebar.residents', moduleSlug: 'resident_register', visibleTo: 'MEMBER_UP', closedByScope: true },
+  // 居室の一覧は管理者・副管理者だけ（CMP-261226-0545。access 'scope-admin-or-deputy'）
+  { labelKey: 'orgSidebar.residents', moduleSlug: 'resident_register', visibleTo: 'DEPUTY_UP', closedByScope: true },
   // データ
   { labelKey: 'orgSidebar.files', moduleSlug: 'file_sharing', visibleTo: 'MEMBER_UP', closedByScope: true },
   { labelKey: 'orgSidebar.kb', moduleSlug: null, visibleTo: 'MEMBER_UP', closedByScope: true },
