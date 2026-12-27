@@ -59012,7 +59012,6 @@ export interface components {
         };
         RoomSlotSummary: {
             decoration?: components["schemas"]["Decoration"];
-            /** Format: uuid */
             inventoryId?: string | null;
             slotKey?: string;
             version?: string;
@@ -71616,8 +71615,7 @@ export interface components {
         };
         AssignmentSummary: {
             availableMethods?: ("HABITAT_RANDOM" | "BIRTH_STYLE" | "DIAGNOSIS")[];
-            /** @enum {string|null} */
-            confirmedMethod?: "HABITAT_RANDOM" | "BIRTH_STYLE" | "DIAGNOSIS" | null;
+            confirmedMethod?: ("HABITAT_RANDOM" | "BIRTH_STYLE" | "DIAGNOSIS") | null;
             selectionConfirmed?: boolean;
         };
         CareBudget: {
@@ -71633,13 +71631,11 @@ export interface components {
         };
         DinosaurSummary: {
             affinityBand?: string;
-            egg?: components["schemas"]["EggSummary"];
-            /** @enum {string|null} */
-            habitat?: "LAND" | "SEA" | "AIR" | null;
+            egg?: components["schemas"]["EggSummary"] | null;
+            habitat?: ("LAND" | "SEA" | "AIR") | null;
             /** Format: uuid */
             id?: string;
             name?: string | null;
-            /** Format: date-time */
             namedAt?: string | null;
             nextStageXp?: string | null;
             speciesCatalogVersion?: string | null;
@@ -71654,7 +71650,6 @@ export interface components {
             /** @enum {string} */
             crackStage?: "INTACT" | "SMALL_CRACK" | "WIDE_CRACK" | "READY";
             hatchReady?: boolean;
-            /** Format: date-time */
             hatchedAt?: string | null;
             /** Format: date-time */
             readyAt?: string;
@@ -71672,20 +71667,20 @@ export interface components {
         RanchState: {
             /** @description 明示公開許可と正式master/質問/素材登録が揃う時だけtrue。育成・報酬停止とは独立 */
             approvedVisualsAvailable?: boolean;
-            assignment?: components["schemas"]["AssignmentSummary"];
-            careBudget?: components["schemas"]["CareBudget"];
+            assignment?: components["schemas"]["AssignmentSummary"] | null;
+            careBudget?: components["schemas"]["CareBudget"] | null;
             deliveryPaused?: boolean;
-            dinosaur?: components["schemas"]["DinosaurSummary"];
+            dinosaur?: components["schemas"]["DinosaurSummary"] | null;
             featureStatus?: string;
-            owner?: components["schemas"]["OwnerSummary"];
+            owner?: components["schemas"]["OwnerSummary"] | null;
             policyVersion?: string | null;
             rewardsStatus?: string;
             roomSlots?: components["schemas"]["RoomSlotSummary"][];
             /** Format: date-time */
             serverTime?: string;
-            settings?: components["schemas"]["RanchSettings"];
+            settings?: components["schemas"]["RanchSettings"] | null;
             shopAvailable?: boolean;
-            weekBudget?: components["schemas"]["WeekBudget"];
+            weekBudget?: components["schemas"]["WeekBudget"] | null;
         };
         WeekBudget: {
             awardedTotal?: string;
@@ -71756,8 +71751,8 @@ export interface components {
         HatchResponse: {
             /** @enum {string} */
             kind?: "HATCH_RESULT" | "CURRENT_STATE";
-            result?: components["schemas"]["HatchResult"];
-            state?: components["schemas"]["RanchState"];
+            result?: components["schemas"]["HatchResult"] | null;
+            state?: components["schemas"]["RanchState"] | null;
         };
         HatchResult: {
             /** Format: uuid */
@@ -87524,7 +87519,7 @@ export interface components {
             kind?: string;
             /** Format: date-time */
             occurredAt?: string;
-            sourceLink?: components["schemas"]["SourceLink"];
+            sourceLink?: components["schemas"]["SourceLink"] | null;
             sourceType?: string | null;
         };
         SourceLink: {
@@ -88003,7 +87998,7 @@ export interface components {
             isFavorited?: boolean;
         };
         PendingDiagnosisSessionResponse: {
-            data: components["schemas"]["DiagnosisSessionResponse"];
+            data: components["schemas"]["DiagnosisSessionResponse"] | null;
         };
         CursorPagedResponseDiagnosisResultSummary: {
             data?: components["schemas"]["DiagnosisResultSummary"][];

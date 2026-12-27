@@ -183159,11 +183159,15 @@
             "$ref": "#/components/schemas/Decoration"
           },
           "inventoryId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "slotKey": {
             "type": "string"
@@ -218708,14 +218712,18 @@
             }
           },
           "confirmedMethod": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "HABITAT_RANDOM",
-              "BIRTH_STYLE",
-              "DIAGNOSIS"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "HABITAT_RANDOM",
+                  "BIRTH_STYLE",
+                  "DIAGNOSIS"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "selectionConfirmed": {
@@ -218758,18 +218766,28 @@
             "type": "string"
           },
           "egg": {
-            "type": "null",
-            "$ref": "#/components/schemas/EggSummary"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EggSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "habitat": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "LAND",
-              "SEA",
-              "AIR"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "LAND",
+                  "SEA",
+                  "AIR"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "id": {
@@ -218777,34 +218795,54 @@
             "format": "uuid"
           },
           "name": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "namedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "nextStageXp": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "speciesCatalogVersion": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "speciesKey": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "stage": {
@@ -218817,9 +218855,13 @@
             ]
           },
           "variantKey": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "version": {
@@ -218846,11 +218888,15 @@
             "type": "boolean"
           },
           "hatchedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "readyAt": {
             "type": "string",
@@ -218892,31 +218938,59 @@
             "description": "明示公開許可と正式master/質問/素材登録が揃う時だけtrue。育成・報酬停止とは独立"
           },
           "assignment": {
-            "type": "null",
-            "$ref": "#/components/schemas/AssignmentSummary"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssignmentSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "careBudget": {
-            "type": "null",
-            "$ref": "#/components/schemas/CareBudget"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CareBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "deliveryPaused": {
             "type": "boolean"
           },
           "dinosaur": {
-            "type": "null",
-            "$ref": "#/components/schemas/DinosaurSummary"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DinosaurSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "featureStatus": {
             "type": "string"
           },
           "owner": {
-            "type": "null",
-            "$ref": "#/components/schemas/OwnerSummary"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnerSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "policyVersion": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "rewardsStatus": {
@@ -218933,15 +219007,27 @@
             "format": "date-time"
           },
           "settings": {
-            "type": "null",
-            "$ref": "#/components/schemas/RanchSettings"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanchSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "shopAvailable": {
             "type": "boolean"
           },
           "weekBudget": {
-            "type": "null",
-            "$ref": "#/components/schemas/WeekBudget"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeekBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -219148,12 +219234,24 @@
             ]
           },
           "result": {
-            "type": "null",
-            "$ref": "#/components/schemas/HatchResult"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HatchResult"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
-            "type": "null",
-            "$ref": "#/components/schemas/RanchState"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RanchState"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -262478,13 +262576,23 @@
             "format": "date-time"
           },
           "sourceLink": {
-            "type": "null",
-            "$ref": "#/components/schemas/SourceLink"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "sourceType": {
-            "type": [
-              "string",
-              "null"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
@@ -263804,8 +263912,14 @@
         "type": "object",
         "properties": {
           "data": {
-            "type": "null",
-            "$ref": "#/components/schemas/DiagnosisSessionResponse"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiagnosisSessionResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
