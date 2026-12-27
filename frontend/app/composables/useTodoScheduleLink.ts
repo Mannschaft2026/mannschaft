@@ -1,13 +1,8 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type { LinkScheduleRequest } from '~/types/todo'
 
 export function useTodoScheduleLink() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team'
-      ? `/api/v1/teams/${scopeId}`
-      : `/api/v1/organizations/${scopeId}`
-  }
 
   /**
    * スケジュールを TODO に連携する

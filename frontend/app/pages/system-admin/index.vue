@@ -9,6 +9,7 @@ import type {
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
+const { t } = useI18n()
 const systemAdminApi = useSystemAdminApi()
 const { isRouteAvailable } = useRouteAvailability()
 // モデレーション（先行リリースの範囲外）への「すべて表示」リンクは、閉鎖中・閉鎖状態が未取得のときは出さない（A4-2）。パネルのデータ表示は従来どおり
@@ -78,7 +79,7 @@ async function load() {
     pendingReReviews.value = (rereviews?.data ?? []).filter((r) => r.status === 'PENDING')
     pendingUnflagRequests.value = (unflag?.data ?? []).filter((r) => r.status === 'PENDING')
   } catch {
-    notification.error('データの取得に失敗しました')
+    notification.error(t('system_admin_dashboard.page.load_failed'))
   } finally {
     loading.value = false
   }
@@ -99,12 +100,12 @@ onMounted(load)
           </span>
         </div>
         <h1 class="text-2xl font-bold text-surface-800 dark:text-surface-100">
-          システム管理ダッシュボード
+          {{ $t('system_admin_dashboard.page.title') }}
         </h1>
-        <p class="mt-0.5 text-sm text-surface-500">プラットフォーム全体の状態を管理します</p>
+        <p class="mt-0.5 text-sm text-surface-500">{{ $t('system_admin_dashboard.page.description') }}</p>
       </div>
       <Button
-        v-tooltip.left="'再読み込み'"
+        v-tooltip.left="$t('system_admin_dashboard.page.reload')"
         icon="pi pi-refresh"
         text
         rounded
@@ -142,9 +143,9 @@ onMounted(load)
         </div>
         <SystemAdminPendingPanel
           v-else
-          title="再審査待ち"
+          :title="$t('system_admin_dashboard.page.re_reviews')"
           :items="pendingReReviews"
-          empty-message="対応待ちの再審査はありません"
+          :empty-message="$t('system_admin_dashboard.page.re_reviews_empty')"
           :link-to="moderationLink"
         />
         <div v-if="unflagError" class="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300" role="alert">
@@ -152,9 +153,9 @@ onMounted(load)
         </div>
         <SystemAdminPendingPanel
           v-else
-          title="フラグ解除申請"
+          :title="$t('system_admin_dashboard.page.unflag_requests')"
           :items="pendingUnflagRequests"
-          empty-message="対応待ちの申請はありません"
+          :empty-message="$t('system_admin_dashboard.page.unflag_requests_empty')"
           :link-to="moderationLink"
         />
         <div v-if="batchError" class="rounded border border-red-300 bg-red-50 p-4 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300" role="alert">

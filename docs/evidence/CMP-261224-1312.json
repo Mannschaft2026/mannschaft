@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-1312",
+  "scope": "app",
+  "implementation": {
+    "pr": 6367,
+    "sha": "308bdda787f8fd74c41ee458c792100b46947065"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "予算管理者でない利用者には、取引の一覧で締め後訂正の取引の金額が空で返り、行と他の項目は従来どおり返る",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#一覧_予算管理者でなければ差額仕訳の金額はnull",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "予算管理者でない利用者には、取引の詳細でも締め後訂正の取引の金額が空で返る",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#詳細_予算管理者でなければ差額仕訳の金額はnull",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "予算管理者でない利用者の CSV では締め後訂正の取引の金額の列だけが空になり、見出し・列数は変わらない",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#csv_予算管理者でなければ差額仕訳の金額は空",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "予算管理者には一覧・詳細・CSV で従来どおり金額が返る",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#一覧_予算管理者には金額を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#詳細_予算管理者には金額を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#csv_予算管理者には金額を出す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "予算管理者の判定は在籍と有効な権限の両方を求め、管理者の役職や SYSTEM_ADMIN だけでは代わりにならない",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#SYSTEM_ADMINだけでは金額を出さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#チームの年度の差額仕訳は金額を出さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        },
+        {
+          "name": "ScopeContentAccessGateEffectivePermissionTest#有効権限の照会はADMINを代わりにしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateEffectivePermissionTest.java"
+        },
+        {
+          "name": "ScopeContentAccessGateEffectivePermissionTest#有効権限の照会は在籍と権限で真",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateEffectivePermissionTest.java"
+        },
+        {
+          "name": "ScopeContentAccessGateEffectivePermissionTest#有効権限の照会は在籍が無ければ偽",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/ScopeContentAccessGateEffectivePermissionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "金額を伏せる利用者の一覧の並びは公開範囲に揃え、予算管理者と締め後訂正の無い年度は従来どおり金額順になる",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#並び_予算管理者でなければ金額順は効かない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#並び_指定ゆれでも金額順にならない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#並び_予算管理者と訂正の無い年度は金額順",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "締め後訂正の監査ログは対象と訂正番号だけを持つ",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#監査ログの訂正の記録は増減額を持たない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "ほかの取引の見え方は変わらず、権限の問い合わせは1回の要求につき必要なときだけ行う",
+      "tests": [
+        {
+          "name": "MonthlyCloseCorrectionTransactionAmountIT#一覧_予算管理者でなければ差額仕訳の金額はnull",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/closecorrection/MonthlyCloseCorrectionTransactionAmountIT.java"
+        },
+        {
+          "name": "ShiftBudgetCorrectionAmountVisibilityTest#list_judgesOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/budget/service/ShiftBudgetCorrectionAmountVisibilityTest.java"
+        },
+        {
+          "name": "ShiftBudgetCorrectionAmountVisibilityTest#export_judgesOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/budget/service/ShiftBudgetCorrectionAmountVisibilityTest.java"
+        },
+        {
+          "name": "ShiftBudgetCorrectionAmountVisibilityTest#noCorrection_noJudgement",
+          "evidence": "backend/src/test/java/com/mannschaft/app/budget/service/ShiftBudgetCorrectionAmountVisibilityTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 51776847977
+    },
+    {
+      "runId": 51776848232
+    },
+    {
+      "runId": 51776848004
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1312/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1312/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-1312/exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261223-1441",
+  "scope": "app",
+  "implementation": {
+    "pr": 6435,
+    "sha": "b5f3bcaa520618439acaab6632eaf8c568db14a7"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "security-scan.yml がキャッシュする backend/.gradle/dependency-check-data とプラグインの data.directory が一致し、スキャンが失敗する週もキャッシュが保存され、次の実行で当たる（PR #6196・#6435）",
+      "tests": [
+        {
+          "name": "run 51877210047: 解析が失敗しても Cache saved with key: nvd-Linux-2026-W52 / run 51880282024: Cache restored from key: nvd-Linux-2026-W52・取得 1分11秒",
+          "evidence": "docs/evidence/CMP-261223-1441/real-scan.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "NVD_API_KEY の差し替え後、workflow_dispatch で本番の依存を実際に走査し、解析と CVSS 7.0 の失敗閾値の判定まで到達する（走査0件の不具合を PR #6323 で修正）",
+      "tests": [
+        {
+          "name": "main の run 51846025940: Dependencies Scanned 390・Found 2032 vulnerabilities・CVSS 7.0 の閾値で失敗",
+          "evidence": "docs/evidence/CMP-261223-1441/real-scan.md"
+        },
+        {
+          "name": "owasp-report-39 の中身: 依存 388 件、テスト専用の依存を含まない",
+          "evidence": "docs/evidence/CMP-261223-1441/exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "スキャンのレポート（HTML・JSON）が Artifact として保存される（outputDirectory を upload-artifact の path と一致。PR #6196）",
+      "tests": [
+        {
+          "name": "owasp-report-36・38・39 の保存と、if-no-files-found: error",
+          "evidence": "docs/evidence/CMP-261223-1441/real-scan.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51881739921 }
+  ],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-261223-1441/review.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261223-1441/real-scan.md" },
+    "exploratory": { "status": "passed", "evidence": "docs/evidence/CMP-261223-1441/exploratory.md" }
+  },
+  "regressions": []
+}

@@ -7,6 +7,7 @@ import com.mannschaft.app.reservation.dto.CreateReservationMenuRequest;
 import com.mannschaft.app.reservation.dto.ReservationMenuDeleteResponse;
 import com.mannschaft.app.reservation.dto.ReservationMenuResponse;
 import com.mannschaft.app.reservation.dto.UpdateReservationMenuRequest;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import com.mannschaft.app.reservation.service.ReservationMenuService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -31,10 +32,11 @@ import java.util.UUID;
  * 予約メニューコントローラー（F03.4.1 機能E）。
  *
  * <p>管理系 3 エンドポイント（POST/PATCH/DELETE）は
- * {@code @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")} の
- * self-gate（既存ゲートの存在を仮定しない・親 §6 の方針踏襲。role ベース・permission 不使用）。
+ * {@code @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")} の
+ * self-gate（ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN。CMP-261225-0240）。
  * GET は {@code @PreAuthorize} を付けず Service 層で
- * {@code ReservationViewAccessGuard.assertCanView}（会員 or 公開。非許可 403 = RESERVATION_021）。</p>
+ * {@code ReservationViewAccessGuard.assertCanView}（会員 or 公開。非許可 403 = RESERVATION_021）。
+ * 無効メニューを含めるかは本クラス（tx の外）で {@link ReservationManageAccessGate#canManage} を評価して渡す。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -44,17 +46,20 @@ import java.util.UUID;
 public class ReservationMenuController {
 
     private final ReservationMenuService menuService;
+    /** 予約管理の門（CMP-261225-0240。無効メニューを見せるか）。 */
+    private final ReservationManageAccessGate reservationManageAccessGate;
 
     /**
-     * メニュー一覧を取得する。会員/公開ユーザーは有効メニューのみ、ADMIN+ は無効含む全件。
+     * メニュー一覧を取得する。会員/公開ユーザーは有効メニューのみ、予約を管理できる人は無効含む全件。
      */
     @GetMapping
     @Operation(summary = "予約メニュー一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<ReservationMenuResponse>>> listMenus(
             @PathVariable Long teamId) {
-        List<ReservationMenuResponse> menus =
-                menuService.listMenus(teamId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        List<ReservationMenuResponse> menus = menuService.listMenus(teamId, userId,
+                reservationManageAccessGate.canManage(userId, teamId));
         return ResponseEntity.ok(ApiResponse.of(menus));
     }
 
@@ -64,7 +69,7 @@ public class ReservationMenuController {
     @PostMapping
     @Operation(summary = "予約メニュー作成")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationMenuResponse>> createMenu(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateReservationMenuRequest request) {
@@ -79,7 +84,7 @@ public class ReservationMenuController {
     @PatchMapping("/{menuId}")
     @Operation(summary = "予約メニュー更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationMenuResponse>> updateMenu(
             @PathVariable Long teamId,
             @PathVariable UUID menuId,
@@ -95,7 +100,7 @@ public class ReservationMenuController {
     @DeleteMapping("/{menuId}")
     @Operation(summary = "予約メニュー削除（論理削除）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "削除成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationMenuDeleteResponse>> deleteMenu(
             @PathVariable Long teamId,
             @PathVariable UUID menuId) {

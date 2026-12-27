@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  *
  * <p>枠に紐づくキャンセル待ちの登録・本人取消・枠別件数（ADMIN）を提供する。
  * 登録・取消は会員/公開の view ゲート（Service 層 {@code ReservationViewAccessGuard}）で認可し、
- * 件数は ADMIN self-gate（{@code isScopeAdmin}）で認可する。</p>
+ * 件数は予約管理の門（{@code reservationManageAccessGate.canManage}）で認可する。</p>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
 @RestController
@@ -79,13 +79,13 @@ public class ReservationWaitlistController {
     /**
      * 枠別のキャンセル待ち件数を取得する（ADMIN 専用）。
      *
-     * <p>認可順序（§6.1）: {@code isScopeAdmin}（teamId）が先＝非 ADMIN は 403 →
+     * <p>認可順序（§6.1）: {@code reservationManageAccessGate.canManage}（teamId）が先＝予約を管理できない人は 403 →
      * Service 層で slot を {@code findByIdAndTeamId} 解決し他チームは 404 秘匿。</p>
      */
     @GetMapping("/count")
     @Operation(operationId = "getWaitlistCount", summary = "キャンセル待ち件数（ADMIN）")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<WaitlistCountResponse>> count(
             @PathVariable Long teamId,
             @PathVariable Long slotId) {
