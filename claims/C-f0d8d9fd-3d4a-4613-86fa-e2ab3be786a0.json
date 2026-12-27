@@ -1,0 +1,11 @@
+{
+  "id": "C-f0d8d9fd-3d4a-4613-86fa-e2ab3be786a0",
+  "cmp": "CMP-260905-2214",
+  "owner": "8730c7d9-9004-4829-b6e9-4b002fbe97f7",
+  "paths": [
+    "frontend/app/composables/useSupporterManagement.ts"
+  ],
+  "summary": "サポーター管理の通知文の6言語化",
+  "claimedAt": "2026-12-27T10:54:47.808Z",
+  "reviewAt": "2026-12-28T10:54:47.808Z"
+}
