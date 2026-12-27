@@ -414,6 +414,19 @@ class SafetyCheckLifecycleContractIT extends AbstractMySqlIntegrationTest {
                         + "AND scope_id = :sid AND left_at IS NOT NULL AND :uid = " + f.leftMemberId())
                 .setParameter("uid", userId).setParameter("st", f.scopeType().name())
                 .setParameter("sid", f.scopeId()).executeUpdate();
+        // 退会済みの先の在籍行は joined_at がフィクスチャ作成時の NOW() のままで、同じ秒に 2 行目を作ると本番の一意索引
+        // uq_memberships_history (user_id, scope_type, scope_id, joined_at) に反する行になる。left_at は安否確認の
+        // created_at 基準で決めてあり AC の意味（発動時に在籍していた）を担うので動かさず、joined_at だけを過去へずらす
+        em.flush();
+        em.createNativeQuery("UPDATE memberships SET joined_at = TIMESTAMPADD(HOUR, -1, joined_at) WHERE user_id = :uid "
+                        + "AND scope_type = :st AND scope_id = :sid AND left_at IS NOT NULL")
+                .setParameter("uid", userId).setParameter("st", f.scopeType().name())
+                .setParameter("sid", f.scopeId()).executeUpdate();
+        Number invertedRows = (Number) em.createNativeQuery("SELECT COUNT(*) FROM memberships WHERE user_id = :uid "
+                        + "AND scope_type = :st AND scope_id = :sid AND left_at IS NOT NULL AND joined_at >= left_at")
+                .setParameter("uid", userId).setParameter("st", f.scopeType().name())
+                .setParameter("sid", f.scopeId()).getSingleResult();
+        assertThat(invertedRows.longValue()).isZero();
         MembershipTestHelper.insertMembership(em, userId, f.scopeType(), f.scopeId(), RoleKind.MEMBER);
         updateJoinedAt(f, userId, timeSql, checkId);
     }
