@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -39,4 +40,13 @@ public interface WorkflowTemplateRepository extends JpaRepository<WorkflowTempla
      */
     Optional<WorkflowTemplateEntity> findByIdAndScopeTypeAndScopeId(
             Long id, String scopeType, Long scopeId);
+
+    /**
+     * 指定したテンプレートのうち、承認に電子印鑑が要るものの ID を返す。<b>論理削除済みも含む</b>
+     * （提出後にテンプレートを論理削除しても進行中の申請は処理を続けられる。F05.6 §3。エンティティの
+     * {@code @SQLRestriction} は論理削除済みを除くため native で引く）。
+     */
+    @Query(value = "SELECT CAST(t.id AS SIGNED) FROM workflow_templates t "
+            + "WHERE t.id IN (:ids) AND t.is_seal_required = TRUE", nativeQuery = true)
+    List<Long> findSealRequiredIdsIncludingDeleted(@Param("ids") Collection<Long> ids);
 }

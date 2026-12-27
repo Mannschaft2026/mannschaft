@@ -130,7 +130,7 @@ async function applyStatusChange() {
       statusLabelId: newLabelId.value,
     })
     await loadTodo(true)
-    const labelName = todo.value?.statusLabel?.name ?? ''
+    const labelName = todoStatusLabelName(todo.value?.statusLabel, t)
     notification.success(t('todo.statusChange.success', { name: labelName }))
   }
   catch (e) {

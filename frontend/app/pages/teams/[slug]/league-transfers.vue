@@ -18,16 +18,20 @@ const { getTeamTransfers } = useTeamLeagueTransfer(teamSlug)
 
 const transfers = ref<LeagueTransferResponse[]>([])
 const loading = ref(false)
+/** 取得失敗は「履歴なし」ではない。空状態へフォールバックせずエラー状態を出す。 */
+const loadFailed = ref(false)
 
 async function load() {
   loading.value = true
+  loadFailed.value = false
   try {
     const res = await getTeamTransfers()
     transfers.value = res.data ?? []
   } catch (e) {
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ。トーストは出さない（CMP-261125-1108）
     if (markIfDenied(e)) return
-    notification.error(t('tournament.transfer.empty_history'))
+    loadFailed.value = true
+    notification.error(t('tournament.transfer.history_load_error'))
   } finally {
     loading.value = false
   }
@@ -84,6 +88,12 @@ onGateOk(load)
         <div v-if="loading" class="text-center py-12 text-surface-500">
           <i class="pi pi-spin pi-spinner text-2xl" />
         </div>
+
+        <DashboardErrorState
+          v-else-if="loadFailed"
+          testid="league-transfer-history-error-state"
+          @retry="load"
+        />
 
         <div v-else-if="transfers.length === 0" class="text-center py-12 text-surface-400">
           <i class="pi pi-arrow-right-arrow-left text-4xl mb-3 block opacity-30" />

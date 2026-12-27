@@ -1,12 +1,9 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type { PromotionResponse, CouponResponse, SegmentPreset } from '~/types/promotion'
 import type { components } from '~/types/generated'
 
 export function usePromotionApi() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   function buildQuery(params?: Record<string, unknown>): string {
     const q = new URLSearchParams()

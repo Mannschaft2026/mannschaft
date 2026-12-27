@@ -94,12 +94,11 @@ Phase 4 以降の各機能実装時に、アップロード処理へ `StorageQuo
 
 | 項目 | 内容 |
 |------|------|
-| SYSTEM_ADMIN 管理画面 | プランの CRUD（`POST/PUT/DELETE /system-admin/storage-plans`） |
+| SYSTEM_ADMIN 管理画面 | プランの作成・削除・料金と超過単価の設定（一覧と名前・容量の変更は CMP-261224-1648 で実装済み） |
 | プラン購入 UI | ADMIN がチーム/組織のプランを変更（`PUT /teams/{id}/storage/plan`） |
 | 超過課金 | `price_per_extra_gb` に基づく月次超過課金（Stripe 連携） |
 | 請求書 | ストレージ超過分を統合請求書に合算 |
 | ダウングレード | 猶予期間の設計・通知フロー |
-| SYSTEM_ADMIN 全体管理 | `GET /system-admin/storage-usage`（全スコープの使用状況一覧） |
 
 ---
 
@@ -191,8 +190,9 @@ INDEX idx_sp_level (scope_level, is_default, deleted_at)  -- レベル別デフ�
 - `scope_level` + `is_default = TRUE` + `deleted_at IS NULL` の組み合わせはユニーク（レベル別に1つのデフォルト）
 - `price_per_extra_gb = NULL` かつ `max_bytes = NULL` の場合: `included_bytes` がハード上限（超過時は 409 で拒否）
 - `price_per_extra_gb IS NOT NULL` の場合: 超過分を月次課金（Phase 8 で Stripe 連携）
-- SYSTEM_ADMIN が管理画面からプランの作成・編集・無効化（論理削除）が可能
-- 既に利用中のプランを削除した場合、既存サブスクリプションは維持（新規割当不可になるのみ）
+- SYSTEM_ADMIN が管理画面から変えられるのは名前と容量（`included_bytes`）だけ（§5）。作成・削除・料金は購入機能ができるまで見送り
+- 超過課金の無いプランは容量を変えると `max_bytes` も同じ値にする。超過課金のあるプランは `max_bytes` が無料枠を下回るときだけ引き上げる
+- 使用中のプランを論理削除してはならない（`@SQLRestriction` で見えなくなり、契約者のアップロードが失敗する）
 
 #### `storage_subscriptions`
 
@@ -402,11 +402,9 @@ POST /api/v1/timeline
 | GET | `/api/v1/storage-plans` | 必要 | 3 | 利用可能なプラン一覧（Phase 3 ではデフォルトプランのみ） |
 | PUT | `/api/v1/teams/{id}/storage/plan` | 必要 | 8 | チームのプラン変更（ADMIN。有料プラン購入） |
 | PUT | `/api/v1/organizations/{id}/storage/plan` | 必要 | 8 | 組織のプラン変更（ADMIN。有料プラン購入） |
-| GET | `/api/v1/system-admin/storage-plans` | 必要 | 8 | プラン管理一覧（SYSTEM_ADMIN） |
-| POST | `/api/v1/system-admin/storage-plans` | 必要 | 8 | プラン作成（SYSTEM_ADMIN） |
-| PUT | `/api/v1/system-admin/storage-plans/{id}` | 必要 | 8 | プラン編集（SYSTEM_ADMIN） |
-| DELETE | `/api/v1/system-admin/storage-plans/{id}` | 必要 | 8 | プラン無効化（SYSTEM_ADMIN） |
-| GET | `/api/v1/system-admin/storage-usage` | 必要 | 8 | 全スコープの使用状況一覧（SYSTEM_ADMIN） |
+| GET | `/api/v1/system-admin/storage-plans` | 必要 | 実装済 | プラン一覧（SYSTEM_ADMIN） |
+| PUT | `/api/v1/system-admin/storage-plans/{id}` | 必要 | 実装済 | プランの名前・容量の変更（SYSTEM_ADMIN） |
+| GET | `/api/v1/system-admin/storage-usage` | 必要 | 実装済 | 全スコープの使用状況一覧（SYSTEM_ADMIN） |
 
 ### リクエスト／レスポンス仕様
 
@@ -450,70 +448,54 @@ POST /api/v1/timeline
 - `can_upload`: 超過課金プラン（`price_per_extra_gb IS NOT NULL`）の場合は `is_over_limit = true` でも `can_upload = true`
 - 組織・個人の API も同一構造
 
-#### `POST /api/v1/system-admin/storage-plans`
+#### `GET /api/v1/system-admin/storage-plans`
 
 **認可**: SYSTEM_ADMIN
 
-新規ストレージプランを作成する。
+論理削除を除くプランを `scope_level`・`sort_order` の順に返す。項目は `id` / `name` / `scopeLevel` / `includedBytes` / `maxBytes` / `isDefault` / `sortOrder`（料金は返さない）。
 
-**リクエストボディ**
+#### `PUT /api/v1/system-admin/storage-plans/{id}`
+
+**認可**: SYSTEM_ADMIN
+
 ```json
-{
-  "name": "スタンダード",
-  "scope_level": "TEAM",
-  "included_bytes": 53687091200,
-  "max_bytes": null,
-  "price_monthly": 500,
-  "price_yearly": 5000,
-  "price_per_extra_gb": 50,
-  "is_default": false,
-  "sort_order": 1
-}
+{ "name": "フリー", "includedBytes": 5368709120, "expectedName": "フリー", "expectedIncludedBytes": 1073741824 }
 ```
 
-**レスポンス（201 Created）**: 作成されたプランオブジェクト
+- `name`: 必須。空白のみ不可（全角空白を含む）、100 字以内
+- `includedBytes`: 必須。1 以上 1 PiB（`2^50`）以下。上限は画面の数値が誤差なく扱える範囲（`2^53`）に収め、使用量との加算があふれないようにするため
+- `expectedName` / `expectedIncludedBytes`: 必須。編集を始めたときの値。今の値と違えば 409 とし、古い画面からの保存で他の人の変更を黙って戻さない
+- 他の項目（料金・超過単価・上限・既定など）は受け取らず、送られても変えない。行ロックして読み直してから変更する
+- 変更はこのプランの契約者全員の次のアップロード判定からすぐに効く
+- 監査ログ `STORAGE_PLAN_UPDATED`（planId と変更前後の名前・容量）
 
-**エラーレスポンス**
 | ステータス | 条件 |
 |-----------|------|
-| 400 | name 未入力 / included_bytes が 0 / scope_level が不正 |
-| 403 | SYSTEM_ADMIN でない |
-| 409 | is_default = true だが同一 scope_level に既にデフォルトが存在 |
+| 400 | name・includedBytes が上の条件に合わない |
+| 401 / 403 | 未認証 / SYSTEM_ADMIN でない |
+| 404 | プランが無い（論理削除済みを含む。`STORAGE_QUOTA_003`） |
+| 409 | 編集を始めたあとに、他の人が名前か容量を変えた（`STORAGE_QUOTA_004`） |
+
+**作成・削除・料金を持たない理由**（購入機能ができるまで見送り）: スコープへプランを割り当てる手段が無い。使用中のプランを論理削除すると `@SQLRestriction` で見えなくなり、契約者のアップロードが失敗する。超過単価（`price_per_extra_gb`）を入れると、課金されないまま無料枠を超えられる。
 
 #### `GET /api/v1/system-admin/storage-usage`
 
 **認可**: SYSTEM_ADMIN
 
-全スコープのストレージ使用状況を一覧表示する。
+`storage_subscriptions` のあるスコープ（ファイルをアップロードしたことのある組織・チーム・個人）の使用状況。
 
-**クエリパラメータ**
-| パラメータ | 型 | 必須 | 説明 |
+| パラメータ | 型 | 既定 | 説明 |
 |-----------|---|------|------|
-| `scope_type` | String | No | `ORGANIZATION` / `TEAM` / `PERSONAL`（フィルタ） |
-| `over_limit` | Boolean | No | `true` の場合、容量超過のスコープのみ |
-| `sort` | String | No | `used_bytes_desc`（使用量降順）/ `used_percentage_desc`（使用率降順）。デフォルト: `used_percentage_desc` |
-| `cursor` | Long | No | カーソル |
-| `limit` | Integer | No | 取得件数（デフォルト: 50） |
+| `scopeType` | String | なし | `ORGANIZATION` / `TEAM` / `PERSONAL` |
+| `overOnly` | Boolean | false | 使用量が無料枠を超えるスコープのみ |
+| `sort` | String | `USAGE_RATE` | `USAGE_RATE`（使用率の降順）/ `USED_BYTES`（使用量の降順）。同じ値は id 順 |
+| `page` | Integer | 0 | 0 始まり |
+| `size` | Integer | 20 | 上限 100 |
 
-**レスポンス（200 OK）**
-```json
-{
-  "data": [
-    {
-      "scope_type": "TEAM",
-      "scope_id": 1,
-      "scope_name": "開発チーム",
-      "plan_name": "フリー",
-      "included_bytes": 5368709120,
-      "used_bytes": 5000000000,
-      "used_percentage": 93.1,
-      "file_count": 200,
-      "is_over_limit": false
-    }
-  ],
-  "meta": { "next_cursor": null, "limit": 50, "has_next": false }
-}
-```
+応答は `data` と `meta`（`total` / `page` / `size` / `totalPages`）。各要素は `scopeType` / `scopeId` / `scopeName` / `planId` / `planName` / `usedBytes` / `fileCount` / `includedBytes` / `usagePercent`。
+
+- `scopeName` はチーム・組織の名前。個人は名前を出さないので null。削除済みのチーム・組織も null で、行は落とさない
+- 無料枠 0 のプランの `usagePercent` は 0
 
 ---
 
@@ -563,7 +545,7 @@ POST /api/v1/timeline
 - **クォータチェックのバイパス防止**: R2 Presigned URL 発行前に必ずクォータチェックを実行。Presigned URL を使い回して容量超過状態でアップロードされた場合、Cloudflare Workers の R2 Event Notification（または週次ドリフトバッチ）でサイズチェックし、超過分を自動削除 + ADMIN に通知
 - **used_bytes の改ざん防止**: `used_bytes` の更新は `StorageQuotaService` 経由のみ。直接 UPDATE を禁止（コードレビューで担保）
 - **レートリミット**: ストレージ使用状況 API は Bucket4j で 1分間に30回。プラン変更 API は 1分間に5回
-- **SYSTEM_ADMIN プラン管理の監査**: プランの作成・編集・削除は `audit_logs` に記録
+- **SYSTEM_ADMIN プラン管理の監査**: プランの名前・容量の変更は `audit_logs` に `STORAGE_PLAN_UPDATED` として記録
 
 ---
 

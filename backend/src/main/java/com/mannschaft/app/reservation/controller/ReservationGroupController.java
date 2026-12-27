@@ -8,6 +8,7 @@ import com.mannschaft.app.reservation.dto.CreateReservationGroupRequest;
 import com.mannschaft.app.reservation.dto.ReservationGroupCancelResponse;
 import com.mannschaft.app.reservation.dto.ReservationGroupResponse;
 import com.mannschaft.app.reservation.service.ReservationGroupService;
+import com.mannschaft.app.reservation.service.ReservationManageAccessGate;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -30,8 +31,11 @@ import java.util.UUID;
  * <p>認可の割り付け（§4・6 本の正確な割り付け）:</p>
  * <ul>
  *   <li>POST 作成: {@code @PreAuthorize} なし・Service 層で view ゲート（会員 or 公開）</li>
- *   <li>GET 詳細 / cancel: 「本人 or ADMIN」の複合条件のため Service 層で判定（非該当 404 = 040 秘匿）</li>
- *   <li>confirm / complete / no-show の 3 本のみ {@code @PreAuthorize isScopeAdmin}（self-gate・role ベース）</li>
+ *   <li>GET 詳細 / cancel: 「本人 or 予約を管理できる人」の複合条件のため Service 層で判定（非該当 404 = 040 秘匿）。
+ *       管理者の腕は {@link ReservationManageAccessGate#canManage} を本クラス（tx の外）で評価し、結果を引数で渡す
+ *       （CMP-261225-0240。tx の中では判定しない＝D-3T）</li>
+ *   <li>confirm / complete / no-show の 3 本のみ {@code @PreAuthorize}（{@code @reservationManageAccessGate.canManage}。
+ *       ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN）</li>
  * </ul>
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
@@ -42,6 +46,8 @@ import java.util.UUID;
 public class ReservationGroupController {
 
     private final ReservationGroupService groupService;
+    /** 予約管理の門（CMP-261225-0240）。 */
+    private final ReservationManageAccessGate reservationManageAccessGate;
 
     /**
      * グループ予約を作成する（連続 N 枠を同一トランザクションで確保・部分成功禁止）。
@@ -58,7 +64,7 @@ public class ReservationGroupController {
     }
 
     /**
-     * グループ詳細を取得する（本人 or ADMIN。非該当は 404 で存在秘匿）。
+     * グループ詳細を取得する（本人 or 予約を管理できる人。非該当は 404 で存在秘匿）。
      */
     @GetMapping("/{groupId}")
     @Operation(summary = "予約グループ詳細")
@@ -66,13 +72,14 @@ public class ReservationGroupController {
     public ResponseEntity<ApiResponse<ReservationGroupResponse>> getGroup(
             @PathVariable Long teamId,
             @PathVariable UUID groupId) {
-        ReservationGroupResponse response =
-                groupService.getGroup(teamId, groupId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        ReservationGroupResponse response = groupService.getGroup(teamId, groupId, userId,
+                reservationManageAccessGate.canManage(userId, teamId));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
     /**
-     * グループ全枠を一括キャンセルする（本人=締切内 / ADMIN=常時）。
+     * グループ全枠を一括キャンセルする（本人=締切内 / 予約を管理できる人=常時）。
      */
     @PostMapping("/{groupId}/cancel")
     @Operation(summary = "予約グループ一括キャンセル")
@@ -82,18 +89,19 @@ public class ReservationGroupController {
             @PathVariable UUID groupId,
             @Valid @RequestBody(required = false) CancelReservationGroupRequest request) {
         String cancelReason = request != null ? request.getCancelReason() : null;
-        ReservationGroupCancelResponse response =
-                groupService.cancelGroup(teamId, groupId, SecurityUtils.getCurrentUserId(), cancelReason);
+        Long userId = SecurityUtils.getCurrentUserId();
+        ReservationGroupCancelResponse response = groupService.cancelGroup(teamId, groupId, userId, cancelReason,
+                reservationManageAccessGate.canManage(userId, teamId));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
     /**
-     * グループ全枠を一括確定する（PENDING → CONFIRMED・ADMIN 限定）。
+     * グループ全枠を一括確定する（PENDING → CONFIRMED・予約を管理できる人に限る）。
      */
     @PostMapping("/{groupId}/confirm")
     @Operation(summary = "予約グループ確定")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "確定成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationGroupResponse>> confirmGroup(
             @PathVariable Long teamId,
             @PathVariable UUID groupId) {
@@ -103,12 +111,12 @@ public class ReservationGroupController {
     }
 
     /**
-     * グループ全枠を来店完了にする（ADMIN 限定）。
+     * グループ全枠を来店完了にする（予約を管理できる人に限る）。
      */
     @PostMapping("/{groupId}/complete")
     @Operation(summary = "予約グループ完了")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "完了成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationGroupResponse>> completeGroup(
             @PathVariable Long teamId,
             @PathVariable UUID groupId) {
@@ -118,12 +126,12 @@ public class ReservationGroupController {
     }
 
     /**
-     * グループ全枠をノーショーにする（ADMIN 限定）。
+     * グループ全枠をノーショーにする（予約を管理できる人に限る）。
      */
     @PostMapping("/{groupId}/no-show")
     @Operation(summary = "予約グループ ノーショー")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "マーク成功")
-    @PreAuthorize("@accessGuard.isScopeAdmin(authentication, #teamId, 'TEAM')")
+    @PreAuthorize("@reservationManageAccessGate.canManage(authentication, #teamId)")
     public ResponseEntity<ApiResponse<ReservationGroupResponse>> markGroupNoShow(
             @PathVariable Long teamId,
             @PathVariable UUID groupId) {

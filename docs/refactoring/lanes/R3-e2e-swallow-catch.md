@@ -94,7 +94,7 @@
 
 ## 検証
 
-- `npm run lint`、`NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck`
+- `npm run lint`、`npm run typecheck`
 - 触った spec について、`npx playwright test --config <その spec を実行する設定> <spec のパス> --list` の結果が前後で同じ（テストの数と名前）
 - **実機で、触った spec を置き換えの前と後に1回ずつ実行し、結果（通る・落ちる・飛ばす）が同じであることを示す。** 置き換える前から落ちている spec は、そのことを記録する（直さない）。実機の手順は `docs/testing/real_e2e_setup.md` と `scripts/verification-run.mjs` に従う
 - 親文書 §9-3 の完了ゲート（`app`）

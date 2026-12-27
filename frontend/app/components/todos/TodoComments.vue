@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import dayjs from 'dayjs'
+import { formatTodoPostedAt } from '~/utils/todoDate'
 
+const { t, locale } = useI18n()
 const { userTimezone } = useDatetime()
 
 const props = defineProps<{
@@ -54,7 +55,7 @@ async function submitComment() {
     newComment.value = ''
     await loadComments()
   }
-  catch { notification.error('コメントの投稿に失敗しました') }
+  catch { notification.error(t('todo_page.comment.post_failed')) }
   finally { submitting.value = false }
 }
 
@@ -70,21 +71,21 @@ async function saveEdit(commentId: number) {
     editingId.value = null
     await loadComments()
   }
-  catch { notification.error('コメントの更新に失敗しました') }
+  catch { notification.error(t('todo_page.comment.update_failed')) }
 }
 
 async function deleteComment(commentId: number) {
-  if (!confirm('このコメントを削除しますか？')) return
+  if (!confirm(t('todo_page.comment.delete_confirm'))) return
   try {
     await todoApi.deleteComment(props.scopeType, props.scopeId, props.todoId, commentId)
-    notification.success('コメントを削除しました')
+    notification.success(t('todo_page.comment.deleted'))
     await loadComments()
   }
-  catch { notification.error('コメントの削除に失敗しました') }
+  catch { notification.error(t('todo_page.comment.delete_failed')) }
 }
 
 function formatDate(dateStr: string): string {
-  return dayjs(dateStr).tz(userTimezone.value).format('M月D日 HH:mm')
+  return formatTodoPostedAt(dateStr, locale.value, userTimezone.value)
 }
 
 onMounted(loadComments)
@@ -92,7 +93,7 @@ onMounted(loadComments)
 
 <template>
   <div>
-    <h4 class="mb-3 text-sm font-semibold">コメント</h4>
+    <h4 class="mb-3 text-sm font-semibold">{{ $t('todo_page.comment.title') }}</h4>
 
     <!-- コメント一覧 -->
     <div v-if="loading" class="space-y-3">
@@ -116,8 +117,8 @@ onMounted(loadComments)
           <div v-if="editingId === comment.id" class="mt-1">
             <Textarea v-model="editBody" rows="2" class="w-full" auto-resize />
             <div class="mt-1 flex gap-1">
-              <Button label="保存" size="small" @click="saveEdit(comment.id)" />
-              <Button label="キャンセル" size="small" text @click="editingId = null" />
+              <Button :label="$t('button.save')" size="small" @click="saveEdit(comment.id)" />
+              <Button :label="$t('button.cancel')" size="small" text @click="editingId = null" />
             </div>
           </div>
           <!-- 表示モード -->
@@ -131,11 +132,11 @@ onMounted(loadComments)
         </div>
       </div>
     </div>
-    <p v-else class="text-sm text-surface-400">コメントはまだありません</p>
+    <p v-else class="text-sm text-surface-400">{{ $t('todo_page.comment.empty') }}</p>
 
     <!-- 投稿フォーム -->
     <div class="mt-4 flex gap-2">
-      <Textarea v-model="newComment" rows="1" class="flex-1" placeholder="コメントを入力..." auto-resize data-testid="todo-comment-input" />
+      <Textarea v-model="newComment" rows="1" class="flex-1" :placeholder="$t('todo_page.comment.placeholder')" auto-resize data-testid="todo-comment-input" />
       <Button icon="pi pi-send" :loading="submitting" :disabled="!newComment.trim()" data-testid="todo-comment-submit" @click="submitComment" />
     </div>
   </div>

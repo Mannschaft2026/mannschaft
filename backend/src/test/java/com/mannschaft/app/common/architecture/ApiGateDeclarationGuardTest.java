@@ -44,7 +44,14 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3880);   // 3880 = 3868 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側 MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                .isEqualTo(3886);   // 3886 = 3874 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側
+                                    //   MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
+                                    // 3874 = 3873 + CMP-261225-2346 インシデントの担当者候補 GET /incidents/{id}/assignee-candidates 1本
+                                    //   （IncidentController はクラス単位の閉鎖キーで宣言済み。0|8 → 0|9）。
+                                    // 3873 = 3870 + CMP-261224-1648 運営のストレージプラン一覧・変更・使用状況の3本
+                                    //   （SystemAdminStoragePlanController。全て @AlwaysReachable(PLATFORM_INFRA) で宣言済み、新規 0|3）。
+                                    // 3870 = 3868 + CMP-261224-1648 壁紙のアップロード URL 発行・公開切替の2本
+                                    //   （SystemAdminWallpaperController。クラス単位の閉鎖キーで宣言済み。0|3 → 0|5）。
                                     // 3868 = 3867 + CMP-261224-1648 運営のテンプレート一覧 GET /system-admin/templates 1本
                                     //   （SystemAdminTemplateController。運営専用で同クラスの既存 API と同じく feature gate 未宣言。3|3 → 4|4）。
                                     // 3867 = 3865 + CMP-261010-1128 サポーター申請の入口 GET 2本

@@ -103,6 +103,6 @@
 ## 検証
 
 - 削除した設定ごとの、`--list` の前後比較と、実機での実行結果の前後比較
-- `npm run lint`、`NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck`
+- `npm run lint`、`npm run typecheck`
 - 親文書 §9-3 の完了ゲート（`app`）
 - CI の全チェックが緑で、検分に合格している

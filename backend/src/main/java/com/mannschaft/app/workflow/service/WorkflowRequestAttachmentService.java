@@ -1,7 +1,6 @@
 package com.mannschaft.app.workflow.service;
 
 import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.DomainEventPublisher;
@@ -25,7 +24,6 @@ import com.mannschaft.app.workflow.dto.WorkflowAttachmentResponse;
 import com.mannschaft.app.workflow.entity.WorkflowRequestAttachmentEntity;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestAttachmentRepository;
-import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -72,12 +70,10 @@ public class WorkflowRequestAttachmentService {
     }
 
     private final WorkflowRequestAttachmentRepository attachmentRepository;
-    private final WorkflowRequestRepository requestRepository;
     private final WorkflowMapper workflowMapper;
     private final R2StorageService r2StorageService;
     private final AccessControlService accessControlService;
-    /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
-    private final ScopeContentAccessGate scopeContentAccessGate;
+    private final WorkflowRequestAccessGuard requestAccessGuard;
     private final StorageAclService storageAclService;
     private final StorageAccessService storageAccessService;
     private final DomainEventPublisher eventPublisher;
@@ -85,14 +81,14 @@ public class WorkflowRequestAttachmentService {
     /**
      * 申請の添付ファイル一覧を取得する（Wave 2 トランシェ2C で Controller の直リポジトリ参照を移管）。
      *
-     * <p>認可: 申請者本人、または申請スコープのメンバー/ADMIN のみ（それ以外は 404 秘匿）。</p>
+     * <p>認可: 申請者本人・承認者・管理者のみ（それ以外は 404 秘匿）。</p>
      *
      * @param requestId     申請 ID
      * @param currentUserId 操作者ユーザー ID
      * @return 添付ファイルレスポンスリスト
      */
     public List<WorkflowAttachmentResponse> listAttachments(Long requestId, Long currentUserId) {
-        WorkflowRequestEntity request = findVisibleRequestOrThrow(requestId, currentUserId);
+        WorkflowRequestEntity request = requestAccessGuard.findVisibleOrThrow(requestId, currentUserId);
         List<WorkflowRequestAttachmentEntity> attachments =
                 attachmentRepository.findByRequestIdOrderByCreatedAtAsc(requestId);
         if (attachments.isEmpty()) {
@@ -129,8 +125,8 @@ public class WorkflowRequestAttachmentService {
     @Transactional
     public WorkflowAttachmentPresignResponse presignUpload(
             Long requestId, Long currentUserId, WorkflowAttachmentPresignRequest request) {
-        // 1. 申請存在確認＋可視性検証（非所属者は 404 秘匿・Wave 2 トランシェ2C）
-        WorkflowRequestEntity requestEntity = findVisibleRequestOrThrow(requestId, currentUserId);
+        // 1. 申請存在確認＋可視性検証（見られない人は 404 秘匿）
+        WorkflowRequestEntity requestEntity = requestAccessGuard.findVisibleOrThrow(requestId, currentUserId);
 
         // 2. MIME タイプ検証（ブロックリスト優先 → ホワイトリスト）
         if (FileTypeValidator.isBlocked(request.contentType())) {
@@ -178,8 +174,8 @@ public class WorkflowRequestAttachmentService {
     @Transactional
     public WorkflowAttachmentResponse registerAttachment(
             Long requestId, Long currentUserId, WorkflowAttachmentRegisterRequest request) {
-        // 1. 申請存在確認＋可視性検証（非所属者は 404 秘匿・Wave 2 トランシェ2C）
-        WorkflowRequestEntity requestEntity = findVisibleRequestOrThrow(requestId, currentUserId);
+        // 1. 申請存在確認＋可視性検証（見られない人は 404 秘匿）
+        WorkflowRequestEntity requestEntity = requestAccessGuard.findVisibleOrThrow(requestId, currentUserId);
 
         // 2. fileKey 整合性チェック（prefix が workflow-attachments/{requestId}/ で始まること）
         String expectedPrefix = "workflow-attachments/" + requestEntity.getId() + "/";
@@ -223,8 +219,8 @@ public class WorkflowRequestAttachmentService {
      */
     @Transactional
     public void deleteAttachment(Long requestId, Long attachmentId, Long currentUserId) {
-        // 1. 申請存在確認＋可視性検証（非所属者は 404 秘匿・Wave 2 トランシェ2C）
-        WorkflowRequestEntity requestEntity = findVisibleRequestOrThrow(requestId, currentUserId);
+        // 1. 申請存在確認＋可視性検証（見られない人は 404 秘匿）
+        WorkflowRequestEntity requestEntity = requestAccessGuard.findVisibleOrThrow(requestId, currentUserId);
 
         // 2. 添付存在確認
         WorkflowRequestAttachmentEntity entity = attachmentRepository
@@ -247,27 +243,6 @@ public class WorkflowRequestAttachmentService {
         eventPublisher.publish(new S3ObjectDeleteEvent(entity.getFileKey()));
         log.info("ワークフロー添付削除: requestId={}, attachmentId={}, userId={}",
                 requestId, attachmentId, currentUserId);
-    }
-
-    /**
-     * 親申請を取得し、可視性（申請者本人 or entity 由来スコープのメンバー/ADMIN）を検証する。
-     * いずれでもない場合は 404（REQUEST_NOT_FOUND）で存在秘匿する（★BOLA厳禁★・Wave 2 トランシェ2C）。
-     */
-    private WorkflowRequestEntity findVisibleRequestOrThrow(Long requestId, Long actorUserId) {
-        WorkflowRequestEntity requestEntity = requestRepository.findById(requestId)
-                .orElseThrow(() -> new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND));
-String canonicalScope = WorkflowScopes.canonical(requestEntity.getScopeType());
-        if (scopeContentAccessGate.canAccessScopeContent(actorUserId, requestEntity.getScopeId(), canonicalScope)) {
-            return requestEntity;
-        }
-        // 申請者本人・ADMIN の「高速パス」にも親チーム上限を AND する（在籍を失い user_roles に ADMIN だけ残った人や、
-        // 退会後の申請者に、非公開チームの申請を読ませない。CMP-261124-0159 PR-W8）。
-        boolean requester = actorUserId != null && actorUserId.equals(requestEntity.getRequestedBy());
-        if ((requester || scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, requestEntity.getScopeId(), canonicalScope))
-                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, requestEntity.getScopeId(), canonicalScope)) {
-            return requestEntity;
-        }
-        throw new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND);
     }
 
     /**

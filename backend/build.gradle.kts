@@ -133,6 +133,24 @@ tasks.register<JavaExec>("importPostalCodes") {
     dependsOn("compileJava")
 }
 
+// CMP-261216-1824: 日本郵便 KEN_ALL（郵便番号→地方公共団体コード）取り込みタスク。
+// 使い方: ./gradlew importPostalCodeRegions
+tasks.register<JavaExec>("importPostalCodeRegions") {
+    group = "application"
+    description = "日本郵便 KEN_ALL（utf_ken_all.zip）を取り込み postal_code_regions を更新する"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.mannschaft.app.MannschaftApplication")
+    workingDir = projectDir
+    systemProperty("spring.profiles.active", "postal-region-import")
+    jvmArgs(
+        "-Xmx1g",
+        "-XX:+UseG1GC",
+        "-XX:+HeapDumpOnOutOfMemoryError",
+        "-XX:HeapDumpPath=logs/heap-dump.hprof"
+    )
+    dependsOn("compileJava")
+}
+
 tasks.register<JavaExec>("rotateUserEmailLookup") {
     group = "application"
     description = "専用管理接続でメール照合鍵の保守操作を一つ実行する"
@@ -179,11 +197,12 @@ dependencyCheck {
     // テスト専用ライブラリはスキャン対象から除外（本番デプロイされないため）
     scanConfigurations = listOf("runtimeClasspath")
     // テスト用構成の自動除外（既定 true）を切る。プラグインは構成の継承元の名前を
-    // ((^|[a-z0-9_])T|(^|_)t)est([A-Z0-9_]|$) で判定し、Spring Boot の
-    // runtimeClasspath → runtimeOnly → implementation → developmentOnly → testAndDevelopmentOnly を
-    // 「テスト構成」とみなして runtimeClasspath 全体を飛ばしていた（走査した依存が 0 件のまま「脆弱性 0 件」で成功していた。
+    // ((^|[a-z0-9_])T|(^|_)t)est([A-Z0-9_]|$) で判定する。Spring Boot の runtimeClasspath は
+    // developmentOnly を、developmentOnly は testAndDevelopmentOnly を継承するので、階層に testAndDevelopmentOnly が入り、
+    // runtimeClasspath 全体が「テスト構成」とみなされて飛ばされていた（走査した依存が 0 件のまま「脆弱性 0 件」で成功していた。
     // run 51691172193 の --info ログで確認。CMP-261223-1441）。走査対象は上の scanConfigurations で
     // runtimeClasspath だけに絞っているので、これを切ってもテスト専用の構成は対象に入らない。
+    // ただし developmentOnly / testAndDevelopmentOnly に宣言した依存（devtools など）は runtimeClasspath に入るので走査される。
     skipTestGroups = false
 
     // 誤検知（false positive）の抑制ファイル

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const visible = defineModel<boolean>('visible', { default: false })
 
+const { t } = useI18n()
 const { createMyPost } = useBlogApi()
 const { captureQuiet } = useErrorReport()
 const teamStore = useTeamStore()
@@ -58,12 +59,12 @@ function canWriteScope(scopeType: 'TEAM' | 'ORGANIZATION', id: number | string, 
 
 const scopeOptions = computed(() => {
   const opts: Array<{ label: string; scopeType: string; scopeId: string | null }> = [
-    { label: '個人', scopeType: 'PERSONAL', scopeId: null },
+    { label: t('blog_pages.create.scope_personal'), scopeType: 'PERSONAL', scopeId: null },
   ]
-  for (const t of teamStore.myTeams.filter(team => canWriteScope('TEAM', team.id, team.role)))
-    opts.push({ label: `チーム: ${t.nickname1 || t.name}`, scopeType: 'TEAM', scopeId: String(t.id) })
+  for (const team of teamStore.myTeams.filter(m => canWriteScope('TEAM', m.id, m.role)))
+    opts.push({ label: t('blog_pages.create.scope_team', { name: team.nickname1 || team.name }), scopeType: 'TEAM', scopeId: String(team.id) })
   for (const o of orgStore.myOrganizations.filter(org => canWriteScope('ORGANIZATION', org.id, org.role)))
-    opts.push({ label: `組織: ${o.nickname1 || o.name}`, scopeType: 'ORGANIZATION', scopeId: String(o.id) })
+    opts.push({ label: t('blog_pages.create.scope_organization', { name: o.nickname1 || o.name }), scopeType: 'ORGANIZATION', scopeId: String(o.id) })
   return opts
 })
 
@@ -106,7 +107,7 @@ async function submit() {
     )?.data?.error?.fieldErrors
       ?.map((f) => `${f.field}: ${f.message}`)
       .join(', ')
-    notification.error('記事の作成に失敗しました', msg || '時間をおいて再試行してください')
+    notification.error(t('blog.post.createFailed'), msg || t('blog_pages.create.retry_later'))
   } finally {
     creating.value = false
   }
@@ -114,22 +115,22 @@ async function submit() {
 </script>
 
 <template>
-  <Dialog v-model:visible="visible" header="ブログ記事を作成" modal :style="{ width: '420px' }">
+  <Dialog v-model:visible="visible" :header="$t('blog_pages.create.title')" modal :style="{ width: '420px' }">
     <div class="space-y-4">
       <div>
         <label class="mb-1 block text-sm font-medium"
-          >タイトル <span class="text-red-500">*</span></label
+          >{{ $t('blog.post.titleLabel') }} <span class="text-red-500">*</span></label
         >
         <InputText
           v-model="form.title"
           class="w-full"
-          placeholder="記事のタイトル"
+          :placeholder="$t('blog_pages.create.title_placeholder')"
           autofocus
           @keydown.enter="submit"
         />
       </div>
       <div>
-        <label class="mb-1 block text-sm font-medium">投稿先</label>
+        <label class="mb-1 block text-sm font-medium">{{ $t('blog_pages.create.scope') }}</label>
         <Select
           v-model="selectedScope"
           :options="scopeOptions"
@@ -138,13 +139,13 @@ async function submit() {
         />
       </div>
       <p class="text-xs text-surface-500">
-        ※ 下書きとして保存されます。公開はブログ編集ページから行えます。
+        {{ $t('blog_pages.create.draft_note') }}
       </p>
     </div>
     <template #footer>
-      <Button label="キャンセル" text @click="visible = false" />
+      <Button :label="$t('button.cancel')" text @click="visible = false" />
       <Button
-        label="作成して編集へ"
+        :label="$t('blog_pages.create.submit')"
         icon="pi pi-arrow-right"
         :loading="creating"
         :disabled="!form.title.trim()"

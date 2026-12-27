@@ -825,6 +825,8 @@ public class GlobalExceptionHandler {
             // F13 ストレージクォータ統合機構（Phase 4-α）
             Map.entry("STORAGE_QUOTA_001", HttpStatus.CONFLICT),             // QUOTA_EXCEEDED (容量超過)
             Map.entry("STORAGE_QUOTA_002", HttpStatus.INTERNAL_SERVER_ERROR), // SUBSCRIPTION_NOT_FOUND
+            Map.entry("STORAGE_QUOTA_003", HttpStatus.NOT_FOUND),             // PLAN_NOT_FOUND
+            Map.entry("STORAGE_QUOTA_004", HttpStatus.CONFLICT),              // PLAN_CONFLICT (編集の競合)
             // F04.2 チャット（認可根治 Wave6: 閲覧・参加・投稿の認可敷設に伴う status 明示。
             //   未マップだと Severity.WARN 既定の 400 になり、403/404 の秘匿が看板倒れになる）
             Map.entry("CHAT_001", HttpStatus.NOT_FOUND),                     // CHANNEL_NOT_FOUND（不在チャンネル → 404）
@@ -1667,6 +1669,10 @@ public class GlobalExceptionHandler {
             Map.entry("WORKFLOW_006", HttpStatus.NOT_FOUND),             // ATTACHMENT_NOT_FOUND（IDOR 秘匿 → 404）
             // 承認判断は「指定承認者でない」という明確な認可拒否のため 403（Severity.WARN 既定の 400 を上書き）。
             Map.entry("WORKFLOW_009", HttpStatus.FORBIDDEN),             // NOT_APPROVER → 403
+            Map.entry("WORKFLOW_015", HttpStatus.CONFLICT),              // OPTIMISTIC_LOCK_CONFLICT（version の食い違い → 409）
+            Map.entry("WORKFLOW_016", HttpStatus.CONFLICT),              // TEMPLATE_STEPS_NOT_READY（提出時の状態の不備 → 409）
+            Map.entry("WORKFLOW_017", HttpStatus.CONFLICT),              // APPROVER_UNAVAILABLE（提出時の状態の不備 → 409）
+            Map.entry("WORKFLOW_018", HttpStatus.BAD_REQUEST),           // INVALID_SEAL（他人・不在・削除済みを畳む）
             // 認可監査(Wave6 ロットG): F05.6 ワークフローの残り未登録分。003(STEP_NOT_FOUND)は
             // 兄弟 TEMPLATE_NOT_FOUND/REQUEST_NOT_FOUND と同じ IDOR 秘匿の流儀 → 404。
             // 007(INVALID_STATUS_TRANSITION)/008(TEMPLATE_INACTIVE)/010(ALREADY_DECIDED)/
@@ -2126,8 +2132,12 @@ public class GlobalExceptionHandler {
             Map.entry("RESIDENCE_STATUS_007", HttpStatus.FORBIDDEN),     // SNAPSHOT_SELF_ACCESS_FORBIDDEN
             Map.entry("RESIDENCE_STATUS_008", HttpStatus.FORBIDDEN),     // DASHBOARD_ACCESS_FORBIDDEN
             Map.entry("RESIDENCE_STATUS_009", HttpStatus.FORBIDDEN),     // SNAPSHOT_ACCESS_FORBIDDEN
+            Map.entry("RESIDENCE_STATUS_011", HttpStatus.CONFLICT),      // MONITORING_CONSENT_REVOKED（同意撤回後の訪問記録）
             Map.entry("RESIDENCE_STATUS_012", HttpStatus.NOT_FOUND),     // MONITORING_VISIT_NOT_FOUND
             Map.entry("RESIDENCE_STATUS_013", HttpStatus.CONFLICT),      // MONITORING_VISIT_UPDATE_EXPIRED（訂正期限超過）
+            Map.entry("RESIDENCE_STATUS_016", HttpStatus.NOT_FOUND),     // COMMITTEE_NOT_FOUND（別組織の委員会も同じ応答）
+            Map.entry("RESIDENCE_STATUS_018", HttpStatus.NOT_FOUND),     // MONITORING_VISIT_RESIDENT_NOT_FOUND（別組織・チームの住戸も同じ応答）
+            Map.entry("RESIDENCE_STATUS_019", HttpStatus.CONFLICT),      // MONITORING_VISIT_DUPLICATED
 
             // F08.2 支払い管理: 二重支払い・二重返金・返金不可な状態・種別変更は状態競合のため 409
             Map.entry("PAYMENT_004", HttpStatus.CONFLICT),               // ALREADY_PAID
@@ -2502,6 +2512,7 @@ public class GlobalExceptionHandler {
             Map.entry("INCIDENT_005", HttpStatus.CONFLICT),              // バージョン不一致（楽観ロック）
             Map.entry("INCIDENT_007", HttpStatus.NOT_FOUND),             // コメントが見つからない
             Map.entry("INCIDENT_008", HttpStatus.NOT_FOUND),             // 担当者が見つからない
+            Map.entry("INCIDENT_011", HttpStatus.CONFLICT),              // 既に担当者として割り当て済み
 
             // F13.1 求人マッチング（JobmatchingErrorCode）の残り未登録分（状態競合のみ）。
             Map.entry("JOB_NOT_OPEN", HttpStatus.CONFLICT),
