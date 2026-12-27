@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   QuickMemoResponse,
   PagedQuickMemos,
@@ -13,28 +14,20 @@ import type {
 export function useQuickMemoApi() {
   const api = useApi()
 
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value))
-    }
-    return query.toString()
-  }
-
   // ─── メモ一覧 ───────────────────────────────────────────────────────────────
 
   async function listMemos(params: { status?: string; page?: number; size?: number } = {}) {
-    const qs = buildQuery({ status: 'UNSORTED', page: 1, size: 20, ...params })
+    const qs = buildApiQuery({ status: 'UNSORTED', page: 1, size: 20, ...params })
     return api<PagedQuickMemos>(`/api/v1/quick-memos?${qs}`)
   }
 
   async function listTrash(params: { page?: number; size?: number } = {}) {
-    const qs = buildQuery({ page: 1, size: 20, ...params })
+    const qs = buildApiQuery({ page: 1, size: 20, ...params })
     return api<PagedQuickMemos>(`/api/v1/quick-memos/trash?${qs}`)
   }
 
   async function searchMemos(q: string) {
-    const qs = buildQuery({ q })
+    const qs = buildApiQuery({ q })
     return api<{ data: QuickMemoResponse[] }>(`/api/v1/quick-memos/search?${qs}`)
   }
 

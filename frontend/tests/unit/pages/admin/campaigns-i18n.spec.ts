@@ -30,6 +30,7 @@ describe('pages/admin/campaigns.vue の表示言語', () => {
     })
   })
 
+  // 表示言語の切替は毎回、その言語のファイル一式の読み込みを伴う。混んだ環境では既定の5秒を超えるため、上限を延ばす
   it('ja の表示は従来と同じで、en へ切り替えると同じ画面のまま英語になる', async () => {
     const { $i18n } = useNuxtApp()
     await $i18n.setLocale('ja')
@@ -49,5 +50,5 @@ describe('pages/admin/campaigns.vue の表示言語', () => {
     } finally {
       await $i18n.setLocale('ja')
     }
-  })
+  }, 60_000)
 })

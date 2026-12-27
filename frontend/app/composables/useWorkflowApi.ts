@@ -1,3 +1,4 @@
+import { buildApiScopeBase } from '~/utils/apiScope'
 import type {
   ApprovalDecisionRequest,
   CreateWorkflowRequestRequest,
@@ -24,8 +25,7 @@ export function useWorkflowApi() {
 
   // BE は /{scopeType}/{scopeId}（種類が変数のパス）で数値 ID のみ受ける。slug は数値へ解決して組み立てる
   async function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    const numericId = await resolveScopeNumericId(scopeType, scopeId)
-    return scopeType === 'team' ? `/api/v1/teams/${numericId}` : `/api/v1/organizations/${numericId}`
+    return buildApiScopeBase(scopeType, String(await resolveScopeNumericId(scopeType, scopeId)))
   }
 
   // === Workflow Templates ===

@@ -2,11 +2,13 @@ package com.mannschaft.app.gamification.controller;
 
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.gamification.GamificationMapper;
 import com.mannschaft.app.gamification.PeriodType;
 import com.mannschaft.app.gamification.dto.RankingResponse;
+import com.mannschaft.app.gamification.entity.RankingSnapshotEntity;
 import com.mannschaft.app.gamification.service.GamificationRankingService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * ゲーミフィケーション・ランキングコントローラー。
@@ -28,7 +31,11 @@ import java.util.List;
 @RequiredArgsConstructor
 public class GamificationRankingController {
 
+    /** 順位表の集計後に物理削除された利用者の表示名。 */
+    private static final String UNKNOWN_USER_NAME = "不明なユーザー";
+
     private final GamificationRankingService gamificationRankingService;
+    private final NameResolverService nameResolverService;
     private final GamificationMapper gamificationMapper;
     private final ScopeContentAccessGate scopeContentAccessGate;
 
@@ -53,11 +60,15 @@ public class GamificationRankingController {
                 ? periodLabel
                 : gamificationRankingService.buildPeriodLabel(periodType, LocalDate.now());
 
-        List<RankingResponse> responses = gamificationRankingService
+        List<RankingSnapshotEntity> rankings = gamificationRankingService
                 .getRanking("TEAM", teamId, periodType, resolvedLabel)
-                .getData()
-                .stream()
-                .map(gamificationMapper::toRankingResponse)
+                .getData();
+        // 表示名は実名。利用者は別ドメインなので、順位表の取得が終わった後に 1 回の照会でまとめて引く
+        Map<Long, String> names = nameResolverService.resolveUserFullNames(
+                rankings.stream().map(RankingSnapshotEntity::getUserId).distinct().toList());
+        List<RankingResponse> responses = rankings.stream()
+                .map(ranking -> gamificationMapper.toRankingResponse(
+                        ranking, names.getOrDefault(ranking.getUserId(), UNKNOWN_USER_NAME)))
                 .toList();
 
         return ApiResponse.of(responses);

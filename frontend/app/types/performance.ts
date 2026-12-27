@@ -1,3 +1,5 @@
+import type { components } from '~/types/generated'
+
 export type MetricType = 'NUMBER' | 'TIME' | 'PERCENTAGE' | 'RATING'
 export type AggregationType = 'SUM' | 'AVERAGE' | 'MAX' | 'MIN' | 'COUNT'
 
@@ -67,14 +69,23 @@ export interface PerformanceRecord {
   audit: RecordAuditDto
 }
 
-export interface PerformanceStats {
-  metricId: number
-  metricName: string
-  unit: string | null
-  teamAverage: number
-  teamBest: number
-  totalRecords: number
-  trend: Array<{ date: string; value: number }>
+type MetricStatsWire = components['schemas']['MetricStats']
+
+/** チーム統計の 1 指標（生成型から導く）。画面が使う値だけ必須にする。 */
+export type TeamMetricStats = Omit<MetricStatsWire, 'metricId' | 'name' | 'unit' | 'teamAvg' | 'teamBest' | 'recordCount'> & {
+  metricId: NonNullable<MetricStatsWire['metricId']>
+  name: NonNullable<MetricStatsWire['name']>
+  unit: MetricStatsWire['unit'] | null
+  teamAvg: NonNullable<MetricStatsWire['teamAvg']>
+  /** 最高記録。記録が 1 件も無いときは null */
+  teamBest: MetricStatsWire['teamBest'] | null
+  /** 期間内の記録の件数 */
+  recordCount: NonNullable<MetricStatsWire['recordCount']>
+}
+
+export interface TeamPerformanceStats {
+  metrics: TeamMetricStats[]
+  period: Required<components['schemas']['Period']>
 }
 
 export interface MemberPerformance {

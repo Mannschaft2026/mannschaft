@@ -26,6 +26,10 @@
         "title": "Aprobaciones pendientes",
         "desc": "Revisa en un solo lugar las aprobaciones pendientes de reservas, turnos y emparejamientos"
       },
+      "dashboard": {
+        "title": "Panel de administración",
+        "desc": "Consulta las cifras de miembros y uso y qué funciones están activadas"
+      },
       "members": {
         "title": "Miembros",
         "desc": "Consulta los miembros, cambia sus roles y elimina miembros"
@@ -114,7 +118,8 @@
       "reservations": {
         "pending": "Pendientes de aprobación",
         "today": "Reservas de hoy",
-        "fetchFailed": "No se pudo cargar el resumen de reservas"
+        "fetchFailed": "No se pudo cargar el resumen de reservas",
+        "noPermission": "No tiene permiso para ver el número de reservas"
       },
       "budget": {
         "allocation": "Asignado",

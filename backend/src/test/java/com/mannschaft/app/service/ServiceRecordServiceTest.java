@@ -176,6 +176,8 @@ class ServiceRecordServiceTest {
             given(fieldRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
             given(attachmentRepository.findByServiceRecordIdOrderBySortOrder(any())).willReturn(List.of());
 
+            given(scopeContentAccessGate.filterActiveMemberKindMembers(eq(TEAM_ID), any()))
+                    .willReturn(java.util.Set.of(USER_ID));
             ServiceRecordResponse result = service.createRecord(TEAM_ID, USER_ID, request);
             assertThat(result).isNotNull();
         }
@@ -260,6 +262,8 @@ class ServiceRecordServiceTest {
             request.setRecords(records);
             given(scopeContentAccessGate.filterActiveTeamStaff(eq(TEAM_ID), any()))
                     .willReturn(java.util.Set.of(201L));
+            given(scopeContentAccessGate.filterActiveMemberKindMembers(eq(TEAM_ID), any()))
+                    .willReturn(java.util.Set.of(USER_ID));
             given(recordRepository.save(any())).willReturn(createRecordEntity(ServiceRecordStatus.DRAFT));
             given(valueRepository.findByServiceRecordId(any())).willReturn(List.of());
             given(fieldRepository.findByTeamIdOrderBySortOrder(TEAM_ID)).willReturn(List.of());
@@ -270,6 +274,9 @@ class ServiceRecordServiceTest {
             assertThat(result.getResults()).extracting("status")
                     .containsExactly("SUCCESS", "FAILED", "SUCCESS", "SUCCESS");
             verify(scopeContentAccessGate, org.mockito.Mockito.times(1)).filterActiveTeamStaff(eq(TEAM_ID), any());
+            // 対象者も入口の 1 回だけ（行ごとに照会しない）
+            verify(scopeContentAccessGate, org.mockito.Mockito.times(1))
+                    .filterActiveMemberKindMembers(eq(TEAM_ID), any());
             verify(scopeContentAccessGate, org.mockito.Mockito.never()).isActiveTeamStaff(any(), any());
             verify(recordRepository, org.mockito.Mockito.times(3)).save(any());
         }

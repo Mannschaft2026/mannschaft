@@ -122,8 +122,7 @@ class ThresholdAlertEvaluationServiceTest {
                 id, 77L, "ORGANIZATION", ORG_ID, "title", "DRAFT",
                 null, null, null, null, 0L,
                 "BUDGET_THRESHOLD_ALERT", 1L,
-                null, null, List.of()
-        );
+                null, null, List.of(), false);
     }
 
     private ShiftBudgetAllocationEntity allocationWith(BigDecimal allocated, BigDecimal consumed) {

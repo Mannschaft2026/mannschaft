@@ -511,12 +511,13 @@ class WorkflowMapperTest {
             requestEntity.submit();
 
             RequestStepResponse stepResponse = new RequestStepResponse(
-                    10L, 200L, 1, "IN_PROGRESS", null, null, List.of());
+                    10L, 200L, 1, "ALL", "IN_PROGRESS", null, null, List.of());
 
             WorkflowRequestResponse result = mapper.toRequestDetailResponse(
-                    requestEntity, List.of(stepResponse));
+                    requestEntity, List.of(stepResponse), true);
 
             assertThat(result.getId()).isEqualTo(200L);
+            assertThat(result.getIsSealRequired()).isTrue();
             assertThat(result.getTitle()).isEqualTo("休暇申請");
             assertThat(result.getStatus()).isEqualTo("PENDING");
             assertThat(result.getSteps()).hasSize(1);
@@ -531,7 +532,7 @@ class WorkflowMapperTest {
                     .title("下書き申請").requestedBy(10L).build();
             setId(requestEntity, 201L);
 
-            WorkflowRequestResponse result = mapper.toRequestDetailResponse(requestEntity, List.of());
+            WorkflowRequestResponse result = mapper.toRequestDetailResponse(requestEntity, List.of(), false);
 
             assertThat(result.getId()).isEqualTo(201L);
             assertThat(result.getStatus()).isEqualTo("DRAFT");

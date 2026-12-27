@@ -1,5 +1,6 @@
 package com.mannschaft.app.timeline;
 
+import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -119,12 +120,12 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
     private static final String ROLE_ADMIN = "ADMIN";
     private static final String ROLE_DEPUTY_ADMIN = "DEPUTY_ADMIN";
 
-    // --- テスト用ユーザー（高位ID・seed と衝突しない） ---
-    private static final Long USER_TEAM_A_MEMBER = 92_201L;
-    private static final Long USER_ORG_A_MEMBER = 92_202L;
-    private static final Long USER_OUTSIDER = 92_203L;
-    private static final Long USER_VILLAGE_MEMBER = 92_204L;
-    private static final Long USER_POST_OWNER = 92_205L;
+    // --- 実在するテスト用ユーザー ---
+    private Long teamAMemberId;
+    private Long orgAMemberId;
+    private Long outsiderId;
+    private Long villageMemberId;
+    private Long postOwnerId;
 
     // --- 所属スコープ ---
     private static final Long TEAM_A = 70_201L;
@@ -135,8 +136,13 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        membershipRepository.save(membership(USER_TEAM_A_MEMBER, ScopeType.TEAM, TEAM_A));
-        membershipRepository.save(membership(USER_ORG_A_MEMBER, ScopeType.ORGANIZATION, ORG_A));
+        teamAMemberId = createUserId();
+        orgAMemberId = createUserId();
+        outsiderId = createUserId();
+        villageMemberId = createUserId();
+        postOwnerId = createUserId();
+        membershipRepository.save(membership(teamAMemberId, ScopeType.TEAM, TEAM_A));
+        membershipRepository.save(membership(orgAMemberId, ScopeType.ORGANIZATION, ORG_A));
 
         VillageEntity village = villageRepository.save(VillageEntity.builder()
                 .slug("b7t-village-" + System.nanoTime())
@@ -150,10 +156,19 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         villageMembershipRepository.save(VillageMembershipEntity.builder()
                 .villageId(villageId)
                 .subjectType(VillageSubjectType.USER)
-                .subjectId(USER_VILLAGE_MEMBER)
+                .subjectId(villageMemberId)
                 .role(VillageRole.VILLAGER)
                 .joinedAt(LocalDateTime.now())
                 .build());
+    }
+
+    private Long createUserId() {
+        UserEntity user = UserEntity.builder()
+                .email("timeline-contract-" + UUID.randomUUID() + "@example.test")
+                .lastName("認可").firstName("試験").displayName("認可試験")
+                .status(UserEntity.UserStatus.ACTIVE).isSearchable(false).locale("ja").timezone("Asia/Tokyo").build();
+        em.persist(user);
+        return user.getId();
     }
 
     private MembershipEntity membership(Long userId, ScopeType scopeType, Long scopeId) {
@@ -194,8 +209,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("非メンバーがTEAMフィードを取得すると403（COMMON_002）")
         void 非メンバーのTEAMフィードは403() {
-            savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER);
-            setAuthentication(USER_OUTSIDER);
+            savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId);
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> feedController.getFeed("TEAM", TEAM_A.toString(), null, 20))
                     .isInstanceOf(BusinessException.class)
@@ -206,8 +221,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当メンバーはTEAMフィードを取得できる")
         void 正当メンバーはTEAMフィードを取得できる() {
-            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            setAuthentication(USER_TEAM_A_MEMBER);
+            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            setAuthentication(teamAMemberId);
 
             ResponseEntity<TimelineFeedResponse> response =
                     feedController.getFeed("TEAM", TEAM_A.toString(), null, 20);
@@ -220,8 +235,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("非メンバーがVILLAGEフィードを取得すると404相当（VILLAGE_007 NOT_MEMBER）")
         void 非メンバーのVILLAGEフィードはNOT_MEMBER() {
-            savePost(PostScopeType.VILLAGE, 0L, villageId, USER_VILLAGE_MEMBER);
-            setAuthentication(USER_OUTSIDER);
+            savePost(PostScopeType.VILLAGE, 0L, villageId, villageMemberId);
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> feedController.getFeed("VILLAGE", "0", villageId, 20))
                     .isInstanceOf(BusinessException.class)
@@ -232,8 +247,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当な村人はVILLAGEフィードを取得できる")
         void 正当な村人はVILLAGEフィードを取得できる() {
-            Long postId = savePost(PostScopeType.VILLAGE, 0L, villageId, USER_VILLAGE_MEMBER).getId();
-            setAuthentication(USER_VILLAGE_MEMBER);
+            Long postId = savePost(PostScopeType.VILLAGE, 0L, villageId, villageMemberId).getId();
+            setAuthentication(villageMemberId);
 
             ResponseEntity<TimelineFeedResponse> response =
                     feedController.getFeed("VILLAGE", "0", villageId, 20);
@@ -246,8 +261,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("PUBLICフィードは所属を問わず取得できる")
         void PUBLICフィードは所属を問わず取得できる() {
-            Long postId = savePost(PostScopeType.PUBLIC, 0L, null, USER_TEAM_A_MEMBER).getId();
-            setAuthentication(USER_OUTSIDER);
+            Long postId = savePost(PostScopeType.PUBLIC, 0L, null, teamAMemberId).getId();
+            setAuthentication(outsiderId);
 
             ResponseEntity<TimelineFeedResponse> response =
                     feedController.getFeed("PUBLIC", "0", null, 20);
@@ -260,19 +275,19 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("TEAMフィードをIDカーソルで取得すると重複・欠落なく終端へ到達する")
         void TEAMフィードのカーソルページング() {
-            Long oldest = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            Long middle = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            Long newest = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
+            Long oldest = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            Long middle = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            Long newest = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
             // ピン留め投稿は通常フィード（isPinned = false 条件）に出ず、1ページ目の pinned のみに出る
             Long pinnedId = postRepository.save(TimelinePostEntity.builder()
                     .scopeType(PostScopeType.TEAM)
                     .scopeId(TEAM_A)
-                    .userId(USER_TEAM_A_MEMBER)
+                    .userId(teamAMemberId)
                     .content("ピン留め投稿")
                     .status(PostStatus.PUBLISHED)
                     .isPinned(true)
                     .build()).getId();
-            setAuthentication(USER_TEAM_A_MEMBER);
+            setAuthentication(teamAMemberId);
 
             TimelineFeedResponse page1 = feedController
                     .getFeedPage("TEAM", TEAM_A.toString(), null, null, 2, null).getBody();
@@ -305,13 +320,13 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("本人が自分の投稿一覧を見ると全scopeの投稿が出る（TEAM/PERSONAL含む）")
         void 本人は全scope投稿を見られる() {
-            Long teamPost = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            Long personalPost = savePost(PostScopeType.PERSONAL, USER_TEAM_A_MEMBER, null, USER_TEAM_A_MEMBER).getId();
-            Long publicPost = savePost(PostScopeType.PUBLIC, 0L, null, USER_TEAM_A_MEMBER).getId();
+            Long teamPost = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            Long personalPost = savePost(PostScopeType.PERSONAL, teamAMemberId, null, teamAMemberId).getId();
+            Long publicPost = savePost(PostScopeType.PUBLIC, 0L, null, teamAMemberId).getId();
 
-            setAuthentication(USER_TEAM_A_MEMBER);
+            setAuthentication(teamAMemberId);
             ResponseEntity<ApiResponse<List<PostResponse>>> response =
-                    feedController.getUserPosts(USER_TEAM_A_MEMBER, 50);
+                    feedController.getUserPosts(teamAMemberId, 50);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getBody().getData()).extracting(PostResponse::getId)
@@ -321,13 +336,13 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("[BOLA根治] 無関係な第三者が閲覧するとPUBLICのみ・TEAM/PERSONALは出ない")
         void 無関係な第三者はPUBLICのみ見える() {
-            Long teamPost = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            Long personalPost = savePost(PostScopeType.PERSONAL, USER_TEAM_A_MEMBER, null, USER_TEAM_A_MEMBER).getId();
-            Long publicPost = savePost(PostScopeType.PUBLIC, 0L, null, USER_TEAM_A_MEMBER).getId();
+            Long teamPost = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            Long personalPost = savePost(PostScopeType.PERSONAL, teamAMemberId, null, teamAMemberId).getId();
+            Long publicPost = savePost(PostScopeType.PUBLIC, 0L, null, teamAMemberId).getId();
 
-            setAuthentication(USER_OUTSIDER);
+            setAuthentication(outsiderId);
             ResponseEntity<ApiResponse<List<PostResponse>>> response =
-                    feedController.getUserPosts(USER_TEAM_A_MEMBER, 50);
+                    feedController.getUserPosts(teamAMemberId, 50);
 
             List<Long> ids = response.getBody().getData().stream().map(PostResponse::getId).toList();
             assertThat(ids).contains(publicPost);
@@ -337,16 +352,16 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("[BOLA根治] 同じTEAMに所属する第三者はそのTEAM投稿は見えるがPERSONAL/別TEAMは見えない")
         void 同一チーム所属者は共有scopeのみ見える() {
-            Long teamAPost = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            Long teamBPost = savePost(PostScopeType.TEAM, TEAM_B, null, USER_TEAM_A_MEMBER).getId();
-            Long personalPost = savePost(PostScopeType.PERSONAL, USER_TEAM_A_MEMBER, null, USER_TEAM_A_MEMBER).getId();
+            Long teamAPost = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            Long teamBPost = savePost(PostScopeType.TEAM, TEAM_B, null, teamAMemberId).getId();
+            Long personalPost = savePost(PostScopeType.PERSONAL, teamAMemberId, null, teamAMemberId).getId();
 
-            // USER_ORG_A_MEMBER にも TEAM_A membership を追加（同一チームの別ユーザー役）
-            membershipRepository.save(membership(USER_ORG_A_MEMBER, ScopeType.TEAM, TEAM_A));
+            // orgAMemberId にも TEAM_A membership を追加（同一チームの別ユーザー役）
+            membershipRepository.save(membership(orgAMemberId, ScopeType.TEAM, TEAM_A));
 
-            setAuthentication(USER_ORG_A_MEMBER);
+            setAuthentication(orgAMemberId);
             ResponseEntity<ApiResponse<List<PostResponse>>> response =
-                    feedController.getUserPosts(USER_TEAM_A_MEMBER, 50);
+                    feedController.getUserPosts(teamAMemberId, 50);
 
             List<Long> ids = response.getBody().getData().stream().map(PostResponse::getId).toList();
             assertThat(ids).contains(teamAPost);
@@ -356,11 +371,11 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("[BOLA根治] 同じ村に所属する第三者はそのVILLAGE投稿が見える")
         void 同一村所属者はVILLAGE投稿が見える() {
-            Long villagePost = savePost(PostScopeType.VILLAGE, 0L, villageId, USER_VILLAGE_MEMBER).getId();
+            Long villagePost = savePost(PostScopeType.VILLAGE, 0L, villageId, villageMemberId).getId();
 
-            setAuthentication(USER_VILLAGE_MEMBER);
+            setAuthentication(villageMemberId);
             ResponseEntity<ApiResponse<List<PostResponse>>> response =
-                    feedController.getUserPosts(USER_VILLAGE_MEMBER, 50);
+                    feedController.getUserPosts(villageMemberId, 50);
 
             assertThat(response.getBody().getData()).extracting(PostResponse::getId).contains(villagePost);
         }
@@ -423,7 +438,7 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
 
             setAuthentication(USER_CHILD_ORG_MEMBER);
             ResponseEntity<ApiResponse<List<PostResponse>>> response =
-                    feedController.getUserPosts(USER_POST_OWNER, 50);
+                    feedController.getUserPosts(postOwnerId, 50);
 
             List<Long> ids = response.getBody().getData().stream().map(PostResponse::getId).toList();
             assertThat(ids).contains(delivered);
@@ -480,7 +495,7 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
                     "配信投稿への返信", null, (Long) null, null, null,
                     parentPostId, null, null, null, null), USER_CHILD_ORG_MEMBER);
 
-            setAuthentication(USER_OUTSIDER);
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> postController.getPost(reply.getId()))
                     .isInstanceOf(BusinessException.class)
@@ -627,11 +642,11 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("認AC-25 ミュート中スコープの投稿も getPost では 200 で取得できる")
         void mutedScopePost_isStillReachable() {
-            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
+            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
             muteRepository.save(UserMuteEntity.builder()
-                    .userId(USER_TEAM_A_MEMBER).mutedType("TEAM").mutedId(TEAM_A).build());
+                    .userId(teamAMemberId).mutedType("TEAM").mutedId(TEAM_A).build());
 
-            setAuthentication(USER_TEAM_A_MEMBER);
+            setAuthentication(teamAMemberId);
             ResponseEntity<ApiResponse<PostDetailResponse>> response = postController.getPost(postId);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -641,17 +656,17 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("認AC-26 自分のミュートは他人のフィードに影響しない")
         void myMute_doesNotAffectOthersFeed() {
-            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            // USER_ORG_A_MEMBER も TEAM_A に所属させ、USER_TEAM_A_MEMBER だけが TEAM_A をミュートする
-            membershipRepository.save(membership(USER_ORG_A_MEMBER, ScopeType.TEAM, TEAM_A));
+            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            // orgAMemberId も TEAM_A に所属させ、teamAMemberId だけが TEAM_A をミュートする
+            membershipRepository.save(membership(orgAMemberId, ScopeType.TEAM, TEAM_A));
             muteRepository.save(UserMuteEntity.builder()
-                    .userId(USER_TEAM_A_MEMBER).mutedType("TEAM").mutedId(TEAM_A).build());
+                    .userId(teamAMemberId).mutedType("TEAM").mutedId(TEAM_A).build());
 
-            setAuthentication(USER_TEAM_A_MEMBER);
+            setAuthentication(teamAMemberId);
             assertThat(feedController.getMyFeed(null, 50).getBody().getData().getPosts())
                     .extracting(PostResponse::getId).doesNotContain(postId);
 
-            setAuthentication(USER_ORG_A_MEMBER);
+            setAuthentication(orgAMemberId);
             assertThat(feedController.getMyFeed(null, 50).getBody().getData().getPosts())
                     .extracting(PostResponse::getId).contains(postId);
         }
@@ -714,12 +729,12 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
                 "USER", null, null, null, null, null, null, null, null, deliveryScope);
     }
 
-    /** 組織スコープ投稿を配信範囲付きで作る（投稿者は USER_POST_OWNER）。 */
+    /** 組織スコープ投稿を配信範囲付きで作る（投稿者は postOwnerId）。 */
     private Long saveDeliveryPost(Long orgId, PostDeliveryScope deliveryScope) {
         return postRepository.save(TimelinePostEntity.builder()
                 .scopeType(PostScopeType.ORGANIZATION)
                 .scopeId(orgId)
-                .userId(USER_POST_OWNER)
+                .userId(postOwnerId)
                 .content("delivery-" + orgId + "-" + deliveryScope)
                 .status(PostStatus.PUBLISHED)
                 .deliveryScope(deliveryScope)
@@ -737,7 +752,7 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("非メンバーのORGANIZATIONピン留め取得は403（COMMON_002）")
         void 非メンバーのORGピン留め取得は403() {
-            setAuthentication(USER_OUTSIDER);
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> feedController.getPinnedPosts("ORGANIZATION", ORG_A))
                     .isInstanceOf(BusinessException.class)
@@ -751,13 +766,13 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
             TimelinePostEntity pinned = postRepository.save(TimelinePostEntity.builder()
                     .scopeType(PostScopeType.ORGANIZATION)
                     .scopeId(ORG_A)
-                    .userId(USER_ORG_A_MEMBER)
+                    .userId(orgAMemberId)
                     .content("ピン留め投稿")
                     .status(PostStatus.PUBLISHED)
                     .isPinned(true)
                     .build());
 
-            setAuthentication(USER_ORG_A_MEMBER);
+            setAuthentication(orgAMemberId);
             ResponseEntity<ApiResponse<List<PostResponse>>> response =
                     feedController.getPinnedPosts("ORGANIZATION", ORG_A);
 
@@ -778,8 +793,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("[BOLA] TEAMスコープ投稿を非メンバーが取得すると404（POST_NOT_FOUND）")
         void TEAMスコープ投稿を非メンバーが取得すると404() {
-            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            setAuthentication(USER_OUTSIDER);
+            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> postController.getPost(postId))
                     .isInstanceOf(BusinessException.class)
@@ -790,8 +805,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当メンバーはTEAMスコープ投稿詳細を取得できる")
         void 正当メンバーはTEAMスコープ投稿詳細を取得できる() {
-            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER).getId();
-            setAuthentication(USER_TEAM_A_MEMBER);
+            Long postId = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId).getId();
+            setAuthentication(teamAMemberId);
 
             ResponseEntity<ApiResponse<PostDetailResponse>> response = postController.getPost(postId);
 
@@ -802,8 +817,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("[BOLA] PERSONALスコープ投稿を本人以外が取得すると404（POST_NOT_FOUND）")
         void PERSONALスコープ投稿を本人以外が取得すると404() {
-            Long postId = savePost(PostScopeType.PERSONAL, USER_POST_OWNER, null, USER_POST_OWNER).getId();
-            setAuthentication(USER_OUTSIDER);
+            Long postId = savePost(PostScopeType.PERSONAL, postOwnerId, null, postOwnerId).getId();
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> postController.getPost(postId))
                     .isInstanceOf(BusinessException.class)
@@ -814,8 +829,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("[BOLA] VILLAGEスコープ投稿を非村人が取得すると404（POST_NOT_FOUND）")
         void VILLAGEスコープ投稿を非村人が取得すると404() {
-            Long postId = savePost(PostScopeType.VILLAGE, 0L, villageId, USER_VILLAGE_MEMBER).getId();
-            setAuthentication(USER_OUTSIDER);
+            Long postId = savePost(PostScopeType.VILLAGE, 0L, villageId, villageMemberId).getId();
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> postController.getPost(postId))
                     .isInstanceOf(BusinessException.class)
@@ -826,8 +841,8 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("PUBLICスコープ投稿は誰でも取得できる")
         void PUBLICスコープ投稿は誰でも取得できる() {
-            Long postId = savePost(PostScopeType.PUBLIC, 0L, null, USER_TEAM_A_MEMBER).getId();
-            setAuthentication(USER_OUTSIDER);
+            Long postId = savePost(PostScopeType.PUBLIC, 0L, null, teamAMemberId).getId();
+            setAuthentication(outsiderId);
 
             ResponseEntity<ApiResponse<PostDetailResponse>> response = postController.getPost(postId);
 
@@ -837,7 +852,7 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("存在しない投稿IDは404（POST_NOT_FOUND、既存挙動の非回帰）")
         void 存在しない投稿は404() {
-            setAuthentication(USER_OUTSIDER);
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> postController.getPost(999_999_999L))
                     .isInstanceOf(BusinessException.class)
@@ -857,17 +872,17 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("[BOLA] 親投稿がTEAMスコープで非メンバーが取得すると404（POST_NOT_FOUND）")
         void 親投稿TEAMで非メンバーは404() {
-            TimelinePostEntity parent = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER);
+            TimelinePostEntity parent = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId);
             postRepository.save(TimelinePostEntity.builder()
                     .scopeType(PostScopeType.TEAM)
                     .scopeId(TEAM_A)
-                    .userId(USER_TEAM_A_MEMBER)
+                    .userId(teamAMemberId)
                     .parentId(parent.getId())
                     .content("返信")
                     .status(PostStatus.PUBLISHED)
                     .build());
 
-            setAuthentication(USER_OUTSIDER);
+            setAuthentication(outsiderId);
 
             assertThatThrownBy(() -> postController.getReplies(parent.getId(), null, 20))
                     .isInstanceOf(BusinessException.class)
@@ -878,17 +893,17 @@ class TimelineReadScopeContractIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("正当メンバーは親投稿がTEAMスコープでもリプライを取得できる")
         void 正当メンバーはTEAMリプライを取得できる() {
-            TimelinePostEntity parent = savePost(PostScopeType.TEAM, TEAM_A, null, USER_TEAM_A_MEMBER);
+            TimelinePostEntity parent = savePost(PostScopeType.TEAM, TEAM_A, null, teamAMemberId);
             Long replyId = postRepository.save(TimelinePostEntity.builder()
                     .scopeType(PostScopeType.TEAM)
                     .scopeId(TEAM_A)
-                    .userId(USER_TEAM_A_MEMBER)
+                    .userId(teamAMemberId)
                     .parentId(parent.getId())
                     .content("返信")
                     .status(PostStatus.PUBLISHED)
                     .build()).getId();
 
-            setAuthentication(USER_TEAM_A_MEMBER);
+            setAuthentication(teamAMemberId);
             ResponseEntity<TimelineFeedResponse> response =
                     postController.getReplies(parent.getId(), null, 20);
 

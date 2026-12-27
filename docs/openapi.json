@@ -15295,6 +15295,48 @@
         }
       }
     },
+    "/api/v1/system-admin/storage-plans/{id}": {
+      "put": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "ストレージプランの名前と容量の変更",
+        "operationId": "updateSystemAdminStoragePlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateStoragePlanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseStoragePlanAdminResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/system-admin/receipt-settings": {
       "get": {
         "tags": [
@@ -53056,6 +53098,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoinTossShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "共有成功",
@@ -54724,7 +54776,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "コンテンツをお知らせ化",
-        "description": "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
+        "description": "指定した source_type + source_id のコンテンツをチームのお知らせウィジェットに登録する。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。それ以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
         "operationId": "createAnnouncement",
         "parameters": [
           {
@@ -58237,6 +58289,37 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseWallpaperResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/template-wallpapers/upload-url": {
+      "post": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙画像のアップロードURL発行",
+        "operationId": "generateSystemAdminWallpaperUploadUrl",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WallpaperUploadUrlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "発行成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWallpaperUploadUrlResponse"
                 }
               }
             }
@@ -80450,7 +80533,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "コンテンツをお知らせ化（組織）",
-        "description": "指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人または ADMIN/DEPUTY_ADMIN のみ可。著者／ADMIN 以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
+        "description": "指定した source_type + source_id のコンテンツを組織のお知らせウィジェットに登録する。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。それ以外・元コンテンツの不在・非公開・他スコープ・個人ブログ／ソーシャルプロフィール投稿は区別せずすべて 404 ANNOUNCE_006 を返す（存在を悟らせない）。重複登録は作成資格がある者にだけ 409 ANNOUNCE_003 を返す。",
         "operationId": "createAnnouncement_2",
         "parameters": [
           {
@@ -104664,7 +104747,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "ピン留めトグル",
-        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN/DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
+        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
         "operationId": "togglePin_3",
         "parameters": [
           {
@@ -106263,6 +106346,71 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseTemplateResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/template-wallpapers/{id}": {
+      "delete": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙削除",
+        "operationId": "deleteWallpaper",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "削除成功"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "壁紙管理（SYSTEM_ADMIN）"
+        ],
+        "summary": "壁紙の公開状態切替",
+        "operationId": "updateWallpaperStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateWallpaperStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "切替成功",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseWallpaperResponse"
                 }
               }
             }
@@ -113534,7 +113682,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "ピン留めトグル（組織）",
-        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN/DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
+        "description": "お知らせのピン留め ON/OFF を切り替える。ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。ピン留め上限（5件）を超える場合は 409。",
         "operationId": "togglePin_4",
         "parameters": [
           {
@@ -128261,7 +128409,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseListBadgeResponse"
+                  "$ref": "#/components/schemas/ApiResponseListMyBadgeResponse"
                 }
               }
             }
@@ -133355,6 +133503,105 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiResponseListSystemLogFileResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-usage": {
+      "get": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "全スコープのストレージ使用状況",
+        "operationId": "getSystemAdminStorageUsage",
+        "parameters": [
+          {
+            "name": "scopeType",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ORGANIZATION",
+                "TEAM",
+                "PERSONAL"
+              ]
+            }
+          },
+          {
+            "name": "overOnly",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "USAGE_RATE",
+              "enum": [
+                "USAGE_RATE",
+                "USED_BYTES"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResponseSystemStorageUsageResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system-admin/storage-plans": {
+      "get": {
+        "tags": [
+          "システム管理 - ストレージプラン"
+        ],
+        "summary": "ストレージプラン一覧",
+        "operationId": "getPlans",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListStoragePlanAdminResponse"
                 }
               }
             }
@@ -154798,7 +155045,7 @@
           "ダッシュボード（管理者レンズサマリ）"
         ],
         "summary": "チーム 予約サマリ（管理者レンズ）",
-        "description": "ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す",
+        "description": "ADMIN/DEPUTY 向け。承認待ち(PENDING)件数と本日(JST)の有効予約(CONFIRMED/PENDING)件数を返す。予約を管理できない人（MANAGE_RESERVATIONS を持たない DEPUTY 等）には両方の件数を省く",
         "operationId": "getTeamReservationSummary",
         "parameters": [
           {
@@ -161190,7 +161437,7 @@
           "チームお知らせウィジェット"
         ],
         "summary": "お知らせ解除",
-        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人または ADMIN/DEPUTY_ADMIN のみ可。",
+        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。",
         "operationId": "deleteAnnouncement_1",
         "parameters": [
           {
@@ -161547,31 +161794,6 @@
         "responses": {
           "200": {
             "description": "OK"
-          }
-        }
-      }
-    },
-    "/api/v1/system-admin/template-wallpapers/{id}": {
-      "delete": {
-        "tags": [
-          "壁紙管理（SYSTEM_ADMIN）"
-        ],
-        "summary": "壁紙削除",
-        "operationId": "deleteWallpaper",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "削除成功"
           }
         }
       }
@@ -162894,7 +163116,7 @@
           "組織お知らせウィジェット"
         ],
         "summary": "お知らせ解除（組織）",
-        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人または ADMIN/DEPUTY_ADMIN のみ可。",
+        "description": "お知らせウィジェットからコンテンツを解除する（元コンテンツは残る）。著者本人、または ADMIN か MANAGE_CONTENT を持つ DEPUTY_ADMIN のみ可。",
         "operationId": "deleteAnnouncement_2",
         "parameters": [
           {
@@ -163810,12 +164032,20 @@
               "type": "string"
             }
           },
+          "failureCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "id": {
             "type": "integer",
             "format": "int64"
           },
           "isActive": {
             "type": "boolean"
+          },
+          "lastDeliveredAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"
@@ -164475,7 +164705,9 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           },
           "version": {
             "type": "integer",
@@ -164484,6 +164716,7 @@
         },
         "required": [
           "isSealRequired",
+          "steps",
           "version"
         ]
       },
@@ -164660,6 +164893,9 @@
       "ApproverResponse": {
         "type": "object",
         "properties": {
+          "approverDisplayName": {
+            "type": "string"
+          },
           "approverUserId": {
             "type": "integer",
             "format": "int64"
@@ -164695,6 +164931,9 @@
       "RequestStepResponse": {
         "type": "object",
         "properties": {
+          "approvalType": {
+            "type": "string"
+          },
           "approvers": {
             "type": "array",
             "items": {
@@ -164743,6 +164982,9 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "isSealRequired": {
+            "type": "boolean"
           },
           "requestedAt": {
             "type": "string",
@@ -165310,7 +165552,7 @@
               "null"
             ],
             "format": "int64",
-            "description": "投稿者のユーザー ID。お知らせの本文プレビューでは退会者の場合 null"
+            "description": "投稿者のユーザー ID。退会した作者やシステム投稿では null"
           }
         },
         "required": [
@@ -165459,7 +165701,10 @@
             "$ref": "#/components/schemas/ReplyAuthorResponse"
           },
           "authorId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "body": {
@@ -169488,6 +169733,9 @@
           "isReactionEnabled": {
             "type": "boolean"
           },
+          "memberName": {
+            "type": "string"
+          },
           "memberUserId": {
             "type": "integer",
             "format": "int64"
@@ -171603,8 +171851,7 @@
             "minLength": 0
           },
           "channelAccessToken": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "channelId": {
             "type": "string",
@@ -171612,16 +171859,10 @@
             "minLength": 0
           },
           "channelSecret": {
-            "type": "string",
-            "minLength": 1
+            "type": "string"
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -171671,7 +171912,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "webhookSecret": {
+          "webhookUrl": {
             "type": "string"
           }
         }
@@ -176128,6 +176369,80 @@
           }
         }
       },
+      "UpdateStoragePlanRequest": {
+        "type": "object",
+        "properties": {
+          "expectedIncludedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedName": {
+            "type": "string"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64",
+            "maximum": 1125899906842624,
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 0,
+            "pattern": "(?Us).*\\S.*"
+          }
+        },
+        "required": [
+          "expectedIncludedBytes",
+          "expectedName",
+          "includedBytes",
+          "name"
+        ]
+      },
+      "ApiResponseStoragePlanAdminResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/StoragePlanAdminResponse"
+          }
+        }
+      },
+      "StoragePlanAdminResponse": {
+        "type": "object",
+        "description": "運営向けストレージプラン",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopeLevel": {
+            "type": "string",
+            "enum": [
+              "ORGANIZATION",
+              "TEAM",
+              "PERSONAL"
+            ]
+          },
+          "sortOrder": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "UpdateIssuerSettingsRequest": {
         "type": "object",
         "properties": {
@@ -180575,11 +180890,14 @@
         "type": "object",
         "properties": {
           "considerationMemo": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 0
           },
           "contactResult": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "MET|NO_RESPONSE|MAILBOX_ABNORMAL|METER_ABNORMAL|NEIGHBOR_INFO|REFUSED|OTHER"
           },
           "nextVisitRecommendedAt": {
             "type": "string",
@@ -185757,11 +186075,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TemplateStepRequest"
-            }
+            },
+            "maxItems": 3,
+            "minItems": 1
           }
         },
         "required": [
-          "isSealRequired"
+          "isSealRequired",
+          "steps"
         ]
       },
       "CreateWorkflowRequestRequest": {
@@ -191289,18 +191610,27 @@
         "type": "object",
         "properties": {
           "postedAsId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "postedAsType": {
             "type": "string"
           },
           "socialProfileId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           },
           "userId": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           }
         }
@@ -191485,7 +191815,10 @@
             "type": "string"
           },
           "id": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64"
           }
         }
@@ -199472,11 +199805,6 @@
           },
           "notificationEnabled": {
             "type": "boolean"
-          },
-          "webhookSecret": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 0
           }
         }
       },
@@ -201605,6 +201933,18 @@
             "type": "boolean"
           }
         }
+      },
+      "CoinTossShareRequest": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "channelId"
+        ]
       },
       "CreateDocumentRequest": {
         "type": "object",
@@ -205506,6 +205846,45 @@
             "type": "string"
           },
           "thumbnailUrl": {
+            "type": "string"
+          }
+        }
+      },
+      "WallpaperUploadUrlRequest": {
+        "type": "object",
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fileSize": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "required": [
+          "fileSize"
+        ]
+      },
+      "ApiResponseWallpaperUploadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WallpaperUploadUrlResponse"
+          }
+        }
+      },
+      "WallpaperUploadUrlResponse": {
+        "type": "object",
+        "properties": {
+          "expiresIn": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "r2Key": {
+            "type": "string"
+          },
+          "uploadUrl": {
             "type": "string"
           }
         }
@@ -210486,8 +210865,12 @@
             "type": "string"
           },
           "userId": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "退会した作者は null"
           }
         }
       },
@@ -210496,7 +210879,7 @@
         "properties": {
           "author": {
             "$ref": "#/components/schemas/CommentAuthorResponse",
-            "description": "投稿者。削除済み・退会/匿名化済みユーザーは null"
+            "description": "投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null"
           },
           "body": {
             "type": "string",
@@ -210609,6 +210992,21 @@
           }
         }
       },
+      "MySafetyResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
       "SafetyCheckResponse": {
         "type": "object",
         "properties": {
@@ -210638,9 +211036,16 @@
           "message": {
             "type": "string"
           },
+          "myResponse": {
+            "$ref": "#/components/schemas/MySafetyResponse"
+          },
           "reminderIntervalMinutes": {
             "type": "integer",
             "format": "int32"
+          },
+          "respondedCount": {
+            "type": "integer",
+            "format": "int64"
           },
           "scopeId": {
             "type": "integer",
@@ -211155,7 +211560,7 @@
         "properties": {
           "authorDisplayName": {
             "type": "string",
-            "description": "投稿者の表示名（退会者は「退会済みユーザー」）"
+            "description": "投稿者の表示名（退会者は閲覧言語に応じた匿名表示）"
           },
           "commentId": {
             "type": "string",
@@ -214269,20 +214674,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "consentCovenantId": {
-            "type": "string",
-            "format": "uuid"
-          },
           "considerationMemo": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 0
           },
           "contactResult": {
             "type": "string",
-            "minLength": 1
-          },
-          "dwellingUnitId": {
-            "type": "integer",
-            "format": "int64"
+            "minLength": 1,
+            "pattern": "MET|NO_RESPONSE|MAILBOX_ABNORMAL|METER_ABNORMAL|NEIGHBOR_INFO|REFUSED|OTHER"
           },
           "nextVisitRecommendedAt": {
             "type": "string",
@@ -214292,26 +214692,15 @@
             "type": "integer",
             "format": "int64"
           },
-          "subjectUserId": {
-            "type": "integer",
-            "format": "int64"
-          },
           "visitedAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "visitorUserId": {
-            "type": "integer",
-            "format": "int64"
           }
         },
         "required": [
           "committeeId",
-          "dwellingUnitId",
           "residentRegistryId",
-          "subjectUserId",
-          "visitedAt",
-          "visitorUserId"
+          "visitedAt"
         ]
       },
       "CreateAnnualReviewRequest": {
@@ -226879,20 +227268,24 @@
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
           },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
+          },
           "scopeType": {
             "type": "string"
           }
-        }
+        },
+        "required": [
+          "scopePermission"
+        ]
       },
       "ApiKeyIssuedResponse": {
         "type": "object",
@@ -226912,17 +227305,18 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
           },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "name": {
             "type": "string"
-          },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           },
           "rawKey": {
             "type": "string"
@@ -226930,6 +227324,13 @@
           "scopeId": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
           },
           "scopeType": {
             "type": "string"
@@ -230340,6 +230741,17 @@
             "minLength": 1
           }
         }
+      },
+      "UpdateWallpaperStatusRequest": {
+        "type": "object",
+        "properties": {
+          "isActive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isActive"
+        ]
       },
       "SecurityIncidentUpdateRequest": {
         "type": "object",
@@ -237685,6 +238097,10 @@
           },
           "stats": {
             "$ref": "#/components/schemas/PostStatsDto"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PostUserDto",
+            "description": "退会した作者の匿名表示。通常の詳細には含めない"
           }
         }
       },
@@ -240315,10 +240731,17 @@
               "$ref": "#/components/schemas/RankingEntry"
             }
           },
+          "recordCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "targetValue": {
             "type": "number"
           },
           "teamAvg": {
+            "type": "number"
+          },
+          "teamBest": {
             "type": "number"
           },
           "teamTotal": {
@@ -242127,6 +242550,10 @@
       "PointSummaryResponse": {
         "type": "object",
         "properties": {
+          "badgeCount": {
+            "type": "integer",
+            "format": "int32"
+          },
           "monthlyPoints": {
             "type": "integer",
             "format": "int32"
@@ -242226,6 +242653,77 @@
             "items": {
               "$ref": "#/components/schemas/BadgeResponse"
             }
+          }
+        }
+      },
+      "ApiResponseListMyBadgeResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyBadgeResponse"
+            }
+          }
+        }
+      },
+      "MyBadgeResponse": {
+        "type": "object",
+        "properties": {
+          "badgeType": {
+            "type": "string",
+            "enum": [
+              "STANDARD",
+              "MILESTONE",
+              "SPECIAL"
+            ]
+          },
+          "conditionPeriod": {
+            "type": "string"
+          },
+          "conditionType": {
+            "type": "string",
+            "enum": [
+              "ATTENDANCE_RATE",
+              "MONTHLY_RANK",
+              "CUMULATIVE_COUNT",
+              "CONSECUTIVE_DAYS",
+              "MANUAL"
+            ]
+          },
+          "conditionValue": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "earnedOn": {
+            "type": "string",
+            "format": "date"
+          },
+          "iconEmoji": {
+            "type": "string"
+          },
+          "iconKey": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "isRepeatable": {
+            "type": "boolean"
+          },
+          "isSystem": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -246199,6 +246697,9 @@
           "canGrantAdminOnlyPermissions": {
             "type": "boolean"
           },
+          "canManageReservations": {
+            "type": "boolean"
+          },
           "permissions": {
             "type": "array",
             "items": {
@@ -247225,6 +247726,75 @@
           },
           "type": {
             "type": "string"
+          }
+        }
+      },
+      "PagedResponseSystemStorageUsageResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SystemStorageUsageResponse"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "SystemStorageUsageResponse": {
+        "type": "object",
+        "description": "運営向けストレージ使用量",
+        "properties": {
+          "fileCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "includedBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "planId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "planName": {
+            "type": "string"
+          },
+          "scopeId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scopeName": {
+            "type": "string"
+          },
+          "scopeType": {
+            "type": "string",
+            "enum": [
+              "PERSONAL",
+              "TEAM",
+              "ORGANIZATION"
+            ]
+          },
+          "usagePercent": {
+            "type": "number",
+            "format": "double"
+          },
+          "usedBytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ApiResponseListStoragePlanAdminResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoragePlanAdminResponse"
+            }
           }
         }
       },
@@ -253322,6 +253892,9 @@
       "UnrespondedUserResponse": {
         "type": "object",
         "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
           "displayName": {
             "type": "string"
           },
@@ -253336,6 +253909,51 @@
         "properties": {
           "data": {
             "$ref": "#/components/schemas/SafetyCheckResultsResponse"
+          }
+        }
+      },
+      "SafetyCheckResultItemResponse": {
+        "type": "object",
+        "properties": {
+          "avatarUrl": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "gpsLatitude": {
+            "type": "number"
+          },
+          "gpsLongitude": {
+            "type": "number"
+          },
+          "gpsShared": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          },
+          "messageSource": {
+            "type": "string"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "safetyCheckId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -253357,7 +253975,7 @@
           "responses": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/SafetyResponseResponse"
+              "$ref": "#/components/schemas/SafetyCheckResultItemResponse"
             }
           },
           "safeCount": {
@@ -264365,11 +264983,13 @@
         "properties": {
           "pending_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "承認待ち件数（status\u003dPENDING）。予約を管理できない人には省略する（CMP-261225-0240）"
           },
           "today_count": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "本日の予約数（本日 JST に予約された CONFIRMED/PENDING）。予約を管理できない人には省略する（CMP-261225-0240）"
           }
         }
       },
@@ -268424,21 +269044,29 @@
             "type": "integer",
             "format": "int64"
           },
+          "isActive": {
+            "type": "boolean"
+          },
           "keyPrefix": {
             "type": "string"
+          },
+          "lastUsedAt": {
+            "type": "string",
+            "format": "date-time"
           },
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "scopeId": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopePermission": {
+            "type": "string",
+            "enum": [
+              "READ_ONLY",
+              "READ_WRITE"
+            ]
           },
           "scopeType": {
             "type": "string"

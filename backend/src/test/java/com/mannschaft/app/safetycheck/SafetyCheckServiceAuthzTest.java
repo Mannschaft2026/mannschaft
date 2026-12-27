@@ -3,12 +3,14 @@ package com.mannschaft.app.safetycheck;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
-import com.mannschaft.app.role.repository.UserRoleRepository;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.safetycheck.dto.CreateSafetyCheckRequest;
 import com.mannschaft.app.safetycheck.entity.SafetyCheckEntity;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyCheckTemplateRepository;
 import com.mannschaft.app.safetycheck.repository.SafetyResponseRepository;
+import com.mannschaft.app.safetycheck.service.SafetyCheckAudienceResolver;
+import com.mannschaft.app.safetycheck.service.SafetyCheckProfileAssembler;
 import com.mannschaft.app.safetycheck.service.SafetyCheckService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -52,10 +54,16 @@ class SafetyCheckServiceAuthzTest {
     private SafetyCheckMapper mapper;
 
     @Mock
-    private UserRoleRepository userRoleRepository;
+    private AccessControlService accessControlService;
 
     @Mock
-    private AccessControlService accessControlService;
+    private ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock
+    private SafetyCheckAudienceResolver audienceResolver;
+
+    @Mock
+    private SafetyCheckProfileAssembler profileAssembler;
 
     /**
      * Issue #2834 / CMP-056 第1群ロットA: サービスは通知を直接作らずイベントを publish するだけになった。
@@ -115,7 +123,7 @@ class SafetyCheckServiceAuthzTest {
         void クローズ_非ADMIN_403() {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkAdminOrAbove(NON_MEMBER_USER_ID, SCOPE_ID, "TEAM");
 
@@ -138,7 +146,7 @@ class SafetyCheckServiceAuthzTest {
         void リマインド送信_非ADMIN_403() {
             // Given
             SafetyCheckEntity entity = createActiveCheck();
-            given(safetyCheckRepository.findById(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
+            given(safetyCheckRepository.findByIdForUpdate(SAFETY_CHECK_ID)).willReturn(Optional.of(entity));
             willThrow(new BusinessException(CommonErrorCode.COMMON_002))
                     .given(accessControlService).checkAdminOrAbove(NON_MEMBER_USER_ID, SCOPE_ID, "TEAM");
 
