@@ -156,6 +156,9 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     @AfterEach
     void clearAuth() {
         SecurityContextHolder.clearContext();
+        if (teamId != null) {
+            jdbc.update("DELETE FROM scope_lifecycle_locks WHERE scope_kind = 'TEAM' AND scope_id = ?", teamId);
+        }
     }
 
     /** シフト・スロット・割当・消化・Todo・変更依頼の一式を張る。 */
@@ -432,7 +435,7 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
     void ロールバックしたら消化は取り消されない() {
         setAuth(actorId);
         assertThatThrownBy(() -> transactionTemplate.execute(tx -> {
-            shiftScheduleService.transitionStatus(scheduleId, "ARCHIVED", actorId);
+            shiftScheduleService.transitionStatus(scheduleId, "ARCHIVED", actorId, teamId, 0L);
             throw new IllegalStateException("CMP-260909-1445: 業務側の失敗を模す");
         })).isInstanceOf(IllegalStateException.class);
 
@@ -456,12 +459,12 @@ class ShiftManualArchiveConsumptionCancelIT extends AbstractMySqlIntegrationTest
 
     private void transition(String status) {
         setAuth(actorId);
-        shiftScheduleService.transitionStatus(scheduleId, status, actorId);
+        shiftScheduleService.transitionStatus(scheduleId, status, actorId, teamId, 0L);
     }
 
     private void delete() {
         setAuth(actorId);
-        shiftScheduleService.deleteSchedule(scheduleId, actorId);
+        shiftScheduleService.deleteSchedule(scheduleId, actorId, teamId, 0L);
     }
 
     private void setAuth(Long userId) {
