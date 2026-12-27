@@ -181,7 +181,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("越境（非メンバー）の拒否は不在と完全一致する")
-    class CrossScopeConcealment {
+    class CrossScopeConcealment extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-1: 非メンバーが被害チームの実在資格をGETすると、同じ利用者の不在ID応答と完全一致（404/SKILL_002）")
@@ -248,7 +248,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("同一チーム内の権限判定")
-    class SameScopeAuthorization {
+    class SameScopeAuthorization extends CommittedParentCleanup {
 
         @ParameterizedTest(name = "AC-5: 同チーム一般メンバー（本人でない）の{0}は403 COMMON_002")
         @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
@@ -370,7 +370,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("親チーム・資格・証明書の不在")
-    class ParentAndResourceAbsence {
+    class ParentAndResourceAbsence extends CommittedParentCleanup {
 
         @ParameterizedTest(name = "AC-10: 親チーム論理削除済みなら {0} は本人・SYSTEM_ADMIN・ADMIN とも404 SKILL_002")
         @ValueSource(strings = {"GET", "PUT", "DELETE", "CERTIFICATE"})
@@ -441,7 +441,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("AC-12: 資格登録のカテゴリ・スコープ突合")
-    class RegisterCategoryScope {
+    class RegisterCategoryScope extends CommittedParentCleanup {
 
         @Test
         @DisplayName("AC-12: 他チームのカテゴリを指定すると404 SKILL_001、資格未保存・登録イベント未発行")
@@ -508,7 +508,7 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
 
     @Nested
     @DisplayName("AC-13: 対象外エンドポイントは非メンバー・権限不足とも従来どおり 403 COMMON_002")
-    class UnchangedEntryGuardEndpoints {
+    class UnchangedEntryGuardEndpoints extends CommittedParentCleanup {
 
         @ParameterizedTest(name = "AC-13: 非メンバーの{0}は403 COMMON_002（不在化しない）")
         @ValueSource(strings = {
@@ -747,6 +747,14 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
         return tx;
     }
 
+    // Spring は @Nested の判定で、外側の @AfterTransaction を自動継承しない。
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanupAfterNestedTest() {
+            cleanupCommittedParents();
+        }
+    }
+
     @AfterTransaction
     void cleanupCommittedParents() {
         SecurityContextHolder.clearContext();
@@ -762,7 +770,8 @@ class MemberSkillAccessConcealmentContractIT extends AbstractMySqlIntegrationTes
         }
     }
 
-    private Long insertCommittedTeam(String name) {
+    private Long insertCommittedTeam(String label) {
+        String name = label + "-" + java.util.UUID.randomUUID();
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "

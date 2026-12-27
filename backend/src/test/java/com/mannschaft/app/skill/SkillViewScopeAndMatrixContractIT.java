@@ -187,7 +187,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC1: search・skill-matrix・export は ADMIN・SYSTEM_ADMIN・MANAGE_MEMBER を持つ DEPUTY_ADMIN だけ")
-    class ManagerEndpoints {
+    class ManagerEndpoints extends CommittedParentCleanup {
 
         @Test
         @DisplayName("B-AC1: ADMIN は search 200・skill-matrix 200・export 202")
@@ -264,7 +264,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC2: me・登録・upload-url・skill-categories は MEMBER 以上（SUPPORTER・GUEST・非メンバーは 403）")
-    class MemberEndpoints {
+    class MemberEndpoints extends CommittedParentCleanup {
 
         @Test
         @DisplayName("B-AC2: ADMIN は me 200・登録 201・upload-url 200・skill-categories 200")
@@ -354,7 +354,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC3〜B-AC6: スキルマトリクス")
-    class Matrix {
+    class Matrix extends CommittedParentCleanup {
 
         @Test
         @DisplayName("B-AC3: 行は在籍メンバー（ADMIN・DEPUTY_ADMIN・MEMBER）全員。SUPPORTER・GUEST・脱退者・他チームは出ない")
@@ -500,7 +500,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC7: 検索APIの各要素に hasCertificate")
-    class SearchHasCertificate {
+    class SearchHasCertificate extends CommittedParentCleanup {
 
         @Test
         @DisplayName("B-AC7: 証明書キーあり → hasCertificate=true")
@@ -554,7 +554,7 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("B-AC8: 資格番号は検索結果・マトリクスに含めない")
-    class CredentialNumberHidden {
+    class CredentialNumberHidden extends CommittedParentCleanup {
 
         private Long saveSkillWithCredentialNumber() {
             MemberSkillEntity saved = memberSkillRepository.save(MemberSkillEntity.builder()
@@ -829,6 +829,14 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
         return tx;
     }
 
+    // Spring は @Nested の判定で、外側の @AfterTransaction を自動継承しない。
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanupAfterNestedTest() {
+            cleanupCommittedParents();
+        }
+    }
+
     @AfterTransaction
     void cleanupCommittedParents() {
         SecurityContextHolder.clearContext();
@@ -844,7 +852,8 @@ class SkillViewScopeAndMatrixContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    private Long insertCommittedTeam(String name) {
+    private Long insertCommittedTeam(String label) {
+        String name = label + "-" + java.util.UUID.randomUUID();
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "

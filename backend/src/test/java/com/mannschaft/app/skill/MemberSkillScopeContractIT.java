@@ -154,7 +154,7 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("1. GET /teams/{teamId}/skills/{id}（詳細取得）")
-    class GetSkill {
+    class GetSkill extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非権限: 同一チームの本人でもADMINでもない第三者は403（COMMON_002・所属者には存在が既知のため秘匿しない）")
@@ -197,7 +197,7 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("2. PUT /teams/{teamId}/skills/{id}（更新）")
-    class UpdateSkill {
+    class UpdateSkill extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非権限: 同一チームの第三者は403（COMMON_002）")
@@ -245,7 +245,7 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("3. DELETE /teams/{teamId}/skills/{id}（論理削除）")
-    class DeleteSkill {
+    class DeleteSkill extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非権限: 同一チームの第三者は403（COMMON_002）")
@@ -280,7 +280,7 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("4. PATCH /teams/{teamId}/skills/{id}/verify（承認）")
-    class VerifySkill {
+    class VerifySkill extends CommittedParentCleanup {
 
         @Test
         @DisplayName("非ADMIN: 本人であってもADMINでなければ403（COMMON_002・Controller入口ガード）")
@@ -318,7 +318,7 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @Nested
     @DisplayName("5. 不在と越境が同一応答であること（存在オラクル是正の検証）")
-    class NotFoundAndCrossScopeRespondIdentically {
+    class NotFoundAndCrossScopeRespondIdentically extends CommittedParentCleanup {
 
         private static final Long NON_EXISTENT_SKILL_ID = 999_999_999L;
 
@@ -594,6 +594,14 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
         return tx;
     }
 
+    // Spring は @Nested の判定で、外側の @AfterTransaction を自動継承しない。
+    abstract class CommittedParentCleanup {
+        @AfterTransaction
+        void cleanupAfterNestedTest() {
+            cleanupCommittedParents();
+        }
+    }
+
     @AfterTransaction
     void cleanupCommittedParents() {
         SecurityContextHolder.clearContext();
@@ -609,7 +617,8 @@ class MemberSkillScopeContractIT extends AbstractMySqlIntegrationTest {
         }
     }
 
-    private Long insertCommittedTeam(String name) {
+    private Long insertCommittedTeam(String label) {
+        String name = label + "-" + java.util.UUID.randomUUID();
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
