@@ -50,7 +50,7 @@ jobs:
 
       # 夜間実行は PR ビルドが育てたキャッシュを消費するだけにする（backend-nightly-full と同じ）
       - name: Set up Gradle（依存＋ビルドキャッシュ）
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
           gradle-home-cache-includes: |
