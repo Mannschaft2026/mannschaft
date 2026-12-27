@@ -34,13 +34,15 @@ public class DwellingUnitService {
     private final AccessControlService accessControlService;
 
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final OwnUnitAccessGuard ownUnitAccessGuard;
 
     /**
      * チームの居室一覧を取得する。
-     * 認可: 指定チームのメンバーのみ閲覧可能。
+     * 認可: 指定チームの ADMIN/DEPUTY_ADMIN のみ閲覧可能。
      */
     public Page<DwellingUnitResponse> listByTeam(Long actorUserId, Long teamId, Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(actorUserId, teamId, "TEAM");
         return dwellingUnitRepository
                 .findByScopeTypeAndTeamIdOrderByUnitNumberAsc("TEAM", teamId, pageable)
                 .map(residentMapper::toDwellingUnitResponse);
@@ -48,10 +50,11 @@ public class DwellingUnitService {
 
     /**
      * 組織の居室一覧を取得する。
-     * 認可: 指定組織のメンバーのみ閲覧可能。
+     * 認可: 指定組織の ADMIN/DEPUTY_ADMIN のみ閲覧可能。
      */
     public Page<DwellingUnitResponse> listByOrganization(Long actorUserId, Long orgId, Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
+        scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(actorUserId, orgId, "ORGANIZATION");
         return dwellingUnitRepository
                 .findByScopeTypeAndOrganizationIdOrderByUnitNumberAsc("ORGANIZATION", orgId, pageable)
                 .map(residentMapper::toDwellingUnitResponse);
@@ -109,24 +112,34 @@ public class DwellingUnitService {
 
     /**
      * チームの居室詳細を取得する。
-     * 認可: 指定チームのメンバーのみ閲覧可能。
+     * 認可: 指定チームの ADMIN/DEPUTY_ADMIN は全項目、会員は自室だけ（備考は null）。他は 403。
      */
     public DwellingUnitResponse getByTeam(Long actorUserId, Long teamId, Long id) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         DwellingUnitEntity entity = dwellingUnitRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.DWELLING_UNIT_NOT_FOUND));
-        return residentMapper.toDwellingUnitResponse(entity);
+        return toVisibleResponse(actorUserId, teamId, "TEAM", entity);
     }
 
     /**
      * 組織の居室詳細を取得する。
-     * 認可: 指定組織のメンバーのみ閲覧可能。
+     * 認可: 指定組織の ADMIN/DEPUTY_ADMIN は全項目、会員は自室だけ（備考は null）。他は 403。
      */
     public DwellingUnitResponse getByOrganization(Long actorUserId, Long orgId, Long id) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         DwellingUnitEntity entity = dwellingUnitRepository.findByIdAndOrganizationId(id, orgId)
                 .orElseThrow(() -> new BusinessException(ResidentErrorCode.DWELLING_UNIT_NOT_FOUND));
-        return residentMapper.toDwellingUnitResponse(entity);
+        return toVisibleResponse(actorUserId, orgId, "ORGANIZATION", entity);
+    }
+
+    /** 在籍と居室のスコープを確かめた後の、役割の判定と項目の絞り込み（F09.1 §2「閲覧できる範囲」）。 */
+    private DwellingUnitResponse toVisibleResponse(Long actorUserId, Long scopeId, String scopeType,
+                                                   DwellingUnitEntity unit) {
+        if (scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, scopeId, scopeType)) {
+            return residentMapper.toDwellingUnitResponse(unit);
+        }
+        ownUnitAccessGuard.checkOwnUnit(actorUserId, scopeId, scopeType, unit.getId());
+        return residentMapper.toDwellingUnitResponseWithoutNotes(unit);
     }
 
     /**

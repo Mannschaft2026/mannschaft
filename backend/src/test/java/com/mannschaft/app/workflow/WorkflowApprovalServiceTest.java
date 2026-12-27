@@ -7,13 +7,11 @@ import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.entity.WorkflowRequestApproverEntity;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
 import com.mannschaft.app.workflow.entity.WorkflowRequestStepEntity;
-import com.mannschaft.app.workflow.entity.WorkflowTemplateEntity;
-import com.mannschaft.app.workflow.entity.WorkflowTemplateStepEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestApproverRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import com.mannschaft.app.workflow.repository.WorkflowRequestStepRepository;
-import com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository;
 import com.mannschaft.app.workflow.service.WorkflowApprovalService;
+import com.mannschaft.app.workflow.service.WorkflowRequestResponseAssembler;
 import com.mannschaft.app.workflow.service.WorkflowTemplateService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -50,13 +48,10 @@ class WorkflowApprovalServiceTest {
     private WorkflowRequestApproverRepository approverRepository;
 
     @Mock
-    private WorkflowTemplateStepRepository templateStepRepository;
-
-    @Mock
     private WorkflowTemplateService templateService;
 
     @Mock
-    private WorkflowMapper workflowMapper;
+    private WorkflowRequestResponseAssembler responseAssembler;
 
     @Mock
     private ScopeContentAccessGate scopeContentAccessGate;
@@ -92,11 +87,11 @@ class WorkflowApprovalServiceTest {
                     .templateId(TEMPLATE_ID).scopeType("TEAM").scopeId(1L)
                     .title("テスト").requestedBy(1L).build();
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
 
             // When & Then
-            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request))
+            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty()))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(WorkflowErrorCode.INVALID_STATUS_TRANSITION));
@@ -110,10 +105,10 @@ class WorkflowApprovalServiceTest {
 
             WorkflowRequestEntity entity = createInProgressRequest();
             WorkflowRequestStepEntity step = WorkflowRequestStepEntity.builder()
-                    .requestId(REQUEST_ID).stepOrder(1).build();
+                    .requestId(REQUEST_ID).stepOrder(1).approvalType(ApprovalType.ALL).build();
             step.startProgress();
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(step));
@@ -121,7 +116,7 @@ class WorkflowApprovalServiceTest {
                     .willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request))
+            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty()))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(WorkflowErrorCode.NOT_APPROVER));
@@ -135,13 +130,13 @@ class WorkflowApprovalServiceTest {
 
             WorkflowRequestEntity entity = createInProgressRequest();
             WorkflowRequestStepEntity step = WorkflowRequestStepEntity.builder()
-                    .requestId(REQUEST_ID).stepOrder(1).build();
+                    .requestId(REQUEST_ID).stepOrder(1).approvalType(ApprovalType.ALL).build();
             step.startProgress();
             WorkflowRequestApproverEntity approver = WorkflowRequestApproverEntity.builder()
                     .requestStepId(STEP_ID).approverUserId(USER_ID).build();
             approver.approve("OK", null);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(step));
@@ -149,7 +144,7 @@ class WorkflowApprovalServiceTest {
                     .willReturn(Optional.of(approver));
 
             // When & Then
-            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request))
+            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty()))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(WorkflowErrorCode.ALREADY_DECIDED));
@@ -163,24 +158,21 @@ class WorkflowApprovalServiceTest {
 
             WorkflowRequestEntity entity = createInProgressRequest();
             WorkflowRequestStepEntity step = WorkflowRequestStepEntity.builder()
-                    .requestId(REQUEST_ID).stepOrder(1).build();
+                    .requestId(REQUEST_ID).stepOrder(1).approvalType(ApprovalType.ALL).build();
             step.startProgress();
             WorkflowRequestApproverEntity approver = WorkflowRequestApproverEntity.builder()
                     .requestStepId(STEP_ID).approverUserId(USER_ID).build();
-            WorkflowTemplateEntity template = WorkflowTemplateEntity.builder()
-                    .scopeType("TEAM").scopeId(1L).name("承認フロー")
-                    .isSealRequired(true).createdBy(1L).build();
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(step));
             given(approverRepository.findByRequestStepIdAndApproverUserId(any(), any()))
                     .willReturn(Optional.of(approver));
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
+            given(templateService.isSealRequiredIncludingDeleted(TEMPLATE_ID)).willReturn(true);
 
             // When & Then
-            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request))
+            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty()))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(WorkflowErrorCode.SEAL_REQUIRED));
@@ -192,10 +184,10 @@ class WorkflowApprovalServiceTest {
             // Given
             ApprovalDecisionRequest request = new ApprovalDecisionRequest("APPROVED", null, null);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.empty());
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.empty());
 
             // When & Then
-            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request))
+            assertThatThrownBy(() -> workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty()))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(WorkflowErrorCode.REQUEST_NOT_FOUND));
@@ -209,41 +201,31 @@ class WorkflowApprovalServiceTest {
 
             WorkflowRequestEntity entity = createInProgressRequest();
             WorkflowRequestStepEntity step = WorkflowRequestStepEntity.builder()
-                    .requestId(REQUEST_ID).stepOrder(1).build();
+                    .requestId(REQUEST_ID).stepOrder(1).approvalType(ApprovalType.ALL).build();
             step.startProgress();
             WorkflowRequestApproverEntity approver = WorkflowRequestApproverEntity.builder()
                     .requestStepId(STEP_ID).approverUserId(USER_ID).build();
-            WorkflowTemplateEntity template = WorkflowTemplateEntity.builder()
-                    .scopeType("TEAM").scopeId(1L).name("承認フロー")
-                    .isSealRequired(false).createdBy(1L).build();
-            WorkflowTemplateStepEntity templateStep = WorkflowTemplateStepEntity.builder()
-                    .templateId(TEMPLATE_ID).stepOrder(1).name("ステップ1")
-                    .approvalType(ApprovalType.ALL).approverType(ApproverType.USER).build();
 
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     "TEAM", 1L, "休暇申請", "REJECTED", 1L, null, 1,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(step));
             given(approverRepository.findByRequestStepIdAndApproverUserId(any(), any()))
                     .willReturn(Optional.of(approver));
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
             given(approverRepository.save(any())).willReturn(approver);
-            given(templateStepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID))
-                    .willReturn(List.of(templateStep));
             given(approverRepository.countByRequestStepId(any())).willReturn(1L);
             given(approverRepository.countByRequestStepIdAndDecision(any(), eq(ApproverDecision.APPROVED))).willReturn(0L);
             given(approverRepository.countByRequestStepIdAndDecision(any(), eq(ApproverDecision.REJECTED))).willReturn(1L);
             given(requestStepRepository.save(any())).willReturn(step);
             given(requestRepository.save(entity)).willReturn(entity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
-            WorkflowRequestResponse result = workflowApprovalService.decide(REQUEST_ID, USER_ID, request);
+            WorkflowRequestResponse result = workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty());
 
             // Then
             assertThat(result.getStatus()).isEqualTo("REJECTED");
@@ -258,51 +240,40 @@ class WorkflowApprovalServiceTest {
 
             WorkflowRequestEntity entity = createInProgressRequest();
             WorkflowRequestStepEntity currentStep = WorkflowRequestStepEntity.builder()
-                    .requestId(REQUEST_ID).stepOrder(1).build();
+                    .requestId(REQUEST_ID).stepOrder(1).approvalType(ApprovalType.ALL).build();
             currentStep.startProgress();
             WorkflowRequestStepEntity nextStep = WorkflowRequestStepEntity.builder()
-                    .requestId(REQUEST_ID).stepOrder(2).build();
+                    .requestId(REQUEST_ID).stepOrder(2).approvalType(ApprovalType.ALL).build();
             WorkflowRequestApproverEntity approver = WorkflowRequestApproverEntity.builder()
                     .requestStepId(STEP_ID).approverUserId(USER_ID).build();
-            WorkflowTemplateEntity template = WorkflowTemplateEntity.builder()
-                    .scopeType("TEAM").scopeId(1L).name("承認フロー")
-                    .isSealRequired(false).createdBy(1L).build();
-            WorkflowTemplateStepEntity templateStep1 = WorkflowTemplateStepEntity.builder()
-                    .templateId(TEMPLATE_ID).stepOrder(1).name("ステップ1")
-                    .approvalType(ApprovalType.ALL).approverType(ApproverType.USER).build();
-            WorkflowTemplateStepEntity templateStep2 = WorkflowTemplateStepEntity.builder()
-                    .templateId(TEMPLATE_ID).stepOrder(2).name("ステップ2")
-                    .approvalType(ApprovalType.ALL).approverType(ApproverType.USER).build();
 
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     "TEAM", 1L, "休暇申請", "IN_PROGRESS", 1L, null, 2,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(currentStep));
             given(approverRepository.findByRequestStepIdAndApproverUserId(any(), any()))
                     .willReturn(Optional.of(approver));
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
             given(approverRepository.save(any())).willReturn(approver);
-            given(templateStepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID))
-                    .willReturn(List.of(templateStep1, templateStep2));
             given(approverRepository.countByRequestStepId(any())).willReturn(1L);
             given(approverRepository.countByRequestStepIdAndDecision(any(), eq(ApproverDecision.APPROVED))).willReturn(1L);
             given(approverRepository.countByRequestStepIdAndDecision(any(), eq(ApproverDecision.REJECTED))).willReturn(0L);
             given(requestStepRepository.save(any())).willReturn(nextStep);
-            given(requestStepRepository.findByRequestIdAndStepOrder(any(), eq(2)))
-                    .willReturn(Optional.of(nextStep));
             given(requestRepository.save(entity)).willReturn(entity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of(currentStep, nextStep));
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
-            WorkflowRequestResponse result = workflowApprovalService.decide(REQUEST_ID, USER_ID, request);
+            WorkflowRequestResponse result = workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty());
 
             // Then
             assertThat(result).isNotNull();
+            assertThat(entity.getStatus()).isEqualTo(WorkflowStatus.IN_PROGRESS);
+            assertThat(entity.getCurrentStepOrder()).isEqualTo(2);
+            assertThat(nextStep.getStatus()).isEqualTo(StepStatus.IN_PROGRESS);
         }
 
         @Test
@@ -313,42 +284,32 @@ class WorkflowApprovalServiceTest {
 
             WorkflowRequestEntity entity = createInProgressRequest();
             WorkflowRequestStepEntity currentStep = WorkflowRequestStepEntity.builder()
-                    .requestId(REQUEST_ID).stepOrder(1).build();
+                    .requestId(REQUEST_ID).stepOrder(1).approvalType(ApprovalType.ALL).build();
             currentStep.startProgress();
             WorkflowRequestApproverEntity approver = WorkflowRequestApproverEntity.builder()
                     .requestStepId(STEP_ID).approverUserId(USER_ID).build();
-            WorkflowTemplateEntity template = WorkflowTemplateEntity.builder()
-                    .scopeType("TEAM").scopeId(1L).name("承認フロー")
-                    .isSealRequired(false).createdBy(1L).build();
-            // 単一ステップのみ
-            WorkflowTemplateStepEntity templateStep = WorkflowTemplateStepEntity.builder()
-                    .templateId(TEMPLATE_ID).stepOrder(1).name("最終ステップ")
-                    .approvalType(ApprovalType.ALL).approverType(ApproverType.USER).build();
 
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     "TEAM", 1L, "休暇申請", "APPROVED", 1L, null, 1,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(currentStep));
             given(approverRepository.findByRequestStepIdAndApproverUserId(any(), any()))
                     .willReturn(Optional.of(approver));
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
             given(approverRepository.save(any())).willReturn(approver);
-            given(templateStepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID))
-                    .willReturn(List.of(templateStep));
             given(approverRepository.countByRequestStepId(any())).willReturn(1L);
             given(approverRepository.countByRequestStepIdAndDecision(any(), eq(ApproverDecision.APPROVED))).willReturn(1L);
             given(approverRepository.countByRequestStepIdAndDecision(any(), eq(ApproverDecision.REJECTED))).willReturn(0L);
             given(requestStepRepository.save(any())).willReturn(currentStep);
             given(requestRepository.save(entity)).willReturn(entity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of(currentStep));
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
-            workflowApprovalService.decide(REQUEST_ID, USER_ID, request);
+            workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty());
 
             // Then
             assertThat(entity.getStatus()).isEqualTo(WorkflowStatus.APPROVED);
@@ -362,31 +323,22 @@ class WorkflowApprovalServiceTest {
 
             WorkflowRequestEntity entity = createInProgressRequest();
             WorkflowRequestStepEntity currentStep = WorkflowRequestStepEntity.builder()
-                    .requestId(REQUEST_ID).stepOrder(1).build();
+                    .requestId(REQUEST_ID).stepOrder(1).approvalType(ApprovalType.ANY).build();
             currentStep.startProgress();
             WorkflowRequestApproverEntity approver = WorkflowRequestApproverEntity.builder()
                     .requestStepId(STEP_ID).approverUserId(USER_ID).build();
-            WorkflowTemplateEntity template = WorkflowTemplateEntity.builder()
-                    .scopeType("TEAM").scopeId(1L).name("承認フロー")
-                    .isSealRequired(false).createdBy(1L).build();
-            WorkflowTemplateStepEntity templateStep = WorkflowTemplateStepEntity.builder()
-                    .templateId(TEMPLATE_ID).stepOrder(1).name("任意承認")
-                    .approvalType(ApprovalType.ANY).approverType(ApproverType.USER).build();
 
             WorkflowRequestResponse response = new WorkflowRequestResponse(REQUEST_ID, TEMPLATE_ID,
                     "TEAM", 1L, "休暇申請", "APPROVED", 1L, null, 1,
-                    null, null, null, null, null, null, List.of());
+                    null, null, null, null, null, null, List.of(), false);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(entity));
+            given(requestRepository.findByIdForUpdate(REQUEST_ID)).willReturn(Optional.of(entity));
             given(scopeContentAccessGate.canAccessScopeContent(any(), any(), any())).willReturn(true);
             given(requestStepRepository.findByRequestIdAndStepOrder(REQUEST_ID, 1))
                     .willReturn(Optional.of(currentStep));
             given(approverRepository.findByRequestStepIdAndApproverUserId(any(), any()))
                     .willReturn(Optional.of(approver));
-            given(templateService.getTemplateEntity(TEMPLATE_ID)).willReturn(template);
             given(approverRepository.save(any())).willReturn(approver);
-            given(templateStepRepository.findByTemplateIdOrderByStepOrderAsc(TEMPLATE_ID))
-                    .willReturn(List.of(templateStep));
             given(approverRepository.countByRequestStepId(any())).willReturn(3L);
             // ANY mode: approvedCount > 0 → stepApproved
             given(approverRepository.countByRequestStepIdAndDecision(any(), eq(ApproverDecision.APPROVED)))
@@ -395,11 +347,11 @@ class WorkflowApprovalServiceTest {
                     .willReturn(0L);
             given(requestStepRepository.save(any())).willReturn(currentStep);
             given(requestRepository.save(entity)).willReturn(entity);
-            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of());
-            given(workflowMapper.toRequestDetailResponse(any(), any())).willReturn(response);
+            given(requestStepRepository.findByRequestIdOrderByStepOrderAsc(any())).willReturn(List.of(currentStep));
+            given(responseAssembler.assemble(any())).willReturn(response);
 
             // When
-            workflowApprovalService.decide(REQUEST_ID, USER_ID, request);
+            workflowApprovalService.decide(REQUEST_ID, USER_ID, request, Optional.empty());
 
             // Then: 最終ステップなので承認
             assertThat(entity.getStatus()).isEqualTo(WorkflowStatus.APPROVED);

@@ -1,7 +1,6 @@
 package com.mannschaft.app.workflow;
 
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
@@ -19,8 +18,8 @@ import com.mannschaft.app.workflow.dto.WorkflowAttachmentResponse;
 import com.mannschaft.app.workflow.entity.WorkflowRequestAttachmentEntity;
 import com.mannschaft.app.workflow.entity.WorkflowRequestEntity;
 import com.mannschaft.app.workflow.repository.WorkflowRequestAttachmentRepository;
-import com.mannschaft.app.workflow.repository.WorkflowRequestRepository;
 import com.mannschaft.app.workflow.service.WorkflowRequestAttachmentService;
+import com.mannschaft.app.workflow.service.WorkflowRequestAccessGuard;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -59,9 +58,6 @@ class WorkflowRequestAttachmentServiceTest {
     private WorkflowRequestAttachmentRepository attachmentRepository;
 
     @Mock
-    private WorkflowRequestRepository requestRepository;
-
-    @Mock
     private WorkflowMapper workflowMapper;
 
     @Mock
@@ -76,9 +72,8 @@ class WorkflowRequestAttachmentServiceTest {
     @Mock
     private DomainEventPublisher eventPublisher;
 
-    /** 親チーム上限の門（CMP-261124-0159 PR-W8）。未スタブは上限内（申請者本人は従来どおり参照できる）。 */
     @Mock
-    private ScopeContentAccessGate scopeContentAccessGate;
+    private WorkflowRequestAccessGuard requestAccessGuard;
 
     @InjectMocks
     private WorkflowRequestAttachmentService attachmentService;
@@ -114,7 +109,7 @@ class WorkflowRequestAttachmentServiceTest {
             ReflectionTestUtils.setField(denied, "id", 502L);
             WorkflowAttachmentResponse response = new WorkflowAttachmentResponse(
                     501L, REQUEST_ID, allowed.getFileKey(), "allowed.pdf", 10L, USER_ID, null);
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(requestEntity));
+            given(requestAccessGuard.findVisibleOrThrow(REQUEST_ID, USER_ID)).willReturn(requestEntity);
             given(attachmentRepository.findByRequestIdOrderByCreatedAtAsc(REQUEST_ID))
                     .willReturn(List.of(allowed, denied));
             given(storageAccessService.generateDownloadUrlsForList(any(), any()))
@@ -146,7 +141,7 @@ class WorkflowRequestAttachmentServiceTest {
             // Given
             WorkflowAttachmentPresignRequest req = new WorkflowAttachmentPresignRequest(
                     "application/pdf", 1024L);
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(requestEntity));
+            given(requestAccessGuard.findVisibleOrThrow(REQUEST_ID, USER_ID)).willReturn(requestEntity);
             given(r2StorageService.generateUploadUrl(anyString(), eq("application/pdf"), any(Duration.class)))
                     .willAnswer(invocation -> new PresignedUploadResult(
                             "https://r2.example.com/upload?sig=xyz",
@@ -173,7 +168,8 @@ class WorkflowRequestAttachmentServiceTest {
             // Given
             WorkflowAttachmentPresignRequest req = new WorkflowAttachmentPresignRequest(
                     "application/pdf", 1024L);
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.empty());
+            given(requestAccessGuard.findVisibleOrThrow(REQUEST_ID, USER_ID))
+                    .willThrow(new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND));
 
             // When & Then
             assertThatThrownBy(() -> attachmentService.presignUpload(REQUEST_ID, USER_ID, req))
@@ -188,7 +184,7 @@ class WorkflowRequestAttachmentServiceTest {
             // Given
             WorkflowAttachmentPresignRequest req = new WorkflowAttachmentPresignRequest(
                     "application/x-msdownload", 1024L);
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(requestEntity));
+            given(requestAccessGuard.findVisibleOrThrow(REQUEST_ID, USER_ID)).willReturn(requestEntity);
 
             // When & Then
             assertThatThrownBy(() -> attachmentService.presignUpload(REQUEST_ID, USER_ID, req))
@@ -217,7 +213,7 @@ class WorkflowRequestAttachmentServiceTest {
             WorkflowAttachmentResponse response = new WorkflowAttachmentResponse(
                     ATTACHMENT_ID, REQUEST_ID, fileKey, "領収書.pdf", 2048L, USER_ID, null);
 
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(requestEntity));
+            given(requestAccessGuard.findVisibleOrThrow(REQUEST_ID, USER_ID)).willReturn(requestEntity);
             given(attachmentRepository.save(any(WorkflowRequestAttachmentEntity.class))).willReturn(saved);
             given(workflowMapper.toAttachmentResponse(saved)).willReturn(response);
 
@@ -239,7 +235,7 @@ class WorkflowRequestAttachmentServiceTest {
             // Given
             WorkflowAttachmentRegisterRequest req = new WorkflowAttachmentRegisterRequest(
                     "workflow-attachments/999/abc.pdf", "領収書.pdf", 2048L);
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(requestEntity));
+            given(requestAccessGuard.findVisibleOrThrow(REQUEST_ID, USER_ID)).willReturn(requestEntity);
 
             // When & Then
             assertThatThrownBy(() -> attachmentService.registerAttachment(REQUEST_ID, USER_ID, req))
@@ -263,7 +259,7 @@ class WorkflowRequestAttachmentServiceTest {
                     .fileKey("workflow-attachments/" + REQUEST_ID + "/abc.pdf")
                     .originalFilename("a.pdf").fileSize(1L).build();
             ReflectionTestUtils.setField(entity, "id", ATTACHMENT_ID);
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(requestEntity));
+            given(requestAccessGuard.findVisibleOrThrow(REQUEST_ID, USER_ID)).willReturn(requestEntity);
             given(attachmentRepository.findByIdAndRequestId(ATTACHMENT_ID, REQUEST_ID))
                     .willReturn(Optional.of(entity));
 
@@ -284,7 +280,7 @@ class WorkflowRequestAttachmentServiceTest {
         @DisplayName("添付削除_存在しない_BusinessException")
         void 添付削除_存在しない_BusinessException() {
             // Given
-            given(requestRepository.findById(REQUEST_ID)).willReturn(Optional.of(requestEntity));
+            given(requestAccessGuard.findVisibleOrThrow(REQUEST_ID, USER_ID)).willReturn(requestEntity);
             given(attachmentRepository.findByIdAndRequestId(ATTACHMENT_ID, REQUEST_ID))
                     .willReturn(Optional.empty());
 

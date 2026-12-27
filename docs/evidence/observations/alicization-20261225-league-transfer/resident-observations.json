@@ -1,0 +1,197 @@
+{
+  "schemaVersion": 1,
+  "registrationSource": "アリシゼーションテスト",
+  "trusted": false,
+  "sourceHead": "d9a8ab12",
+  "campaign": "CMP-261224-1215",
+  "note": "verification は殿の裏取り結果。confirmed-* だけが実証済みで、observed-unverified は気づきのまま。画像は使い捨ての検証環境のもので、コミットしない。ID は登録時に付与。累積 overlay とボードへの取り込みは未実施。",
+  "runs": [
+    {
+      "runId": "alicization-league-transfer-20261225",
+      "date": "2026-12-25",
+      "scope": "リーグ移籍画面（組織の送り出し・受信箱、チームの移籍履歴）",
+      "personas": [
+        {
+          "personaId": "ALIC-LT-R1",
+          "personaArchetype": "高齢・低リテラシー×素直",
+          "viewportLocale": "1280x800 / ja",
+          "journeyId": "ALIC-LT-R1-J1",
+          "goal": "上位・下位組織への送り出し、受け入れ、取消、記録の確認"
+        },
+        {
+          "personaId": "ALIC-LT-R2",
+          "personaArchetype": "一般×連打・せっかち",
+          "viewportLocale": "1280x800 / ja",
+          "journeyId": "ALIC-LT-R2-J1",
+          "goal": "送り出し・承認・却下を素早く繰り返す"
+        },
+        {
+          "personaId": "ALIC-LT-R3",
+          "personaArchetype": "一般×隙間狙い",
+          "viewportLocale": "1280x800 / ja",
+          "journeyId": "ALIC-LT-R3-J1",
+          "goal": "権限を超えた閲覧・送り出し・承認・却下・取消"
+        },
+        {
+          "personaId": "ALIC-LT-R4",
+          "personaArchetype": "スマホ片手・多言語（独語）×表示崩れ",
+          "viewportLocale": "390x844・360x800・1280x720 / de",
+          "journeyId": "ALIC-LT-R4-J1",
+          "goal": "送り出し・承認・却下・履歴を表示面から確認"
+        }
+      ],
+      "observations": [
+        {
+          "id": "ALIC-LT-20261225-I001",
+          "originalObservationId": "double-submit",
+          "personaId": "ALIC-LT-R2",
+          "journeyId": "ALIC-LT-R2-J1",
+          "title": "確認ボタンの連打・ダブルクリックで二重に送信され、成功と失敗の通知が両方出る",
+          "verification": "confirmed-fixed",
+          "detail": "承認の実クリックのダブルクリックで POST approve が 200 と 409。同時に届くと一意制約違反などで 500。処理中と完了後の再送を画面で防ぐよう修正し、修正後の実機で5連打・ダブルクリックとも POST 1回・通知1件を確認。",
+          "evidence": "r2/10-sent.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I002",
+          "originalObservationId": "select-overlay-overflow",
+          "personaId": "ALIC-LT-R4",
+          "journeyId": "ALIC-LT-R4-J1",
+          "title": "長い大会名で選択肢がスマホ幅からはみ出し、ダイアログの操作が画面外に出る",
+          "verification": "confirmed-fixed",
+          "detail": "390px で選択肢の幅 446〜462px（white-space: nowrap）。折り返しと幅の上限を付け、修正後は 390px で 348px、360px で 296px、ページの横はみ出しなし。",
+          "evidence": "r4/18-approve-tour-opts.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I003",
+          "originalObservationId": "team-id-only",
+          "personaId": "ALIC-LT-R1",
+          "journeyId": "ALIC-LT-R1-J1",
+          "title": "候補・受信箱がチーム名でなく「チーム #ID」、チーム側の履歴が「Org #ID → Org #ID」と表示される",
+          "verification": "confirmed-open",
+          "detail": "候補・移籍の API 応答がチーム名と組織名を返さない。住民4名中3名が指摘。",
+          "evidence": "r1/14-candidates.png / r4/33-team.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I004",
+          "originalObservationId": "placed-team-blank-name",
+          "personaId": "ALIC-LT-R1",
+          "journeyId": "ALIC-LT-R1-J1",
+          "title": "承認で配属したチームが、受け入れ側の大会の参加チーム欄で名前が空欄になる",
+          "verification": "confirmed-open",
+          "detail": "参加チーム API が teamName=null を返す。主催組織に ACTIVE 加盟するチームだけに名前を出す設計（ParticipantTeamNameEnricher）で、配属だけでは加盟が作られない。",
+          "evidence": "r1/43-kyushu2027-list.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I005",
+          "originalObservationId": "cancel-unreachable",
+          "personaId": "ALIC-LT-R1",
+          "journeyId": "ALIC-LT-R1-J1",
+          "title": "送り出した移籍を取り消せず、送り出し済みの一覧も無い",
+          "verification": "confirmed-open",
+          "detail": "送り出し元向けの一覧 API が無く、取消ボタンが出る行が無い。",
+          "evidence": "r1/35-oita-after.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I006",
+          "originalObservationId": "inbound-history-empty",
+          "personaId": "ALIC-LT-R2",
+          "journeyId": "ALIC-LT-R2-J1",
+          "title": "承認・却下の後も受信箱の「移籍履歴」が空のまま",
+          "verification": "confirmed-open",
+          "detail": "inbound-transfers が DISPATCHED だけを返す。",
+          "evidence": "r2/21-rejected.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I007",
+          "originalObservationId": "already-dispatched-indistinct",
+          "personaId": "ALIC-LT-R1",
+          "journeyId": "ALIC-LT-R1-J1",
+          "title": "送り出し済みのチームが候補に残り、印も無い。再送すると理由の無い失敗通知だけが出る",
+          "verification": "confirmed-open",
+          "detail": "再送は 409 TOUR_044。通知は「昇格の送り出しに失敗しました」のみで、理由とチームが分からない。",
+          "evidence": "r1/20-resend.png / r4/10-dup.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I008",
+          "originalObservationId": "promote-target-label",
+          "personaId": "ALIC-LT-R1",
+          "journeyId": "ALIC-LT-R1-J1",
+          "title": "昇格ダイアログの送り先欄が「配属先ディビジョン（送り先組織ID）」で、空欄可・送り先の組織名が分からない",
+          "verification": "confirmed-open",
+          "detail": "空欄なら上位組織へ送られるが説明が無い。数値の組織 ID は画面から知れない。確認ダイアログに対象チームも出ない。",
+          "evidence": "r1/16-typed.png / r4/04-dispatch-dlg.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I009",
+          "originalObservationId": "concurrent-dispatch-500",
+          "personaId": "ALIC-LT-R2",
+          "journeyId": "ALIC-LT-R2-J1",
+          "title": "同じ移籍を同時に送ると 409 ではなく 500 になる",
+          "verification": "confirmed-open",
+          "detail": "league_transfer の一意制約違反が業務エラーに変換されない。画面の連打は修正済みだが、複数の管理者が同時に操作した場合は残る。",
+          "evidence": "BE ログ"
+        },
+        {
+          "id": "ALIC-LT-20261225-I010",
+          "originalObservationId": "tap-target",
+          "personaId": "ALIC-LT-R4",
+          "journeyId": "ALIC-LT-R4-J1",
+          "title": "候補のチェックボックスが 20x20px で、行の文字を押しても選べない",
+          "verification": "observed-unverified",
+          "detail": "住民の実測のみ。frontend/FRONTEND_CODING_CONVENTION.md の 44px 下限に反する可能性。",
+          "evidence": "r4/03-cands.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I011",
+          "originalObservationId": "decline-no-confirm",
+          "personaId": "ALIC-LT-R2",
+          "journeyId": "ALIC-LT-R2-J1",
+          "title": "却下が確認なしで即実行される",
+          "verification": "observed-unverified",
+          "detail": "仕様か漏れかは未確定。",
+          "evidence": "r4/32-reject.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I012",
+          "originalObservationId": "division-kind-unchecked",
+          "personaId": "ALIC-LT-R3",
+          "journeyId": "ALIC-LT-R3-J1",
+          "title": "昇格チームを昇格先でない部にも配属できる",
+          "verification": "observed-unverified",
+          "detail": "承認 API は部の種別を問わない。仕様か漏れかは未確定。",
+          "evidence": "r3/05-inbox-after-approve.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I013",
+          "originalObservationId": "menu-unreachable",
+          "personaId": "ALIC-LT-R4",
+          "journeyId": "ALIC-LT-R4-J1",
+          "title": "メニューからリーグ移籍画面へ着けない",
+          "verification": "rejected",
+          "detail": "誤報。390px でも「≡」→「Sonstiges（その他）」から着けることを確認。",
+          "evidence": "v-menu2.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I014",
+          "originalObservationId": "selected-name-missing",
+          "personaId": "ALIC-LT-R3",
+          "journeyId": "ALIC-LT-R3-J1",
+          "title": "選んだ大会名が選択欄に出ない",
+          "verification": "rejected",
+          "detail": "誤報。選択後に大会名が表示されることを確認。",
+          "evidence": "v-selected.png"
+        },
+        {
+          "id": "ALIC-LT-20261225-I015",
+          "originalObservationId": "idor",
+          "personaId": "ALIC-LT-R3",
+          "journeyId": "ALIC-LT-R3-J1",
+          "title": "他組織の移籍の閲覧・送り出し・承認・却下・取消",
+          "verification": "rejected",
+          "detail": "すべて 403 / 404 / 422 で拒否。名前などの漏れもなし。",
+          "evidence": "r3/08-lower-member-view.png"
+        }
+      ]
+    }
+  ]
+}

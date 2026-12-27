@@ -34,9 +34,9 @@ const showDismiss = computed(
 </script>
 
 <template>
-  <div class="flex gap-2">
+  <div class="flex flex-wrap gap-2">
     <Button
-      label="編集"
+      :label="$t('button.edit')"
       icon="pi pi-pencil"
       outlined
       data-testid="team-event-edit"
@@ -44,21 +44,21 @@ const showDismiss = computed(
     />
     <Button
       v-if="status === 'DRAFT'"
-      label="公開"
+      :label="$t('event.page.action.publish')"
       icon="pi pi-send"
       severity="success"
       @click="$emit('publish')"
     />
     <Button
       v-if="status === 'PUBLISHED'"
-      label="受付終了"
+      :label="$t('event.page.action.close')"
       icon="pi pi-lock"
       severity="warn"
       @click="$emit('closeRegistration')"
     />
     <Button
       v-if="status === 'CLOSED'"
-      label="受付再開"
+      :label="$t('event.page.action.reopen')"
       icon="pi pi-lock-open"
       severity="info"
       @click="$emit('openRegistration')"
@@ -74,7 +74,7 @@ const showDismiss = computed(
     />
     <Button
       v-if="status !== 'CANCELLED'"
-      label="キャンセル"
+      :label="$t('event.page.action.cancel')"
       icon="pi pi-times"
       severity="danger"
       outlined

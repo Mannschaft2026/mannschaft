@@ -3,15 +3,14 @@ package com.mannschaft.app.workflow.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.UuidV7;
 import com.mannschaft.app.common.storage.acl.StorageAclAttachmentBinding;
 import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.workflow.WorkflowErrorCode;
-import com.mannschaft.app.workflow.WorkflowMapper;
 import com.mannschaft.app.workflow.WorkflowScopes;
 import com.mannschaft.app.workflow.WorkflowStatus;
 import com.mannschaft.app.workflow.dto.CreateWorkflowRequestRequest;
-import com.mannschaft.app.workflow.dto.RequestStepResponse;
 import com.mannschaft.app.workflow.dto.UpdateWorkflowRequestRequest;
 import com.mannschaft.app.workflow.dto.WorkflowRequestResponse;
 import com.mannschaft.app.workflow.entity.WorkflowRequestApproverEntity;
@@ -28,15 +27,19 @@ import com.mannschaft.app.workflow.repository.WorkflowTemplateStepRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.ByteBuffer;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
  * ワークフロー申請サービス。申請のCRUD・提出・取り下げ・ステータス管理を担当する。
@@ -56,7 +59,9 @@ public class WorkflowRequestService {
     /** 連携元ロック行（CMP-260909-2152 β2 {@link #startOrResumeForSource}）。 */
     private final WorkflowRequestSourceLockRepository sourceLockRepository;
     private final WorkflowTemplateService templateService;
-    private final WorkflowMapper workflowMapper;
+    private final WorkflowRequestResponseAssembler responseAssembler;
+    private final WorkflowApproverEligibility approverEligibility;
+    private final WorkflowRequestAccessGuard requestAccessGuard;
     private final AccessControlService accessControlService;
     /** 親チーム公開範囲（MEMBERS_AND_ABOVE）を中身の閲覧上限にする共通の門（CMP-261124-0159 PR-W8）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
@@ -64,8 +69,8 @@ public class WorkflowRequestService {
     /**
      * スコープ内の申請一覧をページング取得する。
      *
-     * <p>認可: スコープメンバーのみ（Wave 2 トランシェ2C。非メンバーは 403）。
-     * 指定承認者は非 ADMIN メンバーでもあり得るため、メンバー可視とする。</p>
+     * <p>認可: スコープメンバーのみ（非メンバーは 403）。管理者には全件、それ以外の人には本人の申請と、
+     * 自分が承認者に登録された申請だけを返す（総件数も同じ。{@link WorkflowRequestAccessGuard}）。</p>
      *
      * @param scopeType   スコープ種別
      * @param scopeId     スコープID
@@ -77,15 +82,19 @@ public class WorkflowRequestService {
     public Page<WorkflowRequestResponse> listRequests(String scopeType, Long scopeId, Long actorUserId,
                                                       String status, Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
+        WorkflowStatus workflowStatus =
+                status == null ? null : EnumInputParser.parse(WorkflowStatus.class, status, "status");
         Page<WorkflowRequestEntity> page;
-        if (status != null) {
-            WorkflowStatus workflowStatus = WorkflowStatus.valueOf(status);
-            page = requestRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDesc(
+        if (!requestAccessGuard.canSeeAllInScope(actorUserId, scopeType, scopeId)) {
+            page = requestRepository.findRequestedByOrAssignedTo(
+                    scopeType, scopeId, actorUserId, workflowStatus, pageable);
+        } else if (workflowStatus != null) {
+            page = requestRepository.findByScopeTypeAndScopeIdAndStatusOrderByCreatedAtDescIdDesc(
                     scopeType, scopeId, workflowStatus, pageable);
         } else {
-            page = requestRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDesc(scopeType, scopeId, pageable);
+            page = requestRepository.findByScopeTypeAndScopeIdOrderByCreatedAtDescIdDesc(scopeType, scopeId, pageable);
         }
-        return page.map(this::buildRequestResponse);
+        return assemblePage(page);
     }
 
     /**
@@ -111,19 +120,18 @@ public class WorkflowRequestService {
         }
         Page<WorkflowRequestEntity> page;
         if (status != null) {
-            WorkflowStatus workflowStatus = WorkflowStatus.valueOf(status);
+            WorkflowStatus workflowStatus = EnumInputParser.parse(WorkflowStatus.class, status, "status");
             page = requestRepository.findMineByStatusExcludingTeams(currentUserId, workflowStatus, excluded, pageable);
         } else {
             page = requestRepository.findMineExcludingTeams(currentUserId, excluded, pageable);
         }
-        return page.map(this::buildRequestResponse);
+        return assemblePage(page);
     }
 
     /**
      * 申請詳細を取得する。
      *
-     * <p>認可: 申請者本人、または entity 由来スコープのメンバー/ADMIN のみ。
-     * それ以外は 404 で存在秘匿（BOLA対策・Wave 2 トランシェ2C）。</p>
+     * <p>認可: 申請者本人・承認者・管理者のみ。それ以外は 404 で存在秘匿（{@link WorkflowRequestAccessGuard}）。</p>
      *
      * @param scopeType   スコープ種別
      * @param scopeId     スコープID
@@ -133,8 +141,8 @@ public class WorkflowRequestService {
      */
     public WorkflowRequestResponse getRequest(String scopeType, Long scopeId, Long requestId, Long actorUserId) {
         WorkflowRequestEntity entity = findRequestOrThrow(scopeType, scopeId, requestId);
-        checkRequestVisibility(entity, actorUserId);
-        return buildRequestResponse(entity);
+        requestAccessGuard.checkVisible(entity, actorUserId);
+        return responseAssembler.assemble(entity);
     }
 
     /**
@@ -155,6 +163,7 @@ public class WorkflowRequestService {
     public WorkflowRequestResponse createRequestAsUser(String scopeType, Long scopeId, Long actorUserId,
                                                        CreateWorkflowRequestRequest request) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, scopeId, WorkflowScopes.canonical(scopeType));
+        WorkflowFieldValues.requireValidJson(request.getFieldValues());
         return createRequest(scopeType, scopeId, actorUserId, request);
     }
 
@@ -199,7 +208,7 @@ public class WorkflowRequestService {
         WorkflowRequestEntity saved = requestRepository.save(entity);
 
         log.info("ワークフロー申請作成: scopeType={}, scopeId={}, requestId={}", scopeType, scopeId, saved.getId());
-        return buildRequestResponse(saved);
+        return responseAssembler.assemble(saved);
     }
 
     /**
@@ -226,12 +235,14 @@ public class WorkflowRequestService {
             throw new BusinessException(WorkflowErrorCode.INVALID_STATUS_TRANSITION);
         }
 
+        WorkflowFieldValues.requireValidJson(request.getFieldValues());
+
         entity.updateTitle(request.getTitle());
         entity.updateFieldValues(request.getFieldValues());
 
         WorkflowRequestEntity saved = requestRepository.save(entity);
         log.info("ワークフロー申請更新: requestId={}", requestId);
-        return buildRequestResponse(saved);
+        return responseAssembler.assemble(saved);
     }
 
     /**
@@ -241,6 +252,9 @@ public class WorkflowRequestService {
      * パスと不一致の requestId は 404 で存在秘匿（BOLA対策）。認可後に
      * {@link #submitRequest} へ委譲する。バッチ（シフト予算 100% 到達の自動起動）は
      * 認可ゲートを持たない {@link #submitRequest} を直接呼ぶ。</p>
+     *
+     * <p>最後まで承認できない申請を作らないため、テンプレートのステップと承認者を提出の前に検査し、満たさなければ
+     * 状態を変えずに 409 で拒む（{@link #checkApprovableSteps}。CMP-261226-0021）。</p>
      *
      * @param scopeType   スコープ種別
      * @param scopeId     スコープID
@@ -254,6 +268,10 @@ public class WorkflowRequestService {
         WorkflowRequestEntity entity = findRequestOrThrow(scopeType, scopeId, requestId);
         checkContentCap(actorUserId, entity);
         checkOwnerOrAdminOnEntityScope(actorUserId, entity);
+        if (!entity.isSubmittable()) {
+            throw new BusinessException(WorkflowErrorCode.INVALID_STATUS_TRANSITION);
+        }
+        checkApprovableSteps(entity);
         return submitRequest(scopeType, scopeId, requestId);
     }
 
@@ -282,6 +300,7 @@ public class WorkflowRequestService {
             WorkflowRequestStepEntity requestStep = WorkflowRequestStepEntity.builder()
                     .requestId(entity.getId())
                     .stepOrder(templateStep.getStepOrder())
+                    .approvalType(templateStep.getApprovalType())
                     .build();
             WorkflowRequestStepEntity savedStep = requestStepRepository.save(requestStep);
 
@@ -301,7 +320,7 @@ public class WorkflowRequestService {
 
         WorkflowRequestEntity saved = requestRepository.save(entity);
         log.info("ワークフロー申請提出: requestId={}", requestId);
-        return buildRequestResponse(saved);
+        return responseAssembler.assemble(saved);
     }
 
     /**
@@ -352,7 +371,7 @@ public class WorkflowRequestService {
         if (head.isSubmittable()) {
             return submitRequest(scopeType, scopeId, head.getId());
         }
-        return buildRequestResponse(head);
+        return responseAssembler.assemble(head);
     }
 
     /**
@@ -369,7 +388,7 @@ public class WorkflowRequestService {
         return requestRepository.findByIdAndScopeTypeAndScopeId(requestId, scopeType, scopeId)
                 .map(request -> request.isSubmittable()
                         ? submitRequest(scopeType, scopeId, request.getId())
-                        : buildRequestResponse(request));
+                        : responseAssembler.assemble(request));
     }
 
     /** UUID → BINARY(16)（Hibernate が UUID を書くのと同じ並び）。ネイティブ SQL の主キー受け渡し用。 */
@@ -403,7 +422,7 @@ public class WorkflowRequestService {
         entity.withdraw();
         WorkflowRequestEntity saved = requestRepository.save(entity);
         log.info("ワークフロー申請取り下げ: requestId={}", requestId);
-        return buildRequestResponse(saved);
+        return responseAssembler.assemble(saved);
     }
 
     /**
@@ -441,28 +460,6 @@ public class WorkflowRequestService {
     }
 
     /**
-     * 申請の可視性を検証する（★BOLA厳禁★・Wave 2 トランシェ2C）。
-     *
-     * <p>申請者本人・entity 由来スコープのメンバー・ADMIN のいずれでもない場合は
-     * 404（REQUEST_NOT_FOUND）で存在秘匿する。ADMIN 判定は user_roles 系統のため、
-     * memberships 系統の isMember と両方を見る。</p>
-     */
-    private void checkRequestVisibility(WorkflowRequestEntity entity, Long actorUserId) {
-        String canonicalScope = WorkflowScopes.canonical(entity.getScopeType());
-        if (scopeContentAccessGate.canAccessScopeContent(actorUserId, entity.getScopeId(), canonicalScope)) {
-            return;
-        }
-        // 申請者本人・ADMIN の「高速パス」にも親チーム上限を AND する（在籍を失い user_roles に ADMIN だけ残った人や、
-        // 退会後の申請者に、非公開チームの申請を読ませない。CMP-261124-0159 PR-W8）。
-        boolean requester = actorUserId != null && actorUserId.equals(entity.getRequestedBy());
-        if ((requester || scopeContentAccessGate.isScopeAdminOrAbove(actorUserId, entity.getScopeId(), canonicalScope))
-                && !scopeContentAccessGate.isBeyondTeamContentCap(actorUserId, entity.getScopeId(), canonicalScope)) {
-            return;
-        }
-        throw new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND);
-    }
-
-    /**
      * 変更後の申請詳細を返す書き込みの入口で、親チーム上限を越える利用者を状態変更の前に拒否する
      * （申請者本人・ADMIN の高速パスにも掛ける）。拒否は非所属者の書き込みと同一の 403（COMMON_002）。
      */
@@ -493,29 +490,41 @@ public class WorkflowRequestService {
                 .orElseThrow(() -> new BusinessException(WorkflowErrorCode.REQUEST_NOT_FOUND));
     }
 
+    /** ページの全件の応答を、件数に依らない本数の照会で組み立てる。 */
+    private Page<WorkflowRequestResponse> assemblePage(Page<WorkflowRequestEntity> page) {
+        return new PageImpl<>(responseAssembler.assembleAll(page.getContent()),
+                page.getPageable(), page.getTotalElements());
+    }
+
     /**
-     * 申請レスポンスを組み立てる。
+     * テンプレートのステップが提出できる状態かを検査する（画面からの提出だけ。システム起動の入口には掛けない）。
+     *
+     * <ul>
+     *   <li>ステップが無い、または順序が 1 からの連番でない → {@code TEMPLATE_STEPS_NOT_READY}</li>
+     *   <li>承認者の居ないステップ・読めない指定・重複、または今は承認できない承認者（離脱・退会・凍結など）を含む
+     *       → {@code APPROVER_UNAVAILABLE}（誰が該当するかは返さない）</li>
+     * </ul>
      */
-    private WorkflowRequestResponse buildRequestResponse(WorkflowRequestEntity entity) {
-        List<WorkflowRequestStepEntity> steps =
-                requestStepRepository.findByRequestIdOrderByStepOrderAsc(entity.getId());
-
-        List<RequestStepResponse> stepResponses = steps.stream()
-                .map(step -> {
-                    List<WorkflowRequestApproverEntity> approvers =
-                            approverRepository.findByRequestStepId(step.getId());
-                    return new RequestStepResponse(
-                            step.getId(),
-                            step.getRequestId(),
-                            step.getStepOrder(),
-                            step.getStatus().name(),
-                            step.getCompletedAt(),
-                            step.getCreatedAt(),
-                            workflowMapper.toApproverResponseList(approvers));
-                })
-                .toList();
-
-        return workflowMapper.toRequestDetailResponse(entity, stepResponses);
+    private void checkApprovableSteps(WorkflowRequestEntity entity) {
+        List<WorkflowTemplateStepEntity> steps =
+                templateStepRepository.findByTemplateIdOrderByStepOrderAsc(entity.getTemplateId());
+        boolean sequential = IntStream.range(0, steps.size())
+                .allMatch(i -> steps.get(i).getStepOrder() == i + 1);
+        if (steps.isEmpty() || !sequential) {
+            throw new BusinessException(WorkflowErrorCode.TEMPLATE_STEPS_NOT_READY);
+        }
+        Set<Long> approverIds = new HashSet<>();
+        for (WorkflowTemplateStepEntity step : steps) {
+            List<Long> stepApproverIds = WorkflowApproverEligibility.parseUserIds(step.getApproverUserIds());
+            if (stepApproverIds.isEmpty() || new HashSet<>(stepApproverIds).size() != stepApproverIds.size()) {
+                throw new BusinessException(WorkflowErrorCode.APPROVER_UNAVAILABLE);
+            }
+            approverIds.addAll(stepApproverIds);
+        }
+        if (!approverEligibility.filterEligible(entity.getScopeType(), entity.getScopeId(), approverIds)
+                .containsAll(approverIds)) {
+            throw new BusinessException(WorkflowErrorCode.APPROVER_UNAVAILABLE);
+        }
     }
 
     /**

@@ -3,11 +3,11 @@
     "attendanceMode": {
       "label": "参与方式",
       "none": "自由参与",
-      "noneDesc": "无需注册即可参加",
+      "noneDesc": "无需报名即可参加",
       "rsvp": "出席确认",
       "rsvpDesc": "收集参加/不参加的回复",
-      "registration": "需要注册",
-      "registrationDesc": "需要提前注册才能参加"
+      "registration": "需要报名",
+      "registrationDesc": "需要提前报名才能参加"
     },
     "rsvp": {
       "title": "出席确认",
@@ -37,8 +37,8 @@
     "status": {
       "draft": "草稿",
       "published": "已发布",
-      "registrationOpen": "注册开放中",
-      "registrationClosed": "注册已关闭",
+      "registrationOpen": "报名开放中",
+      "registrationClosed": "报名已关闭",
       "inProgress": "进行中",
       "completed": "已完成",
       "cancelled": "已取消"
@@ -46,8 +46,8 @@
     "create": "创建活动",
     "edit": "编辑",
     "publish": "发布",
-    "openRegistration": "开放注册",
-    "closeRegistration": "关闭注册",
+    "openRegistration": "开放报名",
+    "closeRegistration": "关闭报名",
     "complete": "标记为完成",
     "cancel": "取消活动",
     "list": "活动列表",
@@ -151,6 +151,123 @@
       "notify_guardians_toggle": "同时通知监护人",
       "dismissed_at": "已解散（{sentAt} 发送）",
       "unsent_warning": "「{eventName}」已结束，但尚未发送解散通知。"
+    },
+    "page": {
+      "title": "活动",
+      "create": "新建活动",
+      "edit_title": "编辑活动",
+      "unnamed": "活动 #{id}",
+      "load_failed": "获取活动信息失败",
+      "delete_confirm": "确定要删除此活动吗？",
+      "deleted": "已删除活动",
+      "delete_failed": "删除失败",
+      "updated": "已更新活动",
+      "created": "已创建活动",
+      "people": "{count}人",
+      "yes": "是",
+      "no": "否",
+      "all": "全部",
+      "field": {
+        "name": "活动名称",
+        "name_placeholder": "活动标题",
+        "name_required": "活动名称为必填项",
+        "slug": "URL 标识",
+        "slug_placeholder": "用于 URL 的标识（选填）",
+        "summary": "简介",
+        "summary_placeholder": "活动简介",
+        "venue": "场地",
+        "venue_name": "场地名称",
+        "venue_name_placeholder": "举办地点",
+        "venue_address": "场地地址",
+        "address_placeholder": "地址",
+        "registration_starts_at": "报名开始时间",
+        "registration_ends_at": "报名截止时间",
+        "capacity": "名额",
+        "no_limit": "不限",
+        "requires_approval": "需要审批"
+      },
+      "column": {
+        "status": "状态",
+        "participants": "参与者",
+        "registration_start": "报名开始",
+        "registration_end": "报名截止",
+        "created": "创建日期",
+        "actions": "操作",
+        "type": "类型",
+        "checked_in_at": "签到时间",
+        "note": "备注",
+        "user_id": "用户 ID",
+        "quantity": "数量",
+        "registered": "报名日期",
+        "item_title": "标题",
+        "speaker": "演讲者",
+        "start": "开始",
+        "end": "结束",
+        "location": "地点",
+        "person_name": "姓名",
+        "answer": "回复",
+        "comment": "评论",
+        "answered_at": "回复时间",
+        "checkin_count": "签到人数"
+      },
+      "tab": {
+        "checkins": "签到",
+        "timetable": "日程表"
+      },
+      "empty": {
+        "checkins": "暂无签到",
+        "participants": "暂无参与者",
+        "timetable": "暂无日程表",
+        "answers": "暂无回复"
+      },
+      "action": {
+        "publish": "发布",
+        "close": "截止报名",
+        "reopen": "重新开放报名",
+        "cancel": "取消活动"
+      },
+      "notice": {
+        "publish_confirm": "确定要发布此活动吗？",
+        "published": "已发布活动",
+        "publish_failed": "发布失败",
+        "cancel_confirm": "确定要取消此活动吗？",
+        "cancelled": "已取消活动",
+        "cancel_failed": "取消失败",
+        "registration_closed": "已截止报名",
+        "close_failed": "截止报名失败",
+        "registration_reopened": "已重新开放报名",
+        "reopen_failed": "重新开放报名失败",
+        "approved": "已批准参加",
+        "approve_failed": "批准失败",
+        "rejected": "已拒绝参加",
+        "reject_failed": "拒绝失败",
+        "answer_failed": "发送回复失败",
+        "reminded": "已提醒主办方 {count} 次"
+      },
+      "status": {
+        "DRAFT": "草稿",
+        "PUBLISHED": "已发布",
+        "REGISTRATION_OPEN": "报名中",
+        "REGISTRATION_CLOSED": "报名已截止",
+        "IN_PROGRESS": "进行中",
+        "COMPLETED": "已结束",
+        "CANCELLED": "已取消",
+        "CLOSED": "已截止"
+      },
+      "registration_status": {
+        "PENDING": "待处理",
+        "APPROVED": "已批准",
+        "REJECTED": "已拒绝",
+        "CANCELLED": "已取消",
+        "WAITLISTED": "候补中"
+      },
+      "checkin_type": {
+        "STAFF_SCAN": "工作人员扫码",
+        "SELF": "自助签到",
+        "ROLL_CALL": "点名",
+        "ROLL_CALL_BATCH": "批量点名",
+        "PROXY": "代理"
+      }
     }
   }
 }

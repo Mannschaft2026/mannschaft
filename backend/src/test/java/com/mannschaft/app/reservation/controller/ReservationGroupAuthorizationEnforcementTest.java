@@ -112,6 +112,23 @@ class ReservationGroupAuthorizationEnforcementTest {
             return new AccessGuard(accessControlService, new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, org.mockito.Mockito.mock(com.mannschaft.app.common.MembersOnlyTeamQuery.class)));
         }
 
+        /**
+         * SpEL {@code @reservationManageAccessGate.canManage(...)} の解決に必要な実の予約管理の門（CMP-261225-0240）。
+         * 権限の判定は mock の {@link AccessControlService#hasAdminOrPermissionInScope} に委譲し、在籍の絞り込みは
+         * 最小 context では「候補を全員在籍とみなす」（在籍の判定は {@code ReservationManagePermissionContractIT} が実 DB で担う）。
+         */
+        @Bean
+        com.mannschaft.app.reservation.service.ReservationManageAccessGate reservationManageAccessGate(
+                AccessControlService accessControlService) {
+            com.mannschaft.app.common.ScopeContentAccessGate members =
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.ScopeContentAccessGate.class);
+            org.mockito.Mockito.when(members.filterActiveMemberKindMembers(
+                            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+                    .thenAnswer(inv -> new java.util.HashSet<Long>(inv.getArgument(1)));
+            return new com.mannschaft.app.reservation.service.ReservationManageAccessGate(
+                    accessControlService, members);
+        }
+
         // ── SecurityConfig のフィルタチェーンが要求する Filter 群（既存テストと同一） ──
 
         @Bean
@@ -221,11 +238,13 @@ class ReservationGroupAuthorizationEnforcementTest {
     private void stubNonAdmin(Long userId) {
         given(accessControlService.isSystemAdmin(userId)).willReturn(false);
         given(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM")).willReturn(false);
+        given(accessControlService.hasAdminOrPermissionInScope(userId, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(false);
     }
 
     private void stubAdmin(Long userId) {
         given(accessControlService.isSystemAdmin(userId)).willReturn(false);
         given(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM")).willReturn(true);
+        given(accessControlService.hasAdminOrPermissionInScope(userId, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(true);
     }
 
     private ReservationGroupResponse sampleGroupResponse() {
@@ -339,7 +358,7 @@ class ReservationGroupAuthorizationEnforcementTest {
     @DisplayName("契約: MEMBER の cancel → 200（本人判定は Service 層）")
     void member_cancelGroup_ok() throws Exception {
         stubNonAdmin(MEMBER_USER_ID);
-        given(groupService.cancelGroup(eq(TEAM_ID), any(UUID.class), anyLong(), any()))
+        given(groupService.cancelGroup(eq(TEAM_ID), any(UUID.class), anyLong(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .willReturn(new ReservationGroupCancelResponse(
                         GROUP_ID, "CANCELLED", LocalDateTime.now(), "USER", 2));
 
@@ -375,7 +394,7 @@ class ReservationGroupAuthorizationEnforcementTest {
     @DisplayName("G-12 契約: RESERVATION_040（不存在/権限なし）→ 404 Not Found（存在秘匿）")
     void getGroup_notFound() throws Exception {
         stubNonAdmin(MEMBER_USER_ID);
-        given(groupService.getGroup(eq(TEAM_ID), any(UUID.class), anyLong()))
+        given(groupService.getGroup(eq(TEAM_ID), any(UUID.class), anyLong(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .willThrow(new BusinessException(ReservationErrorCode.GROUP_NOT_FOUND));
 
         mockMvc.perform(get(GROUPS_PATH + "/" + GROUP_ID))

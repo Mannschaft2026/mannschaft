@@ -1,11 +1,8 @@
+import { buildApiScopeBase as base } from '~/utils/apiScope'
 import type { FiscalYearResponse, BudgetCategoryResponse, BudgetTransactionResponse, BudgetSummary, BudgetConfig } from '~/types/budget'
 
 export function useBudgetApi() {
   const api = useApi()
-
-  function base(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   // === Fiscal Years ===
   async function getFiscalYears(scopeType: 'team' | 'organization', scopeId: string) { return api<{ data: FiscalYearResponse[] }>(`${base(scopeType, scopeId)}/budget/fiscal-years`) }

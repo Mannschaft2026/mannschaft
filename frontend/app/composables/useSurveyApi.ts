@@ -1,3 +1,4 @@
+import { buildApiQuery } from '~/utils/apiQuery'
 import type {
   SurveyResponse,
   SurveyDetailResponse,
@@ -397,14 +398,7 @@ function adaptMyResponse(rows: SurveyResponseRowWire[]): MyResponseFe {
 
 export function useSurveyApi() {
   const api = useApi()
-
-  function buildQuery(params: Record<string, unknown>): string {
-    const query = new URLSearchParams()
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null) query.set(key, String(value))
-    }
-    return query.toString()
-  }
+  const { resolveScopeNumericId } = useScopeNumericId()
 
   /** Convert 'TEAM'/'ORGANIZATION' or 'teams'/'organizations' to path segment */
   function toPathSegment(scopeType: string): string {
@@ -421,7 +415,7 @@ export function useSurveyApi() {
     params?: Record<string, unknown> | string,
   ) {
     const resolvedParams = typeof params === 'string' ? { status: params } : params || {}
-    const qs = buildQuery(resolvedParams)
+    const qs = buildApiQuery(resolvedParams)
     // 一覧は従来どおりフラットな SurveyResponse の配列。enum だけ FE 値へ写す。
     const raw = await api<{
       data: SurveyResponseWire[]
@@ -522,6 +516,9 @@ export function useSurveyApi() {
    * {@link toWireQuestion} に寄せる。FE ドメイン形（`questionType: 'TEXT'`・`sortOrder`）を
    * そのまま送ると `questionType` は 400、`sortOrder` は BE が読まず
    * displayOrder が全設問 0 になって並び順が失われる。
+   *
+   * スコープ ID は、設問の追加・削除（SurveyQuestionController）だけ BE が Long で受けるため、
+   * 数値へ解決して送る（slug は 400）。ほかの API（SurveyController）は slug で引き、数値は 404 になる。
    */
   async function addQuestion(
     scopeType: string,
@@ -529,7 +526,8 @@ export function useSurveyApi() {
     surveyId: number,
     body: SurveyQuestionInput,
   ) {
-    return api(`/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}/questions`, {
+    const numericId = await resolveScopeNumericId(scopeType, scopeId)
+    return api(`/api/v1/${toPathSegment(scopeType)}/${numericId}/surveys/${surveyId}/questions`, {
       method: 'POST',
       body: toWireQuestion(body),
     })
@@ -541,8 +539,9 @@ export function useSurveyApi() {
     surveyId: number,
     questionId: number,
   ) {
+    const numericId = await resolveScopeNumericId(scopeType, scopeId)
     return api(
-      `/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}/questions/${questionId}`,
+      `/api/v1/${toPathSegment(scopeType)}/${numericId}/surveys/${surveyId}/questions/${questionId}`,
       { method: 'DELETE' },
     )
   }

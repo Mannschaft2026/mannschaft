@@ -335,24 +335,40 @@ export interface SystemAdminSafetyTemplateResponse {
 }
 
 // ===== Template Wallpapers =====
+export type WallpaperCategory = 'DEFAULT' | 'SEASONAL' | 'FUN'
+
 export interface WallpaperResponse {
   id: number
   templateSlug: string
   name: string
   imageUrl: string
   thumbnailUrl: string
-  category: string
+  category: WallpaperCategory
   sortOrder: number
   active: boolean
 }
 
+/** imageUrl / thumbnailUrl は upload-url で採番された R2 キーを指定する。 */
 export interface CreateWallpaperRequest {
-  templateSlug?: string
-  name?: string
-  imageUrl?: string
-  thumbnailUrl?: string
-  category?: string
-  sortOrder?: number
+  templateSlug: string
+  name: string
+  imageUrl: string
+  thumbnailUrl: string
+  category: WallpaperCategory
+  sortOrder: number
+}
+
+export interface WallpaperUploadUrlResponse {
+  r2Key: string
+  uploadUrl: string
+  expiresIn: number
+}
+
+/** 壁紙のテンプレート選択肢（GET /api/v1/templates の必要項目）。 */
+export interface WallpaperTemplateOption {
+  id: number
+  name: string
+  slug: string
 }
 
 // ===== Activity Template Presets =====

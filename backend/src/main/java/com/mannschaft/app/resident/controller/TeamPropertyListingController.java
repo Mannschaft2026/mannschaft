@@ -100,6 +100,7 @@ public class TeamPropertyListingController {
     @Operation(summary = "問い合わせ一覧")
     public ResponseEntity<ApiResponse<List<InquiryResponse>>> listInquiries(
             @PathVariable Long teamId, @PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.of(listingService.listInquiries(SecurityUtils.getCurrentUserId(), id)));
+        return ResponseEntity.ok(ApiResponse.of(listingService.listInquiriesByTeam(
+                SecurityUtils.getCurrentUserId(), teamId, id)));
     }
 }

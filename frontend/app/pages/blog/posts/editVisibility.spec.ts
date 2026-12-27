@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import Page from './[id]/edit.vue'
@@ -63,6 +63,11 @@ function buttonByText(w: Awaited<ReturnType<typeof mountPage>>, text: string) {
   if (!b) throw new Error(`button not found: ${text}`)
   return b
 }
+
+// 文言を日本語で確かめるため、表示言語を固定する
+beforeAll(async () => {
+  await useNuxtApp().$i18n.setLocale('ja')
+})
 
 describe('編集画面の公開範囲の連携（CMP-261008-1704）', () => {
   beforeEach(() => {
