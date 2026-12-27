@@ -488,7 +488,7 @@ onUnmounted(() => {
     <div class="flex flex-1 overflow-hidden">
       <!-- メッセージエリア -->
       <div
-        class="flex flex-1 flex-col"
+        class="flex min-w-0 flex-1 flex-col"
         :class="threadRootMessageId ? 'border-r border-surface-200 dark:border-surface-700' : ''"
       >
         <!-- メッセージ一覧 -->
