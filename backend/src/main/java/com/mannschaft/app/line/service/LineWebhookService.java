@@ -13,7 +13,6 @@ import com.mannschaft.app.line.repository.LineBotConfigRepository;
 import com.mannschaft.app.line.repository.LineMessageLogRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,107 +41,76 @@ public class LineWebhookService {
     private final ObjectMapper objectMapper;
 
     /**
-     * X-Line-Signature 署名検証モード（フィーチャーフラグによる段階導入）。
-     *
-     * <ul>
-     *   <li>{@code off} — 検証を一切行わない（従来挙動）。</li>
-     *   <li>{@code log-only} — 照合し、不一致なら WARN ログのみ。処理は継続する（移行期間中の既定）。</li>
-     *   <li>{@code enforce} — 不一致・ヘッダ欠落なら WARN ログを出して以降の処理をスキップ（200 返却）。</li>
-     * </ul>
-     */
-    @Value("${mannschaft.line.signature-verify.mode:log-only}")
-    private String signatureVerifyMode;
-
-    /**
      * Webhookイベントを処理する。
+     *
+     * <p>署名の不一致・欠落・計算失敗と、該当する設定が無い場合（論理削除済みを含む）は、どれも同じ
+     * {@link LineErrorCode#LINE_003} で拒否し、DB への記録も返信もしない。URL の合言葉が当たっているか、
+     * 設定が無効かどうかを外から見分けられないよう、無効（is_active = false）の判定は署名検証の後に行う。</p>
+     *
+     * @param webhookSecret Webhook URL に含まれる合言葉
+     * @param signature     {@code X-Line-Signature} ヘッダの値（無ければ null）
+     * @param requestBody   受け取ったままの本文。署名は文字列へ直す前のバイト列に対して計算する
      */
     @Transactional
-    public void handleWebhook(String webhookSecret, String signature, String requestBody) {
+    public void handleWebhook(String webhookSecret, String signature, byte[] requestBody) {
         LineBotConfigEntity config = lineBotConfigRepository.findByWebhookSecret(webhookSecret)
-                .orElseThrow(() -> new BusinessException(LineErrorCode.LINE_003));
+                .orElseThrow(() -> rejected(null, "該当する設定がない"));
+
+        verifySignature(config, signature, requestBody);
 
         if (!config.getIsActive()) {
             return;
         }
 
-        // X-Line-Signature（channel secret の HMAC-SHA256）検証。
-        // enforce モードで不一致・ヘッダ欠落の場合は、ログ保存も含めて以降の処理を
-        // スキップし 200 を返却する（LINE は 200 以外を無限リトライするため 4xx は返さない）。
-        if (!verifySignature(config, signature, requestBody)) {
-            return;
-        }
+        String body = new String(requestBody, StandardCharsets.UTF_8);
 
         // Webhookイベントをログに記録
         LineMessageLogEntity log = LineMessageLogEntity.builder()
                 .lineBotConfigId(config.getId())
                 .direction(MessageDirection.INBOUND)
                 .messageType(LineMessageType.WEBHOOK_EVENT)
-                .contentSummary(truncate(requestBody, 500))
+                .contentSummary(truncate(body, 500))
                 .build();
         log.updateStatus(com.mannschaft.app.line.MessageStatus.DELIVERED);
 
         lineMessageLogRepository.save(log);
 
         // イベント種別に応じた処理
-        processEvents(config, requestBody);
+        processEvents(config, body);
     }
 
     /**
-     * X-Line-Signature を channel secret の HMAC-SHA256 で検証する。
-     *
-     * @return 後続処理（ログ保存・イベント処理）を継続してよい場合 {@code true}。
-     *         enforce モードで署名不一致・ヘッダ欠落の場合のみ {@code false}。
+     * X-Line-Signature を channel secret の HMAC-SHA256 で検証し、正しくなければ拒否の例外を投げる。
      */
-    private boolean verifySignature(LineBotConfigEntity config, String signature, String requestBody) {
-        if ("off".equalsIgnoreCase(signatureVerifyMode)) {
-            return true;
-        }
-
-        boolean enforce = "enforce".equalsIgnoreCase(signatureVerifyMode);
-
+    private void verifySignature(LineBotConfigEntity config, String signature, byte[] requestBody) {
         if (signature == null || signature.isBlank()) {
-            log.warn("LINE Webhook: X-Line-Signature ヘッダが欠落しています: botConfigId={}, mode={}",
-                    config.getId(), signatureVerifyMode);
-            // enforce では処理スキップ、log-only では継続
-            return !enforce;
+            throw rejected(config.getId(), "署名ヘッダがない");
         }
 
-        String expected;
+        byte[] expected;
         try {
             byte[] channelSecret = encryptionService.decryptBytes(config.getChannelSecretEnc());
-            expected = computeSignature(channelSecret, requestBody);
+            Mac mac = Mac.getInstance(HMAC_ALGORITHM);
+            mac.init(new SecretKeySpec(channelSecret, HMAC_ALGORITHM));
+            expected = Base64.getEncoder().encode(mac.doFinal(requestBody));
         } catch (Exception e) {
-            log.warn("LINE Webhook: 署名計算に失敗しました（channel secret 復号 or HMAC）: botConfigId={}",
-                    config.getId(), e);
-            // 計算自体に失敗した場合、enforce では安全側に倒して処理スキップ
-            return !enforce;
+            throw rejected(config.getId(), "署名を計算できない(" + e.getClass().getSimpleName() + ")");
         }
 
         // タイミング攻撃を避けるため定数時間比較を行う
-        boolean matched = MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.UTF_8),
-                signature.getBytes(StandardCharsets.UTF_8));
-
-        if (!matched) {
-            log.warn("LINE Webhook: X-Line-Signature 署名が一致しません: botConfigId={}, mode={}",
-                    config.getId(), signatureVerifyMode);
-            return !enforce;
+        if (!MessageDigest.isEqual(expected, signature.getBytes(StandardCharsets.UTF_8))) {
+            throw rejected(config.getId(), "署名が一致しない");
         }
-
-        return true;
     }
 
     /**
-     * リクエストボディの HMAC-SHA256 署名を Base64 エンコードして返す。
+     * 拒否の例外を作り、WARN に残す。URL の合言葉・署名・本文・例外の文面はログに出さない。
      *
-     * @param channelSecret channel secret のバイト列（HMAC 鍵）
-     * @param requestBody   生のリクエストボディ
+     * @param botConfigId 設定が分かる場合だけ渡す
      */
-    private String computeSignature(byte[] channelSecret, String requestBody) throws Exception {
-        Mac mac = Mac.getInstance(HMAC_ALGORITHM);
-        mac.init(new SecretKeySpec(channelSecret, HMAC_ALGORITHM));
-        byte[] digest = mac.doFinal(requestBody.getBytes(StandardCharsets.UTF_8));
-        return Base64.getEncoder().encodeToString(digest);
+    private BusinessException rejected(Long botConfigId, String reason) {
+        log.warn("LINE Webhook を拒否しました: botConfigId={}, reason={}", botConfigId, reason);
+        return new BusinessException(LineErrorCode.LINE_003);
     }
 
     private void processEvents(LineBotConfigEntity config, String requestBody) {
@@ -154,7 +122,7 @@ public class LineWebhookService {
             }
 
             String channelAccessToken = new String(
-                    encryptionService.decryptBytes(config.getChannelAccessTokenEnc()));
+                    encryptionService.decryptBytes(config.getChannelAccessTokenEnc()), StandardCharsets.UTF_8);
 
             for (JsonNode event : events) {
                 String type = event.has("type") ? event.get("type").asText() : "";
@@ -167,13 +135,14 @@ public class LineWebhookService {
                             config.getId(), userId);
                     case "unfollow" -> log.info("LINEアンフォローイベント: botConfigId={}, userId={}",
                             config.getId(), userId);
-                    case "postback" -> log.info("LINEポストバックイベント: botConfigId={}, data={}",
-                            config.getId(), event.has("postback") ? event.get("postback").get("data").asText() : "");
+                    case "postback" -> log.info("LINEポストバックイベント: botConfigId={}", config.getId());
                     default -> log.debug("未対応のLINEイベント種別: type={}", type);
                 }
             }
         } catch (Exception e) {
-            log.warn("Webhookイベントの処理中にエラー: botConfigId={}", config.getId(), e);
+            // JSON 解析例外の文面は本文の断片を含むため、例外は種別だけを残す
+            log.warn("Webhookイベントの処理中にエラー: botConfigId={}, exception={}",
+                    config.getId(), e.getClass().getSimpleName());
         }
     }
 

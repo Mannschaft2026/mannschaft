@@ -395,13 +395,19 @@ export const FANOUT_WAIT_MS = 12_000
 /** 画面（ブラウザ）が呼んだ API のオリジン一覧。 */
 export const browserApiOrigins = new Set<string>()
 
-/** 新しいブラウザ文脈で利用者としてログインし、指定 URL を開く（1文脈=1ログイン）。 */
+/**
+ * 新しいブラウザ文脈で利用者としてログインし、指定 URL を開く（1文脈=1ログイン）。
+ *
+ * `watchPaths` を渡すと、最初の `page.goto` より前から、そのパス（API の pathname）への GET を `watched` に記録する
+ * （「呼び出し 0 回」の確認用。CMP-261020-1558 AC-7）。
+ */
 export async function openAs(
   browser: Browser,
   actor: Actor | null,
   path: string,
   viewport = { width: 1280, height: 900 },
-): Promise<{ context: BrowserContext; page: Page }> {
+  watchPaths: string[] = [],
+): Promise<{ context: BrowserContext; page: Page; watched: string[] }> {
   const context = await browser.newContext({
     baseURL: FE,
     storageState: { cookies: [], origins: [] },
@@ -410,6 +416,12 @@ export async function openAs(
     viewport,
   })
   const page = await context.newPage()
+  const watched: string[] = []
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') return
+    const pathname = new URL(request.url()).pathname
+    if (watchPaths.includes(pathname)) watched.push(pathname)
+  })
   // 画面が実際に叩いた API のオリジンを記録する（検証用 BE を見ていることの証拠。後始末の test で出力する）
   page.on('request', (request) => {
     if (!request.url().includes('/api/v1/')) return
@@ -432,7 +444,7 @@ export async function openAs(
     undefined,
     { timeout: 180_000 },
   )
-  return { context, page }
+  return { context, page, watched }
 }
 
 /** 新規組織で初回に出る「初期権限の案内」を閉じる（権限は変更しない）。 */

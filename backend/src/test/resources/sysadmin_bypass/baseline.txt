@@ -130,7 +130,6 @@ com/mannschaft/app/notification/service/NotificationPreferenceService.java	isSys
 com/mannschaft/app/notification/service/NotificationPreferenceService.java	isSystemAdmin( @ requireTeamOrOrganizationAccess	1
 com/mannschaft/app/organization/controller/OrganizationController.java	checkSystemAdmin( @ restoreOrganization	1
 com/mannschaft/app/organization/controller/OrganizationController.java	isSystemAdmin( @ getTeams	1
-com/mannschaft/app/organization/service/TeamAffiliationFacade.java	isSystemAdmin( @ getSettings	1
 com/mannschaft/app/organization/teamgroup/controller/OrgTeamGroupAssignmentController.java	isSystemAdmin( @ assignBulk	1
 com/mannschaft/app/organization/teamgroup/controller/OrgTeamGroupAssignmentController.java	isSystemAdmin( @ assignOne	1
 com/mannschaft/app/organization/teamgroup/controller/OrgTeamGroupController.java	isSystemAdmin( @ list	1

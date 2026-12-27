@@ -42,7 +42,7 @@ const { templateLabel } = useScopeLabels()
           </div>
         </div>
         <div class="text-sm text-gray-500">
-          <i class="pi pi-users mr-1" />{{ team.memberCount }}人
+          <i class="pi pi-users mr-1" />{{ $t('scope_settings.memberCount', { count: team.memberCount }, team.memberCount) }}
         </div>
         <div v-if="$slots.actions" class="mt-3" @click.stop>
           <slot name="actions" :team="team" />

@@ -54,23 +54,22 @@ public class TeamAffiliationFacade {
     private final Validator validator;
 
     // ========================================
-    // 設定（§10.2。組織 ADMIN、SYSTEM_ADMIN は閲覧のみ）
+    // 設定（§10.2。組織 ADMIN だけ。SYSTEM_ADMIN は部外者と同じ扱い。03_role_authority_model §3.6）
     // ========================================
 
     /**
-     * 設定を取得する。組織 ADMIN と SYSTEM_ADMIN（監査用の閲覧）だけ。
+     * 設定を取得する。組織 ADMIN だけ。それ以外（所属の無い SYSTEM_ADMIN を含む）は置き換えと同じ拒否経路。
      */
     public TeamAffiliationSettingsResponse getSettings(String slug, Long userId) {
         OrgAffiliationSnapshot org = requireExisting(slug);
-        if (!accessControlService.isAdmin(userId, org.id(), ORGANIZATION)
-                && !accessControlService.isSystemAdmin(userId)) {
+        if (!accessControlService.isAdmin(userId, org.id(), ORGANIZATION)) {
             throw forbiddenOrNotFound(org, userId);
         }
         return toSettingsResponse(org);
     }
 
     /**
-     * 設定を置き換える。組織 ADMIN だけ（SYSTEM_ADMIN は閲覧のみで 403。§3.1）。
+     * 設定を置き換える。組織 ADMIN だけ（所属の無い SYSTEM_ADMIN は部外者と同じく 403 または 404。§3.1）。
      * 入力検証は認可の後に行う（見えない組織に 400 を返して存在を漏らさないため）。
      */
     public TeamAffiliationSettingsResponse updateSettings(
