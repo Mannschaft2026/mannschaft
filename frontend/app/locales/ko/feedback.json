@@ -34,6 +34,10 @@
       "RESPONDED": "답변됨",
       "CLOSED": "종료됨"
     },
+    "kpi": {
+      "title": "의견함",
+      "open": "미처리 의견"
+    },
     "inbox": {
       "title": "의견함 (전체)",
       "description": "GENERAL 범위의 모든 피드백 확인 및 응답",

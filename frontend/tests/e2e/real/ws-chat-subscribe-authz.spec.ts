@@ -29,6 +29,7 @@
 
 import { test, expect, type Page, request as pwRequest, type APIRequestContext, type Browser } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
+import type { StompFrame } from './ws-chat-subscribe-authz-probe'
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(120_000)
@@ -48,25 +49,8 @@ const MEMBER_PASSWORD = process.env.TEST_USER_PASSWORD ?? 'TestPass2026!'
 const OUTSIDER_EMAIL = process.env.TEST_ADMIN_EMAIL ?? 'e2e-admin@test.mannschaft.local'
 const OUTSIDER_PASSWORD = process.env.TEST_ADMIN_PASSWORD ?? 'TestPass2026!'
 
-// ── ブラウザ内 STOMP フレームの型（window に保持する探査状態） ───────────────
-interface StompFrame {
-  command: string
-  headers: Record<string, string>
-  body: string
-}
-
-interface WsProbeState {
-  socket: WebSocket
-  frames: StompFrame[]
-  connected: boolean
-  closed: boolean
-}
-
-declare global {
-  interface Window {
-    __wsProbe?: WsProbeState
-  }
-}
+// ブラウザ内 STOMP フレームの型と window.__wsProbe の Window 拡張は
+// ws-chat-subscribe-authz-probe.d.ts にある（declare global は .d.ts に置く: CMP-261224-2242）。
 
 // ── テスト状態 ──────────────────────────────────────────────────
 let api: APIRequestContext

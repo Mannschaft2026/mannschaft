@@ -8,7 +8,8 @@
       "re_reviews": "等待重新审核",
       "re_reviews_empty": "暂无待处理的重新审核",
       "unflag_requests": "解除标记申请",
-      "unflag_requests_empty": "暂无待处理的申请"
+      "unflag_requests_empty": "暂无待处理的申请",
+      "menu": "管理菜单"
     },
     "moderation": {
       "title": "审核情况",

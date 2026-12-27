@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261125-2221",
+  "scope": "app",
+  "implementation": {
+    "pr": 4911,
+    "sha": "2fdee0dbf9142dfa02e77df514a670022e2595e8"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "アンケート詳細の督促ボタンの横に「残り N/3 回・次に送れる時刻」を常に表示し、送れないとき（上限到達・間隔不足）はボタンを無効にして理由を表示する。BE はアンケート詳細の応答に督促の送信回数・上限・最終送信時刻（または次に送れる時刻）を返す。判定は従来どおり BE が正とし、FE の表示と食い違ったときは BE のエラーを表示する。督促権限の無い利用者には出さない。BE の IT・FE の単体テストと実機（権限あり／なし／他テナント）で確認する",
+      "tests": [
+        {
+          "name": "アンケート詳細の督促情報",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyDetailShapeContractIT.java"
+        },
+        {
+          "name": "督促の残り回数・理由・時刻",
+          "evidence": "frontend/tests/unit/components/survey/SurveyRespondentsList.spec.ts"
+        },
+        {
+          "name": "再読込時の追従",
+          "evidence": "frontend/app/pages/surveys/[surveyId].silentRefresh.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 45897670803
+    },
+    {
+      "runId": 45897670564
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261125-2221-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4911"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/4911"
+    }
+  },
+  "regressions": []
+}

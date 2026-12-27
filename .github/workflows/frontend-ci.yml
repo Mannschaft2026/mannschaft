@@ -2,6 +2,7 @@
 # Frontend CI — pull_request to main / push to main
 # =============================================================================
 # Runs install, lint, and typecheck on every PR targeting main.
+# 型検査は分割して matrix で流し、集約ジョブ「Type check」で合否をまとめる（CMP-261224-2242）。
 # No AWS credentials required — build and deploy are intentionally omitted.
 #
 # main への push でも実行する理由:
@@ -108,12 +109,14 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      - name: Type check
-        # 全体型検査は 8 GiB の old space 上限に達するため、11 GiB を確保する。
-        # 16 GiB のランナー上で、残りは Node のヒープ外メモリと OS 用に残す。
-        run: npm run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=11264
+      # 型検査そのものは下の typecheck matrix で分割して流す（CMP-261224-2242）。
+      # ここでは分割の番人（漏れ・余分・テスト二重所属・.d.ts 以外の declare など）と、
+      # 番人・振り分け・子プロセス判定の回帰試験を流す。
+      - name: Type check guard regression tests
+        run: node --test scripts/typecheck/guard.test.mjs
+
+      - name: Type check guard (分割の番人)
+        run: npm run typecheck:guard
 
       # ユニットテスト（Issue #2609 後続）。ワーカー過剰供給是正のため
       # vitest.config.ts の maxWorkers はコア数8未満（本ランナーは2〜4コア）
@@ -121,6 +124,129 @@ jobs:
       # メモリ配慮は不要（多コア機のみで踏む問題のため）。
       - name: Unit test (vitest)
         run: npm run test:unit
+
+  # ===========================================================================
+  # 型検査の分割（CMP-261224-2242）
+  # ===========================================================================
+  # 全体を1つの vue-tsc で検査すると 8 GiB の old space 上限に届く（OOM）。上限は上げず、
+  # 検査対象を分割して別ジョブで流す。分割一覧は scripts/typecheck/shards.mjs が正本で、
+  # list ジョブ（依存なし）→ matrix → 集約ジョブ「Type check」の順につなぐ。
+  # 集約ジョブは list・matrix・番人（Install）のすべてが success であることを明示的に要求し、
+  # matrix の結果一覧と分割一覧の一致も確かめる。
+  typecheck-list:
+    name: Type check — 分割一覧
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.list.outputs.shards }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: frontend/scripts/typecheck
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: List shards
+        id: list
+        run: |
+          shards="$(node frontend/scripts/typecheck/shards.mjs list --json)"
+          echo "分割一覧: $shards"
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
+  typecheck:
+    name: Type check (${{ matrix.shard }})
+    needs: typecheck-list
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.typecheck-list.outputs.shards) }}
+    defaults:
+      run:
+        working-directory: ./frontend
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate OpenAPI types
+        run: npm run generate:types
+
+      # 子プロセスの old space 上限は 8192MB 固定（run.mjs）。上げない。
+      # 最大生存ヒープが上限の7割超で warning、9割超で失敗する。
+      - name: Type check (${{ matrix.shard }})
+        run: npm run typecheck:shard -- "$SHARD"
+        env:
+          SHARD: ${{ matrix.shard }}
+          TYPECHECK_RESULT_DIR: ${{ runner.temp }}/typecheck-results
+
+      - name: Upload shard result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: typecheck-result-${{ matrix.shard }}
+          path: ${{ runner.temp }}/typecheck-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+  typecheck-aggregate:
+    name: Type check
+    needs: [build, typecheck-list, typecheck]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      # 失敗・キャンセル・スキップのいずれでも赤にする（success 以外はすべて不合格）。
+      - name: Require all needs to succeed
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          LIST_RESULT: ${{ needs.typecheck-list.result }}
+          TYPECHECK_RESULT: ${{ needs.typecheck.result }}
+        run: |
+          failed=0
+          for pair in "Install（番人）=$BUILD_RESULT" "分割一覧=$LIST_RESULT" "型検査 matrix=$TYPECHECK_RESULT"; do
+            name="${pair%%=*}"; result="${pair#*=}"
+            echo "$name: $result"
+            if [ "$result" != "success" ]; then
+              echo "::error::$name が success でない（$result）"
+              failed=1
+            fi
+          done
+          exit "$failed"
+
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: frontend/scripts/typecheck
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download shard results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: typecheck-result-*
+          path: typecheck-results
+          merge-multiple: true
+
+      # matrix の結果一覧が分割一覧と一致し、全分割が成功していることを確かめる。
+      - name: Verify shard results match the shard list
+        env:
+          EXPECT: ${{ needs.typecheck-list.outputs.shards }}
+        run: node frontend/scripts/typecheck/shards.mjs verify-results typecheck-results --expect-json "$EXPECT"
 
   # ===========================================================================
   # Docker ビルド検証（CMP-260821-2130 / CMP-260822-1005）

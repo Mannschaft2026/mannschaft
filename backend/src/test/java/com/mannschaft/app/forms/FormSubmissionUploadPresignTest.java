@@ -46,6 +46,7 @@ class FormSubmissionUploadPresignTest {
     @Mock private FormMapper formMapper;
     @Mock private StorageService storageService;
     @Mock private StorageAclService storageAclService;
+    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @InjectMocks
     private FormSubmissionService formSubmissionService;

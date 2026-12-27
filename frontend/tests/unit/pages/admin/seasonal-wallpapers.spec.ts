@@ -4,15 +4,17 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import SeasonalWallpapersPage from '~/pages/admin/seasonal-wallpapers.vue'
 
 /** CMP-261224-1648: 壁紙管理画面が BE の契約どおりに呼ぶことを確かめる。 */
-const { api, notice } = vi.hoisted(() => ({
+const { api, notice, confirmAction } = vi.hoisted(() => ({
   api: {
     getTemplateWallpapers: vi.fn(), createTemplateWallpaper: vi.fn(), deleteTemplateWallpaper: vi.fn(),
     uploadTemplateWallpaperImage: vi.fn(), updateTemplateWallpaperStatus: vi.fn(), getWallpaperTemplateOptions: vi.fn(),
   },
   notice: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() },
+  confirmAction: vi.fn(),
 }))
 mockNuxtImport('useTemplateWallpaperApi', () => () => api)
 mockNuxtImport('useNotification', () => () => notice)
+mockNuxtImport('useConfirmDialog', () => () => ({ confirmAction }))
 
 const KEY = 'template-wallpapers/0f8fad5b-d9cb-469f-a165-70867728950e.png'
 const row = {
@@ -195,6 +197,17 @@ describe('テンプレート壁紙の管理画面', () => {
     await mount()
     await click(wrapper!.find('[data-testid="wallpaper-delete"]').element)
     expect(api.deleteTemplateWallpaper).not.toHaveBeenCalled()
+  })
+
+  it('削除に失敗したら通知して一覧を取り直す（他の人が先に消した行を残さない）', async () => {
+    api.getTemplateWallpapers.mockResolvedValueOnce({ data: [row] }).mockResolvedValue({ data: [] })
+    api.deleteTemplateWallpaper.mockRejectedValue(new Error('404'))
+    await mount()
+    await click(wrapper!.find('[data-testid="wallpaper-delete"]').element)
+    confirmAction.mock.lastCall![0].onAccept()
+    await flushPromises()
+    expect(notice.error).toHaveBeenCalledWith('削除に失敗しました')
+    expect(wrapper!.text()).toContain('壁紙が登録されていません')
   })
 
   it('一覧の取得失敗は空表示ではなくエラー状態にし、再試行できる', async () => {

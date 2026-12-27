@@ -8,7 +8,8 @@
       "re_reviews": "Erneute Prüfung ausstehend",
       "re_reviews_empty": "Keine erneuten Prüfungen offen",
       "unflag_requests": "Anträge auf Aufhebung der Markierung",
-      "unflag_requests_empty": "Keine offenen Anträge"
+      "unflag_requests_empty": "Keine offenen Anträge",
+      "menu": "Verwaltungsmenü"
     },
     "moderation": {
       "title": "Moderationsstatus",

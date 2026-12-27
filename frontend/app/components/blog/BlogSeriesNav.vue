@@ -7,6 +7,7 @@ const props = defineProps<{
   currentPostId: number
 }>()
 
+const { t } = useI18n()
 const { getPosts } = useBlogApi()
 const { error: showError } = useNotification()
 
@@ -35,7 +36,7 @@ async function loadSeriesPosts() {
     const res = await getPosts({ series_id: props.series.id, page: 0, size: 100 })
     seriesPosts.value = res.data
   } catch {
-    showError('シリーズ記事の取得に失敗しました')
+    showError(t('blog_pages.detail.series_failed'))
   } finally {
     loading.value = false
   }
@@ -61,7 +62,7 @@ onMounted(() => loadSeriesPosts())
       >
         <i class="pi pi-chevron-left text-surface-400 group-hover:text-primary-500" />
         <div class="min-w-0">
-          <p class="mb-0.5 text-xs text-surface-400">前の記事</p>
+          <p class="mb-0.5 text-xs text-surface-400">{{ $t('blog_pages.detail.previous') }}</p>
           <p class="truncate text-sm font-medium text-surface-700 dark:text-surface-200">
             {{ prevPost.content?.title }}
           </p>
@@ -76,7 +77,7 @@ onMounted(() => loadSeriesPosts())
         class="group flex flex-1 items-center justify-end gap-3 rounded-lg border border-surface-200 bg-surface-0 px-4 py-3 text-right transition-shadow hover:shadow-md dark:border-surface-700 dark:bg-surface-900"
       >
         <div class="min-w-0">
-          <p class="mb-0.5 text-xs text-surface-400">次の記事</p>
+          <p class="mb-0.5 text-xs text-surface-400">{{ $t('blog_pages.detail.next') }}</p>
           <p class="truncate text-sm font-medium text-surface-700 dark:text-surface-200">
             {{ nextPost.content?.title }}
           </p>

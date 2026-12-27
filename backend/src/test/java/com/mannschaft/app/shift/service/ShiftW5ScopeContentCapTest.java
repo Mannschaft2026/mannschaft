@@ -184,7 +184,7 @@ class ShiftW5ScopeContentCapTest {
 
         private ShiftScheduleFacade facade(ShiftManageAccessGate gate) {
             return new ShiftScheduleFacade(scheduleService, reminderService, gate, accessControlService,
-                    teamService, budgetPort, todoArchiveService);
+                    null, null, budgetPort, todoArchiveService);
         }
 
         @Test
