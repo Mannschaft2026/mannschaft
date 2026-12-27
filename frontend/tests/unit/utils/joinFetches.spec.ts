@@ -49,4 +49,14 @@ describe('joinFetches', () => {
       }
       expect(await outcome).toBe(expected)
     })
+
+  it('喪失は、残りの GET を待たずに知らせる', async () => {
+    let lost = 0
+    const pending = new Promise<string>(() => {})
+    void joinFetches([pending, Promise.resolve('readonly')], value => value === 'readonly', () => lost++)
+    void joinFetches([pending, Promise.reject(failure(403))], () => false, () => lost++)
+    void joinFetches([pending, Promise.reject(failure(500))], () => false, () => lost++)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(lost).toBe(2)
+  })
 })

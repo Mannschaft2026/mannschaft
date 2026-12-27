@@ -128,13 +128,13 @@ const dismiss = useDialogDismissal()
 const editableRetry = useGenerationActivity()
 
 /** 一覧と操作可否は、同じ取り直しで揃える（権限が変わった後に古い操作を出し続けない）。 */
-async function fetchGroupsWithEditable(isSuperseded: () => boolean) {
+async function fetchGroupsWithEditable(isSuperseded: () => boolean, onLost: () => void) {
   const scope = scopeKey()
   // 一覧の取得は操作可否も取り直す。先に始めた再確認は役目を引き継がれたので失効させる（進行中の表示も解く）。
   editableRetry.cancel()
   const [response, state] = await joinFetches<[Awaited<ReturnType<typeof groupApi.getPermissionGroupsWithView>>, Exclude<EditableState, 'checking'>]>(
     [groupApi.getPermissionGroupsWithView(apiScope.value), resolveEditable(isSuperseded)],
-    value => value === 'readonly')
+    value => value === 'readonly', onLost)
   return { view: response.view, data: { data: response.data.data, extra: { scope, state } } }
 }
 
@@ -146,6 +146,7 @@ const {
   reloading: listReloading,
   loadFailed,
   loadError,
+  losses,
   generation,
   load,
   refresh,
@@ -245,6 +246,7 @@ const editingId = ref<number | null>(null)
 const interrupted = useDialogRetention({
   loadFailed,
   loadError,
+  losses,
   grant: () => (editableState.value === 'checking' ? undefined : editableState.value),
   generation,
   // この画面は取得の失敗を「見つかりません」にしないので、403/404 の表示も一覧の失敗の区画が担う。

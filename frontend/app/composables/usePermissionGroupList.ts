@@ -29,6 +29,7 @@ export async function fetchGroupsWithGrant<T>(
   scopePath: 'teams' | 'organizations',
   slug: string,
   list: () => Promise<Viewed<{ data: T[] }>>,
+  onLost: () => void,
 ): Promise<Viewed<{ data: T[], extra: ScopeGrant }>> {
   const grant = async (): Promise<GrantState> => {
     try {
@@ -42,13 +43,16 @@ export async function fetchGroupsWithGrant<T>(
     }
   }
   const [response, state] = await joinFetches<[Viewed<{ data: T[] }>, GrantState]>(
-    [list(), grant()], value => value === 'readonly')
+    [list(), grant()], value => value === 'readonly', onLost)
   return { view: response.view, data: { data: response.data.data, extra: { slug, state } } }
 }
 
 export function usePermissionGroupList<T, E = never>(
-  /** `isSuperseded` は、この取得が後の取得・画面の破棄で失効したか（続きの通信を始めない）。 */
-  fetcher: (isSuperseded: () => boolean) => Promise<Viewed<{ data: T[], extra?: E }>>,
+  /**
+   * `isSuperseded` は、この取得が後の取得・画面の破棄で失効したか（続きの通信を始めない）。
+   * `onLost` は、権限喪失・操作不可・対象消失が確定した時点で呼ぶ（`joinFetches` に渡す）。
+   */
+  fetcher: (isSuperseded: () => boolean, onLost: () => void) => Promise<Viewed<{ data: T[], extra?: E }>>,
   canLoad: () => boolean,
   scopes: () => string[],
 ) {
@@ -65,6 +69,11 @@ export function usePermissionGroupList<T, E = never>(
   /** 失敗の原因（画面の案内の出し分けに使う。成功・取得中は undefined）。 */
   const loadError = shallowRef<unknown>(undefined)
   const generation = ref(0)
+  /**
+   * 喪失が確定した回数。進んだら開いている入力を捨てる（`useDialogRetention`）。確定はその取得の結末
+   * （再試行の成功・失敗・後の取得への引き継ぎ）によらず消えないので、戻さない。
+   */
+  const losses = ref(0)
 
   /** 最後の要求の応答だけを反映する（スコープ切替・再試行で古い応答が新しい表示を上書きしない）。 */
   let requestSeq = 0
@@ -117,20 +126,21 @@ export function usePermissionGroupList<T, E = never>(
     }
     if (!keepShown) loading.value = true
     reloading.value = true
+    /** この世代の取得で喪失が確定した。表示版の不一致による再試行をはさんでも戻さない。 */
     let lost = false
     try {
       const listed = scopes()
       /** 採用する応答の取得を始めた番号。 */
       let started = 0
       const superseded = () => seq !== requestSeq || disposed
-      /** 最後の取得で操作不可が確定した（表示版の食い違いで採用できなくても、喪失は残す）。 */
+      const confirmLost = () => {
+        if (superseded()) return
+        lost = true
+        losses.value++
+      }
       const response = await fetchConsistent(() => {
         started = nextLoadTick()
-        lost = false
-        return fetcher(superseded).then((response) => {
-          lost = (response.data.extra as { state?: GrantState } | undefined)?.state === 'readonly'
-          return response
-        })
+        return fetcher(superseded, confirmLost)
       }, superseded)
       // 取得の中の確認からここまでに、後の取得や破棄が入りうる。反映の直前に同期して確かめる。
       if (!response || superseded()) return 'discarded'
@@ -169,5 +179,5 @@ export function usePermissionGroupList<T, E = never>(
     requestSeq++
   })
 
-  return { groups, extra, view, loading, reloading, loadFailed, loadError, generation, load, refresh, reloadSince }
+  return { groups, extra, view, loading, reloading, loadFailed, loadError, losses, generation, load, refresh, reloadSince }
 }

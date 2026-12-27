@@ -15,6 +15,8 @@ export function useDialogRetention(input: {
   loadError: Readonly<Ref<unknown>>
   /** 一覧と同じ取得で確かめた操作可否（確かめていなければ undefined）。 */
   grant: () => GrantState | undefined
+  /** 取得の途中で喪失が確定した回数（`usePermissionGroupList`）。取得の結末を待たずに入力を捨てる。 */
+  losses: Readonly<Ref<number>>
   /** 画面の外枠が操作権限の喪失を示している。 */
   revoked?: () => boolean
   generation: Readonly<Ref<number>>
@@ -28,6 +30,7 @@ export function useDialogRetention(input: {
     interrupted.value = false
     input.onLost(explained)
   }
+  watch(input.losses, () => lost(false), { flush: 'sync' })
   watch([input.loadFailed, input.loadError, input.grant, input.generation, () => input.revoked?.() === true], () => {
     const failed = input.loadFailed.value
     if (input.revoked?.()) return lost(failed)

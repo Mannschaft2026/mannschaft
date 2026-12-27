@@ -35,8 +35,8 @@ const shellEditable = computed(() => canManagePermissionGroups.value && canGrant
 const api = useApi()
 const { getPermissionGroupsWithView } = useTeamMembers()
 
-const { groups, extra, view, loading, reloading, loadFailed, generation, loadError, load, reloadSince } = usePermissionGroupList<TeamPermissionGroup, ScopeGrant>(
-  () => fetchGroupsWithGrant(api, 'teams', teamSlug.value, () => getPermissionGroupsWithView(teamSlug.value)),
+const { groups, extra, view, loading, reloading, loadFailed, generation, loadError, losses, load, reloadSince } = usePermissionGroupList<TeamPermissionGroup, ScopeGrant>(
+  (_, onLost) => fetchGroupsWithGrant(api, 'teams', teamSlug.value, () => getPermissionGroupsWithView(teamSlug.value), onLost),
   () => canViewPermissionGroups.value,
   () => groupListScopes('team', team.value?.numericId, teamSlug.value),
 )
@@ -79,6 +79,7 @@ const dismiss = useDialogDismissal()
 const interrupted = useDialogRetention({
   loadFailed,
   loadError,
+  losses,
   grant: () => grant.value,
   revoked: () => !shellEditable.value,
   generation,

@@ -132,6 +132,81 @@ describe.each(PAGES)('%sの画面: 操作不可の確定と一覧の一時失敗
     })
 })
 
+/** 再試行をはさむ取得で、GET ごとの応答を順に決める。`opens` を呼ぶまで応答しない。 */
+type Step = 'ok' | 'stale' | 'readonly' | 403 | 404 | 500
+function script(path: RegExp, steps: Step[]) {
+  const opens: (() => void)[] = []
+  const gatesOf = steps.map(() => new Promise<void>((resolve) => { opens.push(resolve) }))
+  let next = 0
+  const inner = boundary.api.getMockImplementation()!
+  boundary.api.mockImplementation(async (url: string, o?: FakeRequest) => {
+    if ((o?.method ?? 'GET') !== 'GET' || !path.test(url) || next >= steps.length) return inner(url, o)
+    const index = next++
+    await gatesOf[index]
+    const step = steps[index]!
+    if (typeof step === 'number') throw failure(step)
+    if (step === 'readonly') return { data: { canGrantAdminOnlyPermissions: false } }
+    if (step === 'ok') return inner(url, o)
+    // 表示版だけが手元の開閉と食い違う応答。
+    server.view = 'CLOSED'
+    const response = server.api(url, o)
+    server.view = 'OPEN'
+    return response
+  })
+  return async (index: number) => {
+    opens[index]!()
+    await settle()
+  }
+}
+
+async function openWithInput(page: (typeof PAGES)[number][1]) {
+  // 公開フラグは開放のまま（閉鎖側の表示版の応答が「食い違い」になる）。
+  boundary.flags.mockImplementation(async () => [{ flagKey: 'FEATURE_EXTENDED_SCOPE_ENABLED', enabled: true }])
+  const w = await mountSuspended(page, { global: { stubs } })
+  await settle()
+  const vm = w.vm as unknown as { load: () => Promise<unknown>, openEdit: (group: { id: number }) => void }
+  vm.openEdit({ id: 3 })
+  await settle()
+  const name = () => w.find('[data-testid="pf-name"], [data-testid="admin-pg-name"]')
+  await name().setValue('予定の管理')
+  return { vm, name }
+}
+
+const SECOND = ['ok', 500, 'stale'] as const
+
+describe.each(PAGES)('%sの画面: 表示版の不一致をはさんでも、確定した喪失は消えない', (_, page) => {
+  it.each(LOSSES.flatMap(loss => SECOND.flatMap(second => ORDERS.map(order => [loss, second, order] as const))))(
+    '初回 %s × 再取得の一覧 %s（%s）: 権限が戻っても入力は戻らない', async (loss, second, order) => {
+      const { vm, name } = await openWithInput(page)
+      const grant = script(GRANT, [loss, 'ok'])
+      const list = script(GROUPS, ['stale', second])
+      void vm.load()
+      await settle()
+      for (const attempt of [0, 1]) {
+        for (const release of order === '一覧が先' ? [list, grant] : [grant, list]) await release(attempt)
+      }
+      await vm.load()
+      await settle()
+      expect(name().exists()).toBe(false)
+    })
+
+  it.each(LOSSES)('%s が確定した後、一覧を待つ間に次の取得が始まって一時失敗しても、入力は戻らない', async (loss) => {
+    const { vm, name } = await openWithInput(page)
+    const grant = script(GRANT, [loss])
+    const list = script(GROUPS, ['ok', 500])
+    void vm.load()
+    await settle()
+    await grant(0)
+    void vm.load()
+    await settle()
+    await list(1)
+    await list(0)
+    await vm.load()
+    await settle()
+    expect(name().exists()).toBe(false)
+  })
+})
+
 describe('割当ダイアログの照合: 拒否と一時失敗が重なる', () => {
   const member = { userId: 42, displayName: '利用者42', roleName: 'MEMBER', permissionGroups: [] }
   it.each([403, 404].flatMap(status => (['グループ一覧', '対象の行'] as const).flatMap(denied => ORDERS.map(order => [status, denied, order] as const))))(

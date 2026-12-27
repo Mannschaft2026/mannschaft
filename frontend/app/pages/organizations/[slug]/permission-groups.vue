@@ -31,8 +31,8 @@ const { t } = useI18n()
 const api = useOrganizationApi()
 const rawApi = useApi()
 type GroupRow = Awaited<ReturnType<typeof api.getPermissionGroupsWithView>>['data']['data'][number]
-const { groups, extra, view, loading, reloading, loadFailed, generation, loadError, load, reloadSince } = usePermissionGroupList<GroupRow, ScopeGrant>(
-  () => fetchGroupsWithGrant(rawApi, 'organizations', orgSlug.value, () => api.getPermissionGroupsWithView(orgSlug.value)),
+const { groups, extra, view, loading, reloading, loadFailed, generation, loadError, losses, load, reloadSince } = usePermissionGroupList<GroupRow, ScopeGrant>(
+  (_, onLost) => fetchGroupsWithGrant(rawApi, 'organizations', orgSlug.value, () => api.getPermissionGroupsWithView(orgSlug.value), onLost),
   () => canViewPermissionGroups.value,
   () => groupListScopes('organization', org.value?.numericId, orgSlug.value),
 )
@@ -70,6 +70,7 @@ const dismiss = useDialogDismissal()
 const interrupted = useDialogRetention({
   loadFailed,
   loadError,
+  losses,
   grant: () => grant.value,
   revoked: () => !canGrantAdminOnlyPermissions.value,
   generation,
