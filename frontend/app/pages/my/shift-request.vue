@@ -128,6 +128,8 @@ interface ShiftRequestDraft extends ShiftRequestDraftState {
   scheduleId: number
   slots: ShiftSlotResponse[]
   existingRequests: ShiftRequestResponse[]
+  /** touched にはメモだけの変更も含む。新規提出が競合したときは明示的に選んだ希望だけを残す。 */
+  preferenceEdits: Set<number>
   defaultProfiles: AvailabilityDefaultResponse[]
   baseline: string
 }
@@ -314,6 +316,7 @@ async function syncFromRoute() {
         scheduleId: schedule.id,
         slots: fetchedSlots,
         existingRequests,
+        preferenceEdits: new Set<number>(),
         defaultProfiles,
         ...state,
         baseline: serializeShiftRequestDraftState(fetchedSlots, state),
@@ -395,6 +398,7 @@ function setPreference(slotId: number, pref: ShiftPreference) {
   const draft = activeDraft.value
   if (!draft) return
   draft.preferences.set(slotId, pref)
+  draft.preferenceEdits.add(slotId)
   draft.touched.add(slotId)
 }
 
@@ -418,8 +422,7 @@ function applyBulk(payload: {
       || (payload.target === 'weekday' && !isWeekend)
       || (payload.target === 'weekend' && isWeekend)
     if (!applies) continue
-    draft.preferences.set(slot.id, payload.preference)
-    draft.touched.add(slot.id)
+    setPreference(slot.id, payload.preference)
   }
 }
 
@@ -559,9 +562,11 @@ async function submitAll() {
       for (const { slotId, preference, note } of draft.existingRequests) {
         if (slotId === null) continue
         const previous = previousBySlot.get(slotId)
-        if (!previous) continue
-        if (draft.preferences.get(slotId) === previous.preference) draft.preferences.set(slotId, preference)
-        if ((draft.notes.get(slotId) ?? '') === (previous.note ?? '')) {
+        const preferenceEdited = previous
+          ? draft.preferences.get(slotId) !== previous.preference
+          : draft.preferenceEdits.has(slotId)
+        if (!preferenceEdited) draft.preferences.set(slotId, preference)
+        if ((draft.notes.get(slotId) ?? '') === (previous?.note ?? '')) {
           if (note) draft.notes.set(slotId, note)
           else draft.notes.delete(slotId)
         }

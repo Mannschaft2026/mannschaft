@@ -778,6 +778,42 @@ describe('シフト希望提出ページ: 段階を履歴に積み、入力を�
     }
   })
 
+  it.each(['希望', 'メモ'])('CMP-261120-1051 新規提出が別端末と重複したら、未編集枠は再送せず変更した%sだけを反映する', async (field) => {
+    openWithQuery({ teamId: '1', scheduleId: '5' })
+    const wrapper = await mountSuspended(ShiftRequestPage)
+    try {
+      await flushPromises()
+      if (field === '希望') {
+        await choose(wrapper, 1, 'AVAILABLE')
+      } else {
+        await wrapper.findAll('[data-testid="shift-request-note-toggle"]')[1]!.trigger('click')
+        await flushPromises()
+        await wrapper.find('input').setValue('午後だけ')
+      }
+      await goPreview(wrapper)
+      const latest = [
+        { id: 951, scheduleId: 5, slotId: 51, preference: 'PREFERRED', note: '午前' },
+        { id: 952, scheduleId: 5, slotId: 52, preference: 'WEAK_REST', note: '別端末' },
+      ]
+      mocks.listMyRequests.mockResolvedValue(latest)
+      mocks.submitRequest.mockRejectedValueOnce(httpError(409)).mockRejectedValueOnce(httpError(409))
+      await submitFromPreview(wrapper)
+      expect(mocks.showError).toHaveBeenCalledTimes(1)
+      expect(step(wrapper)).toBe('preview')
+
+      const expected = field === '希望'
+        ? { preference: 'AVAILABLE', note: '別端末' }
+        : { preference: 'WEAK_REST', note: '午後だけ' }
+      mocks.updateRequest.mockResolvedValueOnce({ ...latest[1], ...expected })
+      await submitFromPreview(wrapper)
+      expect(mocks.submitRequest).toHaveBeenCalledTimes(2)
+      expect(mocks.updateRequest).toHaveBeenCalledTimes(1)
+      expect(mocks.updateRequest).toHaveBeenCalledWith(952, expected)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('送信待ちに戻って同じ下書きを編集したら成功後も編集を保持し、次回は既存希望を更新する', async () => {
     let finish: () => void = () => {}
     mocks.submitRequest.mockImplementation((payload: { scheduleId: number, slotId: number, preference: string }) => new Promise((resolve) => {
