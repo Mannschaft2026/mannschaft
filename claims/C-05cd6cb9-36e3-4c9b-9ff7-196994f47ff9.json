@@ -1,0 +1,15 @@
+{
+  "id": "C-05cd6cb9-36e3-4c9b-9ff7-196994f47ff9",
+  "cmp": "CMP-261226-1810",
+  "owner": "412445e3-a860-4010-ae05-673ff5036900",
+  "paths": [
+    "backend/src/main/java/com/mannschaft/app/disclosure/",
+    "backend/src/main/java/com/mannschaft/app/filesharing/",
+    "backend/src/test/java/com/mannschaft/app/disclosure/",
+    "backend/src/test/java/com/mannschaft/app/filesharing/",
+    "frontend/app/pages/property-disclosure/"
+  ],
+  "summary": "重要事項説明書の閲覧範囲の修正",
+  "claimedAt": "2026-12-27T13:03:12.400Z",
+  "reviewAt": "2026-12-28T13:03:12.400Z"
+}
