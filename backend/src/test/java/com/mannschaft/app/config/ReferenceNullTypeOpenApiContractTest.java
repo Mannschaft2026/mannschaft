@@ -47,6 +47,50 @@ class ReferenceNullTypeOpenApiContractTest {
         assertThat(property.path("anyOf").get(1).path("type").asText()).isEqualTo("null");
     }
 
+    /**
+     * null 分岐を持つ anyOf の他の分岐に "null" 型を重ねない。重なると FE の生成型が {@code (number | null) | null} になる
+     * （CMP-261225-2113 でチームポイント・点呼開始候補・告知プレビューの 20 か所を検出）。
+     */
+    @Test
+    void null分岐を持つanyOfの他の分岐はnull型を持たない() {
+        List<String> doubled = new ArrayList<>();
+        walkDoubledNull(document, "#", doubled);
+        assertThat(doubled).as("anyOf の null 分岐と、null 型を含む他の分岐が並ぶ箇所").isEmpty();
+    }
+
+    private static void walkDoubledNull(JsonNode node, String pointer, List<String> doubled) {
+        if (node.isObject()) {
+            JsonNode anyOf = node.path("anyOf");
+            if (anyOf.isArray() && hasNullBranch(anyOf)) {
+                for (int i = 0; i < anyOf.size(); i++) {
+                    JsonNode type = anyOf.get(i).path("type");
+                    if (type.isArray() && type.size() > 1 && containsNull(type)) doubled.add(pointer + "/anyOf/" + i);
+                }
+            }
+            for (Map.Entry<String, JsonNode> field : node.properties()) {
+                walkDoubledNull(field.getValue(), pointer + "/" + field.getKey(), doubled);
+            }
+        } else if (node.isArray()) {
+            for (int i = 0; i < node.size(); i++) walkDoubledNull(node.get(i), pointer + "/" + i, doubled);
+        }
+    }
+
+    private static boolean hasNullBranch(JsonNode anyOf) {
+        for (JsonNode branch : anyOf) {
+            JsonNode type = branch.path("type");
+            if (!branch.has("$ref") && (type.asText().equals("null") || (type.isArray() && type.size() == 1
+                    && containsNull(type)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsNull(JsonNode types) {
+        for (JsonNode type : types) if (type.asText().equals("null")) return true;
+        return false;
+    }
+
     private static void walk(JsonNode node, String pointer, List<String> broken) {
         if (node.isObject()) {
             if (node.has("$ref") && (node.has("type") || node.has("types"))) broken.add(pointer);

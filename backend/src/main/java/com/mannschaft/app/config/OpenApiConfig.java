@@ -182,6 +182,7 @@ public class OpenApiConfig {
             for (String field : List.of("sourceId", "sourceType", "sourceUrl", "blogPost", "bulletinThread", "paywall")) {
                 Schema value = properties.get(field);
                 if (hasAnnouncementPreviewNullBranch(value)) continue;
+                withoutNullType(value);
                 Schema nullValue = new Schema();
                 nullValue.setTypes(java.util.Set.of("null"));
                 Schema nullable = new Schema();
@@ -189,6 +190,17 @@ public class OpenApiConfig {
                 properties.put(field, nullable);
             }
         };
+    }
+
+    /**
+     * swagger-core 2.2.47 以降の 3.1 変換は nullable を元 schema の types へ "null" として足す。null 分岐と重ねると
+     * FE の生成型が {@code (X | null) | null} になるため、牧場 customizer と同じく元の分岐からは "null" を外す。
+     */
+    private static void withoutNullType(Schema<?> schema) {
+        if (schema.getTypes() == null || !schema.getTypes().contains("null")) return;
+        Set<String> types = new java.util.LinkedHashSet<>(schema.getTypes());
+        types.remove("null");
+        schema.setTypes(types.isEmpty() ? null : types);
     }
 
     private boolean hasAnnouncementPreviewNullBranch(Schema<?> schema) {
@@ -233,6 +245,7 @@ public class OpenApiConfig {
             if (value == null) continue;
             schema.addRequiredItem(field);
             if (hasAnnouncementPreviewNullBranch(value)) continue;
+            withoutNullType(value);
             Schema nullValue = new Schema();
             nullValue.setTypes(Set.of("null"));
             Schema nullable = new Schema();
