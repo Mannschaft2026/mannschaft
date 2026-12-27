@@ -4,13 +4,14 @@ import type {
   OfficerResponse,
   CustomFieldResponse,
 } from '~/types/organization'
+import { formatEstablishedDate } from '~/utils/establishedDate'
 
 const props = defineProps<{
   orgId: string
   isAdminOrDeputy: boolean
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const api = useOrgExtendedProfileApi()
 
 const profile = ref<OrganizationProfileResponse | null>(null)
@@ -64,21 +65,9 @@ const hasVisibleContent = computed(
     (showCustomFields.value && customFields.value.length > 0),
 )
 
-const formattedDate = computed(() => {
-  if (!profile.value?.established_date) return ''
-  const precision = profile.value.established_date_precision
-  const d = profile.value.established_date
-  if (precision === 'YEAR') return d.substring(0, 4) + '年'
-  if (precision === 'YEAR_MONTH') {
-    const parts = d.substring(0, 7).split('-')
-    return `${parts[0]}年${parts[1]}月`
-  }
-  const parts = d.split('-')
-  if (parts.length === 3) {
-    return `${parts[0]}年${parts[1]}月${parts[2]}日`
-  }
-  return d
-})
+const formattedDate = computed(() => formatEstablishedDate(
+  profile.value?.established_date, profile.value?.established_date_precision, locale.value,
+))
 </script>
 
 <template>

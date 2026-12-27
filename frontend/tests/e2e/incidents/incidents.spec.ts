@@ -35,6 +35,8 @@ const MOCK_INCIDENT: IncidentResponse = {
   workflowRequestId: null,
   createdAt: '2026-04-10T02:05:00Z',
   updatedAt: '2026-04-10T02:05:00Z',
+  allowedTransitions: ['ACKNOWLEDGED', 'CLOSED'],
+  canEdit: true,
   assignees: [{ userId: 2, displayName: '山田 次郎' }],
 }
 
