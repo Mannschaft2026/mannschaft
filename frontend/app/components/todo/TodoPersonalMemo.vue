@@ -7,62 +7,10 @@ const props = defineProps<{
   todoId: number
 }>()
 
-const memoApi = useTodoMemo()
-const notification = useNotification()
+/** BE の PersonalMemoRequest の上限 */
+const MEMO_MAX_LENGTH = 5000
 
-const memoText = ref('')
-const loadingMemo = ref(false)
-
-type SaveStatus = 'idle' | 'saving' | 'saved'
-const saveStatus = ref<SaveStatus>('idle')
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
-
-async function loadPersonalMemo() {
-  loadingMemo.value = true
-  try {
-    const res = await memoApi.getPersonalMemo(props.scopeType, props.scopeId, props.todoId)
-    memoText.value = res.data?.memo ?? ''
-  } catch {
-    // 未登録の場合は空文字のまま
-    memoText.value = ''
-  } finally {
-    loadingMemo.value = false
-  }
-}
-
-async function saveMemo() {
-  saveStatus.value = 'saving'
-  try {
-    await memoApi.upsertPersonalMemo(props.scopeType, props.scopeId, props.todoId, {
-      memo: memoText.value,
-    })
-    saveStatus.value = 'saved'
-    // 3秒後に saved ステータスをリセット
-    setTimeout(() => {
-      saveStatus.value = 'idle'
-    }, 3000)
-  } catch {
-    saveStatus.value = 'idle'
-    notification.error(t('dialog.error'))
-  }
-}
-
-function onInput() {
-  saveStatus.value = 'idle'
-  if (debounceTimer !== null) {
-    clearTimeout(debounceTimer)
-  }
-  debounceTimer = setTimeout(() => {
-    saveMemo()
-  }, 1000)
-}
-
-onMounted(loadPersonalMemo)
-onBeforeUnmount(() => {
-  if (debounceTimer !== null) {
-    clearTimeout(debounceTimer)
-  }
-})
+const { session, onInput, retrySave, reload } = usePersonalMemoAutosave(() => ({ ...props }))
 </script>
 
 <template>
@@ -73,27 +21,56 @@ onBeforeUnmount(() => {
       </h3>
       <!-- 保存ステータス -->
       <transition name="fade">
-        <span v-if="saveStatus === 'saving'" class="text-xs text-surface-400">
+        <span v-if="session.saving" class="text-xs text-surface-400">
           {{ t('todo.enhancement.personal_memo.saving') }}
         </span>
-        <span v-else-if="saveStatus === 'saved'" class="text-xs text-green-500">
+        <span v-else-if="session.justSaved" class="text-xs text-green-500">
           <i class="pi pi-check mr-0.5" />{{ t('todo.enhancement.personal_memo.saved') }}
         </span>
       </transition>
     </div>
 
-    <div v-if="loadingMemo">
+    <div v-if="session.loading">
       <Skeleton height="8rem" />
     </div>
 
-    <textarea
-      v-else
-      v-model="memoText"
-      rows="6"
-      :placeholder="t('todo.enhancement.personal_memo.placeholder')"
-      class="w-full resize-y rounded-lg border border-surface-300 bg-surface-0 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary dark:border-surface-600 dark:bg-surface-800"
-      @input="onInput"
+    <!-- 取得できていないときに入力させると、保存済みのメモを上書きするため、入力欄を出さない -->
+    <DashboardErrorState
+      v-else-if="session.loadError"
+      :error="session.loadError"
+      show-retry
+      testid="personal-memo-load-error"
+      @retry="reload"
     />
+
+    <template v-else>
+      <textarea
+        v-model="session.text"
+        rows="6"
+        :maxlength="MEMO_MAX_LENGTH"
+        :placeholder="t('todo.enhancement.personal_memo.placeholder')"
+        class="w-full resize-y rounded-lg border border-surface-300 bg-surface-0 p-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary dark:border-surface-600 dark:bg-surface-800"
+        data-testid="personal-memo-input"
+        @input="onInput"
+      />
+      <div
+        v-if="session.saveFailed"
+        role="alert"
+        class="flex flex-wrap items-center justify-between gap-2 text-sm text-red-600 dark:text-red-400"
+        data-testid="personal-memo-save-error"
+      >
+        <span>{{ t('todo_page.memo.save_failed') }}</span>
+        <Button
+          :label="t('loadErrorState.retry')"
+          icon="pi pi-refresh"
+          severity="secondary"
+          size="small"
+          outlined
+          data-testid="personal-memo-save-retry"
+          @click="retrySave"
+        />
+      </div>
+    </template>
   </div>
 </template>
 
