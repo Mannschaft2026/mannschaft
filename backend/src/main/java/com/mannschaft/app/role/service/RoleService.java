@@ -49,6 +49,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -113,6 +115,18 @@ public class RoleService {
      */
     private static final Set<String> CHANGE_ROLE_TARGET_NAMES =
             Set.of("ADMIN", "DEPUTY_ADMIN", "MEMBER", "SUPPORTER", "GUEST");
+
+    /**
+     * 指定の時刻に、指定スコープに在籍していた利用者の ID を取得する（履歴の在籍行を含む。今の在籍・利用者の状態は見ない）。
+     *
+     * <p>ロール変更は在籍行を閉じて新しい行を作るため、今の行の加入時刻だけでは「その時に居たか」を判定できない。
+     * 本番の時刻列は秒精度なので、{@code at} と同じ秒に加入した人も在籍していたとみなす。</p>
+     */
+    public Set<Long> listScopeMemberIdsAt(String scopeType, Long scopeId, LocalDateTime at) {
+        LocalDateTime second = at.truncatedTo(ChronoUnit.SECONDS);
+        return userRoleRepository.findMemberUserIdsAt(ScopeType.valueOf(scopeType), scopeId,
+                second, second.plusSeconds(1));
+    }
 
     /**
      * 指定スコープのロール割当を持つ利用者の ID を取得する。

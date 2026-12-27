@@ -1,11 +1,8 @@
+import { buildApiScopeBase as buildBase } from '~/utils/apiScope'
 import type { EquipmentResponse, EquipmentHistory } from '~/types/equipment'
 
 export function useEquipmentApi() {
   const api = useApi()
-
-  function buildBase(scopeType: 'team' | 'organization', scopeId: string) {
-    return scopeType === 'team' ? `/api/v1/teams/${scopeId}` : `/api/v1/organizations/${scopeId}`
-  }
 
   async function getEquipmentList(
     scopeType: 'team' | 'organization',

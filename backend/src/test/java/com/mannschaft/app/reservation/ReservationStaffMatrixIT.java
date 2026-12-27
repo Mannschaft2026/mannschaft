@@ -57,7 +57,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       不適格・存在しない利用者は 422 RESERVATION_057 で、行は変わらない。</li>
  *   <li>AC2-2: null・省略は検証しない（作成は担当なし、更新は据え置き）。</li>
  *   <li>AC2-3: 判定の順（404 → 既存の入力検証 → 057 → テンプレの重複 007）と境界値。</li>
- *   <li>AC2-5: 操作者の認可（担当スタッフの権限だけの MEMBER・他チームの ADMIN は 403、行は変わらない）。</li>
+ *   <li>AC2-5: 操作者の認可（担当スタッフの権限だけの MEMBER・他チームの ADMIN・MANAGE_RESERVATIONS を持たない DEPUTY_ADMIN は
+ *       403、行は変わらない。権限を持つ DEPUTY_ADMIN は通る。CMP-261225-0240）。</li>
  *   <li>AC2-6: テンプレの clearStaffUserId（clear が勝つ）。重複で失敗したときのロールバックは
  *       {@code ReservationTemplateStaffClearRollbackIT}（トランザクションを実際に確定させる別クラス）で確かめる。</li>
  * </ul>
@@ -542,15 +543,18 @@ class ReservationStaffMatrixIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Test
-    @DisplayName("AC2-5: 担当スタッフの権限だけの MEMBER と他チームの ADMIN は、予約の変更経路・テンプレ一覧・生成・臨時営業・営業時間の保存が 403 で行が変わらない")
+    @DisplayName("AC2-5: 担当スタッフの権限だけの MEMBER・他チームの ADMIN・MANAGE_RESERVATIONS を持たない DEPUTY_ADMIN は、予約の変更経路・テンプレ一覧・生成・臨時営業・営業時間の保存が 403 で行が変わらない")
     void operatorAuthorization_forbidden() throws Exception {
         Long staffMember = createSubject(Role.MEMBER_WITH_STAFF_GROUP, State.ACTIVE, "rsvstaff-op-staff");
+        Long deputyWithoutPermission = createSubject(Role.DEPUTY_WITHOUT_PERMISSION, State.ACTIVE, "rsvstaff-op-deputy-ng");
         Long slot = slotFixture(operator);
         UUID template = templateFixture(operator);
         Long line = lineFixture(operator);
         Map<String, Long> operators = new LinkedHashMap<>();
         operators.put("担当スタッフの権限だけの MEMBER", staffMember);
         operators.put("他チームの ADMIN", teamBAdmin);
+        // CMP-261225-0240: 予約の管理は ADMIN と MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN だけ（権限のない DEPUTY は 403）
+        operators.put("MANAGE_RESERVATIONS を持たない DEPUTY_ADMIN", deputyWithoutPermission);
 
         for (Map.Entry<String, Long> op : operators.entrySet()) {
             setAuth(op.getValue());
@@ -588,9 +592,9 @@ class ReservationStaffMatrixIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("AC2-5: MANAGE_RESERVATIONS を持たない DEPUTY_ADMIN は既存の isScopeAdmin の契約どおり予約の CRUD が通る")
-    void operatorAuthorization_deputyWithoutPermissionPasses() throws Exception {
-        Long deputy = createSubject(Role.DEPUTY_WITHOUT_PERMISSION, State.ACTIVE, "rsvstaff-op-deputy");
+    @DisplayName("AC2-5: MANAGE_RESERVATIONS を持つ在籍中の DEPUTY_ADMIN は予約の CRUD が通る（CMP-261225-0240 の予約管理の門）")
+    void operatorAuthorization_deputyWithPermissionPasses() throws Exception {
+        Long deputy = createSubject(Role.DEPUTY_WITH_PERMISSION, State.ACTIVE, "rsvstaff-op-deputy");
         Long slot = slotFixture(operator);
         UUID template = templateFixture(operator);
         Long line = lineFixture(operator);

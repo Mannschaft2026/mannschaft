@@ -139,7 +139,7 @@ jobs:
       - name: "[Harness] 先行リリースのページ棚卸しの整合"
         if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}
         timeout-minutes: 5
-        run: python3 -m unittest discover -s docs/features/early_release/scripts -p 'test_*.py' -v
+        run: python3 docs/features/early_release/scripts/run_light_tests.py
 
       - name: "[Harness] worktree sparse paths の一覧検査"
         if: ${{ !cancelled() && env.TARGETS_MAIN == 'true' }}

@@ -5,6 +5,7 @@ defineProps<{
   logs: BatchJobLogResponse[]
 }>()
 
+const { t } = useI18n()
 const { relativeTime } = useRelativeTime()
 
 function batchStatusClass(status: string) {
@@ -23,11 +24,11 @@ function batchStatusClass(status: string) {
 function batchStatusLabel(status: string) {
   switch (status) {
     case 'SUCCESS':
-      return '成功'
+      return t('systemAdmin.batches.status.success')
     case 'FAILED':
-      return '失敗'
+      return t('systemAdmin.batches.status.failed')
     case 'RUNNING':
-      return '実行中'
+      return t('systemAdmin.batches.status.running')
     default:
       return status
   }
@@ -41,7 +42,7 @@ function batchStatusLabel(status: string) {
     <div
       class="flex items-center justify-between border-b border-surface-100 px-4 py-3 dark:border-surface-600"
     >
-      <span class="text-sm font-semibold">バッチジョブ（直近）</span>
+      <span class="text-sm font-semibold">{{ $t('system_admin_dashboard.batch.title') }}</span>
     </div>
     <div v-if="logs.length > 0" class="divide-y divide-surface-100 dark:divide-surface-700">
       <div v-for="log in logs" :key="log.id" class="px-4 py-3">
@@ -60,7 +61,7 @@ function batchStatusLabel(status: string) {
         </div>
         <div class="mt-0.5 flex items-center gap-2 text-[11px] text-surface-400">
           <span>{{ relativeTime(log.startedAt) }}</span>
-          <span v-if="log.processedCount > 0">・{{ log.processedCount }}件処理</span>
+          <span v-if="log.processedCount > 0">・{{ $t('system_admin_dashboard.batch.processed', { count: log.processedCount }) }}</span>
         </div>
         <p v-if="log.errorMessage" class="mt-1 line-clamp-1 text-xs text-red-500">
           {{ log.errorMessage }}
@@ -69,7 +70,7 @@ function batchStatusLabel(status: string) {
     </div>
     <div v-else class="px-4 py-8 text-center text-sm text-surface-400">
       <i class="pi pi-inbox mb-2 text-2xl" />
-      <p>バッチログがありません</p>
+      <p>{{ $t('system_admin_dashboard.batch.empty') }}</p>
     </div>
   </div>
 </template>

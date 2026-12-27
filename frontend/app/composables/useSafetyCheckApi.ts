@@ -1,3 +1,11 @@
+import type {
+  CreateSafetyCheckRequest,
+  RespondSafetyCheckRequest,
+  SafetyCheck,
+  SafetyCheckResults,
+  SafetyUnrespondedUser,
+} from '~/types/safety'
+
 export function useSafetyCheckApi() {
   const api = useApi()
 
@@ -19,34 +27,26 @@ export function useSafetyCheckApi() {
     query.set('page', String(params.page ?? 0))
     query.set('size', String(params.size ?? 20))
     return api<{
-      data: unknown[]
+      data: SafetyCheck[]
       meta: { page: number; size: number; total: number; totalPages: number }
     }>(`${BASE}?${query}`)
   }
 
-  // BE 契約: CreateSafetyCheckRequest（message / scopeType / scopeId）
-  async function triggerSafetyCheck(body: {
-    title: string
-    message?: string
-    scopeType: string
-    scopeId: string
-    isDrill?: boolean
-    reminderIntervalMinutes?: number
-    templateId?: number
-  }) {
-    return api<{ data: unknown }>(`${BASE}`, { method: 'POST', body })
+  // scopeId は数値 ID のみ（slug は 400）。呼び出し側が useScopeNumericId で解決して渡す
+  async function triggerSafetyCheck(body: CreateSafetyCheckRequest) {
+    return api<{ data: SafetyCheck }>(`${BASE}`, { method: 'POST', body })
   }
 
   async function getSafetyCheck(safetyCheckId: number) {
-    return api<{ data: unknown }>(`${BASE}/${safetyCheckId}`)
+    return api<{ data: SafetyCheck }>(`${BASE}/${safetyCheckId}`)
   }
 
   async function getSafetyCheckResults(safetyCheckId: number) {
-    return api<{ data: unknown }>(`${BASE}/${safetyCheckId}/results`)
+    return api<{ data: SafetyCheckResults }>(`${BASE}/${safetyCheckId}/results`)
   }
 
   async function getUnresponded(safetyCheckId: number) {
-    return api<{ data: unknown[] }>(`${BASE}/${safetyCheckId}/unresponded`)
+    return api<{ data: SafetyUnrespondedUser[] }>(`${BASE}/${safetyCheckId}/unresponded`)
   }
 
   async function closeSafetyCheck(safetyCheckId: number) {
@@ -58,10 +58,7 @@ export function useSafetyCheckApi() {
   }
 
   // === Response ===
-  async function respondToSafetyCheck(
-    safetyCheckId: number,
-    body: { status: string; message?: string; latitude?: number; longitude?: number },
-  ) {
+  async function respondToSafetyCheck(safetyCheckId: number, body: RespondSafetyCheckRequest) {
     return api(`${BASE}/${safetyCheckId}/respond`, { method: 'POST', body })
   }
 

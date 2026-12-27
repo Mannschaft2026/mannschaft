@@ -86,7 +86,8 @@ async function save() {
     await load()
   } catch (error) {
     showError(
-      getLoadErrorHttpStatus(error) === 409
+      // slug を送るのは作成だけ。編集の 409 は同時更新の競合で、slug の重複ではない
+      editingId.value === null && getLoadErrorHttpStatus(error) === 409
         ? t('admin_catalog.templates.slug_duplicate')
         : t('admin_catalog.templates.save_failed'),
     )
