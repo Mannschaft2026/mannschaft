@@ -73166,8 +73166,11 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
             status?: string;
-            /** Format: int64 */
-            submittedBy?: number;
+            /**
+             * Format: int64
+             * @description 匿名投稿では常に null
+             */
+            submittedBy?: number | null;
             title?: string;
             /** Format: date-time */
             updatedAt?: string;

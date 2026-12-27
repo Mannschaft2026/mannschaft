@@ -221739,8 +221739,12 @@
             "type": "string"
           },
           "submittedBy": {
-            "type": "integer",
-            "format": "int64"
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "匿名投稿では常に null"
           },
           "title": {
             "type": "string"
