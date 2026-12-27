@@ -552,7 +552,20 @@ async function submitAll() {
     try {
       const latest = await listMyRequests()
       if (drafts.get(key) !== draft || currentUserId.value !== draft.userId) return
+      // 比較基準だけを更新すると、別端末で変わった未編集の値を再試行で上書きしてしまう。
+      // 希望とメモを別々に照合し、失敗分や送信中に編集した項目は手元の入力を残す。
+      const previousBySlot = new Map(draft.existingRequests.map((r) => [r.slotId, r]))
       draft.existingRequests = latest.filter((r) => r.scheduleId === draft.scheduleId)
+      for (const { slotId, preference, note } of draft.existingRequests) {
+        if (slotId === null) continue
+        const previous = previousBySlot.get(slotId)
+        if (!previous) continue
+        if (draft.preferences.get(slotId) === previous.preference) draft.preferences.set(slotId, preference)
+        if ((draft.notes.get(slotId) ?? '') === (previous.note ?? '')) {
+          if (note) draft.notes.set(slotId, note)
+          else draft.notes.delete(slotId)
+        }
+      }
     } catch {
       // 失敗の通知は下で出す。照合は送信の応答で得た結果だけで行う（応答の無かった分は次の送信で再送する）
     }

@@ -740,6 +740,44 @@ describe('シフト希望提出ページ: 段階を履歴に積み、入力を�
     }
   })
 
+  it.each([false, true])('CMP-261120-1051 再試行で別端末の更新を保ち、失敗枠と送信中の再編集だけ送る（再編集=%s）', async (editDuringSubmit) => {
+    const saved = { id: 951, scheduleId: 5, slotId: 51, preference: 'PREFERRED', note: '旧' }
+    const latest = { ...saved, preference: 'WEAK_REST', note: '別端末' }
+    mocks.listMyRequests.mockResolvedValue([saved])
+    let fail = () => {}
+    mocks.submitRequest.mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = () => reject(httpError(500))
+    }))
+    openWithQuery({ teamId: '1', scheduleId: '5' })
+    const wrapper = await mountSuspended(ShiftRequestPage)
+    try {
+      await flushPromises()
+      await choose(wrapper, 1, 'AVAILABLE')
+      await goPreview(wrapper)
+      await submitFromPreview(wrapper)
+      await browserBack()
+      if (editDuringSubmit) await choose(wrapper, 0, 'ABSOLUTE_REST')
+      mocks.listMyRequests.mockResolvedValue([latest])
+      fail()
+      await flushPromises()
+      expect(mocks.showError).toHaveBeenCalledTimes(1)
+      expect(radios(wrapper)[0]!.props('modelValue')).toBe(editDuringSubmit ? 'ABSOLUTE_REST' : 'WEAK_REST')
+      expect(radios(wrapper)[1]!.props('modelValue')).toBe('AVAILABLE')
+
+      if (editDuringSubmit) mocks.updateRequest.mockResolvedValueOnce({ ...latest, preference: 'ABSOLUTE_REST' })
+      await goPreview(wrapper)
+      await submitFromPreview(wrapper)
+      expect(mocks.submitRequest).toHaveBeenCalledTimes(2)
+      expect(mocks.submitRequest).toHaveBeenLastCalledWith(expect.objectContaining({ slotId: 52, preference: 'AVAILABLE' }))
+      expect(mocks.updateRequest).toHaveBeenCalledTimes(editDuringSubmit ? 1 : 0)
+      if (editDuringSubmit) {
+        expect(mocks.updateRequest).toHaveBeenCalledWith(951, { preference: 'ABSOLUTE_REST', note: '別端末' })
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('送信待ちに戻って同じ下書きを編集したら成功後も編集を保持し、次回は既存希望を更新する', async () => {
     let finish: () => void = () => {}
     mocks.submitRequest.mockImplementation((payload: { scheduleId: number, slotId: number, preference: string }) => new Promise((resolve) => {
