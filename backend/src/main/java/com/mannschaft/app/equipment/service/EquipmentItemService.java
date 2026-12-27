@@ -142,7 +142,7 @@ public class EquipmentItemService {
      */
     @Transactional
     public EquipmentItemResponse updateForTeam(Long teamId, Long id, Long actorUserId, UpdateEquipmentItemRequest request) {
-        EquipmentItemEntity entity = findTeamItemOrThrow(teamId, id);
+        EquipmentItemEntity entity = lockTeamItemOrThrow(teamId, id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
         applyUpdate(entity, request);
         EquipmentItemEntity saved = itemRepository.save(entity);
@@ -155,7 +155,7 @@ public class EquipmentItemService {
      */
     @Transactional
     public EquipmentItemResponse updateForOrganization(Long orgId, Long id, Long actorUserId, UpdateEquipmentItemRequest request) {
-        EquipmentItemEntity entity = findOrgItemOrThrow(orgId, id);
+        EquipmentItemEntity entity = lockOrgItemOrThrow(orgId, id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
         applyUpdate(entity, request);
         EquipmentItemEntity saved = itemRepository.save(entity);
@@ -170,7 +170,7 @@ public class EquipmentItemService {
      */
     @Transactional
     public void deleteForTeam(Long teamId, Long id, Long actorUserId) {
-        EquipmentItemEntity entity = findTeamItemOrThrow(teamId, id);
+        EquipmentItemEntity entity = lockTeamItemOrThrow(teamId, id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
         validateNoActiveAssignments(entity);
         entity.softDelete();
@@ -183,7 +183,7 @@ public class EquipmentItemService {
      */
     @Transactional
     public void deleteForOrganization(Long orgId, Long id, Long actorUserId) {
-        EquipmentItemEntity entity = findOrgItemOrThrow(orgId, id);
+        EquipmentItemEntity entity = lockOrgItemOrThrow(orgId, id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
         validateNoActiveAssignments(entity);
         entity.softDelete();
@@ -216,7 +216,7 @@ public class EquipmentItemService {
      */
     @Transactional
     public PresignedUrlResponse getPresignedUrlForTeam(Long teamId, Long id, Long actorUserId, PresignedUrlRequest request) {
-        EquipmentItemEntity entity = findTeamItemOrThrow(teamId, id);
+        EquipmentItemEntity entity = lockTeamItemOrThrow(teamId, id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
         return generatePresignedUrl(entity, "teams", teamId, request);
     }
@@ -226,7 +226,7 @@ public class EquipmentItemService {
      */
     @Transactional
     public PresignedUrlResponse getPresignedUrlForOrganization(Long orgId, Long id, Long actorUserId, PresignedUrlRequest request) {
-        EquipmentItemEntity entity = findOrgItemOrThrow(orgId, id);
+        EquipmentItemEntity entity = lockOrgItemOrThrow(orgId, id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
         return generatePresignedUrl(entity, "organizations", orgId, request);
     }
@@ -236,7 +236,7 @@ public class EquipmentItemService {
      */
     @Transactional
     public void deleteImageForTeam(Long teamId, Long id, Long actorUserId) {
-        EquipmentItemEntity entity = findTeamItemOrThrow(teamId, id);
+        EquipmentItemEntity entity = lockTeamItemOrThrow(teamId, id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
         String oldS3Key = entity.getS3Key();
         entity.updateS3Key(null);
@@ -252,7 +252,7 @@ public class EquipmentItemService {
      */
     @Transactional
     public void deleteImageForOrganization(Long orgId, Long id, Long actorUserId) {
-        EquipmentItemEntity entity = findOrgItemOrThrow(orgId, id);
+        EquipmentItemEntity entity = lockOrgItemOrThrow(orgId, id);
         accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
         String oldS3Key = entity.getS3Key();
         entity.updateS3Key(null);
@@ -342,6 +342,18 @@ public class EquipmentItemService {
      */
     EquipmentItemEntity findOrgItemOrThrow(Long orgId, Long id) {
         return itemRepository.findByIdAndOrganizationId(id, orgId)
+                .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ITEM_NOT_FOUND));
+    }
+
+    /** 備品を更新する取引では、在庫・貸出履歴を読む前に備品行をロックする。 */
+    EquipmentItemEntity lockTeamItemOrThrow(Long teamId, Long id) {
+        return itemRepository.findForUpdateByIdAndTeamId(id, teamId)
+                .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ITEM_NOT_FOUND));
+    }
+
+    /** 組織備品を更新する取引では、在庫・貸出履歴を読む前に備品行をロックする。 */
+    EquipmentItemEntity lockOrgItemOrThrow(Long orgId, Long id) {
+        return itemRepository.findForUpdateByIdAndOrganizationId(id, orgId)
                 .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ITEM_NOT_FOUND));
     }
 

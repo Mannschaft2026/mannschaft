@@ -1,0 +1,22 @@
+{
+  "scope_pages": {
+    "annual_plan": {
+      "copied_badge": "Copied",
+      "shift_note": "({note})",
+      "nth_weekday": {
+        "1": "1st {weekday} of the month",
+        "2": "2nd {weekday} of the month",
+        "3": "3rd {weekday} of the month",
+        "4": "4th {weekday} of the month",
+        "5": "5th {weekday} of the month"
+      },
+      "moved_to_last": "{note}, moved to the last {weekday}"
+    },
+    "budget": {
+      "load_error": "Failed to load the budget information",
+      "total_income": "Total income",
+      "total_expense": "Total expenses",
+      "empty": "No budget data"
+    }
+  }
+}

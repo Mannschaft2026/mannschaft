@@ -1,6 +1,7 @@
 package com.mannschaft.app.forms.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.forms.dto.CreateFormSubmissionRequest;
@@ -8,6 +9,7 @@ import com.mannschaft.app.forms.dto.FormSubmissionResponse;
 import com.mannschaft.app.forms.dto.FormUploadUrlRequest;
 import com.mannschaft.app.forms.dto.FormUploadUrlResponse;
 import com.mannschaft.app.forms.dto.UpdateFormSubmissionRequest;
+import com.mannschaft.app.forms.service.FormSubmissionDetailService;
 import com.mannschaft.app.forms.service.FormSubmissionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -26,6 +28,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedInService;
 
@@ -40,6 +44,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 public class FormSubmissionController {
 
     private final FormSubmissionService submissionService;
+    private final FormSubmissionDetailService detailService;
 
 
     /**
@@ -51,10 +56,12 @@ public class FormSubmissionController {
     public ResponseEntity<PagedResponse<FormSubmissionResponse>> listMySubmissions(
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
+            @RequestParam(required = false) Long templateId,
+            @RequestParam(required = false) List<String> status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Page<FormSubmissionResponse> result = submissionService.listMySubmissions(
-                SecurityUtils.getCurrentUserId(), scopeType, scopeId, PageRequest.of(page, size));
+                SecurityUtils.getCurrentUserId(), scopeType, scopeId, templateId, status, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
@@ -70,7 +77,7 @@ public class FormSubmissionController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long submissionId) {
-        FormSubmissionResponse response = submissionService.getSubmission(
+        FormSubmissionResponse response = detailService.getSubmission(
                 scopeType, scopeId, SecurityUtils.getCurrentUserId(), submissionId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -100,13 +107,18 @@ public class FormSubmissionController {
     @PutMapping("/{submissionId}")
     @Operation(summary = "提出更新")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "更新成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "承認・却下の後（FORM_005）、または提出後の編集を許可していないフォームの提出済み（FORM_008）。"
+                    + "即時提出（submitImmediately）のときは、未公開（FORM_006）・提出回数の上限（FORM_007）・締切超過（FORM_012）も",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ApiResponse<FormSubmissionResponse>> updateSubmission(
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long submissionId,
             @Valid @RequestBody UpdateFormSubmissionRequest request) {
         FormSubmissionResponse response = submissionService.updateSubmission(
-                submissionId, SecurityUtils.getCurrentUserId(), request);
+                scopeType, scopeId, submissionId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -128,7 +140,7 @@ public class FormSubmissionController {
             @PathVariable Long scopeId,
             @PathVariable Long submissionId) {
         FormSubmissionResponse response = submissionService.submit(
-                submissionId, SecurityUtils.getCurrentUserId());
+                scopeType, scopeId, submissionId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -165,11 +177,15 @@ public class FormSubmissionController {
     @DeleteMapping("/{submissionId}")
     @Operation(summary = "提出削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "下書きでない提出は削除できない（FORM_005）",
+            content = @io.swagger.v3.oas.annotations.media.Content(mediaType = "application/json",
+                    schema = @io.swagger.v3.oas.annotations.media.Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<Void> deleteSubmission(
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long submissionId) {
-        submissionService.deleteSubmission(submissionId, SecurityUtils.getCurrentUserId());
+        submissionService.deleteSubmission(scopeType, scopeId, submissionId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 }

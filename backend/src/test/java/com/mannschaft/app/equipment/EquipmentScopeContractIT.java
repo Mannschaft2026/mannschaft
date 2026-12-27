@@ -422,7 +422,7 @@ class EquipmentScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
-    // 6. PATCH /teams/{teamId}/equipment/{id}/return（返却・変更系: checkAdminOrAbove）
+    // 6. PATCH /teams/{teamId}/equipment/{id}/return（管理者または貸出先本人）
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
@@ -430,13 +430,13 @@ class EquipmentScopeContractIT extends AbstractMySqlIntegrationTest {
     class ReturnEquipment {
 
         @Test
-        @DisplayName("非ADMINメンバーは403")
-        void 非ADMINメンバーは403() throws Exception {
+        @DisplayName("正式メンバーが本人の貸出を返却すると200")
+        void 正式メンバーが本人の貸出を返却すると200() throws Exception {
             setAuth(memberTeamAId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/equipment/{id}/return", teamAId, itemTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(returnBody(assignmentTeamAId))))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isOk());
         }
 
         @Test
@@ -465,7 +465,7 @@ class EquipmentScopeContractIT extends AbstractMySqlIntegrationTest {
             setAuth(adminTeamAId);
             // itemTeamAId・itemTeamAOtherId は同一チーム内の「別々の備品」。
             // assignmentTeamAOtherId は itemTeamAOtherId 側の貸出記録であり、
-            // path の itemTeamAId に対して指定すると EquipmentAssignmentService.doReturn() の
+            // path の itemTeamAId に対して指定すると EquipmentAssignmentWriter.returnAssignment() の
             // 「assignment.getEquipmentItemId().equals(item.getId())」検証（EQUIPMENT_002・不在と同一）に落ちる。
             // ここは itemService.findTeamItemOrThrow() の ITEM_NOT_FOUND とは別経路であることが要点。
             mockMvc.perform(patch("/api/v1/teams/{teamId}/equipment/{id}/return", teamAId, itemTeamAId)

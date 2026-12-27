@@ -2,9 +2,11 @@ package com.mannschaft.app.equipment.repository;
 
 import com.mannschaft.app.equipment.EquipmentStatus;
 import com.mannschaft.app.equipment.entity.EquipmentItemEntity;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -65,6 +67,18 @@ public interface EquipmentItemRepository extends JpaRepository<EquipmentItemEnti
      * 組織IDとIDで備品を取得する。
      */
     Optional<EquipmentItemEntity> findByIdAndOrganizationId(Long id, Long organizationId);
+
+    /**
+     * チーム備品への更新を直列化するため、対象行をスコープごとロックする。
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<EquipmentItemEntity> findForUpdateByIdAndTeamId(Long id, Long teamId);
+
+    /**
+     * 組織備品への更新を直列化するため、対象行をスコープごとロックする。
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<EquipmentItemEntity> findForUpdateByIdAndOrganizationId(Long id, Long organizationId);
 
     /**
      * チーム内のカテゴリ一覧をDISTINCTで取得する。

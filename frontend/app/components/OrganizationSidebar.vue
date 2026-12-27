@@ -152,7 +152,8 @@ const categories = computed<SidebarCategory[]>(() => [
     labelKey: 'orgSidebar.category.revenue',
     icon: 'pi pi-credit-card',
     items: [
-      { labelKey: 'orgSidebar.payments', icon: 'pi pi-credit-card', path: 'payments', moduleSlug: 'payment', requiredRole: 'MEMBER' },
+      // 支払い管理の画面（payments.vue）は ADMIN 限定（CMP-261020-1531）。
+      { labelKey: 'orgSidebar.payments', icon: 'pi pi-credit-card', path: 'payments', moduleSlug: 'payment', requiredRole: 'ADMIN' },
       // CMP-260907-0851: 領収書の2画面（/admin/receipts・/admin/receipt-settings）はスコープ配下ではなく
       // 横断ルートに置かれており、これまでアプリ内のどこからも辿り着けなかった。
       // 画面自体は現在スコープ（useScopeStore）を見て動くため、組織サイドバーからの遷移で正しく機能する。

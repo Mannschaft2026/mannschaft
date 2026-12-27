@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import Widget from './WidgetAnnouncements.vue'
 import { toAnnouncementItem } from '~/utils/announcementAdapter'
 
@@ -14,13 +14,14 @@ const { api, push, toast, handleApiError, previewState, previewPaywall, previewI
   api: vi.fn(), push: vi.fn(), toast: vi.fn(), handleApiError: vi.fn(),
   previewState: { value: 'CLOSED' }, previewPaywall: { value: null as unknown }, previewItem: { value: null as unknown },
 }))
+vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => api }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('nuxt/app', () => ({ useNuxtApp: () => ({ $i18n: { t: (key: string) => key }, $toast: { add: toast } }) }))
 vi.mock('~/composables/useErrorReport', () => ({ useErrorReport: () => ({ captureQuiet: vi.fn() }) }))
 vi.mock('~/composables/useErrorHandler', () => ({ useErrorHandler: () => ({ handleApiError }) }))
-vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isAdmin: false }) }))
+vi.mock('~/composables/useRoleAccess', () => ({ useRoleAccess: () => ({ isScopeAdmin: ref(false), roleName: ref(null), can: () => false, loadPermissions: () => Promise.resolve({ ok: true }) }) }))
 vi.mock('~/composables/useAnnouncementPreview', async () => {
   const { ref: vueRef } = await import('vue')
   return { useAnnouncementPreview: () => ({
