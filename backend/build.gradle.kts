@@ -205,8 +205,10 @@ dependencyCheck {
     // ただし developmentOnly / testAndDevelopmentOnly に宣言した依存（devtools など）は runtimeClasspath に入るので走査される。
     skipTestGroups = false
 
-    // 誤検知（false positive）の抑制ファイル
-    // suppressionFile = "${projectDir}/owasp-suppressions.xml"
+    // 抑制ファイル（このアプリで到達しないと確かめた CVE だけを、理由付きで 1 件ずつ名指しする）。
+    // 中身の規則（notes 必須・CVE の名指し必須・到達しうる CVE の抑制禁止）は
+    // build-logic の OwaspSuppressionFileTest が CI で検査する（CMP-261225-2113）。
+    suppressionFile = layout.projectDirectory.file("owasp-suppression.xml").asFile.absolutePath
 
     // analyzers: 不要なアナライザを無効化してスキャン高速化
     analyzers {
