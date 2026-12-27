@@ -294,6 +294,47 @@ class MaintenanceNoticeIT extends AbstractMaintenanceTransitionIT {
         assertThat(received(memberId, id)).hasSize(afterFirst ? 1 : 0);
     }
 
+    @Test
+    @DisplayName("裁定2: 秒未満の端数が付いた開始日時は、同じ日時のまま題名を変えても、開始日時の変更にならない")
+    void 裁定2_端数のある開始日時は変更にならない() {
+        // 本番の列は秒精度（V10.004）で端数を四捨五入する。テストの表は Entity から作られ端数を保つので、そろえる。
+        jdbc.execute("ALTER TABLE maintenance_schedules MODIFY starts_at DATETIME NOT NULL");
+        try {
+            LocalDateTime start = registeredAt.plusHours(48).plusNanos(700_000_000);
+            long id = register(MaintenanceMode.MAINTENANCE, start);
+            tick(registeredAt.plusMinutes(1));
+            LocalDateTime changedAt = start.minusHours(24).plusMinutes(5);
+
+            change(changedAt, id, "Renamed", MaintenanceMode.MAINTENANCE, start);
+            tick(changedAt.plusMinutes(1));
+
+            assertThat(received(memberId, id)).as("変更の前に来ていた24時間前の回は、取り下げられない").hasSize(2);
+        } finally {
+            jdbc.execute("ALTER TABLE maintenance_schedules MODIFY starts_at DATETIME(6) NOT NULL");
+        }
+    }
+
+    @Test
+    @DisplayName("裁定15: 開始日時を A→B→A と変えても、A で送信済みの回は二重に登録されない")
+    void 裁定15_元の日時へ戻しても二重に登録しない() {
+        LocalDateTime start = registeredAt.plusHours(48);
+        long id = register(MaintenanceMode.MAINTENANCE, start);
+        tick(registeredAt.plusMinutes(1));
+        LocalDateTime due = start.minusHours(24);
+        tick(due);
+        assertThat(jobCount(id)).isEqualTo(2);
+
+        change(due.plusMinutes(5), id, TITLE, MaintenanceMode.MAINTENANCE, start.plusHours(5));
+        change(due.plusMinutes(10), id, TITLE, MaintenanceMode.MAINTENANCE, start);
+        tick(due.plusMinutes(11));
+
+        assertThat(jobCount(id)).as("A の24時間前は登録し直さない").isEqualTo(2);
+        assertThat(received(memberId, id)).hasSize(2);
+        tick(start.minusHours(1));
+        assertThat(jobCount(id)).as("A の1時間前は1回だけ").isEqualTo(3);
+        assertThat(received(memberId, id)).hasSize(3);
+    }
+
     // ===== AC-24 宛先・言語・文言 =====
 
     @Test

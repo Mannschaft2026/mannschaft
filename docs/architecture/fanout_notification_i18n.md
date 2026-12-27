@@ -171,4 +171,3 @@ payload には再組み立てに必要な `threshold_percent` が既に保存さ
 - 文面の種別は `MAINTENANCE_{REGISTERED,DAY_BEFORE,HOUR_BEFORE}_{READ_ONLY,FULL}` の6つ。引数は予定の題名だけ
 - 同じ回を毎分拾う呼び出し元は、`NotificationFanoutJobService#isEnqueued` で登録済みを除いてから `enqueue` する
 - 回と送信の条件は [F10.1](../features/F10.1_admin_dashboard.md) の「事前通知」を参照
-
