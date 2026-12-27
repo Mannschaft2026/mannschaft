@@ -209,6 +209,10 @@ export default {
       "cancellationPolicies": "Stornierungsbedingungen"
     },
     "detail": {
+      "participationError": {
+        "title": "Ihr Teilnahmestatus konnte nicht geladen werden",
+        "message": "Wir können nicht prüfen, ob Sie sich angemeldet haben. Anmelden und Stornieren sind daher nicht verfügbar. Bitte laden Sie neu."
+      },
       "backToList": "Zurück zu den Ausschreibungen",
       "notFound": {
         "title": "Ausschreibung nicht gefunden",

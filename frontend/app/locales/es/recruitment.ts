@@ -209,6 +209,10 @@ export default {
       "cancellationPolicies": "Políticas de cancelación"
     },
     "detail": {
+      "participationError": {
+        "title": "No se pudo cargar tu estado de participación",
+        "message": "No podemos confirmar si ya te has inscrito, por lo que la inscripción y la cancelación no están disponibles. Vuelve a cargar."
+      },
       "backToList": "Volver a las convocatorias",
       "notFound": {
         "title": "Convocatoria no encontrada",

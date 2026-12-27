@@ -209,6 +209,10 @@ export default {
       "cancellationPolicies": "Cancellation policies"
     },
     "detail": {
+      "participationError": {
+        "title": "Could not load your participation status",
+        "message": "We can't confirm whether you have applied, so applying and cancelling are unavailable. Please reload."
+      },
       "backToList": "Back to listings",
       "notFound": {
         "title": "Listing not found",

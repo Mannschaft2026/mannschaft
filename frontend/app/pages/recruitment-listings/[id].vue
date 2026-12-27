@@ -23,6 +23,9 @@ const listing = ref<RecruitmentListingResponse | null>(null)
 const loading = ref(false)
 const myParticipation = ref<RecruitmentParticipantResponse | null>(null)
 const cancelling = ref(false)
+// 参加状況が取れていない間は「未申込」と区別できないため、申込・取消の操作を出さない。
+const participationLoaded = ref(false)
+const participationError = shallowRef<unknown>(null)
 const loadError = shallowRef<unknown>(null)
 const loadErrorNotFound = computed(() => getLoadErrorHttpStatus(loadError.value) === 404)
 
@@ -86,6 +89,20 @@ const isOwner = computed(
     && listing.value.createdBy === authStore.currentUser.id,
 )
 
+/** 自分の参加状態を確認する。 */
+async function loadParticipation() {
+  try {
+    const myList = await api.listMyActiveParticipations()
+    myParticipation.value = myList.data.find((p) => p.listingId === listingId.value) ?? null
+    participationError.value = null
+    participationLoaded.value = true
+  }
+  catch (e) {
+    participationLoaded.value = false
+    participationError.value = e
+  }
+}
+
 async function load() {
   loading.value = true
   loadError.value = null
@@ -93,15 +110,7 @@ async function load() {
     const result = await api.getListing(listingId.value)
     listing.value = result.data
     void loadTargets()
-    // 自分の参加状態を確認
-    try {
-      const myList = await api.listMyActiveParticipations()
-      const mine = myList.data.find((p) => p.listingId === listingId.value)
-      myParticipation.value = mine ?? null
-    }
-    catch {
-      myParticipation.value = null
-    }
+    await loadParticipation()
   }
   catch (e) {
     // 初回の失敗と、再取得で見られなくなった場合（403/404）は画面の表示を置き換える。
@@ -254,6 +263,7 @@ onMounted(() => load())
         @click="onCancel"
       />
       <RecruitmentApplicationButton
+        v-if="participationLoaded"
         :listing="listing"
         :my-participant-id="myParticipation?.id"
         :my-participant-status="myParticipation?.status"
@@ -261,6 +271,16 @@ onMounted(() => load())
         @cancelled="load"
       />
     </div>
+
+    <DashboardErrorState
+      v-if="participationError"
+      :error="participationError"
+      :title="t('recruitment.detail.participationError.title')"
+      :message="t('recruitment.detail.participationError.message')"
+      :show-retry="true"
+      testid="recruitment-participation-load-error"
+      @retry="loadParticipation"
+    />
 
     <!-- 札主の応募者管理。謝礼の決済確認は支払者本人の申込導線に置く。 -->
     <RecruitmentParticipantManager

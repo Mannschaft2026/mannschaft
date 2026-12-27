@@ -101,3 +101,53 @@ describe('募集詳細 取得失敗（CMP-261217-1435）', () => {
     expect(notifyError).toHaveBeenCalledTimes(1)
   })
 })
+
+const P_STATE = '[data-testid="recruitment-participation-load-error"]'
+const P_RETRY = '[data-testid="recruitment-participation-load-error-retry"]'
+const applyButton = (wrapper: Awaited<ReturnType<typeof mountPage>>) =>
+  wrapper.findComponent({ name: 'RecruitmentApplicationButton' })
+
+describe('募集詳細 参加状況の取得失敗（CMP-261217-1435）', () => {
+  beforeEach(() => {
+    getListing.mockResolvedValue({ data: listing })
+  })
+
+  it.each([403, 500])('%i: 未申込扱いにせず申込ボタンを隠し、募集本体と再読み込みを出す', async (status) => {
+    listMyActiveParticipations.mockRejectedValue(httpError(status))
+    const wrapper = await mountPage()
+    expect(wrapper.find('h1').text()).toBe('ttl-loaded')
+    expect(applyButton(wrapper).exists()).toBe(false)
+    expect(useNuxtApp().$i18n.te('recruitment.detail.participationError.title')).toBe(true)
+    expect(wrapper.find(P_STATE).text()).toContain(useNuxtApp().$i18n.t('recruitment.detail.participationError.title'))
+    expect(wrapper.find(P_STATE).text()).toContain(useNuxtApp().$i18n.t('recruitment.detail.participationError.message'))
+    expect(wrapper.find(P_RETRY).exists()).toBe(true)
+  })
+
+  it('再読み込みで参加状況が取れたら、申込済みの状態でボタンを出す', async () => {
+    listMyActiveParticipations.mockRejectedValueOnce(httpError(500))
+      .mockResolvedValue({ data: [{ id: 7, listingId: 1, status: 'APPLIED' }] })
+    const wrapper = await mountPage()
+    await wrapper.find(P_RETRY).trigger('click')
+    await flushPromises()
+    expect(wrapper.find(P_STATE).exists()).toBe(false)
+    expect(applyButton(wrapper).props('myParticipantId')).toBe(7)
+    expect(getListing).toHaveBeenCalledTimes(1)
+  })
+
+  it('取得が終わるまでは申込ボタンを出さない', async () => {
+    listMyActiveParticipations.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountPage()
+    expect(wrapper.find('h1').text()).toBe('ttl-loaded')
+    expect(applyButton(wrapper).exists()).toBe(false)
+    expect(wrapper.find(P_STATE).exists()).toBe(false)
+  })
+
+  it('申込後の再取得で失敗したら申込ボタンを隠して読み込めなかった旨を出す', async () => {
+    listMyActiveParticipations.mockResolvedValueOnce({ data: [] }).mockRejectedValue(httpError(500))
+    const wrapper = await mountPage()
+    applyButton(wrapper).vm.$emit('applied')
+    await flushPromises()
+    expect(applyButton(wrapper).exists()).toBe(false)
+    expect(wrapper.find(P_STATE).exists()).toBe(true)
+  })
+})
