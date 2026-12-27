@@ -76,14 +76,19 @@ public class DailyAttendanceService {
      */
     public DailyRollCallSummary submitDailyRollCall(Long teamId, DailyRollCallRequest request, Long operatorUserId,
             long expectedGeneration) {
-        scopeLifecycleLockService.lockAndCheckGeneration(
-                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
         // 認可（R）と在籍確認は、トランザクションの外の DailyAttendanceFacade が最初に済ませてから呼ばれる
         // （拒否時は行を作らず・通知イベントも発行せず・何も走らせない）。
         validateEntries(teamId, request);
 
+        // 先に初回登録かどうかを確定し、同時の初回登録は従来どおり一意制約で競合にする。
+        var studentIds = request.getEntries().stream().map(entry -> entry.getStudentUserId()).toList();
+        var existing = studentIds.isEmpty() ? List.<DailyAttendanceRecordRepository.RollCallRow>of()
+                : dailyAttendanceRecordRepository.findRollCallRowsByTeamIdAndAttendanceDateAndStudentUserIdIn(
+                        teamId, request.getAttendanceDate(), studentIds);
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
         var recordedIds = dailyRollCallBatchWriter.save(teamId, request.getAttendanceDate(),
-                request.getEntries(), operatorUserId);
+                request.getEntries(), operatorUserId, existing);
         int presentCount = 0;
         int absentCount = 0;
         int undecidedCount = 0;

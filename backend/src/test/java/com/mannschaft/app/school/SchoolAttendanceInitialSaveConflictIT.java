@@ -25,6 +25,9 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.Executors;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.junit.jupiter.api.AfterEach;
@@ -51,7 +54,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 /**
  * CMP-260930-2346 AC5・CMP-261002-0803: 初回登録競合を実MySQLの対象行なしの検索直後に固定する。
- * 本物の検索が完了した直後に別TXで同じ一意キーを登録し、DBの制約とHTTPのエラー変換を確認する。
+ * 既存Spring AOPプロキシへ試験中だけ観測adviceを追加し、本物の検索完了後に同期する。
  * BeanOverrideと専用contextは作らず、結果・例外を変更しない。adviceはfinallyで必ず除去する。
  * 外側のテストTXを使わず、独立したHTTP保存のcommit/rollback後の行を別TXで読む。
  * 共有プロキシの観測中は他クラスをIsolatedで、当クラスのケースをSAME_THREADで隔離する。
@@ -198,60 +201,73 @@ class SchoolAttendanceInitialSaveConflictIT extends SchoolAttendanceAuthzFixture
 
     @ParameterizedTest
     @ValueSource(strings = {"daily", "periods/1"})
-    @DisplayName("未登録を読んだ直後に別取引が登録すると409を返し保存を巻き戻す")
+    @DisplayName("両方が新規対象の未登録を読んだ競合では片方だけが登録できる")
     void 初回競合は片方だけ保存して他方を四〇九にする(String scope) throws Exception {
         LocalDate day = date.plusDays(7);
         boolean isDaily = scope.equals("daily");
-        Long teacher = actors.get(Actor.HOMEROOM);
         if (isDaily) {
-            tx.executeWithoutResult(status ->
-                    insertDaily(teamAId, classmateId, day, AttendanceStatus.UNDECIDED, teacher));
+            tx.executeWithoutResult(s -> {
+                insertDaily(teamAId, classmateId, day, AttendanceStatus.UNDECIDED, actors.get(Actor.HOMEROOM));
+                insertDaily(teamAId, dualStudentId, day, AttendanceStatus.UNDECIDED, actors.get(Actor.HOMEROOM));
+            });
         }
-        TransactionTemplate competing = new TransactionTemplate(transactionManager);
-        competing.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        AtomicBoolean inserted = new AtomicBoolean();
+        CyclicBarrier emptyReads = new CyclicBarrier(2);
+        AtomicInteger reads = new AtomicInteger();
         Advised repository = (Advised) (isDaily ? daily : periods);
-        MethodInterceptor insertAfterEmptyRead = invocation -> {
+        MethodInterceptor synchronizeEmptyRead = invocation -> {
             Object result = invocation.proceed();
-            String method = invocation.getMethod().getName();
+            String methodName = invocation.getMethod().getName();
             Object[] args = invocation.getArguments();
-            if (isDaily && method.equals("findRollCallRowsByTeamIdAndAttendanceDateAndStudentUserIdIn")
+            if (isDaily && methodName.equals("findRollCallRowsByTeamIdAndAttendanceDateAndStudentUserIdIn")
                     && teamAId.equals(args[0]) && day.equals(args[1])
-                    && args[2] instanceof List<?> requested && requested.contains(studentAId)
-                    && inserted.compareAndSet(false, true)) {
+                    && args[2] instanceof List<?> requested && requested.contains(studentAId)) {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
                 var rows = (List<?>) result;
+                var existingPeer = requested.stream().filter(id -> !studentAId.equals(id)).findFirst().orElseThrow();
                 assertThat(rows.stream().map(RollCallRow.class::cast).map(RollCallRow::getStudentUserId).toList())
-                        .containsExactly(classmateId);
-                competing.executeWithoutResult(status ->
-                        insertDaily(teamAId, studentAId, day, AttendanceStatus.ATTENDING, teacher));
-            } else if (!isDaily && method.equals("findByTeamIdAndStudentUserIdAndAttendanceDateAndPeriodNumber")
-                    && Arrays.equals(args, new Object[]{teamAId, studentAId, day, 1})
-                    && inserted.compareAndSet(false, true)) {
+                        .containsExactly((Long) existingPeer);
+                reads.incrementAndGet();
+                emptyReads.await(20, TimeUnit.SECONDS);
+            } else if (!isDaily && methodName.equals("findByTeamIdAndStudentUserIdAndAttendanceDateAndPeriodNumber")
+                    && Arrays.equals(args, new Object[]{teamAId, studentAId, day, 1})) {
                 assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
-                assertThat((Optional<?>) result).isEmpty();
-                competing.executeWithoutResult(status ->
-                        insertPeriod(teamAId, studentAId, day, 1, AttendanceStatus.ATTENDING, teacher));
+                assertThat((Optional<?>) result).as("本物のDB検索結果は初回の空").isEmpty();
+                reads.incrementAndGet();
+                emptyReads.await(20, TimeUnit.SECONDS);
             }
             return result;
         };
-        repository.addAdvice(0, insertAfterEmptyRead);
+        repository.addAdvice(0, synchronizeEmptyRead);
+        var executor = Executors.newFixedThreadPool(2);
         try {
             String route = isDaily ? "daily/roll-call" : scope;
-            assertThat(save(route, day, "UNDECIDED", isDaily ? classmateId : null)).isEqualTo(409);
-            assertThat(inserted).isTrue();
+            var first = executor.submit(() -> save(route, day, "ATTENDING", isDaily ? classmateId : null));
+            var second = executor.submit(() -> save(route, day, "UNDECIDED", isDaily ? dualStudentId : null));
+            int a = first.get(60, TimeUnit.SECONDS);
+            int b = second.get(60, TimeUnit.SECONDS);
+            assertThat(reads.get()).as("両方の実検索を同期済み").isEqualTo(2);
             String table = isDaily ? "daily_attendance_records" : "period_attendance_records";
-            assertThat(tx.<Long>execute(status -> count("SELECT COUNT(*) FROM " + table
+            assertThat(tx.<Long>execute(s -> count("SELECT COUNT(*) FROM " + table
                     + " WHERE team_id=?1 AND student_user_id=?2 AND attendance_date=?3", teamAId, studentAId, day)))
                     .isEqualTo(1L);
-            assertThat(tx.<String>execute(status -> text("SELECT status FROM " + table
+            assertThat(List.of(a, b)).containsExactlyInAnyOrder(201, 409);
+            assertThat(tx.<String>execute(s -> text("SELECT status FROM " + table
                     + " WHERE team_id=?1 AND student_user_id=?2 AND attendance_date=?3", teamAId, studentAId, day)))
-                    .isEqualTo("ATTENDING");
+                    .isEqualTo(a == 201 ? "ATTENDING" : "UNDECIDED");
             if (isDaily) {
-                assertThat(tx.<String>execute(status -> dailyStatus(day, classmateId))).isEqualTo("UNDECIDED");
+                // どちらも競合 INSERT より先に別々の既存行を UPDATE する。敗者側の更新だけ巻き戻る。
+                assertThat(tx.<String>execute(s -> dailyStatus(day, classmateId)))
+                        .isEqualTo(a == 201 ? "PARTIAL" : "UNDECIDED");
+                assertThat(tx.<String>execute(s -> dailyStatus(day, dualStudentId)))
+                        .isEqualTo(b == 201 ? "PARTIAL" : "UNDECIDED");
             }
         } finally {
-            assertThat(repository.removeAdvice(insertAfterEmptyRead)).isTrue();
+            try {
+                executor.shutdownNow();
+                assertThat(executor.awaitTermination(30, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                assertThat(repository.removeAdvice(synchronizeEmptyRead)).as("観測adviceを必ず解除する").isTrue();
+            }
         }
     }
 

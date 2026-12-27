@@ -126,7 +126,7 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "entries", List.of(entry1, entry2, entry3));
 
 
-            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID, List.of()))
                     .willReturn(List.of(1001L, 1002L, 1003L));
 
             // Act
@@ -164,7 +164,7 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "entries", List.of(entry));
 
 
-            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID, List.of()))
                     .willReturn(List.of(10L));
 
             // Act
@@ -193,7 +193,7 @@ class DailyAttendanceServiceTest {
             ReflectionTestUtils.setField(request, "attendanceDate", ATTENDANCE_DATE);
             ReflectionTestUtils.setField(request, "entries", List.of(entry));
 
-            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID))
+            given(dailyRollCallBatchWriter.save(TEAM_ID, ATTENDANCE_DATE, request.getEntries(), OPERATOR_USER_ID, List.of()))
                     .willReturn(List.of(2001L));
 
             // Act
@@ -236,7 +236,7 @@ class DailyAttendanceServiceTest {
                     .isInstanceOfSatisfying(BusinessException.class, ex ->
                             assertThat(ex.getErrorCode()).isEqualTo(SchoolErrorCode.FAMILY_NOTICE_MISMATCH));
 
-            verify(dailyRollCallBatchWriter, never()).save(any(), any(), any(), any());
+            verify(dailyRollCallBatchWriter, never()).save(any(), any(), any(), any(), any());
         }
 
         @Test
