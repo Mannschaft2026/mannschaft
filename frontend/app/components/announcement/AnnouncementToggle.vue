@@ -30,7 +30,7 @@ onMounted(() => {
 const isDisabled = computed(() => props.disabled || !isOnline.value)
 
 const tooltipText = computed(() =>
-  !isOnline.value ? 'オフラインのため設定できません' : undefined,
+  !isOnline.value ? t('announcement.toggle_offline') : undefined,
 )
 
 function handleChange(val: boolean | undefined) {
